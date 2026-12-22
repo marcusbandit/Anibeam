@@ -15,16 +15,10 @@ Item {
     property bool changed: false
     signal undo()
     default property alias control: slot.data
-    // The control's first Tab stop, or a text field, which is none
+    // The control's first Tab stop
     function focusControl() {
         var next = back.nextItemInFocusChain(true)
         for (var up = next; up; up = up.parent) if (up === slot) { next.forceActiveFocus(Qt.TabFocusReason); return }
-        var left = [slot]
-        while (left.length) {
-            var it = left.shift()
-            if (it.visible && it.focusInput !== undefined) { it.focusInput(); return }
-            for (var i = 0; i < it.children.length; i++) left.push(it.children[i])
-        }
     }
     readonly property bool settingTarget: true
     property real flash: 0
@@ -52,8 +46,8 @@ Item {
         x: cell.inset; y: cell.inset > 0 ? theme.space(3) : 0
         width: parent.width - x * 2
         height: Math.max(theme.textSpace(6), name.height)
-        Icon { id: mark; visible: cell.icon !== ""; anchors.verticalCenter: parent.verticalCenter; glyph: cell.icon || "type"; size: theme.space(cell.loud ? 6 : 4.5); color: cell.loud ? theme.text : theme.textDim }
-        Label { id: name; x: cell.icon !== "" ? mark.width + theme.space(cell.loud ? 2.5 : 2) : 0; anchors.verticalCenter: parent.verticalCenter; text: cell.label; role: "ui"; width: parent.width - x - worth.width - theme.space(12); wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; Tooltip { text: cell.tip !== "" ? cell.tip : name.truncated ? cell.label : "" } }
+        Icon { id: mark; visible: cell.icon !== ""; anchors.verticalCenter: parent.verticalCenter; glyph: cell.icon || "type"; size: theme.space(cell.loud ? 6 : 4.5); color: cell.loud ? theme.text : theme.textDim; Tooltip { text: cell.tip; side: "top" } }
+        Label { id: name; x: cell.icon !== "" ? mark.width + theme.space(cell.loud ? 2.5 : 2) : 0; anchors.verticalCenter: parent.verticalCenter; text: cell.label; role: "ui"; width: parent.width - x - worth.width - theme.space(12); wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; Tooltip { text: cell.tip !== "" ? cell.tip : name.truncated ? cell.label : ""; side: "top" } }
         Button {
             id: back
             x: name.x + name.contentWidth + theme.space(1)

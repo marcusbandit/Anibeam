@@ -99,6 +99,8 @@ Item {
     Item {
         id: host
         anchors.fill: parent
+        // Hidden, nothing in here is a Tab stop: the gate over it is the one
+        enabled: !root.blurred
         implicitWidth: childrenRect.width
         implicitHeight: childrenRect.height
         opacity: root.blurred ? 0.35 : 1

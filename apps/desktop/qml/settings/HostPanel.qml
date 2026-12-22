@@ -10,7 +10,8 @@ Panel {
     title: words.t("settings-host-title")
 
     Hosting { id: hosting }
-    Component.onCompleted: Qt.callLater(hosting.reload)
+    // Once the page stands. A Timer goes with a page left at once; Qt.callLater would still run
+    Timer { interval: 0; running: true; onTriggered: hosting.reload() }
 
     SettingGrid {
         SettingFlip {

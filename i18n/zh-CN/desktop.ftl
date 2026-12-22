@@ -2329,7 +2329,6 @@ settings-phone-person-own-devices =
     }
 settings-phone-person-devices = { $count } 台设备
 settings-phone-devices = 你 tailnet 上的设备
-settings-phone-copy = 复制
 settings-phone-address-copied = 已复制地址
 
 ## SettingsConnectionsTab: host

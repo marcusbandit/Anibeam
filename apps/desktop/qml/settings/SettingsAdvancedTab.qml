@@ -109,7 +109,9 @@ SettingsTab {
         return words.t("settings-paired-since", { date: Qt.formatDate(new Date(d.paired_at * 1000), Qt.locale().dateFormat(Locale.ShortFormat)) })
     }
 
-    Component.onCompleted: { loadUsage(); Qt.callLater(tab.readPhone) }
+    Component.onCompleted: loadUsage()
+    // Once the page stands. A Timer goes with a page left at once; Qt.callLater would still run
+    Timer { interval: 0; running: true; onTriggered: tab.readPhone() }
     Connections {
         target: Door
         function onTailnetDevicesChanged(devices, people) { tab.devices = devices; tab.people = people }

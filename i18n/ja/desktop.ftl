@@ -2400,7 +2400,6 @@ settings-phone-person-own-devices =
 # Anyone else's line: how many of their devices this computer serves.
 settings-phone-person-devices = デバイス{ $count }台
 settings-phone-devices = tailnet上のデバイス
-settings-phone-copy = コピー
 settings-phone-address-copied = アドレスをコピーしました
 
 ## SettingsConnectionsTab: host
