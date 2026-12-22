@@ -42,7 +42,6 @@ Item {
     readonly property bool lit: hov.hovered && clickable && live
     width: parent && parent.cellWidth !== undefined ? parent.cellWidth : theme.space(60)
     height: Math.max(theme.textSpace(12), names.height + theme.space(2.5) * 2 + (stacked ? extras.height + theme.space(2.5) : 0))
-    opacity: live ? 1 : theme.disabledOpacity
     Rectangle {
         id: wash
         anchors.fill: parent
@@ -51,29 +50,31 @@ Item {
         opacity: act.flash > 0 ? act.flash : act.lit ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
     }
-    Icon { id: mark; visible: act.icon !== ""; x: theme.space(3.5); anchors.verticalCenter: names.verticalCenter; glyph: act.icon || "type"; size: theme.space(5); color: act.lit || act.loud ? theme.accent : theme.textDim }
+    Icon { id: mark; visible: act.icon !== ""; x: theme.space(3.5); anchors.verticalCenter: names.verticalCenter; glyph: act.icon || "type"; size: theme.space(5); color: act.lit || act.loud ? theme.accent : theme.textDim; opacity: act.live ? 1 : theme.disabledOpacity }
     Column {
         id: names
+        opacity: act.live ? 1 : theme.disabledOpacity
         x: mark.visible ? mark.x + mark.width + theme.space(3) : mark.x
         width: (act.stacked ? act.width - theme.space(0.5) : extras.x) - x - theme.space(3)
         y: act.stacked ? theme.space(2.5) : (act.height - height) / 2
         spacing: theme.space(0.5)
-        Row {
-            spacing: theme.space(2)
+        Item {
+            width: parent.width; height: name.implicitHeight
             PrivacyBlur {
                 id: labelBlur
                 active: act.redactLabel
-                width: name.width; height: name.implicitHeight
-                Label { id: name; width: Math.min(implicitWidth, names.width - (out.visible ? out.width + theme.space(2) : 0)); text: labelBlur.blurred ? labelBlur.mask(act.label) : act.label; role: "ui"; wrapMode: act.path && act.line === "" ? Text.NoWrap : Text.Wrap; maximumLineCount: act.path && act.line === "" ? 1 : 2; elide: act.path && act.line === "" ? Text.ElideMiddle : Text.ElideRight; Tooltip { text: act.tip !== "" ? act.tip : name.truncated && !labelBlur.blurred ? act.label : "" } }
+                width: name.contentWidth; height: parent.height
+                // As wide as there is room, never by its own words: a name cut at the end would
+                // measure itself by the cut. What stands after it goes by contentWidth
+                Label { id: name; width: names.width - (out.visible ? out.width + theme.space(2) : 0); text: labelBlur.blurred ? labelBlur.mask(act.label) : act.label; role: "ui"; wrapMode: act.path && act.line === "" ? Text.NoWrap : Text.Wrap; maximumLineCount: act.path && act.line === "" ? 1 : 2; elide: act.path && act.line === "" ? Text.ElideMiddle : Text.ElideRight; Tooltip { text: act.tip !== "" ? act.tip : name.truncated && !labelBlur.blurred ? act.label : "" } }
             }
-            Icon { id: out; visible: act.trailingIcon !== ""; anchors.verticalCenter: parent.verticalCenter; glyph: act.trailingIcon || "type"; size: theme.space(3.5); color: act.lit ? theme.accent : theme.textFaint }
+            Icon { id: out; visible: act.trailingIcon !== ""; x: name.contentWidth + theme.space(2); anchors.verticalCenter: parent.verticalCenter; glyph: act.trailingIcon || "type"; size: theme.space(3.5); color: act.lit ? theme.accent : theme.textFaint }
         }
         PrivacyBlur {
             id: lineBlur
             visible: act.line !== ""
             active: act.redactLine
-            // The words' own width only for the blur: a line cut at the end measures itself by it
-            width: blurred ? Math.min(fact.implicitWidth, parent.width) : parent.width; height: fact.implicitHeight
+            width: blurred ? fact.contentWidth : parent.width; height: fact.implicitHeight
             Label { id: fact; width: names.width; text: lineBlur.blurred ? lineBlur.mask(act.line) : act.line; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; wrapMode: act.path ? Text.NoWrap : Text.Wrap; maximumLineCount: act.path ? 1 : act.whole ? 99 : 2; elide: act.path ? Text.ElideMiddle : Text.ElideRight; Tooltip { text: fact.truncated && !lineBlur.blurred ? act.line : "" } }
         }
     }
@@ -89,7 +90,8 @@ Item {
         ringRadius: wash.radius
         Accessible.name: act.label
         Accessible.description: act.redactLine ? "" : act.line
-        onActivated: act.clicked()
+        // A screen reader's press asks no `enabled`
+        onActivated: if (act.live) act.clicked()
     }
     Row { id: extras; x: act.stacked ? names.x : act.width - width - (width > 0 ? theme.space(2.5) : 0); y: act.stacked ? names.y + names.height + theme.space(2.5) : (act.height - height) / 2; spacing: theme.space(1) }
 }
