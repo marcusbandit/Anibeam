@@ -152,14 +152,27 @@ Panel {
         }
     }
     // The repos.
-    Repeater {
-        model: root.repos
-        SettingRow {
-            required property var modelData
-            label: modelData.nsfw ? words.t("endpoint-repos-panel-adult-name", { name: modelData.name }) : modelData.name
-            line: words.t("endpoint-repos-panel-fingerprint", { fingerprint: modelData.fingerprint })
-            status: modelData.error ? modelData.url + "\n" + words.t("endpoint-repos-panel-unreadable") : modelData.url
-            Button { msg: "action-remove"; icon: "trash-2"; flat: true; small: true; onClicked: root.remove(modelData.url) }
+    SettingGrid {
+        visible: root.repos.length > 0
+        Repeater {
+            model: root.repos
+            SettingAct {
+                required property var modelData
+                icon: "archive"
+                clickable: false
+                label: modelData.nsfw ? words.t("endpoint-repos-panel-adult-name", { name: modelData.name }) : modelData.name
+                line: modelData.error ? words.t("endpoint-repos-panel-unreadable") : modelData.url
+                path: !modelData.error
+                tip: modelData.url + "\n" + words.t("endpoint-repos-panel-fingerprint", { fingerprint: modelData.fingerprint })
+                IconAct { icon: "trash-2"; tip: words.t("action-remove"); onClicked: root.remove(modelData.url) }
+            }
+        }
+        SettingAct {
+            objectName: "endpoint-repos-refresh"
+            icon: "refresh-cw"
+            live: !root.busy
+            label: root.busy ? words.t("endpoint-repos-panel-refreshing") : words.t("endpoint-repos-panel-refresh")
+            onClicked: root.refresh()
         }
     }
     Row {
@@ -196,35 +209,51 @@ Panel {
     }
 
     // Installed, in search order.
-    Repeater {
-        model: root.installed
-        SettingRow {
-            required property var modelData
-            label: modelData.name
-            line: words.join([modelData.host, modelData.kind, modelData.custom ? words.t("endpoint-repos-panel-added-by-you") : words.t("endpoint-repos-panel-version", { version: String(modelData.version) })])
-            status: root.installedNote(modelData)
-            Row {
-                spacing: theme.space(1.5)
-                Button { visible: modelData.update !== null && modelData.update !== undefined; text: words.t("endpoint-repos-panel-update-to", { version: String(modelData.update) }); small: true; primary: true; onClicked: root.update(modelData) }
-                Button { visible: modelData.missing.length > 0 && !(modelData.update !== null && modelData.update !== undefined); msg: "endpoint-repos-panel-add-value"; small: true; primary: true; onClicked: root.fill(modelData, false) }
-                Button { visible: modelData.auth.length > 0 && modelData.missing.length === 0 && (modelData.update === null || modelData.update === undefined); text: words.t("endpoint-repos-panel-change", { fields: modelData.auth.map(function(a) { return a.label }).join(", ") }); small: true; flat: true; onClicked: root.fill(modelData, true) }
-                Switch { anchors.verticalCenter: parent.verticalCenter; checked: modelData.enabled; onToggled: function(on) { root.take(Door.call("SetEndpointEnabled", { install: modelData.install_id, enabled: on })) } }
-                Button { msg: "action-remove"; icon: "trash-2"; flat: true; small: true; onClicked: root.later("RemoveEndpoint", { install: modelData.install_id }, root.take) }
+    SettingGrid {
+        visible: root.installed.length > 0
+        Repeater {
+            model: root.installed
+            SettingFlip {
+                id: source
+                required property var modelData
+                readonly property bool newer: modelData.update !== null && modelData.update !== undefined
+                icon: "rss"
+                label: modelData.name
+                line: root.installedNote(modelData) || words.join([newer ? words.t("endpoint-repos-panel-update-to", { version: String(modelData.update) }) : "", modelData.host, modelData.kind, modelData.custom ? words.t("endpoint-repos-panel-added-by-you") : words.t("endpoint-repos-panel-version", { version: String(modelData.version) })])
+                checked: modelData.enabled
+                onToggled: function(on) { root.take(Door.call("SetEndpointEnabled", { install: modelData.install_id, enabled: on })) }
+                IconAct { visible: source.newer; icon: "arrow-up"; bare: false; primary: true; tip: words.t("endpoint-repos-panel-update-to", { version: String(source.modelData.update) }); onClicked: root.update(source.modelData) }
+                IconAct { visible: source.modelData.missing.length > 0 && !source.newer; icon: "pencil"; bare: false; primary: true; tip: words.t("endpoint-repos-panel-add-value"); onClicked: root.fill(source.modelData, false) }
+                IconAct { visible: source.modelData.auth.length > 0 && source.modelData.missing.length === 0 && !source.newer; icon: "pencil"; tip: words.t("endpoint-repos-panel-change", { fields: source.modelData.auth.map(function(a) { return a.label }).join(", ") }); onClicked: root.fill(source.modelData, true) }
+                IconAct { icon: "trash-2"; tip: words.t("action-remove"); onClicked: root.later("RemoveEndpoint", { install: source.modelData.install_id }, root.take) }
             }
         }
     }
-    // Offered, not installed.
-    Repeater {
-        model: root.offered
-        SettingRow {
-            required property var modelData
-            label: modelData.nsfw ? words.t("endpoint-repos-panel-adult-name", { name: modelData.name }) : modelData.name
-            line: root.hostLine(modelData)
-            status: modelData.auth.length > 0 ? words.t("endpoint-repos-panel-asks-for", { fields: modelData.auth.map(function(a) { return a.label }).join(", ") }) : ""
-            Button { msg: "endpoint-repos-panel-install"; icon: "download"; small: true; onClicked: root.install(modelData) }
+    // Offered, not installed: a click installs it.
+    SettingGrid {
+        visible: root.offered.length > 0
+        Repeater {
+            model: root.offered
+            SettingAct {
+                required property var modelData
+                icon: "plus"
+                live: !root.busy
+                label: modelData.nsfw ? words.t("endpoint-repos-panel-adult-name", { name: modelData.name }) : modelData.name
+                line: modelData.auth.length > 0 ? words.t("endpoint-repos-panel-asks-for", { fields: modelData.auth.map(function(a) { return a.label }).join(", ") }) : root.hostLine(modelData)
+                tip: words.t("endpoint-repos-panel-install")
+                onClicked: root.install(modelData)
+            }
         }
     }
 
+    component IconAct: Button {
+        id: iconAct
+        property string tip: ""
+        round: true
+        bare: true
+        accessibleName: tip
+        Tooltip { text: iconAct.tip }
+    }
     // By hand.
     SettingRow {
         label: words.t("endpoint-repos-panel-by-hand")
@@ -305,9 +334,5 @@ Panel {
         Label { visible: add.addedName !== ""; width: parent.width; text: words.t("onboarding-search-rss-added", { name: add.addedName }); font.pointSize: theme.typeSmall; color: theme.green; wrapMode: Text.WordWrap }
         Label { visible: add.fromHost && add.error !== ""; width: parent.width; text: add.error; font.pointSize: theme.typeSmall; color: theme.red; wrapMode: Text.WordWrap }
         Label { visible: !add.fromHost && add.error !== ""; width: theme.space(60); text: add.error; font.pointSize: theme.typeSmall; color: theme.red; wrapMode: Text.Wrap }
-    }
-    foot: Row {
-        spacing: theme.space(1.5)
-        Button { text: root.busy ? words.t("endpoint-repos-panel-refreshing") : words.t("endpoint-repos-panel-refresh"); icon: "refresh-cw"; flat: true; small: true; busy: root.busy; enabled: root.repos.length > 0 && !root.busy; onClicked: root.refresh() }
     }
 }
