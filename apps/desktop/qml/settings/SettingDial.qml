@@ -1,5 +1,6 @@
 // A slider as wide as the cell it stands in, with a notch at the value Anibeam ships with
-// (`home`). A drag that comes near the notch lands on it. The handle is drawn from `held`, the
+// (`home`). A drag that comes within a few pixels of the notch lands on it; the arrow keys step
+// through it like through any other value. The handle is drawn from `held`, the
 // owner's value, so it is where the value is and never where the pointer went past it.
 import QtQuick
 import QtQuick.Controls.Basic as QC
@@ -20,7 +21,12 @@ QC.Slider {
     padding: 0
     value: held
     Accessible.name: name
-    onMoved: picked(pressed && Math.abs(value - home) < (to - from) * 0.04 ? home : value)
+    // Qt's `pressed` is true for a held arrow key too, so the keys say when it is them
+    property bool keyed: false
+    Keys.onPressed: function(e) { keyed = true; e.accepted = false }
+    Keys.onReleased: function(e) { keyed = false; e.accepted = false }
+    onActiveFocusChanged: keyed = false
+    onMoved: picked(pressed && !keyed && Math.abs(value - home) / (to - from) * (width - thumb) < theme.space(1) ? home : value)
     HoverHandler { cursorShape: Qt.PointingHandCursor }
     readonly property real thumb: theme.space(4)
     background: Item {
