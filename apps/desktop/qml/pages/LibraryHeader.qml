@@ -41,7 +41,8 @@ Item {
     }
 
     width: parent ? parent.width : 0
-    height: (singleLine ? rowHeight : rowHeight + tabs.height + theme.space(3)) + theme.space(3)
+    // Large text in a compact density fills the row: a subtitle under the title makes it taller
+    height: (singleLine ? Math.max(rowHeight, under ? underLabel.y + underLabel.height : 0) : rowHeight + tabs.height + theme.space(3)) + theme.space(3)
 
     Item {
         id: topBand
@@ -93,6 +94,7 @@ Item {
         }
 
         Label {
+            id: underLabel
             objectName: root.under ? root.subtitleObjectName : ""
             visible: root.subtitle !== "" && root.under
             y: leftRow.y + leftRow.height - theme.space(1)
