@@ -426,7 +426,7 @@ SettingsTab {
         border.width: Math.max(1, u * 0.35)
         border.color: lit ? theme.accent : Qt.tint(theme.bg, Qt.alpha(theme.text, 0.34))
         Row { x: pane.u * 1.4; y: pane.u * 1.4; spacing: pane.u * 0.8; Repeater { model: 3; Rectangle { width: pane.u * 0.9; height: width; radius: width / 2; color: pane.border.color } } }
-        Icon { x: pane.lit ? (pane.width - width) / 2 : Math.min((pane.width - width) / 2, pane.u * 3.2); anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: pane.u; glyph: pane.glyph; size: pane.u * 4.6; color: pane.lit ? theme.accent : theme.textDim }
+        Icon { x: pane.lit ? (pane.width - width) / 2 : Math.min((pane.width - width) / 2, pane.u * 3.2); anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: pane.u; glyph: pane.glyph; size: pane.u * 4.6; color: pane.lit ? theme.accentInk : theme.textDim }
     }
     FolderDialog {
         id: saveFolderDialog

@@ -233,7 +233,7 @@ Item {
         posterHeight: root.posterHeight
         textColor: theme.text
         textDimColor: theme.textDim
-        accentColor: theme.accent
+        accentColor: theme.accentInk
         // Follow the local Tokens' cubeStates when shadowed (another mode than the app's)
         cubeStates: theme.mode !== Theme.resolvedMode ? theme.cubeStates : ({})
         metaOverride: root.metaOverride

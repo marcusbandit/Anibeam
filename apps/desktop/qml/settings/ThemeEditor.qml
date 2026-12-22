@@ -67,10 +67,13 @@ Sheet {
         drafts = ({ light: derived(Theme.light.bg, Theme.light.accent), dark: derived(Theme.dark.bg, Theme.dark.accent) })
         begin(freeName())
     }
-    // One of the person's own, with the other mode saved under the same name
+    // One of the person's own, with the other mode saved under the same name. Two files may
+    // share a name and a mode, so this one is always the one asked for.
     function edit(t) {
         var d = {}, s = {}, p = { light: {}, dark: {} }
-        Theme.themes.filter(function(o) { return o.slots && o.name === t.name }).forEach(function(o) {
+        var other = Theme.themes.find(function(o) { return o.slots && o.name === t.name && o.mode !== t.mode })
+        var files = other ? [t, other] : [t]
+        files.forEach(function(o) {
             d[o.mode] = JSON.parse(o.slots); s[o.mode] = o.stem
             var plain = derived(d[o.mode].base00, d[o.mode].base07)
             for (var k in plain) if (plain[k] !== d[o.mode][k]) p[o.mode][k] = d[o.mode][k]

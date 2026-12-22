@@ -247,7 +247,7 @@ SettingsTab {
                             anchors.fill: parent; anchors.leftMargin: theme.space(3); anchors.rightMargin: theme.space(3)
                             verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
                             text: face.plain ? words.t("settings-subtitles-font-default") : face.modelData
-                            color: face.modelData === pick.font ? theme.accent : theme.text
+                            color: face.modelData === pick.font ? theme.accentInk : theme.text
                             font.family: face.plain ? theme.fontFamily : face.modelData; font.pointSize: theme.typeNormal
                         }
                         PressArea { anchors.fill: parent; anchors.margins: 0; takesFocus: false; ring: false; Accessible.role: Accessible.MenuItem; Accessible.name: face.modelData; onEntered: list.currentIndex = face.index; onActivated: pop.take(face.index) }

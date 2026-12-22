@@ -26,7 +26,7 @@ fn split_value(v: &str) -> (&str, &str) {
 /// comments, the order and the keys that mean nothing here stay as their author wrote them.
 pub fn rewrite(text: &str, t: &Base16Theme) -> String {
     let mut out = String::new();
-    let (mut name, mut accent) = (false, false);
+    let (mut name, mut accent, mut variant) = (false, false, false);
     for line in text.lines() {
         let new = line.split_once(':').and_then(|(k, v)| {
             let (old, rest) = split_value(v);
@@ -38,6 +38,11 @@ pub fn rewrite(text: &str, t: &Base16Theme) -> String {
                 "accent" => {
                     accent = true;
                     (t.accent.clone(), old == t.accent)
+                }
+                "variant" => {
+                    variant = true;
+                    let mode = t.variant?.as_str();
+                    (mode.to_string(), old == mode)
                 }
                 k => {
                     let value = t.palette[slot_index(k)?].to_hex();
@@ -55,6 +60,9 @@ pub fn rewrite(text: &str, t: &Base16Theme) -> String {
     }
     if !accent && t.accent != "base0D" {
         out.push_str(&format!("accent: \"{}\"\n", t.accent));
+    }
+    if let Some(mode) = t.variant.filter(|_| !variant) {
+        out.push_str(&format!("variant: \"{}\"\n", mode.as_str()));
     }
     out
 }

@@ -450,7 +450,7 @@ Item {
                 SectionHead {
                     height: theme.textSpace(12)
                     text: section.modelData.title
-                    textColor: section.modelData.key === "airing" ? theme.accent : theme.text
+                    textColor: section.modelData.key === "airing" ? theme.accentInk : theme.text
                     count: section.modelData.rows.length
                     // Complete's sort, at the heading's right
                     action: Seg {

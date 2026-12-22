@@ -33,7 +33,7 @@ SettingsTab {
                             readonly property real pitch: (shown.height - shown.u * 3) / 3
                             x: shown.u * 3.5; y: shown.u * 1.5 + pitch * index
                             width: shown.width - x * 2; height: pitch
-                            Icon { anchors.verticalCenter: parent.verticalCenter; glyph: fact.modelData[0]; size: shown.u * 4; color: theme.accent }
+                            Icon { anchors.verticalCenter: parent.verticalCenter; glyph: fact.modelData[0]; size: shown.u * 4; color: theme.accentInk }
                             Text {
                                 x: shown.u * 6.5
                                 anchors.verticalCenter: parent.verticalCenter

@@ -268,7 +268,7 @@ Item {
         property bool on: false
         property bool checked: false
         // The current step and the done mark both take the accent
-        readonly property color accentColor: theme.accent
+        readonly property color accentColor: theme.accentInk
         property real box: theme.space(12)
         // 0 = step icon, 1 = checkmark; drives icon morph, tint, and background fade together
         property real morph: checked ? 1 : 0
@@ -1436,7 +1436,7 @@ Item {
                 spacing: theme.grout
                 readonly property bool isBusy: root.scanBusy
                 readonly property bool isEmptyDone: root.shelfCards.length === 0 && !isBusy
-                readonly property color stateTint: isEmptyDone ? theme.yellow : theme.accent
+                readonly property color stateTint: isEmptyDone ? theme.yellow : theme.accentInk
                 readonly property var sampleCards: {
                     var seen = ({}), out = []
                     for (var i = 0; i < root.shelfCards.length && out.length < 6; i++) {
@@ -2378,7 +2378,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     small: true; mono: false
                                     icon: person.modelData.ready ? "circle-check" : "loader-circle"
-                                    textColor: person.modelData.ready ? theme.accent : theme.textDim
+                                    textColor: person.modelData.ready ? theme.accentInk : theme.textDim
                                     msg: person.modelData.ready ? "room-panel-ready" : "room-panel-opening"
                                 }
                             }
@@ -2686,7 +2686,7 @@ Item {
                         property string titleText: ""
                         property string detailText: ""
                         property string pillText: ""
-                        readonly property color pillTint: warn ? theme.yellow : theme.accent
+                        readonly property color pillTint: warn ? theme.yellow : theme.accentInk
                         width: parent ? parent.width : 0
                         height: Math.max(theme.space(14), sWords.implicitHeight + theme.space(4))
                         Rectangle {

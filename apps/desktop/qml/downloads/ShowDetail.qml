@@ -104,8 +104,8 @@ Column {
     function entryState(e) {
         var t = root.torrentFor(e)
         if (t) {
-            if ((t.progress || 0) >= 1) return { word: words.t("show-detail-downloaded"), ink: theme.accent, torrent: t }
-            return { word: words.t("show-detail-downloading", { percent: Math.round((t.progress || 0) * 100) }), ink: theme.accent, torrent: t }
+            if ((t.progress || 0) >= 1) return { word: words.t("show-detail-downloaded"), ink: theme.accentInk, torrent: t }
+            return { word: words.t("show-detail-downloading", { percent: Math.round((t.progress || 0) * 100) }), ink: theme.accentInk, torrent: t }
         }
         if (!root.ruleView) return { word: "", ink: theme.textDim, torrent: null }
         if (root.matchingKeys[root.key(e.title)]) return { word: root.watching ? words.t("show-detail-taken-adding") : words.t("show-detail-taken"), ink: theme.green, torrent: null, taken: true }

@@ -577,7 +577,7 @@ Item {
             bottomPadding: theme.space(6)
             SectionHead {
                 text: words.t("airing-out-now")
-                textColor: theme.accent
+                textColor: theme.accentInk
                 fact: words.t("airing-out-last-day", { count: page.aired.length })
                 action: Button {
                     objectName: "airing-out-all"

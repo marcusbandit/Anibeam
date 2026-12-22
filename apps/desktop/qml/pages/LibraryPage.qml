@@ -667,7 +667,7 @@ Item {
                         visible: section.modelData.title !== ""
                         height: visible ? box.headingHeight : 0
                         text: page.sectionTitle(section.modelData.title)
-                        textColor: section.modelData.airing ? theme.accent : section.modelData.dropped ? theme.textDim : theme.text
+                        textColor: section.modelData.airing ? theme.accentInk : section.modelData.dropped ? theme.textDim : theme.text
                         count: page.sectionCount(section.modelData)
                         fact: page.sectionFact(section.modelData, page.facts[section.index] || "")
                         elideFact: true
