@@ -2788,10 +2788,8 @@ settings-accounts-local-lists-helper =
         [one] Eén serie heeft
        *[other] { $count } series hebben
     } alleen hier een status of score.
-settings-accounts-review-move = Bekijken en verhuizen
 settings-accounts-nothing-to-move = Niets meer te verhuizen
 settings-accounts-sync-now = Nu syncen
-settings-accounts-sync = Syncen
 settings-accounts-move-on-hold = Naar In de wacht
 settings-accounts-after-line = Dagen zonder een aflevering af te spelen
 settings-accounts-days-unit = dagen

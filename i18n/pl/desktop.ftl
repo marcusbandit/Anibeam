@@ -3122,10 +3122,8 @@ settings-accounts-local-lists-helper =
         [many] { $count } seriali ma
        *[other] { $count } seriali ma
     } status lub ocenę tylko tutaj.
-settings-accounts-review-move = Przejrzyj i przenieś
 settings-accounts-nothing-to-move = Nic do przeniesienia
 settings-accounts-sync-now = Synchronizuj teraz
-settings-accounts-sync = Synchronizuj
 settings-accounts-move-on-hold = Przenoś do Wstrzymanych
 settings-accounts-after-line = Dni bez odtworzenia odcinka
 settings-accounts-days-unit = dni

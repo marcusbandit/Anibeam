@@ -2789,10 +2789,8 @@ settings-accounts-local-lists-helper =
         [one] Eine Serie hat
        *[other] { $count } Serien haben
     } Status oder Wertung nur hier.
-settings-accounts-review-move = Prüfen und verschieben
 settings-accounts-nothing-to-move = Nichts mehr zu verschieben
 settings-accounts-sync-now = Jetzt syncen
-settings-accounts-sync = Sync
 settings-accounts-move-on-hold = Auf Pausiert setzen
 settings-accounts-after-line = Tage ohne gespielte Folge
 settings-accounts-days-unit = Tage

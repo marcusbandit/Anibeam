@@ -3078,10 +3078,8 @@ settings-accounts-local-lists-helper =
         [one] У { $count } сериала
        *[other] У { $count } сериалов
     } статус или оценка есть только здесь.
-settings-accounts-review-move = Проверить и перенести
 settings-accounts-nothing-to-move = Переносить больше нечего
 settings-accounts-sync-now = Синхронизировать сейчас
-settings-accounts-sync = Синхронизировать
 settings-accounts-move-on-hold = Переносить в «Отложено»
 settings-accounts-after-line = Дней без просмотра серий
 settings-accounts-days-unit = дн.

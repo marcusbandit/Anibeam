@@ -2793,10 +2793,8 @@ settings-accounts-local-lists-helper =
         [one] Une série a
        *[other] { $count } séries ont
     } un statut ou une note seulement ici.
-settings-accounts-review-move = Vérifier et transférer
 settings-accounts-nothing-to-move = Plus rien à transférer
 settings-accounts-sync-now = Synchroniser
-settings-accounts-sync = Synchro
 settings-accounts-move-on-hold = Passer en attente
 settings-accounts-after-line = Jours sans lire d'épisode
 settings-accounts-days-unit = jours

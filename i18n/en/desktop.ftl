@@ -3047,10 +3047,8 @@ settings-accounts-local-lists-helper =
         [one] One show has
        *[other] { $count } shows have
     } a status or a score only here.
-settings-accounts-review-move = Review and move
 settings-accounts-nothing-to-move = Nothing left to move
 settings-accounts-sync-now = Sync now
-settings-accounts-sync = Sync
 settings-accounts-move-on-hold = Move to On hold
 settings-accounts-after-line = Days without playing an episode
 settings-accounts-days-unit = days

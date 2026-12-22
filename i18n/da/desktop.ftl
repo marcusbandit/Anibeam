@@ -2789,10 +2789,8 @@ settings-accounts-local-lists-helper =
         [one] Én serie har
        *[other] { $count } serier har
     } en status eller karakter kun her.
-settings-accounts-review-move = Gennemse og flyt
 settings-accounts-nothing-to-move = Intet tilbage at flytte
 settings-accounts-sync-now = Synkroniser nu
-settings-accounts-sync = Synkroniser
 settings-accounts-move-on-hold = Flyt til På pause
 settings-accounts-after-line = Dage uden at afspille et afsnit
 settings-accounts-days-unit = dage
