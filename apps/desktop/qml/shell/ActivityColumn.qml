@@ -355,7 +355,8 @@ Item {
                 onClicked: {
                     if (!line.t.grouped) { root.control(line.t.hash, stopped ? "Start" : "Stop"); return }
                     var want = stopped ? "Start" : "Stop"
-                    root.controlAll(line.members.filter(function(m) { return line.broken || root.stopped(m) === stopped }).map(function(m) { return m.hash }), want)
+                    // A broken group starts what is broken or unfinished: one done and paused stays so
+                    root.controlAll(line.members.filter(function(m) { return line.broken ? root.isBroken(m) || (root.stopped(m) && (m.progress || 0) < 1) : root.stopped(m) === stopped }).map(function(m) { return m.hash }), want)
                 }
                 Tooltip { text: toggle.busy ? (line.waiting === "Stop" ? words.t("activity-column-stopping") : words.t("activity-column-starting")) : toggle.stopped ? words.t("activity-column-start-tip") : words.t("activity-column-stop-tip") }
             }

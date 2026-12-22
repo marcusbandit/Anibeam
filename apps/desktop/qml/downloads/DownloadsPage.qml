@@ -3032,18 +3032,24 @@ Item {
             visible: page.home
             width: parent.width
             height: visible ? theme.space(14) : 0
+            Seg { id: lensMeasure; visible: false; options: lensSeg.full }
             Seg {
                 id: lensSeg
                 objectName: "downloads-lens"
                 anchors.left: parent.left
                 anchors.bottom: parent.bottom
-                options: [
-                    { text: words.t("downloads-lens-gaps-count", { count: page.gapCards.length }) },
-                    { text: words.t("downloads-lens-airing-count", { count: page.airingCards.length }) },
+                readonly property var full: [
+                    { name: "gaps", text: words.t("downloads-lens-gaps-count", { count: page.gapCards.length }) }, // i18n: none
+                    { name: "airing", text: words.t("downloads-lens-airing-count", { count: page.airingCards.length }) }, // i18n: none
                     // The rail badge counts complete subscriptions; the dot, in the badge's accent, shows they live here
-                    { text: words.t("downloads-lens-following-count", { count: page.followed.length }), dot: page.completeRules.length ? theme.accent : "" },
-                    { text: words.t("downloads-lens-downloaded-count", { count: page.downloadedCount }) }
+                    { name: "following", text: words.t("downloads-lens-following-count", { count: page.followed.length }), dot: page.completeRules.length ? theme.accent : "" }, // i18n: none
+                    { name: "downloaded", text: words.t("downloads-lens-downloaded-count", { count: page.downloadedCount }) } // i18n: none
                 ]
+                // No room for the names and the grid switch beside them: only the lens up keeps its
+                // name, whatever lens that is, so moving between them never changes which it is
+                readonly property bool tight: lensMeasure.implicitWidth + theme.space(20.5) > parent.width
+                readonly property var glyphs: ["folder-search", "radio", "rss", "hard-drive"] // i18n: none
+                options: !tight ? full : full.map(function(o, i) { return i === lensSeg.index ? o : { name: o.name, icon: glyphs[i], tip: o.text, dot: o.dot || "" } })
                 index: ["gaps", "airing", "following", "downloaded"].indexOf(page.lens)
                 onPicked: function(i) { page.lens = ["gaps", "airing", "following", "downloaded"][i] }
             }
@@ -3055,8 +3061,8 @@ Item {
                 anchors.right: parent.right
                 anchors.verticalCenter: lensSeg.verticalCenter
                 small: true
-                options: parent.width < lensSeg.width + theme.space(56) ? [{ icon: "layout-grid", name: words.t("downloads-view-grid") }, { icon: "list", name: words.t("downloads-view-list") }]
-                    : [{ text: words.t("downloads-view-grid"), icon: "layout-grid" }, { text: words.t("downloads-view-list"), icon: "list" }]
+                options: parent.width < lensSeg.width + theme.space(40) ? [{ name: "grid", icon: "layout-grid", tip: words.t("downloads-view-grid") }, { name: "list", icon: "list", tip: words.t("downloads-view-list") }] // i18n: none
+                    : [{ name: "grid", icon: "layout-grid", text: words.t("downloads-view-grid") }, { name: "list", icon: "list", text: words.t("downloads-view-list") }] // i18n: none
                 index: (subs ? frame.downloadsSubView : frame.downloadsDlView) === "list" ? 1 : 0
                 onPicked: function(i) { var v = i === 1 ? "list" : "grid"; if (subs) frame.downloadsSubView = v; else frame.downloadsDlView = v }
             }
@@ -3296,13 +3302,13 @@ Item {
                 objectName: "downloads-usage"
                 visible: page.diskBytes > 0
                 width: parent.width
-                height: visible ? Math.max(usageBar.implicitHeight, deleteWatched.height) : 0
+                // The button goes under the bar once the legend has no room beside it
+                readonly property bool stacked: usageBar.legendWidth + deleteWatched.width + theme.space(6) > width
+                height: !visible ? 0 : stacked ? usageBar.implicitHeight + theme.space(3) + deleteWatched.height : Math.max(usageBar.implicitHeight, deleteWatched.height)
                 UsageBar {
                     id: usageBar
-                    anchors.left: parent.left
-                    anchors.right: deleteWatched.left
-                    anchors.rightMargin: theme.space(6)
-                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.stacked ? parent.width : deleteWatched.x - theme.space(6)
+                    y: parent.stacked ? 0 : (parent.height - height) / 2
                     parts: [
                         { label: words.t("downloads-usage-watched"), value: words.bytes(page.watchedBytes), amount: page.watchedBytes, color: theme.green },
                         { label: words.t("downloads-usage-not-watched"), value: words.bytes(page.diskBytes - page.watchedBytes), amount: page.diskBytes - page.watchedBytes, color: theme.accent }
@@ -3312,7 +3318,7 @@ Item {
                     id: deleteWatched
                     objectName: "downloads-delete-watched"
                     anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
+                    y: parent.stacked ? parent.height - height : (parent.height - height) / 2
                     text: frame.deleteWatchedToken >= 0 ? words.t("downloads-deleting") : page.watchedBytes > 0 ? words.t("downloads-delete-watched-frees", { size: words.bytes(page.watchedBytes) }) : words.t("downloads-delete-watched")
                     icon: "trash-2"
                     danger: page.watchedBytes > 0 || page.watched.finished.length > 0
