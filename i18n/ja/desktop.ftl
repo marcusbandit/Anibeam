@@ -1306,6 +1306,7 @@ downloads-files-it-downloaded = ダウンロードしたもの
 downloads-cancel-torrent-heading = このダウンロードをキャンセルしますか?
 downloads-cancel-many-heading = { $count }件のダウンロードをキャンセルしますか?
 downloads-cancel-many-base = この作品のダウンロードがすべて停止し、{ $client }から削除されます。
+downloads-cancel-many-finished = { $base }完了したもの({ $count }件)も{ $client }から削除されますが、ファイルは残ります。
 downloads-cancel-all = すべてキャンセル
 downloads-summary-connecting = 接続中。
 downloads-summary-client-on = { $client } { $version }に接続しています。

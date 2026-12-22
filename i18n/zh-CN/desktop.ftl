@@ -1258,6 +1258,7 @@ downloads-files-it-downloaded = 它下载的内容
 downloads-cancel-torrent-heading = 取消此下载？
 downloads-cancel-many-heading = 取消 { $count } 个下载？
 downloads-cancel-many-base = 这部番剧的所有下载都会停止，并从 { $client } 移除。
+downloads-cancel-many-finished = { $base } 已完成的（{ $count } 个）也会从 { $client } 移除，文件会保留。
 downloads-cancel-all = 全部取消
 downloads-summary-connecting = 正在连接。
 downloads-summary-client-on = { $client } { $version } 已连接。

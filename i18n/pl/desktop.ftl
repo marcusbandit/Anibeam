@@ -1918,6 +1918,7 @@ downloads-cancel-many-heading =
        *[other] Anulować { $count } pobrania?
     }
 downloads-cancel-many-base = Wszystkie pobrania tego serialu zostaną zatrzymane i usunięte z { $client }.
+downloads-cancel-many-finished = { $base } Ukończone ({ $count }) też zostaną usunięte z { $client }, a ich pliki zostają.
 downloads-cancel-all = Anuluj wszystkie
 downloads-summary-connecting = Łączenie.
 downloads-summary-client-on = { $client } { $version } jest połączony.

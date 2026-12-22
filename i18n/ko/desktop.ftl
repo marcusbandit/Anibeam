@@ -1500,6 +1500,7 @@ downloads-cancel-many-heading =
        *[other] 다운로드 { $count }개를 취소할까요?
     }
 downloads-cancel-many-base = 이 작품의 모든 다운로드가 멈추고 { $client }에서 제거돼요.
+downloads-cancel-many-finished = { $base } 완료된 항목({ $count }개)도 { $client }에서 제거되지만 파일은 남아요.
 downloads-cancel-all = 모두 취소
 downloads-summary-connecting = 연결 중.
 downloads-summary-client-on = { $client } { $version } 연결됨.

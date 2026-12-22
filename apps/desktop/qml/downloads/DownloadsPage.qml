@@ -1763,9 +1763,10 @@ Item {
         var whole = list.filter(function(t) { return (t.progress || 0) >= 1 })
         var part = list.filter(function(t) { return (t.progress || 0) < 1 })
         if (!part.length) { page.askRemoveFinished(anchor, list); return }
+        var base = words.t("downloads-cancel-many-base", { client: page.clientName })
         frame.askRemoval(anchor, {
             heading: words.t("downloads-cancel-many-heading", { count: part.length }),
-            base: words.t("downloads-cancel-many-base", { client: page.clientName }),
+            base: whole.length ? words.t("downloads-cancel-many-finished", { base: base, count: whole.length, client: page.clientName }) : base,
             rule: false, torrentCount: part.length, canFiles: true, filesOn: true,
             filesWhere: words.t("downloads-files-so-far-they"),
             confirmText: words.t("downloads-cancel-all"), keepText: words.t("downloads-keep-downloading")
@@ -1864,6 +1865,8 @@ Item {
             if (job !== page.aniJob) return
             page.aniHits = res || []
         }
+        // A core started anew knows nothing of a connect the old one had going
+        function onReadyChanged() { if (Door.ready && page.connecting) { page.reload(); page.connectEnded() } }
         function onDownloadsStatusChanged(status) {
             page.status = status
             page.checkJob = -1
@@ -2090,7 +2093,7 @@ Item {
             if (job === page.startJob) { page.startJob = -1; page.startName = ""; startSheet.busy = false }
             if (job === page.searchJob) { page.searchJob = -1; page.searching = false }
             else if (job === page.actionJob) page.acting = false
-            else if (job === page.connectJob) page.connecting = false
+            else if (job === page.connectJob) page.connectEnded()
         }
     }
     // The one poll in the app: the transfers, while this page is up; quick only while

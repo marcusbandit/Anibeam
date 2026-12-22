@@ -1668,6 +1668,7 @@ downloads-cancel-many-heading =
        *[other] Annuller { $count } downloads?
     }
 downloads-cancel-many-base = Alle downloads af denne serie stopper og fjernes fra { $client }.
+downloads-cancel-many-finished = { $base } De færdige ({ $count }) fjernes også fra { $client }, og deres filer bliver.
 downloads-cancel-all = Annuller dem alle
 downloads-summary-connecting = Forbinder.
 downloads-summary-client-on = { $client } { $version } er forbundet.

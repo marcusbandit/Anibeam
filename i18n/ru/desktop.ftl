@@ -1871,6 +1871,7 @@ downloads-cancel-many-heading =
        *[other] Отменить { $count } загрузки?
     }
 downloads-cancel-many-base = Все загрузки этого сериала остановятся и будут удалены из { $client }.
+downloads-cancel-many-finished = { $base } Завершённые ({ $count }) тоже будут удалены из { $client }, а их файлы останутся.
 downloads-cancel-all = Отменить все
 downloads-summary-connecting = Подключение.
 downloads-summary-client-on = { $client } { $version } подключён.
