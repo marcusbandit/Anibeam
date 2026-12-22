@@ -504,7 +504,6 @@ match-no-results = Geen titels gevonden op { $provider }.
 
 ## WatchingPage.qml
 
-watching-episode-code = Afl. { $number }
 watching-on-disk = Op schijf
 watching-on-anilist = Op AniList
 watching-not-in-library = Niet in de bibliotheek
@@ -512,11 +511,6 @@ watching-anilist-updated = AniList bijgewerkt { $when }
 watching-airing = Loopt
 watching-next-in = Volgende: { $title } over { $wait }
 watching-episodes-waiting = Afleveringen wachten
-watching-series-behind =
-    { $count ->
-        [one] { $count } serie achter
-       *[other] { $count } series achter
-    }
 watching-up-to-date = Bij
 watching-anilist-only = Alleen op AniList
 watching-summary-waiting =
@@ -2956,11 +2950,6 @@ feed-title = Feed
 feed-aired = { $episode } uitgezonden { $when }
 feed-downloaded = Bestand gedownload { $when }
 feed-section-this-week = Deze week
-feed-new-episodes =
-    { $count ->
-        [one] { $count } nieuwe aflevering
-       *[other] { $count } nieuwe afleveringen
-    }
 feed-section-earlier = Eerder
 feed-latest-out = Laatst uit { $when }
 feed-section-coming-soon = Binnenkort

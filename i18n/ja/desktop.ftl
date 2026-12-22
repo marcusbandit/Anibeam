@@ -429,7 +429,6 @@ match-no-results = { $provider }に該当する作品はありません。
 ## WatchingPage.qml
 
 # A card's progress code, the number padded to two digits: "Ep 03"
-watching-episode-code = 第{ $number }話
 watching-on-disk = ディスク上
 watching-on-anilist = AniList上
 watching-not-in-library = ライブラリにありません
@@ -439,7 +438,6 @@ watching-airing = 放送中
 # $wait is a short countdown such as "2d 4h"
 watching-next-in = 次: { $title }まであと{ $wait }
 watching-episodes-waiting = 未視聴のエピソード
-watching-series-behind = 遅れている作品{ $count }件
 watching-up-to-date = 最新
 watching-anilist-only = AniListのみ
 watching-summary-waiting = 未視聴のエピソードがある作品が{ $count }件あります。
@@ -2479,7 +2477,6 @@ feed-title = フィード
 feed-aired = { $episode }、{ $when }に放送
 feed-downloaded = { $when }にファイルをダウンロード
 feed-section-this-week = 今週
-feed-new-episodes = 新エピソード{ $count }話
 feed-section-earlier = それ以前
 feed-latest-out = 最新の公開 { $when }
 feed-section-coming-soon = 近日放送

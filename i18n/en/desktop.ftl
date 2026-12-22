@@ -600,7 +600,6 @@ match-no-results = No titles found on { $provider }.
 ## WatchingPage.qml
 
 # A card's progress code, the number padded to two digits: "Ep 03"
-watching-episode-code = Ep { $number }
 watching-on-disk = On disk
 watching-on-anilist = On AniList
 watching-not-in-library = Not in the library
@@ -610,11 +609,6 @@ watching-airing = Airing
 # $wait is a short countdown such as "2d 4h"
 watching-next-in = Next: { $title } in { $wait }
 watching-episodes-waiting = Episodes waiting
-watching-series-behind =
-    { $count ->
-        [one] { $count } series behind
-       *[other] { $count } series behind
-    }
 watching-up-to-date = Up to date
 watching-anilist-only = On AniList only
 watching-summary-waiting =
@@ -3396,11 +3390,6 @@ feed-title = Feed
 feed-aired = { $episode } aired { $when }
 feed-downloaded = File downloaded { $when }
 feed-section-this-week = This week
-feed-new-episodes =
-    { $count ->
-        [one] { $count } new episode
-       *[other] { $count } new episodes
-    }
 feed-section-earlier = Earlier
 feed-latest-out = Latest out { $when }
 feed-section-coming-soon = Coming soon

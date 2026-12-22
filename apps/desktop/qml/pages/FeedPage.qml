@@ -64,7 +64,7 @@ Item {
         if (sort === "Recent") {
             var fresh = tail.filter(function(e) { return e.at > 0 && now - e.at <= week })
             var earlier = tail.filter(function(e) { return !(e.at > 0 && now - e.at <= week) })
-            if (fresh.length) out.push({ name: "this-week", title: words.t("feed-section-this-week"), cards: fresh, accent: true, fact: words.t("feed-new-episodes", { count: fresh.length }) })
+            if (fresh.length) out.push({ name: "this-week", title: words.t("feed-section-this-week"), cards: fresh, accent: true, fact: "" })
             if (earlier.length) out.push({ name: "earlier", title: words.t("feed-section-earlier"), cards: earlier, accent: false,
                                            fact: earlier[0].at > 0 ? words.t("feed-latest-out", { when: words.relative(earlier[0].at, now) }) : "" })
             return out

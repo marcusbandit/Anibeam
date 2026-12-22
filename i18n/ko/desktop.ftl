@@ -453,7 +453,6 @@ match-no-results = { $provider }에서 찾은 제목이 없어요.
 
 ## WatchingPage.qml
 
-watching-episode-code = { $number }화
 watching-on-disk = 디스크에 있음
 watching-on-anilist = AniList에 있음
 watching-not-in-library = 라이브러리에 없음
@@ -461,10 +460,6 @@ watching-anilist-updated = AniList 업데이트: { $when }
 watching-airing = 방영 중
 watching-next-in = 다음: { $wait } 후 { $title }
 watching-episodes-waiting = 볼 에피소드 있음
-watching-series-behind =
-    { $count ->
-       *[other] 밀린 작품 { $count }개
-    }
 watching-up-to-date = 최신 상태
 watching-anilist-only = AniList에만 있음
 watching-summary-waiting =
@@ -2731,10 +2726,6 @@ feed-title = 피드
 feed-aired = { $episode } { $when } 방영
 feed-downloaded = { $when } 파일 다운로드
 feed-section-this-week = 이번 주
-feed-new-episodes =
-    { $count ->
-       *[other] 새 에피소드 { $count }개
-    }
 feed-section-earlier = 이전
 feed-latest-out = 최근 공개 { $when }
 feed-section-coming-soon = 공개 예정

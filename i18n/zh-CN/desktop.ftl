@@ -418,7 +418,6 @@ match-no-results = 在 { $provider } 上没有找到标题。
 
 ## WatchingPage.qml
 
-watching-episode-code = EP { $number }
 watching-on-disk = 磁盘上
 watching-on-anilist = AniList 上
 watching-not-in-library = 不在媒体库中
@@ -426,7 +425,6 @@ watching-anilist-updated = AniList 更新于{ $when }
 watching-airing = 播出中
 watching-next-in = 下一集：《{ $title }》，{ $wait }后
 watching-episodes-waiting = 有剧集待看
-watching-series-behind = { $count } 部番剧落后
 watching-up-to-date = 已追上
 watching-anilist-only = 仅在 AniList 上
 watching-summary-waiting = { $count } 部番剧有剧集待看。
@@ -2403,7 +2401,6 @@ feed-title = 动态
 feed-aired = { $episode }，{ $when }播出
 feed-downloaded = 文件下载于{ $when }
 feed-section-this-week = 本周
-feed-new-episodes = { $count } 集新剧集
 feed-section-earlier = 更早
 feed-latest-out = 最新一集{ $when }播出
 feed-section-coming-soon = 即将播出
