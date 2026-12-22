@@ -3,7 +3,7 @@
 // then Rolling downloads and finished shows. Edits sit in a draft until Save: the password
 // only crosses once, so a save is one deliberate act followed by a reconnect. While the draft differs, a bar floats at the
 // foot of the section with Discard and Save, so the way to keep a change is never a scroll away from it.
-// The password row says under it whether one is saved; no row explains itself further.
+// The empty password field says whether one is saved, its name's tip where; no row explains itself further.
 import QtQuick
 import QtQuick.Dialogs
 import com.marcusrosado.Anibeam
@@ -160,10 +160,12 @@ SettingsTab {
         return torrent.message ? words.t("settings-downloads-torrent-failed", { client: clientName }) : words.t("settings-downloads-torrent-untried")
     }
     readonly property bool managed: !!draft && draft.torrent_mode === "Managed"
+    // One the search helper saved logs in as well as one saved here
+    readonly property bool helperPassword: !tab.hasPassword && !!torrent && torrent.password_source === "anirss"
     readonly property string passwordLine: {
         if (!settings) return ""
         if (tab.hasPassword) return words.t("settings-downloads-password-saved")
-        if (torrent && torrent.password_source === "anirss") return words.t("settings-downloads-password-anirss")
+        if (tab.helperPassword) return words.t("settings-downloads-password-anirss")
         return words.t("settings-downloads-password-none")
     }
 
@@ -296,7 +298,7 @@ SettingsTab {
                             inset: login.reach
                             icon: "lock"; label: words.t("settings-downloads-password")
                             tip: tab.passwordLine
-                            Field { objectName: "downloads-client-password"; width: parent.width; accessibleName: words.t("settings-downloads-password"); text: tab.passwordText; secret: true; mono: true; placeholder: tab.hasPassword ? words.t("settings-downloads-secret-saved") : words.t("settings-downloads-secret-unset")
+                            Field { objectName: "downloads-client-password"; width: parent.width; accessibleName: words.t("settings-downloads-password"); text: tab.passwordText; secret: true; mono: true; placeholder: tab.hasPassword || tab.helperPassword ? words.t("settings-downloads-secret-saved") : words.t("settings-downloads-secret-unset")
                                     onEdited: function(t) { tab.passwordText = t; tab.passwordTouched = true; tab.dirty = true } }
                         }
                     }
