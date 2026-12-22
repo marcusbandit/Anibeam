@@ -54,6 +54,8 @@ Item {
     // The text field in here that has the keyboard. While there is one the pointer may leave:
     // what it holds stays shown until the keyboard goes elsewhere.
     property Item field: null
+    // The window can lose the keyboard while the pointer stays: then the pointer decides again
+    readonly property bool editing: field !== null && field.activeFocus
     readonly property Item focusItem: revealed ? root.Window.activeFocusItem : null
     onFocusItemChanged: Qt.callLater(followFocus)
     function followFocus() {
@@ -127,14 +129,14 @@ Item {
         enabled: root.privacyOn && root.revealed
         onHoveredChanged: {
             if (hovered) leaveCheck.stop()
-            else if (!leaveCheck.running && !root.field) root.rehide()
+            else if (!leaveCheck.running && !root.editing) root.rehide()
         }
     }
     Timer {
         id: leaveCheck
         interval: 900
         onTriggered: {
-            if (root.revealed && !revealHover.hovered && !root.field) root.rehide()
+            if (root.revealed && !revealHover.hovered && !root.editing) root.rehide()
         }
     }
 }
