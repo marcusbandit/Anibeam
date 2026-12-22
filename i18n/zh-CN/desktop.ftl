@@ -2374,6 +2374,7 @@ settings-subtitles-shadow-invalid = 0 或更大的数字。0 表示无阴影。
 settings-subtitles-box = 背景框
 settings-subtitles-start-over = 重置字幕样式
 settings-subtitles-reset = 重置
+privacy-hidden-name = 已隐藏
 
 ## SettingsAboutTab: storage and backup
 
