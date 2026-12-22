@@ -2591,6 +2591,7 @@ key-help-key-alt-right = Alt+Rechts
 key-help-key-shift-f10 = Umschalt+F10
 key-help-key-ctrl-k = Strg+K
 key-help-key-search = / oder Strg+F
+key-help-key-ctrl-f = Strg+F
 key-help-key-ctrl-space = Strg+Leertaste
 key-help-key-shift-space = Umschalt+Leertaste
 key-help-key-ctrl-a = Strg+A

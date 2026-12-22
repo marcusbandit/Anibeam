@@ -2591,6 +2591,7 @@ key-help-key-alt-right = Alt+Derecha
 key-help-key-shift-f10 = Mayús+F10
 key-help-key-ctrl-k = Ctrl+K
 key-help-key-search = / o Ctrl+F
+key-help-key-ctrl-f = Ctrl+F
 key-help-key-ctrl-space = Ctrl+Espacio
 key-help-key-shift-space = Mayús+Espacio
 key-help-key-ctrl-a = Ctrl+A

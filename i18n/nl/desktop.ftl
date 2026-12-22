@@ -2590,6 +2590,7 @@ key-help-key-alt-right = Alt+Rechts
 key-help-key-shift-f10 = Shift+F10
 key-help-key-ctrl-k = Ctrl+K
 key-help-key-search = / of Ctrl+F
+key-help-key-ctrl-f = Ctrl+F
 key-help-key-ctrl-space = Ctrl+Spatie
 key-help-key-shift-space = Shift+Spatie
 key-help-key-ctrl-a = Ctrl+A

@@ -2912,6 +2912,7 @@ key-help-key-alt-right = Alt+Prawo
 key-help-key-shift-f10 = Shift+F10
 key-help-key-ctrl-k = Ctrl+K
 key-help-key-search = / lub Ctrl+F
+key-help-key-ctrl-f = Ctrl+F
 key-help-key-ctrl-space = Ctrl+Spacja
 key-help-key-shift-space = Shift+Spacja
 key-help-key-ctrl-a = Ctrl+A

@@ -2870,6 +2870,7 @@ key-help-key-alt-right = Alt+→
 key-help-key-shift-f10 = Shift+F10
 key-help-key-ctrl-k = Ctrl+K
 key-help-key-search = / или Ctrl+F
+key-help-key-ctrl-f = Ctrl+F
 key-help-key-ctrl-space = Ctrl+Пробел
 key-help-key-shift-space = Shift+Пробел
 key-help-key-ctrl-a = Ctrl+A

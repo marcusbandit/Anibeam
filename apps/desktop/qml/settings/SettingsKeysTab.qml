@@ -28,7 +28,9 @@ SettingsTab {
             Grid {
                 id: map
                 readonly property real gap: theme.space(8)
-                readonly property real keysWidth: Math.min(cellWidth * 0.5, tab.widest)
+                // Where the widest press leaves the names less than half, they go under the keys
+                readonly property bool under: tab.widest > cellWidth / 2
+                readonly property real keysWidth: under ? cellWidth : tab.widest
                 readonly property real cellWidth: (width - gap * (columns - 1)) / columns
                 width: parent.width
                 // One column where the widest press would take half of two
@@ -41,24 +43,37 @@ SettingsTab {
                         id: press
                         required property var modelData
                         width: map.cellWidth
-                        height: Math.max(theme.textSpace(11), what.implicitHeight + theme.space(2) * 2)
+                        // None for a press that is no key, such as holding the video
+                        readonly property var caps: modelData[2] || String(modelData[0]).split(" / ")
+                        readonly property Item drawn: caps.length ? keys : gesture
+                        readonly property real band: Math.max(theme.textSpace(11), Math.max(what.implicitHeight, drawn.height) + theme.space(2) * 2)
+                        height: map.under ? what.y + what.height + theme.space(2) : band
                         Row {
-                            id: caps
-                            anchors.verticalCenter: parent.verticalCenter
+                            id: keys
+                            y: map.under ? theme.space(2) : (press.band - height) / 2
                             spacing: theme.space(1.5)
                             Component.onCompleted: tab.widest = Math.max(tab.widest, implicitWidth)
                             onImplicitWidthChanged: tab.widest = Math.max(tab.widest, implicitWidth)
                             Repeater {
                                 // "Left / Right" is two keys, so two caps
-                                model: String(press.modelData[0]).split(" / ")
+                                model: press.caps
                                 KeyCap { required property var modelData; text: modelData }
                             }
                         }
                         Label {
+                            id: gesture
+                            visible: press.caps.length === 0
+                            y: map.under ? theme.space(2) : (press.band - height) / 2
+                            width: map.keysWidth
+                            text: press.modelData[0]
+                            role: "ui"
+                            wrapMode: Text.Wrap
+                        }
+                        Label {
                             id: what
-                            x: map.keysWidth + theme.space(4)
+                            x: map.under ? 0 : map.keysWidth + theme.space(4)
+                            y: map.under ? press.drawn.y + press.drawn.height + theme.space(1.5) : (press.band - height) / 2
                             width: parent.width - x
-                            anchors.verticalCenter: parent.verticalCenter
                             text: press.modelData[1]
                             role: "ui"
                             wrapMode: Text.Wrap
