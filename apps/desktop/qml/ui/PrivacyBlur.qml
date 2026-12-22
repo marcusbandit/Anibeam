@@ -48,7 +48,15 @@ Item {
 
     function rehide() {
         leaveCheck.stop()
-        if (revealed) revealed = false
+        if (revealed) {
+            // A field being edited in here saves itself while it still holds the real text: once
+            // hidden it holds the decoy, and would save that
+            var held = false
+            for (var i = root.Window.activeFocusItem; i; i = i.parent) if (i === root) { held = true; break }
+            if (held) root.forceActiveFocus()
+            revealed = false
+            if (held && clickGate.visible) clickGate.forceActiveFocus()
+        }
         if (typeof frame !== "undefined" && frame && frame.closePrivacyReveal) frame.closePrivacyReveal(root)
     }
 
