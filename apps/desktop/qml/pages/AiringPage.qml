@@ -734,7 +734,7 @@ Item {
                                     Row {
                                         spacing: theme.space(2)
                                         Label { text: words.episodeName("", pill.modelData.episode); role: "ledger"; color: theme.textDim }
-                                        Label { text: page.ago(pill.modelData.at); role: "ledger"; color: pill.today ? theme.accent : theme.textDim }
+                                        Label { text: page.ago(pill.modelData.at); role: "ledger"; color: pill.today ? theme.accentInk : theme.textDim }
                                     }
                                 }
                             }

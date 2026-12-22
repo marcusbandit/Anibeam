@@ -192,7 +192,7 @@ Sheet {
                 id: heading
                 width: parent.width - closeBtn.width - rescanBtn.width - theme.space(5)
                 spacing: theme.space(3)
-                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "wrench"; size: theme.space(5); color: theme.accent }
+                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "wrench"; size: theme.space(5); color: theme.accentInk }
                 Column {
                     width: parent.width - theme.space(8)
                     Label { msg: "fix-title"; role: "title" }
@@ -230,7 +230,7 @@ Sheet {
                 width: parent.width - theme.space(8)
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: theme.space(3)
-                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "sparkles"; size: theme.space(4.5); color: theme.accent }
+                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "sparkles"; size: theme.space(4.5); color: theme.accentInk }
                 Label {
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - theme.space(7.5) - useBtn.width - parent.spacing * 2
@@ -310,7 +310,7 @@ Sheet {
                     width: root.readWidth
                     spacing: theme.space(2)
                     Label { anchors.verticalCenter: parent.verticalCenter; text: root.describe(line.modelData.reading); role: "ui"; color: theme.textDim; elide: Text.ElideRight }
-                    Label { visible: line.modelData.fixed; anchors.verticalCenter: parent.verticalCenter; msg: "fix-fixed"; role: "ledger"; color: theme.accent }
+                    Label { visible: line.modelData.fixed; anchors.verticalCenter: parent.verticalCenter; msg: "fix-fixed"; role: "ledger"; color: theme.accentInk }
                 }
                 Dropdown {
                     objectName: "fix-kind-" + line.index

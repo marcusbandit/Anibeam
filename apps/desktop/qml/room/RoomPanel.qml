@@ -287,7 +287,7 @@ Sheet {
             Row {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: theme.space(2.5)
-                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "users"; size: theme.space(5); color: theme.accent }
+                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "users"; size: theme.space(5); color: theme.accentInk }
                 Label { anchors.verticalCenter: parent.verticalCenter; msg: "room-panel-title"; role: "title" }
             }
             Row {
@@ -779,7 +779,7 @@ Sheet {
                                     anchors.verticalCenter: parent.verticalCenter
                                     visible: member.m.host
                                     opacity: member.late
-                                    glyph: "crown"; size: theme.space(3.5); color: theme.accent
+                                    glyph: "crown"; size: theme.space(3.5); color: theme.accentInk
                                 }
                                 Label {
                                     id: youText

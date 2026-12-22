@@ -33,7 +33,7 @@ Column {
         role: "title"
         font.pointSize: theme.typeNormal
         text: choice.label
-        color: Qt.tint(theme.text, Qt.alpha(theme.accent, choice.flash))
+        color: Qt.tint(theme.text, Qt.alpha(theme.accentInk, choice.flash))
         elide: Text.ElideRight
     }
     Row {

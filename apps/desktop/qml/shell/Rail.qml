@@ -150,7 +150,7 @@ Item {
                     filledGlyph: entry.modelData.activeIcon
                     size: theme.space(6)
                     lit: entry.on
-                    color: entry.on ? theme.accent : (m.containsMouse ? theme.text : theme.textDim)
+                    color: entry.on ? theme.accentInk : (m.containsMouse ? theme.text : theme.textDim)
                 }
                 FocusRing {}
                 // Grown into the rail's gaps, half a gap up and down and the side gap across,
@@ -223,7 +223,7 @@ Item {
                 filledGlyph: "users-filled"
                 size: theme.space(5)
                 lit: roomEntry.on
-                color: roomEntry.on ? theme.accent : (rm.containsMouse ? theme.text : theme.textDim)
+                color: roomEntry.on ? theme.accentInk : (rm.containsMouse ? theme.text : theme.textDim)
             }
             FocusRing {}
             // Grown into the gaps around it like the place tiles
@@ -303,7 +303,7 @@ Item {
                 filledGlyph: "settings-filled"
                 size: theme.space(5)
                 lit: settingsEntry.on
-                color: settingsEntry.on ? theme.accent : (sm.containsMouse ? theme.text : theme.textDim)
+                color: settingsEntry.on ? theme.accentInk : (sm.containsMouse ? theme.text : theme.textDim)
             }
             FocusRing {}
             // Grown into the gaps around it like the place tiles

@@ -307,7 +307,7 @@ FocusScope {
                             anchors.verticalCenter: parent.verticalCenter
                             glyph: entry.modelData.icon
                             size: theme.space(5)
-                            color: entry.active ? theme.accent : theme.text
+                            color: entry.active ? theme.accentInk : theme.text
                         }
                         Label {
                             id: entryName
@@ -320,7 +320,7 @@ FocusScope {
                             text: entry.modelData.name
                             role: "title"
                             font.pointSize: theme.typeNormal
-                            color: entry.active ? theme.accent : theme.text
+                            color: entry.active ? theme.accentInk : theme.text
                             elide: Text.ElideRight
                         }
                         // The section wants attention

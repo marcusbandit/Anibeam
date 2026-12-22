@@ -509,7 +509,7 @@ Item {
                                 text: sideWide.doneCount + "/" + sideWide.setupCount // i18n: none
                                 role: "figure"
                                 font.pointSize: theme.typeSmall
-                                color: sideWide.doneCount === sideWide.setupCount ? theme.accent : theme.textDim
+                                color: sideWide.doneCount === sideWide.setupCount ? theme.accentInk : theme.textDim
                                 Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
                             }
                         }
@@ -1066,7 +1066,7 @@ Item {
                                                 anchors.left: parent.left; anchors.right: syncBadge.left; anchors.rightMargin: theme.space(3)
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 spacing: theme.space(3)
-                                                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "circle-check"; size: theme.space(6); color: theme.accent }
+                                                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "circle-check"; size: theme.space(6); color: theme.accentInk }
                                                 Label { anchors.verticalCenter: parent.verticalCenter; width: Math.max(0, parent.width - theme.space(9)); msg: "onboarding-preview-on-list"; role: "title"; font.pointSize: theme.typeNormal; wrapMode: Text.WordWrap }
                                             }
                                             Rectangle {
@@ -1074,7 +1074,7 @@ Item {
                                                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                                 height: theme.space(7.5); width: syncFig.implicitWidth + theme.space(4); radius: height / 2
                                                 color: theme.accentSoft
-                                                Label { id: syncFig; anchors.centerIn: parent; text: "02 → 03"; role: "figure"; color: theme.accent } // i18n: none
+                                                Label { id: syncFig; anchors.centerIn: parent; text: "02 → 03"; role: "figure"; color: theme.accentInk } // i18n: none
                                             }
                                         }
                                         EpisodeCubes {
@@ -1128,7 +1128,7 @@ Item {
                                                     }
                                                 }
                                                 Label { anchors.verticalCenter: parent.verticalCenter; text: modelData.name; role: "ui"; font.pointSize: theme.typeSmall; font.weight: theme.roleWeight("title"); color: theme.text } // i18n: none
-                                                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "check"; size: theme.space(3.5); color: theme.accent }
+                                                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "check"; size: theme.space(3.5); color: theme.accentInk }
                                             }
                                         }
                                     }
@@ -1159,10 +1159,10 @@ Item {
                                                 id: dlHead
                                                 anchors.left: parent.left; anchors.right: dlPct.left; anchors.rightMargin: theme.space(2)
                                                 spacing: theme.space(2.5)
-                                                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "download"; size: theme.space(5); color: theme.accent }
+                                                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "download"; size: theme.space(5); color: theme.accentInk }
                                                 Label { anchors.verticalCenter: parent.verticalCenter; width: Math.max(0, parent.width - theme.space(7.5)); msg: "onboarding-preview-show"; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight }
                                             }
-                                            Label { id: dlPct; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "68%"; role: "figure"; color: theme.accent } // i18n: none
+                                            Label { id: dlPct; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "68%"; role: "figure"; color: theme.accentInk } // i18n: none
                                         }
                                         Rectangle {
                                             width: parent.width; height: theme.space(1.25); radius: height / 2
@@ -1191,7 +1191,7 @@ Item {
                                         Row {
                                             anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                                             spacing: theme.space(2.5)
-                                            Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "circle-check"; size: theme.space(4.5); color: theme.accent }
+                                            Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "circle-check"; size: theme.space(4.5); color: theme.accentInk }
                                             EpisodeCubes { anchors.verticalCenter: parent.verticalCenter; width: theme.space(38); height: theme.space(3.5); codes: "wwwwwwwwwwww"; cubeSize: theme.space(2.5); maxRows: 1 }
                                         }
                                         Label { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "12 / 12"; role: "figure"; color: theme.textDim } // i18n: none
@@ -1237,7 +1237,7 @@ Item {
                                     Row {
                                         anchors.centerIn: parent
                                         spacing: theme.space(1.5)
-                                        Icon { anchors.verticalCenter: parent.verticalCenter; glyph: seg.modelData.icon; size: theme.space(3.5); color: seg.on ? theme.accent : theme.textDim }
+                                        Icon { anchors.verticalCenter: parent.verticalCenter; glyph: seg.modelData.icon; size: theme.space(3.5); color: seg.on ? theme.accentInk : theme.textDim }
                                         Label {
                                             anchors.verticalCenter: parent.verticalCenter
                                             width: Math.min(implicitWidth, Math.max(0, seg.width - theme.space(7.5)))
@@ -1733,7 +1733,7 @@ Item {
                                 anchors.left: parent.left; anchors.right: listPreview.stackPreview ? parent.right : listFigPill.left; anchors.rightMargin: listPreview.stackPreview ? 0 : theme.space(2)
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: theme.space(2)
-                                Icon { id: listCheck; glyph: "circle-check"; color: theme.accent; anchors.verticalCenter: parent.verticalCenter }
+                                Icon { id: listCheck; glyph: "circle-check"; color: theme.accentInk; anchors.verticalCenter: parent.verticalCenter }
                                 Label { width: Math.max(0, parent.width - listCheck.width - parent.spacing); msg: "onboarding-preview-on-list"; role: "title"; font.pointSize: theme.typeLarge; elide: listPreview.cut; wrapMode: listPreview.fit; anchors.verticalCenter: parent.verticalCenter }
                             }
                             Rectangle {
@@ -1742,7 +1742,7 @@ Item {
                                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                 height: theme.space(6.5); width: listFigLbl.implicitWidth + theme.space(3.5); radius: height / 2
                                 color: theme.accentSoft
-                                Label { id: listFigLbl; anchors.centerIn: parent; text: "02 → 03"; role: "figure"; font.pointSize: theme.typeSmall; color: theme.accent } // i18n: none
+                                Label { id: listFigLbl; anchors.centerIn: parent; text: "02 → 03"; role: "figure"; font.pointSize: theme.typeSmall; color: theme.accentInk } // i18n: none
                             }
                         }
                         EpisodeCubes { width: parent.width; height: theme.space(4); codes: "wwwdddddgggg"; cubeSize: listPreview.stackPreview ? theme.space(2.5) : theme.space(2.6); maxRows: 1 }
@@ -1836,7 +1836,7 @@ Item {
                                 Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
                                 border.width: 1; border.color: choice.on ? theme.accentEdge : theme.line
                                 Behavior on border.color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
-                                Label { id: tagLbl; anchors.centerIn: parent; text: modelData.tag; font.pointSize: theme.typeSmall; color: choice.on ? theme.accent : theme.textDim }
+                                Label { id: tagLbl; anchors.centerIn: parent; text: modelData.tag; font.pointSize: theme.typeSmall; color: choice.on ? theme.accentInk : theme.textDim }
                             }
                             Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1846,7 +1846,7 @@ Item {
                                 border.width: 1; border.color: choice.on ? theme.accent : theme.lineStrong
                                 Behavior on border.color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
                                 Icon {
-                                    anchors.centerIn: parent; glyph: "check"; size: theme.space(3.2); color: theme.accent
+                                    anchors.centerIn: parent; glyph: "check"; size: theme.space(3.2); color: theme.accentInk
                                     opacity: choice.on ? 1 : 0
                                     scale: choice.on ? 1 : 0.6
                                     Behavior on opacity { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
@@ -1904,7 +1904,7 @@ Item {
                                 width: whereHead.stackHead ? whereHead.width : Math.max(0, whereHead.width - srcTabs.width - theme.space(3))
                                 spacing: theme.space(0.5)
                                 Label { width: parent.width; msg: "onboarding-search-title"; role: "title"; font.pointSize: theme.typeLarge; elide: Text.ElideRight }
-                                Label { visible: root.endpointCount > 0; width: parent.width; text: words.t("onboarding-search-ready", { count: root.endpointCount }); font.pointSize: theme.typeSmall; color: theme.accent; wrapMode: Text.WordWrap }
+                                Label { visible: root.endpointCount > 0; width: parent.width; text: words.t("onboarding-search-ready", { count: root.endpointCount }); font.pointSize: theme.typeSmall; color: theme.accentInk; wrapMode: Text.WordWrap }
                             }
                             // RSS or a source list: the one segmented switch, arrow keys and all
                             Seg {
@@ -1972,7 +1972,7 @@ Item {
                         Label { visible: root.endpointCount > 0; width: parent.width; text: words.t("onboarding-search-ready", { count: root.endpointCount }); font.pointSize: theme.typeSmall; color: theme.textDim; elide: Text.ElideRight }
                     }
 
-                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "arrow-right"; size: theme.space(4); color: dlCol.wantsDownloads ? theme.accent : theme.textFaint; opacity: dlCol.wantsDownloads ? 1 : 0.4; Behavior on opacity { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } } }
+                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "arrow-right"; size: theme.space(4); color: dlCol.wantsDownloads ? theme.accentInk : theme.textFaint; opacity: dlCol.wantsDownloads ? 1 : 0.4; Behavior on opacity { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } } }
 
                     // Node 2: Torrent client (live mode + animated cubes)
                     PipeNode {
@@ -1996,7 +1996,7 @@ Item {
                         }
                     }
 
-                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "arrow-right"; size: theme.space(4); color: theme.accent }
+                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "arrow-right"; size: theme.space(4); color: theme.accentInk }
 
                     // Node 3: Your library
                     PipeNode {
@@ -2080,7 +2080,7 @@ Item {
                             color: hosting.on ? theme.accentSoft : theme.tileSunken
                             border.width: 1; border.color: hosting.on ? theme.accentEdge : theme.line
                             Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
-                            Icon { anchors.centerIn: parent; glyph: "house"; size: theme.space(5); color: hosting.on ? theme.accent : theme.textDim }
+                            Icon { anchors.centerIn: parent; glyph: "house"; size: theme.space(5); color: hosting.on ? theme.accentInk : theme.textDim }
                         }
                         Column {
                             anchors.verticalCenter: parent.verticalCenter
@@ -2117,7 +2117,7 @@ Item {
                                     id: devRow
                                     anchors.centerIn: parent
                                     spacing: theme.space(2)
-                                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: hosting.deviceIcon(dev.modelData); size: theme.space(4); color: dev.lit ? theme.accent : theme.textDim }
+                                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: hosting.deviceIcon(dev.modelData); size: theme.space(4); color: dev.lit ? theme.accentInk : theme.textDim }
                                     PrivacyBlur {
                                         id: devBlur
                                         anchors.verticalCenter: parent.verticalCenter
@@ -2305,7 +2305,7 @@ Item {
                                         NumberAnimation { from: 0.35; to: 1.0; duration: theme.pulsePeriod / 2; easing.type: theme.easeInOut }
                                     }
                                 }
-                                Label { anchors.verticalCenter: parent.verticalCenter; msg: "onboarding-together-in-sync"; font.pointSize: theme.typeSmall; color: theme.accent }
+                                Label { anchors.verticalCenter: parent.verticalCenter; msg: "onboarding-together-in-sync"; font.pointSize: theme.typeSmall; color: theme.accentInk }
                             }
                         }
                     }
@@ -2313,7 +2313,7 @@ Item {
                     Row {
                         width: parent.width
                         spacing: theme.space(2.5)
-                        Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "play"; size: theme.space(3.2); color: theme.accent }
+                        Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "play"; size: theme.space(3.2); color: theme.accentInk }
                         Item {
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.max(0, parent.width - theme.space(22))
@@ -2358,7 +2358,7 @@ Item {
                                             text: person.modelData.name.slice(0, 1).toUpperCase()
                                             font.pointSize: theme.typeSmall
                                             font.weight: theme.roleWeight("title")
-                                            color: person.modelData.me ? theme.accent : theme.textDim
+                                            color: person.modelData.me ? theme.accentInk : theme.textDim
                                         }
                                     }
                                     Label {
@@ -2485,7 +2485,7 @@ Item {
                                 width: theme.space(7); height: width; radius: width / 2
                                 color: theme.accentSoft
                                 border.width: 1; border.color: theme.accentEdge
-                                Label { anchors.centerIn: parent; text: String(index + 1); role: "figure"; color: theme.accent } // i18n: none
+                                Label { anchors.centerIn: parent; text: String(index + 1); role: "figure"; color: theme.accentInk } // i18n: none
                             }
                             Column {
                                 anchors.verticalCenter: parent.verticalCenter
@@ -2504,7 +2504,7 @@ Item {
                                         objectName: "onboarding-devices-address"
                                         text: addressBlur.blurred ? addressBlur.mask(hosting.typedAddress) : hosting.typedAddress
                                         role: "figure"
-                                        color: theme.accent
+                                        color: theme.accentInk
                                     }
                                 }
                             }

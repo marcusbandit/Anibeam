@@ -256,7 +256,7 @@ Item {
                     width: theme.space(9); height: width; radius: width / 2
                     color: theme.accentSoft
                     border.width: 1; border.color: theme.accentEdge
-                    Icon { anchors.centerIn: parent; glyph: root.currentStop ? root.currentStop.icon : "sparkles"; size: theme.space(4.5); color: theme.accent }
+                    Icon { anchors.centerIn: parent; glyph: root.currentStop ? root.currentStop.icon : "sparkles"; size: theme.space(4.5); color: theme.accentInk }
                 }
                 Column {
                     width: Math.max(0, parent.width - theme.space(12))
