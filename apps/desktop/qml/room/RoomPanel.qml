@@ -336,28 +336,32 @@ Sheet {
             spacing: theme.space(4)
 
             // How to come in: hidden until the person shows it, each time the panel opens, so a
-            // shared screen or a glance gives nothing away. `reveal` alone moves everything between
-            // the two states: the tile opens downwards over the QR code, which stands still, and
-            // the Show button, held at the top right, draws in to the eye that hides it again.
+            // shared screen or a glance gives nothing away. `reveal` moves the tile between the
+            // two states: it opens downwards over the QR code, which stands still, and the Show
+            // button, held at the top right, draws in to the eye that hides it again. The six
+            // dots leave straight up while the six letters come in where they stand (RoomCode.qml).
             Rectangle {
                 id: invite
                 objectName: "room-panel-invite"
                 readonly property real inset: theme.space(3)
                 readonly property real gap: theme.space(5)
                 // The width the code and Copy need beside the QR code, in any language
-                readonly property real needed: inset * 2 + qr.width + gap + Math.max(roomCodeText.implicitWidth, copyButton.implicitWidth) + theme.space(2)
+                readonly property real needed: inset * 2 + qr.width + gap + Math.max(codeLetters.implicitWidth, copyButton.implicitWidth) + theme.space(2)
                 readonly property real low: codeToggle.height + inset * 2
                 readonly property real high: qr.height + inset * 2
+                // Where the code and Copy stand, the two centred together beside the QR code
+                readonly property real side: inset + qr.width + gap
+                readonly property real codeY: Math.round((high - codeLetters.height - theme.space(4) - copyButton.height) / 2)
+                readonly property bool moves: root.open && root.codeMoves && !theme.reducedMotion
                 property real reveal: root.codeShown ? 1 : 0
                 Behavior on reveal {
-                    enabled: root.open && root.codeMoves && !theme.reducedMotion
+                    enabled: invite.moves
                     // Off quickly, then a long glide to rest: most of the way is covered in the
                     // first third, and the rest is the settling. No overshoot
                     NumberAnimation { duration: 520; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] }
                 }
-                // The closed row is gone by the first third; the open side comes in after it
-                readonly property real closedInk: Math.max(0, 1 - reveal / 0.35)
-                readonly property real openInk: Math.max(0, (reveal - 0.3) / 0.7)
+                // The QR code comes in once the dots are off it
+                readonly property real openInk: Math.max(0, (reveal - 0.45) / 0.55)
                 width: parent.width
                 height: Math.round(low + (high - low) * reveal)
                 clip: true
@@ -365,17 +369,6 @@ Sheet {
                 color: theme.tile
                 border.width: 1
                 border.color: theme.line
-                Row {
-                    visible: opacity > 0
-                    opacity: invite.closedInk
-                    x: invite.inset + theme.space(1)
-                    y: (invite.low - height) / 2
-                    spacing: theme.space(2.5)
-                    Repeater {
-                        model: 6
-                        Rectangle { width: theme.space(2); height: width; radius: width / 2; color: theme.textDim }
-                    }
-                }
                 Item {
                     objectName: "room-panel-invite-open"
                     width: parent.width; height: invite.high
@@ -394,29 +387,54 @@ Sheet {
                             takesFocus: !root.inPlayer
                         }
                     }
-                    Column {
-                        x: invite.inset + qr.width + invite.gap
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: theme.space(4)
-                        PrivacyBlur {
-                            id: roomCodeBlur
-                            width: roomCodeText.implicitWidth; height: roomCodeText.implicitHeight
-                            Label {
-                                id: roomCodeText
-                                objectName: "room-panel-code-text"
-                                text: root.info ? (roomCodeBlur.blurred ? roomCodeBlur.mask(root.info.code) : root.info.code) : ""
-                                Accessible.name: words.t("room-panel-code-label") + " " + text
-                                role: "ledger"
-                                font.pointSize: theme.typeHeading
-                                font.weight: theme.roleWeight("title")
-                                font.letterSpacing: theme.space(1)
+                    Button {
+                        id: copyButton
+                        objectName: "room-panel-copy"
+                        x: invite.side; y: invite.codeY + codeLetters.height + theme.space(4)
+                        msg: "room-panel-copy"; icon: "copy"; takesFocus: !root.inPlayer
+                        onClicked: frame.copyText(root.info.link, words.t("room-panel-link-copied"))
+                    }
+                }
+                PrivacyBlur {
+                    id: roomCodeBlur
+                    active: invite.reveal > 0
+                    x: invite.side; y: invite.codeY
+                    width: codeLetters.width; height: codeLetters.height
+                    RoomCode {
+                        id: codeLetters
+                        objectName: "room-panel-code-text"
+                        width: implicitWidth; height: implicitHeight
+                        text: root.info ? (roomCodeBlur.blurred ? roomCodeBlur.mask(root.info.code) : root.info.code) : ""
+                        shown: root.codeShown
+                        moves: invite.moves
+                    }
+                }
+                // A dot for each letter while the code is hidden. They leave through the top of
+                // the tile, which clips them, and come back the same way
+                Row {
+                    x: invite.inset + theme.space(1); y: Math.round((invite.low - height) / 2)
+                    spacing: theme.space(2.5)
+                    Repeater {
+                        model: root.roomCode.length
+                        Item {
+                            id: dot
+                            required property int index
+                            property real away: root.codeShown ? 1 : 0
+                            Behavior on away {
+                                id: leaving
+                                enabled: invite.moves
+                                SequentialAnimation {
+                                    PauseAnimation { duration: dot.index * 20 + (leaving.targetValue === 1 ? 0 : 110) }
+                                    NumberAnimation { duration: leaving.targetValue === 1 ? 260 : 420; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] }
+                                }
                             }
-                        }
-                        Button {
-                            id: copyButton
-                            objectName: "room-panel-copy"
-                            msg: "room-panel-copy"; icon: "copy"; takesFocus: !root.inPlayer
-                            onClicked: frame.copyText(root.info.link, words.t("room-panel-link-copied"))
+                            width: theme.space(2); height: width
+                            Rectangle {
+                                y: -invite.low * dot.away
+                                width: parent.width; height: width; radius: width / 2
+                                visible: dot.away < 1
+                                color: theme.textDim
+                            }
                         }
                     }
                 }
