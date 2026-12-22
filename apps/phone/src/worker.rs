@@ -162,7 +162,9 @@ impl<F: Fn(Event)> Worker<F> {
         (self.deliver)(Event::SyncStarted);
         let now = anibeam_companion::now();
         match self.syncer.fetch_snapshot(&address, now) {
-            Ok(cache) => {
+            // Another computer was saved meanwhile, and its own sync follows; or none is.
+            Ok(None) => {}
+            Ok(Some(cache)) => {
                 eprintln!(
                     "Anibeam sync: {} answered, {} series, {} subscriptions",
                     address.display(),

@@ -44,7 +44,12 @@ impl Syncer {
     /// Hello and snapshot, stored before anything else, so the screens can show it while
     /// the posters are still coming. The list of other Anibeams is carried over from the
     /// last sync with this host; [`Syncer::fetch_peers`] brings it up to date afterwards.
-    pub fn fetch_snapshot(&self, address: &HostAddress, now: i64) -> Result<Cache, HostError> {
+    /// None, with nothing stored, when another computer was saved while this one answered.
+    pub fn fetch_snapshot(
+        &self,
+        address: &HostAddress,
+        now: i64,
+    ) -> Result<Option<Cache>, HostError> {
         let client = self.client(address);
         let hello = client.hello()?;
         let snapshot = client.snapshot()?;
@@ -60,10 +65,10 @@ impl Syncer {
             synced_at: now,
             snapshot,
         };
-        if let Err(e) = self.store.save_cache(&cache) {
-            return Err(HostError::Bad(tr!("sync-save-failed", why = e.to_string())));
+        match self.store.keep_cache(address, &cache) {
+            Ok(kept) => Ok(kept.then_some(cache)),
+            Err(e) => Err(HostError::Bad(tr!("sync-save-failed", why = e.to_string()))),
         }
-        Ok(cache)
     }
 
     /// Asks the host for the other Anibeams it sees and stores the answer. Returns the
