@@ -54,13 +54,15 @@ SettingsTab {
     }
     Component.onCompleted: readFanartKey()
 
-    // The desktop's own colours, then every theme file, as families: a heading each, over one
+    // The desktop's own colours and every theme file, as families: a heading each, over one
     // tile per version. A family is the words its themes start with alike ("Gruvbox",
     // "Tokyo Night"), and a tile is named by what is left ("Hard", "Moon"), or Light or Dark
     // where nothing is. Where every version comes light and dark (Gruvbox's three) the light
-    // ones stand over the dark; otherwise the family is one row, light first. Anibeam's own
-    // lead, the default first; the rest follow by name.
-    readonly property var ownFamilies: ["Graphite Glass", "Anibeam", "Lobby", "Diablo"] // i18n: none
+    // ones stand over the dark; otherwise the family is one row, light first. Anibeam
+    // leads, then its other own themes and the desktop's colours, where the desktop has any
+    // to give; the rest follow by name.
+    readonly property string desktopName: words.t("settings-appearance-theme-desktop")
+    readonly property var ownFamilies: ["Anibeam", "Graphite Glass", desktopName, "Lobby", "Diablo"] // i18n: none
     readonly property var modeNames: ({ light: words.t("settings-appearance-mode-light"), dark: words.t("settings-appearance-mode-dark") })
     readonly property var families: {
         var groups = {}, list = []
@@ -88,8 +90,10 @@ SettingsTab {
             return tab.family(name, items, all.length > 1 && all.every(function(v) { return v.light && v.dark }))
         })
         function rank(f) { var i = tab.ownFamilies.indexOf(f.name); return i < 0 ? tab.ownFamilies.length : i }
+        if (Theme.desktopKnown || Theme.source === "system")
+            list.push(family(desktopName, [{ stem: "", mode: "light", colours: Theme.desktopLight, version: "" }, { stem: "", mode: "dark", colours: Theme.desktopDark, version: "" }], false))
         list.sort(function(a, b) { return rank(a) - rank(b) || a.name.localeCompare(b.name) })
-        return [family(words.t("settings-appearance-theme-desktop"), [{ stem: "", mode: "light", colours: Theme.desktopLight, version: "" }, { stem: "", mode: "dark", colours: Theme.desktopDark, version: "" }], false)].concat(list)
+        return list
     }
     function family(name, items, stacked) {
         items.sort(function(a, b) { return a.mode === b.mode ? a.version.localeCompare(b.version) : a.mode === "light" ? -1 : 1 })

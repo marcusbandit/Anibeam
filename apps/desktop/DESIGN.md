@@ -138,7 +138,7 @@ below where they disagree:
   pane. Subtitles leads with its preview; Appearance leads with the mode as
   three small pictures of the app, then the themes in families, each under its name with one tile per version (Gruvbox: Hard, Medium,
   Soft, light over dark). A tile is the theme's ground with the version's name on it, over a band
-  of its accent, and nothing more; the desktop's own colours come first (#1855). A theme brings its
+  of its accent, and nothing more; Anibeam, in the logo's yellow and black, comes first (#1855). A theme brings its
   accent; there is no accent to pick. Search swaps the section for the matching settings; picking one opens its section,
   scrolls to the row and lights it in the soft accent. Ledgers that belong to other pages
   (the on-disk list, recent scans, the poster wall) are gone from Settings.
