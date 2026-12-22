@@ -33,11 +33,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev
 
       - name: Rust toolchain
-        run: |
-          rustup toolchain install
-          # A runner can hold a partial toolchain without rustc (#674)
-          rustup component add rustc cargo rust-std
-          rustup target add x86_64-linux-android
+        run: ../../scripts/ci/rust-toolchain.sh x86_64-linux-android
 
       - uses: Swatinem/rust-cache@v2
         with:

@@ -72,10 +72,7 @@ jobs:
           fetch-depth: 2
 
       - name: Rust toolchain
-        run: |
-          rustup toolchain install
-          # A runner can hold a partial toolchain without rustc (#674)
-          rustup component add rustc cargo rust-std
+        run: scripts/ci/rust-toolchain.sh
 
       - run: scripts/local-ci.sh --quick --base HEAD^1
 
@@ -90,9 +87,7 @@ jobs:
           fetch-depth: 2
 
       - name: Rust toolchain
-        run: |
-          rustup toolchain install
-          rustup component add rustc cargo rust-std
+        run: scripts/ci/rust-toolchain.sh
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -116,9 +111,7 @@ jobs:
           fetch-depth: 2
 
       - name: Rust toolchain
-        run: |
-          rustup toolchain install
-          rustup component add rustc cargo rust-std
+        run: scripts/ci/rust-toolchain.sh
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -213,9 +206,7 @@ jobs:
           key: ${{ steps.env.outputs.key }}
 
       - name: Rust toolchain
-        run: |
-          rustup toolchain install
-          rustup component add rustc cargo rust-std
+        run: scripts/ci/rust-toolchain.sh
 
       - uses: Swatinem/rust-cache@v2
         with:
