@@ -16,13 +16,17 @@ pub fn open_url(url: &str) {
 
 /// A tracker's sign-in page opens as any other link does.
 #[cfg_attr(target_os = "ios", allow(dead_code))]
-pub fn open_sign_in(url: &str) {
+pub fn open_sign_in(_job: u64, url: &str) {
     open_url(url);
 }
 
 /// No sign-in sheet to close.
 #[cfg_attr(target_os = "ios", allow(dead_code))]
-pub fn close_sign_in() {}
+pub fn close_sign_in(_job: u64) {}
+
+/// No sign-in sheet to keep.
+#[cfg_attr(target_os = "ios", allow(dead_code))]
+pub fn sign_in_answered(_job: u64) {}
 
 /// Nothing can be picked here.
 pub fn pick_file(

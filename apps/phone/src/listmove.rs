@@ -13,8 +13,8 @@ use crate::{AppWindow, MoveData, MoveLine};
 
 struct Page {
     window: Weak<AppWindow>,
-    /// Trackers whose first read list should open the sheet: set when a sign-in starts.
-    offered: [bool; 2],
+    /// The sign-in job of each tracker whose first read list should open the sheet.
+    offered: Offers,
     /// The sheet's tracker and rows while it is up.
     open: Option<(Tracker, Vec<MoveRow>)>,
     /// How many shows wait for each tracker, AniList then MyAnimeList.
@@ -57,7 +57,7 @@ pub fn install(window: &AppWindow) {
     PAGE.with(|cell| {
         *cell.borrow_mut() = Some(Page {
             window: window.as_weak(),
-            offered: [false; 2],
+            offered: Offers::default(),
             open: None,
             waiting: [0; 2],
             counting: false,
@@ -79,10 +79,33 @@ pub fn install(window: &AppWindow) {
     d.on_later(|| with(Page::close));
 }
 
-/// A sign-in to `tracker` started: its first read list is when the list kept here is
+/// The sign-ins whose trackers' lists have not been read yet, AniList then MyAnimeList.
+#[derive(Default)]
+struct Offers([Option<u64>; 2]);
+
+impl Offers {
+    fn start(&mut self, tracker: Tracker, job: u64) {
+        self.0[slot(tracker)] = Some(job);
+    }
+
+    /// Whether `tracker`'s list was waited for; it no longer is.
+    fn take(&mut self, tracker: Tracker) -> bool {
+        self.0[slot(tracker)].take().is_some()
+    }
+
+    /// `job` did not finish. A newer sign-in to the same tracker keeps its own offer: starting
+    /// it is what cancels the older one, whose end is heard after.
+    fn drop_job(&mut self, job: u64) {
+        for offer in &mut self.0 {
+            offer.take_if(|j| *j == job);
+        }
+    }
+}
+
+/// Sign-in `job` to `tracker` started: its first read list is when the list kept here is
 /// offered to it. One tracker's offer never takes another's place.
-pub fn offer(tracker: Tracker) {
-    with(|p| p.offered[slot(tracker)] = true);
+pub fn offer(tracker: Tracker, job: u64) {
+    with(|p| p.offered.start(tracker, job));
 }
 
 /// Every event the core sends, from whichever thread sent it.
@@ -92,7 +115,7 @@ pub fn core_event(event: &Event) {
             let tracker = *tracker;
             let _ = slint::invoke_from_event_loop(move || {
                 with(|p| {
-                    if std::mem::take(&mut p.offered[slot(tracker)]) {
+                    if p.offered.take(tracker) {
                         p.preview(tracker, true);
                     }
                     p.count();
@@ -100,13 +123,13 @@ pub fn core_event(event: &Event) {
             });
         }
         // A sign-in that did not finish leaves no offer waiting for the next list read.
-        EventBody::JobFailed { .. }
-            if event
-                .job
-                .as_ref()
-                .is_some_and(|j| j.kind == JobKind::ConnectTracker) =>
-        {
-            let _ = slint::invoke_from_event_loop(|| with(|p| p.offered = [false; 2]));
+        EventBody::JobFailed { .. } | EventBody::JobCancelled => {
+            if let Some(job) = &event.job
+                && job.kind == JobKind::ConnectTracker
+            {
+                let job = job.id;
+                let _ = slint::invoke_from_event_loop(move || with(|p| p.offered.drop_job(job)));
+            }
         }
         EventBody::ListsMoved {
             tracker,
@@ -328,5 +351,30 @@ fn moved_line(t: Tracker, moved: u32, failed: u32) -> String {
         tr!("move-moved", count = moved, site = site(t))
     } else {
         String::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sign_in_that_ends_early_drops_only_its_own_offer() {
+        let mut offers = Offers::default();
+        offers.start(Tracker::Anilist, 1);
+        offers.start(Tracker::Mal, 2);
+        offers.drop_job(1);
+        assert!(!offers.take(Tracker::Anilist));
+        assert!(offers.take(Tracker::Mal));
+        assert!(!offers.take(Tracker::Mal));
+    }
+
+    #[test]
+    fn the_end_of_a_replaced_sign_in_keeps_the_newer_offer() {
+        let mut offers = Offers::default();
+        offers.start(Tracker::Anilist, 1);
+        offers.start(Tracker::Anilist, 2);
+        offers.drop_job(1);
+        assert!(offers.take(Tracker::Anilist));
     }
 }

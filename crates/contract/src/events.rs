@@ -102,6 +102,11 @@ pub enum EventBody {
         open_url: String,
         redirect_url: String,
     },
+    /// The provider sent the browser back with what the sign-in needs: the
+    /// job finishes without the page, so closing it cancels nothing (#1175).
+    AuthAnswered {
+        tracker: Tracker,
+    },
     TrackerConnected {
         tracker: Tracker,
         username: String,

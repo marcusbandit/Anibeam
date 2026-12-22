@@ -282,7 +282,7 @@ android/            AndroidManifest.xml (package, version, NativeActivity), icon
 companion/          the logic, no UI: client, store, AniList, Next up rows, On disk rows,
                     sync. Tests run on the desktop.
 src/                the app: the UI thread (app.rs), the phone's core (local.rs, phone.rs),
-                    the other device (remote.rs, worker.rs), the phone's settings (prefs.rs)
+                    the other device (remote.rs, worker.rs), which sign-in page is up (signin.rs), the phone's settings (prefs.rs)
 src/platform/       everything that differs by platform: android.rs holds android_main and
                     the JNI for the browser, the service, the network and the screen;
                     ios.rs holds ios_main, the hinge, the language and light or

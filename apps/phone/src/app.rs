@@ -2049,7 +2049,7 @@ impl App {
         if let Ok(Reply::Started { job }) = &started {
             self.signing_in.insert(*job, which);
             // Its first read list is when the list kept on this phone is offered to it.
-            crate::listmove::offer(tracker);
+            crate::listmove::offer(tracker, *job);
         }
         if let Err(e) = started {
             crate::local::log(&format!("sign-in did not start: {e}"));

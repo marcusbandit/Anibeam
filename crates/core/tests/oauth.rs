@@ -139,6 +139,20 @@ fn anilist_implicit_grant_through_the_forwarder_connects() {
     );
 
     let done = common::wait_job(&c, job);
+    // Said once the token is in hand, so a shell closing its page knows the
+    // job no longer needs it.
+    common::wait_for(
+        &c,
+        |e| {
+            matches!(
+                e.body,
+                EventBody::AuthAnswered {
+                    tracker: Tracker::Anilist
+                }
+            ) && e.job.as_ref().is_some_and(|j| j.id == job)
+        },
+        Duration::from_secs(5),
+    );
     assert!(
         matches!(done.body, EventBody::TrackerConnected { tracker: Tracker::Anilist, ref username } if username == "bandit"),
         "{done:?}"

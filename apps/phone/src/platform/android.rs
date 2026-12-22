@@ -140,12 +140,15 @@ pub fn open_url(url: &str) {
 }
 
 /// A tracker's sign-in page opens in the browser, as any other link does.
-pub fn open_sign_in(url: &str) {
+pub fn open_sign_in(_job: u64, url: &str) {
     open_url(url);
 }
 
 /// The browser is the person's to close: nothing to do.
-pub fn close_sign_in() {}
+pub fn close_sign_in(_job: u64) {}
+
+/// Closing the browser cancels nothing, so nothing changes once the provider answers.
+pub fn sign_in_answered(_job: u64) {}
 
 fn view(url: &str) -> Result<(), Box<dyn std::error::Error>> {
     use jni::JavaVM;

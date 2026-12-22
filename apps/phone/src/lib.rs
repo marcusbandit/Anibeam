@@ -50,6 +50,8 @@ mod schedule;
 mod seasons;
 mod show;
 mod show_match;
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+mod signin;
 mod stats;
 mod stream;
 mod subtitles;
