@@ -1708,6 +1708,26 @@ mod tests {
         assert_eq!(settings.get_index_y(), 0.0);
     }
 
+    /// #1774: the More tab, tapped while the index still glides from a flick, takes it to the
+    /// top and it stays there.
+    #[test]
+    fn the_more_tab_stops_a_glide_at_the_top() {
+        let w = window();
+        let settings = w.global::<Settings>();
+        say("go more");
+        say("swipe 200 500 200 420 100");
+        let let_go = settings.get_index_y();
+        elapse(50);
+        let gliding = settings.get_index_y();
+        assert!(gliding < let_go, "no glide: {let_go} then {gliding}");
+
+        w.invoke_go(3);
+        for _ in 0..20 {
+            elapse(50);
+        }
+        assert_eq!(settings.get_index_y(), 0.0);
+    }
+
     #[test]
     fn go_series_never_guesses_between_shows() {
         let all = vec![

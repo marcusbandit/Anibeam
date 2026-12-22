@@ -62,13 +62,22 @@ export global Settings {
     // The label of the setting the search landed on; it glows when its section opens.
     in-out property <string> lit;
     // How far the index is scrolled, kept while a section is open so Back returns to the
-    // same place (#1774). The More tab, tapped on More, sets it back to the top.
+    // same place (#1774).
     in-out property <length> index-y;
+    // One more each time the index is sent back to its top, for an index that is up.
+    in-out property <int> index-tops;
     callback find(string);
 
     public function open(to: int, label: string) {
         Settings.lit = label;
         Settings.section = to;
+    }
+
+    // The index, at its top: the More tab, tapped on More.
+    public function index-top() {
+        Settings.section = -1;
+        Settings.index-y = 0;
+        Settings.index-tops += 1;
     }
 }
 
@@ -477,12 +486,12 @@ component SectionPage inherits Rectangle {
 
 // The index: the search, then the sections, or what the search found while it has words.
 component IndexPage inherits Rectangle {
-    // Follows the kept place when something else moves it, the More tab's tap to the top.
-    property <length> kept: Settings.index-y;
-    changed kept => {
-        if (flick.content-y != root.kept) {
-            flick.content-y = root.kept;
-        }
+    // Counted rather than read off the kept place, which a glide still writes to.
+    property <int> tops: Settings.index-tops;
+    changed tops => {
+        root.placed = true;
+        flick.content-y = 0;
+        Settings.index-y = 0;
     }
     // Back from a section lands where the index was left. The content grows over the first
     // layout passes, so the place is put again on each until it is reached; until then the
@@ -498,6 +507,9 @@ component IndexPage inherits Rectangle {
     }
     init => { root.place(); }
     flick := Flickable {
+        // Nothing to see: an animated property is what lets a new place stop a glide, which
+        // would otherwise carry on from it.
+        animate content-y { duration: 0ms; }
         changed height => { root.place(); }
         changed content-height => { root.place(); }
         flicked => { root.placed = true; }

@@ -289,8 +289,7 @@ export component AppWindow inherits Window {
         }
         // More's tab, tapped on More, goes back to the top of its index.
         if (to == 3 && root.page == 3) {
-            Settings.section = -1;
-            Settings.index-y = 0;
+            Settings.index-top();
         }
         Nav.page = to;
         keys.focus();
