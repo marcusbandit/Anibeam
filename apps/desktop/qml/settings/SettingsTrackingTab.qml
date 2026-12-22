@@ -136,7 +136,7 @@ SettingsTab {
                 inset: holdGrid.reach
                 icon: "timer"
                 label: words.t("settings-accounts-after-line")
-                value: tab.shownDays + " " + words.t("settings-accounts-days-unit")
+                value: words.t("slider-row-readout", { value: String(tab.shownDays), unit: words.t("settings-accounts-days-unit") })
                 changed: tab.shownDays !== 60
                 onUndo: tab.pickDays(60)
                 SettingDial { objectName: "settings-on-hold-days"; name: words.t("settings-accounts-after-line"); from: 7; to: 365; stepSize: 1; home: 60; held: tab.shownDays; onPicked: function(v) { tab.pickDays(Math.round(v)) } }
