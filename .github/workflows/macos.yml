@@ -175,6 +175,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: anibeam-macos-arm64
+          overwrite: true # the failed jobs run again upload it again
           path: dist/*.dmg
           if-no-files-found: ignore
 
@@ -183,6 +184,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: smoke-captures-macos
+          overwrite: true # the failed jobs run again upload it again
           path: |
             smoke/*.png
             smoke/*.log

@@ -83,6 +83,7 @@ pub fn notification_settings() {}
 
 /// The name this device gives a computer it pairs with (#557): the machine's name, when
 /// it has one.
+#[cfg_attr(target_os = "ios", allow(dead_code))]
 pub fn device_name() -> String {
     std::env::var("HOSTNAME")
         .ok()

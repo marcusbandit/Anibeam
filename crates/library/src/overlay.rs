@@ -49,17 +49,27 @@ pub struct HostLibrary {
     /// This core's number for the host, the one in [`remote`] ids. Kept for as long as the
     /// core runs, so an id a shell holds goes on naming the same host.
     pub index: u16,
-    /// The host's name, from its hello.
+    /// The host's stable id: its node id on the tailnet, which no hello can change. The
+    /// address, for a host read by its address in development.
+    pub id: String,
+    /// Whether it is one of the owner's own devices, by whose the tailnet says it is. Only
+    /// such a host is sent anything (#1779).
+    pub own: bool,
+    /// The host's name, from its hello: for showing, never for finding it.
     pub name: String,
     pub snapshot: wire::Snapshot,
     /// The local copy of each series' poster, by the host's series id.
     pub posters: HashMap<u64, String>,
+    /// What its hello said it serves (`wire::FEATURE_*`): whether it takes downloads
+    /// and episodes from this device (#1779).
+    pub features: Vec<String>,
 }
 
 impl HostLibrary {
     fn place(&self, episodes: u32) -> Place {
         Place {
             holder: Holder::Host,
+            id: self.id.clone(),
             device: self.name.clone(),
             episodes,
         }
@@ -141,6 +151,7 @@ fn distinct(episodes: &[wire::Episode]) -> u32 {
 fn here(episodes: u64) -> Place {
     Place {
         holder: Holder::Here,
+        id: String::new(),
         device: String::new(),
         episodes: episodes.min(u64::from(u32::MAX)) as u32,
     }
@@ -160,7 +171,7 @@ pub fn overlay_cards(cards: &mut Vec<SeriesCard>, hosts: &[HostLibrary], now: Sy
     for (host, s) in alone {
         let host = &hosts[host];
         if let Some(card) = cards[first..].iter_mut().find(|c| same_series(c, s)) {
-            if !card.places.iter().any(|p| p.device == host.name) {
+            if !card.places.iter().any(|p| p.id == host.id) {
                 let count =
                     distinct(&s.episodes).max(s.episodes_on_disk.min(u64::from(u32::MAX)) as u32);
                 card.places.push(host.place(count));
@@ -202,7 +213,7 @@ pub fn overlay_places<'a>(
                     if !card
                         .places
                         .iter()
-                        .any(|p| p.holder == Holder::Host && p.device == host.name)
+                        .any(|p| p.holder == Holder::Host && p.id == host.id)
                     {
                         card.places.push(host.place(count));
                     }
@@ -449,7 +460,7 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary]) {
                     if !l
                         .places
                         .iter()
-                        .any(|p| p.holder == Holder::Host && p.device == host.name)
+                        .any(|p| p.holder == Holder::Host && p.id == host.id)
                     {
                         l.places.push(host.place(1));
                     }
@@ -621,7 +632,10 @@ mod tests {
 
     fn host(index: u16, name: &str, series: Vec<wire::Series>) -> HostLibrary {
         HostLibrary {
+            features: Vec::new(),
             index,
+            id: name.to_string(),
+            own: true,
             name: name.to_string(),
             snapshot: wire::Snapshot {
                 series,
@@ -825,6 +839,25 @@ mod tests {
             .map(|p| (p.device.as_str(), p.episodes))
             .collect();
         assert_eq!(places, [("desk", 1), ("laptop", 2)]);
+    }
+
+    #[test]
+    fn two_hosts_of_one_name_are_two_places() {
+        let show = || vec![wire_series(10, "Both", Some(8), &[1.0])];
+        let hosts = [
+            host(1, "desk", show()),
+            HostLibrary {
+                id: "other".into(),
+                ..host(2, "desk", show())
+            },
+        ];
+        let ids = |c: &SeriesCard| c.places.iter().map(|p| p.id.clone()).collect::<Vec<_>>();
+        let mut cards = vec![local(1, "Both", Some(8), 1)];
+        overlay_cards(&mut cards, &hosts, SystemTime::UNIX_EPOCH);
+        assert_eq!(ids(&cards[0]), ["", "desk", "other"]);
+        let mut cards = Vec::new();
+        overlay_cards(&mut cards, &hosts, SystemTime::UNIX_EPOCH);
+        assert_eq!(ids(&cards[0]), ["desk", "other"]);
     }
 
     #[test]

@@ -117,6 +117,7 @@ Item {
         skipped = ({})
         reload()
         hosting.reload()
+        loadPairing()
         var d = Door.call("GetDownloads", {})
         if (!d.error) torrentMode = d.reply.status.settings.torrent_mode === "Existing" ? "Existing" : "Auto"
         visible = true
@@ -146,50 +147,34 @@ Item {
     }
     // Host (#1777): the same switch as Settings, Connections
     Hosting { id: hosting }
-    // Your devices (#557): whether this computer answers them, the pairing asking now, and
-    // the devices paired while the step was open
+    // Your devices (#557): the pairing asking now, and the device paired last, empty while
+    // none is
     property var pairRequest: null
     property string pairedName: ""
-    // The request this side answered last: its end arrives after the reply cleared it
-    property var answered: null
-    // Where the phone reaches this computer, once sharing is on: the address step 2 types
-    property string hostAddress: ""
-    function readHostAddress(status) {
-        var urls = status && status.urls ? status.urls : []
-        // The last is the tailnet name when there is one; home addresses come first (#558)
-        hostAddress = urls.length > 0 ? String(urls[urls.length - 1]).replace(/^https?:\/\//, "") : ""
-    }
+    function readPaired(devices) { pairedName = devices.length > 0 ? devices[0].name : "" }
+    // The Ready rows are buttons as a whole, so Privacy mode masks the name there in place
+    PrivacyBlur { id: pairedVeil; visible: false }
+    readonly property string pairedShown: pairedVeil.privacyOn ? pairedVeil.mask(pairedName) : pairedName
     function loadPairing() {
-        var h = Door.call("GetHost", {})
-        if (!h.error) readHostAddress(h.reply.status)
         var r = Door.call("GetPairRequest", {})
         if (!r.error) pairRequest = r.reply.request || null
         var p = Door.call("ListPairedDevices", {})
-        if (!p.error && p.reply.devices.length > 0 && pairedName === "") pairedName = p.reply.devices[0].name
+        if (!p.error) readPaired(p.reply.devices)
     }
     function answerPair(trust) {
         if (!pairRequest) return
-        var asked = pairRequest
-        var r = Door.call("AnswerPairRequest", { id: asked.id, trust: trust })
+        var r = Door.call("AnswerPairRequest", { id: pairRequest.id, trust: trust })
         if (r.error) { frame.fail(r.error); loadPairing(); return }
-        answered = asked
         pairRequest = r.reply.request || null
     }
     Connections {
         target: Door
         enabled: root.visible
-        function onHostChanged(status) { root.readHostAddress(status) }
         function onEvent(envelope) {
             var b = envelope.body
             if (envelope.kind === "PairRequested") root.pairRequest = b.request
-            else if (envelope.kind === "PairRequestEnded") {
-                var ended = root.pairRequest && b.id === root.pairRequest.id ? root.pairRequest
-                    : root.answered && b.id === root.answered.id ? root.answered : null
-                if (!ended) return
-                if (b.paired) root.pairedName = ended.name
-                if (root.pairRequest && b.id === root.pairRequest.id) root.pairRequest = null
-                root.answered = null
-            }
+            else if (envelope.kind === "PairedDevicesChanged") root.readPaired(b.devices)
+            else if (envelope.kind === "PairRequestEnded" && root.pairRequest && b.id === root.pairRequest.id) root.pairRequest = null
         }
     }
     // Watch together: the name a room shows, as it stands and as typed on the step
@@ -2441,12 +2426,20 @@ Item {
                     anchors.leftMargin: devicesHero.stackHero ? 0 : theme.space(5)
                     anchors.right: parent.right
                     spacing: theme.space(3)
-                    Label {
+                    PrivacyBlur {
+                        id: pairedBlur
+                        active: root.pairedName !== ""
                         width: parent.width
-                        text: root.pairedName !== "" ? words.t("onboarding-devices-paired", { name: root.pairedName }) : words.t("onboarding-devices-payoff")
-                        role: "title"
-                        font.pointSize: theme.typeHero
-                        wrapMode: Text.WordWrap
+                        height: pairedTitle.implicitHeight
+                        Label {
+                            id: pairedTitle
+                            objectName: "onboarding-devices-title"
+                            width: heroWords.width
+                            text: root.pairedName !== "" ? words.t("onboarding-devices-paired", { name: pairedBlur.blurred ? pairedBlur.mask(root.pairedName) : root.pairedName }) : words.t("onboarding-devices-payoff")
+                            role: "title"
+                            font.pointSize: theme.typeHero
+                            wrapMode: Text.WordWrap
+                        }
                     }
                     Item {
                         width: parent.width
@@ -2504,12 +2497,15 @@ Item {
                                     wrapMode: Text.WordWrap
                                 }
                                 // The address to type, as soon as this computer shares
-                                Label {
-                                    objectName: "onboarding-devices-address"
-                                    visible: index === 1 && hosting.on && root.hostAddress !== ""
-                                    text: root.hostAddress
-                                    role: "figure"
-                                    color: theme.accent
+                                PrivacyBlur {
+                                    id: addressBlur
+                                    visible: index === 1 && hosting.on && hosting.typedAddress !== ""
+                                    Label {
+                                        objectName: "onboarding-devices-address"
+                                        text: addressBlur.blurred ? addressBlur.mask(hosting.typedAddress) : hosting.typedAddress
+                                        role: "figure"
+                                        color: theme.accent
+                                    }
                                 }
                             }
                         }
@@ -2538,11 +2534,20 @@ Item {
                             color: theme.tone(theme.raised, theme.text, 0.12)
                             Icon { anchors.centerIn: parent; glyph: "smartphone"; size: theme.space(4.5) }
                         }
-                        Label {
+                        PrivacyBlur {
+                            id: askBlur
+                            active: devices.live !== null
                             anchors.verticalCenter: askFace.verticalCenter
                             width: askCol.width - askFace.width - theme.space(3)
-                            text: words.t("pair-ask-wants", { name: devices.live ? devices.live.name : words.t("onboarding-devices-your-phone") })
-                            wrapMode: Text.Wrap
+                            height: askText.implicitHeight
+                            readonly property string name: devices.live ? devices.live.name : words.t("onboarding-devices-your-phone")
+                            Label {
+                                id: askText
+                                objectName: "onboarding-pair-text"
+                                width: askBlur.width
+                                text: words.t("pair-ask-wants", { name: askBlur.blurred ? askBlur.mask(askBlur.name) : askBlur.name })
+                                wrapMode: Text.Wrap
+                            }
                         }
                     }
                     Label {
@@ -2568,12 +2573,18 @@ Item {
                             onClicked: root.answerPair(false)
                         }
                     }
-                    Label {
+                    PrivacyBlur {
+                        id: waitBlur
                         visible: devices.live !== null && devices.live.trusted_here === true
                         width: askCol.width
-                        text: devices.live ? words.t("pair-ask-waiting", { name: devices.live.name }) : ""
-                        color: theme.textDim
-                        wrapMode: Text.Wrap
+                        height: waitText.implicitHeight
+                        Label {
+                            id: waitText
+                            width: waitBlur.width
+                            text: devices.live ? words.t("pair-ask-waiting", { name: waitBlur.blurred ? waitBlur.mask(devices.live.name) : devices.live.name }) : ""
+                            color: theme.textDim
+                            wrapMode: Text.Wrap
+                        }
                     }
                 }
             }
@@ -2812,8 +2823,8 @@ Item {
                         iconGlyph: "smartphone"
                         configured: root.pairedName !== ""
                         titleText: words.t("onboarding-ready-devices")
-                        detailText: root.pairedName !== "" ? words.t("onboarding-ready-devices-as", { name: root.pairedName }) : ""
-                        pillText: root.pairedName !== "" ? root.pairedName : words.t("onboarding-step-later")
+                        detailText: root.pairedName !== "" ? words.t("onboarding-ready-devices-as", { name: root.pairedShown }) : ""
+                        pillText: root.pairedName !== "" ? root.pairedShown : words.t("onboarding-step-later")
                     }
                 }
             }

@@ -385,7 +385,7 @@ more-words-add-repo = repo endpoint trust fingerprint address url
 more-words-add-site = custom endpoint feed rss torznab jackett prowlarr address
 more-words-feeds = feed rss source remove
 more-words-check = network dns test https secure reach internet
-more-words-computer = tailscale tailnet host address desktop library stream test save device
+more-words-computer = tailscale tailnet host address desktop library stream test save device pair pairing paired unpair code trust
 more-words-whats-new = changelog patch notes changes update
 more-words-onboarding = onboarding first run start over
 more-words-updates = version build about stable nightly channel check
@@ -1131,6 +1131,7 @@ stream-quality-auto = Auto
 stream-quality-original = Original
 stream-app-starting = The app is still starting
 stream-no-computer = No computer yet. Add yours in More.
+stream-other-library = This episode is on your previous computer. The library of the new one has not loaded yet.
 # { $host } is the other device's name. "Stream episodes", "Settings", "Connections" and "Host" are names on its screen.
 stream-off-on-host = Streaming is off on { $host }. Turn on Stream episodes there under Settings > Connections > Host.
 # { $host } is the other device's name, { $version } its Anibeam version.
@@ -1834,6 +1835,7 @@ pair-not-done = { $host } refused or the pairing ran out. You can try again.
 pair-busy = Another device is pairing with { $host } right now. Try again in a moment.
 pair-too-soon = A pairing with { $host } just ended. Try again in a little while.
 pair-gone = The pairing with { $host } is over. Tap Pair to start again.
+pair-no-window = Open Anibeam on { $host }, then tap Pair again.
 client-key-changed = { $host } answered with a different key than when you paired. It may be another computer. Pair again if Anibeam was reinstalled there.
 client-cannot-pair = { $host } runs Anibeam { $version }, which cannot pair yet. Update Anibeam there.
 client-pair-failed = Pairing could not finish: { $why }

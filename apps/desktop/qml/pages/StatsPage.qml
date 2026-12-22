@@ -107,14 +107,17 @@ Item {
         property string value: ""
         property string label: ""
         property string glyph: ""
-        readonly property real need: figureValue.implicitWidth + 2 * padding
+        readonly property real need: Math.max(figureValue.implicitWidth, captionSize.width + theme.space(2) + figureGlyph.width) + 2 * padding
+        // Recap says the same words after a number, so the catalogs hold them in lowercase
+        readonly property string caption: label.charAt(0).toLocaleUpperCase() + label.slice(1)
+        TextMetrics { id: captionSize; font: figureLabel.font; text: figure.caption }
         height: theme.space(34)
         Icon { id: figureGlyph; anchors.right: parent.right; anchors.top: parent.top; glyph: figure.glyph; size: theme.space(5.5); color: theme.textFaint }
         Label {
             id: figureLabel
             anchors.left: parent.left; anchors.right: figureGlyph.left; anchors.rightMargin: theme.space(2); anchors.top: parent.top
-            text: figure.label; role: "ui"; color: theme.textDim; elide: Text.ElideRight
-            Tooltip { text: figureLabel.truncated ? figure.label : "" }
+            text: figure.caption; role: "ui"; color: theme.textDim; elide: Text.ElideRight
+            Tooltip { text: figureLabel.truncated ? figure.caption : "" }
         }
         Label {
             id: figureValue
@@ -387,8 +390,6 @@ Item {
             }
         }
 
-        Item { width: parent.width; height: theme.grout }
-
         // ---- Nothing watched yet
         Item {
             visible: !!page.stats && page.stats.years.length === 0
@@ -405,7 +406,7 @@ Item {
             width: parent.width
             spacing: theme.grout
 
-            // ---- Four figures: in one row while every number fits whole, else two by two
+            // ---- Four figures: in one row while every number and caption fits whole, else two by two
             Grid {
                 id: figures
                 width: parent.width

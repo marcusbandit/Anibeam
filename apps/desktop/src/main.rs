@@ -285,6 +285,8 @@ fn open_core(hold_host: bool) {
     if hold_host {
         core.hold_host(true);
     }
+    // This window has PairAsk.qml; the headless service has nowhere to show a request.
+    core.show_pairings(true);
     // What's new: whether the app started here before and the version it last logged, read
     // now because the Door's start logs this run's.
     let starts = core.earlier_starts();
