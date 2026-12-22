@@ -178,6 +178,10 @@ pub const FEATURE_DOWNLOADS: &str = "downloads";
 /// The `Call` variants [`CALL`] also takes with [`FEATURE_DOWNLOADS`], from the
 /// owner's devices: the desktop's own download and subscribe.
 pub const DOWNLOAD_CALLS: &[&str] = &["DownloadReleasesWith", "DownloadMovie", "Subscribe"];
+/// In [`Hello::features`] beside [`FEATURE_DOWNLOADS`] when `DownloadMovie` is among the
+/// [`DOWNLOAD_CALLS`] the host takes (#1779). A host from before it takes the other two
+/// alone and refuses a film.
+pub const FEATURE_FILMS: &str = "download-film";
 /// `POST`: an [`Offer`] of one episode from another of the owner's devices (#1779),
 /// with [`FEATURE_RECEIVE`]. The answer is [`Received`]: its history merged, or a
 /// [`Received::token`] to `PUT` the file's bytes to at [`receive_path`].

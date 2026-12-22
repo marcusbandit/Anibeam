@@ -497,6 +497,7 @@ core-host-cannot-listen = 待ち受けできませんでした
 core-host-library-unreachable = このエピソードがあるパソコンに接続できませんでした: { $error }
 core-target-away = { $device }は今応答していません。
 core-target-no-downloads = { $device }はこのデバイスからのダウンロードを受け付けていません。
+core-target-no-films = { $device }で映画をダウンロードするには新しいAnibeamが必要です。
 core-target-downloads-sent =
     { $count ->
        *[other] { $count }件のダウンロードを{ $device }に送信しました。

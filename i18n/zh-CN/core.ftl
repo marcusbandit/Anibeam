@@ -464,6 +464,7 @@ core-host-cannot-listen = 无法监听
 core-host-library-unreachable = 无法连接存有这一集的电脑：{ $error }
 core-target-away = { $device } 目前没有响应。
 core-target-no-downloads = { $device } 不接受来自这台设备的下载。
+core-target-no-films = { $device } 需要更新版本的 Anibeam 才能下载电影。
 core-target-downloads-sent =
     { $count ->
        *[other] 已向 { $device } 发送 { $count } 个下载。

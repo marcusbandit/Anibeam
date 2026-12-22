@@ -476,6 +476,7 @@ core-host-cannot-listen = Impossibile mettersi in ascolto
 core-host-library-unreachable = Impossibile raggiungere il computer con questo episodio: { $error }
 core-target-away = { $device } non risponde al momento.
 core-target-no-downloads = { $device } non accetta download da questo dispositivo.
+core-target-no-films = Su { $device } serve un Anibeam più recente per scaricare film.
 core-target-downloads-sent =
     { $count ->
         [one] Inviato 1 download a { $device }.

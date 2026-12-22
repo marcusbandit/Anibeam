@@ -486,6 +486,12 @@ where
         })
 }
 
+/// Whether `library`'s host takes a film handed to it: one from before #1779 takes
+/// releases and follows alone, and would refuse it.
+fn takes_films(library: &HostLibrary) -> bool {
+    library.features.iter().any(|f| f == wire::FEATURE_FILMS)
+}
+
 /// Hands one film to the host `to` names first, as `download` does: it goes into the
 /// host's film folder.
 pub fn movie(
@@ -495,7 +501,17 @@ pub fn movie(
     to: &[Target],
 ) -> Result<u64, CoreError> {
     let to = first_host(to).cloned().unwrap_or_else(Target::here);
-    Ok(hand_over(host, to, 1, move |owner, _| async move {
+    Ok(hand_over(host, to, 1, move |owner, library| async move {
+        if !takes_films(&library) {
+            return Err(CoreError::service(
+                "host",
+                "no-films",
+                i18n::tr(
+                    "core-target-no-films",
+                    &[("device", library.name.clone().into())],
+                ),
+            ));
+        }
         let link = magnet::normalize(&link);
         let title = crate::transfer::file_name(link.split(['?', '#']).next().unwrap_or(&link));
         let link = carried(&owner.services, vec![(title, link.clone())])

@@ -473,6 +473,7 @@ core-host-cannot-listen = 대기할 수 없어요
 core-host-library-unreachable = 이 에피소드가 있는 컴퓨터에 연결하지 못했어요: { $error }
 core-target-away = 지금 { $device }이(가) 응답하지 않아요.
 core-target-no-downloads = { $device }에서 이 기기의 다운로드를 받지 않아요.
+core-target-no-films = { $device }에서 영화를 다운로드하려면 더 새로운 Anibeam이 필요해요.
 core-target-downloads-sent =
     { $count ->
        *[other] 다운로드 { $count }개를 { $device }(으)로 보냈어요.

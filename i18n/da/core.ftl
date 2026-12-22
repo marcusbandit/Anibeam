@@ -478,6 +478,7 @@ core-host-cannot-listen = Kunne ikke lytte
 core-host-library-unreachable = Kunne ikke nå computeren med dette afsnit: { $error }
 core-target-away = { $device } svarer ikke lige nu.
 core-target-no-downloads = { $device } tager ikke imod downloads fra denne enhed.
+core-target-no-films = { $device } skal bruge en nyere Anibeam for at downloade film.
 core-target-downloads-sent =
     { $count ->
         [one] Sendte 1 download til { $device }.

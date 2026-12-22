@@ -515,6 +515,7 @@ core-host-cannot-listen = Не удалось открыть порт
 core-host-library-unreachable = Не удалось связаться с компьютером, на котором эта серия: { $error }
 core-target-away = { $device } сейчас не отвечает.
 core-target-no-downloads = { $device } не принимает загрузки с этого устройства.
+core-target-no-films = На { $device } нужна более новая версия Anibeam, чтобы скачивать фильмы.
 core-target-downloads-sent =
     { $count ->
         [one] На { $device } отправлена { $count } загрузка.

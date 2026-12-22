@@ -1321,6 +1321,29 @@ fn a_host_still_at_it_is_not_said_to_be_done_and_a_local_link_goes_as_a_magnet()
     }
     assert!(calls.lock().unwrap().is_empty());
 
+    // It answers as a host from before films could be handed on: one is refused here, in
+    // words of its own, and never sent for it to refuse.
+    let film = common::started(
+        &a,
+        Call::DownloadMovie {
+            link: "magnet:?xt=urn:btih:0000000000000000000000000000000000000002".into(),
+            needs_video: true,
+            to: vec![aimed(&host)],
+        },
+    );
+    let Some(CoreError::Service {
+        service,
+        code,
+        message,
+    }) = failed(&a_c, film)
+    else {
+        panic!("a film was handed on");
+    };
+    assert_eq!((&*service, &*code), ("host", "no-films"));
+    let words = anibeam_core::i18n::tr("core-target-no-films", &[("device", "desk".into())]);
+    assert_eq!(message, words);
+    assert!(calls.lock().unwrap().is_empty());
+
     let job = common::started(
         &a,
         Call::Subscribe {

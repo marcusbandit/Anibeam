@@ -478,6 +478,7 @@ core-host-cannot-listen = Konnte nicht lauschen
 core-host-library-unreachable = Computer mit dieser Folge nicht erreichbar: { $error }
 core-target-away = { $device } reagiert gerade nicht.
 core-target-no-downloads = { $device } nimmt keine Downloads von diesem Gerät an.
+core-target-no-films = { $device } braucht eine neuere Version von Anibeam, um Filme herunterzuladen.
 core-target-downloads-sent =
     { $count ->
         [one] 1 Download an { $device } gesendet.

@@ -522,6 +522,7 @@ core-host-cannot-listen = Could not listen
 core-host-library-unreachable = Could not reach the computer with this episode: { $error }
 core-target-away = { $device } is not responding right now.
 core-target-no-downloads = { $device } does not accept downloads from this device.
+core-target-no-films = { $device } needs a newer Anibeam to download movies.
 core-target-downloads-sent =
     { $count ->
         [one] Sent 1 download to { $device }.
