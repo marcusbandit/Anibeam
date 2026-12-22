@@ -254,7 +254,8 @@ SettingsTab {
                                         text: savedBlur.blurred ? savedBlur.mask(savedBlur.shown) : savedBlur.shown
                                         maxLabelWidth: theme.space(60)
                                         selected: savedBlur.index === Math.max(0, tab.activeIndex)
-                                        onClicked: if (savedBlur.index !== tab.activeIndex) tab.pickClient(savedBlur.index)
+                                        // It takes the keyboard first: a field being edited saves for the client it is about
+                                        onClicked: { savedChip.forceActiveFocus(); if (savedBlur.index !== tab.activeIndex) tab.pickClient(savedBlur.index) }
                                     }
                                 }
                             }
