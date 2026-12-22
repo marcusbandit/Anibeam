@@ -635,15 +635,29 @@ static RELEASE_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
-/// Whether a word of a film's name opens its release tail. A bare "Web" does not: films
-/// use the word, and a release names its resolution before it.
+/// What a film's release tail starts at: a resolution, a source or a video codec. The rest
+/// of `RELEASE_TOKEN` holds words a film's title can use after its first, `4K`, `8-Bit`, `Eng`.
+static TAIL_START: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^(?:(?:bd|web)?[0-9]{3,4}[pi][0-9]*|[0-9]{3,4}x[0-9]{3,4}|web-?(?:dl|rip)|blu-?ray|bdrip|brrip|bdremux|hdtv|hdrip|dvdrip|dvdscr|x26[45]|h\.?26[45]|hevc|xvid|divx)$",
+    )
+    .unwrap()
+});
+
+/// Whether a word of a film's name opens its release tail.
 pub(crate) fn opens_release_tail(word: &str) -> bool {
     // A group glued to the token (`x264-GRP`, `WEB-DL-GRP`) leaves it that token
     let first = word.split('-').next().unwrap_or(word);
     let ungrouped = word.rsplit_once('-').map_or(word, |(tag, _)| tag);
     [word, first, ungrouped]
         .into_iter()
-        .any(|w| !w.eq_ignore_ascii_case("web") && RELEASE_TOKEN.is_match(w))
+        .any(|w| TAIL_START.is_match(w))
+}
+
+/// Whether a word right before the release tail belongs to it: any release word, but `WEB`
+/// only in capitals, since a film's title may end in "Web".
+pub(crate) fn leads_release_tail(word: &str) -> bool {
+    word == "WEB" || (!word.eq_ignore_ascii_case("web") && RELEASE_TOKEN.is_match(word))
 }
 
 /// What a fansub release puts where a title would go, and what a release

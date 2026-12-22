@@ -12,8 +12,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::classifier::{
-    Classified, classify, clean_episode_title, episode_key, names_a_number, opens_release_tail,
-    strip_brackets_and_ext,
+    Classified, classify, clean_episode_title, episode_key, leads_release_tail, names_a_number,
+    opens_release_tail, strip_brackets_and_ext,
 };
 use super::labels::extra_label;
 use super::sidecar::{is_subtitle, match_sidecars};
@@ -275,16 +275,15 @@ pub fn clean_movie_title(file_name: &str) -> String {
     let s = PARENS.replace_all(&s, " ");
     let s = SPLIT_CODEC.replace_all(&s, "H$1");
     let mut words = before_tail(&s);
-    // A loose episode's number sits after the year (`Show.2020.S01E05.1080p`) and stays
-    let ends_at_year = dotted && words.len() < words_of(&s).count() && !ONE_EPISODE.is_match(&s);
+    let has_tail = words.len() < words_of(&s).count();
     let undated = DOT_YEAR.replace_all(&s, " ");
-    if !ends_at_year {
+    // A loose episode's number sits after the year (`Show.2020.S01E05.1080p`) and stays
+    if !(dotted && has_tail) || ONE_EPISODE.is_match(&s) {
         words = before_tail(&undated);
     } else if let Some(i) = words.iter().skip(1).rposition(|w| YEAR.is_match(w)) {
         words.truncate(i + 1);
     }
-    // `WEB` written as the tag right before the rest of the tail
-    if ends_at_year && words.len() > 1 && words.last() == Some(&"WEB") {
+    while has_tail && words.len() > 1 && words.last().is_some_and(|w| leads_release_tail(w)) {
         words.pop();
     }
     words.join(" ").trim_end_matches([' ', '-']).to_string()
@@ -1013,6 +1012,9 @@ mod tests {
             ("Some.Film.WEB.H264-GRP.mkv", "Some Film"),
             ("Some.Film.WEB-DL-GRP.mkv", "Some Film"),
             ("The Spider Web 1080p.mkv", "The Spider Web"),
+            ("Some.8-Bit.Film.2020.1080p.mkv", "Some 8-Bit Film"),
+            ("Some 4K Film.mkv", "Some 4K Film"),
+            ("Some Film UHD BluRay 2160p.mkv", "Some Film"),
             ("Some.Show.2020.S01E05.1080p.WEB-DL.mkv", "Some Show S01E05"),
         ] {
             assert_eq!(clean_movie_title(name), title, "{name}");
