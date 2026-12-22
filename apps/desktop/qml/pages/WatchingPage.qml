@@ -49,7 +49,7 @@ Item {
             total_is_estimate: false,
             watched_state: "Unknown",
             strip: null,
-            code: e.progress > 0 ? words.t("watching-episode-code", { number: String(Math.floor(e.progress)).padStart(2, "0") }) : "",
+            code: e.progress > 0 ? words.t("home-card-episode", { number: Math.floor(e.progress) }) : "",
             community_score: e.score !== null && e.score !== undefined ? e.score : null,
             my_score: null,
             hidden: false,
@@ -99,8 +99,7 @@ Item {
         var next = airing.length ? airing[0] : null
         if (airing.length) out.push({ key: "airing", title: words.t("watching-airing"), cards: airing, accent: true,
                                       fact: next ? words.t("watching-next-in", { title: next.item.title, wait: words.shortCountdown(next.item.next_airing.at - now) }) : "" })
-        if (waiting.length) out.push({ key: "episodes-waiting", title: words.t("watching-episodes-waiting"), cards: waiting, accent: false,
-                                       fact: words.t("watching-series-behind", { count: waiting.length }) })
+        if (waiting.length) out.push({ key: "episodes-waiting", title: words.t("watching-episodes-waiting"), cards: waiting, accent: false, fact: "" })
         if (done.length) out.push({ key: "up-to-date", title: words.t("watching-up-to-date"), cards: done, accent: false, fact: "" })
         if (ghosts.length) out.push({ key: "not-in-the-library", title: words.t("watching-not-in-library"), cards: ghosts, accent: false, fact: words.t("watching-anilist-only") })
         return out

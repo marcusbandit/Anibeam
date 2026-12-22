@@ -105,6 +105,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: phone-apk
+          overwrite: true # the failed jobs run again upload it again
           path: |
             apps/phone/dist/*.apk
             apps/phone/dist/*.aab

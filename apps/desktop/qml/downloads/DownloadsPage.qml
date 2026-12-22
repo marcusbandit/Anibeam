@@ -24,11 +24,16 @@
 // never downloads anything. A subscription or a downloaded show opens the older ShowDetail,
 // with its feed and torrents. Every removal goes through the frame's removal sheet.
 //
+// With a host on the tailnet that takes downloads from this device (#1779), the head also
+// says where they go: This device, or the host. The pick is remembered, and every Get,
+// Follow and download on the page goes there; one sent to the host lands in its library.
+//
 // The subscriptions are the frame's (it reads them for the rail's badge); this page asks
 // for a fresh read on open. The transfers are the one place in the app that polls: every
 // two seconds while something is downloading and the page is up, every fifteen while
 // nothing is, and not at all while the removal sheet is open.
 import QtQuick
+import QtCore
 import com.marcusrosado.Anibeam
 
 Item {
@@ -72,6 +77,64 @@ Item {
     readonly property var savedClients: status && status.settings && status.settings.saved_clients ? status.settings.saved_clients : []
     // The client in use by the name it was saved under, once there is more than one to
     // tell apart (the saved ones and Anibeam's own); with one, plain "qBittorrent"
+    // ---- Where downloads go (#1779): this device, or a host that takes them from it. The
+    // hosts come from the last read of the host libraries; with none, the page is as it was
+    property var hosts: []
+    function readTargets() {
+        var r = Door.call("ListTargets", {})
+        if (!r.error && r.reply) page.hosts = r.reply.hosts || []
+    }
+    // The picked host, by its stable id; the name is for what is said while it is away
+    Settings { id: targetPref; location: Shell.settingsUrl; category: "downloads"; property string hostId: ""; property string hostName: "" }
+    // The hosts to pick from: each that takes downloads, and the picked one even while it is
+    // away, so a download never lands on this device in its place without a word. The core
+    // says the host is away when it does not answer
+    readonly property var downloadHosts: {
+        var out = page.hosts.filter(function(h) { return h.downloads })
+        if (targetPref.hostId !== "" && !out.some(function(h) { return h.id === targetPref.hostId })) {
+            var known = page.hosts.filter(function(h) { return h.id === targetPref.hostId })
+            out.push(known.length ? known[0] : { id: targetPref.hostId, device: targetPref.hostName })
+        }
+        return out
+    }
+    // The picked host, or null for this device
+    readonly property var target: {
+        for (var i = 0; i < downloadHosts.length; i++) if (downloadHosts[i].id === targetPref.hostId) return downloadHosts[i]
+        return null
+    }
+    function pickTarget(host) {
+        page.heldAway = false
+        targetPref.hostName = host ? host.device : ""
+        targetPref.hostId = host ? host.id : ""
+    }
+    // Who takes a download, read once when it is sent: `to` as a call names it (an empty
+    // list is this device), and `name`, the host or this device's torrent client. A retry,
+    // the follow after a Get and what is said at the end use the same one, whatever is picked
+    // by then.
+    function taker() {
+        return page.target ? { to: [{ holder: "Host", id: page.target.id, device: page.target.device }], name: page.target.device }
+                           : { to: [], name: page.clientName }
+    }
+    // What the picked host holds of the open show, from the last read of it: { read, series,
+    // episodes }, or null for this device. `read` is false when that read did not find the
+    // host: what it has is not known, and nothing is picked or sent until it is
+    property var held: null
+    readonly property bool heldUnread: held !== null && !held.read
+    property bool heldAway: false
+    onHeldUnreadChanged: { heldAway = false; if (!heldUnread) readTargets() }
+    // Asking has the core look for the host again
+    Timer { interval: 2000; repeat: true; running: page.visible && page.heldUnread; onTriggered: { page.readHeld(); page.heldAway = page.heldUnread } }
+    function readHeld() {
+        var next = null, show = page.getShow
+        if (page.target && show) {
+            var names = show.names && show.names.length ? show.names : (show.queries || []).concat([show.title || ""])
+            var r = Door.call("TargetHas", { to: page.taker().to[0], series: show.seriesId >= 0 ? show.seriesId : null, anilist: show.anilistId > 0 ? show.anilistId : null, names: names.filter(function(n) { return !!n }).map(String) })
+            next = r.error || !r.reply ? { read: false, series: null, episodes: [] } : { read: r.reply.read, series: r.reply.series, episodes: r.reply.episodes || [] }
+        }
+        if (JSON.stringify(next) !== JSON.stringify(page.held)) page.held = next
+    }
+    onTargetChanged: readHeld()
+    onGetShowChanged: readHeld()
     readonly property string activeClientName: {
         var s = status ? status.settings : null
         if (!s || savedClients.length === 0) return clientName
@@ -82,13 +145,41 @@ Item {
     }
     property real connectJob: -1
     property bool connecting: false
+    // The client did not answer, said once a connect has ended without it or a read lost it:
+    // held through a reconnect, so the words asking for one do not blink away while it tries.
+    // A host picked as the target answers for itself
+    property bool clientFailed: false
+    // It answered on this visit and then stopped: the poll keeps asking, so the page finds it
+    // again by itself. One that never answered waits for Reconnect, which may have to set it up
+    property bool clientLost: false
+    readonly property bool clientDown: clientFailed && !target
+    // However the page hears of it: a failed read, or a status from a connect started elsewhere.
+    // During its own connect the end of that judges (connectEnded)
+    onTorrentOnChanged: {
+        if (torrentOn) { clientFailed = false; clientLost = false }
+        else if (!connecting) { clientFailed = true; clientLost = true }
+    }
+    // Whether the client answered when the connect began: gone by its end, it is lost
+    property bool heldBefore: false
+    function connectEnded() {
+        page.connecting = false
+        page.clientFailed = !page.torrentOn
+        if (page.clientFailed && page.heldBefore) page.clientLost = true
+        page.heldBefore = false
+    }
+    // Nothing is left to search and the person switched a source off. One that only waits to be
+    // started is no fault: it is off until a search needs it
+    readonly property var switchedOff: { var m = frame.downloadsSources; return endpoints.filter(function(e) { return m[e.name] === false }) }
+    readonly property bool sourcesOff: switchedOff.length > 0 && enabledEndpoints.length === 0
+    readonly property int brokenCount: torrents.filter(function(t) { return t.state === "missingFiles" }).length
+    readonly property int failedCount: torrents.filter(function(t) { return t.state === "error" }).length
     // How far the download of Anibeam's own qBittorrent is, while a connect or a test sets
     // it up the first time (#1726): the only progress those two jobs report
     property string setupLabel: ""
     readonly property bool settingUp: setupLabel !== ""
     function isSetup(kind) { return kind === "ConnectDownloads" || kind === "TestTorrentClient" }
-    // Set by a switch of client: the list is the new client's once it answers, not at the
-    // poll timer's next turn
+    // Set by a connect: the list is read once the client answers, not at the poll timer's
+    // next turn
     property bool repoll: false
 
     // ---- The sources: which providers a search may ask. A plain endpoint is on unless
@@ -198,20 +289,40 @@ Item {
 
     // ---- The library, for the lenses and the suggestions
     property var libCards: []
+    property bool libRead: false
+    // Every series the library knows, on disk or not, the watched and hidden ones too
+    property int libTotal: 0
+    property var folders: []
+    // Why there is no library at all, in the states LibraryEmpty tells apart; "" with one
+    readonly property string libEmpty: {
+        if (libTotal > 0) return ""
+        if (folders.length === 0) return "none"
+        var jobs = Door.runningJobs
+        for (var i = 0; i < jobs.length; i++) if (String(jobs[i].kind) === "Scan") return "scanning"
+        return folders.every(function(f) { return f.available === false }) ? "missing" : "nothing"
+    }
     // Every series with a file on disk (#266), the watched and hidden ones too, which the
     // All tab leaves out: what Downloaded lists and the usage line counts
     property var diskCards: []
     function loadLibrary() {
         var r = Door.call("ListLibrary", { tab: "All", query: "", sort: "LastViewed", direction: "Desc", reveal_hidden: false })
-        if (!r.error) page.libCards = r.reply.series || []
+        page.libRead = !r.error
+        if (r.error) frame.fail(r.error, page.loadLibrary)
+        else {
+            page.libCards = r.reply.series || []
+            page.libTotal = r.reply.counts.all + r.reply.counts.watched + r.reply.counts.hidden
+        }
         page.diskCards = frame.diskCards(r)
+        var f = Door.call("ListSources", {})
+        page.folders = f.error ? [] : f.reply.sources
     }
     // A delete, a scan or a rescan changes what is on disk: read again, once the burst is over
     Timer { id: libDebounce; interval: 400; onTriggered: page.loadLibrary() }
     Connections {
         target: Door
-        function onSeriesChanged() { libDebounce.restart() }
-        function onSeriesRemoved() { libDebounce.restart() }
+        // A read of the host libraries says so in series changes: the targets may have too
+        function onSeriesChanged() { libDebounce.restart(); page.readTargets(); page.readHeld() }
+        function onSeriesRemoved() { libDebounce.restart(); page.readHeld() }
     }
     readonly property var diskById: { var m = {}; for (var i = 0; i < diskCards.length; i++) m[diskCards[i].id] = diskCards[i]; return m }
     // The library series a torrent group is of, when it has files here
@@ -283,6 +394,8 @@ Item {
     }
     property string lens: frame.downloadsLens
     onLensChanged: frame.downloadsLens = lens
+    // The first visit opens on the first lens with something in it, not on an empty one
+    readonly property string firstLens: gapCards.length > 0 ? "gaps" : diskCards.length > 0 ? "downloaded" : airingCards.length > 0 ? "airing" : "gaps"
 
     // ---- The suggestions under the field: library shows, then AniList's
     property var aniHits: []
@@ -413,7 +526,8 @@ Item {
     // ---- A magnet downloads where its row says: into a library show's folder, under the
     // name the show view would give a show not in the library yet, or into the films' folder.
     // The core checks it for a video once the client knows its files
-    // Each magnet sent, by job: { title, retry }, until the client has it or it fails
+    // Each magnet and feed entry sent, by job: { title, client, retry }, until the client has
+    // it or it fails
     property var magnetJobs: ({})
     function takeMagnet(link) {
         page.closeGet()
@@ -433,24 +547,29 @@ Item {
     }
     function getMagnet(row) {
         if (!page.magnetOk) return
-        var link = page.query, m = page.magnet
+        page.sendMagnet(row, page.query, page.magnet, page.taker())
+    }
+    function sendMagnet(row, link, m, taker) {
         var title = m.name || m.show || m.hash
         var r
-        if (row.film) r = Door.call("DownloadMovie", { link: link, needs_video: true })
+        if (row.film) r = Door.call("DownloadMovie", { link: link, needs_video: true, to: taker.to })
         else {
             var show = row.lib ? page.showFromCard(row.lib, m.show) : page.showFromHit(row.ani, m.show)
             // Never rolling: a pasted magnet is fetched whole, as it was asked for
-            var options = { needs_video: true, rolling: false }
+            var options = { needs_video: true, rolling: false, to: taker.to }
             if (row.lib) options.series = row.lib.id
             var item = { title: m.name || m.hash, link: link }
             r = Door.downloadReleasesWith([item], show.folderName || show.saveName || show.title, options)
         }
-        var retry = function() { search.text = link; page.getMagnet(row) }
-        if (r.error) { frame.fail(r.error, retry); return }
+        if (page.awaitSent(r, title, taker, function() { page.sendMagnet(row, link, m, taker) })) search.text = ""
+    }
+    // Holds a started download until it was taken or failed; false when it did not start
+    function awaitSent(r, title, taker, retry) {
+        if (r.error) { frame.fail(r.error, retry); return false }
         var jobs = Object.assign({}, page.magnetJobs)
-        jobs[r.reply.job] = { title: title, retry: retry }
+        jobs[r.reply.job] = { title: title, client: taker.name, retry: retry }
         page.magnetJobs = jobs
-        search.text = ""
+        return true
     }
 
     // ---- The show view: a show, its providers' releases, the plan
@@ -459,6 +578,7 @@ Item {
     property string getActive: ""
     property var getJobs: ({})
     property real getJob: -1
+    property string getTaker: ""
     property real followJob: -1
     property var pendingFollow: null
     property bool getActing: false
@@ -600,6 +720,7 @@ Item {
     // Get says it is sending the moment it is clicked; the call goes out a frame later, so
     // the button has turned before anything waits on the client
     function getAndFollow(plan) {
+        if (!plan.taker) plan.taker = page.taker()
         page.getLine = ""
         page.failGet(null)
         page.getRetry = function() { page.getAndFollow(plan) }
@@ -616,9 +737,10 @@ Item {
             sendTimer.plan = null
             page.pendingFollow = plan.follow ? plan : null
             if (plan.items.length) {
-                var r = Door.downloadReleasesWith(plan.items, plan.name, plan.options || {})
+                var r = Door.downloadReleasesWith(plan.items, plan.name, Object.assign({}, plan.options || {}, { to: plan.taker.to }))
                 if (r.error) { page.getActing = false; page.failGet(r.error, page.getRetry); return }
                 page.getJob = r.reply.job
+                page.getTaker = plan.taker.name
             } else if (plan.follow) page.follow(plan)
             else page.getActing = false
         }
@@ -627,7 +749,7 @@ Item {
         page.pendingFollow = null
         page.followPlan = plan
         var series = plan.options && plan.options.series != null ? plan.options.series : -1
-        var r = Door.subscribe(plan.followQuery, plan.endpoint, plan.followItems, plan.name, plan.query !== plan.followQuery ? plan.query : "", series)
+        var r = Door.subscribe(plan.followQuery, plan.endpoint, plan.followItems, plan.name, plan.query !== plan.followQuery ? plan.query : "", series, plan.taker.to)
         if (r.error) { page.getActing = false; page.failGet(r.error, function() { page.follow(plan) }); return }
         page.followJob = r.reply.job
         page.getActing = true
@@ -810,6 +932,8 @@ Item {
         if (r.error) { frame.fail(r.error, page.connect); return }
         page.connectJob = r.reply.job !== undefined ? r.reply.job : -1
         page.connecting = true
+        page.heldBefore = page.torrentOn
+        page.repoll = true
     }
     function loadRules() { frame.readDownloadsRules() }
     // The client chip's menu: every saved client and Anibeam's own, the one in use ticked,
@@ -832,8 +956,10 @@ Item {
         if (r.error) { frame.fail(r.error, function() { page.useClient(id) }); return }
         frame.forgetDownloadsRules()
         page.torrents = []
-        page.repoll = true
+        page.clientLost = false
         page.connect()
+        // What answered was the client before this one
+        page.heldBefore = false
     }
     function pollTorrents() {
         var r = Door.call("ListTorrents", {})
@@ -1101,22 +1227,30 @@ Item {
         page.actionLine = ""
         page.failAction(null)
     }
-    function subscribe() {
-        if (!page.state) return
-        page.actionRetry = page.subscribe
-        var wire = page.state.wireQuery && page.state.wireQuery !== page.state.query ? page.state.wireQuery : ""
-        act(Door.subscribe(page.state.query, page.state.endpoint, page.state.items, page.nameText, wire, -1))
+    // The last action on the release list: who took it
+    property string actionTaker: ""
+    function subscribe() { if (page.state) page.subscribeTo(page.state, page.nameText, page.taker()) }
+    function subscribeTo(state, name, taker) {
+        page.actionRetry = function() { page.subscribeTo(state, name, taker) }
+        page.actionTaker = taker.name
+        var wire = state.wireQuery && state.wireQuery !== state.query ? state.wireQuery : ""
+        act(Door.subscribe(state.query, state.endpoint, state.items, name, wire, -1, taker.to))
     }
-    function download(items) {
-        if (!items.length) return
-        page.actionRetry = function() { page.download(items) }
-        act(Door.downloadReleases(items, page.nameText))
+    function download(items) { if (items.length) page.downloadTo(items, page.nameText, page.taker()) }
+    function downloadTo(items, name, taker) {
+        page.actionRetry = function() { page.downloadTo(items, name, taker) }
+        page.actionTaker = taker.name
+        act(taker.to.length ? Door.downloadReleasesWith(items, name, { to: taker.to }) : Door.downloadReleases(items, name))
     }
     function movie() {
         var one = selectedItems()
         if (one.length !== 1) { page.actionRetry = null; page.failAction(null); page.actionError = words.t("downloads-movie-tick-one"); return }
-        page.actionRetry = page.movie
-        act(Door.call("DownloadMovie", { link: one[0].link }))
+        page.movieTo(one[0].link, page.taker())
+    }
+    function movieTo(link, taker) {
+        page.actionRetry = function() { page.movieTo(link, taker) }
+        page.actionTaker = taker.name
+        act(Door.call("DownloadMovie", { link: link, to: taker.to }))
     }
     function previewSubscription() {
         if (!page.state) return
@@ -1165,7 +1299,7 @@ Item {
             if (!g) {
                 var show = t.series_id !== null && t.series_id !== undefined ? (page.shows[t.series_id] || null) : null
                 g = m[k] = { key: k, show: show, title: show ? show.title : Fmt.baseName(t.save_path || ""), folder: page.folderOf(t.save_path),
-                             rule: page.ruleByKey[k] || null, torrents: [], size: 0, have: 0, active: 0, done: 0, broken: 0, seeding: 0,
+                             rule: page.ruleByKey[k] || null, torrents: [], size: 0, have: 0, active: 0, done: 0, broken: 0, failed: 0, seeding: 0,
                              dlspeed: 0, upspeed: 0, eta: 0, latest: 0 }
                 order.push(g)
             }
@@ -1174,7 +1308,7 @@ Item {
             g.have += Math.round((t.size || 0) * (t.progress || 0))
             var r = page.rank(t)
             if (r === 0) { g.active++; if (t.eta > 0 && t.eta < 8640000) g.eta = Math.max(g.eta, t.eta) }
-            if (r === 3) g.broken++
+            if (r === 3) { if (t.state === "error") g.failed++; else g.broken++ }
             if ((t.progress || 0) >= 1) g.done++
             if (page.seeding(t)) g.seeding++
             g.dlspeed += t.dlspeed || 0
@@ -1187,18 +1321,21 @@ Item {
     function groupState(g) {
         if (g.active > 0) return "downloading"
         if (g.broken > 0) return "broken"
+        if (g.failed > 0) return "failed"
         if (g.seeding > 0) return "seeding"
         if (g.done === g.torrents.length) return "done"
         return "stopped"
     }
     readonly property var downloading: showGroups.filter(function(g) { return page.groupState(g) === "downloading" })
     readonly property var dlSections: {
+        // What needs a hand stands first, as Cannot follow does in Following
         var defs = [
+            { key: "broken", title: words.t("downloads-group-broken"), dot: theme.red },
+            { key: "failed", title: words.t("torrent-row-state-error"), dot: theme.red },
             { key: "downloading", title: words.t("downloads-group-downloading"), dot: theme.purple },
             { key: "seeding", title: words.t("downloads-group-seeding"), dot: theme.green },
             { key: "done", title: words.t("downloads-group-done"), dot: theme.textDim },
-            { key: "stopped", title: words.t("downloads-group-stopped"), dot: theme.textFaint },
-            { key: "broken", title: words.t("downloads-group-broken"), dot: theme.red }
+            { key: "stopped", title: words.t("downloads-group-stopped"), dot: theme.textFaint }
         ]
         var by = {}
         for (var i = 0; i < defs.length; i++) { defs[i].items = []; by[defs[i].key] = defs[i] }
@@ -1301,10 +1438,15 @@ Item {
     }
     function stateDot(key) {
         // Complete is a done state, so a grey: red stays for what is broken
-        return key === "broken" || key === "nofeed" ? theme.red : key === "complete" ? theme.textDim : key === "downloading" ? theme.purple : key === "airing" ? theme.accent
+        return key === "broken" || key === "failed" || key === "nofeed" ? theme.red : key === "complete" ? theme.textDim : key === "downloading" ? theme.purple : key === "airing" ? theme.accent
              : key === "incomplete" ? theme.yellow : key === "seeding" ? theme.green : theme.textFaint
     }
-    function groupWord(key) { return words.t(key === "downloading" ? "downloads-group-downloading" : key === "seeding" ? "downloads-group-seeding" : key === "done" ? "downloads-group-done" : key === "broken" ? "downloads-group-broken" : "downloads-group-stopped") }
+    function groupWord(key) { return words.t(key === "downloading" ? "downloads-group-downloading" : key === "seeding" ? "downloads-group-seeding" : key === "done" ? "downloads-group-done" : key === "broken" ? "downloads-group-broken" : key === "failed" ? "torrent-row-state-error" : "downloads-group-stopped") }
+    // Some of a show's torrents need a hand while the rest are fine
+    function groupTrouble(g) {
+        return g.broken > 0 && g.broken < g.torrents.length ? words.t("downloads-broken-some", { count: g.broken })
+            : g.failed > 0 && g.failed < g.torrents.length ? words.t("torrent-row-state-error") : ""
+    }
 
     // ---- The show inside the page
     function openRule(r) {
@@ -1405,8 +1547,13 @@ Item {
     }
     function downloadEntry(e) {
         var name = page.detailRule ? page.detailRule.name : Fmt.baseName(page.detail.folder || "")
-        page.act(Door.downloadReleases([{ title: e.title, link: e.link, seeders: e.seeders, leechers: e.leechers, downloads: e.downloads, size: e.size, page: e.page }], name))
-        frame.toast(words.t("downloads-sent-to-client", { title: e.title, client: page.clientName }))
+        var item = { title: e.title, link: e.link, seeders: e.seeders, leechers: e.leechers, downloads: e.downloads, size: e.size, page: e.page }
+        page.sendEntry(item, name, page.detailShow ? page.detailShow.series_id : null, page.taker())
+    }
+    // Said to be sent once the client or the host took it, and a failure shows over the show
+    function sendEntry(item, name, series, taker) {
+        var r = taker.to.length ? Door.downloadReleasesWith([item], name, { to: taker.to, series: series }) : Door.downloadReleases([item], name)
+        page.awaitSent(r, item.title, taker, function() { page.sendEntry(item, name, series, taker) })
     }
     function control(hash, action) { controlMany([hash], action) }
     // The lowest episode a torrent carries, skipped files aside, so the show view and
@@ -1601,6 +1748,8 @@ Item {
     // Stopping a download part way: the torrent goes, and what it wrote so far with it
     // unless unticked, since half an episode is no use to anyone
     function askCancelTorrent(anchor, torrent) {
+        // One that has it all is taken out of the client, its files left alone
+        if ((torrent.progress || 0) >= 1) { page.askRemoveTorrent(anchor, torrent); return }
         var t = page.targetForTorrent(torrent)
         frame.askRemoval(anchor, {
             heading: words.t("downloads-cancel-torrent-heading"),
@@ -1612,13 +1761,30 @@ Item {
     }
     function askCancelTorrents(anchor, list) {
         if (list.length === 1) { page.askCancelTorrent(anchor, list[0]); return }
+        // Those that have it all go out of the client with the rest, their files left alone
+        var whole = list.filter(function(t) { return (t.progress || 0) >= 1 })
+        var part = list.filter(function(t) { return (t.progress || 0) < 1 })
+        if (!part.length) { page.askRemoveFinished(anchor, list); return }
+        var base = words.t("downloads-cancel-many-base", { client: page.clientName })
         frame.askRemoval(anchor, {
-            heading: words.t("downloads-cancel-many-heading", { count: list.length }),
-            base: words.t("downloads-cancel-many-base", { client: page.clientName }),
-            rule: false, torrentCount: list.length, canFiles: true, filesOn: true,
+            heading: words.t("downloads-cancel-many-heading", { count: part.length }),
+            base: whole.length ? words.t("downloads-cancel-many-finished", { base: base, count: whole.length, client: page.clientName }) : base,
+            rule: false, torrentCount: part.length, canFiles: true, filesOn: true,
             filesWhere: words.t("downloads-files-so-far-they"),
             confirmText: words.t("downloads-cancel-all"), keepText: words.t("downloads-keep-downloading")
-        }, function(choice) { page.enqueue(list.map(function(x) { return page.targetForTorrent(x) }), choice) })
+        }, function(choice) {
+            page.enqueue(part.map(page.targetForTorrent), choice)
+            page.enqueue(whole.map(page.targetForTorrent), Object.assign({}, choice, { torrents: true, files: false }))
+        })
+    }
+    // A show's torrents, all of them finished: nothing is deleted unless ticked
+    function askRemoveFinished(anchor, list) {
+        var show = page.shows[list[0].series_id]
+        frame.askRemoval(anchor, {
+            heading: words.t("downloads-remove-heading", { title: show ? show.title : list[0].name }),
+            base: words.t("downloads-remove-group-base", { count: list.length, client: page.clientName }),
+            rule: false, torrentCount: list.length, canFiles: true, filesWhere: page.filesWhere({ folder: "" })
+        }, function(choice) { page.enqueue(list.map(page.targetForTorrent), choice) })
     }
     function askRemoveDetail(anchor) {
         if (page.detail === null) return
@@ -1701,9 +1867,10 @@ Item {
             if (job !== page.aniJob) return
             page.aniHits = res || []
         }
+        // A core started anew knows nothing of a connect the old one had going
+        function onReadyChanged() { if (Door.ready && page.connecting) { page.reload(); page.connectEnded() } }
         function onDownloadsStatusChanged(status) {
             page.status = status
-            page.connecting = false
             page.checkJob = -1
             if (page.searchReady && !frame.downloadsRulesRead) page.loadRules()
             if (page.repoll && page.torrentOn) { page.repoll = false; page.pollTorrents() }
@@ -1724,6 +1891,8 @@ Item {
         function onJobFinished(job, kind, ok) {
             if (page.isSetup(kind)) page.setupLabel = ""
             if (job === page.startJob && ok) page.startDone(true, null)
+            // The status it found comes right behind this
+            if (job === page.connectJob && ok) Qt.callLater(page.connectEnded)
             if (ok) page.keepDone(job)
         }
         function onReleasesEnriched(query, endpoint, entries) {
@@ -1775,14 +1944,15 @@ Item {
             if (job === page.followJob) {
                 page.followJob = -1
                 page.getActing = false
-                page.getLine = (page.getLine !== "" ? page.getLine + " " : "") + words.t("downloads-subscribed-as", { name: result.name })
+                page.getLine = (page.getLine !== "" ? page.getLine + " " : "") + (result.pending ? words.t("downloads-asked-to-subscribe", { name: result.name, client: page.followPlan.taker.name }) : words.t("downloads-subscribed-as", { name: result.name }))
                 page.loadRules()
                 return
             }
             if (job !== page.actionJob) return
             page.acting = false
-            page.actionLine = words.t("downloads-subscribed-as", { name: result.name })
-            page.watchSubscription(result)
+            page.actionLine = result.pending ? words.t("downloads-asked-to-subscribe", { name: result.name, client: page.actionTaker }) : words.t("downloads-subscribed-as", { name: result.name })
+            // A host's rule lives there: its result names no folder, and there is nothing here to open
+            if (result.save_path) page.watchSubscription(result)
         }
         function onSubscriptionRepaired(job, name, mustContain, found) {
             if (job !== page.repairJob) return
@@ -1814,13 +1984,13 @@ Item {
         function onTorrentsAdded(job, result) {
             var sent = page.takeMagnetJob(job)
             if (sent) {
-                frame.toast(words.t("downloads-sent-to-client", { title: sent.title, client: page.clientName }))
+                frame.toast(words.t(result.pending ? "downloads-sent-to-client-adding" : "downloads-sent-to-client", { title: sent.title, client: sent.client }))
                 page.pollTorrents()
                 return
             }
             if (job === page.getJob) {
                 page.getJob = -1
-                page.getLine = words.t("downloads-sent-torrents", { count: result.count, client: page.clientName })
+                page.getLine = words.t(result.pending ? "downloads-sent-torrents-adding" : "downloads-sent-torrents", { count: result.count, client: page.getTaker })
                 page.pollTorrents()
                 if (page.pendingFollow) page.follow(page.pendingFollow)
                 else page.getActing = false
@@ -1828,7 +1998,7 @@ Item {
             }
             if (job !== page.actionJob) return
             page.acting = false
-            page.actionLine = words.t("downloads-added-torrents", { count: result.count })
+            page.actionLine = result.pending ? words.t("downloads-sent-torrents-adding", { count: result.count, client: page.actionTaker }) : words.t("downloads-added-torrents", { count: result.count })
             page.selected = {}
             page.pollTorrents()
         }
@@ -1842,6 +2012,7 @@ Item {
             page.torrentsRead = true
             page.torrentsError = ""
             page.torrentsErrorDetail = ""
+            if (!page.torrentOn) page.reload()
             page.settlePending()
         }
         function onFeedRead(tag, entries) {
@@ -1851,7 +2022,11 @@ Item {
         }
         function onDownloadsUnavailable(what, error) {
             if (what === "dates") { if (page.datesState === "loading") page.datesState = "none"; return }
-            if (what === "torrents") page.failTorrents(error)
+            if (what === "torrents") {
+                page.failTorrents(error)
+                // The client may be gone since the last status
+                if (!page.connecting) { page.reload(); page.clientFailed = !page.torrentOn }
+            }
             else if (what === "feed" && page.feed) page.feed = { url: page.feed.url, tag: page.feed.tag, entries: page.feed.entries, loading: false, error: page.errorWords(error), detail: page.detailOf(error) }
             // A fresh subscription whose rule could not be read has no feed to read yet. It
             // says so, and the other read, or the watch's next rule read, still fills it.
@@ -1892,7 +2067,7 @@ Item {
             if (job === page.searchJob) { page.searchJob = -1; page.searching = false; page.failSearch(error, function() { page.runSearch() }) }
             else if (job === page.actionJob) { page.acting = false; page.failAction(error, page.actionRetry) }
             else if (page.magnetJobs[job] !== undefined) frame.fail(error, page.takeMagnetJob(job).retry)
-            else if (job === page.connectJob) { page.connecting = false; frame.fail(error, page.connect) }
+            else if (job === page.connectJob) { page.reload(); page.connectEnded(); frame.fail(error, page.connect) }
             else if (job === page.previewJob) { page.previewJob = -1; frame.fail(error, page.previewSubscription) }
             else if (job === page.repairJob) { page.repairJob = -1; page.repairLabel = ""; frame.fail(error, page.repairRule) }
             else if (page.keepDone(job)) frame.fail(error)
@@ -1920,19 +2095,21 @@ Item {
             if (job === page.startJob) { page.startJob = -1; page.startName = ""; startSheet.busy = false }
             if (job === page.searchJob) { page.searchJob = -1; page.searching = false }
             else if (job === page.actionJob) page.acting = false
-            else if (job === page.connectJob) page.connecting = false
+            else if (job === page.connectJob) page.connectEnded()
         }
     }
     // The one poll in the app: the transfers, while this page is up; quick only while
-    // something moves, held while the removal sheet is open (a fresh list would rebuild
-    // what it was opened from)
-    Timer { interval: page.activeTorrents.length || page.watching ? 2000 : 15000; running: page.visible && Door.ready && page.torrentOn && !frame.removalOpen; repeat: true; onTriggered: page.pollTorrents() }
+    // something moves and the client answers, held while the removal sheet is open (a fresh list would rebuild
+    // what it was opened from).
+    Timer { interval: page.torrentOn && (page.activeTorrents.length || page.watching) ? 2000 : 15000; running: page.visible && Door.ready && (page.torrentOn || (page.clientLost && !page.connecting)) && !frame.removalOpen; repeat: true; onTriggered: page.pollTorrents() }
     Component.onCompleted: {
         reload()
+        readTargets()
         connect()
         loadRules()
         pollTorrents()
         loadLibrary()
+        if (page.lens === "") page.lens = page.firstLens
         var pasted = frame.takePendingMagnet()
         if (pasted) Qt.callLater(function() { page.takeMagnet(pasted) })
         else if (props.query) { search.text = props.query; Qt.callLater(page.runSearch) }
@@ -1955,6 +2132,15 @@ Item {
     // ---- The geometry
     readonly property real gap: theme.space(4)
     readonly property real paneWidth: theme.space(90)
+    // The actions stand beside the releases where the table still fits whole, else over them
+    readonly property bool paneBeside: scroll.innerWidth >= table.fullWidth + gap + paneWidth
+    readonly property real emptyHeight: theme.space(60)
+    // In the grid a short section takes only its cards' width, so the next one stands beside
+    // it instead of a screen further down; one with a button in its head keeps room for it
+    function sectionWidth(count, buttoned, view) {
+        var span = Math.max(count, buttoned ? 2 : 1)
+        return view === "grid" && span < cols ? span * cardWidth + (span - 1) * tileGap : scroll.innerWidth
+    }
     readonly property real tileGap: theme.grout
     readonly property int cols: theme.gridCols(scroll.innerWidth, theme.posterWidth, tileGap)
     readonly property real cardWidth: theme.cellWidth(scroll.innerWidth, cols, tileGap)
@@ -2025,6 +2211,7 @@ Item {
     ActivityColumn {
         id: activity
         onReconnect: page.connect()
+        told: page.clientDown && page.home
         visible: page.activityShown || page.activityOpen
         z: 5
         anchors.right: page.activityShown ? parent.right : activityStrip.left
@@ -2055,6 +2242,10 @@ Item {
 
         // ---- The head: back (with a show open), the title, the two halves in plain words
         PageHead {
+            id: pageHead
+            // Room for the target beside the title: what only says all is well gives way, and
+            // with a host picked so does this device's client
+            readonly property bool tight: width < (page.downloadHosts.length > 0 ? theme.textSpace(260) : theme.textSpace(165))
             text: words.t("downloads-title")
             trailingSpacing: theme.space(4)
             leading: Button {
@@ -2066,12 +2257,25 @@ Item {
                 onClicked: page.closeGet()
                 Tooltip { msg: "downloads-back" }
             }
+            // Where downloads go, once a host takes them: this device or the host
+            Seg {
+                objectName: "downloads-target"
+                visible: page.downloadHosts.length > 0
+                anchors.verticalCenter: parent.verticalCenter
+                small: true
+                accessibleName: words.t("downloads-target")
+                options: [{ text: words.t("downloads-target-here"), icon: "hard-drive", name: "here" }].concat(page.downloadHosts.map(function(h) { return { text: h.device, icon: "monitor", name: h.device } }))
+                index: page.target ? page.downloadHosts.indexOf(page.target) + 1 : 0
+                onPicked: function(i) { page.pickTarget(i === 0 ? null : page.downloadHosts[i - 1]) }
+                Tooltip { msg: "downloads-target" }
+            }
             Label {
                 objectName: "downloads-search-chip"
+                visible: !page.noSources && (page.sourcesOff || !(pageHead.tight && page.searchReady))
                 anchors.verticalCenter: parent.verticalCenter
-                text: page.searchReady ? words.t("downloads-chip-search-ready") : page.connecting ? words.t("downloads-chip-search-starting") : words.t("downloads-chip-search-off")
+                text: page.sourcesOff ? words.t("downloads-chip-search-off") : page.searchReady ? words.t("downloads-chip-search-ready") : page.connecting ? words.t("downloads-chip-search-starting") : words.t("downloads-chip-search-off")
                 role: "ledger"; font.pointSize: theme.typeNormal
-                color: page.searchReady || page.connecting ? (searchChipMouse.containsMouse ? theme.text : theme.textDim) : theme.red
+                color: !page.sourcesOff && (page.searchReady || page.connecting) ? (searchChipMouse.containsMouse ? theme.text : theme.textDim) : theme.red
                 font.underline: searchChipMouse.containsMouse
                 // The words alone; the area reaches the click floor around them
                 PressArea { id: searchChipMouse; anchors.fill: parent; onActivated: frame.go("settings", { tab: "downloads" }); Accessible.name: theme.nameNear(parent) }
@@ -2079,6 +2283,7 @@ Item {
             }
             Label {
                 objectName: "downloads-client-chip"
+                visible: !page.target
                 anchors.verticalCenter: parent.verticalCenter
                 text: page.settingUp ? page.setupLabel : page.torrentOn ? words.t("downloads-chip-client-on", { client: page.activeClientName, version: page.torrent.version }) : words.t("downloads-chip-client-off", { client: page.activeClientName })
                 role: "ledger"; font.pointSize: theme.typeNormal
@@ -2096,7 +2301,11 @@ Item {
                 Tooltip { text: (page.torrentOn ? (frame.prefs.privacyMode ? words.t("downloads-chip-client-private") : page.status.settings.torrent_url.replace(/\/\/[^\/@]*@/, "//")) : words.t("downloads-chip-client-not-connected", { client: page.activeClientName })) + "\n" + words.t("downloads-chip-client-switch") }
             }
             Button {
-                text: page.connecting || page.settingUp ? words.t("downloads-connecting") : words.t("downloads-reconnect")
+                readonly property string said: page.connecting || page.settingUp ? words.t("downloads-connecting") : words.t("downloads-reconnect")
+                // With the client down the page says so with this same button (Need)
+                visible: !page.target && !(page.clientDown && page.home)
+                text: pageHead.tight ? "" : said
+                accessibleName: said
                 icon: "refresh-cw"
                 flat: true
                 enabled: !page.connecting && !page.settingUp
@@ -2187,6 +2396,7 @@ Item {
                             radius: theme.radiusSm
                             smoothing: theme.cornerSmoothing
                             source: srow.c ? (srow.c.poster ? Fmt.fileUrl(srow.c.poster) : "") : (srow.h && srow.h.cover_url ? srow.h.cover_url : "")
+                            glyph: "folder"
                             sourceSize: Qt.size(96, 140)
                         }
                         Column {
@@ -2213,9 +2423,9 @@ Item {
                                         return parts.join(". ")
                                     }
                                     var b = []
-                                    if (srow.h.format) b.push(srow.h.format)
+                                    if (srow.h.format) b.push(words.formatLabel(srow.h.format) || srow.h.format)
                                     if (srow.h.year) b.push(String(srow.h.year))
-                                    if (srow.h.episodes) b.push(words.t("downloads-suggest-episodes", { count: srow.h.episodes }))
+                                    if (srow.h.episodes) b.push(words.t("count-episodes", { count: srow.h.episodes }))
                                     return b.join(", ")
                                 }
                                 role: "ui"; color: theme.textDim; elide: Text.ElideRight
@@ -2310,6 +2520,42 @@ Item {
             }
         }
 
+        // ---- What stops downloads, each with its fix; nothing here while all is well
+        Column {
+            objectName: "downloads-needs"
+            visible: page.home && (page.clientDown || page.sourcesOff || (page.brokenCount + page.failedCount > 0 && page.lens !== "downloaded"))
+            width: parent.width
+            spacing: page.tileGap
+            Need {
+                objectName: "downloads-need-client"
+                visible: page.clientDown
+                text: words.t("downloads-client-off-title", { client: page.activeClientName })
+                Button { objectName: "downloads-client-reconnect"; msg: "downloads-connect-again"; icon: "refresh-cw"; primary: true; busy: page.connecting || page.settingUp; onClicked: page.connect() }
+                Button { msg: "action-open-settings"; icon: "settings"; flat: true; onClicked: frame.go("settings", { tab: "downloads" }) }
+            }
+            Need {
+                objectName: "downloads-need-sources"
+                visible: page.sourcesOff
+                text: words.t("downloads-search-go-off")
+                Repeater {
+                    model: page.sourcesOff ? page.switchedOff.slice(0, 2) : []
+                    Button { required property var modelData; text: words.t("downloads-turn-on", { name: modelData.name }); icon: "plus"; onClicked: page.setSource(modelData.name, true) }
+                }
+            }
+            Need {
+                objectName: "downloads-need-files"
+                visible: page.brokenCount > 0 && page.lens !== "downloaded"
+                text: words.t("downloads-need-files", { count: page.brokenCount })
+                Button { msg: "downloads-need-show"; icon: "arrow-right"; onClicked: page.lens = "downloaded" }
+            }
+            Need {
+                objectName: "downloads-need-errors"
+                visible: page.failedCount > 0 && page.lens !== "downloaded"
+                text: words.t("downloads-need-errors", { count: page.failedCount })
+                Button { msg: "downloads-need-show"; icon: "arrow-right"; onClicked: page.lens = "downloaded" }
+            }
+        }
+
         // ---- The search up: the query line, the groups, Narrow and Best match, then the
         // releases and the actions pane
         Column {
@@ -2317,6 +2563,7 @@ Item {
             width: parent.width
             spacing: theme.space(3)
             Row {
+                visible: !!page.state || page.gridReturn !== null || page.history.length > 0 || searchNotice.visible
                 width: parent.width
                 height: theme.controlHeight
                 spacing: theme.space(3)
@@ -2330,7 +2577,7 @@ Item {
                     onClicked: page.backToGrid()
                     Tooltip { text: page.gridReturn ? words.t("downloads-back-to-grid.tip", { title: page.gridReturn.show.title }) : "" }
                 }
-                Button { msg: "action-back"; icon: "arrow-left"; flat: true; small: true; enabled: page.history.length > 0; anchors.verticalCenter: parent.verticalCenter; onClicked: page.back() }
+                Button { msg: "action-back"; icon: "arrow-left"; flat: true; small: true; visible: page.history.length > 0; anchors.verticalCenter: parent.verticalCenter; onClicked: page.back() }
                 Label { visible: !!page.state; text: page.state ? page.state.query : ""; role: "title"; font.pointSize: theme.typeNormal; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideMiddle; width: Math.min(implicitWidth, parent.width * 0.5) }
                 Label { visible: !!page.state; text: page.state ? words.t("downloads-releases-on", { count: page.items.length, name: page.state.endpoint }) : ""; role: "ledger"; color: theme.textDim; anchors.verticalCenter: parent.verticalCenter }
                 // The last in the row, so it gets what is left of it and elides there
@@ -2490,6 +2737,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     radius: theme.radiusSm
                     source: page.searchShow && page.searchShow.poster ? Fmt.fileUrl(page.searchShow.poster) : ""
+                    glyph: "folder"
                 }
                 Column {
                     anchors.left: stripPoster.right
@@ -2556,11 +2804,12 @@ Item {
                 id: resultsArea
                 visible: !!page.state
                 width: parent.width
-                height: page.items.length > 0 ? Math.max(table.implicitHeight, pane.implicitHeight) : noReleases.height
+                height: page.items.length === 0 ? noReleases.height : page.paneBeside ? Math.max(table.implicitHeight, pane.implicitHeight) : table.y + table.implicitHeight
                 ReleaseTable {
                     id: table
                     visible: page.items.length > 0
-                    width: parent.width - page.paneWidth - page.gap
+                    y: page.paneBeside ? 0 : pane.height + page.gap
+                    width: page.paneBeside ? parent.width - page.paneWidth - page.gap : parent.width
                     items: page.items
                     facts: page.facts
                     extras: page.extras
@@ -2581,7 +2830,7 @@ Item {
                     id: noReleases
                     visible: !!page.state && page.items.length === 0 && !page.searching
                     width: parent.width
-                    height: visible ? theme.space(48) : 0
+                    height: visible ? page.emptyHeight : 0
                     EmptyState {
                         icon: "search"
                         title: words.t("downloads-no-releases")
@@ -2594,100 +2843,111 @@ Item {
                 Tile {
                     id: pane
                     visible: page.items.length > 0
-                    x: parent.width - page.paneWidth
+                    x: parent.width - width
                     // Keeps in view while the table scrolls past
                     y: {
+                        if (!page.paneBeside) return 0
                         var top = resultsArea.mapToItem(scroll.contentItem, 0, 0).y
                         return Math.max(0, Math.min(scroll.contentY - top + theme.space(4), resultsArea.height - height))
                     }
-                    width: page.paneWidth
+                    width: page.paneBeside ? page.paneWidth : parent.width
                     implicitHeight: paneBody.implicitHeight + padding * 2
                     height: implicitHeight
                     padding: theme.space(4)
                     lit: false
-                    Column {
+                    Grid {
                         id: paneBody
+                        readonly property real part: page.paneBeside ? width : (width - columnSpacing) / 2
                         width: parent.width
-                        spacing: theme.space(2.5)
-                        // What is ticked
-                        Label { text: page.selectedCount ? words.t("downloads-ticked", { count: page.selectedCount }) : words.t("downloads-nothing-ticked"); role: "title"; font.pointSize: theme.typeNormal }
-                        Label {
-                            visible: text !== ""
-                            width: parent.width
-                            text: page.selectedCount && page.selectedBytes > 0 ? words.t("downloads-ticked-size", { size: words.bytes(page.selectedBytes) }) : ""
-                            role: "ui"
-                            font.pointSize: theme.typeSmall
-                            color: theme.textDim
-                            wrapMode: Text.Wrap
-                        }
-                        Row {
-                            spacing: theme.space(2)
-                            Button { msg: "downloads-tick-all"; flat: true; small: true; enabled: page.items.length > 0 && page.selectedCount < page.items.length; onClicked: page.toggleAll(true) }
-                            Button { msg: "action-clear"; flat: true; small: true; enabled: page.selectedCount > 0; onClicked: page.toggleAll(false) }
-                        }
-                        Button {
-                            objectName: "downloads-download"
-                            width: parent.width
-                            // All means every row the table shows, never the rows past its end
-                            readonly property var shown: table.order.slice(0, table.cap).map(function(i) { return page.items[i] })
-                            text: page.acting ? words.t("downloads-working") : page.selectedCount > 0 ? words.t("downloads-download-ticked", { count: page.selectedCount })
-                                : shown.length < page.items.length ? words.t("downloads-download-shown", { count: shown.length }) : words.t("downloads-download-all", { count: shown.length })
-                            icon: "download"
-                            primary: true
-                            enabled: !!page.state && page.items.length > 0 && !page.acting && !page.searching
-                            onClicked: page.download(page.selectedCount > 0 ? page.selectedItems() : shown)
-                        }
-                        Button {
-                            width: parent.width
-                            msg: "downloads-download-movie"
-                            icon: "clapperboard"
-                            flat: true
-                            enabled: page.selectedCount === 1 && !page.acting
-                            onClicked: page.movie()
-                            Tooltip { msg: "downloads-download-movie.tip" }
-                        }
-                        Rectangle { width: parent.width; height: 1; color: theme.line }
-                        // Keeping the show coming
-                        Label { msg: "downloads-subscribe"; role: "title"; font.pointSize: theme.typeNormal }
-                        Field {
-                            objectName: "downloads-name"
-                            width: parent.width
-                            placeholder: page.searchShow ? page.searchShow.title : words.t("downloads-name-placeholder")
-                            text: page.nameText
-                            onEdited: function(t) { page.nameText = t }
-                        }
-                        Button {
-                            objectName: "downloads-subscribe"
-                            width: parent.width
-                            text: page.acting ? words.t("downloads-working") : page.followable ? words.t("downloads-subscribe-search") : words.t("downloads-subscribe-no-feed")
-                            icon: "rss"
-                            enabled: !!page.state && page.items.length > 0 && !page.acting && !page.searching && page.followable
-                            onClicked: page.subscribe()
-                        }
-                        Button {
-                            width: parent.width
-                            text: page.preview ? words.t("downloads-preview-again") : words.t("downloads-preview-show")
-                            icon: "eye"
-                            flat: true
-                            enabled: !!page.state && page.items.length > 0 && !page.searching && page.followable
-                            onClicked: page.previewSubscription()
-                        }
+                        columns: page.paneBeside ? 1 : 2
+                        rowSpacing: theme.space(5)
+                        columnSpacing: theme.space(8)
                         Column {
-                            visible: !!page.preview
-                            width: parent.width
-                            spacing: theme.space(1)
-                            Label { width: parent.width; text: page.preview ? (page.preview.endpoint_name ? words.t("downloads-preview-from-named", { host: frame.feedHost(page.preview.feed_url), name: page.preview.endpoint_name }) : words.t("downloads-preview-from", { host: frame.feedHost(page.preview.feed_url) })) : ""; role: "ledger"; color: theme.textDim; elide: Text.ElideRight }
-                            Label { visible: !!(page.preview && page.preview.must_contain); width: parent.width; text: page.preview ? words.t("downloads-preview-must", { terms: page.preview.must_contain }) : ""; role: "ledger"; color: theme.textDim; wrapMode: Text.Wrap }
-                            Label { visible: !!(page.preview && page.preview.must_not_contain); width: parent.width; text: page.preview ? words.t("downloads-preview-must-not", { terms: page.preview.must_not_contain }) : ""; role: "ledger"; color: theme.textDim; wrapMode: Text.Wrap }
+                            width: paneBody.part
+                            spacing: theme.space(2.5)
+                            // What is ticked
+                            Label { text: page.selectedCount ? words.t("downloads-ticked", { count: page.selectedCount }) : words.t("downloads-nothing-ticked"); role: "title"; font.pointSize: theme.typeNormal }
+                            Label {
+                                visible: text !== ""
+                                width: parent.width
+                                text: page.selectedCount && page.selectedBytes > 0 ? words.t("downloads-ticked-size", { size: words.bytes(page.selectedBytes) }) : ""
+                                role: "ui"
+                                font.pointSize: theme.typeSmall
+                                color: theme.textDim
+                                wrapMode: Text.Wrap
+                            }
+                            Row {
+                                spacing: theme.space(2)
+                                Button { msg: "downloads-tick-all"; flat: true; small: true; enabled: page.items.length > 0 && page.selectedCount < page.items.length; onClicked: page.toggleAll(true) }
+                                Button { msg: "action-clear"; flat: true; small: true; enabled: page.selectedCount > 0; onClicked: page.toggleAll(false) }
+                            }
+                            Button {
+                                objectName: "downloads-download"
+                                width: parent.width
+                                // All means every row the table shows, never the rows past its end
+                                readonly property var shown: table.order.slice(0, table.cap).map(function(i) { return page.items[i] })
+                                text: page.acting ? words.t("downloads-working") : page.selectedCount > 0 ? words.t("downloads-download-ticked", { count: page.selectedCount })
+                                    : shown.length < page.items.length ? words.t("downloads-download-shown", { count: shown.length }) : words.t("downloads-download-all", { count: shown.length })
+                                icon: "download"
+                                primary: true
+                                enabled: !!page.state && page.items.length > 0 && !page.acting && !page.searching
+                                onClicked: page.download(page.selectedCount > 0 ? page.selectedItems() : shown)
+                            }
+                            Button {
+                                width: parent.width
+                                msg: "downloads-download-movie"
+                                icon: "clapperboard"
+                                flat: true
+                                enabled: page.selectedCount === 1 && !page.acting
+                                onClicked: page.movie()
+                                Tooltip { msg: "downloads-download-movie.tip" }
+                            }
                         }
-                        Label { visible: page.actionLine !== ""; width: parent.width; text: page.actionLine; role: "ui"; font.pointSize: theme.typeSmall; color: theme.caughtUp; wrapMode: Text.Wrap }
-                        ErrorLine {
-                            objectName: "downloads-action-error"
-                            width: parent.width
-                            text: page.actionError
-                            detail: page.actionErrorDetail
-                            actionText: page.actionFix.label || ""
-                            action: page.actionFix.act || null
+                        // Keeping the show coming
+                        Column {
+                            width: paneBody.part
+                            spacing: theme.space(2.5)
+                            Label { msg: "downloads-subscribe"; role: "title"; font.pointSize: theme.typeNormal }
+                            Field {
+                                objectName: "downloads-name"
+                                width: parent.width
+                                placeholder: page.searchShow ? page.searchShow.title : words.t("downloads-name-placeholder")
+                                text: page.nameText
+                                onEdited: function(t) { page.nameText = t }
+                            }
+                            Button {
+                                objectName: "downloads-subscribe"
+                                width: parent.width
+                                text: page.acting ? words.t("downloads-working") : page.followable ? words.t("downloads-subscribe-search") : words.t("downloads-subscribe-no-feed")
+                                icon: "rss"
+                                enabled: !!page.state && page.items.length > 0 && !page.acting && !page.searching && page.followable
+                                onClicked: page.subscribe()
+                            }
+                            Button {
+                                width: parent.width
+                                text: page.preview ? words.t("downloads-preview-again") : words.t("downloads-preview-show")
+                                icon: "eye"
+                                flat: true
+                                enabled: !!page.state && page.items.length > 0 && !page.searching && page.followable
+                                onClicked: page.previewSubscription()
+                            }
+                            Column {
+                                visible: !!page.preview
+                                width: parent.width
+                                spacing: theme.space(1)
+                                Label { width: parent.width; text: page.preview ? (page.preview.endpoint_name ? words.t("downloads-preview-from-named", { host: frame.feedHost(page.preview.feed_url), name: page.preview.endpoint_name }) : words.t("downloads-preview-from", { host: frame.feedHost(page.preview.feed_url) })) : ""; role: "ledger"; color: theme.textDim; elide: Text.ElideRight }
+                                Label { visible: !!(page.preview && page.preview.must_contain); width: parent.width; text: page.preview ? words.t("downloads-preview-must", { terms: page.preview.must_contain }) : ""; role: "ledger"; color: theme.textDim; wrapMode: Text.Wrap }
+                                Label { visible: !!(page.preview && page.preview.must_not_contain); width: parent.width; text: page.preview ? words.t("downloads-preview-must-not", { terms: page.preview.must_not_contain }) : ""; role: "ledger"; color: theme.textDim; wrapMode: Text.Wrap }
+                            }
+                            Label { visible: page.actionLine !== ""; width: parent.width; text: page.actionLine; role: "ui"; font.pointSize: theme.typeSmall; color: theme.caughtUp; wrapMode: Text.Wrap }
+                            ErrorLine {
+                                objectName: "downloads-action-error"
+                                width: parent.width
+                                text: page.actionError
+                                detail: page.actionErrorDetail
+                                actionText: page.actionFix.label || ""
+                                action: page.actionFix.act || null
+                            }
                         }
                     }
                 }
@@ -2712,7 +2972,10 @@ Item {
                 active: page.getActive
                 sourceOn: function(name) { var m = frame.downloadsSources; return page.sourceOn(name) }
                 acting: page.getActing
-                clientName: page.activeClientName
+                clientName: page.target ? page.target.device : page.activeClientName
+                hostName: page.target ? page.target.device : ""
+                held: page.held
+                away: page.heldAway
                 actionLine: page.getLine
                 actionError: page.getError
                 actionErrorDetail: page.getErrorDetail
@@ -2771,20 +3034,39 @@ Item {
             visible: page.home
             width: parent.width
             height: visible ? theme.space(14) : 0
+            Seg { id: lensMeasure; visible: false; options: lensSeg.full }
             Seg {
                 id: lensSeg
                 objectName: "downloads-lens"
                 anchors.left: parent.left
                 anchors.bottom: parent.bottom
-                options: [
-                    { text: words.t("downloads-lens-gaps-count", { count: page.gapCards.length }) },
-                    { text: words.t("downloads-lens-airing-count", { count: page.airingCards.length }) },
+                readonly property var full: [
+                    { name: "gaps", text: words.t("downloads-lens-gaps-count", { count: page.gapCards.length }) }, // i18n: none
+                    { name: "airing", text: words.t("downloads-lens-airing-count", { count: page.airingCards.length }) }, // i18n: none
                     // The rail badge counts complete subscriptions; the dot, in the badge's accent, shows they live here
-                    { text: words.t("downloads-lens-following-count", { count: page.followed.length }), dot: page.completeRules.length ? theme.accent : "" },
-                    { text: words.t("downloads-lens-downloaded-count", { count: page.downloadedCount }) }
+                    { name: "following", text: words.t("downloads-lens-following-count", { count: page.followed.length }), dot: page.completeRules.length ? theme.accent : "" }, // i18n: none
+                    { name: "downloaded", text: words.t("downloads-lens-downloaded-count", { count: page.downloadedCount }) } // i18n: none
                 ]
+                // No room for the names and the grid switch beside them: only the lens up keeps its
+                // name, whatever lens that is, so moving between them never changes which it is
+                readonly property bool tight: lensMeasure.implicitWidth + theme.space(20.5) > parent.width
+                readonly property var glyphs: ["folder-search", "radio", "rss", "hard-drive"] // i18n: none
+                options: !tight ? full : full.map(function(o, i) { return i === lensSeg.index ? o : { name: o.name, icon: glyphs[i], tip: o.text, dot: o.dot || "" } })
                 index: ["gaps", "airing", "following", "downloaded"].indexOf(page.lens)
                 onPicked: function(i) { page.lens = ["gaps", "airing", "following", "downloaded"][i] }
+            }
+            // The grid or list switch of the lens up, once it has something to lay out
+            Seg {
+                readonly property bool subs: page.lens === "following"
+                objectName: subs ? "downloads-sub-view" : "downloads-dl-view"
+                visible: subs ? page.followed.length > 0 : page.lens === "downloaded" && page.downloadedCount > 0
+                anchors.right: parent.right
+                anchors.verticalCenter: lensSeg.verticalCenter
+                small: true
+                options: parent.width < lensSeg.width + theme.space(40) ? [{ name: "grid", icon: "layout-grid", tip: words.t("downloads-view-grid") }, { name: "list", icon: "list", tip: words.t("downloads-view-list") }] // i18n: none
+                    : [{ name: "grid", icon: "layout-grid", text: words.t("downloads-view-grid") }, { name: "list", icon: "list", text: words.t("downloads-view-list") }] // i18n: none
+                index: (subs ? frame.downloadsSubView : frame.downloadsDlView) === "list" ? 1 : 0
+                onPicked: function(i) { var v = i === 1 ? "list" : "grid"; if (subs) frame.downloadsSubView = v; else frame.downloadsDlView = v }
             }
         }
 
@@ -2793,10 +3075,22 @@ Item {
             visible: page.home && page.lens === "gaps"
             width: parent.width
             spacing: theme.space(4)
-            BandHead {
-                text: words.t("downloads-lens-gaps")
-                count: page.gapCards.length || -1
-                fact: page.gapCards.length ? "" : words.t("downloads-lens-gaps-none")
+            // Every aired episode is on disk, or there is no library yet to have gaps
+            Item {
+                visible: page.gapCards.length === 0 && page.libRead
+                width: parent.width
+                height: visible ? page.emptyHeight : 0
+                EmptyState {
+                    objectName: "downloads-gaps-empty"
+                    readonly property string bare: page.libEmpty
+                    icon: bare === "" ? "circle-check" : "folder"
+                    title: bare === "none" ? words.t("library-empty-none")
+                        : bare === "scanning" ? words.t("library-empty-scanning", { count: page.folders.length })
+                        : bare === "missing" ? words.t("library-empty-missing", { count: page.folders.length })
+                        : bare === "nothing" ? words.t("library-empty-nothing", { count: page.folders.length })
+                        : words.t("downloads-nothing-missing")
+                    Button { visible: page.libEmpty !== "" && page.libEmpty !== "scanning"; msg: "library-empty-add-folder"; icon: "folder-plus"; primary: true; onClicked: frame.go("settings", { tab: "library" }) }
+                }
             }
             Flow {
                 width: parent.width + 0.5  // a hair wider so an exact row never wraps
@@ -2821,6 +3115,7 @@ Item {
                             radius: theme.radiusInner(theme.space(3))
                             smoothing: theme.cornerSmoothing
                             source: gap.modelData.poster ? Fmt.fileUrl(gap.modelData.poster) : ""
+                            glyph: "folder"
                             sourceSize: Qt.size(160, 232)
                         }
                         Column {
@@ -2844,15 +3139,11 @@ Item {
             visible: page.home && page.lens === "airing"
             width: parent.width
             spacing: theme.space(4)
-            BandHead {
-                text: words.t("downloads-sub-airing")
-                count: page.airingCards.length || -1
-            }
             // None yet: why, and where they come from
             Item {
                 visible: page.airingCards.length === 0
                 width: parent.width
-                height: visible ? theme.space(50) : 0
+                height: visible ? page.emptyHeight : 0
                 EmptyState {
                     icon: "calendar-clock"
                     title: words.t("downloads-lens-airing-none")
@@ -2890,15 +3181,6 @@ Item {
             visible: page.home && page.lens === "following"
             width: parent.width
             spacing: theme.space(4)
-            BandHead {
-                text: words.t("downloads-lens-following")
-                count: page.followed.length || -1
-                fact: page.rulesError !== "" ? words.t("downloads-rules-unread") : page.rulesLoaded ? (page.followed.length ? "" : words.t("downloads-none-yet")) : (page.searchReady ? words.t("downloads-reading") : "")
-                alarm: page.rulesError !== ""
-                view: frame.downloadsSubView
-                viewName: "downloads-sub-view"
-                onViewPicked: function(v) { frame.downloadsSubView = v }
-            }
             ErrorLine {
                 objectName: "downloads-rules-error"
                 width: parent.width
@@ -2907,83 +3189,87 @@ Item {
                 actionText: words.t("action-try-again")
                 action: function() { frame.readDownloadsRules() }
             }
-            Repeater {
-                model: page.subSections
-                Column {
-                    id: subSection
-                    required property var modelData
-                    width: parent.width
-                    spacing: theme.space(2)
-                    GroupHead {
-                        title: subSection.modelData.title
-                        dot: subSection.modelData.dot
-                        count: subSection.modelData.items.length
-                        Button {
-                            id: allButton
-                            objectName: "downloads-unsubscribe-complete"
-                            visible: subSection.modelData.key === "complete"
-                            text: page.queued > 1 ? words.t("downloads-removing-to-go", { count: page.queued }) : words.t("downloads-unsubscribe-all", { count: subSection.modelData.items.length })
-                            icon: "rss"
-                            small: true
-                            enabled: page.queued === 0
-                            onClicked: page.askUnsubscribeComplete(allButton)
-                        }
-                    }
-                    Flow {
-                        visible: frame.downloadsSubView === "grid"
-                        width: parent.width + 0.5  // a hair wider so an exact row never wraps
-                        spacing: page.tileGap
-                        Repeater {
-                            model: frame.downloadsSubView === "grid" ? subSection.modelData.items : []
-                            ShowCard {
-                                required property var modelData
-                                width: page.cardWidth
-                                // a feed with no library show is a full card too, so rows stay even
-                                height: implicitHeight
-                                poster: modelData.show && modelData.show.poster ? modelData.show.poster : ""
-                                title: page.titleOf(modelData)
-                                // A show followed more than once says so, and its action keeps one
-                                readonly property bool twice: !!modelData.twins
-                                tag: twice ? words.t("downloads-followed-times", { count: modelData.twins.length + 1 }) : page.ruleTag(modelData)
-                                tagDot: twice ? theme.yellow : page.stateDot(page.subState(modelData))
-                                ledger: page.ruleLedger(modelData)
-                                progress: page.ruleProgress(modelData)
-                                cubes: modelData.show && modelData.show.cubes ? modelData.show.cubes : ""
-                                actionText: twice ? words.t("downloads-keep-one") : words.t("downloads-unsubscribe")
-                                actionIcon: "rss"
-                                busy: page.isRemoving("r:" + modelData.name) || page.keeping(modelData.name)
-                                onOpened: page.openRule(modelData)
-                                onAction: function(anchor) { if (twice) page.askKeep(anchor, modelData); else page.askUnsubscribe(anchor, modelData) }
+            Flow {
+                width: parent.width + 0.5  // a hair wider so an exact row never wraps
+                spacing: page.tileGap
+                Repeater {
+                    model: page.subSections
+                    Column {
+                        id: subSection
+                        required property var modelData
+                        width: page.sectionWidth(modelData.items.length, modelData.key === "complete", frame.downloadsSubView)
+                        spacing: theme.space(2)
+                        GroupHead {
+                            title: subSection.modelData.title
+                            dot: subSection.modelData.dot
+                            count: subSection.modelData.items.length
+                            Button {
+                                id: allButton
+                                objectName: "downloads-unsubscribe-complete"
+                                visible: subSection.modelData.key === "complete"
+                                text: page.queued > 1 ? words.t("downloads-removing-to-go", { count: page.queued }) : words.t("downloads-unsubscribe-all", { count: subSection.modelData.items.length })
+                                icon: "rss"
+                                small: true
+                                enabled: page.queued === 0
+                                onClicked: page.askUnsubscribeComplete(allButton)
                             }
                         }
-                    }
-                    Column {
-                        visible: frame.downloadsSubView === "list"
-                        width: parent.width
-                        Repeater {
-                            model: frame.downloadsSubView === "list" ? subSection.modelData.items : []
-                            ShowRow {
-                                required property var modelData
-                                poster: modelData.show && modelData.show.poster ? modelData.show.poster : ""
-                                title: page.titleOf(modelData)
-                                readonly property bool twice: !!modelData.twins
-                                chips: {
-                                    var c = []
-                                    if (twice) c.push({ text: words.t("downloads-followed-times", { count: modelData.twins.length + 1 }), dot: theme.yellow })
-                                    var tag = page.ruleTag(modelData)
-                                    if (tag !== "") c.push({ text: tag, dot: page.stateDot(page.subState(modelData)) })
-                                    if (modelData.rule_enabled === false && tag !== words.t("status-paused")) c.push({ text: words.t("status-paused"), dot: theme.textFaint })
-                                    return c
+                        Flow {
+                            visible: frame.downloadsSubView === "grid"
+                            width: parent.width + 0.5  // a hair wider so an exact row never wraps
+                            spacing: page.tileGap
+                            Repeater {
+                                model: frame.downloadsSubView === "grid" ? subSection.modelData.items : []
+                                ShowCard {
+                                    required property var modelData
+                                    width: page.cardWidth
+                                    // a feed with no library show is a full card too, so rows stay even
+                                    height: implicitHeight
+                                    poster: modelData.show && modelData.show.poster ? modelData.show.poster : ""
+                                    title: page.titleOf(modelData)
+                                    // A show followed more than once says so, and its action keeps one
+                                    readonly property bool twice: !!modelData.twins
+                                    tag: twice ? words.t("downloads-followed-times", { count: modelData.twins.length + 1 }) : page.ruleTag(modelData)
+                                    tagDot: twice ? theme.yellow : page.stateDot(page.subState(modelData))
+                                    ledger: page.ruleLedger(modelData)
+                                    progress: page.ruleProgress(modelData)
+                                    cubes: modelData.show && modelData.show.cubes ? modelData.show.cubes : ""
+                                    actionText: twice ? words.t("downloads-keep-one") : words.t("downloads-unsubscribe")
+                                    actionIcon: "rss"
+                                    busy: page.isRemoving("r:" + modelData.name) || page.keeping(modelData.name)
+                                    onOpened: page.openRule(modelData)
+                                    onAction: function(anchor) { if (twice) page.askKeep(anchor, modelData); else page.askUnsubscribe(anchor, modelData) }
                                 }
-                                facts: page.ruleLedger(modelData) + (modelData.show ? ", " + words.t("downloads-torrents", { count: modelData.torrent_count || 0 }) : "")
-                                folder: modelData.save_path
-                                progress: page.ruleProgress(modelData)
-                                cubes: modelData.show && modelData.show.cubes ? modelData.show.cubes : ""
-                                actionText: twice ? words.t("downloads-keep-one") : words.t("downloads-unsubscribe")
-                                actionIcon: "rss"
-                                busy: page.isRemoving("r:" + modelData.name) || page.keeping(modelData.name)
-                                onOpened: page.openRule(modelData)
-                                onAction: function(anchor) { if (twice) page.askKeep(anchor, modelData); else page.askUnsubscribe(anchor, modelData) }
+                            }
+                        }
+                        Column {
+                            visible: frame.downloadsSubView === "list"
+                            width: parent.width
+                            Repeater {
+                                model: frame.downloadsSubView === "list" ? subSection.modelData.items : []
+                                ShowRow {
+                                    required property var modelData
+                                    poster: modelData.show && modelData.show.poster ? modelData.show.poster : ""
+                                    title: page.titleOf(modelData)
+                                    readonly property bool twice: !!modelData.twins
+                                    chips: {
+                                        var c = []
+                                        if (twice) c.push({ text: words.t("downloads-followed-times", { count: modelData.twins.length + 1 }), dot: theme.yellow })
+                                        var tag = page.ruleTag(modelData)
+                                        if (tag !== "") c.push({ text: tag, dot: page.stateDot(page.subState(modelData)) })
+                                        if (modelData.rule_enabled === false && tag !== words.t("status-paused")) c.push({ text: words.t("status-paused"), dot: theme.textFaint })
+                                        return c
+                                    }
+                                    facts: page.ruleLedger(modelData) + (modelData.show ? ", " + words.t("downloads-torrents", { count: modelData.torrent_count || 0 }) : "")
+                                    folder: modelData.save_path
+                                    progress: page.ruleProgress(modelData)
+                                    cubes: modelData.show && modelData.show.cubes ? modelData.show.cubes : ""
+                                    actionText: twice ? words.t("downloads-keep-one") : words.t("downloads-unsubscribe")
+                                    actionIcon: "rss"
+                                    busy: page.isRemoving("r:" + modelData.name) || page.keeping(modelData.name)
+                                    onOpened: page.openRule(modelData)
+                                    onAction: function(anchor) { if (twice) page.askKeep(anchor, modelData); else page.askUnsubscribe(anchor, modelData) }
+                                }
                             }
                         }
                     }
@@ -2992,7 +3278,7 @@ Item {
             Item {
                 visible: page.rulesLoaded && page.rules.length === 0 && page.rulesError === ""
                 width: parent.width
-                height: visible ? theme.space(30) : 0
+                height: visible ? page.emptyHeight : 0
                 EmptyState {
                     icon: "rss"; title: words.t("downloads-no-rules")
                     Button { objectName: "downloads-no-rules-search"; msg: "downloads-search"; icon: "search"; primary: true; onClicked: page.focusSearch() }
@@ -3005,17 +3291,6 @@ Item {
             visible: page.home && page.lens === "downloaded"
             width: parent.width
             spacing: theme.space(4)
-            BandHead {
-                text: words.t("downloads-lens-downloaded")
-                count: page.downloadedCount || -1
-                fact: words.t("downloads-dl-line", { size: words.bytes(page.diskBytes), rest: !page.torrentOn ? words.t("downloads-dl-client-off", { client: page.clientName })
-                      : page.torrentsError !== "" ? words.t("downloads-dl-unread")
-                      : page.torrentsRead ? words.t("downloads-dl-in-client", { count: page.torrents.length, size: words.bytes(page.downloadedSize), client: page.clientName }) : words.t("downloads-reading") })
-                alarm: !page.torrentOn || page.torrentsError !== ""
-                view: frame.downloadsDlView
-                viewName: "downloads-dl-view"
-                onViewPicked: function(v) { frame.downloadsDlView = v }
-            }
             ErrorLine {
                 objectName: "downloads-torrents-error"
                 width: parent.width
@@ -3029,13 +3304,13 @@ Item {
                 objectName: "downloads-usage"
                 visible: page.diskBytes > 0
                 width: parent.width
-                height: visible ? Math.max(usageBar.implicitHeight, deleteWatched.height) : 0
+                // The button goes under the bar once the legend has no room beside it
+                readonly property bool stacked: usageBar.legendWidth + deleteWatched.width + theme.space(6) > width
+                height: !visible ? 0 : stacked ? usageBar.implicitHeight + theme.space(3) + deleteWatched.height : Math.max(usageBar.implicitHeight, deleteWatched.height)
                 UsageBar {
                     id: usageBar
-                    anchors.left: parent.left
-                    anchors.right: deleteWatched.left
-                    anchors.rightMargin: theme.space(6)
-                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.stacked ? parent.width : deleteWatched.x - theme.space(6)
+                    y: parent.stacked ? 0 : (parent.height - height) / 2
                     parts: [
                         { label: words.t("downloads-usage-watched"), value: words.bytes(page.watchedBytes), amount: page.watchedBytes, color: theme.green },
                         { label: words.t("downloads-usage-not-watched"), value: words.bytes(page.diskBytes - page.watchedBytes), amount: page.diskBytes - page.watchedBytes, color: theme.accent }
@@ -3045,7 +3320,7 @@ Item {
                     id: deleteWatched
                     objectName: "downloads-delete-watched"
                     anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
+                    y: parent.stacked ? parent.height - height : (parent.height - height) / 2
                     text: frame.deleteWatchedToken >= 0 ? words.t("downloads-deleting") : page.watchedBytes > 0 ? words.t("downloads-delete-watched-frees", { size: words.bytes(page.watchedBytes) }) : words.t("downloads-delete-watched")
                     icon: "trash-2"
                     danger: page.watchedBytes > 0 || page.watched.finished.length > 0
@@ -3053,29 +3328,33 @@ Item {
                     onClicked: frame.askDeleteWatched(deleteWatched, function() { return page.diskCards }, page.activeClientName)
                 }
             }
-            Repeater {
-                model: page.dlSections
-                Column {
-                    id: dlSection
-                    required property var modelData
-                    width: parent.width
-                    spacing: theme.space(2)
-                    GroupHead {
-                        title: dlSection.modelData.title
-                        dot: dlSection.modelData.dot
-                        count: dlSection.modelData.items.length
-                        Button {
-                            id: brokenButton
-                            objectName: "downloads-remove-broken"
-                            visible: dlSection.modelData.key === "broken"
-                            text: page.queued > 1 ? words.t("downloads-removing-to-go", { count: page.queued }) : words.t("downloads-remove-all", { count: dlSection.modelData.items.length })
-                            icon: "x"
-                            small: true
-                            enabled: page.queued === 0
-                            onClicked: page.askRemoveBroken(brokenButton, dlSection.modelData.items)
+            Flow {
+                width: parent.width + 0.5  // a hair wider so an exact row never wraps
+                spacing: page.tileGap
+                Repeater {
+                    model: page.dlSections
+                    Column {
+                        id: dlSection
+                        required property var modelData
+                        width: page.sectionWidth(modelData.items.length, modelData.key === "broken", frame.downloadsDlView)
+                        spacing: theme.space(2)
+                        GroupHead {
+                            title: dlSection.modelData.title
+                            dot: dlSection.modelData.dot
+                            count: dlSection.modelData.items.length
+                            Button {
+                                id: brokenButton
+                                objectName: "downloads-remove-broken"
+                                visible: dlSection.modelData.key === "broken"
+                                text: page.queued > 1 ? words.t("downloads-removing-to-go", { count: page.queued }) : words.t("downloads-remove-all", { count: dlSection.modelData.items.length })
+                                icon: "x"
+                                small: true
+                                enabled: page.queued === 0
+                                onClicked: page.askRemoveBroken(brokenButton, dlSection.modelData.items)
+                            }
                         }
+                        GroupList { groups: dlSection.modelData.items; state: dlSection.modelData.key; grid: frame.downloadsDlView === "grid" }
                     }
-                    GroupList { groups: dlSection.modelData.items; state: dlSection.modelData.key; grid: frame.downloadsDlView === "grid" }
                 }
             }
             // Every other series with files here: in the library, no torrent in the client
@@ -3091,14 +3370,17 @@ Item {
                 DiskList { cards: page.diskOnly; grid: frame.downloadsDlView === "grid" }
             }
             Item {
-                visible: page.torrentsRead && page.showGroups.length === 0 && page.diskOnly.length === 0
+                // The client is read, or there is none to read: its tile above says so, or with a
+                // host picked, which hides that tile, this does
+                visible: (page.torrentsRead || page.clientFailed) && page.showGroups.length === 0 && page.diskOnly.length === 0
                 width: parent.width
-                height: visible ? theme.space(30) : 0
+                height: visible ? page.emptyHeight : 0
                 EmptyState {
-                    icon: page.torrentOn ? "download" : "circle-alert"
-                    title: page.torrentOn ? words.t("downloads-nothing-downloaded") : words.t("downloads-client-off-title", { client: page.clientName })
-                    Button { objectName: "downloads-client-reconnect"; visible: !page.torrentOn; msg: "downloads-connect-again"; icon: "refresh-cw"; primary: true; busy: page.connecting || page.settingUp; onClicked: page.connect() }
-                    Button { visible: !page.torrentOn; msg: "action-open-settings"; icon: "settings"; flat: true; onClicked: frame.go("settings", { tab: "downloads" }) }
+                    objectName: "downloads-nothing"
+                    readonly property bool off: page.clientFailed && !!page.target
+                    icon: off ? "circle-alert" : "download"
+                    title: off ? words.t("downloads-client-off-title", { client: page.activeClientName }) : words.t("downloads-nothing-downloaded")
+                    Button { visible: page.clientFailed && !!page.target; msg: "downloads-connect-again"; icon: "refresh-cw"; primary: true; busy: page.connecting || page.settingUp; onClicked: page.connect() }
                 }
             }
         }
@@ -3141,24 +3423,31 @@ Item {
         }
     }
 
-    // A band's head: a section heading with no count at 0, its line elided, and the grid or
-    // list switch at the right when the band has one
-    component BandHead: SectionHead {
-        id: band
-        property bool alarm: false
-        property string view: ""
-        property string viewName: ""
-        signal viewPicked(string view)
-        factColor: alarm ? theme.red : theme.textDim
-        elideFact: true
-        actionInset: theme.space(1)
-        action: Seg {
-            objectName: band.viewName
-            visible: band.view !== ""
-            small: true
-            options: [{ text: words.t("downloads-view-grid"), icon: "layout-grid" }, { text: words.t("downloads-view-list"), icon: "list" }]
-            index: band.view === "list" ? 1 : 0
-            onPicked: function(i) { band.viewPicked(i === 1 ? "list" : "grid") }
+    // Something that stops downloads, said once with the buttons that fix it
+    component Need: Tile {
+        id: need
+        property string text: ""
+        property bool alarm: true
+        default property alias fixes: needFixes.data
+        readonly property bool stacked: width < needText.implicitWidth + needFixes.width + theme.space(28)
+        width: parent ? parent.width : 0
+        height: visible ? implicitHeight : 0
+        implicitHeight: (stacked ? needText.implicitHeight + needFixes.height + theme.space(3) : Math.max(needText.implicitHeight, needFixes.height)) + padding * 2
+        padding: theme.space(4)
+        lit: false
+        Icon { id: needIcon; x: theme.space(1); y: (need.stacked ? needText.implicitHeight : need.height - need.padding * 2) / 2 - height / 2; glyph: need.alarm ? "circle-alert" : "info"; size: theme.space(5); color: need.alarm ? theme.red : theme.textDim }
+        Label {
+            id: needText
+            x: needIcon.x + needIcon.width + theme.space(3)
+            y: need.stacked ? 0 : (need.height - need.padding * 2 - implicitHeight) / 2
+            width: Math.min(implicitWidth, parent.width - x - (need.stacked ? 0 : needFixes.width + theme.space(4)))
+            text: need.text; role: "title"; font.pointSize: theme.typeNormal; wrapMode: Text.Wrap
+        }
+        Row {
+            id: needFixes
+            x: need.stacked ? needText.x : parent.width - width
+            y: need.stacked ? needText.implicitHeight + theme.space(3) : (need.height - need.padding * 2 - height) / 2
+            spacing: theme.space(2)
         }
     }
 
@@ -3202,8 +3491,9 @@ Item {
                     glyph: "folder"
                     poster: modelData.show && modelData.show.poster ? modelData.show.poster : ""
                     title: modelData.title
-                    tag: page.groupWord(gl.state)
-                    tagDot: page.stateDot(gl.state)
+                    readonly property string trouble: page.groupTrouble(modelData)
+                    tag: trouble || page.groupWord(gl.state)
+                    tagDot: page.stateDot(trouble ? "broken" : gl.state)
                     ledger: page.groupLedger(modelData)
                     progress: gl.state === "downloading" ? modelData.have / Math.max(1, modelData.size) : -1
                     progressCode: "t"
@@ -3235,7 +3525,7 @@ Item {
                         return c
                     }
                     facts: page.groupLedger(modelData) + (gl.state === "downloading" ? ", " + words.t("downloads-torrents", { count: modelData.torrents.length }) : modelData.upspeed > 0 ? ", " + words.t("downloads-speed-up", { speed: words.bytes(modelData.upspeed) }) : "")
-                    trouble: modelData.broken > 0 && modelData.broken < modelData.torrents.length ? words.t("downloads-broken-some", { count: modelData.broken }) : ""
+                    trouble: page.groupTrouble(modelData)
                     folder: modelData.folder
                     progress: gl.state === "downloading" ? modelData.have / Math.max(1, modelData.size) : -1
                     progressCode: "t"

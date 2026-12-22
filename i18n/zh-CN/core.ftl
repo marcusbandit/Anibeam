@@ -296,6 +296,8 @@ core-jobs-start-endpoint = 正在启动下载来源
     .stopped = 启动下载来源时出现问题，已停止。
 core-jobs-schedule-agent = 正在向编程助手询问播出时间
     .stopped = 向编程助手询问播出时间时出现问题，已停止。
+core-jobs-send-to-host = 正在发送剧集
+    .stopped = 发送剧集时出现问题，已停止。
 
 ## metadata/src/airing_now.rs
 
@@ -451,6 +453,7 @@ core-host-off = 关闭
 core-pair-busy = 另一台设备正在与这台电脑配对。请稍后再试。
 core-pair-too-soon = 刚才的配对未完成就结束了，这台电脑需要稍等片刻才能再次配对。请过一会儿再试。
 core-pair-gone = 这次配对已结束，可能已超时或被拒绝。请重新开始。
+core-pair-no-window = 这台电脑上没有打开 Anibeam。请在这里打开，再重新配对。
 core-pair-bad = 无法读取配对请求。
 core-pair-unsigned = 配对需要那台设备上安装更新版本的 Anibeam。
 core-host-pair-first = 请先将这台设备与那台电脑配对。
@@ -460,6 +463,47 @@ core-host-serving = 正在 { $addresses } 上提供服务
 core-host-no-tailscale = 未连接 Tailscale
 core-host-cannot-listen = 无法监听
 core-host-library-unreachable = 无法连接存有这一集的电脑：{ $error }
+core-target-away = { $device } 目前没有响应。
+core-target-no-downloads = { $device } 不接受来自这台设备的下载。
+core-target-no-films = { $device } 需要更新版本的 Anibeam 才能下载电影。
+core-target-downloads-sent =
+    { $count ->
+       *[other] 已向 { $device } 发送 { $count } 个下载。
+    }
+core-target-downloads-adding =
+    { $count ->
+       *[other] 已向 { $device } 发送 { $count } 个下载，对方仍在添加中。
+    }
+core-target-subscribed = { $device } 现已追更《{ $name }》。
+core-target-subscribing = 已请求 { $device } 追更《{ $name }》，对方仍在设置中。
+core-target-local-link = 无法从这台电脑获取《{ $name }》以转发。
+core-target-private = 《{ $name }》是只有这台电脑能获取的私有种子，无法转发。改为在这台设备上下载。
+core-send-not-taken = { $device } 不接受来自这台设备的剧集。
+core-send-not-here = 这一集不在这台设备上。
+core-send-sent = 已将你的进度发送到 { $device }。
+core-send-copied = 已将这一集和你的进度复制到 { $device }。
+core-send-copying = 正在复制到 { $device }
+core-send-no-folder = 那台电脑没有用来保存这一集的媒体库文件夹。
+core-send-not-on-host = 那台电脑上还没有这部番剧。请一并复制这一集。
+core-send-other-file = 那台电脑上已有另一个同名文件。
+core-send-owner-only = 那台电脑只接受来自它主人的剧集。
+core-send-changed = 这一集在发送时发生了变化，请重试。
+core-target-failed = { $device } 无法完成请求：{ $error }
+core-send-downloading = 这一集仍在下载。请等下载完成后再发送。
+core-send-offline = 那台电脑目前无法访问这部番剧的文件夹。所在磁盘已拔出或处于离线状态。
+core-send-other-show = 那台电脑上这个名字的文件夹里是另一部番剧。
+core-send-would-split = 添加这一集会改变那台电脑识别这部番剧文件夹的方式，这部番剧在那边可能会丢失匹配或进度。
+core-send-bad-name = 那台电脑无法保存这个名字的文件或文件夹。
+core-send-disk-full = 那台电脑没有足够的可用空间来保存这一集。
+core-send-cannot-save = 那台电脑无法保存这一集：{ $error }
+core-send-stopped = 复制尚未完成就停止了。请重新发送这一集。
+core-send-not-read = 这一集已在那台电脑上，但它的媒体库还没有识别到，所以你的进度没有送达。请稍后重新发送你的进度。
+core-send-tailnet-only = 那台电脑只通过 Tailscale 接受剧集。
+core-send-no-owner = 那台电脑不知道自己属于谁，所以不接受剧集。请在那台电脑的设置中选择“这台电脑属于”。
+core-send-tailnet-unread = 那台电脑目前无法读取 Tailscale 状态，所以不知道是谁在发送，在能读取之前不接受剧集。
+core-send-episodes-only = 只能发送番剧的剧集，不能发送电影。
+core-send-not-video = 那台电脑只接受它的媒体库能读取的视频文件，而这个文件不是。
+core-target-not-forwarded = 那台电脑不会把下载或剧集转发给另一台电脑。
 core-host-port-taken = 端口 { $port } 已被占用
 core-host-cannot-listen-on = 无法在 { $address } 上监听：{ $error }
 

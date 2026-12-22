@@ -308,6 +308,15 @@ pub enum EventBody {
     TorrentsAdded {
         result: AddedTorrents,
     },
+    /// An episode went to a host (`SendToHost`): `copied` when its file went too (false
+    /// when the host had it already or none was asked for), `merged` the history rows
+    /// the host took.
+    SentToHost {
+        file: u64,
+        device: String,
+        copied: bool,
+        merged: u64,
+    },
     SubscriptionsRead {
         rules: Vec<SubscriptionRule>,
     },

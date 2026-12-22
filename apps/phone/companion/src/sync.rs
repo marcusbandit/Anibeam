@@ -36,25 +36,6 @@ impl Syncer {
         HostClient::new(self.agent.clone(), address.clone())
     }
 
-    /// Asks the computer at `address` to pair, as `name` (#557).
-    pub fn pair_start(
-        &self,
-        address: &HostAddress,
-        name: &str,
-    ) -> Result<crate::client::Pairing, HostError> {
-        self.client(address).pair_start(name)
-    }
-
-    /// This phone's answer to `pairing`; true once both sides trusted.
-    pub fn pair_answer(
-        &self,
-        address: &HostAddress,
-        pairing: &crate::client::Pairing,
-        trust: bool,
-    ) -> Result<bool, HostError> {
-        self.client(address).pair_answer(pairing, trust)
-    }
-
     /// Settings' "Test connection": only the hello.
     pub fn test(&self, address: &HostAddress) -> Result<Hello, HostError> {
         self.client(address).hello()
