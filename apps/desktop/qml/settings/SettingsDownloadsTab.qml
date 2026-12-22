@@ -274,7 +274,7 @@ SettingsTab {
                                 id: clientNameBlur
                                 width: parent.width; height: clientNameField.height
                                 Field { id: clientNameField; objectName: "downloads-client-name"; width: parent.width; accessibleName: words.t("settings-downloads-name"); text: clientNameBlur.blurred ? clientNameBlur.mask(tab.activeEntry ? tab.activeEntry.name : "") : (tab.activeEntry ? tab.activeEntry.name : ""); placeholder: words.t("settings-downloads-name-placeholder")
-                                        onEdited: function(t) { tab.edit(function(d) { tab.setActive(d, "name", t) }) } }
+                                        onEdited: function(t) { if (clientNameBlur.blurred) return; tab.edit(function(d) { tab.setActive(d, "name", t) }) } }
                             }
                         }
                         SettingCell {
@@ -283,7 +283,7 @@ SettingsTab {
                             PrivacyBlur {
                                 id: clientUrlBlur
                                 width: parent.width; height: clientUrlField.height
-                                Field { id: clientUrlField; objectName: "downloads-client-url"; width: parent.width; accessibleName: words.t("settings-downloads-address"); text: clientUrlBlur.blurred ? clientUrlBlur.mask(tab.draft ? tab.draft.torrent_url : "") : (tab.draft ? tab.draft.torrent_url : ""); mono: true; placeholder: "http://localhost:8080"; onEdited: function(t) { tab.edit(function(d) { d.torrent_url = t; tab.setActive(d, "url", t) }) } }
+                                Field { id: clientUrlField; objectName: "downloads-client-url"; width: parent.width; accessibleName: words.t("settings-downloads-address"); text: clientUrlBlur.blurred ? clientUrlBlur.mask(tab.draft ? tab.draft.torrent_url : "") : (tab.draft ? tab.draft.torrent_url : ""); mono: true; placeholder: "http://localhost:8080"; onEdited: function(t) { if (clientUrlBlur.blurred) return; tab.edit(function(d) { d.torrent_url = t; tab.setActive(d, "url", t) }) } }
                             }
                         }
                         SettingCell {
@@ -293,7 +293,7 @@ SettingsTab {
                             PrivacyBlur {
                                 id: clientUserBlur
                                 width: parent.width; height: clientUserField.height
-                                Field { id: clientUserField; width: parent.width; accessibleName: words.t("settings-downloads-username"); text: clientUserBlur.blurred ? clientUserBlur.mask(tab.draft ? tab.draft.torrent_username : "") : (tab.draft ? tab.draft.torrent_username : ""); mono: true; onEdited: function(t) { tab.edit(function(d) { d.torrent_username = t; tab.setActive(d, "username", t) }) } }
+                                Field { id: clientUserField; width: parent.width; accessibleName: words.t("settings-downloads-username"); text: clientUserBlur.blurred ? clientUserBlur.mask(tab.draft ? tab.draft.torrent_username : "") : (tab.draft ? tab.draft.torrent_username : ""); mono: true; onEdited: function(t) { if (clientUserBlur.blurred) return; tab.edit(function(d) { d.torrent_username = t; tab.setActive(d, "username", t) }) } }
                             }
                         }
                         SettingCell {
