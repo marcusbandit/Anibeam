@@ -81,6 +81,7 @@ Item {
     // Over the words, as SettingRow's is: a click on a blurred one acts too, and Tab still
     // reaches its own reveal
     PressArea {
+        id: press
         visible: act.clickable
         enabled: act.clickable && act.live
         anchors.fill: parent
@@ -91,7 +92,8 @@ Item {
         Accessible.name: labelBlur.blurred ? words.t("privacy-hidden-name") : act.label
         Accessible.description: lineBlur.blurred ? "" : act.line
         // A screen reader's press asks no `enabled`
-        onActivated: if (act.live) act.clicked()
+        // It takes the keyboard first, as a Button does: a field being edited saves itself then
+        onActivated: if (act.live) { press.forceActiveFocus(); act.clicked() }
     }
     Row { id: extras; x: act.stacked ? names.x : act.width - width - (width > 0 ? theme.space(2.5) : 0); y: act.stacked ? names.y + names.height + theme.space(2.5) : (act.height - height) / 2; spacing: theme.space(1) }
 }
