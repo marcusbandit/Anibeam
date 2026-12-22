@@ -35,25 +35,30 @@ fn bundle(names: &[&str]) {
 
 /// `.env.local` at the workspace root, or the main checkout's when this is a linked worktree
 /// without one: the file is gitignored, so `git worktree add` never brings it along, and the
-/// build would come out with no credentials and no word of it (#1909). A linked worktree is
-/// told by its `.git`, a file rather than a folder, so sources unpacked inside some other
-/// repository never read that one's file.
+/// build would come out with no credentials and no word of it (#1909).
 fn env_local() -> PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let own = root.join(".env.local");
-    if own.exists() || !root.join(".git").is_file() {
+    if own.exists() {
         return own;
     }
-    std::process::Command::new("git")
-        .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
-        .current_dir(&root)
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .and_then(|dir| Some(Path::new(dir.trim()).parent()?.join(".env.local")))
+    main_checkout(&root)
+        .map(|main| main.join(".env.local"))
         .filter(|shared| shared.exists())
         .unwrap_or(own)
+}
+
+/// The main checkout of the linked worktree at `root`, whose `.git` is a file reading
+/// `gitdir: <main>/.git/worktrees/<name>`. None for anything else, a submodule included.
+fn main_checkout(root: &Path) -> Option<PathBuf> {
+    let link = std::fs::read_to_string(root.join(".git")).ok()?;
+    // Git may write the path relative to the worktree; `join` keeps an absolute one
+    let git_dir = root.join(link.strip_prefix("gitdir:")?.trim());
+    let worktrees = git_dir.parent()?;
+    if worktrees.file_name()? != "worktrees" {
+        return None;
+    }
+    Some(worktrees.parent()?.parent()?.to_path_buf())
 }
 
 /// One `KEY=VALUE` line's value, the way a dotenv file is read: comments and blank lines
