@@ -2876,6 +2876,17 @@ settings-playback-name-next = Pokazuj tytuł następnego odcinka
 settings-playback-languages = Języki
 settings-playback-subtitle-languages = Języki napisów
 settings-playback-audio-languages = Języki dźwięku
+settings-playback-language-more = Więcej
+settings-playback-language-up = Przesuń { $language } wyżej
+settings-playback-language-remove = Usuń { $language }
+settings-playback-language-files = { $count ->
+    [one] { $count } plik: { $spellings }
+    [few] { $count } pliki: { $spellings }
+    [many] { $count } plików: { $spellings }
+   *[other] { $count } pliku: { $spellings }
+}
+settings-playback-scan = Skanuj bibliotekę
+settings-playback-scan-stop = Zatrzymaj skanowanie
 settings-playback-discord = Pokazuj na Discordzie, co oglądasz
 settings-playback-discord-check-failed = Anibeam nie mógł teraz sprawdzić Discorda. Spróbuj za chwilę.
 settings-playback-discord-unavailable = Ta wersja nie ma aplikacji Discord.
@@ -3010,14 +3021,20 @@ settings-subtitles-title = Napisy
 settings-subtitles-reset-done = Przywrócono domyślny styl napisów
 settings-subtitles-size = Rozmiar
 settings-subtitles-position = Położenie
+settings-subtitles-top = Góra
+settings-subtitles-middle = Środek
+settings-subtitles-bottom = Dół
 settings-subtitles-styled = Napisy ze stylem
 settings-subtitles-as-made = Oryginał
 settings-subtitles-size-only = Rozmiar
 settings-subtitles-mine = Nadpisz
 settings-subtitles-font = Czcionka
+settings-subtitles-font-default = Domyślna
+settings-subtitles-font-search = Szukaj czcionek
 settings-subtitles-bold = Pogrubienie
 settings-subtitles-text-colour = Kolor tekstu
 settings-subtitles-outline = Obrys
+settings-subtitles-outline-colour = Kolor obrysu
 settings-subtitles-shadow = Cień
 settings-subtitles-box = Tło napisów
 settings-subtitles-start-over = Resetuj styl napisów

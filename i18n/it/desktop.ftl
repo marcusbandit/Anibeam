@@ -2576,6 +2576,15 @@ settings-playback-name-next = Mostra il titolo del prossimo episodio
 settings-playback-languages = Lingue
 settings-playback-subtitle-languages = Lingue dei sottotitoli
 settings-playback-audio-languages = Lingue dell'audio
+settings-playback-language-more = Altre
+settings-playback-language-up = Sposta su { $language }
+settings-playback-language-remove = Rimuovi { $language }
+settings-playback-language-files = { $count ->
+    [one] { $count } file: { $spellings }
+   *[other] { $count } file: { $spellings }
+}
+settings-playback-scan = Scansiona libreria
+settings-playback-scan-stop = Ferma scansione
 settings-playback-discord = Mostra cosa guardi su Discord
 settings-playback-discord-check-failed = Anibeam non è riuscito a controllare Discord. Riprova tra un attimo.
 settings-playback-discord-unavailable = Questa build non ha un'applicazione Discord.
@@ -2697,14 +2706,20 @@ settings-subtitles-title = Sottotitoli
 settings-subtitles-reset-done = Stile dei sottotitoli ripristinato ai valori predefiniti
 settings-subtitles-size = Dimensione
 settings-subtitles-position = Posizione
+settings-subtitles-top = In alto
+settings-subtitles-middle = Al centro
+settings-subtitles-bottom = In basso
 settings-subtitles-styled = Sottotitoli con stile
 settings-subtitles-as-made = Originale
 settings-subtitles-size-only = Solo dimensione
 settings-subtitles-mine = Personalizzato
 settings-subtitles-font = Font
+settings-subtitles-font-default = Predefinito
+settings-subtitles-font-search = Cerca font
 settings-subtitles-bold = Grassetto
 settings-subtitles-text-colour = Colore testo
 settings-subtitles-outline = Contorno
+settings-subtitles-outline-colour = Colore contorno
 settings-subtitles-shadow = Ombra
 settings-subtitles-box = Riquadro di sfondo
 settings-subtitles-start-over = Ripristina stile sottotitoli

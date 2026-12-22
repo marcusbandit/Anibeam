@@ -67,7 +67,9 @@ pub fn subtitle_options(d: &anibeam_contract::SubtitleDefaults) -> Vec<(&'static
         ("sub-outline-color", colour(&s.outline_colour)),
         ("sub-shadow-offset", num(s.shadow_offset)),
         ("sub-bold", if s.bold { "yes" } else { "no" }.to_string()),
-        ("sub-pos", num(s.position)),
+        // 100 is the bottom of the picture. An old setting could go past it, which put the
+        // lines outside (#1857), so it stands at the bottom instead.
+        ("sub-pos", num(s.position.clamp(0.0, 100.0))),
     ];
     // The box is an opacity, not a colour: any opacity at all switches mpv's border style
     // to the box and sets the black behind it, and none of it leaves the outline alone.

@@ -220,11 +220,14 @@ core-playback-region-latin-america = Latijns-Amerika
 core-playback-region-spain = Spanje
 core-playback-region-simplified = vereenvoudigd
 core-playback-region-traditional = traditioneel
+core-playback-languages-no-ffprobe = Installeer ffmpeg om je bibliotheek te scannen.
 
 ## contract/src/enums.rs
 
 core-jobs-scan = Je mappen controleren
     .stopped = Mappen controleren stopte door een probleem.
+core-jobs-scan-languages = Talen lezen
+    .stopped = Talen lezen stopte door een probleem.
 core-jobs-auto-match = Series koppelen
     .stopped = Series koppelen stopte door een probleem.
 core-jobs-search = Een serie zoeken

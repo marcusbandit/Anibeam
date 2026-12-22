@@ -2572,6 +2572,15 @@ settings-playback-name-next = Vis næste afsnits titel
 settings-playback-languages = Sprog
 settings-playback-subtitle-languages = Undertekstsprog
 settings-playback-audio-languages = Lydsprog
+settings-playback-language-more = Flere
+settings-playback-language-up = Flyt { $language } op
+settings-playback-language-remove = Fjern { $language }
+settings-playback-language-files = { $count ->
+    [one] { $count } fil: { $spellings }
+   *[other] { $count } filer: { $spellings }
+}
+settings-playback-scan = Scan bibliotek
+settings-playback-scan-stop = Stop scanning
 settings-playback-discord = Vis, hvad du ser, på Discord
 settings-playback-discord-check-failed = Anibeam kunne ikke tjekke Discord lige nu. Prøv igen om lidt.
 settings-playback-discord-unavailable = Denne version har ingen Discord-applikation.
@@ -2693,14 +2702,20 @@ settings-subtitles-title = Undertekster
 settings-subtitles-reset-done = Undertekststil nulstillet til standard
 settings-subtitles-size = Størrelse
 settings-subtitles-position = Placering
+settings-subtitles-top = Øverst
+settings-subtitles-middle = Midt
+settings-subtitles-bottom = Nederst
 settings-subtitles-styled = Stilede undertekster
 settings-subtitles-as-made = Original
 settings-subtitles-size-only = Kun størrelse
 settings-subtitles-mine = Overstyr
 settings-subtitles-font = Skrift
+settings-subtitles-font-default = Standard
+settings-subtitles-font-search = Søg i skrifter
 settings-subtitles-bold = Fed
 settings-subtitles-text-colour = Tekstfarve
 settings-subtitles-outline = Kontur
+settings-subtitles-outline-colour = Konturfarve
 settings-subtitles-shadow = Skygge
 settings-subtitles-box = Baggrundsboks
 settings-subtitles-start-over = Nulstil undertekststil

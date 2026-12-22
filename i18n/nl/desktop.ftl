@@ -2571,6 +2571,15 @@ settings-playback-name-next = Titel volgende aflevering tonen
 settings-playback-languages = Talen
 settings-playback-subtitle-languages = Ondertiteltalen
 settings-playback-audio-languages = Audiotalen
+settings-playback-language-more = Meer
+settings-playback-language-up = { $language } omhoog
+settings-playback-language-remove = { $language } weghalen
+settings-playback-language-files = { $count ->
+    [one] { $count } bestand: { $spellings }
+   *[other] { $count } bestanden: { $spellings }
+}
+settings-playback-scan = Bibliotheek scannen
+settings-playback-scan-stop = Scannen stoppen
 settings-playback-discord = Toon op Discord wat je kijkt
 settings-playback-discord-check-failed = Anibeam kon Discord nu niet controleren. Probeer het zo opnieuw.
 settings-playback-discord-unavailable = Deze build heeft geen Discord-applicatie.
@@ -2692,14 +2701,20 @@ settings-subtitles-title = Ondertitels
 settings-subtitles-reset-done = Ondertitelstijl teruggezet naar standaard
 settings-subtitles-size = Grootte
 settings-subtitles-position = Positie
+settings-subtitles-top = Boven
+settings-subtitles-middle = Midden
+settings-subtitles-bottom = Onder
 settings-subtitles-styled = Opgemaakte ondertitels
 settings-subtitles-as-made = Origineel
 settings-subtitles-size-only = Alleen grootte
 settings-subtitles-mine = Overschrijven
 settings-subtitles-font = Lettertype
+settings-subtitles-font-default = Standaard
+settings-subtitles-font-search = Zoek lettertypen
 settings-subtitles-bold = Vet
 settings-subtitles-text-colour = Tekstkleur
 settings-subtitles-outline = Omlijning
+settings-subtitles-outline-colour = Omlijningskleur
 settings-subtitles-shadow = Schaduw
 settings-subtitles-box = Achtergrondvak
 settings-subtitles-start-over = Ondertitelstijl terugzetten

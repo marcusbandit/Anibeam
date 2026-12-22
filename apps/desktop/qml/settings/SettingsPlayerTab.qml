@@ -41,7 +41,7 @@ SettingsTab {
     }
     onContentYChanged: checkPreview()
     onHeightChanged: checkPreview()
-    Component.onCompleted: Qt.callLater(checkPreview)
+    Component.onCompleted: { Qt.callLater(checkPreview); readLibrary() }
 
     readonly property var ts: defaults.text_style || stock.text_style
     readonly property string assMode: defaults.ass_override || "ScaleOnly"
@@ -88,6 +88,17 @@ SettingsTab {
     readonly property var languageCodes: ["en", "ja", "es", "pt", "fr", "de", "it", "ru", "zh", "ko", "ar", "id", "pl", "tr", "nl", "da", "sv", "no", "fi", "hi", "ms", "th", "vi", "he", "uk", "cs", "hu", "el", "ro", "fil"] // i18n: none
     // The name the player's own track picker shows for a code, whichever way it is spelled
     function languageName(code) { return words.lang, Player.trackLabel({ id: 1, type: "sub", lang: code }) }
+    // What the last scan found in the library's files, most files first, and the scan at work
+    property var library: ({ scanned: 0, subtitles: [], audio: [] })
+    readonly property var scanning: Door.runningJobs.filter(function(j) { return j.kind === "ScanLanguages" })[0] || null
+    function readLibrary() { var r = Door.call("GetLanguages", {}); if (!r.error) library = r.reply.languages }
+    function scanLibrary() { var r = Door.call("ScanLanguages", {}); if (r.error) frame.fail(r.error, tab.scanLibrary) }
+    Connections {
+        target: Door
+        function onJobFinished(job, kind) { if (kind === "ScanLanguages") tab.readLibrary() }
+        function onJobCancelled(job, kind) { if (kind === "ScanLanguages") tab.readLibrary() }
+        function onJobFailed(job, kind, error) { if (kind === "ScanLanguages") frame.fail(error, tab.scanLibrary) }
+    }
 
     // ---- The pieces
 
@@ -370,12 +381,16 @@ SettingsTab {
         property var codes: []
         property var usual: []
         property var every: []
+        // The library's own languages once it was scanned: they take the usual ones' place
+        property var found: []
         property var nameOf: function(code) { return code }
         signal picked(var codes)
         readonly property var names: codes.map(function(c) { return nameOf(c) })
         function free(list) { return list.filter(function(c) { return tongues.names.indexOf(tongues.nameOf(c)) < 0 }) }
-        readonly property var offers: free(usual)
-        readonly property var rest: free(every).filter(function(c) { return tongues.offers.indexOf(c) < 0 })
+        readonly property var offers: free(found.length ? found.slice(0, 8).map(function(l) { return l.code }) : usual)
+        function inLibrary(code) { var n = nameOf(code); return found.filter(function(l) { return nameOf(l.code) === n })[0] || null }
+        function filesOf(l) { return l ? words.t("settings-playback-language-files", { count: l.files, spellings: l.spellings.join(", ") }) : "" }
+        readonly property var rest: free(found.map(function(l) { return l.code }).concat(every)).filter(function(c, i, all) { return tongues.offers.indexOf(c) < 0 && all.indexOf(c) === i })
         function add(code) { picked(codes.concat([code])) }
         Column {
             width: parent.width
@@ -390,11 +405,13 @@ SettingsTab {
                         id: tongue
                         required property int index
                         required property string modelData
+                        readonly property var kept: tongues.inLibrary(modelData)
                         width: parent.width; height: theme.textSpace(10)
                         radius: theme.radiusMd
                         color: theme.raised
                         Label { id: rank; x: theme.space(3.5); anchors.verticalCenter: parent.verticalCenter; text: String(tongue.index + 1); role: "ledger"; color: theme.textDim }
-                        Label { anchors.left: rank.right; anchors.leftMargin: theme.space(3); anchors.right: ends.left; anchors.verticalCenter: parent.verticalCenter; text: tongues.names[tongue.index] || ""; role: "ui"; elide: Text.ElideRight }
+                        Label { anchors.left: rank.right; anchors.leftMargin: theme.space(3); anchors.right: many.left; anchors.verticalCenter: parent.verticalCenter; text: tongues.names[tongue.index] || ""; role: "ui"; elide: Text.ElideRight }
+                        Label { id: many; anchors.right: ends.left; anchors.rightMargin: theme.space(2); anchors.verticalCenter: parent.verticalCenter; text: tongue.kept ? String(tongue.kept.files) : ""; role: "ledger"; color: theme.textDim; Tooltip { text: tongues.filesOf(tongue.kept) } }
                         Row {
                             id: ends
                             anchors.right: parent.right; anchors.rightMargin: theme.space(1.5)
@@ -423,9 +440,11 @@ SettingsTab {
                     model: tongues.offers
                     Chip {
                         required property string modelData
-                        text: tongues.nameOf(modelData)
+                        readonly property var kept: tongues.inLibrary(modelData)
+                        text: tongues.nameOf(modelData); count: kept ? String(kept.files) : ""
                         icon: "plus"; mono: false; clickable: true
                         onClicked: tongues.add(modelData)
+                        Tooltip { text: tongues.filesOf(parent.kept) }
                     }
                 }
                 Dropdown {
@@ -461,6 +480,47 @@ SettingsTab {
         Item {
             width: parent.width
             height: tongueGrid.height + theme.space(3.5) * 2
+
+            // On the heading's line: the scan, then how far it is and a way to stop it
+            Item {
+                anchors.right: parent.right; anchors.rightMargin: -theme.space(5)
+                y: -theme.space(1.5) - theme.space(3) - height
+                width: scanButton.width; height: theme.controlHeight
+                Button {
+                    id: scanButton
+                    objectName: "languages-scan"
+                    anchors.right: parent.right
+                    msg: "settings-playback-scan"; icon: "scan-search"; flat: true
+                    interactive: !tab.scanning
+                    opacity: tab.scanning ? 0 : 1; visible: opacity > 0
+                    Behavior on opacity { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
+                    onClicked: tab.scanLibrary()
+                }
+                Row {
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    spacing: theme.space(3)
+                    opacity: tab.scanning ? 1 : 0; visible: opacity > 0
+                    Behavior on opacity { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: theme.space(36); height: theme.space(1); radius: height / 2
+                        color: theme.glassEdgeStrong
+                        Rectangle {
+                            height: parent.height; radius: parent.radius; color: theme.accent
+                            width: tab.scanning && tab.scanning.total > 0 ? parent.width * tab.scanning.done / tab.scanning.total : 0
+                            Behavior on width { NumberAnimation { duration: theme.reducedMotion ? 0 : 300; easing.type: theme.easeOut } }
+                        }
+                    }
+                    Label { anchors.verticalCenter: parent.verticalCenter; role: "ledger"; color: theme.textDim; text: tab.scanning && tab.scanning.total > 0 ? tab.scanning.done + " / " + tab.scanning.total : "" }
+                    Button {
+                        objectName: "languages-scan-stop"
+                        round: true; bare: true; icon: "x"; glyphSize: theme.space(4)
+                        accessibleName: words.t("settings-playback-scan-stop")
+                        onClicked: if (tab.scanning) Door.call("CancelJob", { job: tab.scanning.id })
+                        Tooltip { msg: "settings-playback-scan-stop" }
+                    }
+                }
+            }
             Grid {
                 id: tongueGrid
                 y: theme.space(3.5)
@@ -472,14 +532,14 @@ SettingsTab {
                     objectName: "settings-subtitle-languages"
                     width: tongueGrid.cellWidth; label: words.t("settings-playback-subtitle-languages")
                     codes: tab.defaults.subtitle_languages || []; nameOf: tab.languageName; every: tab.languageCodes
-                    usual: ["en", "es", "pt", "fr", "de"]
+                    usual: ["en", "es", "pt", "fr", "de"]; found: tab.library.subtitles
                     onPicked: function(c) { tab.edit(function(d) { d.subtitle_languages = c }) }
                 }
                 Tongues {
                     objectName: "settings-audio-languages"
                     width: tongueGrid.cellWidth; label: words.t("settings-playback-audio-languages")
                     codes: tab.defaults.audio_languages || []; nameOf: tab.languageName; every: tab.languageCodes
-                    usual: ["ja", "en", "zh", "ko", "es"]
+                    usual: ["ja", "en", "zh", "ko", "es"]; found: tab.library.audio
                     onPicked: function(c) { tab.edit(function(d) { d.audio_languages = c }) }
                 }
             }

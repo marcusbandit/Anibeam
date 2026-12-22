@@ -215,11 +215,14 @@ core-playback-region-latin-america = 중남미
 core-playback-region-spain = 스페인
 core-playback-region-simplified = 간체
 core-playback-region-traditional = 번체
+core-playback-languages-no-ffprobe = 라이브러리를 스캔하려면 ffmpeg를 설치하세요.
 
 ## contract/src/enums.rs
 
 core-jobs-scan = 폴더 확인 중
     .stopped = 폴더 확인 중 문제가 생겨 멈췄어요.
+core-jobs-scan-languages = 언어 읽는 중
+    .stopped = 언어를 읽다가 문제가 생겨 멈췄어요.
 core-jobs-auto-match = 작품 매칭 중
     .stopped = 작품 매칭 중 문제가 생겨 멈췄어요.
 core-jobs-search = 작품 검색 중

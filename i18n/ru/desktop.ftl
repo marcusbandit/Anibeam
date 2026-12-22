@@ -2830,6 +2830,17 @@ settings-playback-name-next = Показывать название следую
 settings-playback-languages = Языки
 settings-playback-subtitle-languages = Языки субтитров
 settings-playback-audio-languages = Языки аудио
+settings-playback-language-more = Ещё
+settings-playback-language-up = Поднять { $language }
+settings-playback-language-remove = Убрать { $language }
+settings-playback-language-files = { $count ->
+    [one] { $count } файл: { $spellings }
+    [few] { $count } файла: { $spellings }
+    [many] { $count } файлов: { $spellings }
+   *[other] { $count } файла: { $spellings }
+}
+settings-playback-scan = Сканировать библиотеку
+settings-playback-scan-stop = Остановить сканирование
 settings-playback-discord = Показывать в Discord, что вы смотрите
 settings-playback-discord-check-failed = Anibeam не смог проверить Discord. Попробуйте ещё раз через минуту.
 settings-playback-discord-unavailable = В этой сборке нет приложения Discord.
@@ -2962,14 +2973,20 @@ settings-subtitles-title = Субтитры
 settings-subtitles-reset-done = Стиль субтитров сброшен
 settings-subtitles-size = Размер
 settings-subtitles-position = Положение
+settings-subtitles-top = Сверху
+settings-subtitles-middle = По центру
+settings-subtitles-bottom = Снизу
 settings-subtitles-styled = Стилизованные субтитры
 settings-subtitles-as-made = Оригинал
 settings-subtitles-size-only = Только размер
 settings-subtitles-mine = Свой
 settings-subtitles-font = Шрифт
+settings-subtitles-font-default = По умолчанию
+settings-subtitles-font-search = Поиск шрифтов
 settings-subtitles-bold = Жирный
 settings-subtitles-text-colour = Цвет текста
 settings-subtitles-outline = Контур
+settings-subtitles-outline-colour = Цвет контура
 settings-subtitles-shadow = Тень
 settings-subtitles-box = Подложка
 settings-subtitles-start-over = Сбросить стиль субтитров

@@ -2987,6 +2987,13 @@ settings-playback-audio-languages = Audio languages
 settings-playback-language-more = More
 settings-playback-language-up = Move { $language } up
 settings-playback-language-remove = Remove { $language }
+# $spellings is how the files write the language: "eng, en-US, English".
+settings-playback-language-files = { $count ->
+    [one] { $count } file: { $spellings }
+   *[other] { $count } files: { $spellings }
+}
+settings-playback-scan = Scan library
+settings-playback-scan-stop = Stop scanning
 settings-playback-discord = Show what you watch on Discord
 settings-playback-discord-check-failed = Anibeam could not check Discord just now. Try again in a moment.
 settings-playback-discord-unavailable = This build has no Discord application.
