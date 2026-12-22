@@ -89,7 +89,7 @@ Item {
         hoverEnabled: false
         ringRadius: wash.radius
         Accessible.name: act.label
-        Accessible.description: act.redactLine ? "" : act.line
+        Accessible.description: lineBlur.blurred ? "" : act.line
         // A screen reader's press asks no `enabled`
         onActivated: if (act.live) act.clicked()
     }
