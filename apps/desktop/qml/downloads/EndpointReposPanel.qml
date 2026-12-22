@@ -161,9 +161,10 @@ Panel {
                 icon: "archive"
                 clickable: false
                 label: modelData.nsfw ? words.t("endpoint-repos-panel-adult-name", { name: modelData.name }) : modelData.name
-                line: modelData.error ? words.t("endpoint-repos-panel-unreadable") : modelData.url
-                path: !modelData.error
-                tip: modelData.url + "\n" + words.t("endpoint-repos-panel-fingerprint", { fingerprint: modelData.fingerprint })
+                // What to compare by eye, so it is there to read and not only in the tip
+                readonly property string key: words.t("endpoint-repos-panel-fingerprint", { fingerprint: modelData.fingerprint })
+                line: modelData.error ? words.t("endpoint-repos-panel-unreadable") : key
+                tip: modelData.url + "\n" + key
                 IconAct { icon: "trash-2"; tip: words.t("action-remove"); onClicked: root.remove(modelData.url) }
             }
         }

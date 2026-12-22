@@ -161,7 +161,9 @@ SettingsTab {
     }
     readonly property bool managed: !!draft && draft.torrent_mode === "Managed"
     // One the search helper saved logs in as well as one saved here
-    readonly property bool helperPassword: !tab.hasPassword && !!torrent && torrent.password_source === "anirss"
+    // Only for the client the status is about: one just picked or added has not been asked yet
+    readonly property bool asSaved: !!draft && !!settings && draft.torrent_mode === settings.torrent_mode && draft.active_client === settings.active_client && draft.torrent_url === settings.torrent_url
+    readonly property bool helperPassword: !tab.hasPassword && tab.asSaved && !!torrent && torrent.password_source === "anirss"
     readonly property string passwordLine: {
         if (!settings) return ""
         if (tab.hasPassword) return words.t("settings-downloads-password-saved")
