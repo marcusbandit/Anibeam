@@ -20,9 +20,9 @@ Frost {
     property point spot: Qt.point(0, 0)
 
     function at(item, words) {
-        // A second click while it is up: the tick comes in again, so it is seen to have
-        // worked. `shown` is never set by hand, or it would stop following `up` and stay
-        if (up && on === item && !theme.reducedMotion) again.restart()
+        // A click while it is already up: all of it hops a little, so the click is felt.
+        // `shown` is never set by hand, or it would stop following `up` and stay
+        if (up && on === item && !theme.reducedMotion) hop.restart()
         on = item
         text = words
         place()
@@ -39,6 +39,7 @@ Frost {
                         Math.round(over ? p.y - gap - height : p.y + on.height + gap))
     }
 
+    property real lift: 0
     property real shown: up ? 1 : 0
     Behavior on shown {
         enabled: !theme.reducedMotion
@@ -51,7 +52,7 @@ Frost {
     opacity: shown
     // Out of the item it belongs to
     x: spot.x
-    y: spot.y + (over ? 1 : -1) * theme.space(1.5) * (1 - shown)
+    y: spot.y + (over ? 1 : -1) * theme.space(1.5) * (1 - shown) - lift
     radius: theme.radiusTile
     borderColor: theme.lineStrong
     width: row.implicitWidth + theme.space(5); height: row.implicitHeight + theme.space(3)
@@ -62,10 +63,15 @@ Frost {
         id: row
         anchors.centerIn: parent
         spacing: theme.space(1.5)
-        Icon { id: tick; anchors.verticalCenter: parent.verticalCenter; glyph: "check"; size: theme.space(4); color: theme.green }
+        Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "check"; size: theme.space(4); color: theme.green }
         Label { anchors.verticalCenter: parent.verticalCenter; text: root.text; role: "ui"; font.pointSize: theme.typeSmall }
     }
-    NumberAnimation { id: again; target: tick; property: "scale"; from: 0.2; to: 1; duration: 320; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] }
+    // From wherever it is, so quick clicks run on from each other
+    SequentialAnimation {
+        id: hop
+        NumberAnimation { target: root; property: "lift"; to: theme.space(1); duration: 80; easing.type: Easing.OutCubic }
+        NumberAnimation { target: root; property: "lift"; to: 0; duration: 300; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] }
+    }
     Timer { id: stay; interval: 1800; onTriggered: root.done() }
     // The item can move under it (a tile opening); one that is gone takes it along
     FrameAnimation {
