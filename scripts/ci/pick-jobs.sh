@@ -28,7 +28,9 @@ areas() {
       apps/phone/ios/* | apps/phone/scripts/*ios* | .github/workflows/ios.yml) ios=true ;;
       apps/phone/src/ios.rs | apps/phone/src/*/ios.rs | apps/phone/src/ios/* | apps/phone/src/*/ios/*) ios=true ;;
       apps/phone/src/metal.rs | apps/phone/src/*/metal.rs | apps/phone/src/metal/* | apps/phone/src/*/metal/*) ios=true ;;
-      apps/phone/CHANGELOG.md | apps/desktop/CHANGELOG.md) site=true ;;
+      # The phone compiles its patch notes in and tests them.
+      apps/phone/CHANGELOG.md) phone=true site=true ;;
+      apps/desktop/CHANGELOG.md) site=true ;;
       apps/phone/*.md) ;;
       apps/phone/* | .github/workflows/android.yml) phone=true ;;
       # A new toolchain brings new lints, and the iPhone's own files are read by its clippy alone.
@@ -61,6 +63,7 @@ ios|apps/phone/scripts/build-ios.sh
 phone,ios|apps/phone/src/platform/ios.rs apps/phone/src/platform/android.rs
 site|site/index.html
 site|apps/desktop/CHANGELOG.md
+phone,site|apps/phone/CHANGELOG.md
 none|apps/phone/README.md
 CASES
   return $failed
