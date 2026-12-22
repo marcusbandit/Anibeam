@@ -17,6 +17,7 @@ Item {
     // On screen or not, and whether getting there is a motion or at once
     property bool shown: true
     property bool moves: true
+    readonly property int scatter: 6
     readonly property string source: link !== "" ? Shell.qrCode(compact(link)) : ""
     readonly property var drawn: draw(source)
 
@@ -31,9 +32,10 @@ Item {
         return "M" + (x + r) + " " + y + "h" + s + a + r + " " + r + "v" + s + a + (-r) + " " + r
             + "h" + (-s) + a + (-r) + " " + (-r) + "v" + (-s) + a + r + " " + (-r) + "z"
     }
-    // { count, dots }: how many modules each way, and the dots' path in modules
+    // { count, dots }: how many modules each way, and the dots in modules, scattered over a few
+    // paths so each can come in at its own moment. By place alone, so a dot never changes path
     function draw(url) {
-        var none = { count: 1, dots: "" }
+        var none = { count: 1, dots: [] }
         var at = url.indexOf("base64,")
         if (at < 0) return none
         var svg = String(Qt.atob(Array.from(url.slice(at + 7), function(c) { return c.charCodeAt(0) })))
@@ -44,12 +46,14 @@ Item {
         var unit = runs.length ? runs[0][0] / 4 : 0
         if (!box || unit <= 0) return none
         var n = Math.round(+box[1] / unit) - 8
-        var dots = ""
+        var dots = Array(root.scatter).fill("")
         runs.forEach(function(r) {
             for (var y = r[1] / unit - 4; y < (r[1] + r[3]) / unit - 4; y++)
                 for (var x = r[0] / unit - 4; x < (r[0] + r[2]) / unit - 4; x++) {
                     var corner = (x < 7 && y < 7) || (x >= n - 7 && y < 7) || (x < 7 && y >= n - 7)
-                    if (!corner) dots += root.rounded(x + 0.1, y + 0.1, 0.8, 0.4)
+                    if (corner) continue
+                    var h = Math.imul(x * 73 + y * 151 + 7, 0x9E3779B1)
+                    dots[(h >>> 16) % root.scatter] += root.rounded(x + 0.1, y + 0.1, 0.8, 0.4)
                 }
         })
         return { count: n, dots: dots }
@@ -78,9 +82,9 @@ Item {
         opacity: root.plain ? 0 : 1
         visible: opacity > 0
         Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
-        // The dots come up as one, and each corner ring grows where it stands, one after the
-        // other: four pieces moving, however many dots there are
-        Shape {
+        // The dots grow as one but clear up a touch out of step, in a few scattered lots, and
+        // each corner ring grows where it stands, one after the other
+        Item {
             id: dots
             property real there: root.shown ? 1 : 0
             Behavior on there { id: dotsMove; enabled: root.moves; Arrive { at: 150; coming: dotsMove.targetValue === 1 } }
@@ -88,12 +92,21 @@ Item {
             // By hand: centerIn rounds to a whole pixel, and the dots would land half a pixel off
             x: (soft.width - width) / 2; y: (soft.height - height) / 2
             scale: soft.cell * (0.9 + 0.1 * there)
-            opacity: there
-            preferredRendererType: Shape.CurveRenderer
-            ShapePath {
-                strokeWidth: -1
-                fillColor: theme.tone(theme.glassFloat, theme.text, press.containsMouse ? 0.95 : 0.72)
-                PathSvg { path: root.drawn.dots }
+            Repeater {
+                model: root.scatter
+                Shape {
+                    id: lot
+                    required property int index
+                    opacity: root.shown ? 1 : 0
+                    Behavior on opacity { id: lotMove; enabled: root.moves; Arrive { at: 150 + lot.index * 16; coming: lotMove.targetValue === 1 } }
+                    width: dots.width; height: dots.height
+                    preferredRendererType: Shape.CurveRenderer
+                    ShapePath {
+                        strokeWidth: -1
+                        fillColor: theme.tone(theme.glassFloat, theme.text, press.containsMouse ? 0.95 : 0.72)
+                        PathSvg { path: root.drawn.dots[lot.index] || "" }
+                    }
+                }
             }
         }
         Repeater {
