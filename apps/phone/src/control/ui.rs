@@ -1674,6 +1674,16 @@ mod tests {
         assert_eq!(named(&w), None);
     }
 
+    /// Opens a section of More, or its index at -1. Nothing draws here, so the window is walked
+    /// after each step for the page to be taken down and built as a frame would.
+    fn section(w: &AppWindow, to: i32) {
+        w.global::<Settings>().set_section(to);
+        for _ in 0..5 {
+            say("tree");
+            elapse(20);
+        }
+    }
+
     /// #1774: Back from a section returns the settings index to where it was scrolled; the
     /// More tab, tapped on More, takes it to the top.
     #[test]
@@ -1686,10 +1696,8 @@ mod tests {
         let kept = settings.get_index_y();
         assert!(kept < -100.0, "the index did not scroll: {said}, at {kept}");
 
-        settings.set_section(5);
-        elapse(100);
-        settings.set_section(-1);
-        elapse(100);
+        section(&w, 5);
+        section(&w, -1);
         assert_eq!(settings.get_index_y(), kept, "Back lost the index's place");
         // The index itself stands there, not just the kept number: a scroll back up moves
         // from it, and stops short of the top.
@@ -1698,13 +1706,11 @@ mod tests {
         let moved = settings.get_index_y();
         assert!(moved > kept && moved < 0.0, "{kept} then {moved}");
 
-        w.invoke_go(3);
+        w.invoke_tab(3);
         elapse(100);
         assert_eq!(settings.get_index_y(), 0.0);
-        settings.set_section(5);
-        elapse(100);
-        settings.set_section(-1);
-        elapse(100);
+        section(&w, 5);
+        section(&w, -1);
         assert_eq!(settings.get_index_y(), 0.0);
     }
 
@@ -1721,11 +1727,67 @@ mod tests {
         let gliding = settings.get_index_y();
         assert!(gliding < let_go, "no glide: {let_go} then {gliding}");
 
-        w.invoke_go(3);
+        w.invoke_tab(3);
         for _ in 0..20 {
             elapse(50);
         }
         assert_eq!(settings.get_index_y(), 0.0);
+    }
+
+    /// #1774: a link that lands on More goes to its section without the tab's tap, so Back
+    /// from it still finds the index where it was.
+    #[test]
+    fn going_to_more_from_more_keeps_the_index_place() {
+        let w = window();
+        let settings = w.global::<Settings>();
+        say("go more");
+        say("scroll down 400");
+        elapse(1000);
+        let kept = settings.get_index_y();
+        assert!(kept < -100.0, "the index did not scroll: {kept}");
+
+        w.invoke_go(3);
+        elapse(100);
+        assert_eq!(settings.get_index_y(), kept, "with the index up");
+        section(&w, 3);
+        section(&w, -1);
+        assert_eq!(settings.get_index_y(), kept, "back from the section");
+    }
+
+    /// #1774: a kept place the index can no longer reach, the phone turned upright in a
+    /// section, settles at the index's end and is let go of.
+    #[test]
+    fn a_place_too_deep_for_the_index_settles_at_its_end() {
+        let w = window();
+        let settings = w.global::<Settings>();
+        let size = |h| w.window().set_size(slint::LogicalSize::new(400.0, h));
+        size(500.0);
+        say("go more");
+        say("scroll down 5000");
+        elapse(1000);
+        let kept = settings.get_index_y();
+
+        section(&w, 5);
+        size(700.0);
+        // The section takes the new height before Back does.
+        section(&w, 5);
+        elapse(1000);
+        section(&w, -1);
+        for _ in 0..10 {
+            elapse(50);
+        }
+        let end = settings.get_index_y();
+        assert!(end > kept && end < 0.0, "{kept} then {end}");
+
+        // Shorter again, as with the keyboard up: the index stays where it is.
+        size(500.0);
+        for _ in 0..10 {
+            elapse(50);
+        }
+        say("scroll up 50");
+        elapse(1000);
+        let moved = settings.get_index_y();
+        assert!(moved > end, "pulled from {end} to {moved}");
     }
 
     #[test]

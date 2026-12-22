@@ -506,6 +506,16 @@ component IndexPage inherits Rectangle {
         root.placed = flick.content-y == want;
     }
     init => { root.place(); }
+    // A place the index is now too short to reach, after a turn of the phone, settles at its
+    // end once the first layouts are over, so nothing later pulls the index back to it.
+    Timer {
+        interval: 150ms;
+        running: !root.placed && flick.height > 0 && flick.content-height > 0;
+        triggered => {
+            root.placed = true;
+            Settings.index-y = flick.content-y;
+        }
+    }
     flick := Flickable {
         // Nothing to see: an animated property is what lets a new place stop a glide, which
         // would otherwise carry on from it.
