@@ -177,6 +177,17 @@ Sheet {
         return String.fromCodePoint(c).toUpperCase()
     }
 
+    // Everyone's own colour, drawn from the theme's: the room's code picks where in the ring of
+    // hues to start and how far to step, so it is new in each room, the same for everyone in it,
+    // and the first seven people never share one
+    readonly property var hues: [theme.blue, theme.orange, theme.green, theme.purple, theme.yellow, theme.cyan, theme.red]
+    readonly property int hueSeed: {
+        var h = 7
+        for (var i = 0; i < roomCode.length; i++) h = (Math.imul(h, 31) + roomCode.charCodeAt(i)) >>> 0
+        return h % 42
+    }
+    function hueOf(id) { return hues[(hueSeed + id * (1 + hueSeed % 6)) % hues.length] }
+
     panel.objectName: "room-panel-box"
     readonly property real pad: theme.space(5)
     panelWidth: Math.min(root.width - theme.space(4), content.implicitWidth + pad * 2)
@@ -432,7 +443,8 @@ Sheet {
                                 id: leaving
                                 enabled: invite.moves
                                 SequentialAnimation {
-                                    PauseAnimation { duration: dot.index * 20 + (leaving.targetValue === 1 ? 0 : 110) }
+                                    // Off from the left, back from the right: the way back is the way out turned round
+                                    PauseAnimation { duration: leaving.targetValue === 1 ? dot.index * 20 : 110 + (root.roomCode.length - 1 - dot.index) * 20 }
                                     NumberAnimation { duration: leaving.targetValue === 1 ? 260 : 420; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] }
                                 }
                             }
@@ -574,16 +586,17 @@ Sheet {
 
                             Rectangle {
                                 id: avatar
+                                readonly property color hue: root.hueOf(member.m.id)
                                 y: theme.space(1)
                                 width: theme.space(8); height: width; radius: width / 2
-                                color: member.m.host ? theme.tone(theme.raised, theme.accent, 0.28) : theme.tone(theme.raised, theme.text, 0.12)
+                                color: theme.tone(theme.raised, avatar.hue, 0.28)
                                 border.width: member.me ? 1 : 0
-                                border.color: theme.lineStrong
+                                border.color: theme.tone(theme.raised, avatar.hue, 0.6)
                                 Label {
                                     anchors.centerIn: parent
                                     text: root.initial(member.m.name)
                                     role: "ui"; font.weight: theme.roleWeight("title")
-                                    color: member.m.host ? theme.accent : theme.text
+                                    color: theme.tone(avatar.hue, theme.text, 0.45)
                                 }
                             }
                             Row {
