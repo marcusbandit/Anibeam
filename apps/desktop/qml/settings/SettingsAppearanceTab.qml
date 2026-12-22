@@ -425,9 +425,9 @@ SettingsTab {
             }
         }
     }
-    // Every option drawn as what it does, on one set of five columns: the text sizes take a
-    // row, then a group of three and a group of two share each of the next. Where five tiles
-    // do not fit, every group has a row of its own, on columns of a third.
+    // Every option drawn as what it does: the five text sizes fill a row, then a group of three
+    // and a group of two share each of the next, all their tiles one width and a gap between the
+    // groups. Where five tiles do not fit, every group has a row of its own, on columns of a third.
     Panel {
         title: words.t("settings-appearance-size-motion")
         bare: true
