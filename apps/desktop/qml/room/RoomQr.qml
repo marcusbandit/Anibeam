@@ -14,6 +14,9 @@ Item {
     property string link: ""
     property bool takesFocus: true
     property bool plain: false
+    // On screen or not, and whether getting there is a motion or at once
+    property bool shown: true
+    property bool moves: true
     readonly property string source: link !== "" ? Shell.qrCode(compact(link)) : ""
     readonly property var drawn: draw(source)
 
@@ -28,9 +31,9 @@ Item {
         return "M" + (x + r) + " " + y + "h" + s + a + r + " " + r + "v" + s + a + (-r) + " " + r
             + "h" + (-s) + a + (-r) + " " + (-r) + "v" + (-s) + a + r + " " + (-r) + "z"
     }
-    // { count, dots, rings }: how many modules each way, and the two paths in modules
+    // { count, dots }: how many modules each way, and the dots' path in modules
     function draw(url) {
-        var none = { count: 1, dots: "", rings: "" }
+        var none = { count: 1, dots: "" }
         var at = url.indexOf("base64,")
         if (at < 0) return none
         var svg = String(Qt.atob(Array.from(url.slice(at + 7), function(c) { return c.charCodeAt(0) })))
@@ -49,10 +52,19 @@ Item {
                     if (!corner) dots += root.rounded(x + 0.1, y + 0.1, 0.8, 0.4)
                 }
         })
-        var rings = [[0, 0], [n - 7, 0], [0, n - 7]].map(function(c) {
-            return root.rounded(c[0], c[1], 7, 2.3) + root.rounded(c[0] + 1, c[1] + 1, 5, 1.3) + root.rounded(c[0] + 2, c[1] + 2, 3, 1.1)
-        }).join("")
-        return { count: n, dots: dots, rings: rings }
+        return { count: n, dots: dots }
+    }
+
+    // A corner square, seven modules wide: a ring round a filled middle
+    readonly property string ringPath: source === "" ? "" : rounded(0, 0, 7, 2.3) + rounded(1, 1, 5, 1.3) + rounded(2, 2, 3, 1.1)
+
+    // The room code's own motion (RoomCode.qml): in after a wait, out at once
+    component Arrive: SequentialAnimation {
+        id: arrive
+        property int at: 0
+        property bool coming: true
+        PauseAnimation { duration: arrive.coming ? arrive.at : 0 }
+        NumberAnimation { duration: arrive.coming ? 420 : 140; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] }
     }
 
     Item {
@@ -66,21 +78,45 @@ Item {
         opacity: root.plain ? 0 : 1
         visible: opacity > 0
         Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
+        // The dots come up as one, and each corner ring grows where it stands, one after the
+        // other: four pieces moving, however many dots there are
         Shape {
+            id: dots
+            property real there: root.shown ? 1 : 0
+            Behavior on there { id: dotsMove; enabled: root.moves; Arrive { at: 150; coming: dotsMove.targetValue === 1 } }
             width: root.drawn.count; height: width
-            scale: soft.cell
-            transformOrigin: Item.TopLeft
+            // By hand: centerIn rounds to a whole pixel, and the dots would land half a pixel off
+            x: (soft.width - width) / 2; y: (soft.height - height) / 2
+            scale: soft.cell * (0.9 + 0.1 * there)
+            opacity: there
             preferredRendererType: Shape.CurveRenderer
             ShapePath {
                 strokeWidth: -1
                 fillColor: theme.tone(theme.glassFloat, theme.text, press.containsMouse ? 0.95 : 0.72)
                 PathSvg { path: root.drawn.dots }
             }
-            ShapePath {
-                strokeWidth: -1
-                fillRule: ShapePath.OddEvenFill
-                fillColor: theme.tone(theme.glassFloat, theme.accent, 0.92)
-                PathSvg { path: root.drawn.rings }
+        }
+        Repeater {
+            model: [[0, 0], [1, 0], [0, 1]]
+            Shape {
+                id: ring
+                required property int index
+                required property var modelData
+                property real there: root.shown ? 1 : 0
+                Behavior on there { id: ringMove; enabled: root.moves; Arrive { at: 110 + ring.index * 60; coming: ringMove.targetValue === 1 } }
+                width: 7; height: 7
+                // Placed by its middle, which it grows from
+                x: (modelData[0] ? soft.width - soft.cell * 3.5 : soft.cell * 3.5) - 3.5
+                y: (modelData[1] ? soft.height - soft.cell * 3.5 : soft.cell * 3.5) - 3.5
+                scale: soft.cell * (0.4 + 0.6 * there)
+                opacity: there
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    strokeWidth: -1
+                    fillRule: ShapePath.OddEvenFill
+                    fillColor: theme.tone(theme.glassFloat, theme.accent, 0.92)
+                    PathSvg { path: root.ringPath }
+                }
             }
         }
     }

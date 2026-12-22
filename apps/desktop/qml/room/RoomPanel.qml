@@ -364,8 +364,6 @@ Sheet {
                     // first third, and the rest is the settling. No overshoot
                     NumberAnimation { duration: 520; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] }
                 }
-                // The QR code comes in once the dots are off it
-                readonly property real openInk: Math.max(0, (reveal - 0.45) / 0.55)
                 width: parent.width
                 height: Math.round(low + (high - low) * reveal)
                 clip: true
@@ -377,7 +375,6 @@ Sheet {
                     objectName: "room-panel-invite-open"
                     width: parent.width; height: invite.high
                     visible: invite.reveal > 0
-                    opacity: invite.openInk
                     PrivacyBlur {
                         id: qrBlur
                         x: invite.inset; y: invite.inset
@@ -385,6 +382,8 @@ Sheet {
                         RoomQr {
                             id: qr
                             objectName: "room-panel-qr"
+                            shown: root.codeShown
+                            moves: invite.moves
                             width: theme.space(52); height: width
                             // Dimmed is still scannable: in Privacy mode it is the code of a made-up link
                             link: !root.info ? "" : qrBlur.blurred ? qrBlur.mask(root.info.link) : root.info.link
