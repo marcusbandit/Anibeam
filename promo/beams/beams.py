@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """The film again in the look of anibeam.app. Its story, timing, words and drawn shows are ../story's.
 
-There is no colour in it until Anibeam arrives; from then on the yellow light is always Anibeam's.
+It is day until an episode plays, and the lights go down for that. There is no colour in it until
+Anibeam arrives; from then on the yellow light is always Anibeam's.
 
 usage: beams.py <out.mp4> [height fps]     beams.py --still <dir> <t>..."""
 from light import *
 import film as story
-from film import SAY, WATCHED, REST, FELL, slot, rooms
+from film import SAY, WATCHED, slot, rooms
 from logos import _A, _L, _MAL
 import timeline as T
 
+CHIP = 0xFF454954
+DAY.update({0x454954: 0xDCE3EF, 0x343843: 0xAFBBD0, 0x23262E: 0xA0ADC5, 0x4C515F: 0xD5DDEA, 0x2F333D: 0xBAC6DA, 0x0B0D11: 0xFFFFFF, 0x15171C: 0xF0F3F9})
 DIM = 0xFF6A62B8         # what a screen showing the cafe throws on a dark room
 
 
@@ -19,11 +22,13 @@ def sheet(c, i, lift=0.0):
     """A file, its middle at the origin."""
     name = SAY["files"][i]; w = max(300, wide(name, 26, MONO) + 100)
     slab(c, -w / 2, -37, w, 74, 15, S4, S3, .7, .15)
-    c.drawRRect(rrect(-w / 2 + 14, -23, 46, 46, 10), paint(0xFF454954)); c.drawPath(shape(quad([(-w / 2 + 30, -11), (-w / 2 + 49, 0), (-w / 2 + 30, 11)], 3)), paint(FG2))
+    c.drawRRect(rrect(-w / 2 + 14, -23, 46, 46, 10), paint(CHIP)); c.drawPath(shape(quad([(-w / 2 + 30, -11), (-w / 2 + 49, 0), (-w / 2 + 30, 11)], 3)), paint(FG2))
     text(c, name, -w / 2 + 78, 9, 26, FG, MONO, .92)
 
 
-story.paper = sheet      # the files fall, slide and get poked exactly as they do there
+# A pile that is untidy but can be read, and nothing falls off it
+REST = [(14, -196, 3), (-46, -246, -7), (40, -300, 9), (-26, -352, -3), (52, -408, -12), (-34, -458, 6), (30, -512, -5), (-8, -566, 10)]
+story.paper, story.REST, story.FELL = sheet, REST, None
 
 
 def folder(c, open_=0.0, alpha=1.0, filling=None):
@@ -41,21 +46,21 @@ def folder(c, open_=0.0, alpha=1.0, filling=None):
 AT = (1244, 850, 1.04)
 
 
-def spot(x, y): return AT[0] + (x - 960) / 1.16 * AT[2], AT[1] + (y - 880) / 1.16 * AT[2]
+def spot(x, y): return AT[0] + x * AT[2], AT[1] + y * AT[2]
 
 
 def mess(c, t):
     come = way(t, .15, 1.1); x, y, s = AT
     with at(c, x, y + 60 * (1 - come), s):
-        folder(c, way(t, T.MESSY - .2, T.MESSY + .4), come, lambda: story.pile(c, t)); story.placed(c, FELL, t)
+        folder(c, way(t, T.MESSY - .2, T.MESSY + .4), come, lambda: story.pile(c, t))
     c.drawRect(skia.Rect.MakeWH(860, H), fade([(0, BG), (.74, BG), (1, BG & 0xFFFFFF)], (0, 0), (860, 0)))       # nothing flies through the words
     for n, k in enumerate(T.POKES):
         q = way(t, k + .06, k + .5) * (1 - way(t, k + 1.1, k + 1.35))
         if q > 0:
-            qx, qy = spot((1390, 1500, 440)[n], (290, 450, 420)[n])
+            qx, qy = spot((330, 356, -330)[n], (-560, -400, -330)[n])
             with at(c, qx, qy + 16 * (1 - q), .7 + .3 * q): slab(c, -38, -38, 76, 76, 20, S4, S3, .8, .16, q); text(c, "?", 0, 17, 50, FG, BOLD, q, .5)
     if t > T.HUNT:
-        k = T.POKES; px, py = spot(*lane(t, (T.HUNT, (1500, 1180)), (k[0] - .1, (1040, 470)), (k[0] + .3, (1040, 390)), (k[1] - .1, (1214, 505)), (k[1] + .3, (1214, 435)), (k[2] - .1, (700, 625)), (k[2] + .3, (700, 550)), (T.MEET - .4, (1180, 720))))
+        k = T.POKES; px, py = spot(*lane(t, (T.HUNT, (480, 260)), (k[0] - .1, (90, -545)), (k[0] + .3, (90, -615)), (k[1] - .1, (190, -430)), (k[1] + .3, (190, -500)), (k[2] - .1, (-150, -230)), (k[2] + .3, (-150, -300)), (T.MEET - .4, (300, -60))))
         pointer(c, px, py, t - max([v for v in k if t > v - .1] or [99]))
     for a, b, key in ((.5, T.MESSY - .2, "folder"), (T.MESSY + .1, T.HUNT - .1, "messy"), (T.HUNT + .2, T.MEET - .5, "hunt")): say(c, t, a, b, SAY[key], 150, 500, 94, 700)
 
@@ -77,8 +82,8 @@ def meet(c, t):
     a = T.MEET; gone = way(t, T.LIBRARY - .1, T.LIBRARY + .5); rays(c, t, a - .4, alpha=1 - gone)
     p, q, leave = way(t, a + .05, a + .75), way(t, T.NAME - .2, T.NAME + .6), way(t, T.LIBRARY - .3, T.LIBRARY, into)
     if t < T.OPEN: mark(c, 960, 372 + 50 * (1 - p), 250 * (.7 + .3 * p), p, p)
-    text(c, "Anibeam", 960, 742 + 70 * (1 - q) - 30 * leave, 236, FG, NAME, q * (1 - leave), .5, .8)
-    r = way(t, T.NAME + .25, T.NAME + 1.05); text(c, SAY["meet"], 960, 862 + 40 * (1 - r) - 30 * leave, 60, FG, HEAD, r * (1 - leave), .5, .8)
+    text(c, "Anibeam", 960, 742 + 70 * (1 - q) - 30 * leave, 236, FG, NAME, q * (1 - leave), .5)
+    r = way(t, T.NAME + .25, T.NAME + 1.05); text(c, SAY["meet"], 960, 862 + 40 * (1 - r) - 30 * leave, 60, FG, HEAD, r * (1 - leave), .5)
 
 
 GLYPHS = ([[(-19, 0), (0, -18), (19, 0)], [(-13, -4), (-13, 18), (13, 18), (13, -4)]],
@@ -136,18 +141,16 @@ def library(c, t):
     if slide > 0:
         def left():
             for i in range(8):
-                if not gone[i] and i != FELL:
+                if not gone[i]:
                     fx, fy, r = REST[i]
                     with at(c, fx * .5, fy, r=r): sheet(c, i)
         fx = lerp(-420, 270, slide)
         with at(c, fx, 896, .58): folder(c, 1 - way(t, T.LANDS[-1], T.LANDS[-1] + .4), 1, left)
-        if not gone[FELL]:
-            with at(c, fx + 118, 914, .58, REST[FELL][2]): sheet(c, FELL)
     for i, land in enumerate(T.LANDS):
         p = clamp((t - land + .7) / .7)
         if not 0 < p < 1: continue
         # Up out of the folder, through the lamp, and out along its light
-        q = smooth(p); sx, sy = (388, 914) if i == FELL else (270, 716); gx, gy = on_page(i); mx, my = 2 * LAMP[0] - (sx + gx) / 2, 2 * LAMP[1] - (sy + gy) / 2
+        q = smooth(p); sx, sy = 270, 896 + REST[i][1] * .58; gx, gy = on_page(i); mx, my = 2 * LAMP[0] - (sx + gx) / 2, 2 * LAMP[1] - (sy + gy) / 2
         x, y = ((1 - q) ** 2 * u + 2 * q * (1 - q) * m + q * q * v for u, m, v in ((sx, mx, gx), (sy, my, gy)))
         show = clamp((q - .46) / .2)
         with within(c, wx, wy, 1422 * ws, 800 * ws, 22) if x > wx + 130 else faded(c, 1):
@@ -254,14 +257,6 @@ def controls(c, t):
 
 # ---- lists --------------------------------------------------------------------------------------
 
-def stage(c, t, x, y, w, h, start):
-    """A solid panel with two beams passing through it."""
-    slab(c, x, y, w, h, 44, S1, S0, .8, .08)
-    with within(c, x, y, w, h, 44):
-        on = way(t, start, start + 1.1)
-        beam(c, x + w * .5, y + h * .24, 1500, on, 2.2, .8, blur=True); beam(c, x + w * .55, y + h * .66, 1500, on, 1.0, .75, ((t - start) * .4) % 1.5); beam(c, x + w * .3, y + h * .95, 1300, on, 1.6, .6, blur=True)
-
-
 def badge(c, k, x, y, size):
     """AniList's or MyAnimeList's mark, straight from the paths."""
     with within(c, x, y, size, size, size * .22), at(c, x, y, size / 200):
@@ -273,28 +268,34 @@ def badge(c, k, x, y, size):
 
 
 def remember(c, t):
-    a = T.REMEMBER; say(c, t, a + .1, T.FRIENDS - .3, SAY["remember"], 150, 440, 104, 620)
-    p = way(t, a, a + .7)
-    with at(c, 0, 70 * (1 - p)):
-        stage(c, t, 850, 150, 920, 780, a + .15); x, y, w = 960, 280, 700
-        slab(c, x, y, w, 520, 30, 0xFF25272F, S2, 1.2, .12); poster(c, 0, x + 82, y + 102, 88, shadow=.4)
-        text(c, SAY["shows"][0], x + 150, y + 94, 37); text(c, SAY["episode"], x + 150, y + 136, 28, FG3, PLAIN)
-        done = way(t, T.TICK, T.TICK + .35); full = way(t, a + .45, T.TICK, swap)
+    """An episode ends, and a line of light carries that to each list."""
+    a = T.REMEMBER; say(c, t, a + .1, T.FRIENDS - .3, SAY["remember"], 134, 160, 88); p = way(t, a, a + .7)
+    with at(c, 960, 340 + 70 * (1 - p)), faded(c, p):
+        slab(c, -520, -104, 1040, 208, 34, S2, S1, .8); show_on(c, -496, -80, 284, 160, a, 16)
+        text(c, SAY["shows"][0], -176, -4, 56); text(c, SAY["episode"], -176, 50, 38, FG3, PLAIN)
+        done = way(t, T.TICK, T.TICK + .35); c.drawCircle(420, 0, 46, paint(FG4, 1 - done, 0, 6))
         if done > 0:
-            ww = wide(SAY["watched"], 27) + 76; bx = x + w - 34 - ww
-            with at(c, bx + ww / 2, y + 96, .8 + .2 * done): c.drawRRect(rrect(-ww / 2, -29, ww, 58, 29), paint(DONE, .17 * done)); stroke(c, [(-ww / 2 + 24, 1), (-ww / 2 + 32, 9), (-ww / 2 + 46, -8)], 4.4, DONE, done); text(c, SAY["watched"], -ww / 2 + 58, 9, 27, DONE, BOLD, done)
-        c.drawRRect(rrect(x + 36, y + 196, w - 72, 7, 3.5), paint(WHITE, .1)); c.drawRRect(rrect(x + 36, y + 196, (w - 72) * full + 1, 7, 3.5), paint(DONE))
-        if 0 < full < 1: glow(c, x + 36 + (w - 72) * full, y + 199, 60, DONE, .8, 26)
-        for k, hit in enumerate(T.LISTS):
-            q = way(t, hit, hit + .45, swap); ry = y + 238 + k * 126; flash = way(t, hit, hit + .12) * (1 - way(t, hit + .2, hit + 1.0))
-            slab(c, x + 36, ry, w - 72, 108, 20, 0xFF17191F, 0xFF14161B, 0, .07); hair(c, x + 36, ry, w - 72, 108, 20, .9 * flash, DONE, 2.4)
-            badge(c, k, x + 58, ry + 24, 60); text(c, SAY["lists"][k], x + 142, ry + 66, 34)
-            total = "/ 12"; tx = x + w - 62 - wide(total, 30, PLAIN); text(c, total, tx, ry + 68, 30, FG3, PLAIN)
-            c.save(); c.clipRect(skia.Rect.MakeXYWH(tx - 70, ry + 18, 60, 72))
-            text(c, "2", tx - 16, ry + 70 - 70 * q, 52, FG, BOLD, 1, 1); text(c, "3", tx - 16, ry + 140 - 70 * q, 52, lerp_colour(DONE, FG, way(t, hit + .5, hit + 1.2)), BOLD, 1, 1); c.restore()
+            with at(c, 420, 0, .8 + .2 * done): c.drawCircle(0, 0, 50, paint(DONE, done)); stroke(c, [(-21, 1), (-6, 17), (22, -16)], 9, 0xFFFFFFFF, done)
+    for k, side in enumerate((-1, 1)):
+        q, hit = way(t, a + .2 + k * .1, a + .9 + k * .1), T.LISTS[k]; new = way(t, hit, hit + .45, swap); flash = way(t, hit, hit + .12) * (1 - way(t, hit + .3, hit + 1.1))
+        path = curve([(960 + side * 150, 462), (960 + side * 160, 530), (960 + side * 416, 530), (960 + side * 426, 598)]); on = seg(t, hit - .5, hit)
+        if on > 0:
+            wire(c, path, on, 9); spark(c, path, on, 1.4)
+            if on >= 1: stroke(c, [(960 + side * 426 + u, 598 + v) for u, v in ((-24, -26), (0, 0), (24, -26))], 9, YELLOW)
+        with at(c, 960 + side * 426, 622 + 80 * (1 - q)), faded(c, q):
+            slab(c, -400, 0, 800, 290, 34, S2, S1, .8); hair(c, -400, 0, 800, 290, 34, flash, DONE, 5)
+            badge(c, k, -356, 44, 100); text(c, SAY["lists"][k], -226, 114, 58)
+            total = "/ 12"; tx = 356 - wide(total, 40, PLAIN); text(c, total, tx, 112, 40, FG3, PLAIN)
+            c.save(); c.clipRect(skia.Rect.MakeXYWH(tx - 90, 46, 80, 92))
+            text(c, "2", tx - 18, 113 - 92 * new, 70, FG, BOLD, 1, 1); text(c, "3", tx - 18, 205 - 92 * new, 70, DONE, BOLD, 1, 1); c.restore()
+            for i in range(12):
+                x = -356 + i * 60; c.drawRRect(rrect(x, 196, 50, 36, 11), paint(WHITE, .1))
+                if i < 2: c.drawRRect(rrect(x, 196, 50, 36, 11), paint(YELLOW))
+                if i == 2 and new > 0:
+                    with at(c, x + 25, 214, .5 + .5 * new): c.drawRRect(rrect(-25, -18, 50, 36, 11), paint(DONE, new))
 
 
-def lerp_colour(a, b, p): return sum(round(lerp(a >> s & 255, b >> s & 255, p)) << s for s in (24, 16, 8, 0))
+def lerp_colour(a, b, p): a, b = tone(a), tone(b); return sum(round(lerp(a >> s & 255, b >> s & 255, p)) << s for s in (24, 16, 8, 0))
 
 
 # ---- friends ------------------------------------------------------------------------------------
@@ -339,20 +340,21 @@ def friends(c, t):
         if p <= 0: continue
         on = 1.0 if k == 0 else way(t, T.JOINED[k], T.JOINED[k] + .3); stop, go = T.PAUSED + k * T.RUN, T.RESUMED + (2 - k) * T.RUN; light = on * (.45 if paused else 1)
         with at(c, 0, 80 * (1 - p)), faded(c, p):
-            slab(c, x - 263, 236, 526, 714, 34, S2, S0, .8, .1)
-            with within(c, x - 263, 236, 526, 714, 34):
-                glow(c, x, 420, 480, DIM, .55 * light, 420)
-                if on < 1: c.drawRRect(rrect(x - 231, 272, 462, 260, 14), paint(0xFF08090C)); hair(c, x - 231, 272, 462, 260, 14, .1)
-                if on > 0:
-                    with faded(c, on): show_on(c, x - 231, 272, 462, 260, now, 14)
-                if paused: c.drawRRect(rrect(x - 231, 272, 462, 260, 14), paint(0xFF07080A, .55))
-                shown = way(t, stop, stop + .25) * (1 - way(t, go + .4, go + .65))
-                if shown > 0:
-                    with at(c, x, 402, .75 + .25 * shown):
-                        c.drawCircle(0, 0, 46, paint(FG, shown))
-                        if paused: [c.drawRRect(rrect(u, -19, 11, 38, 3), paint(INK, shown)) for u in (-17, 6)]
-                        else: c.drawPath(shape(quad([(-11, -21), (22, 0), (-11, 21)], 3)), paint(INK, shown))
-                person(c, k, t, x, 936, light)
+            with night(False):
+                slab(c, x - 263, 236, 526, 714, 34, S2, S0, .8, .1)
+                with within(c, x - 263, 236, 526, 714, 34):
+                    glow(c, x, 420, 480, DIM, .55 * light, 420)
+                    if on < 1: c.drawRRect(rrect(x - 231, 272, 462, 260, 14), paint(0xFF08090C)); hair(c, x - 231, 272, 462, 260, 14, .1)
+                    if on > 0:
+                        with faded(c, on): show_on(c, x - 231, 272, 462, 260, now, 14)
+                    if paused: c.drawRRect(rrect(x - 231, 272, 462, 260, 14), paint(0xFF07080A, .55))
+                    shown = way(t, stop, stop + .25) * (1 - way(t, go + .4, go + .65))
+                    if shown > 0:
+                        with at(c, x, 402, .75 + .25 * shown):
+                            c.drawCircle(0, 0, 46, paint(FG, shown))
+                            if paused: [c.drawRRect(rrect(u, -19, 11, 38, 3), paint(INK, shown)) for u in (-17, 6)]
+                            else: c.drawPath(shape(quad([(-11, -21), (22, 0), (-11, 21)], 3)), paint(INK, shown))
+                    person(c, k, t, x, 936, light)
             for n in range(3):
                 h = T.RESUMED + .85 + n * .16 + k * .05
                 if h < t < h + 1: q = t - h; heart(c, x + (n - 1) * 100 + 12 * math.sin(q * 8), 650 - 190 * out(q), .8 * math.sin(min(1, q * 4) * math.pi / 2), 1 - seg(q, .6, 1))
@@ -376,18 +378,19 @@ PLACES = ((384, 490), (948, 530), (1618, 320))
 
 
 def device(c, k, x, w, t, on, first):
-    h = w * 9 / 16; m = (13, 15, 11)[k]; up = (22, 78, 8)[k]; y = FLOOR - up - h - m
-    glow(c, x, y + h / 2, w * .95, DIM, .3 * on, h * 1.1); c.drawRRect(rrect(x - w * .55, FLOOR - 6, w * 1.1, 20, 10), paint(0xFF000000, .7, 14))
-    if k == 1:
-        c.drawPath(shape(quad([(x - 30, FLOOR - up - 4), (x + 30, FLOOR - up - 4), (x + 38, FLOOR - 8), (x - 38, FLOOR - 8)], 3)), paint(0xFF1C1E24)); slab(c, x - 92, FLOOR - 12, 184, 12, 6, S4, S3, 0, .2)
-        tx = x + w / 2 + 44; slab(c, tx, FLOOR - 250, 118, 250, 16, S3, S1, .6, .14); c.drawCircle(tx + 59, FLOOR - 214, 6, paint(DONE)); glow(c, tx + 59, FLOOR - 214, 34, DONE, .6)
-        for u in range(3): c.drawRRect(rrect(tx + 30, FLOOR - 70 + u * 14, 58, 4, 2), paint(WHITE, .12))
-    slab(c, x - w / 2 - m, y - m, w + 2 * m, h + 2 * m, (18, 18, 30)[k], S4, S2, .7, .2)
-    if k == 0: slab(c, x - w / 2 - 56, FLOOR - up, w + 112, 20, 9, 0xFF3D404B, S2, .3, .22); c.drawRRect(rrect(x - 44, FLOOR - up, 88, 7, 3.5), paint(0xFF1B1D23))
-    with within(c, x - w / 2, y, w, h, (7, 7, 20)[k]):
-        c.drawColor(0xFF060709)
-        if on > 0:
-            with faded(c, on), at(c, x - w / 2, y, w / 1422): app(c, t, first=first)
+    with night(False):
+        h = w * 9 / 16; m = (13, 15, 11)[k]; up = (22, 78, 8)[k]; y = FLOOR - up - h - m
+        c.drawRRect(rrect(x - w * .55, FLOOR - 6, w * 1.1, 20, 10), paint(0xFF000000, .7, 14))
+        if k == 1:
+            c.drawPath(shape(quad([(x - 30, FLOOR - up - 4), (x + 30, FLOOR - up - 4), (x + 38, FLOOR - 8), (x - 38, FLOOR - 8)], 3)), paint(0xFF1C1E24)); slab(c, x - 92, FLOOR - 12, 184, 12, 6, S4, S3, 0, .2)
+            tx = x + w / 2 + 44; slab(c, tx, FLOOR - 250, 118, 250, 16, S3, S1, .6, .14); c.drawCircle(tx + 59, FLOOR - 214, 6, paint(DONE)); glow(c, tx + 59, FLOOR - 214, 34, DONE, .6)
+            for u in range(3): c.drawRRect(rrect(tx + 30, FLOOR - 70 + u * 14, 58, 4, 2), paint(WHITE, .12))
+        slab(c, x - w / 2 - m, y - m, w + 2 * m, h + 2 * m, (18, 18, 30)[k], S4, S2, .7, .2)
+        if k == 0: slab(c, x - w / 2 - 56, FLOOR - up, w + 112, 20, 9, 0xFF3D404B, S2, .3, .22); c.drawRRect(rrect(x - 44, FLOOR - up, 88, 7, 3.5), paint(0xFF1B1D23))
+        with within(c, x - w / 2, y, w, h, (7, 7, 20)[k]):
+            c.drawColor(0xFF060709)
+            if on > 0:
+                with day(), faded(c, on), at(c, x - w / 2, y, w / 1422): app(c, t, first=first)
 
 
 def sharing(c, t):
@@ -413,12 +416,12 @@ def sharing(c, t):
         on = way(t, T.SWITCHED, T.SWITCHED + .25, swap); ww = wide(SAY["switch"], 44) + 236
         with at(c, 960, 880 + 30 * (1 - s)), faded(c, s):
             slab(c, -ww / 2, -62, ww, 124, 30, S3, S2, .9, .13); text(c, SAY["switch"], -ww / 2 + 44, 15, 44)
-            tx = ww / 2 - 44 - 116; glow(c, tx + 58, 0, 150, YELLOW, .5 * on); c.drawRRect(rrect(tx, -32, 116, 64, 32), paint(lerp_colour(0xFF454954, YELLOW, on))); c.drawCircle(tx + 32 + 52 * on, 0, 25, paint(WHITE))
+            tx = ww / 2 - 44 - 116; glow(c, tx + 58, 0, 150, YELLOW, .5 * on); c.drawRRect(rrect(tx, -32, 116, 64, 32), paint(lerp_colour(FG4, YELLOW, on))); c.drawCircle(tx + 32 + 52 * on, 0, 25, paint(WHITE))
         m = way(t, T.SWITCHED - .75, T.SWITCHED - .1, swap); px = 960 + ww / 2 - 92
         if m > 0: pointer(c, lerp(px + 260, px, m), lerp(1130, 890, m), t - T.SWITCHED, s)
     rise = way(t, T.SERVER, T.SERVER + .5)
     if rise > 0:
-        with at(c, 960, 1034 + 50 * (1 - rise)), faded(c, rise): slab(c, -172, -124, 344, 124, 22, S4, S2, .9, .2); c.drawCircle(130, -34, 6, paint(DONE)); glow(c, 130, -34, 34, DONE, .6); [c.drawRRect(rrect(28 + u * 20, -92, 8, 34, 4), paint(WHITE, .13)) for u in range(6)]
+        with night(False), at(c, 960, 1034 + 50 * (1 - rise)), faded(c, rise): slab(c, -172, -124, 344, 124, 22, S4, S2, .9, .2); c.drawCircle(130, -34, 6, paint(DONE)); glow(c, 130, -34, 34, DONE, .6); [c.drawRRect(rrect(28 + u * 20, -92, 8, 34, 4), paint(WHITE, .13)) for u in range(6)]
     worn = way(t, T.SWITCHED + .1, T.SWITCHED + .5)
     if worn > 0:
         one, two = way(t, T.PASSED - .35, T.PASSED + .1, swap), way(t, T.HOST - .35, T.HOST + .1, swap)
@@ -436,7 +439,7 @@ RIDERS = [(4, 1615, 1), (2, 1485, 2), (3, 1705, 7), (4, 1950, 4), (2, 1795, 5), 
 
 def ending(c, t):
     """The site's first screen: the shows ride the beams past the name."""
-    a = T.END; c.save(); ground(c, way(t, a - .4, a + .6)); up = (math.cos(math.radians(TILT)), math.sin(math.radians(TILT)))
+    a = T.END; c.save(); glow(c, W * .74, H * .58, 1000, YELLOW, .13 * way(t, a - .4, a + .6), 640); up = (math.cos(math.radians(TILT)), math.sin(math.radians(TILT)))
     for i, (off, w, dim, thick) in enumerate(LANES):
         shot = a - .42 + i * .07; on = way(t, shot, shot + .9); cx, cy = 1500 - off * up[1], 560 + off * up[0]
         beam(c, cx, cy, 2700, on, thick * 1.5, .55, blur=True); beam(c, cx, cy, 2700, on, thick, .95 - dim * .6, ((t - a) * .3 + i * .31) % 1.5)
@@ -447,8 +450,8 @@ def ending(c, t):
     c.drawRect(skia.Rect.MakeWH(1300, H), fade([(0, 0xF00E1015), (.45, 0xB00E1015), (1, 0x000E1015)], (0, 0), (1300, 0), way(t, a, a + .5)))
     def rise(s): return way(t, a + s, a + s + .8)
     p = rise(.1); mark(c, 204, 292 + 50 * (1 - p), 108, p, p)
-    p = rise(.45); text(c, "Anibeam", 140, 536 + 70 * (1 - p), 236, FG, NAME, p, 0, .8)
-    p = rise(1.2); text(c, SAY["end"], 150, 650 + 44 * (1 - p), 76, FG, HEAD, p, 0, .8)
+    p = rise(.45); text(c, "Anibeam", 140, 536 + 70 * (1 - p), 236, FG, NAME, p)
+    p = rise(1.2); text(c, SAY["end"], 150, 650 + 44 * (1 - p), 76, FG, HEAD, p)
     p = rise(2.0); ww = wide("anibeam.app", 38) + 76
     c.drawRRect(rrect(150, 722 + 30 * (1 - p), ww, 88, 18), paint(YELLOW, p)); text(c, "anibeam.app", 188, 779 + 30 * (1 - p), 38, INK, BOLD, p)
     p = rise(2.2); text(c, SAY["facts"], 152, 882 + 30 * (1 - p), 34, FG2, PLAIN, p); c.restore()
@@ -472,13 +475,16 @@ def draw(c, t):
         scroll(c, t, 0, T.MEET, mess)
         if T.MEET - .45 < t < T.LIBRARY + .6: meet(c, t)
         if t >= T.OPEN: library(c, t)
-        if t > T.PICK + .1: watching(c, t)
+        if t > T.PICK + .1:
+            with night(): watching(c, t)
         picking(c, t)
-    elif t < T.REMEMBER: scroll(c, t, 0, T.REMEMBER, watching)
+    elif t < T.REMEMBER:
+        with night(): scroll(c, t, 0, T.REMEMBER, watching)
     scroll(c, t, T.REMEMBER + .25, T.FRIENDS, remember); scroll(c, t, T.FRIENDS + .25, T.LOCAL, friends); scroll(c, t, T.LOCAL + .25, T.END, sharing)
     if t > T.END - .42: ending(c, t)
 
 
 if __name__ == "__main__":
+    story.X264 = ["-crf", "15", "-aq-mode", "3"]                     # dark slopes need the bits
     story.draw, story.build = draw, HERE.parent / "build/beams"      # its renderer, this picture
     story.main()

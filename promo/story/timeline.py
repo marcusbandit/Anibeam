@@ -14,6 +14,7 @@ SKIPPED = SKIP + 1.1
 CAST = None
 if os.environ.get("FILM") == "beams":                   # the second film skips the intro in passing, and casts in the time that frees
     SKIP, SKIPPED, CAST = 20.5, 21.4, 22.8
+    SLID = None                                          # and every file stays on the pile
     ONTV = CAST + 1.15                                   # the light reaches the television
 TICK = REMEMBER + 1.2
 LISTS = [TICK + .6, TICK + 1.0]

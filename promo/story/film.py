@@ -498,6 +498,9 @@ def draw(c, t):
         if t > T.END - .35: ending(c, t)
 
 
+X264 = ["-crf", "17"]
+
+
 def frame(t, height):
     s = skia.Surface(round(height * 16 / 9), height); c = s.getCanvas(); c.scale(height / H, height / H); draw(c, t)
     return s.makeImageSnapshot()
@@ -506,7 +509,7 @@ def frame(t, height):
 def part(job):
     n, a, b, height, fps, folder = job; out_ = pathlib.Path(folder) / f"{n:03d}.mp4"
     enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{round(height * 16 / 9)}x{height}", "-r", str(fps), "-i", "-",
-                            "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-threads", "2",
+                            "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "medium", *X264, "-threads", "2",
                             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", str(out_)], stdin=subprocess.PIPE)
     for i in range(a, b): enc.stdin.write(frame(i / fps, height).toarray(colorType=skia.kRGBA_8888_ColorType).tobytes())
     enc.stdin.close()
