@@ -20,8 +20,9 @@ Frost {
     property point spot: Qt.point(0, 0)
 
     function at(item, words) {
-        // A second click shows it afresh, so it is seen to have worked again
-        if (up && on === item) { shown = 0.4 }
+        // A second click while it is up: the tick comes in again, so it is seen to have
+        // worked. `shown` is never set by hand, or it would stop following `up` and stay
+        if (up && on === item && !theme.reducedMotion) again.restart()
         on = item
         text = words
         place()
@@ -61,9 +62,10 @@ Frost {
         id: row
         anchors.centerIn: parent
         spacing: theme.space(1.5)
-        Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "check"; size: theme.space(4); color: theme.green }
+        Icon { id: tick; anchors.verticalCenter: parent.verticalCenter; glyph: "check"; size: theme.space(4); color: theme.green }
         Label { anchors.verticalCenter: parent.verticalCenter; text: root.text; role: "ui"; font.pointSize: theme.typeSmall }
     }
+    NumberAnimation { id: again; target: tick; property: "scale"; from: 0.2; to: 1; duration: 320; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] }
     Timer { id: stay; interval: 1800; onTriggered: root.done() }
     // The item can move under it (a tile opening); one that is gone takes it along
     FrameAnimation {

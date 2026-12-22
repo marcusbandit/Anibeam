@@ -126,10 +126,10 @@ Sheet {
     // Whether the invite is on screen: the person's own click, until the panel closes or the
     // room changes
     property bool codeShown: false
-    onCodeShownChanged: if (!codeShown) qr.plain = false
+    onCodeShownChanged: if (!codeShown) { qr.plain = false; if (said.on === roomCodeBlur) said.done() }
     // Off while the code goes at once: another room's code must not be seen fading out
     property bool codeMoves: true
-    function hideCode() { codeMoves = false; codeShown = false; codeMoves = true }
+    function hideCode() { said.done(); codeMoves = false; codeShown = false; codeMoves = true }
     readonly property string roomCode: info ? String(info.code) : ""
     onRoomCodeChanged: hideCode()
 
