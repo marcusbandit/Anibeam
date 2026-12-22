@@ -50,9 +50,12 @@ pub fn parse(list: &Value) -> Vec<Track> {
 /// Every spelling of a language is the same language: `en`, `eng`, `en-US` and the word
 /// English (#1857). An undetermined tag is no language, so it is the same as another
 /// undetermined tag and as nothing else: a language order never reaches for it, but a
-/// choice stored on one still finds it again. fn same_lang(a: &str, b: &str) -> bool {
-/// languages::canon(a) == languages::canon(b)   A track with no language tag is in the
-/// one its title names, when it names one.
+/// choice stored on one still finds it again.
+pub fn same_lang(a: &str, b: &str) -> bool {
+    languages::canon(a) == languages::canon(b)
+}
+
+/// A track with no language tag is in the one its title names, when it names one.
 fn lang_matches(t: &Track, lang: &str) -> bool {
     languages::of_track(t.lang.as_deref(), t.title.as_deref())
         .is_some_and(|l| l == languages::canon(lang))
