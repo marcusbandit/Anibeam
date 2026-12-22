@@ -143,6 +143,7 @@ version = "2.6.0"
 dependencies = [
  "anibeam-companion",
  "anibeam-core",
+ "anibeam-host-api",
  "block2 0.6.2",
  "chrono",
  "i-slint-backend-testing",

@@ -3,7 +3,7 @@
 //! `pairing`; this file reads the query, keeps the person told, and holds
 //! the device's answer open until the pairing ends.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Instant;
 
 use anibeam_host_api as wire;
@@ -12,6 +12,9 @@ use axum::extract::State;
 use axum::http::{StatusCode, Uri};
 use axum::response::Response;
 
+use tokio::sync::watch;
+
+use super::Host;
 use super::pairing::{self, Refused, Step};
 use super::server::{DeviceOf, Served, Signed, error};
 use anibeam_foundation::time;
@@ -124,6 +127,29 @@ pub async fn reveal(
     }
 }
 
+/// A device's answer while its request is held open. Dropped with the request,
+/// so a device that goes away after its Trust ends its pairing at once.
+struct Held {
+    team: Weak<Host>,
+    key: String,
+    host_nonce: String,
+    ends: Option<watch::Receiver<Option<bool>>>,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        // Its own receiver first: `device_gone` counts the ones left.
+        self.ends = None;
+        if let Some(team) = self.team.upgrade()
+            && let Some(id) = team
+                .pairing
+                .device_gone(&self.key, &self.host_nonce, Instant::now())
+        {
+            super::pair_ended(&team, id, false);
+        }
+    }
+}
+
 pub async fn answer(
     State(st): State<Arc<Served>>,
     signed: Option<axum::Extension<Signed>>,
@@ -143,7 +169,7 @@ pub async fn answer(
         "0" => false,
         _ => return refused(Refused::Bad),
     };
-    let (step, mut rx, until) =
+    let (step, rx, until) =
         match team
             .pairing
             .answer_device(&key, &host_nonce, trust, Instant::now())
@@ -151,6 +177,12 @@ pub async fn answer(
             Ok(answered) => answered,
             Err(r) => return refused(r),
         };
+    let mut held = Held {
+        team: Arc::downgrade(&team),
+        key,
+        host_nonce,
+        ends: Some(rx),
+    };
     if step != Step::Waiting {
         let settled = team.clone();
         let done = tokio::task::spawn_blocking(move || super::settle(&settled, step)).await;
@@ -166,6 +198,9 @@ pub async fn answer(
     // `start` set ends it then, so this never waits past `until` for long.
     let deadline = tokio::time::Instant::from_std(until) + std::time::Duration::from_secs(2);
     let paired = loop {
+        let Some(rx) = held.ends.as_mut() else {
+            break false;
+        };
         if let Some(paired) = *rx.borrow_and_update() {
             break paired;
         }

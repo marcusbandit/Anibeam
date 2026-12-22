@@ -155,6 +155,7 @@ FocusScope {
             width: parent.width
             height: implicitHeight
             codes: root.cubes !== "" ? root.cubes : theme.cubeSteps(root.progress, 20, root.progressCode, "g")
+            onArt: root.poster !== ""
             cubeSize: theme.space(1.75)
             minSize: 2
             maxRows: 1

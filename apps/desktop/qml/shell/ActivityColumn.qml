@@ -13,6 +13,8 @@ Item {
     // Series id to ShowLink, from the page's torrent read
     property var shows: ({})
     property bool connected: false
+    // The page beside it already says the client is down, with the button that fixes it
+    property bool told: false
     property string clientName: "qBittorrent"
     signal openShow(var torrent)
     signal cancelTorrent(Item anchor, var torrent)
@@ -38,25 +40,31 @@ Item {
         return m.content_path ? String(m.content_path).replace(/[\\/][^\\/]*$/, "") : ""
     }
 
+    // The client cannot go on with it: it failed, or its files are gone
+    function isBroken(t) { return t.state === "error" || t.state === "missingFiles" }
     // Moving or waiting to: not finished, not stopped; broken ones stay so they get seen
     function moving(t) {
         var s = String(t.state || "")
-        if (s === "error" || s === "missingFiles") return true
+        if (root.isBroken(t)) return true
         if (s.indexOf("paused") === 0 || s.indexOf("stopped") === 0) return false
         return (t.progress || 0) < 1
     }
     function stopped(t) { var s = String(t.state || ""); return s.indexOf("paused") === 0 || s.indexOf("stopped") === 0 }
     // Every unfinished torrent: the moving ones first, the stopped ones after, so a stopped
     // download can still be seen and cancelled
-    readonly property var active: torrents.filter(function(t) { return root.moving(t) || (root.stopped(t) && (t.progress || 0) < 1) })
+    readonly property var active: torrents.filter(function(t) { return !root.isBroken(t) && (root.moving(t) || (root.stopped(t) && (t.progress || 0) < 1)) })
         .sort(function(a, b) { return (root.moving(a) ? 0 : 1) - (root.moving(b) ? 0 : 1) || (b.dlspeed || 0) - (a.dlspeed || 0) || (b.added_on || 0) - (a.added_on || 0) })
     // The lines of Downloading now: a show with more than one torrent moving reads as one
     // line, the show and its episodes as cubes, the way a batch does; a lone torrent keeps
     // its own line. A group sits where its first torrent sorted.
-    readonly property var entries: {
+    readonly property var entries: linesOf(active)
+    // What needs a hand: its own lines, never among the ones coming down
+    readonly property var missingEntries: linesOf(torrents.filter(function(t) { return t.state === "missingFiles" }))
+    readonly property var failedEntries: linesOf(torrents.filter(function(t) { return t.state === "error" }))
+    function linesOf(list) {
         var out = [], at = {}
-        for (var i = 0; i < active.length; i++) {
-            var t = active[i]
+        for (var i = 0; i < list.length; i++) {
+            var t = list[i]
             var key = showOf(t) ? "s" + t.series_id : "h" + t.hash
             if (at[key] === undefined) { at[key] = out.length; out.push([t]) }
             else out[at[key]].push(t)
@@ -173,8 +181,8 @@ Item {
         Column {
             width: parent.width
             spacing: theme.space(5)
-            Item { width: 1; height: theme.space(5) }
-            Label { msg: "activity-column-title"; role: "display" }
+            // Its middle stands on the line of the page's own title
+            Label { msg: "activity-column-title"; role: "display"; topPadding: theme.space(5) }
             Row {
                 spacing: theme.space(4)
                 visible: root.connected
@@ -187,8 +195,11 @@ Item {
                     Label { msg: "activity-column-up"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim }
                 }
             }
-            Label { visible: !root.connected; width: parent.width; text: words.t("activity-column-not-connected", { client: root.clientName }); role: "ui"; color: theme.textDim; wrapMode: Text.Wrap }
-            Button { objectName: "activity-reconnect"; visible: !root.connected; msg: "activity-column-connect-again"; icon: "refresh-cw"; small: true; onClicked: root.reconnect() }
+            Label { visible: !root.connected && !root.told; width: parent.width; text: words.t("activity-column-not-connected", { client: root.clientName }); role: "ui"; color: theme.textDim; wrapMode: Text.Wrap }
+            Button { objectName: "activity-reconnect"; visible: !root.connected && !root.told; msg: "activity-column-connect-again"; icon: "refresh-cw"; small: true; onClicked: root.reconnect() }
+
+            NeedsHand { objectName: "activity-broken"; title: words.t("downloads-group-broken"); lines: root.missingEntries }
+            NeedsHand { objectName: "activity-failed"; title: words.t("torrent-row-state-error"); lines: root.failedEntries }
 
             // ---- Downloading now
             Column {
@@ -257,13 +268,32 @@ Item {
         }
     }
 
+    // Downloads the client cannot go on with, under what is wrong with them
+    component NeedsHand: Column {
+        id: hand
+        property string title: ""
+        property var lines: []
+        property bool all: false
+        visible: lines.length > 0
+        width: parent ? parent.width : 0
+        spacing: theme.space(1)
+        Label { text: hand.title; role: "title"; font.pointSize: theme.typeNormal; color: theme.red; bottomPadding: theme.space(2) }
+        Repeater {
+            model: hand.all ? hand.lines : hand.lines.slice(0, 4)
+            TorrentLine { required property var modelData; t: modelData }
+        }
+        Button { visible: hand.lines.length > 4; small: true; flat: true
+            text: hand.all ? words.t("activity-column-fewer") : words.t("activity-column-more", { count: hand.lines.length - 4 })
+            onClicked: hand.all = !hand.all }
+    }
+
     // One torrent: the show's poster, what it is, bytes as step cubes, time left
     component TorrentLine: Item {
         id: line
         objectName: "activity-line"
         property var t: ({})
         readonly property var show: root.showOf(t)
-        readonly property bool broken: t.state === "error" || t.state === "missingFiles"
+        readonly property bool broken: root.isBroken(t)
         readonly property bool done: (t.progress || 0) >= 1
         readonly property var eps: root.episodesOf(t)
         readonly property int epsDone: eps.filter(function(e) { return e.p >= 1 }).length
@@ -307,7 +337,7 @@ Item {
         }
         Column {
             id: actions
-            visible: !line.done
+            visible: !line.done || line.broken
             anchors.right: parent.right
             anchors.rightMargin: theme.space(1)
             anchors.top: parent.top
@@ -315,16 +345,18 @@ Item {
             spacing: theme.space(1.5)
             Button {
                 id: toggle
+                // Starting it again makes the client look for the files and carry on
                 width: theme.space(12.5)
                 objectName: "activity-toggle"
-                readonly property bool stopped: root.stopped(line.t)
+                readonly property bool stopped: root.stopped(line.t) || line.broken
                 icon: stopped ? "play" : "pause"
                 primary: stopped && !busy
                 busy: line.waiting === "Stop" || line.waiting === "Start"
                 onClicked: {
                     if (!line.t.grouped) { root.control(line.t.hash, stopped ? "Start" : "Stop"); return }
                     var want = stopped ? "Start" : "Stop"
-                    root.controlAll(line.members.filter(function(m) { return root.stopped(m) === stopped }).map(function(m) { return m.hash }), want)
+                    // A broken group starts what is broken or unfinished: one done and paused stays so
+                    root.controlAll(line.members.filter(function(m) { return line.broken ? root.isBroken(m) || (root.stopped(m) && (m.progress || 0) < 1) : root.stopped(m) === stopped }).map(function(m) { return m.hash }), want)
                 }
                 Tooltip { text: toggle.busy ? (line.waiting === "Stop" ? words.t("activity-column-stopping") : words.t("activity-column-starting")) : toggle.stopped ? words.t("activity-column-start-tip") : words.t("activity-column-stop-tip") }
             }
@@ -336,7 +368,7 @@ Item {
                 danger: true
                 busy: line.waiting === "Cancel"
                 onClicked: line.t.grouped ? root.cancelAll(cancel, line.members) : root.cancelTorrent(cancel, line.t)
-                Tooltip { text: cancel.busy ? words.t("activity-column-cancelling") : line.t.grouped ? words.t("activity-column-cancel-all-tip") : words.t("activity-column-cancel-tip") }
+                Tooltip { text: cancel.busy ? words.t("activity-column-cancelling") : line.done ? words.t("action-remove") : line.t.grouped ? words.t("activity-column-cancel-all-tip") : words.t("activity-column-cancel-tip") }
             }
         }
         PosterImage {
@@ -349,6 +381,7 @@ Item {
             smoothing: theme.cornerSmoothing
             source: line.show && line.show.poster ? Fmt.fileUrl(line.show.poster) : ""
             sourceSize: Qt.size(80, 116)
+            Icon { visible: thumb.source == ""; anchors.centerIn: parent; glyph: "download"; size: theme.space(4.5); color: theme.textFaint }
         }
         Column {
             id: info
@@ -384,7 +417,7 @@ Item {
                 Label {
                     id: leftText
                     visible: text !== ""
-                    text: line.broken ? words.t("activity-column-files-missing") : root.stopped(line.t) && !line.done ? "" : line.done ? Qt.formatTime(new Date(line.t.completion_on * 1000), words.t("activity-column-time-format"))
+                    text: line.broken ? "" : root.stopped(line.t) && !line.done ? "" : line.done ? Qt.formatTime(new Date(line.t.completion_on * 1000), words.t("activity-column-time-format"))
                         : line.t.eta > 0 && line.t.eta < 8640000 ? words.t("activity-column-left", { time: words.countdown(line.t.eta) }) : line.t.dlspeed > 0 ? words.t("room-panel-speed", { speed: words.bytes(line.t.dlspeed) }) : words.t("activity-column-waiting-peers")
                     role: line.broken ? "ui" : "figure"
                     font.pointSize: theme.typeSmall

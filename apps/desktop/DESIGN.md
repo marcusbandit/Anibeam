@@ -117,6 +117,11 @@ below where they disagree:
   files go to the trash. Complete has Unsubscribe all, Files missing has Remove all, and a
   run of removals goes one at a time. The rail's Downloads glyph carries a red count of
   complete subscriptions.
+  What stops downloads stands in a strip under the search, one line each with the button that
+  fixes it (#1869): the client is down, every source is off, files are missing. Nothing wrong,
+  no strip, and the head and Activity do not say it again. The page opens on the first list
+  that holds something, and an empty one says whether that is good news (Nothing is missing)
+  or what to do (Your library is empty, Add a folder).
 - **Show info and Settings are flat too, and `mosaic.js` is gone.** Show info is the head
   row (the title in the display cut, the count, the filter, Find the rest and Refresh
   all as flat pills, the search at the right) over a flat list: a poster thumbnail, the
