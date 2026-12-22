@@ -32,7 +32,8 @@ Sheet {
     z: root.inPlayer ? 900 : 0
     scrim: !root.inPlayer
     centred: false
-    kind: inPlayer ? "popover" : "sheet"
+    // Over the player too: a popover would switch off the tips that name its icons
+    kind: "sheet"
     focusBack: inPlayer ? "" : "page"
 
     // 0 out of a room, 1 in one, and on the way the two views are one panel moving (#1844): the
@@ -193,8 +194,11 @@ Sheet {
         afterName = ""
         if (nameReady()) room.join(codeField.text); else afterName = "join"
     }
+    readonly property bool canStart: !inPlayer || !!(player.session && !player.closed)
     function start() {
         afterName = ""
+        // The episode may have ended while the name was typed
+        if (!canStart) return
         if (nameReady()) room.create(inPlayer ? player.session.session : null); else afterName = "start"
     }
     Connections {
@@ -486,7 +490,7 @@ Sheet {
                     icon: "plus"
                     msg: "room-panel-start"
                     busy: room.busy === "create"
-                    enabled: root.turn < 0.5 && room.busy !== "join" && (!root.inPlayer || !!(root.player.session && !root.player.closed))
+                    enabled: root.turn < 0.5 && room.busy !== "join" && root.canStart
                     takesFocus: !root.inPlayer
                     onClicked: root.start()
                 }
@@ -682,9 +686,10 @@ Sheet {
                 contentWidth: width
                 contentHeight: members.implicitHeight
                 interactive: contentHeight > height
-                clip: interactive && root.turn === 1
+                // Open while your own row flies in from over it; it is all but home when this closes
+                clip: interactive && root.turn > 0.97
                 boundsBehavior: Flickable.StopAtBounds
-                QC.ScrollBar.vertical: ThinScrollBar {}
+                QC.ScrollBar.vertical: ThinScrollBar { visible: size < 1 && root.turn > 0.97 }
                 WheelStep { flick: list }
                 Column {
                     id: members
@@ -722,12 +727,15 @@ Sheet {
                             // Your own row comes from where your name stood, and goes back there; the
                             // others open out from behind it. One further down than the list shows
                             // only fades
-                            readonly property bool flies: me && y + height <= list.height
+                            readonly property real at: y - list.contentY
+                            readonly property bool inView: !list.interactive || (at >= 0 && at + height <= list.height)
+                            readonly property bool flies: me && inView
                             readonly property real late: root.inFade
-                            opacity: flies ? 1 : late
-                            Binding { target: stage; property: "mine"; value: list.y + member.y; when: member.me; restoreMode: Binding.RestoreNone }
+                            // A row the list cuts off waits until the list clips again
+                            opacity: flies ? 1 : inView ? late : root.part(0.97, 1)
+                            Binding { target: stage; property: "mine"; value: list.y + member.at; when: member.me; restoreMode: Binding.RestoreNone }
                             z: flies ? 1 : 0
-                            transform: Translate { y: root.turn < 1 ? (youRow.y + stage.opened - list.y - member.y) * (1 - root.turn) : 0 }
+                            transform: Translate { y: root.turn < 1 ? (youRow.y + stage.opened - list.y - member.at) * (1 - root.turn) : 0 }
                             width: members.width
                             height: theme.space(10) + (downloading ? theme.space(4) : 0) + (routeShown ? theme.space(4) : 0)
                                     + (confirming ? removeConfirm.height + theme.space(2) : 0)

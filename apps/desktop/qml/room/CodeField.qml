@@ -44,15 +44,23 @@ Item {
         return out
     }
 
-    // The code in what was copied: a room link anywhere in it, or the bare code; "" for
-    // anything else, so an unrelated word never goes out as a code
+    // The code in what was copied; "" when there is none, so an unrelated word never goes out as
+    // one. A room link anywhere in the text; or the whole text as a code, spaces and dashes left
+    // out like the core does; or, in a sentence, a word in capitals that is one
     function codeIn(raw) {
-        var words = String(raw).trim().split(/\s+/)
-        for (var i = 0; i < words.length; i++) {
-            if (words.length > 1 && words[i].indexOf("/") < 0) continue
-            var parts = words[i].split(/[?#]/)[0].split("/").filter(function(p) { return p !== "" })
-            var last = parts.length ? parts[parts.length - 1].toUpperCase() : ""
-            if (last.length === root.length && root.clean(last) === last) return last
+        var text = String(raw).trim(), parts = text.split(/\s+/)
+        var code = function(s) { return s.length === root.length && root.clean(s) === s ? s : "" }
+        for (var i = 0; i < parts.length; i++) {
+            if (parts[i].indexOf("/") < 0) continue
+            var path = parts[i].split(/[?#]/)[0].replace(/[^A-Za-z0-9]+$/, "").split("/")
+            var found = code(path[path.length - 1].toUpperCase())
+            if (found !== "") return found
+        }
+        var whole = code(text.replace(/[ -]/g, "").toUpperCase())
+        if (whole !== "") return whole
+        for (var j = 0; j < parts.length; j++) {
+            var word = code(parts[j].replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, ""))
+            if (word !== "") return word
         }
         return ""
     }
