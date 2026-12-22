@@ -96,6 +96,17 @@ merge() {
   say "$pr" "merged ${sha:0:8} with the workflow's token, so main's push workflows do not start"
 }
 
+# Waits for GitHub to move a stacked pull request to main, which it does a moment after it
+# deletes the branch below.
+on_main() {
+  for _ in 1 2 3 4 5 6; do
+    [ "$(gh pr view "$1" --json baseRefName --jq .baseRefName)" = main ] && return 0
+    sleep 5
+  done
+  say "$1" "still not on main half a minute after the one below it merged"
+  return 1
+}
+
 consider() {
   local pr="$1" info state sha title stacked next
   # GitHub works out whether a pull request can merge after it is asked, so ask a few times.
@@ -127,7 +138,7 @@ consider() {
     # workflow when the workflow's own token merged it, so look at them from here.
     stacked="$(gh pr list --state open --base "$(jq -r .headRefName <<<"$info")" --json number --jq '.[].number')"
     merge "$pr" "$sha" "$title" || { failed=1; return 0; }
-    for next in $stacked; do consider "$next"; done
+    for next in $stacked; do if on_main "$next"; then consider "$next"; fi; done
   fi
 }
 
