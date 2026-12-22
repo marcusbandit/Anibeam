@@ -276,6 +276,8 @@ Item {
     // ---- The library, for the lenses and the suggestions
     property var libCards: []
     property bool libRead: false
+    // Every series the library knows, on disk or not, the watched and hidden ones too
+    property int libTotal: 0
     // Every series with a file on disk (#266), the watched and hidden ones too, which the
     // All tab leaves out: what Downloaded lists and the usage line counts
     property var diskCards: []
@@ -283,7 +285,10 @@ Item {
         var r = Door.call("ListLibrary", { tab: "All", query: "", sort: "LastViewed", direction: "Desc", reveal_hidden: false })
         page.libRead = !r.error
         if (r.error) frame.fail(r.error, page.loadLibrary)
-        else page.libCards = r.reply.series || []
+        else {
+            page.libCards = r.reply.series || []
+            page.libTotal = r.reply.counts.all + r.reply.counts.watched + r.reply.counts.hidden
+        }
         page.diskCards = frame.diskCards(r)
     }
     // A delete, a scan or a rescan changes what is on disk: read again, once the burst is over
@@ -3035,8 +3040,7 @@ Item {
                 height: visible ? page.emptyHeight : 0
                 EmptyState {
                     objectName: "downloads-gaps-empty"
-                    // The All tab leaves the watched and hidden shows out, the files on disk do not
-                    readonly property bool bare: page.libCards.length === 0 && page.diskCards.length === 0
+                    readonly property bool bare: page.libTotal === 0
                     icon: bare ? "folder" : "circle-check"
                     title: bare ? words.t("library-empty-none") : words.t("downloads-nothing-missing")
                     Button { visible: parent.parent.bare; msg: "library-empty-add-folder"; icon: "folder-plus"; primary: true; onClicked: frame.go("settings", { tab: "library" }) }

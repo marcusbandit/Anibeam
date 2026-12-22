@@ -104,16 +104,16 @@ Item {
     // ---- The columns: the tick, the name, group and resolution, then the numbers, then the
     // room for the date, which the row's Download button replaces on hover. Leechers and downloads wait for a wide table.
     readonly property bool wide: width >= fullWidth + theme.textSpace(60)
-    // The least the columns need beside a readable name; under it the rip and the group go,
-    // which the full name in the row's tip still says
+    // The least the columns need beside a readable name; under it the rip, the group,
+    // the resolution and the size go in turn; the full name in the row's tip still says most of it
     readonly property real fullWidth: theme.space(49) + theme.textSpace(126)
     readonly property bool slim: width < fullWidth
     readonly property real wCheck: theme.space(9)
-    readonly property real wGroup: width < fullWidth - theme.textSpace(26) ? 0 : theme.textSpace(20)
-    readonly property real wRes: theme.textSpace(14)
+    readonly property real wGroup: width < fullWidth - theme.textSpace(17) ? 0 : theme.textSpace(20)
+    readonly property real wRes: width < fullWidth - theme.textSpace(37) ? 0 : theme.textSpace(14)
     readonly property real wRip: slim ? 0 : theme.textSpace(17)
     readonly property real wEp: theme.textSpace(13)
-    readonly property real wSize: theme.textSpace(19)
+    readonly property real wSize: width < fullWidth - theme.textSpace(51) ? 0 : theme.textSpace(19)
     readonly property real wSeed: theme.textSpace(17)
     readonly property real wLeech: wide ? theme.textSpace(17) : 0
     readonly property real wDl: wide ? theme.textSpace(19) : 0
@@ -244,7 +244,7 @@ Item {
                             Tooltip { text: row.fact.group && parent.truncated ? row.fact.group : "" }
                         }
                     }
-                    Cell { width: root.wRes; ink: theme.textDim; text: row.fact.resolution || "" }
+                    Cell { visible: root.wRes > 0; width: root.wRes; ink: theme.textDim; text: row.fact.resolution || "" }
                     Cell { visible: root.wRip > 0; width: root.wRip; ink: theme.textDim; text: row.fact.rip || "" }
                     Cell {
                         width: root.wEp
@@ -253,7 +253,7 @@ Item {
                               : row.fact.batch && row.fact.first_episode ? words.t("release-table-episode-range", { first: row.fact.first_episode, last: row.fact.last_episode || row.fact.first_episode }) : ""
                         text: ep !== "" && row.fact.season && row.fact.season > 1 ? words.t("release-table-season-episode", { season: row.fact.season, episode: ep }) : ep
                     }
-                    Cell { width: root.wSize; text: { var b = root.bytes(row.i); return b ? words.bytes(b) : (row.item.size || "") } }
+                    Cell { visible: root.wSize > 0; width: root.wSize; text: { var b = root.bytes(row.i); return b ? words.bytes(b) : (row.item.size || "") } }
                     Cell {
                         width: root.wSeed
                         text: row.seeders === null ? "" : String(row.seeders)
