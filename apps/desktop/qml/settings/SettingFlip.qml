@@ -61,9 +61,9 @@ Item {
             Label { id: fact; width: names.width; text: lineBlur.blurred ? lineBlur.mask(flip.line) : flip.line; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; Tooltip { text: fact.truncated && !lineBlur.blurred ? flip.line : "" } }
         }
     }
-    // Over the words, as SettingRow's is: a click on a blurred name flips it too, and Tab still
-    // reaches the name's own reveal
-    MouseArea { anchors.fill: parent; enabled: flip.live; cursorShape: Qt.PointingHandCursor; onClicked: { knob.forceActiveFocus(); flip.toggled(!flip.checked) } }
+    // Over the words, and under them while privacy mode hides them: a click on a hidden name shows
+    // it, as it does anywhere else, and never flips what it names
+    MouseArea { z: labelBlur.blurred || lineBlur.blurred ? -1 : 0; anchors.fill: parent; enabled: flip.live; cursorShape: Qt.PointingHandCursor; onClicked: { knob.forceActiveFocus(); flip.toggled(!flip.checked) } }
     Switch {
         id: knob
         x: theme.space(3.5)
