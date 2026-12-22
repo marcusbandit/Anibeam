@@ -505,7 +505,6 @@ match-no-results = Ingen titler fundet på { $provider }.
 
 ## WatchingPage.qml
 
-watching-episode-code = Afs. { $number }
 watching-on-disk = På disken
 watching-on-anilist = På AniList
 watching-not-in-library = Ikke i biblioteket
@@ -513,11 +512,6 @@ watching-anilist-updated = AniList opdateret { $when }
 watching-airing = Sendes
 watching-next-in = Næste: { $title } om { $wait }
 watching-episodes-waiting = Afsnit venter
-watching-series-behind =
-    { $count ->
-        [one] { $count } serie bagud
-       *[other] { $count } serier bagud
-    }
 watching-up-to-date = Helt med
 watching-anilist-only = Kun på AniList
 watching-summary-waiting =
@@ -2958,11 +2952,6 @@ feed-title = Feed
 feed-aired = { $episode } sendt { $when }
 feed-downloaded = Fil downloadet { $when }
 feed-section-this-week = Denne uge
-feed-new-episodes =
-    { $count ->
-        [one] { $count } nyt afsnit
-       *[other] { $count } nye afsnit
-    }
 feed-section-earlier = Tidligere
 feed-latest-out = Senest udkommet { $when }
 feed-section-coming-soon = Kommer snart

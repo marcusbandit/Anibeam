@@ -567,7 +567,6 @@ match-no-results = В { $provider } ничего не найдено.
 ## WatchingPage.qml
 
 # A card's progress code, the number padded to two digits: "Ep 03"
-watching-episode-code = Сер. { $number }
 watching-on-disk = На диске
 watching-on-anilist = На AniList
 watching-not-in-library = Нет в библиотеке
@@ -577,11 +576,6 @@ watching-airing = В эфире
 # $wait is a short countdown such as "2d 4h"
 watching-next-in = Далее: «{ $title }» через { $wait }
 watching-episodes-waiting = Ждут просмотра
-watching-series-behind =
-    { $count ->
-        [one] Отстаёте в { $count } сериале
-       *[other] Отстаёте в { $count } сериалах
-    }
 watching-up-to-date = Всё просмотрено
 watching-anilist-only = Только на AniList
 watching-summary-waiting =
@@ -3263,13 +3257,6 @@ feed-title = Лента
 feed-aired = { $episode } вышла { $when }
 feed-downloaded = Файл скачан { $when }
 feed-section-this-week = Эта неделя
-feed-new-episodes =
-    { $count ->
-        [one] { $count } новая серия
-        [few] { $count } новые серии
-        [many] { $count } новых серий
-       *[other] { $count } новой серии
-    }
 feed-section-earlier = Раньше
 feed-latest-out = Последняя вышла { $when }
 feed-section-coming-soon = Скоро
