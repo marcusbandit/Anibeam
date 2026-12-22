@@ -75,10 +75,13 @@ FocusScope {
         else page.item.forceActiveFocus()
     }
 
+    // The theme maker (#1900): a new one, or one of the person's own
+    readonly property alias themeEditor: themeEditor
+
     // Frame-owned overlays outlive a page. A navigation clears the stack, so they are
     // pushed back after the clear, in the order they were opened.
     function reclaimFrameOwned() {
-        var keep = escapeStack.entries.filter(function(e) { return e.closer === drawer || e.closer === connectSheet || e.closer === onboarding || e.closer === roomSheet })
+        var keep = escapeStack.entries.filter(function(e) { return e.closer === drawer || e.closer === connectSheet || e.closer === onboarding || e.closer === roomSheet || e.closer === themeEditor })
         escapeStack.clear()
         keep.forEach(function(e) {
             if (e.closer === drawer ? drawer.open : e.closer.visible) escapeStack.push(e.kind, e.closer)
@@ -781,6 +784,7 @@ FocusScope {
         z: 600
         Menu { id: menu }
         RoomPanel { id: roomSheet }
+        ThemeEditor { id: themeEditor }
         RemoveSheet { id: removeSheet }
         MoveListsSheet { id: moveListsSheet }
         AboutEpisodeSheet { id: aboutSheet }

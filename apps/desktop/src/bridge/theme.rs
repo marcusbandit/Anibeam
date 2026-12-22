@@ -10,11 +10,13 @@ use cxx_qt_lib::{
 };
 use tokio::sync::mpsc;
 
+use crate::theme::base16::Theme as ThemeFile;
+use crate::theme::colour::Rgb;
 use crate::theme::config::{
     AppIcon, Density, GridStyle, ModeSetting, Poster, Source, TextSize, ThemeSettings,
 };
 use crate::theme::engine::{Resolved, resolve, theme_palette};
-use crate::theme::{Mode, Palette, format_hue, status_hue};
+use crate::theme::{Base16Theme, Mode, Palette, Steps, format_hue, own, status_hue, tokens};
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -78,6 +80,22 @@ pub mod qobject {
         #[qinvokable]
         fn pick_grid_style(self: Pin<&mut Self>, style: &QString);
         #[qinvokable]
+        fn derive_theme(self: &Self, bg: &QString, accent: &QString) -> QString;
+        #[qinvokable]
+        fn try_theme(self: Pin<&mut Self>, mode: &QString, slots: &QString);
+        #[qinvokable]
+        fn stop_trying(self: Pin<&mut Self>);
+        #[qinvokable]
+        fn save_theme(
+            self: Pin<&mut Self>,
+            name: &QString,
+            mode: &QString,
+            slots: &QString,
+            replaces: &QString,
+        ) -> bool;
+        #[qinvokable]
+        fn delete_theme(self: Pin<&mut Self>, stem: &QString) -> bool;
+        #[qinvokable]
         fn format_hue(self: &Self, format: &QString) -> QString;
         #[qinvokable]
         fn status_hue(self: &Self, status: &QString) -> QString;
@@ -114,6 +132,8 @@ pub struct ThemeRust {
     text_scale: f64,
     grid_style: QString,
     resolved: Option<Resolved>,
+    /// The theme being made, worn by the whole app until it is saved or dropped
+    draft: Option<Base16Theme>,
     commands: Option<mpsc::UnboundedSender<ThemeSettings>>,
 }
 
@@ -146,6 +166,7 @@ impl Default for ThemeRust {
             text_scale: 1.0,
             grid_style: QString::from("compact"),
             resolved: None,
+            draft: None,
             commands: None,
         }
     }
@@ -177,6 +198,14 @@ fn colour_json(p: &Palette) -> QJsonObject {
         );
     }
     o
+}
+
+fn theme_mode(mode: &QString) -> Option<Mode> {
+    match mode.to_string().as_str() {
+        "dark" => Some(Mode::Dark),
+        "light" => Some(Mode::Light),
+        _ => None,
+    }
 }
 
 impl cxx_qt::Initialize for qobject::Theme {
@@ -245,6 +274,14 @@ impl qobject::Theme {
                 &QString::from("colours"),
                 &QJsonValue::from(&colour_json(&colours)),
             );
+            if let ThemeFile::Base16(b) = t
+                && b.own
+            {
+                o.insert(
+                    &QString::from("slots"),
+                    &QJsonValue::from(&QString::from(&own::slots_json(&b.palette).to_string())),
+                );
+            }
             themes.append(&QJsonValue::from(&o));
         }
         self.as_mut().set_themes(themes);
@@ -252,16 +289,35 @@ impl qobject::Theme {
         self.as_mut()
             .set_desktop_light(colour_map(&r.desktop_light));
         self.as_mut().set_desktop_known(r.desktop_known);
-        self.as_mut().set_dark(colour_map(&r.dark));
-        self.as_mut().set_light(colour_map(&r.light));
-        let current = match r.mode {
-            Mode::Dark => &r.dark,
-            Mode::Light => &r.light,
+        self.as_mut().rust_mut().resolved = Some(r);
+        self.as_mut().paint();
+        self.as_mut().set_ready(true);
+    }
+
+    /// The colours the app wears: the resolution's, with the theme being made over them.
+    fn paint(mut self: Pin<&mut Self>) {
+        let Some(r) = self.as_ref().resolved.clone() else {
+            return;
+        };
+        let (mut dark, mut light, mut mode) = (r.dark, r.light, r.mode);
+        if let Some(t) = &self.as_ref().draft {
+            mode = t.mode();
+            let tried = tokens::from_base16(t, r.inputs.portal.contrast, &Steps::default());
+            match mode {
+                Mode::Dark => dark = tried,
+                Mode::Light => light = tried,
+            }
+        }
+        self.as_mut().set_dark(colour_map(&dark));
+        self.as_mut().set_light(colour_map(&light));
+        let current = match mode {
+            Mode::Dark => &dark,
+            Mode::Light => &light,
         };
         self.as_mut()
             .set_source_label(QString::from(&current.source_label));
         self.as_mut()
-            .set_resolved_mode(QString::from(r.mode.as_str()));
+            .set_resolved_mode(QString::from(mode.as_str()));
         crate::bridge::helpers::ffi::set_app_palette(
             &qcolour(current.bg),
             &qcolour(current.text),
@@ -271,15 +327,22 @@ impl qobject::Theme {
             &qcolour(current.surface_raised),
             &qcolour(current.text),
         );
-        self.as_mut().rust_mut().resolved = Some(r);
-        self.as_mut().set_ready(true);
     }
 
-    fn change(mut self: Pin<&mut Self>, edit: impl FnOnce(&mut ThemeSettings)) {
+    fn change(self: Pin<&mut Self>, edit: impl FnOnce(&mut ThemeSettings)) {
+        self.change_all(|s, _| edit(s))
+    }
+
+    /// The settings and the list of themes at once, for a theme that comes or goes: the page
+    /// shows it now, and the watcher finds the same when it reads the folder.
+    fn change_all(
+        mut self: Pin<&mut Self>,
+        edit: impl FnOnce(&mut ThemeSettings, &mut Vec<ThemeFile>),
+    ) {
         let Some(mut r) = self.as_ref().resolved.clone() else {
             return;
         };
-        edit(&mut r.inputs.settings);
+        edit(&mut r.inputs.settings, &mut r.inputs.themes);
         let settings = r.inputs.settings.clone();
         let fresh = resolve(r.inputs);
         self.as_mut().apply(fresh);
@@ -333,6 +396,88 @@ impl qobject::Theme {
         if let Some(v) = GridStyle::parse(&style.to_string()) {
             self.change(|s| s.grid_style = v)
         }
+    }
+    /// The sixteen slots, as JSON, from the two colours a person picks; "" when one is none.
+    pub fn derive_theme(&self, bg: &QString, accent: &QString) -> QString {
+        match (Rgb::hex(&bg.to_string()), Rgb::hex(&accent.to_string())) {
+            (Some(bg), Some(accent)) => {
+                QString::from(&own::slots_json(&own::derive(bg, accent)).to_string())
+            }
+            _ => QString::default(),
+        }
+    }
+    /// Wear a theme that is not saved. Nothing is written, and the settings stay as they are.
+    pub fn try_theme(mut self: Pin<&mut Self>, mode: &QString, slots: &QString) {
+        if let (Some(m), Some(p)) = (theme_mode(mode), own::slots_from_json(&slots.to_string())) {
+            self.as_mut().rust_mut().draft = Some(own::theme("", "", m, p));
+            self.paint();
+        }
+    }
+    pub fn stop_trying(mut self: Pin<&mut Self>) {
+        if self.as_mut().rust_mut().draft.take().is_some() {
+            self.paint();
+        }
+    }
+    /// Save a theme and wear it. False when the file could not be written.
+    pub fn save_theme(
+        self: Pin<&mut Self>,
+        name: &QString,
+        mode: &QString,
+        slots: &QString,
+        replaces: &QString,
+    ) -> bool {
+        let (Some(m), Some(p)) = (theme_mode(mode), own::slots_from_json(&slots.to_string()))
+        else {
+            return false;
+        };
+        let replaces = replaces.to_string();
+        let dir = crate::runtime::paths().user_themes_dir();
+        let saved = match own::save(&dir, &name.to_string(), m, p, &replaces) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("anibeam: {}: {e}", dir.display());
+                return false;
+            }
+        };
+        self.change_all(|s, themes| {
+            match m {
+                Mode::Dark => s.theme_dark = saved.stem.clone(),
+                Mode::Light => s.theme_light = saved.stem.clone(),
+            }
+            s.source = Source::Theme;
+            themes.retain(|t| t.stem() != replaces && t.stem() != saved.stem);
+            themes.push(ThemeFile::Base16(saved));
+            themes.sort_by(|a, b| a.stem().cmp(b.stem()));
+        });
+        true
+    }
+    /// Delete one of the user's own themes. Where it was worn, Anibeam's takes over.
+    pub fn delete_theme(self: Pin<&mut Self>, stem: &QString) -> bool {
+        let stem = stem.to_string();
+        let own = self.as_ref().resolved.as_ref().is_some_and(|r| {
+            r.inputs
+                .themes
+                .iter()
+                .any(|t| matches!(t, ThemeFile::Base16(b) if b.own && b.stem == stem))
+        });
+        if !own {
+            return false;
+        }
+        let dir = crate::runtime::paths().user_themes_dir();
+        if let Err(e) = own::delete(&dir, &stem) {
+            eprintln!("anibeam: {}: {e}", dir.display());
+            return false;
+        }
+        self.change_all(|s, themes| {
+            if s.theme_dark == stem {
+                s.theme_dark = "anibeam-dark".into();
+            }
+            if s.theme_light == stem {
+                s.theme_light = "anibeam-light".into();
+            }
+            themes.retain(|t| t.stem() != stem);
+        });
+        true
     }
     pub fn format_hue(&self, format: &QString) -> QString {
         QString::from(format_hue(&format.to_string()))

@@ -7,6 +7,7 @@ pub mod config;
 pub mod engine;
 pub mod foot;
 pub mod kitty;
+pub mod own;
 pub mod portal;
 pub mod tokens;
 
@@ -80,6 +81,8 @@ pub struct Base16Theme {
     /// "base0D" unless the file says otherwise; the one non-standard key.
     pub accent: String,
     pub palette: [Rgb; 16],
+    /// From the user's themes folder, so the app may edit and delete it.
+    pub own: bool,
 }
 
 impl Base16Theme {

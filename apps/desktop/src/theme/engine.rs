@@ -287,6 +287,7 @@ mod tests {
             variant: Some(mode),
             accent: "base0D".into(),
             palette,
+            own: false,
         })
     }
 

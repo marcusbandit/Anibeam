@@ -149,6 +149,7 @@ fn main() {
             .qml_file("qml/settings/SettingsLibraryTab.qml")
             .qml_file("qml/settings/SettingsHiddenAiringTab.qml")
             .qml_file("qml/settings/SettingsAppearanceTab.qml")
+            .qml_file("qml/settings/ThemeEditor.qml")
             .qml_file("qml/settings/SubtitlePreview.qml")
             .qml_file("qml/settings/SettingsPlayerTab.qml")
             .qml_file("qml/settings/SettingsTrackingTab.qml")

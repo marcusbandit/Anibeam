@@ -7,6 +7,13 @@ use crate::theme::kitty;
 use crate::theme::{Base16Theme, Mode, TerminalPalette, colour::Rgb};
 
 fn unquote(v: &str) -> String {
+    let v = v.trim();
+    // Quoted, it ends at its closing quote, so a name may hold " #"
+    for q in ['"', '\''] {
+        if let Some((inside, _)) = v.strip_prefix(q).and_then(|rest| rest.split_once(q)) {
+            return inside.to_string();
+        }
+    }
     let v = match v.find(" #") {
         Some(i) => &v[..i],
         None => v,
@@ -63,6 +70,7 @@ pub fn parse(stem: &str, text: &str) -> Option<Base16Theme> {
         variant,
         accent,
         palette,
+        own: false,
     })
 }
 
@@ -131,7 +139,10 @@ pub fn load_dir(dir: &Path) -> Vec<Theme> {
 /// Built-ins first, then the user's directory, which replaces a built-in of the same stem.
 pub fn load_all(builtin: &Path, user: &Path) -> Vec<Theme> {
     let mut all = load_dir(builtin);
-    for t in load_dir(user) {
+    for mut t in load_dir(user) {
+        if let Theme::Base16(b) = &mut t {
+            b.own = true;
+        }
         match all.iter_mut().find(|b| b.stem() == t.stem()) {
             Some(slot) => *slot = t,
             None => all.push(t),
