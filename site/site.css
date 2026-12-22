@@ -14,6 +14,7 @@
 :root:lang(ru) { --k: .74; }
 :root:is(:lang(ja), :lang(ko), :lang(zh)) { --k: .72; }
 :root:is(:lang(ja), :lang(zh)) { line-break: strict; }
+:root:lang(ja) { word-break: auto-phrase; }
 :root:lang(ko) { word-break: keep-all; }
 * { box-sizing: border-box; min-width: 0; }
 html { background: var(--ground); scroll-padding-top: 5rem; }
@@ -36,7 +37,9 @@ h1 { font-size: calc(clamp(2.35rem, 4.5vw, 5.4rem) * (.4 + .6 * var(--k))); line
 h2 { font-size: calc(clamp(2.5rem, 4.2vw, 5rem) * var(--k)); line-height: 1; font-weight: 330; letter-spacing: -.012em; font-variation-settings: "wdth" 68; text-wrap: balance; overflow-wrap: break-word; }
 h3 { font-size: calc(1.6rem * var(--k)); line-height: 1.1; font-weight: 420; font-variation-settings: "wdth" 72; }
 .home > section + section { margin-top: var(--gap); }
-:root:is(:lang(ru), :lang(ja), :lang(ko), :lang(zh)) :is(h1, h2, h3) { letter-spacing: 0; line-height: 1.12; }
+:root:is(:lang(ru), :lang(ja), :lang(ko), :lang(zh)) :is(h1, h2, h3, .own li) { letter-spacing: 0; line-height: 1.12; }
+/* The space comes from Archivo's condensed cut and the letters around it do not. */
+:root:lang(ru) :is(h1, h2, h3, .own li, .steps button) { word-spacing: .12em; }
 
 /* Bar */
 .nav { position: sticky; top: 0; z-index: 10; background: var(--ground); }
@@ -200,8 +203,11 @@ h3 { font-size: calc(1.6rem * var(--k)); line-height: 1.1; font-weight: 420; fon
 
 /* Promises */
 .own ul { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.4rem 2rem; margin-top: clamp(2rem, 3.4vw, 3.6rem); }
-.own li { text-wrap: balance; overflow-wrap: break-word; font-size: calc(clamp(2.4rem, 4.2vw, 5.2rem) * (.3 + .7 * var(--k))); line-height: .95; font-weight: 740; letter-spacing: -.045em; font-variation-settings: "wdth" 84; }
+.own li { word-spacing: .06em; text-wrap: balance; overflow-wrap: break-word; font-size: calc(clamp(2.4rem, 4.2vw, 5.2rem) * (.3 + .7 * var(--k)) * var(--fact, 1)); line-height: .95; font-weight: 740; letter-spacing: -.045em; font-variation-settings: "wdth" 84; }
 :is(:lang(de), :lang(nl), :lang(da), :lang(pl), :lang(ru)) :is(h1, h2, .own li) { hyphens: auto; hyphenate-limit-chars: 13 5 5; }
+:root:is(:lang(ru), :lang(ja), :lang(zh)) { --fact: .68; }
+:root:lang(pl) { --fact: .9; }
+:root:is(:lang(ja), :lang(zh)) .own li, :root:lang(zh) h1 { word-break: keep-all; }
 .own p { margin-top: 2.4rem; font-size: 1.35rem; color: var(--dim); max-width: 60ch; }
 
 /* The rest */
@@ -479,8 +485,9 @@ kbd { padding: .1em .5em; border-radius: .35em; background: var(--lift); font: .
   .far li { grid-template-columns: minmax(0, 8.4rem) minmax(0, 1fr); }
   .code { font-size: 1.15rem; }
   .more { grid-template-columns: minmax(0, 1fr); }
-  .sys { grid-template-columns: minmax(0, 1fr); } .sys a, .sys a:nth-child(n + 4) { grid-column: auto; min-height: 0; grid-template-rows: auto; grid-template-columns: 2.6rem minmax(0, 1fr) auto; align-items: center; align-content: center; padding: 1rem 1.2rem; } .sys b { font-size: 1.6rem; }
+  .sys { grid-template-columns: minmax(0, 1fr); } .sys a, .sys a:nth-child(n + 4) { grid-column: auto; min-height: 0; grid-template-rows: auto; grid-template-columns: 2.6rem auto minmax(0, 1fr); align-items: center; align-content: center; gap: .3rem 1rem; padding: 1rem 1.2rem; } .sys span { text-align: right; text-wrap: balance; } .sys b { font-size: 1.6rem; }
   .sys a.mine { order: -1; }
+  .own ul:is(:lang(ru), :lang(ja)) { grid-template-columns: minmax(0, 1fr); gap: .8rem; }
   .term { font-size: .85rem; padding-left: 1rem; }
   .credits dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   :is(.nav-lang summary, .nav-get) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .nav-get svg { display: block; } .nav-get.btn { width: 2.75rem; padding: 0; }
