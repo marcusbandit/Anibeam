@@ -1214,14 +1214,24 @@ fn a_host_that_woke_since_the_last_read_is_found_by_its_id() {
 
 /// A host that takes a call and answers that its job is still going, as one with a slow
 /// torrent client does, with what it was sent.
-fn slow_host(rt: &tokio::runtime::Runtime) -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+/// It takes no film until `films` is set, as a host from before films could be handed on.
+fn slow_host(
+    rt: &tokio::runtime::Runtime,
+    films: Arc<std::sync::atomic::AtomicBool>,
+) -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
     use anibeam_host_api as wire;
     let calls: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
     let seen = calls.clone();
-    let hello = serde_json::json!({
-        "app": wire::APP, "api": wire::API_VERSION, "version": "0", "host": "desk", "now": 0,
-        "features": [wire::FEATURE_DOWNLOADS],
-    });
+    let hello = move || {
+        let mut features = vec![wire::FEATURE_DOWNLOADS];
+        if films.load(std::sync::atomic::Ordering::SeqCst) {
+            features.push(wire::FEATURE_FILMS);
+        }
+        serde_json::json!({
+            "app": wire::APP, "api": wire::API_VERSION, "version": "0", "host": "desk", "now": 0,
+            "features": features,
+        })
+    };
     let snapshot = serde_json::json!({
         "api": wire::API_VERSION, "host": "desk", "version": "0", "generated_at": 0, "series": [],
     });
@@ -1232,7 +1242,7 @@ fn slow_host(rt: &tokio::runtime::Runtime) -> (String, Arc<std::sync::Mutex<Vec<
     let app = axum::Router::new()
         .route(
             wire::HELLO,
-            axum::routing::get(move || async move { hello.to_string() }),
+            axum::routing::get(move || async move { hello().to_string() }),
         )
         .route(
             wire::SNAPSHOT,
@@ -1275,7 +1285,8 @@ fn slow_host(rt: &tokio::runtime::Runtime) -> (String, Arc<std::sync::Mutex<Vec<
 fn a_host_still_at_it_is_not_said_to_be_done_and_a_local_link_goes_as_a_magnet() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let (_dir, a, a_c) = common::open_core();
-    let (base, calls) = slow_host(&rt);
+    let films = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (base, calls) = slow_host(&rt, films.clone());
     a.read_host_libraries(vec![base.clone()]);
     let host = the_host(&a);
     assert!(host.downloads && !host.receives);
@@ -1343,6 +1354,20 @@ fn a_host_still_at_it_is_not_said_to_be_done_and_a_local_link_goes_as_a_magnet()
     let words = anibeam_core::i18n::tr("core-target-no-films", &[("device", "desk".into())]);
     assert_eq!(message, words);
     assert!(calls.lock().unwrap().is_empty());
+
+    // Once it is updated it takes one, though this device read it before.
+    films.store(true, std::sync::atomic::Ordering::SeqCst);
+    let film = common::started(
+        &a,
+        Call::DownloadMovie {
+            link: "magnet:?xt=urn:btih:0000000000000000000000000000000000000003".into(),
+            needs_video: true,
+            to: vec![aimed(&host)],
+        },
+    );
+    assert!(failed(&a_c, film).is_none(), "{:#?}", a_c.events());
+    let sent = calls.lock().unwrap().pop().unwrap();
+    assert!(sent.contains("DownloadMovie"), "{sent}");
 
     let job = common::started(
         &a,

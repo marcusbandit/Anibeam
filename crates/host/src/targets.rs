@@ -90,22 +90,35 @@ pub(crate) async fn locate(
 
 /// The host a target names, when it takes downloads from this device.
 async fn downloads_host(host: &Arc<Host>, to: &Target) -> Result<HostLibrary, CoreError> {
-    let (library, _) = locate(host, to).await?;
-    if !library
-        .features
-        .iter()
-        .any(|f| f == wire::FEATURE_DOWNLOADS)
-    {
-        return Err(CoreError::service(
-            "host",
-            "no-downloads",
-            i18n::tr(
-                "core-target-no-downloads",
-                &[("device", library.name.into())],
-            ),
-        ));
+    taking(host, to, false).await
+}
+
+/// [`downloads_host`], and with `film` one that also takes a film. A host that lacks what
+/// is asked is read once more first, since the last read may be from before it updated.
+async fn taking(host: &Arc<Host>, to: &Target, film: bool) -> Result<HostLibrary, CoreError> {
+    let has = |library: &HostLibrary, feature: &str| library.features.iter().any(|f| f == feature);
+    let lacks = |library: &HostLibrary| {
+        if !has(library, wire::FEATURE_DOWNLOADS) {
+            Some(("no-downloads", "core-target-no-downloads"))
+        } else if film && !has(library, wire::FEATURE_FILMS) {
+            Some(("no-films", "core-target-no-films"))
+        } else {
+            None
+        }
+    };
+    let (mut library, _) = locate(host, to).await?;
+    if lacks(&library).is_some() {
+        libraries::read_again(host).await;
+        library = locate(host, to).await?.0;
     }
-    Ok(library)
+    match lacks(&library) {
+        Some((code, words)) => Err(CoreError::service(
+            "host",
+            code,
+            i18n::tr(words, &[("device", library.name.into())]),
+        )),
+        None => Ok(library),
+    }
 }
 
 /// An error from asking a host, in words that name it. One it did not answer is away;
@@ -306,6 +319,7 @@ pub fn download(
     Ok(hand_over(
         host,
         to,
+        false,
         count,
         move |owner, library| async move {
             let links = items
@@ -439,7 +453,7 @@ fn magnet_of(torrent: &[u8], title: &str) -> Option<String> {
 
 /// The job that sends one download call of `count` items to a host, made once the host is
 /// found.
-fn hand_over<F, Made>(host: &Arc<Host>, to: Target, count: u64, call: F) -> u64
+fn hand_over<F, Made>(host: &Arc<Host>, to: Target, film: bool, count: u64, call: F) -> u64
 where
     F: FnOnce(Arc<Host>, Arc<HostLibrary>) -> Made + Send + 'static,
     Made: Future<Output = Result<Call, CoreError>> + Send,
@@ -449,7 +463,7 @@ where
         .jobs
         .clone()
         .start(JobKind::Download, move |_| async move {
-            let library = Arc::new(downloads_host(&owner, &to).await?);
+            let library = Arc::new(taking(&owner, &to, film).await?);
             let call = call(owner.clone(), library.clone()).await?;
             let device = library.name.clone();
             let reply = libraries::post(&owner, library.index, &call, FORWARD_FOR)
@@ -486,12 +500,6 @@ where
         })
 }
 
-/// Whether `library`'s host takes a film handed to it: one from before #1779 takes
-/// releases and follows alone, and would refuse it.
-fn takes_films(library: &HostLibrary) -> bool {
-    library.features.iter().any(|f| f == wire::FEATURE_FILMS)
-}
-
 /// Hands one film to the host `to` names first, as `download` does: it goes into the
 /// host's film folder.
 pub fn movie(
@@ -501,17 +509,8 @@ pub fn movie(
     to: &[Target],
 ) -> Result<u64, CoreError> {
     let to = first_host(to).cloned().unwrap_or_else(Target::here);
-    Ok(hand_over(host, to, 1, move |owner, library| async move {
-        if !takes_films(&library) {
-            return Err(CoreError::service(
-                "host",
-                "no-films",
-                i18n::tr(
-                    "core-target-no-films",
-                    &[("device", library.name.clone().into())],
-                ),
-            ));
-        }
+    // A host from before #1779 takes releases and follows alone, and refuses a film.
+    Ok(hand_over(host, to, true, 1, move |owner, _| async move {
         let link = magnet::normalize(&link);
         let title = crate::transfer::file_name(link.split(['?', '#']).next().unwrap_or(&link));
         let link = carried(&owner.services, vec![(title, link.clone())])
