@@ -1,6 +1,6 @@
 # Promo video
 
-A 56 second film about Anibeam, 1920 by 1080 at 60 frames a second, drawn entirely by code. It uses no artwork, footage or screenshots, so a UI change does not date it.
+A 56 second film about Anibeam, 2560 by 1440 at 60 frames a second, drawn entirely by code. It uses no artwork, footage or screenshots, so a UI change does not date it.
 
 ```bash
 promo/story/render.sh draft     # 540p, in under a minute

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The film: a folder of badly named files is the problem, and Anibeam is what sorts it out.
 
-usage: film.py <out.mp4> [height fps]     all of it, silent; 540 30 is the draft, 1080 60 the real one
+usage: film.py <out.mp4> [height fps]     all of it, silent; 540 30 is the draft, 1440 60 the real one
        film.py --still <dir> <t>...       single frames"""
 import json, pathlib, subprocess, sys
 from multiprocessing import Pool
@@ -512,7 +512,7 @@ def main():
         pathlib.Path(sys.argv[2]).mkdir(parents=True, exist_ok=True)
         with Pool(5) as pool: pool.map(still, [(sys.argv[2], float(t), 720) for t in sys.argv[3:]], 1)
         return
-    height, fps = (int(v) for v in sys.argv[2:4]) if len(sys.argv) > 3 else (1080, 60)
+    height, fps = (int(v) for v in sys.argv[2:4]) if len(sys.argv) > 3 else (1440, 60)
     folder = build / f"parts-{height}"; folder.mkdir(parents=True, exist_ok=True)
     jobs = [(n, n * fps, (n + 1) * fps, height, fps, str(folder)) for n in range(int(T.LENGTH))]
     with Pool(6) as pool:
