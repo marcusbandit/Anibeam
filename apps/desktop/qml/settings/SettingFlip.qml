@@ -68,7 +68,8 @@ Item {
             id: lineBlur
             visible: flip.line !== ""
             active: flip.redactLine
-            width: Math.min(fact.implicitWidth, parent.width); height: fact.implicitHeight
+            // The words' own width only for the blur: a line cut at the end measures itself by it
+            width: active ? Math.min(fact.implicitWidth, parent.width) : parent.width; height: fact.implicitHeight
             Label { id: fact; width: parent.parent.width; text: lineBlur.blurred ? lineBlur.mask(flip.line) : flip.line; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; Tooltip { text: fact.truncated && !lineBlur.blurred ? flip.line : "" } }
         }
     }
