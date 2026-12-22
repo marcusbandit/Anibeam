@@ -73,7 +73,7 @@ Item {
         checked: flip.checked
         enabled: flip.live
         opacity: flip.live ? 1 : theme.disabledOpacity
-        accessibleName: flip.label
+        accessibleName: labelBlur.blurred ? words.t("privacy-blurred-content") : flip.label
         Accessible.description: lineBlur.blurred ? "" : flip.line
         onToggled: function(on) { flip.toggled(on) }
     }
