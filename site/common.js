@@ -1,6 +1,7 @@
 // What every page shares, loaded before its own script: the translated strings, the site's root,
 // the visitor's system, the release links and the copy buttons. One copy of each, so the home
 // page and the download page cannot drift apart.
+// It runs in the head, so the page knows the visitor's system before it is first drawn.
 document.documentElement.classList.add("js");
 
 const AB = (() => {
@@ -10,7 +11,7 @@ const AB = (() => {
   // A translated page carries its strings in window.I18N (site/tools/i18n.py), swapped by lang.js
   // when the language changes; English is the fallback.
   const t = (s, vars = {}) => ((window.I18N || {})[s] || s).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? `{${k}}`);
-  const locale = () => (window.I18N && window.I18N._locale) || document.documentElement.lang || "en";
+  const locale = () => (window.I18N && window.I18N._locale) || "en-GB";
   const names = { linux: "Linux", windows: "Windows", mac: "Mac", android: "Android", ios: "iPhone" };
 
   // The visitor's system: linux, mac, windows, android, ios, or null when it is none we build for
@@ -23,7 +24,7 @@ const AB = (() => {
     if (/iphone|ipad|ipod/i.test(ua)) return "ios";
     if (/win/i.test(platform) || /windows/i.test(ua)) return "windows";
     if (/mac/i.test(platform) || /mac os x/i.test(ua)) return navigator.maxTouchPoints > 1 ? "ios" : "mac"; // an iPad asks for the desktop site
-    if (/aarch64|arm/i.test(platform)) return null;
+    if (/aarch64|arm/i.test(`${platform} ${navigator.platform}`)) return null;
     if (/linux|x11/i.test(platform) || /linux/i.test(ua)) return "linux";
     return null;
   }
@@ -123,19 +124,35 @@ const AB = (() => {
     return out;
   }
 
-  // The iPhone has no store to install from: its IPA is opened in a sideloading app through the
-  // install page (install/index.html), which passes on only an IPA of this project's releases.
-  const installLink = (to, ipa) => `${ROOT}install/?to=${to}&url=${encodeURIComponent(ipa)}`;
-  // Adding the site's one source (Anibeam and Anibeam Nightly) to the app, through the same page:
-  // GitHub strips custom schemes from a README, so every link goes through https.
-  const sourceLink = (to) => `${ROOT}install/?to=${to}&source=1`;
+  // The word on the home page's button. A script right after the button calls this, so the first
+  // thing drawn already names the visitor's system.
+  const word = (to = os) => {
+    const el = document.querySelector("[data-dl-word]");
+    if (el) el.textContent = to ? t("Download for {os}", { os: names[to] }) : t("Download Anibeam");
+  };
+
+  // The phone's menu closes on a press outside it and on Escape, which hands focus back.
+  document.addEventListener("click", (e) => {
+    const menu = document.querySelector(".menu[open]");
+    if (menu && (!menu.contains(e.target) || e.target.closest(".menu a"))) menu.open = false;
+  });
+  document.addEventListener("keydown", (e) => {
+    const menu = document.querySelector(".menu[open]");
+    if (e.key !== "Escape" || !menu) return;
+    menu.open = false;
+    menu.querySelector("summary").focus();
+  });
 
   // Copy buttons: copy the command, say so out loud for screen readers, and when the clipboard is
   // refused, select the command so a keyboard copy works.
   const live = document.createElement("span");
   live.className = "visually-hidden";
   live.setAttribute("aria-live", "polite");
-  document.addEventListener("DOMContentLoaded", () => document.body.append(live));
+  document.addEventListener("DOMContentLoaded", () => {
+    document.body.append(live);
+    // A command wider than its box scrolls, so the keyboard has to be able to reach it.
+    for (const el of document.querySelectorAll(".term code, .tree")) if (el.scrollWidth > el.clientWidth) el.tabIndex = 0;
+  });
   document.addEventListener("click", async (e) => {
     const b = e.target.closest(".copy");
     if (!b) return;
@@ -152,5 +169,5 @@ const AB = (() => {
     }
   });
 
-  return { ROOT, t, locale, names, os, phone, macChip, releases: loadReleases, installLink, sourceLink };
+  return { ROOT, t, locale, names, os, phone, macChip, releases: loadReleases, word };
 })();

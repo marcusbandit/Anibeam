@@ -135,9 +135,7 @@
             : "";
           return `<div class="wiki-hit">
             <a class="wiki-hit-page" href="${wikiPrefix}${page.slug}/">
-              <span class="wiki-hit-group">${esc(page.group)}</span>
               <b>${esc(page.title)}</b>
-              <p>${esc(page.summary)}</p>
             </a>
             ${jumps}
           </div>`;
@@ -386,8 +384,6 @@
       }
     }
     window.scrollTo({ top: typeof savedScrollY === "number" ? savedScrollY : 0, behavior: "instant" });
-    const nav = document.querySelector(".nav");
-    if (nav) nav.classList.toggle("stuck", window.scrollY > 8);
   }
 
   // Screen-reader announcement region for client-side route changes.

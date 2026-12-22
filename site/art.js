@@ -1,39 +1,51 @@
-// The art credits page: every poster and still the site shows, from the same credits files the
-// posters read (img/posters/credits.json, img/art/credits.json), by artist and then by work.
+// The art page: every poster on the site from img/posters/credits.json, the ones artists sent in
+// first, newest first. A press opens the work with its artist, license and source.
 (() => {
-  for (const grid of document.querySelectorAll(".art-grid")) {
-    fetch(AB.ROOT + grid.dataset.src)
-      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
-      .then(({ artists = {} }) => {
-        // The community grid takes the posters artists sent in, newest first; the poster grid the rest.
-        const sent = grid.dataset.submitted !== undefined;
-        const items = Object.entries(artists)
-          .filter(([, a]) => (grid.dataset.src.includes("posters") ? !!a.submitted === sent : true))
-          .sort(([, a], [, b]) => (sent ? (b.submitted || "").localeCompare(a.submitted || "") : 0) || (a.by || "").localeCompare(b.by || "") || (a.work || "").localeCompare(b.work || ""));
-        if (sent) grid.closest(".art-sec").hidden = !items.length;
-        for (const [slug, a] of items) {
-          const card = document.createElement("figure");
-          card.className = "art-card";
-          const pic = document.createElement("span");
-          pic.className = "art-pic";
-          const img = document.createElement("img");
-          img.src = `${AB.ROOT}${grid.dataset.dir}${slug}.webp`;
-          img.alt = a.work || "";
-          img.loading = "lazy";
-          pic.append(img);
-          const cap = document.createElement("figcaption");
-          const work = document.createElement("b");
-          work.textContent = a.work || slug;
-          const by = document.createElement(a.url ? "a" : "span");
-          by.className = "art-by";
-          by.textContent = a.by || "";
-          if (a.url) { by.href = a.url; by.rel = "noopener"; }
-          cap.append(work, by);
-          if (a.license) { const lic = document.createElement("span"); lic.className = "art-lic"; lic.textContent = a.license; cap.append(lic); }
-          card.append(pic, cap);
-          grid.append(card);
-        }
-      })
-      .catch(() => {});
-  }
+  const shelf = document.getElementById("shelf"), who = document.getElementById("who"), work = document.getElementById("work");
+  const el = (tag, text, attrs = {}) => Object.assign(document.createElement(tag), { textContent: text }, attrs);
+  // "Shichimi (Pepper&Carrot)" is one work in a series; the credit file keeps the full name.
+  const short = (name) => name.replace(/\s*\((?:Pepper&Carrot|Morevna Project|concept art)\)/, "");
+
+  fetch(`${AB.ROOT}img/posters/credits.json`).then((r) => r.json()).then(({ artists }) => {
+    const all = Object.entries(artists).sort(([, a], [, b]) => (b.submitted || "").localeCompare(a.submitted || "") || a.work.localeCompare(b.work));
+    const by = new Map();
+    for (const [slug, a] of all) {
+      by.set(a.by, (by.get(a.by) || 0) + 1);
+      const card = el("button", "", { type: "button" });
+      card.dataset.js = "";
+      card.dataset.by = a.by;
+      const label = el("span", "");
+      label.append(el("b", short(a.work)), el("small", a.by));
+      card.append(el("img", "", { src: `${AB.ROOT}img/posters/${slug}.webp`, alt: "", loading: "lazy", width: 640, height: 960 }), label);
+      card.addEventListener("click", () => {
+        work.querySelector("img").src = card.querySelector("img").src;
+        work.querySelector("h2").textContent = a.work;
+        work.querySelector(".by").textContent = a.by;
+        work.querySelector(".lic").textContent = a.license || "";
+        const source = work.querySelector("a");
+        source.hidden = !a.url;
+        if (a.url) source.href = a.url;
+        work.showModal();
+      });
+      shelf.append(card);
+    }
+    who.querySelector("button").append(el("small", all.length));
+    who.querySelector("small").dataset.js = "";
+    for (const [name, n] of [...by].sort((a, b) => b[1] - a[1])) {
+      const b = el("button", name, { type: "button" });
+      b.dataset.js = "";
+      b.dataset.by = name;
+      b.setAttribute("aria-pressed", "false");
+      b.append(el("small", n));
+      who.append(b);
+    }
+  }).catch(() => {});
+
+  who.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    for (const x of who.children) x.setAttribute("aria-pressed", String(x === b));
+    for (const p of shelf.children) p.hidden = Boolean(b.dataset.by) && p.dataset.by !== b.dataset.by;
+  });
+  work.addEventListener("click", (e) => { if (e.target === work || e.target.closest("[data-close]")) work.close(); });
 })();
