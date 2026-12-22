@@ -7,18 +7,18 @@ T3CODE_THREAD_ID, each with its time, scene, box in film pixels and a still with
 
 Whoever fixes a note sets its "state" to "fixed" in notes.json; the page follows, and picks up a new
 render by itself."""
-import http.server, json, os, pathlib, re, shutil, subprocess, threading, urllib.parse
-
-import timeline as T
+import http.server, json, os, pathlib, re, shutil, subprocess, sys, threading, urllib.parse
 
 here = pathlib.Path(__file__).resolve().parent
-film = here / "build/anibeam-promo.mp4"
+sys.path.insert(0, str(here / "story"))
+import timeline as T
+from timeline import SCENES
+
+film = here / "build/story/anibeam-story.mp4"
 out = here / "build/review"
 store = out / "notes.json"
 fonts = here.parent / "apps/desktop/assets/fonts"
 PORT = int(os.environ.get("PORT", 8799))
-SCENES = [("File names", T.FILES), ("Posters", T.GATHER), ("Library", T.LIBRARY), ("Home", T.HOME), ("Player", T.PLAYER), ("Series", T.SERIES),
-          ("Together", T.TOGETHER), ("Themes", T.THEMES), ("Words", T.WORDS), ("Logo", T.END), ("Credits", T.CREDITS)]
 FILES = {"/": (here / "review.html", "text/html; charset=utf-8"), "/film.mp4": (film, "video/mp4"),
          "/logo.png": (here.parent / "assets/logo/logo.png", "image/png"),
          "/archivo.ttf": (fonts / "Archivo-Variable-Regular.ttf", "font/ttf"), "/b612.ttf": (fonts / "B612-Regular.ttf", "font/ttf")}
@@ -59,12 +59,12 @@ def pixels(box): return [round(v * (T.W, T.H)[i % 2]) for i, v in enumerate(box)
 def still(note):
     """The very frame the note is about, its box drawn on."""
     path = out / f"{note['id']}.png"
-    mark = []
+    mark = f"scale={T.W}:{T.H}"         # a draft is smaller than the film it stands for
     if note["box"]:
         x, y, w, h = pixels(note["box"])
-        mark = ["-vf", f"drawbox={x}:{y}:{w}:{h}:red:4"]
+        mark += f",drawbox={x}:{y}:{w}:{h}:red:4"
     frame = min(int(note["t"] * T.FPS + .01), int(T.LENGTH * T.FPS) - 1)
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(max(0, (frame - .5) / T.FPS)), "-i", str(film), *mark, "-frames:v", "1", str(path)], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(max(0, (frame - .5) / T.FPS)), "-i", str(film), "-vf", mark, "-frames:v", "1", str(path)], check=True)
     return path
 
 
