@@ -2,7 +2,7 @@
 """A page to watch the film on, draw a box around what is wrong and write a note beside it.
 
 It answers on this machine's Tailscale address, or on localhost without Tailscale. Notes land in
-build/review/ as they are typed (build/review-beams/ for FILM=beams). Sending hands the new ones to the T3 Code thread named in
+build/review/ as they are typed (build/review-<film>/ with FILM set). Sending hands the new ones to the T3 Code thread named in
 T3CODE_THREAD_ID, each with its time, scene, box in film pixels and a still with the box drawn on it.
 
 Whoever fixes a note sets its "state" to "fixed" in notes.json; the page follows, and picks up a new
@@ -10,12 +10,14 @@ render by itself."""
 import http.server, json, os, pathlib, re, shutil, subprocess, sys, threading, urllib.parse
 
 here = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(here / "story"))
+which = os.environ.get("FILM", "story")
+if which not in ("story", "beams", "diorama"): sys.exit("FILM is story, beams or diorama")
+sys.path.insert(0, str(here / ("diorama" if which == "diorama" else "story")))
 import timeline as T
 from timeline import SCENES
 
-which = "beams" if os.environ.get("FILM") == "beams" else "story"
 film = here / f"build/{which}/anibeam-{which}.mp4"
+if which == "diorama" and not film.exists(): film = film.with_stem(film.stem + "-draft")
 out = here / ("build/review" if which == "story" else f"build/review-{which}")
 store = out / "notes.json"
 fonts = here.parent / "apps/desktop/assets/fonts"
@@ -73,7 +75,7 @@ def brief(new):
     lines = [f"Notes on the promo video, from the review page ({len(new)}). Set a note's state to \"fixed\" in {store} once it is dealt with.", ""]
     for i, n in enumerate(sorted(new, key=lambda n: n["t"]), 1):
         scene = [name for name, at in SCENES if at <= n["t"]][-1]
-        where = "box x={} y={} w={} h={} of 1920x1080".format(*pixels(n["box"])) if n["box"] else "whole picture"
+        where = "box x={} y={} w={} h={} of {}x{}".format(*pixels(n["box"]), T.W, T.H) if n["box"] else "whole picture"
         lines += [f"{i}. {n['t']:.2f} s, {scene}, {where} (note {n['id']})", *("   " + line for line in n["text"].splitlines()), f"   Still: {still(n)}", ""]
     return "\n".join(lines)
 
