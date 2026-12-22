@@ -2874,6 +2874,7 @@ settings-subtitles-shadow-invalid = Et tal, 0 eller mere. 0 betyder ingen skygge
 settings-subtitles-box = Baggrundsboks
 settings-subtitles-start-over = Nulstil undertekststil
 settings-subtitles-reset = Nulstil
+privacy-hidden-name = Skjult
 
 ## SettingsAboutTab: storage and backup
 

@@ -2446,6 +2446,7 @@ settings-subtitles-shadow-invalid = 0以上の数字です。0で影なし。
 settings-subtitles-box = 背景ボックス
 settings-subtitles-start-over = 字幕のスタイルをリセット
 settings-subtitles-reset = リセット
+privacy-hidden-name = 非表示
 
 ## SettingsAboutTab: storage and backup
 

@@ -2873,6 +2873,7 @@ settings-subtitles-shadow-invalid = Een getal, 0 of meer. 0 betekent geen schadu
 settings-subtitles-box = Achtergrondvak
 settings-subtitles-start-over = Ondertitelstijl terugzetten
 settings-subtitles-reset = Herstellen
+privacy-hidden-name = Verborgen
 
 ## SettingsAboutTab: storage and backup
 
