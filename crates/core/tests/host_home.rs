@@ -38,6 +38,8 @@ fn serve_home(rt: &tokio::runtime::Runtime, core: &Arc<Core>, from: &str) -> Str
 }
 
 fn share_home(core: &Core, on: bool) {
+    // A window that can show a pairing, as the desktop app has.
+    core.show_pairings(true);
     let Reply::Preferences { mut preferences } = core.call(Call::GetPreferences).unwrap() else {
         panic!()
     };
@@ -319,7 +321,11 @@ fn a_phone_pairs_over_the_home_network_and_its_signed_hello_is_the_full_one() {
         assert!(hello.features.iter().any(|f| f == feature), "{feature}");
     }
     // What can carry a passkey or a token is not offered over a plain connection.
-    for feature in [wire::FEATURE_DOWNLOADS, wire::FEATURE_TRACKERS] {
+    for feature in [
+        wire::FEATURE_DOWNLOADS,
+        wire::FEATURE_FILMS,
+        wire::FEATURE_TRACKERS,
+    ] {
         assert!(!hello.features.iter().any(|f| f == feature), "{feature}");
     }
     let (status, body) = phone.get(&rt, wire::SNAPSHOT);
@@ -1019,7 +1025,11 @@ fn downloads_and_trackers_are_taken_over_the_tailnet_only() {
     let tailnet = home.at(&serve_as(&rt, &core, "100.64.0.2"));
     assert_eq!(tailnet.call(&rt, &call, &call), 200);
     let hello = tailnet.hello(&rt);
-    for feature in [wire::FEATURE_DOWNLOADS, wire::FEATURE_TRACKERS] {
+    for feature in [
+        wire::FEATURE_DOWNLOADS,
+        wire::FEATURE_FILMS,
+        wire::FEATURE_TRACKERS,
+    ] {
         assert!(hello.features.iter().any(|f| f == feature), "{feature}");
     }
 }

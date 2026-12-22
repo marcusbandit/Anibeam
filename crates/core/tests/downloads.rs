@@ -422,6 +422,7 @@ fn subscribing_puts_no_login_or_key_in_an_event() {
             name: Some("Show".to_string()),
             wire_query: None,
             series: None,
+            to: Vec::new(),
         },
     );
     let event = common::wait_job(&c, job);
@@ -710,6 +711,7 @@ fn a_locally_narrowed_subscription_probes_the_words_the_endpoint_answers() {
             name: Some("Helluva Boss".to_string()),
             wire_query: Some("Helluva Boss S03".to_string()),
             series: None,
+            to: Vec::new(),
         },
     );
     let event = common::wait_job(&c, job);
@@ -846,6 +848,7 @@ fn a_replacing_download_is_set_in_order_and_trashes_the_old_file_only_when_the_n
                 cancel: Vec::new(),
                 rolling: None,
                 needs_video: false,
+                to: Vec::new(),
             },
         },
     );

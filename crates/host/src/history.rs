@@ -25,11 +25,13 @@ use anibeam_host_api as wire;
 use rusqlite::Connection;
 
 use crate::Host;
+use crate::place::Onto;
 use crate::transfer::format::{
-    self, Completed, Document, History, MatchEntry, ResumeEntry, SeriesEntry,
+    self, Completed, Document, History, MatchEntry, ResumeEntry, SeriesEntry, View,
 };
 use crate::transfer::{export, file_name, import};
 use anibeam_contract::*;
+use anibeam_foundation::events::Signal;
 use anibeam_foundation::paths::normalise;
 use anibeam_foundation::services::Services;
 use anibeam_foundation::sync::recover;
@@ -49,6 +51,12 @@ const DOCUMENT_MAX: usize = 64 * 1024 * 1024;
 /// No sources or fixes: those belong to this machine, and a library export
 /// already leaves out accounts, keys and preferences.
 pub fn document(services: &Services) -> Result<Document, CoreError> {
+    documented(services, false)
+}
+
+/// The same document. For an episode `sent` to a host it keeps the matches the auto-match
+/// only guessed, which place it and go no further, and the quick fixes (#1779).
+pub(crate) fn documented(services: &Services, sent: bool) -> Result<Document, CoreError> {
     let mut doc = export::build(services, false, SystemTime::now())?;
     doc.history = Some(export::history_section(services)?);
     doc.sources.clear();
@@ -60,8 +68,10 @@ pub fn document(services: &Services) -> Result<Document, CoreError> {
         Ok(rows)
     })?;
     for series in &mut doc.series {
-        series.fixes.clear();
-        if !confirmed.contains(&series.path) {
+        if !sent {
+            series.fixes.clear();
+        }
+        if !sent && !confirmed.contains(&series.path) {
             series.match_ = None;
         }
     }
@@ -87,10 +97,10 @@ impl Merged {
 
 /// A series here, as the mapping needs it.
 #[derive(Clone, Debug)]
-struct Local {
-    id: u64,
+pub(crate) struct Local {
+    pub(crate) id: u64,
     kind: String,
-    path: String,
+    pub(crate) path: String,
     ids: Ids,
     confirmed: bool,
 }
@@ -139,7 +149,31 @@ impl Ids {
     }
 }
 
-fn locals(conn: &Connection) -> Result<Vec<Local>, CoreError> {
+impl Local {
+    pub(crate) fn is_film(&self) -> bool {
+        self.kind == "movie"
+    }
+
+    /// Whether the person here chose its match.
+    pub(crate) fn confirmed(&self) -> bool {
+        self.confirmed
+    }
+
+    /// Whether this is the entry's show by some provider's id.
+    pub(crate) fn shares_id(&self, entry: &SeriesEntry) -> bool {
+        let ids = entry.match_.as_ref().map(Ids::of).unwrap_or_default();
+        !ids.none() && self.ids.shared(&ids)
+    }
+
+    /// Whether the person here chose a match that differs from the entry's: not the
+    /// same show, whatever its folder is called.
+    pub(crate) fn at_odds(&self, entry: &SeriesEntry) -> bool {
+        let ids = entry.match_.as_ref().map(Ids::of).unwrap_or_default();
+        self.confirmed && !ids.none() && !self.ids.none() && !self.ids.shared(&ids)
+    }
+}
+
+pub(crate) fn locals(conn: &Connection) -> Result<Vec<Local>, CoreError> {
     let mut stmt = conn.prepare(
         "SELECT id, kind, path, anilist_id, mal_id, tvmaze_id, tmdb_id, confirmed FROM series ORDER BY id",
     )?;
@@ -170,7 +204,7 @@ fn kind_column(kind: &str) -> &'static str {
 }
 
 /// The last segment of a path written on any system, `/` or `\`.
-fn last_segment(path: &str) -> &str {
+pub(crate) fn last_segment(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
@@ -180,7 +214,7 @@ fn last_segment(path: &str) -> &str {
 /// Several here with its id are told apart by the folder name. A series whose
 /// match here is confirmed and differs from its match there is another show,
 /// and maps to nothing.
-fn map(remote: &[SeriesEntry], here: &[Local]) -> HashMap<String, usize> {
+pub(crate) fn map(remote: &[SeriesEntry], here: &[Local]) -> HashMap<String, usize> {
     let name_of = |e: &SeriesEntry| last_segment(&normalise(&e.path)).to_string();
     let mut names_there: HashMap<(&'static str, String), usize> = HashMap::new();
     for entry in remote {
@@ -210,8 +244,7 @@ fn map(remote: &[SeriesEntry], here: &[Local]) -> HashMap<String, usize> {
             1 => Some(by_id[0]),
             0 => by_name(&mut (0..here.len())).filter(|&i| {
                 // Both sides chose a match and they differ: not the same show.
-                let local = &here[i];
-                !(local.confirmed && !ids.none() && !local.ids.none() && !local.ids.shared(&ids))
+                !here[i].at_odds(entry)
             }),
             _ => by_name(&mut by_id.iter().copied()),
         };
@@ -350,13 +383,110 @@ pub async fn merge(services: &Services, doc: Document) -> Result<Merged, CoreErr
     // A read, on the writer the async side has, so no runtime thread blocks.
     let here = services.store.write_async(|c| locals(c)).await?;
     let mapping = map(&doc.series, &here);
+    merge_mapped(services, doc, here, mapping).await
+}
+
+/// Merges the history of one episode sent here onto the episode it was placed on (#1779),
+/// whatever either is called or keyed by on the device that sent it. `match_` is the match
+/// its series takes with it, when the person there chose one and the series here is that
+/// episode alone.
+pub(crate) async fn merge_episode(
+    services: &Services,
+    history: Option<History>,
+    match_: Option<MatchEntry>,
+    series: u64,
+    onto: &Onto,
+) -> Result<Merged, CoreError> {
+    let here = services.store.write_async(|c| locals(c)).await?;
+    let Some(local) = here.iter().find(|l| l.id == series) else {
+        return Ok(Merged::default());
+    };
+    let adopt = match_
+        .filter(|_| !local.confirmed)
+        .map(|m| (local.id, m))
+        .into_iter()
+        .collect();
+    let history = history.map(|h| onto_episode(h, local, onto));
+    merge_here(services, adopt, history, &here).await
+}
+
+/// One episode's history rows, all of them, rewritten onto one episode here.
+fn onto_episode(history: History, local: &Local, onto: &Onto) -> History {
+    let (number, season, file) = match onto {
+        Onto::File(path) => (0.0, None, Some(path.to_string_lossy().into_owned())),
+        Onto::Episode { number, season } => (*number, *season, None),
+    };
+    let completed = |c: Completed| Completed {
+        series: local.path.clone(),
+        episode: number,
+        season,
+        file: file.clone(),
+        ..c
+    };
+    History {
+        views: history
+            .views
+            .into_iter()
+            .map(|v| View {
+                series: local.path.clone(),
+                last_episode: number,
+                season,
+                file: file.clone(),
+                ..v
+            })
+            .collect(),
+        completed: history.completed.into_iter().map(completed).collect(),
+        removed: Vec::new(),
+        resume_points: history
+            .resume_points
+            .into_iter()
+            .map(|r| {
+                let (ResumeEntry::Series {
+                    position,
+                    duration,
+                    at,
+                    ..
+                }
+                | ResumeEntry::File {
+                    position,
+                    duration,
+                    at,
+                    ..
+                }) = r;
+                match &file {
+                    Some(file) => ResumeEntry::File {
+                        file: file.clone(),
+                        position,
+                        duration,
+                        at,
+                    },
+                    None => ResumeEntry::Series {
+                        series: local.path.clone(),
+                        episode: number,
+                        season,
+                        position,
+                        duration,
+                        at,
+                    },
+                }
+            })
+            .collect(),
+        extra: HashMap::new(),
+    }
+}
+
+async fn merge_mapped(
+    services: &Services,
+    doc: Document,
+    here: Vec<Local>,
+    mapping: HashMap<String, usize>,
+) -> Result<Merged, CoreError> {
     let paths: HashMap<String, String> = mapping
         .iter()
         .map(|(there, &i)| (there.clone(), here[i].path.clone()))
         .collect();
 
-    // Matches first, onto series here with none confirmed, so a series that
-    // takes one sorts and tracks right before its history lands.
+    // Only onto series here with none confirmed.
     let adopt: Vec<(u64, MatchEntry)> = doc
         .series
         .iter()
@@ -366,6 +496,18 @@ pub async fn merge(services: &Services, doc: Document) -> Result<Merged, CoreErr
             (!local.confirmed).then_some((local.id, wanted))
         })
         .collect();
+    let history = doc.history.map(|h| translate(h, &paths));
+    merge_here(services, adopt, history, &here).await
+}
+
+/// Writes matches and history already on the paths here. The matches go first, so a
+/// series that takes one sorts and tracks right before its history lands.
+async fn merge_here(
+    services: &Services,
+    adopt: Vec<(u64, MatchEntry)>,
+    history: Option<History>,
+    here: &[Local],
+) -> Result<Merged, CoreError> {
     let now = time::now_secs();
     let mut touched: Vec<u64> = adopt.iter().map(|(id, _)| *id).collect();
     let matches = services
@@ -380,8 +522,10 @@ pub async fn merge(services: &Services, doc: Document) -> Result<Merged, CoreErr
             Ok(n)
         })
         .await?;
+    if matches > 0 {
+        services.bus.signal(Signal::MatchTaken);
+    }
 
-    let history = doc.history.map(|h| translate(h, &paths));
     let ids_by_path: HashMap<&str, u64> = here.iter().map(|l| (l.path.as_str(), l.id)).collect();
     let found = match history {
         Some(history) => {
@@ -567,7 +711,6 @@ pub fn pull_back(host: &Arc<Host>, from: IpAddr) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transfer::format::{Completed, View};
     use serde_json::json;
     use std::path::Path;
 
