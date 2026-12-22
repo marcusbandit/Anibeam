@@ -2566,10 +2566,8 @@ settings-plugins-open-folder = Åbn sprogmappen
 ## SettingsPlaybackTab
 
 settings-playback-title = Afspilning
-settings-playback-skipping = Spring over
 settings-playback-skip-intros = Spring intro over
 settings-playback-skip-outros = Spring outro over
-settings-playback-next-episode = Næste afsnit
 settings-playback-name-next = Vis næste afsnits titel
 settings-playback-languages = Sprog
 settings-playback-subtitle-languages = Undertekstsprog
@@ -2693,24 +2691,17 @@ settings-help-report = Meld en fejl
 
 settings-subtitles-title = Undertekster
 settings-subtitles-reset-done = Undertekststil nulstillet til standard
-settings-subtitles-size-place = Størrelse og placering
 settings-subtitles-size = Størrelse
 settings-subtitles-position = Placering
-settings-subtitles-style = Stil
 settings-subtitles-styled = Stilede undertekster
 settings-subtitles-as-made = Original
 settings-subtitles-size-only = Kun størrelse
 settings-subtitles-mine = Overstyr
 settings-subtitles-font = Skrift
-settings-subtitles-font-invalid = Skriv et skriftnavn, fx Noto Sans.
 settings-subtitles-bold = Fed
 settings-subtitles-text-colour = Tekstfarve
-settings-subtitles-colour-invalid = Skriv en farve som #ffcc00.
 settings-subtitles-outline = Kontur
-settings-subtitles-outline-invalid = Bredden er et tal, 0 eller mere.
-settings-subtitles-outline-colour-invalid = Skriv en farve som #000000.
 settings-subtitles-shadow = Skygge
-settings-subtitles-shadow-invalid = Et tal, 0 eller mere. 0 betyder ingen skygge.
 settings-subtitles-box = Baggrundsboks
 settings-subtitles-start-over = Nulstil undertekststil
 settings-subtitles-reset = Nulstil

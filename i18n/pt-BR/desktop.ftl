@@ -2573,10 +2573,8 @@ settings-plugins-open-folder = Abrir a pasta de idiomas
 ## SettingsPlaybackTab
 
 settings-playback-title = Reprodução
-settings-playback-skipping = Pular
 settings-playback-skip-intros = Pular aberturas
 settings-playback-skip-outros = Pular créditos
-settings-playback-next-episode = Próximo episódio
 settings-playback-name-next = Mostrar o título do próximo episódio
 settings-playback-languages = Idiomas
 settings-playback-subtitle-languages = Idiomas da legenda
@@ -2701,24 +2699,17 @@ settings-help-report = Relatar um problema
 
 settings-subtitles-title = Legendas
 settings-subtitles-reset-done = Estilo das legendas restaurado ao padrão
-settings-subtitles-size-place = Tamanho e posição
 settings-subtitles-size = Tamanho
 settings-subtitles-position = Posição
-settings-subtitles-style = Estilo
 settings-subtitles-styled = Legendas estilizadas
 settings-subtitles-as-made = Original
 settings-subtitles-size-only = Só tamanho
 settings-subtitles-mine = Personalizado
 settings-subtitles-font = Fonte
-settings-subtitles-font-invalid = Digite o nome de uma fonte, como Noto Sans.
 settings-subtitles-bold = Negrito
 settings-subtitles-text-colour = Cor do texto
-settings-subtitles-colour-invalid = Digite uma cor como #ffcc00.
 settings-subtitles-outline = Contorno
-settings-subtitles-outline-invalid = A largura é um número, 0 ou mais.
-settings-subtitles-outline-colour-invalid = Digite uma cor como #000000.
 settings-subtitles-shadow = Sombra
-settings-subtitles-shadow-invalid = Um número, 0 ou mais. 0 é sem sombra.
 settings-subtitles-box = Caixa de fundo
 settings-subtitles-start-over = Restaurar estilo das legendas
 settings-subtitles-reset = Redefinir

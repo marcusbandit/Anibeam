@@ -2148,10 +2148,8 @@ settings-plugins-open-folder = 言語フォルダを開く
 ## SettingsPlaybackTab
 
 settings-playback-title = 再生
-settings-playback-skipping = スキップ
 settings-playback-skip-intros = OPをスキップ
 settings-playback-skip-outros = EDをスキップ
-settings-playback-next-episode = 次のエピソード
 settings-playback-name-next = 次のエピソード名を表示
 settings-playback-languages = 言語
 settings-playback-subtitle-languages = 字幕の言語
@@ -2273,24 +2271,17 @@ settings-help-report = 問題を報告
 
 settings-subtitles-title = 字幕
 settings-subtitles-reset-done = 字幕のスタイルを初期設定に戻しました
-settings-subtitles-size-place = サイズと位置
 settings-subtitles-size = サイズ
 settings-subtitles-position = 位置
-settings-subtitles-style = スタイル
 settings-subtitles-styled = スタイル付き字幕
 settings-subtitles-as-made = 元のまま
 settings-subtitles-size-only = サイズのみ
 settings-subtitles-mine = 上書き
 settings-subtitles-font = フォント
-settings-subtitles-font-invalid = フォント名を入力してください（例: Noto Sans）。
 settings-subtitles-bold = 太字
 settings-subtitles-text-colour = 文字色
-settings-subtitles-colour-invalid = #ffcc00のように色を入力してください。
 settings-subtitles-outline = 縁取り
-settings-subtitles-outline-invalid = 太さは0以上の数字です。
-settings-subtitles-outline-colour-invalid = #000000のように色を入力してください。
 settings-subtitles-shadow = 影
-settings-subtitles-shadow-invalid = 0以上の数字です。0で影なし。
 settings-subtitles-box = 背景ボックス
 settings-subtitles-start-over = 字幕のスタイルをリセット
 settings-subtitles-reset = リセット

@@ -2570,10 +2570,8 @@ settings-plugins-open-folder = Apri la cartella delle lingue
 ## SettingsPlaybackTab
 
 settings-playback-title = Riproduzione
-settings-playback-skipping = Salto
 settings-playback-skip-intros = Salta le intro
 settings-playback-skip-outros = Salta le outro
-settings-playback-next-episode = Prossimo episodio
 settings-playback-name-next = Mostra il titolo del prossimo episodio
 settings-playback-languages = Lingue
 settings-playback-subtitle-languages = Lingue dei sottotitoli
@@ -2697,24 +2695,17 @@ settings-help-report = Segnala un problema
 
 settings-subtitles-title = Sottotitoli
 settings-subtitles-reset-done = Stile dei sottotitoli ripristinato ai valori predefiniti
-settings-subtitles-size-place = Dimensione e posizione
 settings-subtitles-size = Dimensione
 settings-subtitles-position = Posizione
-settings-subtitles-style = Stile
 settings-subtitles-styled = Sottotitoli con stile
 settings-subtitles-as-made = Originale
 settings-subtitles-size-only = Solo dimensione
 settings-subtitles-mine = Personalizzato
 settings-subtitles-font = Font
-settings-subtitles-font-invalid = Scrivi il nome di un font, come Noto Sans.
 settings-subtitles-bold = Grassetto
 settings-subtitles-text-colour = Colore testo
-settings-subtitles-colour-invalid = Scrivi un colore come #ffcc00.
 settings-subtitles-outline = Contorno
-settings-subtitles-outline-invalid = Lo spessore è un numero, 0 o più.
-settings-subtitles-outline-colour-invalid = Scrivi un colore come #000000.
 settings-subtitles-shadow = Ombra
-settings-subtitles-shadow-invalid = Un numero, 0 o più. 0 significa nessuna ombra.
 settings-subtitles-box = Riquadro di sfondo
 settings-subtitles-start-over = Ripristina stile sottotitoli
 settings-subtitles-reset = Ripristina

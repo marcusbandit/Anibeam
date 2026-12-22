@@ -2372,10 +2372,8 @@ settings-plugins-open-folder = 언어 폴더 열기
 ## SettingsPlaybackTab
 
 settings-playback-title = 재생
-settings-playback-skipping = 스킵
 settings-playback-skip-intros = 오프닝 스킵
 settings-playback-skip-outros = 엔딩 스킵
-settings-playback-next-episode = 다음 에피소드
 settings-playback-name-next = 다음 에피소드 제목 표시
 settings-playback-languages = 언어
 settings-playback-subtitle-languages = 자막 언어
@@ -2493,24 +2491,17 @@ settings-help-report = 문제 신고
 
 settings-subtitles-title = 자막
 settings-subtitles-reset-done = 자막 스타일을 기본값으로 재설정했어요
-settings-subtitles-size-place = 크기와 위치
 settings-subtitles-size = 크기
 settings-subtitles-position = 위치
-settings-subtitles-style = 스타일
 settings-subtitles-styled = 스타일 자막
 settings-subtitles-as-made = 원본
 settings-subtitles-size-only = 크기만
 settings-subtitles-mine = 사용자 지정
 settings-subtitles-font = 글꼴
-settings-subtitles-font-invalid = Noto Sans처럼 글꼴 이름을 입력하세요.
 settings-subtitles-bold = 굵게
 settings-subtitles-text-colour = 글자 색
-settings-subtitles-colour-invalid = #ffcc00 같은 색을 입력하세요.
 settings-subtitles-outline = 윤곽선
-settings-subtitles-outline-invalid = 너비는 0 이상의 숫자예요.
-settings-subtitles-outline-colour-invalid = #000000 같은 색을 입력하세요.
 settings-subtitles-shadow = 그림자
-settings-subtitles-shadow-invalid = 0 이상의 숫자예요. 0은 그림자 없음.
 settings-subtitles-box = 배경 상자
 settings-subtitles-start-over = 자막 스타일 재설정
 settings-subtitles-reset = 초기화

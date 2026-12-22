@@ -2086,10 +2086,8 @@ settings-plugins-open-folder = 打开语言文件夹
 ## SettingsPlaybackTab
 
 settings-playback-title = 播放
-settings-playback-skipping = 跳过
 settings-playback-skip-intros = 跳过片头
 settings-playback-skip-outros = 跳过片尾
-settings-playback-next-episode = 下一集
 settings-playback-name-next = 显示下一集标题
 settings-playback-languages = 语言
 settings-playback-subtitle-languages = 字幕语言
@@ -2204,24 +2202,17 @@ settings-help-report = 反馈问题
 
 settings-subtitles-title = 字幕
 settings-subtitles-reset-done = 字幕样式已恢复默认
-settings-subtitles-size-place = 大小和位置
 settings-subtitles-size = 大小
 settings-subtitles-position = 位置
-settings-subtitles-style = 样式
 settings-subtitles-styled = 特效字幕
 settings-subtitles-as-made = 原始
 settings-subtitles-size-only = 仅大小
 settings-subtitles-mine = 自定义
 settings-subtitles-font = 字体
-settings-subtitles-font-invalid = 请输入字体名称，例如 Noto Sans。
 settings-subtitles-bold = 粗体
 settings-subtitles-text-colour = 文字颜色
-settings-subtitles-colour-invalid = 请输入颜色，例如 #ffcc00。
 settings-subtitles-outline = 描边
-settings-subtitles-outline-invalid = 宽度必须是 0 或更大的数字。
-settings-subtitles-outline-colour-invalid = 请输入颜色，例如 #000000。
 settings-subtitles-shadow = 阴影
-settings-subtitles-shadow-invalid = 0 或更大的数字。0 表示无阴影。
 settings-subtitles-box = 背景框
 settings-subtitles-start-over = 重置字幕样式
 settings-subtitles-reset = 重置

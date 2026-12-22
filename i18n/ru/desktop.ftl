@@ -2824,10 +2824,8 @@ settings-plugins-open-folder = Открыть папку с языками
 ## SettingsPlaybackTab
 
 settings-playback-title = Воспроизведение
-settings-playback-skipping = Пропуск
 settings-playback-skip-intros = Пропускать опенинги
 settings-playback-skip-outros = Пропускать эндинги
-settings-playback-next-episode = Следующая серия
 settings-playback-name-next = Показывать название следующей серии
 settings-playback-languages = Языки
 settings-playback-subtitle-languages = Языки субтитров
@@ -2962,24 +2960,17 @@ settings-help-report = Сообщить о проблеме
 
 settings-subtitles-title = Субтитры
 settings-subtitles-reset-done = Стиль субтитров сброшен
-settings-subtitles-size-place = Размер и положение
 settings-subtitles-size = Размер
 settings-subtitles-position = Положение
-settings-subtitles-style = Стиль
 settings-subtitles-styled = Стилизованные субтитры
 settings-subtitles-as-made = Оригинал
 settings-subtitles-size-only = Только размер
 settings-subtitles-mine = Свой
 settings-subtitles-font = Шрифт
-settings-subtitles-font-invalid = Введите название шрифта, например Noto Sans.
 settings-subtitles-bold = Жирный
 settings-subtitles-text-colour = Цвет текста
-settings-subtitles-colour-invalid = Введите цвет вида #ffcc00.
 settings-subtitles-outline = Контур
-settings-subtitles-outline-invalid = Толщина это число, 0 или больше.
-settings-subtitles-outline-colour-invalid = Введите цвет вида #000000.
 settings-subtitles-shadow = Тень
-settings-subtitles-shadow-invalid = Число, 0 или больше. 0 значит без тени.
 settings-subtitles-box = Подложка
 settings-subtitles-start-over = Сбросить стиль субтитров
 settings-subtitles-reset = Сбросить

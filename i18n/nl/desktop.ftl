@@ -2565,10 +2565,8 @@ settings-plugins-open-folder = Talenmap openen
 ## SettingsPlaybackTab
 
 settings-playback-title = Afspelen
-settings-playback-skipping = Overslaan
 settings-playback-skip-intros = Intro's overslaan
 settings-playback-skip-outros = Outro's overslaan
-settings-playback-next-episode = Volgende aflevering
 settings-playback-name-next = Titel volgende aflevering tonen
 settings-playback-languages = Talen
 settings-playback-subtitle-languages = Ondertiteltalen
@@ -2692,24 +2690,17 @@ settings-help-report = Probleem melden
 
 settings-subtitles-title = Ondertitels
 settings-subtitles-reset-done = Ondertitelstijl teruggezet naar standaard
-settings-subtitles-size-place = Grootte en plek
 settings-subtitles-size = Grootte
 settings-subtitles-position = Positie
-settings-subtitles-style = Stijl
 settings-subtitles-styled = Opgemaakte ondertitels
 settings-subtitles-as-made = Origineel
 settings-subtitles-size-only = Alleen grootte
 settings-subtitles-mine = Overschrijven
 settings-subtitles-font = Lettertype
-settings-subtitles-font-invalid = Typ een lettertypenaam, zoals Noto Sans.
 settings-subtitles-bold = Vet
 settings-subtitles-text-colour = Tekstkleur
-settings-subtitles-colour-invalid = Typ een kleur zoals #ffcc00.
 settings-subtitles-outline = Omlijning
-settings-subtitles-outline-invalid = De breedte is een getal, 0 of meer.
-settings-subtitles-outline-colour-invalid = Typ een kleur zoals #000000.
 settings-subtitles-shadow = Schaduw
-settings-subtitles-shadow-invalid = Een getal, 0 of meer. 0 betekent geen schaduw.
 settings-subtitles-box = Achtergrondvak
 settings-subtitles-start-over = Ondertitelstijl terugzetten
 settings-subtitles-reset = Herstellen
