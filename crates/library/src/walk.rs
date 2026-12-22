@@ -12,8 +12,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::classifier::{
-    Classified, classify, clean_episode_title, episode_key, leads_release_tail, names_a_number,
-    opens_release_tail, strip_brackets_and_ext,
+    Classified, classify, clean_episode_title, episode_key, follows_release_year,
+    leads_release_tail, names_a_number, opens_release_tail, strip_brackets_and_ext,
 };
 use super::labels::extra_label;
 use super::sidecar::{is_subtitle, match_sidecars};
@@ -265,10 +265,11 @@ pub fn derive_subfolder_series_name(
 
 /// Extension, brackets and parentheses gone, dots and underscores to spaces, and
 /// the release tail (`1080p NF WEB-DL H 264-GRP`) cut off. A name that separates
-/// its words with dots puts the release year between the title and the tail, so
-/// there the title ends at the last year before it: `Some.Film.2049.2017.PROPER.1080p`
-/// is "Some Film 2049". With no tail a `.YYYY.` is dropped where it stands. The
-/// first word is the title's whatever it is, so a name is never left empty.
+/// its words with dots puts the release year right before the tail, so the title
+/// ends at the last year with nothing but release tags after it:
+/// `Some.Film.2049.2017.PROPER.1080p` is "Some Film 2049". Any other `.YYYY.` is
+/// dropped where it stands, and the words after it stay. The first word is the
+/// title's whatever it is, so a name is never left empty.
 pub fn clean_movie_title(file_name: &str) -> String {
     let s = strip_brackets_and_ext(file_name);
     let dotted = !s.contains(' ');
@@ -276,15 +277,19 @@ pub fn clean_movie_title(file_name: &str) -> String {
     let s = SPLIT_CODEC.replace_all(&s, "H$1");
     let mut words = before_tail(&s);
     let has_tail = words.len() < words_of(&s).count();
+    let year = words
+        .iter()
+        .rposition(|w| YEAR.is_match(w))
+        .filter(|&i| i > 0 && dotted && has_tail)
+        .filter(|&i| words[i + 1..].iter().all(|w| follows_release_year(w)));
     let undated = DOT_YEAR.replace_all(&s, " ");
-    // A loose episode's number sits after the year (`Show.2020.S01E05.1080p`) and stays
-    if !(dotted && has_tail) || ONE_EPISODE.is_match(&s) {
+    if let Some(year) = year {
+        words.truncate(year);
+    } else {
         words = before_tail(&undated);
-    } else if let Some(i) = words.iter().skip(1).rposition(|w| YEAR.is_match(w)) {
-        words.truncate(i + 1);
-    }
-    while has_tail && words.len() > 1 && words.last().is_some_and(|w| leads_release_tail(w)) {
-        words.pop();
+        while has_tail && words.len() > 1 && words.last().is_some_and(|w| leads_release_tail(w)) {
+            words.pop();
+        }
     }
     words.join(" ").trim_end_matches([' ', '-']).to_string()
 }
@@ -1009,7 +1014,14 @@ mod tests {
             ("Some Film 2049 (2017) 1080p.mkv", "Some Film 2049"),
             ("Some.Film.2026.NF.WEB-DL.1080p.mkv", "Some Film"),
             ("Some.Film.2026.H.264-GRP.mkv", "Some Film"),
-            ("Some.Film.WEB.H264-GRP.mkv", "Some Film"),
+            ("Some.Film.2026.WEB.H264-GRP.mkv", "Some Film"),
+            ("THE.SPIDER.WEB.1999.1080p.mkv", "THE SPIDER WEB"),
+            ("THE SPIDER WEB 1080p.mkv", "THE SPIDER WEB"),
+            ("Some.Film.in.4K.2021.1080p.mkv", "Some Film in 4K"),
+            ("Some.Film.8-Bit.2020.1080p.mkv", "Some Film 8-Bit"),
+            ("Some.1999.The.Film.1080p.mkv", "Some The Film"),
+            ("Some.Show.2020.E05.1080p.mkv", "Some Show E05"),
+            ("Some.Show.2020.1x05.1080p.mkv", "Some Show 1x05"),
             ("Some.Film.WEB-DL-GRP.mkv", "Some Film"),
             ("The Spider Web 1080p.mkv", "The Spider Web"),
             ("Some.8-Bit.Film.2020.1080p.mkv", "Some 8-Bit Film"),

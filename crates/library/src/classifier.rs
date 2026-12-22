@@ -654,10 +654,24 @@ pub(crate) fn opens_release_tail(word: &str) -> bool {
         .any(|w| TAIL_START.is_match(w))
 }
 
-/// Whether a word right before the release tail belongs to it: any release word, but `WEB`
-/// only in capitals, since a film's title may end in "Web".
+/// Whether a word right before the release tail belongs to it. "Web" does not, since a
+/// film's title may end in it.
 pub(crate) fn leads_release_tail(word: &str) -> bool {
-    word == "WEB" || (!word.eq_ignore_ascii_case("web") && RELEASE_TOKEN.is_match(word))
+    !word.eq_ignore_ascii_case("web") && RELEASE_TOKEN.is_match(word)
+}
+
+/// What a release says between its year and its tail beside the words of `RELEASE_TOKEN`: a
+/// streaming service or an edition. Read only there, since most are plain words.
+static AFTER_YEAR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^(?:nf|cr|hulu|max|pcok|pmtp|proper|rerip|internal|limited|extended|uncut|unrated|remastered|theatrical|directors?|cut|edition|imax|criterion|multi|dual|dubbed|subbed|3d)$",
+    )
+    .unwrap()
+});
+
+/// Whether a word after a release's year is a tag and no part of the title.
+pub(crate) fn follows_release_year(word: &str) -> bool {
+    RELEASE_TOKEN.is_match(word) || AFTER_YEAR.is_match(word)
 }
 
 /// What a fansub release puts where a title would go, and what a release
