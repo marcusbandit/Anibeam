@@ -187,7 +187,17 @@ struct App {
     /// The last sync's end, while the computer's line still shows it, so a language change
     /// words it again without asking the computer.
     synced: Option<(i64, Option<String>)>,
+    /// The computer's address as last saved. The field is bound both ways, so it holds
+    /// what was just typed, not what was kept.
+    saved_host: String,
+    /// Pairing with the computer (#557), and the attempt the card shows while it runs.
+    pairs: crate::pairs::Pairs,
+    pair_card: Option<u64>,
 }
+
+/// The pairings of a screen that ended while a Trust waited for the computer. The next one
+/// shows that wait and can still cancel it.
+static WAITING: std::sync::Mutex<Option<crate::pairs::Pairs>> = std::sync::Mutex::new(None);
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -389,8 +399,12 @@ impl App {
         match event {
             Event::SyncStarted => {}
             Event::SyncDone { at, error } => {
+                let answered = error.is_none();
                 self.synced = Some((at, error.map(|e| e.to_string())));
                 self.show_synced();
+                if answered {
+                    crate::find::synced();
+                }
             }
             Event::Snapshot(cache) => {
                 crate::player::set_remote_numbers(remote_numbers(&cache));
@@ -421,6 +435,40 @@ impl App {
                 };
                 self.data().set_host_tone(tone);
                 self.data().set_host_result(text.into());
+            }
+            // Pairing (#557): 1 asking, 2 the code shown, 3 waiting for the computer,
+            // 4 paired, 5 over without pairing.
+            Event::PairCode(attempt, _) | Event::PairDone(attempt, Err(_) | Ok((false, _)))
+                if !self.hears(&attempt, false) => {}
+            Event::PairDone(attempt, Ok((true, _))) if !self.hears(&attempt, true) => {}
+            Event::PairCode(_, Ok((code, host))) => {
+                let data = self.data();
+                data.set_pair_code(code.into());
+                data.set_pair_host(host.into());
+                data.set_pair_line("".into());
+                data.set_pair_state(2);
+            }
+            Event::PairCode(_, Err(why)) | Event::PairDone(_, Err(why)) => {
+                self.pair_card = None;
+                self.data().set_pair_line(why.into());
+                self.data().set_pair_state(5);
+            }
+            Event::PairDone(attempt, Ok((paired, host))) => {
+                // A pairing the computer finished as its card closed is kept, and a newer
+                // attempt with that computer has nothing left to do.
+                if self.pair_card.is_some_and(|id| id != attempt.id) {
+                    self.pairs.close();
+                }
+                self.pair_card = None;
+                let data = self.data();
+                if paired {
+                    data.set_host_paired(true);
+                    data.set_pair_line(tr!("pair-done", host = host.as_str()).into());
+                    data.set_pair_state(4);
+                } else {
+                    data.set_pair_line(tr!("pair-not-done", host = host.as_str()).into());
+                    data.set_pair_state(5);
+                }
             }
         }
         self.tick();
@@ -610,7 +658,19 @@ impl App {
                     .flatten()
                     .any(|t| t.to_lowercase().contains(&q))
             };
-            crate::phone::library(self.cards.iter().filter(matches), &self.art, now)
+            let shown: Vec<&SeriesCard> = self.cards.iter().filter(matches).collect();
+            let tiles = crate::phone::library(shown.iter().copied(), &self.art, now);
+            // The computer's shows beside the phone's, each saying where it lives (#1778)
+            crate::places::library(
+                tiles,
+                &shown,
+                &self.cards,
+                self.cache.as_ref(),
+                &self.anilist,
+                &self.remote_art,
+                now,
+                &query,
+            )
         } else {
             crate::remote::library(
                 self.cache.as_ref(),
@@ -667,10 +727,29 @@ impl App {
 
         // The series page.
         let page = match self.open {
-            Some(Open::Phone(_)) => self
-                .detail
-                .as_ref()
-                .map(|d| crate::phone::series(d, &self.art, now, self.deleting)),
+            Some(Open::Phone(_)) => self.detail.as_ref().map(|d| {
+                let (head, lines) = crate::phone::series(d, &self.art, now, self.deleting);
+                // The computer's episodes of the same show (#1778), not while picking to delete
+                let theirs = self
+                    .cache
+                    .as_ref()
+                    .filter(|_| !self.deleting)
+                    .and_then(|c| Some((c, crate::places::host_series(c, &d.card)?.id)));
+                let host = theirs.and_then(|(c, id)| {
+                    let (_, host) =
+                        crate::remote::series(Some(c), &self.anilist, &self.remote_art, id, now)?;
+                    Some((c, host))
+                });
+                let tracked = d
+                    .card
+                    .match_info
+                    .as_ref()
+                    .is_some_and(|m| m.anilist_id.is_some() || m.mal_id.is_some());
+                match host {
+                    Some((c, host)) => (head, crate::places::lines(lines, host, c, tracked)),
+                    None => (head, lines),
+                }
+            }),
             Some(Open::Remote(id)) => crate::remote::series(
                 self.cache.as_ref(),
                 &self.anilist,
@@ -686,8 +765,13 @@ impl App {
                     data.set_series(head);
                 }
                 // A picked file that is gone (deleted, or the scan moved on) is dropped.
-                let files: HashSet<i32> =
-                    lines.iter().map(|l| l.file).filter(|f| *f != 0).collect();
+                // The phone's own files: a row streamed from the computer is never picked.
+                let files: HashSet<i32> = lines
+                    .iter()
+                    .filter(|l| !l.remote)
+                    .map(|l| l.file)
+                    .filter(|f| *f != 0)
+                    .collect();
                 self.picked.retain(|f| files.contains(f));
                 for l in &mut lines {
                     l.picked = self.picked.contains(&l.file);
@@ -2030,27 +2114,105 @@ impl App {
         }
     }
 
+    /// Whether an event of `attempt` is for this screen (`pairs::heard`).
+    fn hears(&self, attempt: &crate::pairs::Attempt, paired: bool) -> bool {
+        crate::pairs::heard(self.pair_card, &self.saved_host, attempt, paired)
+    }
+
+    /// Closes the pairing's card, whatever it shows. The computer hears the pairing is off.
+    fn close_pair(&mut self) {
+        if self.pair_card.take().is_some() {
+            self.pairs.close();
+        }
+        self.data().set_pair_state(0);
+    }
+
     fn save_host(&mut self, text: &str) {
+        // Written here and not on the sync thread, so neither the address nor a pairing that
+        // follows waits for a sync under way.
+        let store = Store::open(&self.data_dir);
         if text.trim().is_empty() {
+            if let Err(e) = store.and_then(|s| s.forget_host()) {
+                self.host_not_saved(&e);
+                return;
+            }
+            self.close_pair();
             self.data().set_host_address("".into());
+            self.saved_host.clear();
+            self.data().set_host_paired(false);
             self.data().set_host_tone(2);
             self.data().set_host_result(tr!("host-none").into());
-            let _ = self.commands.send(Command::Forget);
             return;
         }
         match HostAddress::parse(text) {
             Ok(address) => {
+                if let Err(e) = store.and_then(|s| s.save_host(&address)) {
+                    self.host_not_saved(&e);
+                    return;
+                }
+                let live = self.pair_card.is_some();
+                if crate::pairs::save_closes(live, &self.saved_host, &address.display()) {
+                    self.close_pair();
+                }
+                if self.saved_host != address.display() {
+                    self.data().set_host_paired(false);
+                }
+                self.saved_host = address.display();
                 self.data().set_host_address(address.display().into());
                 self.synced = None;
                 self.data().set_host_result(tr!("host-saved").into());
                 self.data().set_host_tone(2);
-                let _ = self.commands.send(Command::SaveAndSync(address));
+                let _ = self.commands.send(Command::Sync);
             }
             Err(why) => {
                 self.data().set_host_tone(1);
                 self.synced = None;
                 self.data().set_host_result(why.into());
             }
+        }
+    }
+
+    /// The computer stays the one it was. Says so where Save reports.
+    fn host_not_saved(&mut self, why: &std::io::Error) {
+        eprintln!("Anibeam: the computer's address was not saved: {why}");
+        self.data().set_host_tone(1);
+        self.synced = None;
+        self.data().set_host_result(tr!("backup-not-saved").into());
+    }
+
+    /// Asks the computer in the field to pair, as this phone's model. An address not saved
+    /// yet is saved first, and one that does not read or save says why, as Save does.
+    fn start_pair(&mut self) {
+        let typed = self.data().get_host_address();
+        let (address, unsaved) = match crate::pairs::pairs_with(&typed, &self.saved_host) {
+            Ok(with) => with,
+            Err(why) => {
+                self.data().set_host_tone(1);
+                self.synced = None;
+                self.data().set_host_result(why.into());
+                return;
+            }
+        };
+        if unsaved {
+            self.save_host(&typed);
+        }
+        if address.display() != self.saved_host {
+            return;
+        }
+        self.pair_card = Some(self.pairs.start(address, crate::platform::device_name()));
+        let data = self.data();
+        data.set_pair_line("".into());
+        data.set_pair_state(1);
+    }
+
+    /// Trust once the codes match, or cancel. A cancel closes the card at once; a Trust
+    /// waits for the computer's own answer.
+    fn answer_pair(&mut self, trust: bool) {
+        if trust {
+            self.data().set_pair_state(3);
+            self.pairs.trust();
+        } else {
+            self.close_pair();
         }
     }
 
@@ -2378,6 +2540,7 @@ pub fn run(
     crate::stream::init(data_dir.clone());
     let store = Store::open(&data_dir)?;
     let address = store.settings().host();
+    let paired = address.is_some() && !store.settings().host_key.is_empty();
 
     let window = AppWindow::new()?;
     crate::platform::window_up(&window);
@@ -2394,7 +2557,14 @@ pub fn run(
     crate::show_match::install(&window);
     crate::schedule::install(&window);
     let data = window.global::<AppData>();
-    data.set_host_address(address.map(|a| a.display()).unwrap_or_default().into());
+    data.set_host_address(
+        address
+            .as_ref()
+            .map(|a| a.display())
+            .unwrap_or_default()
+            .into(),
+    );
+    data.set_host_paired(paired);
 
     let home_shelves = Shelves::new();
     let (calendar, coming, library, episodes) = (list(), list(), list(), list());
@@ -2582,7 +2752,10 @@ pub fn run(
         })
     });
     data.on_test_host(|text| with_app(|app| app.test_host(&text)));
+    data.on_start_pair(|| with_app(App::start_pair));
+    data.on_answer_pair(|trust| with_app(|app| app.answer_pair(trust)));
     data.on_save_host(|text| with_app(|app| app.save_host(&text)));
+    data.on_blank(|text| text.trim().is_empty());
     data.on_torrent_action(|hash, action| {
         with_app(|app| app.torrent_action(hash.to_string(), action))
     });
@@ -2645,6 +2818,24 @@ pub fn run(
     crate::look::install(&window, &data_dir);
     crate::newer::install(&window, &data_dir);
 
+    let deliver = |event| {
+        let _ = slint::invoke_from_event_loop(move || with_app(|app| app.handle(event)));
+    };
+    let left = WAITING.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let left = left.and_then(|pairs| Some((pairs.waiting()?, pairs)));
+    let (pair_card, pairs) = match left {
+        Some(((id, code, host), pairs)) => {
+            data.set_pair_code(code.into());
+            data.set_pair_host(host.into());
+            data.set_pair_state(3);
+            (Some(id), pairs.on_screen(commands.clone()))
+        }
+        None => {
+            let store = Store::open(&data_dir)?;
+            let pairs = crate::pairs::Pairs::new(store, commands.clone(), deliver);
+            (None, pairs)
+        }
+    };
     let mut app = App {
         window: window.clone_strong(),
         commands: commands.clone(),
@@ -2710,6 +2901,9 @@ pub fn run(
         service_shown: false,
         asked_at: None,
         synced: None,
+        saved_host: address.as_ref().map(|a| a.display()).unwrap_or_default(),
+        pairs,
+        pair_card,
     };
     app.show_prefs();
     app.start_notes();
@@ -2720,9 +2914,7 @@ pub fn run(
     app.tick();
     APP.with(|cell| *cell.borrow_mut() = Some(app));
 
-    worker::start(Store::open(&data_dir)?, inbox, |event| {
-        let _ = slint::invoke_from_event_loop(move || with_app(|app| app.handle(event)));
-    });
+    worker::start(Store::open(&data_dir)?, inbox, deliver);
     let _ = commands.send(Command::Sync);
 
     let clock = Timer::default();
@@ -2799,7 +2991,17 @@ pub fn run(
     // The loop ends when Android destroys the activity. An episode still open closes its
     // session first, so the mark or resume point its closing tick makes is not lost.
     crate::player::app_ending();
-    APP.with(|cell| cell.borrow_mut().take());
+    let app = APP.with(|cell| cell.borrow_mut().take());
+    // A code nobody can see any more is refused. After a Trust the computer's answer still
+    // counts, so that wait goes on without the screen, and on the next one.
+    if let Some(app) = app {
+        let state = app.data().get_pair_state();
+        match state {
+            ..3 => app.pairs.close(),
+            3 => *WAITING.lock().unwrap_or_else(|e| e.into_inner()) = Some(app.pairs),
+            _ => {}
+        }
+    }
     ran?;
     Ok(())
 }

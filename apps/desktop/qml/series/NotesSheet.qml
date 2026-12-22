@@ -11,18 +11,15 @@ Sheet {
     property real seriesId: 0
     property string seriesTitle: ""
     property string saved: ""
-    // Where the notes go, as a person names the sites
-    property string sites: ""
     // The core's one limit for both trackers, so a note never fits one and fails on the other
     readonly property int maxChars: 2000
     // Characters as the core counts them: a pair of UTF-16 halves, an emoji say, is one
     readonly property int count: input.text.trim().replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, "_").length
 
-    function openFor(id, title, notes, sites) {
+    function openFor(id, title, notes) {
         root.seriesId = id
         root.seriesTitle = title
         root.saved = notes || ""
-        root.sites = sites || ""
         input.text = root.saved
         root.present()
         input.forceActiveFocus()
@@ -76,7 +73,7 @@ Sheet {
         Corner {
             width: parent.width
             height: theme.space(48)
-            radius: theme.radiusTile
+            radius: theme.radiusInner(root.pad)
             smoothing: theme.cornerSmoothing
             color: input.activeFocus ? theme.raised : theme.tile
             borderColor: input.activeFocus ? theme.focusRing : theme.line
@@ -128,11 +125,10 @@ Sheet {
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width - actions.width - theme.space(4)
                 elide: Text.ElideRight
-                text: root.count > root.maxChars
-                      ? words.t("notes-over-limit", { count: root.count - root.maxChars })
-                      : words.t("notes-saved-to", { sites: root.sites || words.t("notes-your-tracker") })
+                visible: root.count > root.maxChars
+                text: words.t("notes-over-limit", { count: root.count - root.maxChars })
                 role: "ui"
-                color: root.count > root.maxChars ? theme.red : theme.textDim
+                color: theme.red
             }
             Row {
                 id: actions

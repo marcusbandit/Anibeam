@@ -48,6 +48,8 @@ pub enum Signal {
     SchedulesMoved,
     /// A library folder stopped changing and is worth a match.
     FolderSettled,
+    /// Another device's match was taken, an id with nothing fetched behind it yet.
+    MatchTaken,
     /// A tracker list was read again: Recommended fits again.
     TrackersChanged,
 }
@@ -161,6 +163,9 @@ impl EventBus {
                 | EventBody::DiscordAskGone { .. }
                 | EventBody::DiscordJoin { .. }
                 | EventBody::TailnetDevicesChanged { .. }
+                // Nor a pairing coming and going: the dialog listens to it.
+                | EventBody::PairRequested { .. }
+                | EventBody::PairRequestEnded { .. }
                 // Nor a watch together room's news: no read the shell caches depends on
                 // it, and a room in sync sends a correction as often as once a second.
                 | EventBody::RoomChanged { .. }
@@ -554,6 +559,7 @@ mod tests {
             must_contain: String::new(),
             must_not_contain: String::new(),
             tags: vec![],
+            pending: false,
         };
         let rule: SubscriptionRule = serde_json::from_value(serde_json::json!({
             "name": "Show", "feed_url": FEED, "save_path": "/lib/Show",

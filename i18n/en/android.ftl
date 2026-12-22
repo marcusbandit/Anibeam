@@ -300,6 +300,12 @@ home-note = { $count ->
    *[other] On this phone, { $count } shows
 }
 lib-this-phone = This phone
+# Where a series or an episode lives, when a computer's library shows beside this phone.
+# $device is that computer's name.
+lib-place-on-host = On { $device }
+lib-place-also-on-host = Also on { $device }
+lib-place-on-hosts = On { $count } computers
+lib-place-also-on-hosts = Also on { $count } computers
 lib-note-phone = { $count ->
     [one] This phone, 1 show
    *[other] This phone, { $count } shows
@@ -382,7 +388,7 @@ more-words-add-repo = repo endpoint trust fingerprint address url
 more-words-add-site = custom endpoint feed rss torznab jackett prowlarr address
 more-words-feeds = feed rss source remove
 more-words-check = network dns test https secure reach internet
-more-words-computer = tailscale tailnet host address desktop library stream test save device
+more-words-computer = tailscale tailnet host address desktop library stream test save device pair pairing paired unpair code trust
 more-words-default-library = default library home calendar computer desktop start open
 more-words-whats-new = changelog patch notes changes update
 more-words-onboarding = onboarding first run start over
@@ -1129,8 +1135,9 @@ stream-quality-auto = Auto
 stream-quality-original = Original
 stream-app-starting = The app is still starting
 stream-no-computer = No computer yet. Add yours in More.
-# { $host } is the other device's name. "Stream episodes", "Settings", "Accounts" and "Phone app" are names on its screen.
-stream-off-on-host = Streaming is off on { $host }. Turn on Stream episodes there under Settings > Accounts (Phone app).
+stream-other-library = This episode is on your previous computer. The library of the new one has not loaded yet.
+# { $host } is the other device's name. "Stream episodes", "Settings", "Connections" and "Host" are names on its screen.
+stream-off-on-host = Streaming is off on { $host }. Turn on Stream episodes there under Settings > Connections > Host.
 # { $host } is the other device's name, { $version } its Anibeam version.
 stream-cannot-stream = { $host } runs Anibeam { $version }, which cannot stream yet. Update it there.
 stream-no-session = The other device returned no stream session
@@ -1340,7 +1347,7 @@ fmt-bytes-tb = { $value } TB
 client-not-found = { $host } is not a name the phone can find. Is Tailscale connected?
 client-timeout = { $host } did not respond. Is it on, and is Tailscale connected on both devices?
 client-connect-failed = Could not reach { $host }. Is it on, and is Tailscale connected on both devices?
-client-refused = { $host } is on, but Anibeam there is closed or not sharing. Open Anibeam on it and turn on Share over Tailscale in Settings > Accounts.
+client-refused = { $host } is reachable, but Anibeam there is not hosting. Turn on Host in Settings > Connections on that computer.
 client-no-route = No route to { $host }. Is Tailscale connected?
 client-invalid-input = Could not connect to { $host }
 # { $why } is the system's own error text.
@@ -1819,3 +1826,21 @@ player-speed-not-while-casting = Not while casting
 # A release in the find list for an episode the phone has from another release.
 downloads-other-release-on-disk = Other release on disk
 
+
+## Pairing (#557)
+pair-start = Pair
+pair-paired = Paired with this computer
+pair-asking = Asking the computer...
+pair-compare = Check { $host } shows the same code
+pair-trust = Trust
+pair-waiting = Waiting for { $host }. Tap Trust there.
+pair-done = Paired with { $host }
+pair-not-done = { $host } refused or the pairing ran out. You can try again.
+pair-busy = Another device is pairing with { $host } right now. Try again in a moment.
+pair-too-soon = A pairing with { $host } just ended. Try again in a little while.
+pair-gone = The pairing with { $host } is over. Tap Pair to start again.
+pair-no-window = Open Anibeam on { $host }, then tap Pair again.
+client-key-changed = { $host } answered with a different key than when you paired. It may be another computer. Pair again if Anibeam was reinstalled there.
+client-cannot-pair = { $host } runs Anibeam { $version }, which cannot pair yet. Update Anibeam there.
+client-pair-failed = Pairing could not finish: { $why }
+client-tailscale-only = To download to { $host }, connect to its Tailscale address.

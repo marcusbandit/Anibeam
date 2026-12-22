@@ -26,8 +26,13 @@ pub struct Move {
 }
 
 /// The tables keyed by series and episode key. `views` keys by series alone
-/// and is moved on its own.
-const KEYED: [&str; 3] = ["completed", "resume_points", "skip_windows"];
+/// and is moved on its own. A finish taken back (#651) follows its key too.
+const KEYED: [&str; 4] = [
+    "completed",
+    "resume_points",
+    "skip_windows",
+    "history_removed",
+];
 
 /// The tables whose rows under a key just move, with nothing to merge: the
 /// view, and the watch log, where two finishes are two rows wherever they land.
@@ -142,6 +147,15 @@ pub fn follow(tx: &Transaction, series: u64, moves: &[Move]) -> Result<(), CoreE
                  WHERE r.profile_id = o.profile_id AND r.series_id = ?1 AND r.episode_key = ?2)",
             params![series, parked, to],
         )?;
+        // Two take-backs of one episode (#651) keep the later.
+        tx.execute(
+            "UPDATE history_removed AS o SET at = max(o.at, (SELECT h.at FROM history_removed h
+                 WHERE h.profile_id = o.profile_id AND h.series_id = ?1 AND h.episode_key = ?2))
+             WHERE o.series_id = ?1 AND o.episode_key = ?3
+               AND EXISTS (SELECT 1 FROM history_removed h
+                 WHERE h.profile_id = o.profile_id AND h.series_id = ?1 AND h.episode_key = ?2)",
+            params![series, parked, to],
+        )?;
         for table in KEYED {
             tx.execute(
                 &format!(
@@ -155,6 +169,23 @@ pub fn follow(tx: &Transaction, series: u64, moves: &[Move]) -> Result<(), CoreE
                 params![series, parked],
             )?;
         }
+        // A finish and a take-back that meet under one key: the later one stands, as
+        // a merge between computers decides it, so this computer and its history
+        // document never say both.
+        tx.execute(
+            "DELETE FROM history_removed WHERE series_id = ?1 AND episode_key = ?2
+               AND EXISTS (SELECT 1 FROM completed c
+                 WHERE c.profile_id = history_removed.profile_id AND c.series_id = ?1
+                   AND c.episode_key = ?2 AND c.at >= history_removed.at)",
+            params![series, to],
+        )?;
+        tx.execute(
+            "DELETE FROM completed WHERE series_id = ?1 AND episode_key = ?2
+               AND EXISTS (SELECT 1 FROM history_removed h
+                 WHERE h.profile_id = completed.profile_id AND h.series_id = ?1
+                   AND h.episode_key = ?2 AND h.at > completed.at)",
+            params![series, to],
+        )?;
         for table in LOOSE {
             tx.execute(
                 &format!(
@@ -248,6 +279,48 @@ mod tests {
                 to: t.to_string(),
             })
             .collect()
+    }
+
+    fn taken_back(store: &Store) -> Vec<(String, i64)> {
+        store
+            .read(|c| {
+                let mut stmt =
+                    c.prepare("SELECT episode_key, at FROM history_removed ORDER BY episode_key")?;
+                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            })
+            .unwrap()
+    }
+
+    /// Review of #651: a take-back moved onto a key with a finish never sits beside
+    /// it. The later of the two stands, as a merge between computers decides it.
+    #[test]
+    fn a_take_back_and_a_finish_meeting_under_one_key_keep_the_later() {
+        for (taken_at, left_completed, left_taken) in [
+            (10, vec![], vec![("2".to_string(), 10)]),
+            (-5, vec![("2".to_string(), 0)], vec![]),
+        ] {
+            // File 1 is read as 2 now; 2 has a finish at 0 from another computer.
+            let (_dir, store, ids) = setup(&["1"], &["2"]);
+            store
+                .tx(move |tx| {
+                    tx.execute(
+                        "INSERT INTO history_removed (series_id, episode_key, at) VALUES (1, '1', ?1)",
+                        params![taken_at],
+                    )?;
+                    Ok(())
+                })
+                .unwrap();
+            set_keys(&store, &ids, &["2"]);
+            let m = moves(&ids, &["1"], &["2"]);
+            store.tx(move |tx| follow(tx, 1, &m)).unwrap();
+            assert_eq!(
+                completed(&store),
+                left_completed,
+                "taken back at {taken_at}"
+            );
+            assert_eq!(taken_back(&store), left_taken, "taken back at {taken_at}");
+        }
     }
 
     #[test]

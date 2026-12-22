@@ -1,5 +1,5 @@
-// Advanced: Usage log, Tailnet (Phone app host service, addresses, people, and trusted
-// devices), Watch together relay, Developer options, and Setup & Help.
+// Advanced: Usage log, Tailnet (Phone app host service, home network sharing, addresses,
+// people, and trusted devices), Watch together relay, Developer options, and Setup & Help.
 import QtQuick
 import QtQuick.Dialogs
 import QtCore
@@ -86,72 +86,93 @@ SettingsTab {
         if (d.person) parts.push(d.person)
         if (d.nobody) parts.push(words.t("settings-phone-nobody"))
         else if (!d.trusted) parts.push(words.t("settings-phone-untrusted"))
-        return parts.join(" · ")
+        return words.join(parts)
     }
     function personLine(p) {
         var parts = []
         if (p.login && p.login !== p.name) parts.push(p.login)
         parts.push(words.t(p.owner ? "settings-phone-person-own-devices" : "settings-phone-person-devices", { count: p.devices }))
-        return parts.join(" · ")
+        return words.join(parts)
     }
-    function readPhone() { reloadHost(); reloadDevices(); service = Shell.hostService() }
+    function readPhone() { reloadHost(); reloadDevices(); reloadPaired(); service = Shell.hostService() }
+
+    // ---- Paired devices (#557)
+    property var paired: []
+    function reloadPaired() { var r = Door.call("ListPairedDevices", {}); if (!r.error) paired = r.reply.devices }
+    function unpair(key) {
+        var r = Door.call("UnpairDevice", { key: key })
+        if (r.error) { frame.fail(r.error, function() { tab.unpair(key) }); return }
+        paired = r.reply.devices
+    }
+    function pairedLine(d) {
+        if (!d.paired_at) return ""
+        return words.t("settings-paired-since", { date: Qt.formatDate(new Date(d.paired_at * 1000), Qt.locale().dateFormat(Locale.ShortFormat)) })
+    }
 
     Component.onCompleted: { loadUsage(); Qt.callLater(tab.readPhone) }
     Connections {
         target: Door
         function onTailnetDevicesChanged(devices, people) { tab.devices = devices; tab.people = people }
         function onHostChanged(status) { tab.host = status }
+        function onEvent(envelope) { if (envelope.kind === "PairedDevicesChanged") tab.paired = envelope.body.devices }
     }
 
     Panel {
         objectName: "usage-log"
         title: words.t("settings-about-usage")
-        SettingRow { label: words.t("settings-usage-keep")
-            Switch { objectName: "usage-keep"; checked: Door.preferences.usage_log !== false; onToggled: function(on) { tab.setUsageLog(on) } } }
-        SettingRow {
-            label: tab.usage.events > 0 ? words.t("settings-usage-summary", { days: tab.usage.days, events: tab.usage.events }) : words.t("settings-usage-empty")
-            Item {
-                width: tab.confirmingUsageClear ? usageConfirm.implicitWidth : usageButtons.width
-                height: tab.confirmingUsageClear ? usageConfirm.implicitHeight : usageButtons.height
-                Row {
-                    id: usageButtons
-                    visible: !tab.confirmingUsageClear
-                    spacing: theme.space(2)
-                    Button { objectName: "usage-clear"; msg: "settings-usage-clear"; icon: "trash-2"; flat: true; enabled: tab.usage.events > 0; onClicked: tab.confirmingUsageClear = true }
-                    Button { objectName: "usage-download"; msg: "settings-usage-download"; icon: "file-down"; flat: true; onClicked: usageDialog.open() }
-                    Button { objectName: "usage-send"; msg: "settings-usage-send"; icon: "send"; primary: true; enabled: !tab.sendingUsage; onClicked: tab.previewUsage() }
-                }
-                InlineConfirm {
-                    id: usageConfirm
-                    visible: tab.confirmingUsageClear
-                    question: words.t("settings-usage-clear-confirm")
-                    confirmText: words.t("settings-usage-clear")
-                    onAccepted: { tab.confirmingUsageClear = false; tab.clearUsage() }
-                    onKept: tab.confirmingUsageClear = false
-                }
+        SettingGrid {
+            SettingFlip { objectName: "usage-keep"; icon: "activity"; label: words.t("settings-usage-keep"); checked: Door.preferences.usage_log !== false; onToggled: function(on) { tab.setUsageLog(on) } }
+            SettingAct {
+                icon: "file-sliders"
+                clickable: false
+                label: tab.usage.events > 0 ? words.t("settings-usage-summary", { days: tab.usage.days, events: tab.usage.events }) : words.t("settings-usage-empty")
+                Button { objectName: "usage-clear"; visible: !tab.confirmingUsageClear && tab.usage.events > 0; round: true; bare: true; icon: "trash-2"; accessibleName: words.t("settings-usage-clear"); onClicked: tab.confirmingUsageClear = true; Tooltip { msg: "settings-usage-clear" } }
+            }
+            SettingAct { objectName: "usage-download"; icon: "file-down"; label: words.t("settings-usage-download"); onClicked: usageDialog.open() }
+            SettingAct { objectName: "usage-send"; icon: "send"; loud: true; live: !tab.sendingUsage; label: words.t("settings-usage-send"); onClicked: tab.previewUsage() }
+        }
+        Item {
+            visible: tab.confirmingUsageClear
+            width: parent.width
+            height: visible ? clearAsk.height + theme.space(5) : 0
+            InlineConfirm {
+                id: clearAsk
+                y: theme.space(2.5)
+                visible: tab.confirmingUsageClear
+                maxWidth: parent.width
+                question: words.t("settings-usage-clear-confirm")
+                confirmText: words.t("settings-usage-clear")
+                onAccepted: { tab.confirmingUsageClear = false; tab.clearUsage() }
+                onKept: tab.confirmingUsageClear = false
             }
         }
     }
     Panel {
         objectName: "settings-tailnet"
         title: words.t("settings-advanced-tailnet")
-        SettingRow {
-            objectName: "settings-host-service"
-            label: words.t("settings-phone-host-service")
-            line: tab.service === "" ? words.t("settings-phone-not-running") : words.t("settings-phone-running")
-            Button {
-                visible: tab.service === ""
-                msg: "settings-phone-copy-command"; icon: "copy"; flat: true; small: true
+        SettingGrid {
+            SettingFlip { objectName: "share-home-network"; icon: "house"; label: words.t("settings-tailnet-home-network"); checked: !!Door.preferences.share_on_home_network; onToggled: function(on) { frame.setPrefs({ share_on_home_network: on }, true) } }
+            SettingAct {
+                objectName: "settings-host-service"
+                readonly property bool runs: tab.service !== ""
+                clickable: !runs
+                icon: runs ? "circle-check" : "circle-x"
+                loud: runs
+                label: words.t("settings-phone-host-service")
+                line: runs ? words.t("settings-phone-running") : words.t("settings-phone-not-running")
+                Button { visible: tab.service === ""; msg: "settings-phone-copy-command"; icon: "copy"; flat: true; small: true; onClicked: frame.copyText(tab.enableCommand, words.t("settings-phone-command-copied")) }
                 onClicked: frame.copyText(tab.enableCommand, words.t("settings-phone-command-copied"))
             }
-        }
-        Repeater {
-            model: tab.host.enabled ? tab.host.urls : []
-            SettingRow {
-                required property var modelData
-                label: modelData
-                redactLabel: true
-                Button { msg: "settings-phone-copy"; icon: "copy"; flat: true; small: true; onClicked: frame.copyText(modelData, words.t("settings-phone-address-copied")) }
+            Repeater {
+                model: tab.host.enabled ? tab.host.urls : []
+                SettingAct {
+                    required property var modelData
+                    icon: "link"
+                    label: modelData
+                    path: true; redactLabel: true
+                    trailingIcon: "copy"
+                    onClicked: frame.copyText(modelData, words.t("settings-phone-address-copied"))
+                }
             }
         }
     }
@@ -159,20 +180,17 @@ SettingsTab {
         objectName: "settings-tailnet-people"
         visible: tab.people.length > 0
         title: words.t("settings-phone-people")
-        Repeater {
-            model: tab.people
-            SettingRow {
-                required property var modelData
-                label: modelData.name
-                line: tab.personLine(modelData)
-                redactLabel: true
-                redactLine: true
-                Chip {
-                    visible: modelData.owner
-                    text: words.t("settings-phone-own-profile")
-                    mono: false
-                    small: true
-                    color: theme.raised
+        SettingGrid {
+            Repeater {
+                model: tab.people
+                SettingAct {
+                    required property var modelData
+                    clickable: false
+                    icon: "user"
+                    loud: modelData.owner
+                    label: modelData.name
+                    line: words.join([modelData.owner ? words.t("settings-phone-own-profile") : "", tab.personLine(modelData)].filter(Boolean))
+                    redactLabel: true; redactLine: true
                 }
             }
         }
@@ -181,15 +199,17 @@ SettingsTab {
         objectName: "settings-tailnet-devices"
         visible: tab.devices.length > 0
         title: words.t("settings-phone-devices")
-        Repeater {
-            model: tab.devices
-            SettingRow {
-                required property var modelData
-                label: modelData.name
-                line: tab.deviceLine(modelData)
-                redactLabel: true
-                redactLine: true
-                Switch {
+        SettingGrid {
+            Repeater {
+                model: tab.devices
+                SettingFlip {
+                    required property var modelData
+                    icon: /^(android|ios)$/i.test(modelData.os) ? "smartphone" : "monitor"
+                    label: modelData.name
+                    line: tab.deviceLine(modelData)
+                    redactLabel: true; redactLine: true
+                    // Trust hands over the library
+                    easy: false
                     checked: modelData.trusted
                     onToggled: function(on) { tab.setTrusted(modelData.id, on) }
                 }
@@ -197,38 +217,63 @@ SettingsTab {
         }
     }
     Panel {
-        title: words.t("settings-playback-together")
-        SettingRow { label: words.t("settings-playback-room-relay")
-            PrivacyBlur {
-                id: roomRelayBlur
-                width: roomRelayField.width; height: roomRelayField.height
-                Field { id: roomRelayField; objectName: "settings-room-relay"; text: roomRelayBlur.blurred ? roomRelayBlur.mask(Door.preferences.room_relay || "") : (Door.preferences.room_relay || ""); mono: true; width: theme.space(64)
-                    accessibleName: words.t("settings-playback-room-relay")
-                    onEdited: function(t) { if (t.trim() !== (Door.preferences.room_relay || "")) frame.room.setRelay(t) } }
-            } }
+        objectName: "settings-paired"
+        title: words.t("settings-paired-title")
+        SettingGrid {
+            SettingAct { visible: tab.paired.length === 0; clickable: false; icon: "smartphone"; label: words.t("settings-paired-none") }
+            Repeater {
+                model: tab.paired
+                SettingAct {
+                    required property var modelData
+                    clickable: false
+                    icon: "smartphone"
+                    label: modelData.name
+                    line: tab.pairedLine(modelData)
+                    redactLabel: true
+                    Button { objectName: "settings-unpair"; msg: "settings-paired-unpair"; icon: "unlink"; flat: true; small: true; onClicked: tab.unpair(modelData.key) }
+                }
+            }
+        }
     }
     Panel {
-        visible: !Dev.forced
-        title: words.t("settings-about-developer")
-        SettingRow { label: words.t("settings-about-developer")
-            Switch { objectName: "data-developer"; checked: frame.devKept.enabled; onToggled: function(on) { frame.devKept.enabled = on; frame.devApply(); if (on) frame.go("settings", { tab: "developer" }) } } }
+        title: words.t("settings-playback-together")
+        SettingGrid {
+            id: relayGrid
+            columns: 1
+            SettingCell {
+                inset: relayGrid.reach
+                icon: "radio"
+                label: words.t("settings-playback-room-relay")
+                // The one a fresh install starts with (ROOM_RELAY in the contract)
+                readonly property string first: "https://rooms.anibeam.app"
+                changed: (Door.preferences.room_relay || first) !== first
+                onUndo: frame.room.setRelay(first)
+                PrivacyBlur {
+                    id: roomRelayBlur
+                    width: parent.width; height: roomRelayField.height
+                    Field { id: roomRelayField; objectName: "settings-room-relay"; text: roomRelayBlur.blurred ? roomRelayBlur.mask(Door.preferences.room_relay || "") : (Door.preferences.room_relay || ""); mono: true; width: parent.width
+                        accessibleName: words.t("settings-playback-room-relay")
+                        onEdited: function(t) { if (roomRelayBlur.blurred) return; if (t.trim() !== (Door.preferences.room_relay || "")) frame.room.setRelay(t) } }
+                }
+            }
+        }
     }
     Panel {
         objectName: "help"
         title: words.t("settings-about-help")
-        SettingRow { label: words.t("settings-about-setup")
-            Button { objectName: "about-run-setup"; msg: "settings-about-run-setup"; icon: "rotate-ccw"; flat: true; onClicked: frame.openOnboarding(0) } }
-        SettingRow { label: words.t("settings-about-tour")
-            Button { objectName: "about-run-tour"; msg: "settings-about-run-tour"; icon: "sparkles"; flat: true
-                onClicked: { frame.go("home"); Qt.callLater(function() { frame.startTour(true) }) } } }
-        SettingRow {
-            label: words.t("settings-help-folders")
-            line: words.t("settings-help-folders-example")
+        SettingGrid {
+            SettingAct { objectName: "about-run-setup"; icon: "rotate-ccw"; title: words.t("settings-about-setup"); label: words.t("settings-about-run-setup"); onClicked: frame.openOnboarding(0) }
+            SettingAct { objectName: "about-run-tour"; icon: "sparkles"; title: words.t("settings-about-tour"); label: words.t("settings-about-run-tour"); onClicked: { frame.go("home"); Qt.callLater(function() { frame.startTour(true) }) } }
+            SettingAct { objectName: "help-folders"; icon: "folder"; label: words.t("settings-help-folders"); trailingIcon: "external-link"; onClicked: frame.openLink("https://anibeam.app/wiki/library/#naming") } // i18n: none
+            SettingAct { objectName: "help-report"; icon: "bug"; title: words.t("settings-help-more"); label: words.t("settings-help-report"); trailingIcon: "external-link"
+                         onClicked: frame.openLink("https://github.com/marcusbandit/Anibeam/issues/new?template=2-bug-report.yml&version=" + encodeURIComponent(Shell.release)) }
         }
-        SettingRow {
-            label: words.t("settings-help-more")
-            Button { objectName: "help-report"; msg: "settings-help-report"; icon: "external-link"; flat: true
-                     onClicked: frame.openLink("https://github.com/marcusbandit/Anibeam/issues/new?template=2-bug-report.yml&version=" + encodeURIComponent(Shell.release)) }
+    }
+    Panel {
+        objectName: "experimental"
+        SettingGrid {
+            SettingFlip { objectName: "experimental-on"; icon: "flask-conical"; label: words.t("settings-about-experimental"); checked: frame.experimentalKept.enabled; onToggled: function(on) { frame.experimentalKept.enabled = on; if (on) frame.go("settings", { tab: "experimental" }) } }
+            SettingFlip { objectName: "data-developer"; visible: !Dev.forced; icon: "wrench"; label: words.t("settings-about-developer"); checked: frame.devKept.enabled; onToggled: function(on) { frame.devKept.enabled = on; frame.devApply(); if (on) frame.go("settings", { tab: "developer" }) } }
         }
     }
 

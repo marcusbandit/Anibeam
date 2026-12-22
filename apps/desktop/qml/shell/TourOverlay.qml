@@ -1,6 +1,6 @@
 // Guided Tour: a crisp Next-driven walkthrough across Home, Library, Airing,
 // Downloads, Watch together, and the 4 core Settings tabs (Appearance, Library, Tracking,
-// Plugins). Spotlight and callout glide together in one synchronized OutQuart animation.
+// Plugins). Spotlight and callout glide together in one synchronized eased animation.
 // Always skippable via Skip tour or Escape; saves completion in shell.conf.
 import QtQuick
 import QtCore
@@ -12,7 +12,7 @@ Item {
     anchors.fill: parent
     visible: opacity > 0.01
     opacity: active ? 1 : 0
-    Behavior on opacity { NumberAnimation { duration: theme.reducedMotion ? 0 : 200; easing.type: Easing.OutCubic } }
+    Behavior on opacity { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
 
     property bool active: false
     property int step: 0
@@ -26,25 +26,25 @@ Item {
 
     readonly property var stops: {
         var list = [
-            { page: "home", tab: "", target: "home-hero", fallback: "rail-home", icon: "house", tint: theme.cyan,
+            { page: "home", tab: "", target: "home-hero", fallback: "rail-home", icon: "house",
               title: words.t("tour-home-title"), body: words.t("tour-home-body") }
         ]
         list.push(
-            { page: "library", tab: "", target: "sort-menu", fallback: "rail-library", icon: "sliders-horizontal", tint: theme.green,
+            { page: "library", tab: "", target: "sort-menu", fallback: "rail-library", icon: "sliders-horizontal",
               title: words.t("tour-library-tools-title"), body: words.t("tour-library-tools-body") },
-            { page: "airing", tab: "", target: "airing-out-now", fallback: "rail-airing", icon: "radio", tint: theme.blue,
+            { page: "airing", tab: "", target: "airing-out-now", fallback: "rail-airing", icon: "radio",
               title: words.t("tour-airing-title"), body: words.t("tour-airing-body") },
-            { page: "downloads", tab: "", target: "source-attach", fallback: "rail-downloads", icon: "download", tint: theme.purple,
+            { page: "downloads", tab: "", target: "source-attach", fallback: "rail-downloads", icon: "download",
               title: words.t("tour-downloads-title"), body: words.t("tour-downloads-body") },
-            { page: "downloads", tab: "", target: "rail-room", fallback: "", icon: "users", tint: theme.cyan,
+            { page: "downloads", tab: "", target: "rail-room", fallback: "", icon: "users",
               title: words.t("tour-together-title"), body: words.t("tour-together-body") },
-            { page: "settings", tab: "appearance", target: "settings-tabs-appearance", fallback: "rail-settings", icon: "palette", tint: theme.cyan,
+            { page: "settings", tab: "appearance", target: "settings-tabs-appearance", fallback: "rail-settings", icon: "palette",
               title: words.t("tour-settings-appearance-title"), body: words.t("tour-settings-appearance-body") },
-            { page: "settings", tab: "library", target: "settings-tabs-library", fallback: "rail-settings", icon: "folder-open", tint: theme.green,
+            { page: "settings", tab: "library", target: "settings-tabs-library", fallback: "rail-settings", icon: "folder-open",
               title: words.t("tour-settings-library-title"), body: words.t("tour-settings-library-body") },
-            { page: "settings", tab: "tracking", target: "settings-tabs-tracking", fallback: "rail-settings", icon: "user-check", tint: theme.blue,
+            { page: "settings", tab: "tracking", target: "settings-tabs-tracking", fallback: "rail-settings", icon: "user-check",
               title: words.t("tour-settings-tracking-title"), body: words.t("tour-settings-tracking-body") },
-            { page: "settings", tab: "plugins", target: "settings-tabs-plugins", fallback: "rail-settings", icon: "sparkles", tint: theme.purple,
+            { page: "settings", tab: "plugins", target: "settings-tabs-plugins", fallback: "rail-settings", icon: "sparkles",
               title: words.t("tour-settings-plugins-title"), body: words.t("tour-settings-plugins-body") }
         )
         return list
@@ -72,13 +72,13 @@ Item {
 
     ParallelAnimation {
         id: glide
-        readonly property int dur: theme.reducedMotion ? 0 : 320
-        NumberAnimation { target: root; property: "spotX"; to: root.toSpotX; duration: glide.dur; easing.type: Easing.OutQuart }
-        NumberAnimation { target: root; property: "spotY"; to: root.toSpotY; duration: glide.dur; easing.type: Easing.OutQuart }
-        NumberAnimation { target: root; property: "spotW"; to: root.toSpotW; duration: glide.dur; easing.type: Easing.OutQuart }
-        NumberAnimation { target: root; property: "spotH"; to: root.toSpotH; duration: glide.dur; easing.type: Easing.OutQuart }
-        NumberAnimation { target: root; property: "cardX"; to: root.toCardX; duration: glide.dur; easing.type: Easing.OutQuart }
-        NumberAnimation { target: root; property: "cardY"; to: root.toCardY; duration: glide.dur; easing.type: Easing.OutQuart }
+        readonly property int dur: theme.reducedMotion ? 0 : theme.motionSlow
+        NumberAnimation { target: root; property: "spotX"; to: root.toSpotX; duration: glide.dur; easing.type: theme.easeOut }
+        NumberAnimation { target: root; property: "spotY"; to: root.toSpotY; duration: glide.dur; easing.type: theme.easeOut }
+        NumberAnimation { target: root; property: "spotW"; to: root.toSpotW; duration: glide.dur; easing.type: theme.easeOut }
+        NumberAnimation { target: root; property: "spotH"; to: root.toSpotH; duration: glide.dur; easing.type: theme.easeOut }
+        NumberAnimation { target: root; property: "cardX"; to: root.toCardX; duration: glide.dur; easing.type: theme.easeOut }
+        NumberAnimation { target: root; property: "cardY"; to: root.toCardY; duration: glide.dur; easing.type: theme.easeOut }
     }
 
     function findByObjectName(item, name) {
@@ -111,10 +111,12 @@ Item {
             return false
         }
         var pt = target.mapToItem(root, 0, 0)
-        var x0 = Math.max(0, pt.x - 6)
-        var y0 = Math.max(0, pt.y - 6)
-        var w0 = Math.min(root.width - x0, target.width + 12)
-        var h0 = Math.min(root.height - y0, target.height + 12)
+        // The spotlight stands a little clear of its target on every side
+        var pad = theme.space(1.5)
+        var x0 = Math.max(0, pt.x - pad)
+        var y0 = Math.max(0, pt.y - pad)
+        var w0 = Math.min(root.width - x0, target.width + pad * 2)
+        var h0 = Math.min(root.height - y0, target.height + pad * 2)
         if (w0 < 8 || h0 < 8 || y0 >= root.height - 8) {
             hasSpot = false
             toCardX = Math.round((root.width - cw) / 2)
@@ -202,8 +204,8 @@ Item {
     Keys.onRightPressed: next()
     Keys.onLeftPressed: prev()
 
-    // Four-rectangle spotlight scrim
-    readonly property color scrimColor: Qt.rgba(0, 0, 0, theme.dark ? 0.56 : 0.42)
+    // Four-rectangle spotlight scrim, at the strength a sheet's Blocker dims the page
+    readonly property color scrimColor: theme.alpha(theme.scrim, theme.scrim.a * 0.6)
     Rectangle { visible: root.hasSpot; x: 0; y: 0; width: root.width; height: Math.max(0, root.spotY); color: root.scrimColor }
     Rectangle { visible: root.hasSpot; x: 0; y: root.spotY + root.spotH; width: root.width; height: Math.max(0, root.height - (root.spotY + root.spotH)); color: root.scrimColor }
     Rectangle { visible: root.hasSpot; x: 0; y: root.spotY; width: Math.max(0, root.spotX); height: root.spotH; color: root.scrimColor }
@@ -220,8 +222,7 @@ Item {
         radius: theme.radiusTile
         color: "transparent"
         border.width: 2
-        border.color: root.currentStop ? Qt.rgba(root.currentStop.tint.r, root.currentStop.tint.g, root.currentStop.tint.b, 0.9) : theme.accent
-        Behavior on border.color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
+        border.color: theme.accent
     }
 
     // Floating callout card moving in exact lockstep with the spotlight
@@ -233,27 +234,14 @@ Item {
         width: Math.min(theme.space(96), Math.max(theme.space(68), root.width - theme.space(16)))
         padding: theme.space(5)
         height: cardCol.implicitHeight + padding * 2
-        raised: true
         clip: true
-        readonly property color tint: root.currentStop ? root.currentStop.tint : theme.accent
-        borderColor: Qt.rgba(tint.r, tint.g, tint.b, 0.58)
-        borderWidth: 1.5
-        Behavior on borderColor { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
+        // A floating layer over the scrim, drawn like a sheet or a menu: the opaque float
+        // glass and the strong edge
+        color: theme.glassFloat
+        borderColor: theme.lineStrong
+        borderWidth: 1
 
         MouseArea { anchors.fill: parent; anchors.margins: -card.padding }
-
-        Rectangle {
-            anchors.fill: parent; anchors.margins: -card.padding + 1
-            radius: Math.max(0, card.radius - 1)
-            gradient: Gradient {
-                GradientStop {
-                    position: 0.0
-                    color: Qt.rgba(card.tint.r, card.tint.g, card.tint.b, theme.dark ? 0.16 : 0.10)
-                    Behavior on color { ColorAnimation { duration: theme.motionNormal; easing.type: Easing.OutCubic } }
-                }
-                GradientStop { position: 0.75; color: "transparent" }
-            }
-        }
 
         Column {
             id: cardCol
@@ -266,15 +254,15 @@ Item {
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     width: theme.space(9); height: width; radius: width / 2
-                    color: Qt.rgba(card.tint.r, card.tint.g, card.tint.b, 0.18)
-                    border.width: 1; border.color: Qt.rgba(card.tint.r, card.tint.g, card.tint.b, 0.5)
-                    Icon { anchors.centerIn: parent; glyph: root.currentStop ? root.currentStop.icon : "sparkles"; size: theme.space(4.5); color: card.tint }
+                    color: theme.accentSoft
+                    border.width: 1; border.color: theme.accentEdge
+                    Icon { anchors.centerIn: parent; glyph: root.currentStop ? root.currentStop.icon : "sparkles"; size: theme.space(4.5); color: theme.accentInk }
                 }
                 Column {
                     width: Math.max(0, parent.width - theme.space(12))
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: theme.space(1)
-                    Label { width: parent.width; text: root.currentStop ? root.currentStop.title : ""; role: "title"; font.pointSize: theme.typeLarge * 1.05; elide: Text.ElideRight }
+                    Label { width: parent.width; text: root.currentStop ? root.currentStop.title : ""; role: "title"; font.pointSize: theme.typeLarge; elide: Text.ElideRight }
                     Row {
                         spacing: theme.space(1)
                         Repeater {
@@ -282,10 +270,10 @@ Item {
                             Rectangle {
                                 required property int index
                                 width: index === root.step ? theme.space(3.5) : theme.space(1.4)
-                                height: 3; radius: 1.5
-                                color: index <= root.step ? card.tint : theme.glassOf(0.16)
-                                Behavior on width { NumberAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
-                                Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
+                                height: theme.space(0.75); radius: height / 2
+                                color: index <= root.step ? theme.accent : theme.lineStrong
+                                Behavior on width { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
+                                Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
                             }
                         }
                     }
@@ -297,7 +285,7 @@ Item {
                 text: root.currentStop ? root.currentStop.body : ""
                 color: theme.textDim
                 wrapMode: Text.WordWrap
-                lineHeight: 1.25
+                lineHeight: theme.lineBody
             }
 
             Item {

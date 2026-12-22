@@ -40,8 +40,12 @@ pub enum SeriesAction {
     FindMatch,
 }
 
+// uniffi packs this enum into one 32 KB buffer, its `///` comments included, and stops the
+// build with "BUF_SIZE" when it is full. So the longest comments below are plain `//` ones.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Enum)]
 pub enum Call {
+    // The long comments below are `//` and not `///`: uniffi keeps every doc comment in one
+    // fixed buffer per enum, and this one is full.
     // Library
     ListSources,
     AddSource {
@@ -211,6 +215,19 @@ pub enum Call {
     },
     DisconnectTracker {
         tracker: Tracker,
+    },
+    /// A tracker sign-in a device made itself, handed to this computer for the
+    /// person the device belongs to (#632): the host's own sign-in listens on
+    /// its loopback, out of another device's reach. The token is checked with
+    /// the tracker before it is kept. `expires_at` is Unix seconds; `client_id`
+    /// is the app the token was issued to, this build's own when absent.
+    /// Replies `Trackers`, as that person sees them.
+    HandOverTracker {
+        tracker: Tracker,
+        access_token: String,
+        refresh_token: Option<String>,
+        expires_at: Option<i64>,
+        client_id: Option<String>,
     },
     SetMainTracker {
         tracker: Tracker,
@@ -392,6 +409,32 @@ pub enum Call {
     /// or serving and on which URLs. Never touches the network; changes
     /// arrive as `HostChanged`.
     GetHost,
+    /// A page that shows the library opened (#1778): the other Anibeams' libraries are
+    /// read again when the last read is a minute old. Answers at once; a read that
+    /// changes the cards says so with `SeriesChanged` and `SeriesRemoved`.
+    LookAtHosts,
+    // The hosts a download or an episode can go to (#1779), from the last read of the
+    // host libraries: replies `Targets`. Only the owner's own devices. Starts a read when
+    // the last is a minute old, as `LookAtHosts` does. Empty while no host is read.
+    ListTargets,
+    // What a host holds of a show, from the last read: replies `TargetShow`. One the last
+    // read did not find is looked for again, so a page that waits asks again. `series` is
+    // the show's id here, when this library has it.
+    TargetHas {
+        to: Target,
+        series: Option<u64>,
+        anilist: Option<u64>,
+        names: Vec<String>,
+    },
+    // Sends one episode of this device to a host (#1779): its history and resume point
+    // merge into the host's, and with `copy` the file goes too, straight from this
+    // device to the host over the tailnet, never through a relay. Nothing here is
+    // deleted, so no finish is taken back on either side. Ends in `SentToHost`.
+    SendToHost {
+        file: u64,
+        to: Target,
+        copy: bool,
+    },
     /// The devices on the tailnet as `tailscale status` last named them, each
     /// with whether the host answers it, and the people they belong to. Never waits on `tailscale`: it starts
     /// a fresh read, which arrives as `TailnetDevicesChanged`. Empty until the
@@ -403,6 +446,38 @@ pub enum Call {
     SetTailnetDeviceTrust {
         device: String,
         trusted: bool,
+    },
+    /// Every profile, the owner's first, for the Experimental section of Settings
+    /// (#1785), with whether this computer is tagged and so has its owner picked
+    /// (`SetTailnetOwner`). Never waits on `tailscale`: device counts are as last
+    /// read, and a fresh read arrives as `TailnetDevicesChanged`. Answers `Profiles`.
+    ListProfiles,
+    // On a computer tagged in the tailnet's ACLs, names the Tailscale user this
+    // computer belongs to (#663), by the user id the status gives: profile 1 takes
+    // them, and every other person's devices get their own profile. Empty forgets
+    // the pick, so every device is the owner's again. Ignored on an untagged
+    // computer, which reads its user from the status. The saved preferences arrive
+    // as `PreferencesChanged`.
+    SetTailnetOwner {
+        user: String,
+    },
+    /// The Anibeams this one is paired with (#557), newest first.
+    ListPairedDevices,
+    /// Forgets the pairing with the device whose public key is `key`: from now
+    /// on its proofs open nothing here. Answers `PairedDevices`.
+    UnpairDevice {
+        key: String,
+    },
+    /// The pairing a device is asking for right now, if any: whose it is and
+    /// the code to compare. Changes arrive as `PairRequested` and
+    /// `PairRequestEnded`.
+    GetPairRequest,
+    /// This side's answer to the pairing with this id: Trust once the code
+    /// matches what the device shows, or refuse. The device is kept once it
+    /// trusted this one too. Answers `PairRequest` with what is still asking.
+    AnswerPairRequest {
+        id: u64,
+        trust: bool,
     },
     /// Whether this build can show what plays on Discord, and whether it is
     /// talking to a Discord client right now. Never touches the socket.
@@ -439,6 +514,11 @@ pub enum Call {
         intro: bool,
         outro: bool,
     },
+    /// Reads which languages the library's files carry, one job over every
+    /// file that was not read before (#1857). Only a person's click starts it.
+    ScanLanguages,
+    /// What the last language scan found. Answers `Languages`.
+    GetLanguages,
     SetProviderOrder {
         order: Vec<Provider>,
     },
@@ -491,14 +571,14 @@ pub enum Call {
         endpoint: String,
         items: Vec<Release>,
     },
-    /// Registers an RSS feed and an auto-download rule in qBittorrent,
-    /// through its Web API. `name` defaults to the show name parsed off the first
-    /// item. `wire_query` is the query the endpoint itself was last asked,
-    /// when the page narrowed past it on the engine's side: the
-    /// subscription then reads that query's feed and keeps the narrowing
-    /// words in its rule. `series` is the library show it is for: the
-    /// rule then saves into that show's folder instead of a new one under
-    /// the save base. Ends in `Subscribed`.
+    // Registers an RSS feed and an auto-download rule in qBittorrent,
+    // through its Web API. `name` defaults to the show name parsed off the first
+    // item. `wire_query` is the query the endpoint itself was last asked,
+    // when the page narrowed past it on the engine's side: the
+    // subscription then reads that query's feed and keeps the narrowing
+    // words in its rule. `series` is the library show it is for: the
+    // rule then saves into that show's folder instead of a new one under
+    // the save base. Ends in `Subscribed`.
     Subscribe {
         query: String,
         endpoint: String,
@@ -508,6 +588,10 @@ pub enum Call {
         wire_query: Option<String>,
         #[serde(default)]
         series: Option<u64>,
+        // Where the subscription lives, as `DownloadOptions::to`: a host first
+        // subscribes there, and its own client follows the feed.
+        #[serde(default)]
+        to: Vec<Target>,
     },
     /// Hands these releases to qBittorrent now, under `<save_base>/<name>`,
     /// through its Web API. Ends in `TorrentsAdded`.
@@ -515,21 +599,24 @@ pub enum Call {
         items: Vec<Release>,
         name: Option<String>,
     },
-    /// `DownloadReleases` with options: download in order, and episodes the
-    /// new torrents replace (see `downloads::replace`). Ends in
-    /// `TorrentsAdded`.
+    // `DownloadReleases` with options: download in order, and episodes the
+    // new torrents replace (see `downloads::replace`). Ends in
+    // `TorrentsAdded`.
     DownloadReleasesWith {
         items: Vec<Release>,
         name: Option<String>,
         options: DownloadOptions,
     },
-    /// One link into the movie folder, no subdirectory. With `needs_video`
-    /// a torrent with no video in it moves to the Downloads folder instead,
-    /// as `DownloadOptions::needs_video` says. Ends in `TorrentsAdded`.
+    // One link into the movie folder, no subdirectory. With `needs_video`
+    // a torrent with no video in it moves to the Downloads folder instead,
+    // as `DownloadOptions::needs_video` says. Ends in `TorrentsAdded`.
     DownloadMovie {
         link: String,
         #[serde(default)]
         needs_video: bool,
+        // Where the film goes, as `DownloadOptions::to`.
+        #[serde(default)]
+        to: Vec<Target>,
     },
     /// What a magnet link names, read at once: replies `Magnet`.
     ReadMagnet {
@@ -571,14 +658,14 @@ pub enum Call {
     ReadRule {
         name: String,
     },
-    /// Deletes episodes' files, with their subtitle sidecars, from a library series: to
-    /// the trash on a desktop, outright on a phone. Each file must belong to `series`
-    /// and sit inside a library folder, or nothing is removed. Starts a scan of the
-    /// series and replies with its job. With `stop_following` (Delete all, #1483) every
-    /// subscription whose folder is the series goes too, so its next episode is not
-    /// downloaded again; each one removed ends in `SubscriptionRemoved`. Each episode in
-    /// `stop_downloading` (Delete all, #1495) that a torrent is still writing loses that
-    /// torrent, unfinished files and all, so it does not finish and bring the series back.
+    // Deletes episodes' files, with their subtitle sidecars, from a library series: to
+    // the trash on a desktop, outright on a phone. Each file must belong to `series`
+    // and sit inside a library folder, or nothing is removed. Starts a scan of the
+    // series and replies with its job. With `stop_following` (Delete all, #1483) every
+    // subscription whose folder is the series goes too, so its next episode is not
+    // downloaded again; each one removed ends in `SubscriptionRemoved`. Each episode in
+    // `stop_downloading` (Delete all, #1495) that a torrent is still writing loses that
+    // torrent, unfinished files and all, so it does not finish and bring the series back.
     DeleteEpisodes {
         series: u64,
         files: Vec<u64>,
@@ -617,14 +704,14 @@ pub enum Call {
     },
     /// Which coding agent `ReportFix` would ask for a triage, if any.
     TriageAgent,
-    /// Takes a show out of downloads in one go, as far as asked: the
-    /// subscription (`rule`: its feed and download rule), with `torrents`
-    /// the client's torrents for it (`hashes`), and with `files` what they
-    /// downloaded and the library series' folder (`series`), moved to the
-    /// trash rather than deleted. `files` implies `torrents`. Every file
-    /// target is checked before anything is removed: a library root, the
-    /// home folder or anything holding one is refused and nothing changes.
-    /// `title` names the show in the log. Ends in `ShowRemoved`.
+    // Takes a show out of downloads in one go, as far as asked: the
+    // subscription (`rule`: its feed and download rule), with `torrents`
+    // the client's torrents for it (`hashes`), and with `files` what they
+    // downloaded and the library series' folder (`series`), moved to the
+    // trash rather than deleted. `files` implies `torrents`. Every file
+    // target is checked before anything is removed: a library root, the
+    // home folder or anything holding one is refused and nothing changes.
+    // `title` names the show in the log. Ends in `ShowRemoved`.
     RemoveShow {
         title: String,
         rule: Option<String>,
@@ -784,12 +871,12 @@ pub enum Call {
     /// The phone's sources and the endpoints installed from repos, in the order a search
     /// tries them, with secrets left out of each address.
     PhoneSearchSources,
-    /// Whether GitHub has a phone release newer than `current`, the version the phone runs,
-    /// on its track: nightly hears of nightlies and the stable release they lead up to,
-    /// stable of stable releases only. `nightly` is the track the phone keeps, so a nightly
-    /// user who took a stable release stays on nightlies; without it the track is the
-    /// running build's. Blocks the calling thread on one request; answers `PhoneUpdate`
-    /// (#809).
+    // Whether GitHub has a phone release newer than `current`, the version the phone runs,
+    // on its track: nightly hears of nightlies and the stable release they lead up to,
+    // stable of stable releases only. `nightly` is the track the phone keeps, so a nightly
+    // user who took a stable release stays on nightlies; without it the track is the
+    // running build's. Blocks the calling thread on one request; answers `PhoneUpdate`
+    // (#809).
     CheckPhoneUpdate {
         current: String,
         #[serde(default)]
@@ -935,13 +1022,13 @@ pub enum Call {
     },
     RoomLeave,
     RoomStatus,
-    /// Get media (#889): asks the host for the room's episode this library lacks. The
-    /// host's app answers, sealed so a relay that only passes it on cannot read it, with
-    /// the torrent it came from or the release's name, and this core downloads it through
-    /// the downloads engine. `RoomChanged` follows it: `fetch`, then everyone's view of
-    /// the progress. With `more`, other episodes of the show follow it (#922, #1619):
-    /// the host's release group and resolution where the sources have them, else the
-    /// best release of the same show, through the downloads engine.
+    // Get media (#889): asks the host for the room's episode this library lacks. The
+    // host's app answers, sealed so a relay that only passes it on cannot read it, with
+    // the torrent it came from or the release's name, and this core downloads it through
+    // the downloads engine. `RoomChanged` follows it: `fetch`, then everyone's view of
+    // the progress. With `more`, other episodes of the show follow it (#922, #1619):
+    // the host's release group and resolution where the sources have them, else the
+    // best release of the same show, through the downloads engine.
     RoomGetMedia {
         #[serde(default)]
         more: RoomMore,
@@ -1035,6 +1122,7 @@ impl Call {
             Call::SetTrackerCredentials { .. } => "SetTrackerCredentials",
             Call::ConnectTracker { .. } => "ConnectTracker",
             Call::DisconnectTracker { .. } => "DisconnectTracker",
+            Call::HandOverTracker { .. } => "HandOverTracker",
             Call::SetMainTracker { .. } => "SetMainTracker",
             Call::MarkEpisode { .. } => "MarkEpisode",
             Call::SetProgress { .. } => "SetProgress",
@@ -1069,8 +1157,18 @@ impl Call {
             Call::GetPreferences => "GetPreferences",
             Call::SetPreferences { .. } => "SetPreferences",
             Call::GetHost => "GetHost",
+            Call::LookAtHosts => "LookAtHosts",
+            Call::ListTargets => "ListTargets",
+            Call::TargetHas { .. } => "TargetHas",
+            Call::SendToHost { .. } => "SendToHost",
             Call::ListTailnetDevices => "ListTailnetDevices",
             Call::SetTailnetDeviceTrust { .. } => "SetTailnetDeviceTrust",
+            Call::SetTailnetOwner { .. } => "SetTailnetOwner",
+            Call::ListPairedDevices => "ListPairedDevices",
+            Call::UnpairDevice { .. } => "UnpairDevice",
+            Call::GetPairRequest => "GetPairRequest",
+            Call::AnswerPairRequest { .. } => "AnswerPairRequest",
+            Call::ListProfiles => "ListProfiles",
             Call::GetPresence => "GetPresence",
             Call::DiscordAnswer { .. } => "DiscordAnswer",
             Call::DiscordBlocked => "DiscordBlocked",
@@ -1081,6 +1179,8 @@ impl Call {
             Call::GetSettings => "GetSettings",
             Call::SetSubtitleDefaults { .. } => "SetSubtitleDefaults",
             Call::SetAutoSkip { .. } => "SetAutoSkip",
+            Call::ScanLanguages => "ScanLanguages",
+            Call::GetLanguages => "GetLanguages",
             Call::SetProviderOrder { .. } => "SetProviderOrder",
             Call::Export { .. } => "Export",
             Call::Import { .. } => "Import",
@@ -1228,6 +1328,19 @@ pub enum Reply {
     SeriesDetail {
         detail: Box<SeriesDetail>,
     },
+    /// What `ListTargets` found: the hosts, in the order they were read.
+    Targets {
+        hosts: Vec<HostTarget>,
+    },
+    /// What `TargetHas` found: the host's series for the show, as an id a download names
+    /// it by, and the episodes it has. None and empty when the host does not hold it, and
+    /// when `read` is false: the last read did not find the host, so what it has is not
+    /// known.
+    TargetShow {
+        read: bool,
+        series: Option<u64>,
+        episodes: Vec<u32>,
+    },
     /// What `ReadMagnet` read.
     Magnet {
         magnet: MagnetLink,
@@ -1301,12 +1414,29 @@ pub enum Reply {
     Host {
         status: HostStatus,
     },
+    Profiles {
+        profiles: Vec<ProfileEntry>,
+        /// This computer is tagged in the tailnet's ACLs, so whose it is comes from
+        /// a pick (`SetTailnetOwner`, #663) rather than from the status.
+        tagged: bool,
+        /// The people the tailnet names who could own it, for the pick: every
+        /// Tailscale user with a device that is not tagged.
+        users: Vec<TailnetPerson>,
+        /// The Tailscale user id picked, or empty.
+        owner_user: String,
+    },
     TailnetDevices {
         devices: Vec<TailnetDevice>,
         /// Whose devices they are, the owner first (#633). Empty while the tailnet
         /// names no person.
         #[serde(default)]
         people: Vec<TailnetPerson>,
+    },
+    PairedDevices {
+        devices: Vec<PairedDevice>,
+    },
+    PairRequest {
+        request: Option<PairRequest>,
     },
     /// `available` is false for a build with no Discord application id,
     /// where the switch can do nothing.
@@ -1338,6 +1468,9 @@ pub enum Reply {
     },
     Settings {
         settings: Settings,
+    },
+    Languages {
+        languages: LibraryLanguages,
     },
     Events {
         events: Vec<Event>,

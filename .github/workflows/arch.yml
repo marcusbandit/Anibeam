@@ -5,8 +5,8 @@ name: Arch
 # libmpv, and anibeam-bin depends on Arch's. release.yml calls it so every stable release
 # carries Anibeam-<version>-linux-x86_64.tar.zst and its .sha256, and nightly.yml calls it so
 # a rolling Arch update that breaks the container build shows up on the next nightly rather
-# than on a release. A pull request does not run it on a push (#993); the `full ci` label builds
-# it through full-ci.yml (#986), and the Actions tab (Run workflow) runs it by hand.
+# than on a release. A pull request does not run it; run it by hand from the Actions tab (Run
+# workflow) on a branch that changes the packaging.
 on:
   workflow_dispatch:
   workflow_call:
@@ -92,5 +92,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: anibeam-arch-x86_64
+          overwrite: true # the failed jobs run again upload it again
           path: dist/Anibeam-*-linux-x86_64.tar.zst*
           if-no-files-found: error

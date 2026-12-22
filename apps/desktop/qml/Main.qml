@@ -63,11 +63,11 @@ Window {
     QtObject {
         id: cardTokens
         readonly property var tokens: ({
-            fontFamily: theme.fontFamily, typeSmall: theme.typeSmall, typeNormal: theme.typeNormal, typeLarge: theme.typeLarge,
+            fontFamily: theme.fontFamily, typeSmall: theme.typeSmall, typeNormal: theme.typeNormal, typeLarge: theme.typeLarge, typeHero: theme.typeHero,
             space: 4 * theme.densityFactor, radiusTile: theme.radiusTile, radiusSm: theme.radiusSm, scrimReach: theme.scrimReach,
             text: theme.text, textDim: theme.textDim, textFaint: theme.textFaint, accent: theme.accent, focusRing: theme.focusRing,
             onPoster: theme.onPoster, onPosterDim: theme.onPosterDim, accentOnPoster: theme.accentOnPoster, posterScrim: theme.posterScrim,
-            downloadInk: theme.tone(theme.cubeState("t").fill, Qt.rgba(1, 1, 1, 1), 0.3),
+            downloadInk: theme.tone(theme.cubeState("t").fill, theme.inkLight, 0.3),
             cubes: theme.cubeStates, star: theme.yellow,
             noPoster: words.t("card-no-poster"),
             tagFilm: words.t("series-film"),
@@ -84,8 +84,8 @@ Window {
 
     // The poster pool: every poster decoded once and held, so a page's first
     // paint finds its pictures in the engine's cache instead of on the disk.
-    // Filled the way the pages show them — airing soonest, then recently
-    // viewed, then the shelf — and refilled (debounced) when the library says
+    // Filled the way the pages show them: airing soonest, then recently
+    // viewed, then the shelf. Refilled (debounced) when the library says
     // a series changed, only ever replacing the pool when the path set moved.
     // Developer options can switch the pool off, and switching images off empties it too.
     PosterPool {
@@ -151,7 +151,7 @@ Window {
         // Fades out with the frame's fade in; never in, so it is whole on the first frame
         // An animator runs on the render thread, so the fade stays smooth while the Qt
         // thread is still busy with the rest of the launch
-        Behavior on opacity { enabled: window.logoShown; OpacityAnimator { duration: window.revealMs; easing.type: Easing.OutCubic } }
+        Behavior on opacity { enabled: window.logoShown; OpacityAnimator { duration: window.revealMs; easing.type: theme.easeOut } }
         source: Theme.ready ? Qt.resolvedUrl("../assets/" + (Theme.appIcon === "dark" ? "icon-dark.png" : Shell.defaultIcon)) : ""
         sourceSize: Qt.size(192, 192)
         smooth: true
@@ -272,7 +272,7 @@ Window {
     property bool logoShown: false
     // The frame stays hidden until its first page is built, then fades in over the logo
     property bool revealed: false
-    readonly property int revealMs: theme.reducedMotion ? 0 : 140
+    readonly property int revealMs: theme.motionFast
     Connections {
         target: frame.item
         enabled: !window.revealed
@@ -336,7 +336,7 @@ Window {
         Shell.clearQmlCache()
         window.loadFrame()
         if (frame.status === Loader.Error) {
-            window.recordReloadError("QML reload failed — check the terminal log, fix the syntax error, and save again.") // i18n: none
+            window.recordReloadError("QML reload failed. Check the terminal log, fix the syntax error, and save again.") // i18n: none
             window.reloadingQml = false
             if (window.pendingReload) { window.pendingReload = false; Qt.callLater(window.reloadQml) }
         }
@@ -346,13 +346,13 @@ Window {
         id: frame
         anchors.fill: parent
         opacity: window.revealed || window.capturing ? 1 : 0
-        Behavior on opacity { enabled: !window.capturing; OpacityAnimator { duration: window.revealMs; easing.type: Easing.OutCubic } }
+        Behavior on opacity { enabled: !window.capturing; OpacityAnimator { duration: window.revealMs; easing.type: theme.easeOut } }
         // Built once the logo's frame is synced (maybeLoadFrame), not after the window
         // settles: a compositor's late size is one relayout, where waiting for it was most
         // of a launch (#289)
         onStatusChanged: {
             if (status === Loader.Error) {
-                window.recordReloadError("QML load failed — check the terminal log, fix the syntax error, and save again.") // i18n: none
+                window.recordReloadError("QML load failed. Check the terminal log, fix the syntax error, and save again.") // i18n: none
                 window.reloadingQml = false
                 if (window.pendingReload) { window.pendingReload = false; Qt.callLater(window.reloadQml) }
             }
@@ -403,7 +403,7 @@ Window {
         readonly property bool shown: window.reloadError !== ""
         visible: opacity > 0.01
         opacity: shown ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: theme.reducedMotion ? 0 : 180; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
         anchors.fill: parent
         color: window.color
         z: 100
@@ -416,28 +416,29 @@ Window {
             transform: Translate { x: errorColumn.shakeX }
             SequentialAnimation {
                 id: errorShake
-                NumberAnimation { target: errorColumn; property: "shakeX"; to: -8; duration: 55; easing.type: Easing.OutCubic }
-                NumberAnimation { target: errorColumn; property: "shakeX"; to: 7; duration: 70; easing.type: Easing.InOutCubic }
-                NumberAnimation { target: errorColumn; property: "shakeX"; to: -4; duration: 65; easing.type: Easing.InOutCubic }
-                NumberAnimation { target: errorColumn; property: "shakeX"; to: 0; duration: 90; easing.type: Easing.OutCubic }
+                NumberAnimation { target: errorColumn; property: "shakeX"; to: -8; duration: theme.motionFast / 2; easing.type: theme.easeOut }
+                NumberAnimation { target: errorColumn; property: "shakeX"; to: 7; duration: theme.motionFast / 2; easing.type: theme.easeInOut }
+                NumberAnimation { target: errorColumn; property: "shakeX"; to: -4; duration: theme.motionFast / 2; easing.type: theme.easeInOut }
+                NumberAnimation { target: errorColumn; property: "shakeX"; to: 0; duration: theme.motionFast; easing.type: theme.easeOut }
             }
             Text {
                 id: faceText
                 width: parent.width
                 text: window.sadFace
                 color: faceMouse.containsMouse ? theme.text : theme.textDim
-                Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
                 font.family: theme.fontFamily
-                font.pixelSize: 42
+                font.pointSize: theme.typeDisplay
                 horizontalAlignment: Text.AlignHCenter
-                scale: faceMouse.pressed ? 0.94 : 1.0
-                Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                MouseArea {
+                scale: faceMouse.pressed ? 0.98 : 1.0
+                Behavior on scale { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
+                // A toy: another face on a click, not a stop for Tab or a screen reader
+                PressArea {
                     id: faceMouse
                     anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: window.pickSadFace()
+                    takesFocus: false
+                    Accessible.ignored: true
+                    onActivated: window.pickSadFace()
                 }
             }
             Text {
@@ -445,8 +446,8 @@ Window {
                 text: "QML reload error" // i18n: none
                 color: theme.text
                 font.family: theme.fontFamily
-                font.pixelSize: theme.typeLarge
-                font.weight: Font.DemiBold
+                font.pointSize: theme.typeLarge
+                font.weight: theme.roleWeight("title")
                 horizontalAlignment: Text.AlignHCenter
             }
             Text {
@@ -454,41 +455,18 @@ Window {
                 text: window.reloadError
                 color: theme.textDim
                 font.family: theme.fontFamily
-                font.pixelSize: theme.typeNormal
+                font.pointSize: theme.typeNormal
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignHCenter
             }
-            Rectangle {
+            // The one button: primary, a spinner while the reload runs
+            Button {
                 id: retryBtn
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: retryLabel.implicitWidth + 44
-                height: 40
-                radius: height / 2
-                readonly property color restColor: theme.tone(theme.accent, theme.bg, 0.13)
-                readonly property color pressColor: theme.tone(theme.accent, theme.bg, 0.24)
-                color: retryMouse.pressed ? pressColor : retryMouse.containsMouse ? theme.accent : restColor
-                Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                border.width: 1
-                border.color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, retryMouse.containsMouse && !retryMouse.pressed ? 0.55 : 0)
-                Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                scale: retryMouse.pressed ? 0.96 : 1.0
-                Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
-                Text {
-                    id: retryLabel
-                    anchors.centerIn: parent
-                    text: window.reloadingQml ? "Retrying..." : "Retry" // i18n: none
-                    color: theme.accentText
-                    font.family: theme.fontFamily
-                    font.pixelSize: theme.typeNormal
-                    font.weight: Font.DemiBold
-                }
-                MouseArea {
-                    id: retryMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: window.reloadQml()
-                }
+                primary: true
+                busy: window.reloadingQml
+                text: window.reloadingQml ? "Retrying..." : "Retry" // i18n: none
+                onClicked: window.reloadQml()
             }
         }
     }

@@ -22,8 +22,8 @@ Item {
 
     readonly property string name: frame.trackerName(tracker)
     readonly property string brandIcon: tracker === "Anilist" ? "anilist" : "myanimelist" // i18n: none
-    readonly property color brandBg: tracker === "Anilist" ? "#0B1622" : "#2E51A2"
-    readonly property color brandFg: tracker === "Anilist" ? "#02A9FF" : "#FFFFFF"
+    readonly property color brandBg: tracker === "Anilist" ? theme.brand.anilistGround : theme.brand.mal
+    readonly property color brandFg: tracker === "Anilist" ? theme.brand.anilist : theme.brand.malInk
     readonly property bool connected: account.connected === true
     // A confirm left up must not greet the next connection: any way the row stops being
     // connected (the confirm's own Disconnect, a revoked token) puts the question away
@@ -64,8 +64,8 @@ Item {
             radius: theme.radiusTile
             smoothing: theme.cornerSmoothing
             color: root.brandBg
-            borderColor: root.connected ? theme.accent : Qt.rgba(1, 1, 1, 0.1)
-            borderWidth: root.connected ? 1.5 : 1
+            borderColor: root.connected ? theme.accent : theme.line
+            borderWidth: 1
             Image {
                 visible: root.tracker === "Anilist"
                 anchors.centerIn: parent
@@ -155,6 +155,8 @@ Item {
             question: words.t("tracker-row-disconnect-question", { name: root.name })
             confirmText: words.t("tracker-row-disconnect")
             confirmIcon: "log-out"
+            // In half a row the question wraps above its buttons, clear of the logo
+            maxWidth: root.width - avatar.width - theme.space(3.5)
             onAccepted: { root.confirming = false; root.disconnect() }
             onKept: root.confirming = false
         }
@@ -207,7 +209,9 @@ Item {
             msg: "tracker-row-add-secret"; icon: "plus"; primary: true
             onClicked: { root.addingSecret = true; Qt.callLater(secret.focusInput) }
         }
-        Note { visible: root.addingSecret; text: words.t("tracker-row-secret-where") }
+        // The secret sits on the app's page, so the way there is one click
+        Button { visible: root.addingSecret; msg: "connect-open-developer-page"; icon: "external-link"; small: true; flat: true
+                 onClicked: frame.openLink(root.tracker === "Anilist" ? "https://anilist.co/settings/developer" : "https://myanimelist.net/apiconfig") } // i18n: none
         Field { id: secret; visible: root.addingSecret; width: parent.width; placeholder: words.t("tracker-row-secret-placeholder"); mono: true }
         Row {
             visible: root.addingSecret

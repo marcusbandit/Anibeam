@@ -1,0 +1,1064 @@
+//! Other Anibeams' libraries, read beside this device's own (#1778). Each trusted Anibeam
+//! on the tailnet that serves its library is asked for its snapshot, and the library team
+//! lays what it holds over the local cards (`library::overlay`), each card and episode
+//! saying where it lives. Posters come over once per tag and stay in the cache.
+//!
+//! Nothing polls. The hosts are read when the core starts, and again when a library page
+//! opens and the last read is a minute old. Nothing goes into the local tables, so the
+//! scanner, the watcher and the `files` table stay this device's own.
+//!
+//! An episode only a host holds plays from there, directly: its playback calls go to the
+//! host's call route ([`route`]), and the player opens the host's file route. Its history
+//! and resume point are kept on the host, as for the phone.
+//!
+//! A shell turns the reading on ([`Libraries::set_on`]), so a core in a test never asks
+//! the tailnet. `ANIBEAM_HOST_LIBRARIES`, a comma list of base URLs, reads those instead of
+//! the tailnet, for development and captures against a sandbox.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use anibeam_contract::*;
+use anibeam_foundation::blocking::blocking;
+use anibeam_foundation::sync::recover;
+use anibeam_foundation::trust::Asker;
+use anibeam_host_api as wire;
+use anibeam_library::overlay::{self, HostLibrary};
+
+use crate::Host;
+use crate::trust;
+
+/// The env var that names the hosts to read in place of the tailnet.
+pub const LIBRARIES_ENV: &str = "ANIBEAM_HOST_LIBRARIES";
+/// A library page opening reads the hosts again once the last read is this old.
+const AGAIN_AFTER: Duration = Duration::from_secs(60);
+/// A page waiting for a host that did not answer has them read again this long after the
+/// last read began.
+const LOOK_AGAIN_AFTER: Duration = Duration::from_secs(5);
+/// How long one host's hello, snapshot and posters may take.
+const READ_FOR: Duration = Duration::from_secs(30);
+/// How long a forwarded call the player waits on may take: opening an episode, closing it.
+const CALL_FOR: Duration = Duration::from_secs(8);
+/// How long a call sent on without waiting may take: a tick, chapters, a track choice.
+const SEND_FOR: Duration = Duration::from_secs(20);
+/// A snapshot bigger than this is not one.
+const SNAPSHOT_MAX: usize = 64 * 1024 * 1024;
+/// A poster bigger than this is not a poster.
+const POSTER_MAX: usize = 8 * 1024 * 1024;
+/// Posters fetched from one host at a time.
+const POSTERS_AT_ONCE: usize = 4;
+/// One host's poster folder grows no bigger than this: past it, the rest show without.
+const POSTERS_MAX_BYTES: u64 = 256 * 1024 * 1024;
+/// The poster folder of an address that has not answered for this long goes.
+const POSTERS_UNUSED_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// When a forwarded session asks the host for the skip windows it found: a few seconds
+/// after the chapters went over, then further apart while the host has none yet.
+const SKIP_AFTER: [Duration; 5] = [
+    Duration::from_secs(8),
+    Duration::from_secs(15),
+    Duration::from_secs(30),
+    Duration::from_secs(60),
+    Duration::from_secs(120),
+];
+
+/// What this core has read of the other Anibeams.
+#[derive(Default)]
+pub struct Libraries {
+    /// Set by a shell that shows the library.
+    on: AtomicBool,
+    /// Base URLs a test reads in place of the tailnet.
+    fixed: Mutex<Option<Vec<String>>>,
+    read: Mutex<Arc<Vec<HostLibrary>>>,
+    /// Each host's base URL, at its number for `overlay::remote` ids. Only grows, so an
+    /// id a shell holds names the same host for the life of the core.
+    numbers: Mutex<Vec<String>>,
+    /// The ids of the cards the last read put a host's place on.
+    shown: Mutex<HashSet<u64>>,
+    last: Mutex<Option<Instant>>,
+    reading: AtomicBool,
+    /// One client for every forwarded call, so a tick does not build one each second.
+    http: OnceLock<reqwest::Client>,
+    /// The hosts a tick is on its way to: the next tick waits for none, it is dropped.
+    ticking: Mutex<HashSet<u16>>,
+    /// The hosts whose posters are on their way.
+    fetching: Mutex<HashSet<u16>>,
+}
+
+impl Libraries {
+    /// Turns reading the hosts on or off. Off forgets what was read.
+    pub fn set_on(&self, on: bool) {
+        self.on.store(on, Ordering::SeqCst);
+        if !on {
+            *recover(&self.read) = Arc::default();
+            *recover(&self.last) = None;
+        }
+    }
+
+    /// For a test: read these base URLs in place of the tailnet; None goes back to it.
+    pub fn set_bases(&self, bases: Option<Vec<String>>) {
+        *recover(&self.fixed) = bases;
+        *recover(&self.last) = None;
+    }
+
+    pub fn libraries(&self) -> Arc<Vec<HostLibrary>> {
+        recover(&self.read).clone()
+    }
+
+    fn number(&self, base: &str) -> Option<u16> {
+        let mut numbers = recover(&self.numbers);
+        if let Some(i) = numbers.iter().position(|b| b == base) {
+            return u16::try_from(i).ok();
+        }
+        let i = u16::try_from(numbers.len()).ok()?;
+        if i >= overlay::HOSTS_MAX {
+            return None;
+        }
+        numbers.push(base.to_string());
+        Some(i)
+    }
+
+    pub(crate) fn http(&self) -> Result<reqwest::Client, CoreError> {
+        if let Some(http) = self.http.get() {
+            return Ok(http.clone());
+        }
+        let http = anibeam_net::lan_client(SEND_FOR)?;
+        Ok(self.http.get_or_init(|| http).clone())
+    }
+
+    /// One of the owner's own hosts by its stable id, with its base URL.
+    pub(crate) fn own(&self, id: &str) -> Option<(HostLibrary, String)> {
+        let library = self
+            .libraries()
+            .iter()
+            .find(|l| l.own && l.id == id)
+            .cloned()?;
+        let base = self.base(library.index)?;
+        Some((library, base))
+    }
+
+    pub(crate) fn base(&self, index: u16) -> Option<String> {
+        recover(&self.numbers).get(usize::from(index)).cloned()
+    }
+
+    fn bases(&self) -> Option<Vec<String>> {
+        recover(&self.fixed).clone().or_else(|| {
+            let list = std::env::var(LIBRARIES_ENV).ok()?;
+            Some(
+                list.split(',')
+                    .map(|b| b.trim().trim_end_matches('/').to_string())
+                    .filter(|b| !b.is_empty())
+                    .collect(),
+            )
+        })
+    }
+}
+
+impl anibeam_library::Hosts for Host {
+    fn libraries(&self) -> Arc<Vec<HostLibrary>> {
+        self.libraries.libraries()
+    }
+}
+
+/// Reads every host again, on a worker, unless reading is off, a read is running, or
+/// (without `force`) the last one is recent. A read that changes what the cards show
+/// says so with `SeriesChanged` and `SeriesRemoved`.
+pub fn read(host: &Arc<Host>, force: bool) {
+    read_after(host, if force { Duration::ZERO } else { AGAIN_AFTER });
+}
+
+/// Reads every host again for a page that waits for one of them, as [`read`] does, once
+/// the last read is a few seconds old.
+pub(crate) fn look_again(host: &Arc<Host>) {
+    read_after(host, LOOK_AGAIN_AFTER);
+}
+
+fn read_after(host: &Arc<Host>, age: Duration) {
+    let libs = &host.libraries;
+    let fixed = libs.bases();
+    if !libs.on.load(Ordering::SeqCst) && fixed.is_none() {
+        return;
+    }
+    {
+        let mut last = recover(&libs.last);
+        if last.is_some_and(|at| at.elapsed() < age) {
+            return;
+        }
+        if libs.reading.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        *last = Some(Instant::now());
+    }
+    let host = host.clone();
+    let handle = host.services.handle.clone();
+    handle.spawn(async move { refresh(&host, fixed).await });
+}
+
+/// Reads every host again and waits for it, for a call that names one the last read did not
+/// find: it may have come up since. Nothing while reading is off.
+pub(crate) async fn read_again(host: &Arc<Host>) {
+    let libs = &host.libraries;
+    let fixed = libs.bases();
+    if !libs.on.load(Ordering::SeqCst) && fixed.is_none() {
+        return;
+    }
+    // One already running began before the call did, so it may have asked too early.
+    let give_up = Instant::now() + READ_FOR;
+    while libs.reading.swap(true, Ordering::SeqCst) {
+        if Instant::now() > give_up {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    *recover(&libs.last) = Some(Instant::now());
+    refresh(host, fixed).await;
+}
+
+/// Whether the tailnet still says the owner's device with this id is at `base`: an address
+/// can pass to another device after the last read. True for a host read by its address.
+pub(crate) async fn still_own(host: &Arc<Host>, id: &str, base: &str) -> bool {
+    if host.libraries.bases().is_some() {
+        return true;
+    }
+    let host = host.clone();
+    let (id, base) = (id.to_string(), base.to_string());
+    tokio::task::spawn_blocking(move || {
+        host.tailnet(true)
+            .and_then(|t| at(&t, base))
+            .is_some_and(|found| found.own && found.id == id)
+    })
+    .await
+    .unwrap_or(false)
+}
+
+/// Reads every host now and waits for it, for a test: the fixed bases, or the tailnet.
+pub fn read_now(host: &Arc<Host>) {
+    let fixed = host.libraries.bases();
+    host.libraries.reading.store(true, Ordering::SeqCst);
+    *recover(&host.libraries.last) = Some(Instant::now());
+    let services = host.services.clone();
+    blocking(|| services.handle.block_on(refresh(host, fixed)));
+}
+
+/// One read of every host, with `reading` already taken. The hosts are read at once, so
+/// a slow one holds back none of the others, and what they hold shows before their
+/// posters: those come after, and the cards are told again when they land.
+async fn refresh(host: &Arc<Host>, fixed: Option<Vec<String>>) {
+    let found = match fixed {
+        Some(bases) => bases
+            .into_iter()
+            .map(|base| Found {
+                id: base.clone(),
+                own: true,
+                base,
+            })
+            .collect(),
+        None => discover(host).await,
+    };
+    let mut reads = tokio::task::JoinSet::new();
+    for (order, one) in found.into_iter().enumerate() {
+        let host = host.clone();
+        reads.spawn(async move {
+            let read = read_one(&host, &one).await;
+            (order, one.base, read)
+        });
+    }
+    let mut found = Vec::new();
+    while let Some(done) = reads.join_next().await {
+        let Ok((order, base, read)) = done else {
+            continue;
+        };
+        match read {
+            Ok(Some(one)) => found.push((order, one)),
+            Ok(None) => {}
+            Err(e) => tracing::debug!("host libraries: {base}: {e}"),
+        }
+    }
+    found.sort_by_key(|(order, _)| *order);
+    let mut read = Vec::new();
+    let mut wanted = Vec::new();
+    for (_, (library, want)) in found {
+        if !want.posters.is_empty() {
+            wanted.push((library.index, want));
+        }
+        read.push(library);
+    }
+    let dirs: Vec<PathBuf> = read
+        .iter()
+        .filter_map(|l| host.libraries.base(l.index))
+        .map(|b| poster_dir(&host.services.paths.cache_dir, &b))
+        .collect();
+    let before = std::mem::replace(&mut *recover(&host.libraries.read), Arc::new(read));
+    host.libraries.reading.store(false, Ordering::SeqCst);
+    if !same(&before, &host.libraries.libraries()) {
+        let host = host.clone();
+        // The cards are a store read: off the runtime's own threads
+        let _ = tokio::task::spawn_blocking(move || announce(&host)).await;
+    }
+    for (index, want) in wanted {
+        fetch_posters(host, index, want);
+    }
+    forget_old_posters(&host.services.paths.cache_dir, &dirs).await;
+}
+
+/// Whether two reads show the same: the same hosts holding the same series.
+fn same(a: &[HostLibrary], b: &[HostLibrary]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(a, b)| {
+            a.index == b.index
+                && a.id == b.id
+                && a.own == b.own
+                && a.name == b.name
+                && a.features == b.features
+                && a.snapshot.series == b.snapshot.series
+                && a.posters == b.posters
+        })
+}
+
+/// Tells the shells which cards changed: every card a host's place is on now or was on
+/// before, and the host's own cards that are gone.
+fn announce(host: &Arc<Host>) {
+    let cards = match anibeam_library::reads::all_cards(&host.library) {
+        Ok(cards) => cards,
+        Err(e) => {
+            tracing::debug!("host libraries: the cards could not be read: {e}");
+            return;
+        }
+    };
+    let now: HashSet<u64> = cards
+        .iter()
+        .filter(|c| c.places.iter().any(|p| p.holder == Holder::Host))
+        .map(|c| c.id)
+        .collect();
+    let before = std::mem::replace(&mut *recover(&host.libraries.shown), now.clone());
+    let all: HashSet<u64> = cards.iter().map(|c| c.id).collect();
+    let changed: Vec<SeriesCard> = cards
+        .into_iter()
+        .filter(|c| now.contains(&c.id) || before.contains(&c.id))
+        .collect();
+    let gone: Vec<u64> = before
+        .iter()
+        .copied()
+        .filter(|id| !all.contains(id))
+        .collect();
+    let bus = &host.services.bus;
+    if !changed.is_empty() {
+        bus.debug(
+            Stage::Library,
+            "series changed by a host's library",
+            EventBody::SeriesChanged { series: changed },
+        );
+    }
+    if !gone.is_empty() {
+        bus.debug(
+            Stage::Library,
+            "series gone with a host's library",
+            EventBody::SeriesRemoved { ids: gone },
+        );
+    }
+}
+
+/// A host to read: its base URL, its stable id, and whether it is the owner's own.
+#[derive(Clone, Debug, PartialEq)]
+struct Found {
+    base: String,
+    id: String,
+    own: bool,
+}
+
+/// The device the tailnet has at a base URL. Who it is and whose is what Tailscale says of
+/// the address, never what the device says of itself. None for an address of no peer.
+fn at(tailnet: &trust::Tailnet, base: String) -> Option<Found> {
+    let ip = base
+        .strip_prefix("http://")?
+        .parse::<std::net::SocketAddr>()
+        .ok()?
+        .ip();
+    let peer = tailnet.peer(trust::canonical(ip))?;
+    Some(Found {
+        id: peer.id.clone(),
+        // A machine that cannot say whose it is has no devices of the same person.
+        own: tailnet.me_user.is_some() && trust::whose(tailnet, Some(peer)) == Asker::Owner,
+        base,
+    })
+}
+
+/// Every trusted Anibeam on the tailnet that answers its hello.
+async fn discover(host: &Arc<Host>) -> Vec<Found> {
+    let reader = host.clone();
+    let asked = tokio::task::spawn_blocking(move || {
+        let tailnet = reader.tailnet(false)?;
+        let asked = crate::peers::candidates(&tailnet, &reader.switched_off(), wire::DEFAULT_PORT);
+        Some((tailnet, asked))
+    })
+    .await
+    .ok()
+    .flatten();
+    let Some((tailnet, asked)) = asked else {
+        return Vec::new();
+    };
+    crate::peers::find(asked)
+        .await
+        .into_iter()
+        .filter_map(|h| at(&tailnet, h.url))
+        .collect()
+}
+
+/// Reads one GET's body, up to `max` bytes. Not a 200 is an error.
+async fn fetch(
+    http: &reqwest::Client,
+    url: &str,
+    max: usize,
+) -> Result<(Vec<u8>, Option<String>), CoreError> {
+    let unreachable = |e: reqwest::Error| CoreError::internal(anibeam_net::error_shown(e));
+    let mut answer = http.get(url).send().await.map_err(unreachable)?;
+    if !answer.status().is_success() {
+        return Err(CoreError::internal(format!(
+            "{url} answered {}",
+            answer.status()
+        )));
+    }
+    let kind = answer
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let mut bytes = Vec::new();
+    while let Some(chunk) = answer.chunk().await.map_err(unreachable)? {
+        bytes.extend_from_slice(&chunk);
+        if bytes.len() > max {
+            return Err(CoreError::internal(format!("{url}: too big")));
+        }
+    }
+    Ok((bytes, kind))
+}
+
+/// The posters one read of a host still wants, and the room its folder has left.
+#[derive(Default)]
+struct Wanted {
+    posters: Vec<(u64, String)>,
+    kept_bytes: u64,
+}
+
+/// One host's library with the posters already here, and the posters it still wants;
+/// None when what answers is not an Anibeam.
+async fn read_one(
+    host: &Arc<Host>,
+    found: &Found,
+) -> Result<Option<(HostLibrary, Wanted)>, CoreError> {
+    let base = found.base.as_str();
+    let http = anibeam_net::lan_client(READ_FOR)?;
+    let (body, _) = fetch(&http, &format!("{base}{}", wire::HELLO), 64 * 1024).await?;
+    let Ok(hello) = serde_json::from_slice::<wire::Hello>(&body) else {
+        return Ok(None);
+    };
+    if hello.app != wire::APP || hello.api > wire::API_VERSION {
+        return Ok(None);
+    }
+    let Some(index) = host.libraries.number(base) else {
+        return Ok(None);
+    };
+    let (body, _) = fetch(&http, &format!("{base}{}", wire::SNAPSHOT), SNAPSHOT_MAX).await?;
+    let mut snapshot: wire::Snapshot = serde_json::from_slice(&body)
+        .map_err(|e| CoreError::internal(format!("{base}: the snapshot: {e}")))?;
+    // A host that does not stream shows where its episodes are, and none of them plays.
+    if !hello.features.iter().any(|f| f == wire::FEATURE_STREAM) {
+        for e in snapshot
+            .series
+            .iter_mut()
+            .flat_map(|s| s.episodes.iter_mut())
+        {
+            e.file = None;
+            e.versions.clear();
+        }
+    }
+    // Only a series that holds something shows, so only its poster is kept or fetched.
+    let tags: HashMap<u64, &str> = snapshot
+        .series
+        .iter()
+        .filter(|s| overlay::holds(s))
+        .filter_map(|s| Some((s.id, s.poster.as_deref()?)))
+        .collect();
+    let dir = poster_dir(&host.services.paths.cache_dir, base);
+    let (posters, kept_bytes) = kept_posters(&dir, &tags).await;
+    let mut wanted: Vec<(u64, String)> = tags
+        .iter()
+        .filter(|(id, _)| !posters.contains_key(id))
+        .map(|(id, tag)| (*id, (*tag).to_string()))
+        .collect();
+    wanted.sort_unstable();
+    let name = if hello.host.is_empty() {
+        snapshot.host.clone()
+    } else {
+        hello.host.clone()
+    };
+    Ok(Some((
+        HostLibrary {
+            index,
+            id: found.id.clone(),
+            own: found.own,
+            name,
+            snapshot,
+            posters,
+            features: hello.features.clone(),
+        },
+        Wanted {
+            posters: wanted,
+            kept_bytes,
+        },
+    )))
+}
+
+/// Where one host's posters are kept: a folder per host, named for its address.
+fn poster_dir(cache: &str, base: &str) -> PathBuf {
+    let name: String = base
+        .trim_start_matches("http://")
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    hosts_dir(cache).join(name)
+}
+
+fn hosts_dir(cache: &str) -> PathBuf {
+    Path::new(cache).join("hosts")
+}
+
+/// A short, stable name for a poster tag.
+fn tag_name(tag: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in tag.bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{h:016x}")
+}
+
+/// The id and tag name a poster's file is named for: `<id>-<tag name>.<ext>`.
+fn poster_name(name: &str) -> Option<(u64, &str)> {
+    let (id, rest) = name.split_once('-')?;
+    let (tag, ext) = rest.split_once('.')?;
+    (ext != "part").then_some(())?;
+    Some((id.parse().ok()?, tag))
+}
+
+/// The posters in one host's folder that are still the poster of a series it holds, and
+/// the bytes they take. Every other file goes: a poster half written by a stop, an older
+/// poster of a series, the poster of a series the host no longer holds.
+async fn kept_posters(dir: &Path, tags: &HashMap<u64, &str>) -> (HashMap<u64, String>, u64) {
+    let mut kept = HashMap::new();
+    let mut bytes = 0;
+    let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
+        return (kept, bytes);
+    };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let current = poster_name(&name).is_some_and(|(id, tag)| {
+            tags.get(&id).is_some_and(|t| tag_name(t) == tag) && !kept.contains_key(&id)
+        });
+        if !current {
+            let _ = tokio::fs::remove_file(entry.path()).await;
+            continue;
+        }
+        if let Some((id, _)) = poster_name(&name) {
+            bytes += entry.metadata().await.map(|m| m.len()).unwrap_or(0);
+            kept.insert(id, entry.path().to_string_lossy().into_owned());
+        }
+    }
+    (kept, bytes)
+}
+
+/// Fetches one host's missing posters on a worker, a few at a time and no more than its
+/// folder has room for, then tells the cards they are here.
+fn fetch_posters(host: &Arc<Host>, index: u16, want: Wanted) {
+    if !recover(&host.libraries.fetching).insert(index) {
+        return;
+    }
+    let host = host.clone();
+    let handle = host.services.handle.clone();
+    handle.spawn(async move {
+        let got = posters(&host, index, want).await;
+        recover(&host.libraries.fetching).remove(&index);
+        if got.is_empty() {
+            return;
+        }
+        {
+            let mut read = recover(&host.libraries.read);
+            let mut next = (**read).clone();
+            let Some(library) = next.iter_mut().find(|l| l.index == index) else {
+                return;
+            };
+            library.posters.extend(got);
+            *read = Arc::new(next);
+        }
+        let _ = tokio::task::spawn_blocking(move || announce(&host)).await;
+    });
+}
+
+/// The posters one host still wants, fetched `POSTERS_AT_ONCE` at a time, by series id.
+async fn posters(host: &Arc<Host>, index: u16, want: Wanted) -> HashMap<u64, String> {
+    let mut got = HashMap::new();
+    let Some(base) = host.libraries.base(index) else {
+        return got;
+    };
+    let Ok(http) = anibeam_net::lan_client(READ_FOR) else {
+        return got;
+    };
+    let dir = poster_dir(&host.services.paths.cache_dir, &base);
+    if tokio::fs::create_dir_all(&dir).await.is_err() {
+        return got;
+    }
+    let room = Arc::new(Mutex::new(
+        POSTERS_MAX_BYTES.saturating_sub(want.kept_bytes),
+    ));
+    let gate = Arc::new(tokio::sync::Semaphore::new(POSTERS_AT_ONCE));
+    let mut set = tokio::task::JoinSet::new();
+    let mut take = |done: Result<Option<(u64, PathBuf)>, tokio::task::JoinError>| {
+        if let Ok(Some((id, path))) = done {
+            got.insert(id, path.to_string_lossy().into_owned());
+        }
+    };
+    for (id, tag) in want.posters {
+        let Ok(permit) = gate.clone().acquire_owned().await else {
+            break;
+        };
+        while let Some(done) = set.try_join_next() {
+            take(done);
+        }
+        if *recover(&room) == 0 {
+            break;
+        }
+        let (http, base, dir, room) = (http.clone(), base.clone(), dir.clone(), room.clone());
+        set.spawn(async move {
+            let _permit = permit;
+            match poster(&http, &base, &dir, &room, id, &tag).await {
+                Ok(path) => Some((id, path)),
+                Err(e) => {
+                    tracing::debug!("host libraries: a poster from {base}: {e}");
+                    None
+                }
+            }
+        });
+    }
+    while let Some(done) = set.join_next().await {
+        take(done);
+    }
+    got
+}
+
+/// Fetches one series' poster into the host's folder, as `<id>-<tag name>.<ext>`, if the
+/// folder has room for it.
+async fn poster(
+    http: &reqwest::Client,
+    base: &str,
+    dir: &Path,
+    room: &Mutex<u64>,
+    id: u64,
+    tag: &str,
+) -> Result<PathBuf, CoreError> {
+    let io = |e: std::io::Error| CoreError::internal(format!("poster: {e}"));
+    let left = usize::try_from(*recover(room)).unwrap_or(usize::MAX);
+    let (bytes, kind) = fetch(
+        http,
+        &format!("{base}{}", wire::poster_path(id)),
+        POSTER_MAX.min(left),
+    )
+    .await?;
+    {
+        let mut room = recover(room);
+        let len = bytes.len() as u64;
+        if len > *room {
+            *room = 0;
+            return Err(CoreError::internal("the poster folder is full"));
+        }
+        *room -= len;
+    }
+    let ext = match kind.as_deref() {
+        Some(k) if k.contains("png") => "png",
+        Some(k) if k.contains("webp") => "webp",
+        _ => "jpg",
+    };
+    let stem = format!("{id}-{}", tag_name(tag));
+    let path = dir.join(format!("{stem}.{ext}"));
+    // Written beside and moved in, so a poster read halfway is never shown.
+    let part = dir.join(format!("{stem}.part"));
+    tokio::fs::write(&part, &bytes).await.map_err(io)?;
+    tokio::fs::rename(&part, &path).await.map_err(io)?;
+    Ok(path)
+}
+
+/// Takes away the poster folders of addresses that answered no read for a month: a host
+/// that moved, or one gone for good. The folders of the hosts just read stay.
+async fn forget_old_posters(cache: &str, read: &[PathBuf]) {
+    let Ok(mut entries) = tokio::fs::read_dir(hosts_dir(cache)).await else {
+        return;
+    };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let path = entry.path();
+        if read.contains(&path) {
+            continue;
+        }
+        let old = entry
+            .metadata()
+            .await
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|at| at.elapsed().ok())
+            .is_some_and(|age| age > POSTERS_UNUSED_FOR);
+        if old {
+            let _ = tokio::fs::remove_dir_all(&path).await;
+        }
+    }
+}
+
+/// The playback calls that name what a host holds, answered by that host. None for any
+/// other call, which the core answers itself.
+pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> {
+    let remote = |id: u64| overlay::split(id);
+    match call {
+        Call::OpenPlayback { file } => {
+            let (index, file) = remote(*file)?;
+            Some(open(host, index, file))
+        }
+        Call::Tick {
+            session,
+            position,
+            paused,
+        } => {
+            let (index, session) = remote(*session)?;
+            // Every second, so never waited on: one on its way at a time, the next one
+            // that comes while it is dropped.
+            if recover(&host.libraries.ticking).insert(index) {
+                let call = Call::Tick {
+                    session,
+                    position: *position,
+                    paused: *paused,
+                };
+                send(host, index, call, |host, index, _| {
+                    recover(&host.libraries.ticking).remove(&index);
+                });
+            }
+            Some(Ok(Reply::Ok))
+        }
+        Call::ClosePlayback {
+            session,
+            position,
+            reason,
+        } => {
+            let (index, session) = remote(*session)?;
+            let call = Call::ClosePlayback {
+                session,
+                position: *position,
+                reason: *reason,
+            };
+            // Nothing waits on the close: a host gone to sleep must not hold the window,
+            // and the host keeps the last tick's place if this one never arrives.
+            send(host, index, call, |_, _, _| {});
+            Some(Ok(Reply::Ok))
+        }
+        Call::ReportChapters {
+            session,
+            chapters,
+            duration,
+        } => {
+            let (index, theirs) = remote(*session)?;
+            let ours = *session;
+            let call = Call::ReportChapters {
+                session: theirs,
+                chapters: chapters.clone(),
+                duration: *duration,
+            };
+            // The host's job is the host's: nothing here to follow.
+            send(host, index, call, move |host, index, sent| {
+                if sent {
+                    skip_later(host, index, theirs, ours);
+                }
+            });
+            Some(Ok(Reply::Ok))
+        }
+        Call::SetTrackChoice {
+            series,
+            audio,
+            subtitle,
+        } => {
+            let (index, series) = remote(*series)?;
+            let call = Call::SetTrackChoice {
+                series,
+                audio: audio.clone(),
+                subtitle: subtitle.clone(),
+            };
+            send(host, index, call, |_, _, _| {});
+            Some(Ok(Reply::Ok))
+        }
+        Call::MarkEpisode { series, episode } => {
+            let (index, series) = remote(*series)?;
+            let call = Call::MarkEpisode {
+                series,
+                episode: *episode,
+            };
+            // The host's job runs on the host, so its number means nothing here: the
+            // mark went over, and that is the answer.
+            Some(forward(host, index, &call).map(|_| Reply::Ok))
+        }
+        _ => None,
+    }
+}
+
+/// Whether a call names something a host holds, so this core would hand it on. A call
+/// that came in over the host API never is: a guest on this device must not reach
+/// through it to a host it reads.
+pub fn names_a_host(call: &Call) -> bool {
+    let id = match call {
+        Call::OpenPlayback { file } => *file,
+        Call::Tick { session, .. }
+        | Call::ClosePlayback { session, .. }
+        | Call::ReportChapters { session, .. } => *session,
+        Call::SetTrackChoice { series, .. } | Call::MarkEpisode { series, .. } => *series,
+        _ => return false,
+    };
+    overlay::split(id).is_some()
+}
+
+/// Sends one call to the host this core numbered `index` and waits for its reply, for the
+/// calls the player waits on.
+fn forward(host: &Arc<Host>, index: u16, call: &Call) -> Result<Reply, CoreError> {
+    let services = &host.services;
+    blocking(|| services.handle.block_on(post(host, index, call, CALL_FOR)))
+}
+
+/// Sends one call on without waiting, and calls `then` with whether the host took it.
+fn send(
+    host: &Arc<Host>,
+    index: u16,
+    call: Call,
+    then: impl FnOnce(&Arc<Host>, u16, bool) + Send + 'static,
+) {
+    let host = host.clone();
+    let handle = host.services.handle.clone();
+    handle.spawn(async move {
+        let sent = post(&host, index, &call, SEND_FOR).await;
+        if let Err(e) = &sent {
+            tracing::debug!("host libraries: {} to host {index}: {e}", call.name());
+        }
+        then(&host, index, sent.is_ok());
+    });
+}
+
+/// One call to a host's call route, and its reply. A refusal comes back as the host's
+/// own error where it sends one.
+pub(crate) async fn post(
+    host: &Host,
+    index: u16,
+    call: &Call,
+    wait: Duration,
+) -> Result<Reply, CoreError> {
+    let base = host.libraries.base(index).ok_or_else(|| gone(index))?;
+    let url = format!("{base}{}", wire::CALL);
+    let http = host.libraries.http()?;
+    let answer = http
+        .post(&url)
+        .timeout(wait)
+        .json(call)
+        .send()
+        .await
+        .map_err(|e| {
+            CoreError::service(
+                "host",
+                "unreachable",
+                anibeam_contract::i18n::tr(
+                    "core-host-library-unreachable",
+                    &[("error", anibeam_net::error_shown(e).into())],
+                ),
+            )
+        })?;
+    let status = answer.status();
+    let body: serde_json::Value = answer
+        .json()
+        .await
+        .map_err(|_| CoreError::internal(format!("host {index} answered {status}")))?;
+    if !status.is_success() {
+        if let Ok(error) = serde_json::from_value::<CoreError>(body["core"].clone()) {
+            return Err(error);
+        }
+        let why = body["error"].as_str().unwrap_or("").to_string();
+        return Err(CoreError::service("host", "refused", why));
+    }
+    serde_json::from_value::<Reply>(body)
+        .map_err(|e| CoreError::internal(format!("host {index}: the reply: {e}")))
+}
+
+fn gone(index: u16) -> CoreError {
+    CoreError::NotFound {
+        what: Entity::File,
+        id: u64::from(index),
+    }
+}
+
+/// Opens a host's episode there, and hands the player a session that plays its file
+/// route directly. Every id in it is this core's id for the host's own.
+fn open(host: &Arc<Host>, index: u16, file: u64) -> Result<Reply, CoreError> {
+    let base = host.libraries.base(index).ok_or_else(|| gone(index))?;
+    let reply = forward(host, index, &Call::OpenPlayback { file })?;
+    let Reply::Playback { mut session } = reply else {
+        return Err(CoreError::internal(format!(
+            "{base}: the playback reply was not one"
+        )));
+    };
+    let ours = |id: u64| overlay::remote(index, id).ok_or_else(|| gone(index));
+    session.session = ours(session.session)?;
+    session.file = ours(session.file)?;
+    session.series = ours(session.series)?;
+    session.prev = session.prev.map(ours).transpose()?;
+    session.next = session.next.map(ours).transpose()?;
+    session.path = format!("{base}{}", wire::file_path(file));
+    for (i, sidecar) in session.sidecars.iter_mut().enumerate() {
+        sidecar.path = format!("{base}{}", wire::sidecar_path(file, i));
+    }
+    // The subtitles look the way this device's settings say, not the host's.
+    if let Ok(settings) = host
+        .services
+        .store
+        .read(anibeam_foundation::prefs::load_settings)
+    {
+        session.subtitle_defaults = settings.subtitle_defaults;
+    }
+    // The host's artwork is a path on the host; the poster read with its library is here.
+    session.artwork = host
+        .libraries
+        .libraries()
+        .iter()
+        .find(|l| l.index == index)
+        .and_then(|l| l.posters.get(&overlay::split(session.series)?.1).cloned());
+    Ok(Reply::Playback { session })
+}
+
+/// Asks the host, a few seconds on and again while it has none, for the skip windows it
+/// found for a forwarded session, and hands them to the player as the core's own would come.
+fn skip_later(host: &Arc<Host>, index: u16, theirs: u64, ours: u64) {
+    let Some(base) = host.libraries.base(index) else {
+        return;
+    };
+    let bus = host.services.bus.clone();
+    let Ok(http) = host.libraries.http() else {
+        return;
+    };
+    host.services.handle.spawn(async move {
+        let url = format!("{base}{}", wire::skip_path(theirs));
+        // The host's lookup may wait on its own limiter: asked again, further apart each
+        // time, until it has some or the episode is long over.
+        for wait in SKIP_AFTER {
+            tokio::time::sleep(wait).await;
+            let Ok((body, _)) = fetch(&http, &url, 256 * 1024).await else {
+                continue;
+            };
+            if let Ok(windows) = serde_json::from_slice::<Vec<SkipWindow>>(&body)
+                && !windows.is_empty()
+            {
+                bus.debug(
+                    Stage::Playback,
+                    "skip windows from the host",
+                    EventBody::SkipWindowsReady {
+                        session: ours,
+                        windows,
+                    },
+                );
+                return;
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A host is who the tailnet says is at its address, and only the owner's own device
+    /// is one to send to.
+    #[test]
+    fn whose_a_host_is_comes_from_the_tailnet() {
+        let t = trust::read_status(
+            br#"{
+                "Self": {"ID": "nSelf", "UserID": 1, "TailscaleIPs": ["100.64.0.1"]},
+                "Peer": {
+                    "a": {"ID": "nDesk", "HostName": "desk", "UserID": 1, "Online": true, "TailscaleIPs": ["100.64.0.2"]},
+                    "b": {"ID": "nGuest", "HostName": "desk", "UserID": 2, "Online": true, "TailscaleIPs": ["100.64.0.3"]},
+                    "c": {"ID": "nNobody", "HostName": "desk", "Online": true, "TailscaleIPs": ["100.64.0.4"]}
+                },
+                "User": {"1": {"ID": 1}, "2": {"ID": 2}}
+            }"#,
+        )
+        .unwrap();
+        let seen = |ip: &str| at(&t, format!("http://{ip}:8790")).map(|f| (f.id, f.own));
+        assert_eq!(seen("100.64.0.2"), Some(("nDesk".into(), true)));
+        assert_eq!(seen("100.64.0.3"), Some(("nGuest".into(), false)));
+        assert_eq!(seen("100.64.0.4"), Some(("nNobody".into(), false)));
+        assert_eq!(seen("100.64.0.9"), None, "no device of the tailnet");
+    }
+
+    #[test]
+    fn a_host_keeps_its_number_and_a_poster_its_name() {
+        let libs = Libraries::default();
+        assert_eq!(libs.number("http://a:8790"), Some(0));
+        assert_eq!(libs.number("http://b:8790"), Some(1));
+        assert_eq!(libs.number("http://a:8790"), Some(0));
+        assert_eq!(libs.base(1).as_deref(), Some("http://b:8790"));
+        assert_eq!(libs.base(2), None);
+        assert_eq!(tag_name("x"), tag_name("x"));
+        assert_ne!(tag_name("x"), tag_name("y"));
+        assert!(poster_dir("/c", "http://198.51.100.7:8790").ends_with("hosts/198-51-100-7-8790"));
+    }
+
+    #[test]
+    fn only_a_call_naming_a_hosts_thing_is_handed_on() {
+        let theirs = overlay::remote(0, 5).unwrap();
+        let tick = |session| Call::Tick {
+            session,
+            position: 1.0,
+            paused: false,
+        };
+        assert!(names_a_host(&tick(theirs)));
+        assert!(!names_a_host(&tick(5)));
+        assert!(names_a_host(&Call::OpenPlayback { file: theirs }));
+        assert!(!names_a_host(&Call::About));
+    }
+
+    #[test]
+    fn a_hosts_folder_keeps_only_the_posters_of_what_it_holds_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str, bytes: usize| {
+            std::fs::write(dir.path().join(name), vec![0u8; bytes]).unwrap();
+        };
+        let (old, new) = (tag_name("a"), tag_name("b"));
+        file(&format!("1-{new}.jpg"), 10);
+        file(&format!("2-{old}.jpg"), 20);
+        file(&format!("3-{old}.png"), 30);
+        file(&format!("4-{old}.part"), 40);
+        file("stray.txt", 50);
+        let tags: HashMap<u64, &str> = [(1, "b"), (2, "b"), (4, "a")].into();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let (kept, bytes) = rt.block_on(kept_posters(dir.path(), &tags));
+        assert_eq!(kept.keys().copied().collect::<Vec<_>>(), [1]);
+        assert_eq!(bytes, 10);
+        let mut left: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            [format!("1-{new}.jpg")],
+            "a new tag, a series gone, a half write and a stranger all go"
+        );
+    }
+
+    #[test]
+    fn off_reads_nothing_and_forgets() {
+        let libs = Libraries::default();
+        *recover(&libs.read) = Arc::new(vec![HostLibrary::default()]);
+        libs.set_on(false);
+        assert!(libs.libraries().is_empty());
+    }
+}

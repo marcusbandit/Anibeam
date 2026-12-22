@@ -216,6 +216,8 @@ struct Find {
     listed: Vec<u64>,
     /// The connected computer, when it answered that it takes downloads (#733).
     desk: Option<crate::desk::Desk>,
+    /// It answered off the tailnet, where it takes none (#558).
+    desk_off_tailnet: bool,
     /// A hello to the computer is out. One at a time, so an older answer never lands
     /// over a newer one.
     desk_asking: bool,
@@ -305,6 +307,17 @@ pub fn tick(changed: bool) {
     });
 }
 
+/// The computer answered a sync, as after the app came to the front or another address was
+/// saved. One that took no downloads because it was off the tailnet is asked again once the
+/// sync found it on it.
+pub fn synced() {
+    with(|f| {
+        if f.desk_off_tailnet && !crate::desk::off_tailnet(&f.data_dir) {
+            f.probe_desk(true);
+        }
+    });
+}
+
 /// The language changed: every line this page pushed as a string is pushed again.
 pub fn relocalize() {
     with(|f| {
@@ -355,6 +368,7 @@ pub fn install(window: &AppWindow, data_dir: PathBuf) {
             planned: Vec::new(),
             listed: Vec::new(),
             desk: None,
+            desk_off_tailnet: false,
             desk_asking: false,
             desk_asked: None,
             to_desk,
@@ -1347,18 +1361,23 @@ impl Find {
             });
     }
 
-    fn desk_answered(&mut self, desk: Option<crate::desk::Desk>) {
+    fn desk_answered(&mut self, probed: crate::desk::Probed) {
+        use crate::desk::{Desk, Probed};
         let (before, _) = self.aimed();
         self.desk_asking = false;
         self.desk_asked = Some(std::time::Instant::now());
-        if let Some(d) = &desk {
+        if let Probed::Takes(Desk { name, .. }) | Probed::OffTailnet(name) = &probed {
             let mut p = prefs::load(&self.data_dir);
-            if p.desk_name != d.name {
-                p.desk_name = d.name.clone();
+            if p.desk_name != *name {
+                p.desk_name = name.clone();
                 let _ = prefs::save(&self.data_dir, &p);
             }
         }
-        self.desk = desk;
+        self.desk_off_tailnet = matches!(probed, Probed::OffTailnet(_));
+        self.desk = match probed {
+            Probed::Takes(desk) => Some(desk),
+            _ => None,
+        };
         // Picks made against what the computer had before it answered are picked again.
         let (after, _) = self.aimed();
         if (after.cubes, after.here) != (before.cubes, before.here) {
@@ -1521,7 +1540,8 @@ impl Find {
         self.desk.as_ref().filter(|_| self.to_desk)
     }
 
-    /// Why Get cannot go yet: the computer is the pick but has not answered. Get never
+    /// Why Get cannot go yet: the computer is the pick but has not answered, or answered
+    /// where it takes no downloads. Get never
     /// falls back to the phone on its own, since that would spend the phone's storage
     /// and maybe its mobile data on a download meant for the computer.
     fn desk_waiting(&self) -> Option<String> {
@@ -1531,6 +1551,8 @@ impl Find {
         let name = self.desk_name();
         Some(if self.desk_asking {
             tr!("find-desk-asking", name = name)
+        } else if self.desk_off_tailnet {
+            tr!("client-tailscale-only", host = name)
         } else {
             tr!("find-desk-silent", name = name)
         })
@@ -1993,6 +2015,7 @@ impl Find {
                         name,
                         wire_query: None,
                         series,
+                        to: Vec::new(),
                     }),
                     what,
                     to: To::Desk(desk),
@@ -2392,6 +2415,7 @@ impl Find {
                     name,
                     wire_query: None,
                     series,
+                    to: Vec::new(),
                 }),
                 what: String::new(),
                 to: To::Desk(desk),

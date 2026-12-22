@@ -277,6 +277,16 @@ home-note = { $count ->
    *[other] Auf diesem Handy, { $count } Serien
 }
 lib-this-phone = Dieses Handy
+lib-place-on-host = Auf { $device }
+lib-place-also-on-host = Auch auf { $device }
+lib-place-on-hosts = { $count ->
+    [one] Auf { $count } Computer
+   *[other] Auf { $count } Computern
+}
+lib-place-also-on-hosts = { $count ->
+    [one] Auch auf { $count } Computer
+   *[other] Auch auf { $count } Computern
+}
 lib-note-phone = { $count ->
     [one] Dieses Handy, 1 Serie
    *[other] Dieses Handy, { $count } Serien
@@ -353,7 +363,7 @@ more-words-add-repo = repo endpoint quellenliste vertrauen fingerabdruck adresse
 more-words-add-site = eigene endpoint feed rss torznab jackett prowlarr adresse
 more-words-feeds = feed rss quelle entfernen
 more-words-check = netzwerk dns test https sicher erreichen internet
-more-words-computer = tailscale tailnet host adresse desktop bibliothek stream test speichern gerät
+more-words-computer = tailscale tailnet host adresse desktop bibliothek stream test speichern gerät koppeln kopplung gekoppelt entkoppeln code vertrauen
 more-words-whats-new = changelog patchnotes neuerungen änderungen update
 more-words-onboarding = einrichtung erster start neu anfangen
 more-words-updates = build info stabil stable nightly kanal prüfen update
@@ -984,7 +994,8 @@ stream-quality-auto = Auto
 stream-quality-original = Original
 stream-app-starting = Die App startet noch
 stream-no-computer = Noch kein Computer. Füge deinen unter Mehr hinzu.
-stream-off-on-host = Streaming ist auf { $host } aus. Schalte dort Folgen streamen unter Einstellungen > Konten (Handy-App) ein.
+stream-other-library = Diese Folge liegt auf deinem vorherigen Computer. Die Bibliothek des neuen ist noch nicht geladen.
+stream-off-on-host = Streaming ist auf { $host } aus. Schalte dort Folgen streamen unter Einstellungen > Verbindungen > Host ein.
 stream-cannot-stream = { $host } nutzt Anibeam { $version }, das noch nicht streamen kann. Aktualisiere es dort.
 stream-no-session = Das andere Gerät hat keine Stream-Sitzung geliefert
 stream-answer-unreadable = Die Antwort war nicht lesbar: { $why }
@@ -1157,7 +1168,7 @@ fmt-bytes-tb = { $value } TB
 client-not-found = { $host } ist kein Name, den das Handy finden kann. Ist Tailscale verbunden?
 client-timeout = { $host } reagiert nicht. Ist er an, und ist Tailscale auf beiden Geräten verbunden?
 client-connect-failed = { $host } war nicht erreichbar. Ist er an, und ist Tailscale auf beiden Geräten verbunden?
-client-refused = { $host } ist an, aber Anibeam dort ist geschlossen oder gibt nichts frei. Öffne Anibeam dort und schalte Über Tailscale teilen unter Einstellungen > Konten ein.
+client-refused = { $host } ist erreichbar, aber Anibeam hostet dort nicht. Schalte auf diesem Computer Host unter Einstellungen > Verbindungen ein.
 client-no-route = Kein Weg zu { $host }. Ist Tailscale verbunden?
 client-invalid-input = Verbindung zu { $host } nicht möglich
 client-unreachable = { $host } nicht erreichbar: { $why }
@@ -1546,3 +1557,21 @@ downloads-other-release-on-disk = Anderes Release auf Platte
 
 dates-month-short = %b %Y
 dates-month-long = %B %Y
+
+## Pairing (#557)
+pair-start = Koppeln
+pair-paired = Mit diesem Computer gekoppelt
+pair-asking = Frage Computer an...
+pair-compare = Prüfe, ob { $host } denselben Code zeigt
+pair-trust = Vertrauen
+pair-waiting = Warte auf { $host }. Tippe dort auf Vertrauen.
+pair-done = Mit { $host } gekoppelt
+pair-not-done = { $host } hat abgelehnt oder die Kopplung ist abgelaufen. Du kannst es erneut versuchen.
+pair-busy = Ein anderes Gerät koppelt gerade mit { $host }. Versuche es gleich noch einmal.
+pair-too-soon = Eine Kopplung mit { $host } endete gerade. Versuche es bald noch einmal.
+pair-gone = Die Kopplung mit { $host } ist vorbei. Tippe auf Koppeln, um neu zu starten.
+pair-no-window = Öffne Anibeam auf { $host } und tippe erneut auf Koppeln.
+client-key-changed = { $host } hat mit einem anderen Schlüssel geantwortet als beim Koppeln. Es könnte ein anderer Computer sein. Kopple neu, wenn Anibeam dort neu installiert wurde.
+client-cannot-pair = Auf { $host } läuft Anibeam { $version }, das noch nicht koppeln kann. Aktualisiere Anibeam dort.
+client-pair-failed = Kopplung konnte nicht abgeschlossen werden: { $why }
+client-tailscale-only = Verbinde dich mit der Tailscale-Adresse von { $host }, um dort herunterzuladen.

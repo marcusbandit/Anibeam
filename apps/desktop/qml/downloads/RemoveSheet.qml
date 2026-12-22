@@ -7,7 +7,7 @@
 // deleted for good here: files go to the trash, on their own drive.
 //
 // Opened through frame.askRemoval(anchor, spec, done). `spec`: { heading, base, rule (bool),
-// torrentCount, canFiles, filesWhere, note, choices, picked }; `done` gets { torrents,
+// torrentCount, canFiles, filesWhere, choices, picked }; `done` gets { torrents,
 // files, picked }. `choices` ({ text } each) is a list to pick one from, such as
 // the subscription of a show that stays while the others go (#1496); `picked` is the one
 // picked first, and Up and Down move it. A click outside, Escape or Cancel closes it
@@ -109,7 +109,7 @@ Item {
             y: theme.space(5)
             width: parent.width - theme.space(10)
             spacing: theme.space(3)
-            Label { width: parent.width; text: root.spec.heading || ""; role: "title"; font.pointSize: theme.typeNormal * 1.08; wrapMode: Text.Wrap }
+            Label { width: parent.width; text: root.spec.heading || ""; role: "title"; font.pointSize: theme.typeNormal; wrapMode: Text.Wrap }
             Label { width: parent.width; visible: text !== ""; text: root.spec.base || ""; role: "ui"; color: theme.textDim; wrapMode: Text.Wrap }
             Repeater {
                 model: root.choices
@@ -126,19 +126,16 @@ Item {
                 visible: root.canTorrents
                 checked: root.torrents || root.files
                 locked: root.files
-                text: words.t("remove-also-torrents", { count: root.torrentCount })
-                detail: root.files ? words.t("remove-torrents-go-with-files") : words.t("remove-torrents-files-stay")
+                text: words.t(root.files ? "remove-also-torrents" : "remove-also-torrents-keep-files", { count: root.torrentCount })
                 onToggled: root.torrents = !root.torrents
             }
             Check {
                 objectName: "remove-sheet-files"
                 visible: root.canFiles
                 checked: root.files
-                text: words.t("remove-also-files")
-                detail: words.t(root.rule ? "remove-files-detail-rule" : "remove-files-detail", { where: root.spec.filesWhere || words.t("remove-files-default-where") })
+                text: words.t("remove-also-trash", { where: root.spec.filesWhere || words.t("remove-files-default-where") })
                 onToggled: root.files = !root.files
             }
-            Label { width: parent.width; visible: text !== ""; text: root.spec.note || ""; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint; wrapMode: Text.Wrap }
             Item {
                 width: parent.width
                 height: theme.controlHeight
@@ -167,7 +164,7 @@ Item {
             radius: width / 2
             color: "transparent"
             border.color: pick.checked ? theme.accent : (pm.containsMouse ? theme.textDim : theme.lineStrong)
-            border.width: 1.5
+            border.width: 1
             Rectangle { visible: pick.checked; anchors.centerIn: parent; width: parent.width * 0.5; height: width; radius: width / 2; color: theme.accent }
         }
         Label {
@@ -177,20 +174,20 @@ Item {
             anchors.right: parent.right
             text: pick.text; role: "ui"; color: theme.text; wrapMode: Text.Wrap
         }
-        PressArea { id: pm; anchors.fill: parent; onActivated: pick.toggled(); Accessible.role: Accessible.RadioButton; Accessible.name: pick.text; Accessible.checkable: true; Accessible.checked: pick.checked }
+        // Up and Down on the sheet move the pick, so the choices are no Tab stops of their own
+        PressArea { id: pm; anchors.fill: parent; takesFocus: false; onActivated: pick.toggled(); Accessible.role: Accessible.RadioButton; Accessible.name: pick.text; Accessible.checkable: true; Accessible.checked: pick.checked }
     }
 
-    // A check mark with its line and a dim line under it
+    // A check mark with its line
     component Check: Item {
         id: check
         property bool checked: false
         property bool locked: false
         property string text: ""
-        property string detail: ""
         signal toggled()
         width: parent ? parent.width : 0
-        height: Math.max(box.height, checkLines.implicitHeight) + theme.space(1)
-        opacity: locked ? 0.7 : 1
+        height: Math.max(box.height, checkLine.implicitHeight) + theme.space(1)
+        opacity: locked ? theme.disabledOpacity : 1
         Rectangle {
             id: box
             y: theme.space(0.25)
@@ -198,19 +195,17 @@ Item {
             radius: theme.radiusSm
             color: check.checked ? theme.red : "transparent"
             border.color: check.checked ? theme.red : (cm.containsMouse ? theme.textDim : theme.lineStrong)
-            border.width: 1.5
-            Icon { visible: check.checked; anchors.centerIn: parent; glyph: "check"; size: theme.space(3.5); color: theme.contrast(theme.red, Qt.rgba(1, 1, 1, 1)) >= 4.5 ? "#ffffff" : "#0d0e11" }
+            border.width: 1
+            Icon { visible: check.checked; anchors.centerIn: parent; glyph: "check"; size: theme.space(3.5); color: theme.inkOn(theme.red) }
         }
-        Column {
-            id: checkLines
+        Label {
+            id: checkLine
             anchors.left: box.right
             anchors.leftMargin: theme.space(2.5)
             anchors.right: parent.right
-            spacing: theme.space(0.5)
-            Label { width: parent.width; text: check.text; role: "ui"; color: theme.text; wrapMode: Text.Wrap }
-            Label { width: parent.width; text: check.detail; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; wrapMode: Text.Wrap }
+            text: check.text; role: "ui"; color: theme.text; wrapMode: Text.Wrap
         }
-        MouseArea { id: cm; anchors.fill: parent; hoverEnabled: true; cursorShape: check.locked ? Qt.ArrowCursor : Qt.PointingHandCursor; enabled: !check.locked; onClicked: check.toggled(); Accessible.role: Accessible.CheckBox; Accessible.name: theme.nameNear(parent); Accessible.checkable: true; Accessible.checked: check.checked
-            Accessible.onPressAction: check.toggled() }
+        // A Tab stop: Space ticks it
+        PressArea { id: cm; anchors.fill: parent; ringRadius: theme.radiusSm; enabled: !check.locked; onActivated: check.toggled(); Accessible.role: Accessible.CheckBox; Accessible.name: theme.nameNear(parent); Accessible.checkable: true; Accessible.checked: check.checked }
     }
 }

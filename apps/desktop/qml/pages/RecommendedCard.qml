@@ -54,7 +54,8 @@ Item {
         width: root.width
         height: root.posterHeight
 
-        Rectangle { anchors.fill: parent; anchors.margins: -2; visible: root.activeFocus; radius: theme.radiusTile + 2; antialiasing: true; color: "transparent"; border.width: 2; border.color: theme.focusRing; z: 10 }
+        // Focus: Card's outline at full strength (below) and the one ring outside the poster
+        FocusRing { shown: root.activeFocus; targetRadius: theme.radiusTile }
 
         Corner {
             anchors.fill: parent
@@ -81,7 +82,7 @@ Item {
             height: Math.max(parent.height * theme.scrimReach, cardLines.height + theme.space(10))
             gradient: Gradient {
                 GradientStop { position: 0; color: "transparent" }
-                GradientStop { position: 0.45; color: Qt.rgba(theme.posterScrim.r, theme.posterScrim.g, theme.posterScrim.b, theme.posterScrim.a * (m.containsMouse ? 0.8 : 0.66)) }
+                GradientStop { position: 0.45; color: theme.scrimAt(theme.posterScrim.a * (m.containsMouse ? 0.8 : 0.66)) }
                 GradientStop { position: 1; color: theme.posterScrim }
             }
         }
@@ -92,8 +93,8 @@ Item {
             x: theme.space(1.5); y: theme.space(1.5)
             width: pct.implicitWidth + theme.space(3); height: pct.implicitHeight + theme.space(1.5)
             radius: theme.radiusSm; antialiasing: true
-            color: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.7)
-            border.color: Qt.rgba(1, 1, 1, 0.14); border.width: 1
+            color: theme.posterTag
+            border.color: theme.artEdge; border.width: 1
             Label { id: pct; anchors.centerIn: parent; role: "ledger"; msg: "recommended-card-forecast"; msgArgs: ({ percent: root.rec.forecast }); color: theme.accentOnPoster }
         }
         Rectangle {
@@ -101,14 +102,14 @@ Item {
             anchors.right: parent.right; anchors.top: parent.top; anchors.margins: theme.space(1.5)
             width: have.implicitWidth + theme.space(3); height: have.implicitHeight + theme.space(1.5)
             radius: theme.radiusSm; antialiasing: true
-            color: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.62)
-            border.color: Qt.rgba(1, 1, 1, 0.14); border.width: 1
+            color: theme.posterTag
+            border.color: theme.artEdge; border.width: 1
             Label { id: have; anchors.centerIn: parent; role: "ledger"; msg: "recommended-card-in-library"; color: theme.onPosterDim }
         }
 
         Rectangle {
             anchors.fill: parent
-            visible: m.containsMouse
+            visible: m.containsMouse || root.activeFocus
             radius: theme.radiusTile; antialiasing: true
             color: "transparent"
             border.color: theme.accent; border.width: 1
@@ -129,7 +130,7 @@ Item {
             role: "title"; font.pointSize: theme.typeNormal
             color: root.comfortable ? theme.text : theme.onPoster
             wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
-            lineHeight: 0.95
+            lineHeight: theme.lineTight
         }
         Label {
             width: parent.width

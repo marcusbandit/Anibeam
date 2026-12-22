@@ -20,6 +20,11 @@ export struct Tile {
     ledger-tone: int,
     // One code per episode (Theme.cube); empty for no cube row.
     cubes: [int],
+    // Where it lives, once the computer holds some of it: "Also on desk". Empty for a show
+    // on this phone alone.
+    place: string,
+    // Only the computer holds it: a tap opens the computer's page.
+    remote: bool,
 }
 
 // A titled run of tiles.
@@ -137,6 +142,10 @@ export struct EpisodeLine {
     picked: bool,
     // file is the other device's: a tap streams it from there.
     remote: bool,
+    // Where it lives, once the computer holds it: "On desk", "Also on desk".
+    place: string,
+    // A torrent on this phone is still writing it: file is 0 until it is done.
+    downloading: bool,
     // The episode's releases when it is on disk more than once; empty for one file. The
     // row plays `file`, and its versions chip offers the others.
     versions: [EpisodeVersionLine],
@@ -346,6 +355,15 @@ export global AppData {
     in property <int> host-tone: 2;
     // Whose progress the computer shows here, "Alex Doe's progress", or empty.
     in property <string> host-person;
+    // Pairing with the computer (#557): it is paired, and the pairing under way:
+    // 0 none, 1 asking, 2 the code shown, 3 waiting for the computer, 4 paired, 5 over.
+    in property <bool> host-paired;
+    in-out property <int> pair-state;
+    in property <string> pair-code;
+    in property <string> pair-host;
+    in property <string> pair-line;
+    callback start-pair();
+    callback answer-pair(bool);
 
     // Onboarding, over everything until it is done.
     in property <bool> onboarding;
@@ -462,6 +480,8 @@ export global AppData {
     callback restart-onboarding();
     callback test-host(string);
     callback save-host(string);
+    // Whether a field holds nothing but spaces, which Slint cannot tell by itself.
+    pure callback blank(string) -> bool;
     callback refresh();
     // How downloads roll, the desktop's Keep the next few ready, as the core holds it; the
     // app fills these and the most a roll may keep ahead at start.

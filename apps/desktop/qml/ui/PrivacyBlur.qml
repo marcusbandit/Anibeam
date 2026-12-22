@@ -1,11 +1,11 @@
-// Blurs sensitive content when Privacy mode is on (frame.prefs.privacyMode).
-// Callers pass `blurred ? mask(realText) : realText` so the text behind the blur
-// is a deterministic random decoy string (no solid block, and unrecoverable from
-// screenshots). Hover does nothing; an active click opens a compact "Show content"
+// Hides sensitive content when Privacy mode is on (frame.prefs.privacyMode).
+// Callers pass `blurred ? mask(realText) : realText` so what shows is a deterministic
+// random decoy string (no solid block, and unrecoverable from screenshots), drawn faint.
+// No live blur: the decoy already hides the content, and DESIGN.md dropped live blur
+// for its cost. Hover does nothing; an active click opens a compact "Show content"
 // popover with an eye icon in frame.overlay. Clicking that reveals the real content
-// until the pointer moves away, or the tab/page changes.
+// until the pointer moves away and no field in it has the keyboard, or the tab/page changes.
 import QtQuick
-import QtQuick.Effects
 import com.marcusrosado.Anibeam
 
 Item {
@@ -46,9 +46,38 @@ Item {
         return out
     }
 
+    function holds(item) {
+        for (var i = item; i; i = i.parent) if (i === root) return true
+        return false
+    }
+
+    // The text field in here that has the keyboard. While there is one the pointer may leave:
+    // what it holds stays shown until the keyboard goes elsewhere.
+    property Item field: null
+    // The window can lose the keyboard while the pointer stays: then the pointer decides again
+    readonly property bool editing: field !== null && field.activeFocus
+    readonly property Item focusItem: revealed ? root.Window.activeFocusItem : null
+    onFocusItemChanged: Qt.callLater(followFocus)
+    function followFocus() {
+        if (!revealed) return
+        if (focusItem && focusItem.cursorPosition !== undefined && holds(focusItem)) { field = focusItem; return }
+        if (field === null) return
+        // No item at all is the window losing the keyboard: the field gets it back with the window
+        if (focusItem) field = null
+        if (!revealHover.hovered) rehide()
+    }
+
     function rehide() {
         leaveCheck.stop()
-        if (revealed) revealed = false
+        if (revealed) {
+            // A field being edited in here saves itself while it still holds the real text: once
+            // hidden it holds the decoy, and would save that
+            var held = field !== null || holds(root.Window.activeFocusItem)
+            field = null
+            if (held) root.forceActiveFocus()
+            revealed = false
+            if (held && clickGate.visible) clickGate.forceActiveFocus()
+        }
         if (typeof frame !== "undefined" && frame && frame.closePrivacyReveal) frame.closePrivacyReveal(root)
     }
 
@@ -66,27 +95,13 @@ Item {
         if (typeof frame !== "undefined" && frame && frame.closePrivacyReveal) frame.closePrivacyReveal(root)
     }
 
-    // The wrapped content. Hidden from direct paint while MultiEffect renders it blurred.
+    // The wrapped content: the decoy, drawn faint while hidden
     Item {
         id: host
         anchors.fill: parent
         implicitWidth: childrenRect.width
         implicitHeight: childrenRect.height
-        visible: !root.blurred
-    }
-
-    // Real Gaussian blur over the decoy string via QtQuick.Effects.MultiEffect.
-    Loader {
-        id: blurLoader
-        anchors.fill: parent
-        active: root.blurred && root.width > 0 && root.height > 0
-        sourceComponent: MultiEffect {
-            source: host
-            blurEnabled: true
-            blur: 0.75
-            blurMax: 18
-            autoPaddingEnabled: true
-        }
+        opacity: root.blurred ? 0.35 : 1
     }
 
     // Active click gate while blurred: hovering does nothing; clicking asks to show content.
@@ -114,14 +129,14 @@ Item {
         enabled: root.privacyOn && root.revealed
         onHoveredChanged: {
             if (hovered) leaveCheck.stop()
-            else if (!leaveCheck.running) root.rehide()
+            else if (!leaveCheck.running && !root.editing) root.rehide()
         }
     }
     Timer {
         id: leaveCheck
         interval: 900
         onTriggered: {
-            if (root.revealed && !revealHover.hovered) root.rehide()
+            if (root.revealed && !revealHover.hovered && !root.editing) root.rehide()
         }
     }
 }

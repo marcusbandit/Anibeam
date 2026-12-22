@@ -38,6 +38,14 @@ pub trait Incoming: Send + Sync {
     fn files_arrived(self: Arc<Self>);
 }
 
+/// What the library asks of the team that reads other Anibeams' libraries (#1778): the
+/// host libraries to lay over its own (`library::overlay`). The host team implements it
+/// and `Core::open` links it to `Library::hosts`.
+pub trait Hosts: Send + Sync {
+    /// The host libraries as last read; empty while none is.
+    fn libraries(&self) -> Arc<Vec<crate::overlay::HostLibrary>>;
+}
+
 pub struct Library {
     pub(crate) services: Arc<Services>,
     pub(crate) net: Arc<Net>,
@@ -61,6 +69,9 @@ pub struct Library {
     /// What is still downloading, for the cards, and the torrents a delete
     /// takes with it: the downloads, through the library's own trait.
     pub incoming: Above<dyn Incoming>,
+    /// Other Anibeams' libraries, laid over this one (#1778): the host team, through the
+    /// library's own trait.
+    pub hosts: Above<dyn Hosts>,
     /// The episode frames Continue shows where an episode has no still
     /// (#1469), taken one at a time off the reads that find them missing.
     pub frames: Arc<Frames>,
@@ -78,6 +89,7 @@ impl Library {
             snapshot_cache: AtomicBool::new(false),
             kept_load: Mutex::new(None),
             incoming: Above::default(),
+            hosts: Above::default(),
         }
     }
 

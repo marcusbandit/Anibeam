@@ -3,9 +3,9 @@ name: macOS
 # Builds Anibeam.app for Apple silicon on a macos-15 runner, with qbittorrent-nox inside, runs
 # the core and shell tests there, smoke-tests the bundle and the helper with Homebrew moved out
 # of reach, including the Downloads page starting it on a fresh install. nightly.yml,
-# release.yml and pr-build.yml call it and put the .dmg on their release. A pull request does not run it on a push (#993); the `full ci`
-# label builds it through full-ci.yml (#986), and the `test build` label builds it too.
-# Run it from the Actions tab (Run workflow) for a build without a release.
+# release.yml and pr-build.yml call it and put the .dmg on their release. A pull
+# request runs it only under the `test build` label; run it by hand from the Actions tab (Run
+# workflow) on a branch to check one without a release.
 on:
   workflow_dispatch:
     inputs:
@@ -25,7 +25,7 @@ on:
         type: string
         default: ''
       # How much of the Rust tests to run (#1594): all, shell (the shell's own) or none.
-      # nightly.yml and full-ci.yml work it out with scripts/ci/desktop-tests.sh.
+      # nightly.yml works it out with scripts/ci/desktop-tests.sh.
       tests:
         type: string
         default: all
@@ -175,6 +175,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: anibeam-macos-arm64
+          overwrite: true # the failed jobs run again upload it again
           path: dist/*.dmg
           if-no-files-found: ignore
 
@@ -183,6 +184,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: smoke-captures-macos
+          overwrite: true # the failed jobs run again upload it again
           path: |
             smoke/*.png
             smoke/*.log

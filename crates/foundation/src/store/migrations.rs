@@ -49,12 +49,14 @@ pub static MIGRATIONS: LazyLock<Migrations<'static>> = LazyLock::new(|| {
         M::up(include_str!("sql/0032_tmdb.sql")).foreign_key_check(),
         M::up(include_str!("sql/0033_tvmaze_stills_cast.sql")).foreign_key_check(),
         M::up(include_str!("sql/0034_mal_scores.sql")).foreign_key_check(),
+        M::up(include_str!("sql/0035_history_removed.sql")).foreign_key_check(),
+        M::up(include_str!("sql/0036_local_entries_profiles.sql")).foreign_key_check(),
     ])
 });
 
 /// The count. Private to the crate so this `usize` never crosses the
 /// contract boundary (constraint 10 forbids `usize` in any exported type).
-pub(crate) const SCHEMA_VERSION: usize = 34;
+pub(crate) const SCHEMA_VERSION: usize = 36;
 
 /// The version that adds the watch log (#593), for the test that migrates the
 /// one before it.
@@ -70,6 +72,14 @@ pub(crate) const PROFILES: usize = 21;
 /// later goes after it in the list, never before.
 #[cfg(test)]
 pub(crate) const MAL_SCORES: usize = 34;
+
+/// The version that records finishes taken back (#651).
+#[cfg(test)]
+pub(crate) const HISTORY_REMOVED: usize = 35;
+
+/// The version that gives the list kept here a profile (#632).
+#[cfg(test)]
+pub(crate) const LOCAL_ENTRIES_PROFILES: usize = 36;
 
 /// Applies what is pending inside rusqlite_migration's own transaction. A database written by
 /// a newer build, after a switch from a nightly back to a release, is opened as it is: newer

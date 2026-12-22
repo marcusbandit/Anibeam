@@ -40,7 +40,6 @@ Tile {
         anchors.verticalCenter: parent.verticalCenter
         spacing: theme.space(1)
         Label { width: parent.width; msg: "tracker-nudge-title"; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight }
-        Label { width: parent.width; msg: "tracker-nudge-body"; color: theme.textDim; font.pointSize: theme.typeSmall; wrapMode: Text.Wrap }
     }
     Row {
         id: actions

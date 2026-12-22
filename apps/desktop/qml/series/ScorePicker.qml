@@ -68,18 +68,20 @@ Sheet {
         anchors.bottom: buttons.top; anchors.margins: theme.space(2)
         clip: true
         model: root.values
+        WheelStep { flick: list }
         delegate: Corner {
             required property string modelData
             required property int index
             objectName: "score-picker-row-" + index
-            width: list.width; height: theme.textSpace(6)
-                            // The Dropdown's current-row treatment: the highlight a step up from the panel,
-            // the value in the accent
+            // A Dropdown row's height and its current-row treatment: the highlight a step up
+            // from the panel, the value in the accent
+            width: list.width; height: theme.controlHeight
             readonly property bool isDraft: Number(modelData) === Number(root.draft.toFixed(1))
             radius: theme.radiusSm
             color: isDraft ? (m.containsMouse ? theme.accentSoftHover : theme.accentSoft) : m.containsMouse ? theme.floatHover : "transparent"
-            Text { anchors.centerIn: parent; text: modelData; color: parent.isDraft ? theme.accent : theme.text; font.family: theme.fontUi; font.pointSize: theme.typeNormal; font.weight: parent.isDraft ? Font.DemiBold : Font.Normal }
-            PressArea { id: m; anchors.fill: parent; onActivated: root.draft = Number(modelData); Accessible.role: Accessible.RadioButton; Accessible.name: theme.nameNear(parent); Accessible.checkable: true; Accessible.checked: isDraft }
+            Text { anchors.centerIn: parent; text: modelData; color: parent.isDraft ? theme.accentInk : theme.text; font.family: theme.fontUi; font.pointSize: theme.typeNormal; font.weight: theme.roleWeight(parent.isDraft ? "title" : "ui") }
+            // The picker owns the keys (Up and Down move the draft), so a row takes no Tab stop
+            PressArea { id: m; anchors.fill: parent; takesFocus: false; ring: false; onActivated: root.draft = Number(modelData); Accessible.role: Accessible.RadioButton; Accessible.name: theme.nameNear(parent); Accessible.checkable: true; Accessible.checked: isDraft }
         }
         QC.ScrollBar.vertical: ThinScrollBar {}
     }

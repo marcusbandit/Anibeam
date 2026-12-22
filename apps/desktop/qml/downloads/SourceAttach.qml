@@ -127,7 +127,8 @@ Column {
             id: field
             objectName: "source-attach-url"
             width: ask.beside >= theme.space(55) ? ask.beside : Math.max(theme.space(30), ask.width - add.width - ask.spacing)
-            mono: text !== ""
+            // Fixed, so the text keeps one size from the placeholder through the first character
+            mono: true
             placeholder: words.t("source-attach-placeholder")
             accessibleName: words.t("source-attach-placeholder")
             Keys.onReturnPressed: root.attach()
@@ -159,7 +160,7 @@ Column {
         visible: root.picks.length > 0 && !root.busy
         width: parent.width
         spacing: theme.space(2)
-        Label { height: theme.space(7); verticalAlignment: Text.AlignVCenter; msg: "source-attach-recent"; role: "ui"; color: theme.textFaint; rightPadding: theme.space(1) }
+        Label { height: theme.controlHeight; verticalAlignment: Text.AlignVCenter; msg: "source-attach-recent"; role: "ui"; color: theme.textDim; rightPadding: theme.space(1) }
         Repeater {
             model: root.picks
             Chip {
@@ -194,7 +195,7 @@ Column {
         spacing: theme.space(3)
         Row {
             spacing: theme.space(2)
-            Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "circle-check"; color: theme.accent }
+            Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "circle-check"; color: theme.accentInk }
             Label {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.result ? words.t(root.added.length > 0 ? "source-attach-added" : "source-attach-added-none", { name: root.result.name, count: root.added.length }) : ""
@@ -221,13 +222,18 @@ Column {
         }
         Row {
             visible: root.showWaiting && root.waiting.length > 0
+            width: parent.width
             spacing: theme.space(3)
+            // A long list of names wraps beside the button instead of running past the panel
             Label {
                 anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, parent.width - fillIn.width - parent.spacing)
+                wrapMode: Text.Wrap
                 text: words.t("source-attach-waiting", { count: root.waiting.length, names: root.waiting.map(function(o) { return o.name }).join(", ") })
                 color: theme.textDim
             }
             Button {
+                id: fillIn
                 anchors.verticalCenter: parent.verticalCenter
                 objectName: "source-attach-settings"
                 msg: "source-attach-fill-in"

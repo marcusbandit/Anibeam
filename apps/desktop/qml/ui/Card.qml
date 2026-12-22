@@ -234,7 +234,7 @@ Item {
         textColor: theme.text
         textDimColor: theme.textDim
         accentColor: theme.accent
-        // Follow the local Tokens' cubeStates when shadowed (e.g. opposite-mode LookPane)
+        // Follow the local Tokens' cubeStates when shadowed (another mode than the app's)
         cubeStates: theme.mode !== Theme.resolvedMode ? theme.cubeStates : ({})
         metaOverride: root.metaOverride
         countdown: root.countdown
@@ -282,7 +282,7 @@ Item {
                 visible: root.selected
                 radius: root.radius
                 antialiasing: true
-                color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.14)
+                color: theme.accentSoft
                 border.width: 2
                 border.color: theme.accent
             }
@@ -292,11 +292,11 @@ Item {
                 width: Math.round(theme.space(6)); height: width
                 radius: width / 2
                 antialiasing: true
-                color: root.selected ? theme.accent : Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.55)
+                color: root.selected ? theme.accent : theme.posterTag
                 // A dark rim on the filled check, so it still reads on a pale poster
-                border.color: root.selected ? Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.6) : Qt.rgba(1, 1, 1, 0.7)
-                border.width: 1.5
-                Icon { visible: root.selected; anchors.centerIn: parent; glyph: "check"; size: Math.round(parent.width * 0.66); color: theme.contrast(theme.accent, Qt.rgba(1, 1, 1, 1)) >= 4.5 ? "#ffffff" : "#0d0e11" }
+                border.color: root.selected ? theme.posterTag : theme.onArtDim
+                border.width: 1
+                Icon { visible: root.selected; anchors.centerIn: parent; glyph: "check"; size: Math.round(parent.width * 0.66); color: theme.inkOn(theme.accent) }
             }
         }
     }
@@ -314,14 +314,16 @@ Item {
             width: Math.round(pill + theme.space(1.5)); height: width
             radius: theme.radiusSm
             antialiasing: true
-            color: dismissArea.containsMouse ? Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.85) : Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.62)
-            border.color: dismissArea.containsMouse ? theme.accentOnPoster : Qt.rgba(1, 1, 1, 0.14)
+            color: dismissArea.containsMouse ? theme.posterTagStrong : theme.posterTag
+            border.color: dismissArea.containsMouse ? theme.accentOnPoster : theme.artEdge
             border.width: 1
             FontMetrics { id: ledgerMetrics; font.family: theme.fontFamily; font.pointSize: theme.typeSmall; font.weight: theme.roleWeight("ledger"); font.variableAxes: theme.roleAxes("ledger") }
             Icon { anchors.centerIn: parent; glyph: "x"; size: Math.round(parent.width * 0.62); color: theme.onPoster }
             MouseArea {
                 id: dismissArea
+                // About 25 px drawn; the pointer takes it over the click floor (#1798)
                 anchors.fill: parent
+                anchors.margins: -theme.hitPad(parent.width)
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: root.dismissed()

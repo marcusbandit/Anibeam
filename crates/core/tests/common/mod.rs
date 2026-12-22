@@ -86,6 +86,28 @@ pub fn wait_job(c: &Collector, job: u64) -> Event {
     )
 }
 
+/// Serves the host's routes on loopback as if every request came from `from`, on a
+/// listener that is a `home` network one or a tailnet one, and gives the base URL.
+pub fn serve_host(
+    rt: &tokio::runtime::Runtime,
+    core: &std::sync::Arc<Core>,
+    from: &str,
+    home: bool,
+) -> String {
+    use std::net::{IpAddr, SocketAddr};
+    let from = SocketAddr::new(from.parse::<IpAddr>().unwrap(), 40000);
+    let from = axum::extract::connect_info::MockConnectInfo(from);
+    let app = core.host_router().layer(from);
+    rt.block_on(async {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = l.local_addr().unwrap();
+        let listening = anibeam_core::host::server::Listening::new(at, home);
+        let app = app.layer(axum::Extension(listening));
+        tokio::spawn(async move { axum::serve(l, app).await });
+        format!("http://{at}")
+    })
+}
+
 /// A library show in a folder of its own: two episodes on disk, scanned,
 /// so it is series 1. Returns that folder.
 pub fn library_show(dir: &std::path::Path, core: &Core, c: &Collector) -> String {

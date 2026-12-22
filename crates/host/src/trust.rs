@@ -10,6 +10,10 @@
 //! host answers that person's own profile ([`asker`]). This machine and the devices of the
 //! person it belongs to are the owner's.
 //!
+//! With "Share on home network" on (#558), a device on this machine's home network is
+//! answered as far as pairing and no further ([`limited`]): its hello and the pairing
+//! routes. Once paired, its signed requests are answered as a paired device's anywhere.
+//!
 //! Trust follows the address a request comes from, as Tailscale delivers it. A device that
 //! forwards other traffic onto the tailnet (a subnet router that rewrites the source, a
 //! proxy on a trusted device) makes that traffic look like its own, so it is trusted as
@@ -47,10 +51,16 @@ pub struct Tailnet {
     pub me: Vec<IpAddr>,
     pub peers: Vec<Peer>,
     /// The Tailscale user this machine belongs to. None for a tagged machine, which
-    /// belongs to no person, so the host cannot tell whose computer it is.
+    /// belongs to no person, so the host cannot tell whose computer it is, until the
+    /// person names the user that is theirs ([`Tailnet::owned_by`], #663).
     pub me_user: Option<String>,
+    /// This machine is tagged in the tailnet's ACLs, so the status names no person
+    /// as its own.
+    pub me_tagged: bool,
     /// Every user the status names, by id.
     pub users: Vec<TailnetUser>,
+    /// Tailscale is up, so a device the status does not list is not on the tailnet.
+    pub running: bool,
 }
 
 impl Tailnet {
@@ -62,9 +72,31 @@ impl Tailnet {
         self.users.iter().find(|u| u.id == id)
     }
 
+    /// Whether the status says whose this machine is: a person's, or tagged. A stopped
+    /// or signed out Tailscale says neither.
+    pub fn says_whose(&self) -> bool {
+        self.me_user.is_some() || self.me_tagged
+    }
+
+    /// Whether the device with the id `node` is on this tailnet no more.
+    pub fn lacks(&self, node: &str) -> bool {
+        self.running && self.says_whose() && self.peers.iter().all(|p| p.id != node)
+    }
+
     /// The person this machine belongs to, when the status names them.
     pub fn owner(&self) -> Option<&TailnetUser> {
         self.me_user.as_deref().and_then(|id| self.user(id))
+    }
+
+    /// This tailnet with a tagged machine's owner taken from `picked`, the Tailscale
+    /// user id the person named as theirs (#663), so profiles work there as on an
+    /// untagged one. An untagged machine reads its user from the status and keeps it;
+    /// an empty pick leaves a tagged one with nobody, so every device is the owner's.
+    pub fn owned_by(mut self, picked: &str) -> Tailnet {
+        if self.me_tagged {
+            self.me_user = Some(picked.to_string()).filter(|id| !id.is_empty());
+        }
+        self
     }
 }
 
@@ -103,6 +135,48 @@ pub fn whose(t: &Tailnet, peer: Option<&Peer>) -> Asker {
             ..TailnetUser::default()
         })),
         None => Asker::Unknown,
+    }
+}
+
+/// Whether an episode is taken from a device (#1779), and why not. Taking one writes a
+/// file, so unlike [`asker`], which counts every trusted device as the owner's while the
+/// host cannot tell people apart, this takes only what is known to be the owner's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Receives {
+    /// This machine, or a device of the person it belongs to.
+    Yes,
+    /// The tailnet has the device as someone else's, or as nobody's (a tagged one).
+    NotOwners,
+    /// Nobody is known to own this machine: it is tagged, and no owner is picked.
+    NoOwner,
+    /// `tailscale status` has never been read.
+    Unread,
+    /// Not on the tailnet. A proof signs the path and not the body, and off the tailnet
+    /// nothing else protects the body on the way.
+    Outside,
+}
+
+/// Whether an episode is taken from `from`, by the tailnet as last read.
+pub fn receives(from: IpAddr, tailnet: Option<&Tailnet>) -> Receives {
+    let from = canonical(from);
+    if from.is_loopback() {
+        return Receives::Yes;
+    }
+    if !addr::is_tailscale(&from) {
+        return Receives::Outside;
+    }
+    let Some(t) = tailnet else {
+        return Receives::Unread;
+    };
+    if t.me.contains(&from) {
+        return Receives::Yes;
+    }
+    let Some(me) = t.me_user.as_deref() else {
+        return Receives::NoOwner;
+    };
+    match t.peer(from) {
+        Some(p) if !p.tagged && p.user.as_deref() == Some(me) => Receives::Yes,
+        _ => Receives::NotOwners,
     }
 }
 
@@ -191,14 +265,19 @@ pub fn read_status(json: &[u8]) -> Option<Tailnet> {
         .unwrap_or_default();
     users.sort_by(|a, b| a.id.cmp(&b.id));
     // A tagged machine reports Tailscale's shared tagged-devices user, which is no person.
-    let me_user = Some(&v["Self"])
-        .filter(|s| !tagged(s))
-        .and_then(|s| user_id(&s["UserID"]));
+    let me_tagged = tagged(&v["Self"]);
+    let me_user = if me_tagged {
+        None
+    } else {
+        user_id(&v["Self"]["UserID"])
+    };
     Some(Tailnet {
         me,
         peers,
         me_user,
+        me_tagged,
         users,
+        running: v["BackendState"].as_str().is_none_or(|s| s == "Running"),
     })
 }
 
@@ -271,6 +350,30 @@ pub(crate) fn canonical(ip: IpAddr) -> IpAddr {
         IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
         v4 => v4,
     }
+}
+
+/// Whether a request from `from`, judged `verdict`, may reach the routes a device needs
+/// to pair and no others (#558): only with the home network shared, and only from a
+/// private address of it, or from a tailnet one, as when this machine is the subnet
+/// router a device on Tailscale reaches the home network through. A paired device's proof
+/// opens everything before this is asked; anything else off the tailnet stays refused.
+pub fn limited(from: IpAddr, verdict: &Verdict, home_network: bool) -> bool {
+    let from = canonical(from);
+    home_network
+        && *verdict == Verdict::Outside
+        && (addr::is_home(&from) || addr::is_tailscale(&from))
+}
+
+/// The routes a [`limited`] asker reaches: the hello and the three pairing steps.
+pub fn limited_route(path: &str) -> bool {
+    use anibeam_host_api as wire;
+    [
+        wire::HELLO,
+        wire::PAIR_START,
+        wire::PAIR_REVEAL,
+        wire::PAIR_ANSWER,
+    ]
+    .contains(&path)
 }
 
 /// What a refused device is told.
@@ -375,6 +478,53 @@ mod tests {
             tagged: true,
         });
         assert_eq!(asker(ip("100.64.0.105"), Some(&t)), Asker::Owner);
+        assert_eq!(
+            receives(ip("100.64.0.105"), Some(&t)),
+            Receives::NotOwners,
+            "a tagged device is nobody's, so it sends nothing here"
+        );
+    }
+
+    /// An episode is taken only from a device known to be the owner's, where [`asker`]
+    /// counts every device as theirs while nobody is known.
+    #[test]
+    fn an_episode_is_taken_only_from_a_known_owner() {
+        let t = read_status(PEOPLE).unwrap();
+        for (from, want) in [
+            ("127.0.0.1", Receives::Yes),
+            ("100.64.0.1", Receives::Yes),
+            ("100.64.0.102", Receives::Yes),
+            ("::ffff:100.64.0.102", Receives::Yes),
+            ("100.64.0.103", Receives::NotOwners),
+            ("100.64.0.104", Receives::NotOwners),
+            ("100.64.0.199", Receives::NotOwners),
+            ("198.51.100.9", Receives::Outside),
+        ] {
+            assert_eq!(receives(ip(from), Some(&t)), want, "{from}");
+        }
+        assert_eq!(receives(ip("100.64.0.102"), None), Receives::Unread);
+        assert_eq!(receives(ip("127.0.0.1"), None), Receives::Yes);
+
+        let tagged = |picked: &str| {
+            Tailnet {
+                me_user: None,
+                me_tagged: true,
+                ..t.clone()
+            }
+            .owned_by(picked)
+        };
+        let nobody = tagged("");
+        assert_eq!(asker(ip("100.64.0.103"), Some(&nobody)), Asker::Owner);
+        for from in ["100.64.0.102", "100.64.0.103", "100.64.0.104"] {
+            assert_eq!(receives(ip(from), Some(&nobody)), Receives::NoOwner);
+        }
+        assert_eq!(receives(ip("100.64.0.1"), Some(&nobody)), Receives::Yes);
+        let picked = tagged("200");
+        assert_eq!(receives(ip("100.64.0.103"), Some(&picked)), Receives::Yes);
+        assert_eq!(
+            receives(ip("100.64.0.102"), Some(&picked)),
+            Receives::NotOwners
+        );
     }
 
     const STATUS: &[u8] = br#"{
@@ -401,6 +551,10 @@ mod tests {
         );
         assert_eq!(read_status(b"not json"), None);
         assert_eq!(read_status(b"{}"), None);
+        // A stopped Tailscale says neither whose this is nor who has left.
+        let stopped = read_status(br#"{"BackendState": "Stopped", "Self": {"UserID": 0}}"#);
+        let stopped = stopped.unwrap();
+        assert!(!stopped.says_whose() && !stopped.lacks("nPhone"));
     }
 
     #[test]
@@ -456,6 +610,58 @@ mod tests {
         ] {
             assert_eq!(decide(ip(from), &[], Some(&t)), Verdict::Outside, "{from}");
             assert_eq!(decide(ip(from), &[], None), Verdict::Outside, "{from}");
+        }
+    }
+
+    #[test]
+    fn only_the_home_network_is_limited_and_only_when_it_is_shared() {
+        let outside = Verdict::Outside;
+        for from in [
+            "192.168.1.20",
+            "10.0.2.2",
+            "172.17.0.4",
+            "fd12::5",
+            "::ffff:192.168.1.20",
+            // Through a subnet router, on a home address of this machine.
+            "100.64.0.2",
+        ] {
+            assert!(limited(ip(from), &outside, true), "{from}");
+            assert!(!limited(ip(from), &outside, false), "{from} unshared");
+        }
+        // The public internet and link-local stay refused even when shared.
+        for from in ["198.51.100.7", "8.8.8.8", "fe80::1", "169.254.0.9"] {
+            assert!(!limited(ip(from), &outside, true), "{from}");
+        }
+        // What the tailnet serves and this machine are never limited: judged as before.
+        assert!(!limited(ip("100.64.0.2"), &Verdict::Serve, true));
+        assert!(!limited(ip("127.0.0.1"), &Verdict::Serve, true));
+        let off = Verdict::SwitchedOff("pixel".into());
+        assert!(!limited(ip("100.64.0.2"), &off, true));
+    }
+
+    #[test]
+    fn a_limited_asker_reaches_the_hello_and_pairing_alone() {
+        use anibeam_host_api as wire;
+        for path in [
+            wire::HELLO,
+            wire::PAIR_START,
+            wire::PAIR_REVEAL,
+            wire::PAIR_ANSWER,
+        ] {
+            assert!(limited_route(path), "{path}");
+        }
+        for path in [
+            wire::SNAPSHOT,
+            wire::PEERS,
+            wire::HISTORY,
+            wire::CALL,
+            wire::TICKETS,
+            "/api/v1/posters/1",
+            "/api/v1/files/1",
+            "/api/v1/hello/",
+            "/",
+        ] {
+            assert!(!limited_route(path), "{path}");
         }
     }
 

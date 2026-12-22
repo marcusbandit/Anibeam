@@ -194,7 +194,7 @@ fn series_rows(conn: &Connection) -> Result<Vec<Row>, CoreError> {
                 s.episodes_set, s.episodes_set_season, l.status, l.score
          FROM series s
          LEFT JOIN anilist_media m ON m.id = s.anilist_id
-         LEFT JOIN local_entries l ON l.series_id = s.id
+         LEFT JOIN local_lists l ON l.series_id = s.id AND l.profile_id = 1
          LEFT JOIN tvmaze_shows t ON t.id = s.tvmaze_id AND s.provider = 'tvmaze'
          LEFT JOIN tmdb_titles d ON d.id = s.tmdb_id AND d.kind = s.tmdb_kind AND s.provider = 'tmdb'
          ORDER BY s.id",
@@ -503,10 +503,40 @@ fn history(conn: &Connection, rows: &[Row]) -> Result<History, CoreError> {
         }
     }
 
+    let mut removed = Vec::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT series_id, episode_key, at FROM history_removed WHERE profile_id = 1 ORDER BY series_id, episode_key",
+        )?;
+        let read = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)? as u64,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        })?;
+        for row in read {
+            let (id, key, at) = row?;
+            let Some(series) = by_id.get(&id) else {
+                continue;
+            };
+            let (episode, season, file) = entry_of(series, &key);
+            removed.push(Completed {
+                series: series.path.clone(),
+                episode,
+                season,
+                file,
+                at: Value::String(format::format_instant(at)),
+                extra: HashMap::new(),
+            });
+        }
+    }
+
     Ok(History {
         views,
         completed,
         resume_points,
+        removed,
         extra: HashMap::new(),
     })
 }

@@ -59,7 +59,6 @@ Sheet {
     panel.objectName: "connect-sheet-card"   // the frame's instance is "connect-sheet"
     panelWidth: Math.min(width - theme.space(20), theme.space(root.mode === "setup" ? 170 : 130))
     panelHeight: Math.min(height - theme.space(8), steps.implicitHeight + theme.space(14))
-    radius: theme.radiusLg
     HoverHandler { id: sheetHover }
 
     // The step's square badge: the number while pending, the check once the step's
@@ -80,16 +79,15 @@ Sheet {
             anchors.centerIn: parent
             glyph: parent.working ? "clock" : parent.done ? "check" : ""
             size: theme.space(3.5)
-            color: parent.done ? theme.accent : theme.textDim
+            color: parent.done ? theme.accentInk : theme.textDim
         }
-        Text {
+        Label {
             anchors.centerIn: parent
             visible: !parent.done && !parent.working
             text: parent.step
-            color: parent.current ? theme.accent : theme.textFaint
-            font.family: theme.fontUi
-            font.pointSize: theme.typeSmall
-            font.weight: Font.DemiBold
+            color: parent.current ? theme.accentInk : theme.textDim
+            role: "ledger"
+            font.weight: theme.roleWeight("title")
         }
     }
     // One step's heading and the line under it.
@@ -99,12 +97,10 @@ Sheet {
         property color bodyColor: theme.textDim
         width: parent.width
         spacing: theme.space(1)
-        Text {
+        Label {
             text: parent.title
-            color: theme.text
-            font.family: theme.fontUi
+            role: "title"
             font.pointSize: theme.typeNormal
-            font.weight: Font.DemiBold
         }
         Text {
             visible: parent.body !== ""
@@ -126,29 +122,26 @@ Sheet {
         // The head
         Item {
             width: parent.width
-            height: headTitle.height + headSub.height + theme.space(0.5)
+            height: headTitle.height + (headSub.visible ? headSub.height + theme.space(0.5) : 0)
             Column {
                 anchors.left: parent.left; anchors.right: closeGlyph.left; anchors.rightMargin: theme.space(3)
                 spacing: theme.space(0.5)
-                Text {
+                Label {
                     id: headTitle
                     text: root.mode === "done" ? words.t("connect-connected-to", { name: root.name })
                         : root.mode === "setup" ? words.t("connect-connect-to", { name: root.name })
                         : root.error !== "" ? words.t("connect-did-not-finish")
                         : words.t("connect-finish-in-browser")
-                    color: theme.text
-                    font.family: theme.fontDisplay
-                    font.pointSize: theme.typeNormal * 1.3
-                    font.weight: Font.DemiBold
+                    role: "title"
                 }
                 Text {
                     id: headSub
+                    visible: text !== ""
                     width: parent.width
                     wrapMode: Text.Wrap
                     text: root.mode === "done"
                         ? words.t(root.anilist ? "connect-signed-in-anilist" : "connect-signed-in-mal", { account: root.connectedName })
-                        : root.mode === "setup"
-                            ? words.t("connect-setup-lead", { name: root.name })
+                        : root.mode === "setup" ? ""
                             : root.error !== "" ? frame.connectWords(root.tracker)
                             : root.signInUrl !== ""
                                 ? words.t("connect-page-open", { name: root.name })
@@ -158,13 +151,15 @@ Sheet {
                     font.pointSize: theme.typeSmall
                 }
             }
-            Icon {
+            Button {
                 id: closeGlyph
-                glyph: "x"
-                size: theme.space(4.5)
-                color: closeMouse.containsMouse ? theme.text : theme.textDim
+                round: true
+                bare: true
+                icon: "x"
                 anchors.right: parent.right; anchors.top: parent.top
-                PressArea { id: closeMouse; anchors.fill: parent; anchors.margins: -theme.space(1.5); onActivated: root.close(); Accessible.name: words.t("action-close") }
+                anchors.topMargin: -theme.space(1.5); anchors.rightMargin: -theme.space(1.5)
+                accessibleName: words.t("action-close")
+                onClicked: root.close()
             }
         }
 
@@ -211,15 +206,10 @@ Sheet {
                 visible: root.needsSecret
                 width: parent.width
                 spacing: theme.space(2)
-                Text {
-                    width: parent.width
-                    text: words.t("connect-secret-where")
-                    color: theme.textDim
-                    wrapMode: Text.Wrap
-                    font.family: theme.fontUi
-                    font.pointSize: theme.typeSmall
-                }
                 Field { id: secretRetry; width: parent.width; placeholder: words.t("connect-client-secret"); mono: true }
+                // The secret sits on the app's page, so the way there is one click
+                Button { msg: "connect-open-developer-page"; icon: "external-link"; small: true; flat: true
+                    onClicked: frame.openLink(root.developerUrl) }
             }
             Flow {
                 width: parent.width
@@ -265,7 +255,7 @@ Sheet {
                 Flow {
                     width: parent.width
                     spacing: theme.space(2)
-                    Button { msg: "connect-open-developer-page"; icon: "external-link"; small: true; flat: true
+                    Button { msg: "connect-open-developer-page"; icon: "external-link"; flat: true
                         onClicked: frame.openLink(root.developerUrl) }
                     Chip {
                         text: frame.redirectUrl

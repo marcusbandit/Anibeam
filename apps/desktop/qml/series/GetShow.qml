@@ -31,6 +31,18 @@ Item {
     property bool acting: false
     // The torrent client by name, for what Get says while it sends
     property string clientName: words.t("get-show-the-client")
+    // The host the download goes to (#1779), or "" for this device. What it holds decides
+    // which episodes are had and which are gaps, and nothing there is replaced, so the plan
+    // offers no Replace and sends no episodes to replace or torrents to cancel
+    property string hostName: ""
+    // What that host holds of this show: { read, series, episodes }
+    property var held: null
+    // The host was not read, so what it has is not known: nothing is picked and Get waits
+    // until it is. `away` says it has been looked for since
+    readonly property bool unread: toHost && !(held && held.read)
+    property bool away: false
+    readonly property bool toHost: hostName !== ""
+    readonly property var there: held && held.episodes ? held.episodes : []
     // Set when a Get went through; it clears the picks and is not drawn
     property string actionLine: ""
     property string actionError: ""
@@ -66,7 +78,16 @@ Item {
     property bool planned: false
 
     // ---- The library's row and the episode count the grid runs to
-    readonly property var libCodes: show && show.cubes ? String(show.cubes).split("") : []
+    readonly property var ownCodes: show && show.cubes ? String(show.cubes).split("") : []
+    // To a host, as the phone's grid reads it: an episode with a file there is had, a hole
+    // before the last it has is missing, one that has not aired stays so
+    readonly property var libCodes: {
+        if (!toHost) return ownCodes
+        var out = [], last = there.length ? there[there.length - 1] : 0
+        for (var n = 1; n <= Math.max(ownCodes.length, last); n++)
+            out.push(there.indexOf(n) >= 0 ? "d" : ownCodes[n - 1] === "f" ? "f" : n < last ? "m" : "g")
+        return out
+    }
     readonly property var current: active !== "" && results[active] ? ofShow(results[active]) : null
     // The source to ask first while none has been asked (#1004): the first that is on, which
     // for one that starts on demand means running (`sourceOn`). Its button is the primary one.
@@ -117,6 +138,8 @@ Item {
     // show carries and has not finished; a batch is read file by file
     readonly property var inFlight: {
         var out = {}
+        // This device's torrents bring the host nothing
+        if (toHost) return out
         for (var i = 0; i < torrents.length; i++) {
             var t = torrents[i]
             if ((t.progress || 0) >= 1) continue
@@ -144,7 +167,7 @@ Item {
     // watched with no file here, so with this list only what is in it counts as had (#156).
     // The same rule as the core's releases::grid::library, which the phone uses; keep the two
     // alike.
-    readonly property var here: show && show.here ? show.here : null
+    readonly property var here: toHost ? there : show && show.here ? show.here : null
     readonly property int lastHere: here && here.length ? here[here.length - 1] : 0
     readonly property var library: {
         var out = []
@@ -546,12 +569,22 @@ Item {
     // another group (#1374).
     onRowsChanged: {
         if (autoPick || chosen === "") {
-            if (rows.length) pickRow(bestRow(), false)
+            if (rows.length && !unread) pickRow(bestRow(), false)
             else if (chosen !== "") { picks = ({}); chosen = ""; autoPick = false; wholeBatches = ({}) }
             return
         }
         settlePicks()
-        if (chosen === "" && rows.length) pickRow(bestRow(), false)
+        if (chosen === "") pickAgain()
+    }
+    // Another library to fill: the automatic pick looks for its gaps, and picks made by hand stay
+    onHeldChanged: Qt.callLater(root.pickAgain)
+    // The releases can name episodes past the count so far, which grows after the rows do
+    onTotalChanged: Qt.callLater(root.pickAgain)
+    onHostNameChanged: { replaceOn = false; confirming = false; Qt.callLater(root.pickAgain) }
+    function pickAgain() {
+        if (!rows.length || !(autoPick || chosen === "")) return
+        if (unread) { picks = ({}); chosen = ""; autoPick = false; wholeBatches = ({}) }
+        else pickRow(bestRow(), false)
     }
     // The rows changed under the user's picks: a batch was counted after it was picked, or the
     // releases changed. Only picks a row still holds stay, a batch picked whole takes the gaps
@@ -688,7 +721,7 @@ Item {
     readonly property var hadPicked: pickList.filter(function(p) { return root.have(p.n) })
     readonly property var hadOnDisk: hadPicked.filter(function(p) { return !root.onTheWay(p.n) })
     readonly property var hadOnTheWay: hadPicked.filter(function(p) { return root.onTheWay(p.n) })
-    readonly property bool replacing: replaceOn && hadPicked.length > 0
+    readonly property bool replacing: replaceOn && hadPicked.length > 0 && !toHost
     // What Get will fetch
     readonly property var planList: replacing ? pickList : pickList.filter(function(p) { return !root.have(p.n) })
     // The torrents behind the picks: a batch is one however many episodes it covers
@@ -770,10 +803,13 @@ Item {
             }
             for (var key in by) replace.push({ item: Number(key), episodes: by[key] })
         }
+        // What the switch shows: left out, the host would go by its own settings
+        if (toHost) return { sequential: sequential, provider: active, series: held && held.series !== null ? held.series : inLibrary ? show.seriesId : null, rolling: rolling }
         return { sequential: sequential, provider: active, series: inLibrary ? show.seriesId : null, replace: replace, cancel: replacing ? cancelHashes() : [], rolling: replacing ? false : rollChoice }
     }
     // Get: a download that cancels another asks first
     function go() {
+        if (unread) return
         if (replacing && hadOnTheWay.length && !confirming) { confirming = true; return }
         confirming = false
         getAndFollow(plan())
@@ -800,6 +836,7 @@ Item {
         return false
     }
     readonly property string planHeading: {
+        if (unread && away) return words.t("core-target-away", { device: hostName })
         if (!planList.length) return pickList.length ? words.t("get-show-nothing-new-picked") : current && current.state === "done" ? words.t("get-show-nothing-picked") : words.t("get-show-pick-provider")
         if (pickedOtherBatch && pickItems.length === 1) return words.t("get-show-go-other", { title: pickedOtherBatch.scope.otherEntry })
         var base = words.t("get-show-go", { count: planList.length })
@@ -882,6 +919,8 @@ Item {
                 radius: theme.radiusMd
                 smoothing: theme.cornerSmoothing
                 source: !root.show || !root.show.poster ? "" : String(root.show.poster).indexOf("://") > 0 ? root.show.poster : Fmt.fileUrl(root.show.poster)
+                glyph: "folder"
+                glyphSize: theme.space(8)
             }
             // The title and its facts at the poster's top; where the show stands, and its
             // episodes, at its foot
@@ -898,7 +937,6 @@ Item {
                     id: planButton
                     objectName: "get-plan-to-watch"
                     visible: root.canPlan
-                    height: theme.space(11.75)
                     text: root.planned ? words.t("get-show-on-your-list") : words.t("get-show-plan-to-watch")
                     icon: root.planned ? "check" : "bookmark"
                     enabled: !root.planned
@@ -909,7 +947,6 @@ Item {
                 Button {
                     objectName: "get-about-show"
                     visible: !root.inLibrary && root.canPlan
-                    height: theme.space(11.75)
                     msg: "get-show-about"
                     icon: "info"
                     onClicked: frame.go("show", { anilist: root.show.anilistId }, root.show.title)
@@ -918,7 +955,6 @@ Item {
                 Button {
                     objectName: "get-open-series"
                     visible: root.inLibrary
-                    height: theme.space(11.75)
                     msg: "action-open-series"
                     icon: "arrow-up-right"
                     onClicked: frame.go("series", { id: root.show.seriesId }, root.show.title)
@@ -941,7 +977,7 @@ Item {
                     wrapMode: Text.Wrap
                     maximumLineCount: 2
                     elide: Text.ElideRight
-                    lineHeight: 0.9
+                    lineHeight: theme.lineTight
                 }
                 Flow {
                     width: parent.width
@@ -950,14 +986,16 @@ Item {
                         model: {
                             var s = root.show, out = []
                             if (!s) return out
-                            if (s.format) out.push(s.format)
+                            // The format in words, as the series page shows it; a code with no
+                            // words yet goes as it came, minus its underscores
+                            if (s.format) out.push(words.formatLabel(s.format) || s.format.replace(/_/g, " "))
                             if (s.year) out.push(String(s.year))
                             if (s.airing) out.push(s.nextAiring ? words.t("get-show-next-in", { number: s.nextAiring.episode, wait: words.countdown(s.nextAiring.at - root.nowMs / 1000) }) : words.t("get-show-airing"))
                             else if (s.status === "Finished") out.push(words.t("get-show-finished"))
                             if (s.total > 0) out.push(words.t("get-show-total-episodes", { count: s.total }))
                             return out
                         }
-                        Label { required property string modelData; text: modelData; role: "ui"; font.pointSize: theme.typeNormal * 1.1; color: theme.textDim }
+                        Label { required property string modelData; text: modelData; role: "ui"; color: theme.textDim }
                     }
                 }
             }
@@ -970,10 +1008,12 @@ Item {
                 spacing: theme.space(3)
                 Label {
                     objectName: "get-standing"
-                    text: root.downloading ? words.t("get-show-downloading-episodes", { count: root.downloadingCount })
+                    text: root.unread ? (root.away ? words.t("core-target-away", { device: root.hostName }) : "")
+                        : root.toHost ? words.t(root.there.length ? "place-on-host" : "get-show-not-on-host", { device: root.hostName })
+                        : root.downloading ? words.t("get-show-downloading-episodes", { count: root.downloadingCount })
                         : root.activeTorrents.length ? words.t("get-show-downloading-torrents", { count: root.activeTorrents.length })
                         : root.inLibrary ? words.t("get-show-in-library") : words.t("get-show-not-in-library")
-                    role: "ui"; font.pointSize: theme.typeNormal * 1.1; color: theme.textDim
+                    role: "ui"; color: theme.textDim
                 }
                 EpisodeCubes {
                     width: Math.min(parent.width, theme.space(220))
@@ -1074,10 +1114,13 @@ Item {
                                     radius: theme.radiusMd
                                     color: prow.isActive ? theme.accentSoft : rowMouse.containsMouse && prow.on ? theme.glassFloat : "transparent"
                                 }
+                                // The row's Show releases button does the same and is its Tab
+                                // stop, so the row's area takes no focus of its own
                                 PressArea {
                                     Accessible.name: theme.nameNear(parent)
                                     id: rowMouse
                                     anchors.fill: parent
+                                    takesFocus: false; ring: false
                                     enabled: prow.on
                                     cursorShape: enabled ? Qt.PointingHandCursor : undefined
                                     onActivated: root.fetch(prow.modelData.name)
@@ -1097,7 +1140,7 @@ Item {
                                     anchors.rightMargin: theme.space(4)
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: theme.space(1)
-                                    opacity: prow.on ? 1 : 0.6
+                                    opacity: prow.on ? 1 : theme.disabledOpacity
                                     Row {
                                         width: parent.width
                                         spacing: theme.space(3)
@@ -1119,7 +1162,7 @@ Item {
                                     anchors.rightMargin: theme.space(4)
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: theme.space(4)
-                                    Label { anchors.verticalCenter: parent.verticalCenter; text: root.readyWords(prow.modelData); role: "ui"; color: !prow.modelData.on_demand || prow.modelData.running === true ? theme.text : theme.textFaint }
+                                    Label { anchors.verticalCenter: parent.verticalCenter; text: root.readyWords(prow.modelData); role: "ui"; color: !prow.modelData.on_demand || prow.modelData.running === true ? theme.text : theme.textDim }
                                     Switch {
                                         objectName: "provider-switch-" + prow.modelData.name
                                         accessibleName: words.t("get-show-search-source", { name: prow.modelData.name })
@@ -1167,8 +1210,9 @@ Item {
                     }
                     // The library's own row first, so the gaps line up
                     GridRow {
-                        title: words.t("get-show-your-library")
+                        title: root.toHost ? root.hostName : words.t("get-show-your-library")
                         line: {
+                            if (root.unread) return ""
                             var have = root.library.filter(function(c) { return c === "d" || c === "l" || c === "w" }).length
                             var parts = []
                             if (have > 0) parts.push(words.t("get-show-library-on-disk", { have: have, total: root.total }))
@@ -1225,7 +1269,7 @@ Item {
                             spacing: theme.space(2)
                             Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: theme.space(3); height: width; radius: width * 0.3
+                                width: theme.space(3); height: width; radius: theme.radiusCube(width)
                                 color: theme.cubeState(parent.modelData).fill
                                 border.width: theme.cubeState(parent.modelData).edge === "transparent" ? 0 : 1
                                 border.color: theme.cubeState(parent.modelData).edge
@@ -1240,7 +1284,6 @@ Item {
                     width: parent.width
                     text: root.current ? (root.current.state === "error" ? root.current.error : words.t("get-show-searching-elapsed", { label: root.current.label || words.t("get-show-searching-source", { name: root.active }), seconds: Math.floor(root.current.elapsed || 0) })) : ""
                     role: "ui"
-                    font.pointSize: theme.typeLarge
                     color: root.current && root.current.state === "error" ? theme.red : theme.textDim
                     wrapMode: Text.Wrap
                 }
@@ -1264,7 +1307,7 @@ Item {
                     Label {
                         width: parent.width
                         text: root.planHeading
-                        role: "display"; font.pointSize: theme.typeHeading; font.variableAxes: ({ "wdth": 70, "wght": 420 })
+                        role: "heading"
                         wrapMode: Text.Wrap
                     }
                     Label {
@@ -1274,14 +1317,14 @@ Item {
                                 episodes: root.episodesPhrase(root.planList),
                                 groups: root.pickGroups.reduce(function(a, b) { return words.t("get-show-and", { first: a, second: b }) }),
                                 source: root.active })
-                            if (root.pickList.length) return words.t("get-show-library-has", { count: root.pickList.length, episodes: root.epsWords(root.pickList) })
+                            if (root.pickList.length) return words.t(root.toHost ? "get-show-host-has" : "get-show-library-has", { count: root.pickList.length, episodes: root.epsWords(root.pickList), device: root.hostName })
                             return ""
                         }
                         visible: text !== ""
                         role: "ui"; color: theme.textDim; wrapMode: Text.Wrap
                     }
-                    // Flat left-ruled note when a picked batch carries extra content or names
-                    // another show: no nested card inside planTile.
+                    // A soft-filled note when a picked batch carries extra content or names
+                    // another show: orange when it matters, glass otherwise, never a bar.
                     Repeater {
                         model: root.planList.length > 0 ? root.pickedBatchNotices : []
                         Item {
@@ -1292,21 +1335,19 @@ Item {
                             readonly property bool strong: isOther || (sc && sc.extraStrong)
                             objectName: "get-plan-scope"
                             width: parent.width
-                            implicitHeight: scopeCol.implicitHeight + theme.space(1)
+                            implicitHeight: scopeCol.implicitHeight + theme.space(4)
                             height: implicitHeight
                             Rectangle {
-                                x: 0
-                                y: theme.space(0.5)
-                                width: 2
-                                height: parent.height - theme.space(1)
-                                radius: 1
-                                color: scopeNote.strong ? theme.orange : theme.lineStrong
+                                anchors.fill: parent
+                                radius: theme.radiusSm
+                                color: scopeNote.strong ? theme.alpha(theme.orange, theme.dark ? 0.16 : 0.14) : theme.raised
                             }
                             Column {
                                 id: scopeCol
                                 anchors.left: parent.left
-                                anchors.leftMargin: theme.space(3.5)
+                                anchors.leftMargin: theme.space(3)
                                 anchors.right: parent.right
+                                anchors.rightMargin: theme.space(3)
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: theme.space(1)
                                 Row {
@@ -1346,35 +1387,23 @@ Item {
                         width: parent.width
                         spacing: theme.space(6)
                         Column { Label { text: words.bytes(root.pickBytes); role: "figure"; font.pointSize: theme.typeLarge }
-                            Label { text: root.pickedBatchNotices.length > 0 ? words.t("get-show-plan-whole-torrent") : words.t("get-show-together"); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
+                            Label { text: root.pickedBatchNotices.length > 0 ? words.t("get-show-plan-whole-torrent") : words.t("get-show-together"); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim } }
                         Column { visible: root.pickedTotalFiles > root.planList.length
                             Label { text: String(root.pickedTotalFiles); role: "figure"; font.pointSize: theme.typeLarge }
-                            Label { text: words.t("get-show-plan-videos-unit", { count: root.pickedTotalFiles }); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
+                            Label { text: words.t("get-show-plan-videos-unit", { count: root.pickedTotalFiles }); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim } }
                         Column { Label { text: String(root.pickItems.length); role: "figure"; font.pointSize: theme.typeLarge }
-                            Label { text: words.t("get-show-torrents-unit", { count: root.pickItems.length }); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
+                            Label { text: words.t("get-show-torrents-unit", { count: root.pickItems.length }); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim } }
                     }
                     Rectangle { width: parent.width; height: 1; color: theme.line }
-                    // The picks include episodes the library has: say what replacing them does
-                    Item {
-                        visible: root.hadPicked.length > 0
-                        width: parent.width
-                        height: visible ? Math.max(replaceSwitch.height, replaceText.implicitHeight) : 0
-                        Switch {
-                            id: replaceSwitch
-                            accessibleName: words.t("get-show-replace")
-                            objectName: "get-replace"
-                            checked: root.replaceOn
-                            onToggled: function(on) { root.autoPick = false; root.replaceOn = on }
-                        }
-                        Column {
-                            id: replaceText
-                            anchors.left: replaceSwitch.right
-                            anchors.leftMargin: theme.space(4)
-                            anchors.right: parent.right
-                            spacing: theme.space(1)
-                            Label { msg: "get-show-replace"; role: "title"; font.pointSize: theme.typeNormal }
-                            Label { objectName: "get-replace-words"; width: parent.width; text: root.replaceWords; role: "ui"; font.pointSize: theme.typeSmall; color: root.replaceOn ? theme.text : theme.textDim; wrapMode: Text.Wrap }
-                        }
+                    // The picks include episodes the library has: what replacing them does sits
+                    // behind the info icon, like the other options
+                    OptionRow {
+                        objectName: "get-replace"
+                        visible: root.hadPicked.length > 0 && !root.toHost
+                        title: words.t("get-show-replace")
+                        checked: root.replaceOn
+                        onToggled: function(on) { root.autoPick = false; root.replaceOn = on }
+                        tip: root.replaceWords
                     }
                     OptionRow {
                         objectName: "get-sequential"
@@ -1389,7 +1418,8 @@ Item {
                         title: words.t("get-show-rolling")
                         checked: root.rolling
                         onToggled: function(on) { root.autoPick = false; root.rollChoice = on }
-                        tip: root.rolling ? words.t(root.rollDefaults.delete_watched !== false ? "get-show-rolling-on-delete" : "get-show-rolling-on", { count: root.rollDefaults.ahead })
+                        // How many at a time and what gets deleted are the host's own settings
+                        tip: root.rolling && root.toHost ? "" : root.rolling ? words.t(root.rollDefaults.delete_watched !== false ? "get-show-rolling-on-delete" : "get-show-rolling-on", { count: root.rollDefaults.ahead })
                             : words.t("get-show-rolling-off")
                     }
                     OptionRow {
@@ -1427,7 +1457,7 @@ Item {
                             : root.searchingNow ? words.t("get-show-searching-source", { name: root.active }) : root.goText
                         icon: root.askFirst ? "search" : root.follow && root.followRow ? "rss" : "download"
                         primary: true
-                        enabled: root.askFirst || (!root.acting && !root.searchingNow && (root.planList.length > 0 || (root.follow && !!root.followRow)))
+                        enabled: root.askFirst || (!root.acting && !root.searchingNow && !root.unread && (root.planList.length > 0 || (root.follow && !!root.followRow)))
                         busy: root.acting || root.searchingNow
                         onClicked: root.askFirst ? root.fetch(root.suggested) : root.go()
                     }
@@ -1457,6 +1487,25 @@ Item {
         signal toggled(bool on)
         width: parent ? parent.width : 0
         height: Math.max(optSwitch.height, optTitle.implicitHeight)
+        // The row up to its info glyph flips the switch: the gap and the title included, at
+        // least the click floor tall, with a fill under the pointer. It lies under the switch,
+        // which takes its own clicks and stays the Tab stop a screen reader sees.
+        Corner {
+            anchors.fill: optMouse
+            anchors.leftMargin: -theme.space(2); anchors.rightMargin: -theme.space(2)
+            radius: theme.radiusMd
+            smoothing: theme.cornerSmoothing
+            color: optMouse.containsMouse ? theme.glassFloat : "transparent"
+        }
+        PressArea {
+            id: optMouse
+            width: info.x - theme.space(1)
+            height: Math.max(parent.height, theme.hitMin)
+            anchors.verticalCenter: parent.verticalCenter
+            takesFocus: false; ring: false
+            Accessible.ignored: true
+            onActivated: optSwitch.toggle()
+        }
         Switch {
             id: optSwitch
             accessibleName: opt.title
@@ -1471,7 +1520,6 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, parent.width - optSwitch.width - info.width - theme.space(6))
             text: opt.title; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight
-            PressArea { anchors.fill: parent; hoverEnabled: false; onActivated: optSwitch.toggle(); Accessible.name: theme.nameNear(parent) }
         }
         Item {
             id: info
@@ -1480,6 +1528,7 @@ Item {
             anchors.leftMargin: theme.space(2)
             anchors.verticalCenter: parent.verticalCenter
             width: theme.space(7); height: theme.space(7)
+            visible: opt.tip !== ""
             Icon { anchors.centerIn: parent; glyph: "info"; size: theme.space(4); color: infoTip.hovered ? theme.text : theme.textFaint }
             Tooltip { id: infoTip; text: opt.tip }
         }
@@ -1699,7 +1748,7 @@ Item {
         property string value: ""
         width: parent ? parent.width : 0
         height: Math.max(keyLabel.implicitHeight, valueLabel.implicitHeight, openBtn.visible ? openBtn.height : 0)
-        Label { id: keyLabel; width: theme.textSpace(18); text: parent.key; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint }
+        Label { id: keyLabel; width: theme.textSpace(18); text: parent.key; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim }
         Label { id: valueLabel; x: theme.textSpace(18); width: parent.width - x - (openBtn.visible ? openBtn.width + theme.space(2) : 0); text: parent.value; role: "ui"; color: theme.textDim; elide: Text.ElideMiddle }
         // A folder opens from its line
         property bool folder: false
@@ -1730,16 +1779,17 @@ Item {
             border.width: gr.chosen ? 1 : 0
             border.color: theme.accentEdge
         }
-        MouseArea {
-            Accessible.role: Accessible.Button
+        // The row's name is a Tab stop: Space or Return picks the row as a click does, Ctrl
+        // held adding it, and the cubes after it are the next stop
+        PressArea {
             Accessible.name: theme.nameNear(parent)
-            Accessible.onPressAction: gr.picked(0)
             id: whoMouse
             width: grid.whoWidth; height: parent.height
             enabled: gr.clickable
             hoverEnabled: enabled
+            ringRadius: theme.radiusMd
             cursorShape: enabled ? Qt.PointingHandCursor : undefined
-            onClicked: function(mouse) { gr.picked(mouse.modifiers) }
+            onActivated: gr.picked(Keyboard.ctrl ? Qt.ControlModifier : 0)
             // The hover through a handler, as the cubes take theirs
             HoverHandler { id: whoHover; enabled: gr.clickable }
         }
@@ -1761,10 +1811,10 @@ Item {
             codes: gr.codes
             fills: gr.fills
             numbered: true
-            // A long show trades cube size for rows before it folds episodes together: a
-            // season keeps big cubes, a few hundred episodes stay one cube each
-            cubeSize: root.total <= 60 ? theme.space(6) : root.total <= 160 ? theme.space(4) : theme.space(3)
-            minSize: theme.space(2.5)
+            // A season keeps big cubes, and a cube never shrinks under 20 px, since each one is
+            // a click: a long show folds episodes together past ten rows instead
+            cubeSize: root.total <= 60 ? theme.space(6) : theme.space(5)
+            minSize: theme.space(5)
             maxRows: root.total <= 60 ? 4 : 10
             // Past two digits the numbers no longer fit in the cubes: each line names its
             // first episode, and a source's row keeps only the lines it has episodes on

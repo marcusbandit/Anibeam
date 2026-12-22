@@ -24,12 +24,13 @@ Item {
     // Search lands here when its words name the group rather than one row
     readonly property bool settingTarget: true
     property real flash: 0
+    // Under reduced motion the row still lights for the hold, it only skips the fades
     function pulse() { flashAnim.restart() }
     SequentialAnimation {
         id: flashAnim
-        NumberAnimation { target: root; property: "flash"; to: 1; duration: 160 }
-        PauseAnimation { duration: 700 }
-        NumberAnimation { target: root; property: "flash"; to: 0; duration: 600 }
+        NumberAnimation { target: root; property: "flash"; to: 1; duration: theme.motionFast }
+        PauseAnimation { duration: theme.motionHold }
+        NumberAnimation { target: root; property: "flash"; to: 0; duration: theme.reducedMotion ? 0 : theme.motionSlow }
     }
     default property alias rows: body.data
     property alias stretch: fill.data
@@ -78,10 +79,9 @@ Item {
         Label {
             visible: root.title !== ""
             text: root.title
-            role: "display"
+            role: "heading"
             font.pointSize: theme.typeLarge
-            font.variableAxes: ({ "wdth": 74, "wght": 500 })
-            color: root.flash > 0 ? Qt.tint(theme.text, Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, root.flash)) : theme.text
+            color: root.flash > 0 ? theme.tone(theme.text, theme.accentInk, root.flash) : theme.text
             // The dot beside it, said aloud with the heading
             Accessible.name: text
             Accessible.description: root.warns ? words.t("settings-needs-attention") : ""
@@ -104,7 +104,7 @@ Item {
         radius: theme.radiusTile
         color: root.bare ? "transparent" : theme.tile
         border.width: root.flash > 0 ? 1 : 0
-        border.color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, root.flash)
+        border.color: theme.alpha(theme.accent, root.flash)
 
         Column {
             id: body

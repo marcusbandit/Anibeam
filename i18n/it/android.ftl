@@ -278,6 +278,10 @@ home-note = { $count ->
    *[other] Su questo telefono, { $count } serie
 }
 lib-this-phone = Telefono
+lib-place-on-host = Su { $device }
+lib-place-also-on-host = Anche su { $device }
+lib-place-on-hosts = Su { $count } computer
+lib-place-also-on-hosts = Anche su { $count } computer
 lib-note-phone = { $count ->
     [one] Telefono, 1 serie
    *[other] Telefono, { $count } serie
@@ -357,7 +361,7 @@ more-words-add-repo = repo endpoint fiducia impronta indirizzo url
 more-words-add-site = sito personalizzato endpoint feed rss torznab jackett prowlarr indirizzo
 more-words-feeds = feed rss fonte rimuovi
 more-words-check = rete dns prova https sicura raggiungere internet
-more-words-computer = tailscale tailnet host indirizzo desktop libreria streaming prova salva dispositivo
+more-words-computer = tailscale tailnet host indirizzo desktop libreria streaming prova salva dispositivo abbina abbinamento abbinato dissocia codice fiducia fidati
 more-words-whats-new = novità changelog note modifiche aggiornamento
 more-words-onboarding = configurazione primo avvio ricomincia
 more-words-updates = build info stabile nightly canale controlla aggiornamenti
@@ -982,7 +986,8 @@ stream-quality-auto = Auto
 stream-quality-original = Originale
 stream-app-starting = L'app si sta ancora avviando
 stream-no-computer = Ancora nessun computer. Aggiungi il tuo in Altro.
-stream-off-on-host = Lo streaming è disattivato su { $host }. Attiva lì Streaming episodi in Impostazioni > Account (App telefono).
+stream-other-library = Questo episodio è sul tuo computer precedente. La libreria di quello nuovo non è ancora stata caricata.
+stream-off-on-host = Lo streaming è disattivato su { $host }. Attiva lì Streaming episodi in Impostazioni > Connessioni > Host.
 stream-cannot-stream = { $host } usa Anibeam { $version }, che non può ancora fare streaming. Aggiornalo lì.
 stream-no-session = L'altro dispositivo non ha restituito una sessione di streaming
 stream-answer-unreadable = Impossibile leggere la risposta: { $why }
@@ -1155,7 +1160,7 @@ fmt-bytes-tb = { $value } TB
 client-not-found = { $host } non è un nome che il telefono riesce a trovare. Tailscale è connesso?
 client-timeout = { $host } non ha risposto. È acceso, e Tailscale è connesso su entrambi i dispositivi?
 client-connect-failed = Impossibile raggiungere { $host }. È acceso, e Tailscale è connesso su entrambi i dispositivi?
-client-refused = { $host } è acceso, ma lì Anibeam è chiuso o non condivide. Apri Anibeam su quel computer e attiva Condividi via Tailscale in Impostazioni > Account.
+client-refused = { $host } è raggiungibile, ma lì Anibeam non sta ospitando. Attiva Host in Impostazioni > Connessioni su quel computer.
 client-no-route = Nessun percorso verso { $host }. Tailscale è connesso?
 client-invalid-input = Impossibile connettersi a { $host }
 client-unreachable = Impossibile raggiungere { $host }: { $why }
@@ -1546,3 +1551,21 @@ downloads-other-release-on-disk = Altra release su disco
 
 dates-month-short = %b %Y
 dates-month-long = %B %Y
+
+## Pairing (#557)
+pair-start = Abbina
+pair-paired = Abbinato a questo computer
+pair-asking = Richiesta al computer...
+pair-compare = Controlla che { $host } mostri lo stesso codice
+pair-trust = Fidati
+pair-waiting = In attesa di { $host }. Tocca Fidati lì.
+pair-done = Abbinato a { $host }
+pair-not-done = { $host } ha rifiutato oppure l'abbinamento è scaduto. Puoi riprovare.
+pair-busy = Un altro dispositivo si sta abbinando a { $host } proprio ora. Riprova tra un momento.
+pair-too-soon = Un abbinamento con { $host } è appena finito. Riprova tra poco.
+pair-gone = L'abbinamento con { $host } è finito. Tocca Abbina per ricominciare.
+pair-no-window = Apri Anibeam su { $host }, poi tocca di nuovo Abbina.
+client-key-changed = { $host } ha risposto con una chiave diversa da quando l'hai abbinato. Potrebbe essere un altro computer. Abbinalo di nuovo se hai reinstallato Anibeam lì.
+client-cannot-pair = { $host } usa Anibeam { $version }, che non supporta ancora l'abbinamento. Aggiorna Anibeam lì.
+client-pair-failed = Impossibile completare l'abbinamento: { $why }
+client-tailscale-only = Per scaricare su { $host }, collegati al suo indirizzo Tailscale.

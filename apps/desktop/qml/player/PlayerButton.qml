@@ -1,49 +1,37 @@
-// A square glyph button for the player's islands. Nothing but the glyph at rest; the fill
-// arrives on hover and deepens on press, and the tip comes from the frame's own overlay so
-// it is never clipped by the island.
+// A square glyph button for the player's islands: a bare Button (#1798), nothing but the
+// glyph at rest, the fill arriving on hover and deepening on press, at the island's tile
+// radius. The tip comes from the frame's own overlay so it is never clipped by the island.
 //
-// One MouseArea owns both the hover and the click: a Tooltip MouseArea stacked on top of it
-// took the hover, so the fill never showed. The tip runs off the same hover once the pointer
-// has rested a full second, every time: over the picture a tip that comes at once is in the
-// way. A click cancels it.
+// It never takes the keyboard (`takesFocus: false`): a focused button would swallow Space
+// and Return before the player's own keys see them. The tip runs off the hover once the
+// pointer has rested a full second, every time: over the picture a tip that comes at once is
+// in the way. A click cancels it.
 //
-// `interactive`, not the root's own `enabled`: a disabled MouseArea loses its hover too, and
-// the button could never say why it is dim. Only the click is gated.
+// `interactive`, not the root's own `enabled`: a disabled button loses its hover too, and
+// could never say why it is dim. Only the click is gated.
 import QtQuick
 import com.marcusrosado.Anibeam
 
-Corner {
+Button {
     id: root
     property string glyph: ""
     property string tip: ""
     property bool active: false
-    property bool interactive: true
-    property real glyphSize: theme.space(4.5)
-    property color restColor: "transparent"
-    signal clicked()
-    property string accessibleName: ""
-    Accessible.role: Accessible.Button
-    Accessible.name: theme.spokenName(accessibleName, tip, root, glyph)
-    Accessible.onPressAction: if (interactive) clicked()
+    icon: glyph
+    bare: true
+    takesFocus: false
+    accessibleName: tip
+    glyphColor: active ? theme.accent : theme.text
+    // Square at Button's own control height, the one size every player glyph button takes
+    implicitWidth: implicitHeight
+    radius: theme.radiusTile
 
-    width: theme.space(9); height: width
-    readonly property bool hovered: m.containsMouse
-    color: m.pressed && interactive ? theme.glassOf(0.16) : (hovered && interactive ? theme.glassOf(0.1) : restColor)
-    opacity: interactive ? 1 : theme.disabledOpacity
-
-    Icon { anchors.centerIn: parent; glyph: root.glyph; size: root.glyphSize; color: root.active ? theme.accent : theme.text }
     // Whether this button's tip is the one on screen, so a text change can follow it and a
     // click can take it down without a hover that has since moved on re-showing it.
     property bool tipShown: false
     function showTip() { tipShown = true; frame.showTip(root, root.tip) }
     function dropTip() { tipIntent.stop(); if (tipShown) frame.hideTip(); tipShown = false }
-    MouseArea {
-        id: m
-        anchors.fill: parent
-        hoverEnabled: true
-        cursorShape: root.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor
-        onClicked: { root.dropTip(); if (root.interactive) root.clicked() }
-    }
+    onPressedChanged: if (pressed) dropTip()
     Timer { id: tipIntent; interval: 1000; onTriggered: root.showTip() }
     onHoveredChanged: { if (hovered && tip !== "") tipIntent.restart(); else { tipIntent.stop(); if (tipShown) frame.releaseTip(root); tipShown = false } }
     // A tip whose text changes under the pointer (Play becoming Pause) follows it.

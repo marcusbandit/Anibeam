@@ -110,7 +110,7 @@ fn the_spec_document_imports_and_a_second_import_changes_nothing() {
     assert_eq!(done.level, Level::Info);
     assert_eq!(
         done.message,
-        "imported: 1 sources, 3 series, 2 matches, 1 views, 1 completed, 2 resume points, 1 accounts, 0 fixes, 1 fields ignored"
+        "imported: 1 sources, 3 series, 2 matches, 1 views, 1 completed, 0 taken back, 2 resume points, 1 accounts, 0 fixes, 1 fields ignored"
     );
     let summary = summary_of(done);
     assert_eq!(summary.sources_added, 1);
@@ -232,8 +232,10 @@ fn the_spec_document_imports_and_a_second_import_changes_nothing() {
                 library_arrange: Arrange::Flat,
                 library_group_franchises: true,
                 share_over_tailscale: false,
+                share_on_home_network: false,
                 stream_over_tailscale: true,
                 tailnet_switched_off: Vec::new(),
+                tailnet_owner: String::new(),
                 on_hold_auto: true,
                 on_hold_days: ON_HOLD_DAYS,
                 discord_presence: false,
@@ -320,8 +322,10 @@ fn a_private_export_round_trips_into_a_fresh_core() {
         library_arrange: Arrange::Flat,
         library_group_franchises: true,
         share_over_tailscale: false,
+        share_on_home_network: false,
         stream_over_tailscale: true,
         tailnet_switched_off: Vec::new(),
+        tailnet_owner: String::new(),
         on_hold_auto: true,
         on_hold_days: ON_HOLD_DAYS,
         discord_presence: false,

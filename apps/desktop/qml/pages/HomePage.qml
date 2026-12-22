@@ -1,8 +1,8 @@
 // Home: the page the app opens on, ordered by what the app is for. First the hero: the
 // series to go on with, one at a time and the same for every show (#1468): the backdrop across
 // the window, the poster in front, the logo or the title, the episode, two lines of the
-// show's synopsis and the two actions. It steps on by itself after a stretch with no input,
-// or by hand with its arrows. Under it Continue, one row of episode cards that steps along
+// show's synopsis and the two actions. It steps on by itself every eight seconds, or by hand
+// with its arrows. Under it Continue, one row of episode cards that steps along
 // with the hero, the hero's series at its left and lit; with more series than fit, the row
 // runs on in a loop and its right edge falls into shadow.
 // Below Continue sits Coming up (#1660): pinned Recently aired episodes from the last 48 hours
@@ -29,12 +29,7 @@ Item {
     function escapePressed() { return false }
     // The arrows with nothing focused go to the scroll's grid keys (Down lands on the hero's
     // button or the first card)
-    Keys.onPressed: function(event) { hero.lastInput = Date.now(); page.keyboardDriven = true; scroll.keyPressed(event) }
-    // Whether the keyboard or the pointer moved last: focus holds the hero only when it came
-    // from the keys, so a card clicked once does not hold the hero for good. Moving the
-    // pointer only flips this; it never restarts the hero's eight seconds.
-    property bool keyboardDriven: false
-    HoverHandler { onPointChanged: if (page.keyboardDriven) page.keyboardDriven = false }
+    Keys.onPressed: function(event) { scroll.keyPressed(event) }
 
     property real nowMs: Date.now()
     property var shelf: []        // the library, last viewed first
@@ -197,6 +192,8 @@ Item {
         function onTrackersChanged() { recDebounce.restart() }
     }
     Component.onCompleted: {
+        // The other computers' libraries are read again on the way in (#1778)
+        Door.call("LookAtHosts", {})
         reload()
         loadRecommended()
         // AniList only when the last fit is stale; the fit ends in RecommendedRefreshed
@@ -406,8 +403,8 @@ Item {
     }
 
     // ---- Coming up cards (#1660): every card opens its series page on click.
-    // SpotlightCard: the very next episode to air, with its poster fading in on the right,
-    // "Next up · HH:mm", a large two-part countdown, title, and episode line.
+    // SpotlightCard: the very next episode to air, a glass tile with its poster inset on the right,
+    // "Next up, HH:mm", a large two-part countdown, title, and episode line.
     component SpotlightCard: Corner {
         id: spot
         objectName: "home-coming-next"
@@ -416,47 +413,32 @@ Item {
         readonly property var card: entry ? entry.card : ({})
         readonly property var drop: entry ? entry.drop : null
         readonly property var parts: drop ? page.countdownCompact(drop.at - page.nowMs / 1000) : []
-        readonly property color base: theme.bandBase(spotTone.tone, 0.5)
-        readonly property color inkAccent: theme.bandAccent(spotTone.tone, base)
-        readonly property color ink: "#f4f6f8"
-        readonly property color inkDim: Qt.rgba(1, 1, 1, 0.7)
+        readonly property color inkAccent: theme.accent
+        readonly property color ink: theme.text
+        readonly property color inkDim: theme.textDim
         readonly property real pad: theme.space(4)
-        readonly property real artW: Math.round(width * 0.48)
-        readonly property real wordsW: width - pad * 2 - artW * 0.3
+        readonly property real artW: Math.round(width * 0.36)
+        readonly property real wordsW: width - pad * 2 - (hasArt ? artW + pad : 0)
         readonly property bool hasArt: spotPoster.ready
         height: Math.max(theme.space(45), spotBody.implicitHeight + pad * 2)
         radius: theme.radiusTile
         smoothing: theme.cornerSmoothing
-        color: base
+        color: sm.containsMouse ? theme.tileHover : theme.tile
         activeFocusOnTab: true
         Keys.onReturnPressed: page.openSeries(card)
         Keys.onEnterPressed: page.openSeries(card)
         Keys.onSpacePressed: page.openSeries(card)
-        scale: theme.reducedMotion ? 1 : (sm.pressed ? 0.99 : 1)
-        PosterTone { id: spotTone; source: spot.card.poster ? Fmt.fileUrl(spot.card.poster) : "" }
+        scale: theme.reducedMotion ? 1 : (sm.pressed ? 0.98 : 1)
         PosterImage {
             id: spotPoster
             visible: spot.hasArt
-            anchors.right: parent.right
-            width: spot.artW; height: parent.height
-            radius: spot.radius
+            anchors.right: parent.right; anchors.rightMargin: spot.pad
+            anchors.top: parent.top; anchors.topMargin: spot.pad
+            anchors.bottom: parent.bottom; anchors.bottomMargin: spot.pad
+            width: spot.artW
+            radius: theme.radiusInner(spot.pad)
             smoothing: spot.smoothing
             source: spot.card.poster ? Fmt.fileUrl(spot.card.poster) : ""
-        }
-        Rectangle {
-            visible: spot.hasArt
-            anchors.right: parent.right
-            width: spot.artW + theme.space(14); height: parent.height
-            radius: spot.radius
-            antialiasing: true
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: spot.base }
-                GradientStop { position: 0.3; color: spot.base }
-                GradientStop { position: 0.58; color: Qt.rgba(spot.base.r, spot.base.g, spot.base.b, 0.72) }
-                GradientStop { position: 0.85; color: Qt.rgba(spot.base.r, spot.base.g, spot.base.b, 0.16) }
-                GradientStop { position: 1.0; color: Qt.rgba(spot.base.r, spot.base.g, spot.base.b, 0.0) }
-            }
         }
         Corner {
             z: 2
@@ -464,8 +446,10 @@ Item {
             radius: spot.radius
             smoothing: spot.smoothing
             color: "transparent"
-            borderColor: spot.activeFocus ? theme.focusRing : sm.containsMouse ? spot.inkAccent : Qt.rgba(spot.inkAccent.r, spot.inkAccent.g, spot.inkAccent.b, 0.55)
-            borderWidth: spot.activeFocus ? 2 : 1
+            // Focus draws the hover edge and the one ring outside it
+            borderColor: spot.activeFocus || sm.containsMouse ? theme.lineStrong : theme.line
+            borderWidth: 1
+            FocusRing { shown: spot.activeFocus }
         }
         Column {
             id: spotBody
@@ -478,11 +462,11 @@ Item {
                 text: {
                     if (!spot.drop) return ""
                     var base = words.t("home-next-up-at", { time: Qt.formatTime(new Date(spot.drop.at * 1000), words.t("home-time-format")) })
-                    return spot.drop.predicted ? base + " · " + words.t("home-tile-estimated") : base
+                    return spot.drop.predicted ? words.join([base, words.t("home-tile-estimated")]) : base
                 }
                 role: "ui"
                 font.pointSize: theme.typeSmall
-                font.weight: 600
+                font.weight: theme.roleWeight("title")
                 color: spot.inkAccent
                 elide: Text.ElideRight
             }
@@ -496,9 +480,7 @@ Item {
                         Label {
                             id: fig
                             text: modelData.n
-                            role: "display"
-                            font.pointSize: theme.typeDisplay * 0.85
-                            font.variableAxes: ({ "wdth": 70, "wght": 580 })
+                            role: "heading"
                             color: spot.ink
                             font.features: { "tnum": 1 }
                         }
@@ -520,7 +502,7 @@ Item {
                     text: spot.card.title || ""
                     role: "ui"
                     font.pointSize: theme.typeNormal
-                    font.weight: 600
+                    font.weight: theme.roleWeight("title")
                     color: spot.ink
                     wrapMode: Text.Wrap
                     maximumLineCount: 2
@@ -536,9 +518,12 @@ Item {
                 }
             }
         }
+        // The card is the Tab stop and draws the ring; this is its pointer
         PressArea {
             id: sm
             anchors.fill: parent
+            takesFocus: false
+            ring: false
             Accessible.name: spot.card.title || ""
             onActivated: { spot.forceActiveFocus(); page.openSeries(spot.card) }
             onContainsMouseChanged: frame.hoverCard(spot, spot.card, containsMouse)
@@ -560,11 +545,13 @@ Item {
         readonly property int toWatch: aired ? page.toWatchOf(card) : 0
         objectName: (aired ? "recent-" : "coming-") + (card.id || 0) + (drop ? "-" + drop.episode : "")
         height: Math.max(theme.space(22), cText.implicitHeight + theme.space(5))
-        radius: theme.radiusMd
+        radius: theme.radiusTile
         smoothing: theme.cornerSmoothing
         color: cm.containsMouse ? theme.raised : theme.tile
-        borderColor: ctile.activeFocus ? theme.focusRing : cm.containsMouse ? theme.lineStrong : theme.line
-        borderWidth: ctile.activeFocus ? 2 : 1
+        // Focus draws the hover edge and the one ring outside it
+        borderColor: ctile.activeFocus || cm.containsMouse ? theme.lineStrong : theme.line
+        borderWidth: 1
+        FocusRing {}
         activeFocusOnTab: true
         Keys.onReturnPressed: page.openSeries(card)
         Keys.onEnterPressed: page.openSeries(card)
@@ -574,7 +561,7 @@ Item {
             x: theme.space(2.5)
             anchors.verticalCenter: parent.verticalCenter
             height: theme.space(17); width: Math.round(height * 2 / 3)
-            radius: theme.radiusSm
+            radius: theme.radiusInner(cThumb.x)
             source: ctile.card.poster ? Fmt.fileUrl(ctile.card.poster) : ""
             sourceSize: Qt.size(Math.ceil(cThumb.width * 2), Math.ceil(cThumb.height * 2))
         }
@@ -595,23 +582,24 @@ Item {
                         })
                     }
                     if (ctile.overdue) {
-                        return Qt.formatDateTime(new Date(ctile.drop.at * 1000), words.t("home-day-time-format"))
-                            + " · " + words.t("home-tile-not-out")
+                        return words.join([Qt.formatDateTime(new Date(ctile.drop.at * 1000), words.t("home-day-time-format")),
+                                           words.t("home-tile-not-out")])
                     }
                     var t = Qt.formatTime(new Date(ctile.drop.at * 1000), words.t("home-time-format"))
-                    return ctile.guessed ? t + " · " + words.t("home-tile-estimated") : t
+                    return ctile.guessed ? words.join([t, words.t("home-tile-estimated")]) : t
                 }
                 role: "ledger"
                 font.pointSize: theme.typeSmall
-                color: ctile.aired ? theme.textDim : ctile.overdue ? theme.red : ctile.guessed ? theme.yellow : theme.text
+                // An overdue or estimated time says so in words; neither is an error or a warning
+                color: ctile.aired || ctile.overdue || ctile.guessed ? theme.textDim : theme.text
                 elide: Text.ElideRight
             }
             Label {
                 width: parent.width
                 text: ctile.card.title || ""
                 role: "ui"
-                font.weight: 600
-                color: cm.containsMouse ? theme.accent : theme.text
+                font.weight: theme.roleWeight("title")
+                color: cm.containsMouse ? theme.accentInk : theme.text
                 elide: Text.ElideRight
             }
             Label {
@@ -619,16 +607,16 @@ Item {
                 text: {
                     var ep = page.dropEpisodeText(ctile.drop)
                     if (!ep) return ""
-                    if (ctile.aired && ctile.dropSt === "downloading") return ep + " · " + words.t("home-tile-downloading")
-                    if (ctile.aired && ctile.dropSt === "late") return ep + " · " + words.t("home-out-not-downloaded")
+                    if (ctile.aired && ctile.dropSt === "downloading") return words.join([ep, words.t("home-tile-downloading")])
+                    if (ctile.aired && ctile.dropSt === "late") return words.join([ep, words.t("home-out-not-downloaded")])
                     return ctile.aired && ctile.toWatch > 0
                         ? words.t("home-recently-aired-meta", { episode: ep, count: ctile.toWatch })
                         : ep
                 }
                 role: "ui"
                 font.pointSize: theme.typeSmall
-                color: ctile.aired && ctile.dropSt === "downloading" ? theme.accent
-                     : ctile.aired && ctile.dropSt === "late" ? theme.red
+                color: ctile.aired && ctile.dropSt === "downloading" ? theme.accentInk
+                     : ctile.aired && ctile.dropSt === "late" ? theme.text
                      : theme.textDim
                 elide: Text.ElideRight
             }
@@ -636,6 +624,8 @@ Item {
         PressArea {
             id: cm
             anchors.fill: parent
+            takesFocus: false
+            ring: false
             Accessible.name: ctile.card.title || ""
             onActivated: { ctile.forceActiveFocus(); page.openSeries(ctile.card) }
             onContainsMouseChanged: frame.hoverCard(ctile, ctile.card, containsMouse)
@@ -650,11 +640,13 @@ Item {
         readonly property bool gridStop: true
         objectName: "nodate-" + (card.id || 0)
         height: Math.max(theme.space(18), ndText.implicitHeight + theme.space(4))
-        radius: theme.radiusMd
+        radius: theme.radiusTile
         smoothing: theme.cornerSmoothing
         color: ndm.containsMouse ? theme.raised : theme.tile
-        borderColor: ndCard.activeFocus ? theme.focusRing : ndm.containsMouse ? theme.lineStrong : theme.line
-        borderWidth: ndCard.activeFocus ? 2 : 1
+        // Focus draws the hover edge and the one ring outside it
+        borderColor: ndCard.activeFocus || ndm.containsMouse ? theme.lineStrong : theme.line
+        borderWidth: 1
+        FocusRing {}
         activeFocusOnTab: true
         Keys.onReturnPressed: page.openSeries(card)
         Keys.onEnterPressed: page.openSeries(card)
@@ -664,7 +656,7 @@ Item {
             x: theme.space(2.5)
             anchors.verticalCenter: parent.verticalCenter
             height: theme.space(13); width: Math.round(height * 2 / 3)
-            radius: theme.radiusSm
+            radius: theme.radiusInner(ndThumb.x)
             source: ndCard.card.poster ? Fmt.fileUrl(ndCard.card.poster) : ""
             sourceSize: Qt.size(Math.ceil(ndThumb.width * 2), Math.ceil(ndThumb.height * 2))
         }
@@ -675,8 +667,8 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: ndCard.card.title || ""
             role: "ui"
-            font.weight: 600
-            color: ndm.containsMouse ? theme.accent : theme.text
+            font.weight: theme.roleWeight("title")
+            color: ndm.containsMouse ? theme.accentInk : theme.text
             wrapMode: Text.Wrap
             maximumLineCount: 2
             elide: Text.ElideRight
@@ -684,6 +676,8 @@ Item {
         PressArea {
             id: ndm
             anchors.fill: parent
+            takesFocus: false
+            ring: false
             Accessible.name: ndCard.card.title || ""
             onActivated: { ndCard.forceActiveFocus(); page.openSeries(ndCard.card) }
             onContainsMouseChanged: frame.hoverCard(ndCard, ndCard.card, containsMouse)
@@ -706,11 +700,13 @@ Item {
         objectName: "hold-" + (card.id || 0)
         onActiveFocusChanged: if (!hm.containsMouse) frame.hoverCard(hold, hold.card, activeFocus)
         height: holdArt.height + theme.space(5)
-        radius: theme.radiusMd
+        radius: theme.radiusTile
         smoothing: theme.cornerSmoothing
         color: hm.containsMouse ? theme.raised : theme.tile
-        borderColor: activeFocus ? theme.focusRing : hm.containsMouse ? theme.lineStrong : theme.line
-        borderWidth: activeFocus ? 2 : 1
+        // Focus draws the hover edge and the one ring outside it
+        borderColor: activeFocus || hm.containsMouse ? theme.lineStrong : theme.line
+        borderWidth: 1
+        FocusRing {}
         activeFocusOnTab: true
         Keys.onReturnPressed: page.openSeries(card)
         Keys.onEnterPressed: page.openSeries(card)
@@ -718,8 +714,8 @@ Item {
         PosterImage {
             id: holdArt
             x: theme.space(2.5); y: theme.space(2.5)
-            width: theme.space(21); height: Math.round(width * 4 / 3)
-            radius: theme.radiusSm
+            width: theme.space(21); height: Math.round(width * 1.5)
+            radius: theme.radiusInner(holdArt.x)
             source: hold.card.poster ? Fmt.fileUrl(hold.card.poster) : ""
         }
         Column {
@@ -739,9 +735,8 @@ Item {
             Row {
                 spacing: theme.space(1.25)
                 Label { id: holdReached; text: hold.reached; role: "ledger"; color: theme.textDim }
-                Label { visible: holdStar.visible; text: "\u00b7"; role: "ledger"; color: theme.textDim }
-                Label { id: holdStar; anchors.baseline: holdReached.baseline; visible: hold.score !== null && hold.score !== undefined; text: "\u2605"; role: "ledger"; color: theme.yellow }
-                Label { visible: holdStar.visible; text: holdStar.visible ? words.score(hold.score) : ""; role: "ledger"; color: hold.mine ? theme.accent : theme.textDim }
+                Label { id: holdStar; anchors.baseline: holdReached.baseline; leftPadding: theme.space(1.75); visible: hold.score !== null && hold.score !== undefined; text: "\u2605"; role: "ledger"; color: hold.mine ? theme.accentInk : theme.textDim }
+                Label { visible: holdStar.visible; text: holdStar.visible ? words.score(hold.score) : ""; role: "ledger"; color: hold.mine ? theme.accentInk : theme.textDim }
             }
             // How far it got, the width of the card; nothing when none or all of it was seen
             // and no episode is missing
@@ -776,6 +771,8 @@ Item {
         PressArea {
             id: hm
             anchors.fill: parent
+            takesFocus: false
+            ring: false
             Accessible.name: hold.card.title || ""
             onActivated: { hold.forceActiveFocus(); page.openSeries(hold.card) }
             onContainsMouseChanged: frame.hoverCard(hold, hold.card, containsMouse)
@@ -794,7 +791,7 @@ Item {
         property string moreText: words.t("action-see-all")
         signal more()
         readonly property int cols: theme.gridCols(width, minWidth, page.gap)
-        readonly property real cardWidth: Math.floor(theme.cellWidth(width, cols, page.gap))
+        readonly property real cardWidth: theme.cellWidth(width, cols, page.gap)
         readonly property var shown: maxRows > 0 ? list.slice(0, cols * maxRows) : list
         visible: list.length > 0
         spacing: theme.space(3)
@@ -810,7 +807,9 @@ Item {
             }
         }
         Flow {
-            width: shelfBox.width
+            // Half a pixel wider than the column so a row of exactly-fitting
+            // fractional cards never wraps its last card on rounding
+            width: shelfBox.width + 0.5
             spacing: page.gap
             Repeater {
                 model: shelfBox.shown
@@ -863,6 +862,9 @@ Item {
         // Neither is a plain face, never the show's banner or poster.
         readonly property string art: ep ? (ep.still || ep.frame || "") : ""
         readonly property real frac: page.resumeFrac(entry)
+        // 0 at rest, 1 hovered: how far the shade has spread up the picture
+        property real spread: em.containsMouse ? 1 : 0
+        Behavior on spread { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
         height: thumb.height + theme.space(2.5) + text.height
         activeFocusOnTab: reachable
         Keys.onReturnPressed: page.playEntry(entry)
@@ -871,8 +873,36 @@ Item {
         Accessible.role: Accessible.Button
         Accessible.name: (card.title || "") + ", " + page.episodeLabel(ep)
         Accessible.onPressAction: page.playEntry(entry)
-        scale: theme.reducedMotion ? 1 : (em.pressed ? 0.985 : 1)
+        scale: theme.reducedMotion ? 1 : (em.pressed ? 0.98 : 1)
         Behavior on scale { NumberAnimation { duration: theme.motionFast } }
+        Item {
+            id: shaded
+            visible: false
+            width: thumb.width; height: thumb.height
+            Image {
+                anchors.fill: parent
+                // Only once the card's own (asynchronous) load has cached the picture, so this one
+                // reads the texture and never decodes on the GUI thread
+                source: thumb.ready ? thumb.source : ""
+                sourceSize: thumb.sourceSize
+                fillMode: Image.PreserveAspectCrop
+                smooth: true
+                cache: true
+            }
+            // One gradient the whole way. Hovered, its clear end climbs to the top of the frame and
+            // the foot's stops rise to meet it, so the shade spreads over the card rather than a
+            // second layer sitting on the first.
+            Rectangle {
+                anchors.fill: parent
+                gradient: Gradient {
+                    orientation: Gradient.Vertical
+                    GradientStop { position: 0; color: theme.scrimAt(0.22 * ecard.spread) }
+                    GradientStop { position: 0.66 * (1 - ecard.spread); color: theme.scrimAt(0.22 * ecard.spread) }
+                    GradientStop { position: 0.83 - 0.3 * ecard.spread; color: theme.scrimAt(ecard.frac > 0 ? 0.5 : 0.2) }
+                    GradientStop { position: 1; color: theme.scrimAt(ecard.frac > 0 ? 0.92 : 0.4) }
+                }
+            }
+        }
         PosterImage {
             id: thumb
             width: parent.width
@@ -880,27 +910,20 @@ Item {
             smoothing: theme.cornerSmoothing
             source: ecard.art ? Fmt.fileUrl(ecard.art) : ""
             sourceSize: Qt.size(Math.ceil(thumb.width * 2), Math.ceil(thumb.height * 2))
-            // A shade under the play mark and the time left, deeper while hovered
-            Corner {
-                anchors.fill: parent
-                radius: thumb.radius
-                smoothing: thumb.smoothing
-                fillGradient: LinearGradient {
-                    x1: 0; y1: 0; x2: 0; y2: thumb.height
-                    GradientStop { position: 0; color: Qt.rgba(0, 0, 0, em.containsMouse ? 0.25 : 0) }
-                    GradientStop { position: 0.55; color: Qt.rgba(0, 0, 0, em.containsMouse ? 0.3 : 0.05) }
-                    GradientStop { position: 1; color: Qt.rgba(0, 0, 0, ecard.frac > 0 ? 0.55 : 0.2) }
-                }
-            }
+            // The still and its shade are one picture, clipped to the rounded frame once: a shade
+            // drawn as a second rounded layer leaves a bright fringe where both edges are
+            // antialiased. Black at the foot, clear a third of the way up, a little deeper
+            // while hovered.
+            fillItem: thumb.ready ? shaded : null
             Rectangle {
                 anchors.centerIn: parent
                 width: theme.space(12); height: width; radius: width / 2
-                color: Qt.rgba(0, 0, 0, 0.5)
-                border.color: Qt.rgba(1, 1, 1, 0.35); border.width: 1
+                color: theme.artGlass
+                border.color: theme.artEdgeStrong; border.width: 1
                 // Not on a card under the right edge's shadow, where the row's arrow comes up
                 opacity: (em.containsMouse && ecard.reachable) || ecard.activeFocus ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: theme.motionNormal } }
-                Icon { anchors.centerIn: parent; anchors.horizontalCenterOffset: theme.space(0.25); glyph: "play"; size: theme.space(5); color: "#ffffff" }
+                Icon { anchors.centerIn: parent; anchors.horizontalCenterOffset: theme.space(0.25); glyph: "play"; size: theme.space(5); color: theme.onArt }
             }
             Label {
                 visible: ecard.frac > 0
@@ -908,7 +931,7 @@ Item {
                 anchors.bottom: bar.top; anchors.bottomMargin: theme.space(2)
                 text: words.t("home-hero-min-left", { count: page.minutesLeft(ecard.entry) })
                 role: "ledger"
-                color: "#f4f6f8"
+                color: theme.onArt
             }
             // How far into the episode, along the frame's foot
             Rectangle {
@@ -919,7 +942,7 @@ Item {
                 anchors.margins: theme.space(3)
                 height: theme.space(1)
                 radius: height / 2
-                color: Qt.rgba(1, 1, 1, 0.25)
+                color: theme.artEdgeStrong
                 Rectangle {
                     width: Math.max(height, parent.width * ecard.frac); height: parent.height
                     radius: height / 2
@@ -933,9 +956,10 @@ Item {
             anchors.fill: thumb
             radius: thumb.radius
             smoothing: thumb.smoothing
-            borderColor: ecard.activeFocus ? theme.focusRing : ecard.lead ? theme.accent : em.containsMouse ? theme.lineStrong : "transparent"
-            borderWidth: ecard.activeFocus || ecard.lead ? 2 : 1
+            borderColor: ecard.lead ? theme.accent : em.containsMouse || ecard.activeFocus ? theme.lineStrong : "transparent"
+            borderWidth: ecard.lead ? 2 : 1
             Behavior on borderColor { ColorAnimation { duration: theme.motionNormal } }
+            FocusRing { shown: ecard.activeFocus }
         }
         Column {
             id: text
@@ -946,8 +970,8 @@ Item {
                 width: parent.width
                 text: ecard.card.title || ""
                 role: "ui"
-                font.weight: 600
-                color: em.containsMouse || ecard.lead ? theme.accent : theme.text
+                font.weight: theme.roleWeight("title")
+                color: em.containsMouse || ecard.lead ? theme.accentInk : theme.text
                 elide: Text.ElideRight
             }
             Label {
@@ -982,17 +1006,10 @@ Item {
         property var entries: []
         // The hero's place in Continue
         property int lead: 0
-        // A card under the pointer or the keyboard's focus holds the hero, as the hero itself does
-        readonly property bool held: rowHover.hovered || focusInside
-        readonly property bool focusInside: {
-            if (!page.keyboardDriven) return false
-            for (var f = row.Window.activeFocusItem; f; f = f.parent) if (f === row) return true
-            return false
-        }
         readonly property real minWidth: theme.space(76)
         readonly property int count: entries.length
         readonly property int cols: theme.gridCols(width, minWidth, page.gap)
-        readonly property real cardWidth: Math.floor(theme.cellWidth(width, cols, page.gap))
+        readonly property real cardWidth: theme.cellWidth(width, cols, page.gap)
         readonly property real pitch: cardWidth + page.gap
         readonly property bool loops: count > cols
         // The cards' height, which the track takes, since they sit in it by hand
@@ -1075,14 +1092,13 @@ Item {
         NumberAnimation {
             id: glide
             target: row; property: "pos"
-            duration: 380
-            easing.type: Easing.InOutCubic
+            duration: theme.motionSlow
+            easing.type: theme.easeInOut
         }
         // Steps the row and the hero together, as the hero's own arrows do
         signal step(int by)
         visible: entries.length > 0
         spacing: theme.space(3)
-        HoverHandler { id: rowHover }
         Heading {
             text: words.t("home-continue")
             fact: words.t("home-continue-fact", { count: row.entries.length })
@@ -1101,29 +1117,33 @@ Item {
                 width: scroll.width
                 height: parent.height + theme.space(2)
                 clip: true
+                // With more cards than fit the row is a ring, drawn twice round: every card has an
+                // echo one lap to the left, so the card before the first is there on the left and
+                // the row never shows a gap, whatever number of cards share the width. The echoes
+                // only draw while they are in view and take no focus.
                 Repeater {
                     id: cards
-                    model: row.entries
+                    model: row.loops ? row.count * 2 : row.count
                     EpisodeCard {
                         id: slot
-                        required property var modelData
                         required property int index
-                        entry: modelData
+                        readonly property int at: row.count ? index % row.count : 0
+                        readonly property bool echo: index >= row.count
+                        entry: echo && !visible ? null : row.entries[at]
                         width: row.cardWidth
-                        lead: index === ((row.lead % Math.max(1, row.count)) + Math.max(1, row.count)) % Math.max(1, row.count)
-                        // Its place counted in cards from the row's left. The card that just
-                        // left at the left keeps going off that side while a step glides on.
+                        Accessible.ignored: echo
+                        lead: at === ((row.lead % Math.max(1, row.count)) + Math.max(1, row.count)) % Math.max(1, row.count)
+                        // Its place counted in cards from the row's left
                         readonly property real place: {
                             if (!row.loops) return index
-                            var n = row.count, d = ((index - row.target) % n + n) % n
-                            if (row.pos < row.target && d === n - 1) d = -1
-                            return d - (row.pos - row.target)
+                            var n = row.count, d = ((at - row.target) % n + n) % n
+                            return d - (row.pos - row.target) - (echo ? n : 0)
                         }
                         x: scroll.gutter + place * row.pitch
                         y: theme.space(1)
                         visible: x + width > 0 && x < lane.width
-                        // Inside the row, and clear of the right edge's shadow when it loops
-                        reachable: place > -0.01 && place < row.cols - (row.loops ? 1.99 : 0.99)
+                        // Inside the row, never an echo
+                        reachable: !echo && place > -0.01 && place < row.cols - 0.99
                         Keys.onLeftPressed: function(event) { event.accepted = row.stepFocus(slot, -1) }
                         Keys.onRightPressed: function(event) { event.accepted = row.stepFocus(slot, 1) }
                         Keys.onTabPressed: function(event) { event.accepted = row.tabFocus(slot, 1) }
@@ -1132,65 +1152,73 @@ Item {
                         Component.onCompleted: if (index === 0) row.cardH = height
                     }
                 }
-                // More to the right: the last card in view sinks into the page
-                Rectangle {
-                    objectName: "home-continue-more"
-                    visible: row.loops
-                    z: 2
-                    anchors.right: parent.right
-                    width: scroll.gutter + row.cardWidth
-                    height: parent.height
-                    gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0) }
-                        GradientStop { position: 0.25; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.55) }
-                        GradientStop { position: 0.55; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.9) }
-                        GradientStop { position: 0.8; color: theme.bg }
-                        GradientStop { position: 1; color: theme.bg }
+                // The row's two edge buttons, while it loops (more cards lie on both sides, the row
+                // being a ring). The hitbox comes first and is invisible: the row's full height,
+                // from the row's edge in to just past the button, and no further, so the cards
+                // beside it stay cards. The user is clicking the button, which only has a bigger
+                // target: the pointer anywhere in the hitbox hovers and presses the button. A
+                // click steps the row and the hero together. No shade behind it: the button's own
+                // glass marks the edge, and the poster under it stays easy to see.
+                Repeater {
+                    model: ["left", "right"]
+                    Item {
+                        id: edge
+                        required property string modelData
+                        readonly property bool leftSide: modelData === "left"
+                        visible: row.loops
+                        z: 4
+                        anchors.left: leftSide ? parent.left : undefined
+                        anchors.right: leftSide ? undefined : parent.right
+                        width: scroll.gutter + Math.round(row.cardWidth * 0.3)
+                        height: parent.height
+                        Item {
+                            id: hit
+                            objectName: "home-continue-" + edge.modelData
+                            readonly property real size: theme.space(10)
+                            readonly property real inset: scroll.gutter + theme.space(3)
+                            readonly property real padIn: theme.space(2)
+                            anchors.left: edge.leftSide ? parent.left : undefined
+                            anchors.right: edge.leftSide ? undefined : parent.right
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            width: inset + size + padIn
+                            // The button reacts to the pointer anywhere in the hitbox, as if it
+                            // were the one hovered or pressed. It stands at rest whenever the row
+                            // loops, so the way on is always in sight (#1798); hover lights it.
+                            readonly property bool lit: zoneArea.containsMouse
+                            readonly property bool down: zoneArea.pressed
+                            readonly property bool engaged: lit
+                            Rectangle {
+                                id: btn
+                                x: edge.leftSide ? hit.inset : hit.width - hit.inset - width
+                                y: Math.round(row.cardWidth * 9 / 32 + theme.space(1) - height / 2)
+                                width: hit.size; height: width; radius: width / 2
+                                color: hit.engaged ? theme.posterTag : theme.artGlass
+                                border.color: hit.engaged ? theme.onArtFaint : theme.artEdgeStrong; border.width: 1
+                                // A little bigger while the pointer is on it; a press takes it back in
+                                property real grip: theme.reducedMotion ? 1 : hit.down ? 0.92 : hit.engaged ? 1.12 : 1
+                                Behavior on grip { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
+                                scale: grip
+                                Behavior on color { ColorAnimation { duration: theme.motionFast } }
+                                Icon {
+                                    anchors.centerIn: parent
+                                    glyph: edge.leftSide ? "chevron-left" : "chevron-right"
+                                    size: theme.space(5)
+                                    color: hit.engaged ? theme.onArt : theme.onArtDim
+                                }
+                            }
+                            // No Tab stop: the hero's own arrows step the row from the keys
+                            PressArea {
+                                id: zoneArea
+                                anchors.fill: parent
+                                anchors.margins: 0
+                                takesFocus: false
+                                ring: false
+                                Accessible.name: words.t(edge.leftSide ? "home-hero-previous" : "home-hero-next")
+                                onActivated: row.step(edge.leftSide ? -1 : 1)
+                            }
+                        }
                     }
-                }
-            }
-            // The row's edges, while it loops: a pointer resting on the shadowed right end or
-            // at the very left brings up an arrow there, which steps the row and the hero
-            // together. Moving off the edge puts it away.
-            HoverHandler {
-                id: edgeHover
-                enabled: row.loops
-                onPointChanged: {
-                    var x = point.position.x
-                    var side = !hovered ? "" : x >= row.width - row.cardWidth ? "right" : x < theme.space(16) ? "left" : ""
-                    if (side !== edges.shown) edges.shown = ""
-                    edges.pending = side
-                    if (side !== "") edgeRest.restart(); else edgeRest.stop()
-                }
-                onHoveredChanged: if (!hovered) { edgeRest.stop(); edges.shown = "" }
-            }
-            QtObject {
-                id: edges
-                property string shown: ""
-                property string pending: ""
-            }
-            Timer { id: edgeRest; interval: 300; onTriggered: edges.shown = edges.pending }
-            Repeater {
-                model: ["left", "right"]
-                Button {
-                    id: edgeArrow
-                    required property string modelData
-                    readonly property bool on: row.loops && edges.shown === modelData
-                    objectName: "home-continue-" + modelData
-                    z: 3
-                    x: modelData === "left" ? theme.space(3) : row.width - width - theme.space(3)
-                    y: Math.round(row.cardWidth * 9 / 32 - height / 2)
-                    width: height
-                    ghost: true
-                    takesFocus: false
-                    icon: modelData === "left" ? "chevron-left" : "chevron-right"
-                    accessibleName: words.t(modelData === "left" ? "home-hero-previous" : "home-hero-next")
-                    opacity: on ? 1 : 0
-                    visible: opacity > 0
-                    enabled: on
-                    Behavior on opacity { NumberAnimation { duration: theme.motionNormal } }
-                    onClicked: row.step(modelData === "left" ? -1 : 1)
                 }
             }
         }
@@ -1213,9 +1241,9 @@ Item {
         // the logo or the title, the episode, two lines of the show's synopsis and the two
         // actions. The poster is a picture and nothing more: playing is the button's job and
         // Continue's. A show with no logo makes its poster the larger centre piece, the title
-        // beside it. The arrows step through the series, and Continue steps with them; after a
-        // stretch with no input it moves on by itself, slowly, and never while the pointer is
-        // on it or on Continue. Each step crossfades.
+        // beside it. The arrows step through the series, and Continue steps with them; every
+        // eight seconds it moves on by itself, and only the pointer on its words or its two
+        // buttons holds it. Each step crossfades.
         Item {
             id: hero
             objectName: "home-hero"
@@ -1237,8 +1265,11 @@ Item {
             readonly property real frameH: Math.round(Math.min(theme.space(85), page.height * 0.325))
             // The poster drops out on a narrow window, the words keep the width
             readonly property bool framed: width >= theme.space(200)
-            readonly property real topPad: Math.round(Math.max(theme.space(16), Math.min(theme.space(40), page.height * 0.13)))
-            readonly property real tail: theme.space(4)
+            readonly property real topPad: Math.round(Math.max(theme.space(10), Math.min(theme.space(26), page.height * 0.09)))
+            readonly property real tail: theme.space(2)
+            // How far the backdrop runs on below the hero, behind the head and the top of Continue,
+            // which rise into the end of its fade
+            readonly property real reach: theme.space(14)
             // The tallest slide sets the height, so a step never moves Continue
             readonly property real contentH: {
                 var h = framed ? frameH : 0
@@ -1260,7 +1291,12 @@ Item {
                     fadeIn.stop()
                     fade = 1
                     prevId = -1
-                    shownId = heroIds.count ? heroIds.get(0).sid : -1
+                    // Home is built anew on every visit: the first list takes up the turn the
+                    // last visit left, so opening a page and coming back starts nothing over
+                    var kept = shownId < 0 && heroIds.count ? frame.heroTurn : null
+                    var resume = kept !== null && indexOf(kept.id) >= 0
+                    shownId = resume ? kept.id : heroIds.count ? heroIds.get(0).sid : -1
+                    startTurn(resume ? kept.progress : 0)
                 }
                 if (prevId >= 0 && indexOf(prevId) < 0) prevId = -1
                 index = Math.max(0, indexOf(shownId))
@@ -1272,10 +1308,9 @@ Item {
                 if (count < 2) return
                 i = (i % count + count) % count
                 var id = heroIds.get(i).sid
-                lastInput = Date.now()
                 if (fadeIn.running) { pendingId = id === shownId ? -1 : id; return }
                 if (id === shownId) return
-                // Focus on the outgoing slide goes to the incoming one's button, since the
+                // Focus on the outgoing slide goes to the incoming one's same button, since the
                 // outgoing slide is disabled and would drop it
                 var old = slides.itemAt(index)
                 var refocus = false
@@ -1283,7 +1318,8 @@ Item {
                 prevId = shownId
                 shownId = id
                 index = i
-                if (refocus) slides.itemAt(i).focusResume()
+                startTurn(0)
+                if (refocus) slides.itemAt(i).focusAction(old.openFocused)
                 if (theme.reducedMotion) { fadeIn.stop(); fade = 1; prevId = -1 }
                 else fadeIn.restart()
             }
@@ -1291,8 +1327,8 @@ Item {
                 id: fadeIn
                 target: hero; property: "fade"
                 from: 0; to: 1
-                duration: 900
-                easing.type: Easing.InOutQuad
+                duration: theme.motionAmbient
+                easing.type: theme.easeInOut
                 onFinished: {
                     hero.prevId = -1
                     var next = hero.indexOf(hero.pendingId)
@@ -1300,38 +1336,30 @@ Item {
                     if (next >= 0) hero.show(next)
                 }
             }
-            // On by itself every eight seconds. A pointer resting on the steps or on a Continue
-            // card holds it, and so does keyboard focus on the hero or Continue, since the
-            // next turn would move what the keys are on; a hero scrolled away or a hidden
-            // window waits. Any step, a hold ending and a scroll start the eight seconds again.
-            readonly property int idleMs: 8000
-            property real lastInput: Date.now()
-            readonly property bool focusInside: {
-                if (!page.keyboardDriven) return false
-                for (var f = hero.Window.activeFocusItem; f; f = f.parent) if (f === hero) return true
-                return false
-            }
-            readonly property bool held: stepperHover.hovered || focusInside || continueRow.held
-            onHeldChanged: lastInput = Date.now()
-            Connections { target: scroll; function onContentYChanged() { hero.lastInput = Date.now() } }
-            // The lit pill in the steps fills over the eight seconds; full, the hero steps on.
+            // On by itself every eight seconds, shown by the lit pill in the steps, which fills
+            // over them. One thing holds it: the pointer on the shown series' episode, synopsis
+            // or two buttons. Scrolling, the keys, the logo, the art, the steps and everything
+            // below the hero leave it running, and nothing but a step empties the pill. A hold,
+            // or a window nobody can see, freezes the pill where it is and lets it go on from there.
+            readonly property int turnMs: 8000
+            property real progress: 0
+            property real turnStart: Date.now()
+            readonly property bool held: { var s = slides.count ? slides.itemAt(indexOf(shownId)) : null; return s !== null && s.wordsHovered }
+            readonly property bool windowShown: Window.visibility !== Window.Hidden && Window.visibility !== Window.Minimized
+            readonly property bool cycling: count > 1 && page.visible && windowShown && !held
+            function startTurn(from) { progress = from; turnStart = Date.now() - from * turnMs }
+            onCyclingChanged: if (cycling) startTurn(progress)
+            Component.onDestruction: if (shownId >= 0) frame.heroTurn = { id: shownId, progress: progress }
             // A few steps a second, not an animation: the pill is a few pixels wide, so each
             // step moves it under a pixel and reads as a smooth fill, while an idle Home draws
             // five frames a second instead of one every vsync.
-            property real progress: 0
-            property real cycleStart: Date.now()
-            readonly property bool windowShown: Window.visibility !== Window.Hidden && Window.visibility !== Window.Minimized
-            readonly property bool cycling: count > 1 && page.visible && windowShown && !held && scroll.contentY < hero.height
-            function restartCycle() { cycleStart = Date.now(); progress = 0 }
-            onLastInputChanged: restartCycle()
-            onCyclingChanged: restartCycle()
             Timer {
                 interval: 200
                 repeat: true
                 running: hero.cycling
                 onTriggered: {
-                    var p = (Date.now() - hero.cycleStart) / hero.idleMs
-                    if (p >= 1) { hero.show(hero.index + 1); hero.restartCycle() }
+                    var p = (Date.now() - hero.turnStart) / hero.turnMs
+                    if (p >= 1) hero.show(hero.index + 1)
                     else hero.progress = p
                 }
             }
@@ -1363,7 +1391,11 @@ Item {
                     // banner, else nothing and the poster wash below
                     readonly property string backdrop: d && d.backdrop ? d.backdrop : ""
                     readonly property string poster: c.poster || ""
-                    function focusResume() { resumeButton.forceActiveFocus() }
+                    readonly property bool openFocused: openButton.activeFocus
+                    function focusAction(open) { (open ? openButton : resumeButton).forceActiveFocus() }
+                    // The pointer on the words or a button: the one thing that holds the hero
+                    readonly property bool wordsHovered: episodeHover.hovered || synopsisHover.hovered
+                        || resumeButton.hovered || openButton.hovered
                     // The incoming slide fades in over the outgoing one, which stays whole
                     // under it, so the art never dips to the page between the two
                     z: current ? 2 : leaving ? 1 : 0
@@ -1371,24 +1403,23 @@ Item {
                     enabled: current
                     width: hero.width
                     height: hero.height
-                    PosterTone { id: tone; source: slide.loaded && slide.poster ? Fmt.fileUrl(slide.poster) : "" }
-                    readonly property color bandBase: theme.bandBase(tone.tone, slide.poster ? 0.5 : 0.25)
-                    readonly property color inkAccent: theme.bandAccent(tone.tone, bandBase)
-                    readonly property color ink: "#f4f6f8"
-                    readonly property color inkDim: Qt.rgba(1, 1, 1, 0.72)
+                    // The page's own ground and inks: no surface takes the poster's hue
+                    readonly property color inkAccent: theme.accent
+                    readonly property color ink: theme.text
+                    readonly property color inkDim: theme.textDim
 
                     Item {
                         id: back
                         x: -scroll.gutter
                         y: -(hero.y + theme.space(7))
                         width: scroll.width
-                        height: hero.height - y
+                        height: hero.height - y + hero.reach
                         clip: true
                         opacity: slide.current ? hero.fade : 1
                         // Faded as one picture, or the scrims would fade apart from the art
                         layer.enabled: opacity < 1
                         readonly property bool hasArt: art.visible || soft.visible
-                        Rectangle { anchors.fill: parent; color: slide.bandBase }
+                        Rectangle { anchors.fill: parent; color: theme.ground }
                         Image {
                             id: art
                             visible: slide.backdrop !== "" && status === Image.Ready
@@ -1414,27 +1445,30 @@ Item {
                             opacity: 0.8
                             asynchronous: true
                         }
-                        Rectangle { visible: back.hasArt; anchors.fill: parent; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.35) }
+                        // Three scrims in the page's own ground: a flat one, one from the left
+                        // under the words, and the fade that takes the art into the page
+                        Rectangle { visible: back.hasArt; anchors.fill: parent; color: theme.alpha(theme.bg, 0.35) }
                         Rectangle {
                             visible: back.hasArt
                             anchors.fill: parent
                             gradient: Gradient {
                                 orientation: Gradient.Horizontal
-                                GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.7) }
-                                GradientStop { position: 0.5; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.3) }
-                                GradientStop { position: 0.85; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0) }
+                                GradientStop { position: 0; color: theme.alpha(theme.bg, 0.7) }
+                                GradientStop { position: 0.5; color: theme.alpha(theme.bg, 0.3) }
+                                GradientStop { position: 0.85; color: theme.alpha(theme.bg, 0) }
                             }
                         }
                         Rectangle {
                             id: fade
+                            visible: back.hasArt
                             anchors.fill: parent
                             readonly property real start: Math.max(0.05, (hero.topPad - theme.space(24) - back.y) / back.height)
-                            readonly property real solid: Math.min(0.98, (hero.topPad + hero.contentH * 0.8 - back.y) / back.height)
+                            readonly property real solid: Math.min(0.98, (hero.topPad + hero.contentH + hero.reach * 0.7 - back.y) / back.height)
                             gradient: Gradient {
-                                GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0) }
-                                GradientStop { position: fade.start; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0) }
-                                GradientStop { position: fade.start + (fade.solid - fade.start) * 0.5; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.6) }
-                                GradientStop { position: fade.solid; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, back.hasArt ? 0.97 : 1) }
+                                GradientStop { position: 0; color: theme.alpha(theme.bg, 0) }
+                                GradientStop { position: fade.start; color: theme.alpha(theme.bg, 0) }
+                                GradientStop { position: fade.start + (fade.solid - fade.start) * 0.5; color: theme.alpha(theme.bg, 0.6) }
+                                GradientStop { position: fade.solid; color: theme.alpha(theme.bg, 0.97) }
                                 GradientStop { position: 1; color: theme.bg }
                             }
                         }
@@ -1446,34 +1480,12 @@ Item {
                         opacity: slide.current ? hero.fade : Math.max(0, 1 - hero.fade * 2)
                         layer.enabled: opacity > 0 && opacity < 1
 
-                        // The poster, on the hero's foot line. Nothing happens on it.
-                        PosterImage {
-                            id: posterBox
-                            objectName: slide.current ? "home-hero-poster" : ""
-                            visible: hero.framed
-                            x: 0
-                            y: hero.topPad + hero.contentH - height
-                            height: slide.posterH
-                            width: Math.round(height * 2 / 3)
-                            smoothing: theme.cornerSmoothing
-                            color: Qt.rgba(0, 0, 0, 0.3)
-                            source: slide.loaded && slide.poster ? Fmt.fileUrl(slide.poster) : ""
-                            sourceSize: Qt.size(Math.ceil(posterBox.width * 2), Math.ceil(posterBox.height * 2))
-                            Corner {
-                                anchors.fill: parent
-                                radius: posterBox.radius
-                                smoothing: posterBox.smoothing
-                                borderColor: Qt.rgba(1, 1, 1, 0.12)
-                                borderWidth: 1
-                            }
-                        }
-
-                        // The words end on the poster's foot, so the actions line up with it.
-                        // With a logo they span the poster's height: the logo fills what the
-                        // lines under it leave, its top on the poster's top.
+                        // No poster: the show's name is its logo, else its title. The words end
+                        // on the hero's foot line. With a logo they span the frame's height: the
+                        // logo fills what the lines under it leave, its top on the frame's top.
                         Item {
                             id: wordsBox
-                            x: hero.framed ? posterBox.width + theme.space(8) : 0
+                            x: 0
                             height: slide.hasLogo ? hero.contentH : lower.implicitHeight
                             y: hero.topPad + hero.contentH - height
                             width: hero.width - x
@@ -1487,6 +1499,11 @@ Item {
                                 width: parent.width
                                 height: Math.max(0, wordsBox.height - lower.implicitHeight - theme.space(3))
                                 readonly property bool logoShown: logo.status === Image.Ready
+                                // Latched per source: showing the title changes this item's height, so the
+                                // logo's decode size and reloads it; without the latch that reload would
+                                // clear `failed`, hide the title and start over
+                                property url failedSource: ""
+                                readonly property bool failed: failedSource.toString() !== "" && failedSource === logo.source
                                 readonly property real ratio: logoShown ? logo.implicitWidth / Math.max(1, logo.implicitHeight) : 1
                                 readonly property real logoW: Math.round(Math.min(Math.sqrt(theme.space(64) * theme.space(64) * ratio), width, height * ratio))
                                 Image {
@@ -1502,14 +1519,23 @@ Item {
                                     horizontalAlignment: Image.AlignLeft
                                     verticalAlignment: Image.AlignTop
                                     asynchronous: true
+                                    onStatusChanged: if (status === Image.Error) logoArea.failedSource = source
                                     smooth: true
                                     mipmap: true
+                                    // Hover lifts it a touch, so it reads as the link it is
+                                    scale: theme.reducedMotion ? 1 : logoMouse.pressed ? 0.98 : logoMouse.containsMouse ? 1.02 : 1
+                                    transformOrigin: Item.TopLeft
+                                    Behavior on scale { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
                                 }
+                                // A pointer shortcut to Open series, which is the keyboard's way
+                                // in, so this is no Tab stop
                                 PressArea {
+                                    id: logoMouse
                                     visible: logoArea.logoShown
                                     width: logo.paintedWidth
                                     height: logo.paintedHeight
-                                    hoverEnabled: false
+                                    takesFocus: false
+                                    ring: false
                                     onActivated: page.openSeries(slide.c)
                                     Accessible.name: words.t("home-hero-open", { title: slide.c.title || "" })
                                 }
@@ -1520,24 +1546,31 @@ Item {
                                 anchors.bottom: parent.bottom
                                 width: parent.width
                                 spacing: theme.space(3)
-                                // The title: in the display cut where there is no logo, a
-                                // smaller line under the logo where there is one
+                                // The title, only where there is no logo (or its picture failed
+                                // to load): the logo is the name, shown once
                                 Label {
                                     id: titleLabel
                                     objectName: slide.current ? "home-hero-title" : ""
+                                    visible: !slide.hasLogo || logoArea.failed
                                     width: parent.width
                                     text: slide.c.title || ""
                                     role: "display"
-                                    font.pointSize: slide.hasLogo ? theme.typeHeading : theme.typeDisplay * (hero.framed ? 1.2 : 1)
-                                    color: slide.ink
-                                    wrapMode: slide.hasLogo ? Text.NoWrap : Text.Wrap
-                                    maximumLineCount: slide.hasLogo ? 1 : 2
+                                    font.pointSize: theme.typeDisplay
+                                    // Hover turns it to the accent, so it reads as the link it is
+                                    color: titleMouse.containsMouse ? slide.inkAccent : slide.ink
+                                    Behavior on color { ColorAnimation { duration: theme.motionFast } }
+                                    wrapMode: Text.Wrap
+                                    maximumLineCount: 2
                                     elide: Text.ElideRight
-                                    lineHeight: 0.92
+                                    lineHeight: theme.lineTight
+                                    // A pointer shortcut to Open series, which is the keyboard's
+                                    // way in, so this is no Tab stop
                                     PressArea {
+                                        id: titleMouse
                                         width: Math.min(titleLabel.implicitWidth, titleLabel.width)
                                         height: parent.height
-                                        hoverEnabled: false
+                                        takesFocus: false
+                                        ring: false
                                         onActivated: page.openSeries(slide.c)
                                         Accessible.name: words.t("home-hero-open", { title: slide.c.title || "" })
                                     }
@@ -1552,9 +1585,11 @@ Item {
                                         width: parent.width
                                         text: page.episodeLabel(slide.ep)
                                         role: "title"
-                                        font.pointSize: theme.typeNormal * 1.15
+                                        font.pointSize: theme.typeNormal
                                         color: slide.ink
                                         elide: Text.ElideRight
+                                        // Over the words alone, not the empty line after them
+                                        Item { width: parent.contentWidth; height: parent.height; HoverHandler { id: episodeHover } }
                                     }
                                     Label {
                                         objectName: slide.current ? "home-hero-synopsis" : ""
@@ -1567,6 +1602,7 @@ Item {
                                         wrapMode: Text.Wrap
                                         maximumLineCount: 2
                                         elide: Text.ElideRight
+                                        Item { width: parent.contentWidth; height: parent.height; HoverHandler { id: synopsisHover } }
                                     }
                                 }
                                 // The actions keep clear of the steps on the same row at the
@@ -1592,7 +1628,10 @@ Item {
                                         onClicked: page.playEntry(slide.entry)
                                     }
                                     Button {
-                                        ghost: true
+                                        id: openButton
+                                        // The hero fades into the page's ground, so a light
+                                        // theme takes the page's button, not the white-ink one
+                                        ghost: theme.dark
                                         icon: "layers"
                                         msg: "action-open-series"
                                         onClicked: page.openSeries(slide.c)
@@ -1604,10 +1643,9 @@ Item {
                 }
             }
 
-            // The steps on the actions' row, at the page's right edge: faint back and on, and
-            // between them a turning strip of dots, two either side of the shown series' pill,
-            // which fills until the next. A step slides the strip along: the dot leaving fades
-            // out behind, a new one fades in ahead.
+            // The steps on the actions' row, at the page's right edge: a turning strip of dots,
+            // two either side of the shown series' pill, which fills until the next. A step
+            // slides the strip along: the dot leaving fades out behind, a new one fades in ahead.
             Item {
                 id: stepper
                 objectName: "home-hero-steps"
@@ -1615,8 +1653,23 @@ Item {
                 z: 3
                 anchors.right: parent.right
                 y: hero.topPad + hero.contentH - height
-                width: prevStep.width + strip.width + nextStep.width + theme.space(2) * 2
-                height: prevStep.height
+                width: strip.width
+                height: theme.space(4)
+                // The keyboard's way to step the hero: Tab here, Left and Right step
+                activeFocusOnTab: visible
+                Keys.onLeftPressed: hero.show(hero.index - 1)
+                Keys.onRightPressed: hero.show(hero.index + 1)
+                Accessible.role: Accessible.Slider
+                Accessible.name: { var s = slides.itemAt(hero.index); return s && s.c ? s.c.title || "" : "" }
+                Accessible.onIncreaseAction: hero.show(hero.index + 1)
+                Accessible.onDecreaseAction: hero.show(hero.index - 1)
+                // The one ring, round the strip with room to breathe
+                Item {
+                    anchors.centerIn: strip
+                    width: strip.width + theme.space(4); height: strip.height + theme.space(3)
+                    readonly property real radius: height / 2
+                    FocusRing { shown: stepper.activeFocus }
+                }
                 // The shown series counted without wrapping, so a step from the last to the
                 // first still slides forward
                 property int along: 0
@@ -1624,7 +1677,7 @@ Item {
                 property int lastId: -1
                 Component.onCompleted: { lastIndex = hero.index; lastId = hero.shownId }
                 property real pos: along
-                Behavior on pos { enabled: !theme.reducedMotion; NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
+                Behavior on pos { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionSlow; easing.type: theme.easeOut } }
                 Connections {
                     target: hero
                     function onIndexChanged() {
@@ -1643,33 +1696,14 @@ Item {
                 readonly property real dotW: theme.space(2)
                 readonly property real pillW: theme.space(9)
                 readonly property real gap: theme.space(3.5)
-                HoverHandler { id: stepperHover }
 
-                Button {
-                    id: prevStep
-                    objectName: "home-hero-previous"
-                    anchors.verticalCenter: parent.verticalCenter
-                    // A click leaves the focus where it was, so a clicked arrow does not hold
-                    // the cycle; Tab still reaches it
-                    takesFocus: false
-                    activeFocusOnTab: true
-                    Accessible.focusable: true
-                    width: height
-                    flat: true
-                    opacity: stepperHover.hovered || activeFocus ? 0.9 : 0.35
-                    Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: 150 } }
-                    icon: "chevron-left"
-                    accessibleName: words.t("home-hero-previous")
-                    onClicked: hero.show(hero.index - 1)
-                    Tooltip { msg: "home-hero-previous" }
-                }
                 Item {
                     id: strip
-                    x: prevStep.width + theme.space(2)
                     anchors.verticalCenter: parent.verticalCenter
                     width: stepper.pillW + stepper.reach * 2 * stepper.gap + stepper.dotW
                     height: stepper.dotW
                     Repeater {
+                        id: dots
                         model: 7
                         Item {
                             id: dot
@@ -1688,7 +1722,8 @@ Item {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: height / 2
-                                color: Qt.rgba(1, 1, 1, dotMouse.containsMouse && dot.near < 0.5 ? 0.6 : 0.3)
+                                readonly property bool lit: stripArea.hoverAt === dot.at && dot.near < 0.5
+                                color: theme.dark ? (lit ? theme.onArtFaint : theme.artEdgeStrong) : theme.alpha(theme.text, lit ? 0.6 : 0.4)
                             }
                             // The lit pill fills toward the next turn; with reduced motion it
                             // stands full
@@ -1697,50 +1732,44 @@ Item {
                                 height: parent.height
                                 width: theme.reducedMotion ? parent.width : Math.max(height, parent.width * hero.progress)
                                 radius: height / 2
-                                color: "white"
-                            }
-                            PressArea {
-                                id: dotMouse
-                                anchors.fill: parent
-                                anchors.margins: -theme.space(1.5)
-                                // Counted from where the strip is headed, not where it is while
-                                // it still slides, so a quick click lands on the dot's own series
-                                readonly property int by: dot.at - stepper.along
-                                readonly property var series: {
-                                    var n = hero.count
-                                    if (n < 1) return null
-                                    var s = slides.itemAt(((hero.index + by) % n + n) % n)
-                                    return s ? s.c : null
-                                }
-                                enabled: by !== 0
-                                cursorShape: enabled ? Qt.PointingHandCursor : undefined
-                                onActivated: hero.show(hero.index + by)
-                                Accessible.name: series ? series.title || "" : ""
+                                color: theme.dark ? theme.onArt : theme.text
                             }
                         }
                     }
                 }
-                Button {
-                    id: nextStep
-                    objectName: "home-hero-next"
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.right: parent.right
+                // One pointer area over the whole strip, the control height tall: a click goes to
+                // the dot nearest the pointer, so the dots' targets meet with no overlap and no
+                // gap between them (#1798). The strip is the Tab stop; Left and Right step it.
+                PressArea {
+                    id: stripArea
+                    anchors.centerIn: strip
+                    width: strip.width + stepper.gap
+                    height: Math.max(strip.height, theme.hitMin)
                     takesFocus: false
-                    activeFocusOnTab: true
-                    Accessible.focusable: true
-                    width: height
-                    flat: true
-                    opacity: stepperHover.hovered || activeFocus ? 0.9 : 0.35
-                    Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: 150 } }
-                    icon: "chevron-right"
-                    accessibleName: words.t("home-hero-next")
-                    onClicked: hero.show(hero.index + 1)
-                    Tooltip { msg: "home-hero-next" }
+                    ring: false
+                    Accessible.ignored: true
+                    // The step the dot nearest `px` stands for, counted from where the strip is
+                    // headed, not where it is while it still slides
+                    function atNear(px) {
+                        var best = null, bestD = 1e9, sx = px - (width - strip.width) / 2
+                        for (var i = 0; i < dots.count; i++) {
+                            var d = dots.itemAt(i)
+                            if (!d || !d.visible) continue
+                            // To the dot's nearest edge, 0 on the dot itself, so the wide lit
+                            // pill keeps every click that lands on it
+                            var dd = Math.max(0, d.x - sx, sx - (d.x + d.width))
+                            if (dd < bestD) { bestD = dd; best = d }
+                        }
+                        return best ? best.at : stepper.along
+                    }
+                    readonly property var hoverAt: containsMouse ? atNear(mouseX) : null
+                    cursorShape: containsMouse && hoverAt !== stepper.along ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onActivated: { var by = atNear(mouseX) - stepper.along; if (by !== 0) hero.show(hero.index + by) }
                 }
             }
         }
 
-        Item { width: 1; height: hero.visible ? theme.space(2) : 0 }
+        Item { width: 1; height: hero.visible ? theme.space(1) : 0 }
 
         // ---- Continue: every series with an episode to go on with, the hero's among them (#719),
         // stepping along with the hero (#1468)
@@ -1764,9 +1793,19 @@ Item {
             readonly property bool hasRecent: cal.recent.length > 0
             readonly property bool hasDays: cal.days.length > 0
             readonly property bool hasLater: cal.later.length > 0
-            readonly property real colW: theme.space(80)
             readonly property real colGap: theme.space(5)
             readonly property real dividerGap: theme.space(5)
+            // Recently aired and the days share one width, at least 80 units, that fills the row: only
+            // the days there are count, and a card never grows past twice that
+            readonly property real colMin: theme.space(80)
+            readonly property real besideW: width - dividerGap * 2 - 1
+            readonly property int daysMost: Math.max(1, cal.days.length)
+            readonly property int daysBeside: Math.min(daysMost, Math.max(1, Math.floor((besideW - colMin + colGap) / (colMin + colGap))))
+            readonly property real besideColW: (besideW - (daysBeside - 1) * colGap) / (daysBeside + 1)
+            // Too narrow for a day beside Recently aired: the days go under it
+            readonly property bool stacked: hasRecent && besideColW < theme.space(60)
+            readonly property int across: Math.min(daysMost, Math.max(1, Math.floor((width + colGap) / (colMin + colGap))))
+            readonly property real colW: Math.min(colMin * 2, hasRecent && hasDays && !stacked ? besideColW : (width - (across - 1) * colGap) / across)
             visible: hasRecent || hasDays || hasLater
             width: parent.width
             spacing: theme.space(4)
@@ -1785,9 +1824,7 @@ Item {
                     Label {
                         id: comingTitle
                         msg: "home-coming-up-title"
-                        role: "display"
-                        font.pointSize: theme.typeHeading
-                        font.variableAxes: ({ "wdth": 70, "wght": 420 })
+                        role: "heading"
                     }
                     Corner {
                         visible: comingUpBox.cal.totalUpcoming > 0
@@ -1839,7 +1876,7 @@ Item {
                                         text: rhythmDay.modelData.shortName
                                         role: "ui"
                                         font.pointSize: theme.typeSmall
-                                        font.weight: rhythmDay.modelData.today ? 600 : 400
+                                        font.weight: theme.roleWeight(rhythmDay.modelData.today ? "title" : "ui")
                                         color: rhythmDay.modelData.today ? theme.text
                                              : rhythmDay.modelData.hasEpisodes ? theme.textDim : theme.textFaint
                                     }
@@ -1876,7 +1913,7 @@ Item {
                             objectName: "home-coming-airing"
                             flat: true; small: true
                             msg: "home-coming-airing"
-                            icon: "chevron-right"
+                            icon: "radio"
                             onClicked: frame.go("airing")
                         }
                     }
@@ -1896,9 +1933,7 @@ Item {
                 readonly property bool gridBoard: true
                 visible: comingUpBox.hasRecent || comingUpBox.hasDays
                 width: parent.width
-                // Too narrow for a day beside Recently aired: the days go under it
-                readonly property bool stacked: recentCol.visible
-                    && width - recentCol.width - comingUpBox.dividerGap * 2 - 1 < theme.space(60)
+                readonly property bool stacked: comingUpBox.stacked
                 height: Math.max(recentCol.visible ? recentCol.implicitHeight : 0,
                                  scheduleArea.visible ? scheduleArea.y + scheduleArea.height : 0)
 
@@ -1914,23 +1949,15 @@ Item {
                         spacing: theme.space(2)
                         Item {
                             width: parent.width
-                            height: Math.max(recentTitleRow.implicitHeight,
+                            height: Math.max(recentTitle.implicitHeight,
                                              dayCols.count > 0 && dayCols.itemAt(0) ? dayCols.itemAt(0).headerTopH : 0)
-                            Row {
-                                id: recentTitleRow
-                                spacing: theme.space(2)
-                                Label {
-                                    msg: "home-recently-aired"
-                                    role: "title"
-                                    font.pointSize: theme.typeNormal
-                                    font.weight: 600
-                                    color: theme.text
-                                }
-                                Rectangle {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: theme.space(1.75); height: width; radius: width / 2
-                                    color: theme.green
-                                }
+                            // Coming up's sub-heads (Recently aired, the day names, No date
+                            // yet) all read in the title cut at the normal size
+                            Label {
+                                id: recentTitle
+                                msg: "home-recently-aired"
+                                role: "title"
+                                font.pointSize: theme.typeNormal
                             }
                         }
                         Rectangle { width: parent.width; height: 1; color: theme.line }
@@ -1968,7 +1995,7 @@ Item {
 
                     Flow {
                         id: scheduleRow
-                        width: parent.width
+                        width: parent.width + 0.5  // a hair wider so an exact row never wraps
                         spacing: comingUpBox.colGap
                         Repeater {
                             id: dayCols
@@ -1992,8 +2019,6 @@ Item {
                                             text: modelData.name
                                             role: "title"
                                             font.pointSize: theme.typeNormal
-                                            font.weight: 600
-                                            color: theme.text
                                             elide: Text.ElideRight
                                         }
                                         Label {
@@ -2048,9 +2073,8 @@ Item {
                 }
                 Label {
                     msg: "home-no-date-yet"
-                    role: "ui"
-                    font.pointSize: theme.typeSmall
-                    color: theme.textDim
+                    role: "title"
+                    font.pointSize: theme.typeNormal
                 }
                 Flow {
                     width: parent.width
@@ -2112,13 +2136,15 @@ Item {
                 }
             }
             Flow {
-                width: parent.width
+                // Half a pixel wider than the column so a row of exactly-fitting
+                // fractional cards never wraps its last card on rounding
+                width: parent.width + 0.5
                 spacing: page.gap
                 Repeater {
                     model: holdBox.shown
                     HoldCard {
                         required property var modelData
-                        width: Math.floor(theme.cellWidth(holdBox.width, holdBox.cols, page.gap))
+                        width: theme.cellWidth(holdBox.width, holdBox.cols, page.gap)
                         card: modelData
                     }
                 }
@@ -2141,12 +2167,11 @@ Item {
             spacing: theme.space(3)
             visible: Door.preferences.browse_show_recommended !== false && !!page.recommended && page.recommended.counts.all > 0
             readonly property int cols: theme.gridCols(width, theme.posterWidth, page.gap)
-            readonly property real cardWidth: Math.floor(theme.cellWidth(width, cols, page.gap))
+            readonly property real cardWidth: theme.cellWidth(width, cols, page.gap)
             readonly property var shown: page.recList.slice(0, cols)
             readonly property var counts: page.recommended ? page.recommended.counts : ({ all: 0, in_library: 0, on_list: 0 })
             Heading {
                 text: words.t("home-recommended")
-                fact: words.t("home-recommended-fact")
                 action: Row {
                     spacing: theme.space(3)
                     Seg {
@@ -2171,7 +2196,9 @@ Item {
                 }
             }
             Flow {
-                width: recBox.width
+                // Half a pixel wider than the column so a row of exactly-fitting
+                // fractional cards never wraps its last card on rounding
+                width: recBox.width + 0.5
                 spacing: page.gap
                 visible: recBox.shown.length > 0
                 Repeater {
@@ -2187,12 +2214,24 @@ Item {
                     }
                 }
             }
-            Label {
+            // The scope has nothing left: say so, with the way back to All
+            Row {
+                objectName: "home-rec-none"
                 visible: recBox.shown.length === 0
-                text: page.recScope === "InLibrary" ? words.t("home-recommended-none-library")
-                    : words.t("home-recommended-none-list")
-                role: "ui"
-                color: theme.textDim
+                spacing: theme.space(3)
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    msg: "recommended-nothing-left-title"
+                    role: "ui"
+                    color: theme.textDim
+                }
+                Button {
+                    anchors.verticalCenter: parent.verticalCenter
+                    msg: "home-recommended-all"
+                    small: true
+                    flat: true
+                    onClicked: page.setRecScope("All")
+                }
             }
         }
     }
@@ -2214,7 +2253,6 @@ Item {
         visible: page.loadFailed && !page.libraryEmpty
         icon: "circle-alert"
         title: words.t("home-failed-title")
-        body: words.t("home-failed-body")
         Button { msg: "action-try-again"; icon: "refresh-cw"; primary: true; onClicked: page.reload() }
     }
     // A new install has no library to hold the tracker nudge, so the empty Home carries it

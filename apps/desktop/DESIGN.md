@@ -39,10 +39,14 @@ below where they disagree:
   from the user's own library at runtime.
 - **A width cap.** Pages sit in a centred column no wider than `theme.contentMax`, so an
   ultrawide window shows a readable page instead of an endless wall.
-- **The series' own colour.** The home band takes the tone of its poster (`PosterTone.qml`,
-  the most saturated common hue, read off a thumbnail) as its wash, its Resume button and a
-  glow into the page's head. The one place the chrome takes a colour, and it changes with
-  what you are watching.
+- **The home band is the page's own ground** (2026-12-20, design audit #1795). It once took
+  its poster's tone as a wash, a Resume button and a glow; that was a poster-toned surface
+  and is gone. The backdrop fades into the page in the page's own ground, from the left under
+  the words and down into Continue (the fade came back 2026-12-22, by the owner's call), and
+  Resume is the accent.
+- **Only the hero's words hold it.** Home's hero steps on every eight seconds. The pointer on
+  its episode line, synopsis or two buttons pauses that; nothing else on the page pauses or
+  restarts it: no scroll, key, logo, step dot or card.
 - **The week.** Airing series sit in seven day columns from today, on the day their next
   episode lands, with a Later column for the rest. A card with an episode out and unseen
   carries a "New" tag in the accent.
@@ -58,10 +62,12 @@ below where they disagree:
   there, because Qt's own wheel moves 72 px and drops the rest of a notch when the next one
   comes. The arrow keys share that target. A touchpad's pixels go on 1:1.
 - **The series page is a band and two columns.** The head is Home's hero again: a band in
-  the poster's tone with the banner art fading in from the right, the poster, the title in
+  the poster's tone with the banner art under one flat scrim, ending on the band's foot, the poster, the title in
   the display cut, the other titles on one quiet line, the facts as one ledger line, Continue
   in the band's ink accent with the progress beside it, and the actions as ghost pills on
-  the band. Under it the episodes as flat rows at the left (the next one up on a filled row,
+  the band. The band is dark on light themes too: its ink is light, and so
+  are most shows' logos. `Tokens.bandScrim` holds every word on it at 4.5:1 there, even over
+  white art. Under it the episodes as flat rows at the left (the next one up on a filled row,
   a thin resume bar under a half-watched one, the air date at the right), and the synopsis
   at a readable measure, round character portraits, small recommendation cards, the tags
   and the franchise at the right; one column under about 1100 px. An unmatched series
@@ -70,8 +76,9 @@ below where they disagree:
   (the title in the display cut, one line of fact beside it in dim ui text, the page's
   control at the right: the feed's sort, Refresh) over sections of uniform cards in the
   library's column math, no heroes and no packing. The feed cuts This week and Earlier
-  (Recently released) or Coming soon and Everything else (Coming soon); Watching cuts
-  Airing, Episodes waiting, Up to date and Not in the library (the ghosts), and without
+  (Recently released) or Coming soon and Everything else (Coming soon); Watching (On my
+  list) cuts Airing, Episodes waiting, Up to date and Not in the library (the ghosts), then
+  Planning, on disk first, as one more section rather than a second tab switch, and without
   AniList is one empty state with the connect button. `MosaicWall.qml` is gone, and so
   is the read-only Subscriptions page: Downloads took its place.
 - **Downloads is the front of the search and the torrent client, in the same column math.**
@@ -110,6 +117,11 @@ below where they disagree:
   files go to the trash. Complete has Unsubscribe all, Files missing has Remove all, and a
   run of removals goes one at a time. The rail's Downloads glyph carries a red count of
   complete subscriptions.
+  What stops downloads stands in a strip under the search, one line each with the button that
+  fixes it (#1869): the client is down, every source is off, files are missing. Nothing wrong,
+  no strip, and the head and Activity do not say it again. The page opens on the first list
+  that holds something, and an empty one says whether that is good news (Nothing is missing)
+  or what to do (Your library is empty, Add a folder).
 - **Show info and Settings are flat too, and `mosaic.js` is gone.** Show info is the head
   row (the title in the display cut, the count, the filter, Find the rest and Refresh
   all as flat pills, the search at the right) over a flat list: a poster thumbnail, the
@@ -117,20 +129,29 @@ below where they disagree:
   thin line, Match and Refresh as small flat buttons, a hairline under each row, two to
   a line on a wide window. Settings is the head row (the title, the section switch at the
   right) over each tab's sections: `Panel.qml` is now a flat section, a heading in the
-  display cut at `typeLarge` with its glyph before it and the rows under it, each
+  heading cut at `typeLarge` with its glyph before it and the rows under it, each
   `SettingRow` closed by a hairline, no tile around any of it; the stat figures
-  (`Tiles.qml`) stand on the ground as a figure over its caption. The Appearance previews
-  keep their panes inside their section. A card without a poster (`Card.qml`) is a plain
+  (`Tiles.qml`) stand on the ground as a figure over its caption. A card without a poster (`Card.qml`) is a plain
   pane with no scrim and the theme's own inks, so it reads in light mode.
 - **Settings is an index and one section (2026-10-31, experimental).** The head row is the
   title alone. Under it, at the left, the search and the index: one entry per section, a
   glyph, the name and one live line on how it stands ("Syncing to AniList", "qBittorrent
   answered"), in four runs (library and accounts; look and play; downloads and the phone;
   the app). Beside it the open section at a readable measure: its name in the display cut,
-  one plain sentence, then groups. A group (`Panel.qml`) is a heading in the display cut at
+  one plain sentence, then groups. A group (`Panel.qml`) is a heading in the heading cut at
   `typeLarge` over one flat pane of rows with hairlines between them, never a pane in a
-  pane. Subtitles leads with its preview; Appearance sets it right under Colors, so the
-  knobs people reach for most stay at the top and the preview stays in view of them. Search swaps the section for the matching settings; picking one opens its section,
+  pane. Subtitles leads with its preview; Appearance leads with the mode as
+  three small pictures of the app, then the themes in families, each under its name with one tile per version (Gruvbox: Hard, Medium,
+  Soft, light over dark). A tile is the theme's ground with the version's name on it, over a band
+  of its accent, and nothing more; Anibeam, in the logo's yellow and black, comes first (#1855). A theme brings its
+  accent; there is no accent to pick. Size and motion draws every option as what it does (bigger posters, fewer to a row; titles on
+  the poster or below it) with its name under it, the same picture tile the mode uses. The other
+  sections are drawn from the same pieces (#1868): a pick among a few is a `Choice` of pictures,
+  and the rest stand as half rows in a `SettingGrid`, two to a line and one in a narrow column.
+  `SettingFlip` is a switch with its icon and name, `SettingAct` something to open or do, and
+  the whole half is its button; `SettingCell` puts a name and its value over a control, and
+  `SettingDial` is one with a slider across the cell and a notch at the default. A small undo
+  stands beside what was changed. No line explains a control. Search swaps the section for the matching settings; picking one opens its section,
   scrolls to the row and lights it in the soft accent. Ledgers that belong to other pages
   (the on-disk list, recent scans, the poster wall) are gone from Settings.
 - **Show info answers the librarian's questions before it lists.** The head is the title
@@ -189,7 +210,7 @@ The killed idioms (below) still hold.
   room folds several episodes into a cube that keeps the most urgent state, so a gap is never
   averaged away. Progress that is not episodes (bytes, a job) draws as step cubes
   (`theme.cubeSteps`). Numbers stand in B612, the `figure` role; page titles are `typePage`
-  (4x) and section headings `typeHeading` (2.2x).
+  (4x) and section headings the `heading` role at `typeHeading` (2.2x).
 - **Downloads is shows first (#69).** The field suggests shows as you type and searches release
   names on Return, asking every source that is on; a Sources row of chips (lit on, grey off)
   switches providers. A release list opened from a show's grid has Back to the grid (and Escape). Four lenses (Gaps, Airing, Following, Downloaded) and
@@ -199,8 +220,9 @@ The killed idioms (below) still hold.
 
 ## Tokens
 
-Palette (dark flagship `themes/tesserae-dark.yaml`, light companion `tesserae-light.yaml`; the
-file names stayed so existing `theme.toml` files keep resolving). The glass values are derived
+A new install wears Anibeam, `themes/anibeam-dark.yaml` and `anibeam-light.yaml`, and so does every
+picture that shows the app to the world (#1855). The palette below is Graphite Glass
+(`themes/tesserae-dark.yaml`, light companion `tesserae-light.yaml`; the file names stayed so existing `theme.toml` files keep resolving). The glass values are derived
 in `qml/Tokens.qml` from the theme's ground and text, so any base16 theme takes the same glass.
 
 | Role | Value | Use |
@@ -227,32 +249,60 @@ turns to the text colour at low alpha, dark-on-light, with a white top highlight
 poster stays light because the scrim is dark in both modes. The player forces its own tokens
 dark, since it is a dark room either way.
 
+Words, glyphs and the focus ring in the accent use `theme.accentInk`: the accent while it holds
+4.5:1 on the page, else the first step toward the text that does. Fills, frames and bars keep
+`theme.accent`, so Anibeam Light can fill with a clear yellow (`#e3a900` on `#faf9f6`) and still
+be read (#1898).
+
 List statuses are quiet too: the accent for Watching and Rewatching, greys for the rest. The
-other hues stay in the palette for the accent picker and for themes, not for surfaces.
+other hues stay in the palette for themes, not for surfaces.
 
-Type: **Archivo**, one variable family (`wdth` 62 to 125, `wght` 100 to 900):
+Type: **Archivo**, one variable family (`wdth` 62 to 125, `wght` 100 to 900), and **B612** for
+numbers standing on their own. `qml/ui/Tokens.qml` is the source; this list follows it.
 
-- Display (page titles, the hero tile's title): `wdth` 125, weight 760, `typeDisplay`. The
-  wide cut is the futuristic note.
-- Titles (titles on posters, section names): `wdth` 112, weight 650, `typeLarge` or
-  `typeNormal`.
+- Display (page titles, a show's or a step's own title, the hero tile's title): `wdth` 68,
+  weight 330, `typeDisplay`. Tall, condensed and light.
+- Heading (section headings, the titles on the downloads lenses' cards): `wdth` 70, weight
+  450, `typeHeading`.
+- Title (titles on posters, section names, a sheet's title): `wdth` 86, weight 600,
+  `typeLarge` or `typeNormal`.
 - UI (controls, body): `wdth` 100, weight 450, `typeNormal`.
 - Ledger (tables, episode lists, counts, times): `wdth` 88, weight 500, tabular figures,
   `typeSmall`.
+- Figure (speeds, sizes, counts, percentages): B612, weight 400, tabular figures, `typeSmall`.
 
-Four sizes only (small 0.85, normal 1, large 1.5, display 2.2 of the system size); widths and
-weights do the rest. No monospace, no ALL CAPS.
+Seven sizes, each a multiple of the system size (never under 11 pt, times Text size in
+Appearance), and nothing set between them:
+
+| Step | Scale | Use |
+|---|---|---|
+| `typeSmall` | 0.85 | ledger lines, counts, captions, badges; the floor for all text |
+| `typeNormal` | 1 | body, controls, titles in rows and on posters |
+| `typeLarge` | 1.5 | a sheet's or a group's title, a figure that leads its row |
+| `typeHero` | 1.8 | the hero poster's title, a summary sheet's lead line |
+| `typeHeading` | 2.2 | a section's heading |
+| `typeDisplay` | 2.8 | a show's or a step's own title |
+| `typePage` | 4 | a page's title |
+
+Text laid out by pixel arithmetic (the numbers in and under episode cubes) uses
+`typeSmallPx`, the small step in pixels, as its floor. The weights are the roles' own (330,
+450, 500, 600, and B612's 400): emphasis inside a role steps up to the title weight, never to a
+weight of its own. Two line heights: `lineTight` (0.95) for titles that wrap to a second line,
+`lineBody` (1.25) for wrapped prose; a single line keeps the font's. No monospace, no ALL CAPS.
 
 Geometry: rounded panes, plain circular corners, no squircle smoothing. Every tile, poster,
-menu, tooltip, sheet, rail tile and player island takes `theme.radiusTile` (3.5 spacing units,
-14 px at normal density); a control (button, chip, segmented switch, dropdown, the title
+menu, tooltip, sheet, rail tile and player island takes `theme.radiusTile` (4.5 spacing units,
+18 px at normal density); a control (button, chip, segmented switch, dropdown, the title
 language square) is a pill at half its height; a row nested inside a tile takes
 `theme.radiusInner(padding)`, so the two curves stay concentric. `Corner.qml` draws the radius
 it is given (`smoothing` is accepted and ignored; `highlight` draws the top line, inset past
 the curve) and stays a plain Rectangle unless it holds a fill item. Grout `theme.grout` (3
 spacing units, 12 px at normal density), also the page's margin, so everything scales with
 density together. No shadows and no live blur (the frosted glass cost too much): the glass is
-translucency and hairlines. **Gradients are allowed for the poster scrim only.**
+translucency and hairlines. **Gradients are allowed for the poster scrim only.** The options of
+one picture choice (`ui/Choice.qml`) share a tray at `theme.radiusTile` with no gaps inside it, the
+picked one in an accent frame that glides between them, and two trays side by side stand
+`space(6)` apart, so each reads as one choice (#1896).
 
 This aired-out pass (2026-10-13) supersedes the 2 px joint and the square geometry of the
 first glass mosaic: the panes read as set apart now, and the one place that was straight-line
@@ -261,7 +311,13 @@ chrome, the accent bars along a pane's edge, became filled states (below).
 Controls: a button is a raised glass pill (edge and highlight), primary is an accent fill with
 ground-coloured ink. A segmented switch is cells in a glass pill, the selected cell carried
 by a thumb of soft accent (`theme.accentSoft`) with an accent edge (`theme.accentEdge`).
-Fields and dropdowns are glass whose edge turns to the accent on focus. The rail's active page
+Fields and dropdowns are glass whose edge turns to the accent on focus.
+There is one button, `Button.qml`, at three heights (small 24, the control height 32, large
+44); `round` makes an icon-only one a circle and `bare` sets a glyph with no fill until hover
+(a close x, the player's islands). Every click target takes the pointer over at least
+`theme.hitMin` (32 px) each way and the full height of its row, whatever it draws, and
+everything clickable is a Tab stop drawing the one focus ring (`FocusRing.qml`: 2 px of
+`theme.focusRing`, 2 px outside the edge). Shown but not in play is `theme.disabledOpacity`. The rail's active page
 is a pane filled with the soft accent, its glyph and edge in the accent; a list's current row
 (dropdown, score picker, track picker) takes the same soft fill, and a hovered row the raised
 glass. No bars along an edge: a state is a fill, never a line.
@@ -381,14 +437,12 @@ rail  header: one unit tall, whole column spans, spare columns to the title (cou
 - The live window covers the boxes too: a box is its frame plus its stone and members as
   tiles in the same flat list, positioned absolutely; the frames are bare outlines, always
   drawn, and the rest is built only within a screen of the viewport.
-- **The other walls** (Feed, Watching, the old Subscriptions) are `qml/MosaicWall.qml`: the same
-  module and header tiles, and sections rather than boxes, packed by `pack`: each section
-  opens with a label stone the size of a small tile (its name, fact line and count), then
-  its heroes, then its small tiles, as one continuous skyline in which sections never
-  interleave in reading order and heroes are demoted while the wall would leave a hole. The feed's heroes are the episodes out this week (Coming
-  soon: airing this week); Watching's are owned series airing this week. A page with
-  nothing to show is its header and one tile filling the rest of the viewport, saying what
-  to do.
+- **The other walls are gone.** `qml/MosaicWall.qml` and its section packer went with the
+  flat pass: Feed and Watching (On my list) are a head row over sections, each a
+  `SectionHead` (the name in the display cut, its count and one fact beside it) over a
+  `Flow` of uniform `Card`s in the library's column math, no heroes and no packing (see
+  "Feed and Watching are the library's sections too" above). A page with nothing to show
+  is its head and one `EmptyState` saying what to do.
 - The wall is one Flickable; a tile is built only within a screen of the viewport.
 - The rail is a column of rounded tiles, icon over label; the active one is filled with
   the soft accent, its glyph in smalt. No accent bar.

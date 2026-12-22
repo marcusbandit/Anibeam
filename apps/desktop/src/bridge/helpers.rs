@@ -110,7 +110,13 @@ pub mod ffi {
         fn card_airing_episode(season: i32, episode: i32, through: i32) -> QString;
         fn card_episode_next(number: i64) -> QString;
         fn card_score(value: f64) -> QString;
+        /// The location tag (#1778): empty unless a host holds some of it.
+        fn place_tag(here: bool, hosts: i64, device: &QString) -> QString;
     }
+}
+
+fn place_tag(here: bool, hosts: i64, device: &ffi::QString) -> ffi::QString {
+    ffi::QString::from(&crate::format::place_tag(here, hosts, &device.to_string()))
 }
 
 fn card_watched(watched: i64, total: i64, estimate: bool) -> ffi::QString {

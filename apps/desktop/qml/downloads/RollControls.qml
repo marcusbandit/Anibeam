@@ -52,7 +52,7 @@ Column {
             spacing: theme.space(1)
             Button { objectName: "roll-fewer"; icon: "chevron-down"; small: true; flat: true; enabled: root.on && root.roll.ahead > 1; onClicked: root.setAhead(root.roll.ahead - 1)
                      Tooltip { msg: "roll-controls-fewer-tip" } }
-            Label { height: theme.space(6); verticalAlignment: Text.AlignVCenter; text: root.on ? words.t("roll-controls-ahead", { count: root.roll.ahead }) : ""; role: "figure"; color: theme.textDim }
+            Label { height: theme.textSpace(6); verticalAlignment: Text.AlignVCenter; text: root.on ? words.t("roll-controls-ahead", { count: root.roll.ahead }) : ""; role: "figure"; color: theme.textDim }
             Button { objectName: "roll-further"; icon: "chevron-up"; small: true; flat: true; enabled: root.on; onClicked: root.setAhead(root.roll.ahead + 1)
                      Tooltip { msg: "roll-controls-further-tip" } }
         }

@@ -33,6 +33,8 @@ use anibeam_foundation::prefs;
 use anibeam_foundation::services::Services;
 use anibeam_foundation::sync::recover;
 use anibeam_foundation::time;
+use anibeam_foundation::trust::OWNER;
+use anibeam_library::classifier::parse_episode_key;
 use anibeam_library::history::How;
 use anibeam_metadata::apply::card_for;
 use anibeam_metadata::fetch::message_of;
@@ -114,6 +116,9 @@ pub(crate) fn any_hidden(
 /// activity log calls the series by.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Targets {
+    /// Whose list the write goes to (#632): the owner's accounts, or another
+    /// person's on the tailnet, each with their own token and cache.
+    pub profile: u64,
     pub series: u64,
     pub anilist: Option<u64>,
     pub mal: Option<u64>,
@@ -144,6 +149,11 @@ impl Targets {
 /// answers the same way a series that never existed does: a missing series
 /// is absent from every tracker write, and no refusal names it.
 pub fn targets(conn: &Connection, series: u64) -> Result<Targets, CoreError> {
+    targets_for(conn, series, OWNER)
+}
+
+/// [`targets`] for one profile's accounts.
+pub fn targets_for(conn: &Connection, series: u64, profile: u64) -> Result<Targets, CoreError> {
     let row = conn
         .query_row(
             "SELECT anilist_id, mal_id, folder_name, missing_since FROM series WHERE id = ?1",
@@ -187,6 +197,7 @@ pub fn targets(conn: &Connection, series: u64) -> Result<Targets, CoreError> {
         None => None,
     };
     Ok(Targets {
+        profile,
         series,
         anilist,
         mal,
@@ -201,7 +212,21 @@ pub fn targets(conn: &Connection, series: u64) -> Result<Targets, CoreError> {
 /// floored, since a tracker counts whole episodes and 12.5 is still the
 /// twelfth.
 pub fn mark(trackers: &Arc<Trackers>, series: u64, episode: f64) -> Result<u64, CoreError> {
-    let target = trackers.services.store.read(|c| targets(c, series))?;
+    mark_as(trackers, OWNER, series, episode)
+}
+
+/// [`mark`] on one profile's accounts (#632): another person's player marks
+/// their own list, never the owner's.
+pub fn mark_as(
+    trackers: &Arc<Trackers>,
+    profile: u64,
+    series: u64,
+    episode: f64,
+) -> Result<u64, CoreError> {
+    let target = trackers
+        .services
+        .store
+        .read(|c| targets_for(c, series, profile))?;
     if !episode.is_finite() || episode.floor() < 1.0 {
         return Err(CoreError::invalid(
             "episode",
@@ -223,7 +248,7 @@ pub fn mark(trackers: &Arc<Trackers>, series: u64, episode: f64) -> Result<u64, 
         .store
         .read(|c| finished_again(c, &target, main, episode))?;
     let slot = if finished {
-        match trackers.rewatching.hold(series) {
+        match trackers.rewatching.hold(profile, series) {
             Ok(slot) => Some(slot),
             Err(Some(job)) => return Ok(job),
             // The first mark is between taking the slot and starting its
@@ -244,7 +269,11 @@ pub fn mark(trackers: &Arc<Trackers>, series: u64, episode: f64) -> Result<u64, 
     // behind is enough for the job (#782): MAL connected after AniList, or
     // a list moved elsewhere, still gets its write. The job checks again
     // against each tracker itself, which is what actually decides.
+    // Only the owner's list is refreshed from the trackers, so only the
+    // owner's cache is trusted to refuse up front; another person's mark
+    // goes to the job, which reads their live list.
     if !again
+        && target.profile == OWNER
         && trackers
             .services
             .store
@@ -290,7 +319,7 @@ fn finished_again(
         status: Some(ListStatus::Completed),
         updated_at: Some(updated_at),
         ..
-    }) = cache::cached(conn, t, id)?
+    }) = cache::cached(conn, target.profile, t, id)?
     else {
         return Ok(false);
     };
@@ -300,9 +329,9 @@ fn finished_again(
     let watched: i64 = conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM completed c
              JOIN files f ON f.series_id = c.series_id AND f.episode_key = c.episode_key
-             WHERE c.profile_id = 1 AND c.series_id = ?1 AND f.kind = 'episode'
+             WHERE c.profile_id = ?3 AND c.series_id = ?1 AND f.kind = 'episode'
                AND f.number >= 1 AND f.number < 2 AND c.at > ?2)",
-        params![target.series as i64, updated_at],
+        params![target.series as i64, updated_at, target.profile as i64],
         |r| r.get(0),
     )?;
     Ok(watched == 1)
@@ -315,16 +344,18 @@ fn finished_again(
 /// and answers with the first's job, leaving the one rewatch to it. Each held
 /// series keeps the id of the job writing it, once that job has started.
 #[derive(Clone, Default)]
-pub(crate) struct Rewatching(Arc<std::sync::Mutex<std::collections::HashMap<u64, JobCell>>>);
+pub(crate) struct Rewatching(Arc<std::sync::Mutex<std::collections::HashMap<(u64, u64), JobCell>>>);
 
 /// The id of the job a rewatch slot belongs to, set once the job starts.
 type JobCell = Arc<std::sync::OnceLock<u64>>;
 
 impl Rewatching {
-    /// The series' slot, or, while another mark holds it, that mark's job
-    /// (None until its job has started).
-    fn hold(&self, series: u64) -> Result<RewatchSlot, Option<u64>> {
+    /// One person's slot for the series (#632: two people rewatching the
+    /// same show are two rewatches), or, while another mark holds it, that
+    /// mark's job (None until its job has started).
+    fn hold(&self, profile: u64, series: u64) -> Result<RewatchSlot, Option<u64>> {
         use std::collections::hash_map::Entry;
+        let series = (profile, series);
         match recover(&self.0).entry(series) {
             Entry::Occupied(held) => Err(held.get().get().copied()),
             Entry::Vacant(free) => {
@@ -343,7 +374,7 @@ impl Rewatching {
 /// holds it ends however it ends.
 struct RewatchSlot {
     set: Rewatching,
-    series: u64,
+    series: (u64, u64),
     job: JobCell,
 }
 
@@ -481,9 +512,30 @@ pub fn set_progress(
     progress: u32,
     season: Option<u32>,
 ) -> Result<Option<u64>, CoreError> {
-    let target = trackers.services.store.read(|c| targets(c, series))?;
+    set_progress_as(trackers, OWNER, series, progress, season)
+}
+
+/// [`set_progress`] for one profile (#632). A person with no account behind
+/// the show keeps their watched episodes here, the way the owner does.
+pub fn set_progress_as(
+    trackers: &Arc<Trackers>,
+    profile: u64,
+    series: u64,
+    progress: u32,
+    season: Option<u32>,
+) -> Result<Option<u64>, CoreError> {
+    let target = trackers
+        .services
+        .store
+        .read(|c| targets_for(c, series, profile))?;
     if kept_here(&trackers.services, &target, true)? {
-        mark_here(&trackers.services, series, progress, season.unwrap_or(1))?;
+        mark_here(
+            &trackers.services,
+            profile,
+            series,
+            progress,
+            season.unwrap_or(1),
+        )?;
         return Ok(None);
     }
     start(
@@ -502,6 +554,7 @@ pub fn set_progress(
 /// 12, the way a tracker's count reads it. An episode 0 is never touched.
 fn mark_here(
     services: &Services,
+    profile: u64,
     series: u64,
     progress: u32,
     season: u32,
@@ -512,43 +565,81 @@ fn mark_here(
         // Each episode this marks for the first time is a hand-set finish in
         // the watch log, which Stats leaves out (#593). One already watched
         // keeps its own finishes and gains none.
+        let who = profile as i64;
         tx.execute(
-            "INSERT INTO watch_log (series_id, episode_key, at, how)
-             SELECT DISTINCT f.series_id, f.episode_key, ?3, ?5 FROM files f
+            "INSERT INTO watch_log (profile_id, series_id, episode_key, at, how)
+             SELECT DISTINCT ?6, f.series_id, f.episode_key, ?3, ?5 FROM files f
              WHERE f.series_id = ?1 AND f.kind = 'episode' AND COALESCE(f.season, 1) = ?4
                AND f.number >= 1 AND f.number < ?2
                AND NOT EXISTS (SELECT 1 FROM completed c
-                               WHERE c.profile_id = 1 AND c.series_id = f.series_id
+                               WHERE c.profile_id = ?6 AND c.series_id = f.series_id
                                  AND c.episode_key = f.episode_key)",
-            params![series as i64, past, now, season, How::Marked.as_str()],
+            params![series as i64, past, now, season, How::Marked.as_str(), who],
         )?;
         tx.execute(
-            "INSERT INTO completed (series_id, episode_key, at)
-             SELECT DISTINCT series_id, episode_key, ?3 FROM files
+            "INSERT INTO completed (profile_id, series_id, episode_key, at)
+             SELECT DISTINCT ?5, series_id, episode_key, ?3 FROM files
              WHERE series_id = ?1 AND kind = 'episode' AND COALESCE(season, 1) = ?4
                AND number >= 1 AND number < ?2
              ON CONFLICT(profile_id, series_id, episode_key) DO NOTHING",
-            params![series as i64, past, now, season],
+            params![series as i64, past, now, season, who],
         )?;
-        tx.execute(
-            "DELETE FROM completed WHERE profile_id = 1 AND series_id = ?1 AND episode_key IN (
-                 SELECT episode_key FROM files
+        // The episodes past the count: this computer's files, and a finish pulled
+        // from another computer under a number no file here has (#651).
+        let mut keys: Vec<String> = {
+            let mut stmt = tx.prepare(
+                "SELECT DISTINCT episode_key FROM files
                  WHERE series_id = ?1 AND kind = 'episode' AND COALESCE(season, 1) = ?3
-                   AND number >= ?2)",
-            params![series as i64, past, season],
-        )?;
-        // Taking a count back takes those episodes' finishes with it, all but
-        // the ones the player wrote: those episodes were watched here.
-        tx.execute(
-            "DELETE FROM watch_log WHERE profile_id = 1 AND series_id = ?1 AND how <> ?4 AND episode_key IN (
-                 SELECT episode_key FROM files
-                 WHERE series_id = ?1 AND kind = 'episode' AND COALESCE(season, 1) = ?3
-                   AND number >= ?2)",
-            params![series as i64, past, season, How::Played.as_str()],
-        )?;
+                   AND number >= ?2",
+            )?;
+            stmt.query_map(params![series as i64, past, season], |r| r.get(0))?
+                .collect::<Result<_, _>>()?
+        };
+        {
+            let mut stmt = tx.prepare(
+                "SELECT episode_key FROM completed WHERE profile_id = ?2 AND series_id = ?1",
+            )?;
+            let finished: Vec<String> = stmt
+                .query_map(params![series as i64, who], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            for key in finished {
+                let beyond = parse_episode_key(&key).is_some_and(|(s, n)| s == season && n >= past);
+                if beyond && !keys.contains(&key) {
+                    keys.push(key);
+                }
+            }
+        }
+        for key in &keys {
+            // A finish here is taken back as of now, so the copy another computer
+            // still has does not come back on the next pull (#651). An episode with
+            // no finish here has nothing to take back, so a count raised past what
+            // another computer watched never unwatches it there.
+            let gone = tx.execute(
+                "DELETE FROM completed WHERE profile_id = ?3 AND series_id = ?1 AND episode_key = ?2",
+                params![series as i64, key, who],
+            )?;
+            if gone > 0 {
+                tx.execute(
+                    "INSERT INTO history_removed (profile_id, series_id, episode_key, at)
+                     VALUES (?4, ?1, ?2, ?3)
+                     ON CONFLICT(profile_id, series_id, episode_key) DO UPDATE SET at = excluded.at
+                     WHERE excluded.at > history_removed.at",
+                    params![series as i64, key, now, who],
+                )?;
+            }
+            // Taking a count back takes those episodes' finishes with it, all but
+            // the ones the player wrote: those episodes were watched here.
+            tx.execute(
+                "DELETE FROM watch_log WHERE profile_id = ?4 AND series_id = ?1 AND episode_key = ?2
+                   AND how <> ?3",
+                params![series as i64, key, How::Played.as_str(), who],
+            )?;
+        }
         Ok(())
     })?;
-    push_card(services, series, "watched episodes set here");
+    if profile == OWNER {
+        push_card(services, series, "watched episodes set here");
+    }
     Ok(())
 }
 
@@ -564,7 +655,20 @@ pub fn set_score(
     series: u64,
     score: Option<f64>,
 ) -> Result<Option<u64>, CoreError> {
-    let target = trackers.services.store.read(|c| targets(c, series))?;
+    set_score_as(trackers, OWNER, series, score)
+}
+
+/// [`set_score`] for one profile (#632).
+pub fn set_score_as(
+    trackers: &Arc<Trackers>,
+    profile: u64,
+    series: u64,
+    score: Option<f64>,
+) -> Result<Option<u64>, CoreError> {
+    let target = trackers
+        .services
+        .store
+        .read(|c| targets_for(c, series, profile))?;
     let score = out_of_ten(score.unwrap_or(0.0))?;
     if kept_here(&trackers.services, &target, true)? {
         let now = time::now_secs();
@@ -573,8 +677,10 @@ pub fn set_score(
         trackers
             .services
             .store
-            .write(move |c| local::set_score(c, series, rated, now))?;
-        push_card(&trackers.services, series, "score kept here");
+            .write(move |c| local::set_score(c, profile, series, rated, now))?;
+        if profile == OWNER {
+            push_card(&trackers.services, series, "score kept here");
+        }
         return Ok(None);
     }
     start(trackers, JobKind::Score, target, Action::Score { score }).map(Some)
@@ -591,15 +697,30 @@ pub fn set_list_status(
     series: u64,
     status: ListStatus,
 ) -> Result<Option<u64>, CoreError> {
+    set_list_status_as(trackers, OWNER, series, status)
+}
+
+/// [`set_list_status`] for one profile (#632).
+pub fn set_list_status_as(
+    trackers: &Arc<Trackers>,
+    profile: u64,
+    series: u64,
+    status: ListStatus,
+) -> Result<Option<u64>, CoreError> {
     settable(status)?;
-    let target = trackers.services.store.read(|c| targets(c, series))?;
+    let target = trackers
+        .services
+        .store
+        .read(|c| targets_for(c, series, profile))?;
     if kept_here(&trackers.services, &target, true)? {
         let now = time::now_secs();
         trackers
             .services
             .store
-            .write(move |c| local::set_status(c, series, status, now))?;
-        push_card(&trackers.services, series, "list status kept here");
+            .write(move |c| local::set_status(c, profile, series, status, now))?;
+        if profile == OWNER {
+            push_card(&trackers.services, series, "list status kept here");
+        }
         return Ok(None);
     }
     start(
@@ -653,6 +774,7 @@ fn show_targets(conn: &Connection, anilist_id: u64) -> Result<Targets, CoreError
         &format!("AniList {anilist_id}"),
     );
     Ok(Targets {
+        profile: OWNER,
         series: 0,
         anilist: Some(anilist_id),
         mal: match m["idMal"].as_u64().or(lib_mal.map(|id| id as u64)) {
@@ -867,9 +989,9 @@ pub fn start_many(
             Ok(true) => {
                 trackers.services.store.write(move |c| match write {
                     ManyWrite::Score(score) => {
-                        local::set_score(c, id, score.filter(|s| *s > 0.0), now)
+                        local::set_score(c, OWNER, id, score.filter(|s| *s > 0.0), now)
                     }
-                    ManyWrite::Status(status) => local::set_status(c, id, status, now),
+                    ManyWrite::Status(status) => local::set_status(c, OWNER, id, status, now),
                 })?;
                 push_card(&trackers.services, id, "kept here");
                 left_out.kept += 1;
@@ -1055,10 +1177,16 @@ fn guard_reach(
                 reason: Refusal::Hidden,
             });
         }
-        let main = prefs::load_main_tracker(c)?;
+        let mut main = prefs::load_main_tracker(c)?;
         let reach = reach(c, target, lookup)?;
         if reach.is_empty() {
             return Err(CoreError::NotConnected { tracker: main });
+        }
+        // The main tracker is the owner's pick. Another person goes by a
+        // tracker they reach, or a rewatch would be read off a list they
+        // never connected (#632).
+        if target.profile != OWNER && !reach.contains(&main) {
+            main = reach[0];
         }
         Ok((main, reach))
     })
@@ -1070,7 +1198,7 @@ fn guard_reach(
 fn reach(conn: &Connection, target: &Targets, lookup: bool) -> Result<Vec<Tracker>, CoreError> {
     let mut reach = Vec::new();
     for t in [Tracker::Anilist, Tracker::Mal] {
-        if accounts::connected(conn, t)?.is_none() {
+        if accounts::connected_for(conn, t, target.profile)?.is_none() {
             continue;
         }
         let found = match (t, target.id_for(t), target.anilist) {
@@ -1100,7 +1228,7 @@ pub(crate) fn covered(
         let Some(id) = target.id_for(t) else {
             return Ok(false);
         };
-        if !cache::cached(conn, t, id)?.is_some_and(|e| e.progress >= episode) {
+        if !cache::cached(conn, target.profile, t, id)?.is_some_and(|e| e.progress >= episode) {
             return Ok(false);
         }
     }
@@ -1182,11 +1310,27 @@ async fn run(
     let outcomes = write_all(&trackers, &ctx, &target, &action, true).await?;
     // The cache was patched by each write above, so the card built here
     // already carries the new number. The runner flushes this before the
-    // terminal event.
+    // terminal event. The card is the owner's, so another person's write
+    // changes none.
+    if target.profile != OWNER {
+        return Ok(finished_quietly(finished(&target, action, outcomes)));
+    }
     if let Some(card) = card_for(&trackers.services, target.series).await? {
         ctx.changed(card);
     }
     Ok(finished(&target, action, outcomes))
+}
+
+/// The end of another person's write (#632). Their device asked for it and
+/// hears from their own tracker: the owner's desktop gets no toast, no
+/// activity line and no event its pages would take for the owner's own.
+fn finished_quietly(done: Finished) -> Finished {
+    Finished {
+        plain: None,
+        level: Level::Debug,
+        message: done.message,
+        body: EventBody::Notice,
+    }
 }
 
 /// One series' write to every connected tracker its match carries an id
@@ -1204,7 +1348,8 @@ async fn write_all(
     for t in [Tracker::Anilist, Tracker::Mal] {
         ctx.checkpoint()?;
         // A tracker with no account behind it is not this write's business.
-        let Some(row) = accounts::connected_async(&trackers.services, t).await? else {
+        let Some(row) = accounts::connected_async(&trackers.services, t, target.profile).await?
+        else {
             continue;
         };
         // A tracker the match carries no id for has nothing to write to,
@@ -1260,7 +1405,7 @@ async fn look_up(
     if let Some(answer) = saved {
         return Ok(answer);
     }
-    let token = accounts::token(trackers, Tracker::Mal).await?;
+    let token = accounts::token_for(trackers, Tracker::Mal, target.profile).await?;
     let found = mal_lookup::resolve(trackers, anilist, &token).await?;
     ctx.emit(
         Level::Debug,
@@ -1406,7 +1551,9 @@ fn failed(
     loud: bool,
     e: &CoreError,
 ) -> TrackerOutcome {
-    if loud {
+    // Another person's failure is told to their device in the outcome,
+    // never in the owner's activity log.
+    if loud && target.profile == OWNER {
         ctx.say(
             Level::Error,
             anibeam_contract::words!(
@@ -1450,7 +1597,7 @@ pub(crate) async fn attempt(
     user_id: Option<u64>,
     action: &Action,
 ) -> Result<TrackerOutcome, CoreError> {
-    let remote = Remote::connect(trackers, t, media_id).await?;
+    let remote = Remote::connect(trackers, target.profile, t, media_id).await?;
     let entry = remote.read_entry(user_id).await?;
     let current = entry.progress;
     let today = today();
@@ -1513,9 +1660,10 @@ pub(crate) async fn attempt(
             // and a status is only written when the rating completed it.
             let rated = (sent > 0.0).then_some(sent);
             let status = completed.then_some(ListStatus::Completed);
+            let profile = target.profile;
             remote
                 .record(move |tx, now| {
-                    cache::patch_score(tx, t, media_id, rated, status, stamp, now)
+                    cache::patch_score(tx, profile, t, media_id, rated, status, stamp, now)
                 })
                 .await?;
             remote.record_repeat(&extras).await?;
@@ -1561,10 +1709,10 @@ pub(crate) async fn attempt(
                 ));
             }
             let stamp = remote.send_notes(notes.as_deref()).await?;
-            let notes = notes.clone();
+            let (notes, profile) = (notes.clone(), target.profile);
             remote
                 .record(move |tx, now| {
-                    cache::patch_notes(tx, t, media_id, notes.as_deref(), stamp, now)
+                    cache::patch_notes(tx, profile, t, media_id, notes.as_deref(), stamp, now)
                 })
                 .await?;
             (Some(current), "notes saved".to_string(), String::new())
@@ -1714,6 +1862,8 @@ fn fuzzy_dated(date: &serde_json::Value) -> bool {
 /// asked one way.
 pub(crate) struct Remote<'a> {
     pub trackers: &'a Trackers,
+    /// Whose account this is (#632).
+    pub profile: u64,
     pub t: Tracker,
     pub media_id: u64,
     pub token: String,
@@ -1729,14 +1879,16 @@ impl<'a> Remote<'a> {
     /// tracker's failure, in the words a person reads.
     pub(crate) async fn connect(
         trackers: &'a Trackers,
+        profile: u64,
         t: Tracker,
         media_id: u64,
     ) -> Result<Remote<'a>, CoreError> {
         Ok(Remote {
             trackers,
+            profile,
             t,
             media_id,
-            token: accounts::token(trackers, t).await?,
+            token: accounts::token_for(trackers, t, profile).await?,
         })
     }
 
@@ -2041,14 +2193,14 @@ impl<'a> Remote<'a> {
     where
         F: FnOnce(&rusqlite::Transaction, i64) -> Result<(), CoreError> + Send + 'static,
     {
-        let (t, now) = (self.t, time::now_secs());
+        let (t, now, profile) = (self.t, time::now_secs(), self.profile);
         self.trackers
             .services
             .store
             .tx_async(move |tx| {
                 tx.execute(
-                    "UPDATE tracker_accounts SET synced_at = ?2 WHERE tracker = ?1 AND profile_id = 1",
-                    params![t.as_str(), now],
+                    "UPDATE tracker_accounts SET synced_at = ?2 WHERE tracker = ?1 AND profile_id = ?3",
+                    params![t.as_str(), now, profile as i64],
                 )?;
                 patch(tx, now)
             })
@@ -2063,9 +2215,9 @@ impl<'a> Remote<'a> {
         status: ListStatus,
         stamp: Option<i64>,
     ) -> Result<(), CoreError> {
-        let (t, media_id) = (self.t, self.media_id);
+        let (t, media_id, profile) = (self.t, self.media_id, self.profile);
         self.record(move |tx, now| {
-            cache::patch_progress(tx, t, media_id, progress, Some(status), stamp, now)
+            cache::patch_progress(tx, profile, t, media_id, progress, Some(status), stamp, now)
         })
         .await
     }
@@ -2076,9 +2228,11 @@ impl<'a> Remote<'a> {
         status: ListStatus,
         stamp: Option<i64>,
     ) -> Result<(), CoreError> {
-        let (t, media_id) = (self.t, self.media_id);
-        self.record(move |tx, now| cache::patch_status(tx, t, media_id, status, stamp, now))
-            .await
+        let (t, media_id, profile) = (self.t, self.media_id, self.profile);
+        self.record(move |tx, now| {
+            cache::patch_status(tx, profile, t, media_id, status, stamp, now)
+        })
+        .await
     }
 
     /// The rewatch count a write sent, when it sent one.
@@ -2086,11 +2240,11 @@ impl<'a> Remote<'a> {
         let Some(repeat) = extras.repeat else {
             return Ok(());
         };
-        let (t, media_id, now) = (self.t, self.media_id, time::now_secs());
+        let (t, media_id, now, profile) = (self.t, self.media_id, time::now_secs(), self.profile);
         self.trackers
             .services
             .store
-            .write_async(move |c| cache::patch_repeat(c, t, media_id, repeat, now))
+            .write_async(move |c| cache::patch_repeat(c, profile, t, media_id, repeat, now))
             .await
     }
 }
@@ -2129,31 +2283,39 @@ mod tests {
     #[test]
     fn a_rewatch_slot_is_held_once_and_freed_when_dropped() {
         let set = Rewatching::default();
-        let slot = set.hold(7).expect("a free series gives its slot");
+        let slot = set.hold(OWNER, 7).expect("a free series gives its slot");
         assert_eq!(
-            set.hold(7).err(),
+            set.hold(OWNER, 7).err(),
             Some(None),
             "a held series refuses a second hold"
         );
         slot.job.set(31).unwrap();
         assert_eq!(
-            set.hold(7).err(),
+            set.hold(OWNER, 7).err(),
             Some(Some(31)),
             "and names its job once started"
         );
-        assert!(set.hold(8).is_ok(), "another series is free");
+        assert!(set.hold(OWNER, 8).is_ok(), "another series is free");
         assert!(
-            Rewatching::default().hold(7).is_ok(),
+            set.hold(2, 7).is_ok(),
+            "another person's rewatch is their own (#632)"
+        );
+        assert!(
+            Rewatching::default().hold(OWNER, 7).is_ok(),
             "another team's set never shares the slot"
         );
         drop(slot);
-        assert!(set.hold(7).is_ok(), "a dropped slot frees the series");
+        assert!(
+            set.hold(OWNER, 7).is_ok(),
+            "a dropped slot frees the series"
+        );
     }
 
     #[tokio::test]
     async fn a_write_waits_for_every_write_ahead_of_it_on_its_entries_only() {
         let line = WriteLine::default();
         let target = |series, anilist| Targets {
+            profile: OWNER,
             series,
             anilist: Some(anilist),
             mal: None,

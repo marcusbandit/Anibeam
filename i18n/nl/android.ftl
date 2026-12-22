@@ -277,6 +277,16 @@ home-note = { $count ->
    *[other] Op deze telefoon, { $count } series
 }
 lib-this-phone = Deze telefoon
+lib-place-on-host = Op { $device }
+lib-place-also-on-host = Ook op { $device }
+lib-place-on-hosts = { $count ->
+    [one] Op { $count } computer
+   *[other] Op { $count } computers
+}
+lib-place-also-on-hosts = { $count ->
+    [one] Ook op { $count } computer
+   *[other] Ook op { $count } computers
+}
 lib-note-phone = { $count ->
     [one] Deze telefoon, 1 serie
    *[other] Deze telefoon, { $count } series
@@ -353,7 +363,7 @@ more-words-add-repo = repo endpoint vertrouwen vingerafdruk adres url
 more-words-add-site = eigen endpoint feed rss torznab jackett prowlarr adres
 more-words-feeds = feed rss bron verwijderen
 more-words-check = netwerk dns test https beveiligd bereiken internet
-more-words-computer = tailscale tailnet host adres desktop bibliotheek streamen test opslaan apparaat
+more-words-computer = tailscale tailnet host adres desktop bibliotheek streamen test opslaan apparaat koppelen koppeling gekoppeld ontkoppelen code vertrouwen
 more-words-whats-new = changelog wijzigingen nieuw update
 more-words-onboarding = introductie eerste start opnieuw beginnen
 more-words-updates = build over stabiel nightly kanaal controleren updates
@@ -984,7 +994,8 @@ stream-quality-auto = Auto
 stream-quality-original = Origineel
 stream-app-starting = De app is nog aan het starten
 stream-no-computer = Nog geen computer. Voeg de jouwe toe in Meer.
-stream-off-on-host = Streamen staat uit op { $host }. Zet daar Afleveringen streamen aan onder Instellingen > Accounts (Telefoonapp).
+stream-other-library = Deze aflevering staat op je vorige computer. De bibliotheek van de nieuwe is nog niet geladen.
+stream-off-on-host = Streamen staat uit op { $host }. Zet daar Afleveringen streamen aan onder Instellingen > Verbindingen > Host.
 stream-cannot-stream = { $host } draait Anibeam { $version }, dat nog niet kan streamen. Werk het daar bij.
 stream-no-session = Het andere apparaat gaf geen streamsessie
 stream-answer-unreadable = Kon het antwoord niet lezen: { $why }
@@ -1154,7 +1165,7 @@ fmt-bytes-tb = { $value } TB
 client-not-found = { $host } is geen naam die de telefoon kan vinden. Is Tailscale verbonden?
 client-timeout = { $host } reageerde niet. Staat hij aan, en is Tailscale op beide apparaten verbonden?
 client-connect-failed = Kon { $host } niet bereiken. Staat hij aan, en is Tailscale op beide apparaten verbonden?
-client-refused = { $host } staat aan, maar Anibeam daar is gesloten of deelt niet. Open Anibeam erop en zet Delen via Tailscale aan onder Instellingen > Accounts.
+client-refused = { $host } is bereikbaar, maar Anibeam host daar niet. Zet Host aan onder Instellingen > Verbindingen op die computer.
 client-no-route = Geen route naar { $host }. Is Tailscale verbonden?
 client-invalid-input = Kon geen verbinding maken met { $host }
 client-unreachable = Kon { $host } niet bereiken: { $why }
@@ -1543,3 +1554,21 @@ downloads-other-release-on-disk = Andere release op schijf
 
 dates-month-short = %b %Y
 dates-month-long = %B %Y
+
+## Pairing (#557)
+pair-start = Koppelen
+pair-paired = Gekoppeld met deze computer
+pair-asking = Computer vragen...
+pair-compare = Controleer of { $host } dezelfde code toont
+pair-trust = Vertrouwen
+pair-waiting = Wachten op { $host }. Tik daar op Vertrouwen.
+pair-done = Gekoppeld met { $host }
+pair-not-done = { $host } heeft geweigerd of het koppelen is verlopen. Je kunt het opnieuw proberen.
+pair-busy = Een ander apparaat koppelt nu met { $host }. Probeer het zo meteen opnieuw.
+pair-too-soon = Een koppeling met { $host } is net geëindigd. Probeer het straks opnieuw.
+pair-gone = De koppeling met { $host } is voorbij. Tik op Koppelen om opnieuw te beginnen.
+pair-no-window = Open Anibeam op { $host } en tik opnieuw op Koppelen.
+client-key-changed = { $host } antwoordde met een andere sleutel dan bij het koppelen. Mogelijk is dit een andere computer. Koppel opnieuw als Anibeam daar opnieuw is geïnstalleerd.
+client-cannot-pair = Op { $host } draait Anibeam { $version }, dat nog niet kan koppelen. Werk Anibeam daar bij.
+client-pair-failed = Koppelen kon niet worden voltooid: { $why }
+client-tailscale-only = Verbind met het Tailscale-adres van { $host } om daar te downloaden.

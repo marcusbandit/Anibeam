@@ -277,6 +277,16 @@ home-note = { $count ->
    *[other] En este móvil, { $count } series
 }
 lib-this-phone = Este móvil
+lib-place-on-host = En { $device }
+lib-place-also-on-host = También en { $device }
+lib-place-on-hosts = { $count ->
+    [one] En { $count } ordenador
+   *[other] En { $count } ordenadores
+}
+lib-place-also-on-hosts = { $count ->
+    [one] También en { $count } ordenador
+   *[other] También en { $count } ordenadores
+}
 lib-note-phone = { $count ->
     [one] Este móvil, 1 serie
    *[other] Este móvil, { $count } series
@@ -353,7 +363,7 @@ more-words-add-repo = repositorio repo endpoint confiar huella dirección url
 more-words-add-site = personalizado endpoint feed rss torznab jackett prowlarr dirección
 more-words-feeds = feed rss fuente quitar
 more-words-check = red dns prueba https seguro conexión internet
-more-words-computer = tailscale tailnet host dirección ordenador escritorio biblioteca streaming probar guardar dispositivo
+more-words-computer = tailscale tailnet host dirección ordenador escritorio biblioteca streaming probar guardar dispositivo emparejar emparejamiento emparejado desemparejar código confiar
 more-words-whats-new = novedades cambios registro versión actualización
 more-words-onboarding = bienvenida primer inicio empezar de nuevo configurar
 more-words-updates = compilación build acerca versión estable nightly canal comprobar actualizaciones
@@ -984,7 +994,8 @@ stream-quality-auto = Auto
 stream-quality-original = Original
 stream-app-starting = La app aún está arrancando
 stream-no-computer = Aún no hay ordenador. Añade el tuyo en Más.
-stream-off-on-host = El streaming está desactivado en { $host }. Activa Emitir episodios allí, en Ajustes > Cuentas (App del móvil).
+stream-other-library = Este episodio está en tu ordenador anterior. La biblioteca del nuevo aún no se ha cargado.
+stream-off-on-host = El streaming está desactivado en { $host }. Activa Emitir episodios allí, en Ajustes > Conexiones > Host.
 stream-cannot-stream = { $host } usa Anibeam { $version }, que aún no puede hacer streaming. Actualízalo allí.
 stream-no-session = El otro dispositivo no devolvió ninguna sesión de streaming
 stream-answer-unreadable = No se pudo leer la respuesta: { $why }
@@ -1154,7 +1165,7 @@ fmt-bytes-tb = { $value } TB
 client-not-found = El móvil no encuentra ningún nombre { $host }. ¿Está Tailscale conectado?
 client-timeout = { $host } no respondió. ¿Está encendido y con Tailscale conectado en ambos dispositivos?
 client-connect-failed = No se pudo llegar a { $host }. ¿Está encendido y con Tailscale conectado en ambos dispositivos?
-client-refused = { $host } está encendido, pero Anibeam está cerrado allí o no comparte. Abre Anibeam en él y activa Compartir por Tailscale en Ajustes > Cuentas.
+client-refused = { $host } es accesible, pero Anibeam no está alojando allí. Activa Host en Ajustes > Conexiones en ese ordenador.
 client-no-route = No hay ruta a { $host }. ¿Está Tailscale conectado?
 client-invalid-input = No se pudo conectar con { $host }
 client-unreachable = No se pudo llegar a { $host }: { $why }
@@ -1545,3 +1556,21 @@ downloads-other-release-on-disk = Otra versión en disco
 
 dates-month-short = %b %Y
 dates-month-long = %B de %Y
+
+## Pairing (#557)
+pair-start = Emparejar
+pair-paired = Emparejado con este ordenador
+pair-asking = Preguntando al ordenador...
+pair-compare = Comprueba que { $host } muestra el mismo código
+pair-trust = Confiar
+pair-waiting = Esperando a { $host }. Toca Confiar allí.
+pair-done = Emparejado con { $host }
+pair-not-done = { $host } rechazó la solicitud o el emparejamiento caducó. Puedes intentarlo de nuevo.
+pair-busy = Otro dispositivo se está emparejando con { $host } ahora mismo. Inténtalo de nuevo en un momento.
+pair-too-soon = Un emparejamiento con { $host } acaba de terminar. Inténtalo de nuevo en un rato.
+pair-gone = El emparejamiento con { $host } terminó. Toca Emparejar para empezar de nuevo.
+pair-no-window = Abre Anibeam en { $host } y toca Emparejar de nuevo.
+client-key-changed = { $host } respondió con una clave distinta a la del emparejamiento. Puede ser otro ordenador. Vuelve a emparejarlo si reinstalaste Anibeam allí.
+client-cannot-pair = { $host } usa Anibeam { $version }, que aún no puede emparejarse. Actualiza Anibeam allí.
+client-pair-failed = No se pudo terminar el emparejamiento: { $why }
+client-tailscale-only = Para descargar en { $host }, conéctate a su dirección de Tailscale.

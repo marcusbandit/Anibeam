@@ -28,9 +28,9 @@ Item {
     // The arrow, the surface behind it and the words all follow this one number, so they come
     // and go together
     property real rise: up ? 1 : 0
-    Behavior on rise { enabled: !theme.reducedMotion; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+    Behavior on rise { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
     property real said: speaking ? 1 : 0
-    Behavior on said { enabled: !theme.reducedMotion; NumberAnimation { duration: 160 } }
+    Behavior on said { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
     // Wide at once under the rising panel, and drawn back in once that is gone
     property real spread: 0
     onJoinedChanged: {
@@ -38,7 +38,7 @@ Item {
         if (joined || theme.reducedMotion) spread = joined ? 1 : 0
         else fold.start()
     }
-    NumberAnimation { id: fold; target: root; property: "spread"; to: 0; duration: 140; easing.type: Easing.OutCubic }
+    NumberAnimation { id: fold; target: root; property: "spread"; to: 0; duration: theme.motionFast; easing.type: theme.easeOut }
     readonly property real ownWidth: Math.min(maxWidth, line.width + theme.space(8))
 
     width: joined ? openWidth : ownWidth
@@ -87,6 +87,7 @@ Item {
         }
         Item { visible: stageChip.visible; width: theme.space(2); height: 1 }
         Label {
+            id: messageLabel
             anchors.verticalCenter: parent.verticalCenter
             width: Math.max(0, Math.min(implicitWidth, (root.joined ? root.openWidth : root.maxWidth) - theme.space(17) - stageChip.width * (stageChip.visible ? 1 : 0) - stamp.width - (errors.visible ? errors.width + theme.space(3) : 0)))
             text: root.message
@@ -98,7 +99,7 @@ Item {
             id: stamp
             anchors.verticalCenter: parent.verticalCenter
             text: root.time
-            color: theme.textFaint
+            color: theme.textDim
             role: "ledger"
         }
         Item { visible: errors.visible; width: theme.space(3); height: 1 }
@@ -114,11 +115,24 @@ Item {
             textColor: theme.red
         }
     }
+    // The whole foot band clicks, not only the words: the area runs on right of the strip to
+    // the band's end (maxWidth), as the frame promises a click on the empty band opens the drawer
     PressArea {
         id: mouse
         objectName: "activity-strip"
-        anchors.fill: parent
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.margins: 0
+        width: Math.max(root.width, root.maxWidth)
+        // The ring goes round the strip itself, not round the band
+        ring: false
         onActivated: root.clicked()
         Accessible.name: theme.nameNear(parent)
+        // The whole line when the strip cuts it. On the press area, which lies over the
+        // label and so takes its hover
+        Tooltip { side: "top"; text: messageLabel.truncated ? root.message : "" }
     }
+    // Drawn just inside the edge: the window's foot and the rail sit right against the strip
+    FocusRing { shown: mouse.activeFocus; outset: 0 }
 }

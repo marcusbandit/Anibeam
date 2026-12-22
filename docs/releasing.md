@@ -26,7 +26,11 @@ Builds outside CI (local checkouts, AUR source builds) derive their display vers
 
 Every merge to `main` builds whichever apps changed since their last nightly and retains the artifacts on the workflow run. Running `nightly.yml` from the Actions tab publishes the newest build as a pre-release (or builds `main` first if none exists yet or `force` is ticked), keeping the 10 newest nightlies.
 
-A desktop build runs the Rust tests only for what changed since the newest build of `main` that succeeded (`scripts/ci/desktop-tests.sh`, #1594). When only `apps/desktop/qml/` and `apps/desktop/mpv.conf` changed it runs none: the build still compiles the QML into the shell and the smoke tests open it on every platform. When the themes changed as well it runs the shell's tests, which parse them. Anything else, a forced build, a release and a `test build` run them all. A `full ci` pull request applies the same rule to how its head differs from its base.
+Pull requests are checked on Linux only, so this build is where a break on another platform shows. Linux, Windows and macOS go out in one release, and the updater and the download page expect every file on it, so while one of them fails to build no desktop nightly is published and everyone stays on the last one. The phone's nightly waits for the APK only; without an IPA, iPhones stay on the last nightly that had one. Arch and the phone's tests hold nothing back.
+
+A build that fails opens an `agent-ready` issue, "The nightly's Windows build is broken", with the job, the commit, the last commit that passed and the end of the log (`scripts/ci/nightly-issues.py`). The next failure rewrites it, and the first build that passes closes it. When the log shows a failed download rather than the code, run the command the issue names. It is `gh run rerun <run> --failed` after a merge, but never for a nightly started by hand: that would publish it under its old number and commit.
+
+A desktop build runs the Rust tests only for what changed since the newest build of `main` that succeeded (`scripts/ci/desktop-tests.sh`, #1594). When only `apps/desktop/qml/` and `apps/desktop/mpv.conf` changed it runs none: the build still compiles the QML into the shell and the smoke tests open it on every platform. When the themes changed as well it runs the shell's tests, which parse them. Anything else, a forced build, a release and a `test build` run them all.
 
 Phone APK and IPA artifacts publish as `android-v*-nightly.*` pre-releases when phone or core files changed. Publishing uses the `NIGHTLY_TOKEN` secret (a fine-grained token with Contents and Workflows write permissions) so tags succeed even after workflow edits.
 
@@ -71,12 +75,8 @@ When a shipped desktop release needs a patch:
 
 ## Automerge workflow
 
-Maintainer PRs carrying both `full ci` and `automerge` labels are squash-merged by `.github/workflows/ios-automerge.yml` (`scripts/ci/ios-automerge.sh`) once:
+A maintainer's PR labelled `automerge` is squash-merged by `.github/workflows/automerge.yml` (`scripts/ci/automerge.sh`) as soon as its `ci` check passes, when it is ready for review, targets `main` and has no conflict. No other check holds it, and no platform build runs first. The old `full ci` label does nothing any more.
 
-- the PR is ready for review and targets `main`;
-- the latest run of every workflow on the head commit passed or skipped;
-- `Full CI` actually built and passed on the head commit (and `PR build` passed if `test build` is set).
-
-If a check fails, the PR stays open until a follow-up commit turns checks green. Removing `automerge` pauses automatic merging. Contributors listed in the `IOS_AUTOMERGE_AUTHORS` repository variable may also have macOS/iOS-only PRs merged automatically once checks pass.
+If `ci` fails, the PR stays open until a follow-up commit turns it green. Removing `automerge` pauses automatic merging. PRs by the contributors in the `IOS_AUTOMERGE_AUTHORS` repository variable merge without the label when they change only macOS and iOS files.
 
 The merge uses the `NIGHTLY_TOKEN` secret (Contents and Workflows write) when configured so `main`'s push workflows run on the merge commit and PRs modifying `.github/workflows/` can merge. Without `NIGHTLY_TOKEN`, GitHub's default workflow token cannot merge a PR that changes `.github/workflows/` (such a PR stays open until merged manually) and does not trigger `main`'s push workflows.

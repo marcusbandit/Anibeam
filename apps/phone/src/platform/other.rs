@@ -81,6 +81,16 @@ pub fn ask_notifications() -> bool {
 /// No notification settings to open.
 pub fn notification_settings() {}
 
+/// The name this device gives a computer it pairs with (#557): the machine's name, when
+/// it has one.
+#[cfg_attr(target_os = "ios", allow(dead_code))]
+pub fn device_name() -> String {
+    std::env::var("HOSTNAME")
+        .ok()
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| "Anibeam".to_string()) // i18n: none
+}
+
 /// Notifications count as allowed.
 pub fn notifications_allowed() -> bool {
     true

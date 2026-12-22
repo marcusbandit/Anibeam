@@ -40,11 +40,13 @@ fn main() {
             .qml_file("qml/ui/Icon.qml")
             .qml_file("qml/ui/Chip.qml")
             .qml_file("qml/ui/Seg.qml")
+            .qml_file("qml/ui/Choice.qml")
             .qml_file("qml/ui/PosterImage.qml")
             .qml_file("qml/ui/Sheet.qml")
             .qml_file("qml/ui/SectionHead.qml")
             .qml_file("qml/ui/PageHead.qml")
             .qml_file("qml/ui/PressArea.qml")
+            .qml_file("qml/ui/FocusRing.qml")
             .qml_file("qml/pages/LibraryTabs.qml")
             .qml_file("qml/pages/LibraryHeader.qml")
             .qml_file("qml/pages/FranchiseStackCard.qml")
@@ -52,10 +54,13 @@ fn main() {
             .qml_file("qml/ui/Switch.qml")
             .qml_file("qml/ui/Button.qml")
             .qml_file("qml/ui/Field.qml")
-            .qml_file("qml/ui/CodeInput.qml")
             .qml_file("qml/ui/Dropdown.qml")
-            .qml_file("qml/ui/Swatches.qml")
             .qml_file("qml/ui/SliderRow.qml")
+            .qml_file("qml/settings/SettingAct.qml")
+            .qml_file("qml/settings/SettingCell.qml")
+            .qml_file("qml/settings/SettingDial.qml")
+            .qml_file("qml/settings/SettingFlip.qml")
+            .qml_file("qml/settings/SettingGrid.qml")
             .qml_file("qml/settings/SettingRow.qml")
             .qml_file("qml/ui/Panel.qml")
             .qml_file("qml/shell/Frame.qml")
@@ -69,6 +74,7 @@ fn main() {
             .qml_file("qml/shell/TourOverlay.qml")
             .qml_file("qml/shell/UpdateNotice.qml")
             .qml_file("qml/shell/DiscordAsk.qml")
+            .qml_file("qml/shell/PairAsk.qml")
             .qml_file("qml/ui/EmptyState.qml")
             .qml_file("qml/pages/LibraryEmpty.qml")
             .qml_file("qml/ui/ErrorLine.qml")
@@ -92,6 +98,7 @@ fn main() {
             .qml_file("qml/series/ScheduleSheet.qml")
             .qml_file("qml/series/NotesSheet.qml")
             .qml_file("qml/series/AboutEpisodeSheet.qml")
+            .qml_file("qml/series/SendToHostSheet.qml")
             .qml_file("qml/series/FixSheet.qml")
             .qml_file("qml/series/EpisodesPane.qml")
             .qml_file("qml/ui/ConnectSheet.qml")
@@ -120,26 +127,32 @@ fn main() {
             .qml_file("qml/room/Room.qml")
             .qml_file("qml/room/RoomPanel.qml")
             .qml_file("qml/room/RoomGate.qml")
+            .qml_file("qml/room/RoomQr.qml")
+            .qml_file("qml/room/RoomSetting.qml")
+            .qml_file("qml/room/RevealButton.qml")
+            .qml_file("qml/room/CodeDots.qml")
+            .qml_file("qml/room/CodeField.qml")
+            .qml_file("qml/room/RoomCode.qml")
+            .qml_file("qml/room/Said.qml")
             .qml_file("qml/ui/Notice.qml")
             .qml_file("qml/player/KeyHelp.qml")
             .qml_file("qml/player/PlayerChrome.qml")
             .qml_file("qml/player/PlayerKeys.qml")
             .qml_file("qml/player/PlayerPage.qml")
             .qml_file("qml/shell/ActivityDrawer.qml")
-            .qml_file("qml/ui/Note.qml")
             .qml_file("qml/ui/Tile.qml")
             .qml_file("qml/ui/Tiles.qml")
             .qml_file("qml/ui/ToggleChip.qml")
             .qml_file("qml/ui/UsageBar.qml")
             .qml_file("qml/settings/SettingsTab.qml")
             .qml_file("qml/settings/SettingsPair.qml")
+            .qml_file("qml/settings/HostPanel.qml")
+            .qml_file("qml/settings/Hosting.qml")
             .qml_file("qml/settings/SourceRow.qml")
             .qml_file("qml/settings/TrackerRow.qml")
             .qml_file("qml/settings/SettingsPage.qml")
             .qml_file("qml/settings/SettingsLibraryTab.qml")
             .qml_file("qml/settings/SettingsHiddenAiringTab.qml")
-            .qml_file("qml/settings/LookPane.qml")
-            .qml_file("qml/settings/LookPreview.qml")
             .qml_file("qml/settings/SettingsAppearanceTab.qml")
             .qml_file("qml/settings/SubtitlePreview.qml")
             .qml_file("qml/settings/SettingsPlayerTab.qml")
@@ -172,6 +185,7 @@ fn main() {
             .qml_file("qml/dev/DevHud.qml")
             .qml_file("qml/dev/HitboxOverlay.qml")
             .qml_file("qml/settings/SettingsDeveloperTab.qml")
+            .qml_file("qml/settings/SettingsExperimentalTab.qml")
             .qml_file("qml/ui/LazyTile.qml"),
     )
     .qt_module("Quick")
@@ -180,6 +194,7 @@ fn main() {
         "src/bridge/door.rs",
         "src/bridge/fmt.rs",
         "src/bridge/helpers.rs",
+        "src/bridge/icons.rs",
         "src/bridge/player.rs",
         "src/bridge/shell.rs",
         "src/bridge/theme.rs",
@@ -199,8 +214,9 @@ fn main() {
         "cpp/keyboard.cpp",
     ])
     // qrc:/qt/qml/com/marcusrosado/Anibeam/assets/...: the fixed files below, then every SVG in
-    // assets/icons, read from the folder so an icon added there always ships (Icon.qml finds
-    // it on disk in a dev build before any rebuild, and a hand-kept list could leave it out).
+    // assets/icons, read from the folder so an icon added there always ships (a dev build
+    // reads and watches the checkout's folder, src/icons.rs, so it shows before any rebuild,
+    // and a hand-kept list could leave it out).
     .qrc_resources(
         [
             "shaders/poster.vert.qsb",
@@ -208,6 +224,8 @@ fn main() {
             // The Default icon this kind of build shows, and Dark.
             icon.as_str(),
             "assets/icon-dark.png",
+            // What Icon.qml shows for a name nothing resolves (src/icons.rs)
+            "assets/icon-placeholder.svg",
             "assets/fonts/Archivo-Variable-Regular.ttf",
             "assets/fonts/Archivo-Variable-SemiBold.ttf",
             "assets/fonts/Archivo-Variable-ExtraBold.ttf",
@@ -304,18 +322,26 @@ fn app_icon() -> String {
     file
 }
 
-/// Every SVG in assets/icons as a resource path, sorted so the generated qrc is stable.
+/// Every SVG in assets/icons as a resource path, sorted so the generated qrc is stable. The
+/// glyph names go to `$OUT_DIR/bundled_icons.rs` too: the icon registry (src/icons.rs) reads
+/// the default UI's resource folder from that list, since Rust cannot list a qrc directory.
 fn icon_resources() -> Vec<String> {
     println!("cargo:rerun-if-changed=assets/icons");
-    let mut icons: Vec<String> = std::fs::read_dir("assets/icons")
+    let mut names: Vec<String> = std::fs::read_dir("assets/icons")
         .expect("assets/icons is readable")
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.ends_with(".svg"))
-        .map(|n| format!("assets/icons/{n}"))
+        .filter_map(|n| n.strip_suffix(".svg").map(str::to_string))
         .collect();
-    icons.sort();
-    icons
+    names.sort();
+    let list: String = names.iter().map(|n| format!("    {n:?},\n")).collect();
+    let out = std::path::Path::new(&std::env::var("OUT_DIR").expect("cargo sets OUT_DIR"))
+        .join("bundled_icons.rs");
+    std::fs::write(&out, format!("&[\n{list}]\n")).expect("OUT_DIR is writable");
+    names
+        .iter()
+        .map(|n| format!("assets/icons/{n}.svg"))
+        .collect()
 }
 
 /// The version information Windows shows for anibeam.exe (#1748). SignPath checks the

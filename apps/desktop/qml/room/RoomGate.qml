@@ -23,6 +23,9 @@ Column {
     readonly property real fraction: total > 0 ? ready / total : 0
     // The player's buttons never take the keyboard: Space and the arrows stay the player's
     property bool takesFocus: true
+    // Button height: over the player's picture the gate keeps the island's small buttons; the
+    // room panel sets it false so its buttons all stand at one height
+    property bool small: !takesFocus
     // The width the heading and both buttons need side by side, whatever the language: a card
     // sizes to it, and a narrower column puts the second button under the first
     readonly property real needed: Math.max(count.implicitWidth, start.implicitWidth + buttons.spacing + wait.implicitWidth)
@@ -39,13 +42,13 @@ Column {
     }
     Rectangle {
         objectName: "room-gate-bar"
-        width: parent.width; height: 4; radius: 2
+        width: parent.width; height: theme.space(1); radius: height / 2
         color: theme.line
         Rectangle {
             width: Math.max(root.fraction > 0 ? height : 0, parent.width * root.fraction)
             height: parent.height; radius: parent.radius
             color: theme.accent
-            Behavior on width { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: Easing.OutCubic } }
+            Behavior on width { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
         }
     }
     Flow {
@@ -55,7 +58,7 @@ Column {
         Button {
             id: start
             objectName: "room-gate-start"
-            primary: true; small: true
+            primary: true; small: root.small
             icon: "play"
             msg: "room-gate-start"
             takesFocus: root.takesFocus
@@ -64,7 +67,7 @@ Column {
         Button {
             id: wait
             objectName: "room-gate-wait"
-            small: true
+            small: root.small
             icon: "clock"
             msg: root.gate === "Waiting" ? "room-gate-waiting" : "room-gate-wait"
             busy: root.gate === "Waiting"

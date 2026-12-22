@@ -547,6 +547,164 @@ mod tests {
         assert!(has(&c));
     }
 
+    /// #632: the list kept here gains a profile. A database at the version before
+    /// keeps every row as the owner's, a second person's row for the same series
+    /// sits beside it instead of replacing it, and the owner's table keeps its shape,
+    /// so the write an older build makes still lands.
+    #[test]
+    fn the_version_before_local_entries_profiles_keeps_every_row_as_the_owners() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("anibeam.db");
+        {
+            let mut c = rusqlite::Connection::open(&path).unwrap();
+            migrations::MIGRATIONS
+                .to_version(&mut c, migrations::LOCAL_ENTRIES_PROFILES - 1)
+                .unwrap();
+            c.execute_batch(
+                "INSERT INTO sources (id, path, added_at) VALUES (1, '/tv', 0);
+                 INSERT INTO series (id, source_id, kind, path, folder_name, added_at) VALUES
+                   (1, 1, 'show', '/tv/A', 'A', 0), (2, 1, 'show', '/tv/B', 'B', 0);
+                 INSERT INTO local_entries (series_id, status, score, updated_at) VALUES
+                   (1, 'watching', 8.5, 10), (2, 'planning', NULL, 11);",
+            )
+            .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let rows = |sql: &str| -> Vec<(i64, i64, Option<String>, Option<f64>)> {
+            let sql = sql.to_string();
+            store
+                .read(move |c| {
+                    let mut stmt = c.prepare(&sql)?;
+                    let rows =
+                        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+                    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+                })
+                .unwrap()
+        };
+        let all = "SELECT profile_id, series_id, status, score FROM local_lists ORDER BY series_id, profile_id";
+        assert_eq!(
+            rows(all),
+            vec![
+                (1, 1, Some("watching".into()), Some(8.5)),
+                (1, 2, Some("planning".into()), None)
+            ]
+        );
+        store
+            .write(|c| {
+                c.execute_batch(
+                    "INSERT INTO profiles (id, tailnet_user, created_at) VALUES (2, 'u2', 0);
+                     INSERT INTO profile_local_entries (profile_id, series_id, status, updated_at) VALUES (2, 1, 'dropped', 20);
+                     INSERT INTO local_entries (series_id, status, score, updated_at) VALUES (1, 'paused', NULL, 30)
+                       ON CONFLICT(series_id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at;
+                     DELETE FROM series WHERE id = 2;",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            rows(all),
+            vec![
+                (1, 1, Some("paused".into()), Some(8.5)),
+                (2, 1, Some("dropped".into()), None)
+            ]
+        );
+        // The owner's rows never go in the other people's table.
+        assert!(
+            store
+                .write(|c| {
+                    c.execute(
+                        "INSERT INTO profile_local_entries (profile_id, series_id, updated_at) VALUES (1, 1, 0)",
+                        [],
+                    )?;
+                    Ok(())
+                })
+                .is_err()
+        );
+    }
+
+    /// #651: a database at the version before finishes taken back keeps all its
+    /// history, and the new table starts empty. A finish taken back is cleared by
+    /// a later finish of the same episode, never by an earlier one, and the series
+    /// going takes it with it.
+    #[test]
+    fn the_version_before_finishes_taken_back_keeps_its_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("anibeam.db");
+        {
+            let mut c = rusqlite::Connection::open(&path).unwrap();
+            migrations::MIGRATIONS
+                .to_version(&mut c, migrations::HISTORY_REMOVED - 1)
+                .unwrap();
+            c.execute_batch(
+                "INSERT INTO sources (id, path, added_at) VALUES (1, '/tv', 0);
+                 INSERT INTO series (id, source_id, kind, path, folder_name, added_at) VALUES
+                   (1, 1, 'show', '/tv/A', 'A', 0), (2, 1, 'show', '/tv/B', 'B', 0);
+                 INSERT INTO profiles (id, tailnet_user, created_at) VALUES (2, 'u2', 0);
+                 INSERT INTO views (series_id, episode_key, at) VALUES (1, '2', 6);
+                 INSERT INTO completed (profile_id, series_id, episode_key, at) VALUES
+                   (1, 1, '1', 5), (1, 1, '2', 6), (2, 1, '1', 7);
+                 INSERT INTO watch_log (series_id, episode_key, at, how) VALUES (1, '1', 5, 'played');
+                 INSERT INTO resume_points (series_id, episode_key, position, duration, at) VALUES (1, '3', 10, 100, 8);",
+            )
+            .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let count = |sql: &str| -> i64 {
+            let sql = sql.to_string();
+            store
+                .read(move |c| Ok(c.query_row(&sql, [], |r| r.get(0))?))
+                .unwrap()
+        };
+        for (table, rows) in [
+            ("views", 1),
+            ("completed", 3),
+            ("watch_log", 1),
+            ("resume_points", 1),
+            ("history_removed", 0),
+        ] {
+            assert_eq!(
+                count(&format!("SELECT count(*) FROM {table}")),
+                rows,
+                "{table}"
+            );
+        }
+        store
+            .write(|c| {
+                c.execute_batch(
+                    "INSERT INTO history_removed (series_id, episode_key, at) VALUES (1, '3', 20), (1, '4', 20), (2, '1', 20);
+                     INSERT INTO history_removed (profile_id, series_id, episode_key, at) VALUES (2, 1, '3', 20);
+                     INSERT INTO completed (series_id, episode_key, at) VALUES (1, '3', 10), (1, '4', 30);",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            count(
+                "SELECT count(*) FROM history_removed WHERE profile_id = 1 AND series_id = 1 AND episode_key = '3'"
+            ),
+            1,
+            "an earlier finish leaves the take-back"
+        );
+        assert_eq!(
+            count("SELECT count(*) FROM history_removed WHERE episode_key = '4'"),
+            0,
+            "a later finish clears it"
+        );
+        store
+            .write(|c| {
+                c.execute("UPDATE completed SET at = 40 WHERE profile_id = 1 AND series_id = 1 AND episode_key = '3'", [])?;
+                c.execute("DELETE FROM series WHERE id = 2", [])?;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            count("SELECT count(*) FROM history_removed"),
+            1,
+            "only the other profile's take-back is left"
+        );
+        assert_eq!(count("SELECT profile_id FROM history_removed"), 2);
+    }
+
     /// The watch log (#593) starts from the history already there: every
     /// completion a database at the version before it holds becomes one
     /// finish, copied once, and `completed` keeps every row it had.

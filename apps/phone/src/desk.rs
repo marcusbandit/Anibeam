@@ -1,6 +1,7 @@
 //! Where a download goes: this phone, or the Anibeam computer the phone is connected to
 //! (#733). The computer is asked once a show opens, in the background, with its cheap
-//! hello; one that does not answer, or runs a version without downloads, is not offered.
+//! hello; one that does not answer, runs a version without downloads, or is reached off the
+//! tailnet, where it takes none, is not offered.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -31,14 +32,38 @@ struct Series {
     had: Vec<u32>,
 }
 
+/// What the computer set in More said to downloads.
+pub enum Probed {
+    Takes(Desk),
+    /// It answered, off the tailnet, where it takes none. Holds its name.
+    OffTailnet(String),
+    /// None is set, it did not answer, or its version takes none.
+    Silent,
+}
+
 /// Asks the computer set in More whether it takes downloads. Blocking: a computer that
 /// is off costs the connect timeout, so call it off the UI thread.
-pub fn probe(data_dir: &Path) -> Option<Desk> {
+pub fn probe(data_dir: &Path) -> Probed {
+    ask(data_dir).unwrap_or(Probed::Silent)
+}
+
+/// Whether the computer set in More answered off the tailnet last. Asks nothing.
+pub fn off_tailnet(data_dir: &Path) -> bool {
+    Store::open(data_dir)
+        .ok()
+        .and_then(|store| store.settings().host())
+        .is_some_and(|address| HostClient::new(client::agent(), address).off_tailnet())
+}
+
+fn ask(data_dir: &Path) -> Option<Probed> {
     let store = Store::open(data_dir).ok()?;
     let settings = store.settings();
     let address = settings.host()?;
     let client = HostClient::new(client::agent(), address);
     let hello = client.hello().ok()?;
+    if client.off_tailnet() {
+        return Some(Probed::OffTailnet(hello.host));
+    }
     if hello.app != api::APP || !hello.features.iter().any(|f| f == api::FEATURE_DOWNLOADS) {
         return None;
     }
@@ -49,11 +74,11 @@ pub fn probe(data_dir: &Path) -> Option<Desk> {
         .filter(|c| c.address == settings.address)
         .map(|c| c.snapshot.series.into_iter().map(series_of).collect())
         .unwrap_or_default();
-    Some(Desk {
+    Some(Probed::Takes(Desk {
         name: hello.host,
         client: Arc::new(client),
         series,
-    })
+    }))
 }
 
 fn series_of(s: api::Series) -> Series {

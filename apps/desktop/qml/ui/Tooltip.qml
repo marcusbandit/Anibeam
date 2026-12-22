@@ -11,6 +11,14 @@
 // handler sits on the parent: hover reaches every ancestor of what is under the pointer, so
 // the parent's handler sees it whichever child takes it.
 //
+// Groups (`group`: a Tooltip.Group shared by the items of one toolbar): the way macOS and Figma
+// toolbars do tips. A group has its own `showDelay` and `grace`. Until a tip in the group has
+// shown, an item's tip takes the group's showDelay. Once one has, the group is in tip mode: any
+// item of it shows its tip at once. When the pointer leaves the group the grace timer runs; the
+// pointer coming back to any item before it ends keeps the mode, and only its end puts the
+// showDelay back. Another toolbar makes its own group and sets its own two numbers. An item with
+// no group keeps the frame's own warm-up.
+//
 // No tip while a popover is up (a dropdown's list, a picker, the menu): the click that
 // opened it would otherwise bring the tip up over it 600 ms later.
 import QtQuick
@@ -32,12 +40,49 @@ Item {
     property bool manual: false
     property bool held: false
     property Item area: null
-    readonly property bool over: manual ? held : hh.hovered
+    // Where the tip opens from the item: "bottom" (default), "top", "right" or "left". The
+    // frame flips it to the opposite side, then clamps it, when it would leave the window.
+    property string side: "bottom"
+    // The pointer on the target, or on the hit area a Button grows past its drawn edge
+    readonly property bool pointerOn: hh.hovered || (!manual && !!target && target.hitHovered === true)
+    readonly property bool over: manual ? held : pointerOn
+    // What the pointer has to stay inside: the set area, else a Button's grown hit area
+    readonly property Item reach: area ? area : (target && target.hitArea ? target.hitArea : null)
     // The frame that draws the tip. Under Main's tokens page `frame` is Main's Loader, not
     // the Frame, so the Frame is its item there.
     readonly property var host: typeof frame === "undefined" || !frame ? null
         : frame.showTip ? frame : (frame.item && frame.item.showTip ? frame.item : null)
     width: 0; height: 0
+
+    // A set of items that share one tip mode: declare one per toolbar and give its items
+    // `group: thatGroup`
+    component Group: QtObject {
+        id: grp
+        // How long the pointer rests on an item before the first tip shows, in ms
+        property int showDelay: 600
+        // How long the group stays in tip mode after the pointer leaves it, in ms
+        property int grace: 500
+        // Tip mode: a tip has shown and the pointer has not been away for `grace`
+        property bool active: false
+        // Items under the pointer now
+        property int inside: 0
+        function entered() { graceTimer.stop(); inside++ }
+        function left() {
+            inside = Math.max(0, inside - 1)
+            if (inside === 0 && active) graceTimer.restart()
+        }
+        function shown() { active = true }
+        readonly property Timer graceTimer: Timer {
+            interval: grp.grace
+            onTriggered: grp.active = false
+        }
+    }
+    // The group this item's tip belongs to, if any
+    property var group: null
+    property bool counted: false
+    function enterGroup() { if (group && !counted) { counted = true; group.entered() } }
+    function leaveGroup() { if (group && counted) { counted = false; group.left() } }
+    Component.onDestruction: leaveGroup()
 
     function popoverUp() {
         if (!host || !host.escapeStack) return false
@@ -45,25 +90,38 @@ Item {
         for (var i = 0; i < e.length; i++) if (e[i].kind === "popover") return true
         return false
     }
+    // The tip for this item, if the pointer is still on it
+    function fire() {
+        if (!root.over || !root.host || root.text === "" || root.popoverUp()) return
+        root.host.showTip(root.target, root.text, root.reach || undefined, false, false, root.side)
+        if (root.group) root.group.shown()
+    }
     function hide() { intent.stop(); if (host) host.hideTip() }
     // The pointer left: let the frame keep the tip through the gap to a neighbour
-    function release() { intent.stop(); if (host) { if (host.releaseTip) host.releaseTip(root.area || root.target); else host.hideTip() } }
+    function release() { intent.stop(); if (host) { if (host.releaseTip) host.releaseTip(root.reach || root.target); else host.hideTip() } }
     // The pointer reached the target (again): the tip comes after the hover intent, or at
     // once while another tip is up or has just gone
     function show() {
         if (root.text === "") return
-        if (root.host && root.host.tipWarm && root.host.tipWarm()) intent.trigger()
-        else intent.restart()
+        // The next tick, not this call: `over` follows the handler's own hover signal and has
+        // not caught up with it yet while that signal is still being delivered
+        if (root.group) {
+            intent.interval = root.group.active ? 1 : root.group.showDelay
+            intent.restart()
+        } else if (root.host && root.host.tipWarm && root.host.tipWarm()) { intent.interval = 1; intent.restart() }
+        else { intent.interval = 600; intent.restart() }
     }
 
     HoverHandler {
         id: hh
         parent: root.target
         enabled: !root.manual
-        onHoveredChanged: {
-            if (!hovered) { root.release(); return }
-            root.show()
-        }
+    }
+    onPointerOnChanged: {
+        if (root.manual) return
+        if (!pointerOn) { root.release(); root.leaveGroup(); return }
+        root.enterGroup()
+        root.show()
     }
     onTextChanged: if (root.over && text === "") hide()
     // Keyboard focus shows the tip too, after the same pause, and losing it takes it away
@@ -77,7 +135,7 @@ Item {
     Timer {
         id: focusIntent
         interval: 600
-        onTriggered: if (root.target.activeFocus && root.host && root.text !== "" && !root.popoverUp()) root.host.showTip(root.target, root.text, root.target, true, true)
+        onTriggered: if (root.target.activeFocus && root.host && root.text !== "" && !root.popoverUp()) root.host.showTip(root.target, root.text, root.target, true, true, root.side)
     }
     // A tip already up when a popover opens (a click on the hovered button) goes
     Connections {
@@ -88,6 +146,6 @@ Item {
         id: intent
         interval: 600
         function trigger() { stop(); triggered() }
-        onTriggered: if (root.over && root.host && root.text !== "" && !root.popoverUp()) root.host.showTip(root.target, root.text, root.area || undefined)
+        onTriggered: root.fire()
     }
 }

@@ -215,11 +215,14 @@ core-playback-region-latin-america = 중남미
 core-playback-region-spain = 스페인
 core-playback-region-simplified = 간체
 core-playback-region-traditional = 번체
+core-playback-languages-no-ffprobe = 라이브러리를 스캔하려면 ffmpeg를 설치하세요.
 
 ## contract/src/enums.rs
 
 core-jobs-scan = 폴더 확인 중
     .stopped = 폴더 확인 중 문제가 생겨 멈췄어요.
+core-jobs-scan-languages = 언어 읽는 중
+    .stopped = 언어를 읽다가 문제가 생겨 멈췄어요.
 core-jobs-auto-match = 작품 매칭 중
     .stopped = 작품 매칭 중 문제가 생겨 멈췄어요.
 core-jobs-search = 작품 검색 중
@@ -302,6 +305,8 @@ core-jobs-start-endpoint = 다운로드 소스 시작 중
     .stopped = 다운로드 소스를 시작하다가 문제가 생겨 멈췄어요.
 core-jobs-schedule-agent = 코딩 에이전트에게 방영 일정 요청 중
     .stopped = 코딩 에이전트에게 방영 일정을 요청하다가 문제가 생겨 멈췄어요.
+core-jobs-send-to-host = 에피소드 보내는 중
+    .stopped = 에피소드를 보내다가 문제가 생겨 멈췄어요.
 
 ## metadata/src/airing_now.rs
 
@@ -457,10 +462,60 @@ core-recommended-no-anime = { -anilist }에 애니 { $id }이(가) 없어요
 ## host/src/lib.rs
 
 core-host-off = 꺼짐
+core-pair-busy = 지금 다른 기기가 이 컴퓨터와 페어링하는 중이에요. 잠시 뒤에 다시 시도하세요.
+core-pair-too-soon = 방금 페어링이 완료되지 않고 끝나서 이 컴퓨터가 다음 시도까지 잠시 기다려요. 조금 뒤에 다시 시도하세요.
+core-pair-gone = 시간이 지났거나 거절되어 그 페어링이 끝났어요. 처음부터 다시 시작하세요.
+core-pair-no-window = 이 컴퓨터에서 Anibeam이 열려 있지 않아요. 여기서 연 다음 다시 페어링하세요.
+core-pair-bad = 페어링 요청을 읽을 수 없어요.
+core-pair-unsigned = 페어링하려면 그 기기에 더 새로운 Anibeam이 필요해요.
+core-host-pair-first = 먼저 이 기기를 그 컴퓨터와 페어링하세요.
+core-host-ticket-refused = 에피소드 링크가 더 이상 작동하지 않아요. 에피소드를 다시 여세요.
 core-host-starting = 시작 중
 core-host-serving = { $addresses }에서 공유 중
 core-host-no-tailscale = Tailscale이 연결되지 않았어요
 core-host-cannot-listen = 대기할 수 없어요
+core-host-library-unreachable = 이 에피소드가 있는 컴퓨터에 연결하지 못했어요: { $error }
+core-target-away = 지금 { $device }이(가) 응답하지 않아요.
+core-target-no-downloads = { $device }에서 이 기기의 다운로드를 받지 않아요.
+core-target-no-films = { $device }에서 영화를 다운로드하려면 더 새로운 Anibeam이 필요해요.
+core-target-downloads-sent =
+    { $count ->
+       *[other] 다운로드 { $count }개를 { $device }(으)로 보냈어요.
+    }
+core-target-downloads-adding =
+    { $count ->
+       *[other] 다운로드 { $count }개를 { $device }(으)로 보냈어요. 아직 추가하는 중이에요.
+    }
+core-target-subscribed = { $device }에서 이제 { $name }을(를) 구독해요.
+core-target-subscribing = { $device }에 { $name } 구독을 요청했어요. 아직 설정하는 중이에요.
+core-target-local-link = 이 컴퓨터에서 { $name }을(를) 가져와 전달하지 못했어요.
+core-target-private = { $name }은(는) 이 컴퓨터에서만 가져올 수 있는 비공개 토렌트라 전달할 수 없어요. 대신 이 기기에서 다운로드하세요.
+core-send-not-taken = { $device }에서 이 기기의 에피소드를 받지 않아요.
+core-send-not-here = 이 기기에 없는 에피소드예요.
+core-send-sent = 진행 상황을 { $device }(으)로 보냈어요.
+core-send-copied = 에피소드와 진행 상황을 { $device }(으)로 복사했어요.
+core-send-copying = { $device }(으)로 복사 중
+core-send-no-folder = 그 컴퓨터에 에피소드를 저장할 라이브러리 폴더가 없어요.
+core-send-not-on-host = 그 컴퓨터에 아직 이 작품이 없어요. 에피소드도 함께 복사하세요.
+core-send-other-file = 그 컴퓨터에 같은 이름의 다른 파일이 이미 있어요.
+core-send-owner-only = 그 컴퓨터는 소유자가 보낸 에피소드만 받아요.
+core-send-changed = 보내는 동안 에피소드가 바뀌었어요. 다시 시도하세요.
+core-target-failed = { $device }에서 요청을 처리하지 못했어요: { $error }
+core-send-downloading = 이 에피소드는 아직 다운로드 중이에요. 끝나면 보내세요.
+core-send-offline = 지금 그 컴퓨터가 이 작품의 폴더에 접근할 수 없어요. 드라이브가 분리됐거나 오프라인이에요.
+core-send-other-show = 그 컴퓨터에는 이 이름의 폴더에 다른 작품이 들어 있어요.
+core-send-would-split = 이 에피소드를 추가하면 그 컴퓨터가 이 작품의 폴더를 읽는 방식이 바뀌어 거기서 매칭이나 진행 상황을 잃을 수 있어요.
+core-send-bad-name = 그 컴퓨터는 이 이름으로 파일이나 폴더를 저장할 수 없어요.
+core-send-disk-full = 그 컴퓨터에 이 에피소드를 저장할 여유 공간이 부족해요.
+core-send-cannot-save = 그 컴퓨터가 에피소드를 저장하지 못했어요: { $error }
+core-send-stopped = 복사가 끝나기 전에 멈췄어요. 에피소드를 다시 보내세요.
+core-send-not-read = 에피소드는 그 컴퓨터에 있지만 라이브러리가 아직 인식하지 못해서 진행 상황이 도착하지 않았어요. 나중에 진행 상황을 다시 보내세요.
+core-send-tailnet-only = 그 컴퓨터는 Tailscale을 통해서만 에피소드를 받아요.
+core-send-no-owner = 그 컴퓨터는 누구의 것인지 몰라서 에피소드를 받지 않아요. 그 컴퓨터의 설정에서 "이 컴퓨터의 소유자"를 선택하세요.
+core-send-tailnet-unread = 지금 그 컴퓨터가 Tailscale 상태를 읽을 수 없어서 누가 보내는지 알 수 없어요. 읽을 수 있을 때까지 에피소드를 받지 않아요.
+core-send-episodes-only = 작품의 에피소드만 보낼 수 있고 영화는 보낼 수 없어요.
+core-send-not-video = 그 컴퓨터는 라이브러리가 읽을 수 있는 동영상 파일만 받는데, 이 파일은 아니에요.
+core-target-not-forwarded = 그 컴퓨터는 다운로드나 에피소드를 다른 컴퓨터로 전달하지 않아요.
 core-host-port-taken = 포트 { $port }이(가) 사용 중이에요
 core-host-cannot-listen-on = { $address }에서 대기할 수 없어요: { $error }
 

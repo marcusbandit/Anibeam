@@ -1,5 +1,5 @@
-// The watching page: what the user is watching or rewatching on AniList, as sections of
-// uniform cards. The core owns the cache and the refresh (ListWatching replies the cached
+// The On my list page: what the user is watching or rewatching on AniList, then what they
+// plan to watch, as sections of uniform cards. The core owns the cache and the refresh (ListWatching replies the cached
 // list at once plus the id of a RefreshWatching job when it started one; WatchingRefreshed
 // brings the fresh list). An entry the library owns opens the series in-app; the rest are
 // ghost cards that open AniList. ListWatching reads the cache only; RefreshWatching goes
@@ -9,14 +9,16 @@
 // finished run), Up to date, and Not in the library (the ghosts). Without AniList the
 // page is one empty state with the connect button.
 //
-// A click on any card, on either tab, opens Get for that show and asks the first source at
+// A click on any card opens Get for that show and asks the first source at
 // once (#734): the library's own show by its series, an AniList-only one by its AniList entry.
 // The card's other actions (Start watching, Play next, Open series, AniList) are its right-click
 // menu.
 //
-// Planning (#210), the second tab: the entries on AniList's Planning list, off the same
-// refresh (ListPlanning reads the cache). On disk first, then the rest. Start watching, in the
-// card's menu, moves a show to Watching on every connected tracker and plays the first episode.
+// Planning (#210), the last section: the entries on AniList's Planning list, off the same
+// refresh (ListPlanning reads the cache). On disk first, then the rest. It sits on this page
+// rather than behind a second tab switch, so the header keeps one level of tabs (Library's).
+// Start watching, in the card's menu, moves a show to Watching on every connected tracker and
+// plays the first episode.
 import QtQuick
 import com.marcusrosado.Anibeam
 
@@ -24,22 +26,13 @@ Item {
     id: page
     objectName: "watching-page"
     property var props: ({})
-    property string title: words.t("status-watching")
+    property string title: words.t("library-tab-on-my-list")
     property alias scrollY: scroll.contentY
     function escapePressed() { return false }
 
     property var entries: []
-    // "watching" or "planning", kept in the page's props so Back returns to the tab
-    property string tab: props.tab === "planning" ? "planning" : "watching"
     property var planned: []
     property bool planningFailed: false
-    // The list was read by the last reload or refresh; a switch only shows it, from the top
-    function pickTab(t) {
-        page.tab = t
-        frame.nav.current.props = { tab: t }
-        scroll.contentY = 0
-        if (t === "planning" && page.planningFailed) page.readPlanning()
-    }
     property bool anilistConnected: false
     property bool loadFailed: false
     property real nowMs: Date.now()
@@ -56,7 +49,7 @@ Item {
             total_is_estimate: false,
             watched_state: "Unknown",
             strip: null,
-            code: e.progress > 0 ? words.t("watching-episode-code", { number: String(Math.floor(e.progress)).padStart(2, "0") }) : "",
+            code: e.progress > 0 ? words.t("home-card-episode", { number: Math.floor(e.progress) }) : "",
             community_score: e.score !== null && e.score !== undefined ? e.score : null,
             my_score: null,
             hidden: false,
@@ -69,7 +62,8 @@ Item {
     // The cards, cut once per reload against that moment's clock. Owned entries go by
     // state: a next episode scheduled is Airing, a finished run with episodes left is
     // waiting, the rest up to date. Every entry the library does not own is a ghost.
-    readonly property var sections: tab === "planning" ? planningSections : watchingSections
+    // Watching's sections, then Planning as one section, the shows on disk first
+    readonly property var sections: watchingSections.concat(planningSections)
     readonly property var planningSections: {
         if (!anilistConnected || planned.length === 0) return []
         var here = [], away = []
@@ -81,10 +75,8 @@ Item {
             if (frame.owned(e)) here.push(x)
             else away.push(x)
         }
-        var out = []
-        if (here.length) out.push({ key: "on-disk", title: words.t("watching-on-disk"), cards: here, accent: true, fact: words.t("watching-ready-to-start") })
-        if (away.length) out.push({ key: "not-in-the-library", title: words.t("watching-not-in-library"), cards: away, accent: false, fact: words.t("watching-get-to-start") })
-        return out
+        return [{ key: "planning", title: words.t("status-planning"), cards: here.concat(away), accent: false,
+                  fact: here.length ? words.t("watching-planning-on-disk", { count: here.length }) : "" }]
     }
     readonly property var watchingSections: {
         if (!anilistConnected || entries.length === 0) return []
@@ -107,23 +99,14 @@ Item {
         var next = airing.length ? airing[0] : null
         if (airing.length) out.push({ key: "airing", title: words.t("watching-airing"), cards: airing, accent: true,
                                       fact: next ? words.t("watching-next-in", { title: next.item.title, wait: words.shortCountdown(next.item.next_airing.at - now) }) : "" })
-        if (waiting.length) out.push({ key: "episodes-waiting", title: words.t("watching-episodes-waiting"), cards: waiting, accent: false,
-                                       fact: words.t("watching-series-behind", { count: waiting.length }) })
+        if (waiting.length) out.push({ key: "episodes-waiting", title: words.t("watching-episodes-waiting"), cards: waiting, accent: false, fact: "" })
         if (done.length) out.push({ key: "up-to-date", title: words.t("watching-up-to-date"), cards: done, accent: false, fact: "" })
         if (ghosts.length) out.push({ key: "not-in-the-library", title: words.t("watching-not-in-library"), cards: ghosts, accent: false, fact: words.t("watching-anilist-only") })
         return out
     }
-    // The head's one line: what the list has to say right now
-    readonly property string summary: tab === "planning" ? planningSummary : watchingSummary
-    readonly property string planningSummary: {
-        if (!anilistConnected) return words.t("watching-planning-summary-off")
-        if (planned.length === 0) return ""
-        var here = planned.filter(function(e) { return frame.owned(e) }).length
-        return words.t("watching-planning-summary", { count: planned.length, here: here })
-    }
-    readonly property string watchingSummary: {
-        if (!anilistConnected) return words.t("watching-summary-off")
-        if (entries.length === 0) return ""
+    // The head's one line: what the watching list has to say right now
+    readonly property string summary: {
+        if (!anilistConnected || entries.length === 0) return ""
         var now = nowMs / 1000, waiting = 0, next = null
         for (var i = 0; i < entries.length; i++) {
             var e = entries[i]
@@ -142,7 +125,9 @@ Item {
         page.anilistConnected = !t.error ? !!(t.reply.state.anilist.connected) : !!(Door.trackers.anilist && Door.trackers.anilist.connected)
         if (!page.anilistConnected) { page.entries = []; return }
         var r = Door.call("ListWatching", {})
-        if (r.error) { page.loadFailed = true; frame.fail(r.error, page.reload); return }
+        // Planning reads its own cache, so a failed Watching read still shows it. Quietly: the
+        // frame keeps one toast, and Watching's, with its retry, is the one to keep
+        if (r.error) { page.loadFailed = true; frame.fail(r.error, page.reload); page.readPlanning(true); return }
         page.loadFailed = false
         page.cutAt = Date.now()
         page.nowMs = page.cutAt
@@ -150,12 +135,15 @@ Item {
         if (r.reply.refreshing !== null && r.reply.refreshing !== undefined) page.refreshing = true
         page.readPlanning()
     }
-    function readPlanning() {
+    // The toast's Try again: a read the user asked for says its failure again
+    function retryPlanning() { page.planningFailed = false; page.readPlanning() }
+    // `quiet` leaves a failure to the Planning slot on the page, with no toast
+    function readPlanning(quiet) {
         if (!page.anilistConnected) { page.planned = []; return }
         var r = Door.call("ListPlanning", {})
         if (r.error) {
-            // Said once, on the tab that shows it; the tab then shows the failure, not old cards
-            if (!page.planningFailed && page.tab === "planning") frame.fail(r.error)
+            // Said once, with a retry; the Planning section then stays away rather than showing old cards
+            if (!page.planningFailed && !quiet) frame.fail(r.error, page.retryPlanning)
             page.planningFailed = true
             page.planned = []
             return
@@ -176,7 +164,7 @@ Item {
                                        format: "", year: 0 } })
     }
     // What a right-click on a card offers: the actions a click used to take, now that a click
-    // opens Get on either tab
+    // opens Get
     function actionsOf(x) {
         var e = x.raw, items = []
         if (frame.owned(e)) {
@@ -217,7 +205,7 @@ Item {
     Connections {
         target: Door
         function onWatchingRefreshed(list) { page.refreshing = false; page.loadFailed = false; page.cutAt = Date.now(); page.nowMs = page.cutAt; page.entries = list.entries || []; page.readPlanning() }
-        // Start watching, or a status changed anywhere, moves an entry between the tabs
+        // Start watching, or a status changed anywhere, moves an entry between the sections
         function onJobFinished(job, kind, ok) { if (kind === "SetStatus") page.reload() }
         function onTrackersChanged() { debounce.restart() }
         function onJobFailed(job, kind, error) { if (kind === "RefreshWatching") { page.refreshing = false; page.loadFailed = page.entries.length === 0; frame.fail(error, function() { page.refresh(true) }) } }
@@ -228,29 +216,20 @@ Item {
     // ---- The grid's geometry: as many columns as the width holds at the poster width
     readonly property real gap: theme.space(4)
     readonly property int cols: theme.gridCols(scroll.innerWidth, theme.posterWidth, gap)
-    readonly property real cardWidth: Math.floor(theme.cellWidth(scroll.innerWidth, cols, gap))
+    // Fractional, as Library keeps it, so the last column meets the head's right edge
+    readonly property real cardWidth: theme.cellWidth(scroll.innerWidth, cols, gap)
 
     PageScroll {
         id: scroll
         anchors.fill: parent
 
-        // ---- The shared Library header: title, summary, centred LibraryTabs, tab switch and Refresh
+        // ---- The shared Library header: title, summary, centred LibraryTabs and Refresh
         LibraryHeader {
             here: "watching"
-            title: page.tab === "planning" ? words.t("status-planning") : words.t("status-watching")
+            title: words.t("library-tab-on-my-list")
             subtitle: page.summary
             subtitleObjectName: "watching-summary"
 
-            Seg {
-                id: tabSeg
-                objectName: "watching-tab"
-                visible: page.anilistConnected
-                anchors.verticalCenter: parent.verticalCenter
-                options: [{ text: words.t("status-watching"), name: "watching", count: page.entries.length },
-                          { text: words.t("status-planning"), name: "planning", count: page.planned.length }]
-                index: page.tab === "planning" ? 1 : 0
-                onPicked: function(i) { page.pickTab(i === 1 ? "planning" : "watching") }
-            }
             Button {
                 id: refreshBtn
                 objectName: "watching-refresh"
@@ -261,6 +240,41 @@ Item {
                 busy: page.refreshing
                 flat: true
                 onClicked: if (!page.refreshing) page.refresh(true)
+            }
+        }
+
+        // ---- No watching list to show: a title and the way forward, in a plain box in the column.
+        // Above the sections, so with Watching empty or failed it sits over Planning.
+        Item {
+            visible: page.watchingSections.length === 0
+            width: parent.width
+            height: visible ? theme.space(60) : 0
+            EmptyState {
+                objectName: "watching-connect-tile"
+                visible: !page.anilistConnected
+                icon: "log-in"
+                title: words.t("watching-connect-title")
+                // One click: the browser opens on it when the build carries AniList's id
+                ConnectButton {
+                    objectName: "watching-connect"
+                    tracker: "Anilist"
+                    text: frame.connecting.Anilist !== undefined ? words.t("watching-connect-waiting") : words.t("watching-connect-anilist")
+                    icon: frame.connecting["Anilist"] !== undefined ? "clock" : "log-in"
+                    primary: true
+                    onClicked: frame.openConnect("Anilist")
+                }
+            }
+            EmptyState {
+                visible: page.anilistConnected && page.loadFailed
+                icon: "triangle-alert"
+                title: words.t("watching-load-failed-title")
+                Button { msg: "action-try-again"; icon: "refresh-cw"; onClicked: { page.reload(); page.refresh(true) } }
+            }
+            EmptyState {
+                visible: page.anilistConnected && !page.loadFailed
+                icon: "eye"
+                title: words.t("watching-empty-title")
+                Button { msg: "watching-open-anilist"; icon: "external-link"; flat: true; onClicked: frame.openLink("https://anilist.co/home") }
             }
         }
 
@@ -283,7 +297,9 @@ Item {
                     fact: section.modelData.fact
                 }
                 Flow {
-                    width: parent.width
+                    // Half a pixel wider than the column so a row of exactly-fitting
+                    // fractional cards never wraps its last card on rounding
+                    width: parent.width + 0.5
                     spacing: page.gap
                     Repeater {
                         model: section.modelData.cards
@@ -317,57 +333,19 @@ Item {
             }
         }
 
-        // ---- No list to show: why, and what to do, in a plain box in the column
+        // ---- Planning could not be read: its place says so and offers the read again, so a
+        // failure never looks like an empty list once the toast has gone
         Item {
-            visible: page.sections.length === 0
+            objectName: "planning-failed"
+            visible: page.anilistConnected && page.planningFailed
             width: parent.width
-            height: visible ? theme.space(60) : 0
+            height: visible ? theme.space(40) : 0
             EmptyState {
-                objectName: "watching-connect-tile"
-                visible: !page.anilistConnected
-                icon: "log-in"
-                title: words.t("watching-connect-title")
-                body: words.t("watching-connect-body")
-                // One click: the browser opens on it when the build carries AniList's id
-                ConnectButton {
-                    objectName: "watching-connect"
-                    tracker: "Anilist"
-                    text: frame.connecting.Anilist !== undefined ? words.t("watching-connect-waiting") : words.t("watching-connect-anilist")
-                    icon: frame.connecting["Anilist"] !== undefined ? "clock" : "log-in"
-                    primary: true
-                    onClicked: frame.openConnect("Anilist")
-                }
-            }
-            EmptyState {
-                visible: page.anilistConnected && page.loadFailed
-                icon: "triangle-alert"
-                title: words.t("watching-load-failed-title")
-                body: words.t("watching-load-failed-body")
-                Button { msg: "action-try-again"; icon: "refresh-cw"; onClicked: { page.reload(); page.refresh(true) } }
-            }
-            EmptyState {
-                objectName: "planning-failed"
-                visible: page.anilistConnected && !page.loadFailed && page.tab === "planning" && page.planningFailed
                 icon: "triangle-alert"
                 title: words.t("watching-planning-failed-title")
-                body: words.t("watching-planning-failed-body")
-                Button { msg: "action-try-again"; icon: "refresh-cw"; onClicked: page.readPlanning() }
-            }
-            EmptyState {
-                objectName: "planning-empty"
-                visible: page.anilistConnected && !page.loadFailed && page.tab === "planning" && !page.planningFailed
-                icon: "bookmark"
-                title: words.t("watching-planning-empty-title")
-                body: words.t("watching-planning-empty-body")
-                Button { msg: "watching-airing-now"; icon: "radio"; flat: true; onClicked: frame.go("airing") }
-            }
-            EmptyState {
-                visible: page.anilistConnected && !page.loadFailed && page.tab !== "planning"
-                icon: "eye"
-                title: words.t("watching-empty-title")
-                body: words.t("watching-empty-body")
-                Button { msg: "watching-open-anilist"; icon: "external-link"; flat: true; onClicked: frame.openLink("https://anilist.co/home") }
+                Button { msg: "action-try-again"; icon: "refresh-cw"; onClicked: page.retryPlanning() }
             }
         }
+
     }
 }

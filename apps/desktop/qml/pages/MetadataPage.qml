@@ -188,7 +188,12 @@ Item {
         var card = d.series || {}
         var n = nextOf(card)
         if (n) return words.t("metadata-next-in", { wait: words.shortCountdown(n.at - page.nowMs / 1000) })
-        return card.season ? String(card.season) : (card.year !== null && card.year !== undefined ? String(card.year) : "")
+        return card.season ? seasonText(card.season) : (card.year !== null && card.year !== undefined ? String(card.year) : "")
+    }
+    // The core names a season by its code, "Fall 2025": said in the app's language
+    function seasonText(code) {
+        var parts = String(code).split(" ")
+        return parts.length === 2 ? words.t("airing-season", { season: parts[0], year: parts[1] }) : String(code)
     }
     // When a record aired, as one number that sorts: the year four times plus the season's
     // place in it ("Fall 2025" is 2025 * 4 + 3), a bare year counts as its winter, and a
@@ -494,10 +499,6 @@ Item {
                      : parent.none ? (page.hasFolders ? words.t("metadata-empty-scanned-title") : words.t("metadata-no-info"))
                      : page.query !== "" ? words.t("metadata-no-matches", { query: page.query })
                      : words.t("metadata-nothing-under", { filter: page.filter })
-                body: page.loadFailed ? words.t("metadata-load-failed-body")
-                    : parent.none ? (page.hasFolders ? words.t("metadata-empty-scanned-body") : words.t("metadata-empty-body"))
-                    : page.query !== "" ? words.t("metadata-no-matches-body")
-                    : words.t("metadata-nothing-under-body")
                 Button { visible: page.loadFailed; msg: "action-try-again"; icon: "refresh-cw"; primary: true; onClicked: page.reload() }
                 Button { visible: metaEmpty.none && page.hasFolders; msg: "metadata-scan-all"; icon: "refresh-cw"; primary: true; onClicked: page.scanAll() }
                 Button { visible: metaEmpty.none && !page.hasFolders; msg: "metadata-add-folder"; icon: "folder-plus"; primary: true; onClicked: frame.go("settings", { tab: "library" }) }
@@ -519,11 +520,17 @@ Item {
     component MetaTile: Item {
         id: tile
         required property var modelData
-        // A Tab stop: Return opens it, as a click does
+        // A Tab stop: Return, Enter or Space opens it, as a click does
         activeFocusOnTab: true
         Keys.onReturnPressed: page.openTile(tile.d)
-        Keys.onSpacePressed: page.openTile(tile.d)
-        Rectangle { anchors.fill: parent; anchors.margins: -2; visible: tile.activeFocus; color: "transparent"; border.width: 2; border.color: theme.focusRing; z: 10 }
+        Keys.onEnterPressed: page.openTile(tile.d)
+        Keys.onSpacePressed: function(e) { if (!e.isAutoRepeat) page.openTile(tile.d) }
+        // The one ring, around the hover plate and at its radius
+        FocusRing {
+            shown: tile.activeFocus
+            anchors.margins: -tile.pad - outset
+            targetRadius: theme.radiusSm + tile.pad
+        }
         readonly property var d: modelData || ({})
         readonly property var card: d.series || ({})
         readonly property bool gone: card.missing === true
@@ -535,28 +542,33 @@ Item {
 
         // 0 rest, 1 hover, followed with exponential smoothing like every tracking value
         property real lift: 0
-        readonly property real liftTarget: m.containsMouse || (glyph.item && glyph.item.hovered) ? 1 : 0
+        // Focus on the tile or its glyph lifts it as hover does, so the glyph is seen
+        readonly property real liftTarget: m.containsMouse || tile.activeFocus || (glyph.item && (glyph.item.hovered || glyph.item.activeFocus)) ? 1 : 0
         FrameAnimation {
             running: Math.abs(tile.lift - tile.liftTarget) > 0.002
             onTriggered: tile.lift = theme.follow(tile.lift, tile.liftTarget, frameTime)
         }
-        z: lift > 0.01 ? 1 : 0
+        z: lift > 0.01 || activeFocus ? 1 : 0
 
         // The hover: one step of the surface, reaching into the gap so the tile reads lifted
         // rather than boxed
         Rectangle {
             anchors.fill: parent
             anchors.margins: -tile.pad
-            radius: theme.radiusSm + tile.pad
+            radius: theme.radiusTile + tile.pad
             color: theme.tile
             opacity: tile.lift
         }
-        // Under the glyph, so it takes its own click
+        // Under the glyph, so it takes its own click. The tile is the Tab stop and draws
+        // the ring, so this is only its pointer.
         PressArea {
             Accessible.name: theme.nameNear(parent)
             id: m
             anchors.fill: parent
             anchors.margins: -tile.pad
+            takesFocus: false
+            ring: false
+            onPressed: tile.forceActiveFocus()
             onActivated: page.openTile(tile.d)
         }
 
@@ -565,7 +577,7 @@ Item {
             id: poster
             width: parent.width
             height: Math.round(width * 1.5)
-            radius: theme.radiusSm; smoothing: theme.cornerSmoothing
+            radius: theme.radiusTile; smoothing: theme.cornerSmoothing
             color: theme.tile
             source: tile.card.poster ? Fmt.fileUrl(tile.card.poster) : ""
             sourceSize: Qt.size(Math.ceil(poster.width * theme.devicePixelRatio), Math.ceil(poster.height * theme.devicePixelRatio))
@@ -599,9 +611,9 @@ Item {
         Component {
             id: refreshComponent
             Button {
-                readonly property bool hovered: lift > 0.5
                 objectName: String(tile.card.id) === page.firstRefreshId ? "row-refresh" : ""
-                icon: "refresh-cw"; small: true
+                // The control height, a circle: a 32 px target on the poster's foot
+                icon: "refresh-cw"; round: true
                 onClicked: { var r = Door.call("RefreshSeries", { series: tile.card.id }); r.error ? frame.fail(r.error) : frame.toast(words.t("metadata-refreshing", { title: tile.card.title || "" })) }
                 Tooltip { msg: "metadata-refresh-tip" }
             }
@@ -610,11 +622,10 @@ Item {
             id: forgetComponent
             Button {
                 id: forgetGlyph
-                readonly property bool hovered: lift > 0.5
                 objectName: String(tile.card.id) === page.firstGoneId ? "row-forget" : ""
                 // Two clicks: the first arms it and says what goes, the second forgets
                 property bool armed: false
-                icon: "trash-2"; small: true; danger: true
+                icon: "trash-2"; danger: true
                 text: armed ? words.t("metadata-forget-armed") : ""
                 onClicked: { if (!armed) { armed = true; forgetDisarm.restart(); return } armed = false; page.forget(tile.card) }
                 Timer { id: forgetDisarm; interval: 4000; onTriggered: forgetGlyph.armed = false }
@@ -638,7 +649,7 @@ Item {
                 role: "title"; font.pointSize: theme.typeSmall
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
-                color: theme.tone(theme.text, theme.accent, tile.lift)
+                color: theme.tone(theme.text, theme.accentInk, tile.lift)
             }
             // The state line on one line, eliding before it reaches the provider word at
             // its right
@@ -661,7 +672,7 @@ Item {
                     anchors.top: parent.top
                     text: page.mixedProviders ? tile.provider : ""
                     role: "ledger"
-                    color: theme.textFaint
+                    color: theme.textDim
                 }
             }
             Label {
@@ -670,7 +681,7 @@ Item {
                 height: Math.ceil(metaLedgerMetrics.height)
                 text: tile.note
                 role: "ledger"
-                color: theme.textFaint
+                color: theme.textDim
                 maximumLineCount: 1
                 elide: Text.ElideRight
             }

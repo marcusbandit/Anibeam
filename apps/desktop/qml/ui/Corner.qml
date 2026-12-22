@@ -102,7 +102,7 @@ Item {
         antialiasing: radius > 0
         gradient: Gradient {
             GradientStop { position: 0; color: theme.sheen }
-            GradientStop { position: 1; color: Qt.rgba(theme.sheen.r, theme.sheen.g, theme.sheen.b, 0) }
+            GradientStop { position: 1; color: theme.alpha(theme.sheen, 0) }
         }
         z: 0
     }

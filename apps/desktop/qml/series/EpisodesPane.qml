@@ -25,7 +25,10 @@ Corner {
     readonly property var card: detail ? detail.card : ({})
     readonly property string title: card.title || (card.titles ? card.titles.folder : "") || ""
     readonly property bool film: !!card.film
-    readonly property var episodes: detail ? detail.episodes : []
+    // This device's episodes only: a row another computer alone holds is no file here (#1778)
+    readonly property var episodes: detail ? detail.episodes.filter(function(e) {
+        return !e.places || e.places.length === 0 || e.places.some(function(p) { return p.holder === "Here" })
+    }) : []
 
     function openFor(id, line) {
         root.seriesId = id
@@ -150,7 +153,8 @@ Corner {
                     id: closeBtn
                     objectName: "episodes-close"
                     anchors.right: parent.right; anchors.top: parent.top
-                    small: true; flat: true; icon: "x"
+                    round: true; bare: true; icon: "x"
+                    accessibleName: words.t("action-close")
                     onClicked: root.close()
                 }
             }
@@ -207,7 +211,7 @@ Corner {
                                         anchors.centerIn: parent
                                         text: parent.number
                                         role: "ledger"
-                                        color: parent.present ? theme.bg : chipMouse.containsMouse ? theme.text : theme.textFaint
+                                        color: parent.present ? theme.bg : chipMouse.containsMouse ? theme.text : theme.textDim
                                     }
                                     // A missing one opens Downloads on the series, to get it
                                     PressArea {

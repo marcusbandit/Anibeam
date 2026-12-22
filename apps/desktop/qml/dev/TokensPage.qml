@@ -34,7 +34,7 @@ Flickable {
             Chip { text: "Selected"; selected: true; mono: false }
             Chip { text: "2 errors"; icon: "circle-alert"; small: true; color: theme.redSoft; textColor: theme.red }
             Seg { options: ["All", "Series", "Movies"]; index: 1 }
-            Switch { checked: true }
+            Switch { property bool sample: true; checked: sample; onToggled: function(v) { sample = v } }
             Button { text: "Play"; icon: "play"; primary: true }
             Button { text: "Button"; icon: "check" }
             Button { text: "Remove"; icon: "trash-2"; danger: true }
@@ -44,7 +44,6 @@ Flickable {
             spacing: theme.space(3)
             Field { placeholder: "A field" }
             Dropdown { options: ["Anibeam Dark", "Catppuccin Mocha"]; index: 0 }
-            Swatches { slot: 4 }
             SliderRow { from: 0; to: 150; value: 100 }
         }
         // The glass ramp: resting, raised, pressed, floating, each a square pane with its edge
@@ -83,10 +82,13 @@ Flickable {
         }
         Column {
             spacing: theme.space(1)
-            Text { text: "Large " + theme.typeLarge.toFixed(1); color: theme.text; font.family: theme.fontDisplay; font.pointSize: theme.typeLarge; font.weight: Font.DemiBold }
-            Text { text: "Normal " + theme.typeNormal.toFixed(1); color: theme.text; font.family: theme.fontSans; font.pointSize: theme.typeNormal }
-            Text { text: "Small, dim " + theme.typeSmall.toFixed(1); color: theme.textDim; font.family: theme.fontSans; font.pointSize: theme.typeSmall }
-            Text { text: "0123456789 in the ledger cut"; color: theme.textDim; font.family: theme.fontUi; font.pointSize: theme.typeNormal }
+            // The whole type scale, largest first, each step in the role that usually takes it
+            Repeater {
+                model: [["Page", theme.typePage, "display"], ["Display", theme.typeDisplay, "display"], ["Heading", theme.typeHeading, "heading"],
+                        ["Hero", theme.typeHero, "display"], ["Large", theme.typeLarge, "title"], ["Normal", theme.typeNormal, "ui"], ["Small", theme.typeSmall, "ledger"]]
+                Label { required property var modelData; text: modelData[0] + " " + modelData[1].toFixed(1); role: modelData[2]; font.pointSize: modelData[1] } // i18n: none
+            }
+            Label { text: "0123456789 in the ledger cut"; color: theme.textDim; role: "ledger" } // i18n: none
         }
     }
 }

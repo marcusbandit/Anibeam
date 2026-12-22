@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
+use anibeam_companion::address::HostAddress;
 use anibeam_companion::api::{self, Probe};
 use anibeam_companion::client::{self, HostClient};
 use anibeam_companion::store::Store;
@@ -94,12 +95,25 @@ pub fn height(
     (wanted < source || probe.is_some_and(|p| p.bitrate > AUTO_WIFI_LIMIT)).then_some(wanted)
 }
 
+/// The saved computer, while the library kept here came from it. The files on screen go by
+/// that library's ids, and on another computer the same id is another file.
+fn library_host(store: &Store) -> Result<HostAddress, String> {
+    let settings = store.settings();
+    let address = settings.host().ok_or_else(|| tr!("stream-no-computer"))?;
+    if store.cache().is_some_and(|c| c.address == settings.address) {
+        Ok(address)
+    } else {
+        Err(tr!("stream-other-library"))
+    }
+}
+
 /// The device a stream plays from.
 pub struct Host {
     client: Arc<HostClient>,
     /// The calls sent without waiting, in order, through one thread.
     queue: std::sync::Mutex<Option<std::sync::mpsc::Sender<Call>>>,
-    /// `http://100.x.y.z:8790`, the name already looked up.
+    /// `http://100.x.y.z:8790`, the name already looked up, with a ticket for the one
+    /// file this was connected for when the files need one.
     base: String,
     pub can_convert: bool,
     /// The host reaches this phone only through a Tailscale relay.
@@ -108,14 +122,12 @@ pub struct Host {
 }
 
 impl Host {
-    /// Reaches the device set in More, checks it streams, and looks its name up.
-    pub fn connect() -> Result<Host, String> {
+    /// Reaches the device set in More, checks it streams, and looks its name up, to play
+    /// `file`: its routes are all [`Host::url`] reaches.
+    pub fn connect(file: u64) -> Result<Host, String> {
         let dir = DATA_DIR.get().ok_or_else(|| tr!("stream-app-starting"))?;
         let store = Store::open(dir).map_err(|e| e.to_string())?;
-        let address = store
-            .settings()
-            .host()
-            .ok_or_else(|| tr!("stream-no-computer"))?;
+        let address = library_host(&store)?;
         let client = HostClient::new(client::agent(), address);
         let hello = client.hello().map_err(|e| e.to_string())?;
         if hello.streaming_off {
@@ -128,7 +140,7 @@ impl Host {
                 version = hello.version.as_str()
             ));
         }
-        let base = client.stream_base().map_err(|e| e.to_string())?;
+        let base = client.stream_base(file).map_err(|e| e.to_string())?;
         Ok(Host {
             can_convert: hello.features.iter().any(|f| f == api::FEATURE_CONVERT),
             relayed: hello.relayed,
@@ -239,7 +251,7 @@ pub struct Opened {
 /// Opens `file` of the host on the host's core and picks how it streams. Blocking: run it
 /// off the UI thread.
 pub fn open(file: u64, quality: Quality, unmetered: bool) -> Result<Opened, String> {
-    let host = Arc::new(Host::connect()?);
+    let host = Arc::new(Host::connect(file)?);
     let mut session = match host.call(&Call::OpenPlayback { file }) {
         Ok(Reply::Playback { session }) => *session,
         Ok(_) => return Err(tr!("stream-no-session")),
@@ -300,6 +312,33 @@ mod tests {
             bitrate,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn nothing_streams_from_a_computer_whose_library_is_not_the_one_kept() {
+        let dir = std::env::temp_dir().join(format!("anibeam-stream-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::open(&dir).unwrap();
+        let at = |text: &str| HostAddress::parse(text).unwrap();
+        let synced = |address: &HostAddress| {
+            let cache = anibeam_companion::store::Cache {
+                address: address.display(),
+                ..Default::default()
+            };
+            store.save_cache(&cache).unwrap();
+        };
+        assert_eq!(library_host(&store), Err(tr!("stream-no-computer")));
+
+        let (desk, attic) = (at("desk.example:8790"), at("attic.example:8790"));
+        store.save_host(&desk).unwrap();
+        synced(&desk);
+        assert_eq!(library_host(&store), Ok(desk.clone()));
+
+        // Another computer is saved, and the library on screen is still the old one's.
+        store.save_host(&attic).unwrap();
+        assert_eq!(library_host(&store), Err(tr!("stream-other-library")));
+        synced(&attic);
+        assert_eq!(library_host(&store), Ok(attic));
     }
 
     #[test]

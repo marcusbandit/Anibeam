@@ -153,7 +153,7 @@ Sheet {
         if (dated > 0) bits.push(words.t("schedule-set-by-you", { count: dated }))
         var guessed = Object.keys(guesses).length
         if (guessed > 0) bits.push(words.t("schedule-guessed-weekly", { count: guessed }))
-        return bits.length ? bits.join(" · ") : words.t("schedule-nothing-set")
+        return bits.length ? words.join(bits) : words.t("schedule-nothing-set")
     }
     function keyOf(w) { return [has(w.at) ? w.at : "", has(w.year) ? w.year : "", w.month || ""].join("|") }
 
@@ -346,7 +346,7 @@ Sheet {
                     Label { msg: "schedule-title"; role: "title" }
                     Label {
                         width: parent.width
-                        text: root.seriesTitle + (root.season !== null ? " · " + words.t("schedule-season", { number: root.season }) : "")
+                        text: root.season !== null ? words.join([root.seriesTitle, words.t("schedule-season", { number: root.season })]) : root.seriesTitle
                         role: "ui"; color: theme.textDim; elide: Text.ElideRight
                     }
                 }
@@ -386,7 +386,7 @@ Sheet {
                 visible: root.asking || root.agentError !== ""
                 width: parent.width
                 height: agentCol.implicitHeight + theme.space(3) * 2
-                radius: theme.radiusTile
+                radius: theme.radiusInner(root.pad)
                 smoothing: theme.cornerSmoothing
                 color: theme.tile
                 borderColor: theme.line
@@ -431,7 +431,7 @@ Sheet {
                 }
             }
 
-            // Paste: the box, and the one line saying where its reading goes
+            // Paste: the box, its reading shows on the episodes below
             Column {
                 visible: root.pasting
                 width: parent.width
@@ -439,7 +439,7 @@ Sheet {
                 Corner {
                     width: parent.width
                     height: theme.space(32)
-                    radius: theme.radiusTile
+                    radius: theme.radiusInner(root.pad)
                     smoothing: theme.cornerSmoothing
                     color: input.activeFocus ? theme.raised : theme.tile
                     borderColor: input.activeFocus ? theme.focusRing : theme.line
@@ -483,18 +483,6 @@ Sheet {
                         }
                     }
                 }
-                Label {
-                    msg: "schedule-paste-helper"
-                    role: "ui"; color: theme.textDim
-                }
-                // No agent here: one quiet line on what one would do, never a nag (#419)
-                Label {
-                    visible: root.agentName === ""
-                    width: parent.width
-                    wrapMode: Text.Wrap
-                    msg: "schedule-agent-hint"
-                    role: "ui"; color: theme.textFaint
-                }
             }
 
             // The episodes: one tile each, its date under its number
@@ -517,10 +505,11 @@ Sheet {
                         objectName: "schedule-ep-" + ep
                         width: root.tileSize; height: root.tileSize
                         radius: theme.radiusInner(theme.space(1))
-                        color: isPicked ? theme.accent : cellMouse.containsMouse ? theme.raisedHover : theme.raised
-                        borderColor: isPicked ? theme.accent : kind && !past ? root.kindColor(kind) : theme.line
+                        // The last episode is a fill in the soft accent, never a bar along its foot
+                        color: isPicked ? theme.accent : isEnd ? (cellMouse.containsMouse ? theme.accentSoftHover : theme.accentSoft) : cellMouse.containsMouse ? theme.raisedHover : theme.raised
+                        borderColor: isPicked ? theme.accent : kind && !past ? root.kindColor(kind) : isEnd ? theme.accentEdge : theme.line
                         borderWidth: kind && !isPicked && !past ? 2 : 1
-                        opacity: past && !isPicked ? 0.4 : 1
+                        opacity: past && !isPicked ? theme.disabledOpacity : 1
                         Column {
                             anchors.centerIn: parent
                             spacing: theme.space(0.5)
@@ -528,7 +517,7 @@ Sheet {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: String(cell.ep)
                                 role: "ui"
-                                font.weight: 650
+                                font.weight: theme.roleWeight("title")
                                 color: cell.isPicked ? theme.accentText : cell.isOut && !cell.kind ? theme.textFaint : theme.text
                             }
                             Label {
@@ -543,24 +532,29 @@ Sheet {
                                      : theme.textFaint
                             }
                         }
-                        // The last episode: a bar along its foot
-                        Rectangle {
-                            visible: cell.isEnd
-                            anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(1.5)
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: parent.width * 0.5; height: theme.space(0.75); radius: height / 2
-                            color: cell.isPicked ? theme.accentText : theme.text
-                        }
+                        // A Tab stop: Space or Return picks it as a click does, and with Shift
+                        // held picks the run to it. A plain MouseArea rather than PressArea, since
+                        // the pick reads Shift off the click or the key.
                         MouseArea {
                             Accessible.role: Accessible.Button
                             Accessible.name: theme.nameNear(parent)
+                            Accessible.focusable: true
                             Accessible.onPressAction: root.clickEp(cell.ep, false)
                             id: cellMouse
                             anchors.fill: parent
                             hoverEnabled: true
+                            activeFocusOnTab: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: function(m) { root.clickEp(cell.ep, (m.modifiers & Qt.ShiftModifier) !== 0) }
+                            function keyPick(e) {
+                                if (e.isAutoRepeat) return
+                                root.clickEp(cell.ep, (e.modifiers & Qt.ShiftModifier) !== 0)
+                            }
+                            Keys.onSpacePressed: function(e) { keyPick(e) }
+                            Keys.onReturnPressed: function(e) { keyPick(e) }
+                            Keys.onEnterPressed: function(e) { keyPick(e) }
                         }
+                        FocusRing { shown: cellMouse.activeFocus }
                     }
                 }
                 // One more row of tiles, for a season longer than the page knows
@@ -575,13 +569,10 @@ Sheet {
                 }
             }
 
-            // Nothing picked: one line on how to start, at the row's own height
-            Label {
+            // Nothing picked: the action row's height stays, so the sheet does not jump on a pick
+            Item {
                 visible: root.picked.length === 0
-                height: theme.controlHeight
-                verticalAlignment: Text.AlignVCenter
-                msg: "schedule-pick-hint"
-                role: "ui"; color: theme.textDim
+                width: 1; height: theme.controlHeight
             }
             // Something picked: the one row of actions for it
             Flow {
@@ -643,12 +634,18 @@ Sheet {
             Item {
                 width: parent.width
                 height: theme.controlHeight
+                // Cut short before the buttons on a narrow sheet, the whole of it in its tip
                 Label {
+                    anchors.left: parent.left
+                    anchors.right: footButtons.left; anchors.rightMargin: theme.space(4)
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.summary
                     role: "ui"; color: theme.textDim
+                    elide: Text.ElideRight
+                    Tooltip { text: parent.truncated ? root.summary : "" }
                 }
                 Row {
+                    id: footButtons
                     anchors.right: parent.right
                     spacing: theme.space(2)
                     Button { flat: true; msg: "action-cancel"; onClicked: root.close() }

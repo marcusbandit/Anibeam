@@ -9,15 +9,28 @@ Item {
     signal opened()
     // A Tab stop that opens on Return or Space
     activeFocusOnTab: true
+    Accessible.role: Accessible.Button
+    Accessible.name: rec.title || ""
+    Accessible.focusable: true
+    Accessible.onPressAction: opened()
     Keys.onReturnPressed: opened()
     Keys.onEnterPressed: opened()
     Keys.onSpacePressed: opened()
-    Rectangle { anchors.fill: parent; anchors.margins: -2; visible: root.activeFocus; radius: theme.radiusTile + 2; antialiasing: true; color: "transparent"; border.width: 2; border.color: theme.focusRing; z: 10 }
+    // Focus: the hover outline at full strength and the one ring outside the tile, as Card has
+    FocusRing { shown: root.activeFocus; targetRadius: theme.radiusTile }
     width: theme.space(32)
     height: Math.round(width * 1.5)
     implicitWidth: width
     implicitHeight: height
-    scale: theme.reducedMotion ? 1 : (m.pressed ? 0.98 : 1)
+    // Hover lifts the tile a touch, the way Card does; a press pulls it back under
+    property real lift: 0
+    readonly property real liftTarget: m.containsMouse ? 1 : 0
+    FrameAnimation {
+        running: Math.abs(root.lift - root.liftTarget) > 0.002
+        onTriggered: root.lift = theme.follow(root.lift, root.liftTarget, frameTime)
+    }
+    scale: theme.reducedMotion ? 1 : (m.pressed ? 0.98 : 1 + 0.015 * lift)
+    z: lift > 0.01 || activeFocus ? 1 : 0
 
     // Rounded like Card: the pane shows only until the poster decodes, then the poster is the
     // Corner's fill, so its corners are cut by the same shape
@@ -45,7 +58,7 @@ Item {
         height: Math.max(parent.height * theme.scrimReach, title.height + theme.space(10))
         gradient: Gradient {
             GradientStop { position: 0; color: "transparent" }
-            GradientStop { position: 0.45; color: Qt.rgba(theme.posterScrim.r, theme.posterScrim.g, theme.posterScrim.b, theme.posterScrim.a * (m.containsMouse ? 0.76 : 0.62)) }
+            GradientStop { position: 0.45; color: theme.scrimAt(theme.posterScrim.a * (m.containsMouse ? 0.76 : 0.62)) }
             GradientStop { position: 1; color: theme.posterScrim }
         }
     }
@@ -53,9 +66,11 @@ Item {
         x: theme.space(1.5); y: theme.space(1.5)
         width: tag.implicitWidth + theme.space(4); height: tag.implicitHeight + theme.space(1.5)
         radius: theme.radiusSm; antialiasing: true
-        color: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.62)
-        border.color: Qt.rgba(1, 1, 1, 0.14); border.width: 1
-        Label { id: tag; anchors.centerIn: parent; role: "ledger"; text: rec.owned ? words.t("recommendation-card-available") : "AniList"; color: rec.owned ? theme.accentOnPoster : theme.onPosterDim }
+        // The poster tag with the art edge: a tag that reads on any poster
+        color: theme.posterTag
+        border.color: theme.artEdge; border.width: 1
+        // AniList is a name and reads the same in every language
+        Label { id: tag; anchors.centerIn: parent; role: "ledger"; text: rec.owned ? words.t("recommendation-card-available") : "AniList"; color: rec.owned ? theme.accentOnPoster : theme.onPosterDim } // i18n: none
     }
     Label {
         id: title
@@ -66,16 +81,17 @@ Item {
         role: "title"; font.pointSize: theme.typeNormal
         color: theme.onPoster
         wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
-        lineHeight: 0.95
+        lineHeight: theme.lineTight
     }
     StatusDot { id: dot; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: theme.space(2.5); status: rec.list_status || "" }
     Rectangle {
         anchors.fill: parent
-        visible: m.containsMouse
+        visible: m.containsMouse || root.activeFocus
         radius: theme.radiusTile; antialiasing: true
         color: "transparent"
         border.color: theme.accent; border.width: 1
     }
-    PressArea { id: m; anchors.fill: parent; onActivated: root.opened(); Accessible.name: theme.nameNear(parent) }
+    // The tile itself is the Tab stop and draws the ring; this is its pointer
+    PressArea { id: m; anchors.fill: parent; anchors.margins: 0; takesFocus: false; ring: false; onPressed: root.forceActiveFocus(); onActivated: root.opened(); Accessible.ignored: true }
     Tooltip { text: words.t(rec.owned ? "recommendation-card-open-library" : "recommendation-card-open-anilist", { title: rec.title }) }
 }

@@ -269,6 +269,27 @@ fn card_files_in(l: Lang, is_movie: bool, distinct: i64, on_disk: i64) -> String
     }
 }
 
+/// Where a card's or an episode's files live, when a host library is read (#1778): empty
+/// for one only this device holds, which is how every card reads without a host. `here`
+/// says this device holds some too, `hosts` how many hosts do, `device` the first's name.
+pub fn place_tag(here: bool, hosts: i64, device: &str) -> String {
+    place_tag_in(lang(), here, hosts, device)
+}
+
+fn place_tag_in(l: Lang, here: bool, hosts: i64, device: &str) -> String {
+    match (here, hosts) {
+        (_, h) if h <= 0 => String::new(),
+        (false, 1) => tr_in(l, "place-on-host", &[("device", device.to_string().into())]),
+        (true, 1) => tr_in(
+            l,
+            "place-also-on-host",
+            &[("device", device.to_string().into())],
+        ),
+        (false, h) => tr_in(l, "place-on-hosts", &[("count", (h as u64).into())]),
+        (true, h) => tr_in(l, "place-also-on-hosts", &[("count", (h as u64).into())]),
+    }
+}
+
 /// Compact countdown for a card: "2d 5h", "4h 12m", "12m" (at least 1 minute).
 pub fn card_short_countdown(secs: f64) -> String {
     card_short_countdown_in(lang(), secs)

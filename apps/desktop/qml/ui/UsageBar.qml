@@ -11,6 +11,8 @@ Column {
     function share(p) { return p.amount !== undefined ? p.amount : (parseFloat(p.value) || 0) }
     readonly property real total: parts.reduce(function(s, p) { return s + root.share(p) }, 0)
     readonly property real segGap: theme.space(0.5)
+    // What the legend needs on its one line
+    readonly property real legendWidth: legend.implicitWidth
     width: parent ? parent.width : theme.space(100)
     spacing: theme.space(2)
     Item {
@@ -57,6 +59,7 @@ Column {
         }
     }
     Row {
+        id: legend
         spacing: theme.space(4)
         Repeater {
             model: root.parts
@@ -72,7 +75,8 @@ Column {
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: modelData.label + " " + modelData.value
+                    // The language sets the order of the name and the amount
+                    text: words.t("usage-bar-legend", { label: modelData.label, value: modelData.value })
                     color: theme.textDim
                     font.family: theme.fontSans
                     font.pointSize: theme.typeSmall

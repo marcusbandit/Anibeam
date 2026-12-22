@@ -17,6 +17,7 @@ use crate::{accounts, writes};
 use anibeam_contract::*;
 use anibeam_foundation::jobs::{Finished, JobCtx};
 use anibeam_foundation::services::Services;
+use anibeam_foundation::trust::OWNER;
 
 /// `PreviewListMove`: [`preview`] off the reader connection.
 pub fn preview_call(services: &Services, t: Tracker) -> Result<Reply, CoreError> {
@@ -48,11 +49,11 @@ fn offered(conn: &Connection, t: Tracker, only: Option<u64>) -> Result<Vec<MoveR
     let sql = format!(
         "SELECT s.id, s.folder_name, l.status, l.score, e.status, e.score,
                 m.title_romaji, m.title_english, m.title_native
-         FROM local_entries l
+         FROM local_lists l
          JOIN series s ON s.id = l.series_id
          LEFT JOIN anilist_media m ON m.id = s.anilist_id
-         LEFT JOIN tracker_entries e ON e.tracker = ?1 AND e.media_id = {id_column} AND e.profile_id = 1
-         WHERE {id_column} IS NOT NULL AND s.hidden = 0 AND s.missing_since IS NULL
+         LEFT JOIN tracker_entries e ON e.tracker = ?1 AND e.media_id = {id_column} AND e.profile_id = ?3
+         WHERE {id_column} IS NOT NULL AND s.hidden = 0 AND s.missing_since IS NULL AND l.profile_id = ?3
            AND (e.updated_at IS NULL OR l.updated_at > e.updated_at)
            AND NOT EXISTS (SELECT 1 FROM series h WHERE h.hidden = 1 AND h.{bare} = {id_column})
            AND (?2 IS NULL OR s.id = ?2)
@@ -61,25 +62,28 @@ fn offered(conn: &Connection, t: Tracker, only: Option<u64>) -> Result<Vec<MoveR
     let mut stmt = conn.prepare(&sql)?;
     let status = |raw: Option<String>| raw.and_then(|s| ListStatus::from_column(&s));
     let rows = stmt
-        .query_map(params![t.as_str(), only.map(|s| s as i64)], |r| {
-            let folder: String = r.get(1)?;
-            let (romaji, english, native): (Option<String>, Option<String>, Option<String>) =
-                (r.get(6)?, r.get(7)?, r.get(8)?);
-            Ok(MoveRow {
-                series: r.get::<_, i64>(0)? as u64,
-                title: anibeam_foundation::titles::resolve(
-                    lang,
-                    romaji.as_deref(),
-                    english.as_deref(),
-                    native.as_deref(),
-                    &folder,
-                ),
-                status: status(r.get(2)?),
-                score: r.get(3)?,
-                tracker_status: status(r.get(4)?),
-                tracker_score: r.get(5)?,
-            })
-        })?
+        .query_map(
+            params![t.as_str(), only.map(|s| s as i64), OWNER as i64],
+            |r| {
+                let folder: String = r.get(1)?;
+                let (romaji, english, native): (Option<String>, Option<String>, Option<String>) =
+                    (r.get(6)?, r.get(7)?, r.get(8)?);
+                Ok(MoveRow {
+                    series: r.get::<_, i64>(0)? as u64,
+                    title: anibeam_foundation::titles::resolve(
+                        lang,
+                        romaji.as_deref(),
+                        english.as_deref(),
+                        native.as_deref(),
+                        &folder,
+                    ),
+                    status: status(r.get(2)?),
+                    score: r.get(3)?,
+                    tracker_status: status(r.get(4)?),
+                    tracker_score: r.get(5)?,
+                })
+            },
+        )?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(rows.into_iter().filter(changes_something).collect())
 }
@@ -255,8 +259,8 @@ async fn run(
                 .write_async(move |c| {
                     c.execute(
                         "UPDATE tracker_entries SET updated_at = MAX(COALESCE(updated_at, 0), ?3)
-                         WHERE tracker = ?1 AND media_id = ?2 AND profile_id = 1",
-                        params![t.as_str(), media_id as i64, now],
+                         WHERE tracker = ?1 AND media_id = ?2 AND profile_id = ?4",
+                        params![t.as_str(), media_id as i64, now, OWNER as i64],
                     )?;
                     Ok(())
                 })

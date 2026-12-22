@@ -95,6 +95,85 @@ global Status {
     out property <string> stats: StatsData.loaded && !StatsData.empty ? Tr.ns2("more-stats-status", "count", StatsData.hours.to-float(), "hours", StatsData.hours, "year", StatsData.years[StatsData.year-index]) : Tr.t("more-stats-status-empty");
 }
 
+// One line of how pairing stands, with its dot, as the test result reads.
+component PairLine inherits Rectangle {
+    in property <string> text;
+    in property <color> tone;
+    height: row.preferred-height;
+    row := HorizontalLayout {
+        width: parent.width;
+        spacing: Theme.unit * 2;
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 2.5 * Theme.unit;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: root.tone;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            color: Theme.dim;
+            font-size: Theme.small;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// The code the computer shows too, in the figure cut, with Trust and Cancel. After Trust it
+// waits for the person at the computer, with Cancel still there.
+component PairCard inherits Rectangle {
+    background: Theme.raised;
+    border-radius: Theme.radius-small;
+    height: column.preferred-height;
+    column := VerticalLayout {
+        padding: Theme.pad;
+        spacing: Theme.unit * 3;
+        Text {
+            text: Tr.s("pair-compare", "host", AppData.pair-host);
+            color: Theme.text;
+            font-family: Theme.strong-face;
+            wrap: word-wrap;
+        }
+        Text {
+            text: AppData.pair-code;
+            color: Theme.text;
+            font-family: Theme.figure;
+            font-size: Theme.section;
+            letter-spacing: 3px;
+        }
+        if AppData.pair-state == 2: HorizontalLayout {
+            spacing: Theme.gap;
+            alignment: start;
+            Button {
+                text: Tr.t("pair-trust");
+                small: true;
+                primary: true;
+                clicked => { AppData.answer-pair(true); }
+            }
+            Button {
+                text: Tr.t("common-cancel");
+                small: true;
+                clicked => { AppData.answer-pair(false); }
+            }
+        }
+        if AppData.pair-state == 3: Text {
+            text: Tr.s("pair-waiting", "host", AppData.pair-host);
+            color: Theme.dim;
+            font-size: Theme.small;
+            wrap: word-wrap;
+        }
+        if AppData.pair-state == 3: HorizontalLayout {
+            alignment: start;
+            Button {
+                text: Tr.t("common-cancel");
+                small: true;
+                clicked => { AppData.answer-pair(false); }
+            }
+        }
+    }
+}
+
 // The computer's address, editable in place, with its last test underneath. More shows it under
 // its heading; onboarding asks for it on a step of its own (#736).
 export component HostField inherits VerticalLayout {
@@ -147,8 +226,34 @@ export component HostField inherits VerticalLayout {
             primary: true;
             clicked => { AppData.save-host(AppData.host-address); }
         }
+        // Pairing (#557) with the computer in the field, which it saves first. A paired phone
+        // can pair again, for a computer that was reinstalled or that forgot it.
+        if AppData.host-address != "" && (AppData.pair-state == 0 || AppData.pair-state >= 4): Button {
+            text: Tr.t("pair-start");
+            small: true;
+            clicked => { AppData.start-pair(); }
+        }
+        if AppData.pair-state == 1: Button {
+            text: Tr.t("common-cancel");
+            small: true;
+            clicked => { AppData.answer-pair(false); }
+        }
+    }
+    if AppData.host-paired && AppData.pair-state == 0: PairLine {
+        text: Tr.t("pair-paired");
+        tone: Theme.ok;
+    }
+    if AppData.pair-state == 1: PairLine {
+        text: Tr.t("pair-asking");
+        tone: Theme.dim;
+    }
+    if AppData.pair-state >= 2 && AppData.pair-state <= 3: PairCard { }
+    if AppData.pair-state >= 4 && AppData.pair-line != "": PairLine {
+        text: AppData.pair-line;
+        tone: AppData.pair-state == 4 ? Theme.ok : Theme.bad;
     }
 }
+
 
 component HostRow inherits Rectangle {
     height: column.preferred-height;

@@ -8,6 +8,7 @@ repository.workspace = true
 
 [dependencies]
 anibeam-core.workspace = true
+anibeam-service.workspace = true
 clap.workspace = true
 serde_json.workspace = true
 

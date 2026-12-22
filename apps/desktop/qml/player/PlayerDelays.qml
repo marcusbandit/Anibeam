@@ -43,7 +43,7 @@ Sheet {
     Column {
         id: column
         anchors.centerIn: parent
-        Text { text: words.t("player-delays-title"); color: theme.textDim; font.family: theme.fontSans; font.pointSize: theme.typeSmall; font.weight: Font.DemiBold; height: theme.textSpace(6); verticalAlignment: Text.AlignVCenter }
+        Text { text: words.t("player-delays-title"); color: theme.textDim; font.family: theme.fontSans; font.pointSize: theme.typeSmall; font.weight: theme.roleWeight("title"); height: theme.textSpace(6); verticalAlignment: Text.AlignVCenter }
         Repeater {
             model: [{ prop: "sub-delay", key: "sub", label: "player-delays-subtitles", earlier: "player-delays-subtitles-earlier", later: "player-delays-subtitles-later" },
                     { prop: "audio-delay", key: "audio", label: "player-delays-audio", earlier: "player-delays-audio-earlier", later: "player-delays-audio-later" }]

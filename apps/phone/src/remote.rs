@@ -234,6 +234,9 @@ pub fn series(
                 picked: false,
                 remote: e.file.is_some(),
                 versions: version_lines(e),
+                // Its slot, so a phone page can lay it beside its own rows.
+                number: e.number as f32,
+                season: e.season.unwrap_or(1) as i32,
                 ..Default::default()
             };
             ((e.season.unwrap_or(1), e.number), line)
@@ -251,6 +254,8 @@ pub fn series(
             picked: false,
             remote: false,
             versions: Default::default(),
+            number: *n as f32,
+            season: season as i32,
             ..Default::default()
         };
         lines.push(((season, f64::from(*n)), line));
@@ -605,6 +610,48 @@ mod tests {
         assert_eq!(missing_season(&mixed, None), 1);
         let specials = [on_disk(None, 1.0), on_disk(Some(0), 1.0)];
         assert_eq!(missing_season(&specials, None), 1);
+    }
+
+    /// Each row of a computer's page knows its slot, so a phone page holding the same
+    /// show lays it beside its own row rather than piling every row on one slot.
+    #[test]
+    fn a_computers_rows_carry_their_slot() {
+        let snapshot: anibeam_companion::api::Snapshot = serde_json::from_str(include_str!(
+            "../../../crates/host-api/fixtures/snapshot.json"
+        ))
+        .unwrap();
+        let show = snapshot
+            .series
+            .iter()
+            .find(|s| s.episodes.len() > 1)
+            .unwrap();
+        let (id, want): (u64, Vec<(i32, f32)>) = (
+            show.id,
+            show.episodes
+                .iter()
+                .map(|e| (e.season.unwrap_or(1) as i32, e.number as f32))
+                .collect(),
+        );
+        let cache = Cache {
+            snapshot,
+            ..Default::default()
+        };
+        let (_, lines) = series(
+            Some(&cache),
+            &AniListCache::default(),
+            &Art::default(),
+            id,
+            0,
+        )
+        .unwrap();
+        let got: Vec<(i32, f32)> = lines
+            .iter()
+            .filter(|l| l.cube != 5)
+            .map(|l| (l.season, l.number))
+            .collect();
+        for slot in &want {
+            assert!(got.contains(slot), "{slot:?} missing from {got:?}");
+        }
     }
 
     fn rule(missing: Vec<u32>, missing_season: Option<u32>) -> library::SubscriptionInfo {

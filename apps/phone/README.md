@@ -84,7 +84,7 @@ too, so its library still shows when it is off.
 
 1. Install the Tailscale app on the phone, sign in to the same tailnet as the desktop, and
    keep it connected. The host only listens on its Tailscale addresses.
-2. On the desktop, switch on **Share over Tailscale** in Anibeam.
+2. On the desktop, switch on **Host** in Anibeam, under Settings > Connections.
 3. Sideload the APK. Either copy `dist/Anibeam-<version>.apk` to the phone and open it
    (Android asks once to allow installs from that app), or with USB debugging on:
 
@@ -134,8 +134,8 @@ build/Anibeam-release.aab --output build/Anibeam.apks`, then the same `java -jar
 (`ANIBEAM_BUILD_MEM` changes the cap), and refuses to start with less than 7 GB free.
 
 This directory is its own Cargo workspace, so the root's checks skip it. Before a PR, run
-these here. `.github/workflows/android.yml` runs them too, and clippy once more for the
-emulator's target, which catches code only the phone compiles:
+these here. CI runs them too when a file here changes (`.github/workflows/android.yml`), and clippy once
+more for the emulator's target, which catches code only the phone compiles:
 
 ```sh
 cargo fmt --check -p anibeam-android -p anibeam-companion

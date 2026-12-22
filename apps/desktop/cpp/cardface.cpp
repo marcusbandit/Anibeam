@@ -94,17 +94,18 @@ void CardStyle::set(const QVariantMap &t)
     const qreal small = t.value(QStringLiteral("typeSmall"), 9.0).toReal();
     const qreal normal = t.value(QStringLiteral("typeNormal"), 10.5).toReal();
     const qreal large = t.value(QStringLiteral("typeLarge"), 15.0).toReal();
+    const qreal hero = t.value(QStringLiteral("typeHero"), large * 1.2).toReal();
     // Tokens.roles: display 68/330, title 86/600, ui 100/450, ledger 88/500
     d.title = roleFont(family, normal, 86, 600, false);
-    d.heroTitle = roleFont(family, large * 1.2, 68, 330, false);
+    d.heroTitle = roleFont(family, hero, 68, 330, false);
     d.ledger = roleFont(family, small, 88, 500, true);
-    d.ledgerStrong = roleFont(family, small, 88, 650, true);
+    d.ledgerStrong = roleFont(family, small, 88, 600, true);
     d.heroScore = roleFont(family, normal, 88, 500, true);
     d.ui = roleFont(family, small, 100, 450, false);
     // The hero's next-episode line: the ui role at its own size, as the QML Label had it
     d.heroUi = roleFont(family, normal, 100, 450, false);
     d.tag = d.ledger;
-    d.heroTag = roleFont(family, normal * 0.92, 88, 500, true);
+    d.heroTag = roleFont(family, normal, 88, 500, true);
     d.text = colorOf(t.value(QStringLiteral("text")), Qt::white);
     d.textDim = colorOf(t.value(QStringLiteral("textDim")), QColor(170, 170, 170));
     d.textFaint = colorOf(t.value(QStringLiteral("textFaint")), QColor(120, 120, 120));
@@ -371,13 +372,14 @@ int CardFace::addTitle(const QString &text, const QFont &font, qreal width, int 
     return int(m_layouts.size()) - 1;
 }
 
-void CardFace::addTag(const QString &text, const QColor &ink, qreal x, qreal y, bool alignRight, qreal *width)
+void CardFace::addTag(const QString &text, const QColor &ink, qreal x, qreal y, bool alignRight, qreal *width,
+                      qreal maxWidth)
 {
     const auto &st = style();
     const QFont &font = m_hero ? st.heroTag : st.tag;
-    qreal tw = 0, th = 0;
-    const int at = addText(text, font, 0, &tw, &th);
     const qreal padX = st.unit * (m_hero ? 2.5 : 2), padY = st.unit * (m_hero ? 1 : 0.75);
+    qreal tw = 0, th = 0;
+    const int at = addText(text, font, maxWidth > 0 ? std::max<qreal>(1, maxWidth - padX * 2) : 0, &tw, &th);
     const qreal w = std::ceil(tw + padX * 2), h = std::ceil(th + padY * 2);
     const qreal left = alignRight ? x - w : x;
     const QRectF r(left, y, w, h);
@@ -492,6 +494,24 @@ void CardFace::updatePolish()
         tags.push_back({st.tagHidden, st.onPosterDim});
     if (m_ghost && !it.value(QStringLiteral("site_url")).toString().isEmpty())
         tags.push_back({QStringLiteral("AniList"), st.onPoster});
+    // Where it lives (#1778): only once a host holds some of it, so a card on this device
+    // alone reads as it always has. Only on a host is the louder of the two.
+    if (!m_ghost) {
+        bool here = false;
+        qint64 hosts = 0;
+        QString device;
+        for (const QVariant &v : it.value(QStringLiteral("places")).toList()) {
+            const QVariantMap place = v.toMap();
+            if (place.value(QStringLiteral("holder")).toString() == QLatin1String("Here")) {
+                here = true;
+            } else if (hosts++ == 0) {
+                device = place.value(QStringLiteral("device")).toString();
+            }
+        }
+        const QString placeText = place_tag(here, hosts, device);
+        if (!placeText.isEmpty())
+            tags.push_back({placeText, here ? st.onPosterDim : st.onPoster});
+    }
 
     // ---- The episode cubes along the foot: how far a show under way has come, in one row the
     // width of the card, a long run folded. A show all watched, untouched or dropped has no
@@ -574,27 +594,25 @@ void CardFace::updatePolish()
     };
 
     // A small card's one line under the title: the episodes or the countdown, then the score
-    // behind a star
+    // behind a star, set apart by space alone (no middle-dot join)
     auto metaRow = [&](qreal x, qreal cy, qreal room) {
-        const qreal gap = u * 1.25, starGap = u * 0.75;
-        qreal dotW = 0, dotH = 0, starW = 0, sW = 0, sH = 0;
-        int dotAt = -1, starAt = -1, sAt = -1;
+        const qreal gap = u * 1.75, starGap = u * 0.75;
+        qreal starW = 0, sW = 0, sH = 0;
+        int starAt = -1, sAt = -1;
         const bool led = airs || !ledgerText.isEmpty();
         bool scored = !scoreText.isEmpty();
         // The countdown comes before the score when a narrow card has no room for both
         if (scored && airs) {
             const qreal need = lfm.horizontalAdvance(airingEpisode) + QFontMetricsF(st.ledgerStrong).horizontalAdvance(airingTime)
                 + std::round(ledgerH * 0.85) + u * 2.5 + gap * 2 + starGap
-                + lfm.horizontalAdvance(QStringLiteral("\u00b7\u2605") + scoreText);
+                + lfm.horizontalAdvance(QStringLiteral("\u2605") + scoreText);
             scored = need <= room;
         }
         if (scored) {
-            if (led)
-                dotAt = addText(QStringLiteral("\u00b7"), st.ledger, 0, &dotW, &dotH);
             starAt = addText(QStringLiteral("\u2605"), st.ledger, 0, &starW, nullptr);
             sAt = addText(scoreText, st.ledger, 0, &sW, &sH);
         }
-        const qreal tail = scored ? (led ? dotW + gap * 2 : 0) + starW + starGap + sW : 0;
+        const qreal tail = scored ? (led ? gap * 2 : 0) + starW + starGap + sW : 0;
         const qreal ledRoom = std::max<qreal>(1, room - tail);
         qreal used = 0;
         if (airs) {
@@ -607,10 +625,8 @@ void CardFace::updatePolish()
         if (!scored)
             return;
         qreal sx = x + used;
-        if (led) {
-            m_runs.push_back({dotAt, QPointF(sx + gap, cy - dotH / 2), inkDim});
-            sx += dotW + gap * 2;
-        }
+        if (led)
+            sx += gap * 2;
         // The star can fall back to a taller font, so it sits on the score's baseline
         const qreal starY = cy - sH / 2 + m_layouts[sAt]->lineAt(0).ascent() - m_layouts[starAt]->lineAt(0).ascent();
         m_runs.push_back({starAt, QPointF(sx, starY), (below || isBare) ? st.star : QColor(0xf5, 0xc4, 0x51)});
@@ -732,14 +748,24 @@ void CardFace::updatePolish()
     const QString codeLabel = code == QLatin1String("Movie") ? st.tagFilm : code;
     // The comfortable caption counts the episodes itself, so its poster carries no code
     const QString leftTag = !countTag.isEmpty() ? countTag : below ? QString() : codeLabel;
-    if (!leftTag.isEmpty())
-        addTag(leftTag, st.onPoster, p * 0.8 + m_leftInset, ty, false, nullptr);
+    qreal leftEnd = p * 0.8 + m_leftInset;
+    if (!leftTag.isEmpty()) {
+        qreal lw = 0;
+        addTag(leftTag, st.onPoster, leftEnd, ty, false, &lw);
+        leftEnd += lw + u;
+    }
+    // The right-hand tags never run over the left one or off the poster: one too long for
+    // what is left, a long device name, is elided, and one with no room at all is left out
     qreal right = w - p * 0.8 - m_rightInset;
+    const qreal least = st.unit * 12;
     for (auto t = tags.rbegin(); t != tags.rend(); ++t) {
         if (t->text.isEmpty())
             continue;
+        const qreal room = right - leftEnd;
+        if (room < least)
+            break;
         qreal tw = 0;
-        addTag(t->text, t->ink, right, ty, true, &tw);
+        addTag(t->text, t->ink, right, ty, true, &tw, room);
         right -= tw + u;
     }
 

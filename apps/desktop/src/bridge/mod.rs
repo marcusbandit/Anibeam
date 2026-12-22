@@ -3,9 +3,13 @@
 //! a Qt type except `main.rs`, which constructs the application.
 
 pub mod dev;
+// subscribe carries the release search a feed rule is made from plus where it lives
+// (#1779): seven fields and self. The same allow as player's, for the same reason.
+#[allow(clippy::too_many_arguments)]
 pub mod door;
 pub mod fmt;
 pub mod helpers;
+pub mod icons;
 // mprisUpdate carries the eight fields a media widget shows, two past clippy's argument
 // limit, and a bag would only move the names somewhere QML cannot see them. The lint lands
 // on the bridge's generated function as well, and cxx-qt allows no attribute of our own on

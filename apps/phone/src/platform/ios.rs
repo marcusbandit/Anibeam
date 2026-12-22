@@ -612,6 +612,24 @@ fn upright() -> bool {
     })
 }
 
+/// The name this device gives a computer it pairs with (#557): its model, "iPhone" or
+/// "iPad", which is also all iOS tells an app of the name in Settings.
+pub fn device_name() -> String {
+    let model = AnyClass::get(c"UIDevice").and_then(|class| {
+        // SAFETY: plain UIKit getters on the UI thread; the device is never nil, and its
+        // model is an NSString.
+        unsafe {
+            let device: *mut AnyObject = msg_send![class, currentDevice];
+            let model: *mut NSString = msg_send![device, model];
+            Retained::retain(model)
+        }
+    });
+    model
+        .map(|m| m.to_string())
+        .filter(|m| !m.trim().is_empty())
+        .unwrap_or_else(|| "iPhone".to_string()) // i18n: none
+}
+
 /// The app's window: the first window of its first window scene, once winit has made it.
 fn app_window() -> Option<Retained<AnyObject>> {
     let app_class = AnyClass::get(c"UIApplication")?;

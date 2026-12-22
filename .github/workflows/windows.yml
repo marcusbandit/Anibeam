@@ -4,9 +4,9 @@ name: Windows
 # zip, each carrying Qt, libmpv, MpvQt and qbittorrent-nox. Runs the core and shell tests
 # there, then smoke-tests the bundled app, the helper and the Downloads page starting it on a
 # fresh install. nightly.yml, release.yml and pr-build.yml call it and put the installer and
-# the zip on their release. A pull request does not run it on a push (#993); the `full ci`
-# label (full-ci.yml) and the `test build` label build it. Run it from the Actions tab (Run
-# workflow) for a build without a release.
+# the zip on their release. A pull request runs it only under the `test build`
+# label; run it by hand from the Actions tab (Run workflow) on a branch to check one without a
+# release.
 on:
   workflow_dispatch:
     inputs:
@@ -26,7 +26,7 @@ on:
         type: string
         default: ''
       # How much of the Rust tests to run (#1594): all, shell (the shell's own) or none.
-      # nightly.yml and full-ci.yml work it out with scripts/ci/desktop-tests.sh.
+      # nightly.yml works it out with scripts/ci/desktop-tests.sh.
       tests:
         type: string
         default: all
@@ -149,7 +149,13 @@ jobs:
           curl -fsSL --retry 5 -o "$FFMPEG_ASSET" "$base/$FFMPEG_ASSET"
           curl -fsSL --retry 5 -o checksums.sha256 "$base/checksums.sha256"
           grep " $FFMPEG_ASSET\$" checksums.sha256 | sha256sum -c -
-          unzip -q "$FFMPEG_ASSET" -d ffmpeg-x
+          # The runner image no longer carries unzip (#1776); 7-Zip ships on every Windows
+          # image, and Python's zipfile, which the Qt step installs, is the fallback
+          if command -v 7z >/dev/null; then
+            7z x -y -bso0 -bsp0 -offmpeg-x "$FFMPEG_ASSET"
+          else
+            python -m zipfile -e "$FFMPEG_ASSET" ffmpeg-x
+          fi
           mkdir -p ffmpeg
           mv ffmpeg-x/*/bin/* ffmpeg/
           test -x ffmpeg/ffmpeg.exe
@@ -301,6 +307,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: anibeam-windows-x64
+          overwrite: true # the failed jobs run again upload it again
           path: |
             dist/*.exe
             dist/*.zip
@@ -311,6 +318,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: smoke-captures-windows
+          overwrite: true # the failed jobs run again upload it again
           path: |
             smoke/*.png
             smoke/*.log
