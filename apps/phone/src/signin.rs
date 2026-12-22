@@ -16,6 +16,8 @@ pub enum Step {
     Dismiss { sheet: u64 },
     /// Cancel the sign-in: nobody can finish it any more.
     Cancel { job: u64 },
+    /// No sheet can show the page: cancel the sign-in, and say why.
+    NoPage { job: u64 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,14 +109,17 @@ impl SignIn {
     }
 
     /// Sheet `sheet` could not show its page. The sign-in sheet's page moves to a Safari
-    /// sheet, unless the provider has answered and there is nothing left to show.
+    /// sheet, and past that there is nowhere left to show it. Once the provider has answered
+    /// there is nothing left to show.
     pub fn failed(&mut self, sheet: u64) -> Vec<Step> {
         if self.leaving == Some(sheet) {
             return self.gone(sheet);
         }
-        match self.shown.take_if(|s| s.sheet == sheet && !s.safari) {
-            Some(s) if !s.page.answered => vec![self.show(s.page, true)],
-            _ => Vec::new(),
+        match self.shown.take_if(|s| s.sheet == sheet) {
+            Some(s) if s.page.answered => Vec::new(),
+            Some(s) if s.safari => vec![Step::NoPage { job: s.page.job }],
+            Some(s) => vec![self.show(s.page, true)],
+            None => Vec::new(),
         }
     }
 
@@ -217,8 +222,30 @@ mod tests {
         let url = "a".into();
         assert_eq!(s.failed(1), [Step::SafariSheet { sheet: 2, url }]);
         assert_eq!(s.failed(1), []);
-        assert_eq!(s.failed(2), []);
         assert_eq!(s.gone(2), [Step::Cancel { job: 7 }]);
+    }
+
+    #[test]
+    fn a_page_neither_sheet_can_show_ends_its_job() {
+        let mut s = up();
+        s.failed(1);
+        assert_eq!(s.failed(2), [Step::NoPage { job: 7 }]);
+        assert_eq!(s.failed(2), []);
+        assert_eq!(s.gone(2), []);
+        // The job's own end, after, finds nothing to take down.
+        assert_eq!(s.close(7), []);
+        assert_eq!(s.open(8, "b".into()), [auth(3, "b")]);
+    }
+
+    #[test]
+    fn a_page_that_fails_after_the_provider_answered_ends_nothing() {
+        let mut s = up();
+        s.answered(7);
+        assert_eq!(s.failed(1), []);
+        let mut s = up();
+        s.failed(1);
+        s.answered(7);
+        assert_eq!(s.failed(2), []);
     }
 
     #[test]

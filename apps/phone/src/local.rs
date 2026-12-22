@@ -5,7 +5,7 @@
 //! `AnibeamCore` until the screens read them.
 
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use anibeam_core::events::Subscription;
@@ -20,11 +20,28 @@ static CHANGED: AtomicBool = AtomicBool::new(true);
 /// The last sign-in job that failed, and why, once, for More to say.
 static SIGN_IN_FAILED: std::sync::Mutex<Option<(u64, String)>> = std::sync::Mutex::new(None);
 
+/// The last sign-in job the provider answered, 0 before the first. Set on the core's own
+/// thread, ahead of the UI thread hearing of it, so a page closed at that moment does not
+/// cancel a sign-in the provider has accepted.
+static ANSWERED: AtomicU64 = AtomicU64::new(0);
+
 /// Cancels sign-in `job`, when the person closes its page before it is done: the job would
-/// otherwise wait minutes on a redirect that cannot come.
+/// otherwise wait minutes on a redirect that cannot come. One the provider has answered
+/// finishes without the page.
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 pub fn cancel_sign_in(job: u64) {
+    if ANSWERED.load(Ordering::SeqCst) == job {
+        return;
+    }
     call_off_thread("cancel-sign-in", Call::CancelJob { job }, |_| {});
+}
+
+/// Ends sign-in `job`, whose page nothing here can show, and has More say so.
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub fn sign_in_no_page(job: u64) {
+    *SIGN_IN_FAILED.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some((job, tr!("acct-sign-in-no-page")));
+    cancel_sign_in(job);
 }
 
 /// The last sign-in job that failed and why, if one did since this was last asked.
@@ -63,7 +80,10 @@ impl EventListener for Logcat {
                 EventBody::AuthUrlReady { open_url, .. } => {
                     crate::platform::open_sign_in(job.id, open_url)
                 }
-                EventBody::AuthAnswered { .. } => crate::platform::sign_in_answered(job.id),
+                EventBody::AuthAnswered { .. } => {
+                    ANSWERED.store(job.id, Ordering::SeqCst);
+                    crate::platform::sign_in_answered(job.id)
+                }
                 EventBody::TrackerConnected { .. }
                 | EventBody::JobFailed { .. }
                 | EventBody::JobCancelled => crate::platform::close_sign_in(job.id),

@@ -288,6 +288,8 @@ acct-not-in-build = Not available in this build
 acct-tap-to-sign-in = Not signed in. Tap to sign in.
 acct-sign-in-failed = Sign-in failed: { $why }. Tap to try again.
 acct-sign-in-not-started = Sign-in did not start: { $error }. Tap to try again.
+# Goes in acct-sign-in-failed's { $why }.
+acct-sign-in-no-page = the sign-in page could not be shown
 acct-still-starting = Anibeam is still starting. Try again in a moment.
 home-recently-watched = Recently watched
 home-recently-downloaded = Recently downloaded

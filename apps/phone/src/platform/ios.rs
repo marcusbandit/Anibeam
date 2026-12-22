@@ -695,16 +695,28 @@ thread_local! {
 /// active. A link Safari cannot show (not http or https) goes to the app that takes it.
 pub fn open_url(url: &str) {
     let url = url.to_string();
-    let _ = slint::invoke_from_event_loop(move || {
-        let Some(link) = ns_url(&url) else {
-            log(&format!("not a link: {url}"));
-            return;
-        };
-        let web = url.starts_with("https://") || url.starts_with("http://");
-        if !(web && safari_sheet(&link, None).is_some()) {
-            hand_off(&link);
-        }
-    });
+    let _ = slint::invoke_from_event_loop(move || open_link(url, SETTLE_TRIES));
+}
+
+/// `open_url` on the UI thread, once nothing over the window is on its way out. A link
+/// tapped while a sheet is on its way in is a second tap, and opens nothing more.
+fn open_link(url: String, tries: u32) {
+    let up = controllers();
+    if up.iter().any(|c| is_arriving(c)) {
+        return;
+    }
+    if tries > 0 && up.iter().any(|c| is_leaving(c)) {
+        slint::Timer::single_shot(SETTLE, move || open_link(url, tries - 1));
+        return;
+    }
+    let Some(link) = ns_url(&url) else {
+        log(&format!("not a link: {url}"));
+        return;
+    };
+    let web = url.starts_with("https://") || url.starts_with("http://");
+    if !(web && safari_sheet(&link, None).is_some()) {
+        hand_off(&link);
+    }
 }
 
 /// Shows sign-in `job`'s page in the system's sign-in sheet. Its redirect is the core's
@@ -742,6 +754,7 @@ fn sign_in(happened: impl FnOnce(&mut SignIn) -> Vec<Step>) {
             Step::SafariSheet { sheet, url } => present(sheet, url, true, SETTLE_TRIES),
             Step::Dismiss { sheet } => dismiss(sheet),
             Step::Cancel { job } => crate::local::cancel_sign_in(job),
+            Step::NoPage { job } => crate::local::sign_in_no_page(job),
         }
     }
 }
@@ -762,41 +775,40 @@ fn sheet_failed(sheet: u64) {
     });
 }
 
-/// How often, and how many times, `present` looks again while a controller is going away: two
-/// seconds in all, well past UIKit's animation, after which it presents regardless.
+/// How often, and how many times, a sheet waits for a controller on its way in or out: two
+/// seconds in all, well past UIKit's animation, after which it goes ahead regardless.
 const SETTLE: Duration = Duration::from_millis(50);
 const SETTLE_TRIES: u32 = 40;
-/// How long a sheet taken down has to say it is gone before it is taken to be.
+/// How long a sheet taken down has to say it is gone before it is taken to be. A cancelled
+/// sign-in session never says so, and one started in its place too soon (seen at 60 ms, iOS
+/// 27) is cancelled with it, so its successor waits all of this.
 const DISMISS_LIMIT: Duration = Duration::from_secs(2);
 
-/// Shows `url` as `sheet`, once no controller is on its way out: UIKit drops a presentation
-/// made during a dismissal. A sheet no longer wanted by then is not shown.
+/// Shows `url` as `sheet`, once no controller is on its way in or out: UIKit drops a
+/// presentation made during another. A sheet no longer wanted by then is not shown.
 fn present(sheet: u64, url: String, safari: bool, tries: u32) {
     if !SIGN_IN.with_borrow(|s| s.wants(sheet)) {
         return;
     }
-    if tries > 0 && dismissing() {
+    if tries > 0 && moving() {
         slint::Timer::single_shot(SETTLE, move || present(sheet, url, safari, tries - 1));
         return;
     }
-    let Some(link) = ns_url(&url) else {
-        log("the sign-in link does not parse");
-        return;
-    };
-    let shown = if safari {
+    let shown = ns_url(&url).and_then(|link| {
+        if !safari {
+            return auth_session(&link, sheet);
+        }
         let delegate = closed_by_hand();
         safari_sheet(&link, delegate.as_deref()).map(|controller| Sheet::Safari {
             controller,
             _delegate: delegate,
         })
-    } else {
-        auth_session(&link, sheet)
-    };
+    });
     match shown {
         Some(shown) => SHEET.set(Some((sheet, shown))),
-        None if safari => hand_off(&link),
         None => {
-            log("the sign-in sheet did not start: the page opens in Safari's sheet");
+            let which = if safari { "Safari" } else { "sign-in" };
+            log(&format!("the {which} sheet did not show the sign-in page"));
             sheet_failed(sheet);
         }
     }
@@ -807,20 +819,24 @@ fn dismiss(sheet: u64) {
     let Some((_, shown)) = SHEET.with_borrow_mut(|s| s.take_if(|(n, _)| *n == sheet)) else {
         return sheet_gone(sheet);
     };
-    // The session's handler, or the dismissal's completion, says so sooner.
+    // A Safari sheet's dismissal says so sooner.
     slint::Timer::single_shot(DISMISS_LIMIT, move || sheet_gone(sheet));
     // SAFETY: plain UIKit and AuthenticationServices calls on the main thread. `cancel`
-    // takes an ASWebAuthenticationSession down; a presented controller dismisses itself, and
-    // copies the block it is given.
+    // takes an ASWebAuthenticationSession down. The Safari sheet is dismissed by what
+    // presents it, since a controller asked itself takes down only what it presents while it
+    // presents anything; UIKit copies the block.
     unsafe {
         match shown {
             Sheet::Auth { session, .. } => {
                 let _: () = msg_send![&*session, cancel];
             }
             Sheet::Safari { controller, .. } => {
+                let Some(host) = presenter(&controller) else {
+                    return sheet_gone(sheet);
+                };
                 let done = RcBlock::new(move || sheet_gone(sheet));
                 let _: () = msg_send![
-                    &*controller,
+                    &*host,
                     dismissViewControllerAnimated: true,
                     completion: &*done
                 ];
@@ -973,7 +989,7 @@ fn closed_by_hand() -> Option<Retained<AnyObject>> {
 }
 
 /// Presents `url` in an `SFSafariViewController` as a page sheet over whatever is showing.
-/// `delegate`, held weakly, hears the person close it.
+/// `delegate`, held weakly, hears the person close it. None where UIKit did not take it up.
 fn safari_sheet(url: &NSURL, delegate: Option<&AnyObject>) -> Option<Retained<AnyObject>> {
     let class = AnyClass::get(c"SFSafariViewController")?;
     let host = top_controller()?;
@@ -996,8 +1012,14 @@ fn safari_sheet(url: &NSURL, delegate: Option<&AnyObject>) -> Option<Retained<An
             animated: true,
             completion: None::<&block2::Block<dyn Fn()>>
         ];
-        Some(controller)
+        presenter(&controller).map(|_| controller)
     }
+}
+
+/// What presents `controller`: None once it is off the screen, or if it never came up.
+fn presenter(controller: &AnyObject) -> Option<Retained<AnyObject>> {
+    // SAFETY: a plain UIViewController getter on the main thread, a controller or nil.
+    unsafe { msg_send![controller, presentingViewController] }
 }
 
 /// The view controllers showing, the window's root first, then what each presents.
@@ -1017,15 +1039,23 @@ fn controllers() -> Vec<Retained<AnyObject>> {
     chain
 }
 
+/// Whether `controller` is on its way onto the screen.
+fn is_arriving(controller: &AnyObject) -> bool {
+    // SAFETY: a plain UIViewController getter on the main thread.
+    unsafe { msg_send![controller, isBeingPresented] }
+}
+
 /// Whether `controller` is on its way off the screen.
 fn is_leaving(controller: &AnyObject) -> bool {
     // SAFETY: a plain UIViewController getter on the main thread.
     unsafe { msg_send![controller, isBeingDismissed] }
 }
 
-/// Whether anything over the app's window is on its way off the screen.
-fn dismissing() -> bool {
-    controllers().iter().any(|c| is_leaving(c))
+/// Whether anything over the app's window is on its way onto the screen or off it.
+fn moving() -> bool {
+    controllers()
+        .iter()
+        .any(|c| is_arriving(c) || is_leaving(c))
 }
 
 /// The view controller showing on top: the window's root, or what it presents, short of
