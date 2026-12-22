@@ -323,6 +323,8 @@ core-jobs-start-endpoint = Запуск источника загрузок
     .stopped = Запуск источника загрузок остановился из-за проблемы.
 core-jobs-schedule-agent = Запрос расписания у ИИ-агента
     .stopped = Запрос расписания у ИИ-агента остановился из-за проблемы.
+core-jobs-send-to-host = Отправка серии
+    .stopped = Отправка серии остановилась из-за проблемы.
 
 ## metadata/src/airing_now.rs
 
@@ -501,6 +503,7 @@ core-host-off = Выкл.
 core-pair-busy = С этим компьютером прямо сейчас связывается другое устройство. Попробуйте снова через несколько секунд.
 core-pair-too-soon = Связывание только что завершилось неудачно, поэтому компьютер немного ждёт перед следующим. Попробуйте снова чуть позже.
 core-pair-gone = Это связывание завершено, так как время вышло или запрос отклонили. Начните заново.
+core-pair-no-window = Anibeam не открыт на этом компьютере. Откройте его здесь и повторите связывание.
 core-pair-bad = Не удалось прочитать запрос на связывание.
 core-pair-unsigned = Для связывания на том устройстве нужна более новая версия Anibeam.
 core-host-pair-first = Сначала свяжите это устройство с тем компьютером.
@@ -511,6 +514,57 @@ core-host-serving = Доступно на { $addresses }
 core-host-no-tailscale = Tailscale не подключён
 core-host-cannot-listen = Не удалось открыть порт
 core-host-library-unreachable = Не удалось связаться с компьютером, на котором эта серия: { $error }
+core-target-away = { $device } сейчас не отвечает.
+core-target-no-downloads = { $device } не принимает загрузки с этого устройства.
+core-target-no-films = На { $device } нужна более новая версия Anibeam, чтобы скачивать фильмы.
+core-target-downloads-sent =
+    { $count ->
+        [one] На { $device } отправлена { $count } загрузка.
+        [few] На { $device } отправлены { $count } загрузки.
+        [many] На { $device } отправлено { $count } загрузок.
+       *[other] На { $device } отправлено { $count } загрузки.
+    }
+# The host took them and has not said they are in yet.
+core-target-downloads-adding =
+    { $count ->
+        [one] На { $device } отправлена { $count } загрузка. Добавление ещё идёт.
+        [few] На { $device } отправлены { $count } загрузки. Добавление ещё идёт.
+        [many] На { $device } отправлено { $count } загрузок. Добавление ещё идёт.
+       *[other] На { $device } отправлено { $count } загрузки. Добавление ещё идёт.
+    }
+core-target-subscribed = На { $device } оформлена подписка на «{ $name }».
+# The host was asked to follow a show and has not confirmed yet.
+core-target-subscribing = Запрос на подписку на «{ $name }» отправлен на { $device }. Настройка ещё идёт.
+# The link points at this computer itself, so the host cannot open it.
+core-target-local-link = Не удалось получить «{ $name }» с этого компьютера для передачи.
+core-target-private = Приватный торрент «{ $name }» может получить только этот компьютер, поэтому его нельзя передать дальше. Лучше скачайте его на этом устройстве.
+core-send-not-taken = { $device } не принимает серии с этого устройства.
+core-send-not-here = Этой серии нет на этом устройстве.
+core-send-sent = Ваш прогресс отправлен на { $device }.
+core-send-copied = Серия и ваш прогресс скопированы на { $device }.
+core-send-copying = Копирование на { $device }
+core-send-no-folder = На том компьютере нет папки библиотеки, куда можно сохранить серию.
+core-send-not-on-host = На том компьютере ещё нет этого сериала. Скопируйте также серию.
+core-send-other-file = На том компьютере уже есть другой файл с таким именем.
+core-send-owner-only = Тот компьютер принимает серии только от своего владельца.
+core-send-changed = Серия изменилась во время отправки. Попробуйте снова.
+core-target-failed = { $device } не смог выполнить запрос: { $error }
+core-send-downloading = Эта серия ещё скачивается. Отправьте её, когда загрузка закончится.
+core-send-offline = Тот компьютер сейчас не может открыть папку этого сериала. Диск отключён или недоступен.
+core-send-other-show = На том компьютере в папке с таким именем находится другой сериал.
+# A new season folder can turn one show into two there, and strand its match and history.
+core-send-would-split = Добавление этой серии изменит то, как тот компьютер читает папки этого сериала, и сериал там может потерять привязку или прогресс.
+core-send-bad-name = Тот компьютер не может сохранить файл или папку с таким именем.
+core-send-disk-full = На том компьютере недостаточно свободного места для этой серии.
+core-send-cannot-save = Тот компьютер не смог сохранить серию: { $error }
+core-send-stopped = Копирование остановилось до завершения. Отправьте серию снова.
+core-send-not-read = Серия уже на том компьютере, но его библиотека ещё не увидела её, поэтому ваш прогресс не дошёл. Отправьте прогресс снова позже.
+core-send-tailnet-only = Тот компьютер принимает серии только через Tailscale.
+core-send-no-owner = Тот компьютер не знает, кому он принадлежит, поэтому не принимает серии. Задайте параметр «Владелец этого компьютера» в настройках на том компьютере.
+core-send-tailnet-unread = Тот компьютер сейчас не может прочитать статус Tailscale, поэтому не знает, кто отправляет, и не принимает серии, пока не сможет его прочитать.
+core-send-episodes-only = Отправлять можно только серии сериала, а не фильмы.
+core-send-not-video = Тот компьютер принимает только видеофайлы, которые читает его библиотека, а этот файл к ним не относится.
+core-target-not-forwarded = Тот компьютер не передаёт загрузки и серии на другой компьютер.
 core-host-port-taken = Порт { $port } занят
 core-host-cannot-listen-on = Не удалось слушать { $address }: { $error }
 

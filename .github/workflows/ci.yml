@@ -11,7 +11,8 @@ name: CI
 #   quick          always: formatting, repo rules, strings, patch notes; no compiler
 #   lint, test     the crates the change touches and every crate that builds on them
 #                  (scripts/ci/affected-crates.py, #1075), the Qt shell aside
-#   desktop        the Qt shell: its tests, its clippy, and the app opening its pages
+#   desktop        the Qt shell, three jobs side by side: its tests, the app opening its pages,
+#                  and its clippy
 #   phone          only when apps/phone/ changes
 #   ios            only when a file just the iPhone reads changes
 #   site           only when the website or a patch note changes
@@ -27,9 +28,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces its running checks. A run on main always finishes, since
+# only a finished one saves the caches; the runs waiting behind it make way for the newest.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -147,7 +150,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [test, lint]
+        part: [test, pages, lint]
     name: desktop ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -234,7 +237,7 @@ jobs:
 
       # A QML file can compile and still fail to load, so open every page once.
       - name: The pages open
-        if: matrix.part == 'test'
+        if: matrix.part == 'pages'
         run: |
           cargo build --locked -p anibeam
           export LD_LIBRARY_PATH="$DEPS_PREFIX/lib:$LD_LIBRARY_PATH" QT_FORCE_STDERR_LOGGING=1

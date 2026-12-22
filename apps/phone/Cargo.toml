@@ -59,8 +59,10 @@ objc2-metal = { version = "0.3", default-features = false, features = ["std", "M
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSError", "NSLocale", "NSNotification", "NSOperation", "NSString", "NSURL", "NSValue"] }
 block2 = "0.6"
 
-# Lays the Slint pages out headless in tests, to measure them at a narrow width.
 [dev-dependencies]
+# The pairing routes, for the stand-in computer in the tests of src/pairs.rs.
+anibeam-host-api = { path = "../../crates/host-api", features = ["proof"] }
+# Lays the Slint pages out headless in tests, to measure them at a narrow width.
 i-slint-backend-testing = "1.18"
 
 [build-dependencies]
