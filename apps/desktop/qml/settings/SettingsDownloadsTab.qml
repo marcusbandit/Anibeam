@@ -250,7 +250,7 @@ SettingsTab {
                                         text: savedBlur.blurred ? savedBlur.mask(savedBlur.shown) : savedBlur.shown
                                         maxLabelWidth: theme.space(60)
                                         selected: savedBlur.index === Math.max(0, tab.activeIndex)
-                                        onClicked: if (!selected) tab.pickClient(savedBlur.index)
+                                        onClicked: if (savedBlur.index !== tab.activeIndex) tab.pickClient(savedBlur.index)
                                     }
                                 }
                             }
