@@ -39,17 +39,6 @@ Item {
     }
     // On the whole half: the switch and the buttons take the hover from an area beside them
     HoverHandler { id: hov; enabled: flip.live }
-    MouseArea { anchors.fill: parent; enabled: flip.live; cursorShape: Qt.PointingHandCursor; onClicked: { knob.forceActiveFocus(); flip.toggled(!flip.checked) } }
-    Switch {
-        id: knob
-        x: theme.space(3.5)
-        anchors.verticalCenter: parent.verticalCenter
-        checked: flip.checked
-        enabled: flip.live
-        opacity: flip.live ? 1 : theme.disabledOpacity
-        accessibleName: flip.label
-        onToggled: function(on) { flip.toggled(on) }
-    }
     Icon { id: mark; visible: flip.icon !== ""; x: knob.x + knob.width + theme.space(3.5); anchors.verticalCenter: parent.verticalCenter; glyph: flip.icon || "type"; size: theme.space(4.5); color: theme.textDim; opacity: flip.live ? 1 : theme.disabledOpacity }
     Column {
         id: names
@@ -69,9 +58,22 @@ Item {
             visible: flip.line !== ""
             active: flip.redactLine
             // The words' own width only for the blur: a line cut at the end measures itself by it
-            width: active ? Math.min(fact.implicitWidth, parent.width) : parent.width; height: fact.implicitHeight
+            width: blurred ? Math.min(fact.implicitWidth, parent.width) : parent.width; height: fact.implicitHeight
             Label { id: fact; width: parent.parent.width; text: lineBlur.blurred ? lineBlur.mask(flip.line) : flip.line; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; Tooltip { text: fact.truncated && !lineBlur.blurred ? flip.line : "" } }
         }
+    }
+    // Over the words, as SettingRow's is: a click on a blurred name flips it too, and Tab still
+    // reaches the name's own reveal
+    MouseArea { anchors.fill: parent; enabled: flip.live; cursorShape: Qt.PointingHandCursor; onClicked: { knob.forceActiveFocus(); flip.toggled(!flip.checked) } }
+    Switch {
+        id: knob
+        x: theme.space(3.5)
+        anchors.verticalCenter: parent.verticalCenter
+        checked: flip.checked
+        enabled: flip.live
+        opacity: flip.live ? 1 : theme.disabledOpacity
+        accessibleName: flip.label
+        onToggled: function(on) { flip.toggled(on) }
     }
     Row { id: extras; x: flip.width - width - (width > 0 ? theme.space(2.5) : 0); anchors.verticalCenter: parent.verticalCenter; spacing: theme.space(1) }
 }
