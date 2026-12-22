@@ -334,10 +334,11 @@ jobs:
           scripts/ci/nightly-issues.py
 
   # A build of main records what it built, so a later nightly can publish it without building
-  # again. An app counts as built only when every one of its builds succeeded.
+  # again. An app counts as built only when every one of its builds succeeded. A dispatched
+  # nightly records too, for nightly-issues.py to know its commit; only main's builds are reused.
   record:
     needs: [gate, macos, linux, windows, android, ios]
-    if: ${{ !cancelled() && github.event_name == 'push' && (needs.gate.outputs.build == 'true' || needs.gate.outputs.phone == 'true') }}
+    if: ${{ !cancelled() && (needs.gate.outputs.build == 'true' || needs.gate.outputs.phone == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - name: Write the record

@@ -83,8 +83,8 @@ def log_end(log, step):
 
 
 def built_sha(run):
-    """The commit a run built. A merge right after the run's own can be the one it built, which
-    the run's record names."""
+    """The commit a run built, from its record, and whether that is certain. Without a record it
+    is the run's own commit, though the run builds what main is once it starts, maybe later."""
     with tempfile.TemporaryDirectory() as d:
         got = subprocess.run(
             ["gh", "run", "download", str(run["id"]), "-R", REPO, "-n", "nightly-build", "-D", d],
@@ -93,8 +93,8 @@ def built_sha(run):
         if got.returncode == 0:
             record = dict(l.split("=", 1) for l in Path(d, "build.env").read_text().splitlines() if "=" in l)
             if record.get("sha"):
-                return record["sha"]
-    return run["head_sha"]
+                return record["sha"], True
+    return run["head_sha"], False
 
 
 def nightlies(status):
@@ -105,7 +105,8 @@ def newer_said(platform, number):
     """Whether a nightly started after this one has built the platform already. An old run started
     again, or a slow one, must not close or rewrite what the newer build said."""
     for run in nightlies(""):
-        if run["run_number"] > number:
+        # A run cancelled by hand reported nothing. A job that ran out of time did.
+        if run["run_number"] > number and run["conclusion"] != "cancelled":
             jobs = jobs_of(run["id"], platform)
             if any(j["conclusion"] not in (None, "skipped") for j in jobs):
                 return run["html_url"]
@@ -113,14 +114,15 @@ def newer_said(platform, number):
 
 
 def last_built(platform, number):
-    """The newest earlier build of the platform on main that succeeded: its commit and run."""
+    """The newest earlier build of the platform on main that succeeded: its commit, whether that
+    is certain, and its run."""
     for run in nightlies("&status=completed"):
         if run["run_number"] >= number:
             continue
         jobs = jobs_of(run["id"], platform)
         if jobs and all(j["conclusion"] == "success" for j in jobs):
-            return built_sha(run), run["html_url"]
-    return None, None
+            return *built_sha(run), run["html_url"]
+    return None, False, None
 
 
 def merged_between(good, bad):
@@ -130,17 +132,17 @@ def merged_between(good, bad):
     return [f"- {sha} {subject}" for sha, subject in reversed(subjects)][:20]
 
 
-def body(platform, sha, run, job, step, log, good, good_run, merged):
+def body(platform, sha, run, job, step, log, good, certain, good_run, merged):
     name, _, check, holds = PLATFORMS[platform]
     where = f"[`{job['name']}`]({job['html_url']})" if job else f"`{platform}`"
     if step:
         where += f", step `{step['name']}`"
     if job and job["conclusion"] != "failure":
         where += f" ({job['conclusion'].replace('_', ' ')}, most likely out of time)"
-    if good == sha:
+    if good == sha and certain:
         built = f"[this same commit]({good_run}), so look for a flaky test or a fault of the runner first"
     elif good:
-        built = f"[{good[:7]}]({good_run}), [everything since]({URL}/compare/{good}...{sha})"
+        built = f"[{good[:7]}]({good_run}){'' if certain else ' or a merge just after it'}, [everything since]({URL}/compare/{good}...{sha})"
     else:
         built = f"none of the last {RUNS_BACK} runs did"
     parts = [
@@ -167,8 +169,9 @@ def body(platform, sha, run, job, step, log, good, good_run, merged):
 
 
 def open_issue(platform):
-    found = json.loads(gh("issue", "list", "-R", REPO, "--state", "open", "--label", "bug", "--limit", "500", "--json", "number,body"))
-    return next((i["number"] for i in found if i["body"].startswith(marker(platform))), None)
+    """By its author and marker alone, so a new label or a line written above it hides nothing."""
+    found = json.loads(gh("issue", "list", "-R", REPO, "--state", "open", "--app", "github-actions", "--limit", "500", "--json", "number,body"))
+    return next((i["number"] for i in found if marker(platform) in i["body"]), None)
 
 
 def write(what, *args, stdin=None):
@@ -189,8 +192,8 @@ def broken(platform, sha, run, number):
             ["gh", "api", "--allow-escape-sequences", f"repos/{REPO}/actions/jobs/{job['id']}/logs"], capture_output=True
         )
         log = log_end(got.stdout.decode("utf-8", "replace"), step) if got.returncode == 0 else ""
-    good, good_run = last_built(platform, number)
-    text = body(platform, sha, run, job, step, log, good, good_run, merged_between(good, sha) if good else [])
+    good, certain, good_run = last_built(platform, number)
+    text = body(platform, sha, run, job, step, log, good, certain, good_run, merged_between(good, sha) if good else [])
     name = PLATFORMS[platform][0]
     issue = open_issue(platform)
     if issue:
@@ -252,13 +255,13 @@ def self_test():
     assert log_end(log, None).endswith("a later step")
     assert log_end("", step) == ""
     job = {"name": "windows / build-windows", "html_url": "https://example.com/job", "conclusion": "failure", "steps": [step]}
-    text = body("windows", "b" * 40, 7, job, failed_step(job), "boom", "a" * 40, "https://example.com/run", ["- aaaaaaa fix: it"])
-    assert text.startswith(marker("windows")), "open_issue finds it by its first line"
+    text = body("windows", "b" * 40, 7, job, failed_step(job), "boom", "a" * 40, True, "https://example.com/run", ["- aaaaaaa fix: it"])
+    assert marker("windows") in text, "open_issue finds it by this"
     for part in ("step `Tests`", "b" * 40, "aaaaaaa]", "boom", "--ref <branch>", "- aaaaaaa fix: it"):
         assert part in text, part
-    same = body("windows", "b" * 40, 7, job, step, "boom", "b" * 40, "https://example.com/run", [])
+    same = body("windows", "b" * 40, 7, job, step, "boom", "b" * 40, True, "https://example.com/run", [])
     assert "this same commit" in same and "/compare/" not in same
-    late = body("arch", "b" * 40, 7, {**job, "conclusion": "cancelled"}, None, "", None, None, [])
+    late = body("arch", "b" * 40, 7, {**job, "conclusion": "cancelled"}, None, "", None, False, None, [])
     assert "out of time" in late and "none of the last" in late and "left no log" in late
     # Every platform here is a job in nightly.yml, building with the workflow named beside it.
     workflows = Path(__file__).resolve().parents[2] / ".github/workflows"
