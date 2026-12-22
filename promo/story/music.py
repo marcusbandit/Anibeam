@@ -115,6 +115,9 @@ def noises():
     for t, m in ((T.SWITCHED + .15, 77), (T.PASSED + .1, 81), (T.HOST + .1, 84)):
         put(bus, t - .4, rustle(.4, 1300), .07); put(bus, t, pop(m - 24, 2), .24)
         for i in range(3): put(bus, t + .1 + i * .12, kalimba(m + (0, 4, 7)[i]), .1, (i - 1) * .6)
+    if T.CAST:
+        put(bus, T.CAST, pop(76), .2); put(bus, T.CAST + .15, rustle(.9, 900), .12, .3); put(bus, T.ONTV, pop(53, 2), .24, .4)
+        for i, m in enumerate((72, 77, 81, 84)): put(bus, T.ONTV + i * .1, kalimba(m, 1.8), .1, i * .25)
     return bus
 
 

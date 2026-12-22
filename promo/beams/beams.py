@@ -113,13 +113,13 @@ def on_page(i): (x, y), (wx, wy, s) = slot(i), WIN; return wx + s * (x + 120), w
 LAMP = (432, 560)
 
 
-def cone(c, on, alpha=1.0):
+def cone(c, on, alpha=1.0, lamp=LAMP, wall=WIN[0], tall=346):
     """The site's lamp: a point of light that throws the window onto the page."""
     if on <= 0: return
-    wx, wy, s = WIN; far = lerp(LAMP[0], wx + 12, on); half = 346 * on
-    p = fade([(0, 0xB0FDC901), (.5, 0x66FDC901), (1, 0x38FDC901)], LAMP, (wx, LAMP[1]), alpha); p.setMaskFilter(skia.MaskFilter.MakeBlur(skia.kNormal_BlurStyle, 7))
-    c.drawPath(shape([LAMP, (far, LAMP[1] - half), (far, LAMP[1] + half)]), p)
-    glow(c, *LAMP, 90, YELLOW, .8 * alpha); c.drawCircle(*LAMP, 7, paint(HOT, alpha))
+    far = lerp(lamp[0], wall + 12, on); half = tall * on
+    p = fade([(0, 0xB0FDC901), (.5, 0x66FDC901), (1, 0x38FDC901)], lamp, (wall, lamp[1]), alpha); p.setMaskFilter(skia.MaskFilter.MakeBlur(skia.kNormal_BlurStyle, 7))
+    c.drawPath(shape([lamp, (far, lamp[1] - half), (far, lamp[1] + half)]), p)
+    glow(c, *lamp, 90, YELLOW, .8 * alpha); c.drawCircle(*lamp, 7, paint(HOT, alpha))
 
 
 def library(c, t):
@@ -167,6 +167,40 @@ def picking(c, t):
 # ---- watching -----------------------------------------------------------------------------------
 
 SCREEN = (296, 204, 1328, 747)
+ASIDE, TV = (134, 408, 480, 270), (844, 272, 964, 542)       # where the window goes when the episode moves to the television
+CASTING = [curve([(2, 8), (2, 5.2), (4, 4)], each=6), [(4, 4), (20, 4)], curve([(20, 4), (21.6, 4.6), (22, 6)], each=6), [(22, 6), (22, 18)], curve([(22, 18), (21.4, 19.6), (20, 20)], each=6), [(20, 20), (14, 20)],
+           oval(2, 20, 9, 8.6, 270, 360), oval(2, 20, 4.6, 4.6, 270, 360), [(2, 20), (2.01, 20)]]
+
+
+def cast_icon(c, x, y, size, fill=FG, alpha=1.0):
+    with at(c, x, y, size / 24), at(c, -12, -12):
+        for pts in CASTING: stroke(c, pts, 2, fill, alpha)
+
+
+def television(c, t):
+    """It stands in the dark until the light from the window gets there."""
+    p = way(t, T.CAST + .2, T.CAST + .95)
+    if p <= 0: return
+    x, y, w, h = TV; on = way(t, T.ONTV, T.ONTV + .35); floor = y + h + 74
+    with at(c, 0, 60 * (1 - p)), faded(c, p):
+        c.drawRect(skia.Rect.MakeXYWH(60, floor, 1800, 1.6), fade([(0, 0x00FFFFFF), (.5, 0x44FFFFFF), (1, 0x00FFFFFF)], (60, 0), (1860, 0)))
+        glow(c, x + w / 2, y + h / 2, w * .95, DIM, .6 * on, h * 1.1); cone(c, way(t, T.CAST + .7, T.ONTV + .1, swap), 1 - .35 * way(t, T.ONTV + .3, T.ONTV + 1), (ASIDE[0] + ASIDE[2] + 30, y + h / 2), x - 14, h / 2)
+        c.drawRRect(rrect(x + 60, floor - 8, w - 120, 22, 11), paint(0xFF000000, .7, 14))
+        for u, s in ((x + 170, -1), (x + w - 170, 1)): stroke(c, [(u, y + h + 8), (u + s * 34, floor - 5)], 11, S4)
+        slab(c, x - 13, y - 13, w + 26, h + 26, 18, S4, S2, .9, .2)
+        with within(c, x, y, w, h, 7):
+            c.drawColor(0xFF060709)
+            if on > 0:
+                with faded(c, on):
+                    with at(c, x, y, w / 1600): story.lit(c, t)
+                    subtitle(c, t, x + w / 2, y + h - 34, 34, T.ONTV + .5)
+            flash = math.sin(clamp((t - T.ONTV) / .5) * math.pi)
+            if flash > 0: glow(c, x, y + h / 2, w * 1.1, HOT, .5 * flash, h)
+
+
+def subtitle(c, t, x, y, size, start):
+    s = way(t, start, start + .25) * (1 - way(t, T.REMEMBER - .5, T.REMEMBER - .3))
+    if s > 0: ww = wide(SAY["subtitle"], size) + size * 1.2; c.drawRRect(rrect(x - ww / 2, y - size * 1.14, ww, size * 1.62, size / 3), paint(0xFF07080A, .78 * s)); text(c, SAY["subtitle"], x, y, size, FG, BOLD, s, .5)
 
 
 def show_on(c, x, y, w, h, t, r=18):
@@ -178,7 +212,8 @@ def watching(c, t):
     p = way(t, T.PICK + .12, T.PLAY + .5, swap); c.drawRect(skia.Rect.MakeWH(W, H), paint(BG, way(t, T.PICK + .1, T.PLAY + .15)))
     if p >= 1: ground(c)
     gx, gy = on_page(0); s = 240 * WIN[2]; x, y, w, h = (lerp(a, b, p) for a, b in zip((gx - s / 2, gy - s * .75, s, s * 1.5), SCREEN))
-    glow(c, x + w / 2, y + h / 2, w * .95 * p + 1, DIM, .42 * way(t, T.PLAY, T.PLAY + .9), h * 1.02)
+    away = way(t, T.CAST + .15, T.CAST + .9, swap); x, y, w, h = (lerp(a, b, away) for a, b in zip((x, y, w, h), ASIDE)); television(c, t)
+    glow(c, x + w / 2, y + h / 2, w * .95 * p + 1, DIM, .42 * way(t, T.PLAY, T.PLAY + .9) * (1 - .6 * away), h * 1.02)
     c.drawRRect(rrect(x + 10, y + 34, w - 20, h, 22), paint(0xFF000000, .65, 36))
     with within(c, x, y, w, h, 20):
         with at(c, x, y, max(w / 1600, h / 900)): story.lit(c, t)
@@ -189,12 +224,14 @@ def watching(c, t):
         cut_ = (t - T.SKIPPED + .08) / .5       # the skip goes past as light
         if 0 < cut_ < 1:
             for d, z in ((-260, 2.2), (0, 3.4), (240, 1.6)): beam(c, x + w * lerp(-.2, 1.2, cut_) + d, y + h / 2, 2200, 1, z, math.sin(cut_ * math.pi))
+        left = way(t, T.ONTV - .15, T.ONTV + .3)       # the picture has gone to the television
+        if left > 0: c.drawRect(skia.Rect.MakeXYWH(x, y, w, h), paint(0xFF0B0D11, .86 * left)); glow(c, x + w / 2, y + h / 2, 170, YELLOW, .35 * left); cast_icon(c, x + w / 2, y + h / 2, 92, YELLOW, left)
     hair(c, x, y, w, h, 20, .14)
-    say(c, t, T.PLAY + .3, T.SKIP - .2, SAY["play"], 296, 146, 80); say(c, t, T.SKIP + .1, T.SKIPPED + 1.4, SAY["skip"], 296, 146, 80)
+    say(c, t, T.PLAY + .3, T.CAST - .2, SAY["play"], 296, 146, 80); say(c, t, T.CAST + .3, T.REMEMBER - .3, SAY["cast"], 134, 160, 88)
 
 
 def controls(c, t):
-    x, y, w, h = SCREEN; a = way(t, T.PLAY + .5, T.PLAY + .9) * (1 - way(t, T.SKIPPED + 1.4, T.SKIPPED + 1.8))
+    x, y, w, h = SCREEN; a = way(t, T.PLAY + .5, T.PLAY + .9) * (1 - way(t, T.CAST + .1, T.CAST + .3))
     if a > 0:
         c.drawRect(skia.Rect.MakeXYWH(x, y + h - 220, w, 220), fade([(0, 0x0007080A), (1, 0xD007080A)], (0, y + h - 220), (0, y + h), a))
         slab(c, x + 20, y + 18, 88 + wide(SAY["shows"][0], 27), 80, 16, 0xE01C1E24, 0xE016181E, 0, .1, a)
@@ -209,10 +246,10 @@ def controls(c, t):
                 c.drawRRect(rrect(-128, -20, 256, 66, 16), paint(0xFF000000, .5 * b, 18)); c.drawRRect(rrect(-128, -34, 256, 68, 16), paint(FG, b))
                 for k in (0, 1): c.drawPath(shape(quad([(-100 + k * 17, -12), (-82 + k * 17, 0), (-100 + k * 17, 12)], 2)), paint(INK, b))
                 text(c, SAY["button"], -48, 11, 31, INK, BOLD, b)
-        m = way(t, T.SKIP + .25, T.SKIPPED - .1, swap); off = way(t, T.SKIPPED + .4, T.SKIPPED + .7)
-        if m > 0 and off < 1: pointer(c, lerp(x + w - 420, x + w - 128, m), lerp(y + h + 60, by - 66, m), t - T.SKIPPED + .08, min(1, m * 3) * (1 - off))
-    s = way(t, T.SKIPPED + 1.75, T.SKIPPED + 2.0) * (1 - way(t, T.REMEMBER - .7, T.REMEMBER - .5))
-    if s > 0: ww = wide(SAY["subtitle"], 42) + 52; c.drawRRect(rrect(960 - ww / 2, y + h - 104, ww, 68, 14), paint(0xFF07080A, .78 * s)); text(c, SAY["subtitle"], 960, y + h - 56, 42, FG, BOLD, s, .5)
+        bx, cy = x + w - 62, y + 58; hit = math.sin(clamp((t - T.CAST + .1) / .2) * math.pi)
+        with at(c, bx, cy, 1 - .06 * hit): slab(c, -42, -40, 84, 80, 16, 0xE01C1E24, 0xE016181E, 0, .1 + .3 * hit, a); cast_icon(c, 0, 0, 42, FG if t < T.CAST else YELLOW, a)
+        m = way(t, T.SKIPPED - .75, T.SKIPPED - .1, swap); on = way(t, T.CAST - .75, T.CAST - .1, swap); one = x + w - 128, by - 66
+        if m > 0: pointer(c, lerp(lerp(x + w - 420, one[0], m), bx + 8, on), lerp(lerp(y + h + 60, one[1], m), cy + 10, on), t - (T.SKIPPED if t < T.CAST - .5 else T.CAST) + .04, min(1, m * 3) * a)
 
 
 # ---- lists --------------------------------------------------------------------------------------

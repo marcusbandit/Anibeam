@@ -1,6 +1,6 @@
 # Promo videos
 
-Two 56 second films about Anibeam, 2560 by 1440 at 60 frames a second, drawn entirely by code. They tell the same story to the same music: `story/` by hand on paper, `beams/` in the look of anibeam.app. Neither uses any artwork, footage or screenshots, so a UI change does not date them.
+Two 56 second films about Anibeam, 2560 by 1440 at 60 frames a second, drawn entirely by code. They tell the same story to the same tune: `story/` by hand on paper, `beams/` in the look of anibeam.app. Neither uses any artwork, footage or screenshots, so a UI change does not date them.
 
 ```bash
 promo/story/render.sh draft          # 540p, in under a minute
@@ -23,7 +23,7 @@ They end up in `promo/build/story/anibeam-story.mp4` and `promo/build/beams/anib
 
 | File in `beams/` | What it does |
 | --- | --- |
-| `beams.py`, `beams.sh` | The scenes again. Timing, words, the pile of files and the shows come from `story/`. `--still` works here too. |
+| `beams.py`, `beams.sh` | The scenes again, with casting to a television added. Timing, words, the pile of files and the shows come from `story/`; `timeline.py` holds the few times that differ. `--still` works here too. |
 | `light.py` | The website's colours, type, panels, beams and pointer. |
 
 ## Notes on a film
