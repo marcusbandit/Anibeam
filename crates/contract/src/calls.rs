@@ -44,6 +44,8 @@ pub enum SeriesAction {
 // build with "BUF_SIZE" when it is full. So the longest comments below are plain `//` ones.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Enum)]
 pub enum Call {
+    // The long comments below are `//` and not `///`: uniffi keeps every doc comment in one
+    // fixed buffer per enum, and this one is full.
     // Library
     ListSources,
     AddSource {
@@ -411,6 +413,28 @@ pub enum Call {
     /// read again when the last read is a minute old. Answers at once; a read that
     /// changes the cards says so with `SeriesChanged` and `SeriesRemoved`.
     LookAtHosts,
+    // The hosts a download or an episode can go to (#1779), from the last read of the
+    // host libraries: replies `Targets`. Only the owner's own devices. Starts a read when
+    // the last is a minute old, as `LookAtHosts` does. Empty while no host is read.
+    ListTargets,
+    // What a host holds of a show, from the last read: replies `TargetShow`. One the last
+    // read did not find is looked for again, so a page that waits asks again. `series` is
+    // the show's id here, when this library has it.
+    TargetHas {
+        to: Target,
+        series: Option<u64>,
+        anilist: Option<u64>,
+        names: Vec<String>,
+    },
+    // Sends one episode of this device to a host (#1779): its history and resume point
+    // merge into the host's, and with `copy` the file goes too, straight from this
+    // device to the host over the tailnet, never through a relay. Nothing here is
+    // deleted, so no finish is taken back on either side. Ends in `SentToHost`.
+    SendToHost {
+        file: u64,
+        to: Target,
+        copy: bool,
+    },
     /// The devices on the tailnet as `tailscale status` last named them, each
     /// with whether the host answers it, and the people they belong to. Never waits on `tailscale`: it starts
     /// a fresh read, which arrives as `TailnetDevicesChanged`. Empty until the
@@ -564,6 +588,10 @@ pub enum Call {
         wire_query: Option<String>,
         #[serde(default)]
         series: Option<u64>,
+        // Where the subscription lives, as `DownloadOptions::to`: a host first
+        // subscribes there, and its own client follows the feed.
+        #[serde(default)]
+        to: Vec<Target>,
     },
     /// Hands these releases to qBittorrent now, under `<save_base>/<name>`,
     /// through its Web API. Ends in `TorrentsAdded`.
@@ -571,21 +599,24 @@ pub enum Call {
         items: Vec<Release>,
         name: Option<String>,
     },
-    /// `DownloadReleases` with options: download in order, and episodes the
-    /// new torrents replace (see `downloads::replace`). Ends in
-    /// `TorrentsAdded`.
+    // `DownloadReleases` with options: download in order, and episodes the
+    // new torrents replace (see `downloads::replace`). Ends in
+    // `TorrentsAdded`.
     DownloadReleasesWith {
         items: Vec<Release>,
         name: Option<String>,
         options: DownloadOptions,
     },
-    /// One link into the movie folder, no subdirectory. With `needs_video`
-    /// a torrent with no video in it moves to the Downloads folder instead,
-    /// as `DownloadOptions::needs_video` says. Ends in `TorrentsAdded`.
+    // One link into the movie folder, no subdirectory. With `needs_video`
+    // a torrent with no video in it moves to the Downloads folder instead,
+    // as `DownloadOptions::needs_video` says. Ends in `TorrentsAdded`.
     DownloadMovie {
         link: String,
         #[serde(default)]
         needs_video: bool,
+        // Where the film goes, as `DownloadOptions::to`.
+        #[serde(default)]
+        to: Vec<Target>,
     },
     /// What a magnet link names, read at once: replies `Magnet`.
     ReadMagnet {
@@ -1127,6 +1158,9 @@ impl Call {
             Call::SetPreferences { .. } => "SetPreferences",
             Call::GetHost => "GetHost",
             Call::LookAtHosts => "LookAtHosts",
+            Call::ListTargets => "ListTargets",
+            Call::TargetHas { .. } => "TargetHas",
+            Call::SendToHost { .. } => "SendToHost",
             Call::ListTailnetDevices => "ListTailnetDevices",
             Call::SetTailnetDeviceTrust { .. } => "SetTailnetDeviceTrust",
             Call::SetTailnetOwner { .. } => "SetTailnetOwner",
@@ -1293,6 +1327,19 @@ pub enum Reply {
     },
     SeriesDetail {
         detail: Box<SeriesDetail>,
+    },
+    /// What `ListTargets` found: the hosts, in the order they were read.
+    Targets {
+        hosts: Vec<HostTarget>,
+    },
+    /// What `TargetHas` found: the host's series for the show, as an id a download names
+    /// it by, and the episodes it has. None and empty when the host does not hold it, and
+    /// when `read` is false: the last read did not find the host, so what it has is not
+    /// known.
+    TargetShow {
+        read: bool,
+        series: Option<u64>,
+        episodes: Vec<u32>,
     },
     /// What `ReadMagnet` read.
     Magnet {

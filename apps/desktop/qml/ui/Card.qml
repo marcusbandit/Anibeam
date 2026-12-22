@@ -234,7 +234,7 @@ Item {
         textColor: theme.text
         textDimColor: theme.textDim
         accentColor: theme.accent
-        // Follow the local Tokens' cubeStates when shadowed (e.g. opposite-mode LookPane)
+        // Follow the local Tokens' cubeStates when shadowed (another mode than the app's)
         cubeStates: theme.mode !== Theme.resolvedMode ? theme.cubeStates : ({})
         metaOverride: root.metaOverride
         countdown: root.countdown

@@ -1,6 +1,6 @@
 // The derived tokens. Instantiated once at the root of Main.qml as `theme`, which every
-// component reaches through the context chain; LookPane instantiates its own with `mode`
-// forced, so a preview renders the other mode with the same components. Colours come from
+// component reaches through the context chain; the player instantiates its own with `mode`
+// forced, so it stays dark over video in a light theme. Colours come from
 // the Rust Theme singleton; the sizes are arithmetic on its settings.
 import QtQuick
 import com.marcusrosado.Anibeam

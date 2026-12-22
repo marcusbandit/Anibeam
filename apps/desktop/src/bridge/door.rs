@@ -23,7 +23,7 @@ use anibeam_core::releases::grid;
 use anibeam_core::{
     Call, CoreError, Direction, DownloadOptions, DownloadSettings, Event, EventBody, EventListener,
     JobPhase, Level, MetadataFilter, RefineOp, Release, ReleaseFacts, SeasonName, SeasonPick, Sort,
-    SubtitleChoice, Tab, TorrentAction, TrackRef,
+    SubtitleChoice, Tab, Target, TorrentAction, TrackRef,
 };
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QJsonArray, QJsonObject, QString};
@@ -138,6 +138,7 @@ pub mod qobject {
             name: &QString,
             wire_query: &QString,
             series: f64,
+            to: &QJsonArray,
         ) -> QJsonObject;
         #[qinvokable]
         fn download_releases(self: &Door, items: &QJsonArray, name: &QString) -> QJsonObject;
@@ -351,6 +352,9 @@ pub mod qobject {
         fn subscribed(self: Pin<&mut Door>, job: f64, result: QJsonObject);
         #[qsignal]
         fn torrents_added(self: Pin<&mut Door>, job: f64, result: QJsonObject);
+        /// An episode went to a host (#1779): `{ file, device, copied, merged }`.
+        #[qsignal]
+        fn sent_to_host(self: Pin<&mut Door>, job: f64, result: QJsonObject);
         #[qsignal]
         fn subscriptions_read(self: Pin<&mut Door>, rules: QJsonArray);
         #[qsignal]
@@ -1348,6 +1352,9 @@ impl qobject::Door {
             }
             EventBody::Subscribed { .. } => self.as_mut().subscribed(job_id, obj("result")),
             EventBody::TorrentsAdded { .. } => self.as_mut().torrents_added(job_id, obj("result")),
+            EventBody::SentToHost { .. } => {
+                self.as_mut().sent_to_host(job_id, to_qjson_object(body))
+            }
             EventBody::SubscriptionsRead { .. } => self.as_mut().subscriptions_read(arr("rules")),
             EventBody::TorrentsRead { .. } => {
                 self.as_mut()
@@ -1637,14 +1644,22 @@ impl qobject::Door {
         name: &QString,
         wire_query: &QString,
         series: f64,
+        to: &QJsonArray,
     ) -> QJsonObject {
-        self.dispatch(releases(items).map(|items| Call::Subscribe {
-            query: query.to_string(),
-            endpoint: endpoint.to_string(),
-            items,
-            name: non_empty(name),
-            wire_query: non_empty(wire_query),
-            series: opt_id(series),
+        let to = serde_json::from_value::<Vec<Target>>(Value::Array(
+            to.iter().map(|v| json::from_qjson(&v)).collect(),
+        ))
+        .map_err(|e| CoreError::invalid("to", e.to_string()));
+        self.dispatch(releases(items).and_then(|items| {
+            Ok(Call::Subscribe {
+                query: query.to_string(),
+                endpoint: endpoint.to_string(),
+                items,
+                name: non_empty(name),
+                wire_query: non_empty(wire_query),
+                series: opt_id(series),
+                to: to?,
+            })
         }))
     }
     pub fn download_releases(&self, items: &QJsonArray, name: &QString) -> QJsonObject {

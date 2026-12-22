@@ -12,7 +12,7 @@ use tokio::sync::mpsc;
 use crate::paths::ShellPaths;
 use crate::theme::base16::{self, Theme as ThemeFile};
 use crate::theme::config::{self, ModeSetting, Source, ThemeSettings};
-use crate::theme::{Mode, Palette, Portal, Steps, TerminalPalette, kitty, portal, tokens};
+use crate::theme::{Mode, Palette, Portal, Steps, TerminalPalette, foot, kitty, portal, tokens};
 
 /// What `new_debouncer` hands back; named so the rewatch closure can be typed.
 type Watchers = notify_debouncer_full::Debouncer<
@@ -34,24 +34,42 @@ pub struct Resolved {
     pub inputs: Inputs,
     pub dark: Palette,
     pub light: Palette,
+    /// What each mode looks like in the desktop's own colours, for its tile in Settings
+    pub desktop_dark: Palette,
+    pub desktop_light: Palette,
+    /// Whether the desktop named any colour of its own, in the terminal's config or the
+    /// portal's accent; without one the two above are only the logo's yellow
+    pub desktop_known: bool,
     pub mode: Mode,
 }
 
-fn palette_for(i: &Inputs, mode: Mode) -> Palette {
+/// The desktop's own colours: the terminal's palette when there is one, else the portal's.
+fn desktop_palette(i: &Inputs, mode: Mode) -> Palette {
     let steps = Steps::default();
-    let contrast = i.portal.contrast;
-    let accent = i.settings.accent;
+    match &i.terminal {
+        Some(term) => tokens::from_terminal(term, mode, i.portal.contrast, &steps),
+        None => tokens::from_portal(&i.portal, mode, i.portal.contrast, &steps),
+    }
+}
+
+/// One theme file's colours as the app would wear them in `mode`.
+pub fn theme_palette(theme: &ThemeFile, mode: Mode, contrast: bool) -> Palette {
+    let steps = Steps::default();
+    match theme {
+        ThemeFile::Base16(b) => tokens::from_base16(b, contrast, &steps),
+        ThemeFile::Kitty(k) => tokens::from_terminal(k, mode, contrast, &steps),
+    }
+}
+
+fn palette_for(i: &Inputs, mode: Mode, desktop: &Palette) -> Palette {
     let from_theme = |stem: &str| -> Option<Palette> {
-        i.themes.iter().find(|t| t.stem() == stem).map(|t| match t {
-            ThemeFile::Base16(b) => tokens::from_base16(b, contrast, &steps),
-            ThemeFile::Kitty(k) => tokens::from_terminal(k, mode, accent, contrast, &steps),
-        })
+        i.themes
+            .iter()
+            .find(|t| t.stem() == stem)
+            .map(|t| theme_palette(t, mode, i.portal.contrast))
     };
     match i.settings.source {
-        Source::System => match &i.terminal {
-            Some(term) => tokens::from_terminal(term, mode, accent, contrast, &steps),
-            None => tokens::from_portal(&i.portal, mode, contrast, &steps),
-        },
+        Source::System => desktop.clone(),
         Source::Theme => {
             let (stem, builtin) = match mode {
                 Mode::Dark => (i.settings.theme_dark.as_str(), "anibeam-dark"),
@@ -59,12 +77,15 @@ fn palette_for(i: &Inputs, mode: Mode) -> Palette {
             };
             from_theme(stem)
                 .or_else(|| from_theme(builtin))
-                .unwrap_or_else(|| tokens::from_portal(&i.portal, mode, contrast, &steps))
+                .unwrap_or_else(|| {
+                    tokens::from_portal(&i.portal, mode, i.portal.contrast, &Steps::default())
+                })
         }
     }
 }
 
 pub fn resolve(inputs: Inputs) -> Resolved {
+    let desktop_known = inputs.terminal.is_some() || inputs.portal.accent.is_some();
     let system = match &inputs.terminal {
         Some(t) => Mode::of_ground(t.background),
         None => inputs.portal.scheme.unwrap_or(Mode::Dark),
@@ -74,12 +95,17 @@ pub fn resolve(inputs: Inputs) -> Resolved {
         ModeSetting::Dark => Mode::Dark,
         ModeSetting::Light => Mode::Light,
     };
-    let dark = palette_for(&inputs, Mode::Dark);
-    let light = palette_for(&inputs, Mode::Light);
+    let desktop_dark = desktop_palette(&inputs, Mode::Dark);
+    let desktop_light = desktop_palette(&inputs, Mode::Light);
+    let dark = palette_for(&inputs, Mode::Dark, &desktop_dark);
+    let light = palette_for(&inputs, Mode::Light, &desktop_light);
     Resolved {
         inputs,
         dark,
         light,
+        desktop_dark,
+        desktop_light,
+        desktop_known,
         mode,
     }
 }
@@ -90,6 +116,10 @@ pub fn read_inputs(paths: &ShellPaths, portal: Portal) -> Inputs {
     let (terminal, terminal_files) = match kitty::probe(&env) {
         Some(kitty::Terminal::Kitty) => {
             let chain = kitty::read_chain(&kitty::root_config(&env), &env);
+            (chain.palette, chain.files)
+        }
+        Some(kitty::Terminal::Foot) => {
+            let chain = foot::read_chain(&foot::root_config(&env), &env);
             (chain.palette, chain.files)
         }
         _ => (None, vec![]),
@@ -121,7 +151,7 @@ fn ensure_dirs(paths: &ShellPaths) {
 
 /// Every directory the engine watches, sorted and deduped: the config directory (theme.toml
 /// is replaced by rename on save, so the directory is the watch), both theme directories,
-/// and the directory of every file the kitty chain touched.
+/// and the directory of every file the terminal's config touched.
 fn watch_dirs(paths: &ShellPaths, inputs: &Inputs) -> Vec<PathBuf> {
     let mut wanted = vec![
         paths.config_dir(),
@@ -289,16 +319,18 @@ mod tests {
             "the terminal is dark, the portal says light"
         );
         assert_eq!(r.dark.bg.to_hex(), "#191724");
+        assert!(r.desktop_known);
         assert_eq!(
             r.light.mode,
             Mode::Light,
-            "the other mode is still resolved for the preview"
+            "the other mode is still resolved for its theme tiles"
         );
         let mut no_terminal = i;
         no_terminal.terminal = None;
         let r = resolve(no_terminal);
         assert_eq!(r.mode, Mode::Light, "with no terminal the portal decides");
         assert!(r.light.source_label.starts_with("portal"));
+        assert!(!r.desktop_known, "no terminal and no accent name no colour");
     }
 
     #[test]
@@ -310,6 +342,10 @@ mod tests {
         i.settings.theme_dark = "mocha".into();
         let r = resolve(i.clone());
         assert_eq!(r.dark.source_label, "theme mocha");
+        assert_eq!(
+            r.desktop_dark.source_label, "terminal kitty",
+            "the desktop's colours stay known while a theme is picked"
+        );
         assert_eq!(r.light.source_label, "theme anibeam-light");
         i.settings.theme_light = "missing".into();
         let r = resolve(i);

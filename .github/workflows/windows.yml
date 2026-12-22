@@ -307,6 +307,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: anibeam-windows-x64
+          overwrite: true # the failed jobs run again upload it again
           path: |
             dist/*.exe
             dist/*.zip
@@ -317,6 +318,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: smoke-captures-windows
+          overwrite: true # the failed jobs run again upload it again
           path: |
             smoke/*.png
             smoke/*.log

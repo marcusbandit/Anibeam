@@ -44,7 +44,6 @@ Flickable {
             spacing: theme.space(3)
             Field { placeholder: "A field" }
             Dropdown { options: ["Anibeam Dark", "Catppuccin Mocha"]; index: 0 }
-            Swatches { slot: 4 }
             SliderRow { from: 0; to: 150; value: 100 }
         }
         // The glass ramp: resting, raised, pressed, floating, each a square pane with its edge
