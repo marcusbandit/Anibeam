@@ -685,7 +685,7 @@ library-franchises-together = Franchises regroupées
 library-watched-shows = Séries vues
 library-franchise-releases =
     { $count ->
-        [one] 1 titre
+        [one] { $count } titre
        *[other] { $count } titres
     }
 library-franchise-meta = Franchise
@@ -753,7 +753,7 @@ metadata-walk-position = { $at } sur { $total }
 metadata-walk-done = C'était la dernière
 metadata-walk-left =
     { $count ->
-        [one] Encore 1 dans Non reconnues
+        [one] Encore { $count } dans Non reconnues
        *[other] Encore { $count } dans Non reconnues
     }
 metadata-next-in = Suivant dans { $wait }

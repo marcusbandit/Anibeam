@@ -766,7 +766,7 @@ library-franchises-together = Франшизы вместе
 library-watched-shows = Просмотренные
 library-franchise-releases =
     { $count ->
-        [one] 1 релиз
+        [one] { $count } релиз
         [few] { $count } релиза
         [many] { $count } релизов
        *[other] { $count } релиза
