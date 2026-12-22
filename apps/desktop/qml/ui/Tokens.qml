@@ -291,8 +291,9 @@ Item {
     function rowLabelOf(item) {
         for (var p = item ? item.parent : null; p; p = p.parent) {
             if (p.settingTarget !== true) continue
-            var words = String(p.label || p.title || "")
-            if (words !== "") return words
+            if (p.labelHidden === true) return words.t("privacy-hidden-name")
+            var said = String(p.label || p.title || "")
+            if (said !== "") return said
         }
         return ""
     }

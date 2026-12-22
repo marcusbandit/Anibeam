@@ -2618,7 +2618,6 @@ settings-phone-person-devices =
        *[other] 기기 { $count }대
     }
 settings-phone-devices = tailnet의 기기
-settings-phone-copy = 복사
 settings-phone-address-copied = 주소 복사됨
 
 ## SettingsConnectionsTab: host

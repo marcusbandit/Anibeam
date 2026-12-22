@@ -3175,7 +3175,6 @@ settings-phone-person-devices =
        *[other] { $count } urządzenia
     }
 settings-phone-devices = Urządzenia w Twoim tailnecie
-settings-phone-copy = Kopiuj
 settings-phone-address-copied = Skopiowano adres
 
 ## SettingsConnectionsTab: host
