@@ -23,7 +23,10 @@ Sheet {
     property Item player: null
     readonly property bool inPlayer: player !== null
     readonly property var room: frame.room
-    readonly property var info: room.info
+    // The room, held a moment after leaving while its view turns back into the other one
+    readonly property var info: room.info !== null ? room.info : turning ? lastInfo : null
+    property var lastInfo: null
+    Connections { target: root.room; function onInfoChanged() { if (root.room.info !== null) root.lastInfo = root.room.info } }
     property alias open: root.shown
     // Over the player's chrome; in the frame, under the tips, popovers and toasts it calls up
     z: root.inPlayer ? 900 : 0
@@ -31,6 +34,21 @@ Sheet {
     centred: false
     kind: inPlayer ? "popover" : "sheet"
     focusBack: inPlayer ? "" : "page"
+
+    // 0 out of a room, 1 in one, and on the way the two views are one panel moving (#1844): the
+    // six dots draw together, Paste becomes Show room code, the person's own row goes to its
+    // place in the list and Start becomes Leave at the foot, while the rest fades in between
+    property real turn: room.info !== null ? 1 : 0
+    readonly property bool turning: turn > 0
+    Behavior on turn {
+        enabled: root.open && !theme.reducedMotion
+        NumberAnimation { duration: 560; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] }
+    }
+    // How far `turn` is through a part of its way
+    function part(from, to) { return Math.max(0, Math.min(1, (turn - from) / (to - from))) }
+    readonly property real outFade: 1 - part(0.05, 0.55)
+    readonly property real inFade: part(0.6, 0.97)
+    function mix(a, b) { return a + (b - a) * turn }
 
     property var anchorItem: null
     function place() {
@@ -137,6 +155,7 @@ Sheet {
     function hideCode() { said.done(); codeMoves = false; codeShown = false; codeMoves = true }
     readonly property string roomCode: info ? String(info.code) : ""
     onRoomCodeChanged: {
+        if (roomCode !== "") { codeToggle.fromIcon = joinButton.icon; codeToggle.fromText = joinButton.text }
         hideCode()
         // Joined with the code typed here: the letters are where they were, then shrink to dots
         if (open && roomCode !== "" && codeField.text === roomCode) {
@@ -173,6 +192,8 @@ Sheet {
     property bool leaving: false
     readonly property bool leaveAsks: info !== null && info.host === true && info.members.length > 1
     onLeaveAsksChanged: if (!leaveAsks) leaving = false
+    // Leaving with the code on screen: it goes back to dots while the view turns
+    Connections { target: root.room; function onInRoomChanged() { if (root.room.inRoom) return; said.done(); root.codeShown = false; codeToggle.fromIcon = longest.icon; codeToggle.fromText = longest.text } }
     function leave() { if (leaveAsks) leaving = true; else room.leave() }
 
     readonly property string offsetText: info ? signed(info.offset) : ""
@@ -273,12 +294,31 @@ Sheet {
             }
         }
 
+        ErrorLine {
+            id: errorLine
+            objectName: "room-panel-error"
+            visible: root.info !== null && text !== ""
+            width: content.wide
+            text: room.error
+        }
+
+        // The two views, one over the other, as tall as the way between them
+        Item {
+        id: stage
+        width: content.wide
+        height: root.turn === 0 ? outside.height : root.turn === 1 ? inside.height : root.mix(outside.height + opened, inside.height)
+        // How much taller the tile still is with the code on screen: what stands under it follows
+        readonly property real opened: invite.height - invite.low
+        // Where your own row rests in the room
+        property real mine: 0
+        implicitHeight: height
+
         // ---- Not in a room: the room's own parts, waiting. A friend's code goes into the tile
         // that will hide it, the person's own row is the one they will have in the list, and
         // Start stands where Leave will
         Column {
             id: outside
-            visible: root.info === null
+            visible: root.turn < 1
             width: content.wide
             spacing: theme.space(4)
 
@@ -292,9 +332,17 @@ Sheet {
                 visible: room.waiting === null
                 width: parent.width; height: invite.low
                 radius: theme.radiusTile
-                color: codeField.typing ? theme.raised : theme.tile
+                // The room's own tile stands in its place as soon as the view turns
+                opacity: root.turning ? 0 : 1
+                enabled: !root.turning
+                // Lit while it is typed in, and the light goes out on the way into the room
+                property real lit: codeField.typing ? 1 : 0
+                Behavior on lit { enabled: root.open && !theme.reducedMotion; NumberAnimation { duration: 260; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] } }
+                readonly property color litFill: theme.tone(theme.tile, theme.raised, lit)
+                readonly property color litLine: theme.tone(theme.line, theme.lineStrong, lit)
+                color: litFill
                 border.width: 1
-                border.color: codeField.invalid ? theme.red : codeField.typing ? theme.lineStrong : theme.line
+                border.color: codeField.invalid ? theme.red : litLine
                 CodeField {
                     id: codeField
                     objectName: "room-panel-code"
@@ -336,8 +384,12 @@ Sheet {
                 id: youRow
                 width: parent.width
                 height: theme.space(10)
+                enabled: !root.turning
+                // Your own row in the room takes over from here
+                readonly property real stays: root.turning ? 0 : 1
                 Rectangle {
                     id: youAvatar
+                    opacity: youRow.stays
                     anchors.verticalCenter: parent.verticalCenter
                     width: theme.space(8); height: width; radius: width / 2
                     color: theme.tone(theme.raised, theme.text, 0.12)
@@ -349,6 +401,7 @@ Sheet {
                 }
                 PrivacyBlur {
                     id: youBlur
+                    opacity: youRow.stays
                     visible: !root.naming
                     anchors.left: youAvatar.right; anchors.leftMargin: theme.space(3)
                     anchors.verticalCenter: parent.verticalCenter
@@ -359,7 +412,10 @@ Sheet {
                     id: youEdit
                     objectName: "room-panel-change-name"
                     visible: !root.naming
+                    opacity: root.outFade
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    // Beside the name as it goes
+                    transform: Translate { y: root.turning ? root.mix(stage.opened, stage.mine - youRow.y) : 0 }
                     bare: true; round: true; icon: "pencil"
                     accessibleName: words.t("room-panel-edit-name")
                     takesFocus: !root.inPlayer
@@ -368,6 +424,7 @@ Sheet {
                 }
                 Field {
                     id: nameField
+                    opacity: youRow.stays
                     objectName: "room-panel-name-field"
                     visible: root.naming
                     anchors.left: youAvatar.right; anchors.leftMargin: theme.space(3)
@@ -382,6 +439,7 @@ Sheet {
                 }
                 Button {
                     id: nameSave
+                    opacity: youRow.stays
                     objectName: "room-panel-name-save"
                     visible: root.naming
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
@@ -398,33 +456,34 @@ Sheet {
 
             // In the player the room starts on the episode playing; anywhere else it
             // starts with nothing picked, and the host's first episode picks it (#922)
-            Button {
-                objectName: "room-panel-start"
+            Item {
                 visible: room.waiting === null
-                anchors.horizontalCenter: parent.horizontalCenter
-                primary: true
-                icon: "plus"
-                msg: "room-panel-start"
-                busy: room.busy === "create"
-                enabled: room.busy !== "join" && (!root.inPlayer || !!(root.player.session && !root.player.closed))
-                takesFocus: !root.inPlayer
-                onClicked: if (root.nameReady()) room.create(root.inPlayer ? root.player.session.session : null)
+                width: parent.width; height: startButton.height
+                // Start and Leave cross as one pill, so there is a button there all the way
+                opacity: 1 - root.part(0.1, 0.7)
+                Button {
+                    id: startButton
+                    objectName: "room-panel-start"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    // At the foot all the way, one pill with Leave
+                    y: root.turning ? stage.height - parent.y - height : 0
+                    width: root.turning ? root.mix(implicitWidth, leaveButton.implicitWidth) : implicitWidth
+                    primary: true
+                    icon: "plus"
+                    msg: "room-panel-start"
+                    busy: room.busy === "create"
+                    enabled: root.turn < 0.5 && room.busy !== "join" && (!root.inPlayer || !!(root.player.session && !root.player.closed))
+                    takesFocus: !root.inPlayer
+                    onClicked: if (root.nameReady()) room.create(root.inPlayer ? root.player.session.session : null)
+                }
             }
-        }
-
-        ErrorLine {
-            id: errorLine
-            objectName: "room-panel-error"
-            visible: root.info !== null && text !== ""
-            width: content.wide
-            text: room.error
         }
 
         // ---- In a room, in one column: how to come in, what plays and who is here, the
         // room's settings, and Leave
         Column {
             id: inside
-            visible: root.info !== null
+            visible: root.turning
             width: content.wide
             spacing: theme.space(4)
 
@@ -458,9 +517,9 @@ Sheet {
                 height: Math.round(low + (high - low) * reveal)
                 clip: true
                 radius: theme.radiusTile
-                color: theme.tile
+                color: theme.tone(joinTile.litFill, theme.tile, root.turn)
                 border.width: 1
-                border.color: theme.line
+                border.color: theme.tone(joinTile.litLine, theme.line, root.turn)
                 Item {
                     objectName: "room-panel-invite-open"
                     width: parent.width; height: invite.high
@@ -512,7 +571,8 @@ Sheet {
                     id: dots
                     x: invite.inset + theme.space(1); y: Math.round((invite.low - height) / 2)
                     text: root.landed
-                    pitch: root.landed !== "" ? codeField.dots.pitch : tight
+                    // As far apart as the typed ones on the way in and out
+                    pitch: root.mix(codeField.dots.pitch, tight)
                     away: root.codeShown
                     moves: invite.moves
                     stagger: 20; wait: 110
@@ -524,6 +584,8 @@ Sheet {
                     objectName: "room-panel-copy"
                     x: codeToggle.x - width - theme.space(2); y: invite.inset
                     round: true
+                    opacity: root.inFade
+                    scale: 0.6 + 0.4 * root.inFade
                     icon: "link"
                     accessibleName: words.t("room-panel-copy")
                     takesFocus: !root.inPlayer
@@ -535,6 +597,8 @@ Sheet {
                     objectName: "room-panel-code-toggle"
                     x: invite.width - width - invite.inset; y: invite.inset
                     reveal: invite.reveal
+                    arrive: root.turn
+                    fromWidth: joinButton.width
                     label: words.t("room-panel-show-code")
                     accessibleName: root.codeShown ? words.t("room-panel-hide-code") : label
                     takesFocus: !root.inPlayer
@@ -548,6 +612,7 @@ Sheet {
                 id: now
                 width: parent.width
                 spacing: theme.space(3)
+                opacity: root.inFade
                 Item {
                     width: parent.width
                     height: episodeText.implicitHeight
@@ -601,7 +666,7 @@ Sheet {
                 contentWidth: width
                 contentHeight: members.implicitHeight
                 interactive: contentHeight > height
-                clip: interactive
+                clip: interactive && root.turn === 1
                 boundsBehavior: Flickable.StopAtBounds
                 QC.ScrollBar.vertical: ThinScrollBar {}
                 WheelStep { flick: list }
@@ -638,6 +703,15 @@ Sheet {
                             readonly property bool removable: !me && root.info !== null && root.info.host === true
                             readonly property bool confirming: removable && root.removing === m.id
                             objectName: "room-panel-member-" + m.id
+                            // Your own row comes from where your name stood, and goes back there; the
+                            // others open out from behind it. One further down than the list shows
+                            // only fades
+                            readonly property bool flies: me && y + height <= list.height
+                            readonly property real late: root.inFade
+                            opacity: flies ? 1 : late
+                            Binding { target: stage; property: "mine"; value: list.y + member.y; when: member.me; restoreMode: Binding.RestoreNone }
+                            z: flies ? 1 : 0
+                            transform: Translate { y: root.turn < 1 ? (youRow.y + stage.opened - list.y - member.y) * (1 - root.turn) : 0 }
                             width: members.width
                             height: theme.space(10) + (downloading ? theme.space(4) : 0) + (routeShown ? theme.space(4) : 0)
                                     + (confirming ? removeConfirm.height + theme.space(2) : 0)
@@ -647,14 +721,14 @@ Sheet {
                                 readonly property color hue: root.hueOf(member.m.id)
                                 y: theme.space(1)
                                 width: theme.space(8); height: width; radius: width / 2
-                                color: theme.tone(theme.raised, avatar.hue, 0.28)
+                                color: theme.tone(youAvatar.color, theme.tone(theme.raised, avatar.hue, 0.28), member.flies ? root.turn : 1)
                                 border.width: member.me ? 1 : 0
-                                border.color: theme.tone(theme.raised, avatar.hue, 0.6)
+                                border.color: theme.tone(youAvatar.color, theme.tone(theme.raised, avatar.hue, 0.6), member.flies ? root.turn : 1)
                                 Label {
                                     anchors.centerIn: parent
                                     text: root.initial(member.m.name)
                                     role: "ui"; font.weight: theme.roleWeight("title")
-                                    color: theme.tone(avatar.hue, theme.text, 0.45)
+                                    color: theme.tone(theme.text, theme.tone(avatar.hue, theme.text, 0.45), member.flies ? root.turn : 1)
                                 }
                             }
                             Row {
@@ -676,12 +750,14 @@ Sheet {
                                     objectName: "room-panel-crown"
                                     anchors.verticalCenter: parent.verticalCenter
                                     visible: member.m.host
+                                    opacity: member.late
                                     glyph: "crown"; size: theme.space(3.5); color: theme.accent
                                 }
                                 Label {
                                     id: youText
                                     anchors.verticalCenter: parent.verticalCenter
                                     visible: member.me
+                                    opacity: member.late
                                     msg: "room-panel-you"
                                     color: theme.textDim; font.pointSize: theme.typeSmall
                                 }
@@ -705,11 +781,12 @@ Sheet {
                             Row {
                                 id: status
                                 objectName: "room-panel-status"
+                                opacity: member.late
                                 anchors.right: removeButton.visible ? removeButton.left : parent.right
                                 anchors.rightMargin: removeButton.visible ? theme.space(2) : 0
                                 anchors.verticalCenter: avatar.verticalCenter
                                 // Nothing to have open before the host picks
-                                visible: !member.offer && room.picked
+                                visible: !member.offer && root.info !== null && !!root.info.episode
                                 spacing: theme.space(1.5)
                                 Icon {
                                     id: statusIcon
@@ -738,6 +815,7 @@ Sheet {
                                 anchors.right: parent.right
                                 anchors.verticalCenter: avatar.verticalCenter
                                 visible: member.offer
+                                opacity: member.late
                                 primary: true
                                 icon: member.fetch === "Failed" ? "rotate-cw" : "download"
                                 msg: member.fetch === "Failed" ? "action-try-again" : "room-panel-get-media"
@@ -752,6 +830,7 @@ Sheet {
                                 anchors.rightMargin: status.visible ? theme.space(3) : 0
                                 anchors.verticalCenter: avatar.verticalCenter
                                 visible: member.later && !member.offer && !member.downloading
+                                opacity: member.late
                                 flat: true
                                 icon: "plus"
                                 msg: "room-panel-more-episodes"
@@ -845,7 +924,11 @@ Sheet {
             // The settings: what each one is on the left, its control on the right
             Column {
                 id: settings
-                readonly property bool any: room.host || room.onDiscord || offset.wanted
+                readonly property bool host: root.info !== null && root.info.host === true
+                readonly property bool any: host || room.onDiscord || offset.wanted
+                opacity: root.inFade
+                // Down with the foot, not under it
+                transform: Translate { y: root.turn < 1 ? stage.height - inside.height : 0 }
                 visible: any
                 width: parent.width
                 height: any ? implicitHeight : 0
@@ -855,7 +938,7 @@ Sheet {
                 // Who plays, pauses and seeks for everyone (#1639): the host's choice
                 RoomSetting {
                     objectName: "room-panel-control"
-                    visible: room.host
+                    visible: settings.host
                     width: parent.width
                     msg: "room-panel-control"
                     about: words.t("room-panel-control-about") + "\n" + words.t("room-panel-control-about-episode")
@@ -866,7 +949,7 @@ Sheet {
                                   { icon: "user", name: "host", tip: words.t("room-panel-control-host") }]
                         // The icons say it only half: their names come almost at once
                         tipDelay: 120
-                        index: room.hostOnly ? 1 : 0
+                        index: root.info !== null && root.info.control === "Host" ? 1 : 0
                         onPicked: function(i) { room.setControl(i === 1 ? "Host" : "Everyone") }
                     }
                 }
@@ -938,6 +1021,8 @@ Sheet {
             }
             Item {
                 id: leaveSlot
+                opacity: root.part(0.3, 0.9)
+                transform: Translate { y: root.turn < 1 ? stage.height - inside.height : 0 }
                 width: parent.width
                 height: root.leaving ? leaveAsk.height : leaveButton.height
                 Behavior on height { enabled: root.open && !theme.reducedMotion; NumberAnimation { duration: 260; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] } }
@@ -946,6 +1031,7 @@ Sheet {
                     objectName: "room-panel-leave"
                     visible: !root.leaving
                     anchors.horizontalCenter: parent.horizontalCenter
+                    width: root.turn < 1 ? root.mix(startButton.implicitWidth, implicitWidth) : implicitWidth
                     danger: true; bare: true
                     icon: "log-out"
                     msg: "room-panel-leave"
@@ -956,6 +1042,7 @@ Sheet {
                     id: leaveAsk
                     objectName: "room-panel-leave-ask"
                     visible: root.leaving
+                    opacity: root.inFade
                     anchors.horizontalCenter: parent.horizontalCenter
                     centred: true
                     maxWidth: parent.width
@@ -963,10 +1050,13 @@ Sheet {
                     confirmText: words.t("room-panel-leave-confirm")
                     confirmIcon: "log-out"
                     keepText: words.t("room-panel-leave-stay")
-                    onAccepted: { root.leaving = false; room.leave() }
+                    onAccepted: room.leave()
                     onKept: root.leaving = false
                 }
             }
+        }
+        // Nothing takes a click while it is on its way
+        MouseArea { anchors.fill: parent; visible: root.turn > 0 && root.turn < 0.9 }
         }
     }
 }

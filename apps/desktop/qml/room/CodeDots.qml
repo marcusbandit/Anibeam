@@ -26,7 +26,6 @@ Item {
     readonly property real dot: theme.space(2)
     implicitWidth: (count - 1) * pitch + dot + (pitch - tight)
     implicitHeight: dot
-    Behavior on pitch { enabled: root.moves; Glide { duration: 420 } }
 
     component Glide: NumberAnimation { easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] }
 

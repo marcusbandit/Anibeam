@@ -3,7 +3,10 @@
 // circle is left at the right, so the eye rides from the pill into the corner, the words go,
 // and the slash draws itself across the eye.
 //
-// The file that uses it holds its right edge still and owns `reveal`.
+// It also comes from the join view's button (#1844): `arrive` goes from that one's width, glyph and
+// words to its own.
+//
+// The file that uses it holds its right edge still and owns `reveal` and `arrive`.
 import QtQuick
 import com.marcusrosado.Anibeam
 
@@ -13,12 +16,26 @@ Button {
     property real reveal: 0
     readonly property real pad: theme.space(4)
     readonly property real wide: pad * 2 + glyphSize + theme.space(1.5) + caption.implicitWidth
-    width: height + (wide - height) * (1 - reveal)
+    property real arrive: 1
+    property real fromWidth: wide
+    property string fromIcon: ""
+    property string fromText: ""
+    readonly property real own: height + (wide - height) * (1 - reveal)
+    width: fromWidth + (own - fromWidth) * arrive
     accessibleName: label
 
+    Row {
+        anchors.centerIn: parent
+        spacing: theme.space(1.5)
+        visible: opacity > 0
+        opacity: Math.max(0, Math.min(1, (0.55 - root.arrive) / 0.5))
+        Icon { anchors.verticalCenter: parent.verticalCenter; glyph: root.fromIcon; size: root.glyphSize; color: root.ink }
+        Label { anchors.verticalCenter: parent.verticalCenter; text: root.fromText; role: "ui"; color: root.ink; Accessible.ignored: true }
+    }
     Item {
         anchors.fill: parent
-        clip: root.reveal > 0 && root.reveal < 1
+        opacity: Math.max(0, Math.min(1, (root.arrive - 0.45) / 0.5))
+        clip: (root.reveal > 0 && root.reveal < 1) || root.arrive < 1
         Item {
             id: glyph
             readonly property color ink: root.ink
