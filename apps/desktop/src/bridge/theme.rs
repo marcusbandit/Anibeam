@@ -82,7 +82,7 @@ pub mod qobject {
         #[qinvokable]
         fn derive_theme(self: &Self, bg: &QString, accent: &QString) -> QString;
         #[qinvokable]
-        fn try_theme(self: Pin<&mut Self>, mode: &QString, slots: &QString);
+        fn try_theme(self: Pin<&mut Self>, mode: &QString, colours: &QString);
         #[qinvokable]
         fn stop_trying(self: Pin<&mut Self>);
         #[qinvokable]
@@ -90,7 +90,7 @@ pub mod qobject {
             self: Pin<&mut Self>,
             name: &QString,
             mode: &QString,
-            slots: &QString,
+            colours: &QString,
             replaces: &QString,
         ) -> bool;
         #[qinvokable]
@@ -409,8 +409,8 @@ impl qobject::Theme {
         }
     }
     /// Wear a theme that is not saved. Nothing is written, and the settings stay as they are.
-    pub fn try_theme(mut self: Pin<&mut Self>, mode: &QString, slots: &QString) {
-        if let (Some(m), Some(p)) = (theme_mode(mode), own::slots_from_json(&slots.to_string())) {
+    pub fn try_theme(mut self: Pin<&mut Self>, mode: &QString, colours: &QString) {
+        if let (Some(m), Some(p)) = (theme_mode(mode), own::slots_from_json(&colours.to_string())) {
             self.as_mut().rust_mut().draft = Some(own::theme("", "", m, p));
             self.paint();
         }
@@ -425,10 +425,10 @@ impl qobject::Theme {
         self: Pin<&mut Self>,
         name: &QString,
         mode: &QString,
-        slots: &QString,
+        colours: &QString,
         replaces: &QString,
     ) -> bool {
-        let (Some(m), Some(p)) = (theme_mode(mode), own::slots_from_json(&slots.to_string()))
+        let (Some(m), Some(p)) = (theme_mode(mode), own::slots_from_json(&colours.to_string()))
         else {
             return false;
         };
