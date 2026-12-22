@@ -34,10 +34,12 @@ Item {
         anchors.fill: parent
         radius: theme.radiusInner(theme.space(1.5))
         color: flip.flash > 0 ? theme.accentSoft : theme.raised
-        opacity: flip.flash > 0 ? flip.flash : area.containsMouse ? 1 : 0
+        opacity: flip.flash > 0 ? flip.flash : hov.hovered ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
     }
-    MouseArea { id: area; anchors.fill: parent; enabled: flip.live; hoverEnabled: enabled; cursorShape: Qt.PointingHandCursor; onClicked: { knob.forceActiveFocus(); flip.toggled(!flip.checked) } }
+    // On the whole half: the switch and the buttons take the hover from an area beside them
+    HoverHandler { id: hov; enabled: flip.live }
+    MouseArea { anchors.fill: parent; enabled: flip.live; cursorShape: Qt.PointingHandCursor; onClicked: { knob.forceActiveFocus(); flip.toggled(!flip.checked) } }
     Switch {
         id: knob
         x: theme.space(3.5)

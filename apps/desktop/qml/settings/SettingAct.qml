@@ -33,7 +33,9 @@ Item {
         PauseAnimation { duration: theme.motionHold }
         NumberAnimation { target: act; property: "flash"; to: 0; duration: theme.reducedMotion ? 0 : theme.motionSlow }
     }
-    readonly property bool lit: area.containsMouse && clickable && live
+    // On the whole half: the buttons at the far end take the hover from the area beside them
+    HoverHandler { id: hov; enabled: act.clickable && act.live }
+    readonly property bool lit: hov.hovered && clickable && live
     width: parent && parent.cellWidth !== undefined ? parent.cellWidth : theme.space(60)
     height: Math.max(theme.textSpace(12), names.height + theme.space(2.5) * 2)
     opacity: live ? 1 : theme.disabledOpacity
