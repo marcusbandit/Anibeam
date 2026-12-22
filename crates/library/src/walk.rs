@@ -72,6 +72,10 @@ static ORDINAL_SEASON: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\b([0-9]+)(?:st|nd|rd|th)\s+Season\b").unwrap());
 static PARENS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s*\(.*?\)\s*").unwrap());
 static DOT_YEAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\.[0-9]{4}\.").unwrap());
+static YEAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:19|20)[0-9]{2}$").unwrap());
+/// `H.264`, which the split at the dots would leave as two words that name nothing.
+static SPLIT_CODEC: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\bh[\s._](26[45])\b").unwrap());
 static PURE_NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([0-9]+)$").unwrap());
 static EXTRAS_FOLDER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^(?:extras?|bonus|featurettes?)$").unwrap());
@@ -259,22 +263,45 @@ pub fn derive_subfolder_series_name(
     }
 }
 
-/// Extension and brackets gone, then parentheses, `.YYYY.`, dots and
-/// underscores to spaces, whitespace collapsed, and the release tail
-/// (`1080p NF WEB-DL H 264-GRP`) cut off. The first word is the title's
-/// whatever it is, so a name is never left empty.
+/// Extension, brackets and parentheses gone, dots and underscores to spaces, and
+/// the release tail (`1080p NF WEB-DL H 264-GRP`) cut off. A name that separates
+/// its words with dots puts the release year between the title and the tail, so
+/// there the title ends at the last year before it: `Some.Film.2049.2017.PROPER.1080p`
+/// is "Some Film 2049". With no tail a `.YYYY.` is dropped where it stands. The
+/// first word is the title's whatever it is, so a name is never left empty.
 pub fn clean_movie_title(file_name: &str) -> String {
     let s = strip_brackets_and_ext(file_name);
-    let s = PARENS.replace_all(&s, "");
-    let s = DOT_YEAR.replace_all(&s, " ");
-    let s = s.replace(['.', '_'], " ");
-    let words: Vec<&str> = s
-        .split_whitespace()
+    let dotted = !s.contains(' ');
+    let s = PARENS.replace_all(&s, " ");
+    let s = SPLIT_CODEC.replace_all(&s, "H$1");
+    let mut words = before_tail(&s);
+    // A loose episode's number sits after the year (`Show.2020.S01E05.1080p`) and stays
+    let ends_at_year = dotted && words.len() < words_of(&s).count() && !ONE_EPISODE.is_match(&s);
+    let undated = DOT_YEAR.replace_all(&s, " ");
+    if !ends_at_year {
+        words = before_tail(&undated);
+    } else if let Some(i) = words.iter().skip(1).rposition(|w| YEAR.is_match(w)) {
+        words.truncate(i + 1);
+    }
+    // `WEB` written as the tag right before the rest of the tail
+    if ends_at_year && words.len() > 1 && words.last() == Some(&"WEB") {
+        words.pop();
+    }
+    words.join(" ").trim_end_matches([' ', '-']).to_string()
+}
+
+fn words_of(name: &str) -> impl Iterator<Item = &str> {
+    name.split(|c: char| c.is_whitespace() || c == '.' || c == '_')
+        .filter(|w| !w.is_empty())
+}
+
+/// A film name's words up to its release tail, the first one whatever it is.
+fn before_tail(name: &str) -> Vec<&str> {
+    words_of(name)
         .enumerate()
         .take_while(|(i, w)| *i == 0 || !opens_release_tail(w))
         .map(|(_, w)| w)
-        .collect();
-    words.join(" ").trim_end_matches([' ', '-']).to_string()
+        .collect()
 }
 
 /// A release's `Sample/` folder, a clip of the episode beside it.
@@ -979,6 +1006,14 @@ mod tests {
             ("Some Film - x264-GRP.mkv", "Some Film"),
             ("The.Spider.Web.1999.1080p.BluRay.mkv", "The Spider Web"),
             ("1080p.mkv", "1080p"),
+            ("Some.Film.2049.2017.PROPER.1080p.mkv", "Some Film 2049"),
+            ("Some Film 2049 (2017) 1080p.mkv", "Some Film 2049"),
+            ("Some.Film.2026.NF.WEB-DL.1080p.mkv", "Some Film"),
+            ("Some.Film.2026.H.264-GRP.mkv", "Some Film"),
+            ("Some.Film.WEB.H264-GRP.mkv", "Some Film"),
+            ("Some.Film.WEB-DL-GRP.mkv", "Some Film"),
+            ("The Spider Web 1080p.mkv", "The Spider Web"),
+            ("Some.Show.2020.S01E05.1080p.WEB-DL.mkv", "Some Show S01E05"),
         ] {
             assert_eq!(clean_movie_title(name), title, "{name}");
         }

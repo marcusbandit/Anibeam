@@ -638,9 +638,10 @@ static RELEASE_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
 /// Whether a word of a film's name opens its release tail. A bare "Web" does not: films
 /// use the word, and a release names its resolution before it.
 pub(crate) fn opens_release_tail(word: &str) -> bool {
-    // A group glued to the token (`x264-GRP`) leaves it that token
-    let bare = word.split('-').next().unwrap_or(word);
-    [word, bare]
+    // A group glued to the token (`x264-GRP`, `WEB-DL-GRP`) leaves it that token
+    let first = word.split('-').next().unwrap_or(word);
+    let ungrouped = word.rsplit_once('-').map_or(word, |(tag, _)| tag);
+    [word, first, ungrouped]
         .into_iter()
         .any(|w| !w.eq_ignore_ascii_case("web") && RELEASE_TOKEN.is_match(w))
 }
