@@ -88,7 +88,8 @@ Column {
                     Accessible.name: tileName.text
                     Accessible.checkable: true
                     Accessible.checked: tile.on
-                    onActivated: choice.pick(tile.index)
+                    // The row takes the keyboard first: a field being edited saves itself then
+                    onActivated: { var i = tile.index; tiles.forceActiveFocus(); choice.pick(i) }
                 }
             }
         }
