@@ -21,9 +21,9 @@ FINE = skia.SamplingOptions(skia.FilterMode.kLinear, skia.MipmapMode.kLinear)
 # ---- day and night ------------------------------------------------------------------------------
 
 # Everything is written down in its night colours, and paint() and fade() turn them over by day
-DAY = {0x0E1015: 0xF4F6FB, 0xF4F5F7: 0x0E1220, 0xB4B6BC: 0x4A556D, 0x8A8D95: 0x6B7590, 0x55585F: 0xAEB8CA,
-       0x121419: 0xF3F5FA, 0x16181E: 0xFBFCFE, 0x1C1E24: 0xFFFFFF, 0x24262D: 0xF3F5FA, 0x31343D: 0xFFFFFF,
-       0xFFEEAA: 0xFFE27A, 0x46E0C4: 0x14A08A, 0x8CCB86: 0x4DB38C, 0x000000: 0x1C2A4A}
+DAY = {0x0E1015: 0xF8F5ED, 0xF4F5F7: 0x0E1220, 0xB4B6BC: 0x4A5162, 0x8A8D95: 0x6E7382, 0x55585F: 0xB5B5B4,
+       0x121419: 0xF6F3EB, 0x16181E: 0xFCFAF5, 0x1C1E24: 0xFFFDF9, 0x24262D: 0xF5F1E8, 0x31343D: 0xFFFDF9,
+       0xFFEEAA: 0xFFE27A, 0x46E0C4: 0x14A08A, 0x8CCB86: 0x4DB38C, 0x000000: 0x2A2A3C}
 tones, page = DAY, DAY       # what things are painted in, and the page their shadows fall on
 
 
@@ -71,7 +71,7 @@ def shape(pts):
 
 
 def paint(fill, alpha=1.0, blur=0.0, stroke=0.0):
-    if fill == 0xFF000000 and page: fill = 0xFF1C2A4A; alpha *= .3         # a shadow
+    if fill == 0xFF000000 and page: fill = 0xFF2A2A3C; alpha *= .3         # a shadow
     elif fill == WHITE and alpha < .3: fill = tone(0xFEFFFFFF)
     else: fill = tone(fill)
     p = colour(fill, alpha); p.setDither(True)
