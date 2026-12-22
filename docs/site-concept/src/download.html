@@ -1,0 +1,8 @@
+<main class="wrap page" id="main">
+  <div class="head"><h1>{{dl_h}}</h1><div class="tabs" id="channel"><button type="button" aria-pressed="true" data-ch="stable">Stable</button><button type="button" aria-pressed="false" data-ch="nightly">Nightly</button></div></div>
+  <div class="dl">
+    <div class="pick" role="tablist" aria-label="System" aria-orientation="vertical">{{picks}}</div>
+    <div class="card" role="tabpanel" id="card" tabindex="0"></div>
+  </div>
+</main>
+<script>window.REL={{releases}};window.IPHONE_NOTE="{{iphone_note}}";window.TERMINAL="{{dl_terminal}}"</script>
