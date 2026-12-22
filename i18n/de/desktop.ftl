@@ -2867,15 +2867,17 @@ settings-appearance-poster-size = Postergröße
 settings-appearance-poster-small = Klein
 settings-appearance-poster-medium = Mittel
 settings-appearance-poster-large = Groß
-settings-appearance-grid-display = Rasteransicht
-settings-appearance-grid-compact = Kompaktes Raster
-settings-appearance-grid-comfortable = Luftiges Raster
+settings-appearance-grid-display = Titel
+settings-appearance-grid-compact = Im Poster
+settings-appearance-grid-comfortable = Unterm Poster
 settings-appearance-out-now = Stil von „Jetzt da“ unter Läuft
 settings-appearance-out-now-cards = Karten
 settings-appearance-out-now-list = Liste
 settings-appearance-out-now-grid = Rastergröße von „Jetzt da“
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = Bewegung reduzieren
+settings-appearance-motion = Bewegung
+settings-appearance-motion-full = Vollständig
+settings-appearance-motion-reduced = Reduziert
 
 ## FeedPage
 

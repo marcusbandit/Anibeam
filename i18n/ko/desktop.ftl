@@ -2647,15 +2647,17 @@ settings-appearance-poster-size = 포스터 크기
 settings-appearance-poster-small = 작게
 settings-appearance-poster-medium = 중간
 settings-appearance-poster-large = 크게
-settings-appearance-grid-display = 격자 표시
-settings-appearance-grid-compact = 촘촘한 격자
-settings-appearance-grid-comfortable = 여유로운 격자
+settings-appearance-grid-display = 제목
+settings-appearance-grid-compact = 포스터 위
+settings-appearance-grid-comfortable = 포스터 아래
 settings-appearance-out-now = 방영 중 "지금 공개" 스타일
 settings-appearance-out-now-cards = 카드
 settings-appearance-out-now-list = 목록
 settings-appearance-out-now-grid = "지금 공개" 격자 크기
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = 움직임 줄이기
+settings-appearance-motion = 움직임
+settings-appearance-motion-full = 전체
+settings-appearance-motion-reduced = 줄임
 
 ## FeedPage
 

@@ -2871,15 +2871,17 @@ settings-appearance-poster-size = Taille des affiches
 settings-appearance-poster-small = Petite
 settings-appearance-poster-medium = Moyenne
 settings-appearance-poster-large = Grande
-settings-appearance-grid-display = Affichage de la grille
-settings-appearance-grid-compact = Grille compacte
-settings-appearance-grid-comfortable = Grille aérée
+settings-appearance-grid-display = Titres
+settings-appearance-grid-compact = Sur l'affiche
+settings-appearance-grid-comfortable = Sous l'affiche
 settings-appearance-out-now = Style de « Sortis » dans En diffusion
 settings-appearance-out-now-cards = Cartes
 settings-appearance-out-now-list = Liste
 settings-appearance-out-now-grid = Taille de la grille « Sortis »
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = Réduire les animations
+settings-appearance-motion = Animations
+settings-appearance-motion-full = Complètes
+settings-appearance-motion-reduced = Réduites
 
 ## FeedPage
 

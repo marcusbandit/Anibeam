@@ -2875,15 +2875,17 @@ settings-appearance-poster-size = Tamanho do pôster
 settings-appearance-poster-small = Pequeno
 settings-appearance-poster-medium = Médio
 settings-appearance-poster-large = Grande
-settings-appearance-grid-display = Exibição da grade
-settings-appearance-grid-compact = Grade compacta
-settings-appearance-grid-comfortable = Grade confortável
+settings-appearance-grid-display = Títulos
+settings-appearance-grid-compact = No pôster
+settings-appearance-grid-comfortable = Abaixo
 settings-appearance-out-now = Estilo do "Já saiu" em No ar
 settings-appearance-out-now-cards = Cards
 settings-appearance-out-now-list = Lista
 settings-appearance-out-now-grid = Tamanho da grade do "Já saiu"
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = Reduzir movimento
+settings-appearance-motion = Movimento
+settings-appearance-motion-full = Completo
+settings-appearance-motion-reduced = Reduzido
 
 ## FeedPage
 

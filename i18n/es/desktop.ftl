@@ -2871,15 +2871,17 @@ settings-appearance-poster-size = Tamaño de los carteles
 settings-appearance-poster-small = Pequeño
 settings-appearance-poster-medium = Mediano
 settings-appearance-poster-large = Grande
-settings-appearance-grid-display = Vista de cuadrícula
-settings-appearance-grid-compact = Cuadrícula compacta
-settings-appearance-grid-comfortable = Cuadrícula cómoda
+settings-appearance-grid-display = Títulos
+settings-appearance-grid-compact = En el cartel
+settings-appearance-grid-comfortable = Bajo el cartel
 settings-appearance-out-now = Estilo de "Disponibles" en En emisión
 settings-appearance-out-now-cards = Tarjetas
 settings-appearance-out-now-list = Lista
 settings-appearance-out-now-grid = Tamaño de la cuadrícula de "Disponibles"
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = Reducir movimiento
+settings-appearance-motion = Movimiento
+settings-appearance-motion-full = Completo
+settings-appearance-motion-reduced = Reducido
 
 ## FeedPage
 

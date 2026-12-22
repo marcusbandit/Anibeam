@@ -2871,15 +2871,17 @@ settings-appearance-poster-size = Dimensione locandine
 settings-appearance-poster-small = Piccole
 settings-appearance-poster-medium = Medie
 settings-appearance-poster-large = Grandi
-settings-appearance-grid-display = Vista griglia
-settings-appearance-grid-compact = Griglia compatta
-settings-appearance-grid-comfortable = Griglia comoda
+settings-appearance-grid-display = Titoli
+settings-appearance-grid-compact = Sulla locandina
+settings-appearance-grid-comfortable = Sotto
 settings-appearance-out-now = Stile "Usciti ora" in In onda
 settings-appearance-out-now-cards = Schede
 settings-appearance-out-now-list = Lista
 settings-appearance-out-now-grid = Dimensione griglia "Usciti ora"
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = Riduci movimento
+settings-appearance-motion = Movimento
+settings-appearance-motion-full = Completo
+settings-appearance-motion-reduced = Ridotto
 
 ## FeedPage
 

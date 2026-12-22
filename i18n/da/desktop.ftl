@@ -2867,15 +2867,17 @@ settings-appearance-poster-size = Plakatstørrelse
 settings-appearance-poster-small = Lille
 settings-appearance-poster-medium = Mellem
 settings-appearance-poster-large = Stor
-settings-appearance-grid-display = Gittervisning
-settings-appearance-grid-compact = Kompakt gitter
-settings-appearance-grid-comfortable = Luftigt gitter
+settings-appearance-grid-display = Titler
+settings-appearance-grid-compact = På plakaten
+settings-appearance-grid-comfortable = Under plakaten
 settings-appearance-out-now = Stil for "Udkommet nu" under Sendes
 settings-appearance-out-now-cards = Kort
 settings-appearance-out-now-list = Liste
 settings-appearance-out-now-grid = Gitterstørrelse for "Udkommet nu"
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = Reducer bevægelse
+settings-appearance-motion = Bevægelse
+settings-appearance-motion-full = Fuld
+settings-appearance-motion-reduced = Reduceret
 
 ## FeedPage
 

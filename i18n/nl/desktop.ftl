@@ -2866,15 +2866,17 @@ settings-appearance-poster-size = Postergrootte
 settings-appearance-poster-small = Klein
 settings-appearance-poster-medium = Middel
 settings-appearance-poster-large = Groot
-settings-appearance-grid-display = Rasterweergave
-settings-appearance-grid-compact = Compact raster
-settings-appearance-grid-comfortable = Ruim raster
+settings-appearance-grid-display = Titels
+settings-appearance-grid-compact = Op de poster
+settings-appearance-grid-comfortable = Eronder
 settings-appearance-out-now = Stijl van "Nu uit" bij Nu uitgezonden
 settings-appearance-out-now-cards = Kaarten
 settings-appearance-out-now-list = Lijst
 settings-appearance-out-now-grid = Rastergrootte "Nu uit"
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = Minder beweging
+settings-appearance-motion = Beweging
+settings-appearance-motion-full = Volledig
+settings-appearance-motion-reduced = Verminderd
 
 ## FeedPage
 

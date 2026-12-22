@@ -2403,16 +2403,18 @@ settings-appearance-poster-size = ポスターサイズ
 settings-appearance-poster-small = 小
 settings-appearance-poster-medium = 中
 settings-appearance-poster-large = 大
-settings-appearance-grid-display = グリッド表示
-settings-appearance-grid-compact = コンパクトグリッド
-settings-appearance-grid-comfortable = ゆったりグリッド
+settings-appearance-grid-display = タイトル
+settings-appearance-grid-compact = ポスター内
+settings-appearance-grid-comfortable = ポスター下
 settings-appearance-out-now = 「放送中」の「公開中」のスタイル
 settings-appearance-out-now-cards = カード
 settings-appearance-out-now-list = リスト
 settings-appearance-out-now-grid = 「公開中」のグリッドサイズ
 # A grid of cards, columns by rows: "4 × 2"
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = 視差効果を減らす
+settings-appearance-motion = 動き
+settings-appearance-motion-full = フル
+settings-appearance-motion-reduced = 控えめ
 
 ## FeedPage
 

@@ -130,7 +130,7 @@ FocusScope {
         ["appearance", words.t("settings-appearance-density"), words.t("settings-find-density.words")],
         ["appearance", words.t("settings-appearance-poster-size"), words.t("settings-find-poster-size.words")],
         ["appearance", words.t("settings-appearance-grid-display"), words.t("settings-find-grid-display.words")],
-        ["appearance", words.t("settings-appearance-reduce-motion"), words.t("settings-find-reduce-motion.words")],
+        ["appearance", words.t("settings-appearance-motion"), words.t("settings-find-reduce-motion.words")],
         ["appearance", words.t("settings-appearance-app-icon"), words.t("settings-find-app-icon.words")],
         ["appearance", words.t("settings-appearance-time-format"), words.t("settings-find-time-format.words")],
         ["appearance", words.t("settings-appearance-date-format"), words.t("settings-find-date-format.words")],

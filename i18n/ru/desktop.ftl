@@ -3160,16 +3160,18 @@ settings-appearance-poster-size = Размер постеров
 settings-appearance-poster-small = Маленький
 settings-appearance-poster-medium = Средний
 settings-appearance-poster-large = Большой
-settings-appearance-grid-display = Вид сетки
-settings-appearance-grid-compact = Компактная сетка
-settings-appearance-grid-comfortable = Просторная сетка
+settings-appearance-grid-display = Названия
+settings-appearance-grid-compact = На постере
+settings-appearance-grid-comfortable = Под постером
 settings-appearance-out-now = Стиль «Уже вышло» в эфире
 settings-appearance-out-now-cards = Карточки
 settings-appearance-out-now-list = Список
 settings-appearance-out-now-grid = Размер сетки «Уже вышло»
 # A grid of cards, columns by rows: "4 × 2"
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = Меньше движения
+settings-appearance-motion = Движение
+settings-appearance-motion-full = Полное
+settings-appearance-motion-reduced = Минимальное
 
 ## FeedPage
 

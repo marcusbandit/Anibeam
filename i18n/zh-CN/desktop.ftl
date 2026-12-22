@@ -2331,15 +2331,17 @@ settings-appearance-poster-size = 海报大小
 settings-appearance-poster-small = 小
 settings-appearance-poster-medium = 中
 settings-appearance-poster-large = 大
-settings-appearance-grid-display = 网格显示
-settings-appearance-grid-compact = 紧凑网格
-settings-appearance-grid-comfortable = 宽松网格
+settings-appearance-grid-display = 标题
+settings-appearance-grid-compact = 海报内
+settings-appearance-grid-comfortable = 海报下方
 settings-appearance-out-now = “正在播出”中“已播出”的样式
 settings-appearance-out-now-cards = 卡片
 settings-appearance-out-now-list = 列表
 settings-appearance-out-now-grid = “已播出”网格大小
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = 减少动效
+settings-appearance-motion = 动效
+settings-appearance-motion-full = 完整
+settings-appearance-motion-reduced = 减弱
 
 ## FeedPage
 

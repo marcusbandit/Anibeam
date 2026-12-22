@@ -1,6 +1,6 @@
 // Appearance: Mode (system, light and dark as three pictures), Theme (the families
-// under their names, every version a tile in its two main colours), Size and motion (text size, density, poster size, reduced motion), the app
-// icon, Language (the app's language, then which title a series shows: romaji, English or
+// under their names, every version a tile in its two main colours), Size and motion (text
+// size, posters, titles, density and motion, each option drawn), the app icon, Language (the app's language, then which title a series shows: romaji, English or
 // Japanese, the same preference the series pages read), then dates and times. Every knob
 // writes through the Theme singleton's pick* invokables; the engine pushes the fresh
 // resolution back, so nothing here polls.
@@ -10,9 +10,11 @@ import QtCore
 import com.marcusrosado.Anibeam
 
 SettingsTab {
-    // The text sizes, as theme.toml names them and as the row says them
-    readonly property var textSizes: [{ id: "smaller", msg: "settings-appearance-text-smaller" }, { id: "normal", msg: "settings-appearance-text-normal" }, { id: "large", msg: "settings-appearance-text-large" },
-                                      { id: "larger", msg: "settings-appearance-text-larger" }, { id: "largest", msg: "settings-appearance-text-largest" }]
+    // The text sizes, as theme.toml names them, as the tiles say them, and how far each scales
+    // the type (TextSize::factor in theme/config.rs)
+    readonly property var textSizes: [{ id: "smaller", msg: "settings-appearance-text-smaller", scale: 0.875 }, { id: "normal", msg: "settings-appearance-text-normal", scale: 1 },
+                                      { id: "large", msg: "settings-appearance-text-large", scale: 1.15 }, { id: "larger", msg: "settings-appearance-text-larger", scale: 1.3 },
+                                      { id: "largest", msg: "settings-appearance-text-largest", scale: 1.5 }]
     id: tab
     title: words.t("settings-appearance-title")
     // Which title a series shows, as the core names the choice; a stored value it does not
@@ -252,67 +254,136 @@ SettingsTab {
             }
         }
     }
-    // The mode as three pictures, each in the themes it would wear; System is half of each.
-    // One Tab stop, and Left and Right pick, the way Seg does.
-    Panel {
-        title: words.t("settings-appearance-mode")
-        bare: true
+    // One setting as a row of pictures, a picture and a name to an option. One Tab stop, and
+    // Left and Right pick, the way Seg does. `picture` draws an option at the width it is
+    // given and reads two things off its loader: `option`, its id, and `hovered`.
+    component Choice: Column {
+        id: choice
+        property string label: ""   // the heading over it; "" when the group's own title is it
+        property string spoken: label
+        property string prefix: ""   // names the tiles for --drive
+        property var options: []   // [{ id, msg }]
+        property string current: ""
+        property Component picture: null
+        signal picked(string id)
+        // What the settings search looks for and lights (SettingsTab.findTarget)
+        readonly property bool settingTarget: label !== ""
+        property real flash: 0
+        function pulse() { flashAnim.restart() }
+        SequentialAnimation {
+            id: flashAnim
+            NumberAnimation { target: choice; property: "flash"; to: 1; duration: theme.motionFast }
+            PauseAnimation { duration: theme.motionHold }
+            NumberAnimation { target: choice; property: "flash"; to: 0; duration: theme.reducedMotion ? 0 : theme.motionSlow }
+        }
+        function pick(i) { if (i >= 0 && i < options.length) picked(options[i].id) }
+        spacing: theme.space(2.5)
+        Label {
+            visible: choice.label !== ""
+            width: parent.width
+            role: "title"
+            font.pointSize: theme.typeNormal
+            text: choice.label
+            color: Qt.tint(theme.text, Qt.alpha(theme.accent, choice.flash))
+            elide: Text.ElideRight
+        }
         Row {
-            id: modes
-            readonly property var ids: ["system", "light", "dark"]
-            function pick(i) { if (i >= 0 && i < ids.length) Theme.pickMode(ids[i]) }
+            id: tiles
+            readonly property int at: choice.options.findIndex(function(o) { return o.id === choice.current })
             width: parent.width
             spacing: theme.grout
             activeFocusOnTab: true
             Accessible.role: Accessible.Grouping
-            Accessible.name: words.t("settings-appearance-mode")
-            Keys.onLeftPressed: pick(ids.indexOf(Theme.mode) - 1)
-            Keys.onRightPressed: pick(ids.indexOf(Theme.mode) + 1)
+            Accessible.name: choice.spoken
+            Keys.onLeftPressed: choice.pick(at - 1)
+            Keys.onRightPressed: choice.pick(at + 1)
             Repeater {
-                model: [{ id: "system", msg: "settings-appearance-mode-system" }, { id: "light", msg: "settings-appearance-mode-light" }, { id: "dark", msg: "settings-appearance-mode-dark" }]
+                model: choice.options
                 Corner {
-                    id: modeCard
+                    id: tile
                     required property int index
                     required property var modelData
-                    readonly property bool on: Theme.mode === modelData.id
-                    objectName: "mode-" + modelData.id   // a --drive target
-                    width: theme.cellWidth(modes.width, 3, modes.spacing)
-                    height: picture.y * 2 + picture.height + modeName.height + theme.space(2)
+                    readonly property bool on: index === tiles.at
+                    objectName: choice.prefix + "-" + modelData.id   // a --drive target
+                    width: theme.cellWidth(tiles.width, choice.options.length, tiles.spacing)
+                    height: shown.y * 2 + shown.height + tileName.height + theme.space(2)
                     radius: theme.radiusTile
-                    color: modeArea.containsMouse && !on ? theme.tileHover : theme.tile
+                    color: area.containsMouse && !on ? theme.tileHover : theme.tile
                     borderColor: on ? theme.accent : "transparent"
                     borderWidth: theme.space(0.5)
-                    MiniWindow {
-                        id: picture
+                    Loader {
+                        id: shown
+                        readonly property string option: tile.modelData.id
+                        readonly property bool hovered: area.containsMouse
                         x: theme.space(3); y: x
                         width: parent.width - x * 2
-                        c: modeCard.modelData.id === "dark" ? Theme.dark : Theme.light
-                        Item {
-                            visible: modeCard.modelData.id === "system"
-                            x: Math.round(parent.width / 2)
-                            width: parent.width - x; height: parent.height
-                            clip: true
-                            MiniWindow { x: -parent.x; width: picture.width; c: Theme.dark }
-                        }
+                        sourceComponent: choice.picture
                     }
                     Label {
-                        id: modeName
-                        anchors.top: picture.bottom
+                        id: tileName
+                        anchors.top: shown.bottom
                         anchors.topMargin: theme.space(2)
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: words.t(modeCard.modelData.msg)
-                        color: modeCard.on || modeArea.containsMouse ? theme.text : theme.textDim
+                        x: theme.space(1.5)
+                        width: parent.width - x * 2
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
+                        text: words.t(tile.modelData.msg)
+                        color: tile.on || area.containsMouse ? theme.text : theme.textDim
                     }
-                    FocusRing { shown: modes.activeFocus && modeCard.on; targetRadius: modeCard.radius }
+                    FocusRing { shown: tiles.activeFocus && tile.on; targetRadius: tile.radius }
                     PressArea {
-                        id: modeArea
+                        id: area
                         anchors.fill: parent
                         takesFocus: false
                         Accessible.role: Accessible.RadioButton
-                        Accessible.name: modeName.text
+                        Accessible.name: tileName.text
                         Accessible.checkable: true
-                        Accessible.checked: modeCard.on
-                        onActivated: modes.pick(modeCard.index)
+                        Accessible.checked: tile.on
+                        onActivated: choice.pick(tile.index)
+                    }
+                }
+            }
+        }
+    }
+    // The small screen a size or motion picture is drawn on, in the app's own colours and cut
+    // off at its edge the way a window cuts off a page. `u` is a fortieth of its width.
+    component Screen: Corner {
+        id: screen
+        readonly property real u: width / 40
+        default property alias drawn: glass.data
+        implicitHeight: Math.round(u * 25)
+        radius: theme.radiusMd
+        color: theme.bg
+        borderColor: theme.line
+        borderWidth: 1
+        Item { id: glass; anchors.fill: parent; anchors.margins: 1; clip: true }
+    }
+    // A poster in one of those pictures, and a line of text
+    component Sheet: Rectangle { property real u: 1; radius: u; color: Qt.tint(theme.bg, Qt.alpha(theme.text, 0.24)) }
+    component Line: Rectangle { property real u: 1; height: u * 1.4; radius: height / 2; color: theme.textDim }
+
+    // The mode as three pictures, each in the themes it would wear; System is half of each
+    Panel {
+        title: words.t("settings-appearance-mode")
+        bare: true
+        Choice {
+            width: parent.width
+            prefix: "mode"
+            spoken: words.t("settings-appearance-mode")
+            options: [{ id: "system", msg: "settings-appearance-mode-system" }, { id: "light", msg: "settings-appearance-mode-light" }, { id: "dark", msg: "settings-appearance-mode-dark" }]
+            current: Theme.mode
+            onPicked: function(id) { Theme.pickMode(id) }
+            picture: Component {
+                MiniWindow {
+                    id: whole
+                    readonly property string option: parent ? parent.option : ""
+                    c: option === "dark" ? Theme.dark : Theme.light
+                    Item {
+                        visible: whole.option === "system"
+                        x: Math.round(parent.width / 2)
+                        width: parent.width - x; height: parent.height
+                        clip: true
+                        MiniWindow { x: -parent.x; width: whole.width; c: Theme.dark }
                     }
                 }
             }
@@ -462,23 +533,174 @@ SettingsTab {
             }
         }
     }
+    // Every option drawn as what it does, on one set of five columns: the text sizes take a
+    // row, then a group of three and a group of two share each of the next. Where five tiles
+    // do not fit, every group has a row of its own, on columns of a third.
     Panel {
         title: words.t("settings-appearance-size-motion")
-        SettingRow { label: words.t("settings-appearance-text-size")
-            Seg { objectName: "text-size"; options: tab.textSizes.map(function(s) { return words.t(s.msg) })
-                  index: Math.max(0, tab.textSizes.map(function(s) { return s.id }).indexOf(Theme.textSize))
-                  onPicked: function(i) { Theme.pickTextSize(tab.textSizes[i].id) } } }
-        SettingRow { label: words.t("settings-appearance-density")
-            Seg { options: [words.t("settings-appearance-density-compact"), words.t("settings-appearance-density-normal"), words.t("settings-appearance-density-comfortable")]; index: ["compact", "normal", "comfortable"].indexOf(Theme.density); onPicked: function(i) { Theme.pickDensity(["compact", "normal", "comfortable"][i]) } } }
-        SettingRow { label: words.t("settings-appearance-poster-size")
-            Seg { options: [words.t("settings-appearance-poster-small"), words.t("settings-appearance-poster-medium"), words.t("settings-appearance-poster-large")]; index: ["s", "m", "l"].indexOf(Theme.poster); onPicked: function(i) { Theme.pickPoster(["s", "m", "l"][i]) } } }
-        SettingRow { label: words.t("settings-appearance-grid-display")
-            Seg { objectName: "grid-display"
-                  options: [words.t("settings-appearance-grid-compact"), words.t("settings-appearance-grid-comfortable")]
-                  index: Theme.gridStyle === "comfortable" ? 1 : 0
-                  onPicked: function(i) { Theme.pickGridStyle(i === 1 ? "comfortable" : "compact") } } }
-        SettingRow { label: words.t("settings-appearance-reduce-motion")
-            Switch { objectName: "reduce-motion"; checked: Theme.reducedMotion; onToggled: function(on) { Theme.pickReducedMotion(on) } } }
+        bare: true
+        Item {
+            id: sizes
+            readonly property real tileWidth: theme.cellWidth(width, 5, theme.grout)
+            readonly property bool paired: tileWidth >= theme.textSpace(26)
+            readonly property real three: paired ? tileWidth * 3 + theme.grout * 2 : width
+            readonly property real two: (paired ? tileWidth : theme.cellWidth(width, 3, theme.grout)) * 2 + theme.grout
+            readonly property real beside: paired ? three + theme.grout : 0
+            readonly property real gap: theme.space(6)
+            width: parent.width
+            height: motionChoice.y + motionChoice.height
+            Choice {
+                id: textChoice
+                y: theme.space(1.5)
+                width: parent.width
+                label: words.t("settings-appearance-text-size")
+                prefix: "text-size"
+                options: tab.textSizes
+                current: Theme.textSize
+                onPicked: function(id) { Theme.pickTextSize(id) }
+                // The five side by side, whatever size the app is at now
+                picture: Component {
+                    Screen {
+                        id: sample
+                        readonly property string option: parent ? parent.option : ""
+                        Text {
+                            anchors.centerIn: parent
+                            text: "Aa" // i18n: none
+                            color: theme.text
+                            font.family: theme.fontUi
+                            font.pixelSize: sample.u * 9.5 * (tab.textSizes.find(function(s) { return s.id === sample.option }) || tab.textSizes[1]).scale
+                        }
+                    }
+                }
+            }
+            Choice {
+                id: posterChoice
+                y: textChoice.y + textChoice.height + sizes.gap
+                width: sizes.three
+                label: words.t("settings-appearance-poster-size")
+                prefix: "poster"
+                options: [{ id: "s", msg: "settings-appearance-poster-small" }, { id: "m", msg: "settings-appearance-poster-medium" }, { id: "l", msg: "settings-appearance-poster-large" }]
+                current: Theme.poster
+                onPicked: function(id) { Theme.pickPoster(id) }
+                // The same page of posters: the bigger they are, the fewer fit
+                picture: Component {
+                    Screen {
+                        id: wall
+                        readonly property int across: ({ s: 5, m: 4, l: 3 })[parent ? parent.option : "m"] || 4
+                        Grid {
+                            id: posters
+                            x: wall.u * 2.5; y: x
+                            columns: wall.across
+                            spacing: wall.u * 1.2
+                            readonly property real cell: (wall.width - x * 2 - spacing * (columns - 1)) / columns
+                            Repeater {
+                                model: wall.across * 3
+                                Sheet { u: wall.u; width: posters.cell; height: width * 1.5 }
+                            }
+                        }
+                    }
+                }
+            }
+            Choice {
+                id: titleChoice
+                x: sizes.beside
+                y: sizes.paired ? posterChoice.y : posterChoice.y + posterChoice.height + sizes.gap
+                width: sizes.two
+                label: words.t("settings-appearance-grid-display")
+                prefix: "grid"
+                options: [{ id: "compact", msg: "settings-appearance-grid-compact" }, { id: "comfortable", msg: "settings-appearance-grid-comfortable" }]
+                current: Theme.gridStyle === "comfortable" ? "comfortable" : "compact"
+                onPicked: function(id) { Theme.pickGridStyle(id) }
+                picture: Component {
+                    Screen {
+                        id: shelf
+                        readonly property bool below: parent ? parent.option === "comfortable" : false
+                        Row {
+                            anchors.centerIn: parent
+                            spacing: shelf.u * 2.5
+                            Repeater {
+                                model: 3
+                                Item {
+                                    width: art.width; height: art.height + (shelf.below ? shelf.u * 4.6 : 0)
+                                    Sheet { id: art; u: shelf.u; width: u * 9.6; height: width * 1.5 }
+                                    Line { u: shelf.u; x: shelf.below ? 0 : u * 1.2; y: art.height + u * (shelf.below ? 1.2 : -4.8); width: u * 7; color: theme.text }
+                                    Line { u: shelf.u; x: shelf.below ? 0 : u * 1.2; y: art.height + u * (shelf.below ? 3.2 : -2.8); width: u * 4 }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Choice {
+                id: densityChoice
+                y: titleChoice.y + titleChoice.height + sizes.gap
+                width: sizes.three
+                label: words.t("settings-appearance-density")
+                prefix: "density"
+                options: [{ id: "compact", msg: "settings-appearance-density-compact" }, { id: "normal", msg: "settings-appearance-density-normal" }, { id: "comfortable", msg: "settings-appearance-density-comfortable" }]
+                current: Theme.density
+                onPicked: function(id) { Theme.pickDensity(id) }
+                // The same rows, with less or more room around each
+                picture: Component {
+                    Screen {
+                        id: list
+                        readonly property int rows: ({ compact: 5, normal: 4, comfortable: 3 })[parent ? parent.option : "normal"] || 4
+                        Repeater {
+                            model: list.rows
+                            Item {
+                                required property int index
+                                readonly property real pitch: (list.height - list.u * 2) / list.rows
+                                x: list.u * 3; y: list.u + pitch * index
+                                width: list.width - x * 2; height: pitch
+                                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: list.u * 3; height: width; radius: theme.radiusCube(width); color: theme.accent }
+                                Line { u: list.u; x: u * 5; anchors.verticalCenter: parent.verticalCenter; width: u * [20, 15, 23, 17, 21][parent.index]; color: theme.text }
+                            }
+                        }
+                    }
+                }
+            }
+            Choice {
+                id: motionChoice
+                x: sizes.beside
+                y: sizes.paired ? densityChoice.y : densityChoice.y + densityChoice.height + sizes.gap
+                width: sizes.two
+                label: words.t("settings-appearance-motion")
+                prefix: "motion"
+                options: [{ id: "full", msg: "settings-appearance-motion-full" }, { id: "reduced", msg: "settings-appearance-motion-reduced" }]
+                current: Theme.reducedMotion ? "reduced" : "full"
+                onPicked: function(id) { Theme.pickReducedMotion(id === "reduced") }
+                // A tile caught gliding in, its way there still showing; under the pointer it
+                // glides. Reduced, it is simply there.
+                picture: Component {
+                    Screen {
+                        id: stage
+                        readonly property bool full: parent ? parent.option === "full" : false
+                        readonly property bool hovered: parent ? parent.hovered : false
+                        readonly property real side: u * 9
+                        property real way: 1
+                        NumberAnimation on way {
+                            running: stage.full && stage.hovered
+                            from: 0; to: 1
+                            duration: 900
+                            easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1]
+                            onStopped: stage.way = 1
+                        }
+                        Repeater {
+                            model: stage.full ? 4 : 1
+                            Rectangle {
+                                required property int index
+                                readonly property int behind: stage.full ? 3 - index : 0
+                                width: stage.side; height: width
+                                radius: stage.u * 2
+                                y: (stage.height - height) / 2
+                                x: stage.full ? stage.u * 26 - (stage.u * 22) * (1 - stage.way) - behind * stage.u * 6.5 * stage.way : (stage.width - width) / 2
+                                color: Qt.tint(theme.bg, Qt.alpha(theme.accent, [1, 0.45, 0.24, 0.1][behind]))
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
     Panel {
         title: words.t("settings-appearance-app-icon")

@@ -3294,16 +3294,18 @@ settings-appearance-poster-size = Poster size
 settings-appearance-poster-small = Small
 settings-appearance-poster-medium = Medium
 settings-appearance-poster-large = Large
-settings-appearance-grid-display = Grid display
-settings-appearance-grid-compact = Compact grid
-settings-appearance-grid-comfortable = Comfortable grid
+settings-appearance-grid-display = Titles
+settings-appearance-grid-compact = On poster
+settings-appearance-grid-comfortable = Below poster
 settings-appearance-out-now = Airing "Out now" style
 settings-appearance-out-now-cards = Cards
 settings-appearance-out-now-list = List
 settings-appearance-out-now-grid = "Out now" grid size
 # A grid of cards, columns by rows: "4 × 2"
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = Reduce motion
+settings-appearance-motion = Motion
+settings-appearance-motion-full = Full
+settings-appearance-motion-reduced = Reduced
 
 ## FeedPage
 

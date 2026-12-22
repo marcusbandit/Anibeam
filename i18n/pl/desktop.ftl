@@ -3210,16 +3210,18 @@ settings-appearance-poster-size = Rozmiar plakatów
 settings-appearance-poster-small = Mały
 settings-appearance-poster-medium = Średni
 settings-appearance-poster-large = Duży
-settings-appearance-grid-display = Widok siatki
-settings-appearance-grid-compact = Kompaktowa siatka
-settings-appearance-grid-comfortable = Przestronna siatka
+settings-appearance-grid-display = Tytuły
+settings-appearance-grid-compact = Na plakacie
+settings-appearance-grid-comfortable = Pod plakatem
 settings-appearance-out-now = Styl „Już wyszło” w Teraz w emisji
 settings-appearance-out-now-cards = Karty
 settings-appearance-out-now-list = Lista
 settings-appearance-out-now-grid = Rozmiar siatki „Już wyszło”
 # A grid of cards, columns by rows: "4 × 2"
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = Ogranicz ruch
+settings-appearance-motion = Ruch
+settings-appearance-motion-full = Pełny
+settings-appearance-motion-reduced = Ograniczony
 
 ## FeedPage
 
