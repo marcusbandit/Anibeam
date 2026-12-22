@@ -351,9 +351,9 @@ Sheet {
                 property real reveal: root.codeShown ? 1 : 0
                 Behavior on reveal {
                     enabled: root.open && root.codeMoves && !theme.reducedMotion
-                    // Softer than theme.easeInOut, which crosses the middle of a move this tall
-                    // twice as fast
-                    NumberAnimation { duration: theme.motionSlow; easing.type: Easing.InOutSine }
+                    // Off quickly, then a long glide to rest: most of the way is covered in the
+                    // first third, and the rest is the settling. No overshoot
+                    NumberAnimation { duration: 520; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] }
                 }
                 // The closed row is gone by the first third; the open side comes in after it
                 readonly property real closedInk: Math.max(0, 1 - reveal / 0.35)
