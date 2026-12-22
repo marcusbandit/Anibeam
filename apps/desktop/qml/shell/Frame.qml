@@ -820,8 +820,20 @@ FocusScope {
             visible: false
             z: 23
             radius: theme.radiusTile
-            width: tipText.implicitWidth + theme.space(4); height: tipText.implicitHeight + theme.space(2)
-            Label { id: tipText; anchors.centerIn: parent; role: "ui"; font.pointSize: theme.typeSmall }
+            // A long tip breaks into short lines of about the same length, not one line across
+            // the window and not a full line with a single word under it
+            readonly property real most: Math.min(theme.textSpace(76), (overlay.width - theme.space(10)) / 1.25)
+            readonly property int rows: Math.max(1, Math.ceil(tipLine.advanceWidth / most))
+            width: (rows > 1 ? tipText.contentWidth + theme.space(6) : tipText.implicitWidth + theme.space(4)); height: tipText.implicitHeight + theme.space(rows > 1 ? 4 : 2)
+            TextMetrics { id: tipLine; font: tipText.font; text: tipText.text }
+            Label {
+                id: tipText
+                x: theme.space(tip.rows > 1 ? 3 : 2); anchors.verticalCenter: parent.verticalCenter
+                role: "ui"; font.pointSize: theme.typeSmall
+                // Room for the lines to break at words, so the last one never spills a word over
+                width: tip.rows > 1 ? tipLine.advanceWidth / tip.rows * 1.25 : implicitWidth
+                wrapMode: tip.rows > 1 ? Text.Wrap : Text.NoWrap
+            }
         }
         // Privacy mode reveal popover: opened by an active click on any PrivacyBlur item.
         // Clicking the eye pill reveals the item; clicking outside or pressing Escape dismisses it.

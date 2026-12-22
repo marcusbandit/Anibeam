@@ -2738,12 +2738,18 @@ settings-supporters-join-discord = Unirse a Discord
 
 settings-playback-title = Reproducción
 settings-playback-skip-intros = Saltar intros
+settings-playback-skip-intros-tip = Pasa el opening automáticamente cuando se conoce su momento. Un botón Deshacer te lleva de vuelta.
 settings-playback-skip-outros = Saltar outros
+settings-playback-skip-outros-tip = Pasa el ending y los créditos automáticamente cuando se conoce su momento. Un botón Deshacer te lleva de vuelta.
 settings-playback-name-next = Mostrar el título del siguiente episodio
+settings-playback-name-next-tip = Desactivado, el botón de siguiente episodio cerca del final muestra solo el número para evitar spoilers.
 settings-playback-crop-bars = Recortar barras negras
+settings-playback-crop-bars-tip = Quita las barras del propio vídeo para que la imagen ocupe más pantalla. No se pierde nada de la imagen real.
 settings-playback-languages = Idiomas
 settings-playback-subtitle-languages = Idiomas de subtítulos
+settings-playback-subtitle-languages-tip = Cada episodio empieza con el primer idioma de tu lista para el que el archivo tenga subtítulos.
 settings-playback-audio-languages = Idiomas de audio
+settings-playback-audio-languages-tip = Cada episodio empieza con el primer idioma hablado de tu lista que tenga el archivo.
 settings-playback-language-more = Más
 settings-playback-language-up = Subir { $language }
 settings-playback-language-remove = Quitar { $language }
@@ -2752,6 +2758,7 @@ settings-playback-language-files = { $count ->
    *[other] { $count } archivos: { $spellings }
 }
 settings-playback-scan = Revisar biblioteca
+settings-playback-scan-tip = Lee qué idiomas de subtítulos y audio tienen tus vídeos para que puedas elegirlos. No modifica ningún archivo.
 settings-playback-scan-stop = Detener revisión
 settings-playback-discord = Mostrar lo que ves en Discord
 settings-playback-discord-check-failed = Anibeam no pudo comprobar Discord ahora mismo. Inténtalo de nuevo en un momento.

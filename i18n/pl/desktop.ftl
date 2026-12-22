@@ -3062,12 +3062,18 @@ settings-supporters-join-discord = Dołącz do Discorda
 
 settings-playback-title = Odtwarzanie
 settings-playback-skip-intros = Pomijaj intro
+settings-playback-skip-intros-tip = Sam przeskakuje opening, gdy jego czas jest znany. Przycisk Cofnij przeniesie Cię z powrotem.
 settings-playback-skip-outros = Pomijaj outro
+settings-playback-skip-outros-tip = Sam przeskakuje ending i napisy końcowe, gdy ich czas jest znany. Przycisk Cofnij przeniesie Cię z powrotem.
 settings-playback-name-next = Pokazuj tytuł następnego odcinka
+settings-playback-name-next-tip = Po wyłączeniu przycisk następnego odcinka pod koniec pokazuje tylko numer, by uniknąć spoilerów.
 settings-playback-crop-bars = Przycinaj czarne pasy
+settings-playback-crop-bars-tip = Usuwa pasy zapisane w wideo, by obraz wypełniał więcej Twojego ekranu. Żadna część właściwego obrazu nie ginie.
 settings-playback-languages = Języki
 settings-playback-subtitle-languages = Języki napisów
+settings-playback-subtitle-languages-tip = Każdy odcinek zaczyna się od pierwszego języka z Twojej listy, dla którego plik ma napisy.
 settings-playback-audio-languages = Języki dźwięku
+settings-playback-audio-languages-tip = Każdy odcinek zaczyna się od pierwszego języka mówionego z Twojej listy, jaki ma plik.
 settings-playback-language-more = Więcej
 settings-playback-language-up = Przesuń { $language } wyżej
 settings-playback-language-remove = Usuń { $language }
@@ -3078,6 +3084,7 @@ settings-playback-language-files = { $count ->
    *[other] { $count } pliku: { $spellings }
 }
 settings-playback-scan = Skanuj bibliotekę
+settings-playback-scan-tip = Sprawdza, jakie języki napisów i dźwięku mają Twoje pliki wideo, by pokazać je do wyboru. Nie zmienia plików.
 settings-playback-scan-stop = Zatrzymaj skanowanie
 settings-playback-discord = Pokazuj na Discordzie, co oglądasz
 settings-playback-discord-check-failed = Anibeam nie mógł teraz sprawdzić Discorda. Spróbuj za chwilę.

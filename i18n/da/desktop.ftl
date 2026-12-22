@@ -2734,12 +2734,18 @@ settings-supporters-join-discord = Deltag på Discord
 
 settings-playback-title = Afspilning
 settings-playback-skip-intros = Spring intro over
+settings-playback-skip-intros-tip = Hopper selv forbi introen, når tidspunktet er kendt. En Fortryd-knap tager dig tilbage.
 settings-playback-skip-outros = Spring outro over
+settings-playback-skip-outros-tip = Hopper selv forbi slutmusik og rulletekster, når tidspunktet er kendt. En Fortryd-knap tager dig tilbage.
 settings-playback-name-next = Vis næste afsnits titel
+settings-playback-name-next-tip = Når den er slået fra, viser knappen til næste afsnit nær slutningen kun nummeret for at undgå spoilere.
 settings-playback-crop-bars = Beskær sorte bjælker
+settings-playback-crop-bars-tip = Fjerner bjælker i selve videoen, så billedet fylder mere af din skærm. Intet af det rigtige billede går tabt.
 settings-playback-languages = Sprog
 settings-playback-subtitle-languages = Undertekstsprog
+settings-playback-subtitle-languages-tip = Hvert afsnit starter med det første sprog på din liste, som filen har undertekster på.
 settings-playback-audio-languages = Lydsprog
+settings-playback-audio-languages-tip = Hvert afsnit starter med det første talte sprog på din liste, som filen har.
 settings-playback-language-more = Flere
 settings-playback-language-up = Flyt { $language } op
 settings-playback-language-remove = Fjern { $language }
@@ -2748,6 +2754,7 @@ settings-playback-language-files = { $count ->
    *[other] { $count } filer: { $spellings }
 }
 settings-playback-scan = Scan bibliotek
+settings-playback-scan-tip = Læser hvilke undertekst- og lydsprog dine videoer har, så du kan vælge mellem dem. Ændrer ingen filer.
 settings-playback-scan-stop = Stop scanning
 settings-playback-discord = Vis, hvad du ser, på Discord
 settings-playback-discord-check-failed = Anibeam kunne ikke tjekke Discord lige nu. Prøv igen om lidt.
