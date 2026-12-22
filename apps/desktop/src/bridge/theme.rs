@@ -46,6 +46,7 @@ pub mod qobject {
         #[qproperty(QMap_QString_QVariant, light)]
         #[qproperty(QMap_QString_QVariant, desktop_dark)]
         #[qproperty(QMap_QString_QVariant, desktop_light)]
+        #[qproperty(bool, desktop_known)]
         #[qproperty(QJsonArray, themes)]
         #[qproperty(f64, density_factor)]
         #[qproperty(i32, poster_width)]
@@ -101,6 +102,7 @@ pub struct ThemeRust {
     light: QMap<QMapPair_QString_QVariant>,
     desktop_dark: QMap<QMapPair_QString_QVariant>,
     desktop_light: QMap<QMapPair_QString_QVariant>,
+    desktop_known: bool,
     themes: QJsonArray,
     density_factor: f64,
     poster_width: i32,
@@ -123,8 +125,8 @@ impl Default for ThemeRust {
             density: QString::from("normal"),
             poster: QString::from("m"),
             corners: QString::from("plain"),
-            theme_dark: QString::from("tesserae-dark"),
-            theme_light: QString::from("tesserae-light"),
+            theme_dark: QString::from("anibeam-dark"),
+            theme_light: QString::from("anibeam-light"),
             resolved_mode: QString::from("dark"),
             source_label: QString::default(),
             contrast: false,
@@ -132,6 +134,7 @@ impl Default for ThemeRust {
             light: QMap::default(),
             desktop_dark: QMap::default(),
             desktop_light: QMap::default(),
+            desktop_known: false,
             themes: QJsonArray::default(),
             density_factor: 1.0,
             poster_width: 180,
@@ -248,6 +251,7 @@ impl qobject::Theme {
         self.as_mut().set_desktop_dark(colour_map(&r.desktop_dark));
         self.as_mut()
             .set_desktop_light(colour_map(&r.desktop_light));
+        self.as_mut().set_desktop_known(r.desktop_known);
         self.as_mut().set_dark(colour_map(&r.dark));
         self.as_mut().set_light(colour_map(&r.light));
         let current = match r.mode {

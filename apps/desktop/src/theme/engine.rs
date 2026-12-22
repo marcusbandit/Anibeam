@@ -12,7 +12,7 @@ use tokio::sync::mpsc;
 use crate::paths::ShellPaths;
 use crate::theme::base16::{self, Theme as ThemeFile};
 use crate::theme::config::{self, ModeSetting, Source, ThemeSettings};
-use crate::theme::{Mode, Palette, Portal, Steps, TerminalPalette, kitty, portal, tokens};
+use crate::theme::{Mode, Palette, Portal, Steps, TerminalPalette, foot, kitty, portal, tokens};
 
 /// What `new_debouncer` hands back; named so the rewatch closure can be typed.
 type Watchers = notify_debouncer_full::Debouncer<
@@ -37,6 +37,9 @@ pub struct Resolved {
     /// What each mode looks like in the desktop's own colours, for its tile in Settings
     pub desktop_dark: Palette,
     pub desktop_light: Palette,
+    /// Whether the desktop named any colour of its own, in the terminal's config or the
+    /// portal's accent; without one the two above are only the logo's yellow
+    pub desktop_known: bool,
     pub mode: Mode,
 }
 
@@ -82,6 +85,7 @@ fn palette_for(i: &Inputs, mode: Mode, desktop: &Palette) -> Palette {
 }
 
 pub fn resolve(inputs: Inputs) -> Resolved {
+    let desktop_known = inputs.terminal.is_some() || inputs.portal.accent.is_some();
     let system = match &inputs.terminal {
         Some(t) => Mode::of_ground(t.background),
         None => inputs.portal.scheme.unwrap_or(Mode::Dark),
@@ -101,6 +105,7 @@ pub fn resolve(inputs: Inputs) -> Resolved {
         light,
         desktop_dark,
         desktop_light,
+        desktop_known,
         mode,
     }
 }
@@ -111,6 +116,10 @@ pub fn read_inputs(paths: &ShellPaths, portal: Portal) -> Inputs {
     let (terminal, terminal_files) = match kitty::probe(&env) {
         Some(kitty::Terminal::Kitty) => {
             let chain = kitty::read_chain(&kitty::root_config(&env), &env);
+            (chain.palette, chain.files)
+        }
+        Some(kitty::Terminal::Foot) => {
+            let chain = foot::read_chain(&foot::root_config(&env), &env);
             (chain.palette, chain.files)
         }
         _ => (None, vec![]),
@@ -142,7 +151,7 @@ fn ensure_dirs(paths: &ShellPaths) {
 
 /// Every directory the engine watches, sorted and deduped: the config directory (theme.toml
 /// is replaced by rename on save, so the directory is the watch), both theme directories,
-/// and the directory of every file the kitty chain touched.
+/// and the directory of every file the terminal's config touched.
 fn watch_dirs(paths: &ShellPaths, inputs: &Inputs) -> Vec<PathBuf> {
     let mut wanted = vec![
         paths.config_dir(),
@@ -310,6 +319,7 @@ mod tests {
             "the terminal is dark, the portal says light"
         );
         assert_eq!(r.dark.bg.to_hex(), "#191724");
+        assert!(r.desktop_known);
         assert_eq!(
             r.light.mode,
             Mode::Light,
@@ -320,6 +330,7 @@ mod tests {
         let r = resolve(no_terminal);
         assert_eq!(r.mode, Mode::Light, "with no terminal the portal decides");
         assert!(r.light.source_label.starts_with("portal"));
+        assert!(!r.desktop_known, "no terminal and no accent name no colour");
     }
 
     #[test]

@@ -96,8 +96,8 @@ impl Default for ThemeSettings {
             density: Density::Normal,
             poster: Poster::M,
             corners: Corners::Plain,
-            theme_dark: "tesserae-dark".into(),
-            theme_light: "tesserae-light".into(),
+            theme_dark: "anibeam-dark".into(),
+            theme_light: "anibeam-light".into(),
             reduced_motion: false,
             icon: AppIcon::Default,
             text_size: TextSize::Normal,
@@ -200,7 +200,7 @@ mod tests {
         assert_eq!(s.mode, ModeSetting::System, "an unknown mode falls back");
         assert_eq!(s.density, Density::Compact);
         assert_eq!(s.theme_dark, "gruvbox-dark-medium");
-        assert_eq!(s.theme_light, "tesserae-light");
+        assert_eq!(s.theme_light, "anibeam-light");
         assert!(!s.reduced_motion);
     }
 

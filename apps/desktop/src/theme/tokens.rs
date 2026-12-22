@@ -13,8 +13,8 @@ const DARK_GROUND: &str = "#101216";
 const LIGHT_GROUND: &str = "#f6f7fa";
 const DARK_TEXT: &str = "#e4e7ee";
 const LIGHT_TEXT: &str = "#1b1e26";
-/// The Anibeam teal, the seed when the portal has no accent.
-const ANIBEAM_TEAL: &str = "#46e0c4";
+/// The logo's yellow, the seed when the portal has no accent.
+const ANIBEAM_YELLOW: &str = "#fdc901";
 pub const SCRIM_ALPHA: f64 = 0.8;
 
 fn hex(s: &str) -> Rgb {
@@ -286,7 +286,7 @@ fn rgb_to_argb(c: Rgb) -> Argb {
 /// table says, `text.faint` is the mix step, and the hues are generated at the seed's
 /// chroma from fixed HCT hue angles.
 pub fn from_portal(portal: &Portal, mode: Mode, contrast: bool, steps: &Steps) -> Palette {
-    let seed = portal.accent.unwrap_or_else(|| hex(ANIBEAM_TEAL));
+    let seed = portal.accent.unwrap_or_else(|| hex(ANIBEAM_YELLOW));
     let seed_hct = Hct::new(rgb_to_argb(seed));
     let high = contrast || portal.contrast;
     let level = if high { Some(1.0) } else { Some(0.0) };

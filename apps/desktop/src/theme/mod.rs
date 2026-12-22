@@ -5,6 +5,7 @@ pub mod base16;
 pub mod colour;
 pub mod config;
 pub mod engine;
+pub mod foot;
 pub mod kitty;
 pub mod portal;
 pub mod tokens;

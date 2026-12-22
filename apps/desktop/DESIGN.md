@@ -139,7 +139,8 @@ below where they disagree:
   three small pictures of the app, then the themes in families, each under its name with one tile per version (Gruvbox: Hard, Medium,
   Soft, light over dark). A tile is the theme's ground with the version's name on it, over a band
   of its accent, and nothing more; Anibeam, in the logo's yellow and black, comes first (#1855). A theme brings its
-  accent; there is no accent to pick. Search swaps the section for the matching settings; picking one opens its section,
+  accent; there is no accent to pick. Size and motion draws every option as what it does (bigger posters, fewer to a row; titles on
+  the poster or below it) with its name under it, the same picture tile the mode uses. Search swaps the section for the matching settings; picking one opens its section,
   scrolls to the row and lights it in the soft accent. Ledgers that belong to other pages
   (the on-disk list, recent scans, the poster wall) are gone from Settings.
 - **Show info answers the librarian's questions before it lists.** The head is the title
@@ -208,8 +209,9 @@ The killed idioms (below) still hold.
 
 ## Tokens
 
-Palette (dark flagship `themes/tesserae-dark.yaml`, light companion `tesserae-light.yaml`; the
-file names stayed so existing `theme.toml` files keep resolving). The glass values are derived
+A new install wears Anibeam, `themes/anibeam-dark.yaml` and `anibeam-light.yaml`, and so does every
+picture that shows the app to the world (#1855). The palette below is Graphite Glass
+(`themes/tesserae-dark.yaml`, light companion `tesserae-light.yaml`; the file names stayed so existing `theme.toml` files keep resolving). The glass values are derived
 in `qml/Tokens.qml` from the theme's ground and text, so any base16 theme takes the same glass.
 
 | Role | Value | Use |
