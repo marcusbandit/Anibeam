@@ -2663,6 +2663,7 @@ settings-subtitles-shadow-invalid = 0 이상의 숫자예요. 0은 그림자 없
 settings-subtitles-box = 배경 상자
 settings-subtitles-start-over = 자막 스타일 재설정
 settings-subtitles-reset = 초기화
+privacy-hidden-name = 숨김
 
 ## SettingsAboutTab: storage and backup
 

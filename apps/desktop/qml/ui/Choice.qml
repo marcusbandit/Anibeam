@@ -11,7 +11,7 @@ Column {
     property string label: ""   // the heading over it; "" when the group's own title is it
     property string spoken: label
     property string prefix: ""   // names the tiles for --drive
-    property var options: []   // [{ id, msg }]
+    property var options: []   // [{ id, msg, args }], or `text` for a name nobody translates
     property string current: ""
     property Component picture: null
     signal picked(string id)
@@ -76,7 +76,7 @@ Column {
                     width: parent.width - x * 2
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
-                    text: words.t(tile.modelData.msg)
+                    text: tile.modelData.text || words.t(tile.modelData.msg, tile.modelData.args || ({}))
                     color: tile.on || area.containsMouse ? theme.text : theme.textDim
                 }
                 FocusRing { shown: tiles.activeFocus && tile.on; targetRadius: tile.radius }
@@ -88,7 +88,8 @@ Column {
                     Accessible.name: tileName.text
                     Accessible.checkable: true
                     Accessible.checked: tile.on
-                    onActivated: choice.pick(tile.index)
+                    // The row takes the keyboard first: a field being edited saves itself then
+                    onActivated: { var i = tile.index; tiles.forceActiveFocus(); choice.pick(i) }
                 }
             }
         }

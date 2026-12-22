@@ -2878,6 +2878,7 @@ settings-subtitles-shadow-invalid = Un numero, 0 o più. 0 significa nessuna omb
 settings-subtitles-box = Riquadro di sfondo
 settings-subtitles-start-over = Ripristina stile sottotitoli
 settings-subtitles-reset = Ripristina
+privacy-hidden-name = Nascosto
 
 ## SettingsAboutTab: storage and backup
 

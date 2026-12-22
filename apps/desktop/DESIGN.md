@@ -145,7 +145,13 @@ below where they disagree:
   Soft, light over dark). A tile is the theme's ground with the version's name on it, over a band
   of its accent, and nothing more; Anibeam, in the logo's yellow and black, comes first (#1855). A theme brings its
   accent; there is no accent to pick. Size and motion draws every option as what it does (bigger posters, fewer to a row; titles on
-  the poster or below it) with its name under it, the same picture tile the mode uses. Search swaps the section for the matching settings; picking one opens its section,
+  the poster or below it) with its name under it, the same picture tile the mode uses. The other
+  sections are drawn from the same pieces (#1868): a pick among a few is a `Choice` of pictures,
+  and the rest stand as half rows in a `SettingGrid`, two to a line and one in a narrow column.
+  `SettingFlip` is a switch with its icon and name, `SettingAct` something to open or do, and
+  the whole half is its button; `SettingCell` puts a name and its value over a control, and
+  `SettingDial` is one with a slider across the cell and a notch at the default. A small undo
+  stands beside what was changed. No line explains a control. Search swaps the section for the matching settings; picking one opens its section,
   scrolls to the row and lights it in the soft accent. Ledgers that belong to other pages
   (the on-disk list, recent scans, the poster wall) are gone from Settings.
 - **Show info answers the librarian's questions before it lists.** The head is the title

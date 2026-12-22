@@ -3806,6 +3806,7 @@ shell-update-gone = { -app-name } { $version } is no longer available
 
 privacy-show-content = Show content
 privacy-blurred-content = Hidden content, click to show
+privacy-hidden-name = Hidden
 settings-privacy-title = Privacy
 settings-privacy-mode = Blur personal info
 settings-find-privacy =

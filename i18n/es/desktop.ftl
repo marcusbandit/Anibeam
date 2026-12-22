@@ -2878,6 +2878,7 @@ settings-subtitles-shadow-invalid = Un número, 0 o más. 0 significa sin sombra
 settings-subtitles-box = Caja de fondo
 settings-subtitles-start-over = Restablecer estilo de subtítulos
 settings-subtitles-reset = Restablecer
+privacy-hidden-name = Oculto
 
 ## SettingsAboutTab: storage and backup
 
