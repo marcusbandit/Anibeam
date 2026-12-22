@@ -259,8 +259,8 @@ SettingsTab {
                         }
                     }
                     SettingGrid {
+                        // Anibeam's own listens at the address too: it is where its port is changed
                         id: login
-                        visible: !tab.managed
                         SettingCell {
                             visible: tab.mine
                             inset: login.reach
@@ -282,6 +282,7 @@ SettingsTab {
                             }
                         }
                         SettingCell {
+                            visible: !tab.managed
                             inset: login.reach
                             icon: "user"; label: words.t("settings-downloads-username")
                             PrivacyBlur {
@@ -291,6 +292,7 @@ SettingsTab {
                             }
                         }
                         SettingCell {
+                            visible: !tab.managed
                             inset: login.reach
                             icon: "lock"; label: words.t("settings-downloads-password")
                             tip: tab.passwordLine
