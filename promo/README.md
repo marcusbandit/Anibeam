@@ -1,6 +1,6 @@
 # Promo video
 
-**The film is being redrawn by hand in [`story/`](story/).** `story/render.sh draft` makes a quick 540p version, `story/render.sh` the 1080p one. It uses no artwork, footage or screenshots: the pen is `hand.py`, the invented shows `shows.py`, the scenes `film.py`, the words `words.json`, the sound `music.py`, and `timeline.py` says when. The rest of this folder still makes the first film and goes once the new one is approved.
+**The film is being redrawn by hand in [`story/`](story/).** `story/render.sh draft` makes a quick 540p version, `story/render.sh` the 1080p one. It uses no artwork, footage or screenshots, and the two list sites' marks are traced from their own SVG files (`logos.py`): the pen is `hand.py`, the invented shows `shows.py`, the scenes `film.py`, the words `words.json`, the sound `music.py`, and `timeline.py` says when. The rest of this folder still makes the first film and goes once the new one is approved.
 
 A 66 second film about Anibeam, 1920 by 1080 at 60 frames a second, made entirely by code. When the UI changes, build the app and run it again.
 

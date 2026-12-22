@@ -3,7 +3,7 @@
 A shape is a list of points. It is filled a little off its own outline, like a cheap print, and inked
 with a line that wanders. The wander is a smooth field over the page that changes six times a second,
 so lines breathe the way redrawn frames do and never crawl."""
-import contextlib, functools, math, os, pathlib
+import contextlib, functools, math, os, pathlib, re
 os.environ.setdefault("FONTCONFIG_FILE", str(pathlib.Path(__file__).resolve().parent.parent / "fonts.conf"))
 
 import numpy as np
@@ -128,6 +128,41 @@ def pen(c, pts, fill=None, w=7.0, ink=INK, closed=True, on=1.0, alpha=1.0, amp=1
             run = []
 
 
+def cut(c, contours, fill, w=0.0, ink=INK, alpha=1.0, amp=.8, off=(0, 0)):
+    """Several outlines as one shape, holes and all: a logo, redrawn with the same pen."""
+    path = skia.Path(); path.setFillType(skia.PathFillType.kEvenOdd)
+    for p in contours: path.addPoly([skia.Point(float(x), float(y)) for x, y in wander(dense(p), boil, amp)], True)
+    c.save(); c.translate(*off); c.drawPath(path, colour(fill, alpha)); c.restore()
+    if w:
+        paint = colour(ink, alpha); paint.setStyle(skia.Paint.kStroke_Style); paint.setStrokeJoin(skia.Paint.kRound_Join); paint.setStrokeWidth(w); c.drawPath(path, paint)
+
+
+def svg(d, scale=1.0, dx=0.0, dy=0.0):
+    """The outlines in an SVG path, as points. Lines and cubic curves are all these logos use."""
+    tok = re.findall(r"[a-zA-Z]|-?\d*\.\d+|-?\d+", d); out_, now, i, x, y, cmd = [], [], 0, 0.0, 0.0, "M"
+    def take(n):
+        nonlocal i
+        i += n; return [float(v) for v in tok[i - n:i]]
+    while i < len(tok):
+        if tok[i].isalpha(): cmd = tok[i]; i += 1
+        k, ox, oy = cmd.upper(), *((x, y) if cmd.islower() else (0, 0))
+        if k == "Z": x, y = now[0]; out_.append(now); now = []; continue
+        if k == "M":
+            a = take(2); x, y = ox + a[0], oy + a[1]
+            if now: out_.append(now)
+            now = [(x, y)]; cmd = "l" if cmd.islower() else "L"
+        elif k == "L": a = take(2); x, y = ox + a[0], oy + a[1]; now.append((x, y))
+        elif k == "H": x = ox + take(1)[0]; now.append((x, y))
+        elif k == "V": y = oy + take(1)[0]; now.append((x, y))
+        elif k == "C":
+            a = take(6); p = np.array([(x, y), *((ox + a[j], oy + a[j + 1]) for j in (0, 2, 4))])
+            for q in np.linspace(0, 1, 11)[1:]: now.append(tuple((1 - q) ** 3 * p[0] + 3 * q * (1 - q) ** 2 * p[1] + 3 * q * q * (1 - q) * p[2] + q ** 3 * p[3]))
+            x, y = now[-1]
+        else: raise ValueError(cmd)
+    if now: out_.append(now)
+    return [np.array(p) * scale + (dx, dy) for p in out_]
+
+
 def line(c, pts, w=7.0, ink=INK, on=1.0, alpha=1.0, amp=1.5): pen(c, pts, None, w, ink, False, on, alpha, amp)
 
 
@@ -178,7 +213,6 @@ BRAND = ("Archivo-Variable-ExtraBold.ttf", (("wdth", 118), ("wght", 760)))
 TALK = ("fredoka.ttf", (("wdth", 100), ("wght", 500)))
 SMALL = ("fredoka.ttf", (("wdth", 100), ("wght", 450)))
 FILE = ("shantell.ttf", (("wght", 500),))
-ANILIST = ("overpass.ttf", (("wght", 800),))
 
 
 @functools.lru_cache(2000)

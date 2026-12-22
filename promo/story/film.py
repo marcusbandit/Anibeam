@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The film: a folder wakes up, eats its files, and turns out to be Anibeam.
+"""The film: a folder of badly named files is the problem, and Anibeam is what sorts it out.
 
 usage: film.py <out.mp4> [height fps]     all of it, silent; 540 30 is the draft, 1080 60 the real one
        film.py --still <dir> <t>...       single frames"""
@@ -8,53 +8,33 @@ from multiprocessing import Pool
 
 import hand
 from hand import *
+from logos import anilist, myanimelist
 from shows import episode, mug, opening, poster
 import timeline as T
 
 repo, build = HERE.parent.parent, HERE.parent / "build/story"
 SAY = json.loads((HERE / "words.json").read_text())
-FLOOR = 800         # where the folder stands
-
-
-def picture(path): return skia.Image.open(str(path))
-
-
-@functools.cache
-def mal(): return picture(build / "logos/mal-logo-xsmall@2x.png")
+PALE, DARK, SOFT, BLUE = 0xFFFFE06A, 0xFF35323F, 0xFF7B7168, 0xFFD8EBF2
+SMOOTH = skia.SamplingOptions(skia.FilterMode.kLinear, skia.MipmapMode.kLinear)
 
 
 @functools.cache
-def icon(): return picture(repo / "assets/logo/logo.png")
+def icon(): return skia.Image.open(str(repo / "assets/logo/logo.png"))
 
 
-ANI = ("M24 17.53v2.421c0 .71-.391 1.101-1.1 1.101h-5l-.057-.165L11.84 3.736c.106-.502.46-.788 1.053-.788h2.422c.71 0 1.1.391 1.1 1.1v12.38H22.9c.71 0 1.1.392 1.1 1.101z",
-       "M11.034 2.947l6.337 18.104h-4.918l-1.052-3.131H6.019l-1.077 3.131H0L6.361 2.948h4.673zm-.66 10.96-1.69-5.014-1.541 5.015h3.23z")
+def rim(c, pts, w, ink=INK): line(c, np.vstack([pts, pts[:1]]), w, ink)
 
 
-# ---- the folder ---------------------------------------------------------------------------------
+# ---- the mess -----------------------------------------------------------------------------------
 
-def back(c, on=1.0, alpha=1.0):
-    """What stands behind the files."""
-    pen(c, quad([(-236, -300), (-226, -344), (-70, -344), (-44, -300), (236, -300), (236, 0), (-236, 0)], [10, 26, 26, 6, 26, 26, 26]), GOLD, 9, on=on, alpha=alpha)
-
-
-def front(c, wide=0.0, look=(0, 0), blink=1.0, mouth=0.0, on=1.0, smile=1.0):
-    """The flap with the face on it. `wide` is how far it leans open."""
+def folder(c, wide=0.0, on=1.0, filling=None):
+    """A plain old folder. Whatever is in it is drawn between its back and its flap."""
+    pen(c, quad([(-236, -300), (-226, -344), (-70, -344), (-44, -300), (236, -300), (236, 0), (-236, 0)], [10, 26, 26, 6, 26, 26, 26]), 0xFFD9A760, 9, on=on)
+    if filling: filling()
     top, lean = -250 + 92 * wide, 34 * wide
-    pen(c, quad([(-240 - lean, top), (240 + lean, top), (236, 0), (-236, 0)], [22, 22, 26, 26]), YELLOW, 9, on=on)
-    if on < 1: return
-    y = top * .56
-    for s in (-1, 1):
-        x = s * 58 + look[0] * 16
-        if blink > .2: pen(c, oval(x, y + look[1] * 12, 13, 19 * blink), INK, 0, None, off=(0, 0))
-        else: line(c, curve([(x - 15, y + 2), (x, y + 8), (x + 15, y + 2)]), 8)
-        flat(c, oval(s * 116 + look[0] * 8, y + 34, 24, 14), 0xFFF9A03F, .65)
-    mx, my = look[0] * 16, y + 34 + look[1] * 8
-    if mouth > .05: pen(c, oval(mx, my + 6, 17 + 8 * mouth, 4 + 24 * mouth), INK, 0, None, off=(0, 0))
-    elif smile: line(c, curve([(mx - 20, my), (mx, my + 13), (mx + 20, my)]), 8)
-
-
-def blinking(t): return .1 if any(0 < t - b < .13 for b in (1.7, 2.0, 5.2, 8.6, 10.2, 13.1, 14.9, 19.3, 21.7, 25.6, 29.7, 34.0, 36.1, 38.1)) else 1.0
+    pen(c, quad([(-240 - lean, top), (240 + lean, top), (236, 0), (-236, 0)], [22, 22, 26, 26]), 0xFFF0C27B, 9, on=on)
+    if on >= 1:
+        with at(c, 0, top * .5, r=-3): pen(c, box(-88, -34, 176, 68, 8), WHITE, 6); text(c, SAY["label"], 0, 15, 46, INK, FILE)
 
 
 def squash(t, hits, deep=.09):
@@ -66,9 +46,7 @@ def squash(t, hits, deep=.09):
 def shade(c, x, y, w, alpha=.13): c.drawOval(skia.Rect.MakeXYWH(x - w, y - 11, w * 2, 26), colour(INK, alpha))
 
 
-# ---- files --------------------------------------------------------------------------------------
-
-def paper(c, i, on=1.0):
+def paper(c, i):
     name = SAY["files"][i]; w = max(300, width(name, 30, FILE) + 96)
     tint = (SKY, PINK, WHITE, LEAF, CREAM, CORAL, WHITE, SKY)[i]
     pen(c, box(-w / 2, -36, w, 72, 13), WHITE, 6)
@@ -76,101 +54,37 @@ def paper(c, i, on=1.0):
     text(c, name, -w / 2 + 72, 10, 30, INK, FILE, align=0)
 
 
-def falling(c, t):
-    """Files drop in from above; the ones that have landed stick out of the folder."""
+POKED = (7, 4, 3)
+
+
+def rest(i):
+    side = -1 if i % 2 else 1
+    return side * (30 + (i * 53) % 120), -226 - (i // 2) * 40 - 14 * (i % 2), side * (6 + (i * 7) % 17)
+
+
+def pile(c, t):
+    """Files drop in; hunting through them only lifts one bad name after another."""
     for i, d in enumerate(T.DROPS):
-        side = -1 if i % 2 else 1
-        rest = (side * (30 + (i * 53) % 120), -226 - (i // 2) * 40 - 14 * (i % 2), side * (6 + (i * 7) % 17))
         if t < d - .75: continue
-        p = clamp((t - d + .75) / .75)
-        x, y, r = rest
-        with at(c, lerp(side * (330 + 40 * (i % 3)), x, out(p)), lerp(-1000, y, p * p) + 7 * squash(t, T.DROPS[i:i + 1], 1)["sx"] - 7, r=lerp(-side * 50, r, p)): paper(c, i)
+        side = -1 if i % 2 else 1; p = clamp((t - d + .75) / .75); x, y, r = rest(i); up = 0
+        if i in POKED:
+            k = T.POKES[POKED.index(i)]; up = seg(t, k - .12, k + .1, out) * (1 - seg(t, k + .4, k + .6))
+        with at(c, lerp(side * 1000, x, p), lerp(-380, y, p) - 190 * math.sin(p * math.pi) - 74 * up, r=lerp(-side * 50, r, p) * (1 - .6 * up) + up * 3 * math.sin(t * 30)): paper(c, i)
 
 
-# ---- scenes on paper ----------------------------------------------------------------------------
-
-def ground(c, colour_=PAPER): c.clear(colour_)
-
-
-def grid(i): return 960 + (i % 4 - 1.5) * 262, 338 + i // 4 * 322
-
-
-def opening_scene(c, t):
-    """The folder is drawn, fills up, swallows, meets the icon and beams its shows out."""
-    ground(c)
-    drawn = seg(t, .25, 1.35); gulp = seg(t, T.GULP - .25, T.GULP, into)
-    small = seg(t, T.LIBRARY - .15, T.LIBRARY + .7)
-    x, y, s = 960, lerp(FLOOR + 60, 1125, small), lerp(1.12, .62, small)
-    wide = lane(t, (T.MESSY - .2, 0), (T.MESSY + .4, 1), (T.GULP - .1, 1), (T.GULP + .15, 0), (T.LIBRARY - .1, 0), (T.LIBRARY + .3, 1), (T.PICK - .4, 1), (T.PICK, 0))
-    looks = lane(t, (1.4, (0, 0)), (1.9, (-1, 0)), (2.4, (-1, 0)), (2.7, (0, -1)), (T.MESSY + .4, (0, -1.2)), (T.GULP - .4, (0, -1.2)), (T.GULP, (0, 0)),
-                 (T.MEET + .4, (0, 0)), (T.MEET + .7, (1.2, 0)), (T.LIBRARY - .4, (1.2, 0)), (T.LIBRARY, (0, -1.2)))
-    hop = max(0, math.sin(clamp((t - T.GULP) / .42) * math.pi)) * 54
-    if t > .9: shade(c, x, y + 4, 290 * s, .13 * seg(t, .9, 1.4))
-    if small > 0: beam_up(c, t)
-    stand = squash(t, [1.35, *T.DROPS, T.GULP + .42, T.LIBRARY + .1], .055)
-    with at(c, x, y - hop, s, **stand):
-        back(c, drawn)
-        if t < T.GULP:      # swallowed: nothing may show below the mouth
-            c.save(); c.clipRect(skia.Rect.MakeLTRB(-2000, -3000, 2000, lerp(-20, -150, gulp)))
-            with at(c, 0, gulp * 330, sx=1 - .45 * gulp): falling(c, t)
-            c.restore()
-    if t > T.LIBRARY: shelf(c, t)       # out of the folder: behind its flap, in front of its back
-    with at(c, x, y - hop, s, **stand):
-        front(c, wide, looks, blinking(t), clamp(wide - .3) * (t < T.LIBRARY) + .6 * math.sin(clamp((t - T.GULP - .4) / .5) * math.pi), seg(t, .55, 1.5))
-    if t < T.LIBRARY + .6: visitor(c, t)
-    say(c, t, .9, T.MESSY - .25, SAY["folder"]); say(c, t, T.MESSY + .1, T.GULP - .35, SAY["messy"])
-    say(c, t, T.MEET + .25, T.LIBRARY - .35, SAY["meet"]); say(c, t, T.LIBRARY + .3, T.PLAY - .7, SAY["library"], 122, 80)
-
-
-def visitor(c, t):
-    """The app's icon hops in from the right and settles beside the folder."""
-    a = T.MEET + .2
-    if t < a: return
-    p = clamp((t - a) / 1.35); go = seg(t, T.LIBRARY - .3, T.LIBRARY + .05, into)
-    x = lerp(2080, 1420, 1 - (1 - p) ** 1.6); hop = abs(math.sin(p * math.pi * 3)) * 130 * (1 - p * .6)
-    x, y, s = lerp(x, 960, go), FLOOR + 60 - hop - math.sin(go * math.pi) * 330 - go * 220, lerp(1, .3, go)
-    if go < 1:
-        shade(c, x, FLOOR + 64, 100 * (1 - go), .13 * max(0, 1 - go * 4))
-        with at(c, x, y, s, r=(1 - p) * 40 + go * 60, **squash(t, [a + 1.35 * k / 3 for k in (1, 2, 3)], .08)): badge(c, 200)
-
-
-def badge(c, size):
-    with at(c, -size / 2, -size, size / 200):
-        pen(c, box(0, 0, 200, 200, 48), YELLOW, 8 * 200 / size * .9)
-        c.drawImageRect(icon(), skia.Rect.MakeWH(icon().width(), icon().height()), skia.Rect.MakeXYWH(3, 3, 194, 194), skia.SamplingOptions(skia.FilterMode.kLinear, skia.MipmapMode.kLinear))
-        line(c, np.vstack([(b := box(0, 0, 200, 200, 46)), b[:1]]), 8 * 200 / size * .9)
-
-
-def beam_up(c, t):
-    p = seg(t, T.LIBRARY + .1, T.LIBRARY + .5) * (1 - seg(t, T.LANDS[-1] + .1, T.LANDS[-1] + .6))
-    if p <= 0: return
-    wide = lerp(140, 820, p) + 12 * math.sin(t * 9)
-    flat(c, [(960 - 140, 990), (960 + 140, 990), (960 + wide, -80), (960 - wide, -80)], YELLOW, .34 * p, 1)
-
-
-def shelf(c, t):
-    """Files ride the beam up and turn into posters on the way."""
-    for i, land in enumerate(T.LANDS):
-        go = land - .8
-        if t < go: continue
-        p = clamp((t - go) / .8); q = out(p); gx, gy = grid(i)
-        x, y = lerp(960, gx, q), lerp(960, gy, q) - math.sin(p * math.pi) * 70
-        s = lerp(.3, .96, q) * (1 + .07 * math.exp(-(t - land) * 7) * math.sin((t - land) * 24) if t > land else 1)
-        turn = seg(p, .25, .6); tilt = (1 - q) * (i % 4 - 1.5) * 22
-        picked = i == 0 and t > T.PICK - .3
-        if picked: s *= 1 + .06 * seg(t, T.PICK - .3, T.PICK - .1) - .1 * math.sin(clamp((t - T.PICK) / .2) * math.pi)
-        if turn < .5:
-            with at(c, x, y, s * 1.4, tilt, sx=1 - turn * 1.9): paper(c, i)
-        else:
-            with at(c, x, y, s, tilt, sx=turn * 2 - 1):
-                with at(c, -100, -150): poster(c, i, t)
-
-
-def picking(c, t):
-    p, gone = seg(t, T.PICK - 1.2, T.PICK - .35), seg(t, T.PICK + .15, T.PICK + .4)
-    if 0 < p and gone < 1:
-        gx, gy = grid(0); push = math.sin(clamp((t - T.PICK) / .2) * math.pi)
-        with faded(c, 1 - gone): cursor(c, lerp(960, gx + 26, p), lerp(900, gy + 60, p) + 60 * gone, 1 - .12 * push)
+def mess(c, t):
+    c.clear(PAPER)
+    y = 880; wide = seg(t, T.MESSY - .2, T.MESSY + .4)
+    if t > .9: shade(c, 960, y + 4, 320, .13 * seg(t, .9, 1.4))
+    with at(c, 960, y, 1.16, **squash(t, [1.3, *T.DROPS], .05)): folder(c, wide, seg(t, .2, 1.3), lambda: pile(c, t))
+    for n, k in enumerate(T.POKES):
+        q = clamp((t - k - .08) / .4)
+        if q > 0 and t < T.MEET + .2:
+            with at(c, (1370, 590, 1290)[n], (470, 420, 330)[n], spring(q) * (1 - seg(t, k + 1.1, k + 1.3)), (12, -14, 8)[n]): text(c, "?", 0, 40, 150, CORAL, TALK)
+    if t > T.HUNT:
+        x, y = lane(t, (T.HUNT, (1500, 1180)), (T.POKES[0] - .1, (1120, 560)), (T.POKES[0] + .3, (1120, 500)), (T.POKES[1] - .1, (860, 580)), (T.POKES[1] + .3, (860, 520)), (T.POKES[2] - .1, (1010, 610)), (T.POKES[2] + .3, (1010, 550)), (T.MEET - .4, (1180, 720)))
+        cursor(c, x, y)
+    say(c, t, .8, T.MESSY - .2, SAY["folder"]); say(c, t, T.MESSY + .1, T.HUNT - .1, SAY["messy"]); say(c, t, T.HUNT + .25, T.MEET - .3, SAY["hunt"])
 
 
 def cursor(c, x, y, s=1.0):
@@ -179,13 +93,127 @@ def cursor(c, x, y, s=1.0):
         pen(c, curve([(-4, 0), (2, -8), (10, 0), (12, 34), (30, 36), (48, 42), (58, 56), (54, 88), (42, 108), (8, 108), (-14, 82), (-28, 62), (-20, 54), (-4, 64)], True), WHITE, 6)
 
 
-# ---- the dark room ------------------------------------------------------------------------------
+# ---- Anibeam ------------------------------------------------------------------------------------
 
-SCREEN = (416, 186, 1088, 612)
+def rays(c, t, x, y, r):
+    """Its yellow, turning slowly, inside a hand-cut circle."""
+    if r <= 0: return
+    c.save(); c.clipPath(path_of(wander(dense(oval(x, y, r)), boil, 5), True), True); c.clear(YELLOW)
+    for i in range(12):
+        a = math.radians(i * 30 + t * 5); b = a + math.radians(15)
+        flat(c, [(x, y), (x + math.cos(a) * 1700, y + math.sin(a) * 1700), (x + math.cos(b) * 1700, y + math.sin(b) * 1700)], PALE, 1, 0)
+    c.restore()
 
 
-def lit(c, t, alpha=1.0):
-    """The film itself, 1600 by 900: its intro, the jump past it, then the cat at work."""
+def plate(c, size, sticker=0.0):
+    """The icon, middle at the origin; `sticker` is the white edge around it."""
+    if sticker: pen(c, box(-size * (.5 + sticker), -size * (.5 + sticker), size * (1 + 2 * sticker), size * (1 + 2 * sticker), size * (.24 + sticker)), WHITE, 9)
+    with inside(c, box(-size / 2, -size / 2, size, size, size * .23)):
+        c.drawColor(YELLOW); c.drawImageRect(icon(), skia.Rect.MakeWH(icon().width(), icon().height()), skia.Rect.MakeXYWH(-size / 2, -size / 2, size, size), SMOOTH)
+    rim(c, box(-size / 2, -size / 2, size, size, size * .23), max(3, min(9, size * .035)))
+
+
+def meet(c, t):
+    a = T.MEET
+    rays(c, t, 960, 420, 1500 * seg(t, a - .35, a + .15, into))
+    p = clamp((t - a - .1) / .8)
+    if p > 0:
+        with at(c, 960, 372, spring(p), 14 * (1 - spring(p))): plate(c, 380, .07)
+    leave = seg(t, T.LIBRARY - .25, T.LIBRARY, into); q = clamp((t - T.NAME) / .7)
+    if q > 0:
+        with at(c, 960, 800 - 40 * leave, .8 + .2 * spring(q)): text(c, "Anibeam", 0, 0, 220, INK, BRAND, min(1, q * 5) * (1 - leave))
+    say(c, t, T.NAME + .5, T.LIBRARY - .25, SAY["meet"], 920, 74)
+
+
+# The app, drawn 1422 by 800: a rail and a library
+
+def slot(i): return 150 + i % 4 * 316, 122 + i // 4 * 336
+
+
+WATCHED = (2, 7, 0, 12, 5, 9, 1, 4)
+
+
+def app(c, t, landed=lambda i: 1.0, w=9, first=0):
+    full = box(0, 0, 1422, 800, 30)
+    with inside(c, full):
+        flat(c, box(-10, -10, 1442, 820), 0xFFFFFCF2, amp=0); flat(c, box(-10, -10, 116, 820), NIGHT, amp=.5)
+        with at(c, 53, 62): plate(c, 64)
+        for k, y in enumerate((158, 238, 318, 398)):
+            ink = YELLOW if k == 1 else 0xFFB9B3D6
+            if k == 0: line(c, [(34, y), (53, y - 18), (72, y)], 6, ink); line(c, [(40, y - 2), (40, y + 18), (66, y + 18), (66, y - 2)], 6, ink)
+            if k == 1: [rim(c, box(35 + 20 * a, y - 18 + 20 * b, 15, 15, 3), 5, ink) for a in (0, 1) for b in (0, 1)]
+            if k == 2: rim(c, box(35, y - 16, 36, 34, 6), 6, ink); line(c, [(35, y - 5), (71, y - 5)], 6, ink)
+            if k == 3: line(c, curve([(53, y + 18), (34, y - 2), (42, y - 16), (53, y - 6), (64, y - 16), (72, y - 2), (53, y + 18)]), 6, ink)
+        text(c, SAY["library_title"], 150, 84, 58, INK, TALK, align=0)
+        for n in range(8):
+            i = (n + first) % 8; p = landed(i); x, y = slot(n)
+            if p <= 0: pen(c, box(x, y, 156, 234, 14), None, 5, 0xFFD9D0BE); continue
+            with at(c, x + 78, y + 117, .78):
+                with at(c, -100, -150): poster(c, i, t)
+            for k in range(12):
+                q = clamp(p * 3 - .5 - k * .12)
+                if q > 0: pen(c, box(x + 174 + k % 3 * 34, y + 4 + k // 3 * 34, 25, 25, 6), YELLOW if k < WATCHED[i] else 0xFFEDE6DA, 4, alpha=q, off=(1, 1))
+            text(c, SAY["shows"][i], x, y + 272, 27, INK, TALK, clamp(p * 3 - .5), 0)
+    rim(c, full, w)
+
+
+WIN = (540, 196, .94)
+
+
+def slot_on_screen(i): (x, y), (wx, wy, s) = slot(i), WIN; return wx + s * (x + 78), wy + s * (y + 117)
+
+
+def library(c, t):
+    """The icon opens into its window, and the files come to it."""
+    c.clear(PAPER); a = T.OPEN; go = seg(t, a, a + .75); wx, wy, ws = WIN; ix, iy = wx + 53 * ws, wy + 62 * ws
+    x, y = lerp(960, ix, go), lerp(372, iy, go) - 90 * math.sin(go * math.pi)
+    rays(c, t, x, y, 1500 * (1 - seg(t, a, a + .8, out)))
+    grown = seg(t, a + .5, a + 1.05, out)
+    slide = seg(t, a + .5, a + 1.2, out); gone = [t > land - .7 for land in T.LANDS]
+    if grown > 0:
+        with at(c, ix, iy, ws * grown):
+            with at(c, -53, -62): app(c, t, lambda i: clamp((t - T.LANDS[i]) / .5))
+    if slide > 0:
+        shade(c, lerp(-400, 250, slide), 936, 170)
+        def left():
+            for i in range(8):
+                if not gone[i]:
+                    fx, fy, r = rest(i)
+                    with at(c, fx * .5, fy, r=r): paper(c, i)
+        with at(c, lerp(-400, 250, slide), 932, .66): folder(c, 1 - seg(t, T.LANDS[-1], T.LANDS[-1] + .4), 1, left)
+    for i, land in enumerate(T.LANDS):
+        p = clamp((t - land + .7) / .7)
+        if not 0 < p < 1: continue
+        gx, gy = slot_on_screen(i); q = smooth(p); fx, fy = lerp(250, gx, q), lerp(730, gy, q) - math.sin(p * math.pi) * 130
+        turn = clamp((fx - wx + 50) / 160)
+        if turn < .5:
+            with at(c, fx, fy, .72, lerp(rest(i)[2], 0, q), sx=1 - turn * 1.9): paper(c, i)
+        else:
+            with at(c, fx, fy, lerp(1.0, .78 * ws, q), sx=turn * 2 - 1):
+                with at(c, -100, -150): poster(c, i, t)
+        if 0 < turn < 1:        # the moment Anibeam knows what it is
+            for n in range(7):
+                r = math.radians(n * 51 + i * 20); d = 60 + 90 * turn
+                line(c, [(fx + math.cos(r) * d * 1.4, fy + math.sin(r) * d), (fx + math.cos(r) * (d + 34) * 1.4, fy + math.sin(r) * (d + 34))], 9 * (1 - turn) + 2, (YELLOW, CORAL)[n % 2])
+    if grown < 1:
+        with at(c, x, y, 1, -10 * math.sin(go * math.pi)): plate(c, lerp(380, 64 * ws, go), .07 * (1 - go))
+    say(c, t, a + 1.0, T.PICK - .1, SAY["library"], 128, 84)
+
+
+def picking(c, t):
+    p, gone = seg(t, T.PICK - .85, T.PICK - .15), seg(t, T.PICK + .15, T.PICK + .4)
+    if 0 < p and gone < 1:
+        gx, gy = slot_on_screen(0); push = math.sin(clamp((t - T.PICK) / .2) * math.pi)
+        with faded(c, 1 - gone): cursor(c, lerp(1200, gx + 20, p), lerp(1160, gy + 50, p) + 60 * gone, 1 - .12 * push)
+
+
+# ---- watching -----------------------------------------------------------------------------------
+
+SCREEN = (296, 196, 1328, 747)
+
+
+def lit(c, t):
+    """The episode, 1600 by 900: its intro, the jump past it, then the cat at work."""
     if t < T.SKIPPED: opening(c, t, SAY["shows"][0])
     else: episode(c, t, seg(t, T.SKIPPED + .5, T.SKIPPED + 1.1) * (1 - seg(t, T.REMEMBER - 1.3, T.REMEMBER - .8)) if t < T.REMEMBER else .5 - .5 * math.cos(t * 1.7))
 
@@ -193,18 +221,15 @@ def lit(c, t, alpha=1.0):
 def show_on(c, x, y, w, h, t, r=18, ink=9):
     with inside(c, box(x, y, w, h, r)):
         with at(c, x, y, max(w / 1600, h / 900)): lit(c, t)
-    line(c, np.vstack([(b := box(x, y, w, h, r)), b[:1]]), ink)
+    rim(c, box(x, y, w, h, r), ink)
 
 
-def dark_room(c, t):
+def watching(c, t):
     p = seg(t, T.PICK + .1, T.PLAY + .45)
     c.drawRect(skia.Rect.MakeWH(W, H), colour(0xFF221F3B, seg(t, T.PICK + .1, T.PLAY + .1)))
-    gx, gy = grid(0)
-    x, y, w, h = (lerp(a, b, p) for a, b in zip((gx - 98, gy - 147, 196, 294), SCREEN))
-    fold = seg(t, T.PLAY + .1, T.PLAY + .7, out)
-    light = fold * (.42 + .02 * math.sin(t * 7))
-    flat(c, [(880, 910), (1040, 910), (x + w - 4, y + h), (x + 4, y + h)], YELLOW, light, 2)
-    glow = skia.Paint(Color=YELLOW, AntiAlias=True, MaskFilter=skia.MaskFilter.MakeBlur(skia.kNormal_BlurStyle, 60)); glow.setAlphaf(.22 * fold)
+    gx, gy = slot_on_screen(0); s = .78 * WIN[2]
+    x, y, w, h = (lerp(a, b, p) for a, b in zip((gx - 100 * s, gy - 150 * s, 200 * s, 300 * s), SCREEN))
+    glow = skia.Paint(Color=YELLOW, AntiAlias=True, MaskFilter=skia.MaskFilter.MakeBlur(skia.kNormal_BlurStyle, 60)); glow.setAlphaf(.22 * seg(t, T.PLAY + .1, T.PLAY + .7))
     c.drawRect(skia.Rect.MakeXYWH(x, y, w, h), glow)
     with inside(c, box(x, y, w, h, 20)):
         with at(c, x, y):
@@ -213,14 +238,14 @@ def dark_room(c, t):
                 with faded(c, 1 - seg(p, .3, .8)):
                     with at(c, 0, 0, max(w / 200, h / 300)): poster(c, 0, t)
         if p >= 1: controls(c, t)
-    line(c, np.vstack([(b := box(x, y, w, h, 20)), b[:1]]), 10)
-    with at(c, 960, lerp(1320, 1052, fold), .5): back(c); front(c, .55, (0, -1.1), blinking(t))
-    say(c, t, T.PLAY + .3, T.SKIP - .2, SAY["play"], 124, 80, CREAM); say(c, t, T.SKIP + .25, T.SKIPPED + 1.2, SAY["skip"], 124, 80, CREAM)
+    rim(c, box(x, y, w, h, 20), 10)
+    say(c, t, T.PLAY + .3, T.SKIP - .2, SAY["play"], 134, 84, CREAM); say(c, t, T.SKIP + .2, T.SKIPPED + 1.4, SAY["skip"], 134, 84, CREAM)
 
 
 def controls(c, t):
     x, y, w, h = SCREEN; a = seg(t, T.PLAY + .5, T.PLAY + .8) * (1 - seg(t, T.SKIPPED + 1.3, T.SKIPPED + 1.7)); by = y + h - 62
     if a > 0:
+        line(c, [(x + 74, y + 40), (x + 48, y + 62), (x + 74, y + 84)], 9, WHITE, alpha=a); text(c, SAY["shows"][0], x + 104, y + 60, 38, WHITE, TALK, a, 0); text(c, SAY["episode"], x + 104, y + 96, 28, 0xFFD5D0EA, SMALL, a, 0)
         l, r = x + 60, x + w - 60; jump = seg(t, T.SKIPPED - .05, T.SKIPPED + .45)
         now = lerp(lerp(l + 30, l + 120, clamp((t - T.PLAY) / 3.6)), l + 380, jump)
         line(c, [(l, by), (r, by)], 12, WHITE, alpha=.35 * a); line(c, [(l + 30, by), (l + 380, by)], 12, CORAL, alpha=a)
@@ -247,67 +272,34 @@ def controls(c, t):
 # ---- lists --------------------------------------------------------------------------------------
 
 def remember(c, t):
-    ground(c, 0xFFD8EBF2)
-    a = T.REMEMBER
-    p = seg(t, a + .1, a + .75, out)
+    c.clear(BLUE); a = T.REMEMBER; p = seg(t, a + .1, a + .75, out)
     with at(c, 960, lerp(1400, 360, p)):
         pen(c, box(-520, -100, 1040, 200, 34), WHITE, 9)
-        with inside(c, box(-496, -76, 270, 152, 18)):
-            with at(c, -496, -76, .17): episode(c, t, 1)
-        line(c, np.vstack([(b := box(-496, -76, 270, 152, 18)), b[:1]]), 6)
-        text(c, SAY["shows"][0], -192, -14, 58, align=0); text(c, SAY["episode"], -192, 48, 42, 0xFF7B7168, SMALL, align=0)
+        show_on(c, -496, -76, 270, 152, a, 18, 6)
+        text(c, SAY["shows"][0], -192, -14, 58, align=0); text(c, SAY["episode"], -192, 48, 42, SOFT, SMALL, align=0)
         done = seg(t, T.TICK, T.TICK + .2, spring)
         pen(c, oval(410, 0, 58), WHITE if done <= 0 else LEAF, 8)
         if done > 0: line(c, curve([(382, 2), (402, 24), (442, -24)], each=6), 14, WHITE, on=seg(t, T.TICK, T.TICK + .28))
     for k, side in enumerate((-1, 1)):
-        q = seg(t, a + .45 + k * .15, a + 1.1 + k * .15, out); hit = T.LISTS[k]
-        arrow = seg(t, hit - .45, hit)
-        line(c, curve([(960 + side * 120, 486), (960 + side * 130, 540), (960 + side * 330, 540), (960 + side * 350, 606)]), 9, on=arrow)
-        if arrow >= 1: line(c, [(960 + side * 350 - 22, 584), (960 + side * 350, 608), (960 + side * 350 + 20, 582)], 9)
+        q = seg(t, a + .45 + k * .15, a + 1.1 + k * .15, out); hit = T.LISTS[k]; arrow = seg(t, hit - .45, hit)
+        line(c, curve([(960 + side * 120, 486), (960 + side * 130, 540), (960 + side * 330, 540), (960 + side * 350, 596)]), 9, on=arrow)
+        if arrow >= 1: line(c, [(960 + side * 350 - 22, 574), (960 + side * 350, 598), (960 + side * 350 + 20, 572)], 9)
         with at(c, 960 + side * 430, lerp(1500, 780, q), **squash(t, [hit], .05)):
-            pen(c, box(-390, -150, 780, 300, 34), WHITE, 9)
-            if k == 0:
-                w = width("AniList", 104, ANILIST) + 124
-                with at(c, -w / 2, -106, 104 / 24):
-                    for d, ink in zip(ANI, (0xFF02A9FF, 0xFF152232)): c.drawPath(svg(d), colour(ink))
-                text(c, "AniList", -w / 2 + 124, -20, 104, 0xFF152232, ANILIST, align=0)
-            else:
-                m = mal(); w = 640
-                c.drawImageRect(m, skia.Rect.MakeWH(m.width(), m.height()), skia.Rect.MakeXYWH(-w / 2, -112, w, w * m.height() / m.width()), skia.SamplingOptions(skia.CubicResampler.Mitchell()))
+            pen(c, box(-390, -160, 780, 320, 34), WHITE, 9)
+            with at(c, -340, -112, .74): (anilist, myanimelist)[k](c)
+            text(c, SAY["lists"][k], -160, -14, 78, INK, TALK, align=0)
             f = seg(t, hit, hit + .35)
             for i in range(8):
-                pen(c, box(-332 + i * 84, 52, 66, 52, 13), YELLOW if i < 3 else (LEAF if f > 0 and i == 3 else 0xFFEDE6DA), 6)
-                if i == 3 and 0 < f < 1: pen(c, oval(-299 + i * 84, 78, 30 + 40 * f), None, 7 * (1 - f), LEAF)
+                pen(c, box(-336 + i * 85, 72, 66, 52, 13), YELLOW if i < 2 else (LEAF if f > 0 and i == 2 else 0xFFEDE6DA), 6)
+                if i == 2 and 0 < f < 1: pen(c, oval(-303 + i * 85, 98, 30 + 40 * f), None, 7 * (1 - f), LEAF)
     say(c, t, a + .35, T.FRIENDS - .3, SAY["remember"], 168, 84)
-
-
-@functools.cache
-def svg(d): return skia_path(d)
-
-
-def skia_path(d):
-    """Enough of SVG's path language for the two halves of AniList's mark."""
-    import re
-    tok = re.findall(r"[a-zA-Z]|-?\d*\.\d+|-?\d+", d); p = skia.Path(); i = 0; x = y = sx = sy = 0.0; cmd = "M"; p.setFillType(skia.PathFillType.kEvenOdd)
-    num = lambda n: [float(v) for v in tok[i:i + n]]
-    while i < len(tok):
-        if tok[i].isalpha(): cmd = tok[i]; i += 1
-        if cmd in "zZ": p.close(); x, y = sx, sy; continue
-        rel = cmd.islower(); k = cmd.upper(); ox, oy = (x, y) if rel else (0, 0)
-        if k == "M": a = num(2); i += 2; x, y = ox + a[0], oy + a[1]; sx, sy = x, y; p.moveTo(x, y); cmd = "l" if rel else "L"
-        elif k == "L": a = num(2); i += 2; x, y = ox + a[0], oy + a[1]; p.lineTo(x, y)
-        elif k == "H": a = num(1); i += 1; x = ox + a[0]; p.lineTo(x, y)
-        elif k == "V": a = num(1); i += 1; y = oy + a[0]; p.lineTo(x, y)
-        elif k == "C": a = num(6); i += 6; p.cubicTo(ox + a[0], oy + a[1], ox + a[2], oy + a[3], ox + a[4], oy + a[5]); x, y = ox + a[4], oy + a[5]
-        else: raise ValueError(cmd)
-    return p
 
 
 # ---- friends ------------------------------------------------------------------------------------
 
 def person(c, k, t):
     """From behind, on their own sofa. 480 wide, the sofa's foot at y 0."""
-    shake = math.sin(t * 34) * 5 * seg(t, T.LAUGH, T.LAUGH + .1) * (1 - seg(t, T.LAUGH + .7, T.LAUGH + 1.1))
+    shake = math.sin(t * 34) * 5 * seg(t, T.RESUMED + .85, T.RESUMED + .95) * (1 - seg(t, T.RESUMED + 1.6, T.RESUMED + 1.95))
     shirt, hair = ((CORAL, 0xFF5A3A2E), (TEAL, 0xFFE8B04A), (PLUM, 0xFF2F2B33))[k]
     with at(c, 0, shake + 4 * math.sin(t * 1.8 + k)):
         pen(c, curve([(-104, 10), (-98, -96), (-50, -136), (50, -136), (98, -96), (104, 10)], True), shirt, 8)
@@ -321,96 +313,154 @@ def person(c, k, t):
     pen(c, box(-236, -78, 472, 120, 34), cloth, 9)
 
 
+def cable(c, pts, on=1.0, w=13, alpha=1.0):
+    line(c, pts, w + 11, INK, on, alpha); line(c, pts, w, YELLOW, on, alpha)
+
+
+def along(pts, q): p = dense(pts, False); return p[int(clamp(q) * (len(p) - 1))]
+
+
+def spark(c, pts, q, r=19):
+    if 0 < q < 1: x, y = along(pts, q); pen(c, oval(x, y, r), WHITE, 7, off=(0, 0))
+
+
+def chain(c):
+    """A join link: two links of a chain on a tag."""
+    pen(c, box(-74, -44, 148, 88, 44), WHITE, 8)
+    for x in (20, -20):
+        with at(c, x, 0, r=-24): rim(c, box(-31, -15, 62, 30, 15), 17); rim(c, box(-31, -15, 62, 30, 15), 7, YELLOW)
+
+
+def rooms(k, t):
+    """Whether room k is paused at t, and the moment its episode has reached."""
+    stop, go = T.PAUSED + k * T.RUN, T.RESUMED + (2 - k) * T.RUN
+    return stop <= t < go, t if t < stop else T.PAUSED if t < go else t - (T.RESUMED - T.PAUSED)
+
+
 def friends(c, t):
-    a = T.FRIENDS; tints = (0xFFFBE3C0, 0xFFDDEBD3, 0xFFE4DDF0)
-    ground(c)
+    a = T.FRIENDS; tints = (0xFFFBE3C0, 0xFFDDEBD3, 0xFFE4DDF0); c.clear(PAPER)
     for k in range(3):
-        p = seg(t, a + .05 + k * .14, a + .65 + k * .14, out)
+        p = seg(t, a + .05 + k * .14, a + .65 + k * .14, out); paused, now = rooms(k, t)
         with at(c, 340 + k * 620, lerp(1500, 610, p)):
             room = box(-286, -350, 572, 760, 34)
             with inside(c, room):
                 flat(c, box(-300, -360, 600, 800), tints[k]); flat(c, box(-300, 270, 600, 200), (0xFFE9BE8C, 0xFFB4CFA4, 0xFFBDB1D8)[k])
-                show_on(c, -226, -286, 452, 254, t, 14, 8);
-                with at(c, 0, 400, 1.0): person(c, k, t)
-            line(c, np.vstack([room, room[:1]]), 9)
+                show_on(c, -226, -296, 452, 254, now, 14, 8)
+                dark = 0 if k == 0 else 1 - seg(t, T.JOINED[k], T.JOINED[k] + .25)
+                if dark: flat(c, box(-222, -292, 444, 246, 12), 0xFF2A2740, dark)
+                stop, go = T.PAUSED + k * T.RUN, T.RESUMED + (2 - k) * T.RUN
+                if paused: flat(c, box(-222, -292, 444, 246, 12), 0xFF14121F, .45)
+                shown = seg(t, stop, stop + .3, spring) * (1 - seg(t, go + .35, go + .6))
+                if shown > 0:
+                    with at(c, 0, -169, shown):
+                        pen(c, oval(0, 0, 54), YELLOW, 8)
+                        if paused: [flat(c, box(x, -23, 14, 46, 3), INK) for x in (-20, 6)]
+                        else: flat(c, quad([(-14, -26), (28, 0), (-14, 26)], 3), INK)
+                with at(c, 0, 400): person(c, k, t)
+            rim(c, room, 9)
             for n in range(3):
-                h = T.LAUGH + n * .16 + k * .05
-                if h < t < h + 1.1:
-                    q = (t - h) / 1.1; heart(c, (n - 1) * 96 + 12 * math.sin(q * 8), 70 - 210 * out(q), .9 * math.sin(min(1, q * 4) * math.pi / 2), CORAL, 1 - seg(q, .7, 1))
-    for k in (0, 1):
-        x = 650 + k * 620
-        with at(c, x, 384, spring(clamp((t - a - 1.1 - k * .15) / .6))): pen(c, oval(0, 0, 38), YELLOW, 8); flat(c, quad([(-11, -17), (19, 0), (-11, 17)], 3), INK)
-    say(c, t, a + .3, T.SCREENS - .3, SAY["friends"], 168, 88)
+                h = T.RESUMED + .85 + n * .16 + k * .05
+                if h < t < h + 1.0: q = t - h; heart(c, (n - 1) * 96 + 12 * math.sin(q * 8), 60 - 170 * out(q), .9 * math.sin(min(1, q * 4) * math.pi / 2), CORAL, 1 - seg(q, .7, 1))
+    # One line through all three
+    wire = curve([(340, 592), (400, 660), (650, 706), (900, 660), (960, 592), (1020, 660), (1270, 706), (1520, 660), (1580, 592)])
+    laid = clamp((t - T.JOINED[0] - .1) / (T.JOINED[2] - T.JOINED[0] - .1)); cable(c, wire, laid)
+    for k in range(3):
+        if laid >= k * .5 and laid > 0: pen(c, box(340 + k * 620 - 26, 566, 52, 38, 8), YELLOW, 7)
+    # The link they join by pulls the line behind it
+    held = seg(t, T.JOINED[0] - .3, T.JOINED[0] + .1, spring) * (1 - seg(t, T.JOINED[2] + .1, T.JOINED[2] + .35))
+    if held > 0:
+        with at(c, *along(wire, laid), held, 5 * math.sin(t * 9)): chain(c)
+    spark(c, wire, (t - T.PAUSED) / (2 * T.RUN), 24); spark(c, wire, 1 - (t - T.RESUMED) / (2 * T.RUN), 24)
+    for k, press in ((0, T.PAUSED), (2, T.RESUMED)):
+        m, gone = seg(t, press - .75, press - .1), seg(t, press + .5, press + .8); x = 340 + k * 620
+        if m > 0 and gone < 1:
+            with faded(c, 1 - gone): cursor(c, lerp(x + 120, x + 14, m), lerp(1160, 456, m), 1 - .12 * math.sin(clamp((t - press + .05) / .2) * math.pi))
+    say(c, t, a + .3, T.PAUSED - .3, SAY["friends"], 168, 84); say(c, t, T.PAUSED, T.LOCAL - .3, SAY["together"], 168, 84)
 
 
 def heart(c, x, y, s, fill, alpha):
     with at(c, x, y, s): pen(c, curve([(0, -14), (16, -34), (38, -24), (34, 4), (0, 34), (-34, 4), (-38, -24), (-16, -34)], True), fill, 7, alpha=alpha)
 
 
-# ---- every screen -------------------------------------------------------------------------------
+# ---- one computer, or all of them ---------------------------------------------------------------
 
-DEVICES = [(960, 446, 700, 394), (296, 640, 384, 216), (1560, 716, 356, 200)]
+SHELF = 700
 
 
-def screens(c, t):
-    ground(c); a = T.SCREENS; stops = [a + .5, *T.HOPS]
-    now = sum(t >= s for s in T.HOPS)
-    leave = seg(t, T.END - .4, T.END - .05, into)
-    line(c, [(60, 842), (1860, 842)], 9, on=seg(t, a, a + .5) * (1 - leave))
-    aim = DEVICES[0]
-    if t >= T.HOPS[0]: aim = tuple(lerp(u, v, seg(t, T.HOPS[now - 1], T.HOPS[now - 1] + .4)) for u, v in zip(DEVICES[now - 1], DEVICES[now]))
-    on = seg(t, a + .45, a + .8) * (1 - seg(t, T.END - .5, T.END - .3))
-    x, y, w, h = aim
-    if on > 0: flat(c, [(925, 985), (995, 985), (x + w / 2, y + h / 2), (x - w / 2, y + h / 2)], YELLOW, .5 * on, 2)
-    for k, (x, y, w, h) in enumerate(DEVICES):
-        p = spring(clamp((t - a - .1 - k * .13) / .7)) * (1 - leave); lamp = seg(t, stops[k], stops[k] + .3) * (1 - (seg(t, stops[k + 1], stops[k + 1] + .3) if k < 2 else 0))
+def device(c, k, x, w, t, on, first=0):
+    """0 a laptop, 1 a computer with a screen, 2 a phone. It stands on the shelf with the app on it."""
+    h = w * 9 / 16; m = (15, 18, 15)[k]; up = (30, 74, 16)[k] * (w / 480 if k < 2 else 1); y = SHELF - up - h - m
+    if k == 0: pen(c, quad([(x - w / 2 - 20, SHELF - up), (x + w / 2 + 20, SHELF - up), (x + w / 2 + 62, SHELF - 2), (x - w / 2 - 62, SHELF - 2)], 9), 0xFFDDE1E7, 9)
+    if k == 1: pen(c, quad([(x - 34, SHELF - up), (x + 34, SHELF - up), (x + 74, SHELF - 2), (x - 74, SHELF - 2)], 8), 0xFFC9CED6, 9); pen(c, box(x + w / 2 + 46, SHELF - 236, 112, 234, 12), 0xFF4A4340, 9); dot(c, x + w / 2 + 102, SHELF - 200, 9, LEAF); line(c, [(x + w / 2 + 72, SHELF - 60), (x + w / 2 + 132, SHELF - 60)], 7, 0xFF8B827C)
+    if k == 2:
+        with at(c, x + w / 2 + 6, SHELF, 1.1): mug(c)
+    pen(c, box(x - w / 2 - m, y - m, w + 2 * m, h + 2 * m, (18, 18, 32)[k]), (0xFFC9CED6, 0xFF4A4340, 0xFF4A4340)[k], 9)
+    glass = box(x - w / 2, y, w, h, (6, 6, 18)[k])
+    with inside(c, glass):
+        c.drawColor(DARK)
+        if on > 0:
+            with faded(c, on):
+                with at(c, x - w / 2, y, w / 1422): app(c, t, w=0, first=first)
+    rim(c, glass, 6)
+
+
+def toggle(c, x, y, s, on):
+    with at(c, x, y, s):
+        pen(c, box(-92, -50, 184, 100, 50), YELLOW if on > .5 else 0xFFDCD3C2, 9); pen(c, oval(lerp(-42, 42, on), 0, 34), WHITE, 8, off=(0, 0))
+
+
+PLACES = ((390, 470), (930, 500), (1580, 330))      # where the three stand once there are three
+
+
+def sharing(c, t):
+    c.clear(PAPER); a = T.LOCAL; part_ = seg(t, T.SHARE + .05, T.SHARE + .7)
+    x0, w0 = lerp(960, PLACES[0][0], part_), lerp(690, PLACES[0][1], part_); low = SHELF + 4
+    turns = [(T.SWITCHED + .15, T.PASSED, [[(390, low), (440, 880), (880, 880), (930, low)], [(390, low), (500, 1010), (1470, 1010), (1580, low)]]),
+             (T.PASSED + .1, T.HOST, [[(930, low), (880, 880), (440, 880), (390, low)], [(930, low), (980, 900), (1530, 900), (1580, low)]]),
+             (T.HOST + .1, 99, [[(960, 912), (890, 800), (440, 850), (390, low)], [(960, 912), (945, 820), (930, low)], [(960, 912), (1040, 800), (1530, 850), (1580, low)]])]
+    for start, stop, wires in turns:
+        out_, back = seg(t, start, start + .6), seg(t, stop - .35, stop - .1)
+        if out_ <= 0 or back >= 1: continue
+        for wire in reversed(wires):
+            wire = curve(wire); cable(c, wire, out_ * (1 - back))
+            if out_ >= 1 and back <= 0: [spark(c, wire, (t * .6 + n / 2) % 1, 15) for n in (0, 1)]
+    line(c, [(60, SHELF), (1860, SHELF)], 9, on=seg(t, a, a + .5))
+    # Each shows the library of whoever shares: the laptop's, then the second computer's
+    arrive = seg(t, T.SWITCHED + .7, T.SWITCHED + 1.0); swap = T.PASSED + .75; dip = 1 - .75 * math.sin(clamp((t - swap + .2) / .4) * math.pi)
+    for k, (x, w) in enumerate(PLACES):
+        p = spring(clamp((t - (a + .15 if k == 0 else T.SHARE + .2 + k * .13)) / .7))
         if p <= .01: continue
-        with at(c, x, 842, p):
-            with at(c, 0, y - 842):
-                m = (22, 16, 17)[k]
-                if k == 2:
-                    with at(c, 150, 128, 1.5): mug(c)       # what the phone leans on
-                if k == 0: line(c, [(-120, 214), (-148, 394)], 12); line(c, [(120, 214), (148, 394)], 12)
-                pen(c, box(-w / 2 - m, -h / 2 - m, w + 2 * m, h + 2 * m, (24, 20, 34)[k]), (0xFF4A4340, 0xFFC9CED6, 0xFF4A4340)[k], 9)
-                if k == 1: pen(c, quad([(-w / 2 - 20, h / 2 + 20), (w / 2 + 20, h / 2 + 20), (w / 2 + 62, 200), (-w / 2 - 62, 200)], 10), 0xFFDDE1E7, 9)
-                if k == 2: dot(c, -w / 2 - 1, 0, 5, 0xFF8B827C)
-                r = (10, 8, 20)[k]
-                with inside(c, box(-w / 2, -h / 2, w, h, r)):
-                    flat(c, box(-w, -h, 2 * w, 2 * h), 0xFF35323F)
-                    if lamp > 0:
-                        with faded(c, lamp):
-                            with at(c, -w / 2, -h / 2, w / 1600): lit(c, t)
-                line(c, np.vstack([(b := box(-w / 2, -h / 2, w, h, r)), b[:1]]), 7)
-    look = lane(t, (T.HOPS[0], (0, -1.1)), (T.HOPS[0] + .3, (-1.4, -.8)), (T.HOPS[1], (-1.4, -.8)), (T.HOPS[1] + .3, (1.4, -.8)))
-    with at(c, 960, lerp(1300, 1068, seg(t, a, a + .5, out)), .46, **squash(t, T.HOPS, .06)): back(c); front(c, .45, look, blinking(t))
-    say(c, t, a + .4, T.END - .3, SAY["screens"], 140, 84)
+        with at(c, x0 if k == 0 else x, SHELF, p):
+            with at(c, 0, -SHELF): device(c, k, 0, w0 if k == 0 else w, t, (1.0 if k == 0 else arrive) * dip, 0 if t < swap else 4)
+    s = seg(t, a + .9, a + 1.4, spring) * (1 - seg(t, T.SWITCHED + .25, T.SWITCHED + .5))
+    if s > 0:
+        with at(c, 960, 880, s): toggle(c, 230, -8, 1, seg(t, T.SWITCHED, T.SWITCHED + .15)); text(c, SAY["switch"], 100, 12, 56, INK, TALK, align=1)
+        m = seg(t, T.SWITCHED - .7, T.SWITCHED - .1)
+        if m > 0: cursor(c, lerp(1500, 1196, m), lerp(1180, 886, m), 1 - .12 * math.sin(clamp((t - T.SWITCHED + .05) / .2) * math.pi))
+    # Whoever does the sharing wears the icon
+    rise = seg(t, T.SERVER + .05, T.SERVER + .45, spring)
+    if rise > 0:
+        with at(c, 960, 1040, rise): pen(c, box(-150, -128, 300, 128, 20), 0xFF4A4340, 9); dot(c, 112, -34, 9, LEAF); line(c, [(40, -34), (84, -34)], 7, 0xFF8B827C)
+    worn = seg(t, T.SWITCHED + .1, T.SWITCHED + .4, spring)
+    if worn > 0:
+        one, two = seg(t, T.PASSED - .3, T.PASSED + .1), seg(t, T.HOST - .3, T.HOST + .1)
+        bx, by = lerp(lerp(390, 930, one), 890, two), lerp(SHELF + 34, 976, two) - 120 * math.sin(one * math.pi) - 90 * math.sin(two * math.pi)
+        with at(c, bx, by, worn, 360 * (one + two)): plate(c, 88)
+    for i, o, key in ((a + .35, T.SHARE - .2, "local"), (T.SHARE + .1, T.PASSED - .3, "share"), (T.PASSED, T.SERVER - .2, "swap"), (T.SERVER + .1, T.END - .3, "server")): say(c, t, i, o, SAY[key], 140, 84)
 
 
 # ---- the name -----------------------------------------------------------------------------------
 
 def ending(c, t):
-    ground(c); a = T.END
-    grow = seg(t, a, a + .7, out); turn = seg(t, T.TURN, T.TURN + .4); up = seg(t, T.TURN + .5, T.TURN + 1.1)
-    y, s = lerp(1068, 760, grow) - 190 * up * 1.0, lerp(.46, 1.05, grow)
-    size = 340
-    shade(c, 960, y + 6, lerp(120, lerp(280, 170, turn), grow), .13 * (1 - up))
-    if turn < 1:
-        with at(c, 960, y, s, sx=lerp(1, .62, turn), sy=lerp(1, .92, turn) * (1 + .1 * math.sin(turn * math.pi))): back(c); front(c, .3 * (1 - grow), (0, 0), .1 if t > T.TURN - .1 else blinking(t))
-    if turn > .45:
-        q = clamp((t - T.TURN - .2) / .7)
-        with at(c, 960, y, .82 + .18 * spring(q), **squash(t, [T.TURN + .25], .07)):
-            with faded(c, seg(turn, .45, .8)): badge(c, size)
-    for i in range(10):         # a few strokes of joy
-        q = seg(t, T.TURN + .3, T.TURN + .75, out)
-        if 0 < q < 1:
-            r = math.radians(i * 36 + 8); u, v = 230 + 150 * q, 230 + 90 * q + 100 * q
-            line(c, [(960 + math.cos(r) * u, y - 180 + math.sin(r) * u), (960 + math.cos(r) * v, y - 180 + math.sin(r) * v)], 11 * (1 - q) + 1, (CORAL, TEAL, YELLOW)[i % 3])
-    p = clamp((t - T.TURN - 1.0) / .7)
+    a = T.END; rays(c, t, 960, 340, 1500 * seg(t, a - .35, a + .15, into))
+    p, q = clamp((t - a - .1) / .8), clamp((t - a - .6) / .7)
     if p > 0:
-        with at(c, 960, 748, .8 + .2 * spring(p)): text(c, "Anibeam", 0, 0, 168, INK, BRAND, min(1, p * 5))
-    say(c, t, T.TURN + 1.45, 99, SAY["end"], 852, 66)
-    b = seg(t, T.TURN + 2.1, T.TURN + 2.5)
-    text(c, "anibeam.app", 960, 944, 46, 0xFFC67A00, TALK, b); text(c, SAY["facts"], 960, 1012, 34, 0xFF7B7168, SMALL, b)
+        with at(c, 960, 300, spring(p), -14 * (1 - spring(p))): plate(c, 300, .07)
+    if q > 0:
+        with at(c, 960, 662, .8 + .2 * spring(q)): text(c, "Anibeam", 0, 0, 190, INK, BRAND, min(1, q * 5))
+    say(c, t, a + 1.3, 99, SAY["end"], 786, 80)
+    b = seg(t, a + 2.2, a + 2.6)
+    text(c, "anibeam.app", 960, 898, 54, INK, TALK, b); text(c, SAY["facts"], 960, 972, 36, 0xFF5B4A1C, SMALL, b)
 
 
 # ---- a frame ------------------------------------------------------------------------------------
@@ -423,15 +473,19 @@ def wipe(c, t, at_, fill, x=960, y=1100):
 
 def draw(c, t):
     hand.boil = int(t * 6)
-    if t < T.PLAY + .1:
-        opening_scene(c, t)
-        if t > T.PICK + .1: dark_room(c, t)
+    if t < T.LIBRARY + .05:
+        if t < T.MEET + .2: mess(c, t)
+        if t > T.MEET - .35: meet(c, t)
+    elif t < T.PLAY + .1:
+        library(c, t)
+        if t > T.PICK + .1: watching(c, t)
         picking(c, t)
-    elif t < T.REMEMBER: dark_room(c, t); wipe(c, t, T.REMEMBER, 0xFFD8EBF2)
+    elif t < T.REMEMBER: watching(c, t); wipe(c, t, T.REMEMBER, BLUE)
     elif t < T.FRIENDS: remember(c, t); wipe(c, t, T.FRIENDS, PAPER)
-    elif t < T.SCREENS: friends(c, t); wipe(c, t, T.SCREENS, PAPER)
-    elif t < T.END: screens(c, t)
-    else: ending(c, t)
+    elif t < T.LOCAL: friends(c, t); wipe(c, t, T.LOCAL, PAPER)
+    else:
+        if t < T.END + .2: sharing(c, t)
+        if t > T.END - .35: ending(c, t)
 
 
 def frame(t, height):

@@ -67,24 +67,27 @@ TUNE = {0: [(0, 77), (1.5, 76), (2, 72)], 1: [(0, 74), (1, 72), (2.5, 67)], 2: [
 
 
 def score():
-    bus = np.zeros((N, 2)); bar = 4 * BEAT; last = T.TURN + .3
-    for b in range(int(T.LENGTH / bar) + 1):
-        at = b * bar; root, chord = CHORDS[b % 8]
-        if at >= last: break
-        night = T.PLAY - .3 <= at < T.REMEMBER - 1; begun = at >= T.MESSY - .8
+    """A lopsided pluck while the folder is a mess; the tune only starts when Anibeam does."""
+    bus = np.zeros((N, 2)); bar = 4 * BEAT
+    for k in range(int((T.MEET - .5) / BEAT)):
+        put(bus, .2 + k * BEAT + (.05 if k % 2 else 0), kalimba((62, 65, 61, 68)[k % 4] - (12 if k % 4 == 0 else 0)), .09 if k % 2 == 0 else .06, .3 * np.sin(k * 1.7))
+        if k % 4 == 0: put(bus, .2 + k * BEAT, bass((38, 38, 34, 33)[k // 4 % 4]), .13)
+    for start in (T.MEET, T.END):
+        for i, m in enumerate((41, 53, 60, 65, 69, 72, 77, 81)): put(bus, start + i * .035, felt(m, 5.5 if start == T.END else 3.0), .15, -.4 + i * .1); put(bus, start + i * .035, kalimba(m + 12, 2.5), .05, .4 - i * .1)
+    for b in range(int(round((T.END - T.MEET) / bar))):
+        at = T.MEET + b * bar; root, chord = CHORDS[b % 8]
+        night = T.PLAY - .3 <= at < T.REMEMBER - 1.2; still = T.PAUSED - .1, T.RESUMED - .05
         for m in chord[:3]: put(bus, at, felt(m - 12), .085, -.2)
         for k, q in enumerate(STEPS):
             when = at + k * BEAT / 2 + (.018 if k % 2 else 0)
-            if when < last and (begun or k % 2 == 0): put(bus, when, kalimba(chord[q] + (0 if night else 12 * (k in (3, 6)))), (.05 if night else .08) * (1 if k % 2 == 0 else .7), .35 * np.sin(k * 2.1))
-        if begun:
-            for k in (0, 2.5) if not night else (0,): put(bus, at + k * BEAT, bass(root), .24)
-            if not night:
-                for k in range(8): put(bus, at + k * BEAT / 2, shaker(k), .05 if k % 2 else .025, .3)
-        if at >= T.LIBRARY - 1 and not night:
-            for k, m in TUNE[b % 8]: put(bus, at + k * BEAT, kalimba(m + 12, 1.8), .085, .1)
-    # The last chord opens where the folder turns into the icon
-    for i, m in enumerate((41, 53, 60, 65, 69, 72, 77, 81, 84)): put(bus, T.TURN + .25 + i * .05, felt(m, 5.5), .15, -.4 + i * .1); put(bus, T.TURN + .25 + i * .05, kalimba(m + 12, 2.5), .05, .4 - i * .1)
-    for i, m in enumerate((77, 81, 84, 89)): put(bus, T.TURN + 2.1 + i * .3, kalimba(m, 2.5), .08, .2)
+            if not still[0] < when < still[1]: put(bus, when, kalimba(chord[q] + (0 if night else 12 * (k in (3, 6)))), (.05 if night else .08) * (1 if k % 2 == 0 else .7), .35 * np.sin(k * 2.1))
+            if not night and not still[0] < when < still[1]: put(bus, at + k * BEAT / 2, shaker(k), .05 if k % 2 else .025, .3)
+        for k in (0, 2.5) if not night else (0,):
+            if not still[0] < at + k * BEAT < still[1]: put(bus, at + k * BEAT, bass(root), .24)
+        if b and not night:
+            for k, m in TUNE[b % 8]:
+                if not still[0] < at + k * BEAT < still[1]: put(bus, at + k * BEAT, kalimba(m + 12, 1.8), .085, .1)
+    for i, m in enumerate((77, 81, 84, 89)): put(bus, T.END + 2.2 + i * .3, kalimba(m, 2.5), .08, .2)
     return bus
 
 
@@ -92,21 +95,25 @@ def noises():
     bus = np.zeros((N, 2))
     put(bus, .25, rustle(1.0, 1800), .06)
     for i, t in enumerate(T.DROPS): put(bus, t, pop(57 + [0, 3, 5, 7, 10, 12, 15, 17][i]), .22, (-.3, .3)[i % 2]); put(bus, t - .02, rustle(.16, 2200), .08)
-    put(bus, T.GULP, pop(45, 3), .4); put(bus, T.GULP + .42, pop(41), .25)
-    for k in (1, 2, 3): put(bus, T.MEET + .2 + 1.35 * k / 3, pop(65 + 2 * k), .24, .5 - .1 * k)
-    put(bus, T.LIBRARY, pop(48, 2), .3); put(bus, T.LIBRARY, rustle(1.8, 900), .08)
-    for i, t in enumerate(T.LANDS): put(bus, t, kalimba((77, 79, 81, 84, 86, 89, 91, 93)[i]), .11, -.45 + .3 * (i % 4))
-    for t in (T.PICK, T.SKIPPED - .1): put(bus, t, pop(76), .2)
+    for i, t in enumerate(T.POKES): put(bus, t - .05, rustle(.22, 2000), .09); put(bus, t + .1, pop((64, 63, 58)[i], -.6), .22, (.3, -.3, .1)[i])
+    for t in (T.MEET, T.END): put(bus, t - .38, rustle(.6, 900), .14); put(bus, t + .15, pop(48, 2), .32)
+    put(bus, T.NAME, pop(60, 1.5), .22)
+    put(bus, T.OPEN, rustle(.7, 1100), .1); put(bus, T.OPEN + .75, pop(53, 2), .25)
+    for i, t in enumerate(T.LANDS): put(bus, t - .5, rustle(.3, 1800), .05, -.4); put(bus, t, kalimba((77, 79, 81, 84, 86, 89, 91, 93)[i]), .11, -.45 + .3 * (i % 4))
+    for t in (T.PICK, T.SKIPPED - .1, T.PAUSED, T.RESUMED, T.SWITCHED): put(bus, t, pop(76), .2)
     put(bus, T.PICK + .1, rustle(.7, 500), .14); put(bus, T.SKIPPED, rustle(.45, 1100), .1)
     for i in range(7): put(bus, T.SKIPPED + i * .055, kalimba(74 + 2 * i), .05)
     pour = rustle(1.6, 700); put(bus, T.SKIPPED + .9, pour * (1 + .5 * np.sin(2 * np.pi * 13 * time(1.6))), .035)
     put(bus, T.TICK, kalimba(84), .16); put(bus, T.TICK + .09, kalimba(89), .16)
     for i, t in enumerate(T.LISTS): put(bus, t, kalimba(86 + 3 * i), .13, (-.5, .5)[i])
-    for k in range(3):
-        put(bus, T.FRIENDS + .5 + k * .14, pop(60 + 4 * k), .16, k - 1)
-        for n in range(3): put(bus, T.LAUGH + n * .16 + k * .05, pop(72 + 4 * n + k, .6), .11, (k - 1) * .7)
-    for t, m in zip((T.SCREENS + .5, *T.HOPS), (69, 74, 79)): put(bus, t, pop(m - 12, 1.5), .2); put(bus, t + .1, kalimba(m + 12), .1)
-    put(bus, T.TURN + .2, pop(53, 2), .3); put(bus, T.TURN - .1, rustle(.5, 1500), .08)
+    for k, t in enumerate(T.JOINED): put(bus, t, pop(60 + 4 * k, 1.5), .2, k - 1); put(bus, t + .05, kalimba(77 + 4 * k), .1, k - 1)
+    for k in range(3):      # word goes down the line, and back up it
+        put(bus, T.PAUSED + k * T.RUN, kalimba(81 - 5 * k), .16, k - 1); put(bus, T.RESUMED + k * T.RUN, kalimba(72 + 5 * k), .16, 1 - k)
+        for n in range(3): put(bus, T.RESUMED + .85 + n * .16 + k * .05, pop(72 + 4 * n + k, .6), .11, (k - 1) * .7)
+    for k in (0, 1): put(bus, T.SHARE + .35 + k * .13, pop(57 + 5 * k), .16, k * .7)
+    for t, m in ((T.SWITCHED + .15, 77), (T.PASSED + .1, 81), (T.HOST + .1, 84)):
+        put(bus, t - .4, rustle(.4, 1300), .07); put(bus, t, pop(m - 24, 2), .24)
+        for i in range(3): put(bus, t + .1 + i * .12, kalimba(m + (0, 4, 7)[i]), .1, (i - 1) * .6)
     return bus
 
 
