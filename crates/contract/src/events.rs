@@ -90,6 +90,10 @@ pub enum EventBody {
     ImagesCleared {
         removed: u64,
     },
+    /// The language scan ended (#1857): how many files it has read.
+    LanguagesScanned {
+        files: u64,
+    },
     TrackersChanged {
         state: TrackerState,
     },

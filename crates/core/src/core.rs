@@ -25,6 +25,7 @@ use crate::metadata::{Metadata, airing, apply, automatch, logos};
 use crate::net::{Http, Net, ReqwestHttp};
 use crate::paths::CorePaths;
 use crate::phone;
+use crate::playback::languages;
 use crate::playback::session;
 use crate::playback::{Playback, skip};
 use crate::presence;
@@ -770,6 +771,8 @@ impl Core {
                 app::set_subtitle_defaults(&self.services, defaults)
             }
             Call::SetAutoSkip { intro, outro } => app::set_auto_skip(&self.services, intro, outro),
+            Call::ScanLanguages => Ok(started(languages::start_scan(&self.services))),
+            Call::GetLanguages => languages::read(&self.services),
             Call::SetProviderOrder { order } => app::set_provider_order(&self.services, order),
             Call::GetStats {
                 year,

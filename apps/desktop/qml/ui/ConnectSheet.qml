@@ -79,13 +79,13 @@ Sheet {
             anchors.centerIn: parent
             glyph: parent.working ? "clock" : parent.done ? "check" : ""
             size: theme.space(3.5)
-            color: parent.done ? theme.accent : theme.textDim
+            color: parent.done ? theme.accentInk : theme.textDim
         }
         Label {
             anchors.centerIn: parent
             visible: !parent.done && !parent.working
             text: parent.step
-            color: parent.current ? theme.accent : theme.textDim
+            color: parent.current ? theme.accentInk : theme.textDim
             role: "ledger"
             font.weight: theme.roleWeight("title")
         }

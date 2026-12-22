@@ -530,9 +530,6 @@ match-look-up = Cerca
 match-searching = Ricerca su { $provider }
 match-type-more = Scrivi almeno due lettere per cercare su { $provider }.
 match-no-results = Nessun titolo trovato su { $provider }.
-
-## WatchingPage.qml
-
 watching-on-disk = Su disco
 watching-on-anilist = Su AniList
 watching-not-in-library = Non in libreria
@@ -2447,7 +2444,6 @@ settings-downloads-which-client = Quale client
 settings-downloads-pick-for-me = Auto
 settings-downloads-my-own = Il mio
 settings-downloads-built-in = Integrato
-settings-downloads-saved-clients = Client salvati
 settings-downloads-add-client = Aggiungi
 settings-downloads-name = Nome
 settings-downloads-name-placeholder = Preso dal suo indirizzo
@@ -2458,7 +2454,6 @@ settings-downloads-secret-saved = Salvata
 settings-downloads-secret-unset = Non impostata
 settings-downloads-save-to = Salva in
 settings-downloads-save-to-client = La cartella di qBittorrent
-settings-downloads-save-to-choose = Scegli cartella
 settings-downloads-save-to-reset = Ripristina
 settings-downloads-save-to-pick = Salva i download in
 settings-downloads-connection = Connessione
@@ -2473,10 +2468,11 @@ settings-downloads-roll-ahead = Episodi in anticipo
 settings-downloads-unit-episodes = episodi
 settings-downloads-roll-over = Progressivi per serie oltre
 settings-downloads-roll-watched = Episodi visti
-settings-downloads-keep-all = Tieni tutti
+settings-downloads-roll-delete = Elimina episodi visti
 settings-downloads-keep-behind = Episodi visti da tenere
 settings-downloads-disk-title = Spazio su disco
 settings-downloads-watched-on-disk = Episodi visti su disco
+settings-downloads-watched-none = Nessuno
 settings-downloads-subscriptions-title = Iscrizioni e ricerche
 settings-downloads-last-search = Ricorda l'ultima ricerca
 settings-downloads-prune = Annulla l'iscrizione alle serie concluse
@@ -2583,7 +2579,7 @@ key-help-key-ctrl-right = Ctrl+Destra
 key-help-key-backspace = Backspace
 key-help-key-up-down = Su / Giù
 key-help-key-hold = Tieni premuto sul video
-key-help-key-page = Pag Su / Giù
+key-help-key-page = Pag Su / Pag Giù
 key-help-key-home-end = Home / Fine
 key-help-key-escape = Esc
 key-help-key-alt-left = Alt+Sinistra
@@ -2591,6 +2587,7 @@ key-help-key-alt-right = Alt+Destra
 key-help-key-shift-f10 = Maiusc+F10
 key-help-key-ctrl-k = Ctrl+K
 key-help-key-search = / o Ctrl+F
+key-help-key-ctrl-f = Ctrl+F
 key-help-key-ctrl-space = Ctrl+Spazio
 key-help-key-shift-space = Maiusc+Spazio
 key-help-key-ctrl-a = Ctrl+A
@@ -2740,16 +2737,22 @@ settings-supporters-join-discord = Unisciti su Discord
 ## SettingsPlaybackTab
 
 settings-playback-title = Riproduzione
-settings-playback-skipping = Salto
 settings-playback-skip-intros = Salta le intro
 settings-playback-skip-outros = Salta le outro
-settings-playback-next-episode = Prossimo episodio
 settings-playback-name-next = Mostra il titolo del prossimo episodio
-settings-playback-picture = Immagine
 settings-playback-crop-bars = Ritaglia le bande nere
 settings-playback-languages = Lingue
 settings-playback-subtitle-languages = Lingue dei sottotitoli
 settings-playback-audio-languages = Lingue dell'audio
+settings-playback-language-more = Altre
+settings-playback-language-up = Sposta su { $language }
+settings-playback-language-remove = Rimuovi { $language }
+settings-playback-language-files = { $count ->
+    [one] { $count } file: { $spellings }
+   *[other] { $count } file: { $spellings }
+}
+settings-playback-scan = Scansiona libreria
+settings-playback-scan-stop = Ferma scansione
 settings-playback-discord = Mostra cosa guardi su Discord
 settings-playback-discord-check-failed = Anibeam non è riuscito a controllare Discord. Riprova tra un attimo.
 settings-playback-discord-unavailable = Questa build non ha un'applicazione Discord.
@@ -2793,10 +2796,8 @@ settings-accounts-local-lists-helper =
         [one] Una serie ha
        *[other] { $count } serie hanno
     } uno stato o un voto solo qui.
-settings-accounts-review-move = Controlla e sposta
 settings-accounts-nothing-to-move = Niente da spostare
 settings-accounts-sync-now = Sincronizza ora
-settings-accounts-sync = Sincronizza
 settings-accounts-move-on-hold = Sposta in In pausa
 settings-accounts-after-line = Giorni senza riprodurre un episodio
 settings-accounts-days-unit = giorni
@@ -2857,24 +2858,27 @@ settings-help-report = Segnala un problema
 
 settings-subtitles-title = Sottotitoli
 settings-subtitles-reset-done = Stile dei sottotitoli ripristinato ai valori predefiniti
-settings-subtitles-size-place = Dimensione e posizione
 settings-subtitles-size = Dimensione
 settings-subtitles-position = Posizione
-settings-subtitles-style = Stile
+settings-subtitles-top = In alto
+settings-subtitles-middle = Al centro
+settings-subtitles-bottom = In basso
 settings-subtitles-styled = Sottotitoli con stile
-settings-subtitles-as-made = Originale
-settings-subtitles-size-only = Solo dimensione
-settings-subtitles-mine = Personalizzato
+settings-subtitles-styled-tip = Alcuni sottotitoli hanno font, colori e dimensioni propri. Scegli quanto mantenerne.
+settings-subtitles-as-made = Così come sono
+settings-subtitles-as-made-tip = Esattamente come li ha creati l'autore. Le tue impostazioni qui sopra non si applicano.
+settings-subtitles-size-only = La mia dimensione
+settings-subtitles-size-only-tip = Mantiene font e colori dell'autore, usando la tua dimensione e posizione.
+settings-subtitles-mine = Il mio stile
+settings-subtitles-mine-tip = Usa il tuo font, i tuoi colori e la tua dimensione per ciò che viene detto. Le scritte sullo schermo restano così come sono.
 settings-subtitles-font = Font
-settings-subtitles-font-invalid = Scrivi il nome di un font, come Noto Sans.
+settings-subtitles-font-default = Predefinito
+settings-subtitles-font-search = Cerca font
 settings-subtitles-bold = Grassetto
 settings-subtitles-text-colour = Colore testo
-settings-subtitles-colour-invalid = Scrivi un colore come #ffcc00.
 settings-subtitles-outline = Contorno
-settings-subtitles-outline-invalid = Lo spessore è un numero, 0 o più.
-settings-subtitles-outline-colour-invalid = Scrivi un colore come #000000.
+settings-subtitles-outline-colour = Colore contorno
 settings-subtitles-shadow = Ombra
-settings-subtitles-shadow-invalid = Un numero, 0 o più. 0 significa nessuna ombra.
 settings-subtitles-box = Riquadro di sfondo
 settings-subtitles-start-over = Ripristina stile sottotitoli
 settings-subtitles-reset = Ripristina
@@ -2934,10 +2938,8 @@ settings-data-backup = Backup
 settings-data-back-up-library = Backup della libreria
 settings-data-last-written = Ultimo salvataggio in { $path }
 settings-data-open-folder = Apri cartella
-settings-data-back-up = Backup
 settings-data-private = Includi gli accessi, salvati come testo semplice
 settings-data-restore-from = Ripristina da un backup
-settings-data-restore = Ripristina
 settings-data-image-cache = Cache immagini
 settings-data-cache-unmeasured = Impossibile misurare la cache immagini
 settings-data-cache-size =
@@ -2978,18 +2980,13 @@ settings-library-tried-nth = Provato per { $number }º
 settings-library-folders = Cartelle
 settings-library-rescan-started = Nuova scansione avviata
 settings-library-load-failed = Impossibile leggere le tue cartelle
-settings-library-no-folders = Ancora nessuna cartella
 settings-library-scanned = Scansionata { $when }
 settings-library-add-a-folder = Aggiungi cartella
 settings-library-scan-all = Scansiona tutto
 settings-library-scan-started = Scansione avviata
-settings-library-add-folder = Aggiungi cartella
 settings-library-matching = Abbinamento
-settings-library-try-later = Prova dopo
 settings-library-try-first = Prova prima
 settings-library-check-matches = Controlla gli abbinamenti
-settings-library-open-show-info = Apri Info serie
-settings-library-hidden-shows = Serie nascoste
 settings-library-show-hidden = Mostra serie nascoste
 settings-library-hidden-from-airing = Nascoste da In onda ora
 settings-library-hidden-from-airing-empty = Ancora niente
@@ -3000,14 +2997,13 @@ settings-hidden-airing-ended =
         [one] Una serie non più in onda è uscita dalla lista
        *[other] { $count } serie non più in onda sono uscite dalla lista
     }
-settings-library-calendar = Calendario
 settings-library-calendar-feed = Orari di messa in onda in un calendario
 settings-library-calendar-file = File calendario
-settings-library-copy = Copia
 settings-library-path-copied = Percorso copiato
 settings-library-open-folder = Apri cartella
 settings-library-notifications = Notifiche
-settings-library-new-episodes = Nuovi episodi
+settings-library-shows = Serie
+settings-library-notify-new = Avvisami dei nuovi episodi
 settings-library-folder-added = Cartella aggiunta, scansione in corso
 
 ## SettingsAppearanceTab
@@ -3553,6 +3549,8 @@ about-episode-no-season = Nessuna
 about-episode-episode = Episodio
 about-episode-extra = Extra
 about-episode-torrent = Torrent
+settings-privacy-off = Visibile
+settings-privacy-on = Sfocato
 
 ## Watch together (#846)
 

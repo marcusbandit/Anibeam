@@ -93,6 +93,12 @@ impl CorePaths {
     pub fn crops_dir(&self) -> PathBuf {
         Path::new(&self.cache_dir).join("crops")
     }
+
+    /// Which languages each library file carries, as the last language scan read
+    /// them (`anibeam_playback::languages`).
+    pub fn languages_file(&self) -> PathBuf {
+        Path::new(&self.cache_dir).join("languages.json")
+    }
 }
 
 /// The person's own Downloads folder: the desktop's download directory (XDG

@@ -530,9 +530,6 @@ match-look-up = Buscar
 match-searching = Buscando en { $provider }
 match-type-more = Escribe al menos dos letras para buscar en { $provider }.
 match-no-results = No se encontraron títulos en { $provider }.
-
-## WatchingPage.qml
-
 watching-on-disk = En el disco
 watching-on-anilist = En AniList
 watching-not-in-library = No está en la biblioteca
@@ -2447,7 +2444,6 @@ settings-downloads-which-client = Qué cliente
 settings-downloads-pick-for-me = Auto
 settings-downloads-my-own = El mío
 settings-downloads-built-in = Integrado
-settings-downloads-saved-clients = Clientes guardados
 settings-downloads-add-client = Añadir
 settings-downloads-name = Nombre
 settings-downloads-name-placeholder = Con el nombre de su dirección
@@ -2458,7 +2454,6 @@ settings-downloads-secret-saved = Guardada
 settings-downloads-secret-unset = Sin definir
 settings-downloads-save-to = Guardar en
 settings-downloads-save-to-client = La carpeta propia de qBittorrent
-settings-downloads-save-to-choose = Elegir carpeta
 settings-downloads-save-to-reset = Restablecer
 settings-downloads-save-to-pick = Guardar descargas en
 settings-downloads-connection = Conexión
@@ -2473,10 +2468,11 @@ settings-downloads-roll-ahead = Episodios por delante
 settings-downloads-unit-episodes = episodios
 settings-downloads-roll-over = Escalonar series de más de
 settings-downloads-roll-watched = Episodios vistos
-settings-downloads-keep-all = Conservar todo
+settings-downloads-roll-delete = Eliminar episodios vistos
 settings-downloads-keep-behind = Episodios vistos que conservar
 settings-downloads-disk-title = Espacio en disco
 settings-downloads-watched-on-disk = Episodios vistos en disco
+settings-downloads-watched-none = Ninguno
 settings-downloads-subscriptions-title = Suscripciones y búsquedas
 settings-downloads-last-search = Recordar la última búsqueda
 settings-downloads-prune = Cancelar suscripción a series terminadas
@@ -2591,6 +2587,7 @@ key-help-key-alt-right = Alt+Derecha
 key-help-key-shift-f10 = Mayús+F10
 key-help-key-ctrl-k = Ctrl+K
 key-help-key-search = / o Ctrl+F
+key-help-key-ctrl-f = Ctrl+F
 key-help-key-ctrl-space = Ctrl+Espacio
 key-help-key-shift-space = Mayús+Espacio
 key-help-key-ctrl-a = Ctrl+A
@@ -2740,16 +2737,22 @@ settings-supporters-join-discord = Unirse a Discord
 ## SettingsPlaybackTab
 
 settings-playback-title = Reproducción
-settings-playback-skipping = Saltos
 settings-playback-skip-intros = Saltar intros
 settings-playback-skip-outros = Saltar outros
-settings-playback-next-episode = Siguiente episodio
 settings-playback-name-next = Mostrar el título del siguiente episodio
-settings-playback-picture = Imagen
 settings-playback-crop-bars = Recortar barras negras
 settings-playback-languages = Idiomas
 settings-playback-subtitle-languages = Idiomas de subtítulos
 settings-playback-audio-languages = Idiomas de audio
+settings-playback-language-more = Más
+settings-playback-language-up = Subir { $language }
+settings-playback-language-remove = Quitar { $language }
+settings-playback-language-files = { $count ->
+    [one] { $count } archivo: { $spellings }
+   *[other] { $count } archivos: { $spellings }
+}
+settings-playback-scan = Revisar biblioteca
+settings-playback-scan-stop = Detener revisión
 settings-playback-discord = Mostrar lo que ves en Discord
 settings-playback-discord-check-failed = Anibeam no pudo comprobar Discord ahora mismo. Inténtalo de nuevo en un momento.
 settings-playback-discord-unavailable = Esta versión no tiene aplicación de Discord.
@@ -2793,10 +2796,8 @@ settings-accounts-local-lists-helper =
         [one] Una serie tiene
        *[other] { $count } series tienen
     } un estado o una nota solo aquí.
-settings-accounts-review-move = Revisar y pasar
 settings-accounts-nothing-to-move = No queda nada que pasar
 settings-accounts-sync-now = Sincronizar ahora
-settings-accounts-sync = Sincronizar
 settings-accounts-move-on-hold = Pasar a En espera
 settings-accounts-after-line = Días sin reproducir un episodio
 settings-accounts-days-unit = días
@@ -2857,24 +2858,27 @@ settings-help-report = Notificar un fallo
 
 settings-subtitles-title = Subtítulos
 settings-subtitles-reset-done = Estilo de subtítulos restablecido
-settings-subtitles-size-place = Tamaño y posición
 settings-subtitles-size = Tamaño
 settings-subtitles-position = Posición
-settings-subtitles-style = Estilo
+settings-subtitles-top = Arriba
+settings-subtitles-middle = Centro
+settings-subtitles-bottom = Abajo
 settings-subtitles-styled = Subtítulos con estilo
-settings-subtitles-as-made = Original
-settings-subtitles-size-only = Solo tamaño
-settings-subtitles-mine = Personalizado
+settings-subtitles-styled-tip = Algunos subtítulos traen sus propias fuentes, colores y tamaños. Elige cuánto de eso conservar.
+settings-subtitles-as-made = Tal cual
+settings-subtitles-as-made-tip = Exactamente como los hizo su autor. No se aplica ninguno de tus ajustes de arriba.
+settings-subtitles-size-only = Mi tamaño
+settings-subtitles-size-only-tip = Mantiene las fuentes y colores del autor, pero con tu tamaño y posición.
+settings-subtitles-mine = Mi estilo
+settings-subtitles-mine-tip = Usa tu fuente, colores y tamaño para lo que se dice. Los carteles en pantalla se quedan tal cual.
 settings-subtitles-font = Fuente
-settings-subtitles-font-invalid = Escribe el nombre de una fuente, como Noto Sans.
+settings-subtitles-font-default = Predeterminada
+settings-subtitles-font-search = Buscar fuentes
 settings-subtitles-bold = Negrita
 settings-subtitles-text-colour = Color del texto
-settings-subtitles-colour-invalid = Escribe un color como #ffcc00.
 settings-subtitles-outline = Contorno
-settings-subtitles-outline-invalid = El grosor es un número, 0 o más.
-settings-subtitles-outline-colour-invalid = Escribe un color como #000000.
+settings-subtitles-outline-colour = Color del contorno
 settings-subtitles-shadow = Sombra
-settings-subtitles-shadow-invalid = Un número, 0 o más. 0 significa sin sombra.
 settings-subtitles-box = Caja de fondo
 settings-subtitles-start-over = Restablecer estilo de subtítulos
 settings-subtitles-reset = Restablecer
@@ -2934,10 +2938,8 @@ settings-data-backup = Copia de seguridad
 settings-data-back-up-library = Hacer copia de la biblioteca
 settings-data-last-written = Última copia en { $path }
 settings-data-open-folder = Abrir carpeta
-settings-data-back-up = Hacer copia
 settings-data-private = Incluir inicios de sesión, guardados como texto plano
 settings-data-restore-from = Restaurar una copia
-settings-data-restore = Restaurar
 settings-data-image-cache = Caché de imágenes
 settings-data-cache-unmeasured = No se pudo medir la caché de imágenes
 settings-data-cache-size =
@@ -2978,18 +2980,13 @@ settings-library-tried-nth = { $number }.º
 settings-library-folders = Carpetas
 settings-library-rescan-started = Relectura iniciada
 settings-library-load-failed = No se pudieron leer tus carpetas
-settings-library-no-folders = Aún no hay carpetas
 settings-library-scanned = Revisada { $when }
 settings-library-add-a-folder = Añadir una carpeta
 settings-library-scan-all = Revisar todo
 settings-library-scan-started = Revisión iniciada
-settings-library-add-folder = Añadir carpeta
 settings-library-matching = Reconocimiento
-settings-library-try-later = Probar después
 settings-library-try-first = Probar primero
 settings-library-check-matches = Revisar el reconocimiento
-settings-library-open-show-info = Abrir Info de la serie
-settings-library-hidden-shows = Series ocultas
 settings-library-show-hidden = Mostrar series ocultas
 settings-library-hidden-from-airing = Ocultas en En emisión
 settings-library-hidden-from-airing-empty = Aún nada
@@ -3000,14 +2997,13 @@ settings-hidden-airing-ended =
         [one] Una serie que dejó de emitirse salió de la lista
        *[other] { $count } series que dejaron de emitirse salieron de la lista
     }
-settings-library-calendar = Calendario
 settings-library-calendar-feed = Horarios de emisión en un calendario
 settings-library-calendar-file = Archivo de calendario
-settings-library-copy = Copiar
 settings-library-path-copied = Ruta copiada
 settings-library-open-folder = Abrir carpeta
 settings-library-notifications = Notificaciones
-settings-library-new-episodes = Episodios nuevos
+settings-library-shows = Series
+settings-library-notify-new = Avisarme de nuevos episodios
 settings-library-folder-added = Carpeta añadida, revisando
 
 ## SettingsAppearanceTab
@@ -3553,6 +3549,8 @@ about-episode-no-season = Ninguna
 about-episode-episode = Episodio
 about-episode-extra = Extra
 about-episode-torrent = Torrent
+settings-privacy-off = Visible
+settings-privacy-on = Difuminado
 
 ## Watch together (#846)
 

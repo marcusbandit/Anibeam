@@ -530,9 +530,6 @@ match-look-up = Opzoeken
 match-searching = { $provider } doorzoeken
 match-type-more = Typ minstens twee letters om op { $provider } te zoeken.
 match-no-results = Geen titels gevonden op { $provider }.
-
-## WatchingPage.qml
-
 watching-on-disk = Op schijf
 watching-on-anilist = Op AniList
 watching-not-in-library = Niet in de bibliotheek
@@ -2446,7 +2443,6 @@ settings-downloads-which-client = Welke client
 settings-downloads-pick-for-me = Auto
 settings-downloads-my-own = Mijn eigen
 settings-downloads-built-in = Ingebouwd
-settings-downloads-saved-clients = Bewaarde clients
 settings-downloads-add-client = Toevoegen
 settings-downloads-name = Naam
 settings-downloads-name-placeholder = Genoemd naar het adres
@@ -2457,7 +2453,6 @@ settings-downloads-secret-saved = Opgeslagen
 settings-downloads-secret-unset = Niet ingesteld
 settings-downloads-save-to = Opslaan in
 settings-downloads-save-to-client = De eigen map van qBittorrent
-settings-downloads-save-to-choose = Map kiezen
 settings-downloads-save-to-reset = Herstellen
 settings-downloads-save-to-pick = Downloads opslaan in
 settings-downloads-connection = Verbinding
@@ -2472,10 +2467,11 @@ settings-downloads-roll-ahead = Afleveringen vooruit
 settings-downloads-unit-episodes = afleveringen
 settings-downloads-roll-over = Doorlopend bij series langer dan
 settings-downloads-roll-watched = Gekeken afleveringen
-settings-downloads-keep-all = Alles houden
+settings-downloads-roll-delete = Gekeken afleveringen wissen
 settings-downloads-keep-behind = Gekeken afleveringen bewaren
 settings-downloads-disk-title = Schijfruimte
 settings-downloads-watched-on-disk = Gekeken afleveringen op schijf
+settings-downloads-watched-none = Geen
 settings-downloads-subscriptions-title = Abonnementen en zoekopdrachten
 settings-downloads-last-search = Laatste zoekopdracht houden
 settings-downloads-prune = Afgelopen series opzeggen
@@ -2582,7 +2578,7 @@ key-help-key-ctrl-right = Ctrl+Rechts
 key-help-key-backspace = Backspace
 key-help-key-up-down = Omhoog / Omlaag
 key-help-key-hold = Video ingedrukt houden
-key-help-key-page = Page Up / Down
+key-help-key-page = Page Up / Page Down
 key-help-key-home-end = Home / End
 key-help-key-escape = Esc
 key-help-key-alt-left = Alt+Links
@@ -2590,6 +2586,7 @@ key-help-key-alt-right = Alt+Rechts
 key-help-key-shift-f10 = Shift+F10
 key-help-key-ctrl-k = Ctrl+K
 key-help-key-search = / of Ctrl+F
+key-help-key-ctrl-f = Ctrl+F
 key-help-key-ctrl-space = Ctrl+Spatie
 key-help-key-shift-space = Shift+Spatie
 key-help-key-ctrl-a = Ctrl+A
@@ -2735,16 +2732,22 @@ settings-supporters-join-discord = Lid worden op Discord
 ## SettingsPlaybackTab
 
 settings-playback-title = Afspelen
-settings-playback-skipping = Overslaan
 settings-playback-skip-intros = Intro's overslaan
 settings-playback-skip-outros = Outro's overslaan
-settings-playback-next-episode = Volgende aflevering
 settings-playback-name-next = Titel volgende aflevering tonen
-settings-playback-picture = Beeld
 settings-playback-crop-bars = Zwarte balken bijsnijden
 settings-playback-languages = Talen
 settings-playback-subtitle-languages = Ondertiteltalen
 settings-playback-audio-languages = Audiotalen
+settings-playback-language-more = Meer
+settings-playback-language-up = { $language } omhoog
+settings-playback-language-remove = { $language } weghalen
+settings-playback-language-files = { $count ->
+    [one] { $count } bestand: { $spellings }
+   *[other] { $count } bestanden: { $spellings }
+}
+settings-playback-scan = Bibliotheek scannen
+settings-playback-scan-stop = Scannen stoppen
 settings-playback-discord = Toon op Discord wat je kijkt
 settings-playback-discord-check-failed = Anibeam kon Discord nu niet controleren. Probeer het zo opnieuw.
 settings-playback-discord-unavailable = Deze build heeft geen Discord-applicatie.
@@ -2788,10 +2791,8 @@ settings-accounts-local-lists-helper =
         [one] Eén serie heeft
        *[other] { $count } series hebben
     } alleen hier een status of score.
-settings-accounts-review-move = Bekijken en verhuizen
 settings-accounts-nothing-to-move = Niets meer te verhuizen
 settings-accounts-sync-now = Nu syncen
-settings-accounts-sync = Syncen
 settings-accounts-move-on-hold = Naar In de wacht
 settings-accounts-after-line = Dagen zonder een aflevering af te spelen
 settings-accounts-days-unit = dagen
@@ -2852,24 +2853,27 @@ settings-help-report = Probleem melden
 
 settings-subtitles-title = Ondertitels
 settings-subtitles-reset-done = Ondertitelstijl teruggezet naar standaard
-settings-subtitles-size-place = Grootte en plek
 settings-subtitles-size = Grootte
 settings-subtitles-position = Positie
-settings-subtitles-style = Stijl
+settings-subtitles-top = Boven
+settings-subtitles-middle = Midden
+settings-subtitles-bottom = Onder
 settings-subtitles-styled = Opgemaakte ondertitels
-settings-subtitles-as-made = Origineel
-settings-subtitles-size-only = Alleen grootte
-settings-subtitles-mine = Overschrijven
+settings-subtitles-styled-tip = Sommige ondertitels hebben hun eigen lettertypen, kleuren en groottes. Kies hoeveel je daarvan wilt houden.
+settings-subtitles-as-made = Zoals gemaakt
+settings-subtitles-as-made-tip = Precies zoals de maker ze heeft opgemaakt. Geen van je instellingen hierboven geldt.
+settings-subtitles-size-only = Mijn grootte
+settings-subtitles-size-only-tip = Behoudt de lettertypen en kleuren van de maker, met jouw grootte en positie.
+settings-subtitles-mine = Mijn stijl
+settings-subtitles-mine-tip = Gebruikt jouw lettertype, kleuren en grootte voor wat er gezegd wordt. Borden in beeld blijven zoals gemaakt.
 settings-subtitles-font = Lettertype
-settings-subtitles-font-invalid = Typ een lettertypenaam, zoals Noto Sans.
+settings-subtitles-font-default = Standaard
+settings-subtitles-font-search = Zoek lettertypen
 settings-subtitles-bold = Vet
 settings-subtitles-text-colour = Tekstkleur
-settings-subtitles-colour-invalid = Typ een kleur zoals #ffcc00.
 settings-subtitles-outline = Omlijning
-settings-subtitles-outline-invalid = De breedte is een getal, 0 of meer.
-settings-subtitles-outline-colour-invalid = Typ een kleur zoals #000000.
+settings-subtitles-outline-colour = Omlijningskleur
 settings-subtitles-shadow = Schaduw
-settings-subtitles-shadow-invalid = Een getal, 0 of meer. 0 betekent geen schaduw.
 settings-subtitles-box = Achtergrondvak
 settings-subtitles-start-over = Ondertitelstijl terugzetten
 settings-subtitles-reset = Herstellen
@@ -2929,10 +2933,8 @@ settings-data-backup = Back-up
 settings-data-back-up-library = Back-up van de bibliotheek
 settings-data-last-written = Laatst geschreven naar { $path }
 settings-data-open-folder = Map openen
-settings-data-back-up = Back-up maken
 settings-data-private = Aanmeldingen meenemen, opgeslagen als platte tekst
 settings-data-restore-from = Herstellen uit een back-up
-settings-data-restore = Herstellen
 settings-data-image-cache = Afbeeldingscache
 settings-data-cache-unmeasured = De afbeeldingscache kon niet worden gemeten
 settings-data-cache-size =
@@ -2973,18 +2975,13 @@ settings-library-tried-nth = Als { $number }e geprobeerd
 settings-library-folders = Mappen
 settings-library-rescan-started = Opnieuw scannen gestart
 settings-library-load-failed = Je mappen konden niet worden gelezen
-settings-library-no-folders = Nog geen mappen
 settings-library-scanned = Gescand { $when }
 settings-library-add-a-folder = Map toevoegen
 settings-library-scan-all = Alles scannen
 settings-library-scan-started = Scan gestart
-settings-library-add-folder = Map toevoegen
 settings-library-matching = Koppelen
-settings-library-try-later = Later proberen
 settings-library-try-first = Eerst proberen
 settings-library-check-matches = Koppelingen controleren
-settings-library-open-show-info = Serie-info openen
-settings-library-hidden-shows = Verborgen series
 settings-library-show-hidden = Verborgen series tonen
 settings-library-hidden-from-airing = Verborgen in Nu uitgezonden
 settings-library-hidden-from-airing-empty = Nog niets
@@ -2995,14 +2992,13 @@ settings-hidden-airing-ended =
         [one] Eén serie die niet meer wordt uitgezonden is van de lijst gehaald
        *[other] { $count } series die niet meer worden uitgezonden zijn van de lijst gehaald
     }
-settings-library-calendar = Agenda
 settings-library-calendar-feed = Uitzendtijden in een agenda
 settings-library-calendar-file = Agendabestand
-settings-library-copy = Kopieer
 settings-library-path-copied = Pad gekopieerd
 settings-library-open-folder = Map openen
 settings-library-notifications = Meldingen
-settings-library-new-episodes = Nieuwe afleveringen
+settings-library-shows = Series
+settings-library-notify-new = Melding bij nieuwe afleveringen
 settings-library-folder-added = Map toegevoegd, scannen
 
 ## SettingsAppearanceTab
@@ -3548,6 +3544,8 @@ about-episode-no-season = Geen
 about-episode-episode = Aflevering
 about-episode-extra = Extra
 about-episode-torrent = Torrent
+settings-privacy-off = Zichtbaar
+settings-privacy-on = Vervaagd
 
 ## Watch together (#846)
 

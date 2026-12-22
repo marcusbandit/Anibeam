@@ -3,6 +3,7 @@
 //! beats an embedded track, dialogue beats signs), then the first subtitle track and the
 //! file's default audio, so a file never plays unsubbed by accident.
 
+use crate::languages;
 use anibeam_contract::i18n::tr;
 use anibeam_contract::{SubtitleChoice, SubtitleDefaults, TrackChoice, TrackKind, TrackRef};
 use serde_json::Value;
@@ -46,53 +47,18 @@ pub fn parse(list: &Value) -> Vec<Track> {
         .unwrap_or_default()
 }
 
-/// The two and three letter codes for the languages a library like this one carries. The
-/// list is deliberately short: a code not on it still matches itself.
-const PAIRS: [(&str, &str); 14] = [
-    ("en", "eng"),
-    ("ja", "jpn"),
-    ("de", "ger"),
-    ("de", "deu"),
-    ("fr", "fre"),
-    ("fr", "fra"),
-    ("es", "spa"),
-    ("it", "ita"),
-    ("pt", "por"),
-    ("ru", "rus"),
-    ("zh", "chi"),
-    ("zh", "zho"),
-    ("ko", "kor"),
-    ("ar", "ara"),
-];
-
-/// One code down to its two letter form, with the region suffix gone and mpv's "und",
-/// undetermined, down to nothing.
-fn canon(l: &str) -> String {
-    let l = l.to_ascii_lowercase();
-    let base = l.split(['-', '_']).next().unwrap_or(&l);
-    // The whole code, not a substring: a replace would reach inside any code that happened
-    // to spell those three letters, and it left an undetermined track unable to match even
-    // the ref taken from itself.
-    if base == "und" {
-        return String::new();
-    }
-    PAIRS
-        .iter()
-        .find(|(_, three)| base == *three)
-        .map(|(two, _)| (*two).to_string())
-        .unwrap_or_else(|| base.to_string())
-}
-
-/// Two and three letter codes are the same to mpv, so they are the same here. An
-/// undetermined tag is no language, so it is the same as another undetermined tag and as
-/// nothing else: a language order never reaches for it, but a choice stored on one still
-/// finds it again.
+/// Every spelling of a language is the same language: `en`, `eng`, `en-US` and the word
+/// English (#1857). An undetermined tag is no language, so it is the same as another
+/// undetermined tag and as nothing else: a language order never reaches for it, but a
+/// choice stored on one still finds it again.
 pub fn same_lang(a: &str, b: &str) -> bool {
-    canon(a) == canon(b)
+    languages::canon(a) == languages::canon(b)
 }
 
+/// A track with no language tag is in the one its title names, when it names one.
 fn lang_matches(t: &Track, lang: &str) -> bool {
-    t.lang.as_deref().is_some_and(|l| same_lang(l, lang))
+    languages::of_track(t.lang.as_deref(), t.title.as_deref())
+        .is_some_and(|l| l == languages::canon(lang))
 }
 
 /// A track meant to carry the dialogue rather than the signs, the songs, a forced line or
@@ -141,8 +107,16 @@ fn by_ref<'a>(tracks: &'a [Track], kind: &str, r: &TrackRef) -> Option<&'a Track
     let of_kind: Vec<&Track> = tracks.iter().filter(|t| t.kind == kind).collect();
     let external = r.kind == TrackKind::Sidecar;
     let kind_ok = |t: &Track| t.external == external;
+    // A choice made on an undetermined track finds the next file's undetermined one
+    let tongue = |t: &Track, l: &str| {
+        if languages::canon(l).is_empty() {
+            t.lang.as_deref().is_some_and(|x| same_lang(x, l))
+        } else {
+            lang_matches(t, l)
+        }
+    };
     let lang_ok = |t: &Track| match &r.language {
-        Some(l) => lang_matches(t, l),
+        Some(l) => tongue(t, l),
         None => t.lang.is_none(),
     };
     let title_ok = |t: &Track| {
@@ -150,7 +124,7 @@ fn by_ref<'a>(tracks: &'a [Track], kind: &str, r: &TrackRef) -> Option<&'a Track
             .as_deref()
             .is_none_or(|x| x.eq_ignore_ascii_case(t.title.as_deref().unwrap_or("")))
     };
-    let lang_alone = |t: &Track| r.language.as_deref().is_some_and(|l| lang_matches(t, l));
+    let lang_alone = |t: &Track| r.language.as_deref().is_some_and(|l| tongue(t, l));
     let prefer_forced = |ok: &dyn Fn(&Track) -> bool| {
         of_kind
             .iter()
@@ -283,7 +257,7 @@ pub fn label(t: &Track) -> String {
         .lang
         .as_deref()
         .filter(|code| *code != "und")
-        .map(|code| language_name(code).unwrap_or_else(|| code.to_string()));
+        .map(|code| languages::name(code).unwrap_or_else(|| code.to_string()));
     let mut out = match (&t.title, lang) {
         // A title that only repeats the language ("Simplified" on Chinese (Simplified)) says
         // it once, as the language
@@ -302,66 +276,6 @@ pub fn label(t: &Track) -> String {
         out = tr("core-playback-track-file", &[("label", out.into())]);
     }
     out
-}
-
-/// A language tag as a person says it: `eng` and `en` are English, `pt-BR` is Portuguese
-/// (Brazil). None for `und` and for a tag not in the list, which the label then shows as it
-/// came.
-fn language_name(tag: &str) -> Option<String> {
-    let lower = tag.to_ascii_lowercase();
-    let mut parts = lower.split(['-', '_']);
-    let base = parts.next()?;
-    let region = parts.next();
-    let name = match base {
-        "en" | "eng" => "core-playback-lang-english",
-        "ja" | "jpn" => "core-playback-lang-japanese",
-        "es" | "spa" => "core-playback-lang-spanish",
-        "pt" | "por" => "core-playback-lang-portuguese",
-        "fr" | "fre" | "fra" => "core-playback-lang-french",
-        "de" | "ger" | "deu" => "core-playback-lang-german",
-        "it" | "ita" => "core-playback-lang-italian",
-        "ru" | "rus" => "core-playback-lang-russian",
-        "zh" | "chi" | "zho" => "core-playback-lang-chinese",
-        "ko" | "kor" => "core-playback-lang-korean",
-        "ar" | "ara" => "core-playback-lang-arabic",
-        "hi" | "hin" => "core-playback-lang-hindi",
-        "id" | "ind" => "core-playback-lang-indonesian",
-        "ms" | "may" | "msa" => "core-playback-lang-malay",
-        "th" | "tha" => "core-playback-lang-thai",
-        "vi" | "vie" => "core-playback-lang-vietnamese",
-        "pl" | "pol" => "core-playback-lang-polish",
-        "tr" | "tur" => "core-playback-lang-turkish",
-        "nl" | "dut" | "nld" => "core-playback-lang-dutch",
-        "sv" | "swe" => "core-playback-lang-swedish",
-        "no" | "nor" | "nb" | "nob" => "core-playback-lang-norwegian",
-        "da" | "dan" => "core-playback-lang-danish",
-        "fi" | "fin" => "core-playback-lang-finnish",
-        "he" | "heb" => "core-playback-lang-hebrew",
-        "uk" | "ukr" => "core-playback-lang-ukrainian",
-        "cs" | "cze" | "ces" => "core-playback-lang-czech",
-        "hu" | "hun" => "core-playback-lang-hungarian",
-        "el" | "gre" | "ell" => "core-playback-lang-greek",
-        "ro" | "rum" | "ron" => "core-playback-lang-romanian",
-        "fil" | "tl" | "tgl" => "core-playback-lang-filipino",
-        _ => return None,
-    };
-    let region = match region {
-        Some("br") => Some("core-playback-region-brazil"),
-        Some("pt") => Some("core-playback-region-portugal"),
-        Some("419") | Some("la") => Some("core-playback-region-latin-america"),
-        Some("es") if base == "es" || base == "spa" => Some("core-playback-region-spain"),
-        Some("hans") | Some("cn") => Some("core-playback-region-simplified"),
-        Some("hant") | Some("tw") | Some("hk") => Some("core-playback-region-traditional"),
-        _ => None,
-    };
-    let name = tr(name, &[]);
-    Some(match region {
-        Some(r) => tr(
-            "core-playback-lang-region",
-            &[("name", name.into()), ("region", tr(r, &[]).into())],
-        ),
-        None => name,
-    })
 }
 
 #[cfg(test)]
@@ -478,6 +392,18 @@ mod tests {
             None,
             "off applies as off"
         );
+    }
+
+    #[test]
+    fn a_choice_on_an_undetermined_track_survives_a_new_title() {
+        let file = |title: &str| {
+            parse(&json!([
+                { "id": 1, "type": "sub", "lang": "eng", "title": "Signs" },
+                { "id": 2, "type": "sub", "lang": "und", "title": title }
+            ]))
+        };
+        let choice = stored(&file("Ep 01 subs"), 2);
+        assert_eq!(pick(&file("Ep 02 subs"), &choice, &defaults()).sid, Some(2));
     }
 
     /// The Judas layout from #727: two "English" subtitles, the first forced and signs only,

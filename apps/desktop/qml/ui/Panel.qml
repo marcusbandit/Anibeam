@@ -85,7 +85,7 @@ Item {
             elide: Text.ElideRight
             role: "heading"
             font.pointSize: theme.typeLarge
-            color: root.flash > 0 ? theme.tone(theme.text, theme.accent, root.flash) : theme.text
+            color: root.flash > 0 ? theme.tone(theme.text, theme.accentInk, root.flash) : theme.text
             // The dot beside it, said aloud with the heading
             Accessible.name: text
             Accessible.description: root.warns ? words.t("settings-needs-attention") : ""

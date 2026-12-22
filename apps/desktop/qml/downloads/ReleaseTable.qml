@@ -324,14 +324,14 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: hc.text
                 role: "ledger"
-                color: hc.active ? theme.accent : hh.hovered ? theme.text : theme.textDim
+                color: hc.active ? theme.accentInk : hh.hovered ? theme.text : theme.textDim
             }
             Icon {
                 visible: hc.active
                 anchors.verticalCenter: parent.verticalCenter
                 glyph: root.sortDesc ? "chevron-down" : "chevron-up"
                 size: theme.space(3.5)
-                color: theme.accent
+                color: theme.accentInk
             }
         }
     }

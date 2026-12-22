@@ -600,10 +600,6 @@ match-look-up = Найти
 match-searching = Поиск в { $provider }
 match-type-more = Чтобы искать в { $provider }, введите хотя бы две буквы.
 match-no-results = В { $provider } ничего не найдено.
-
-## WatchingPage.qml
-
-# A card's progress code, the number padded to two digits: "Ep 03"
 watching-on-disk = На диске
 watching-on-anilist = На AniList
 watching-not-in-library = Нет в библиотеке
@@ -2724,7 +2720,6 @@ settings-downloads-which-client = Какой клиент
 settings-downloads-pick-for-me = Авто
 settings-downloads-my-own = Свой
 settings-downloads-built-in = Встроенный
-settings-downloads-saved-clients = Сохранённые клиенты
 settings-downloads-add-client = Добавить
 settings-downloads-name = Имя
 settings-downloads-name-placeholder = По его адресу
@@ -2735,7 +2730,6 @@ settings-downloads-secret-saved = Сохранён
 settings-downloads-secret-unset = Не задан
 settings-downloads-save-to = Сохранять в
 settings-downloads-save-to-client = Собственная папка qBittorrent
-settings-downloads-save-to-choose = Выбрать папку
 settings-downloads-save-to-reset = Сбросить
 settings-downloads-save-to-pick = Сохранять загрузки в
 settings-downloads-connection = Подключение
@@ -2751,10 +2745,11 @@ settings-downloads-roll-ahead = Серий вперёд
 settings-downloads-unit-episodes = серий
 settings-downloads-roll-over = Включать для сериалов длиннее
 settings-downloads-roll-watched = Просмотренные серии
-settings-downloads-keep-all = Хранить все
+settings-downloads-roll-delete = Удалить просмотренные серии
 settings-downloads-keep-behind = Хранить просмотренных серий
 settings-downloads-disk-title = Место на диске
 settings-downloads-watched-on-disk = Просмотренные серии на диске
+settings-downloads-watched-none = Нет
 settings-downloads-subscriptions-title = Подписки и поиск
 settings-downloads-last-search = Помнить последний поиск
 settings-downloads-prune = Отписываться от вышедших сериалов
@@ -2862,7 +2857,7 @@ key-help-key-ctrl-right = Ctrl+→
 key-help-key-backspace = Backspace
 key-help-key-up-down = ↑ / ↓
 key-help-key-hold = Удерживать видео
-key-help-key-page = Page Up / Down
+key-help-key-page = Page Up / Page Down
 key-help-key-home-end = Home / End
 key-help-key-escape = Esc
 key-help-key-alt-left = Alt+←
@@ -2870,6 +2865,7 @@ key-help-key-alt-right = Alt+→
 key-help-key-shift-f10 = Shift+F10
 key-help-key-ctrl-k = Ctrl+K
 key-help-key-search = / или Ctrl+F
+key-help-key-ctrl-f = Ctrl+F
 key-help-key-ctrl-space = Ctrl+Пробел
 key-help-key-shift-space = Shift+Пробел
 key-help-key-ctrl-a = Ctrl+A
@@ -3023,16 +3019,24 @@ settings-supporters-join-discord = Присоединиться к Discord
 ## SettingsPlaybackTab
 
 settings-playback-title = Воспроизведение
-settings-playback-skipping = Пропуск
 settings-playback-skip-intros = Пропускать опенинги
 settings-playback-skip-outros = Пропускать эндинги
-settings-playback-next-episode = Следующая серия
 settings-playback-name-next = Показывать название следующей серии
-settings-playback-picture = Изображение
 settings-playback-crop-bars = Обрезать чёрные полосы
 settings-playback-languages = Языки
 settings-playback-subtitle-languages = Языки субтитров
 settings-playback-audio-languages = Языки аудио
+settings-playback-language-more = Ещё
+settings-playback-language-up = Поднять { $language }
+settings-playback-language-remove = Убрать { $language }
+settings-playback-language-files = { $count ->
+    [one] { $count } файл: { $spellings }
+    [few] { $count } файла: { $spellings }
+    [many] { $count } файлов: { $spellings }
+   *[other] { $count } файла: { $spellings }
+}
+settings-playback-scan = Сканировать библиотеку
+settings-playback-scan-stop = Остановить сканирование
 settings-playback-discord = Показывать в Discord, что вы смотрите
 settings-playback-discord-check-failed = Anibeam не смог проверить Discord. Попробуйте ещё раз через минуту.
 settings-playback-discord-unavailable = В этой сборке нет приложения Discord.
@@ -3078,10 +3082,8 @@ settings-accounts-local-lists-helper =
         [one] У { $count } сериала
        *[other] У { $count } сериалов
     } статус или оценка есть только здесь.
-settings-accounts-review-move = Проверить и перенести
 settings-accounts-nothing-to-move = Переносить больше нечего
 settings-accounts-sync-now = Синхронизировать сейчас
-settings-accounts-sync = Синхронизировать
 settings-accounts-move-on-hold = Переносить в «Отложено»
 settings-accounts-after-line = Дней без просмотра серий
 settings-accounts-days-unit = дн.
@@ -3151,24 +3153,27 @@ settings-help-report = Сообщить о проблеме
 
 settings-subtitles-title = Субтитры
 settings-subtitles-reset-done = Стиль субтитров сброшен
-settings-subtitles-size-place = Размер и положение
 settings-subtitles-size = Размер
 settings-subtitles-position = Положение
-settings-subtitles-style = Стиль
+settings-subtitles-top = Сверху
+settings-subtitles-middle = По центру
+settings-subtitles-bottom = Снизу
 settings-subtitles-styled = Стилизованные субтитры
-settings-subtitles-as-made = Оригинал
-settings-subtitles-size-only = Только размер
-settings-subtitles-mine = Свой
+settings-subtitles-styled-tip = В некоторых субтитрах есть свои шрифты, цвета и размеры. Выберите, сколько из этого оставить.
+settings-subtitles-as-made = Как у автора
+settings-subtitles-as-made-tip = Точно так, как оформил автор. Ваши настройки выше не применяются.
+settings-subtitles-size-only = Мой размер
+settings-subtitles-size-only-tip = Сохраняет шрифты и цвета автора, но использует ваш размер и положение.
+settings-subtitles-mine = Мой стиль
+settings-subtitles-mine-tip = Использует ваш шрифт, цвета и размер для речи. Надписи на экране остаются как у автора.
 settings-subtitles-font = Шрифт
-settings-subtitles-font-invalid = Введите название шрифта, например Noto Sans.
+settings-subtitles-font-default = По умолчанию
+settings-subtitles-font-search = Поиск шрифтов
 settings-subtitles-bold = Жирный
 settings-subtitles-text-colour = Цвет текста
-settings-subtitles-colour-invalid = Введите цвет вида #ffcc00.
 settings-subtitles-outline = Контур
-settings-subtitles-outline-invalid = Толщина это число, 0 или больше.
-settings-subtitles-outline-colour-invalid = Введите цвет вида #000000.
+settings-subtitles-outline-colour = Цвет контура
 settings-subtitles-shadow = Тень
-settings-subtitles-shadow-invalid = Число, 0 или больше. 0 значит без тени.
 settings-subtitles-box = Подложка
 settings-subtitles-start-over = Сбросить стиль субтитров
 settings-subtitles-reset = Сбросить
@@ -3247,10 +3252,8 @@ settings-data-backup = Бэкап
 settings-data-back-up-library = Сохранить бэкап библиотеки
 settings-data-last-written = Последний сохранён в { $path }
 settings-data-open-folder = Открыть папку
-settings-data-back-up = Сохранить
 settings-data-private = Включить данные входа, сохраняются открытым текстом
 settings-data-restore-from = Восстановить из бэкапа
-settings-data-restore = Восстановить
 settings-data-image-cache = Кэш изображений
 settings-data-cache-unmeasured = Не удалось измерить кэш изображений
 settings-data-cache-size =
@@ -3294,18 +3297,13 @@ settings-library-tried-nth = { $number }-м
 settings-library-folders = Папки
 settings-library-rescan-started = Пересканирование запущено
 settings-library-load-failed = Не удалось прочитать папки
-settings-library-no-folders = Папок пока нет
 settings-library-scanned = Просканировано { $when }
 settings-library-add-a-folder = Добавить папку
 settings-library-scan-all = Сканировать всё
 settings-library-scan-started = Сканирование запущено
-settings-library-add-folder = Добавить папку
 settings-library-matching = Привязка
-settings-library-try-later = Позже
 settings-library-try-first = Первым
 settings-library-check-matches = Проверить привязки
-settings-library-open-show-info = Открыть «О сериалах»
-settings-library-hidden-shows = Скрытые сериалы
 settings-library-show-hidden = Показывать скрытые
 settings-library-hidden-from-airing = Скрыто из «В эфире»
 settings-library-hidden-from-airing-empty = Пока пусто
@@ -3317,14 +3315,13 @@ settings-hidden-airing-ended =
         [few] { $count } сериала, которые больше не выходят, убраны из списка
        *[other] { $count } сериалов, которые больше не выходят, убраны из списка
     }
-settings-library-calendar = Календарь
 settings-library-calendar-feed = Время выхода в календаре
 settings-library-calendar-file = Файл календаря
-settings-library-copy = Копировать
 settings-library-path-copied = Путь скопирован
 settings-library-open-folder = Открыть папку
 settings-library-notifications = Уведомления
-settings-library-new-episodes = Новые серии
+settings-library-shows = Сериалы
+settings-library-notify-new = Уведомлять о новых сериях
 settings-library-folder-added = Папка добавлена, сканирование
 
 ## SettingsAppearanceTab
@@ -3907,6 +3904,8 @@ about-episode-no-season = Нет
 about-episode-episode = Серия
 about-episode-extra = Доп. материал
 about-episode-torrent = Торрент
+settings-privacy-off = Показано
+settings-privacy-on = Размыто
 
 ## Watch together (#846)
 

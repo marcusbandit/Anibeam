@@ -40,6 +40,8 @@ pub enum SeriesAction {
     FindMatch,
 }
 
+// uniffi packs this enum into one 32 KB buffer, its `///` comments included, and stops the
+// build with "BUF_SIZE" when it is full. So the longest comments below are plain `//` ones.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Enum)]
 pub enum Call {
     // The long comments below are `//` and not `///`: uniffi keeps every doc comment in one
@@ -450,12 +452,12 @@ pub enum Call {
     /// (`SetTailnetOwner`). Never waits on `tailscale`: device counts are as last
     /// read, and a fresh read arrives as `TailnetDevicesChanged`. Answers `Profiles`.
     ListProfiles,
-    /// On a computer tagged in the tailnet's ACLs, names the Tailscale user this
-    /// computer belongs to (#663), by the user id the status gives: profile 1 takes
-    /// them, and every other person's devices get their own profile. Empty forgets
-    /// the pick, so every device is the owner's again. Ignored on an untagged
-    /// computer, which reads its user from the status. The saved preferences arrive
-    /// as `PreferencesChanged`.
+    // On a computer tagged in the tailnet's ACLs, names the Tailscale user this
+    // computer belongs to (#663), by the user id the status gives: profile 1 takes
+    // them, and every other person's devices get their own profile. Empty forgets
+    // the pick, so every device is the owner's again. Ignored on an untagged
+    // computer, which reads its user from the status. The saved preferences arrive
+    // as `PreferencesChanged`.
     SetTailnetOwner {
         user: String,
     },
@@ -512,6 +514,11 @@ pub enum Call {
         intro: bool,
         outro: bool,
     },
+    /// Reads which languages the library's files carry, one job over every
+    /// file that was not read before (#1857). Only a person's click starts it.
+    ScanLanguages,
+    /// What the last language scan found. Answers `Languages`.
+    GetLanguages,
     SetProviderOrder {
         order: Vec<Provider>,
     },
@@ -651,14 +658,14 @@ pub enum Call {
     ReadRule {
         name: String,
     },
-    /// Deletes episodes' files, with their subtitle sidecars, from a library series: to
-    /// the trash on a desktop, outright on a phone. Each file must belong to `series`
-    /// and sit inside a library folder, or nothing is removed. Starts a scan of the
-    /// series and replies with its job. With `stop_following` (Delete all, #1483) every
-    /// subscription whose folder is the series goes too, so its next episode is not
-    /// downloaded again; each one removed ends in `SubscriptionRemoved`. Each episode in
-    /// `stop_downloading` (Delete all, #1495) that a torrent is still writing loses that
-    /// torrent, unfinished files and all, so it does not finish and bring the series back.
+    // Deletes episodes' files, with their subtitle sidecars, from a library series: to
+    // the trash on a desktop, outright on a phone. Each file must belong to `series`
+    // and sit inside a library folder, or nothing is removed. Starts a scan of the
+    // series and replies with its job. With `stop_following` (Delete all, #1483) every
+    // subscription whose folder is the series goes too, so its next episode is not
+    // downloaded again; each one removed ends in `SubscriptionRemoved`. Each episode in
+    // `stop_downloading` (Delete all, #1495) that a torrent is still writing loses that
+    // torrent, unfinished files and all, so it does not finish and bring the series back.
     DeleteEpisodes {
         series: u64,
         files: Vec<u64>,
@@ -697,14 +704,14 @@ pub enum Call {
     },
     /// Which coding agent `ReportFix` would ask for a triage, if any.
     TriageAgent,
-    /// Takes a show out of downloads in one go, as far as asked: the
-    /// subscription (`rule`: its feed and download rule), with `torrents`
-    /// the client's torrents for it (`hashes`), and with `files` what they
-    /// downloaded and the library series' folder (`series`), moved to the
-    /// trash rather than deleted. `files` implies `torrents`. Every file
-    /// target is checked before anything is removed: a library root, the
-    /// home folder or anything holding one is refused and nothing changes.
-    /// `title` names the show in the log. Ends in `ShowRemoved`.
+    // Takes a show out of downloads in one go, as far as asked: the
+    // subscription (`rule`: its feed and download rule), with `torrents`
+    // the client's torrents for it (`hashes`), and with `files` what they
+    // downloaded and the library series' folder (`series`), moved to the
+    // trash rather than deleted. `files` implies `torrents`. Every file
+    // target is checked before anything is removed: a library root, the
+    // home folder or anything holding one is refused and nothing changes.
+    // `title` names the show in the log. Ends in `ShowRemoved`.
     RemoveShow {
         title: String,
         rule: Option<String>,
@@ -864,12 +871,12 @@ pub enum Call {
     /// The phone's sources and the endpoints installed from repos, in the order a search
     /// tries them, with secrets left out of each address.
     PhoneSearchSources,
-    /// Whether GitHub has a phone release newer than `current`, the version the phone runs,
-    /// on its track: nightly hears of nightlies and the stable release they lead up to,
-    /// stable of stable releases only. `nightly` is the track the phone keeps, so a nightly
-    /// user who took a stable release stays on nightlies; without it the track is the
-    /// running build's. Blocks the calling thread on one request; answers `PhoneUpdate`
-    /// (#809).
+    // Whether GitHub has a phone release newer than `current`, the version the phone runs,
+    // on its track: nightly hears of nightlies and the stable release they lead up to,
+    // stable of stable releases only. `nightly` is the track the phone keeps, so a nightly
+    // user who took a stable release stays on nightlies; without it the track is the
+    // running build's. Blocks the calling thread on one request; answers `PhoneUpdate`
+    // (#809).
     CheckPhoneUpdate {
         current: String,
         #[serde(default)]
@@ -1015,13 +1022,13 @@ pub enum Call {
     },
     RoomLeave,
     RoomStatus,
-    /// Get media (#889): asks the host for the room's episode this library lacks. The
-    /// host's app answers, sealed so a relay that only passes it on cannot read it, with
-    /// the torrent it came from or the release's name, and this core downloads it through
-    /// the downloads engine. `RoomChanged` follows it: `fetch`, then everyone's view of
-    /// the progress. With `more`, other episodes of the show follow it (#922, #1619):
-    /// the host's release group and resolution where the sources have them, else the
-    /// best release of the same show, through the downloads engine.
+    // Get media (#889): asks the host for the room's episode this library lacks. The
+    // host's app answers, sealed so a relay that only passes it on cannot read it, with
+    // the torrent it came from or the release's name, and this core downloads it through
+    // the downloads engine. `RoomChanged` follows it: `fetch`, then everyone's view of
+    // the progress. With `more`, other episodes of the show follow it (#922, #1619):
+    // the host's release group and resolution where the sources have them, else the
+    // best release of the same show, through the downloads engine.
     RoomGetMedia {
         #[serde(default)]
         more: RoomMore,
@@ -1172,6 +1179,8 @@ impl Call {
             Call::GetSettings => "GetSettings",
             Call::SetSubtitleDefaults { .. } => "SetSubtitleDefaults",
             Call::SetAutoSkip { .. } => "SetAutoSkip",
+            Call::ScanLanguages => "ScanLanguages",
+            Call::GetLanguages => "GetLanguages",
             Call::SetProviderOrder { .. } => "SetProviderOrder",
             Call::Export { .. } => "Export",
             Call::Import { .. } => "Import",
@@ -1459,6 +1468,9 @@ pub enum Reply {
     },
     Settings {
         settings: Settings,
+    },
+    Languages {
+        languages: LibraryLanguages,
     },
     Events {
         events: Vec<Event>,

@@ -222,6 +222,7 @@ core-playback-region-latin-america = 中南米
 core-playback-region-spain = スペイン
 core-playback-region-simplified = 簡体字
 core-playback-region-traditional = 繁体字
+core-playback-languages-no-ffprobe = ライブラリをスキャンするにはffmpegをインストールしてください。
 
 ## contract/src/enums.rs
 
@@ -229,6 +230,8 @@ core-playback-region-traditional = 繁体字
 # ended in a problem.
 core-jobs-scan = フォルダを確認中
     .stopped = フォルダの確認が問題で停止しました。
+core-jobs-scan-languages = 言語を読み込み中
+    .stopped = 言語の読み込みが問題で停止しました。
 core-jobs-auto-match = 作品を照合中
     .stopped = 作品の照合が問題で停止しました。
 core-jobs-search = 作品を検索中

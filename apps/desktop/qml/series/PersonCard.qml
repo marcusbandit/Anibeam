@@ -35,7 +35,7 @@ Item {
             width: parent.width
             text: root.person.name || words.t("person-card-unknown")
             role: "ui"
-            color: link.containsMouse ? theme.accent : theme.text
+            color: link.containsMouse ? theme.accentInk : theme.text
             font.underline: link.containsMouse
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight

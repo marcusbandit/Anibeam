@@ -530,9 +530,6 @@ match-look-up = Slå op
 match-searching = Søger på { $provider }
 match-type-more = Skriv mindst to bogstaver for at søge på { $provider }.
 match-no-results = Ingen titler fundet på { $provider }.
-
-## WatchingPage.qml
-
 watching-on-disk = På disken
 watching-on-anilist = På AniList
 watching-not-in-library = Ikke i biblioteket
@@ -2447,7 +2444,6 @@ settings-downloads-which-client = Hvilket program
 settings-downloads-pick-for-me = Auto
 settings-downloads-my-own = Mit eget
 settings-downloads-built-in = Indbygget
-settings-downloads-saved-clients = Gemte programmer
 settings-downloads-add-client = Tilføj
 settings-downloads-name = Navn
 settings-downloads-name-placeholder = Opkaldt efter sin adresse
@@ -2458,7 +2454,6 @@ settings-downloads-secret-saved = Gemt
 settings-downloads-secret-unset = Ikke sat
 settings-downloads-save-to = Gem i
 settings-downloads-save-to-client = qBittorrents egen mappe
-settings-downloads-save-to-choose = Vælg mappe
 settings-downloads-save-to-reset = Nulstil
 settings-downloads-save-to-pick = Gem downloads i
 settings-downloads-connection = Forbindelse
@@ -2473,10 +2468,11 @@ settings-downloads-roll-ahead = Afsnit foran
 settings-downloads-unit-episodes = afsnit
 settings-downloads-roll-over = Løbende for serier over
 settings-downloads-roll-watched = Sete afsnit
-settings-downloads-keep-all = Behold alle
+settings-downloads-roll-delete = Slet sete afsnit
 settings-downloads-keep-behind = Sete afsnit at beholde
 settings-downloads-disk-title = Diskplads
 settings-downloads-watched-on-disk = Sete afsnit på disken
+settings-downloads-watched-none = Ingen
 settings-downloads-subscriptions-title = Abonnementer og søgninger
 settings-downloads-last-search = Husk den sidste søgning
 settings-downloads-prune = Afmeld afsluttede serier
@@ -2583,7 +2579,7 @@ key-help-key-ctrl-right = Ctrl+Højre
 key-help-key-backspace = Backspace
 key-help-key-up-down = Op / Ned
 key-help-key-hold = Hold på videoen
-key-help-key-page = Page Up / Down
+key-help-key-page = Page Up / Page Down
 key-help-key-home-end = Home / End
 key-help-key-escape = Escape
 key-help-key-alt-left = Alt+Venstre
@@ -2591,6 +2587,7 @@ key-help-key-alt-right = Alt+Højre
 key-help-key-shift-f10 = Shift+F10
 key-help-key-ctrl-k = Ctrl+K
 key-help-key-search = / eller Ctrl+F
+key-help-key-ctrl-f = Ctrl+F
 key-help-key-ctrl-space = Ctrl+Mellemrum
 key-help-key-shift-space = Shift+Mellemrum
 key-help-key-ctrl-a = Ctrl+A
@@ -2736,16 +2733,22 @@ settings-supporters-join-discord = Deltag på Discord
 ## SettingsPlaybackTab
 
 settings-playback-title = Afspilning
-settings-playback-skipping = Spring over
 settings-playback-skip-intros = Spring intro over
 settings-playback-skip-outros = Spring outro over
-settings-playback-next-episode = Næste afsnit
 settings-playback-name-next = Vis næste afsnits titel
-settings-playback-picture = Billede
 settings-playback-crop-bars = Beskær sorte bjælker
 settings-playback-languages = Sprog
 settings-playback-subtitle-languages = Undertekstsprog
 settings-playback-audio-languages = Lydsprog
+settings-playback-language-more = Flere
+settings-playback-language-up = Flyt { $language } op
+settings-playback-language-remove = Fjern { $language }
+settings-playback-language-files = { $count ->
+    [one] { $count } fil: { $spellings }
+   *[other] { $count } filer: { $spellings }
+}
+settings-playback-scan = Scan bibliotek
+settings-playback-scan-stop = Stop scanning
 settings-playback-discord = Vis, hvad du ser, på Discord
 settings-playback-discord-check-failed = Anibeam kunne ikke tjekke Discord lige nu. Prøv igen om lidt.
 settings-playback-discord-unavailable = Denne version har ingen Discord-applikation.
@@ -2789,10 +2792,8 @@ settings-accounts-local-lists-helper =
         [one] Én serie har
        *[other] { $count } serier har
     } en status eller karakter kun her.
-settings-accounts-review-move = Gennemse og flyt
 settings-accounts-nothing-to-move = Intet tilbage at flytte
 settings-accounts-sync-now = Synkroniser nu
-settings-accounts-sync = Synkroniser
 settings-accounts-move-on-hold = Flyt til På pause
 settings-accounts-after-line = Dage uden at afspille et afsnit
 settings-accounts-days-unit = dage
@@ -2853,24 +2854,27 @@ settings-help-report = Meld en fejl
 
 settings-subtitles-title = Undertekster
 settings-subtitles-reset-done = Undertekststil nulstillet til standard
-settings-subtitles-size-place = Størrelse og placering
 settings-subtitles-size = Størrelse
 settings-subtitles-position = Placering
-settings-subtitles-style = Stil
-settings-subtitles-styled = Stilede undertekster
-settings-subtitles-as-made = Original
-settings-subtitles-size-only = Kun størrelse
-settings-subtitles-mine = Overstyr
+settings-subtitles-top = Øverst
+settings-subtitles-middle = Midt
+settings-subtitles-bottom = Nederst
+settings-subtitles-styled = Formaterede undertekster
+settings-subtitles-styled-tip = Nogle undertekster har deres egne skrifter, farver og størrelser. Vælg, hvor meget du vil beholde.
+settings-subtitles-as-made = Som lavet
+settings-subtitles-as-made-tip = Præcis som de er lavet. Ingen af dine indstillinger ovenfor gælder.
+settings-subtitles-size-only = Min størrelse
+settings-subtitles-size-only-tip = Beholder underteksternes skrifter og farver, men bruger din størrelse og placering.
+settings-subtitles-mine = Min stil
+settings-subtitles-mine-tip = Bruger din skrift, dine farver og din størrelse til det, folk siger. Skilte på skærmen forbliver som lavet.
 settings-subtitles-font = Skrift
-settings-subtitles-font-invalid = Skriv et skriftnavn, fx Noto Sans.
+settings-subtitles-font-default = Standard
+settings-subtitles-font-search = Søg i skrifter
 settings-subtitles-bold = Fed
 settings-subtitles-text-colour = Tekstfarve
-settings-subtitles-colour-invalid = Skriv en farve som #ffcc00.
 settings-subtitles-outline = Kontur
-settings-subtitles-outline-invalid = Bredden er et tal, 0 eller mere.
-settings-subtitles-outline-colour-invalid = Skriv en farve som #000000.
+settings-subtitles-outline-colour = Konturfarve
 settings-subtitles-shadow = Skygge
-settings-subtitles-shadow-invalid = Et tal, 0 eller mere. 0 betyder ingen skygge.
 settings-subtitles-box = Baggrundsboks
 settings-subtitles-start-over = Nulstil undertekststil
 settings-subtitles-reset = Nulstil
@@ -2930,10 +2934,8 @@ settings-data-backup = Backup
 settings-data-back-up-library = Tag backup af biblioteket
 settings-data-last-written = Sidst gemt i { $path }
 settings-data-open-folder = Åbn mappe
-settings-data-back-up = Tag backup
 settings-data-private = Medtag log-ins, gemt som ren tekst
 settings-data-restore-from = Gendan fra en backup
-settings-data-restore = Gendan
 settings-data-image-cache = Billedcache
 settings-data-cache-unmeasured = Billedcachen kunne ikke måles
 settings-data-cache-size =
@@ -2974,18 +2976,13 @@ settings-library-tried-nth = Prøves som nr. { $number }
 settings-library-folders = Mapper
 settings-library-rescan-started = Genscanning startet
 settings-library-load-failed = Dine mapper kunne ikke læses
-settings-library-no-folders = Ingen mapper endnu
 settings-library-scanned = Scannet { $when }
 settings-library-add-a-folder = Tilføj en mappe
 settings-library-scan-all = Scan alle
 settings-library-scan-started = Scanning startet
-settings-library-add-folder = Tilføj mappe
 settings-library-matching = Matchning
-settings-library-try-later = Prøv senere
 settings-library-try-first = Prøv først
 settings-library-check-matches = Tjek matchene
-settings-library-open-show-info = Åbn Serieinfo
-settings-library-hidden-shows = Skjulte serier
 settings-library-show-hidden = Vis skjulte serier
 settings-library-hidden-from-airing = Skjult fra Sendes nu
 settings-library-hidden-from-airing-empty = Intet endnu
@@ -2996,14 +2993,13 @@ settings-hidden-airing-ended =
         [one] Én serie, der er holdt op med at blive sendt, røg af listen
        *[other] { $count } serier, der er holdt op med at blive sendt, røg af listen
     }
-settings-library-calendar = Kalender
 settings-library-calendar-feed = Sendetider i en kalender
 settings-library-calendar-file = Kalenderfil
-settings-library-copy = Kopier
 settings-library-path-copied = Sti kopieret
 settings-library-open-folder = Åbn mappe
 settings-library-notifications = Notifikationer
-settings-library-new-episodes = Nye afsnit
+settings-library-shows = Serier
+settings-library-notify-new = Giv mig besked om nye afsnit
 settings-library-folder-added = Mappe tilføjet, scanner
 
 ## SettingsAppearanceTab
@@ -3551,6 +3547,8 @@ about-episode-no-season = Ingen
 about-episode-episode = Afsnit
 about-episode-extra = Ekstra
 about-episode-torrent = Torrent
+settings-privacy-off = Vist
+settings-privacy-on = Sløret
 
 ## Watch together (#846)
 

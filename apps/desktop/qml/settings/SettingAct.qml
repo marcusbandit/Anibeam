@@ -50,7 +50,7 @@ Item {
         opacity: act.flash > 0 ? act.flash : act.lit ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
     }
-    Icon { id: mark; visible: act.icon !== ""; x: theme.space(3.5); anchors.verticalCenter: names.verticalCenter; glyph: act.icon || "type"; size: theme.space(5); color: act.lit || act.loud ? theme.accent : theme.textDim; opacity: act.live ? 1 : theme.disabledOpacity }
+    Icon { id: mark; visible: act.icon !== ""; x: theme.space(3.5); anchors.verticalCenter: names.verticalCenter; glyph: act.icon || "type"; size: theme.space(5); color: act.lit || act.loud ? theme.accentInk : theme.textDim; opacity: act.live ? 1 : theme.disabledOpacity }
     Column {
         id: names
         opacity: act.live ? 1 : theme.disabledOpacity
@@ -68,7 +68,7 @@ Item {
                 // measure itself by the cut. What stands after it goes by contentWidth
                 Label { id: name; width: names.width - (out.visible ? out.width + theme.space(2) : 0); text: labelBlur.blurred ? labelBlur.mask(act.label) : act.label; role: "ui"; wrapMode: act.path && act.line === "" ? Text.NoWrap : Text.Wrap; maximumLineCount: act.path && act.line === "" ? 1 : 2; elide: act.path && act.line === "" ? Text.ElideMiddle : Text.ElideRight; Tooltip { text: act.tip !== "" ? act.tip : name.truncated && !labelBlur.blurred ? act.label : "" } }
             }
-            Icon { id: out; visible: act.trailingIcon !== ""; x: name.contentWidth + theme.space(2); anchors.verticalCenter: parent.verticalCenter; glyph: act.trailingIcon || "type"; size: theme.space(3.5); color: act.lit ? theme.accent : theme.textFaint }
+            Icon { id: out; visible: act.trailingIcon !== ""; x: name.contentWidth + theme.space(2); anchors.verticalCenter: parent.verticalCenter; glyph: act.trailingIcon || "type"; size: theme.space(3.5); color: act.lit ? theme.accentInk : theme.textFaint }
         }
         PrivacyBlur {
             id: lineBlur

@@ -1291,7 +1291,8 @@ impl qobject::Door {
             | EventBody::PairRequested { .. }
             | EventBody::PairRequestEnded { .. }
             | EventBody::PairedDevicesChanged { .. }
-            | EventBody::ShowPageRead { .. } => {}
+            | EventBody::ShowPageRead { .. }
+            | EventBody::LanguagesScanned { .. } => {}
             EventBody::RoomChanged { room } => {
                 let room = match room {
                     Some(_) => obj("room"),

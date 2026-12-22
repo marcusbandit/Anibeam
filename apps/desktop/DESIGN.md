@@ -254,6 +254,11 @@ turns to the text colour at low alpha, dark-on-light, with a white top highlight
 poster stays light because the scrim is dark in both modes. The player forces its own tokens
 dark, since it is a dark room either way.
 
+Words, glyphs and the focus ring in the accent use `theme.accentInk`: the accent while it holds
+4.5:1 on the page, else the first step toward the text that does. Fills, frames and bars keep
+`theme.accent`, so Anibeam Light can fill with a clear yellow (`#e3a900` on `#faf9f6`) and still
+be read (#1898).
+
 List statuses are quiet too: the accent for Watching and Rewatching, greys for the rest. The
 other hues stay in the palette for themes, not for surfaces.
 
@@ -299,7 +304,10 @@ it is given (`smoothing` is accepted and ignored; `highlight` draws the top line
 the curve) and stays a plain Rectangle unless it holds a fill item. Grout `theme.grout` (3
 spacing units, 12 px at normal density), also the page's margin, so everything scales with
 density together. No shadows and no live blur (the frosted glass cost too much): the glass is
-translucency and hairlines. **Gradients are allowed for the poster scrim only.**
+translucency and hairlines. **Gradients are allowed for the poster scrim only.** The options of
+one picture choice (`ui/Choice.qml`) share a tray at `theme.radiusTile` with no gaps inside it, the
+picked one in an accent frame that glides between them, and two trays side by side stand
+`space(6)` apart, so each reads as one choice (#1896).
 
 This aired-out pass (2026-10-13) supersedes the 2 px joint and the square geometry of the
 first glass mosaic: the panes read as set apart now, and the one place that was straight-line
