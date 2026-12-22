@@ -1,9 +1,10 @@
-// Appearance: Theme (the mode, then a grid of themes, each tile drawn in its own colours;
-// System shows a dark and a light grid, one pick in each), Size and motion (text size,
-// density, poster size, reduced motion), the app icon, Language (the app's language, then
-// which title a series shows: romaji, English or Japanese, the same preference the series
-// pages read), then dates and times. Every knob writes through the Theme singleton's pick*
-// invokables; the engine pushes the fresh resolution back, so nothing here polls.
+// Appearance: Mode (system, light and dark as three pictures), Theme (a card for each family
+// with its light and dark versions side by side, every one a small window in its own
+// colours), Size and motion (text size, density, poster size, reduced motion), the app
+// icon, Language (the app's language, then which title a series shows: romaji, English or
+// Japanese, the same preference the series pages read), then dates and times. Every knob
+// writes through the Theme singleton's pick* invokables; the engine pushes the fresh
+// resolution back, so nothing here polls.
 import QtQuick
 import QtQuick.Layouts
 import QtCore
@@ -54,188 +55,321 @@ SettingsTab {
     }
     Component.onCompleted: readFanartKey()
 
-    // Anibeam's own themes lead the grid, the default first; the rest follow by name
-    readonly property var ownThemes: ["tesserae", "anibeam", "lobby", "diablo"] // i18n: none
-    function themesFor(mode) {
-        function rank(t) { var i = tab.ownThemes.indexOf(t.stem.replace(/-(dark|light)$/, "")); return i < 0 ? tab.ownThemes.length : i }
-        return Theme.themes.filter(function(t) { return t.mode === mode })
-                           .sort(function(a, b) { return rank(a) - rank(b) || a.name.localeCompare(b.name) })
+    // The desktop's own colours, then every theme file, as families: one card each, holding
+    // its light and dark versions side by side. "Nord Light" and "Nord" are one family by
+    // name. A theme left without its other half joins the family its name starts with
+    // ("Tokyo Night Moon"), or the ones it shares a first word with (Catppuccin's four).
+    // Anibeam's own lead, the default first; the rest follow by name.
+    readonly property var ownFamilies: ["Graphite Glass", "Anibeam", "Lobby", "Diablo"] // i18n: none
+    readonly property var families: {
+        var by = {}, list = []
+        function family(name) { if (!by[name]) { by[name] = { name: name, items: [] }; list.push(by[name]) } return by[name] }
+        Theme.themes.forEach(function(t) { family(t.name.replace(/ (Dark|Light)\b/, "")).items.push(t) })
+        var alone = list.filter(function(f) { return f.items.length === 1 })
+        alone.forEach(function(f) {
+            var host = list.find(function(o) { return o !== f && o.items.length > 0 && f.name.indexOf(o.name + " ") === 0 })
+            if (!host) {
+                var first = f.name.split(" ")[0]
+                if (alone.filter(function(o) { return o.name.split(" ")[0] === first }).length > 1) host = family(first)
+            }
+            if (host && host !== f) { host.items = host.items.concat(f.items); f.items = [] }
+        })
+        function rank(f) { var i = tab.ownFamilies.indexOf(f.name); return i < 0 ? tab.ownFamilies.length : i }
+        list = list.filter(function(f) { return f.items.length > 0 })
+                   .sort(function(a, b) { return rank(a) - rank(b) || a.name.localeCompare(b.name) })
+        list.forEach(function(f) { f.items.sort(function(a, b) { return a.mode === b.mode ? a.name.localeCompare(b.name) : a.mode === "light" ? -1 : 1 }) })
+        var desktop = words.t("settings-appearance-theme-desktop")
+        return [{ name: desktop, items: [{ stem: "", name: desktop, mode: "light", colours: Theme.desktopLight }, { stem: "", name: desktop, mode: "dark", colours: Theme.desktopDark }] }].concat(list)
     }
-    // Scrolls just enough to show all of `item`, for a pick the arrow keys moved out of view
-    function show(item) {
-        var y = item.mapToItem(tab.contentItem, 0, 0).y, room = theme.space(4)
-        var top = Math.min(tab.contentY, y - room)
-        tab.contentY = Math.max(0, Math.max(top, y + item.height + room - tab.height))
+    // What each mode wears now: a saved theme whose file is gone draws as Anibeam's own,
+    // which is what the app falls back to
+    function wornStem(mode) {
+        if (Theme.source === "system") return ""
+        var stem = mode === "dark" ? Theme.themeDark : Theme.themeLight
+        return Theme.themes.some(function(t) { return t.stem === stem }) ? stem : "anibeam-" + mode
+    }
+    readonly property string wornDark: wornStem("dark")
+    readonly property string wornLight: wornStem("light")
+    // Picked and in use: on System both modes have one, on Dark or Light only that mode
+    function wears(t) { return (Theme.mode === "system" || Theme.mode === t.mode) && t.stem === (t.mode === "dark" ? wornDark : wornLight) }
+    // Picking a dark theme while the app is held light turns it dark, so a pick always shows
+    function wear(t) {
+        if (t.stem !== "") Theme.pickTheme(t.mode, t.stem)
+        var source = t.stem === "" ? "system" : "theme"
+        if (Theme.source !== source) Theme.pickSource(source)
+        if (Theme.mode !== "system" && Theme.mode !== t.mode) Theme.pickMode(t.mode)
     }
 
-    // One mode's themes as a radio group: the desktop's own colours, then every theme file.
-    // One Tab stop; the arrows move the pick, the way Seg's do.
-    component ThemeGrid: Item {
-        id: grid
-        property string mode: "dark"
-        property var themes: []
-        property string heading: ""
-        signal picked(Item tile)
-        readonly property var options: [{ stem: "", name: words.t("settings-appearance-theme-desktop"), colours: mode === "dark" ? Theme.desktopDark : Theme.desktopLight }].concat(themes)
-        readonly property string stem: mode === "dark" ? Theme.themeDark : Theme.themeLight
-        // A saved theme whose file is gone draws as Anibeam's own, which is what the app wears
-        readonly property int current: {
-            if (Theme.source === "system") return 0
-            var stems = options.map(function(t) { return t.stem })
-            var at = stems.indexOf(stem)
-            return at > 0 ? at : Math.max(0, stems.indexOf("anibeam-" + mode))
+    // A small Anibeam window in one theme's colours: the rail with its active page, a
+    // heading, the main button, a row of posters and the episode cubes, so ground, surface,
+    // text, accent and hues all show. Everything is a share of its width.
+    component MiniWindow: Corner {
+        id: mini
+        property var c: ({})
+        readonly property real u: width / 40
+        height: Math.round(u * 25)
+        radius: theme.radiusMd
+        color: c.bg
+        borderColor: theme.line
+        borderWidth: 1
+        Corner {
+            x: mini.u * 2; y: x
+            width: mini.u * 5; height: mini.height - y * 2
+            radius: mini.u
+            color: mini.c.surface
+            Column {
+                x: mini.u * 1.5; y: x
+                spacing: mini.u * 1.5
+                Repeater {
+                    model: [mini.c.accent, mini.c.text_faint, mini.c.text_faint]
+                    Rectangle { required property var modelData; width: mini.u * 2; height: width; radius: width / 2; color: modelData }
+                }
+            }
         }
-        readonly property real gap: theme.space(4)
-        // Wider tiles, so fewer to a row, as the text grows: a name is never cut
-        readonly property int cols: theme.gridCols(width, theme.textSpace(36), gap)
-        readonly property real cell: theme.cellWidth(width, cols, gap)
-        function pick(i) {
-            if (i < 0 || i >= options.length) return
-            var t = options[i]
-            if (t.stem !== "") Theme.pickTheme(mode, t.stem)
-            var source = t.stem === "" ? "system" : "theme"
-            if (Theme.source !== source) Theme.pickSource(source)
-            picked(tiles.itemAt(i))
-        }
-
-        width: parent ? parent.width : 0
-        height: flow.y + flow.height + theme.space(4)
-        activeFocusOnTab: true
-        Accessible.role: Accessible.Grouping
-        Accessible.name: heading || words.t("settings-appearance-theme")
-        Keys.onPressed: function(e) {
-            var step = { [Qt.Key_Left]: -1, [Qt.Key_Right]: 1, [Qt.Key_Up]: -cols, [Qt.Key_Down]: cols }[e.key]
-            var to = e.key === Qt.Key_Home ? 0 : e.key === Qt.Key_End ? options.length - 1 : step === undefined ? -1 : current + step
-            if (step === undefined && to < 0) return
-            e.accepted = true
-            pick(to)
-        }
-
-        Label {
-            id: head
-            visible: grid.heading !== ""
-            y: theme.space(3)
-            text: grid.heading
-        }
-        Grid {
-            id: flow
-            y: head.visible ? head.y + head.height + theme.space(3) : theme.space(4)
-            columns: grid.cols
-            columnSpacing: grid.gap
-            rowSpacing: grid.gap
+        Rectangle { x: mini.u * 9; y: mini.u * 2.5; width: mini.u * 13; height: mini.u * 2; radius: height / 2; color: mini.c.text }
+        Rectangle { x: mini.u * 9; y: mini.u * 5.5; width: mini.u * 8; height: mini.u * 1.2; radius: height / 2; color: mini.c.text_dim }
+        Rectangle { x: mini.u * 31; y: mini.u * 2.5; width: mini.u * 7; height: mini.u * 4; radius: height / 2; color: mini.c.accent }
+        Row {
+            x: mini.u * 9; y: mini.u * 8.5
+            spacing: mini.u
             Repeater {
-                id: tiles
-                model: grid.options
-                // A theme as a small Anibeam window in its own colours: the rail with its
-                // active page, a heading, the main button, a row of posters and the
-                // episode cubes, so ground, surface, text, accent and hues all show
-                Item {
-                    id: tile
+                model: 4
+                Rectangle { width: mini.u * 6.5; height: mini.u * 10; radius: mini.u; color: mini.c.surface_raised }
+            }
+        }
+        Row {
+            x: mini.u * 9; y: mini.u * 20.5
+            spacing: mini.u
+            Repeater {
+                model: [mini.c.red, mini.c.orange, mini.c.yellow, mini.c.green, mini.c.cyan, mini.c.blue, mini.c.purple]
+                Rectangle { required property var modelData; width: mini.u * 2.5; height: width; radius: theme.radiusCube(width); color: modelData }
+            }
+        }
+    }
+    // The pick: a ring just off what it marks, so it never covers its colours
+    component PickRing: Rectangle {
+        property bool on: false
+        property real targetRadius: 0
+        anchors.margins: -theme.space(1)
+        radius: targetRadius + theme.space(1)
+        color: "transparent"
+        border.width: theme.space(0.5)
+        border.color: theme.accent
+        opacity: on ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
+    }
+
+    // The mode as three pictures, each in the themes it would wear; System is half of each.
+    // One Tab stop, and Left and Right pick, the way Seg does.
+    Panel {
+        title: words.t("settings-appearance-mode")
+        bare: true
+        Row {
+            id: modes
+            readonly property var ids: ["system", "light", "dark"]
+            function pick(i) { if (i >= 0 && i < ids.length) Theme.pickMode(ids[i]) }
+            width: parent.width
+            spacing: theme.grout
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Grouping
+            Accessible.name: words.t("settings-appearance-mode")
+            Keys.onLeftPressed: pick(ids.indexOf(Theme.mode) - 1)
+            Keys.onRightPressed: pick(ids.indexOf(Theme.mode) + 1)
+            Repeater {
+                model: [{ id: "system", msg: "settings-appearance-mode-system" }, { id: "light", msg: "settings-appearance-mode-light" }, { id: "dark", msg: "settings-appearance-mode-dark" }]
+                Corner {
+                    id: modeCard
                     required property int index
                     required property var modelData
-                    readonly property var c: modelData.colours
-                    readonly property bool on: index === grid.current
-                    readonly property real u: width / 40
-                    objectName: "theme-" + grid.mode + "-" + (modelData.stem || "desktop")   // a --drive target
-                    width: grid.cell
-                    height: pane.height + theme.space(2) + name.height
-
-                    Corner {
-                        id: pane
-                        width: parent.width
-                        height: Math.round(tile.u * 25)
-                        radius: theme.radiusMd
-                        color: tile.c.bg
-                        borderColor: area.containsMouse && !tile.on ? theme.lineStrong : theme.line
-                        borderWidth: 1
-
-                        Corner {
-                            x: tile.u * 2; y: x
-                            width: tile.u * 5; height: pane.height - y * 2
-                            radius: tile.u
-                            color: tile.c.surface
-                            Column {
-                                x: tile.u * 1.5; y: x
-                                spacing: tile.u * 1.5
-                                Repeater {
-                                    model: [tile.c.accent, tile.c.text_faint, tile.c.text_faint]
-                                    Rectangle { required property var modelData; width: tile.u * 2; height: width; radius: width / 2; color: modelData }
-                                }
-                            }
-                        }
-                        Rectangle { x: tile.u * 9; y: tile.u * 2.5; width: tile.u * 13; height: tile.u * 2; radius: height / 2; color: tile.c.text }
-                        Rectangle { x: tile.u * 9; y: tile.u * 5.5; width: tile.u * 8; height: tile.u * 1.2; radius: height / 2; color: tile.c.text_dim }
-                        Rectangle { x: tile.u * 31; y: tile.u * 2.5; width: tile.u * 7; height: tile.u * 4; radius: height / 2; color: tile.c.accent }
-                        Row {
-                            x: tile.u * 9; y: tile.u * 8.5
-                            spacing: tile.u
-                            Repeater {
-                                model: 4
-                                Rectangle { width: tile.u * 6.5; height: tile.u * 10; radius: tile.u; color: tile.c.surface_raised }
-                            }
-                        }
-                        Row {
-                            x: tile.u * 9; y: tile.u * 20.5
-                            spacing: tile.u
-                            Repeater {
-                                model: [tile.c.red, tile.c.orange, tile.c.yellow, tile.c.green, tile.c.cyan, tile.c.blue, tile.c.purple]
-                                Rectangle { required property var modelData; width: tile.u * 2.5; height: width; radius: theme.radiusCube(width); color: modelData }
-                            }
+                    readonly property bool on: Theme.mode === modelData.id
+                    objectName: "mode-" + modelData.id   // a --drive target
+                    width: theme.cellWidth(modes.width, 3, modes.spacing)
+                    height: picture.y * 2 + picture.height + modeName.height + theme.space(2)
+                    radius: theme.radiusTile
+                    color: modeArea.containsMouse && !on ? theme.tileHover : theme.tile
+                    borderColor: on ? theme.accent : "transparent"
+                    borderWidth: theme.space(0.5)
+                    MiniWindow {
+                        id: picture
+                        x: theme.space(3); y: x
+                        width: parent.width - x * 2
+                        c: modeCard.modelData.id === "dark" ? Theme.dark : Theme.light
+                        Item {
+                            visible: modeCard.modelData.id === "system"
+                            x: Math.round(parent.width / 2)
+                            width: parent.width - x; height: parent.height
+                            clip: true
+                            MiniWindow { x: -parent.x; width: picture.width; c: Theme.dark }
                         }
                     }
-                    // The pick: a ring set just off the tile, so it never covers its colours
-                    Rectangle {
-                        anchors.fill: pane
-                        anchors.margins: -theme.space(1)
-                        radius: pane.radius + theme.space(1)
-                        color: "transparent"
-                        border.width: theme.space(0.5)
-                        border.color: theme.accent
-                        opacity: tile.on ? 1 : 0
-                        Behavior on opacity { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
-                    }
-                    FocusRing { anchors.fill: pane; shown: grid.activeFocus && tile.on; targetRadius: pane.radius; outset: theme.space(1) + theme.focusGap + theme.focusWidth }
                     Label {
-                        id: name
-                        anchors.top: pane.bottom
+                        id: modeName
+                        anchors.top: picture.bottom
                         anchors.topMargin: theme.space(2)
-                        width: parent.width
-                        text: tile.modelData.name
-                        elide: Text.ElideRight
-                        font.pointSize: theme.typeSmall
-                        color: tile.on || area.containsMouse ? theme.text : theme.textDim
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: words.t(modeCard.modelData.msg)
+                        color: modeCard.on || modeArea.containsMouse ? theme.text : theme.textDim
                     }
+                    FocusRing { shown: modes.activeFocus && modeCard.on; targetRadius: modeCard.radius }
                     PressArea {
-                        id: area
+                        id: modeArea
                         anchors.fill: parent
                         takesFocus: false
                         Accessible.role: Accessible.RadioButton
-                        Accessible.name: tile.modelData.name
+                        Accessible.name: modeName.text
                         Accessible.checkable: true
-                        Accessible.checked: tile.on
-                        onActivated: grid.pick(tile.index)
+                        Accessible.checked: modeCard.on
+                        onActivated: modes.pick(modeCard.index)
                     }
                 }
             }
         }
     }
 
+    // Every family as a card, packed into rows on one even set of columns, a window to each:
+    // a card is as many columns wide as it has windows, up to the whole row. One Tab stop: the arrows walk the windows, and Space
+    // or Return wears the one they are on.
     Panel {
         title: words.t("settings-appearance-theme")
-        SettingRow { label: words.t("settings-appearance-mode")
-            Seg { objectName: "mode"; options: [{ text: words.t("settings-appearance-mode-dark"), icon: "moon", name: "dark" }, { text: words.t("settings-appearance-mode-light"), icon: "sun", name: "light" }, { text: words.t("settings-appearance-mode-system"), icon: "monitor", name: "system" }]
-                index: ["dark", "light", "system"].indexOf(Theme.mode); onPicked: function(i) { Theme.pickMode(["dark", "light", "system"][i]) } } }
-        ThemeGrid {
-            mode: "dark"; visible: Theme.mode !== "light"
-            heading: Theme.mode === "system" ? words.t("settings-appearance-dark-theme") : ""
-            themes: tab.themesFor("dark")
-            onPicked: function(t) { tab.show(t) }
-        }
-        ThemeGrid {
-            mode: "light"; visible: Theme.mode !== "dark"
-            heading: Theme.mode === "system" ? words.t("settings-appearance-light-theme") : ""
-            themes: tab.themesFor("light")
-            onPicked: function(t) { tab.show(t) }
+        bare: true
+        Item {
+            id: grid
+            readonly property real gap: theme.grout
+            readonly property real pad: theme.space(2)
+            readonly property int cols: 2 * theme.gridCols(width, theme.textSpace(64), gap)
+            readonly property real slot: theme.cellWidth(width, cols, gap)
+            readonly property real windowWidth: slot - pad * 2
+            readonly property real cardHeight: Math.round(windowWidth / 40 * 25) + nameProbe.implicitHeight + theme.space(2.5)
+            function spanOf(f) { return Math.min(cols, f.items.length) }
+            // Each family's place: rows filled in order, a row's leftover columns taken by the
+            // next family that fits them
+            readonly property var places: {
+                var left = tab.families.map(function(f, i) { return i }), out = [], y = 0
+                while (left.length) {
+                    var free = cols, tall = 0, x = 0
+                    for (var k = 0; k < left.length && free > 0;) {
+                        var f = tab.families[left[k]], span = spanOf(f)
+                        if (span > free) { k++; continue }
+                        var lines = Math.ceil(f.items.length / span)
+                        var h = pad * 2 + cardHeight * lines + pad * (lines - 1)
+                        out[left[k]] = { x: x * (slot + gap), y: y, w: span * slot + (span - 1) * gap, h: h, across: span }
+                        tall = Math.max(tall, h)
+                        x += span; free -= span
+                        left.splice(k, 1)
+                    }
+                    y += tall + gap
+                }
+                return { at: out, height: Math.max(0, y - gap) }
+            }
+            function windows() {
+                var out = []
+                for (var i = 0; i < cards.count; i++) { var c = cards.itemAt(i); if (c) out = out.concat(c.windows()) }
+                return out.map(function(w) { var p = w.mapToItem(grid, 0, 0); return { item: w, x: p.x, y: p.y } })
+                          .sort(function(a, b) { return Math.round(a.y - b.y) || a.x - b.x })
+            }
+            // The window the arrow keys are on
+            property Item lit: null
+            function land(all, i) {
+                if (i < 0 || i >= all.length) return
+                lit = all[i].item
+                var y = lit.mapToItem(tab.contentItem, 0, 0).y, room = theme.space(6)
+                tab.contentY = Math.max(0, Math.max(Math.min(tab.contentY, y - room), y + lit.height + room - tab.height))
+            }
+            function step(key) {
+                var all = windows(), at = all.findIndex(function(w) { return w.item === lit })
+                if (key === Qt.Key_Left || key === Qt.Key_Right) return land(all, at + (key === Qt.Key_Right ? 1 : -1))
+                if (key === Qt.Key_Home || key === Qt.Key_End) return land(all, key === Qt.Key_Home ? 0 : all.length - 1)
+                var me = all[at], best = -1
+                all.forEach(function(w, i) {
+                    var dy = (w.y - me.y) * (key === Qt.Key_Down ? 1 : -1)
+                    if (dy < 1) return
+                    var b = best < 0 ? null : all[best], bdy = b ? Math.abs(b.y - me.y) : 0
+                    if (!b || dy < bdy - 1 || (dy < bdy + 1 && Math.abs(w.x - me.x) < Math.abs(b.x - me.x))) best = i
+                })
+                land(all, best)
+            }
+            width: parent.width
+            height: places.height
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Grouping
+            Accessible.name: words.t("settings-appearance-theme")
+            // The keys start from the theme the app wears
+            onActiveFocusChanged: if (activeFocus) {
+                var all = windows(), at = all.findIndex(function(w) { return w.item.on && w.item.modelData.mode === Theme.resolvedMode })
+                land(all, Math.max(0, at))
+            }
+            Keys.onPressed: function(e) {
+                if (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { if (lit && !e.isAutoRepeat) tab.wear(lit.modelData) }
+                else if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_Home, Qt.Key_End].indexOf(e.key) >= 0) step(e.key)
+                else return
+                e.accepted = true
+            }
+            Label { id: nameProbe; visible: false; text: "X"; font.pointSize: theme.typeSmall } // i18n: none
+
+            Repeater {
+                id: cards
+                model: tab.families
+                Corner {
+                    id: card
+                    required property int index
+                    required property var modelData
+                    readonly property var place: grid.places.at[index] || ({ x: 0, y: 0, w: 0, h: 0, across: 1 })
+                    // One light and one dark go by the family's name; other sets name each window
+                    readonly property bool pair: modelData.items.length === 2 && modelData.items[0].mode !== modelData.items[1].mode
+                    function windows() { var out = []; for (var i = 0; i < shots.count; i++) if (shots.itemAt(i)) out.push(shots.itemAt(i)); return out }
+                    x: place.x; y: place.y
+                    width: place.w; height: place.h
+                    radius: theme.radiusTile
+                    color: theme.tile
+                    Repeater {
+                        id: shots
+                        model: card.modelData.items
+                        Item {
+                            id: shot
+                            required property int index
+                            required property var modelData
+                            readonly property bool on: tab.wears(modelData)
+                            readonly property int across: card.place.across
+                            objectName: "theme-" + modelData.mode + "-" + (modelData.stem || "desktop")   // a --drive target
+                            x: grid.pad + (index % across) * (grid.slot + grid.gap)
+                            y: grid.pad + Math.floor(index / across) * (grid.cardHeight + grid.pad)
+                            width: grid.windowWidth
+                            height: grid.cardHeight
+                            MiniWindow {
+                                id: pane
+                                width: parent.width
+                                c: shot.modelData.colours
+                                borderColor: area.containsMouse && !shot.on ? theme.accentEdge : theme.line
+                            }
+                            PickRing { anchors.fill: pane; on: shot.on; targetRadius: pane.radius }
+                            FocusRing { anchors.fill: pane; shown: grid.activeFocus && grid.lit === shot; targetRadius: pane.radius; outset: theme.space(1) + theme.focusWidth }
+                            Label {
+                                id: name
+                                visible: !card.pair || shot.index === 0
+                                anchors.bottom: parent.bottom
+                                width: card.pair ? card.width - grid.pad * 2 : parent.width
+                                // The first carries the family's name, the ones after only their own
+                                text: card.pair ? card.modelData.name
+                                    : shot.index > 0 && shot.modelData.name.indexOf(card.modelData.name + " ") === 0 ? shot.modelData.name.slice(card.modelData.name.length + 1)
+                                    : shot.modelData.name
+                                elide: Text.ElideRight
+                                font.pointSize: theme.typeSmall
+                                color: (card.pair ? card.windows().some(function(w) { return w.on }) : shot.on) || area.containsMouse ? theme.text : theme.textDim
+                            }
+                            PressArea {
+                                id: area
+                                anchors.fill: parent
+                                takesFocus: false
+                                Accessible.role: Accessible.RadioButton
+                                Accessible.name: card.pair ? card.modelData.name + ", " + words.t(shot.modelData.mode === "dark" ? "settings-appearance-mode-dark" : "settings-appearance-mode-light") : shot.modelData.name
+                                Accessible.checkable: true
+                                Accessible.checked: shot.on
+                                onActivated: tab.wear(shot.modelData)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
     Panel {
