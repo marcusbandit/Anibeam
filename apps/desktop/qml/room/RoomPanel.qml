@@ -336,13 +336,15 @@ Sheet {
                 border.width: 1
                 border.color: theme.line
                 PrivacyBlur {
+                    id: qrBlur
                     x: invite.inset; y: invite.inset
                     width: qr.width; height: qr.height
                     RoomQr {
                         id: qr
                         objectName: "room-panel-qr"
                         width: theme.space(52); height: width
-                        link: root.info ? root.info.link : ""
+                        // Dimmed is still scannable: in Privacy mode it is the code of a made-up link
+                        link: root.info ? (qrBlur.blurred ? qrBlur.mask(root.info.link) : root.info.link) : ""
                         takesFocus: !root.inPlayer
                     }
                 }
