@@ -40,14 +40,21 @@ fn now() -> i64 {
         .as_secs() as i64
 }
 
+#[derive(Clone)]
 struct Device {
     key: DeviceKey,
     base: String,
     host_key: String,
-    n: AtomicU32,
+    /// Counts the proofs' nonces, shared by its clones: each is good once.
+    n: Arc<AtomicU32>,
 }
 
 impl Device {
+    /// The device's Trust, held open until the pairing ends.
+    async fn trust(self, host_nonce: String) -> (u16, serde_json::Value) {
+        self.post(&api::pair_answer_query(&host_nonce, true)).await
+    }
+
     /// A signed `POST` of `path`: the status and the JSON answer.
     async fn post(&self, path: &str) -> (u16, serde_json::Value) {
         let n = self.n.fetch_add(1, Ordering::Relaxed) + 1;
@@ -82,7 +89,7 @@ fn device(rt: &tokio::runtime::Runtime, base: &str, seed: u8) -> Device {
         key: DeviceKey::from_seed([seed; 32]),
         base: base.to_string(),
         host_key: hello.key,
-        n: AtomicU32::new(0),
+        n: Arc::default(),
     }
 }
 
@@ -121,6 +128,7 @@ fn both_sides_see_one_code_and_trusting_on_both_keeps_the_key() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let (_dir, core, events) = common::open_core();
     core.set_tailscale_status(Some(STATUS.to_vec()));
+    core.show_pairings(true);
     let phone = device(&rt, &serve_as(&rt, &core, "100.64.0.2"), 7);
 
     let (code, host_nonce) = rt.block_on(ask(&phone, 1));
@@ -134,21 +142,7 @@ fn both_sides_see_one_code_and_trusting_on_both_keeps_the_key() {
     );
 
     // The phone trusts and waits; the person here trusts a moment later.
-    let waiting = {
-        let base = phone.base.clone();
-        let key = phone.key.clone();
-        let host_key = phone.host_key.clone();
-        let path = api::pair_answer_query(&host_nonce, true);
-        rt.spawn(async move {
-            let d = Device {
-                key,
-                base,
-                host_key,
-                n: AtomicU32::new(100),
-            };
-            d.post(&path).await
-        })
-    };
+    let waiting = rt.spawn(phone.clone().trust(host_nonce));
     std::thread::sleep(Duration::from_millis(300));
     assert!(paired(&core).is_empty(), "nothing kept on one side's word");
     core.call(Call::AnswerPairRequest {
@@ -177,6 +171,7 @@ fn a_refusal_here_keeps_nothing_and_a_second_device_waits_its_turn() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let (_dir, core, _events) = common::open_core();
     core.set_tailscale_status(Some(STATUS.to_vec()));
+    core.show_pairings(true);
     let base = serve_as(&rt, &core, "100.64.0.2");
     let phone = device(&rt, &base, 7);
     let other = device(&rt, &base, 8);
@@ -204,6 +199,7 @@ fn an_unsigned_request_cannot_pair() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let (_dir, core, _events) = common::open_core();
     core.set_tailscale_status(Some(STATUS.to_vec()));
+    core.show_pairings(true);
     let base = serve_as(&rt, &core, "100.64.0.2");
     let status = rt.block_on(async {
         reqwest::Client::new()
@@ -215,4 +211,118 @@ fn an_unsigned_request_cannot_pair() {
             .as_u16()
     });
     assert_eq!(status, 403);
+}
+
+/// Waits until the pairing is over, and answers whether it paired.
+fn ended(events: &events::Collector) -> bool {
+    let e = common::wait_for(
+        events,
+        |e| matches!(e.body, EventBody::PairRequestEnded { .. }),
+        Duration::from_secs(5),
+    );
+    matches!(e.body, EventBody::PairRequestEnded { paired: true, .. })
+}
+
+#[test]
+fn a_device_takes_its_trust_back_while_the_computer_has_not_answered() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, events) = common::open_core();
+    core.set_tailscale_status(Some(STATUS.to_vec()));
+    core.show_pairings(true);
+    let phone = device(&rt, &serve_as(&rt, &core, "100.64.0.2"), 7);
+    let (_, host_nonce) = rt.block_on(ask(&phone, 1));
+    let id = request(&core).unwrap().id;
+
+    let waiting = rt.spawn(phone.clone().trust(host_nonce.clone()));
+    std::thread::sleep(Duration::from_millis(300));
+    let (status, outcome) = rt.block_on(phone.post(&api::pair_answer_query(&host_nonce, false)));
+    assert_eq!((status, outcome["paired"].as_bool()), (200, Some(false)));
+    let (status, outcome) = rt.block_on(waiting).unwrap();
+    assert_eq!((status, outcome["paired"].as_bool()), (200, Some(false)));
+    assert!(!ended(&events));
+    assert!(
+        core.call(Call::AnswerPairRequest { id, trust: true })
+            .is_err()
+    );
+    assert!(paired(&core).is_empty());
+}
+
+#[test]
+fn a_device_that_hangs_up_after_its_trust_is_not_paired() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, events) = common::open_core();
+    core.set_tailscale_status(Some(STATUS.to_vec()));
+    core.show_pairings(true);
+    let phone = device(&rt, &serve_as(&rt, &core, "100.64.0.2"), 7);
+    let (_, host_nonce) = rt.block_on(ask(&phone, 1));
+    let id = request(&core).unwrap().id;
+
+    let waiting = rt.spawn(phone.clone().trust(host_nonce));
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(request(&core).is_some(), "held, so it still waits");
+    waiting.abort();
+    assert!(!ended(&events), "the dialog closes as the device goes");
+    assert!(request(&core).is_none());
+    assert!(
+        core.call(Call::AnswerPairRequest { id, trust: true })
+            .is_err()
+    );
+    assert!(paired(&core).is_empty());
+
+    // It counts as a pairing that failed: the next one waits.
+    let nonce = pair::nonce([2; 32]);
+    let commit = pair::commit(&phone.key.public(), &phone.host_key, &nonce);
+    let (status, _) = rt.block_on(phone.post(&api::pair_start_query(&commit, "Pixel 10")));
+    assert_eq!(status, 429);
+}
+
+#[test]
+fn a_device_unpaired_before_its_retry_is_not_told_it_paired() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _events) = common::open_core();
+    core.set_tailscale_status(Some(STATUS.to_vec()));
+    core.show_pairings(true);
+    let phone = device(&rt, &serve_as(&rt, &core, "100.64.0.2"), 7);
+    let (_, host_nonce) = rt.block_on(ask(&phone, 1));
+    let id = request(&core).unwrap().id;
+    let waiting = rt.spawn(phone.clone().trust(host_nonce.clone()));
+    std::thread::sleep(Duration::from_millis(300));
+    core.call(Call::AnswerPairRequest { id, trust: true })
+        .unwrap();
+    rt.block_on(waiting).unwrap();
+
+    // A device that lost that answer asks again and hears it, until it is unpaired.
+    let (status, outcome) = rt.block_on(phone.clone().trust(host_nonce.clone()));
+    assert_eq!((status, outcome["paired"].as_bool()), (200, Some(true)));
+    core.call(Call::UnpairDevice {
+        key: phone.key.public(),
+    })
+    .unwrap();
+    let (status, _) = rt.block_on(phone.clone().trust(host_nonce));
+    assert_eq!(status, 410);
+    assert!(paired(&core).is_empty());
+}
+
+#[test]
+fn a_computer_with_no_window_open_refuses_a_pairing_at_once() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _events) = common::open_core();
+    core.set_tailscale_status(Some(STATUS.to_vec()));
+    let phone = device(&rt, &serve_as(&rt, &core, "100.64.0.2"), 7);
+    let nonce = pair::nonce([3; 32]);
+    let commit = pair::commit(&phone.key.public(), &phone.host_key, &nonce);
+    for _ in 0..2 {
+        let (status, body) = rt.block_on(phone.post(&api::pair_start_query(&commit, "Pixel 10")));
+        assert_eq!(status, api::PAIR_NO_WINDOW, "{body}");
+        assert_eq!(
+            body["error"].as_str(),
+            Some(i18n::tr("core-pair-no-window", &[]).as_str())
+        );
+    }
+    assert!(request(&core).is_none());
+
+    // Refused is not failed: with a window open the same device pairs at once.
+    core.show_pairings(true);
+    rt.block_on(ask(&phone, 1));
+    assert!(request(&core).is_some());
 }

@@ -108,6 +108,7 @@ if [ $quick -eq 1 ]; then
   step fences python3 scripts/ci/fences.py
   step "affected crates self-test" python3 scripts/ci/affected-crates.py --self-test
   step "pick jobs self-test" scripts/ci/pick-jobs.sh --self-test
+  step "nightly issues self-test" python3 scripts/ci/nightly-issues.py --self-test
 fi
 if [ $cargo -eq 1 ]; then
   pick=(--all)

@@ -56,6 +56,13 @@ QtObject {
     // The MagicDNS address when Tailscale gave one, which is the last
     readonly property string address: host.enabled && host.urls.length > 0 ? host.urls[host.urls.length - 1] : ""
 
+    // The same as a person types it on the phone: no scheme, and nothing for a host told to
+    // listen everywhere (ANIBEAM_HOST_BIND), whose address reaches nobody
+    readonly property string typedAddress: {
+        var bare = address.replace(/^https?:\/\//, "")
+        return /^(0\.0\.0\.0|\[::\])(:|$)/.test(bare) ? "" : bare
+    }
+
     function reloadHost() { var r = Door.call("GetHost", {}); if (!r.error) host = r.reply.status }
     function reloadDevices() { var r = Door.call("ListTailnetDevices", {}); if (!r.error) devices = r.reply.devices }
     function reload() { reloadHost(); reloadDevices(); Shell.readHosting() }

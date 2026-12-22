@@ -655,13 +655,15 @@ pub enum JobKind {
     StartEndpoint,
     /// A coding agent's session on one show's schedule (#419).
     ScheduleAgent,
+    /// One episode, its history and maybe its file, to a host (#1779).
+    SendToHost,
 }
 
 impl JobKind {
     pub fn stage(self) -> Stage {
         use JobKind::*;
         match self {
-            Scan | Subscriptions => Stage::Library,
+            Scan | Subscriptions | SendToHost => Stage::Library,
             AutoMatch | Search | ResolveLink | ApplyMatch | Refresh | RefreshAll
             | RefreshAiring | RefreshImdb | ClearImages | FillImages | RefreshAiringNow
             | RefreshRecommended | ReadShowPage | ScheduleAgent => Stage::Metadata,
@@ -726,6 +728,7 @@ impl JobKind {
             CheckEndpoints => "core-jobs-check-endpoints",
             StartEndpoint => "core-jobs-start-endpoint",
             ScheduleAgent => "core-jobs-schedule-agent",
+            SendToHost => "core-jobs-send-to-host",
         }
     }
 
@@ -748,7 +751,8 @@ impl JobKind {
             | ClearImages | ConnectTracker | Mark | SetProgress | Score | SetStatus | MoveLists
             | Notes | Export | Import | SearchReleases | RefineReleases | Subscribe | Download
             | RemoveSubscription | ControlTorrents | TestTorrentClient | RemoveShow
-            | KeepSubscription | RepairSubscription | StartEndpoint | ScheduleAgent => false,
+            | KeepSubscription | RepairSubscription | StartEndpoint | ScheduleAgent
+            | SendToHost => false,
         }
     }
 
@@ -821,5 +825,6 @@ column_strings!(
         CheckEndpoints => "CheckEndpoints",
         StartEndpoint => "StartEndpoint",
         ScheduleAgent => "ScheduleAgent",
+        SendToHost => "SendToHost",
     }
 );

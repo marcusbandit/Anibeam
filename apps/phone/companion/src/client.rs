@@ -30,6 +30,15 @@ pub fn agent() -> ureq::Agent {
         .into()
 }
 
+/// How long a Trust waits on the computer before its connection counts as dead: past the
+/// pairing's own end, so the computer always answers first while it can, and short enough
+/// that the computer still knows how the pairing ended when it is asked again.
+pub const PAIR_ANSWER_WAITS: Duration = Duration::from_secs(150);
+const _: () = assert!(
+    PAIR_ANSWER_WAITS.as_secs() > api::PAIR_LASTS_SECS
+        && PAIR_ANSWER_WAITS.as_secs() * 2 <= api::PAIR_KEPT_SECS
+);
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum HostError {
     /// Nothing answered: off, asleep, not sharing, or the tailnet is down.
@@ -41,14 +50,17 @@ pub enum HostError {
     TooNew(u32),
     /// Anibeam answered with an error or something unreadable.
     Bad(String),
+    /// The pairing asked about is not under way there: it ended, or never was.
+    Gone(String),
 }
 
 impl std::fmt::Display for HostError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            HostError::Unreachable(why) | HostError::NotAnibeam(why) | HostError::Bad(why) => {
-                f.write_str(why)
-            }
+            HostError::Unreachable(why)
+            | HostError::NotAnibeam(why)
+            | HostError::Bad(why)
+            | HostError::Gone(why) => f.write_str(why),
             HostError::TooNew(api) => f.write_str(&tr!(
                 "client-too-new",
                 host_api = *api,
@@ -137,6 +149,8 @@ pub struct Pairing {
     pub host_key: String,
     /// The computer's name, from its hello.
     pub host: String,
+    /// How long the computer still waited for both answers when the code came.
+    pub lasts: Duration,
     host_nonce: String,
     /// How far the computer's clock is ahead of this phone's, from its hello.
     ahead: i64,
@@ -499,7 +513,15 @@ impl HostClient {
 
     /// Asks the computer to pair (#557), as `name`. Hands back the code both sides show
     /// once the computer has it too.
-    pub fn pair_start(&self, name: &str) -> Result<Pairing, HostError> {
+    ///
+    /// `go` is asked once the computer said hello, before it hears of the pairing. On None
+    /// it never does, and this hands back None. What `go` returns is held until the
+    /// computer has the whole request, so a lock in it keeps two of them in order.
+    pub fn pair_start<G>(
+        &self,
+        name: &str,
+        go: impl FnOnce() -> Option<G>,
+    ) -> Result<Option<Pairing>, HostError> {
         use anibeam_host_api::pair;
         let hello = self.hello_unpinned()?;
         let pairs = hello.features.iter().any(|f| f == api::FEATURE_PAIR);
@@ -516,25 +538,34 @@ impl HostClient {
             .map_err(|e| HostError::Bad(tr!("client-pair-failed", why = e.to_string())))?;
         let nonce = pair::nonce(random);
         let commit = pair::commit(&me, &hello.key, &nonce);
-        let started: api::PairStarted =
-            self.post_json(&api::pair_start_query(&commit, name), &hello.host)?;
+        // Both signed to the key this hello showed, as the answer is: a sync meanwhile may
+        // drop what the shared map holds for a computer whose pin no longer matches.
+        let ahead = hello.now - crate::now();
+        let step = |path: &str| {
+            let sign = |path: &str| self.proof_to(&hello.key, ahead, "POST", path);
+            self.post_json(path, &hello.host, sign)
+        };
+        let Some(_turn) = go() else {
+            return Ok(None);
+        };
+        let started: api::PairStarted = step(&api::pair_start_query(&commit, name))?;
         // What the computer answers the reveal is the same nonce again; the code comes
         // from what it said first, before it could know this phone's nonce.
-        let _: api::PairStarted = self.post_json(&api::pair_reveal_query(&nonce), &hello.host)?;
+        let revealed: api::PairStarted = step(&api::pair_reveal_query(&nonce))?;
         if !pair::is_nonce(&started.host_nonce) {
             return Err(HostError::Bad(tr!(
                 "client-pair-failed",
                 why = "bad nonce".to_string()
             )));
         }
-        let ahead = hello.now - crate::now();
-        Ok(Pairing {
+        Ok(Some(Pairing {
             code: pair::code(&me, &hello.key, &nonce, &started.host_nonce),
             host_key: hello.key,
             host: hello.host,
+            lasts: Duration::from_secs(revealed.expires_in.min(api::PAIR_LASTS_SECS)),
             host_nonce: started.host_nonce,
             ahead,
-        })
+        }))
     }
 
     /// This phone's answer to `pairing`. Trusting waits until the person at the computer
@@ -547,7 +578,7 @@ impl HostClient {
             .agent
             .post(&url)
             .config()
-            .timeout_global(Some(Duration::from_secs(150)))
+            .timeout_global(Some(PAIR_ANSWER_WAITS))
             .build();
         // Signed to the key this pairing started with, not the pinned one: a sync
         // meanwhile may have dropped a pin that no longer matches this computer.
@@ -559,18 +590,20 @@ impl HostClient {
         Ok(outcome.paired)
     }
 
-    /// `POST`s a pairing step with an empty body and reads a 200 answer as `T`. `host`
-    /// is the computer's name, for the line that says why it refused.
+    /// `POST`s `path` with an empty body and the proof `sign` makes for it as it is sent,
+    /// the address in it, and reads a 200 answer as `T`. `host` is the computer's name, for
+    /// the line that says why it refused.
     fn post_json<T: serde::de::DeserializeOwned>(
         &self,
         path: &str,
         host: &str,
+        sign: impl Fn(&str) -> Option<String>,
     ) -> Result<T, HostError> {
         let (base, path) = self.dial(path);
         let path = path.as_str();
         let url = format!("{base}{path}");
         let mut request = self.agent.post(&url);
-        if let Some(p) = self.proof("POST", path) {
+        if let Some(p) = sign(path) {
             request = request.header(proof::HEADER, p);
         }
         let (status, body) = self.answer(request.send_empty(), 64 * 1024)?;
@@ -584,11 +617,14 @@ impl HostClient {
         path: &str,
         host: &str,
     ) -> Result<T, HostError> {
+        if status == 410 {
+            return Err(HostError::Gone(tr!("pair-gone", host = host)));
+        }
         // The refusals a pairing knows, in this phone's language.
         let known = match status {
             409 => Some(tr!("pair-busy", host = host)),
             429 => Some(tr!("pair-too-soon", host = host)),
-            410 => Some(tr!("pair-gone", host = host)),
+            api::PAIR_NO_WINDOW => Some(tr!("pair-no-window", host = host)),
             _ => None,
         };
         if let Some(why) = known {
@@ -764,7 +800,9 @@ impl HostClient {
     /// A ticket for `file`'s routes, asked for with a signed request (#558).
     fn ticket(&self, file: u64) -> Result<api::Ticket, HostError> {
         let path = api::tickets_query(file);
-        let ticket: api::Ticket = self.post_json(&path, &self.address.display())?;
+        let ticket: api::Ticket = self.post_json(&path, &self.address.display(), |path| {
+            self.proof("POST", path)
+        })?;
         // The token goes into a path as it is, so anything but hex is not a ticket.
         if ticket.token.is_empty() || !ticket.token.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(HostError::Bad(tr!(
