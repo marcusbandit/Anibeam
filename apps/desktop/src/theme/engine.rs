@@ -175,17 +175,20 @@ fn keep(paths: &ShellPaths, settings: &ThemeSettings) {
     }
 }
 
-/// The engine's loop. `push` receives every new resolution on whatever thread produced it;
-/// the bridge hops it to the Qt thread. `commands` carries settings the singleton wrote.
+/// The engine's loop. `push` receives every new resolution on whatever thread produced it, and
+/// the bridge hops it to the Qt thread. `commands` carries settings the singleton wrote, each
+/// with its number, and a push names the newest one it knows of.
 ///
 /// The first push happens before the bus is touched: xdg-desktop-portal may need D-Bus
 /// activation, and the window's ground must not wait on it. The portal's answer, bounded by
 /// `BUS_TIMEOUT`, arrives as a second push when it changes anything.
 pub async fn run(
     paths: ShellPaths,
-    push: impl Fn(Resolved) + Send + Sync + 'static,
-    mut commands: mpsc::UnboundedReceiver<ThemeSettings>,
+    push: impl Fn(Resolved, u64) + Send + Sync + 'static,
+    mut commands: mpsc::UnboundedReceiver<(ThemeSettings, u64)>,
 ) {
+    // The number of the newest command that what is pushed knows of
+    let mut heard = 0;
     ensure_dirs(&paths);
     let (wake_tx, mut wake_rx) = mpsc::unbounded_channel::<()>();
 
@@ -212,7 +215,7 @@ pub async fn run(
         };
     let mut inputs = read_inputs(&paths, Portal::default());
     rewatch(&mut debouncer, &mut watched, &inputs);
-    push(resolve(inputs.clone()));
+    push(resolve(inputs.clone()), heard);
 
     let conn = tokio::time::timeout(BUS_TIMEOUT, zbus::Connection::session())
         .await
@@ -224,7 +227,7 @@ pub async fn run(
             .unwrap_or_default();
         if state != inputs.portal {
             inputs.portal = state;
-            push(resolve(inputs.clone()));
+            push(resolve(inputs.clone()), heard);
         }
     }
 
@@ -237,17 +240,18 @@ pub async fn run(
 
     loop {
         tokio::select! {
-            Some(mut settings) = commands.recv() => {
+            Some((mut settings, number)) = commands.recv() => {
+                heard = number;
                 // Both modes of a theme are saved one after the other: only the last answers
                 while let Ok(newer) = commands.try_recv() {
-                    settings = newer;
+                    (settings, heard) = newer;
                 }
                 keep(&paths, &settings);
                 inputs.settings = settings;
                 // The page may just have saved or deleted a theme, and the watcher is slower
                 inputs.themes = base16::load_all(&paths.builtin_themes_dir(), &paths.user_themes_dir());
                 rewatch(&mut debouncer, &mut watched, &inputs);
-                push(resolve(inputs.clone()));
+                push(resolve(inputs.clone()), heard);
             }
             Some(()) = wake_rx.recv() => {
                 let portal_state = match &conn {
@@ -256,8 +260,9 @@ pub async fn run(
                 };
                 // A change that came while this waited is newer than the file
                 let mut asked = None;
-                while let Ok(settings) = commands.try_recv() {
+                while let Ok((settings, number)) = commands.try_recv() {
                     asked = Some(settings);
+                    heard = number;
                 }
                 let mut fresh = read_inputs(&paths, portal_state);
                 if let Some(settings) = &asked {
@@ -268,7 +273,7 @@ pub async fn run(
                 // The window waits for the answer to what it asked
                 if asked.is_some() || fresh != inputs {
                     inputs = fresh;
-                    push(resolve(inputs.clone()));
+                    push(resolve(inputs.clone()), heard);
                 }
             }
         }

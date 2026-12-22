@@ -134,9 +134,9 @@ pub struct ThemeRust {
     resolved: Option<Resolved>,
     /// The theme being made, worn by the whole app until it is saved or dropped
     draft: Option<Base16Theme>,
-    commands: Option<mpsc::UnboundedSender<ThemeSettings>>,
-    /// The settings last sent to the engine, until it answers them
-    asked: Option<ThemeSettings>,
+    commands: Option<mpsc::UnboundedSender<(ThemeSettings, u64)>>,
+    /// How many changes went to the engine, each sent with its number
+    asked: u64,
 }
 
 impl Default for ThemeRust {
@@ -170,7 +170,7 @@ impl Default for ThemeRust {
             resolved: None,
             draft: None,
             commands: None,
-            asked: None,
+            asked: 0,
         }
     }
 }
@@ -219,8 +219,8 @@ impl cxx_qt::Initialize for qobject::Theme {
         let paths = crate::runtime::paths().clone();
         crate::runtime::runtime().spawn(crate::theme::engine::run(
             paths,
-            move |resolved: Resolved| {
-                qt.queue(move |theme: Pin<&mut qobject::Theme>| theme.answer(resolved))
+            move |resolved: Resolved, heard: u64| {
+                qt.queue(move |theme: Pin<&mut qobject::Theme>| theme.answer(resolved, heard))
                     .ok();
             },
             rx,
@@ -229,16 +229,12 @@ impl cxx_qt::Initialize for qobject::Theme {
 }
 
 impl qobject::Theme {
-    /// What the engine found. An answer to settings from before the last change is old: the
-    /// window already wears the new ones, and their own answer is on its way.
-    fn answer(mut self: Pin<&mut Self>, r: Resolved) {
-        if let Some(asked) = &self.as_ref().asked {
-            if *asked != r.inputs.settings {
-                return;
-            }
-            self.as_mut().rust_mut().asked = None;
+    /// What the engine found. One from before the last change is old, whatever it says: the
+    /// window already wears that change, and the answer to it is on its way.
+    fn answer(self: Pin<&mut Self>, r: Resolved, heard: u64) {
+        if heard == self.as_ref().asked {
+            self.apply(r);
         }
-        self.apply(r);
     }
 
     /// Runs on the Qt thread: every property from one resolution.
@@ -362,10 +358,11 @@ impl qobject::Theme {
         edit(&mut r.inputs.settings, &mut r.inputs.themes);
         // The engine first: drawing the page takes a moment, and a watcher that woke in it
         // would answer with the settings from before
+        let number = self.as_ref().asked + 1;
         if let Some(tx) = &self.as_ref().commands
-            && tx.send(r.inputs.settings.clone()).is_ok()
+            && tx.send((r.inputs.settings.clone(), number)).is_ok()
         {
-            self.as_mut().rust_mut().asked = Some(r.inputs.settings.clone());
+            self.as_mut().rust_mut().asked = number;
         }
         let fresh = resolve(r.inputs);
         self.as_mut().apply(fresh);
