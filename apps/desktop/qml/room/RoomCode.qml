@@ -20,8 +20,8 @@ Item {
         spacing: theme.space(1)
         Repeater {
             model: root.text.length
-            Label {
-                id: letter
+            Item {
+                id: cell
                 required property int index
                 property real there: root.shown ? 1 : 0
                 Behavior on there {
@@ -29,16 +29,23 @@ Item {
                     enabled: root.moves
                     SequentialAnimation {
                         // In once the dots are off, out at once
-                        PauseAnimation { duration: coming.targetValue === 1 ? 130 + letter.index * 40 : letter.index * 8 }
+                        PauseAnimation { duration: coming.targetValue === 1 ? 130 + cell.index * 40 : cell.index * 8 }
                         NumberAnimation { duration: coming.targetValue === 1 ? 380 : 120; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] }
                     }
                 }
-                opacity: there
-                scale: 0.2 + 0.8 * there
-                text: root.text.charAt(index)
-                role: "ledger"
-                font.pointSize: theme.typeHeading
-                font.weight: theme.roleWeight("title")
+                width: letter.implicitWidth; height: letter.implicitHeight
+                Label {
+                    id: letter
+                    // Gone, not only clear, while hidden: a screen reader finds no code to read
+                    visible: cell.there > 0
+                    opacity: cell.there
+                    scale: 0.2 + 0.8 * cell.there
+                    text: root.text.charAt(cell.index)
+                    role: "ledger"
+                    font.pointSize: theme.typeHeading
+                    font.weight: theme.roleWeight("title")
+                    Accessible.ignored: true
+                }
             }
         }
     }

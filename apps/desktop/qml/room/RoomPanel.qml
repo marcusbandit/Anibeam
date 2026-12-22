@@ -345,13 +345,14 @@ Sheet {
                 objectName: "room-panel-invite"
                 readonly property real inset: theme.space(3)
                 readonly property real gap: theme.space(5)
-                // The width the code and Copy need beside the QR code, in any language
-                readonly property real needed: inset * 2 + qr.width + gap + Math.max(codeLetters.implicitWidth, copyButton.implicitWidth) + theme.space(2)
+                // Wide enough for the code beside the QR code, and for the closed row in any language
+                readonly property real needed: inset * 2 + Math.max(qr.width + gap + codeLetters.implicitWidth + theme.space(2),
+                                                                    dots.width + gap + copyButton.width + codeToggle.wide + theme.space(3))
                 readonly property real low: codeToggle.height + inset * 2
                 readonly property real high: qr.height + inset * 2
-                // Where the code and Copy stand, the two centred together beside the QR code
+                // Where the code stands, centred beside the QR code
                 readonly property real side: inset + qr.width + gap
-                readonly property real codeY: Math.round((high - codeLetters.height - theme.space(4) - copyButton.height) / 2)
+                readonly property real codeY: Math.round((high - codeLetters.height) / 2)
                 readonly property bool moves: root.open && root.codeMoves && !theme.reducedMotion
                 property real reveal: root.codeShown ? 1 : 0
                 Behavior on reveal {
@@ -387,13 +388,6 @@ Sheet {
                             takesFocus: !root.inPlayer
                         }
                     }
-                    Button {
-                        id: copyButton
-                        objectName: "room-panel-copy"
-                        x: invite.side; y: invite.codeY + codeLetters.height + theme.space(4)
-                        msg: "room-panel-copy"; icon: "copy"; takesFocus: !root.inPlayer
-                        onClicked: frame.copyText(root.info.link, words.t("room-panel-link-copied"))
-                    }
                 }
                 PrivacyBlur {
                     id: roomCodeBlur
@@ -412,6 +406,7 @@ Sheet {
                 // A dot for each letter while the code is hidden. They leave through the top of
                 // the tile, which clips them, and come back the same way
                 Row {
+                    id: dots
                     x: invite.inset + theme.space(1); y: Math.round((invite.low - height) / 2)
                     spacing: theme.space(2.5)
                     Repeater {
@@ -437,6 +432,19 @@ Sheet {
                             }
                         }
                     }
+                }
+                // Copies the link without showing it or the code, so it stands beside the Show
+                // button in both states and rides along as that one draws in
+                Button {
+                    id: copyButton
+                    objectName: "room-panel-copy"
+                    x: codeToggle.x - width - theme.space(2); y: invite.inset
+                    round: true
+                    icon: "copy"
+                    accessibleName: words.t("room-panel-copy")
+                    takesFocus: !root.inPlayer
+                    onClicked: frame.copyText(root.info.link, words.t("room-panel-link-copied"))
+                    Tooltip { text: words.t("room-panel-copy") }
                 }
                 RevealButton {
                     id: codeToggle
