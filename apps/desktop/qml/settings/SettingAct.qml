@@ -88,7 +88,7 @@ Item {
         // The wash has its own handler, and the names under this keep their tips
         hoverEnabled: false
         ringRadius: wash.radius
-        Accessible.name: labelBlur.blurred ? words.t("privacy-blurred-content") : act.label
+        Accessible.name: labelBlur.blurred ? words.t("privacy-hidden-name") : act.label
         Accessible.description: lineBlur.blurred ? "" : act.line
         // A screen reader's press asks no `enabled`
         onActivated: if (act.live) act.clicked()
