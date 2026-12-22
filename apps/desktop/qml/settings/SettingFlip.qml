@@ -50,16 +50,15 @@ Item {
         PrivacyBlur {
             id: labelBlur
             active: flip.redactLabel
-            width: Math.min(name.implicitWidth, parent.width); height: name.implicitHeight
-            Label { id: name; width: parent.parent.width; text: labelBlur.blurred ? labelBlur.mask(flip.label) : flip.label; role: "ui"; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; Tooltip { text: flip.tip !== "" ? flip.tip : name.truncated && !labelBlur.blurred ? flip.label : "" } }
+            width: blurred ? name.contentWidth : parent.width; height: name.implicitHeight
+            Label { id: name; width: names.width; text: labelBlur.blurred ? labelBlur.mask(flip.label) : flip.label; role: "ui"; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; Tooltip { text: flip.tip !== "" ? flip.tip : name.truncated && !labelBlur.blurred ? flip.label : "" } }
         }
         PrivacyBlur {
             id: lineBlur
             visible: flip.line !== ""
             active: flip.redactLine
-            // The words' own width only for the blur: a line cut at the end measures itself by it
-            width: blurred ? Math.min(fact.implicitWidth, parent.width) : parent.width; height: fact.implicitHeight
-            Label { id: fact; width: parent.parent.width; text: lineBlur.blurred ? lineBlur.mask(flip.line) : flip.line; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; Tooltip { text: fact.truncated && !lineBlur.blurred ? flip.line : "" } }
+            width: blurred ? fact.contentWidth : parent.width; height: fact.implicitHeight
+            Label { id: fact; width: names.width; text: lineBlur.blurred ? lineBlur.mask(flip.line) : flip.line; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; Tooltip { text: fact.truncated && !lineBlur.blurred ? flip.line : "" } }
         }
     }
     // Over the words, as SettingRow's is: a click on a blurred name flips it too, and Tab still
