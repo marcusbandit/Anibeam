@@ -20,9 +20,14 @@ It needs Linux with `xvfb-run`, `unshare`, `ffmpeg`, `magick` and `uv`, about 2 
 | `capture.py` | Shoots every screen at twice its size, and notes where things are. |
 | `music.py` | Synthesises the score and the sound effects. |
 | `film.py`, `film.sh` | Draw the film. `film.sh --still <dir> <seconds>...` draws single frames. |
+| `review.py`, `review.html` | A page to scrub the film, box what is wrong and send the notes to a T3 Code thread. |
 | `credits.py` | Writes `CREDITS.md` from the website's credits. |
 
 Rerun one part with `capture.py library` or `film.sh`; delete `build/seeded` to fill the library again.
+
+## Notes on the film
+
+`T3CODE_THREAD_ID=<thread> promo/review.py` prints the address of the review page. Drag on the picture to box something, or press Note this frame, and write what should change. Send to Claude hands the new notes to that thread with their time, scene, box in film pixels and a still. The page is reachable from your own tailnet only, or from this machine when there is no Tailscale.
 
 ## Whose work is in it
 
