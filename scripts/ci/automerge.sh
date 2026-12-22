@@ -49,17 +49,51 @@ only_apple() {
 }
 
 # One merge with the token in GH_TOKEN, pinned to the head looked at, so a later push stops it.
-# GitHub merges a pull request that is part of a stack through another endpoint only (#1814).
+# GitHub merges a pull request that is part of a stack through another endpoint only (#1814),
+# which takes no head and answers before it is done: read the head again, then wait for it.
+# Returns 2 when the token itself may not merge, 1 for any other refusal.
 put_merge() {
-  local pr="$1" sha="$2" title="$3" out
+  local pr="$1" sha="$2" title="$3" out now
   out="$(gh api -X PUT "repos/$GH_REPO/pulls/$pr/merge" -f merge_method=squash -f sha="$sha" \
     -f commit_title="$title (#$pr)" 2>&1 >/dev/null)" && return 0
   if [[ "$out" == *"stacked PR"* ]]; then
-    out="$(gh api -X PUT "repos/$GH_REPO/pulls/$pr/merge-async" -f merge_method=squash \
-      -f merge_action=direct_merge 2>&1 >/dev/null)" && return 0
+    now="$(gh pr view "$pr" --json headRefOid --jq .headRefOid)"
+    [ "$now" = "$sha" ] || { say "$pr" "has a newer head than ${sha:0:8}"; return 1; }
+    if out="$(gh api -X PUT "repos/$GH_REPO/pulls/$pr/merge-async" -f merge_method=squash \
+      -f merge_action=direct_merge 2>&1 >/dev/null)"; then
+      for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+        [ "$(gh pr view "$pr" --json state --jq .state)" = MERGED ] && return 0
+        sleep 5
+      done
+      out="GitHub took the merge of the stack and had not made it a minute later"
+    fi
   fi
   say "$pr" "merge refused: $out"
+  case "$out" in *"HTTP 401"* | *"HTTP 403"* | *"HTTP 404"*) return 2 ;; esac
   return 1
+}
+
+# The merge with MERGE_TOKEN, tried a few times, since GitHub refuses one while main moves. Only
+# a token that may not merge falls back to the workflow's own, whose merge starts no workflow on
+# main: no build of main and no deploy of the site.
+merge() {
+  local pr="$1" sha="$2" title="$3" code
+  if [ -n "$MERGE_TOKEN" ]; then
+    for wait in 5 15 0; do
+      code=0
+      GH_TOKEN="$MERGE_TOKEN" put_merge "$pr" "$sha" "$title" || code=$?
+      case "$code" in
+        0) say "$pr" "merged ${sha:0:8}"; return 0 ;;
+        2) break ;;
+      esac
+      # Another run of this may have been first.
+      if [ "$(gh pr view "$pr" --json state --jq .state)" = MERGED ]; then say "$pr" "merged already"; return 0; fi
+      sleep "$wait"
+    done
+    [ "$code" = 2 ] || return 1
+  fi
+  put_merge "$pr" "$sha" "$title" || return 1
+  say "$pr" "merged ${sha:0:8} with the workflow's token, so main's push workflows do not start"
 }
 
 consider() {
@@ -88,14 +122,14 @@ consider() {
   title="$(jq -r .title <<<"$info")"
   if [ "$DRY_RUN" != 0 ]; then
     say "$pr" "would merge ${sha:0:8}"
-  elif { [ -n "$MERGE_TOKEN" ] && GH_TOKEN="$MERGE_TOKEN" put_merge "$pr" "$sha" "$title"; }; then
-    say "$pr" "merged ${sha:0:8}"
-  elif put_merge "$pr" "$sha" "$title"; then
-    say "$pr" "merged ${sha:0:8} with the workflow's token, so main's push workflows do not start"
+  else
+    merge "$pr" "$sha" "$title" || failed=1
   fi
 }
 
 if [ -z "$PRS" ]; then
   PRS="$(gh pr list --state open --base main --limit 200 --json number --jq '.[].number')"
 fi
+failed=0
 for pr in $PRS; do consider "$pr"; done
+exit "$failed"

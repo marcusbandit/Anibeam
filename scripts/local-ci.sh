@@ -36,8 +36,8 @@ cd "$(dirname "$0")/.." || exit 1
 build=1
 quick=0
 cargo=0
-lint=1
-tests=1
+half_lint=0
+half_test=0
 all=0
 base=""
 skip=()
@@ -47,8 +47,8 @@ while [ $# -gt 0 ]; do
     --no-build) build=0 ;;
     --quick) quick=1 ;;
     --cargo) cargo=1 ;;
-    --lint) cargo=1 tests=0 build=0 ;;
-    --test) cargo=1 lint=0 build=0 ;;
+    --lint) cargo=1 half_lint=1 build=0 ;;
+    --test) cargo=1 half_test=1 build=0 ;;
     --all) all=1 ;;
     --base) base="${2:?local-ci: --base needs a revision}"; shift ;;
     --skip) skipped+=("${2:?local-ci: --skip needs a crate}"); skip+=(--skip "$2"); shift ;;
@@ -58,8 +58,10 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-# Neither half named means both.
+# Neither half named means both, of the run and of its Cargo steps.
 [ $quick -eq 0 ] && [ $cargo -eq 0 ] && quick=1 && cargo=1
+[ $half_lint -eq $half_test ] && half_lint=1 && half_test=1
+lint=$half_lint tests=$half_test
 
 status=0
 fetched=0

@@ -48,20 +48,30 @@ jobs:
       phone: ${{ steps.pick.outputs.phone }}
       ios: ${{ steps.pick.outputs.ios }}
       site: ${{ steps.pick.outputs.site }}
+    env:
+      # A pull request stacked on another branch holds that branch's change too, which main has
+      # not seen, so it checks every crate (#1550). So do main and a run by hand.
+      EVERYTHING: ${{ github.event_name != 'pull_request' || github.event.pull_request.base.ref != github.event.repository.default_branch }}
+      MAIN: origin/${{ github.event.repository.default_branch }}
     steps:
       # The merge commit and its first parent: the base a pull request merges into, or the
-      # commit before on main.
+      # commit before on main. A stack and a run by hand are compared with where they left main,
+      # which takes the history.
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: ${{ env.EVERYTHING == 'true' && github.event_name != 'push' && '0' || '2' }}
 
+      - name: Rust toolchain
+        run: scripts/ci/rust-toolchain.sh
+
+      # `shell: bash` fails the step when pick-jobs.sh fails, not only when tee does.
       - name: What the change needs
         id: pick
-        env:
-          # A pull request stacked on another branch is only compared with that branch, whose
-          # own change main has not seen, so it checks every crate (#1550).
-          EVERYTHING: ${{ github.event_name != 'pull_request' || github.event.pull_request.base.ref != github.event.repository.default_branch }}
-        run: scripts/ci/pick-jobs.sh HEAD^1 | tee -a "$GITHUB_OUTPUT"
+        shell: bash
+        run: |
+          base='HEAD^1'
+          if [ "$EVERYTHING" = true ] && [ "$GITHUB_EVENT_NAME" != push ]; then base="$(git merge-base "$MAIN" HEAD)"; fi
+          scripts/ci/pick-jobs.sh "$base" | tee -a "$GITHUB_OUTPUT"
 
   quick:
     runs-on: ubuntu-24.04
@@ -252,7 +262,7 @@ jobs:
       - run: site/build.sh "$RUNNER_TEMP/site"
 
   # The one check main's ruleset requires: keep its name. It passes when every job above passed
-  # or was not needed, and fails when any failed or was cancelled.
+  # or was not needed, and fails when any failed or was cancelled, or when `pick` said nothing.
   ci:
     if: always()
     needs: [pick, quick, lint, test, desktop, phone, ios, site]
@@ -261,8 +271,10 @@ jobs:
     steps:
       - env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          PICKED: ${{ needs.pick.outputs.crates && needs.pick.outputs.site }}
         run: |
           echo "results: $RESULTS"
+          [ -n "$PICKED" ] || { echo "::error::pick did not say which jobs are needed."; exit 1; }
           case " $RESULTS " in
             *" failure "*|*" cancelled "*) exit 1 ;;
           esac
