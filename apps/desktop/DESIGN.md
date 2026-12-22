@@ -41,8 +41,12 @@ below where they disagree:
   ultrawide window shows a readable page instead of an endless wall.
 - **The home band is the page's own ground** (2026-12-20, design audit #1795). It once took
   its poster's tone as a wash, a Resume button and a glow; that was a poster-toned surface
-  and is gone. The backdrop sits under one flat scrim and ends on the band's foot, and
+  and is gone. The backdrop fades into the page in the page's own ground, from the left under
+  the words and down into Continue (the fade came back 2026-12-22, by the owner's call), and
   Resume is the accent.
+- **Only the hero's words hold it.** Home's hero steps on every eight seconds. The pointer on
+  its episode line, synopsis or two buttons pauses that; nothing else on the page pauses or
+  restarts it: no scroll, key, logo, step dot or card.
 - **The week.** Airing series sit in seven day columns from today, on the day their next
   episode lands, with a Later column for the rest. A card with an episode out and unseen
   carries a "New" tag in the accent.
