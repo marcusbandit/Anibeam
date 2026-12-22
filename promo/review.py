@@ -2,7 +2,7 @@
 """A page to watch the film on, draw a box around what is wrong and write a note beside it.
 
 It answers on this machine's Tailscale address, or on localhost without Tailscale. Notes land in
-build/review/ as they are typed. Sending hands the new ones to the T3 Code thread named in
+build/review/ as they are typed (build/review-beams/ for FILM=beams). Sending hands the new ones to the T3 Code thread named in
 T3CODE_THREAD_ID, each with its time, scene, box in film pixels and a still with the box drawn on it.
 
 Whoever fixes a note sets its "state" to "fixed" in notes.json; the page follows, and picks up a new
@@ -14,8 +14,9 @@ sys.path.insert(0, str(here / "story"))
 import timeline as T
 from timeline import SCENES
 
-film = here / "build/story/anibeam-story.mp4"
-out = here / "build/review"
+which = "beams" if os.environ.get("FILM") == "beams" else "story"
+film = here / f"build/{which}/anibeam-{which}.mp4"
+out = here / ("build/review" if which == "story" else f"build/review-{which}")
 store = out / "notes.json"
 fonts = here.parent / "apps/desktop/assets/fonts"
 PORT = int(os.environ.get("PORT", 8799))
