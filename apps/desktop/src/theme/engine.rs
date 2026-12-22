@@ -169,6 +169,12 @@ fn watch_dirs(paths: &ShellPaths, inputs: &Inputs) -> Vec<PathBuf> {
     wanted
 }
 
+fn keep(paths: &ShellPaths, settings: &ThemeSettings) {
+    if let Err(e) = config::save(&paths.theme_toml(), settings) {
+        eprintln!("anibeam: theme.toml: {e}");
+    }
+}
+
 /// The engine's loop. `push` receives every new resolution on whatever thread produced it;
 /// the bridge hops it to the Qt thread. `commands` carries settings the singleton wrote.
 ///
@@ -232,10 +238,10 @@ pub async fn run(
     loop {
         tokio::select! {
             Some(settings) = commands.recv() => {
-                if let Err(e) = config::save(&paths.theme_toml(), &settings) {
-                    eprintln!("anibeam: theme.toml: {e}");
-                }
+                keep(&paths, &settings);
                 inputs.settings = settings;
+                // The page may just have saved or deleted a theme, and the watcher is slower
+                inputs.themes = base16::load_all(&paths.builtin_themes_dir(), &paths.user_themes_dir());
                 rewatch(&mut debouncer, &mut watched, &inputs);
                 push(resolve(inputs.clone()));
             }
@@ -244,6 +250,10 @@ pub async fn run(
                     Some(c) => tokio::time::timeout(BUS_TIMEOUT, portal::read(c)).await.unwrap_or_default(),
                     None => Portal::default(),
                 };
+                // A change that came while this waited is newer than the file
+                while let Ok(settings) = commands.try_recv() {
+                    keep(&paths, &settings);
+                }
                 let fresh = read_inputs(&paths, portal_state);
                 rewatch(&mut debouncer, &mut watched, &fresh);
                 if fresh != inputs {
@@ -287,6 +297,7 @@ mod tests {
             variant: Some(mode),
             accent: "base0D".into(),
             palette,
+            own: false,
         })
     }
 

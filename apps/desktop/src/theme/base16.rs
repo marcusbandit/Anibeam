@@ -7,11 +7,61 @@ use crate::theme::kitty;
 use crate::theme::{Base16Theme, Mode, TerminalPalette, colour::Rgb};
 
 fn unquote(v: &str) -> String {
-    let v = match v.find(" #") {
-        Some(i) => &v[..i],
-        None => v,
-    };
-    v.trim().trim_matches('"').trim_matches('\'').to_string()
+    split_value(v).0.to_string()
+}
+
+/// A value without its quotes, and what follows it on the line: a comment, or nothing.
+fn split_value(v: &str) -> (&str, &str) {
+    let v = v.trim();
+    for q in ['"', '\''] {
+        if let Some((inside, rest)) = v.strip_prefix(q).and_then(|r| r.split_once(q)) {
+            return (inside, rest);
+        }
+    }
+    let (value, rest) = v.split_at(v.find(" #").unwrap_or(v.len()));
+    (value.trim().trim_matches('"').trim_matches('\''), rest)
+}
+
+/// A theme file's text with this theme's name and colours in it. Only the values change: the
+/// comments, the order and the keys that mean nothing here stay as their author wrote them.
+pub fn rewrite(text: &str, t: &Base16Theme) -> String {
+    let mut out = String::new();
+    let (mut name, mut accent) = (false, false);
+    for line in text.lines() {
+        let new = line.split_once(':').and_then(|(k, v)| {
+            let (old, rest) = split_value(v);
+            let (value, same) = match k.trim() {
+                "name" => {
+                    name = true;
+                    (t.name.clone(), old == t.name)
+                }
+                "accent" => {
+                    accent = true;
+                    (t.accent.clone(), old == t.accent)
+                }
+                k => {
+                    let value = t.palette[slot_index(k)?].to_hex();
+                    let same = Rgb::hex(old).is_some_and(|c| c.to_hex() == value);
+                    (value, same)
+                }
+            };
+            (!same).then(|| format!("{k}: \"{value}\"{rest}"))
+        });
+        out.push_str(new.as_deref().unwrap_or(line));
+        out.push('\n');
+    }
+    if !name && t.name != t.stem {
+        out.push_str(&format!("name: \"{}\"\n", t.name));
+    }
+    if !accent && t.accent != "base0D" {
+        out.push_str(&format!("accent: \"{}\"\n", t.accent));
+    }
+    out
+}
+
+fn slot_index(key: &str) -> Option<usize> {
+    let digits = key.strip_prefix("base").filter(|d| d.len() == 2)?;
+    usize::from_str_radix(digits, 16).ok().filter(|i| *i < 16)
 }
 
 pub fn parse(stem: &str, text: &str) -> Option<Base16Theme> {
@@ -39,14 +89,11 @@ pub fn parse(stem: &str, text: &str) -> Option<Base16Theme> {
                 }
             }
             "accent" => accent = value,
-            k if k.starts_with("base") && k.len() == 6 => {
-                if let (Ok(i), Some(c)) = (usize::from_str_radix(&k[4..], 16), Rgb::hex(&value))
-                    && i < 16
-                {
+            k => {
+                if let (Some(i), Some(c)) = (slot_index(k), Rgb::hex(&value)) {
                     slots[i] = Some(c);
                 }
             }
-            _ => {}
         }
     }
     let mut palette = [Rgb {
@@ -63,6 +110,7 @@ pub fn parse(stem: &str, text: &str) -> Option<Base16Theme> {
         variant,
         accent,
         palette,
+        own: false,
     })
 }
 
@@ -128,13 +176,19 @@ pub fn load_dir(dir: &Path) -> Vec<Theme> {
     out
 }
 
-/// Built-ins first, then the user's directory, which replaces a built-in of the same stem.
+/// Built-ins first, then the user's directory, which replaces a built-in of the same stem and
+/// stays that theme in its family; any other file there is one of the person's own.
 pub fn load_all(builtin: &Path, user: &Path) -> Vec<Theme> {
     let mut all = load_dir(builtin);
-    for t in load_dir(user) {
+    for mut t in load_dir(user) {
         match all.iter_mut().find(|b| b.stem() == t.stem()) {
             Some(slot) => *slot = t,
-            None => all.push(t),
+            None => {
+                if let Theme::Base16(b) = &mut t {
+                    b.own = true;
+                }
+                all.push(t)
+            }
         }
     }
     all.sort_by(|a, b| a.stem().cmp(b.stem()));
@@ -215,6 +269,13 @@ palette:
         let stems: Vec<&str> = all.iter().map(|t| t.stem()).collect();
         assert_eq!(stems, vec!["catppuccin-mocha", "rose"]);
         assert_eq!(all[0].name(), "My Mocha");
+        // A built-in's stand-in stays in its family; only a new file is the person's own
+        assert!(matches!(&all[0], Theme::Base16(t) if !t.own));
+        std::fs::write(user.join("mine.yaml"), MOCHA).unwrap();
+        let mine = load_all(&builtin, &user)
+            .into_iter()
+            .find(|t| t.stem() == "mine");
+        assert!(matches!(mine, Some(Theme::Base16(t)) if t.own));
         assert_eq!(all[1].mode(), Mode::Dark);
         assert!(matches!(all[1], Theme::Kitty(_)));
     }

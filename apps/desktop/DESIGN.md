@@ -144,7 +144,12 @@ below where they disagree:
   three small pictures of the app, then the themes in families, each under its name with one tile per version (Gruvbox: Hard, Medium,
   Soft, light over dark). A tile is the theme's ground with the version's name on it, over a band
   of its accent, and nothing more; Anibeam, in the logo's yellow and black, comes first (#1855). A theme brings its
-  accent; there is no accent to pick. Size and motion draws every option as what it does (bigger posters, fewer to a row; titles on
+  accent; there is no accent to pick. Create your own (#1900) stands at the heading, and once more as
+  an outlined tile in the room a last row leaves, so no row ends early. It opens a small panel that
+  floats over the app while the app wears the colours: a background and an accent make a whole
+  theme (`src/theme/own.rs`), More colors sets the rest one by one, and leaving without Save
+  puts everything back. The person's own themes are files in their themes folder, each family
+  goes by its whole name at the end of the grid, and a pencil on a tile opens it again. Size and motion draws every option as what it does (bigger posters, fewer to a row; titles on
   the poster or below it) with its name under it, the same picture tile the mode uses. The other
   sections are drawn from the same pieces (#1868): a pick among a few is a `Choice` of pictures,
   and the rest stand as half rows in a `SettingGrid`, two to a line and one in a narrow column.

@@ -7,7 +7,8 @@
 // drops the pane for a group whose content draws its own surfaces (the previews). The group is
 // laid out by the ColumnLayout it sits in: it fills the column's width, its minimum is its
 // content height, and with `grows` it takes the column's spare height. `icon` is accepted for
-// old callers and not drawn: the settings index carries the glyphs.
+// old callers and not drawn: the settings index carries the glyphs. `tools` holds a small
+// button or two at the right end of the heading's line.
 import QtQuick
 import QtQuick.Layouts
 import com.marcusrosado.Anibeam
@@ -35,6 +36,7 @@ Item {
     default property alias rows: body.data
     property alias stretch: fill.data
     property alias foot: footer.data
+    property alias tools: toolRow.data
 
     // The pane's side padding, shared with the rows so their hairlines run inside it
     readonly property real inset: bare ? 0 : theme.space(5)
@@ -79,6 +81,8 @@ Item {
         Label {
             visible: root.title !== ""
             text: root.title
+            width: Math.min(implicitWidth, root.width - (toolRow.width > 0 ? toolRow.width + theme.space(4) : 0))
+            elide: Text.ElideRight
             role: "heading"
             font.pointSize: theme.typeLarge
             color: root.flash > 0 ? theme.tone(theme.text, theme.accentInk, root.flash) : theme.text
@@ -95,6 +99,13 @@ Item {
                 color: theme.red
             }
         }
+    }
+    Row {
+        id: toolRow
+        visible: root.hasHead
+        anchors.right: parent.right
+        y: (head.height - height) / 2
+        spacing: theme.space(2)
     }
     Rectangle {
         id: pane

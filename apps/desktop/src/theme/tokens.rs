@@ -217,6 +217,25 @@ pub fn from_terminal(term: &TerminalPalette, mode: Mode, contrast: bool, steps: 
     )
 }
 
+/// The colour of the slot a theme names as its accent.
+/// A neutral slot makes a monochrome theme, its accent the text ramp's brightest.
+pub fn accent_of(theme: &Base16Theme) -> Rgb {
+    let p = &theme.palette;
+    match theme.accent.as_str() {
+        "base05" => p[5],
+        "base06" => p[6],
+        "base07" => p[7],
+        "base08" => p[8],
+        "base09" => p[9],
+        "base0A" => p[10],
+        "base0B" => p[11],
+        "base0C" => p[12],
+        "base0E" => p[14],
+        "base0F" => p[15],
+        _ => p[13],
+    }
+}
+
 /// The tinted-theming slot roles: base00 bg, base01 surface, base02 raised and line,
 /// base03 line.strong and text.faint, base04 text.dim, base05 text, base08 to base0F the hues.
 // `contrast` widens the terminal and portal mixes but not a base16 file's: spec 4.2's
@@ -237,20 +256,7 @@ pub fn from_base16(theme: &Base16Theme, _contrast: bool, steps: &Steps) -> Palet
         dim: p[4],
     };
     let hues = [p[8], p[9], p[10], p[11], p[12], p[13], p[14], p[15]];
-    // A neutral slot makes a monochrome theme: the accent is the text ramp's brightest
-    let accent = match theme.accent.as_str() {
-        "base05" => p[5],
-        "base06" => p[6],
-        "base07" => p[7],
-        "base08" => p[8],
-        "base09" => p[9],
-        "base0A" => p[10],
-        "base0B" => p[11],
-        "base0C" => p[12],
-        "base0E" => p[14],
-        "base0F" => p[15],
-        _ => p[13],
-    };
+    let accent = accent_of(theme);
     let sunken = bg.mix(away(mode), steps.sunken);
     let label = format!("theme {}", theme.name);
     finish(
@@ -436,6 +442,7 @@ mod tests {
                 hex("#cba6f7"),
                 hex("#f2cdcd"),
             ],
+            own: false,
         }
     }
 

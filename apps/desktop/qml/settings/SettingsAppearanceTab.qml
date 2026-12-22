@@ -62,7 +62,7 @@ SettingsTab {
     // where nothing is. Where every version comes light and dark (Gruvbox's three) the light
     // ones stand over the dark; otherwise the family is one row, light first. Anibeam
     // leads, then its other own themes and the desktop's colours, where the desktop has any
-    // to give; the rest follow by name.
+    // to give; the rest follow by name, and the ones the person made close the list.
     readonly property string desktopName: words.t("settings-appearance-theme-desktop")
     readonly property var ownFamilies: ["Anibeam", "Graphite Glass", desktopName, "Lobby", "Diablo"] // i18n: none
     readonly property var pairedFamilies: ["Everforest", "Gruvbox"] // i18n: none
@@ -71,11 +71,14 @@ SettingsTab {
         var groups = {}, list = []
         function bare(name) { return name.replace(/ (Dark|Light)\b/, "") }
         Theme.themes.forEach(function(t) {
-            var first = t.name.split(" ")[0]
-            if (!groups[first]) { groups[first] = []; list.push(groups[first]) }
-            groups[first].push(t)
+            // One the person made or dropped in goes by its whole name, beside no other
+            var key = t.slots ? "+" + t.name : t.name.split(" ")[0]
+            if (!groups[key]) { groups[key] = []; list.push(groups[key]) }
+            groups[key].push(t)
         })
         list = list.map(function(themes) {
+            if (themes[0].slots)
+                return tab.family(themes[0].name, themes.map(function(t) { return { stem: t.stem, mode: t.mode, colours: t.colours, version: "", own: t } }), false)
             var shared = bare(themes[0].name).split(" ")
             themes.forEach(function(t) {
                 var own = bare(t.name).split(" "), n = 0
@@ -92,7 +95,8 @@ SettingsTab {
             var all = Object.values(versions)
             return tab.family(name, items, all.length > 1 && all.every(function(v) { return v.light && v.dark }))
         })
-        function rank(f) { var i = tab.ownFamilies.indexOf(f.name); return i < 0 ? tab.ownFamilies.length : i }
+        // The person's own come last, beside the tile that makes another
+        function rank(f) { var n = tab.ownFamilies.length, i = tab.ownFamilies.indexOf(f.name); return f.items[0].own ? n + 1 : i < 0 ? n : i }
         if (Theme.desktopKnown || Theme.source === "system")
             list.push(family(desktopName, [{ stem: "", mode: "light", colours: Theme.desktopLight, version: "" }, { stem: "", mode: "dark", colours: Theme.desktopDark, version: "" }], false))
         list.sort(function(a, b) { return rank(a) - rank(b) || a.name.localeCompare(b.name) })
@@ -137,7 +141,9 @@ SettingsTab {
         property bool roundRight: true
         property bool roundTop: true
         property bool roundBottom: true
+        property bool editable: false   // the person's own: a pencil opens it in the editor
         signal picked()
+        signal edited()
         readonly property real band: theme.space(5)
         property real pull: on || lit ? theme.space(1) : 0
         Behavior on pull { NumberAnimation { duration: theme.motionNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] } }
@@ -205,6 +211,19 @@ SettingsTab {
             Accessible.checkable: true
             Accessible.checked: root.on
             onActivated: root.picked()
+        }
+        HoverHandler { id: over; enabled: root.editable }
+        Button {
+            id: pencil
+            objectName: root.objectName + "-edit"
+            visible: root.editable && (over.hovered || root.on || root.lit || activeFocus)
+            anchors.right: parent.right; anchors.top: parent.top
+            anchors.margins: theme.space(1.5)
+            small: true; round: true; bare: true; icon: "pencil"
+            glyphColor: theme.inkOn(root.c.bg)
+            accessibleName: words.t("settings-theme-edit") + ", " + root.spoken
+            onClicked: root.edited()
+            Tooltip { msg: "settings-theme-edit" }
         }
     }
 
@@ -285,9 +304,16 @@ SettingsTab {
     // Every family under its name, packed into rows on one even set of columns: a family is as
     // many columns wide as it has versions, two at the least and the whole row at the most.
     // One Tab stop: the arrows walk the tiles, and Space or Return wears the one they are on.
+    // Create your own is always at the heading, and a last row with room left ends on it too.
     Panel {
         title: words.t("settings-appearance-theme")
         bare: true
+        tools: Button {
+            objectName: "theme-create"   // a --drive target
+            small: true; flat: true; icon: "plus"
+            msg: "settings-theme-create"
+            onClicked: frame.themeEditor.create()
+        }
         Item {
             id: grid
             readonly property real gap: theme.space(5)
@@ -301,7 +327,8 @@ SettingsTab {
             function edge(i, w, n) { return Math.round(i * (w + seam) / n) }
             // Which families share a row. Everforest and Gruvbox only ever share with each other.
             // The rest fill rows in order, and the families of one theme close the gaps they
-            // leave, two to a gap when that saves a row. A row with a gap left goes last.
+            // leave, two to a gap when that saves a row. The person's own come after. A row with a gap left goes last, and
+            // Create your own fills it, so no row ends early.
             readonly property var rows: {
                 var half = cols / 2, rows = []
                 function put(i, span, pair) {
@@ -310,21 +337,25 @@ SettingsTab {
                     row.cells.push({ i: i, span: span })
                     row.free -= span
                 }
-                var singles = []
+                var singles = [], own = []
                 tab.families.forEach(function(f, i) {
-                    if (f.items.length === 1) singles.push(i)
+                    if (f.items[0].own) own.push(i)
+                    else if (f.items.length === 1) singles.push(i)
                     else put(i, Math.min(cols, Math.max(2, f.across)), tab.pairedFamilies.indexOf(f.name) >= 0)
                 })
                 var gaps = 0
                 rows.forEach(function(r) { if (!r.pair) gaps += Math.floor(r.free / 2) })
                 var over = singles.length - gaps, doubled = over > 0 && over <= gaps && over % half ? 2 * over : 0
                 singles.forEach(function(i, n) { put(i, n < doubled ? 1 : 2, false) })
+                own.forEach(function(i) { put(i, Math.min(cols, Math.max(2, tab.families[i].across)), false) })
                 // A pair's row and a last odd column go to the family beside them
                 rows.forEach(function(r) { if (r.pair || r.free === 1) { r.cells[r.cells.length - 1].span += r.free; r.free = 0 } })
-                return rows.filter(function(r) { return !r.free }).concat(rows.filter(function(r) { return r.free }))
+                var open = rows.filter(function(r) { return r.free })
+                open.slice(0, -1).forEach(function(r) { r.cells[r.cells.length - 1].span += r.free; r.free = 0 })
+                return rows.filter(function(r) { return open.indexOf(r) < 0 }).concat(open)
             }
             readonly property var places: {
-                var out = [], y = theme.space(1.5)
+                var out = [], y = theme.space(1.5), spare = null
                 rows.forEach(function(row) {
                     var x = 0, tall = 0
                     row.cells.forEach(function(cell) {
@@ -334,13 +365,18 @@ SettingsTab {
                         tall = Math.max(tall, head + tileHeight * lines + seam * (lines - 1))
                         x += cell.span
                     })
+                    if (row.free) {
+                        var left = Math.round(x * (slot + gap))
+                        spare = { x: left, y: y + head, w: Math.round(cols * (slot + gap) - gap) - left, h: tall - head }
+                    }
                     y += tall + theme.space(6)
                 })
-                return { at: out, height: Math.max(0, y - theme.space(6)) }
+                return { at: out, spare: spare, height: Math.max(0, y - theme.space(6)) }
             }
             function tiles() {
                 var out = []
                 for (var i = 0; i < cards.count; i++) { var c = cards.itemAt(i); if (c) out = out.concat(c.tiles()) }
+                if (spare.visible) out.push(spare)
                 return out.map(function(w) { var p = w.mapToItem(grid, 0, 0); return { item: w, x: p.x, y: p.y } })
                           .sort(function(a, b) { return Math.round(a.y - b.y) || a.x - b.x })
             }
@@ -372,11 +408,12 @@ SettingsTab {
             Accessible.name: words.t("settings-appearance-theme")
             // The keys start from the theme the app wears
             onActiveFocusChanged: if (activeFocus) {
-                var all = tiles(), at = all.findIndex(function(w) { return w.item.on && w.item.modelData.mode === Theme.resolvedMode })
+                var all = tiles(), at = all.findIndex(function(w) { return w.item.on && w.item.mode === Theme.resolvedMode })
                 land(all, Math.max(0, at))
             }
             Keys.onPressed: function(e) {
-                if (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { if (lit && !e.isAutoRepeat) tab.wear(lit.modelData) }
+                if (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { if (lit && !e.isAutoRepeat) lit.picked() }
+                else if (e.key === Qt.Key_F2 && lit && lit.editable) lit.edited()
                 else if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_Home, Qt.Key_End].indexOf(e.key) >= 0) step(e.key)
                 else return
                 e.accepted = true
@@ -402,6 +439,7 @@ SettingsTab {
                             id: shot
                             required property int index
                             required property var modelData
+                            readonly property string mode: modelData.mode
                             readonly property int col: index % card.place.across
                             readonly property int line: Math.floor(index / card.place.across)
                             objectName: "theme-" + modelData.mode + "-" + (modelData.stem || "desktop")   // a --drive target
@@ -418,9 +456,47 @@ SettingsTab {
                             roundTop: line === 0
                             roundBottom: line === card.place.lines - 1
                             spoken: card.modelData.name + ", " + name + (card.modelData.stacked ? ", " + tab.modeNames[modelData.mode] : "")
+                            editable: !!modelData.own
                             onPicked: tab.wear(modelData)
+                            onEdited: frame.themeEditor.edit(modelData.own)
                         }
                     }
+                }
+            }
+            Rectangle {
+                id: spare
+                objectName: "theme-create-tile"   // a --drive target
+                readonly property bool on: false
+                readonly property bool lit: grid.activeFocus && grid.lit === spare
+                signal picked()
+                onPicked: frame.themeEditor.create()
+                readonly property var place: grid.places.spare || ({ x: 0, y: 0, w: 0, h: 0 })
+                visible: grid.places.spare !== null
+                x: place.x; y: place.y
+                width: place.w; height: place.h
+                radius: theme.radiusTile
+                color: createArea.containsMouse ? theme.tile : "transparent"
+                border.width: lit ? theme.space(0.5) : 1
+                border.color: lit ? theme.focusRing : createArea.containsMouse ? theme.accent : theme.lineStrong
+                Row {
+                    anchors.centerIn: parent
+                    spacing: theme.space(2)
+                    Icon { id: plus; anchors.verticalCenter: parent.verticalCenter; glyph: "plus"; size: theme.space(4.5); color: createWords.color }
+                    Label {
+                        id: createWords
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, spare.width - plus.width - parent.spacing - theme.space(6))
+                        elide: Text.ElideRight
+                        text: words.t("settings-theme-create")
+                        color: createArea.containsMouse || spare.lit ? theme.text : theme.textDim
+                    }
+                }
+                PressArea {
+                    id: createArea
+                    anchors.fill: parent
+                    takesFocus: false
+                    Accessible.name: words.t("settings-theme-create")
+                    onActivated: spare.picked()
                 }
             }
         }
