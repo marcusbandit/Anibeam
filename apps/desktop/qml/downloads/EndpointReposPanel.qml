@@ -219,7 +219,7 @@ Panel {
                 readonly property bool newer: modelData.update !== null && modelData.update !== undefined
                 icon: "rss"
                 label: modelData.name
-                line: root.installedNote(modelData) || words.join([newer ? words.t("endpoint-repos-panel-update-to", { version: String(modelData.update) }) : "", modelData.host, modelData.kind, modelData.custom ? words.t("endpoint-repos-panel-added-by-you") : words.t("endpoint-repos-panel-version", { version: String(modelData.version) })])
+                line: root.installedNote(modelData) ? modelData.host + "\n" + root.installedNote(modelData) : words.join([newer ? words.t("endpoint-repos-panel-update-to", { version: String(modelData.update) }) : "", modelData.host, modelData.kind, modelData.custom ? words.t("endpoint-repos-panel-added-by-you") : words.t("endpoint-repos-panel-version", { version: String(modelData.version) })])
                 checked: modelData.enabled
                 onToggled: function(on) { root.take(Door.call("SetEndpointEnabled", { install: modelData.install_id, enabled: on })) }
                 IconAct { visible: source.newer; icon: "arrow-up"; bare: false; primary: true; tip: words.t("endpoint-repos-panel-update-to", { version: String(source.modelData.update) }); onClicked: root.update(source.modelData) }
@@ -239,7 +239,7 @@ Panel {
                 icon: "plus"
                 live: !root.busy
                 label: modelData.nsfw ? words.t("endpoint-repos-panel-adult-name", { name: modelData.name }) : modelData.name
-                line: modelData.auth.length > 0 ? words.t("endpoint-repos-panel-asks-for", { fields: modelData.auth.map(function(a) { return a.label }).join(", ") }) : root.hostLine(modelData)
+                line: root.hostLine(modelData) + (modelData.auth.length > 0 ? "\n" + words.t("endpoint-repos-panel-asks-for", { fields: modelData.auth.map(function(a) { return a.label }).join(", ") }) : "")
                 tip: words.t("endpoint-repos-panel-install")
                 onClicked: root.install(modelData)
             }

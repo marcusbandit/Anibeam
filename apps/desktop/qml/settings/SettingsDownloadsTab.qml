@@ -232,12 +232,14 @@ SettingsTab {
                             width: parent.width
                             spacing: theme.space(2)
                             Repeater {
-                                model: tab.savedClients
+                                // Counted, not listed: an edit replaces the list, and a chip that stays
+                                // keeps the keyboard
+                                model: tab.savedClients.length
                                 PrivacyBlur {
                                     id: savedBlur
-                                    required property var modelData
                                     required property int index
-                                    readonly property string shown: modelData.name || modelData.url
+                                    readonly property var client: tab.savedClients[index] || ({})
+                                    readonly property string shown: client.name || client.url || ""
                                     width: savedChip.width; height: savedChip.height
                                     Chip {
                                         id: savedChip
