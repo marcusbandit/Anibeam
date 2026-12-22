@@ -30,7 +30,7 @@ Item {
     readonly property real leftMaxWidth: singleLine ? (width - tabs.implicitWidth) / 2 - gap
         : Math.max(0, width - (rightRow.implicitWidth > 0 ? rightRow.implicitWidth + gap : 0))
     // The subtitle has no room between the title and the tabs
-    readonly property bool under: singleLine && leftNaturalWidth + leftRow.spacing + subtitleLabel.implicitWidth > leftMaxWidth
+    readonly property bool under: singleLine && subtitle !== "" && leftNaturalWidth + leftRow.spacing + subtitleLabel.implicitWidth > leftMaxWidth
     // True when left, centred tabs, and right all fit on one line without colliding
     readonly property bool singleLine: {
         var halfCenter = tabs.implicitWidth / 2
