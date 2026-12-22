@@ -402,6 +402,17 @@ Sheet {
                         shown: root.codeShown
                         moves: invite.moves
                     }
+                    // A click on the code copies the code itself; Copy link beside the eye takes the link
+                    PressArea {
+                        objectName: "room-panel-code-copy"
+                        anchors.fill: parent
+                        visible: root.codeShown
+                        takesFocus: !root.inPlayer
+                        ringRadius: theme.radiusMd
+                        Accessible.name: words.t("room-panel-copy-code")
+                        onActivated: frame.copyText(root.info.code, words.t("room-panel-code-copied"))
+                        Tooltip { msg: "room-panel-copy-code" }
+                    }
                 }
                 // A dot for each letter while the code is hidden. They leave through the top of
                 // the tile, which clips them, and come back the same way
