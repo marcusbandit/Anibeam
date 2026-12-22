@@ -2584,14 +2584,8 @@ settings-find-title-language =
     .words = название ромадзи английский японский
 settings-find-mode =
     .words = тёмная светлая система тема ночь режим
-settings-find-colours-from =
-    .words = терминал рабочий стол система тема источник kitty цвета цвет colour color
-settings-find-dark-theme =
-    .words = цвет цветовая схема base16 тёмная
-settings-find-light-theme =
-    .words = цвет цветовая схема base16 светлая
-settings-find-accent =
-    .words = цвет акцент выделение
+settings-find-theme =
+    .words = терминал рабочий стол система тема источник kitty цвета цвет colour color цветовая схема base16 тёмная светлая акцент выделение
 settings-find-text-size =
     .words = шрифт текст слова больше меньше крупнее масштаб читать доступность
 settings-find-density =
@@ -3070,20 +3064,6 @@ slider-row-spoken-unit = { $name }, в единицах: { $unit }
 # The readout beside a slider: "60 days", "1.00 ×"
 slider-row-readout = { $value } { $unit }
 
-## Swatches
-
-swatches-accent-red = Красный
-swatches-accent-orange = Оранжевый
-swatches-accent-yellow = Жёлтый
-swatches-accent-green = Зелёный
-swatches-accent-cyan = Бирюзовый
-swatches-accent-blue = Синий
-
-## LookPreview
-
-look-preview-dark = Тёмная
-look-preview-light = Светлая
-
 ## SettingsAccountsTab
 
 settings-accounts-title = Аккаунты
@@ -3368,18 +3348,12 @@ settings-appearance-text-large = Крупный
 settings-appearance-text-larger = Крупнее
 settings-appearance-text-largest = Максимум
 settings-appearance-title = Оформление
-settings-appearance-colours = Цвета
 settings-appearance-mode = Режим
 settings-appearance-mode-dark = Тёмный
 settings-appearance-mode-light = Светлый
 settings-appearance-mode-system = Системный
-settings-appearance-colours-from = Источник цветов
-settings-appearance-from-desktop = Рабочий стол
-settings-appearance-from-theme = Тема
-settings-appearance-dark-theme = Тёмная тема
-settings-appearance-light-theme = Светлая тема
-settings-appearance-accent = Акцент
-settings-appearance-icon = Значок
+settings-appearance-theme-desktop = Рабочий стол
+settings-appearance-theme = Тема
 settings-appearance-app-icon = Значок приложения
 settings-appearance-icon-default = Обычный
 settings-appearance-icon-default-name = Обычный значок приложения
@@ -3395,56 +3369,18 @@ settings-appearance-poster-size = Размер постеров
 settings-appearance-poster-small = Маленький
 settings-appearance-poster-medium = Средний
 settings-appearance-poster-large = Большой
-settings-appearance-grid-display = Вид сетки
-settings-appearance-grid-compact = Компактная сетка
-settings-appearance-grid-comfortable = Просторная сетка
+settings-appearance-grid-display = Названия
+settings-appearance-grid-compact = На постере
+settings-appearance-grid-comfortable = Под постером
 settings-appearance-out-now = Стиль «Уже вышло» в эфире
 settings-appearance-out-now-cards = Карточки
 settings-appearance-out-now-list = Список
 settings-appearance-out-now-grid = Размер сетки «Уже вышло»
 # A grid of cards, columns by rows: "4 × 2"
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = Меньше движения
-
-## LookPane
-
-look-pane-sample-series = Пример сериала
-look-pane-episode-code = Сер. { $number }
-look-pane-library = Библиотека
-look-pane-series-count =
-    { $count ->
-        [one] { $count } сериал
-        [few] { $count } сериала
-        [many] { $count } сериалов
-       *[other] { $count } сериала
-    }
-look-pane-search = Поиск по названиям и папкам
-look-pane-search-hint = / или Ctrl+K
-look-pane-all = Все
-look-pane-series = Сериалы
-look-pane-movies = Фильмы
-look-pane-plain = Обычный
-look-pane-selected = Выбранный
-look-pane-errors =
-    { $count ->
-        [one] { $count } ошибка
-        [few] { $count } ошибки
-        [many] { $count } ошибок
-       *[other] { $count } ошибки
-    }
-look-pane-type-large = Крупный
-look-pane-type-normal = Обычный
-look-pane-type-small = Мелкий, тусклый
-look-pane-sample-switch = Пример переключателя
-look-pane-button = Кнопка
-look-pane-scan = Скан
-look-pane-sample-status =
-    { $count ->
-        [one] { $title }: { $count } новая серия
-        [few] { $title }: { $count } новые серии
-        [many] { $title }: { $count } новых серий
-       *[other] { $title }: { $count } новой серии
-    }
+settings-appearance-motion = Движение
+settings-appearance-motion-full = Полное
+settings-appearance-motion-reduced = Минимальное
 
 ## FeedPage
 

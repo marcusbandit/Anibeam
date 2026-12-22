@@ -2307,14 +2307,8 @@ settings-find-title-language =
     .words = titolo romaji inglese giapponese nome
 settings-find-mode =
     .words = scuro chiaro sistema tema notte
-settings-find-colours-from =
-    .words = colore colori terminale desktop sistema tema fonte kitty
-settings-find-dark-theme =
-    .words = colore schema base16
-settings-find-light-theme =
-    .words = colore schema base16
-settings-find-accent =
-    .words = colore evidenziazione accento
+settings-find-theme =
+    .words = colore colori terminale desktop sistema tema fonte kitty schema base16 evidenziazione accento
 settings-find-text-size =
     .words = font carattere parole più grande più piccolo zoom scala leggere accessibilità
 settings-find-density =
@@ -2785,20 +2779,6 @@ settings-playback-no-mpv-conf = Nessun file di impostazioni mpv trovato. Metti l
 slider-row-spoken-unit = { $name }, in { $unit }
 slider-row-readout = { $value } { $unit }
 
-## Swatches
-
-swatches-accent-red = Accento rosso
-swatches-accent-orange = Accento arancione
-swatches-accent-yellow = Accento giallo
-swatches-accent-green = Accento verde
-swatches-accent-cyan = Accento ciano
-swatches-accent-blue = Accento blu
-
-## LookPreview
-
-look-preview-dark = Scuro
-look-preview-light = Chiaro
-
 ## SettingsAccountsTab
 
 settings-accounts-title = Account
@@ -3050,18 +3030,12 @@ settings-appearance-text-large = Grande
 settings-appearance-text-larger = Più grande
 settings-appearance-text-largest = Massimo
 settings-appearance-title = Aspetto
-settings-appearance-colours = Colori
 settings-appearance-mode = Modalità
 settings-appearance-mode-dark = Scuro
 settings-appearance-mode-light = Chiaro
 settings-appearance-mode-system = Sistema
-settings-appearance-colours-from = Fonte dei colori
-settings-appearance-from-desktop = Desktop
-settings-appearance-from-theme = Tema
-settings-appearance-dark-theme = Tema scuro
-settings-appearance-light-theme = Tema chiaro
-settings-appearance-accent = Accento
-settings-appearance-icon = Icona
+settings-appearance-theme-desktop = Desktop
+settings-appearance-theme = Tema
 settings-appearance-app-icon = Icona app
 settings-appearance-icon-default = Predefinita
 settings-appearance-icon-default-name = Icona app predefinita
@@ -3077,49 +3051,17 @@ settings-appearance-poster-size = Dimensione locandine
 settings-appearance-poster-small = Piccole
 settings-appearance-poster-medium = Medie
 settings-appearance-poster-large = Grandi
-settings-appearance-grid-display = Vista griglia
-settings-appearance-grid-compact = Griglia compatta
-settings-appearance-grid-comfortable = Griglia comoda
+settings-appearance-grid-display = Titoli
+settings-appearance-grid-compact = Sulla locandina
+settings-appearance-grid-comfortable = Sotto
 settings-appearance-out-now = Stile "Usciti ora" in In onda
 settings-appearance-out-now-cards = Schede
 settings-appearance-out-now-list = Lista
 settings-appearance-out-now-grid = Dimensione griglia "Usciti ora"
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = Riduci movimento
-
-## LookPane
-
-look-pane-sample-series = Serie di esempio
-look-pane-episode-code = Ep { $number }
-look-pane-library = Libreria
-look-pane-series-count =
-    { $count ->
-        [one] { $count } serie
-       *[other] { $count } serie
-    }
-look-pane-search = Cerca titoli o cartelle
-look-pane-search-hint = / o Ctrl+K
-look-pane-all = Tutto
-look-pane-series = Serie
-look-pane-movies = Film
-look-pane-plain = Semplice
-look-pane-selected = Selezionato
-look-pane-errors =
-    { $count ->
-        [one] { $count } errore
-       *[other] { $count } errori
-    }
-look-pane-type-large = Grande
-look-pane-type-normal = Normale
-look-pane-type-small = Piccolo, tenue
-look-pane-sample-switch = Interruttore di esempio
-look-pane-button = Pulsante
-look-pane-scan = Scansiona
-look-pane-sample-status =
-    { $count ->
-        [one] { $count } nuovo episodio in { $title }
-       *[other] { $count } nuovi episodi in { $title }
-    }
+settings-appearance-motion = Movimento
+settings-appearance-motion-full = Completo
+settings-appearance-motion-reduced = Ridotto
 
 ## FeedPage
 

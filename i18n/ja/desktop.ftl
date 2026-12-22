@@ -1887,14 +1887,8 @@ settings-find-title-language =
     .words = タイトル ローマ字 英語 日本語 名前
 settings-find-mode =
     .words = ダーク ライト システム テーマ 夜間 モード
-settings-find-colours-from =
-    .words = ターミナル デスクトップ システム テーマ 色 カラー 取得元 kitty
-settings-find-dark-theme =
-    .words = 色 カラー 配色 base16
-settings-find-light-theme =
-    .words = 色 カラー 配色 base16
-settings-find-accent =
-    .words = 色 カラー 強調 アクセント
+settings-find-theme =
+    .words = ターミナル デスクトップ システム テーマ 色 カラー 取得元 kitty 配色 base16 強調 アクセント
 settings-find-text-size =
     .words = フォント 文字 大きく 小さく 拡大 ズーム 倍率 読みやすく アクセシビリティ
 settings-find-density =
@@ -2357,20 +2351,6 @@ slider-row-spoken-unit = { $name }（単位: { $unit }）
 # The readout beside a slider: "60 days", "1.00 ×"
 slider-row-readout = { $value }{ $unit }
 
-## Swatches
-
-swatches-accent-red = アクセント: 赤
-swatches-accent-orange = アクセント: オレンジ
-swatches-accent-yellow = アクセント: 黄
-swatches-accent-green = アクセント: 緑
-swatches-accent-cyan = アクセント: シアン
-swatches-accent-blue = アクセント: 青
-
-## LookPreview
-
-look-preview-dark = ダーク
-look-preview-light = ライト
-
 ## SettingsAccountsTab
 
 settings-accounts-title = アカウント
@@ -2574,18 +2554,12 @@ settings-appearance-text-large = 大
 settings-appearance-text-larger = 特大
 settings-appearance-text-largest = 最大
 settings-appearance-title = 外観
-settings-appearance-colours = カラー
 settings-appearance-mode = モード
 settings-appearance-mode-dark = ダーク
 settings-appearance-mode-light = ライト
 settings-appearance-mode-system = システム
-settings-appearance-colours-from = 色の取得元
-settings-appearance-from-desktop = デスクトップ
-settings-appearance-from-theme = テーマ
-settings-appearance-dark-theme = ダークテーマ
-settings-appearance-light-theme = ライトテーマ
-settings-appearance-accent = アクセント
-settings-appearance-icon = アイコン
+settings-appearance-theme-desktop = デスクトップ
+settings-appearance-theme = テーマ
 settings-appearance-app-icon = アプリアイコン
 settings-appearance-icon-default = デフォルト
 settings-appearance-icon-default-name = デフォルトのアプリアイコン
@@ -2601,38 +2575,18 @@ settings-appearance-poster-size = ポスターサイズ
 settings-appearance-poster-small = 小
 settings-appearance-poster-medium = 中
 settings-appearance-poster-large = 大
-settings-appearance-grid-display = グリッド表示
-settings-appearance-grid-compact = コンパクトグリッド
-settings-appearance-grid-comfortable = ゆったりグリッド
+settings-appearance-grid-display = タイトル
+settings-appearance-grid-compact = ポスター内
+settings-appearance-grid-comfortable = ポスター下
 settings-appearance-out-now = 「放送中」の「公開中」のスタイル
 settings-appearance-out-now-cards = カード
 settings-appearance-out-now-list = リスト
 settings-appearance-out-now-grid = 「公開中」のグリッドサイズ
 # A grid of cards, columns by rows: "4 × 2"
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = 視差効果を減らす
-
-## LookPane
-
-look-pane-sample-series = サンプル作品
-look-pane-episode-code = 第{ $number }話
-look-pane-library = ライブラリ
-look-pane-series-count = { $count }作品
-look-pane-search = タイトルかフォルダを検索
-look-pane-search-hint = /またはCtrl+K
-look-pane-all = すべて
-look-pane-series = シリーズ
-look-pane-movies = 映画
-look-pane-plain = 通常
-look-pane-selected = 選択中
-look-pane-errors = エラー{ $count }件
-look-pane-type-large = 大
-look-pane-type-normal = 標準
-look-pane-type-small = 小、淡色
-look-pane-sample-switch = サンプルスイッチ
-look-pane-button = ボタン
-look-pane-scan = スキャン
-look-pane-sample-status = { $title }の新着{ $count }話
+settings-appearance-motion = 動き
+settings-appearance-motion-full = フル
+settings-appearance-motion-reduced = 控えめ
 
 ## FeedPage
 

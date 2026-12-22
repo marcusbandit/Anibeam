@@ -1824,14 +1824,8 @@ settings-find-title-language =
     .words = 标题 罗马字 英语 日语 名称
 settings-find-mode =
     .words = 深色 浅色 系统 主题 夜间
-settings-find-colours-from =
-    .words = 终端 桌面 系统 主题 来源 kitty 配色 颜色
-settings-find-dark-theme =
-    .words = 配色 方案 颜色 base16
-settings-find-light-theme =
-    .words = 配色 方案 颜色 base16
-settings-find-accent =
-    .words = 颜色 强调色 高亮
+settings-find-theme =
+    .words = 终端 桌面 系统 主题 来源 kitty 配色 颜色 方案 base16 强调色 高亮
 settings-find-text-size =
     .words = 字体 文字 字号 更大 更小 缩放 阅读 无障碍
 settings-find-density =
@@ -2290,20 +2284,6 @@ settings-playback-no-mpv-conf = 没有找到 mpv 设置文件。把选项写入 
 slider-row-spoken-unit = { $name }，单位：{ $unit }
 slider-row-readout = { $value } { $unit }
 
-## Swatches
-
-swatches-accent-red = 强调色：红
-swatches-accent-orange = 强调色：橙
-swatches-accent-yellow = 强调色：黄
-swatches-accent-green = 强调色：绿
-swatches-accent-cyan = 强调色：青
-swatches-accent-blue = 强调色：蓝
-
-## LookPreview
-
-look-preview-dark = 深色
-look-preview-light = 浅色
-
 ## SettingsAccountsTab
 
 settings-accounts-title = 账号
@@ -2499,18 +2479,12 @@ settings-appearance-text-large = 大
 settings-appearance-text-larger = 更大
 settings-appearance-text-largest = 最大
 settings-appearance-title = 外观
-settings-appearance-colours = 颜色
 settings-appearance-mode = 模式
 settings-appearance-mode-dark = 深色
 settings-appearance-mode-light = 浅色
 settings-appearance-mode-system = 跟随系统
-settings-appearance-colours-from = 配色来源
-settings-appearance-from-desktop = 桌面
-settings-appearance-from-theme = 主题
-settings-appearance-dark-theme = 深色主题
-settings-appearance-light-theme = 浅色主题
-settings-appearance-accent = 强调色
-settings-appearance-icon = 图标
+settings-appearance-theme-desktop = 桌面
+settings-appearance-theme = 主题
 settings-appearance-app-icon = 应用图标
 settings-appearance-icon-default = 默认
 settings-appearance-icon-default-name = 默认应用图标
@@ -2526,37 +2500,17 @@ settings-appearance-poster-size = 海报大小
 settings-appearance-poster-small = 小
 settings-appearance-poster-medium = 中
 settings-appearance-poster-large = 大
-settings-appearance-grid-display = 网格显示
-settings-appearance-grid-compact = 紧凑网格
-settings-appearance-grid-comfortable = 宽松网格
+settings-appearance-grid-display = 标题
+settings-appearance-grid-compact = 海报内
+settings-appearance-grid-comfortable = 海报下方
 settings-appearance-out-now = “正在播出”中“已播出”的样式
 settings-appearance-out-now-cards = 卡片
 settings-appearance-out-now-list = 列表
 settings-appearance-out-now-grid = “已播出”网格大小
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = 减少动效
-
-## LookPane
-
-look-pane-sample-series = 示例番剧
-look-pane-episode-code = EP { $number }
-look-pane-library = 媒体库
-look-pane-series-count = { $count } 部番剧
-look-pane-search = 搜索标题或文件夹
-look-pane-search-hint = / 或 Ctrl+K
-look-pane-all = 全部
-look-pane-series = 番剧
-look-pane-movies = 剧场版
-look-pane-plain = 普通
-look-pane-selected = 已选中
-look-pane-errors = { $count } 个错误
-look-pane-type-large = 大
-look-pane-type-normal = 标准
-look-pane-type-small = 小，暗淡
-look-pane-sample-switch = 示例开关
-look-pane-button = 按钮
-look-pane-scan = 扫描
-look-pane-sample-status = 《{ $title }》有 { $count } 集新剧集
+settings-appearance-motion = 动效
+settings-appearance-motion-full = 完整
+settings-appearance-motion-reduced = 减弱
 
 ## FeedPage
 

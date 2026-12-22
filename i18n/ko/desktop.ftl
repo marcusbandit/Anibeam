@@ -2110,14 +2110,8 @@ settings-find-title-language =
     .words = 제목 로마자 영어 일본어 이름
 settings-find-mode =
     .words = 다크 라이트 시스템 테마 야간 모드
-settings-find-colours-from =
-    .words = 색상 색 컬러 터미널 데스크톱 시스템 테마 소스 kitty colour color
-settings-find-dark-theme =
-    .words = 색 구성표 base16 다크 테마
-settings-find-light-theme =
-    .words = 색 구성표 base16 라이트 테마
-settings-find-accent =
-    .words = 색상 강조색 하이라이트
+settings-find-theme =
+    .words = 색상 색 컬러 터미널 데스크톱 시스템 테마 소스 kitty colour color 구성표 base16 다크 라이트 강조색 하이라이트
 settings-find-text-size =
     .words = 글꼴 글자 크게 작게 확대 배율 읽기 접근성
 settings-find-density =
@@ -2576,20 +2570,6 @@ settings-playback-no-mpv-conf = mpv 설정 파일이 없어요. mpv.conf에 옵�
 slider-row-spoken-unit = { $name }, 단위 { $unit }
 slider-row-readout = { $value } { $unit }
 
-## Swatches
-
-swatches-accent-red = 강조색 빨강
-swatches-accent-orange = 강조색 주황
-swatches-accent-yellow = 강조색 노랑
-swatches-accent-green = 강조색 초록
-swatches-accent-cyan = 강조색 청록
-swatches-accent-blue = 강조색 파랑
-
-## LookPreview
-
-look-preview-dark = 다크
-look-preview-light = 라이트
-
 ## SettingsAccountsTab
 
 settings-accounts-title = 계정
@@ -2815,18 +2795,12 @@ settings-appearance-text-large = 크게
 settings-appearance-text-larger = 더 크게
 settings-appearance-text-largest = 최대
 settings-appearance-title = 모양
-settings-appearance-colours = 색상
 settings-appearance-mode = 모드
 settings-appearance-mode-dark = 다크
 settings-appearance-mode-light = 라이트
 settings-appearance-mode-system = 시스템
-settings-appearance-colours-from = 색상 출처
-settings-appearance-from-desktop = 데스크톱
-settings-appearance-from-theme = 테마
-settings-appearance-dark-theme = 다크 테마
-settings-appearance-light-theme = 라이트 테마
-settings-appearance-accent = 강조색
-settings-appearance-icon = 아이콘
+settings-appearance-theme-desktop = 데스크톱
+settings-appearance-theme = 테마
 settings-appearance-app-icon = 앱 아이콘
 settings-appearance-icon-default = 기본
 settings-appearance-icon-default-name = 기본 앱 아이콘
@@ -2842,46 +2816,17 @@ settings-appearance-poster-size = 포스터 크기
 settings-appearance-poster-small = 작게
 settings-appearance-poster-medium = 중간
 settings-appearance-poster-large = 크게
-settings-appearance-grid-display = 격자 표시
-settings-appearance-grid-compact = 촘촘한 격자
-settings-appearance-grid-comfortable = 여유로운 격자
+settings-appearance-grid-display = 제목
+settings-appearance-grid-compact = 포스터 위
+settings-appearance-grid-comfortable = 포스터 아래
 settings-appearance-out-now = 방영 중 "지금 공개" 스타일
 settings-appearance-out-now-cards = 카드
 settings-appearance-out-now-list = 목록
 settings-appearance-out-now-grid = "지금 공개" 격자 크기
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = 움직임 줄이기
-
-## LookPane
-
-look-pane-sample-series = 샘플 작품
-look-pane-episode-code = { $number }화
-look-pane-library = 라이브러리
-look-pane-series-count =
-    { $count ->
-       *[other] 작품 { $count }개
-    }
-look-pane-search = 제목 또는 폴더 검색
-look-pane-search-hint = / 또는 Ctrl+K
-look-pane-all = 전체
-look-pane-series = 시리즈
-look-pane-movies = 영화
-look-pane-plain = 기본
-look-pane-selected = 선택됨
-look-pane-errors =
-    { $count ->
-       *[other] 오류 { $count }개
-    }
-look-pane-type-large = 크게
-look-pane-type-normal = 보통
-look-pane-type-small = 작고 흐리게
-look-pane-sample-switch = 샘플 스위치
-look-pane-button = 버튼
-look-pane-scan = 스캔
-look-pane-sample-status =
-    { $count ->
-       *[other] { $title }에 새 에피소드 { $count }개
-    }
+settings-appearance-motion = 움직임
+settings-appearance-motion-full = 전체
+settings-appearance-motion-reduced = 줄임
 
 ## FeedPage
 

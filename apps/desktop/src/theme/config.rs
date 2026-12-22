@@ -73,7 +73,6 @@ impl Corners {
 pub struct ThemeSettings {
     pub mode: ModeSetting,
     pub source: Source,
-    pub accent: u8,
     pub density: Density,
     pub poster: Poster,
     pub corners: Corners,
@@ -94,12 +93,11 @@ impl Default for ThemeSettings {
         ThemeSettings {
             mode: ModeSetting::System,
             source: Source::Theme,
-            accent: 4,
             density: Density::Normal,
             poster: Poster::M,
             corners: Corners::Plain,
-            theme_dark: "tesserae-dark".into(),
-            theme_light: "tesserae-light".into(),
+            theme_dark: "anibeam-dark".into(),
+            theme_light: "anibeam-light".into(),
             reduced_motion: false,
             icon: AppIcon::Default,
             text_size: TextSize::Normal,
@@ -135,12 +133,6 @@ pub fn load(path: &Path) -> ThemeSettings {
         source: str_of(&doc, "source")
             .and_then(|s| Source::parse(&s))
             .unwrap_or(d.source),
-        accent: doc
-            .get("accent")
-            .and_then(Item::as_integer)
-            .filter(|a| (1..=7).contains(a))
-            .map(|a| a as u8)
-            .unwrap_or(d.accent),
         density: str_of(&doc, "density")
             .and_then(|s| Density::parse(&s))
             .unwrap_or(d.density),
@@ -175,7 +167,6 @@ pub fn save(path: &Path, s: &ThemeSettings) -> std::io::Result<()> {
         .unwrap_or_default();
     doc["mode"] = value(s.mode.as_str());
     doc["source"] = value(s.source.as_str());
-    doc["accent"] = value(i64::from(s.accent));
     doc["density"] = value(s.density.as_str());
     doc["poster"] = value(s.poster.as_str());
     doc["corners"] = value(s.corners.as_str());
@@ -200,13 +191,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("theme.toml");
         assert_eq!(load(&path), ThemeSettings::default());
-        std::fs::write(&path, "mode = \"purple\"\naccent = 9\ndensity = \"compact\"\n[theme]\ndark = \"gruvbox-dark-medium\"\n").unwrap();
+        std::fs::write(
+            &path,
+            "mode = \"purple\"\ndensity = \"compact\"\n[theme]\ndark = \"gruvbox-dark-medium\"\n",
+        )
+        .unwrap();
         let s = load(&path);
         assert_eq!(s.mode, ModeSetting::System, "an unknown mode falls back");
-        assert_eq!(s.accent, 4, "an out of range accent falls back");
         assert_eq!(s.density, Density::Compact);
         assert_eq!(s.theme_dark, "gruvbox-dark-medium");
-        assert_eq!(s.theme_light, "tesserae-light");
+        assert_eq!(s.theme_light, "anibeam-light");
         assert!(!s.reduced_motion);
     }
 

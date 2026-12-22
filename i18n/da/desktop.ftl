@@ -2307,14 +2307,8 @@ settings-find-title-language =
     .words = titel romaji engelsk japansk navn
 settings-find-mode =
     .words = mørk lys system tema nat
-settings-find-colours-from =
-    .words = farve farver terminal skrivebord system tema kilde kitty colour color
-settings-find-dark-theme =
-    .words = farve farveskema base16
-settings-find-light-theme =
-    .words = farve farveskema base16
-settings-find-accent =
-    .words = farve fremhævning accent
+settings-find-theme =
+    .words = farve farver terminal skrivebord system tema kilde kitty colour color farveskema base16 fremhævning accent
 settings-find-text-size =
     .words = skrift tekst ord større mindre zoom skala læs tilgængelighed
 settings-find-density =
@@ -2781,20 +2775,6 @@ settings-playback-no-mpv-conf = Ingen mpv-indstillingsfil fundet. Sæt dine inds
 slider-row-spoken-unit = { $name }, i { $unit }
 slider-row-readout = { $value } { $unit }
 
-## Swatches
-
-swatches-accent-red = Accent rød
-swatches-accent-orange = Accent orange
-swatches-accent-yellow = Accent gul
-swatches-accent-green = Accent grøn
-swatches-accent-cyan = Accent cyan
-swatches-accent-blue = Accent blå
-
-## LookPreview
-
-look-preview-dark = Mørk
-look-preview-light = Lys
-
 ## SettingsAccountsTab
 
 settings-accounts-title = Konti
@@ -3046,18 +3026,12 @@ settings-appearance-text-large = Stor
 settings-appearance-text-larger = Større
 settings-appearance-text-largest = Størst
 settings-appearance-title = Udseende
-settings-appearance-colours = Farver
 settings-appearance-mode = Tilstand
 settings-appearance-mode-dark = Mørk
 settings-appearance-mode-light = Lys
 settings-appearance-mode-system = System
-settings-appearance-colours-from = Farvekilde
-settings-appearance-from-desktop = Skrivebord
-settings-appearance-from-theme = Tema
-settings-appearance-dark-theme = Mørkt tema
-settings-appearance-light-theme = Lyst tema
-settings-appearance-accent = Accent
-settings-appearance-icon = Ikon
+settings-appearance-theme-desktop = Skrivebord
+settings-appearance-theme = Tema
 settings-appearance-app-icon = Appikon
 settings-appearance-icon-default = Standard
 settings-appearance-icon-default-name = Standardappikon
@@ -3073,49 +3047,17 @@ settings-appearance-poster-size = Plakatstørrelse
 settings-appearance-poster-small = Lille
 settings-appearance-poster-medium = Mellem
 settings-appearance-poster-large = Stor
-settings-appearance-grid-display = Gittervisning
-settings-appearance-grid-compact = Kompakt gitter
-settings-appearance-grid-comfortable = Luftigt gitter
+settings-appearance-grid-display = Titler
+settings-appearance-grid-compact = På plakaten
+settings-appearance-grid-comfortable = Under plakaten
 settings-appearance-out-now = Stil for "Udkommet nu" under Sendes
 settings-appearance-out-now-cards = Kort
 settings-appearance-out-now-list = Liste
 settings-appearance-out-now-grid = Gitterstørrelse for "Udkommet nu"
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = Reducer bevægelse
-
-## LookPane
-
-look-pane-sample-series = Eksempelserie
-look-pane-episode-code = Afs. { $number }
-look-pane-library = Bibliotek
-look-pane-series-count =
-    { $count ->
-        [one] { $count } serie
-       *[other] { $count } serier
-    }
-look-pane-search = Søg i titler eller mapper
-look-pane-search-hint = / eller Ctrl+K
-look-pane-all = Alle
-look-pane-series = Serier
-look-pane-movies = Film
-look-pane-plain = Almindelig
-look-pane-selected = Valgt
-look-pane-errors =
-    { $count ->
-        [one] { $count } fejl
-       *[other] { $count } fejl
-    }
-look-pane-type-large = Stor
-look-pane-type-normal = Normal
-look-pane-type-small = Lille, dæmpet
-look-pane-sample-switch = Eksempelkontakt
-look-pane-button = Knap
-look-pane-scan = Scan
-look-pane-sample-status =
-    { $count ->
-        [one] { $count } nyt afsnit i { $title }
-       *[other] { $count } nye afsnit i { $title }
-    }
+settings-appearance-motion = Bevægelse
+settings-appearance-motion-full = Fuld
+settings-appearance-motion-reduced = Reduceret
 
 ## FeedPage
 

@@ -2626,14 +2626,8 @@ settings-find-title-language =
     .words = tytuł romaji angielski japoński nazwa
 settings-find-mode =
     .words = ciemny jasny system motyw noc tryb
-settings-find-colours-from =
-    .words = kolor kolory colour color terminal pulpit system motyw źródło kitty
-settings-find-dark-theme =
-    .words = kolor schemat base16 ciemny motyw
-settings-find-light-theme =
-    .words = kolor schemat base16 jasny motyw
-settings-find-accent =
-    .words = kolor wyróżnienie akcent
+settings-find-theme =
+    .words = kolor kolory colour color terminal pulpit system motyw źródło kitty schemat base16 ciemny jasny wyróżnienie akcent
 settings-find-text-size =
     .words = czcionka pismo tekst większy mniejszy powiększenie skala czytanie dostępność
 settings-find-density =
@@ -3112,20 +3106,6 @@ slider-row-spoken-unit = { $name }, w jednostkach: { $unit }
 # The readout beside a slider: "60 days", "1.00 ×"
 slider-row-readout = { $value } { $unit }
 
-## Swatches
-
-swatches-accent-red = Akcent czerwony
-swatches-accent-orange = Akcent pomarańczowy
-swatches-accent-yellow = Akcent żółty
-swatches-accent-green = Akcent zielony
-swatches-accent-cyan = Akcent turkusowy
-swatches-accent-blue = Akcent niebieski
-
-## LookPreview
-
-look-preview-dark = Ciemny
-look-preview-light = Jasny
-
 ## SettingsAccountsTab
 
 settings-accounts-title = Konta
@@ -3414,18 +3394,12 @@ settings-appearance-text-large = Duży
 settings-appearance-text-larger = Większy
 settings-appearance-text-largest = Największy
 settings-appearance-title = Wygląd
-settings-appearance-colours = Kolory
 settings-appearance-mode = Tryb
 settings-appearance-mode-dark = Ciemny
 settings-appearance-mode-light = Jasny
 settings-appearance-mode-system = Systemowy
-settings-appearance-colours-from = Źródło kolorów
-settings-appearance-from-desktop = Pulpit
-settings-appearance-from-theme = Motyw
-settings-appearance-dark-theme = Ciemny motyw
-settings-appearance-light-theme = Jasny motyw
-settings-appearance-accent = Akcent
-settings-appearance-icon = Ikona
+settings-appearance-theme-desktop = Pulpit
+settings-appearance-theme = Motyw
 settings-appearance-app-icon = Ikona aplikacji
 settings-appearance-icon-default = Domyślna
 settings-appearance-icon-default-name = Domyślna ikona aplikacji
@@ -3441,56 +3415,18 @@ settings-appearance-poster-size = Rozmiar plakatów
 settings-appearance-poster-small = Mały
 settings-appearance-poster-medium = Średni
 settings-appearance-poster-large = Duży
-settings-appearance-grid-display = Widok siatki
-settings-appearance-grid-compact = Kompaktowa siatka
-settings-appearance-grid-comfortable = Przestronna siatka
+settings-appearance-grid-display = Tytuły
+settings-appearance-grid-compact = Na plakacie
+settings-appearance-grid-comfortable = Pod plakatem
 settings-appearance-out-now = Styl „Już wyszło” w Teraz w emisji
 settings-appearance-out-now-cards = Karty
 settings-appearance-out-now-list = Lista
 settings-appearance-out-now-grid = Rozmiar siatki „Już wyszło”
 # A grid of cards, columns by rows: "4 × 2"
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = Ogranicz ruch
-
-## LookPane
-
-look-pane-sample-series = Przykładowy serial
-look-pane-episode-code = Odc. { $number }
-look-pane-library = Biblioteka
-look-pane-series-count =
-    { $count ->
-        [one] { $count } serial
-        [few] { $count } seriale
-        [many] { $count } seriali
-       *[other] { $count } serialu
-    }
-look-pane-search = Szukaj tytułów lub folderów
-look-pane-search-hint = / lub Ctrl+K
-look-pane-all = Wszystko
-look-pane-series = Seriale
-look-pane-movies = Filmy
-look-pane-plain = Zwykły
-look-pane-selected = Wybrany
-look-pane-errors =
-    { $count ->
-        [one] { $count } błąd
-        [few] { $count } błędy
-        [many] { $count } błędów
-       *[other] { $count } błędu
-    }
-look-pane-type-large = Duży
-look-pane-type-normal = Normalny
-look-pane-type-small = Mały, przygaszony
-look-pane-sample-switch = Przykładowy przełącznik
-look-pane-button = Przycisk
-look-pane-scan = Skanuj
-look-pane-sample-status =
-    { $count ->
-        [one] { $count } nowy odcinek w { $title }
-        [few] { $count } nowe odcinki w { $title }
-        [many] { $count } nowych odcinków w { $title }
-       *[other] { $count } nowego odcinka w { $title }
-    }
+settings-appearance-motion = Ruch
+settings-appearance-motion-full = Pełny
+settings-appearance-motion-reduced = Ograniczony
 
 ## FeedPage
 

@@ -13,7 +13,7 @@ use tokio::sync::mpsc;
 use crate::theme::config::{
     AppIcon, Density, GridStyle, ModeSetting, Poster, Source, TextSize, ThemeSettings,
 };
-use crate::theme::engine::{Resolved, resolve};
+use crate::theme::engine::{Resolved, resolve, theme_palette};
 use crate::theme::{Mode, Palette, format_hue, status_hue};
 
 #[cxx_qt::bridge]
@@ -34,7 +34,6 @@ pub mod qobject {
         #[qml_singleton]
         #[qproperty(QString, mode)]
         #[qproperty(QString, source)]
-        #[qproperty(i32, accent)]
         #[qproperty(QString, density)]
         #[qproperty(QString, poster)]
         #[qproperty(QString, corners)]
@@ -45,6 +44,9 @@ pub mod qobject {
         #[qproperty(bool, contrast)]
         #[qproperty(QMap_QString_QVariant, dark)]
         #[qproperty(QMap_QString_QVariant, light)]
+        #[qproperty(QMap_QString_QVariant, desktop_dark)]
+        #[qproperty(QMap_QString_QVariant, desktop_light)]
+        #[qproperty(bool, desktop_known)]
         #[qproperty(QJsonArray, themes)]
         #[qproperty(f64, density_factor)]
         #[qproperty(i32, poster_width)]
@@ -61,8 +63,6 @@ pub mod qobject {
         fn pick_mode(self: Pin<&mut Self>, mode: &QString);
         #[qinvokable]
         fn pick_source(self: Pin<&mut Self>, source: &QString);
-        #[qinvokable]
-        fn pick_accent(self: Pin<&mut Self>, slot: i32);
         #[qinvokable]
         fn pick_density(self: Pin<&mut Self>, density: &QString);
         #[qinvokable]
@@ -90,7 +90,6 @@ pub mod qobject {
 pub struct ThemeRust {
     mode: QString,
     source: QString,
-    accent: i32,
     density: QString,
     poster: QString,
     corners: QString,
@@ -101,6 +100,9 @@ pub struct ThemeRust {
     contrast: bool,
     dark: QMap<QMapPair_QString_QVariant>,
     light: QMap<QMapPair_QString_QVariant>,
+    desktop_dark: QMap<QMapPair_QString_QVariant>,
+    desktop_light: QMap<QMapPair_QString_QVariant>,
+    desktop_known: bool,
     themes: QJsonArray,
     density_factor: f64,
     poster_width: i32,
@@ -120,17 +122,19 @@ impl Default for ThemeRust {
         ThemeRust {
             mode: QString::from("system"),
             source: QString::from("theme"),
-            accent: 4,
             density: QString::from("normal"),
             poster: QString::from("m"),
             corners: QString::from("plain"),
-            theme_dark: QString::from("tesserae-dark"),
-            theme_light: QString::from("tesserae-light"),
+            theme_dark: QString::from("anibeam-dark"),
+            theme_light: QString::from("anibeam-light"),
             resolved_mode: QString::from("dark"),
             source_label: QString::default(),
             contrast: false,
             dark: QMap::default(),
             light: QMap::default(),
+            desktop_dark: QMap::default(),
+            desktop_light: QMap::default(),
+            desktop_known: false,
             themes: QJsonArray::default(),
             density_factor: 1.0,
             poster_width: 180,
@@ -162,6 +166,19 @@ fn colour_map(p: &Palette) -> QMap<QMapPair_QString_QVariant> {
     m
 }
 
+/// A palette as hex strings by token name, the shape a theme's tile in Settings draws from.
+fn colour_json(p: &Palette) -> QJsonObject {
+    let mut o = QJsonObject::default();
+    for name in Palette::NAMES {
+        let c = p.get(name).expect("every name resolves");
+        o.insert(
+            &QString::from(&name.replace('.', "_")),
+            &QJsonValue::from(&QString::from(&c.to_hex())),
+        );
+    }
+    o
+}
+
 impl cxx_qt::Initialize for qobject::Theme {
     fn initialize(mut self: Pin<&mut Self>) {
         let (tx, rx) = mpsc::unbounded_channel();
@@ -185,7 +202,6 @@ impl qobject::Theme {
         let s = &r.inputs.settings;
         self.as_mut().set_mode(QString::from(s.mode.as_str()));
         self.as_mut().set_source(QString::from(s.source.as_str()));
-        self.as_mut().set_accent(i32::from(s.accent));
         self.as_mut().set_density(QString::from(s.density.as_str()));
         self.as_mut().set_poster(QString::from(s.poster.as_str()));
         self.as_mut().set_corners(QString::from(s.corners.as_str()));
@@ -224,9 +240,18 @@ impl qobject::Theme {
                 &QString::from("mode"),
                 &QJsonValue::from(&QString::from(t.mode().as_str())),
             );
+            let colours = theme_palette(t, t.mode(), r.inputs.portal.contrast);
+            o.insert(
+                &QString::from("colours"),
+                &QJsonValue::from(&colour_json(&colours)),
+            );
             themes.append(&QJsonValue::from(&o));
         }
         self.as_mut().set_themes(themes);
+        self.as_mut().set_desktop_dark(colour_map(&r.desktop_dark));
+        self.as_mut()
+            .set_desktop_light(colour_map(&r.desktop_light));
+        self.as_mut().set_desktop_known(r.desktop_known);
         self.as_mut().set_dark(colour_map(&r.dark));
         self.as_mut().set_light(colour_map(&r.light));
         let current = match r.mode {
@@ -271,11 +296,6 @@ impl qobject::Theme {
     pub fn pick_source(self: Pin<&mut Self>, source: &QString) {
         if let Some(v) = Source::parse(&source.to_string()) {
             self.change(|s| s.source = v)
-        }
-    }
-    pub fn pick_accent(self: Pin<&mut Self>, slot: i32) {
-        if (1..=7).contains(&slot) {
-            self.change(|s| s.accent = slot as u8)
         }
     }
     pub fn pick_density(self: Pin<&mut Self>, density: &QString) {

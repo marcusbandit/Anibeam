@@ -2307,14 +2307,8 @@ settings-find-title-language =
     .words = titre romaji anglais japonais nom
 settings-find-mode =
     .words = sombre clair système thème nuit mode
-settings-find-colours-from =
-    .words = couleur couleurs terminal bureau système thème source kitty
-settings-find-dark-theme =
-    .words = couleur palette base16 sombre
-settings-find-light-theme =
-    .words = couleur palette base16 clair
-settings-find-accent =
-    .words = couleur surbrillance accent
+settings-find-theme =
+    .words = couleur couleurs terminal bureau système thème source kitty palette base16 sombre clair surbrillance accent
 settings-find-text-size =
     .words = police caractères mots plus grand plus petit zoom échelle lire accessibilité taille texte
 settings-find-density =
@@ -2785,20 +2779,6 @@ settings-playback-no-mpv-conf = Aucun fichier de réglages mpv trouvé. Mettez v
 slider-row-spoken-unit = { $name }, en { $unit }
 slider-row-readout = { $value } { $unit }
 
-## Swatches
-
-swatches-accent-red = Accent rouge
-swatches-accent-orange = Accent orange
-swatches-accent-yellow = Accent jaune
-swatches-accent-green = Accent vert
-swatches-accent-cyan = Accent cyan
-swatches-accent-blue = Accent bleu
-
-## LookPreview
-
-look-preview-dark = Sombre
-look-preview-light = Clair
-
 ## SettingsAccountsTab
 
 settings-accounts-title = Comptes
@@ -3050,18 +3030,12 @@ settings-appearance-text-large = Grand
 settings-appearance-text-larger = Plus grand
 settings-appearance-text-largest = Maximum
 settings-appearance-title = Apparence
-settings-appearance-colours = Couleurs
 settings-appearance-mode = Mode
 settings-appearance-mode-dark = Sombre
 settings-appearance-mode-light = Clair
 settings-appearance-mode-system = Système
-settings-appearance-colours-from = Source des couleurs
-settings-appearance-from-desktop = Bureau
-settings-appearance-from-theme = Thème
-settings-appearance-dark-theme = Thème sombre
-settings-appearance-light-theme = Thème clair
-settings-appearance-accent = Accent
-settings-appearance-icon = Icône
+settings-appearance-theme-desktop = Bureau
+settings-appearance-theme = Thème
 settings-appearance-app-icon = Icône de l'appli
 settings-appearance-icon-default = Par défaut
 settings-appearance-icon-default-name = Icône par défaut
@@ -3077,49 +3051,17 @@ settings-appearance-poster-size = Taille des affiches
 settings-appearance-poster-small = Petite
 settings-appearance-poster-medium = Moyenne
 settings-appearance-poster-large = Grande
-settings-appearance-grid-display = Affichage de la grille
-settings-appearance-grid-compact = Grille compacte
-settings-appearance-grid-comfortable = Grille aérée
+settings-appearance-grid-display = Titres
+settings-appearance-grid-compact = Sur l'affiche
+settings-appearance-grid-comfortable = Sous l'affiche
 settings-appearance-out-now = Style de « Sortis » dans En diffusion
 settings-appearance-out-now-cards = Cartes
 settings-appearance-out-now-list = Liste
 settings-appearance-out-now-grid = Taille de la grille « Sortis »
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = Réduire les animations
-
-## LookPane
-
-look-pane-sample-series = Série d'exemple
-look-pane-episode-code = Ép. { $number }
-look-pane-library = Bibliothèque
-look-pane-series-count =
-    { $count ->
-        [one] { $count } série
-       *[other] { $count } séries
-    }
-look-pane-search = Titre ou dossier
-look-pane-search-hint = / ou Ctrl+K
-look-pane-all = Tout
-look-pane-series = Séries
-look-pane-movies = Films
-look-pane-plain = Simple
-look-pane-selected = Sélectionné
-look-pane-errors =
-    { $count ->
-        [one] { $count } erreur
-       *[other] { $count } erreurs
-    }
-look-pane-type-large = Grand
-look-pane-type-normal = Normal
-look-pane-type-small = Petit, atténué
-look-pane-sample-switch = Interrupteur d'exemple
-look-pane-button = Bouton
-look-pane-scan = Analyser
-look-pane-sample-status =
-    { $count ->
-        [one] { $count } ép. dans { $title }
-       *[other] { $count } ép. dans { $title }
-    }
+settings-appearance-motion = Animations
+settings-appearance-motion-full = Complètes
+settings-appearance-motion-reduced = Réduites
 
 ## FeedPage
 
