@@ -504,11 +504,13 @@ component IndexPage inherits Rectangle {
         let want = Math.min(0px, Settings.index-y);
         flick.content-y = Math.max(Math.min(0px, flick.height - flick.content-height), want);
         root.placed = flick.content-y == want;
+        settle.restart();
     }
     init => { root.place(); }
     // A place the index is now too short to reach, after a turn of the phone, settles at its
-    // end once the first layouts are over, so nothing later pulls the index back to it.
-    Timer {
+    // end once its size has held still, so nothing later pulls the index back to it. Each new
+    // size starts the wait again: the panes take longer than it to glide to a new posture.
+    settle := Timer {
         interval: 150ms;
         running: !root.placed && flick.height > 0 && flick.content-height > 0;
         triggered => {

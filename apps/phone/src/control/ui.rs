@@ -1790,6 +1790,44 @@ mod tests {
         assert!(moved > end, "pulled from {end} to {moved}");
     }
 
+    /// #1774: a place out of reach only while the panes glide to a new size is kept for the
+    /// size they end at.
+    #[test]
+    fn a_place_waits_for_the_index_to_stop_changing_size() {
+        let w = window();
+        let settings = w.global::<Settings>();
+        let size = |h| w.window().set_size(slint::LogicalSize::new(400.0, h));
+        size(500.0);
+        say("go more");
+        say("scroll down 5000");
+        elapse(1000);
+        let kept = settings.get_index_y();
+
+        section(&w, 5);
+        size(800.0);
+        section(&w, 5);
+        elapse(1000);
+        section(&w, -1);
+        // 100 ms for the section above, then well past the wait in steps shorter than it.
+        for step in 1..=6 {
+            size(800.0 - 50.0 * step as f32);
+            for _ in 0..3 {
+                say("tree");
+                elapse(20);
+            }
+        }
+        for _ in 0..10 {
+            say("tree");
+            elapse(50);
+        }
+        assert_eq!(settings.get_index_y(), kept);
+        // The index stands there too, not just the kept number.
+        say("scroll up 50");
+        elapse(1000);
+        let moved = settings.get_index_y();
+        assert!((moved - kept - 50.0).abs() < 1.0, "{kept} then {moved}");
+    }
+
     #[test]
     fn go_series_never_guesses_between_shows() {
         let all = vec![
