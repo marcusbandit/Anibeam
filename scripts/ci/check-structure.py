@@ -31,6 +31,7 @@ ALLOWED_ROOT_DIRS = {
     "crates",
     "docs",
     "i18n",
+    "promo",
     "relay",
     "scripts",
     "site",
