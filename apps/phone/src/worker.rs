@@ -17,8 +17,8 @@ pub enum Command {
     Sync,
     /// Only ask the host who it is.
     Test(HostAddress),
-    /// The screens let go of every poster, with the computer they came from.
-    PostersDropped,
+    /// Another computer is the saved one, or none is: the screens have let go of every poster.
+    HostChanged,
 }
 
 pub enum Event {
@@ -71,11 +71,7 @@ struct Worker<F: Fn(Event)> {
 impl<F: Fn(Event)> Worker<F> {
     fn run(mut self, inbox: Receiver<Command>) {
         // Posters already on disk first, so a cached library has its pictures at once.
-        let store = self.syncer.store();
-        let saved = store.settings().host().map(|a| a.display());
-        if let Some(cache) = store.cache().filter(|c| Some(&c.address) == saved.as_ref()) {
-            self.send_posters(&cache);
-        }
+        self.send_stored();
         while let Ok(first) = inbox.recv() {
             // Several sync requests in a row (launch, resume, the timer) make one sync.
             let mut sync = false;
@@ -83,12 +79,22 @@ impl<F: Fn(Event)> Worker<F> {
                 match command {
                     Command::Sync => sync = true,
                     Command::Test(address) => self.test(&address),
-                    Command::PostersDropped => self.sent_for = None,
+                    Command::HostChanged => self.send_stored(),
                 }
             }
             if sync {
                 self.sync();
             }
+        }
+    }
+
+    /// Sends the posters of the snapshot on disk, when it is the saved computer's.
+    fn send_stored(&mut self) {
+        self.sent_for = None;
+        let store = self.syncer.store();
+        let saved = store.settings().host().map(|a| a.display());
+        if let Some(cache) = store.cache().filter(|c| Some(&c.address) == saved.as_ref()) {
+            self.send_posters(&cache);
         }
     }
 

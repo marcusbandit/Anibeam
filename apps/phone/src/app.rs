@@ -384,18 +384,27 @@ impl App {
         self.data().set_device(device as i32);
     }
 
-    /// Lets go of the snapshot when the saved computer is no longer the one it came from, so
-    /// no page keeps showing a computer that was removed or swapped for another.
-    fn drop_other_snapshot(&mut self) {
-        if self.cache.is_some() && !came_from(self.cache.as_ref(), &self.saved_host) {
-            self.cache = None;
-            // Series ids on two computers overlap: a poster kept would show on another's show.
-            self.remote_art = Art::default();
-            let _ = self.commands.send(Command::PostersDropped);
-            crate::player::set_remote_numbers(HashMap::new());
-            self.open_on_desk(false);
-            self.tick();
+    /// Turns to the saved computer's snapshot when it is no longer the one here: the copy on
+    /// disk when that is its own, else none, so no page keeps showing a computer that was
+    /// removed or swapped for another.
+    fn turn_to_saved_host(&mut self) {
+        if came_from(self.cache.as_ref(), &self.saved_host) {
+            return;
         }
+        let stored = Store::open(&self.data_dir)
+            .ok()
+            .and_then(|s| s.cache())
+            .filter(|c| came_from(Some(c), &self.saved_host));
+        if self.cache.is_none() && stored.is_none() {
+            return;
+        }
+        crate::player::set_remote_numbers(stored.as_ref().map(remote_numbers).unwrap_or_default());
+        self.cache = stored;
+        // Series ids on two computers overlap: a poster kept would show on another's show.
+        self.remote_art = Art::default();
+        let _ = self.commands.send(Command::HostChanged);
+        self.open_on_desk(self.prefs.default_desk);
+        self.tick();
     }
 
     /// The other device's name, once it has answered.
@@ -2169,7 +2178,7 @@ impl App {
             self.close_pair();
             self.data().set_host_address("".into());
             self.saved_host.clear();
-            self.drop_other_snapshot();
+            self.turn_to_saved_host();
             self.data().set_host_paired(false);
             self.data().set_host_tone(2);
             self.data().set_host_result(tr!("host-none").into());
@@ -2189,7 +2198,7 @@ impl App {
                     self.data().set_host_paired(false);
                 }
                 self.saved_host = address.display();
-                self.drop_other_snapshot();
+                self.turn_to_saved_host();
                 self.data().set_host_address(address.display().into());
                 self.synced = None;
                 self.data().set_host_result(tr!("host-saved").into());
