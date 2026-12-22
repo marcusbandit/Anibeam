@@ -153,7 +153,12 @@ Item {
     // again by itself. One that never answered waits for Reconnect, which may have to set it up
     property bool clientLost: false
     readonly property bool clientDown: clientFailed && !target
-    onTorrentOnChanged: if (torrentOn) { clientFailed = false; clientLost = false }
+    // However the page hears of it: a failed read, or a status from a connect started elsewhere.
+    // During its own connect the end of that judges (connectEnded)
+    onTorrentOnChanged: {
+        if (torrentOn) { clientFailed = false; clientLost = false }
+        else if (!connecting) { clientFailed = true; clientLost = true }
+    }
     // Whether the client answered when the connect began: gone by its end, it is lost
     property bool heldBefore: false
     function connectEnded() {
@@ -2010,7 +2015,7 @@ Item {
             if (what === "torrents") {
                 page.failTorrents(error)
                 // The client may be gone since the last status
-                if (!page.connecting) { var was = page.torrentOn; page.reload(); page.clientFailed = !page.torrentOn; if (was && !page.torrentOn) page.clientLost = true }
+                if (!page.connecting) { page.reload(); page.clientFailed = !page.torrentOn }
             }
             else if (what === "feed" && page.feed) page.feed = { url: page.feed.url, tag: page.feed.tag, entries: page.feed.entries, loading: false, error: page.errorWords(error), detail: page.detailOf(error) }
             // A fresh subscription whose rule could not be read has no feed to read yet. It
