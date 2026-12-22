@@ -425,20 +425,21 @@ SettingsTab {
             }
         }
     }
-    // Every option drawn as what it does, on one set of five columns: the text sizes take a
-    // row, then a group of three and a group of two share each of the next. Where five tiles
-    // do not fit, every group has a row of its own, on columns of a third.
+    // Every option drawn as what it does: the five text sizes fill a row, then a group of three
+    // and a group of two share each of the next, all their tiles one width and a gap between the
+    // groups. Where five tiles do not fit, every group has a row of its own, on columns of a third.
     Panel {
         title: words.t("settings-appearance-size-motion")
         bare: true
         Item {
             id: sizes
-            readonly property real tileWidth: theme.cellWidth(width, 5, theme.grout)
-            readonly property bool paired: tileWidth >= theme.textSpace(26)
-            readonly property real three: paired ? tileWidth * 3 + theme.grout * 2 : width
-            readonly property real two: (paired ? tileWidth : theme.cellWidth(width, 3, theme.grout)) * 2 + theme.grout
-            readonly property real beside: paired ? three + theme.grout : 0
             readonly property real gap: theme.space(6)
+            readonly property real fifth: (width - gap - textChoice.pad * 4) / 5
+            readonly property bool paired: fifth >= theme.textSpace(26)
+            readonly property real cell: paired ? fifth : (width - textChoice.pad * 2) / 3
+            readonly property real three: textChoice.trayWidth(cell, 3)
+            readonly property real two: textChoice.trayWidth(cell, 2)
+            readonly property real beside: paired ? three + gap : 0
             width: parent.width
             height: motionChoice.y + motionChoice.height
             Choice {
