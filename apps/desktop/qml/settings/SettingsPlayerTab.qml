@@ -107,6 +107,10 @@ SettingsTab {
     component Cell: Item {
         id: cell
         property string label: ""
+        property string icon: ""
+        // A bigger, brighter glyph, for two cells told apart by it alone
+        property bool loud: false
+        property string tip: ""
         property string value: ""
         property bool changed: false
         signal undo()
@@ -133,7 +137,8 @@ SettingsTab {
             id: head
             width: parent.width
             height: theme.textSpace(6)
-            Label { id: name; anchors.verticalCenter: parent.verticalCenter; text: cell.label; role: "ui"; width: Math.min(implicitWidth, parent.width - theme.space(24)); elide: Text.ElideRight }
+            Icon { id: mark; visible: cell.icon !== ""; anchors.verticalCenter: parent.verticalCenter; glyph: cell.icon || "type"; size: theme.space(cell.loud ? 6 : 4.5); color: cell.loud ? theme.text : theme.textDim }
+            Label { id: name; x: cell.icon !== "" ? mark.width + theme.space(cell.loud ? 2.5 : 2) : 0; anchors.verticalCenter: parent.verticalCenter; text: cell.label; role: "ui"; width: Math.min(implicitWidth, parent.width - x - theme.space(24)); elide: Text.ElideRight; Tooltip { text: cell.tip } }
             Button {
                 anchors.left: name.right; anchors.leftMargin: theme.space(1)
                 anchors.verticalCenter: parent.verticalCenter
@@ -235,7 +240,7 @@ SettingsTab {
         }
         Field {
             id: hexField
-            text: inks.hex; mono: true; width: theme.space(23)
+            text: inks.hex; mono: true; code: true; width: theme.space(23)
             accessibleName: inks.name
             onEdited: function(t) {
                 t = t.trim().toLowerCase()
@@ -351,6 +356,7 @@ SettingsTab {
     component Flip: Item {
         id: flip
         property string label: ""
+        property string icon: ""
         property bool checked: false
         signal toggled(bool on)
         readonly property bool settingTarget: true
@@ -372,7 +378,75 @@ SettingsTab {
         }
         MouseArea { id: flipMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: flip.toggled(!flip.checked) }
         Switch { id: knob; x: theme.space(3.5); anchors.verticalCenter: parent.verticalCenter; checked: flip.checked; accessibleName: flip.label; onToggled: function(on) { flip.toggled(on) } }
-        Label { anchors.left: knob.right; anchors.leftMargin: theme.space(3); anchors.right: parent.right; anchors.rightMargin: theme.space(3); anchors.verticalCenter: parent.verticalCenter; text: flip.label; role: "ui"; elide: Text.ElideRight }
+        Icon { id: flipMark; anchors.left: knob.right; anchors.leftMargin: theme.space(3.5); anchors.verticalCenter: parent.verticalCenter; glyph: flip.icon; size: theme.space(4.5); color: theme.textDim }
+        Label { anchors.left: flipMark.right; anchors.leftMargin: theme.space(2); anchors.right: parent.right; anchors.rightMargin: theme.space(3); anchors.verticalCenter: parent.verticalCenter; text: flip.label; role: "ui"; elide: Text.ElideRight }
+    }
+
+    // One way to treat a styled file, as a picture of what it does: a line in the maker's look at
+    // the maker's size, that look at the size set above, or the look set above
+    component Look: Item {
+        id: way
+        property int mode: 0
+        property string label: ""
+        property string tip: ""
+        readonly property bool on: tab.assModes[mode] === tab.assMode
+        readonly property bool mine: mode === 2
+        objectName: "subtitle-styled-" + mode
+        height: shot.height + theme.space(2) + caption.height
+        Corner {
+            id: shot
+            width: parent.width; height: theme.space(26)
+            radius: theme.radiusMd
+            color: theme.videoWell
+            fillItem: art.status === Image.Ready ? art : null
+            Image {
+                id: art
+                visible: false
+                width: shot.width; height: shot.height
+                source: tab.preview.path !== "" ? "file://" + tab.preview.path : ""
+                sourceSize: Qt.size(Math.ceil(shot.width * shot.dpr), Math.ceil(shot.width * 9 / 16 * shot.dpr))
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+            }
+            Rectangle { visible: way.mine && tab.ts.box_opacity > 0; anchors.fill: line; anchors.margins: -theme.space(1); color: Qt.rgba(0, 0, 0, tab.ts.box_opacity) }
+            Text {
+                id: line
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(4)
+                text: "Let's head back." // i18n: none
+                font.family: way.mine ? tab.ts.font : theme.fontFamily
+                font.pixelSize: Math.round(theme.space(4.5) * (way.mode === 0 ? 1.6 : tab.scale))
+                font.bold: !way.mine || !!tab.ts.bold
+                font.italic: !way.mine
+                color: way.mine ? tab.hexOf(tab.ts.colour) : "#ffb3e6"
+                style: way.mine && tab.ts.outline_size <= 0 ? Text.Normal : Text.Outline
+                styleColor: way.mine ? tab.hexOf(tab.ts.outline_colour) : "#5b1f6e"
+            }
+        }
+        Rectangle {
+            anchors.fill: shot
+            radius: shot.radius
+            color: "transparent"
+            border.width: way.on ? 2 : 1
+            border.color: way.on ? theme.accent : press.containsMouse ? theme.lineStrong : theme.line
+        }
+        Label {
+            id: caption
+            anchors.top: shot.bottom; anchors.topMargin: theme.space(2)
+            width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+            text: way.label; role: "ui"
+            color: way.on || press.containsMouse ? theme.text : theme.textDim
+        }
+        PressArea {
+            id: press
+            anchors.fill: parent; anchors.margins: 0
+            ringRadius: shot.radius
+            Accessible.role: Accessible.RadioButton
+            Accessible.name: way.label; Accessible.description: way.tip
+            Accessible.checkable: true; Accessible.checked: way.on
+            onActivated: tab.edit(function(d) { d.ass_override = tab.assModes[way.mode] })
+        }
+        Tooltip { text: way.tip }
     }
 
     // One order of languages: the picked ones, most wanted first, then the ones to add
@@ -468,10 +542,10 @@ SettingsTab {
             width: parent.width + theme.space(7)
             columns: width < theme.space(120) ? 1 : 2
             readonly property real cellWidth: Math.floor(width / columns)
-            Flip { width: flips.cellWidth; label: words.t("settings-playback-skip-intros"); checked: !!tab.skip.intro; onToggled: function(on) { tab.setSkip(on, !!tab.skip.outro) } }
-            Flip { width: flips.cellWidth; label: words.t("settings-playback-skip-outros"); checked: !!tab.skip.outro; onToggled: function(on) { tab.setSkip(!!tab.skip.intro, on) } }
-            Flip { width: flips.cellWidth; label: words.t("settings-playback-name-next"); checked: frame.prefs.nextNamesEpisode; onToggled: function(on) { frame.prefs.nextNamesEpisode = on } }
-            Flip { objectName: "settings-crop-bars"; width: flips.cellWidth; label: words.t("settings-playback-crop-bars"); checked: frame.prefs.cropBlackBars; onToggled: function(on) { frame.prefs.cropBlackBars = on } }
+            Flip { width: flips.cellWidth; icon: "skip-forward"; label: words.t("settings-playback-skip-intros"); checked: !!tab.skip.intro; onToggled: function(on) { tab.setSkip(on, !!tab.skip.outro) } }
+            Flip { width: flips.cellWidth; icon: "chevrons-right"; label: words.t("settings-playback-skip-outros"); checked: !!tab.skip.outro; onToggled: function(on) { tab.setSkip(!!tab.skip.intro, on) } }
+            Flip { width: flips.cellWidth; icon: "list-video"; label: words.t("settings-playback-name-next"); checked: frame.prefs.nextNamesEpisode; onToggled: function(on) { frame.prefs.nextNamesEpisode = on } }
+            Flip { objectName: "settings-crop-bars"; width: flips.cellWidth; icon: "crop"; label: words.t("settings-playback-crop-bars"); checked: frame.prefs.cropBlackBars; onToggled: function(on) { frame.prefs.cropBlackBars = on } }
         }
     }
 
@@ -530,14 +604,14 @@ SettingsTab {
                 readonly property real cellWidth: Math.floor((width - columnSpacing * (columns - 1)) / columns)
                 Tongues {
                     objectName: "settings-subtitle-languages"
-                    width: tongueGrid.cellWidth; label: words.t("settings-playback-subtitle-languages")
+                    width: tongueGrid.cellWidth; icon: "captions"; loud: true; label: words.t("settings-playback-subtitle-languages")
                     codes: tab.defaults.subtitle_languages || []; nameOf: tab.languageName; every: tab.languageCodes
                     usual: ["en", "es", "pt", "fr", "de"]; found: tab.library.subtitles
                     onPicked: function(c) { tab.edit(function(d) { d.subtitle_languages = c }) }
                 }
                 Tongues {
                     objectName: "settings-audio-languages"
-                    width: tongueGrid.cellWidth; label: words.t("settings-playback-audio-languages")
+                    width: tongueGrid.cellWidth; icon: "volume-2"; loud: true; label: words.t("settings-playback-audio-languages")
                     codes: tab.defaults.audio_languages || []; nameOf: tab.languageName; every: tab.languageCodes
                     usual: ["ja", "en", "zh", "ko", "es"]; found: tab.library.audio
                     onPicked: function(c) { tab.edit(function(d) { d.audio_languages = c }) }
@@ -737,23 +811,22 @@ SettingsTab {
                     readonly property bool narrow: width < theme.space(150)
                     readonly property real gap: theme.space(8)
                     readonly property real half: narrow ? width : Math.floor((width - gap) / 2)
-                    readonly property real third: narrow ? width : Math.floor((width - gap * 2) / 3)
                     Grid {
                         columns: cells.narrow ? 1 : 2
                         columnSpacing: cells.gap; rowSpacing: cells.spacing
                         Cell {
-                            width: cells.half; label: words.t("settings-subtitles-size"); value: tab.trim(tab.scale, 2) + "\u00d7"
+                            width: cells.half; icon: "a-large-small"; label: words.t("settings-subtitles-size"); value: tab.trim(tab.scale, 2) + "\u00d7"
                             changed: tab.scale !== tab.stock.scale; onUndo: tab.setScale(tab.stock.scale)
                             Dial { id: sizeDial; objectName: "subtitle-size"; name: parent.parent.label; from: 0.5; to: 2; stepSize: 0.05; home: tab.stock.scale; held: tab.scale; onPicked: function(v) { tab.setScale(v) } }
                         }
                         Cell {
-                            width: cells.half; label: words.t("settings-subtitles-position")
+                            width: cells.half; icon: "move-vertical"; label: words.t("settings-subtitles-position")
                             changed: tab.spot !== 2; onUndo: tab.setPlace(100)
                             Seg { objectName: "subtitle-place"; accessibleName: parent.parent.label; options: [words.t("settings-subtitles-top"), words.t("settings-subtitles-middle"), words.t("settings-subtitles-bottom")]; index: tab.spot; onPicked: function(i) { tab.setPlace(tab.placeOf(i, tab.scale)) } }
                         }
                         Cell {
                             id: fontCell
-                            width: cells.half; label: words.t("settings-subtitles-font")
+                            width: cells.half; icon: "type"; label: words.t("settings-subtitles-font")
                             changed: tab.ts.font !== tab.stock.text_style.font || !!tab.ts.bold !== tab.stock.text_style.bold
                             onUndo: tab.edit(function(d) { d.text_style.font = tab.stock.text_style.font; d.text_style.bold = tab.stock.text_style.bold })
                             Row {
@@ -773,38 +846,44 @@ SettingsTab {
                             }
                         }
                         Cell {
-                            width: cells.half; label: words.t("settings-subtitles-styled")
-                            changed: tab.assMode !== tab.stock.ass_override; onUndo: tab.edit(function(d) { d.ass_override = tab.stock.ass_override })
-                            Seg { objectName: "subtitle-styled"; accessibleName: parent.parent.label; options: [words.t("settings-subtitles-as-made"), words.t("settings-subtitles-size-only"), words.t("settings-subtitles-mine")]; index: tab.assModes.indexOf(tab.assMode); onPicked: function(i) { tab.edit(function(d) { d.ass_override = tab.assModes[i] }) } }
-                        }
-                        Cell {
-                            width: cells.half; label: words.t("settings-subtitles-text-colour")
+                            width: cells.half; icon: "baseline"; label: words.t("settings-subtitles-text-colour")
                             changed: inkText.hex !== tab.hexOf(tab.stock.text_style.colour); onUndo: tab.style("colour", tab.stock.text_style.colour)
                             Inks { id: inkText; objectName: "subtitle-ink"; name: parent.parent.label; hexes: ["#ffffff", "#d0d0d0", "#ffe14d", "#8fe0ff", "#a6f0a0"]; hex: tab.hexOf(tab.ts.colour); onPicked: function(h) { tab.style("colour", tab.colourOf(h)) } }
                         }
                         Cell {
-                            width: cells.half; label: words.t("settings-subtitles-outline-colour")
+                            width: cells.half; icon: "paint-bucket"; label: words.t("settings-subtitles-outline-colour")
                             changed: inkLine.hex !== tab.hexOf(tab.stock.text_style.outline_colour); onUndo: tab.style("outline_colour", tab.stock.text_style.outline_colour)
                             Inks { id: inkLine; name: parent.parent.label; hexes: ["#000000", "#3a3a3a", "#13294b", "#4a1530", "#ffffff"]; hex: tab.hexOf(tab.ts.outline_colour); onPicked: function(h) { tab.style("outline_colour", tab.colourOf(h)) } }
                         }
-                    }
-                    Grid {
-                        columns: cells.narrow ? 1 : 3
-                        columnSpacing: cells.gap; rowSpacing: cells.spacing
                         Cell {
-                            width: cells.third; label: words.t("settings-subtitles-outline"); value: tab.trim(tab.ts.outline_size, 2)
+                            width: cells.half; icon: "type-outline"; label: words.t("settings-subtitles-outline"); value: tab.trim(tab.ts.outline_size, 2)
                             changed: tab.ts.outline_size !== tab.stock.text_style.outline_size; onUndo: tab.style("outline_size", tab.stock.text_style.outline_size)
                             Dial { name: parent.parent.label; from: 0; to: Math.max(5, tab.ts.outline_size); stepSize: 0.05; home: tab.stock.text_style.outline_size; held: tab.ts.outline_size; onPicked: function(v) { tab.style("outline_size", Number(v.toFixed(2))) } }
                         }
                         Cell {
-                            width: cells.third; label: words.t("settings-subtitles-shadow"); value: tab.trim(tab.ts.shadow_offset, 1)
+                            width: cells.half; icon: "blend"; label: words.t("settings-subtitles-shadow"); value: tab.trim(tab.ts.shadow_offset, 1)
                             changed: tab.ts.shadow_offset !== tab.stock.text_style.shadow_offset; onUndo: tab.style("shadow_offset", tab.stock.text_style.shadow_offset)
                             Dial { name: parent.parent.label; from: 0; to: Math.max(5, tab.ts.shadow_offset); stepSize: 0.1; home: tab.stock.text_style.shadow_offset; held: tab.ts.shadow_offset; onPicked: function(v) { tab.style("shadow_offset", Number(v.toFixed(1))) } }
                         }
                         Cell {
-                            width: cells.third; label: words.t("settings-subtitles-box"); value: Math.round(tab.ts.box_opacity * 100) + "%"
+                            width: cells.half; icon: "rectangle-ellipsis"; label: words.t("settings-subtitles-box"); value: Math.round(tab.ts.box_opacity * 100) + "%"
                             changed: tab.ts.box_opacity !== tab.stock.text_style.box_opacity; onUndo: tab.style("box_opacity", tab.stock.text_style.box_opacity)
                             Dial { name: parent.parent.label; from: 0; to: 1; stepSize: 0.05; home: tab.stock.text_style.box_opacity; held: tab.ts.box_opacity; onPicked: function(v) { tab.style("box_opacity", Number(v.toFixed(2))) } }
+                        }
+                    }
+                    // Files that bring a look of their own, and how much of it to keep
+                    Cell {
+                        width: parent.width; icon: "sparkles"; label: words.t("settings-subtitles-styled"); tip: words.t("settings-subtitles-styled-tip")
+                        changed: tab.assMode !== tab.stock.ass_override; onUndo: tab.edit(function(d) { d.ass_override = tab.stock.ass_override })
+                        Grid {
+                            id: looks
+                            width: parent.width
+                            columns: cells.narrow ? 1 : 3
+                            columnSpacing: theme.space(3); rowSpacing: theme.space(3)
+                            readonly property real each: Math.floor((width - columnSpacing * (columns - 1)) / columns)
+                            Look { width: looks.each; mode: 0; label: words.t("settings-subtitles-as-made"); tip: words.t("settings-subtitles-as-made-tip") }
+                            Look { width: looks.each; mode: 1; label: words.t("settings-subtitles-size-only"); tip: words.t("settings-subtitles-size-only-tip") }
+                            Look { width: looks.each; mode: 2; label: words.t("settings-subtitles-mine"); tip: words.t("settings-subtitles-mine-tip") }
                         }
                     }
                 }
@@ -815,7 +894,7 @@ SettingsTab {
     // Watch together (#846): the name others in a room see. Kept per machine, like the relay.
     Panel {
         title: words.t("settings-playback-together")
-        SettingRow { label: words.t("settings-playback-room-name")
+        SettingRow { icon: "user-round-pen"; label: words.t("settings-playback-room-name")
             PrivacyBlur {
                 id: roomNameBlur
                 width: roomNameField.width; height: roomNameField.height
@@ -826,7 +905,7 @@ SettingsTab {
     }
     Panel {
         title: words.t("settings-playback-advanced")
-        SettingRow { label: words.t("settings-playback-my-mpv")
+        SettingRow { icon: "file-sliders"; label: words.t("settings-playback-my-mpv")
             status: Player.configLayers.length ? Player.configLayers.join("\n") : words.t("settings-playback-no-mpv-conf")
             redactStatus: Player.configLayers.length > 0
             Switch { checked: Player.useMyMpvConf; onToggled: function(on) { Player.setUseMyMpvConf(on) } } }

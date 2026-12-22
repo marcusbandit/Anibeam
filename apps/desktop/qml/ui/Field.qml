@@ -1,5 +1,6 @@
 // A one line text field: a pane of glass with its edge, placeholder in faint text, the
 // edge in the accent on focus. `mono` sets the ledger cut, tabular figures for numbers and codes.
+// `code` sets a fixed width face, the system's own, for data read letter by letter: a hex colour.
 import QtQuick
 import com.marcusrosado.Anibeam
 
@@ -8,6 +9,7 @@ Corner {
     property alias text: input.text
     property string placeholder: ""
     property bool mono: false
+    property bool code: false
     // A password: the characters are hidden as typed
     property bool secret: false
     // A value the owner could not take: the edge goes red until it can
@@ -43,7 +45,7 @@ Corner {
         verticalAlignment: TextInput.AlignVCenter
         echoMode: root.secret ? TextInput.Password : TextInput.Normal
         color: theme.text
-        font.family: theme.fontFamily
+        font.family: !root.code ? theme.fontFamily : Qt.platform.os === "osx" ? "Menlo" : Qt.platform.os === "windows" ? "Consolas" : "monospace" // i18n: none
         font.pointSize: root.mono ? theme.typeSmall : theme.typeNormal
         font.weight: theme.roleWeight(root.mono ? "ledger" : "ui")
         font.variableAxes: theme.roleAxes(root.mono ? "ledger" : "ui")
