@@ -376,7 +376,6 @@ impl App {
         self.window.global::<AppData>()
     }
 
-    /// The other device's name, once it has answered.
     /// Library and Calendar on the computer, or back on this phone. Without a snapshot the
     /// computer is not offered, so they stay on this phone, as when it is picked by hand.
     fn open_on_desk(&mut self, on: bool) {
@@ -385,6 +384,18 @@ impl App {
         self.data().set_device(device as i32);
     }
 
+    /// Lets go of the snapshot when the saved computer is no longer the one it came from, so
+    /// no page keeps showing a computer that was removed or swapped for another.
+    fn drop_other_snapshot(&mut self) {
+        if self.cache.is_some() && !came_from(self.cache.as_ref(), &self.saved_host) {
+            self.cache = None;
+            crate::player::set_remote_numbers(HashMap::new());
+            self.open_on_desk(false);
+            self.tick();
+        }
+    }
+
+    /// The other device's name, once it has answered.
     fn host_name(&self) -> Option<String> {
         self.cache.as_ref().map(|c| {
             if c.host.is_empty() {
@@ -406,6 +417,8 @@ impl App {
                     crate::find::synced();
                 }
             }
+            // A sync under way when its computer was removed or swapped still answers.
+            Event::Snapshot(cache) if !came_from(Some(&cache), &self.saved_host) => {}
             Event::Snapshot(cache) => {
                 crate::player::set_remote_numbers(remote_numbers(&cache));
                 // The first snapshot of a phone whose default library is the computer's
@@ -595,7 +608,14 @@ impl App {
         self.show_calendar(calendar);
         update(&self.coming, home.coming);
         self.home_shelves.set(vec![
-            ("home-recently-watched", home.watched),
+            (
+                if home_remote {
+                    "home-recently-active"
+                } else {
+                    "home-recently-watched"
+                },
+                home.watched,
+            ),
             (
                 if home_remote {
                     "home-recently-added"
@@ -2139,6 +2159,7 @@ impl App {
             self.close_pair();
             self.data().set_host_address("".into());
             self.saved_host.clear();
+            self.drop_other_snapshot();
             self.data().set_host_paired(false);
             self.data().set_host_tone(2);
             self.data().set_host_result(tr!("host-none").into());
@@ -2158,6 +2179,7 @@ impl App {
                     self.data().set_host_paired(false);
                 }
                 self.saved_host = address.display();
+                self.drop_other_snapshot();
                 self.data().set_host_address(address.display().into());
                 self.synced = None;
                 self.data().set_host_result(tr!("host-saved").into());
@@ -2478,13 +2500,18 @@ fn load_poster(id: u64, path: String) {
     });
 }
 
-/// Each streamable file of the other device's, with its episode number.
 /// Which device Library and Calendar open on: the computer (1) only when it is the default
 /// and its snapshot is here to show, else this phone (0).
 fn desk_device(default_desk: bool, has_snapshot: bool) -> usize {
     usize::from(default_desk && has_snapshot)
 }
 
+/// Whether the snapshot is the saved computer's. With none saved, no snapshot is.
+fn came_from(cache: Option<&Cache>, saved_host: &str) -> bool {
+    !saved_host.is_empty() && cache.is_some_and(|c| c.address == saved_host)
+}
+
+/// Each streamable file of the other device's, with its episode number.
 fn remote_numbers(cache: &Cache) -> HashMap<u64, f64> {
     cache
         .snapshot
@@ -2851,7 +2878,8 @@ pub fn run(
         signing_in: HashMap::new(),
         sign_in_error: None,
         cache: {
-            let cache = store.cache();
+            let saved = address.as_ref().map(|a| a.display()).unwrap_or_default();
+            let cache = store.cache().filter(|c| came_from(Some(c), &saved));
             if let Some(c) = &cache {
                 crate::player::set_remote_numbers(remote_numbers(c));
             }
@@ -3008,7 +3036,7 @@ pub fn run(
 
 #[cfg(test)]
 mod tests {
-    use super::{desk_device, mark_line};
+    use super::{Cache, came_from, desk_device, mark_line};
 
     /// #1773: Library and Calendar open on the computer only when it is the default and its
     /// snapshot is here; without one they stay on this phone, as a hand pick would.
@@ -3018,6 +3046,21 @@ mod tests {
         assert_eq!(desk_device(true, false), 0);
         assert_eq!(desk_device(false, true), 0);
         assert_eq!(desk_device(false, false), 0);
+    }
+
+    /// #1773: a computer that was removed or swapped leaves its snapshot on disk, and no page
+    /// opens on it.
+    #[test]
+    fn a_snapshot_counts_only_while_its_computer_is_the_saved_one() {
+        let cache = Cache {
+            address: "desktop:8790".into(),
+            ..Cache::default()
+        };
+        assert!(came_from(Some(&cache), "desktop:8790"));
+        assert!(!came_from(Some(&cache), "laptop:8790"));
+        assert!(!came_from(Some(&cache), ""));
+        assert!(!came_from(Some(&Cache::default()), ""));
+        assert!(!came_from(None, "desktop:8790"));
     }
 
     #[test]

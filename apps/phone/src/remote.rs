@@ -424,9 +424,10 @@ pub fn calendar(
 }
 
 /// Home from the computer's snapshot, for a phone whose default library is the computer's
-/// (#1773): the next to air as the hero, the few after it, and two shelves, the shows
-/// watched most recently and the ones added most recently. The snapshot says when a show
-/// was last active rather than last watched, so the watched shelf orders by that.
+/// (#1773): the next to air as the hero, the few after it, and two shelves, the
+/// started shows most recently active and the ones added most recently. The snapshot says
+/// when a show was last active (added, a new file or watched), not when it was last
+/// watched, so that shelf is titled "Recently active".
 /// None without a snapshot, so Home keeps to this phone.
 pub fn home(
     cache: Option<&Cache>,

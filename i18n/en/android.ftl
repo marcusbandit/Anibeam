@@ -293,6 +293,7 @@ acct-sign-in-not-started = Sign-in did not start: { $error }. Tap to try again.
 acct-still-starting = Anibeam is still starting. Try again in a moment.
 home-recently-watched = Recently watched
 home-recently-downloaded = Recently downloaded
+home-recently-active = Recently active
 home-recently-added = Recently added
 home-note-empty = On this phone
 home-note = { $count ->
