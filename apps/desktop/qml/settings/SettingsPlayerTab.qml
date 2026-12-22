@@ -67,7 +67,7 @@ SettingsTab {
     // both grown with the size.
     readonly property real scale: defaults.scale || 1
     readonly property real place: Math.max(topPlace(scale), Math.min(100, ts.position))
-    function blockOf(s) { return 38 / 720 * s * stage.lines }
+    function blockOf(s) { return 38 / 720 * s * stage.linesAt(s) }
     function marginOf(s) { return 34 / 720 * s }
     function topPlace(s) { return Math.min(100, Math.round(100 * (blockOf(s) + marginOf(s)) / (1 - marginOf(s)))) }
     function middlePlace(s) { return Math.round(100 * (0.5 + blockOf(s) / 2) / (1 - marginOf(s))) }
@@ -234,7 +234,7 @@ SettingsTab {
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: inks.name + " " + dot.modelData
                     Accessible.checkable: true; Accessible.checked: dot.on
-                    onActivated: inks.picked(dot.modelData)
+                    onActivated: { hexField.text = inks.hex; hexField.invalid = false; inks.picked(dot.modelData) }
                 }
             }
         }
@@ -460,9 +460,12 @@ SettingsTab {
         property var nameOf: function(code) { return code }
         signal picked(var codes)
         readonly property var names: codes.map(function(c) { return nameOf(c) })
-        function free(list) { return list.filter(function(c) { return tongues.names.indexOf(tongues.nameOf(c)) < 0 }) }
+        // The language without its region, as the player matches it: pt-BR is Portuguese here
+        function tongueOf(code) { return nameOf(String(code).split(/[-_ (]/)[0]) }
+        readonly property var taken: codes.map(function(c) { return tongueOf(c) })
+        function free(list) { return list.filter(function(c) { return tongues.taken.indexOf(tongues.tongueOf(c)) < 0 }) }
         readonly property var offers: free(found.length ? found.slice(0, 8).map(function(l) { return l.code }) : usual)
-        function inLibrary(code) { var n = nameOf(code); return found.filter(function(l) { return nameOf(l.code) === n })[0] || null }
+        function inLibrary(code) { var n = tongueOf(code); return found.filter(function(l) { return tongueOf(l.code) === n })[0] || null }
         function filesOf(l) { return l ? words.t("settings-playback-language-files", { count: l.files, spellings: l.spellings.join(", ") }) : "" }
         readonly property var rest: free(found.map(function(l) { return l.code }).concat(every)).filter(function(c, i, all) { return tongues.offers.indexOf(c) < 0 && all.indexOf(c) === i })
         function add(code) { picked(codes.concat([code])) }
@@ -665,7 +668,7 @@ SettingsTab {
                 function reach(px) { return px / Math.max(1, faceMetrics.height) * 38 / 720 }
                 readonly property real widest: reach(Math.max(first.advanceWidth, second.advanceWidth))
                 readonly property real room: 16 / 9 - 2 * 19 / 720
-                readonly property int lines: Math.ceil(reach(first.advanceWidth) * tab.scale / room) + Math.ceil(reach(second.advanceWidth) * tab.scale / room)
+                function linesAt(s) { return Math.ceil(reach(first.advanceWidth) * s / room) + Math.ceil(reach(second.advanceWidth) * s / room) }
 
                 // What is drawn: the saved values, gliding there after a click, on the pointer
                 // during a drag

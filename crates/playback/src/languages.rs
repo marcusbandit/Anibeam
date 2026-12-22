@@ -113,7 +113,10 @@ pub fn canon(tag: &str) -> String {
     if base == "und" {
         return String::new();
     }
-    find(&base).map_or(base, |l| l.code.to_string())
+    // A tag can put the region first: `Simplified Chinese`
+    find(&base)
+        .or_else(|| in_title(tag))
+        .map_or(base, |l| l.code.to_string())
 }
 
 /// The language a title names. Whole words only, and never a code: a title that says "it"
@@ -138,9 +141,12 @@ pub fn of_track(tag: Option<&str>, title: Option<&str>) -> Option<String> {
 /// came.
 pub fn name(tag: &str) -> Option<String> {
     let (base, region) = parts(tag);
-    let language = find(&base)?;
+    let (language, region) = match find(&base) {
+        Some(l) => (l, region),
+        None => (in_title(tag)?, Some(base)),
+    };
     let region = match region.as_deref() {
-        Some("br") => Some("core-playback-region-brazil"),
+        Some("br") | Some("brazilian") => Some("core-playback-region-brazil"),
         Some("pt") => Some("core-playback-region-portugal"),
         Some("419") | Some("la") => Some("core-playback-region-latin-america"),
         Some("es") if language.code == "es" => Some("core-playback-region-spain"),
@@ -168,8 +174,8 @@ const RUN_LIMIT: Duration = Duration::from_secs(30);
 /// How many files are read at once.
 const AT_ONCE: usize = 4;
 
-/// The kept file is written again after this many files, so a scan stopped halfway keeps
-/// what it read.
+/// The kept file is written again after this many files, so a crash halfway loses little. A
+/// scan that is stopped keeps all of what it read, see [`Keeper`].
 const SAVE_EVERY: usize = 200;
 
 /// A track's language tag and title as the file has them. Kept raw, so a language the
@@ -207,6 +213,32 @@ fn save(file: &Path, kept: &Kept) -> Result<(), CoreError> {
     }
     anibeam_foundation::atomic_file::write(file, bytes)
         .map_err(|e| CoreError::internal(e.to_string()))
+}
+
+/// What a scan has read so far. A cancel drops the job's body where it stands, so what is
+/// not written yet is written on the way out.
+struct Keeper {
+    file: PathBuf,
+    kept: Kept,
+    /// Reads since the last write
+    fresh: usize,
+}
+
+impl Keeper {
+    fn write(&mut self) -> Result<(), CoreError> {
+        self.fresh = 0;
+        save(&self.file, &self.kept)
+    }
+}
+
+impl Drop for Keeper {
+    fn drop(&mut self) {
+        if self.fresh > 0
+            && let Err(e) = self.write()
+        {
+            tracing::warn!("languages read so far not kept: {e}");
+        }
+    }
 }
 
 /// One library file, as the store has it.
@@ -392,10 +424,17 @@ pub fn start_scan(services: &Arc<Services>) -> u64 {
             let rows = rows(&owner)?;
             let mut kept = load(&file);
             kept.retain(|path, _| rows.binary_search_by(|r| r.path.as_str().cmp(path)).is_ok());
+            let mut keeper = Keeper {
+                file,
+                kept,
+                fresh: 0,
+            };
             let todo: Vec<(String, u64, i64)> = rows
                 .iter()
                 .filter(|r| {
-                    kept.get(&r.path)
+                    keeper
+                        .kept
+                        .get(&r.path)
                         .is_none_or(|k| k.size != r.size || k.mtime != r.mtime)
                 })
                 .map(|r| (r.path.clone(), r.size, r.mtime))
@@ -409,11 +448,11 @@ pub fn start_scan(services: &Arc<Services>) -> u64 {
                 },
             ))
             .buffer_unordered(AT_ONCE);
-            let (mut done, mut fresh) = (0u64, 0usize);
+            let mut done = 0u64;
             while let Some((path, size, mtime, read)) = reads.next().await {
                 match read {
                     Ok((audio, subtitles)) => {
-                        kept.insert(
+                        keeper.kept.insert(
                             path,
                             Read {
                                 size,
@@ -422,7 +461,7 @@ pub fn start_scan(services: &Arc<Services>) -> u64 {
                                 subtitles,
                             },
                         );
-                        fresh += 1;
+                        keeper.fresh += 1;
                     }
                     Err(Failed::Missing) => {
                         return Err(CoreError::invalid(
@@ -436,13 +475,12 @@ pub fn start_scan(services: &Arc<Services>) -> u64 {
                 }
                 done += 1;
                 ctx.progress(done, Some(total), "");
-                if fresh >= SAVE_EVERY {
-                    save(&file, &kept)?;
-                    fresh = 0;
+                if keeper.fresh >= SAVE_EVERY {
+                    keeper.write()?;
                 }
             }
-            save(&file, &kept)?;
-            let files = kept.len() as u64;
+            keeper.write()?;
+            let files = keeper.kept.len() as u64;
             Ok(Finished {
                 plain: None,
                 level: Level::Info,
@@ -478,6 +516,9 @@ mod tests {
             assert_eq!(canon(tag), "en", "{tag}");
         }
         assert_eq!(canon("pt-BR"), "pt");
+        assert_eq!(canon("Brazilian Portuguese"), "pt", "the region first");
+        assert_eq!(canon("Simplified Chinese"), "zh");
+        assert_eq!(name("Simplified Chinese"), name("zh-Hans"));
         assert_eq!(canon("und"), "");
         assert_eq!(canon("xyz"), "xyz", "a code not in the list matches itself");
     }
@@ -529,6 +570,21 @@ mod tests {
             [("en", 3), ("es", 1)]
         );
         assert_eq!(list[0].spellings, ["eng", "English", "Styled English"]);
+    }
+
+    #[test]
+    fn a_scan_dropped_halfway_keeps_what_it_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("languages.json");
+        let mut keeper = Keeper {
+            file: file.clone(),
+            kept: Kept::new(),
+            fresh: 0,
+        };
+        keeper.kept.insert("a".into(), Read::default());
+        keeper.fresh = 1;
+        drop(keeper);
+        assert_eq!(load(&file).len(), 1);
     }
 
     #[test]

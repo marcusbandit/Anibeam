@@ -107,8 +107,16 @@ fn by_ref<'a>(tracks: &'a [Track], kind: &str, r: &TrackRef) -> Option<&'a Track
     let of_kind: Vec<&Track> = tracks.iter().filter(|t| t.kind == kind).collect();
     let external = r.kind == TrackKind::Sidecar;
     let kind_ok = |t: &Track| t.external == external;
+    // A choice made on an undetermined track finds the next file's undetermined one
+    let tongue = |t: &Track, l: &str| {
+        if languages::canon(l).is_empty() {
+            t.lang.as_deref().is_some_and(|x| same_lang(x, l))
+        } else {
+            lang_matches(t, l)
+        }
+    };
     let lang_ok = |t: &Track| match &r.language {
-        Some(l) => lang_matches(t, l),
+        Some(l) => tongue(t, l),
         None => t.lang.is_none(),
     };
     let title_ok = |t: &Track| {
@@ -116,7 +124,7 @@ fn by_ref<'a>(tracks: &'a [Track], kind: &str, r: &TrackRef) -> Option<&'a Track
             .as_deref()
             .is_none_or(|x| x.eq_ignore_ascii_case(t.title.as_deref().unwrap_or("")))
     };
-    let lang_alone = |t: &Track| r.language.as_deref().is_some_and(|l| lang_matches(t, l));
+    let lang_alone = |t: &Track| r.language.as_deref().is_some_and(|l| tongue(t, l));
     let prefer_forced = |ok: &dyn Fn(&Track) -> bool| {
         of_kind
             .iter()
@@ -384,6 +392,18 @@ mod tests {
             None,
             "off applies as off"
         );
+    }
+
+    #[test]
+    fn a_choice_on_an_undetermined_track_survives_a_new_title() {
+        let file = |title: &str| {
+            parse(&json!([
+                { "id": 1, "type": "sub", "lang": "eng", "title": "Signs" },
+                { "id": 2, "type": "sub", "lang": "und", "title": title }
+            ]))
+        };
+        let choice = stored(&file("Ep 01 subs"), 2);
+        assert_eq!(pick(&file("Ep 02 subs"), &choice, &defaults()).sid, Some(2));
     }
 
     /// The Judas layout from #727: two "English" subtitles, the first forced and signs only,
