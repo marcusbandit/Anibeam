@@ -1439,8 +1439,11 @@ downloads-need-files =
     { $count ->
        *[other] { $count }件のダウンロードでファイルが見つかりません
     }
+downloads-need-errors =
+    { $count ->
+       *[other] { $count }件のダウンロードがエラーで停止しました
+    }
 downloads-need-show = 表示
-downloads-lens-gaps-none = 欠けはありません: すべての作品の放送済みエピソードがディスク上にあります。
 downloads-lens-airing-none = ライブラリに放送中の作品はありません
 downloads-airing-now = 放送中
 downloads-lens-following = フォロー中

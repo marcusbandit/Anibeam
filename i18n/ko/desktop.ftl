@@ -1674,8 +1674,11 @@ downloads-need-files =
     { $count ->
        *[other] 다운로드 { $count }개의 파일이 없어요
     }
+downloads-need-errors =
+    { $count ->
+       *[other] 다운로드 { $count }개가 오류로 중지되었습니다
+    }
 downloads-need-show = 보기
-downloads-lens-gaps-none = 누락 없음: 모든 작품의 방영된 에피소드가 디스크에 있어요.
 downloads-lens-airing-none = 라이브러리에 방영 중인 작품이 없어요
 downloads-airing-now = 방영 중
 downloads-lens-following = 구독 중

@@ -2057,6 +2057,11 @@ downloads-need-files =
         [one] { $count } download is missing files
        *[other] { $count } downloads are missing files
     }
+downloads-need-errors =
+    { $count ->
+        [one] { $count } download stopped with an error
+       *[other] { $count } downloads stopped with an error
+    }
 downloads-need-show = View
 downloads-lens-airing-none = Nothing in your library is airing
 downloads-airing-now = Airing now

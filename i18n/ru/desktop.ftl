@@ -2091,8 +2091,14 @@ downloads-need-files =
         [many] У { $count } загрузок пропали файлы
        *[other] У { $count } загрузок пропали файлы
     }
+downloads-need-errors =
+    { $count ->
+        [one] { $count } загрузка остановилась из-за ошибки
+        [few] { $count } загрузки остановились из-за ошибки
+        [many] { $count } загрузок остановились из-за ошибки
+       *[other] { $count } загрузки остановились из-за ошибки
+    }
 downloads-need-show = Показать
-downloads-lens-gaps-none = Ничего не пропущено: все вышедшие серии всех сериалов на диске.
 downloads-lens-airing-none = Ничего из библиотеки сейчас не выходит
 downloads-airing-now = В эфире
 downloads-lens-following = Подписки

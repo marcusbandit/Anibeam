@@ -1857,8 +1857,12 @@ downloads-need-files =
         [one] Bij { $count } download ontbreken bestanden
        *[other] Bij { $count } downloads ontbreken bestanden
     }
+downloads-need-errors =
+    { $count ->
+        [one] { $count } download is gestopt door een fout
+       *[other] { $count } downloads zijn gestopt door een fout
+    }
 downloads-need-show = Tonen
-downloads-lens-gaps-none = Er ontbreekt niets: elke uitgezonden aflevering van elke serie staat op schijf.
 downloads-lens-airing-none = Niets in je bibliotheek loopt
 downloads-airing-now = Nu uitgezonden
 downloads-lens-following = Gevolgd

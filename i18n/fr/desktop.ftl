@@ -1857,8 +1857,12 @@ downloads-need-files =
         [one] Il manque des fichiers à { $count } téléchargement
        *[other] Il manque des fichiers à { $count } téléchargements
     }
+downloads-need-errors =
+    { $count ->
+        [one] { $count } téléchargement s'est arrêté sur une erreur
+       *[other] { $count } téléchargements se sont arrêtés sur une erreur
+    }
 downloads-need-show = Afficher
-downloads-lens-gaps-none = Rien ne manque : chaque épisode diffusé de chaque série est sur le disque.
 downloads-lens-airing-none = Rien dans votre bibliothèque n'est en diffusion
 downloads-airing-now = En diffusion
 downloads-lens-following = Suivies

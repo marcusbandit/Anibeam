@@ -59,7 +59,8 @@ Item {
     // its own line. A group sits where its first torrent sorted.
     readonly property var entries: linesOf(active)
     // What needs a hand: its own lines, never among the ones coming down
-    readonly property var brokenEntries: linesOf(torrents.filter(isBroken))
+    readonly property var missingEntries: linesOf(torrents.filter(function(t) { return t.state === "missingFiles" }))
+    readonly property var failedEntries: linesOf(torrents.filter(function(t) { return t.state === "error" }))
     function linesOf(list) {
         var out = [], at = {}
         for (var i = 0; i < list.length; i++) {
@@ -197,22 +198,8 @@ Item {
             Label { visible: !root.connected && !root.told; width: parent.width; text: words.t("activity-column-not-connected", { client: root.clientName }); role: "ui"; color: theme.textDim; wrapMode: Text.Wrap }
             Button { objectName: "activity-reconnect"; visible: !root.connected && !root.told; msg: "activity-column-connect-again"; icon: "refresh-cw"; small: true; onClicked: root.reconnect() }
 
-            // ---- Files missing
-            Column {
-                objectName: "activity-broken"
-                visible: root.brokenEntries.length > 0
-                width: parent.width
-                spacing: theme.space(1)
-                Label { msg: "downloads-group-broken"; role: "title"; font.pointSize: theme.typeNormal; color: theme.red; bottomPadding: theme.space(2) }
-                property bool all: false
-                Repeater {
-                    model: parent.all ? root.brokenEntries : root.brokenEntries.slice(0, 4)
-                    TorrentLine { required property var modelData; t: modelData }
-                }
-                Button { visible: root.brokenEntries.length > 4; small: true; flat: true
-                    text: parent.all ? words.t("activity-column-fewer") : words.t("activity-column-more", { count: root.brokenEntries.length - 4 })
-                    onClicked: parent.all = !parent.all }
-            }
+            NeedsHand { objectName: "activity-broken"; title: words.t("downloads-group-broken"); lines: root.missingEntries }
+            NeedsHand { objectName: "activity-failed"; title: words.t("torrent-row-state-error"); lines: root.failedEntries }
 
             // ---- Downloading now
             Column {
@@ -279,6 +266,25 @@ Item {
                 }
             }
         }
+    }
+
+    // Downloads the client cannot go on with, under what is wrong with them
+    component NeedsHand: Column {
+        id: hand
+        property string title: ""
+        property var lines: []
+        property bool all: false
+        visible: lines.length > 0
+        width: parent ? parent.width : 0
+        spacing: theme.space(1)
+        Label { text: hand.title; role: "title"; font.pointSize: theme.typeNormal; color: theme.red; bottomPadding: theme.space(2) }
+        Repeater {
+            model: hand.all ? hand.lines : hand.lines.slice(0, 4)
+            TorrentLine { required property var modelData; t: modelData }
+        }
+        Button { visible: hand.lines.length > 4; small: true; flat: true
+            text: hand.all ? words.t("activity-column-fewer") : words.t("activity-column-more", { count: hand.lines.length - 4 })
+            onClicked: hand.all = !hand.all }
     }
 
     // One torrent: the show's poster, what it is, bytes as step cubes, time left
@@ -361,7 +367,7 @@ Item {
                 danger: true
                 busy: line.waiting === "Cancel"
                 onClicked: line.t.grouped ? root.cancelAll(cancel, line.members) : root.cancelTorrent(cancel, line.t)
-                Tooltip { text: cancel.busy ? words.t("activity-column-cancelling") : line.t.grouped ? words.t("activity-column-cancel-all-tip") : words.t("activity-column-cancel-tip") }
+                Tooltip { text: cancel.busy ? words.t("activity-column-cancelling") : line.done ? words.t("action-remove") : line.t.grouped ? words.t("activity-column-cancel-all-tip") : words.t("activity-column-cancel-tip") }
             }
         }
         PosterImage {

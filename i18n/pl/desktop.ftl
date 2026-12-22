@@ -2138,8 +2138,14 @@ downloads-need-files =
         [many] W { $count } pobraniach brakuje plików
        *[other] W { $count } pobraniach brakuje plików
     }
+downloads-need-errors =
+    { $count ->
+        [one] { $count } pobieranie zatrzymało się z powodu błędu
+        [few] { $count } pobierania zatrzymały się z powodu błędu
+        [many] { $count } pobierań zatrzymało się z powodu błędu
+       *[other] { $count } pobierania zatrzymały się z powodu błędu
+    }
 downloads-need-show = Pokaż
-downloads-lens-gaps-none = Niczego nie brakuje: każdy wyemitowany odcinek każdego serialu jest na dysku.
 downloads-lens-airing-none = Nic w bibliotece nie jest w emisji
 downloads-airing-now = Teraz w emisji
 downloads-lens-following = Obserwowane

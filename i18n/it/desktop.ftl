@@ -1857,8 +1857,12 @@ downloads-need-files =
         [one] A { $count } download mancano i file
        *[other] A { $count } download mancano i file
     }
+downloads-need-errors =
+    { $count ->
+        [one] { $count } download si è fermato per un errore
+       *[other] { $count } download si sono fermati per un errore
+    }
 downloads-need-show = Mostra
-downloads-lens-gaps-none = Non manca niente: ogni episodio uscito di ogni serie è su disco.
 downloads-lens-airing-none = Niente nella tua libreria è in onda
 downloads-airing-now = In onda ora
 downloads-lens-following = Seguite

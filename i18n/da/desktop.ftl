@@ -1857,8 +1857,12 @@ downloads-need-files =
         [one] { $count } download mangler sine filer
        *[other] { $count } downloads mangler deres filer
     }
+downloads-need-errors =
+    { $count ->
+        [one] { $count } download stoppede med en fejl
+       *[other] { $count } downloads stoppede med en fejl
+    }
 downloads-need-show = Vis
-downloads-lens-gaps-none = Intet mangler: alle sendte afsnit af alle serier er på disken.
 downloads-lens-airing-none = Intet i dit bibliotek sendes
 downloads-airing-now = Sendes nu
 downloads-lens-following = Følger

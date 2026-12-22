@@ -145,24 +145,24 @@ Item {
     }
     property real connectJob: -1
     property bool connecting: false
-    // The client did not answer: held through a reconnect, so the words asking for one do not
-    // blink away while it tries. A host picked as the target answers for itself
+    // The client did not answer, said once a connect has ended without it or a read lost it:
+    // held through a reconnect, so the words asking for one do not blink away while it tries.
+    // A host picked as the target answers for itself
     property bool clientFailed: false
     readonly property bool clientDown: clientFailed && !target
-    readonly property bool clientWaits: !status || connecting || settingUp
-    function judgeClient() { if (torrentOn) clientFailed = false; else if (!clientWaits) clientFailed = true }
-    onTorrentOnChanged: judgeClient()
-    onClientWaitsChanged: judgeClient()
+    onTorrentOnChanged: if (torrentOn) clientFailed = false
+    function connectEnded() { page.connecting = false; page.clientFailed = !page.torrentOn }
     // Sources are here and every one is switched off
     readonly property bool sourcesOff: endpoints.length > 0 && enabledEndpoints.length === 0
-    readonly property int brokenCount: { var n = 0; for (var i = 0; i < showGroups.length; i++) n += showGroups[i].broken; return n }
+    readonly property int brokenCount: torrents.filter(function(t) { return t.state === "missingFiles" }).length
+    readonly property int failedCount: torrents.filter(function(t) { return t.state === "error" }).length
     // How far the download of Anibeam's own qBittorrent is, while a connect or a test sets
     // it up the first time (#1726): the only progress those two jobs report
     property string setupLabel: ""
     readonly property bool settingUp: setupLabel !== ""
     function isSetup(kind) { return kind === "ConnectDownloads" || kind === "TestTorrentClient" }
-    // Set by a switch of client: the list is the new client's once it answers, not at the
-    // poll timer's next turn
+    // Set by a connect: the list is read once the client answers, not at the poll timer's
+    // next turn
     property bool repoll: false
 
     // ---- The sources: which providers a search may ask. A plain endpoint is on unless
@@ -272,12 +272,15 @@ Item {
 
     // ---- The library, for the lenses and the suggestions
     property var libCards: []
+    property bool libRead: false
     // Every series with a file on disk (#266), the watched and hidden ones too, which the
     // All tab leaves out: what Downloaded lists and the usage line counts
     property var diskCards: []
     function loadLibrary() {
         var r = Door.call("ListLibrary", { tab: "All", query: "", sort: "LastViewed", direction: "Desc", reveal_hidden: false })
-        if (!r.error) page.libCards = r.reply.series || []
+        page.libRead = !r.error
+        if (r.error) frame.fail(r.error, page.loadLibrary)
+        else page.libCards = r.reply.series || []
         page.diskCards = frame.diskCards(r)
     }
     // A delete, a scan or a rescan changes what is on disk: read again, once the burst is over
@@ -896,6 +899,7 @@ Item {
         if (r.error) { frame.fail(r.error, page.connect); return }
         page.connectJob = r.reply.job !== undefined ? r.reply.job : -1
         page.connecting = true
+        page.repoll = true
     }
     function loadRules() { frame.readDownloadsRules() }
     // The client chip's menu: every saved client and Anibeam's own, the one in use ticked,
@@ -918,7 +922,6 @@ Item {
         if (r.error) { frame.fail(r.error, function() { page.useClient(id) }); return }
         frame.forgetDownloadsRules()
         page.torrents = []
-        page.repoll = true
         page.connect()
     }
     function pollTorrents() {
@@ -1259,7 +1262,7 @@ Item {
             if (!g) {
                 var show = t.series_id !== null && t.series_id !== undefined ? (page.shows[t.series_id] || null) : null
                 g = m[k] = { key: k, show: show, title: show ? show.title : Fmt.baseName(t.save_path || ""), folder: page.folderOf(t.save_path),
-                             rule: page.ruleByKey[k] || null, torrents: [], size: 0, have: 0, active: 0, done: 0, broken: 0, seeding: 0,
+                             rule: page.ruleByKey[k] || null, torrents: [], size: 0, have: 0, active: 0, done: 0, broken: 0, failed: 0, seeding: 0,
                              dlspeed: 0, upspeed: 0, eta: 0, latest: 0 }
                 order.push(g)
             }
@@ -1268,7 +1271,7 @@ Item {
             g.have += Math.round((t.size || 0) * (t.progress || 0))
             var r = page.rank(t)
             if (r === 0) { g.active++; if (t.eta > 0 && t.eta < 8640000) g.eta = Math.max(g.eta, t.eta) }
-            if (r === 3) g.broken++
+            if (r === 3) { if (t.state === "error") g.failed++; else g.broken++ }
             if ((t.progress || 0) >= 1) g.done++
             if (page.seeding(t)) g.seeding++
             g.dlspeed += t.dlspeed || 0
@@ -1281,6 +1284,7 @@ Item {
     function groupState(g) {
         if (g.active > 0) return "downloading"
         if (g.broken > 0) return "broken"
+        if (g.failed > 0) return "failed"
         if (g.seeding > 0) return "seeding"
         if (g.done === g.torrents.length) return "done"
         return "stopped"
@@ -1290,6 +1294,7 @@ Item {
         // What needs a hand stands first, as Cannot follow does in Following
         var defs = [
             { key: "broken", title: words.t("downloads-group-broken"), dot: theme.red },
+            { key: "failed", title: words.t("torrent-row-state-error"), dot: theme.red },
             { key: "downloading", title: words.t("downloads-group-downloading"), dot: theme.purple },
             { key: "seeding", title: words.t("downloads-group-seeding"), dot: theme.green },
             { key: "done", title: words.t("downloads-group-done"), dot: theme.textDim },
@@ -1396,10 +1401,15 @@ Item {
     }
     function stateDot(key) {
         // Complete is a done state, so a grey: red stays for what is broken
-        return key === "broken" || key === "nofeed" ? theme.red : key === "complete" ? theme.textDim : key === "downloading" ? theme.purple : key === "airing" ? theme.accent
+        return key === "broken" || key === "failed" || key === "nofeed" ? theme.red : key === "complete" ? theme.textDim : key === "downloading" ? theme.purple : key === "airing" ? theme.accent
              : key === "incomplete" ? theme.yellow : key === "seeding" ? theme.green : theme.textFaint
     }
-    function groupWord(key) { return words.t(key === "downloading" ? "downloads-group-downloading" : key === "seeding" ? "downloads-group-seeding" : key === "done" ? "downloads-group-done" : key === "broken" ? "downloads-group-broken" : "downloads-group-stopped") }
+    function groupWord(key) { return words.t(key === "downloading" ? "downloads-group-downloading" : key === "seeding" ? "downloads-group-seeding" : key === "done" ? "downloads-group-done" : key === "broken" ? "downloads-group-broken" : key === "failed" ? "torrent-row-state-error" : "downloads-group-stopped") }
+    // Some of a show's torrents need a hand while the rest are fine
+    function groupTrouble(g) {
+        return g.broken > 0 && g.broken < g.torrents.length ? words.t("downloads-broken-some", { count: g.broken })
+            : g.failed > 0 && g.failed < g.torrents.length ? words.t("torrent-row-state-error") : ""
+    }
 
     // ---- The show inside the page
     function openRule(r) {
@@ -1701,6 +1711,8 @@ Item {
     // Stopping a download part way: the torrent goes, and what it wrote so far with it
     // unless unticked, since half an episode is no use to anyone
     function askCancelTorrent(anchor, torrent) {
+        // One that has it all is taken out of the client, its files left alone
+        if ((torrent.progress || 0) >= 1) { page.askRemoveTorrent(anchor, torrent); return }
         var t = page.targetForTorrent(torrent)
         frame.askRemoval(anchor, {
             heading: words.t("downloads-cancel-torrent-heading"),
@@ -1712,6 +1724,8 @@ Item {
     }
     function askCancelTorrents(anchor, list) {
         if (list.length === 1) { page.askCancelTorrent(anchor, list[0]); return }
+        var whole = list.some(function(t) { return (t.progress || 0) >= 1 })
+        if (whole) { page.askRemoveFinished(anchor, list); return }
         frame.askRemoval(anchor, {
             heading: words.t("downloads-cancel-many-heading", { count: list.length }),
             base: words.t("downloads-cancel-many-base", { client: page.clientName }),
@@ -1719,6 +1733,15 @@ Item {
             filesWhere: words.t("downloads-files-so-far-they"),
             confirmText: words.t("downloads-cancel-all"), keepText: words.t("downloads-keep-downloading")
         }, function(choice) { page.enqueue(list.map(function(x) { return page.targetForTorrent(x) }), choice) })
+    }
+    // A show's torrents with a finished one among them: nothing is deleted unless ticked
+    function askRemoveFinished(anchor, list) {
+        var show = page.shows[list[0].series_id]
+        frame.askRemoval(anchor, {
+            heading: words.t("downloads-remove-heading", { title: show ? show.title : list[0].name }),
+            base: words.t("downloads-remove-group-base", { count: list.length, client: page.clientName }),
+            rule: false, torrentCount: list.length, canFiles: true, filesWhere: words.t("downloads-files-torrents")
+        }, function(choice) { page.enqueue(list.map(page.targetForTorrent), choice) })
     }
     function askRemoveDetail(anchor) {
         if (page.detail === null) return
@@ -1803,7 +1826,6 @@ Item {
         }
         function onDownloadsStatusChanged(status) {
             page.status = status
-            page.connecting = false
             page.checkJob = -1
             if (page.searchReady && !frame.downloadsRulesRead) page.loadRules()
             if (page.repoll && page.torrentOn) { page.repoll = false; page.pollTorrents() }
@@ -1824,6 +1846,8 @@ Item {
         function onJobFinished(job, kind, ok) {
             if (page.isSetup(kind)) page.setupLabel = ""
             if (job === page.startJob && ok) page.startDone(true, null)
+            // The status it found comes right behind this
+            if (job === page.connectJob && ok) Qt.callLater(page.connectEnded)
             if (ok) page.keepDone(job)
         }
         function onReleasesEnriched(query, endpoint, entries) {
@@ -1952,7 +1976,11 @@ Item {
         }
         function onDownloadsUnavailable(what, error) {
             if (what === "dates") { if (page.datesState === "loading") page.datesState = "none"; return }
-            if (what === "torrents") page.failTorrents(error)
+            if (what === "torrents") {
+                page.failTorrents(error)
+                // The client may be gone since the last status
+                if (!page.connecting) { page.reload(); page.clientFailed = !page.torrentOn }
+            }
             else if (what === "feed" && page.feed) page.feed = { url: page.feed.url, tag: page.feed.tag, entries: page.feed.entries, loading: false, error: page.errorWords(error), detail: page.detailOf(error) }
             // A fresh subscription whose rule could not be read has no feed to read yet. It
             // says so, and the other read, or the watch's next rule read, still fills it.
@@ -1993,7 +2021,7 @@ Item {
             if (job === page.searchJob) { page.searchJob = -1; page.searching = false; page.failSearch(error, function() { page.runSearch() }) }
             else if (job === page.actionJob) { page.acting = false; page.failAction(error, page.actionRetry) }
             else if (page.magnetJobs[job] !== undefined) frame.fail(error, page.takeMagnetJob(job).retry)
-            else if (job === page.connectJob) { page.connecting = false; frame.fail(error, page.connect) }
+            else if (job === page.connectJob) { page.reload(); page.connectEnded(); frame.fail(error, page.connect) }
             else if (job === page.previewJob) { page.previewJob = -1; frame.fail(error, page.previewSubscription) }
             else if (job === page.repairJob) { page.repairJob = -1; page.repairLabel = ""; frame.fail(error, page.repairRule) }
             else if (page.keepDone(job)) frame.fail(error)
@@ -2449,7 +2477,7 @@ Item {
         // ---- What stops downloads, each with its fix; nothing here while all is well
         Column {
             objectName: "downloads-needs"
-            visible: page.home && (page.clientDown || page.sourcesOff || (page.brokenCount > 0 && page.lens !== "downloaded"))
+            visible: page.home && (page.clientDown || page.sourcesOff || (page.brokenCount + page.failedCount > 0 && page.lens !== "downloaded"))
             width: parent.width
             spacing: page.tileGap
             Need {
@@ -2472,6 +2500,12 @@ Item {
                 objectName: "downloads-need-files"
                 visible: page.brokenCount > 0 && page.lens !== "downloaded"
                 text: words.t("downloads-need-files", { count: page.brokenCount })
+                Button { msg: "downloads-need-show"; icon: "arrow-right"; onClicked: page.lens = "downloaded" }
+            }
+            Need {
+                objectName: "downloads-need-errors"
+                visible: page.failedCount > 0 && page.lens !== "downloaded"
+                text: words.t("downloads-need-errors", { count: page.failedCount })
                 Button { msg: "downloads-need-show"; icon: "arrow-right"; onClicked: page.lens = "downloaded" }
             }
         }
@@ -2991,12 +3025,13 @@ Item {
             spacing: theme.space(4)
             // Every aired episode is on disk, or there is no library yet to have gaps
             Item {
-                visible: page.gapCards.length === 0
+                visible: page.gapCards.length === 0 && page.libRead
                 width: parent.width
                 height: visible ? page.emptyHeight : 0
                 EmptyState {
                     objectName: "downloads-gaps-empty"
-                    readonly property bool bare: page.libCards.length === 0
+                    // The All tab leaves the watched and hidden shows out, the files on disk do not
+                    readonly property bool bare: page.libCards.length === 0 && page.diskCards.length === 0
                     icon: bare ? "folder" : "circle-check"
                     title: bare ? words.t("library-empty-none") : words.t("downloads-nothing-missing")
                     Button { visible: parent.parent.bare; msg: "library-empty-add-folder"; icon: "folder-plus"; primary: true; onClicked: frame.go("settings", { tab: "library" }) }
@@ -3281,7 +3316,7 @@ Item {
             }
             Item {
                 // The client is read, or there is none to read: its tile above says so
-                visible: (page.torrentsRead || page.clientDown) && page.showGroups.length === 0 && page.diskOnly.length === 0
+                visible: (page.torrentsRead || page.clientFailed) && page.showGroups.length === 0 && page.diskOnly.length === 0
                 width: parent.width
                 height: visible ? page.emptyHeight : 0
                 EmptyState {
@@ -3398,8 +3433,9 @@ Item {
                     glyph: "folder"
                     poster: modelData.show && modelData.show.poster ? modelData.show.poster : ""
                     title: modelData.title
-                    tag: page.groupWord(gl.state)
-                    tagDot: page.stateDot(gl.state)
+                    readonly property string trouble: page.groupTrouble(modelData)
+                    tag: trouble || page.groupWord(gl.state)
+                    tagDot: page.stateDot(trouble ? "broken" : gl.state)
                     ledger: page.groupLedger(modelData)
                     progress: gl.state === "downloading" ? modelData.have / Math.max(1, modelData.size) : -1
                     progressCode: "t"
@@ -3431,7 +3467,7 @@ Item {
                         return c
                     }
                     facts: page.groupLedger(modelData) + (gl.state === "downloading" ? ", " + words.t("downloads-torrents", { count: modelData.torrents.length }) : modelData.upspeed > 0 ? ", " + words.t("downloads-speed-up", { speed: words.bytes(modelData.upspeed) }) : "")
-                    trouble: modelData.broken > 0 && modelData.broken < modelData.torrents.length ? words.t("downloads-broken-some", { count: modelData.broken }) : ""
+                    trouble: page.groupTrouble(modelData)
                     folder: modelData.folder
                     progress: gl.state === "downloading" ? modelData.have / Math.max(1, modelData.size) : -1
                     progressCode: "t"

@@ -1390,8 +1390,11 @@ downloads-need-files =
     { $count ->
        *[other] { $count } 项下载缺失文件
     }
+downloads-need-errors =
+    { $count ->
+       *[other] { $count } 个下载因错误停止
+    }
 downloads-need-show = 查看
-downloads-lens-gaps-none = 没有缺失：每部番剧已播出的每一集都在磁盘上。
 downloads-lens-airing-none = 媒体库中没有播出中的番剧
 downloads-airing-now = 正在播出
 downloads-lens-following = 追更中
