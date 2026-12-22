@@ -149,8 +149,11 @@ Item {
     // held through a reconnect, so the words asking for one do not blink away while it tries.
     // A host picked as the target answers for itself
     property bool clientFailed: false
+    // It answered on this visit and then stopped: the poll keeps asking, so the page finds it
+    // again by itself. One that never answered waits for Reconnect, which may have to set it up
+    property bool clientLost: false
     readonly property bool clientDown: clientFailed && !target
-    onTorrentOnChanged: if (torrentOn) clientFailed = false
+    onTorrentOnChanged: if (torrentOn) { clientFailed = false; clientLost = false }
     function connectEnded() { page.connecting = false; page.clientFailed = !page.torrentOn }
     // Sources are here and every one is switched off
     readonly property bool sourcesOff: endpoints.length > 0 && enabledEndpoints.length === 0
@@ -922,6 +925,7 @@ Item {
         if (r.error) { frame.fail(r.error, function() { page.useClient(id) }); return }
         frame.forgetDownloadsRules()
         page.torrents = []
+        page.clientLost = false
         page.connect()
     }
     function pollTorrents() {
@@ -1967,6 +1971,7 @@ Item {
             page.torrentsRead = true
             page.torrentsError = ""
             page.torrentsErrorDetail = ""
+            if (!page.torrentOn) page.reload()
             page.settlePending()
         }
         function onFeedRead(tag, entries) {
@@ -1979,7 +1984,7 @@ Item {
             if (what === "torrents") {
                 page.failTorrents(error)
                 // The client may be gone since the last status
-                if (!page.connecting) { page.reload(); page.clientFailed = !page.torrentOn }
+                if (!page.connecting) { var was = page.torrentOn; page.reload(); page.clientFailed = !page.torrentOn; if (was && !page.torrentOn) page.clientLost = true }
             }
             else if (what === "feed" && page.feed) page.feed = { url: page.feed.url, tag: page.feed.tag, entries: page.feed.entries, loading: false, error: page.errorWords(error), detail: page.detailOf(error) }
             // A fresh subscription whose rule could not be read has no feed to read yet. It
@@ -2054,8 +2059,8 @@ Item {
     }
     // The one poll in the app: the transfers, while this page is up; quick only while
     // something moves, held while the removal sheet is open (a fresh list would rebuild
-    // what it was opened from)
-    Timer { interval: page.activeTorrents.length || page.watching ? 2000 : 15000; running: page.visible && Door.ready && page.torrentOn && !frame.removalOpen; repeat: true; onTriggered: page.pollTorrents() }
+    // what it was opened from).
+    Timer { interval: page.activeTorrents.length || page.watching ? 2000 : 15000; running: page.visible && Door.ready && (page.torrentOn || (page.clientLost && !page.connecting)) && !frame.removalOpen; repeat: true; onTriggered: page.pollTorrents() }
     Component.onCompleted: {
         reload()
         readTargets()
