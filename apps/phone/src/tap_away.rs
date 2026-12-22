@@ -5,7 +5,7 @@ use i_slint_backend_testing::ElementHandle;
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition};
 
-use crate::{AppData, AppWindow, Tr, Typing};
+use crate::{AppData, AppWindow, Nav, Settings, Tr, Typing};
 
 /// A finger down and up at one point, then the tap the iPhone counts for it.
 fn tap(page: &AppWindow, x: f32, y: f32) {
@@ -111,4 +111,37 @@ fn a_tap_on_a_button_ends_editing_and_presses_it() {
         6,
         "Back did not take the tap"
     );
+}
+
+/// More's search: its clear key empties it and typing goes on, and a tab ends the editing and
+/// opens its page.
+#[test]
+fn the_search_keeps_the_keys_when_cleared_and_gives_them_to_a_tab() {
+    i_slint_backend_testing::init_no_event_loop();
+    let page = AppWindow::new().unwrap();
+    page.window()
+        .set_size(slint::LogicalSize::new(400.0, 2400.0));
+    page.global::<Tr>().on_lookup(|id, _rev, _args| id);
+    page.invoke_go(3);
+    slint::platform::update_timers_and_animations();
+    let search = ElementHandle::find_by_element_type_name(&page, "SearchField")
+        .find(|e| e.size().width > 0.0 && e.size().height > 0.0)
+        .expect("no search on More");
+    let (x, y) = centre(&search);
+    tap(&page, x, y);
+    type_text(&page, "a");
+    let query = || page.global::<Settings>().get_query();
+    assert_eq!(query(), "a", "the tap did not focus the search");
+
+    let right = search.absolute_position().x + search.size().width;
+    tap(&page, right - 24.0, y);
+    assert_eq!(query(), "", "the clear key did not clear");
+    type_text(&page, "b");
+    assert_eq!(query(), "b", "clearing took the keys away");
+
+    let (x, y) = centre(&shown("phone-nav-library", &page));
+    tap(&page, x, y);
+    assert_ne!(page.global::<Nav>().get_page(), 3, "the tab was not taken");
+    type_text(&page, "c");
+    assert_eq!(query(), "b", "the search kept the keys after a tab");
 }
