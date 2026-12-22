@@ -345,12 +345,13 @@ impl qobject::Theme {
             return;
         };
         edit(&mut r.inputs.settings, &mut r.inputs.themes);
-        let settings = r.inputs.settings.clone();
+        // The engine first: drawing the page takes a moment, and a watcher that woke in it
+        // would answer with the settings from before
+        if let Some(tx) = &self.as_ref().commands {
+            tx.send(r.inputs.settings.clone()).ok();
+        }
         let fresh = resolve(r.inputs);
         self.as_mut().apply(fresh);
-        if let Some(tx) = &self.as_ref().commands {
-            tx.send(settings).ok();
-        }
     }
 
     pub fn pick_mode(self: Pin<&mut Self>, mode: &QString) {
