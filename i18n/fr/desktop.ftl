@@ -2738,12 +2738,18 @@ settings-supporters-join-discord = Rejoindre Discord
 
 settings-playback-title = Lecture
 settings-playback-skip-intros = Passer les intros
+settings-playback-skip-intros-tip = Saute l'opening tout seul quand son minutage est connu. Un bouton Annuler vous ramène en arrière.
 settings-playback-skip-outros = Passer les outros
+settings-playback-skip-outros-tip = Saute le générique de fin tout seul quand son minutage est connu. Un bouton Annuler vous ramène en arrière.
 settings-playback-name-next = Afficher le titre de l'épisode suivant
+settings-playback-name-next-tip = Désactivé, le bouton d'épisode suivant vers la fin n'affiche que le numéro pour éviter les spoilers.
 settings-playback-crop-bars = Rogner les bandes noires
+settings-playback-crop-bars-tip = Coupe les bandes intégrées à la vidéo pour que l'image remplisse mieux votre écran. Rien de la vraie image n'est perdu.
 settings-playback-languages = Langues
 settings-playback-subtitle-languages = Langues des sous-titres
+settings-playback-subtitle-languages-tip = Chaque épisode démarre avec la première langue de votre liste pour laquelle le fichier a des sous-titres.
 settings-playback-audio-languages = Langues audio
+settings-playback-audio-languages-tip = Chaque épisode démarre avec la première langue parlée de votre liste présente dans le fichier.
 settings-playback-language-more = Plus
 settings-playback-language-up = Monter { $language }
 settings-playback-language-remove = Retirer { $language }
@@ -2752,6 +2758,7 @@ settings-playback-language-files = { $count ->
    *[other] { $count } fichiers : { $spellings }
 }
 settings-playback-scan = Analyser la bibliothèque
+settings-playback-scan-tip = Lit les langues de sous-titres et audio de vos vidéos pour vous permettre de les choisir. Ne modifie aucun fichier.
 settings-playback-scan-stop = Arrêter l'analyse
 settings-playback-discord = Afficher ce que vous regardez sur Discord
 settings-playback-discord-check-failed = Anibeam n'a pas pu vérifier Discord. Réessayez dans un instant.

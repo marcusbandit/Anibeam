@@ -2733,12 +2733,18 @@ settings-supporters-join-discord = Lid worden op Discord
 
 settings-playback-title = Afspelen
 settings-playback-skip-intros = Intro's overslaan
+settings-playback-skip-intros-tip = Springt vanzelf voorbij de opening als de timing bekend is. Een knop Ongedaan maken brengt je terug.
 settings-playback-skip-outros = Outro's overslaan
+settings-playback-skip-outros-tip = Springt vanzelf voorbij de eindmuziek en aftiteling als de timing bekend is. Een knop Ongedaan maken brengt je terug.
 settings-playback-name-next = Titel volgende aflevering tonen
+settings-playback-name-next-tip = Uitgeschakeld toont de knop voor de volgende aflevering tegen het einde alleen het nummer, om spoilers te vermijden.
 settings-playback-crop-bars = Zwarte balken bijsnijden
+settings-playback-crop-bars-tip = Haalt balken in de video weg zodat het beeld meer van je scherm vult. Er gaat niets van het echte beeld verloren.
 settings-playback-languages = Talen
 settings-playback-subtitle-languages = Ondertiteltalen
+settings-playback-subtitle-languages-tip = Elke aflevering start met de eerste taal uit je lijst waar het bestand ondertitels voor heeft.
 settings-playback-audio-languages = Audiotalen
+settings-playback-audio-languages-tip = Elke aflevering start met de eerste gesproken taal uit je lijst die in het bestand zit.
 settings-playback-language-more = Meer
 settings-playback-language-up = { $language } omhoog
 settings-playback-language-remove = { $language } weghalen
@@ -2747,6 +2753,7 @@ settings-playback-language-files = { $count ->
    *[other] { $count } bestanden: { $spellings }
 }
 settings-playback-scan = Bibliotheek scannen
+settings-playback-scan-tip = Leest welke ondertitel- en audiotalen je video's hebben, zodat je daaruit kunt kiezen. Wijzigt geen bestanden.
 settings-playback-scan-stop = Scannen stoppen
 settings-playback-discord = Toon op Discord wat je kijkt
 settings-playback-discord-check-failed = Anibeam kon Discord nu niet controleren. Probeer het zo opnieuw.
