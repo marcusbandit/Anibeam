@@ -40,6 +40,7 @@ fn main() {
             .qml_file("qml/ui/Icon.qml")
             .qml_file("qml/ui/Chip.qml")
             .qml_file("qml/ui/Seg.qml")
+            .qml_file("qml/ui/Choice.qml")
             .qml_file("qml/ui/PosterImage.qml")
             .qml_file("qml/ui/Sheet.qml")
             .qml_file("qml/ui/SectionHead.qml")
