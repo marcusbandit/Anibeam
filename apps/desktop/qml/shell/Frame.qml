@@ -1291,9 +1291,10 @@ FocusScope {
         out.push({ text: words.t("frame-copy-path"), icon: "copy", action: function() { frame.copyText(path, words.t("frame-path-copied")) } })
         if (row.trackable && !row.picking) out.push({ text: row.watched ? words.t("frame-mark-unwatched") : words.t("frame-mark-watched"), icon: "check-check", action: function() { row.marker() } })
         // Send to host (#1779): a whole episode on this device, to each host that takes one
-        // A film's page lists its file as a row too: a film is not sent
+        // A film's page lists its file as a row too: a film is not sent. Both cores go by
+        // our own kind, not the provider's format, and so does this
         var seriesPage = frame.seriesPageOf(row)
-        var film = !!seriesPage && seriesPage.card.film === true
+        var film = !!seriesPage && seriesPage.card.kind === "Movie"
         if (!film && row.playable && !row.onlyThere && row.episode.file !== undefined && Number(row.episode.file) < 4503599627370496) {
             var ep = row.episode
             var title = ep.number !== undefined && ep.number !== null ? words.t("episode-number", { number: ep.number }) : row.title
