@@ -12,12 +12,12 @@ names=(
   audio-lines badge-check ban bell book-open bookmark bug calendar calendar-clock captions case-sensitive cast chart-pie
   check check-check chevron-down chevron-left chevron-right chevron-up chevrons-right circle-alert circle-check circle-play
   circle-question-mark circle-x clapperboard clock copy crown database download ellipsis external-link eye eye-off
-  file-down file-up film flower flower-2 folder folder-open folder-plus folder-search folder-x gauge git-branch globe hard-drive heart
+  file-down file-sliders file-up film flower flower-2 folder folder-open folder-plus folder-search folder-x gauge git-branch globe hard-drive heart
   house image info keyboard languages layers layout-grid leaf library-big link list list-filter list-video loader-circle lock log-in
   log-out maximize memory-stick minimize minus monitor moon palette pause pencil play plus radio recycle refresh-cw
   rotate-ccw rotate-cw rss scan scan-search search settings shapes skip-back skip-forward sliders-horizontal snowflake sparkles
   square square-check star step-back step-forward sun thumbs-up timer toggle-right trash trash-2 triangle-alert tv type
-  upload user-check user-x users volume-2 volume-x wrench x
+  upload user user-check user-x users volume-2 volume-x wrench x
 )
 # Fetched to a temporary file and moved into place only on success: a 404 or a dropped
 # connection must not leave a zero-byte SVG behind, because a blank icon is not a build error.
