@@ -12,6 +12,8 @@ and neither does one a newer nightly has already built again.
 DRY_RUN=true prints what it would write. Needs GH_TOKEN with actions read and issues write.
 """
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -134,7 +136,7 @@ def last_built(platform, number):
 def merged_between(good, bad):
     commits = api(f"compare/{good}...{bad}")["commits"]
     # A name in a commit's subject must not notify anybody.
-    subjects = [(c["sha"][:7], c["commit"]["message"].splitlines()[0].replace("@", "@<!-- -->")) for c in commits]
+    subjects = [(c["sha"][:7], c["commit"]["message"].partition("\n")[0].replace("@", "@<!-- -->")) for c in commits]
     return [f"- {sha} {subject}" for sha, subject in reversed(subjects)][:20]
 
 
@@ -163,8 +165,10 @@ def body(platform, sha, run, job, step, log, good, certain, good_run, merged):
         built = f"[this same commit]({good_run}), so look for a flaky test or a fault of the runner first"
     elif good:
         built = f"[{good[:7]}]({good_run}){'' if certain else ' or a merge just after it'}, [everything since]({URL}/compare/{good}...{sha})"
-    else:
+    elif good is None:
         built = f"none of the last {RUNS_BACK} runs did"
+    else:
+        built = "could not be looked up"
     parts = [
         marker(platform),
         f"The nightly's {name} is broken. {holds}",
@@ -200,8 +204,17 @@ def write(what, *args, stdin=None):
         print(gh("issue", *args, "-R", REPO, stdin=stdin).strip())
 
 
+def detail(otherwise, look_up, *args):
+    """What only explains the failure: an issue without it still beats no issue."""
+    try:
+        return look_up(*args)
+    except Exception as e:
+        print(f"::warning::{look_up.__name__}: {e!r}")
+        return otherwise
+
+
 def broken(platform, sha, run, number):
-    failed = [j for j in jobs_of(run, platform) if j["conclusion"] in FAILED]
+    failed = [j for j in detail([], jobs_of, run, platform) if j["conclusion"] in FAILED]
     job = failed[0] if failed else None
     step = failed_step(job) if job else None
     log = ""
@@ -210,8 +223,8 @@ def broken(platform, sha, run, number):
             ["gh", "api", "--allow-escape-sequences", f"repos/{REPO}/actions/jobs/{job['id']}/logs"], capture_output=True
         )
         log = log_end(got.stdout.decode("utf-8", "replace"), step) if got.returncode == 0 else ""
-    good, certain, good_run = last_built(platform, number)
-    text = body(platform, sha, run, job, step, log, good, certain, good_run, merged_between(good, sha) if good else [])
+    good, certain, good_run = detail(("", False, None), last_built, platform, number)
+    text = body(platform, sha, run, job, step, log, good, certain, good_run, detail([], merged_between, good, sha) if good else [])
     name = PLATFORMS[platform][0]
     issue = open_issue(platform)
     if issue:
@@ -246,7 +259,7 @@ def main():
                 builds(platform, sha, run)
             else:
                 broken(platform, sha, run, number)
-        except (subprocess.CalledProcessError, KeyError, ValueError) as e:
+        except Exception as e:
             # The other platforms still get theirs.
             print(f"::error::{platform}: {e!r}")
             problems += 1
@@ -292,6 +305,24 @@ def self_test():
     os.environ.update(before)
     assert again["windows"] == again["android"] == "gh workflow run nightly.yml", again
     assert again["arch"] == again["phone-checks"] == "gh run rerun --job 5" and again["ios"] is None, again
+    # With every look-up failing the issue still opens.
+    global api, write
+    real, wrote = (api, write), []
+
+    def api(path):
+        if path.startswith("issues?"):
+            return []
+        raise OSError("no answer")
+
+    def write(what, *args, stdin=None):
+        wrote.append((args[0], stdin))
+
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            broken("linux", "b" * 40, 7, 9)
+    finally:
+        api, write = real
+    assert wrote[0][0] == "create" and "could not be looked up" in wrote[0][1], wrote
     # Every platform here is a job in nightly.yml, building with the workflow named beside it.
     workflows = Path(__file__).resolve().parents[2] / ".github/workflows"
     nightly = workflows.joinpath("nightly.yml").read_text()

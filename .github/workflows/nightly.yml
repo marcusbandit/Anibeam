@@ -314,7 +314,8 @@ jobs:
     needs: [gate, macos, linux, windows, arch, android, ios, phone-checks]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.gate.outputs.build == 'true' || needs.gate.outputs.phone == 'true') }}
     runs-on: ubuntu-latest
-    # A push's run and a dispatched one can end together, and must not both open the issue.
+    # A push's run and a dispatched one can end together, and must not both open the issue. The
+    # workflow's own group runs one of each at a time, so no third job drops the one waiting here.
     concurrency:
       group: nightly-issues
       cancel-in-progress: false
