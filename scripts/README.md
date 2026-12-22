@@ -15,4 +15,5 @@ Developer and CI helper scripts for the repository:
   - `release-name.sh`: derives release titles from `CHANGELOG.md`.
   - `pick-jobs.sh`: which of `ci.yml`'s jobs a change needs.
   - `automerge.sh`: squash-merges eligible PRs once `ci` has passed.
+  - `nightly-issues.py`: opens, updates and closes the issue for a platform whose nightly build broke (`--self-test`).
   - `rust-toolchain.sh`: installs the pinned toolchain on a runner, over a broken one if need be.

@@ -145,7 +145,6 @@ activity-column-cancelling = Canceling
 activity-column-cancel-all-tip = Cancel these downloads
 activity-column-cancel-tip = Cancel this download
 activity-column-size-of = { $got } of { $total }
-activity-column-files-missing = Files missing
 activity-column-time-format = hh:mm
 activity-column-left = { $time } left
 activity-column-waiting-peers = Waiting for peers
@@ -601,7 +600,6 @@ match-no-results = No titles found on { $provider }.
 ## WatchingPage.qml
 
 # A card's progress code, the number padded to two digits: "Ep 03"
-watching-episode-code = Ep { $number }
 watching-on-disk = On disk
 watching-on-anilist = On AniList
 watching-not-in-library = Not in the library
@@ -611,11 +609,6 @@ watching-airing = Airing
 # $wait is a short countdown such as "2d 4h"
 watching-next-in = Next: { $title } in { $wait }
 watching-episodes-waiting = Episodes waiting
-watching-series-behind =
-    { $count ->
-        [one] { $count } series behind
-       *[other] { $count } series behind
-    }
 watching-up-to-date = Up to date
 watching-anilist-only = On AniList only
 watching-summary-waiting =
@@ -1497,6 +1490,13 @@ get-show-pick-provider = Pick a provider
 # $groups is the release groups, joined with get-show-and
 get-show-plan-line = { $episodes } from { $groups } on { $source }.
 get-show-and = { $first } and { $second }
+# Where $device is a computer's name.
+get-show-not-on-host = Not on { $device }
+get-show-host-has =
+    { $count ->
+        [one] { $device } already has { $episodes }.
+       *[other] { $device } already has { $episodes }.
+    }
 get-show-library-has =
     { $count ->
         [one] Your library already has { $episodes }.
@@ -1810,6 +1810,8 @@ downloads-speed-down = { $speed }/s down
 downloads-time-left = { $time } left
 downloads-repair-trying = Trying shorter searches
 downloads-sent-to-client = Sent { $title } to { $client }
+# $client is another computer that took it and has not said it is in yet.
+downloads-sent-to-client-adding = Sent { $title } to { $client }. It is still being added.
 downloads-files-torrents = what the torrents downloaded
 downloads-files-torrents-remote = what the torrents downloaded, deleted by { $client }
 downloads-files-folder-and = { $folder } and { $torrents }
@@ -1859,6 +1861,7 @@ downloads-cancel-many-heading =
        *[other] Cancel { $count } downloads?
     }
 downloads-cancel-many-base = All downloads for this show will stop and be removed from { $client }.
+downloads-cancel-many-finished = { $base } The finished ones ({ $count }) leave { $client } too, and their files stay.
 downloads-cancel-all = Cancel them all
 downloads-summary-connecting = Connecting.
 downloads-summary-client-on = { $client } { $version } is connected.
@@ -1866,6 +1869,8 @@ downloads-summary-client-off = { $client } is not connected. Check its address a
 downloads-summary-native = Anibeam searches your sources itself.
 downloads-summary-native-with = Anibeam searches your sources itself. { $client }
 downloads-subscribed-as = Subscribed as { $name }.
+# $client is another computer that was asked and has not said it follows the show yet.
+downloads-asked-to-subscribe = Asked { $client } to subscribe to { $name }. It is still setting that up.
 downloads-repaired =
     { $count ->
         [one] Repaired { $name }: the feed finds { $count } release
@@ -1880,6 +1885,11 @@ downloads-sent-torrents =
     { $count ->
         [one] Sent { $count } torrent to { $client }.
        *[other] Sent { $count } torrents to { $client }.
+    }
+downloads-sent-torrents-adding =
+    { $count ->
+        [one] Sent { $count } torrent to { $client }. It is still being added.
+       *[other] Sent { $count } torrents to { $client }. They are still being added.
     }
 downloads-added-torrents =
     { $count ->
@@ -1923,7 +1933,6 @@ downloads-suggest-airing-span =
        *[no] Airing, episodes { $episode } to { $through } in { $time }
     }
 downloads-suggest-finished = Finished
-downloads-suggest-episodes = { $count } episodes
 downloads-suggest-in-library = In your library
 downloads-suggest-on-anilist = On AniList, not in your library
 downloads-plan-to-watch = Plan to watch
@@ -2037,8 +2046,18 @@ downloads-lens-gaps-count = Gaps in your library  { $count }
 downloads-lens-airing-count = Airing  { $count }
 downloads-lens-following-count = Following  { $count }
 downloads-lens-downloaded-count = Downloaded  { $count }
-downloads-lens-gaps = Gaps in your library
-downloads-lens-gaps-none = Nothing is missing: every aired episode of every show is on disk.
+downloads-nothing-missing = Nothing is missing
+downloads-need-files =
+    { $count ->
+        [one] { $count } download is missing files
+       *[other] { $count } downloads are missing files
+    }
+downloads-need-errors =
+    { $count ->
+        [one] { $count } download stopped with an error
+       *[other] { $count } downloads stopped with an error
+    }
+downloads-need-show = View
 downloads-lens-airing-none = Nothing in your library is airing
 downloads-airing-now = Airing now
 downloads-lens-following = Following
@@ -2052,24 +2071,12 @@ downloads-card-next-span =
         [yes] Episodes { $episode } to { $through } predicted in { $time }
        *[no] Episodes { $episode } to { $through } in { $time }
     }
-downloads-rules-unread = Your subscriptions could not be read.
-downloads-none-yet = None yet.
-downloads-reading = Reading.
 downloads-rules-error = Anibeam could not read your subscriptions. Try again in a moment.
 downloads-removing-to-go = Removing, { $count } to go
 downloads-unsubscribe-all = Unsubscribe all { $count }
 downloads-unsubscribe = Unsubscribe
 downloads-no-rules = No subscriptions
 downloads-search = Search
-downloads-lens-downloaded = Downloaded
-downloads-dl-line = { $size } on disk. { $rest }
-downloads-dl-client-off = { $client } is not connected.
-downloads-dl-unread = The download list could not be read.
-downloads-dl-in-client =
-    { $count ->
-        [one] { $count } torrent, { $size } in { $client }.
-       *[other] { $count } torrents, { $size } in { $client }.
-    }
 downloads-usage-watched = Watched
 downloads-usage-not-watched = Not watched
 downloads-deleting = Deleting
@@ -2134,7 +2141,7 @@ player-chrome-skip-outro = Skip outro
 player-chrome-playing-on = Playing on { $device }
 player-chrome-replay = Replay
 player-chrome-watch-together = Watch together
-player-chrome-room = Room { $code }, { $count ->
+player-chrome-room = Room, { $count ->
     [one] 1 person
    *[other] { $count } people
 }
@@ -2179,21 +2186,23 @@ room-error-not-host = Only the host can change who controls playback.
 
 room-panel-title = Watch together
 room-panel-close = Close
-room-panel-connected = Connected
 room-panel-reconnecting = Reconnecting
 room-panel-name-label = Your name in rooms
 room-panel-name-placeholder = Your name
 room-panel-name-start = Start the room
 room-panel-name-join = Join the room
 room-panel-start = Start a room
-room-panel-or-join = Or join one with its code
 room-panel-join-label = Room code
 room-panel-join = Join
-room-panel-you-are = Showing as { $name }
-room-panel-change-name = Change
 room-panel-code-label = Room code
+room-panel-show-code = Show room code
+room-panel-hide-code = Hide room code
 room-panel-copy = Copy link
+room-panel-copy-code = Copy room code
+room-panel-qr-plain = Show plain QR code
+room-panel-qr-soft = Show styled QR code
 room-panel-link-copied = Room link copied
+room-panel-code-copied = Room code copied
 room-panel-watching = { $series }, { $episode }
 room-panel-open-episode = Open the episode
 room-panel-people = { $count ->
@@ -2212,6 +2221,12 @@ room-panel-seconds = { $value } s
 room-panel-suggested = The openings suggest { $offset }
 room-panel-use-suggested = Use it
 room-panel-leave = Leave the room
+room-panel-paste = Paste and join
+room-panel-paste-none = No room code or link
+room-panel-edit-name = Change your name
+room-panel-leave-question = You won't be the host if you leave and come back
+room-panel-leave-confirm = Leave
+room-panel-leave-stay = Stay
 room-panel-remove = Remove from the room
 room-panel-remove-question = Remove { $name } from the room?
 room-panel-get-media = Get episode
@@ -2617,6 +2632,8 @@ settings-find-stream =
     .words = stream play cast episodes phone files
 settings-find-devices =
     .words = trust trusted switch off block device tailscale
+settings-find-paired =
+    .words = pair pairing paired unpair phone device remove code
 settings-find-back-up =
     .words = export backup file json
 settings-find-restore =
@@ -2999,6 +3016,8 @@ room-panel-discord-invite = Invite only
 room-panel-control = Who controls playback
 room-panel-control-everyone = Everyone
 room-panel-control-host = Host only
+room-panel-control-about = Who can play, pause and skip for the whole room
+room-panel-control-about-episode = Only the host picks which episode the room watches
 settings-playback-advanced = Advanced
 settings-playback-together = Watch together
 settings-playback-room-name = Your name in watch together rooms
@@ -3311,11 +3330,6 @@ feed-title = Feed
 feed-aired = { $episode } aired { $when }
 feed-downloaded = File downloaded { $when }
 feed-section-this-week = This week
-feed-new-episodes =
-    { $count ->
-        [one] { $count } new episode
-       *[other] { $count } new episodes
-    }
 feed-section-earlier = Earlier
 feed-latest-out = Latest out { $when }
 feed-section-coming-soon = Coming soon
@@ -3567,6 +3581,16 @@ place-on-host = On { $device }
 place-also-on-host = Also on { $device }
 place-on-hosts = On { $count } computers
 place-also-on-hosts = Also on { $count } computers
+downloads-target = Download to
+downloads-target-here = This device
+frame-send-to-host = Send to { $device }
+frame-sending-to-host = Sending to { $device }
+frame-sent-to-host = { $device } has your progress
+frame-sent-to-host-copied = { $device } has the episode and your progress
+send-to-host-title = Send { $episode } to { $device }
+send-to-host-progress = Your progress
+send-to-host-copy = Copy the file
+send-to-host-send = Send
 card-watched-of = { $watched } of { $total }
 card-watched-of-estimate = { $watched } of { $total }+
 card-watched = { $watched } watched
