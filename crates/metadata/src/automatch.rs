@@ -294,16 +294,24 @@ fn next_candidate(
 }
 
 /// Records that this series was looked at and found nothing, under the
-/// rules of this version of the matcher.
-async fn stamp_attempt(services: &Services, series: u64, now: i64) -> Result<(), CoreError> {
+/// rules of this version of the matcher. False when a scan gave it another
+/// name while `folder` was being searched: that name has had no turn, so
+/// nothing is recorded.
+async fn stamp_attempt(
+    services: &Services,
+    series: u64,
+    folder: &str,
+    now: i64,
+) -> Result<bool, CoreError> {
+    let folder = folder.to_string();
     services
         .store
         .write_async(move |c| {
-            c.execute(
-                "UPDATE series SET attempted_at = ?2, attempt_version = ?3 WHERE id = ?1",
-                params![series as i64, now, i64::from(AUTO_MATCH_VERSION)],
-            )?;
-            Ok(())
+            Ok(c.execute(
+                "UPDATE series SET attempted_at = ?2, attempt_version = ?3
+                 WHERE id = ?1 AND folder_name = ?4",
+                params![series as i64, now, i64::from(AUTO_MATCH_VERSION), folder],
+            )? > 0)
         })
         .await
 }
@@ -503,8 +511,12 @@ pub fn start(metadata: &Arc<Metadata>) -> u64 {
                     }
                 }
                 Ok(None) => {
+                    if !stamp_attempt(&owner.services, series, &folder, time::now_secs()).await? {
+                        // Renamed under the search: it comes round again by its new name
+                        seen.remove(&series);
+                        continue;
+                    }
                     unmatched += 1;
-                    stamp_attempt(&owner.services, series, time::now_secs()).await?;
                     ctx.emit(Level::Info, format!("No match for {folder} (threshold {THRESHOLD})"), EventBody::Notice);
                 }
                 // A rate limit the limiter could not ride out, or nothing
@@ -634,7 +646,7 @@ pub fn start_for(metadata: &Arc<Metadata>, series: Vec<u64>) -> u64 {
                     // stamped with the version would let the next version's
                     // reset put the series back in the automatic run.
                     if !cleared {
-                        stamp_attempt(&owner.services, series, time::now_secs()).await?;
+                        stamp_attempt(&owner.services, series, &folder, time::now_secs()).await?;
                     }
                     ctx.emit(Level::Debug, format!("No match for {folder} (threshold {THRESHOLD})"), EventBody::Notice);
                     miss_name = Some(folder);
