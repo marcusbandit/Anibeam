@@ -320,7 +320,7 @@ impl Snapshot {
                 resume: self.resume_of(id, &f.episode_key),
                 // During a rewatch, a watched episode's resume point counts
                 // only when the rewatch wrote it: one left from before is stale
-                stopped_short: self.stopped_short(id, &f.episode_key)
+                stopped_short: self.stopped_short(row, &f.episode_key)
                     && rewatch.is_none_or(|r| {
                         !(here || tracked) || self.resume_written_since(id, &f.episode_key, r.began)
                     }),
@@ -765,12 +765,17 @@ impl Snapshot {
 
     /// Whether the episode's resume point sits before its end line: the
     /// outro's start when the skip windows name one, else the tracker
-    /// mark's 85 percent. The same line `playback::session` marks on.
-    fn stopped_short(&self, series: u64, key: &str) -> bool {
-        let k = (series, key.to_string());
+    /// mark's 85 percent. The same line `playback::session` marks on. A
+    /// film's point goes once it is played into its credits, which only the
+    /// player knows the start of, so one still here was left before them.
+    fn stopped_short(&self, row: &SeriesRow, key: &str) -> bool {
+        let k = (row.id, key.to_string());
         let Some((position, duration)) = self.resume.get(&k) else {
             return false;
         };
+        if row.kind == SeriesKind::Movie {
+            return true;
+        }
         let line = self
             .outro
             .get(&k)

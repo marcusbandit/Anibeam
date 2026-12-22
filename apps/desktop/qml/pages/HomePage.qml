@@ -225,8 +225,9 @@ Item {
         if ((c.downloading || []).some(function(d) { return d.number >= drop.episode && d.number <= last })) return "downloading"
         return drop.predicted ? "overdue" : "late"
     }
-    function dropEpisodeText(drop) {
+    function dropEpisodeText(c, drop) {
         if (!drop) return ""
+        if (page.wholeFilm(c)) return words.t("series-film")
         var span = words.episodeSpan(drop.episode, drop.through || 0)
         return drop.season && drop.season !== 1 ? words.t("home-tile-season-span", { season: drop.season, span: span }) : span
     }
@@ -510,7 +511,7 @@ Item {
                 }
                 Label {
                     width: parent.width
-                    text: page.dropEpisodeText(spot.drop)
+                    text: page.dropEpisodeText(spot.card, spot.drop)
                     role: "ui"
                     font.pointSize: theme.typeSmall
                     color: spot.inkDim
@@ -605,7 +606,7 @@ Item {
             Label {
                 width: parent.width
                 text: {
-                    var ep = page.dropEpisodeText(ctile.drop)
+                    var ep = page.dropEpisodeText(ctile.card, ctile.drop)
                     if (!ep) return ""
                     if (ctile.aired && ctile.dropSt === "downloading") return words.join([ep, words.t("home-tile-downloading")])
                     if (ctile.aired && ctile.dropSt === "late") return words.join([ep, words.t("home-out-not-downloaded")])
@@ -831,8 +832,12 @@ Item {
     // as a thin bar along its foot, then the show and the episode. A click, Return or Space
     // plays it from where it stopped; the series is in the context menu, from a right click
     // or Shift+F10 / the Menu key on a focused card.
-    function episodeLabel(ep) {
-        if (!ep) return ""
+    // A film is the film, never its file's number (#1911); one in several parts names each
+    function wholeFilm(c) { return !!c && c.film === true && (c.distinct_episodes || 0) <= 1 }
+    function episodeLabel(e) {
+        if (!e || !e.episode) return ""
+        if (page.wholeFilm(e.card)) return words.t("series-film")
+        var ep = e.episode
         var n = words.episodeNumber(ep.number)
         var code = n === null ? "" : ep.season && ep.season > 1 ? words.t("home-card-episode-season", { season: ep.season, number: n })
                                                                  : words.t("home-card-episode", { number: n })
@@ -871,7 +876,7 @@ Item {
         Keys.onEnterPressed: page.playEntry(entry)
         Keys.onSpacePressed: page.playEntry(entry)
         Accessible.role: Accessible.Button
-        Accessible.name: (card.title || "") + ", " + page.episodeLabel(ep)
+        Accessible.name: (card.title || "") + ", " + page.episodeLabel(entry)
         Accessible.onPressAction: page.playEntry(entry)
         scale: theme.reducedMotion ? 1 : (em.pressed ? 0.98 : 1)
         Behavior on scale { NumberAnimation { duration: theme.motionFast } }
@@ -976,7 +981,7 @@ Item {
             }
             Label {
                 width: parent.width
-                text: page.episodeLabel(ecard.ep)
+                text: page.episodeLabel(ecard.entry)
                 role: "ui"
                 font.pointSize: theme.typeSmall
                 color: theme.textDim
@@ -1583,7 +1588,7 @@ Item {
                                     Label {
                                         objectName: slide.current ? "home-hero-episode" : ""
                                         width: parent.width
-                                        text: page.episodeLabel(slide.ep)
+                                        text: page.episodeLabel(slide.entry)
                                         role: "title"
                                         font.pointSize: theme.typeNormal
                                         color: slide.ink
@@ -1621,7 +1626,7 @@ Item {
                                         icon: "play"
                                         // One wording for every show, whether the episode was
                                         // stopped partway or not started yet
-                                        readonly property var number: slide.ep ? words.episodeNumber(slide.ep.number) : null
+                                        readonly property var number: slide.ep && !page.wholeFilm(slide.c) ? words.episodeNumber(slide.ep.number) : null
                                         text: !slide.ep ? "" : number === null ? words.t("series-play-continue")
                                               : words.t("series-play-continue-episode", { number: number })
                                         onClicked: page.playEntry(slide.entry)
