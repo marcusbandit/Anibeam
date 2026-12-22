@@ -342,7 +342,7 @@ Sheet {
             // shared screen or a glance gives nothing away. `reveal` moves the tile between the
             // two states: it opens downwards over the QR code, which stands still, and the Show
             // button, held at the top right, draws in to the eye that hides it again. The six
-            // dots leave straight up while the six letters come in where they stand (RoomCode.qml).
+            // dots shrink away while the six letters come in where they stand (RoomCode.qml).
             Rectangle {
                 id: invite
                 objectName: "room-panel-invite"
@@ -416,8 +416,8 @@ Sheet {
                         Tooltip { text: said.on ? "" : words.t("room-panel-copy-code") }
                     }
                 }
-                // A dot for each letter while the code is hidden. They leave through the top of
-                // the tile, which clips them, and come back the same way
+                // A dot for each letter while the code is hidden. Each shrinks away where it
+                // stands, the letters' own coming in turned round, and grows back the same way
                 Row {
                     id: dots
                     x: invite.inset + theme.space(1); y: Math.round((invite.low - height) / 2)
@@ -438,7 +438,8 @@ Sheet {
                             }
                             width: theme.space(2); height: width
                             Rectangle {
-                                y: -invite.low * dot.away
+                                scale: 1 - dot.away
+                                opacity: 1 - dot.away
                                 width: parent.width; height: width; radius: width / 2
                                 visible: dot.away < 1
                                 color: theme.textDim
