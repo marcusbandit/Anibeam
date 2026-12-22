@@ -9,6 +9,10 @@ name: Android
 # which a runner has no user session for.
 on:
   workflow_call:
+    inputs:
+      ref:
+        type: string
+        default: ''
   workflow_dispatch:
 
 permissions:
@@ -27,6 +31,8 @@ jobs:
         working-directory: apps/phone
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
 
       # Slint's host build links fontconfig; the Android build carries its own fonts.
       - name: System libraries
