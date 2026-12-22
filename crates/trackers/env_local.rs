@@ -1,15 +1,16 @@
 // The bundled credentials' reader, shared by the build scripts of the crates that compile
-// one in: this crate's (the tracker apps), the playback's (Discord) and the net's (fanart.tv).
+// one in: this crate's (the tracker apps), the playback's (Discord) and the net's (fanart.tv
+// and TMDB).
 // Each `include!`s it, so `.env.local` is read one way. It is not a module of the crate; only build scripts use it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Each of `names` from the environment first, so a packaging script or CI can set one
-/// without a file, then from `.env.local` at the workspace root, handed to the crate this
+/// without a file, then from `.env.local` (`env_local`), handed to the crate this
 /// build script compiles for `option_env!`. A value that comes out empty is not passed on
 /// at all, which `option_env!` reads as no credential.
 fn bundle(names: &[&str]) {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.env.local");
+    let file = env_local();
     // Watched only when it exists: Cargo reads a missing file as changed, which would rerun
     // this script and rebuild the crate on every build of a clone without one. The cost is
     // that a newly created .env.local goes unnoticed until the scripts that read it are
@@ -30,6 +31,29 @@ fn bundle(names: &[&str]) {
             println!("cargo:rustc-env={name}={value}");
         }
     }
+}
+
+/// `.env.local` at the workspace root, or the main checkout's when this is a linked worktree
+/// without one: the file is gitignored, so `git worktree add` never brings it along, and the
+/// build would come out with no credentials and no word of it (#1909). A linked worktree is
+/// told by its `.git`, a file rather than a folder, so sources unpacked inside some other
+/// repository never read that one's file.
+fn env_local() -> PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let own = root.join(".env.local");
+    if own.exists() || !root.join(".git").is_file() {
+        return own;
+    }
+    std::process::Command::new("git")
+        .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+        .current_dir(&root)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .and_then(|dir| Some(Path::new(dir.trim()).parent()?.join(".env.local")))
+        .filter(|shared| shared.exists())
+        .unwrap_or(own)
 }
 
 /// One `KEY=VALUE` line's value, the way a dotenv file is read: comments and blank lines

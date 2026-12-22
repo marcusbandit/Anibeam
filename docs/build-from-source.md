@@ -44,7 +44,9 @@ data folder the first time it is set up, as the AppImage does.
 
 It also has no AniList or MyAnimeList app registration of its own, so the Trackers tab asks
 for a client ID the first time you connect. To bundle your own, copy `.env.example` to
-`.env.local` and fill it in before building; it explains where to register.
+`.env.local` and fill it in before building; it explains where to register. TMDB, which
+matches films AniList does not carry, needs its key there too. A linked git worktree uses the
+main checkout's file.
 
 On a Mac, `apps/desktop/packaging/macos/deps.sh` builds libmpv and MpvQt, and `bundle.sh` turns
 the binary into `Anibeam.app` and a dmg. On Windows, `apps/desktop/packaging/windows/deps.sh`

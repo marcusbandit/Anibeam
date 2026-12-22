@@ -12,7 +12,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::classifier::{
-    Classified, classify, clean_episode_title, episode_key, names_a_number, strip_brackets_and_ext,
+    Classified, classify, clean_episode_title, episode_key, names_a_number, opens_release_tail,
+    strip_brackets_and_ext,
 };
 use super::labels::extra_label;
 use super::sidecar::{is_subtitle, match_sidecars};
@@ -259,13 +260,21 @@ pub fn derive_subfolder_series_name(
 }
 
 /// Extension and brackets gone, then parentheses, `.YYYY.`, dots and
-/// underscores to spaces, whitespace collapsed.
+/// underscores to spaces, whitespace collapsed, and the release tail
+/// (`1080p NF WEB-DL H 264-GRP`) cut off. The first word is the title's
+/// whatever it is, so a name is never left empty.
 pub fn clean_movie_title(file_name: &str) -> String {
     let s = strip_brackets_and_ext(file_name);
     let s = PARENS.replace_all(&s, "");
     let s = DOT_YEAR.replace_all(&s, " ");
     let s = s.replace(['.', '_'], " ");
-    SPACES.replace_all(&s, " ").trim().to_string()
+    let words: Vec<&str> = s
+        .split_whitespace()
+        .enumerate()
+        .take_while(|(i, w)| *i == 0 || !opens_release_tail(w))
+        .map(|(_, w)| w)
+        .collect();
+    words.join(" ").trim_end_matches([' ', '-']).to_string()
 }
 
 /// A release's `Sample/` folder, a clip of the episode beside it.
@@ -962,8 +971,17 @@ mod tests {
         );
         assert_eq!(
             clean_movie_title("Perfect.Blue.1997.1080p.BluRay.mkv"),
-            "Perfect Blue 1080p BluRay"
+            "Perfect Blue"
         );
+        for (name, title) in [
+            ("Some.Film.2026.1080p.NF.WEB-DL.H.264-GRP.mkv", "Some Film"),
+            ("Some Film 2160p.mkv", "Some Film"),
+            ("Some Film - x264-GRP.mkv", "Some Film"),
+            ("The.Spider.Web.1999.1080p.BluRay.mkv", "The Spider Web"),
+            ("1080p.mkv", "1080p"),
+        ] {
+            assert_eq!(clean_movie_title(name), title, "{name}");
+        }
         assert_eq!(
             clean_movie_title("Perfect Blue (1997) [Group].mkv"),
             "Perfect Blue"

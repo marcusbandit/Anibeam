@@ -635,6 +635,16 @@ static RELEASE_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
+/// Whether a word of a film's name opens its release tail. A bare "Web" does not: films
+/// use the word, and a release names its resolution before it.
+pub(crate) fn opens_release_tail(word: &str) -> bool {
+    // A group glued to the token (`x264-GRP`) leaves it that token
+    let bare = word.split('-').next().unwrap_or(word);
+    [word, bare]
+        .into_iter()
+        .any(|w| !w.eq_ignore_ascii_case("web") && RELEASE_TOKEN.is_match(w))
+}
+
 /// What a fansub release puts where a title would go, and what a release
 /// with no title repeats: `Ep 3`, `Episode 03v2`, `END`.
 static NOT_A_TITLE: LazyLock<Regex> = LazyLock::new(|| {

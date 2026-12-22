@@ -190,6 +190,7 @@ pub struct Reconciled {
 struct Existing {
     id: u64,
     missing: bool,
+    name: String,
 }
 
 /// True when a series row carries nothing the user gave it: no match, not
@@ -358,14 +359,16 @@ pub fn reconcile_source(
 
     let mut existing: HashMap<(String, String), Existing> = HashMap::new();
     {
-        let mut stmt =
-            tx.prepare("SELECT id, kind, path, missing_since FROM series WHERE source_id = ?1")?;
+        let mut stmt = tx.prepare(
+            "SELECT id, kind, path, missing_since, folder_name FROM series WHERE source_id = ?1",
+        )?;
         let rows = stmt.query_map(params![source_id as i64], |r| {
             Ok((
                 (r.get::<_, String>(1)?, r.get::<_, String>(2)?),
                 Existing {
                     id: r.get::<_, i64>(0)? as u64,
                     missing: r.get::<_, Option<i64>>(3)?.is_some(),
+                    name: r.get(4)?,
                 },
             ))
         })?;
@@ -389,8 +392,20 @@ pub fn reconcile_source(
     let mut lost_a_file: HashSet<u64> = HashSet::new();
     for s in in_scope_series {
         let key = (s.kind.as_str().to_string(), s.path.clone());
+        let mut renamed = false;
         let (id, was_missing, is_new) = match existing.get(&key) {
             Some(e) => {
+                // The same path under a new name is a better reading of it. The auto-match
+                // searched for the old one, so a miss gets another look; a match the user
+                // cleared has no version and stays out.
+                renamed = e.name != s.name;
+                if renamed {
+                    tx.execute(
+                        "UPDATE series SET attempted_at = NULL, attempt_version = NULL
+                         WHERE id = ?1 AND provider IS NULL AND attempt_version IS NOT NULL",
+                        params![e.id as i64],
+                    )?;
+                }
                 tx.execute(
                     "UPDATE series SET folder_name = ?2, missing_since = NULL WHERE id = ?1",
                     params![e.id as i64, s.name],
@@ -569,7 +584,7 @@ pub fn reconcile_source(
 
         if is_new {
             out.added.push(id);
-        } else if was_missing || file_changed || moved.contains(&id) {
+        } else if was_missing || file_changed || renamed || moved.contains(&id) {
             out.changed.push(id);
         }
     }
@@ -2871,6 +2886,44 @@ mod tests {
             .tx(|tx| reconcile_source(tx, 1, &[film()], None, 40))
             .unwrap();
         assert!(!matters(&store), "a fixed film file asks for no scan");
+        store.close();
+    }
+
+    /// A film the walk titles better than it used to is a change, so its card
+    /// is drawn again, and a miss under the old name is searched again. A match
+    /// the user cleared stays out of the auto-match (#1909).
+    #[test]
+    fn a_film_under_a_new_name_is_changed_and_searched_again() {
+        let (_dir, store) = store_with_source();
+        let film = |name| scanned(SeriesKind::Movie, "/lib/film.mkv", name, &["/lib/film.mkv"]);
+        let scan = |name: &'static str| {
+            store
+                .tx(move |tx| reconcile_source(tx, 1, &[film(name)], None, 20))
+                .unwrap()
+        };
+        let id = scan("Some Film 1080p").added[0];
+        let attempt = |version: Option<i64>| {
+            store
+                .tx(move |tx| {
+                    tx.execute(
+                        "UPDATE series SET attempted_at = 5, attempt_version = ?1",
+                        params![version],
+                    )?;
+                    Ok(())
+                })
+                .unwrap();
+        };
+        let waiting = || store.read(|c| never_attempted(c, &[id])).unwrap();
+
+        attempt(Some(3));
+        assert!(scan("Some Film 1080p").changed.is_empty());
+        assert!(waiting().is_empty(), "the same name keeps its miss");
+        assert_eq!(scan("Some Film").changed, vec![id]);
+        assert_eq!(waiting(), vec![id]);
+
+        attempt(None);
+        assert_eq!(scan("Some Film 1080p").changed, vec![id]);
+        assert!(waiting().is_empty(), "a cleared match stays cleared");
         store.close();
     }
 
