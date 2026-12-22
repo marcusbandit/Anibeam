@@ -15,11 +15,14 @@ SettingsTab {
         frame.setPrefs({ on_hold_auto: on }, true)
     }
     property int pendingDays: 60
+    // Handed over, and not yet back in the preferences
+    property bool savingDays: false
     // The days on the dial: the one just picked until it is saved, then what is saved
-    readonly property int shownDays: daysDebounce.running ? pendingDays : (Door.preferences.on_hold_days || 60)
+    readonly property int shownDays: daysDebounce.running || savingDays ? pendingDays : (Door.preferences.on_hold_days || 60)
     function pickDays(n) { pendingDays = n; daysDebounce.restart() }
     function saveDays() {
-        frame.setPrefs({ on_hold_days: tab.pendingDays }, tab.saveDays)
+        savingDays = true
+        if (frame.setPrefs({ on_hold_days: tab.pendingDays }, tab.saveDays).error) savingDays = false
     }
     function disconnect(t) { var r = Door.call("DisconnectTracker", { tracker: t }); if (r.error) frame.fail(r.error, function() { tab.disconnect(t) }) }
     function setMain(t) { var r = Door.call("SetMainTracker", { tracker: t }); if (r.error) frame.fail(r.error, function() { tab.setMain(t) }) }
@@ -43,6 +46,7 @@ SettingsTab {
     onMalChanged: readWaiting()
     Connections {
         target: Door
+        function onPreferencesChanged() { tab.savingDays = false }
         function onProgressRefreshed() { frame.toast(words.t("settings-accounts-synced")); tab.readWaiting() }
         function onListsMoved() { tab.readWaiting() }
         function onJobFailed(job, kind, error) { if (kind === "RefreshProgress") frame.fail(error, tab.sync) }
