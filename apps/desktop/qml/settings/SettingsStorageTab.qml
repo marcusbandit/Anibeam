@@ -54,7 +54,7 @@ SettingsTab {
                 icon: "file-up"; loud: true
                 label: words.t("settings-data-back-up-library")
                 line: tab.lastExport !== "" ? words.t("settings-data-last-written", { path: tab.lastExport }) : ""
-                path: true; redactLine: true
+                path: line !== ""; redactLine: true
                 onClicked: exportDialog.open()
                 Button { visible: tab.lastExport !== ""; icon: "folder-open"; round: true; bare: true; accessibleName: words.t("settings-data-open-folder"); onClicked: frame.openLink(Fmt.fileUrl(tab.dir(tab.lastExport))); Tooltip { msg: "settings-data-open-folder" } }
             }
@@ -77,12 +77,13 @@ SettingsTab {
         SettingAct {
             id: imageRow
             x: -theme.space(3.5); width: parent.width + theme.space(7)
-            clickable: false
+            clickable: false; whole: true
             icon: "image"
             label: tab.storageFailed ? words.t("settings-data-cache-unmeasured") : tab.storage.image_count ? words.t("settings-data-cache-size", { size: words.bytes(tab.storage.image_bytes || 0), count: tab.storage.image_count }) : words.t("settings-data-cache-empty")
             Button { objectName: "data-clear-images"; visible: !tab.confirmingClear && (tab.storageFailed || tab.storage.image_count > 0); text: tab.storageFailed ? words.t("action-try-again") : words.t("action-clear"); icon: tab.storageFailed ? "refresh-cw" : "trash-2"; flat: true; onClicked: tab.storageFailed ? tab.loadStorage() : tab.confirmingClear = true }
             InlineConfirm {
                 visible: tab.confirmingClear
+                maxWidth: imageRow.width - theme.space(14)
                 question: words.t("settings-data-remove-images", { count: tab.storage.image_count })
                 confirmText: words.t("action-clear")
                 onAccepted: { tab.confirmingClear = false; tab.clearImages() }
@@ -100,7 +101,7 @@ SettingsTab {
                     icon: modelData[3]
                     label: words.t(modelData[0])
                     line: tab.about[modelData[1]] || ""
-                    path: true; redactLine: true
+                    path: line !== ""; redactLine: true
                     onClicked: frame.openLink(Fmt.fileUrl(modelData[2] ? tab.dir(tab.about[modelData[1]]) : tab.about[modelData[1]]))
                 }
             }
