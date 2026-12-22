@@ -302,7 +302,8 @@ SettingsTab {
                             icon: "lock"; label: words.t("settings-downloads-password")
                             tip: tab.passwordLine
                             Field { objectName: "downloads-client-password"; width: parent.width; accessibleName: words.t("settings-downloads-password"); text: tab.passwordText; secret: true; mono: true; placeholder: tab.hasPassword || tab.helperPassword ? words.t("settings-downloads-secret-saved") : words.t("settings-downloads-secret-unset")
-                                    onEdited: function(t) { tab.passwordText = t; tab.passwordTouched = true; tab.dirty = true } }
+                                    // Empty while one is saved: Return in it untouched must not clear that one
+                                    onEdited: function(t) { if (!typed) return; tab.passwordText = t; tab.passwordTouched = true; tab.dirty = true } }
                         }
                     }
                     SettingAct {

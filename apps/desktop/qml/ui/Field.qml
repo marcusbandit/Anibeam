@@ -14,6 +14,9 @@ Corner {
     property bool secret: false
     // A value the owner could not take: the edge goes red until it can
     property bool invalid: false
+    // Something was typed since the last `edited`. Leaving a field nobody typed in says nothing,
+    // so Tab may pass through it; Return says it either way, to try the same text again.
+    property bool typed: false
     signal edited(string text)
 
     implicitWidth: theme.space(40)
@@ -54,7 +57,15 @@ Corner {
         selectionColor: theme.accentSoft
         selectedTextColor: theme.text
         clip: true
-        onEditingFinished: root.edited(text)
+        property bool entered: false
+        onTextEdited: root.typed = true
+        onAccepted: entered = true
+        onEditingFinished: {
+            if (!root.typed && !entered) return
+            entered = false
+            root.edited(text)
+            root.typed = false
+        }
         // Not being edited, a value longer than the field shows its start, not its end: an
         // address reads "http://local..." rather than "...ost:8080". The caret stays put.
         autoScroll: activeFocus
