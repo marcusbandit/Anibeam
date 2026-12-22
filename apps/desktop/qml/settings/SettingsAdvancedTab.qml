@@ -208,6 +208,8 @@ SettingsTab {
                     label: modelData.name
                     line: tab.deviceLine(modelData)
                     redactLabel: true; redactLine: true
+                    // Trust hands over the library
+                    easy: false
                     checked: modelData.trusted
                     onToggled: function(on) { tab.setTrusted(modelData.id, on) }
                 }

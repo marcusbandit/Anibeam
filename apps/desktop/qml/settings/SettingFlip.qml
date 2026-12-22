@@ -16,6 +16,9 @@ Item {
     property bool live: true
     property bool redactLabel: false
     property bool redactLine: false
+    // False where a stray click would cost something: only the switch flips it, and a click on a
+    // blurred name shows it
+    property bool easy: true
     // A small button or two at the far end
     default property alias extra: extras.data
     signal toggled(bool on)
@@ -38,7 +41,7 @@ Item {
         Behavior on opacity { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
     }
     // On the whole half: the switch and the buttons take the hover from an area beside them
-    HoverHandler { id: hov; enabled: flip.live }
+    HoverHandler { id: hov; enabled: flip.live && flip.easy }
     Icon { id: mark; visible: flip.icon !== ""; x: knob.x + knob.width + theme.space(3.5); anchors.verticalCenter: parent.verticalCenter; glyph: flip.icon || "type"; size: theme.space(4.5); color: theme.textDim; opacity: flip.live ? 1 : theme.disabledOpacity }
     Column {
         id: names
@@ -63,7 +66,7 @@ Item {
     }
     // Over the words, as SettingRow's is: a click on a blurred name flips it too, and Tab still
     // reaches the name's own reveal
-    MouseArea { anchors.fill: parent; enabled: flip.live; cursorShape: Qt.PointingHandCursor; onClicked: { knob.forceActiveFocus(); flip.toggled(!flip.checked) } }
+    MouseArea { anchors.fill: parent; enabled: flip.live && flip.easy; cursorShape: Qt.PointingHandCursor; onClicked: { knob.forceActiveFocus(); flip.toggled(!flip.checked) } }
     Switch {
         id: knob
         x: theme.space(3.5)
