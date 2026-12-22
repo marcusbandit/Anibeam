@@ -288,7 +288,10 @@ it is given (`smoothing` is accepted and ignored; `highlight` draws the top line
 the curve) and stays a plain Rectangle unless it holds a fill item. Grout `theme.grout` (3
 spacing units, 12 px at normal density), also the page's margin, so everything scales with
 density together. No shadows and no live blur (the frosted glass cost too much): the glass is
-translucency and hairlines. **Gradients are allowed for the poster scrim only.**
+translucency and hairlines. **Gradients are allowed for the poster scrim only.** The options of
+one picture choice (`ui/Choice.qml`) share a tray at `theme.radiusTile` with no gaps inside it, the
+picked one in an accent frame that glides between them, and two trays side by side stand
+`space(6)` apart, so each reads as one choice (#1896).
 
 This aired-out pass (2026-10-13) supersedes the 2 px joint and the square geometry of the
 first glass mosaic: the panes read as set apart now, and the one place that was straight-line

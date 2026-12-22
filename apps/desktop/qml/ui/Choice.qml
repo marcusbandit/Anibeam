@@ -1,5 +1,6 @@
-// One setting as a row of pictures, a picture and a name to an option. One Tab stop, and
-// Left and Right pick, the way Seg does. `picture` draws an option at the width it is
+// One setting as a row of pictures, a picture and a name to an option, all in one tray so they
+// read as one choice, with a frame on the picked one. One Tab stop, and Left and Right pick,
+// the way Seg does. `picture` draws an option at the width it is
 // given and reads two things off its loader: `option`, its id, and `hovered`.
 // `Choice.Screen`, `Choice.Poster` and `Choice.Line` are the small screen, the poster and the
 // line of text those pictures are drawn with.
@@ -36,11 +37,49 @@ Column {
         color: Qt.tint(theme.text, Qt.alpha(theme.accent, choice.flash))
         elide: Text.ElideRight
     }
+    // The room between the tray's edge and its options, and the width of a tray of `n` options
+    // `cell` wide each, for a page that lines up two trays on the same cells
+    readonly property real pad: theme.space(1.5)
+    function trayWidth(cell, n) { return cell * n + pad * 2 }
+    Corner {
+        id: tray
+        width: parent.width
+        height: tiles.height
+        radius: theme.radiusTile
+        color: theme.tile
+        // The frame glides to the option that is picked. It is kept as a place in the row, not
+        // in pixels, so a window being resized never leaves it behind.
+        readonly property int at: tiles.at
+        property real place: -1
+        onAtChanged: if (place < 0) place = at
+        Component.onCompleted: place = at
+        FrameAnimation {
+            running: tray.at >= 0 && tray.place !== tray.at
+            onTriggered: {
+                var to = theme.follow(tray.place, tray.at, frameTime)
+                tray.place = Math.abs(to - tray.at) < 0.002 ? tray.at : to
+            }
+        }
+        Corner {
+            visible: tray.at >= 0
+            x: choice.pad + tray.place * tiles.cell
+            y: choice.pad
+            width: tiles.cell
+            height: tray.height - choice.pad * 2
+            radius: theme.radiusInner(choice.pad)
+            color: theme.tileHover
+            borderColor: theme.accent
+            borderWidth: theme.space(0.5)
+            FocusRing { shown: tiles.activeFocus }
+        }
+    }
     Row {
         id: tiles
+        parent: tray
         readonly property int at: choice.options.findIndex(function(o) { return o.id === choice.current })
+        readonly property real cell: (width - choice.pad * 2) / Math.max(1, choice.options.length)
         width: parent.width
-        spacing: theme.grout
+        padding: choice.pad
         activeFocusOnTab: true
         Accessible.role: Accessible.Grouping
         Accessible.name: choice.spoken
@@ -54,24 +93,22 @@ Column {
                 required property var modelData
                 readonly property bool on: index === tiles.at
                 objectName: choice.prefix + "-" + modelData.id   // a --drive target
-                width: theme.cellWidth(tiles.width, choice.options.length, tiles.spacing)
-                height: shown.y * 2 + shown.height + tileName.height + theme.space(2)
-                radius: theme.radiusTile
-                color: area.containsMouse && !on ? theme.tileHover : theme.tile
-                borderColor: on ? theme.accent : "transparent"
-                borderWidth: theme.space(0.5)
+                width: tiles.cell
+                height: shown.y * 2 + shown.height + tileName.height + theme.space(1.5)
+                radius: theme.radiusInner(choice.pad)
+                color: area.containsMouse && !on ? theme.tileHover : "transparent"
                 Loader {
                     id: shown
                     readonly property string option: tile.modelData.id
                     readonly property bool hovered: area.containsMouse
-                    x: theme.space(3); y: x
+                    x: theme.space(2.5); y: x
                     width: parent.width - x * 2
                     sourceComponent: choice.picture
                 }
                 Label {
                     id: tileName
                     anchors.top: shown.bottom
-                    anchors.topMargin: theme.space(2)
+                    anchors.topMargin: theme.space(1.5)
                     x: theme.space(1.5)
                     width: parent.width - x * 2
                     horizontalAlignment: Text.AlignHCenter
@@ -79,7 +116,6 @@ Column {
                     text: words.t(tile.modelData.msg)
                     color: tile.on || area.containsMouse ? theme.text : theme.textDim
                 }
-                FocusRing { shown: tiles.activeFocus && tile.on; targetRadius: tile.radius }
                 PressArea {
                     id: area
                     anchors.fill: parent

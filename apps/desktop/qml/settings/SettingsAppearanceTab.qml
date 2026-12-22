@@ -433,12 +433,13 @@ SettingsTab {
         bare: true
         Item {
             id: sizes
-            readonly property real tileWidth: theme.cellWidth(width, 5, theme.grout)
-            readonly property bool paired: tileWidth >= theme.textSpace(26)
-            readonly property real three: paired ? tileWidth * 3 + theme.grout * 2 : width
-            readonly property real two: (paired ? tileWidth : theme.cellWidth(width, 3, theme.grout)) * 2 + theme.grout
-            readonly property real beside: paired ? three + theme.grout : 0
             readonly property real gap: theme.space(6)
+            readonly property real fifth: (width - gap - textChoice.pad * 4) / 5
+            readonly property bool paired: fifth >= theme.textSpace(26)
+            readonly property real cell: paired ? fifth : (width - textChoice.pad * 2) / 3
+            readonly property real three: textChoice.trayWidth(cell, 3)
+            readonly property real two: textChoice.trayWidth(cell, 2)
+            readonly property real beside: paired ? three + gap : 0
             width: parent.width
             height: motionChoice.y + motionChoice.height
             Choice {
