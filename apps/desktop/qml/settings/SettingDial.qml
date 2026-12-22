@@ -26,7 +26,14 @@ QC.Slider {
     Keys.onPressed: function(e) { keyed = true; e.accepted = false }
     Keys.onReleased: function(e) { keyed = false; e.accepted = false }
     onActiveFocusChanged: keyed = false
-    onMoved: picked(pressed && !keyed && Math.abs(value - home) / (to - from) * (width - thumb) < theme.space(1) ? home : value)
+    // Moving writes `value` and drops its binding: put it back, or after a snap to the notch or
+    // a value the owner turned down, the next arrow key would step from where the pointer was
+    function settle() { value = Qt.binding(function() { return held }) }
+    onPressedChanged: if (!pressed) settle()
+    onMoved: {
+        picked(pressed && !keyed && Math.abs(value - home) / (to - from) * (width - thumb) < theme.space(1) ? home : value)
+        if (!pressed) settle()
+    }
     HoverHandler { cursorShape: Qt.PointingHandCursor }
     readonly property real thumb: theme.space(4)
     background: Item {
