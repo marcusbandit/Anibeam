@@ -15,8 +15,9 @@ use anibeam_contract::CoreError;
 
 /// The profile to answer `asker` as, made on first sight for a person the host has not
 /// seen before, with their Tailscale name kept fresh. `me` is this computer's own
-/// Tailscale user when the tailnet says, which names the owner's profile. None for an
-/// asker the host cannot place.
+/// Tailscale user when the tailnet says, which names the owner's profile. A computer can
+/// get another owner (#1826): the one before it is a person like any other then, and never
+/// gets the owner's profile. None for an asker the host cannot place.
 pub fn resolve(
     conn: &Connection,
     asker: &Asker,
@@ -35,10 +36,22 @@ pub fn resolve(
                          SELECT 1 FROM profiles WHERE tailnet_user = ?2 AND id <> ?1)",
                     params![OWNER as i64, me.id, me.login, me.name],
                 )?;
+                // It did, and the owner before them does not keep this one.
+                conn.execute(
+                    "UPDATE profiles SET tailnet_user = NULL, login = NULL, name = NULL
+                     WHERE id = ?1 AND tailnet_user <> ?2",
+                    params![OWNER as i64, me.id],
+                )?;
             }
             Ok(Some(OWNER))
         }
         Asker::Person(user) => {
+            // The owner's until the computer got another one.
+            conn.execute(
+                "UPDATE profiles SET tailnet_user = NULL, login = NULL, name = NULL
+                 WHERE id = ?1 AND tailnet_user = ?2",
+                params![OWNER as i64, user.id],
+            )?;
             let found: Option<i64> = conn
                 .query_row(
                     "SELECT id FROM profiles WHERE tailnet_user = ?1",
@@ -137,6 +150,35 @@ mod tests {
             })
             .unwrap();
         assert_eq!(row, ("100".to_string(), "Owner".to_string()));
+    }
+
+    #[test]
+    fn a_former_owner_never_gets_the_new_owners_profile() {
+        let of = |id: &str| user(id, "Someone");
+        for new_had_a_profile in [false, true] {
+            for new_asks_first in [false, true] {
+                let (_dir, store) = open();
+                let ask = |asker: Asker, me: &str| {
+                    let me = of(me);
+                    store
+                        .write(move |c| resolve(c, &asker, Some(&me), 5))
+                        .unwrap()
+                        .unwrap()
+                };
+                assert_eq!(ask(Asker::Owner, "100"), OWNER);
+                if new_had_a_profile {
+                    assert_ne!(ask(Asker::Person(of("200")), "100"), OWNER);
+                }
+                // The computer is 200's now.
+                if new_asks_first {
+                    assert_eq!(ask(Asker::Owner, "200"), OWNER);
+                }
+                let former = ask(Asker::Person(of("100")), "200");
+                assert_ne!(former, OWNER, "{new_had_a_profile} {new_asks_first}");
+                assert_eq!(ask(Asker::Owner, "200"), OWNER);
+                assert_eq!(ask(Asker::Person(of("100")), "200"), former);
+            }
+        }
     }
 
     #[test]

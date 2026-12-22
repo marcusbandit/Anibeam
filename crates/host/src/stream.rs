@@ -352,6 +352,9 @@ fn json(status: StatusCode, body: Vec<u8>) -> Response {
 pub const DOWNLOADS_OWNER_ONLY: &str =
     "Only the devices of the person this computer belongs to can download to it.";
 
+/// What a device off the tailnet is told when it sends a download or a tracker call.
+pub const TAILNET_ONLY: &str = "That computer takes this over Tailscale only.";
+
 /// How long a download call waits for its job, under the phone's 20 second limit on a
 /// request. Adding a torrent takes a second or two; a torrent client that is still
 /// starting can take longer. Past this the reply is the job's id, and the torrents show
@@ -407,6 +410,7 @@ pub(crate) fn run_to_end(
 pub async fn call(
     State(st): State<Arc<Served>>,
     axum::Extension(super::server::Profile(profile)): axum::Extension<super::server::Profile>,
+    away: Option<axum::Extension<super::server::OffTailnet>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -435,6 +439,11 @@ pub async fn call(
             StatusCode::FORBIDDEN,
             "only playback, tracker and download calls are taken here",
         );
+    }
+    // A release's link can hold a tracker's passkey, and the tracker calls carry
+    // tokens. Off the tailnet anyone on the network could read them (#1811).
+    if (download || tracker) && away.is_some() {
+        return error(StatusCode::FORBIDDEN, TAILNET_ONLY);
     }
     // Downloads fill this computer's disk and its torrent client, so only the
     // person it belongs to may send them (#733).

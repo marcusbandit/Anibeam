@@ -1359,6 +1359,10 @@ impl host::Front for Core {
     fn skip_windows(&self, session: u64) -> Result<Vec<SkipWindow>, CoreError> {
         session::windows_of(&self.playback, session)
     }
+
+    fn is_open(&self, profile: u64, file: u64) -> bool {
+        self.playback.sessions.has_open(profile, file)
+    }
 }
 
 impl Drop for Core {
