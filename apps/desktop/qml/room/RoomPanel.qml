@@ -801,6 +801,7 @@ Sheet {
                     visible: room.host
                     width: parent.width
                     msg: "room-panel-control"
+                    about: words.t("room-panel-control-about") + "\n" + words.t("room-panel-control-about-episode")
                     Seg {
                         objectName: "room-panel-control-seg"
                         accessibleName: words.t("room-panel-control")
