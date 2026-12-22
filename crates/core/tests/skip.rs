@@ -341,3 +341,56 @@ fn a_prologue_and_an_ending_keep_the_outro_and_ask_aniskip_for_the_intro() {
     );
     assert_eq!(http.requests().len(), 1);
 }
+
+/// A film left in its credits is a film watched (#1911): the file's own
+/// chapter says where they start, however long they run, and with no tracker
+/// behind it the film still reads as watched and has no next episode.
+#[test]
+fn a_film_closed_in_its_credits_is_watched() {
+    let (_dir, core, c) = common::open_core_with_http(FakeHttp::new());
+    let now = anibeam_core::time::now_secs();
+    let src = fixtures::insert_source(&core, "/lib");
+    let path = "/lib/Movies/Example Film.mkv";
+    let series = fixtures::insert_series(&core, src, SeriesKind::Movie, path, "Example Film");
+    let file = fixtures::insert_episode_file(&core, series, path, 1.0, now);
+    let film = || match core.call(Call::GetSeries { series }).unwrap() {
+        Reply::SeriesDetail { detail } => *detail,
+        other => panic!("{other:?}"),
+    };
+    let play = |reports: Vec<Chapter>, from: f64| {
+        let s = open(&core, file);
+        let e = ready(&c, report(&core, s.session, reports, 7200.0));
+        for position in [from, from + 1.0] {
+            core.call(Call::Tick {
+                session: s.session,
+                position,
+                paused: false,
+            })
+            .unwrap();
+        }
+        core.call(Call::ClosePlayback {
+            session: s.session,
+            position: from + 1.0,
+            reason: CloseReason::Stopped,
+        })
+        .unwrap();
+        // The resume point is posted: an empty write is the barrier.
+        core.store().write(|_| Ok(())).unwrap();
+        windows_of(&e)
+    };
+    let chapters = || vec![chapter("Part 01", 0.0), chapter("Credits", 6700.0)];
+
+    // Past 90 percent, but the credits are known to start later.
+    assert_eq!(play(chapters(), 6600.0), Vec::new());
+    let d = film();
+    assert!(d.episodes[0].stopped_short);
+    assert!(!d.episodes[0].watched);
+    assert_eq!(d.next_up, Some(file));
+
+    play(chapters(), 6700.0);
+    let d = film();
+    assert!(d.episodes[0].watched);
+    assert_eq!(d.episodes[0].resume, None);
+    assert_eq!(d.next_up, None);
+    assert_eq!(completed_keys(&core, series).len(), 1);
+}

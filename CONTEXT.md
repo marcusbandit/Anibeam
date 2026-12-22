@@ -89,7 +89,7 @@ The position playback restarts from the next time an episode opens. Not recorded
 _Avoid_: position, progress, bookmark
 
 **Completion**:
-The outcome of the end rule: the position reached the last 30 seconds, a known outro window or the end of the file, so the resume point is cleared and the episode is recorded as completed.
+The outcome of the end rule: the episode played into its known outro, or past 85 percent when none is known, or the position reached the last 30 seconds or the end of the file, so the resume point is cleared and the episode is recorded as completed. A film plays into its credits chapter, whatever its length, or past 90 percent when its file names none.
 _Avoid_: finished, done, watched to the end
 
 **Profile**:

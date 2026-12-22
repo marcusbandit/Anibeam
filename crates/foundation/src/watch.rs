@@ -5,6 +5,11 @@
 /// number AniList and MAL use themselves.
 pub const MARK_FRACTION: f64 = 0.85;
 
+/// How far through a film counts as watched when its credits are not named.
+/// Later than an episode's, since 85 percent of a film can be twenty minutes
+/// before its end.
+pub const FILM_MARK_FRACTION: f64 = 0.90;
+
 /// The days the On hold preference may ask for. Under a week would move a
 /// show the user skipped one weekend; over a year is the same as never.
 pub const ON_HOLD_MIN_DAYS: u32 = 7;

@@ -8,8 +8,9 @@
 //! without a store; everything that writes is below it.
 //!
 //! The thresholds are Electron's, carried one for one, with one departure:
-//! an episode played across the mark line completes there as well as at
-//! the tail, so a series with no tracker still counts it watched (#105).
+//! an episode or a film played across the mark line completes there as well
+//! as at the tail, so one with no tracker still counts as watched (#105,
+//! #1911).
 //! `src/main/services/mpvPlayback.ts` (`MAX_TICK_DELTA_SEC`, the one-second
 //! poll and its "only forward movement at roughly real time" rule),
 //! `src/main/services/viewHistory.ts` (`markViewed` and its newer-wins
@@ -34,7 +35,7 @@ use anibeam_foundation::services::Services;
 use anibeam_foundation::sync::recover;
 use anibeam_foundation::time;
 use anibeam_foundation::titles;
-use anibeam_foundation::watch::MARK_FRACTION;
+use anibeam_foundation::watch::{FILM_MARK_FRACTION, MARK_FRACTION};
 use anibeam_library::cards;
 use anibeam_library::sidecar::sidecars_of;
 use anibeam_library::{classifier, labels};
@@ -210,22 +211,25 @@ pub fn effects(s: &mut Session, position: f64, kind: TickKind) -> Vec<Effect> {
         out.push(Effect::View);
     }
     // A known outro's start: an episode stopped before its ending song is
-    // not finished, however far through the file that is. 85 percent of the
+    // not finished, however far through the file that is. A share of the
     // duration only stands in when no outro is known.
-    let finish = s.outro_start.or(s.duration.map(|d| d * MARK_FRACTION));
+    let share = if s.is_film {
+        FILM_MARK_FRACTION
+    } else {
+        MARK_FRACTION
+    };
+    let finish = s.outro_start.or(s.duration.map(|d| d * share));
     let past_finish = finish.is_some_and(|f| position >= f);
     if !s.marked && !s.is_extra && past_finish {
         s.marked = true;
         out.push(Effect::Mark);
     }
-    // An episode played across that line is finished too, so one the
-    // trackers hear about is one the library counts, tracked or not. Only
-    // played across: completion clears the resume point, so a seek to peek
-    // at the credits must not. A film or an extra keeps to the tail, since
-    // 85 percent of a film is a quarter of an hour before its end.
-    let episode = !s.is_extra && !s.is_film;
+    // An episode or a film played across that line is finished too, so one
+    // the trackers hear about is one the library counts, tracked or not.
+    // Only played across: completion clears the resume point, so a seek to
+    // peek at the credits must not. An extra keeps to the tail.
     let tail = s.duration.is_some_and(|d| position >= d - RESUME_TAIL);
-    if !s.completed && (tail || (episode && played && past_finish)) {
+    if !s.completed && (tail || (!s.is_extra && played && past_finish)) {
         s.completed = true;
         out.push(Effect::Complete);
     } else if !s.completed && position >= RESUME_HEAD {
@@ -1312,9 +1316,9 @@ mod tests {
 
     /// A seek past the line to peek at the credits marks, as it always has,
     /// but leaves the episode unfinished and its resume point in place, and
-    /// a film or an extra played across it still waits for the tail.
+    /// an extra played across it still waits for the tail.
     #[test]
-    fn only_episodes_played_across_the_line_complete_there() {
+    fn only_playing_across_the_line_completes_there() {
         let mut s = session(false, Some(1400.0));
         effects(&mut s, 600.0, TickKind::Playing);
         assert_eq!(
@@ -1326,21 +1330,46 @@ mod tests {
             vec![Effect::Resume(600.0)]
         );
 
-        let mut film = session(false, Some(7200.0));
-        film.is_film = true;
-        effects(&mut film, 6119.0, TickKind::Playing);
-        assert_eq!(
-            effects(&mut film, 6120.0, TickKind::Playing),
-            vec![Effect::Mark]
-        );
-        assert_eq!(
-            effects(&mut film, 7170.0, TickKind::Playing),
-            vec![Effect::Complete]
-        );
-
         let mut extra = session(true, Some(1400.0));
         effects(&mut extra, 1200.0, TickKind::Playing);
         assert_eq!(effects(&mut extra, 1201.0, TickKind::Playing), Vec::new());
+    }
+
+    /// A film finishes at its credits (#1911): where they start when that is
+    /// known, else at 90 percent, never at an episode's 85.
+    #[test]
+    fn a_film_played_into_its_credits_is_finished() {
+        let film = || {
+            let mut s = session(false, Some(7200.0));
+            s.is_film = true;
+            s
+        };
+        let mut s = film();
+        effects(&mut s, 6119.0, TickKind::Playing);
+        assert_eq!(effects(&mut s, 6120.0, TickKind::Playing), Vec::new());
+        effects(&mut s, 6479.0, TickKind::Playing);
+        assert_eq!(
+            effects(&mut s, 6480.0, TickKind::Playing),
+            vec![Effect::Mark, Effect::Complete]
+        );
+
+        let mut s = film();
+        s.outro_start = Some(6900.0);
+        effects(&mut s, 6480.0, TickKind::Playing);
+        assert_eq!(effects(&mut s, 6481.0, TickKind::Playing), Vec::new());
+        effects(&mut s, 6899.0, TickKind::Playing);
+        assert_eq!(
+            effects(&mut s, 6900.0, TickKind::Playing),
+            vec![Effect::Mark, Effect::Complete]
+        );
+
+        // A seek there is a peek, and the film stays where it was left.
+        let mut s = film();
+        effects(&mut s, 3000.0, TickKind::Playing);
+        assert_eq!(
+            effects(&mut s, 6600.0, TickKind::Playing),
+            vec![Effect::Mark, Effect::Resume(6600.0)]
+        );
     }
 
     /// An extra shares its number with a real episode, so it never records a
