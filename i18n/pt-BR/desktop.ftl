@@ -2741,16 +2741,22 @@ settings-supporters-join-discord = Entrar no Discord
 ## SettingsPlaybackTab
 
 settings-playback-title = Reprodução
-settings-playback-skipping = Pular
 settings-playback-skip-intros = Pular aberturas
 settings-playback-skip-outros = Pular créditos
-settings-playback-next-episode = Próximo episódio
 settings-playback-name-next = Mostrar o título do próximo episódio
-settings-playback-picture = Imagem
 settings-playback-crop-bars = Recortar barras pretas
 settings-playback-languages = Idiomas
 settings-playback-subtitle-languages = Idiomas da legenda
 settings-playback-audio-languages = Idiomas do áudio
+settings-playback-language-more = Mais
+settings-playback-language-up = Subir { $language }
+settings-playback-language-remove = Remover { $language }
+settings-playback-language-files = { $count ->
+    [one] { $count } arquivo: { $spellings }
+   *[other] { $count } arquivos: { $spellings }
+}
+settings-playback-scan = Verificar biblioteca
+settings-playback-scan-stop = Parar verificação
 settings-playback-discord = Mostrar o que você assiste no Discord
 settings-playback-discord-check-failed = O Anibeam não conseguiu verificar o Discord agora. Tente de novo em instantes.
 settings-playback-discord-unavailable = Esta versão não tem aplicativo do Discord.
@@ -2857,24 +2863,27 @@ settings-help-report = Relatar um problema
 
 settings-subtitles-title = Legendas
 settings-subtitles-reset-done = Estilo das legendas restaurado ao padrão
-settings-subtitles-size-place = Tamanho e posição
 settings-subtitles-size = Tamanho
 settings-subtitles-position = Posição
-settings-subtitles-style = Estilo
+settings-subtitles-top = Em cima
+settings-subtitles-middle = No meio
+settings-subtitles-bottom = Embaixo
 settings-subtitles-styled = Legendas estilizadas
-settings-subtitles-as-made = Original
-settings-subtitles-size-only = Só tamanho
-settings-subtitles-mine = Personalizado
+settings-subtitles-styled-tip = Algumas legendas vêm com fontes, cores e tamanhos próprios. Escolha quanto disso manter.
+settings-subtitles-as-made = Como foram feitas
+settings-subtitles-as-made-tip = Exatamente como o autor fez. Nenhuma das suas configurações acima se aplica.
+settings-subtitles-size-only = Meu tamanho
+settings-subtitles-size-only-tip = Mantém as fontes e cores do autor, usando o seu tamanho e a sua posição.
+settings-subtitles-mine = Meu estilo
+settings-subtitles-mine-tip = Usa a sua fonte, cores e tamanho para as falas. Placas na tela ficam como foram feitas.
 settings-subtitles-font = Fonte
-settings-subtitles-font-invalid = Digite o nome de uma fonte, como Noto Sans.
+settings-subtitles-font-default = Padrão
+settings-subtitles-font-search = Buscar fontes
 settings-subtitles-bold = Negrito
 settings-subtitles-text-colour = Cor do texto
-settings-subtitles-colour-invalid = Digite uma cor como #ffcc00.
 settings-subtitles-outline = Contorno
-settings-subtitles-outline-invalid = A largura é um número, 0 ou mais.
-settings-subtitles-outline-colour-invalid = Digite uma cor como #000000.
+settings-subtitles-outline-colour = Cor do contorno
 settings-subtitles-shadow = Sombra
-settings-subtitles-shadow-invalid = Um número, 0 ou mais. 0 é sem sombra.
 settings-subtitles-box = Caixa de fundo
 settings-subtitles-start-over = Restaurar estilo das legendas
 settings-subtitles-reset = Redefinir

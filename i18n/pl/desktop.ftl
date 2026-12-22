@@ -3062,16 +3062,24 @@ settings-supporters-join-discord = Dołącz do Discorda
 ## SettingsPlaybackTab
 
 settings-playback-title = Odtwarzanie
-settings-playback-skipping = Pomijanie
 settings-playback-skip-intros = Pomijaj intro
 settings-playback-skip-outros = Pomijaj outro
-settings-playback-next-episode = Następny odcinek
 settings-playback-name-next = Pokazuj tytuł następnego odcinka
-settings-playback-picture = Obraz
 settings-playback-crop-bars = Przycinaj czarne pasy
 settings-playback-languages = Języki
 settings-playback-subtitle-languages = Języki napisów
 settings-playback-audio-languages = Języki dźwięku
+settings-playback-language-more = Więcej
+settings-playback-language-up = Przesuń { $language } wyżej
+settings-playback-language-remove = Usuń { $language }
+settings-playback-language-files = { $count ->
+    [one] { $count } plik: { $spellings }
+    [few] { $count } pliki: { $spellings }
+    [many] { $count } plików: { $spellings }
+   *[other] { $count } pliku: { $spellings }
+}
+settings-playback-scan = Skanuj bibliotekę
+settings-playback-scan-stop = Zatrzymaj skanowanie
 settings-playback-discord = Pokazuj na Discordzie, co oglądasz
 settings-playback-discord-check-failed = Anibeam nie mógł teraz sprawdzić Discorda. Spróbuj za chwilę.
 settings-playback-discord-unavailable = Ta wersja nie ma aplikacji Discord.
@@ -3190,24 +3198,27 @@ settings-help-report = Zgłoś problem
 
 settings-subtitles-title = Napisy
 settings-subtitles-reset-done = Przywrócono domyślny styl napisów
-settings-subtitles-size-place = Rozmiar i miejsce
 settings-subtitles-size = Rozmiar
 settings-subtitles-position = Położenie
-settings-subtitles-style = Styl
+settings-subtitles-top = Góra
+settings-subtitles-middle = Środek
+settings-subtitles-bottom = Dół
 settings-subtitles-styled = Napisy ze stylem
-settings-subtitles-as-made = Oryginał
-settings-subtitles-size-only = Rozmiar
-settings-subtitles-mine = Nadpisz
+settings-subtitles-styled-tip = Niektóre napisy mają własne czcionki, kolory i rozmiary. Wybierz, ile z tego zachować.
+settings-subtitles-as-made = Styl twórcy
+settings-subtitles-as-made-tip = Dokładnie tak, jak przygotował je twórca. Żadne z Twoich ustawień powyżej nie działa.
+settings-subtitles-size-only = Mój rozmiar
+settings-subtitles-size-only-tip = Zachowuje czcionki i kolory twórcy, ale używa Twojego rozmiaru i położenia.
+settings-subtitles-mine = Mój styl
+settings-subtitles-mine-tip = Używa Twojej czcionki, kolorów i rozmiaru dla wypowiedzi. Szyldy i napisy w kadrze zostają w stylu twórcy.
 settings-subtitles-font = Czcionka
-settings-subtitles-font-invalid = Wpisz nazwę czcionki, np. Noto Sans.
+settings-subtitles-font-default = Domyślna
+settings-subtitles-font-search = Szukaj czcionek
 settings-subtitles-bold = Pogrubienie
 settings-subtitles-text-colour = Kolor tekstu
-settings-subtitles-colour-invalid = Wpisz kolor, np. #ffcc00.
 settings-subtitles-outline = Obrys
-settings-subtitles-outline-invalid = Szerokość to liczba, 0 lub więcej.
-settings-subtitles-outline-colour-invalid = Wpisz kolor, np. #000000.
+settings-subtitles-outline-colour = Kolor obrysu
 settings-subtitles-shadow = Cień
-settings-subtitles-shadow-invalid = Liczba, 0 lub więcej. 0 oznacza brak cienia.
 settings-subtitles-box = Tło napisów
 settings-subtitles-start-over = Resetuj styl napisów
 settings-subtitles-reset = Resetuj

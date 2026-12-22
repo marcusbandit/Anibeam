@@ -2734,16 +2734,22 @@ settings-supporters-join-discord = Deltag på Discord
 ## SettingsPlaybackTab
 
 settings-playback-title = Afspilning
-settings-playback-skipping = Spring over
 settings-playback-skip-intros = Spring intro over
 settings-playback-skip-outros = Spring outro over
-settings-playback-next-episode = Næste afsnit
 settings-playback-name-next = Vis næste afsnits titel
-settings-playback-picture = Billede
 settings-playback-crop-bars = Beskær sorte bjælker
 settings-playback-languages = Sprog
 settings-playback-subtitle-languages = Undertekstsprog
 settings-playback-audio-languages = Lydsprog
+settings-playback-language-more = Flere
+settings-playback-language-up = Flyt { $language } op
+settings-playback-language-remove = Fjern { $language }
+settings-playback-language-files = { $count ->
+    [one] { $count } fil: { $spellings }
+   *[other] { $count } filer: { $spellings }
+}
+settings-playback-scan = Scan bibliotek
+settings-playback-scan-stop = Stop scanning
 settings-playback-discord = Vis, hvad du ser, på Discord
 settings-playback-discord-check-failed = Anibeam kunne ikke tjekke Discord lige nu. Prøv igen om lidt.
 settings-playback-discord-unavailable = Denne version har ingen Discord-applikation.
@@ -2849,24 +2855,27 @@ settings-help-report = Meld en fejl
 
 settings-subtitles-title = Undertekster
 settings-subtitles-reset-done = Undertekststil nulstillet til standard
-settings-subtitles-size-place = Størrelse og placering
 settings-subtitles-size = Størrelse
 settings-subtitles-position = Placering
-settings-subtitles-style = Stil
-settings-subtitles-styled = Stilede undertekster
-settings-subtitles-as-made = Original
-settings-subtitles-size-only = Kun størrelse
-settings-subtitles-mine = Overstyr
+settings-subtitles-top = Øverst
+settings-subtitles-middle = Midt
+settings-subtitles-bottom = Nederst
+settings-subtitles-styled = Formaterede undertekster
+settings-subtitles-styled-tip = Nogle undertekster har deres egne skrifter, farver og størrelser. Vælg, hvor meget du vil beholde.
+settings-subtitles-as-made = Som lavet
+settings-subtitles-as-made-tip = Præcis som de er lavet. Ingen af dine indstillinger ovenfor gælder.
+settings-subtitles-size-only = Min størrelse
+settings-subtitles-size-only-tip = Beholder underteksternes skrifter og farver, men bruger din størrelse og placering.
+settings-subtitles-mine = Min stil
+settings-subtitles-mine-tip = Bruger din skrift, dine farver og din størrelse til det, folk siger. Skilte på skærmen forbliver som lavet.
 settings-subtitles-font = Skrift
-settings-subtitles-font-invalid = Skriv et skriftnavn, fx Noto Sans.
+settings-subtitles-font-default = Standard
+settings-subtitles-font-search = Søg i skrifter
 settings-subtitles-bold = Fed
 settings-subtitles-text-colour = Tekstfarve
-settings-subtitles-colour-invalid = Skriv en farve som #ffcc00.
 settings-subtitles-outline = Kontur
-settings-subtitles-outline-invalid = Bredden er et tal, 0 eller mere.
-settings-subtitles-outline-colour-invalid = Skriv en farve som #000000.
+settings-subtitles-outline-colour = Konturfarve
 settings-subtitles-shadow = Skygge
-settings-subtitles-shadow-invalid = Et tal, 0 eller mere. 0 betyder ingen skygge.
 settings-subtitles-box = Baggrundsboks
 settings-subtitles-start-over = Nulstil undertekststil
 settings-subtitles-reset = Nulstil

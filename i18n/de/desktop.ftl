@@ -2734,16 +2734,22 @@ settings-supporters-join-discord = Discord beitreten
 ## SettingsPlaybackTab
 
 settings-playback-title = Wiedergabe
-settings-playback-skipping = Überspringen
 settings-playback-skip-intros = Intros überspringen
 settings-playback-skip-outros = Abspänne überspringen
-settings-playback-next-episode = Nächste Folge
 settings-playback-name-next = Titel der nächsten Folge zeigen
-settings-playback-picture = Bild
 settings-playback-crop-bars = Schwarze Balken beschneiden
 settings-playback-languages = Sprachen
 settings-playback-subtitle-languages = Untertitelsprachen
 settings-playback-audio-languages = Audiosprachen
+settings-playback-language-more = Mehr
+settings-playback-language-up = { $language } nach oben
+settings-playback-language-remove = { $language } entfernen
+settings-playback-language-files = { $count ->
+    [one] { $count } Datei: { $spellings }
+   *[other] { $count } Dateien: { $spellings }
+}
+settings-playback-scan = Bibliothek scannen
+settings-playback-scan-stop = Scannen stoppen
 settings-playback-discord = Auf Discord zeigen, was du schaust
 settings-playback-discord-check-failed = Anibeam konnte Discord gerade nicht prüfen. Versuch es gleich nochmal.
 settings-playback-discord-unavailable = Dieser Build hat keine Discord-Anwendung.
@@ -2849,24 +2855,27 @@ settings-help-report = Problem melden
 
 settings-subtitles-title = Untertitel
 settings-subtitles-reset-done = Untertitelstil auf Standard zurückgesetzt
-settings-subtitles-size-place = Größe und Position
 settings-subtitles-size = Größe
 settings-subtitles-position = Position
-settings-subtitles-style = Stil
+settings-subtitles-top = Oben
+settings-subtitles-middle = Mitte
+settings-subtitles-bottom = Unten
 settings-subtitles-styled = Gestaltete Untertitel
-settings-subtitles-as-made = Original
-settings-subtitles-size-only = Nur Größe
-settings-subtitles-mine = Eigene
+settings-subtitles-styled-tip = Manche Untertitel bringen eigene Schriften, Farben und Größen mit. Hier wählst du, wie viel davon bleibt.
+settings-subtitles-as-made = Wie gestaltet
+settings-subtitles-as-made-tip = Genau so, wie sie gestaltet wurden. Keine deiner Einstellungen oben gilt.
+settings-subtitles-size-only = Meine Größe
+settings-subtitles-size-only-tip = Behält die Schriften und Farben der Untertitel, nutzt aber deine Größe und Position.
+settings-subtitles-mine = Mein Stil
+settings-subtitles-mine-tip = Nutzt deine Schrift, Farben und Größe für Gesprochenes. Schilder im Bild bleiben wie gestaltet.
 settings-subtitles-font = Schrift
-settings-subtitles-font-invalid = Gib einen Schriftnamen ein, etwa Noto Sans.
+settings-subtitles-font-default = Standard
+settings-subtitles-font-search = Schriften suchen
 settings-subtitles-bold = Fett
 settings-subtitles-text-colour = Textfarbe
-settings-subtitles-colour-invalid = Gib eine Farbe wie #ffcc00 ein.
 settings-subtitles-outline = Umriss
-settings-subtitles-outline-invalid = Die Breite ist eine Zahl, 0 oder mehr.
-settings-subtitles-outline-colour-invalid = Gib eine Farbe wie #000000 ein.
+settings-subtitles-outline-colour = Umrissfarbe
 settings-subtitles-shadow = Schatten
-settings-subtitles-shadow-invalid = Eine Zahl, 0 oder mehr. 0 heißt kein Schatten.
 settings-subtitles-box = Hintergrundbox
 settings-subtitles-start-over = Untertitelstil zurücksetzen
 settings-subtitles-reset = Zurücksetzen

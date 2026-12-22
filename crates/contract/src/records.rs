@@ -1162,6 +1162,27 @@ pub struct SubtitleDefaults {
     pub text_style: TextStyle,
 }
 
+/// One language the library's files carry, every spelling of it counted together (#1857).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct LibraryLanguage {
+    /// What a language order stores: the two letter code where there is one, else the tag.
+    pub code: String,
+    pub name: String,
+    /// How many files carry it, each once however many tracks it has in it.
+    pub files: u32,
+    /// The ways the files spell it, the commonest first: "eng", "en-US", "English".
+    pub spellings: Vec<String>,
+}
+
+/// What the language scan knows, the commonest language first (#1857).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct LibraryLanguages {
+    /// The library's files the scan has read. None yet is a library never scanned.
+    pub scanned: u32,
+    pub subtitles: Vec<LibraryLanguage>,
+    pub audio: Vec<LibraryLanguage>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct AutoSkip {
     pub intro: bool,

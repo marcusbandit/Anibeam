@@ -3020,16 +3020,24 @@ settings-supporters-join-discord = Присоединиться к Discord
 ## SettingsPlaybackTab
 
 settings-playback-title = Воспроизведение
-settings-playback-skipping = Пропуск
 settings-playback-skip-intros = Пропускать опенинги
 settings-playback-skip-outros = Пропускать эндинги
-settings-playback-next-episode = Следующая серия
 settings-playback-name-next = Показывать название следующей серии
-settings-playback-picture = Изображение
 settings-playback-crop-bars = Обрезать чёрные полосы
 settings-playback-languages = Языки
 settings-playback-subtitle-languages = Языки субтитров
 settings-playback-audio-languages = Языки аудио
+settings-playback-language-more = Ещё
+settings-playback-language-up = Поднять { $language }
+settings-playback-language-remove = Убрать { $language }
+settings-playback-language-files = { $count ->
+    [one] { $count } файл: { $spellings }
+    [few] { $count } файла: { $spellings }
+    [many] { $count } файлов: { $spellings }
+   *[other] { $count } файла: { $spellings }
+}
+settings-playback-scan = Сканировать библиотеку
+settings-playback-scan-stop = Остановить сканирование
 settings-playback-discord = Показывать в Discord, что вы смотрите
 settings-playback-discord-check-failed = Anibeam не смог проверить Discord. Попробуйте ещё раз через минуту.
 settings-playback-discord-unavailable = В этой сборке нет приложения Discord.
@@ -3146,24 +3154,27 @@ settings-help-report = Сообщить о проблеме
 
 settings-subtitles-title = Субтитры
 settings-subtitles-reset-done = Стиль субтитров сброшен
-settings-subtitles-size-place = Размер и положение
 settings-subtitles-size = Размер
 settings-subtitles-position = Положение
-settings-subtitles-style = Стиль
+settings-subtitles-top = Сверху
+settings-subtitles-middle = По центру
+settings-subtitles-bottom = Снизу
 settings-subtitles-styled = Стилизованные субтитры
-settings-subtitles-as-made = Оригинал
-settings-subtitles-size-only = Только размер
-settings-subtitles-mine = Свой
+settings-subtitles-styled-tip = В некоторых субтитрах есть свои шрифты, цвета и размеры. Выберите, сколько из этого оставить.
+settings-subtitles-as-made = Как у автора
+settings-subtitles-as-made-tip = Точно так, как оформил автор. Ваши настройки выше не применяются.
+settings-subtitles-size-only = Мой размер
+settings-subtitles-size-only-tip = Сохраняет шрифты и цвета автора, но использует ваш размер и положение.
+settings-subtitles-mine = Мой стиль
+settings-subtitles-mine-tip = Использует ваш шрифт, цвета и размер для речи. Надписи на экране остаются как у автора.
 settings-subtitles-font = Шрифт
-settings-subtitles-font-invalid = Введите название шрифта, например Noto Sans.
+settings-subtitles-font-default = По умолчанию
+settings-subtitles-font-search = Поиск шрифтов
 settings-subtitles-bold = Жирный
 settings-subtitles-text-colour = Цвет текста
-settings-subtitles-colour-invalid = Введите цвет вида #ffcc00.
 settings-subtitles-outline = Контур
-settings-subtitles-outline-invalid = Толщина это число, 0 или больше.
-settings-subtitles-outline-colour-invalid = Введите цвет вида #000000.
+settings-subtitles-outline-colour = Цвет контура
 settings-subtitles-shadow = Тень
-settings-subtitles-shadow-invalid = Число, 0 или больше. 0 значит без тени.
 settings-subtitles-box = Подложка
 settings-subtitles-start-over = Сбросить стиль субтитров
 settings-subtitles-reset = Сбросить

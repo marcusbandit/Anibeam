@@ -217,11 +217,14 @@ core-playback-region-latin-america = América Latina
 core-playback-region-spain = Espanha
 core-playback-region-simplified = Simplificado
 core-playback-region-traditional = Tradicional
+core-playback-languages-no-ffprobe = Instale o ffmpeg para verificar sua biblioteca.
 
 ## contract/src/enums.rs
 
 core-jobs-scan = Verificando suas pastas
     .stopped = A verificação das pastas parou com um problema.
+core-jobs-scan-languages = Lendo idiomas
+    .stopped = A leitura dos idiomas parou com um problema.
 core-jobs-auto-match = Vinculando séries
     .stopped = O vínculo das séries parou com um problema.
 core-jobs-search = Buscando uma série

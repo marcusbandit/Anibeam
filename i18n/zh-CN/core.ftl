@@ -209,11 +209,14 @@ core-playback-region-latin-america = 拉丁美洲
 core-playback-region-spain = 西班牙
 core-playback-region-simplified = 简体
 core-playback-region-traditional = 繁体
+core-playback-languages-no-ffprobe = 请安装 ffmpeg 以扫描媒体库。
 
 ## contract/src/enums.rs
 
 core-jobs-scan = 正在检查文件夹
     .stopped = 检查文件夹时出现问题，已停止。
+core-jobs-scan-languages = 正在读取语言
+    .stopped = 读取语言时出现问题，已停止。
 core-jobs-auto-match = 正在匹配番剧
     .stopped = 匹配番剧时出现问题，已停止。
 core-jobs-search = 正在搜索番剧

@@ -12,6 +12,7 @@
 
 pub mod cast;
 pub mod crop;
+pub mod languages;
 pub mod options;
 pub mod presence;
 pub mod room;
