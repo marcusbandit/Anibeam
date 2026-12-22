@@ -2,7 +2,7 @@
 // clear pill + inline subtitle on the left, LibraryTabs centred, and a trailing slot on the
 // right (search field, Sync button, year picker), separated from the page body by a hairline.
 // Whether the tabs stand beside the title is the title's own doing, never the subtitle's: a
-// subtitle the row has no room for is left out, so the tabs stay put from view to view. On
+// subtitle the row has no room for goes under it, so the tabs stay put from view to view. On
 // narrow windows the tabs drop onto a second row above the hairline and the title and subtitle
 // cap and elide against the trailing controls so nothing ever overlaps.
 import QtQuick
@@ -29,6 +29,8 @@ Item {
     // Available width for the left side so it never collides with the tabs or rightRow
     readonly property real leftMaxWidth: singleLine ? (width - tabs.implicitWidth) / 2 - gap
         : Math.max(0, width - (rightRow.implicitWidth > 0 ? rightRow.implicitWidth + gap : 0))
+    // The subtitle has no room between the title and the tabs
+    readonly property bool under: singleLine && leftNaturalWidth + leftRow.spacing + subtitleLabel.implicitWidth > leftMaxWidth
     // True when left, centred tabs, and right all fit on one line without colliding
     readonly property bool singleLine: {
         var halfCenter = tabs.implicitWidth / 2
@@ -79,9 +81,8 @@ Item {
             }
             Label {
                 id: subtitleLabel
-                objectName: root.subtitleObjectName
-                visible: root.subtitle !== ""
-                    && (!root.singleLine || root.leftNaturalWidth + leftRow.spacing + implicitWidth <= root.leftMaxWidth)
+                objectName: root.under ? "" : root.subtitleObjectName
+                visible: root.subtitle !== "" && !root.under
                 anchors.baseline: titleLabel.baseline
                 width: Math.max(0, Math.min(implicitWidth, root.leftMaxWidth - titleLabel.width - leftRow.clearSpace - leftRow.spacing))
                 text: root.subtitle
@@ -89,6 +90,17 @@ Item {
                 color: theme.textDim
                 elide: Text.ElideRight
             }
+        }
+
+        Label {
+            objectName: root.under ? root.subtitleObjectName : ""
+            visible: root.subtitle !== "" && root.under
+            y: leftRow.y + leftRow.height - theme.space(1)
+            width: Math.min(implicitWidth, root.leftMaxWidth)
+            text: root.subtitle
+            role: "ui"
+            color: theme.textDim
+            elide: Text.ElideRight
         }
 
         Row {
