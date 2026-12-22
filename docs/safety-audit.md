@@ -50,7 +50,7 @@ Every hardcoded external host in non-test source code belongs to one of these ca
 | Phone DoH & endpoint domain fronting | `1.1.1.1/dns-query`, `8.8.8.8/resolve` (phone builds only); user-defined `front` hosts only | `crates/net/src/doh.rs` (`is_home_name` keeps local/LAN/`.ts.net` lookups off public resolvers), `crates/net/src/front.rs` (applies only to user-installed endpoint requests, disables redirects). |
 | Icons by name, on first use of a glyph the app does not ship | `cdn.jsdelivr.net/npm/lucide-static@1.41.0/` for the default UI's Lucide; an add-on's own `https://` `fetch` address for its prefix | `apps/desktop/src/icons.rs` (`clean_svg` refuses scripts, foreign content, images, entities and outside references, caps 256 KiB; names are restricted spellings, kept in `<cache>/icons` with the licence), `apps/desktop/src/addons.rs` (manifest rules), [addons/README.md](addons/README.md) |
 | Pre-filled bug reports (browser only, user submits) | `github.com/marcusbandit/Anibeam/issues/new` | `crates/library/src/report.rs` |
-| No built-in download sites | None | `scripts/ci/no-site-names.sh`, `.github/workflows/no-sites.yml` |
+| No built-in download sites | None | `scripts/ci/no-site-names.sh`, run by `.github/workflows/ci.yml` |
 
 ## 4. Credentials, secrets, and log redaction
 

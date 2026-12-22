@@ -262,9 +262,8 @@ jobs:
       version: ${{ needs.gate.outputs.here_version }}
       tests: ${{ needs.gate.outputs.tests }}
 
-  # The AUR tarball is built only to show it still packs (#993): a pull request builds it only
-  # under the `full ci` label (#986), so a rolling Arch update that breaks it shows up here,
-  # before a release. Not published.
+  # The AUR tarball is built only to show it still packs (#993): no pull request builds
+  # it, so a rolling Arch update that breaks it shows up here, before a release. Not published.
   arch:
     needs: gate
     if: needs.gate.outputs.build == 'true'
