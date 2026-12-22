@@ -296,6 +296,13 @@ impl Core {
         self.host.set_status(json);
     }
 
+    /// Says a window is open that shows a device asking to pair (#557). A core
+    /// with none, as the headless service's, refuses it at once. Works before
+    /// `start` too. Not part of the contract.
+    pub fn show_pairings(&self, shown: bool) {
+        self.host.pairing.set_shown(shown);
+    }
+
     /// Keeps the tailnet host serving whatever "Share over Tailscale" says,
     /// for a shell that exists to serve other devices, or hands it back to
     /// the preference. Works before `start` too: the host then comes up with

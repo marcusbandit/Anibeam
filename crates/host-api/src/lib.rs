@@ -135,13 +135,25 @@ pub const FEATURE_PAIR: &str = "pair-v1";
 /// gets `409`. After a pairing that did not end paired the next one waits,
 /// and gets `429` until then.
 pub const PAIR_START: &str = "/api/v1/pair/start";
+/// The status [`PAIR_START`] answers while no window is open on the host to
+/// show the code.
+pub const PAIR_NO_WINDOW: u16 = 423;
 /// `POST`, signed: the device's nonce, `nonce=<hex>`, which must match its
 /// commit. The answer is [`PairStarted`] again, and from now on the host
 /// shows the code.
 pub const PAIR_REVEAL: &str = "/api/v1/pair/reveal";
+/// How long a pairing waits for both sides, in seconds.
+pub const PAIR_LASTS_SECS: u64 = 120;
+/// How long after a pairing ended paired the host still says so to its device, in
+/// seconds. Longer than a device waits on a request that went silent, so one that
+/// lost the answer can ask again.
+pub const PAIR_KEPT_SECS: u64 = 300;
 /// `POST`, signed: the device's own answer, `host_nonce=<hex>&trust=1` (or
 /// `0`). The host holds the request until its person answers too, or the
-/// pairing runs out, and answers [`PairOutcome`].
+/// pairing runs out, and answers [`PairOutcome`]. A `0` after a `1` takes the
+/// Trust back while the pairing waits, and so does hanging up; a device that
+/// lost the answer asks again with the same nonce, for [`PAIR_KEPT_SECS`] after
+/// the end.
 pub const PAIR_ANSWER: &str = "/api/v1/pair/answer";
 /// `POST`, signed by a paired device, `?file=<id>` required
 /// ([`tickets_query`]): a [`Ticket`] for that file's routes, [`file_path`]

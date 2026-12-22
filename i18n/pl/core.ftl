@@ -499,6 +499,7 @@ core-host-off = Wył.
 core-pair-busy = Inne urządzenie właśnie paruje się z tym komputerem. Spróbuj ponownie za chwilę.
 core-pair-too-soon = Parowanie właśnie zakończyło się bez połączenia, więc ten komputer czeka chwilę przed kolejnym. Spróbuj ponownie za moment.
 core-pair-gone = To parowanie dobiegło końca, bo minął czas albo zostało odrzucone. Zacznij od nowa.
+core-pair-no-window = Anibeam nie jest otwarty na tym komputerze. Otwórz go tutaj i sparuj ponownie.
 core-pair-bad = Nie udało się odczytać prośby o parowanie.
 core-pair-unsigned = Parowanie wymaga nowszego Anibeam na tamtym urządzeniu.
 core-host-pair-first = Najpierw sparuj to urządzenie z tamtym komputerem.

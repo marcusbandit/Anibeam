@@ -38,6 +38,8 @@ fn serve_home(rt: &tokio::runtime::Runtime, core: &Arc<Core>, from: &str) -> Str
 }
 
 fn share_home(core: &Core, on: bool) {
+    // A window that can show a pairing, as the desktop app has.
+    core.show_pairings(true);
     let Reply::Preferences { mut preferences } = core.call(Call::GetPreferences).unwrap() else {
         panic!()
     };
