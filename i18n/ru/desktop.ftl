@@ -3172,6 +3172,7 @@ settings-subtitles-shadow-invalid = Число, 0 или больше. 0 зна�
 settings-subtitles-box = Подложка
 settings-subtitles-start-over = Сбросить стиль субтитров
 settings-subtitles-reset = Сбросить
+privacy-hidden-name = Скрыто
 
 ## SettingsAboutTab: storage and backup
 
