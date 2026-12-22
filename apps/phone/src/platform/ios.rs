@@ -21,7 +21,7 @@ use std::sync::mpsc::Sender;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{
-    AnyClass, AnyObject, ClassBuilder, NSObject, NSObjectProtocol, ProtocolObject, Sel,
+    AnyClass, AnyObject, Bool, ClassBuilder, NSObject, NSObjectProtocol, ProtocolObject, Sel,
 };
 use objc2::{msg_send, sel};
 use objc2_core_foundation::{CGPoint, CGRect};
@@ -660,6 +660,8 @@ thread_local! {
     static TAP_WAIT: slint::Timer = slint::Timer::default();
     /// The tap recognizer's target, which the recognizer holds weakly.
     static TAP_TARGET: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
+    /// Where the last finger went down, in the view's points.
+    static TAP_DOWN: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0.0, 0.0)) };
 }
 
 /// Watches every tap on winit's view and hands it to the pages' `Typing` (#1172): a field
@@ -678,7 +680,7 @@ fn watch_taps() -> bool {
     };
     // SAFETY: plain UIKit calls on the main thread. The recognizer takes a target and an
     // action of one argument, the recognizer, which the target class answers; the view keeps
-    // the recognizer, and TAP_TARGET keeps the target, which the recognizer holds weakly.
+    // the recognizer, and TAP_TARGET keeps the target, its delegate too, both held weakly.
     unsafe {
         let root: Option<Retained<AnyObject>> = msg_send![&*window, rootViewController];
         let Some(root) = root else {
@@ -703,46 +705,59 @@ fn watch_taps() -> bool {
         let _: () = msg_send![&*recognizer, setCancelsTouchesInView: false];
         let _: () = msg_send![&*recognizer, setDelaysTouchesBegan: false];
         let _: () = msg_send![&*recognizer, setDelaysTouchesEnded: false];
+        let _: () = msg_send![&*recognizer, setDelegate: &*target];
         let _: () = msg_send![&*view, addGestureRecognizer: &*recognizer];
         TAP_TARGET.set(Some(target));
     }
     true
 }
 
-/// The tap recognizer's target class, made once at run time since the app has no
-/// Objective-C. Its one method passes where the tap landed to the pages.
+/// The tap recognizer's target and delegate class, made once at run time since the app has no
+/// Objective-C. It keeps where each finger went down, and a tap passes that to the pages: Slint
+/// gives a field the keys there, and a finger may drift off the field before it lifts.
 fn tap_target_class() -> Option<&'static AnyClass> {
     static CLASS: std::sync::OnceLock<Option<&'static AnyClass>> = std::sync::OnceLock::new();
     *CLASS.get_or_init(|| {
         let mut builder =
             ClassBuilder::new(c"AnibeamTapWatch", <NSObject as objc2::ClassType>::class())?;
-        extern "C-unwind" fn tapped(_: &AnyObject, _: Sel, recognizer: *mut AnyObject) {
-            // SAFETY: UIKit calls this on the main thread with the recognizer, whose `view`
-            // is the view it watches; `locationInView:` answers a CGPoint in that view's
-            // points, which are Slint's logical pixels on the iPhone.
-            let (x, y) = unsafe {
-                let Some(recognizer) = recognizer.as_ref() else {
-                    return;
-                };
-                let view: *mut AnyObject = msg_send![recognizer, view];
-                let at: CGPoint = msg_send![recognizer, locationInView: view];
-                (at.x as f32, at.y as f32)
-            };
+        extern "C-unwind" fn touched(
+            _: &AnyObject,
+            _: Sel,
+            recognizer: *mut AnyObject,
+            touch: *mut AnyObject,
+        ) -> Bool {
+            // SAFETY: UIKit asks this on the main thread as a finger goes down, with the
+            // recognizer, whose `view` is the view it watches, and the touch;
+            // `locationInView:` answers a CGPoint in that view's points, which are Slint's
+            // logical pixels on the iPhone.
+            unsafe {
+                if let (Some(recognizer), Some(touch)) = (recognizer.as_ref(), touch.as_ref()) {
+                    let view: *mut AnyObject = msg_send![recognizer, view];
+                    let at: CGPoint = msg_send![touch, locationInView: view];
+                    TAP_DOWN.set((at.x as f32, at.y as f32));
+                }
+            }
+            Bool::YES
+        }
+        extern "C-unwind" fn tapped(_: &AnyObject, _: Sel, _: *mut AnyObject) {
+            let (x, y) = TAP_DOWN.get();
             // After Slint has had the touch, so a tap into another field finds it focused.
             let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = APP_WINDOW.with_borrow(|w| w.as_ref().and_then(|w| w.upgrade()))
-                else {
-                    return;
-                };
-                let typing = window.global::<crate::Typing>();
-                typing.set_tap_x(x);
-                typing.set_tap_y(y);
-                typing.set_taps(typing.get_taps().wrapping_add(1));
+                if let Some(window) =
+                    APP_WINDOW.with_borrow(|w| w.as_ref().and_then(|w| w.upgrade()))
+                {
+                    crate::tap_away::tapped(&window, x, y);
+                }
             });
         }
-        // SAFETY: an action method of one object argument, returning nothing.
+        // SAFETY: an action method of one object argument, returning nothing, and
+        // UIGestureRecognizerDelegate's method of two, returning a BOOL.
         unsafe {
             builder.add_method(sel!(tapped:), tapped as extern "C-unwind" fn(_, _, _));
+            builder.add_method(
+                sel!(gestureRecognizer:shouldReceiveTouch:),
+                touched as extern "C-unwind" fn(_, _, _, _) -> _,
+            );
         }
         Some(builder.register())
     })

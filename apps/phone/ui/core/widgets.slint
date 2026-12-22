@@ -796,9 +796,12 @@ component EditKey inherits Rectangle {
 // keeps a TextInput focused until something else takes the focus, and a tap on a label or a
 // button takes none. The tap is only watched, never taken: what it lands on still does its job.
 export global Typing {
-    // Where the last tap landed, in the window.
+    // Where the last tap's finger went down, in the window.
     in-out property <length> tap-x;
     in-out property <length> tap-y;
+    // The tap landed where the scrolling area around the field with the keys cuts it off, so
+    // on something else, whatever the field's own box says.
+    in-out property <bool> tap-cut-off;
     // One more for every tap, so a field hears each one.
     in-out property <int> taps;
     // One more each time a tap leaves a field, so the window takes the keys back (app.slint).
@@ -814,7 +817,8 @@ export component TapAway {
     property <int> taps: Typing.taps;
     changed taps => {
         if (root.typing
-            && (Typing.tap-x < root.absolute-position.x || Typing.tap-x > root.absolute-position.x + root.width
+            && (Typing.tap-cut-off
+                || Typing.tap-x < root.absolute-position.x || Typing.tap-x > root.absolute-position.x + root.width
                 || Typing.tap-y < root.absolute-position.y || Typing.tap-y > root.absolute-position.y + root.height)) {
             Typing.away += 1;
         }
