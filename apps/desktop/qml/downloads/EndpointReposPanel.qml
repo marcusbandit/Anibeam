@@ -219,6 +219,8 @@ Panel {
                 readonly property bool newer: modelData.update !== null && modelData.update !== undefined
                 icon: "rss"
                 label: modelData.name
+                // A note ends in what it is about, such as the host an update moves to: never cut
+                lines: 0
                 line: root.installedNote(modelData) ? modelData.host + "\n" + root.installedNote(modelData) : words.join([newer ? words.t("endpoint-repos-panel-update-to", { version: String(modelData.update) }) : "", modelData.host, modelData.kind, modelData.custom ? words.t("endpoint-repos-panel-added-by-you") : words.t("endpoint-repos-panel-version", { version: String(modelData.version) })])
                 checked: modelData.enabled
                 onToggled: function(on) { root.take(Door.call("SetEndpointEnabled", { install: modelData.install_id, enabled: on })) }

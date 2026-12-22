@@ -10,6 +10,8 @@ Item {
     // Another name settings search knows it by (SettingsTab.findTarget)
     property string title: ""
     property string line: ""
+    // How many lines of it show; 0 for all, where the end is what matters
+    property int lines: 2
     property string icon: ""
     property string tip: ""
     property bool checked: false
@@ -58,7 +60,7 @@ Item {
             visible: flip.line !== ""
             active: flip.redactLine
             width: blurred ? fact.contentWidth : parent.width; height: fact.implicitHeight
-            Label { id: fact; width: names.width; text: lineBlur.blurred ? lineBlur.mask(flip.line) : flip.line; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; Tooltip { text: fact.truncated && !lineBlur.blurred ? flip.line : "" } }
+            Label { id: fact; width: names.width; text: lineBlur.blurred ? lineBlur.mask(flip.line) : flip.line; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; wrapMode: Text.Wrap; maximumLineCount: flip.lines > 0 ? flip.lines : 99; elide: Text.ElideRight; Tooltip { text: fact.truncated && !lineBlur.blurred ? flip.line : "" } }
         }
     }
     // Over the words, as SettingRow's is: a click on a blurred name flips it too, and Tab still
