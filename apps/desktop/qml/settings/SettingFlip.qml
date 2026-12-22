@@ -37,7 +37,7 @@ Item {
         opacity: flip.flash > 0 ? flip.flash : area.containsMouse ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
     }
-    MouseArea { id: area; anchors.fill: parent; enabled: flip.live; hoverEnabled: enabled; cursorShape: Qt.PointingHandCursor; onClicked: flip.toggled(!flip.checked) }
+    MouseArea { id: area; anchors.fill: parent; enabled: flip.live; hoverEnabled: enabled; cursorShape: Qt.PointingHandCursor; onClicked: { knob.forceActiveFocus(); flip.toggled(!flip.checked) } }
     Switch {
         id: knob
         x: theme.space(3.5)
@@ -67,7 +67,7 @@ Item {
             visible: flip.line !== ""
             active: flip.redactLine
             width: Math.min(fact.implicitWidth, parent.width); height: fact.implicitHeight
-            Label { id: fact; width: parent.parent.width; text: lineBlur.blurred ? lineBlur.mask(flip.line) : flip.line; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight }
+            Label { id: fact; width: parent.parent.width; text: lineBlur.blurred ? lineBlur.mask(flip.line) : flip.line; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; Tooltip { text: fact.truncated && !lineBlur.blurred ? flip.line : "" } }
         }
     }
     Row { id: extras; x: flip.width - width - (width > 0 ? theme.space(2.5) : 0); anchors.verticalCenter: parent.verticalCenter; spacing: theme.space(1) }
