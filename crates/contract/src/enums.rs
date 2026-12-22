@@ -600,6 +600,8 @@ column_strings!(JobPhase {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Enum)]
 pub enum JobKind {
     Scan,
+    /// The read of which languages the library's files carry (#1857).
+    ScanLanguages,
     AutoMatch,
     Search,
     ResolveLink,
@@ -655,20 +657,19 @@ pub enum JobKind {
     StartEndpoint,
     /// A coding agent's session on one show's schedule (#419).
     ScheduleAgent,
-    /// The read of which languages the library's files carry (#1857).
-    ScanLanguages,
 }
 
 impl JobKind {
     pub fn stage(self) -> Stage {
         use JobKind::*;
         match self {
-            Scan | Subscriptions | ScanLanguages => Stage::Library,
+            Scan | Subscriptions => Stage::Library,
             AutoMatch | Search | ResolveLink | ApplyMatch | Refresh | RefreshAll
             | RefreshAiring | RefreshImdb | ClearImages | FillImages | RefreshAiringNow
             | RefreshRecommended | ReadShowPage | ScheduleAgent => Stage::Metadata,
             ConnectTracker | Mark | SetProgress | Score | RefreshProgress | RefreshWatching
             | OnHold | SetStatus | MoveLists | Notes => Stage::Trackers,
+            ScanLanguages => Stage::Library,
             Crawl => Stage::Franchise,
             SkipWindows => Stage::Playback,
             Export | Import => Stage::Store,
@@ -686,6 +687,7 @@ impl JobKind {
         use JobKind::*;
         match self {
             Scan => "core-jobs-scan",
+            ScanLanguages => "core-jobs-scan-languages",
             AutoMatch => "core-jobs-auto-match",
             Search => "core-jobs-search",
             ResolveLink => "core-jobs-resolve-link",
@@ -728,7 +730,6 @@ impl JobKind {
             CheckEndpoints => "core-jobs-check-endpoints",
             StartEndpoint => "core-jobs-start-endpoint",
             ScheduleAgent => "core-jobs-schedule-agent",
-            ScanLanguages => "core-jobs-scan-languages",
         }
     }
 
@@ -747,12 +748,12 @@ impl JobKind {
             RefreshAiring | RefreshImdb | FillImages | RefreshProgress | RefreshWatching
             | RefreshAiringNow | RefreshRecommended | ReadShowPage | OnHold | Crawl
             | SkipWindows | Subscriptions | ConnectDownloads | CheckEndpoints => true,
+            ScanLanguages => false,
             Scan | AutoMatch | Search | ResolveLink | ApplyMatch | Refresh | RefreshAll
             | ClearImages | ConnectTracker | Mark | SetProgress | Score | SetStatus | MoveLists
             | Notes | Export | Import | SearchReleases | RefineReleases | Subscribe | Download
             | RemoveSubscription | ControlTorrents | TestTorrentClient | RemoveShow
-            | KeepSubscription | RepairSubscription | StartEndpoint | ScheduleAgent
-            | ScanLanguages => false,
+            | KeepSubscription | RepairSubscription | StartEndpoint | ScheduleAgent => false,
         }
     }
 
@@ -784,6 +785,7 @@ column_strings!(
     /// The variant name, verbatim.
     JobKind {
         Scan => "Scan",
+        ScanLanguages => "ScanLanguages",
         AutoMatch => "AutoMatch",
         Search => "Search",
         ResolveLink => "ResolveLink",
@@ -826,6 +828,5 @@ column_strings!(
         CheckEndpoints => "CheckEndpoints",
         StartEndpoint => "StartEndpoint",
         ScheduleAgent => "ScheduleAgent",
-        ScanLanguages => "ScanLanguages",
     }
 );
