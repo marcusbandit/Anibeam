@@ -2,6 +2,7 @@
 W, H, FPS = 1920, 1080, 60
 FOLDER, MESSY, HUNT, MEET, LIBRARY, PLAY, SKIP, REMEMBER, FRIENDS, LOCAL, SHARE, SERVER, END, LENGTH = 0.0, 2.6, 6.0, 9.2, 13.0, 19.4, 21.6, 26.6, 31.2, 38.0, 40.8, 46.0, 50.0, 56.0
 DROPS = [MESSY + .4 + i * .34 for i in range(8)]        # each file lands in the folder
+SLID = DROPS[5] + .75                                   # one does not stay on the pile
 POKES = [HUNT + .75, HUNT + 1.4, HUNT + 2.05]           # the cursor tries one, and another
 NAME = MEET + .75
 OPEN = LIBRARY + .1                                      # the icon opens into its window

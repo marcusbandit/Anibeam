@@ -54,35 +54,40 @@ def paper(c, i):
     text(c, name, -w / 2 + 72, 10, 30, INK, FILE, align=0)
 
 
-POKED = (7, 4, 3)
+# Where each one ends up, thrown by hand: a rule makes a neat stack out of any numbers
+REST = [(46, -214, 5), (-118, -246, -13), (50, -298, 56), (-64, -276, 8), (128, -300, -24), (372, -30, 7), (-96, -338, -37), (34, -374, 14)]
+FELL = 5                 # this one slides off the pile and onto the floor
+POKED = (7, 4, 1)
 
 
-def rest(i):
-    side = -1 if i % 2 else 1
-    return side * (30 + (i * 53) % 120), -226 - (i // 2) * 40 - 14 * (i % 2), side * (6 + (i * 7) % 17)
+def placed(c, i, t):
+    d = T.DROPS[i]
+    if t < d - .75: return
+    x, y, r = (196, -372, 21) if i == FELL else REST[i]
+    side = -1 if i in (1, 3, 6) else 1; p = clamp((t - d + .75) / .75); up = 0
+    if i == FELL: q = seg(t, d + .08, T.SLID, into); x, y, r = lerp(x, REST[i][0], q), lerp(y, REST[i][1], q * q), lerp(r, REST[i][2], q) + 40 * math.sin(q * math.pi)
+    if i in POKED:
+        k = T.POKES[POKED.index(i)]; up = seg(t, k - .12, k + .1, out) * (1 - seg(t, k + .4, k + .6))
+    with at(c, lerp(side * 1000, x, p), lerp(-300, y, p) - 110 * math.sin(p * math.pi) - 74 * up, r=lerp(-side * 50, r, p) * (1 - .6 * up) + up * 3 * math.sin(t * 30)): paper(c, i)
 
 
 def pile(c, t):
     """Files drop in; hunting through them only lifts one bad name after another."""
-    for i, d in enumerate(T.DROPS):
-        if t < d - .75: continue
-        side = -1 if i % 2 else 1; p = clamp((t - d + .75) / .75); x, y, r = rest(i); up = 0
-        if i in POKED:
-            k = T.POKES[POKED.index(i)]; up = seg(t, k - .12, k + .1, out) * (1 - seg(t, k + .4, k + .6))
-        with at(c, lerp(side * 1000, x, p), lerp(-380, y, p) - 190 * math.sin(p * math.pi) - 74 * up, r=lerp(-side * 50, r, p) * (1 - .6 * up) + up * 3 * math.sin(t * 30)): paper(c, i)
+    for i in range(8):
+        if i != FELL: placed(c, i, t)
 
 
 def mess(c, t):
     c.clear(PAPER)
     y = 880; wide = seg(t, T.MESSY - .2, T.MESSY + .4)
     if t > .9: shade(c, 960, y + 4, 320, .13 * seg(t, .9, 1.4))
-    with at(c, 960, y, 1.16, **squash(t, [1.3, *T.DROPS], .05)): folder(c, wide, seg(t, .2, 1.3), lambda: pile(c, t))
+    with at(c, 960, y, 1.16, **squash(t, [1.3, *T.DROPS], .05)): folder(c, wide, seg(t, .2, 1.3), lambda: pile(c, t)); placed(c, FELL, t)
     for n, k in enumerate(T.POKES):
         q = clamp((t - k - .08) / .4)
         if q > 0 and t < T.MEET + .2:
-            with at(c, (1370, 590, 1290)[n], (470, 420, 330)[n], spring(q) * (1 - seg(t, k + 1.1, k + 1.3)), (12, -14, 8)[n]): text(c, "?", 0, 40, 150, CORAL, TALK)
+            with at(c, (1370, 1520, 430)[n], (290, 450, 440)[n], spring(q) * (1 - seg(t, k + 1.1, k + 1.3)), (12, -14, 8)[n]): text(c, "?", 0, 40, 150, CORAL, TALK)
     if t > T.HUNT:
-        x, y = lane(t, (T.HUNT, (1500, 1180)), (T.POKES[0] - .1, (1120, 560)), (T.POKES[0] + .3, (1120, 500)), (T.POKES[1] - .1, (860, 580)), (T.POKES[1] + .3, (860, 520)), (T.POKES[2] - .1, (1010, 610)), (T.POKES[2] + .3, (1010, 550)), (T.MEET - .4, (1180, 720)))
+        x, y = lane(t, (T.HUNT, (1500, 1180)), (T.POKES[0] - .1, (1040, 470)), (T.POKES[0] + .3, (1040, 390)), (T.POKES[1] - .1, (1214, 505)), (T.POKES[1] + .3, (1214, 435)), (T.POKES[2] - .1, (700, 625)), (T.POKES[2] + .3, (700, 550)), (T.MEET - .4, (1180, 720)))
         cursor(c, x, y)
     say(c, t, .8, T.MESSY - .2, SAY["folder"]); say(c, t, T.MESSY + .1, T.HUNT - .1, SAY["messy"]); say(c, t, T.HUNT + .25, T.MEET - .3, SAY["hunt"])
 
@@ -127,10 +132,11 @@ def meet(c, t):
 
 # The app, drawn 1422 by 800: a rail and a library
 
-def slot(i): return 150 + i % 4 * 316, 122 + i // 4 * 336
+BIG = 1.2                # posters stand 240 by 360, and the second row runs off the bottom
+def slot(i): return 150 + i % 4 * 316, 118 + i // 4 * 496
 
 
-WATCHED = (2, 7, 0, 12, 5, 9, 1, 4)
+WATCHED = ((2, 12), (7, 13), (0, 12), (12, 12), (5, 11), (9, 12), (1, 10), (4, 13))
 
 
 def app(c, t, landed=lambda i: 1.0, w=9, first=0):
@@ -147,20 +153,21 @@ def app(c, t, landed=lambda i: 1.0, w=9, first=0):
         text(c, SAY["library_title"], 150, 84, 58, INK, TALK, align=0)
         for n in range(8):
             i = (n + first) % 8; p = landed(i); x, y = slot(n)
-            if p <= 0: pen(c, box(x, y, 156, 234, 14), None, 5, 0xFFD9D0BE); continue
-            with at(c, x + 78, y + 117, .78):
+            if p <= 0: pen(c, box(x, y, 240, 360, 18), None, 5, 0xFFD9D0BE); continue
+            with at(c, x + 120, y + 180, BIG):
                 with at(c, -100, -150): poster(c, i, t)
-            for k in range(12):
-                q = clamp(p * 3 - .5 - k * .12)
-                if q > 0: pen(c, box(x + 174 + k % 3 * 34, y + 4 + k // 3 * 34, 25, 25, 6), YELLOW if k < WATCHED[i] else 0xFFEDE6DA, 4, alpha=q, off=(1, 1))
-            text(c, SAY["shows"][i], x, y + 272, 27, INK, TALK, clamp(p * 3 - .5), 0)
+            q = clamp(p * 3 - .5); seen, all_ = WATCHED[i]; wide = 245 / all_
+            text(c, SAY["shows"][i], x, y + 402, 31, INK, TALK, q, 0); text(c, f"{seen} of {all_}", x, y + 434, 25, SOFT, SMALL, q, 0)
+            for k in range(all_):
+                on = clamp(p * 3 - .5 - k * .1)
+                if on > 0: flat(c, box(x + k * wide, y + 450, wide - 5, 15, 7), LEAF if k < seen else 0xFFDDD5C6, on, .6)
     rim(c, full, w)
 
 
 WIN = (540, 196, .94)
 
 
-def slot_on_screen(i): (x, y), (wx, wy, s) = slot(i), WIN; return wx + s * (x + 78), wy + s * (y + 117)
+def slot_on_screen(i): (x, y), (wx, wy, s) = slot(i), WIN; return wx + s * (x + 120), wy + s * (y + 180)
 
 
 def library(c, t):
@@ -177,20 +184,23 @@ def library(c, t):
         shade(c, lerp(-400, 250, slide), 936, 170)
         def left():
             for i in range(8):
-                if not gone[i]:
-                    fx, fy, r = rest(i)
+                if not gone[i] and i != FELL:
+                    fx, fy, r = REST[i]
                     with at(c, fx * .5, fy, r=r): paper(c, i)
-        with at(c, lerp(-400, 250, slide), 932, .66): folder(c, 1 - seg(t, T.LANDS[-1], T.LANDS[-1] + .4), 1, left)
+        with at(c, lerp(-400, 250, slide), 932, .66): folder(c, 1 - seg(t, T.LANDS[-1], T.LANDS[-1] + .4), 1, left); left_over = REST[FELL]
+        if not gone[FELL]:
+            with at(c, lerp(-400, 250, slide) + left_over[0] * .33, 952, .66, left_over[2]): paper(c, FELL)
     for i, land in enumerate(T.LANDS):
         p = clamp((t - land + .7) / .7)
         if not 0 < p < 1: continue
-        gx, gy = slot_on_screen(i); q = smooth(p); fx, fy = lerp(250, gx, q), lerp(730, gy, q) - math.sin(p * math.pi) * 130
+        gx, gy = slot_on_screen(i); q = smooth(p); fx, fy = lerp(250 + (i == FELL) * 123, gx, q), lerp(952 if i == FELL else 730, gy, q) - math.sin(p * math.pi) * 130
         turn = clamp((fx - wx + 50) / 160)
         if turn < .5:
-            with at(c, fx, fy, .72, lerp(rest(i)[2], 0, q), sx=1 - turn * 1.9): paper(c, i)
+            with at(c, fx, fy, .72, lerp(REST[i][2], 0, q), sx=1 - turn * 1.9): paper(c, i)
         else:
-            with at(c, fx, fy, lerp(1.0, .78 * ws, q), sx=turn * 2 - 1):
-                with at(c, -100, -150): poster(c, i, t)
+            with inside(c, box(wx, wy, 1422 * ws, 800 * ws, 30 * ws)):
+                with at(c, fx, fy, lerp(1.0, BIG * ws, q), sx=turn * 2 - 1):
+                    with at(c, -100, -150): poster(c, i, t)
         if 0 < turn < 1:        # the moment Anibeam knows what it is
             for n in range(7):
                 r = math.radians(n * 51 + i * 20); d = 60 + 90 * turn
@@ -227,7 +237,7 @@ def show_on(c, x, y, w, h, t, r=18, ink=9):
 def watching(c, t):
     p = seg(t, T.PICK + .1, T.PLAY + .45)
     c.drawRect(skia.Rect.MakeWH(W, H), colour(0xFF221F3B, seg(t, T.PICK + .1, T.PLAY + .1)))
-    gx, gy = slot_on_screen(0); s = .78 * WIN[2]
+    gx, gy = slot_on_screen(0); s = BIG * WIN[2]
     x, y, w, h = (lerp(a, b, p) for a, b in zip((gx - 100 * s, gy - 150 * s, 200 * s, 300 * s), SCREEN))
     glow = skia.Paint(Color=YELLOW, AntiAlias=True, MaskFilter=skia.MaskFilter.MakeBlur(skia.kNormal_BlurStyle, 60)); glow.setAlphaf(.22 * seg(t, T.PLAY + .1, T.PLAY + .7))
     c.drawRect(skia.Rect.MakeXYWH(x, y, w, h), glow)
