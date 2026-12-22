@@ -2195,7 +2195,6 @@ room-error-not-host = Only the host can change who controls playback.
 
 room-panel-title = Watch together
 room-panel-close = Close
-room-panel-connected = Connected
 room-panel-reconnecting = Reconnecting
 room-panel-name-label = Your name in rooms
 room-panel-name-placeholder = Your name
@@ -2209,6 +2208,8 @@ room-panel-you-are = Showing as { $name }
 room-panel-change-name = Change
 room-panel-code-label = Room code
 room-panel-copy = Copy link
+room-panel-qr-plain = Show plain QR code
+room-panel-qr-soft = Show styled QR code
 room-panel-link-copied = Room link copied
 room-panel-watching = { $series }, { $episode }
 room-panel-open-episode = Open the episode
