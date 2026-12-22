@@ -3340,18 +3340,13 @@ settings-library-tried-nth = Jako { $number }.
 settings-library-folders = Foldery
 settings-library-rescan-started = Ponowne skanowanie ruszyło
 settings-library-load-failed = Nie udało się odczytać folderów
-settings-library-no-folders = Jeszcze brak folderów
 settings-library-scanned = Skanowano { $when }
 settings-library-add-a-folder = Dodaj folder
 settings-library-scan-all = Skanuj wszystko
 settings-library-scan-started = Skanowanie ruszyło
-settings-library-add-folder = Dodaj folder
 settings-library-matching = Dopasowywanie
-settings-library-try-later = Później
 settings-library-try-first = Najpierw
 settings-library-check-matches = Sprawdź dopasowania
-settings-library-open-show-info = Otwórz Informacje
-settings-library-hidden-shows = Ukryte seriale
 settings-library-show-hidden = Pokaż ukryte seriale
 settings-library-hidden-from-airing = Ukryte w Teraz w emisji
 settings-library-hidden-from-airing-empty = Jeszcze nic
@@ -3363,14 +3358,13 @@ settings-hidden-airing-ended =
         [few] { $count } seriale, które przestały być emitowane, zniknęły z listy
        *[other] { $count } seriali, które przestały być emitowane, zniknęło z listy
     }
-settings-library-calendar = Kalendarz
 settings-library-calendar-feed = Godziny emisji w kalendarzu
 settings-library-calendar-file = Plik kalendarza
-settings-library-copy = Kopiuj
 settings-library-path-copied = Skopiowano ścieżkę
 settings-library-open-folder = Otwórz folder
 settings-library-notifications = Powiadomienia
-settings-library-new-episodes = Nowe odcinki
+settings-library-shows = Seriale
+settings-library-notify-new = Powiadamiaj o nowych odcinkach
 settings-library-folder-added = Dodano folder, skanowanie
 
 ## SettingsAppearanceTab

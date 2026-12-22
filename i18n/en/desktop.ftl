@@ -3238,18 +3238,13 @@ settings-library-tried-nth = Tried { $number }th
 settings-library-folders = Folders
 settings-library-rescan-started = Rescan started
 settings-library-load-failed = Your folders could not be read
-settings-library-no-folders = No folders yet
 settings-library-scanned = Scanned { $when }
 settings-library-add-a-folder = Add a folder
 settings-library-scan-all = Scan all
 settings-library-scan-started = Scan started
-settings-library-add-folder = Add folder
 settings-library-matching = Matching
-settings-library-try-later = Try later
 settings-library-try-first = Try first
 settings-library-check-matches = Check the matches
-settings-library-open-show-info = Open Show info
-settings-library-hidden-shows = Hidden shows
 settings-library-show-hidden = Show hidden shows
 settings-library-hidden-from-airing = Hidden from Airing now
 settings-library-hidden-from-airing-empty = Nothing yet
@@ -3260,14 +3255,13 @@ settings-hidden-airing-ended =
         [one] One show that stopped airing came off the list
        *[other] { $count } shows that stopped airing came off the list
     }
-settings-library-calendar = Calendar
 settings-library-calendar-feed = Airing times in a calendar
 settings-library-calendar-file = Calendar file
-settings-library-copy = Copy
 settings-library-path-copied = Path copied
 settings-library-open-folder = Open folder
 settings-library-notifications = Notifications
-settings-library-new-episodes = New episodes
+settings-library-shows = Shows
+settings-library-notify-new = Notify me about new episodes
 settings-library-folder-added = Folder added, scanning
 
 ## SettingsAppearanceTab

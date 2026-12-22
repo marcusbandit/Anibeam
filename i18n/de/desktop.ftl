@@ -2974,18 +2974,13 @@ settings-library-tried-nth = Als { $number }. probiert
 settings-library-folders = Ordner
 settings-library-rescan-started = Neuer Scan gestartet
 settings-library-load-failed = Deine Ordner konnten nicht gelesen werden
-settings-library-no-folders = Noch keine Ordner
 settings-library-scanned = Gescannt { $when }
 settings-library-add-a-folder = Ordner hinzufügen
 settings-library-scan-all = Alle scannen
 settings-library-scan-started = Scan gestartet
-settings-library-add-folder = Ordner hinzufügen
 settings-library-matching = Zuordnung
-settings-library-try-later = Später probieren
 settings-library-try-first = Zuerst probieren
 settings-library-check-matches = Zuordnungen prüfen
-settings-library-open-show-info = Serieninfo öffnen
-settings-library-hidden-shows = Ausgeblendete Serien
 settings-library-show-hidden = Ausgeblendete Serien zeigen
 settings-library-hidden-from-airing = Aus Läuft jetzt ausgeblendet
 settings-library-hidden-from-airing-empty = Noch nichts
@@ -2996,14 +2991,13 @@ settings-hidden-airing-ended =
         [one] Eine Serie, die nicht mehr läuft, ist von der Liste
        *[other] { $count } Serien, die nicht mehr laufen, sind von der Liste
     }
-settings-library-calendar = Kalender
 settings-library-calendar-feed = Sendezeiten im Kalender
 settings-library-calendar-file = Kalenderdatei
-settings-library-copy = Kopieren
 settings-library-path-copied = Pfad kopiert
 settings-library-open-folder = Ordner öffnen
 settings-library-notifications = Benachrichtigungen
-settings-library-new-episodes = Neue Folgen
+settings-library-shows = Serien
+settings-library-notify-new = Bei neuen Folgen benachrichtigen
 settings-library-folder-added = Ordner hinzugefügt, scanne
 
 ## SettingsAppearanceTab

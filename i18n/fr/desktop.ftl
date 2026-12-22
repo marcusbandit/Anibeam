@@ -2978,18 +2978,13 @@ settings-library-tried-nth = Essayé en { $number }e
 settings-library-folders = Dossiers
 settings-library-rescan-started = Nouvelle analyse lancée
 settings-library-load-failed = Impossible de lire vos dossiers
-settings-library-no-folders = Pas encore de dossier
 settings-library-scanned = Analysé { $when }
 settings-library-add-a-folder = Ajouter un dossier
 settings-library-scan-all = Tout analyser
 settings-library-scan-started = Analyse lancée
-settings-library-add-folder = Ajouter
 settings-library-matching = Association
-settings-library-try-later = Essayer après
 settings-library-try-first = Essayer avant
 settings-library-check-matches = Vérifier les associations
-settings-library-open-show-info = Ouvrir Infos de la série
-settings-library-hidden-shows = Séries masquées
 settings-library-show-hidden = Afficher les séries masquées
 settings-library-hidden-from-airing = Masquées dans En diffusion
 settings-library-hidden-from-airing-empty = Rien pour l'instant
@@ -3000,14 +2995,13 @@ settings-hidden-airing-ended =
         [one] Une série qui n'est plus diffusée a quitté la liste
        *[other] { $count } séries qui ne sont plus diffusées ont quitté la liste
     }
-settings-library-calendar = Calendrier
 settings-library-calendar-feed = Horaires de diffusion dans un calendrier
 settings-library-calendar-file = Fichier calendrier
-settings-library-copy = Copier
 settings-library-path-copied = Chemin copié
 settings-library-open-folder = Ouvrir le dossier
 settings-library-notifications = Notifications
-settings-library-new-episodes = Nouveaux épisodes
+settings-library-shows = Séries
+settings-library-notify-new = M'avertir des nouveaux épisodes
 settings-library-folder-added = Dossier ajouté, analyse en cours
 
 ## SettingsAppearanceTab

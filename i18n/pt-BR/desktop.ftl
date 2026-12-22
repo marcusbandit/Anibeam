@@ -2982,18 +2982,13 @@ settings-library-tried-nth = Tentado em { $number }º
 settings-library-folders = Pastas
 settings-library-rescan-started = Verificação iniciada
 settings-library-load-failed = Não foi possível ler suas pastas
-settings-library-no-folders = Nenhuma pasta ainda
 settings-library-scanned = Verificada { $when }
 settings-library-add-a-folder = Incluir pasta
 settings-library-scan-all = Verificar tudo
 settings-library-scan-started = Verificação iniciada
-settings-library-add-folder = Incluir pasta
 settings-library-matching = Vínculo
-settings-library-try-later = Tentar depois
 settings-library-try-first = Tentar primeiro
 settings-library-check-matches = Conferir os vínculos
-settings-library-open-show-info = Abrir Info da série
-settings-library-hidden-shows = Séries ocultas
 settings-library-show-hidden = Mostrar séries ocultas
 settings-library-hidden-from-airing = Ocultas em No ar agora
 settings-library-hidden-from-airing-empty = Nada ainda
@@ -3004,14 +2999,13 @@ settings-hidden-airing-ended =
         [one] Uma série que parou de passar saiu da lista
        *[other] { $count } séries que pararam de passar saíram da lista
     }
-settings-library-calendar = Calendário
 settings-library-calendar-feed = Horários em um calendário
 settings-library-calendar-file = Arquivo do calendário
-settings-library-copy = Copiar
 settings-library-path-copied = Caminho copiado
 settings-library-open-folder = Abrir pasta
 settings-library-notifications = Notificações
-settings-library-new-episodes = Novos episódios
+settings-library-shows = Séries
+settings-library-notify-new = Avisar sobre novos episódios
 settings-library-folder-added = Pasta incluída, verificando
 
 ## SettingsAppearanceTab

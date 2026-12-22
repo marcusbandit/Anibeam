@@ -2973,18 +2973,13 @@ settings-library-tried-nth = Als { $number }e geprobeerd
 settings-library-folders = Mappen
 settings-library-rescan-started = Opnieuw scannen gestart
 settings-library-load-failed = Je mappen konden niet worden gelezen
-settings-library-no-folders = Nog geen mappen
 settings-library-scanned = Gescand { $when }
 settings-library-add-a-folder = Map toevoegen
 settings-library-scan-all = Alles scannen
 settings-library-scan-started = Scan gestart
-settings-library-add-folder = Map toevoegen
 settings-library-matching = Koppelen
-settings-library-try-later = Later proberen
 settings-library-try-first = Eerst proberen
 settings-library-check-matches = Koppelingen controleren
-settings-library-open-show-info = Serie-info openen
-settings-library-hidden-shows = Verborgen series
 settings-library-show-hidden = Verborgen series tonen
 settings-library-hidden-from-airing = Verborgen in Nu uitgezonden
 settings-library-hidden-from-airing-empty = Nog niets
@@ -2995,14 +2990,13 @@ settings-hidden-airing-ended =
         [one] Eén serie die niet meer wordt uitgezonden is van de lijst gehaald
        *[other] { $count } series die niet meer worden uitgezonden zijn van de lijst gehaald
     }
-settings-library-calendar = Agenda
 settings-library-calendar-feed = Uitzendtijden in een agenda
 settings-library-calendar-file = Agendabestand
-settings-library-copy = Kopieer
 settings-library-path-copied = Pad gekopieerd
 settings-library-open-folder = Map openen
 settings-library-notifications = Meldingen
-settings-library-new-episodes = Nieuwe afleveringen
+settings-library-shows = Series
+settings-library-notify-new = Melding bij nieuwe afleveringen
 settings-library-folder-added = Map toegevoegd, scannen
 
 ## SettingsAppearanceTab

@@ -3294,18 +3294,13 @@ settings-library-tried-nth = { $number }-м
 settings-library-folders = Папки
 settings-library-rescan-started = Пересканирование запущено
 settings-library-load-failed = Не удалось прочитать папки
-settings-library-no-folders = Папок пока нет
 settings-library-scanned = Просканировано { $when }
 settings-library-add-a-folder = Добавить папку
 settings-library-scan-all = Сканировать всё
 settings-library-scan-started = Сканирование запущено
-settings-library-add-folder = Добавить папку
 settings-library-matching = Привязка
-settings-library-try-later = Позже
 settings-library-try-first = Первым
 settings-library-check-matches = Проверить привязки
-settings-library-open-show-info = Открыть «О сериалах»
-settings-library-hidden-shows = Скрытые сериалы
 settings-library-show-hidden = Показывать скрытые
 settings-library-hidden-from-airing = Скрыто из «В эфире»
 settings-library-hidden-from-airing-empty = Пока пусто
@@ -3317,14 +3312,13 @@ settings-hidden-airing-ended =
         [few] { $count } сериала, которые больше не выходят, убраны из списка
        *[other] { $count } сериалов, которые больше не выходят, убраны из списка
     }
-settings-library-calendar = Календарь
 settings-library-calendar-feed = Время выхода в календаре
 settings-library-calendar-file = Файл календаря
-settings-library-copy = Копировать
 settings-library-path-copied = Путь скопирован
 settings-library-open-folder = Открыть папку
 settings-library-notifications = Уведомления
-settings-library-new-episodes = Новые серии
+settings-library-shows = Сериалы
+settings-library-notify-new = Уведомлять о новых сериях
 settings-library-folder-added = Папка добавлена, сканирование
 
 ## SettingsAppearanceTab

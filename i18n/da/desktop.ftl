@@ -2974,18 +2974,13 @@ settings-library-tried-nth = Prøves som nr. { $number }
 settings-library-folders = Mapper
 settings-library-rescan-started = Genscanning startet
 settings-library-load-failed = Dine mapper kunne ikke læses
-settings-library-no-folders = Ingen mapper endnu
 settings-library-scanned = Scannet { $when }
 settings-library-add-a-folder = Tilføj en mappe
 settings-library-scan-all = Scan alle
 settings-library-scan-started = Scanning startet
-settings-library-add-folder = Tilføj mappe
 settings-library-matching = Matchning
-settings-library-try-later = Prøv senere
 settings-library-try-first = Prøv først
 settings-library-check-matches = Tjek matchene
-settings-library-open-show-info = Åbn Serieinfo
-settings-library-hidden-shows = Skjulte serier
 settings-library-show-hidden = Vis skjulte serier
 settings-library-hidden-from-airing = Skjult fra Sendes nu
 settings-library-hidden-from-airing-empty = Intet endnu
@@ -2996,14 +2991,13 @@ settings-hidden-airing-ended =
         [one] Én serie, der er holdt op med at blive sendt, røg af listen
        *[other] { $count } serier, der er holdt op med at blive sendt, røg af listen
     }
-settings-library-calendar = Kalender
 settings-library-calendar-feed = Sendetider i en kalender
 settings-library-calendar-file = Kalenderfil
-settings-library-copy = Kopier
 settings-library-path-copied = Sti kopieret
 settings-library-open-folder = Åbn mappe
 settings-library-notifications = Notifikationer
-settings-library-new-episodes = Nye afsnit
+settings-library-shows = Serier
+settings-library-notify-new = Giv mig besked om nye afsnit
 settings-library-folder-added = Mappe tilføjet, scanner
 
 ## SettingsAppearanceTab

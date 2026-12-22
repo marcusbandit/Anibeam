@@ -2978,18 +2978,13 @@ settings-library-tried-nth = { $number }.º
 settings-library-folders = Carpetas
 settings-library-rescan-started = Relectura iniciada
 settings-library-load-failed = No se pudieron leer tus carpetas
-settings-library-no-folders = Aún no hay carpetas
 settings-library-scanned = Revisada { $when }
 settings-library-add-a-folder = Añadir una carpeta
 settings-library-scan-all = Revisar todo
 settings-library-scan-started = Revisión iniciada
-settings-library-add-folder = Añadir carpeta
 settings-library-matching = Reconocimiento
-settings-library-try-later = Probar después
 settings-library-try-first = Probar primero
 settings-library-check-matches = Revisar el reconocimiento
-settings-library-open-show-info = Abrir Info de la serie
-settings-library-hidden-shows = Series ocultas
 settings-library-show-hidden = Mostrar series ocultas
 settings-library-hidden-from-airing = Ocultas en En emisión
 settings-library-hidden-from-airing-empty = Aún nada
@@ -3000,14 +2995,13 @@ settings-hidden-airing-ended =
         [one] Una serie que dejó de emitirse salió de la lista
        *[other] { $count } series que dejaron de emitirse salieron de la lista
     }
-settings-library-calendar = Calendario
 settings-library-calendar-feed = Horarios de emisión en un calendario
 settings-library-calendar-file = Archivo de calendario
-settings-library-copy = Copiar
 settings-library-path-copied = Ruta copiada
 settings-library-open-folder = Abrir carpeta
 settings-library-notifications = Notificaciones
-settings-library-new-episodes = Episodios nuevos
+settings-library-shows = Series
+settings-library-notify-new = Avisarme de nuevos episodios
 settings-library-folder-added = Carpeta añadida, revisando
 
 ## SettingsAppearanceTab
