@@ -14,6 +14,8 @@ Item {
     property string tip: ""
     property bool checked: false
     property bool live: true
+    // An answer is on its way, or something else holds it: the switch waits, the words stay whole
+    property bool busy: false
     property bool redactLabel: false
     property bool redactLine: false
     // A small button or two at the far end
@@ -38,7 +40,7 @@ Item {
         Behavior on opacity { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
     }
     // On the whole half: the switch and the buttons take the hover from an area beside them
-    HoverHandler { id: hov; enabled: flip.live }
+    HoverHandler { id: hov; enabled: flip.live && !flip.busy }
     Icon { id: mark; visible: flip.icon !== ""; x: knob.x + knob.width + theme.space(3.5); anchors.verticalCenter: parent.verticalCenter; glyph: flip.icon || "type"; size: theme.space(4.5); color: theme.textDim; opacity: flip.live ? 1 : theme.disabledOpacity }
     Column {
         id: names
@@ -63,14 +65,14 @@ Item {
     }
     // Over the words, and under them while privacy mode hides them: a click on a hidden name shows
     // it, as it does anywhere else, and never flips what it names
-    MouseArea { z: labelBlur.blurred || lineBlur.blurred ? -1 : 0; anchors.fill: parent; enabled: flip.live; cursorShape: Qt.PointingHandCursor; onClicked: { knob.forceActiveFocus(); flip.toggled(!flip.checked) } }
+    MouseArea { z: labelBlur.blurred || lineBlur.blurred ? -1 : 0; anchors.fill: parent; enabled: flip.live && !flip.busy; cursorShape: Qt.PointingHandCursor; onClicked: { knob.forceActiveFocus(); flip.toggled(!flip.checked) } }
     Switch {
         id: knob
         x: theme.space(3.5)
         anchors.verticalCenter: parent.verticalCenter
         checked: flip.checked
-        enabled: flip.live
-        opacity: flip.live ? 1 : theme.disabledOpacity
+        enabled: flip.live && !flip.busy
+        opacity: enabled ? 1 : theme.disabledOpacity
         accessibleName: labelBlur.blurred ? words.t("privacy-hidden-name") : flip.label
         Accessible.description: lineBlur.blurred ? "" : flip.line
         onToggled: function(on) { flip.toggled(on) }

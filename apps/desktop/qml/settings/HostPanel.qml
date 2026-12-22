@@ -19,7 +19,7 @@ Panel {
             label: words.t("settings-host-switch")
             line: hosting.stateLine
             checked: hosting.on
-            live: hosting.ready
+            busy: !hosting.ready
             // The answer comes back later and may disagree: `checked` stays bound to it
             onToggled: function(want) { hosting.setHost(want) }
             Button {
