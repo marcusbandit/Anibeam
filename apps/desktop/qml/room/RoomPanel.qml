@@ -182,6 +182,9 @@ Sheet {
     panelWidth: Math.min(root.width - theme.space(4), content.implicitWidth + pad * 2)
     panelHeight: content.implicitHeight + pad * 2
 
+    // Under the button or the code that was clicked, over the panel and past its edge
+    Said { id: said; parent: root }
+
     Column {
         id: content
         x: root.pad; y: root.pad
@@ -410,8 +413,8 @@ Sheet {
                         takesFocus: !root.inPlayer
                         ringRadius: theme.radiusMd
                         Accessible.name: words.t("room-panel-copy-code")
-                        onActivated: frame.copyText(root.info.code, words.t("room-panel-code-copied"))
-                        Tooltip { msg: "room-panel-copy-code" }
+                        onActivated: { frame.copyQuiet(root.info.code); said.at(roomCodeBlur, words.t("room-panel-code-copied")) }
+                        Tooltip { text: said.on ? "" : words.t("room-panel-copy-code") }
                     }
                 }
                 // A dot for each letter while the code is hidden. They leave through the top of
@@ -454,8 +457,8 @@ Sheet {
                     icon: "link"
                     accessibleName: words.t("room-panel-copy")
                     takesFocus: !root.inPlayer
-                    onClicked: frame.copyText(root.info.link, words.t("room-panel-link-copied"))
-                    Tooltip { text: words.t("room-panel-copy") }
+                    onClicked: { frame.copyQuiet(root.info.link); said.at(copyButton, words.t("room-panel-link-copied")) }
+                    Tooltip { text: said.on ? "" : words.t("room-panel-copy") }
                 }
                 RevealButton {
                     id: codeToggle
