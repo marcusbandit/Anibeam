@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # How much of the desktop's Rust tests a build has to run, from what changed since a tree
 # whose tests passed (#1594). nightly.yml asks against the newest build of main that
-# succeeded, full-ci.yml against a pull request's base. Prints one word:
+# succeeded. Prints one word:
 #
 #   none   only the QML (apps/desktop/qml/) and the bundled mpv.conf changed. No Rust test
 #          reads either. The build still compiles the QML into the shell with qmlcachegen,
@@ -12,7 +12,7 @@
 #          taken to be harmless.
 #
 # Docs, the website and Markdown never count, except the two CHANGELOG.md files the apps
-# compile in, as in full-ci.yml's gate. The comparison is between the two trees, not the
+# compile in, as in ci.yml. The comparison is between the two trees, not the
 # commits between them, so whatever the base's tests passed on is what is compared.
 #
 #   scripts/ci/desktop-tests.sh BASE [HEAD]    the files that differ from BASE to HEAD
