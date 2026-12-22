@@ -11,9 +11,17 @@ like `crates/host-api`, so wiring replaces the data source, not the views. There
 is no networking and no Rust here, and Cargo and CI do not build it.
 
 The tabs, settings sections and strings follow `apps/phone/ui` and
-`i18n/en/android.ftl`: Home, Calendar, Library, Downloads, More. The Library
-page switches between this phone and your computer, and More has Your computer >
-Use as default library.
+`i18n/en/android.ftl`: Home, Calendar, Library, Downloads, More. More > Your
+computer > Use as default library decides which library Home, Library and
+Calendar open on.
+
+Everything answers: search, lists, scores, notes, marking and deleting episodes,
+downloads, and every setting. It all lives in `Store` and is forgotten when the
+app closes. Shows, people and sources are made up, and a poster is a gradient
+with the show's initials.
+
+Not designed here: the player, setup, the full release list (batches, best fit),
+and picking any season in Airing now.
 
 ## Generate, build, run
 
@@ -30,5 +38,6 @@ xcrun simctl launch <UUID> com.marcusrosado.anibeam.swiftui-skeleton
 Launch arguments: `-palette <id>` picks one of the app's palettes (default
 `graphite-dark`; also `tokyo-night`, `catppuccin-mocha`, `nord`, `gruvbox-dark`,
 `graphite-light`, `catppuccin-latte`, `gruvbox-light`), `-tab
-home|calendar|library|downloads|more` opens a tab, and `-show 1` opens a series
-page from Library.
+home|calendar|library|downloads|more` opens a tab, `-section <name>` opens a
+section of More (`MoreSection` has the names), `-computerDefault YES` starts on
+the computer's library, and `-show 1` opens a series page from Library.

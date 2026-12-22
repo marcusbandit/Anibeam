@@ -1,7 +1,7 @@
 import Foundation
 
 // Shaped like crates/host-api/src/lib.rs: the same names and optionals, camelCased.
-// Times are Unix seconds. `hue` is the design's own, a placeholder tint for a poster.
+// Times are Unix seconds. What is marked "design only" has no field there yet.
 
 enum Kind: String, Codable { case show, movie }
 
@@ -56,8 +56,11 @@ struct Series: Codable, Equatable, Identifiable {
     var episodes: [Episode] = []
     var addedAt: Int64
     var latestActivityAt: Int64
-    /// Design only.
+    /// Design only: the placeholder poster's tint, and the page's facts.
     var hue: Double = 0.6
+    var studio: String = ""
+    var synopsis: String = ""
+    var averageScore: Double?
 }
 
 struct Subscription: Codable, Equatable, Identifiable {
@@ -87,8 +90,102 @@ struct Torrent: Codable, Equatable, Identifiable {
     var addedOn: Int64
     var completedOn: Int64?
     var seriesId: UInt64?
+    /// Design only.
+    var episode: UInt32?
     var id: String { hash }
+
+    var done: Bool { state == "completed" }
+    var paused: Bool { state == "paused" }
 }
 
-/// Where the Library reads from: the phone's own downloads or the computer's snapshot.
+/// Where a library is read from: the phone's own downloads or the computer's snapshot.
 enum LibraryDevice: Int, CaseIterable { case phone, computer }
+
+// MARK: Design only, until the core's own records reach Swift
+
+enum ListStatus: String, CaseIterable, Identifiable {
+    case watching = "Watching", planning = "Planning", completed = "Completed", paused = "On hold", dropped = "Dropped"
+    var id: String { rawValue }
+    var icon: String {
+        switch self {
+        case .watching: "play"
+        case .planning: "bookmark"
+        case .completed: "checkmark.circle"
+        case .paused: "pause"
+        case .dropped: "nosign"
+        }
+    }
+}
+
+/// What the lists hold for one show. `score` counts tenths, 0 to 100.
+struct ListEntry: Equatable {
+    var status: ListStatus?
+    var score: Int?
+    var notes = ""
+}
+
+struct Person: Identifiable {
+    var name: String
+    var role: String
+    var id: String { name }
+}
+
+/// A show in Airing now, in the library or not.
+struct AiringShow: Identifiable {
+    var id: UInt64
+    var title: String
+    var hue: Double
+    var ledger: String
+    var outNow: Bool
+    var nextSeason = false
+    var total: UInt32 = 12
+    /// The series on this phone, when it is there.
+    var owned: UInt64?
+}
+
+struct LogLine: Identifiable {
+    var id: Int
+    var time: String
+    var msg: String
+    var problem = false
+    var count = 1
+}
+
+struct Rank: Identifiable {
+    var name: String
+    var count: Int
+    var id: String { name }
+}
+
+struct YearStats {
+    var year: String
+    var hours: Int
+    var episodes: Int
+    var finished: Int
+    var months: [Int]
+    var genres, studios, seasons, shows: [Rank]
+}
+
+struct SourceList: Identifiable {
+    var name: String
+    var url: String
+    var fingerprint: String
+    var id: String { url }
+}
+
+struct Endpoint: Identifiable {
+    var id: String
+    var name: String
+    var line: String
+    var installed: Bool
+    var enabled: Bool
+    /// The source list that offers it, or nil for one added by hand.
+    var list: String?
+    var health: String?
+}
+
+struct Check: Identifiable {
+    var name: String
+    var detail: String
+    var id: String { name }
+}

@@ -14,6 +14,10 @@ targets:
       - path: ../ui/fonts
         includes: ["Archivo-Display.ttf", "Archivo-Title.ttf", "Archivo-UI.ttf", "Archivo-UI-Strong.ttf", "B612-Regular.ttf"]
         buildPhase: resources
+      # The launcher icons App icon picks from, referenced the same way.
+      - path: ../ui/icons
+        includes: ["app.png", "app-dark.png", "app-line.png"]
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.marcusrosado.anibeam.swiftui-skeleton
