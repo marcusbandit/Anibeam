@@ -10,6 +10,9 @@ Grid {
     property string question: ""
     property string confirmText: words.t("action-remove")
     property string confirmIcon: "trash-2"
+    property string keepText: words.t("inline-confirm-keep")
+    // The question over the buttons, both in the middle
+    property bool centred: false
     signal accepted()
     signal kept()
     property real maxWidth: -1
@@ -19,6 +22,7 @@ Grid {
     columnSpacing: theme.space(3)
     rowSpacing: theme.space(2)
     verticalItemAlignment: Grid.AlignVCenter
+    horizontalItemAlignment: centred ? Grid.AlignHCenter : Grid.AlignLeft
     function close() { kept() }
     // Registered only while shown: a row toggles its confirm with `visible`
     function sync() { if (visible) frame.escapeStack.push("confirm", root); else frame.escapeStack.pop(root) }
@@ -30,6 +34,7 @@ Grid {
         visible: text !== ""
         width: root.split ? Math.min(implicitWidth, root.maxWidth) : implicitWidth
         wrapMode: root.split ? Text.WrapAtWordBoundaryOrAnywhere : Text.NoWrap
+        horizontalAlignment: root.centred ? Text.AlignHCenter : Text.AlignLeft
         text: root.question
         color: theme.text
         font.family: theme.fontSans
@@ -39,6 +44,6 @@ Grid {
         id: buttons
         spacing: root.columnSpacing
         Button { objectName: root.objectName !== "" ? root.objectName + "-ok" : ""; text: root.confirmText; icon: root.confirmIcon; danger: true; onClicked: root.accepted() }
-        Button { msg: "inline-confirm-keep"; flat: true; onClicked: root.kept() }
+        Button { objectName: root.objectName !== "" ? root.objectName + "-keep" : ""; text: root.keepText; flat: true; onClicked: root.kept() }
     }
 }

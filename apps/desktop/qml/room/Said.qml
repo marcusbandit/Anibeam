@@ -12,6 +12,8 @@ Frost {
     id: root
     property Item on: null
     property string text: ""
+    // Whether it worked: a green tick, or a yellow mark for what could not be done
+    property bool good: true
     property bool up: false
     readonly property real gap: theme.space(2)
     readonly property real edge: theme.space(2)
@@ -19,7 +21,8 @@ Frost {
     property bool over: false
     property point spot: Qt.point(0, 0)
 
-    function at(item, words) {
+    function at(item, words, worked) {
+        good = worked !== false
         // A click while it is already up: all of it hops a little, so the click is felt.
         // `shown` is never set by hand, or it would stop following `up` and stay
         if (up && on === item && !theme.reducedMotion) hop.restart()
@@ -63,7 +66,7 @@ Frost {
         id: row
         anchors.centerIn: parent
         spacing: theme.space(1.5)
-        Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "check"; size: theme.space(4); color: theme.green }
+        Icon { anchors.verticalCenter: parent.verticalCenter; glyph: root.good ? "check" : "circle-alert"; size: theme.space(4); color: root.good ? theme.green : theme.yellow }
         Label { anchors.verticalCenter: parent.verticalCenter; text: root.text; role: "ui"; font.pointSize: theme.typeSmall }
     }
     // From wherever it is, so quick clicks run on from each other

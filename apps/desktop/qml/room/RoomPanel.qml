@@ -36,9 +36,12 @@ Sheet {
     function place() {
         if (!inPlayer || !anchorItem) {
             panel.x = Math.round((root.width - panel.width) / 2)
-            // Centred as tall as it is with the code shown, so showing it only moves the foot
-            var full = panel.height + (root.info ? invite.high - invite.height : 0)
-            panel.y = Math.max(theme.space(4), Math.round((root.height - full) / 2))
+            // The head stands where it does for a room of one with its code shown, so starting,
+            // joining, showing the code and people coming in only move the foot. A room too tall
+            // for that moves up as far as it needs
+            var one = pad * 2 + headRow.height + content.spacing + invite.high + theme.space(63)
+            var most = root.info ? panel.height + invite.high - invite.height : one
+            panel.y = Math.max(theme.space(4), Math.min(Math.round((root.height - one) / 2), root.height - most - theme.space(4)))
             return
         }
         var p = anchorItem.mapToItem(root, anchorItem.width, anchorItem.height)
@@ -62,12 +65,13 @@ Sheet {
         if (inPlayer) player.openMenus++
         // Outside the player the code is what this was opened for; inside it Space and the
         // arrows stay the player's until a field is clicked
-        if (!inPlayer && !room.inRoom) Qt.callLater(function() { if (root.asking) nameField.focusInput(); else codeField.focusInput() })
+        if (!inPlayer && !room.inRoom) Qt.callLater(function() { if (room.waiting !== null || room.needsName) nameField.focusInput(); else codeField.focusInput() })
     }
     onClosed: {
         room.cancelWaiting()
         editingName = false
         removing = -1
+        leaving = false
         hideCode()
         if (inPlayer) { player.openMenus--; player.showChrome() }
     }
@@ -132,15 +136,44 @@ Sheet {
     property bool codeMoves: true
     function hideCode() { said.done(); codeMoves = false; codeShown = false; codeMoves = true }
     readonly property string roomCode: info ? String(info.code) : ""
-    onRoomCodeChanged: hideCode()
+    onRoomCodeChanged: {
+        hideCode()
+        // Joined with the code typed here: the letters are where they were, then shrink to dots
+        if (open && roomCode !== "" && codeField.text === roomCode) {
+            codeMoves = false; landed = roomCode; codeMoves = true
+            Qt.callLater(function() { root.landed = "" })
+        }
+        codeField.clear()
+    }
+    property string landed: ""
 
     // The name: asked when an action waits on it, or when the person asks to change it
     property bool editingName: false
-    readonly property bool asking: !room.inRoom && (editingName || room.waiting !== null)
-    function saveName() {
-        if (room.setName(nameField.text)) editingName = false
+    readonly property bool naming: !room.inRoom && (editingName || room.needsName || room.waiting !== null)
+    readonly property bool nameWrong: room.error !== "" && (room.error === words.t("room-name-empty") || room.error === words.t("room-name-bad"))
+    // The name in the field, kept before anything goes on; false while it is no good
+    function nameReady() {
+        if (!naming) return true
+        if (!room.setName(nameField.text)) { nameField.focusInput(); return false }
+        editingName = false
+        return true
     }
-    function joinTyped() { room.join(codeField.text) }
+    // A code typed before the name goes out once there is one
+    function saveName() {
+        var waited = room.waiting !== null
+        if (nameReady() && !waited && codeField.full) room.join(codeField.text)
+    }
+    function joinTyped() { if (nameReady()) room.join(codeField.text) }
+    Connections {
+        target: root.room
+        function onErrorChanged() { if (root.open && codeField.invalid) codeField.shake() }
+    }
+
+    // The host's Leave asks first while others are here: the role goes to one of them for good
+    property bool leaving: false
+    readonly property bool leaveAsks: info !== null && info.host === true && info.members.length > 1
+    onLeaveAsksChanged: if (!leaveAsks) leaving = false
+    function leave() { if (leaveAsks) leaving = true; else room.leave() }
 
     readonly property string offsetText: info ? signed(info.offset) : ""
     function signed(v) {
@@ -201,8 +234,8 @@ Sheet {
         id: content
         x: root.pad; y: root.pad
         spacing: theme.space(4)
-        // Both states share the head and the width, which grows only for a longer code or button
-        readonly property real wide: Math.max(theme.space(100), root.info ? invite.needed : 0)
+        // Both states share the head and the width, which grows only for a very wide code or button
+        readonly property real wide: Math.max(theme.space(106), invite.needed, joinTile.needed)
 
         // ---- Head: the feature's name, the connection while it is lost, and a way out
         Item {
@@ -240,104 +273,149 @@ Sheet {
             }
         }
 
-        // ---- The name, asked once
+        // ---- Not in a room: the room's own parts, waiting. A friend's code goes into the tile
+        // that will hide it, the person's own row is the one they will have in the list, and
+        // Start stands where Leave will
         Column {
-            id: nameAsk
-            objectName: "room-panel-name"
-            visible: root.asking
+            id: outside
+            visible: root.info === null
             width: content.wide
-            spacing: theme.space(2)
-            Label { msg: "room-panel-name-label"; role: "ui"; color: theme.textDim; font.pointSize: theme.typeSmall }
-            Row {
-                spacing: theme.space(2)
+            spacing: theme.space(4)
+
+            Rectangle {
+                id: joinTile
+                objectName: "room-panel-join-tile"
+                // The six letters beside the longest of the button's labels
+                readonly property real needed: invite.inset * 2 + theme.space(3) + codeField.implicitWidth + longest.width
+                Button { id: longest; visible: false; icon: "clipboard-paste"; msg: "room-panel-paste" }
+                // While something waits only on a name, the name is all that is asked
+                visible: room.waiting === null
+                width: parent.width; height: invite.low
+                radius: theme.radiusTile
+                color: codeField.typing ? theme.raised : theme.tile
+                border.width: 1
+                border.color: codeField.invalid ? theme.red : codeField.typing ? theme.lineStrong : theme.line
+                CodeField {
+                    id: codeField
+                    objectName: "room-panel-code"
+                    x: invite.inset + theme.space(1)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: joinButton.x - x - theme.space(2)
+                    accessibleName: words.t("room-panel-join-label")
+                    invalid: room.error !== "" && room.busy === "" && full && !root.nameWrong
+                    onFilled: root.joinTyped()
+                    onSubmitted: root.joinTyped()
+                    onTextChanged: if (room.error !== "" && !full) room.error = ""
+                }
+                // One button for each step: paste what was copied, join with what was typed, or
+                // try once more
+                Button {
+                    id: joinButton
+                    objectName: "room-panel-join"
+                    x: parent.width - width - invite.inset
+                    anchors.verticalCenter: parent.verticalCenter
+                    icon: codeField.invalid ? "rotate-cw" : codeField.full ? "log-in" : "clipboard-paste"
+                    msg: codeField.invalid ? "get-show-try-again" : codeField.full ? "room-panel-join" : "room-panel-paste"
+                    busy: room.busy === "join"
+                    enabled: room.busy !== "create"
+                    takesFocus: !root.inPlayer
+                    onClicked: {
+                        if (codeField.full) root.joinTyped()
+                        else if (!codeField.paste()) said.at(joinButton, words.t("room-panel-paste-none"), false)
+                    }
+                }
+            }
+            ErrorLine {
+                objectName: "room-panel-error-outside"
+                width: parent.width
+                text: room.error
+            }
+
+            // Who the room will say is here: the name with a pencil, or the field to give one
+            Item {
+                id: youRow
+                width: parent.width
+                height: theme.space(10)
+                Rectangle {
+                    id: youAvatar
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: theme.space(8); height: width; radius: width / 2
+                    color: theme.tone(theme.raised, theme.text, 0.12)
+                    Label {
+                        anchors.centerIn: parent
+                        text: root.initial(root.naming ? nameField.text : youBlur.blurred ? youBlur.mask(room.name) : room.name)
+                        role: "ui"; font.weight: theme.roleWeight("title")
+                    }
+                }
+                PrivacyBlur {
+                    id: youBlur
+                    visible: !root.naming
+                    anchors.left: youAvatar.right; anchors.leftMargin: theme.space(3)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(youName.implicitWidth, youRow.width - youAvatar.width - youEdit.width - theme.space(6)); height: youName.implicitHeight
+                    Label { id: youName; width: parent.width; elide: Text.ElideRight; text: youBlur.blurred ? youBlur.mask(room.name) : room.name; role: "ui" }
+                }
+                Button {
+                    id: youEdit
+                    objectName: "room-panel-change-name"
+                    visible: !root.naming
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    bare: true; round: true; icon: "pencil"
+                    accessibleName: words.t("room-panel-edit-name")
+                    takesFocus: !root.inPlayer
+                    onClicked: { root.editingName = true; nameField.text = room.name; nameField.focusInput() }
+                    Tooltip { msg: "room-panel-edit-name" }
+                }
                 Field {
                     id: nameField
                     objectName: "room-panel-name-field"
-                    width: content.wide - nameSave.width - parent.spacing
+                    visible: root.naming
+                    anchors.left: youAvatar.right; anchors.leftMargin: theme.space(3)
+                    anchors.right: nameSave.left; anchors.rightMargin: theme.space(2)
+                    anchors.verticalCenter: parent.verticalCenter
                     placeholder: words.t("room-panel-name-placeholder")
                     accessibleName: words.t("room-panel-name-label")
+                    invalid: root.nameWrong
+                    onEdited: if (root.nameWrong) room.error = ""
                     Keys.onReturnPressed: root.saveName()
                     Keys.onEnterPressed: root.saveName()
                 }
                 Button {
                     id: nameSave
                     objectName: "room-panel-name-save"
-                    primary: true
-                    icon: "arrow-right"
-                    msg: room.waiting !== null && room.waiting.kind === "create" ? "room-panel-name-start"
-                       : room.waiting !== null ? "room-panel-name-join" : "action-save"
+                    visible: root.naming
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    // Something waits on the name: the button says what it goes on to do
+                    primary: room.waiting !== null
+                    round: room.waiting === null
+                    icon: room.waiting !== null ? "arrow-right" : "check"
+                    msg: room.waiting === null ? "" : room.waiting.kind === "create" ? "room-panel-name-start" : "room-panel-name-join"
+                    accessibleName: room.waiting === null ? words.t("action-save") : ""
                     takesFocus: !root.inPlayer
                     onClicked: root.saveName()
                 }
             }
-        }
 
-        // ---- Not in a room: start one, or join one by its code
-        Column {
-            id: outside
-            visible: !root.info && !root.asking
-            width: content.wide
-            spacing: theme.space(4)
             // In the player the room starts on the episode playing; anywhere else it
             // starts with nothing picked, and the host's first episode picks it (#922)
             Button {
                 objectName: "room-panel-start"
-                width: parent.width
+                visible: room.waiting === null
+                anchors.horizontalCenter: parent.horizontalCenter
                 primary: true
-                icon: "users"
+                icon: "plus"
                 msg: "room-panel-start"
                 busy: room.busy === "create"
                 enabled: room.busy !== "join" && (!root.inPlayer || !!(root.player.session && !root.player.closed))
                 takesFocus: !root.inPlayer
-                onClicked: room.create(root.inPlayer ? root.player.session.session : null)
-            }
-            Column {
-                width: parent.width
-                spacing: theme.space(2)
-                Label { msg: "room-panel-or-join"; role: "ui"; color: theme.textDim; font.pointSize: theme.typeSmall }
-                Row {
-                    spacing: theme.space(2)
-                    CodeInput {
-                        id: codeField
-                        objectName: "room-panel-code"
-                        width: parent.parent.width - joinButton.width - parent.spacing
-                        accessibleName: words.t("room-panel-join-label")
-                        invalid: room.error !== "" && room.busy === ""
-                        onFilled: root.joinTyped()
-                        onSubmitted: root.joinTyped()
-                    }
-                    Button {
-                        id: joinButton
-                        anchors.verticalCenter: parent.verticalCenter
-                        objectName: "room-panel-join"
-                        primary: false
-                        icon: "log-in"
-                        msg: "room-panel-join"
-                        busy: room.busy === "join"
-                        enabled: room.busy !== "create"
-                        takesFocus: !root.inPlayer
-                        onClicked: root.joinTyped()
-                    }
-                }
-            }
-            // Who the room will say is here, and the way to change it
-            Row {
-                visible: !room.needsName
-                spacing: theme.space(2)
-                PrivacyBlur {
-                    id: youAreBlur
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: youAreLabel.implicitWidth; height: youAreLabel.implicitHeight
-                    Label { id: youAreLabel; text: words.t("room-panel-you-are", { name: youAreBlur.blurred ? youAreBlur.mask(room.name) : room.name }); role: "ui"; color: theme.textDim; font.pointSize: theme.typeSmall }
-                }
-                Button { objectName: "room-panel-change-name"; anchors.verticalCenter: parent.verticalCenter; msg: "room-panel-change-name"; flat: true; takesFocus: !root.inPlayer
-                    onClicked: { root.editingName = true; nameField.text = room.name; nameField.focusInput() } }
+                onClicked: if (root.nameReady()) room.create(root.inPlayer ? root.player.session.session : null)
             }
         }
 
         ErrorLine {
             id: errorLine
             objectName: "room-panel-error"
+            visible: root.info !== null && text !== ""
             width: content.wide
             text: room.error
         }
@@ -362,7 +440,7 @@ Sheet {
                 readonly property real gap: theme.space(5)
                 // Wide enough for the code beside the QR code, and for the closed row in any language
                 readonly property real needed: inset * 2 + Math.max(qr.width + gap + codeLetters.implicitWidth + theme.space(2),
-                                                                    dots.width + gap + copyButton.width + codeToggle.wide + theme.space(3))
+                                                                    (dots.count - 1) * dots.tight + dots.dot + gap + copyButton.width + codeToggle.wide + theme.space(3))
                 readonly property real low: codeToggle.height + inset * 2
                 readonly property real high: qr.height + inset * 2
                 // Where the code stands, centred beside the QR code
@@ -430,35 +508,14 @@ Sheet {
                 }
                 // A dot for each letter while the code is hidden. Each shrinks away where it
                 // stands, the letters' own coming in turned round, and grows back the same way
-                Row {
+                CodeDots {
                     id: dots
                     x: invite.inset + theme.space(1); y: Math.round((invite.low - height) / 2)
-                    spacing: theme.space(2.5)
-                    Repeater {
-                        model: root.roomCode.length
-                        Item {
-                            id: dot
-                            required property int index
-                            property real away: root.codeShown ? 1 : 0
-                            Behavior on away {
-                                id: leaving
-                                enabled: invite.moves
-                                SequentialAnimation {
-                                    // Off from the left, back from the right: the way back is the way out turned round
-                                    PauseAnimation { duration: leaving.targetValue === 1 ? dot.index * 20 : 110 + (root.roomCode.length - 1 - dot.index) * 20 }
-                                    NumberAnimation { duration: leaving.targetValue === 1 ? 260 : 420; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] }
-                                }
-                            }
-                            width: theme.space(2); height: width
-                            Rectangle {
-                                scale: 1 - dot.away
-                                opacity: 1 - dot.away
-                                width: parent.width; height: width; radius: width / 2
-                                visible: dot.away < 1
-                                color: theme.textDim
-                            }
-                        }
-                    }
+                    text: root.landed
+                    pitch: root.landed !== "" ? codeField.dots.pitch : tight
+                    away: root.codeShown
+                    moves: invite.moves
+                    stagger: 20; wait: 110
                 }
                 // Copies the link without showing it or the code, so it stands beside the Show
                 // button in both states and rides along as that one draws in
@@ -539,7 +596,7 @@ Sheet {
                 height: Math.min(contentHeight, Math.max(theme.space(22), root.height - theme.space(8) - root.pad * 2 - rest))
                 // Everything in the panel but this list
                 readonly property real rest: headRow.height + (errorLine.visible ? errorLine.height + content.spacing : 0) + content.spacing
-                                             + invite.height + now.height + settings.height + leaveButton.height
+                                             + invite.height + now.height + settings.height + leaveSlot.height
                                              + inside.spacing * (settings.visible ? 4 : 3)
                 contentWidth: width
                 contentHeight: members.implicitHeight
@@ -879,15 +936,36 @@ Sheet {
                     }
                 }
             }
-            Button {
-                id: leaveButton
-                objectName: "room-panel-leave"
-                anchors.horizontalCenter: parent.horizontalCenter
-                danger: true; bare: true
-                icon: "log-out"
-                msg: "room-panel-leave"
-                takesFocus: !root.inPlayer
-                onClicked: room.leave()
+            Item {
+                id: leaveSlot
+                width: parent.width
+                height: root.leaving ? leaveAsk.height : leaveButton.height
+                Behavior on height { enabled: root.open && !theme.reducedMotion; NumberAnimation { duration: 260; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] } }
+                Button {
+                    id: leaveButton
+                    objectName: "room-panel-leave"
+                    visible: !root.leaving
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    danger: true; bare: true
+                    icon: "log-out"
+                    msg: "room-panel-leave"
+                    takesFocus: !root.inPlayer
+                    onClicked: root.leave()
+                }
+                InlineConfirm {
+                    id: leaveAsk
+                    objectName: "room-panel-leave-ask"
+                    visible: root.leaving
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    centred: true
+                    maxWidth: parent.width
+                    question: words.t("room-panel-leave-question")
+                    confirmText: words.t("room-panel-leave-confirm")
+                    confirmIcon: "log-out"
+                    keepText: words.t("room-panel-leave-stay")
+                    onAccepted: { root.leaving = false; room.leave() }
+                    onKept: root.leaving = false
+                }
             }
         }
     }
