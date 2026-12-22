@@ -12,6 +12,7 @@ Instructions for AI coding agents working in this repository. Start by reading t
 
 - Never commit directly on `main`. Work on a focused branch named `<type>/<issue>-<slug>` and squash-merge via PR (`Closes #<issue>`).
 - Run `scripts/local-ci.sh` locally (or `--no-build` / `--quick` while iterating) before opening a PR. Never leave `main` broken.
+- A PR waits for one check, `ci`, about 10 minutes on Linux. Windows, macOS, Arch, Android and iOS are built by the nightly after the merge, so do not wait for them or add `full ci`. When the change is about one of those platforms, run its workflow on the branch first; see "Checks on GitHub" in [CONTRIBUTING.md](CONTRIBUTING.md).
 - Never create releases or `android-v*` pre-releases by hand for test builds; see [docs/releasing.md](docs/releasing.md).
 
 ## Build and test commands

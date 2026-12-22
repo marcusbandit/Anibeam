@@ -134,8 +134,8 @@ build/Anibeam-release.aab --output build/Anibeam.apks`, then the same `java -jar
 (`ANIBEAM_BUILD_MEM` changes the cap), and refuses to start with less than 7 GB free.
 
 This directory is its own Cargo workspace, so the root's checks skip it. Before a PR, run
-these here. `.github/workflows/android.yml` runs them too, and clippy once more for the
-emulator's target, which catches code only the phone compiles:
+these here. CI runs them too when a file here changes (`.github/workflows/android.yml`), and clippy once
+more for the emulator's target, which catches code only the phone compiles:
 
 ```sh
 cargo fmt --check -p anibeam-android -p anibeam-companion
