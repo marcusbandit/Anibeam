@@ -34,6 +34,8 @@ PLATFORMS = {
 }
 # A timed-out job counts as cancelled; a cancelled run never gets here (nightly.yml).
 FAILED = ("failure", "cancelled", "timed_out")
+# The step of nightly.yml's `issues` job that runs this script.
+REPORT = "An issue for each platform that broke"
 LOG_LINES = 80
 RUNS_BACK = 40
 
@@ -53,10 +55,10 @@ def marker(platform):
     return f"<!-- nightly-build:{platform} -->"
 
 
-def jobs_of(run, platform):
-    """The platform's jobs in a run: `windows / build-windows` belongs to windows."""
+def jobs_of(run, *names):
+    """The jobs in a run under these names: `windows / build-windows` belongs to windows."""
     jobs = api(f"actions/runs/{run}/jobs?per_page=100")["jobs"]
-    return [j for j in jobs if j["name"].split(" / ")[0] == platform]
+    return [j for j in jobs if j["name"].split(" / ")[0] in names]
 
 
 def failed_step(job):
@@ -83,8 +85,8 @@ def log_end(log, step):
 
 
 def built_sha(run):
-    """The commit a run built. A merge right after the run's own can be the one it built, which
-    the run's record names."""
+    """The commit a run built, from its record, and whether that is certain. Without a record it
+    is the run's own commit, though the run builds what main is once it starts, maybe later."""
     with tempfile.TemporaryDirectory() as d:
         got = subprocess.run(
             ["gh", "run", "download", str(run["id"]), "-R", REPO, "-n", "nightly-build", "-D", d],
@@ -93,8 +95,8 @@ def built_sha(run):
         if got.returncode == 0:
             record = dict(l.split("=", 1) for l in Path(d, "build.env").read_text().splitlines() if "=" in l)
             if record.get("sha"):
-                return record["sha"]
-    return run["head_sha"]
+                return record["sha"], True
+    return run["head_sha"], False
 
 
 def nightlies(status):
@@ -102,25 +104,31 @@ def nightlies(status):
 
 
 def newer_said(platform, number):
-    """Whether a nightly started after this one has built the platform already. An old run started
-    again, or a slow one, must not close or rewrite what the newer build said."""
+    """Whether a nightly started after this one has built the platform and run this script. An old
+    run started again, or a slow one, must not close or rewrite what the newer build said."""
     for run in nightlies(""):
         if run["run_number"] > number:
-            jobs = jobs_of(run["id"], platform)
-            if any(j["conclusion"] not in (None, "skipped") for j in jobs):
+            jobs = jobs_of(run["id"], platform, "issues")
+            # Failed counts too: one platform it could not look up says nothing about the others.
+            said = any(
+                s["name"] == REPORT and s["conclusion"] in ("success", "failure")
+                for j in jobs if j["name"] == "issues" for s in j["steps"]
+            )
+            if said and any(j["name"] != "issues" and j["conclusion"] not in (None, "skipped") for j in jobs):
                 return run["html_url"]
     return None
 
 
 def last_built(platform, number):
-    """The newest earlier build of the platform on main that succeeded: its commit and run."""
+    """The newest earlier build of the platform on main that succeeded: its commit, whether that
+    is certain, and its run."""
     for run in nightlies("&status=completed"):
         if run["run_number"] >= number:
             continue
         jobs = jobs_of(run["id"], platform)
         if jobs and all(j["conclusion"] == "success" for j in jobs):
-            return built_sha(run), run["html_url"]
-    return None, None
+            return *built_sha(run), run["html_url"]
+    return None, False, None
 
 
 def merged_between(good, bad):
@@ -130,17 +138,31 @@ def merged_between(good, bad):
     return [f"- {sha} {subject}" for sha, subject in reversed(subjects)][:20]
 
 
-def body(platform, sha, run, job, step, log, good, good_run, merged):
+def run_again(platform, run, job):
+    """The command that builds again without a change to the code, if one is safe to run."""
+    if os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
+        return f"gh run rerun {run} --failed"
+    # The failed jobs of a dispatched nightly would publish it under its old number and commit.
+    if PLATFORMS[platform][3] == DESKTOP or platform == "android":
+        # A forced nightly may hold no change, and then only another forced one builds.
+        return "gh workflow run nightly.yml" + (" -f force=true" if os.environ.get("FORCE") == "true" else "")
+    # That nightly is out, so a new one would find nothing to build. No publish waits for these.
+    if platform in ("arch", "phone-checks") and job:
+        return f"gh run rerun --job {job['id']}"
+    return None
+
+
+def body(platform, sha, run, job, step, log, good, certain, good_run, merged):
     name, _, check, holds = PLATFORMS[platform]
     where = f"[`{job['name']}`]({job['html_url']})" if job else f"`{platform}`"
     if step:
         where += f", step `{step['name']}`"
     if job and job["conclusion"] != "failure":
         where += f" ({job['conclusion'].replace('_', ' ')}, most likely out of time)"
-    if good == sha:
+    if good == sha and certain:
         built = f"[this same commit]({good_run}), so look for a flaky test or a fault of the runner first"
     elif good:
-        built = f"[{good[:7]}]({good_run}), [everything since]({URL}/compare/{good}...{sha})"
+        built = f"[{good[:7]}]({good_run}){'' if certain else ' or a merge just after it'}, [everything since]({URL}/compare/{good}...{sha})"
     else:
         built = f"none of the last {RUNS_BACK} runs did"
     parts = [
@@ -151,15 +173,12 @@ def body(platform, sha, run, job, step, log, good, good_run, merged):
     if merged:
         parts.append("## Merged since it last passed\n\n" + "\n".join(merged))
     parts.append("## End of the log\n\n~~~~text\n" + (log or "The job left no log.") + "\n~~~~")
-    # A dispatched nightly has published the phone without its IPA by now, and would again.
-    rerun = f"- A download or a runner that failed, not the code: `gh run rerun {run} --failed`.\n"
-    if platform == "ios" and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
-        rerun = ""
+    again = run_again(platform, run, job)
     parts.append(
         "## Done when\n\n"
         f"The {name} passes on `main` again. The nightly closes this issue itself when it does.\n\n"
         f"- Try a fix before it merges: `gh workflow run {check} --ref <branch>`.\n"
-        f"{rerun}"
+        + (f"- A download or a runner that failed, not the code: `{again}`.\n" if again else "") +
         "- A fix in a workflow file alone may build nothing on its own: close this by hand once that run passes on `main`.\n\n"
         "The next failed build rewrites this text, so notes belong in comments."
     )
@@ -167,8 +186,10 @@ def body(platform, sha, run, job, step, log, good, good_run, merged):
 
 
 def open_issue(platform):
-    found = json.loads(gh("issue", "list", "-R", REPO, "--state", "open", "--label", "bug", "--limit", "500", "--json", "number,body"))
-    return next((i["number"] for i in found if i["body"].startswith(marker(platform))), None)
+    """By its author and marker alone, so a new label or a line written above it hides nothing."""
+    # The API itself: `gh issue list` without a label finds no issue of a bot's.
+    found = api("issues?state=open&creator=github-actions%5Bbot%5D&per_page=100")
+    return next((i["number"] for i in found if marker(platform) in (i["body"] or "")), None)
 
 
 def write(what, *args, stdin=None):
@@ -189,8 +210,8 @@ def broken(platform, sha, run, number):
             ["gh", "api", "--allow-escape-sequences", f"repos/{REPO}/actions/jobs/{job['id']}/logs"], capture_output=True
         )
         log = log_end(got.stdout.decode("utf-8", "replace"), step) if got.returncode == 0 else ""
-    good, good_run = last_built(platform, number)
-    text = body(platform, sha, run, job, step, log, good, good_run, merged_between(good, sha) if good else [])
+    good, certain, good_run = last_built(platform, number)
+    text = body(platform, sha, run, job, step, log, good, certain, good_run, merged_between(good, sha) if good else [])
     name = PLATFORMS[platform][0]
     issue = open_issue(platform)
     if issue:
@@ -251,18 +272,30 @@ def self_test():
     assert len(end) == LOG_LINES and end[0] == "line 122", (len(end), end[0])
     assert log_end(log, None).endswith("a later step")
     assert log_end("", step) == ""
-    job = {"name": "windows / build-windows", "html_url": "https://example.com/job", "conclusion": "failure", "steps": [step]}
-    text = body("windows", "b" * 40, 7, job, failed_step(job), "boom", "a" * 40, "https://example.com/run", ["- aaaaaaa fix: it"])
-    assert text.startswith(marker("windows")), "open_issue finds it by its first line"
+    job = {"id": 5, "name": "windows / build-windows", "html_url": "https://example.com/job", "conclusion": "failure", "steps": [step]}
+    text = body("windows", "b" * 40, 7, job, failed_step(job), "boom", "a" * 40, True, "https://example.com/run", ["- aaaaaaa fix: it"])
+    assert marker("windows") in text, "open_issue finds it by this"
     for part in ("step `Tests`", "b" * 40, "aaaaaaa]", "boom", "--ref <branch>", "- aaaaaaa fix: it"):
         assert part in text, part
-    same = body("windows", "b" * 40, 7, job, step, "boom", "b" * 40, "https://example.com/run", [])
+    same = body("windows", "b" * 40, 7, job, step, "boom", "b" * 40, True, "https://example.com/run", [])
     assert "this same commit" in same and "/compare/" not in same
-    late = body("arch", "b" * 40, 7, {**job, "conclusion": "cancelled"}, None, "", None, None, [])
+    late = body("arch", "b" * 40, 7, {**job, "conclusion": "cancelled"}, None, "", None, False, None, [])
     assert "out of time" in late and "none of the last" in late and "left no log" in late
+    before = dict(os.environ)
+    os.environ.update(GITHUB_EVENT_NAME="workflow_dispatch", FORCE="false")
+    again = {p: run_again(p, 7, job) for p in PLATFORMS}
+    os.environ["FORCE"] = "true"
+    assert run_again("windows", 7, job) == "gh workflow run nightly.yml -f force=true"
+    os.environ["GITHUB_EVENT_NAME"] = "push"
+    assert run_again("ios", 7, job) == "gh run rerun 7 --failed"
+    os.environ.clear()
+    os.environ.update(before)
+    assert again["windows"] == again["android"] == "gh workflow run nightly.yml", again
+    assert again["arch"] == again["phone-checks"] == "gh run rerun --job 5" and again["ios"] is None, again
     # Every platform here is a job in nightly.yml, building with the workflow named beside it.
     workflows = Path(__file__).resolve().parents[2] / ".github/workflows"
     nightly = workflows.joinpath("nightly.yml").read_text()
+    assert f"- name: {REPORT}\n" in nightly, "newer_said finds the step by its name"
     for platform, (_, workflow, check, _) in PLATFORMS.items():
         assert re.search(rf"^  {platform}:\n(?:    .*\n)*?    uses: \./\.github/workflows/{re.escape(workflow)}$", nightly, re.M), platform
         assert "\n  workflow_dispatch:" in workflows.joinpath(check).read_text(), check
