@@ -2910,7 +2910,7 @@ rail-room-in = 一緒に見るルームに参加中 (Ctrl+J)
 rail-join-room = ルームに参加
 rail-in-room = ルームに参加中
 player-chrome-watch-together = 一緒に見る
-player-chrome-room = ルーム { $code }、{ $count ->
+player-chrome-room = ルーム、{ $count ->
    *[other] { $count }人
 }
 player-chrome-back = 戻る
@@ -2950,6 +2950,8 @@ room-panel-join = 参加
 room-panel-you-are = 表示名: { $name }
 room-panel-change-name = 変更
 room-panel-code-label = ルームコード
+room-panel-show-code = ルームコードを表示
+room-panel-hide-code = ルームコードを隠す
 room-panel-copy = リンクをコピー
 room-panel-qr-plain = 通常のQRコードを表示
 room-panel-qr-soft = スタイル付きQRコードを表示

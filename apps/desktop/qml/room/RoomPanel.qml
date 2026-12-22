@@ -5,10 +5,11 @@
 // - Not in a room: Start a room (in the player, for the episode playing; anywhere else, with
 //   nothing picked yet), and a code to join one. A name comes first when there is none, asked
 //   here, once.
-// - In a room, in one column (#1844): the QR code (RoomQr.qml) with the code and Copy beside
-//   it, what the room watches or that nothing is picked yet, the host's ready gate, who is in
-//   it and whether each has the episode open, the settings with the offset last, and Leave.
-//   The host can remove anyone else, after a confirm under their row (#1627).
+// - In a room, in one column (#1844): the invite, hidden until it is asked for: the
+//   QR code (RoomQr.qml) with the room code and Copy beside it. Then what the room watches or
+//   that nothing is picked yet, the host's ready gate, who is in it and whether each has the
+//   episode open, the settings with the offset last, and Leave. The host can remove anyone
+//   else, after a confirm under their row (#1627).
 //
 // The room itself is the frame's (Room.qml); this only shows it and calls into it.
 import QtQuick
@@ -64,6 +65,7 @@ Sheet {
         room.cancelWaiting()
         editingName = false
         removing = -1
+        hideCode()
         if (inPlayer) { player.openMenus--; player.showChrome() }
     }
     Component.onDestruction: root.close()
@@ -118,6 +120,13 @@ Sheet {
         removing = -1
         room.kick(id)
     }
+
+    // Whether the invite is on screen: the person's own click, until the panel closes or the
+    // room changes
+    property bool codeShown: false
+    function hideCode() { codeShown = false; qr.plain = false }
+    readonly property string roomCode: info ? String(info.code) : ""
+    onRoomCodeChanged: hideCode()
 
     // The name: asked when an action waits on it, or when the person asks to change it
     property bool editingName: false
@@ -321,22 +330,45 @@ Sheet {
             width: content.wide
             spacing: theme.space(4)
 
-            // The QR code, and the code and the link beside it
+            // How to come in: hidden until the person shows it, each time the panel opens, so a
+            // shared screen or a glance gives nothing away. Shown, the QR code with the room code,
+            // Copy and Hide beside it; none of it exists before that, for a screen reader either.
             Rectangle {
                 id: invite
                 objectName: "room-panel-invite"
                 readonly property real inset: theme.space(3)
                 readonly property real gap: theme.space(5)
-                // The width the code and Copy need beside the QR code, in any language
-                readonly property real needed: inset * 2 + qr.width + gap + Math.max(roomCodeText.implicitWidth, copyButton.implicitWidth) + theme.space(2)
+                // The width the code and its buttons need beside the QR code, in any language
+                readonly property real needed: inset * 2 + qr.width + gap + Math.max(roomCodeText.implicitWidth, codeButtons.implicitWidth) + theme.space(2)
                 width: parent.width
-                height: qr.height + inset * 2
+                height: root.codeShown ? qr.height + inset * 2 : showButton.height + inset * 2
+                Behavior on height { enabled: root.open && !theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
+                clip: true
                 radius: theme.radiusTile
                 color: theme.tile
                 border.width: 1
                 border.color: theme.line
+                Row {
+                    visible: !root.codeShown
+                    x: invite.inset + theme.space(1)
+                    y: invite.inset + (showButton.height - height) / 2
+                    spacing: theme.space(2.5)
+                    Repeater {
+                        model: 6
+                        Rectangle { width: theme.space(2); height: width; radius: width / 2; color: theme.textDim }
+                    }
+                }
+                Button {
+                    id: showButton
+                    objectName: "room-panel-show-code"
+                    visible: !root.codeShown
+                    x: invite.width - width - invite.inset; y: invite.inset
+                    msg: "room-panel-show-code"; icon: "eye"; takesFocus: !root.inPlayer
+                    onClicked: root.codeShown = true
+                }
                 PrivacyBlur {
                     id: qrBlur
+                    visible: root.codeShown
                     x: invite.inset; y: invite.inset
                     width: qr.width; height: qr.height
                     RoomQr {
@@ -344,13 +376,14 @@ Sheet {
                         objectName: "room-panel-qr"
                         width: theme.space(52); height: width
                         // Dimmed is still scannable: in Privacy mode it is the code of a made-up link
-                        link: root.info ? (qrBlur.blurred ? qrBlur.mask(root.info.link) : root.info.link) : ""
+                        link: !root.info || !root.codeShown ? "" : qrBlur.blurred ? qrBlur.mask(root.info.link) : root.info.link
                         takesFocus: !root.inPlayer
                     }
                 }
                 Column {
+                    visible: root.codeShown
                     x: invite.inset + qr.width + invite.gap
-                    anchors.verticalCenter: parent.verticalCenter
+                    y: invite.inset + (qr.height - height) / 2
                     spacing: theme.space(4)
                     PrivacyBlur {
                         id: roomCodeBlur
@@ -366,11 +399,22 @@ Sheet {
                             font.letterSpacing: theme.space(1)
                         }
                     }
-                    Button {
-                        id: copyButton
-                        objectName: "room-panel-copy"
-                        msg: "room-panel-copy"; icon: "copy"; takesFocus: !root.inPlayer
-                        onClicked: frame.copyText(root.info.link, words.t("room-panel-link-copied"))
+                    Row {
+                        id: codeButtons
+                        spacing: theme.space(2)
+                        Button {
+                            objectName: "room-panel-copy"
+                            msg: "room-panel-copy"; icon: "copy"; takesFocus: !root.inPlayer
+                            onClicked: frame.copyText(root.info.link, words.t("room-panel-link-copied"))
+                        }
+                        Button {
+                            objectName: "room-panel-hide-code"
+                            bare: true; round: true; icon: "eye-off"
+                            accessibleName: words.t("room-panel-hide-code")
+                            takesFocus: !root.inPlayer
+                            onClicked: root.hideCode()
+                            Tooltip { msg: "room-panel-hide-code" }
+                        }
                     }
                 }
             }

@@ -14,9 +14,15 @@ Item {
     property string link: ""
     property bool takesFocus: true
     property bool plain: false
-    readonly property string source: link !== "" ? Shell.qrCode(link) : ""
+    readonly property string source: link !== "" ? Shell.qrCode(compact(link)) : ""
     readonly property var drawn: draw(source)
 
+    // The scheme and host in capitals, which mean the same to a browser. A QR code packs capitals
+    // and digits into 5.5 bits each and anything with a small letter into 8, so the room's link
+    // takes 25 modules a side instead of 29. A relay's own path keeps its case.
+    function compact(url) {
+        return url.replace(/^[a-z]+:\/\/[^\/@]+(?=\/|$)/i, function(m) { return m.toUpperCase() })
+    }
     function rounded(x, y, w, r) {
         var s = w - 2 * r, a = "a" + r + " " + r + " 0 0 1 "
         return "M" + (x + r) + " " + y + "h" + s + a + r + " " + r + "v" + s + a + (-r) + " " + r

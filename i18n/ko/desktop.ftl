@@ -3182,7 +3182,7 @@ rail-room-in = 함께 보기 방에 있음(Ctrl+J)
 rail-join-room = 방 참여
 rail-in-room = 방에 있음
 player-chrome-watch-together = 함께 보기
-player-chrome-room = 방 { $code }, { $count ->
+player-chrome-room = 방, { $count ->
    *[other] { $count }명
 }
 player-chrome-back = 뒤로
@@ -3222,6 +3222,8 @@ room-panel-join = 참여
 room-panel-you-are = { $name }(으)로 표시 중
 room-panel-change-name = 변경
 room-panel-code-label = 방 코드
+room-panel-show-code = 방 코드 표시
+room-panel-hide-code = 방 코드 숨기기
 room-panel-copy = 링크 복사
 room-panel-qr-plain = 일반 QR 코드 표시
 room-panel-qr-soft = 스타일 QR 코드 표시

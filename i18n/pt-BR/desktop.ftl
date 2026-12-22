@@ -3445,7 +3445,7 @@ rail-room-in = Em uma sala de assistir juntos (Ctrl+J)
 rail-join-room = Entrar na sala
 rail-in-room = Na sala
 player-chrome-watch-together = Assistir juntos
-player-chrome-room = Sala { $code }, { $count ->
+player-chrome-room = Sala, { $count ->
     [one] 1 pessoa
    *[other] { $count } pessoas
 }
@@ -3486,6 +3486,8 @@ room-panel-join = Entrar
 room-panel-you-are = Aparecendo como { $name }
 room-panel-change-name = Mudar
 room-panel-code-label = Código da sala
+room-panel-show-code = Mostrar código da sala
+room-panel-hide-code = Ocultar código da sala
 room-panel-copy = Copiar link
 room-panel-qr-plain = Mostrar código QR simples
 room-panel-qr-soft = Mostrar código QR estilizado

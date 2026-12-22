@@ -2150,7 +2150,7 @@ player-chrome-skip-outro = Skip outro
 player-chrome-playing-on = Playing on { $device }
 player-chrome-replay = Replay
 player-chrome-watch-together = Watch together
-player-chrome-room = Room { $code }, { $count ->
+player-chrome-room = Room, { $count ->
     [one] 1 person
    *[other] { $count } people
 }
@@ -2207,6 +2207,8 @@ room-panel-join = Join
 room-panel-you-are = Showing as { $name }
 room-panel-change-name = Change
 room-panel-code-label = Room code
+room-panel-show-code = Show room code
+room-panel-hide-code = Hide room code
 room-panel-copy = Copy link
 room-panel-qr-plain = Show plain QR code
 room-panel-qr-soft = Show styled QR code

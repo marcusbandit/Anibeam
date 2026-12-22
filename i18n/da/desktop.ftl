@@ -3434,7 +3434,7 @@ rail-room-in = I et se sammen-rum (Ctrl+J)
 rail-join-room = Gå ind i rum
 rail-in-room = I et rum
 player-chrome-watch-together = Se sammen
-player-chrome-room = Rum { $code }, { $count ->
+player-chrome-room = Rum, { $count ->
     [one] 1 person
    *[other] { $count } personer
 }
@@ -3475,6 +3475,8 @@ room-panel-join = Gå ind
 room-panel-you-are = Vises som { $name }
 room-panel-change-name = Skift
 room-panel-code-label = Rumkode
+room-panel-show-code = Vis rumkode
+room-panel-hide-code = Skjul rumkode
 room-panel-copy = Kopier link
 room-panel-qr-plain = Vis almindelig QR-kode
 room-panel-qr-soft = Vis stylet QR-kode

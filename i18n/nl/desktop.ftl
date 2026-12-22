@@ -3431,7 +3431,7 @@ rail-room-in = In een kamer om samen te kijken (Ctrl+J)
 rail-join-room = Kamer betreden
 rail-in-room = In een kamer
 player-chrome-watch-together = Samen kijken
-player-chrome-room = Kamer { $code }, { $count ->
+player-chrome-room = Kamer, { $count ->
     [one] 1 persoon
    *[other] { $count } personen
 }
@@ -3472,6 +3472,8 @@ room-panel-join = Meedoen
 room-panel-you-are = Zichtbaar als { $name }
 room-panel-change-name = Wijzigen
 room-panel-code-label = Kamercode
+room-panel-show-code = Kamercode tonen
+room-panel-hide-code = Kamercode verbergen
 room-panel-copy = Link kopiëren
 room-panel-qr-plain = Gewone QR-code tonen
 room-panel-qr-soft = Gestileerde QR-code tonen

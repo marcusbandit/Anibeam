@@ -2815,7 +2815,7 @@ rail-room-in = 正在一起看房间中（Ctrl+J）
 rail-join-room = 加入房间
 rail-in-room = 在房间中
 player-chrome-watch-together = 一起看
-player-chrome-room = 房间 { $code }，{ $count ->
+player-chrome-room = 房间，{ $count ->
    *[other] { $count } 人
 }
 player-chrome-back = 返回
@@ -2855,6 +2855,8 @@ room-panel-join = 加入
 room-panel-you-are = 显示为 { $name }
 room-panel-change-name = 更改
 room-panel-code-label = 房间代码
+room-panel-show-code = 显示房间代码
+room-panel-hide-code = 隐藏房间代码
 room-panel-copy = 复制链接
 room-panel-qr-plain = 显示普通二维码
 room-panel-qr-soft = 显示圆点二维码
