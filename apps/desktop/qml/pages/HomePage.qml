@@ -1,8 +1,8 @@
 // Home: the page the app opens on, ordered by what the app is for. First the hero: the
 // series to go on with, one at a time and the same for every show (#1468): the backdrop across
 // the window, the poster in front, the logo or the title, the episode, two lines of the
-// show's synopsis and the two actions. It steps on by itself after a stretch with no input,
-// or by hand with its arrows. Under it Continue, one row of episode cards that steps along
+// show's synopsis and the two actions. It steps on by itself every eight seconds, or by hand
+// with its arrows. Under it Continue, one row of episode cards that steps along
 // with the hero, the hero's series at its left and lit; with more series than fit, the row
 // runs on in a loop and its right edge falls into shadow.
 // Below Continue sits Coming up (#1660): pinned Recently aired episodes from the last 48 hours
@@ -29,12 +29,7 @@ Item {
     function escapePressed() { return false }
     // The arrows with nothing focused go to the scroll's grid keys (Down lands on the hero's
     // button or the first card)
-    Keys.onPressed: function(event) { hero.lastInput = Date.now(); page.keyboardDriven = true; scroll.keyPressed(event) }
-    // Whether the keyboard or the pointer moved last: focus holds the hero only when it came
-    // from the keys, so a card clicked once does not hold the hero for good. Moving the
-    // pointer only flips this; it never restarts the hero's eight seconds.
-    property bool keyboardDriven: false
-    HoverHandler { onPointChanged: if (page.keyboardDriven) page.keyboardDriven = false }
+    Keys.onPressed: function(event) { scroll.keyPressed(event) }
 
     property real nowMs: Date.now()
     property var shelf: []        // the library, last viewed first
@@ -1011,13 +1006,6 @@ Item {
         property var entries: []
         // The hero's place in Continue
         property int lead: 0
-        // A card under the pointer or the keyboard's focus holds the hero, as the hero itself does
-        readonly property bool held: rowHover.hovered || focusInside
-        readonly property bool focusInside: {
-            if (!page.keyboardDriven) return false
-            for (var f = row.Window.activeFocusItem; f; f = f.parent) if (f === row) return true
-            return false
-        }
         readonly property real minWidth: theme.space(76)
         readonly property int count: entries.length
         readonly property int cols: theme.gridCols(width, minWidth, page.gap)
@@ -1111,7 +1099,6 @@ Item {
         signal step(int by)
         visible: entries.length > 0
         spacing: theme.space(3)
-        HoverHandler { id: rowHover }
         Heading {
             text: words.t("home-continue")
             fact: words.t("home-continue-fact", { count: row.entries.length })
@@ -1254,9 +1241,9 @@ Item {
         // the logo or the title, the episode, two lines of the show's synopsis and the two
         // actions. The poster is a picture and nothing more: playing is the button's job and
         // Continue's. A show with no logo makes its poster the larger centre piece, the title
-        // beside it. The arrows step through the series, and Continue steps with them; after a
-        // stretch with no input it moves on by itself, slowly, and never while the pointer is
-        // on it or on Continue. Each step crossfades.
+        // beside it. The arrows step through the series, and Continue steps with them; every
+        // eight seconds it moves on by itself, and only the pointer on its words or its two
+        // buttons holds it. Each step crossfades.
         Item {
             id: hero
             objectName: "home-hero"
@@ -1280,6 +1267,9 @@ Item {
             readonly property bool framed: width >= theme.space(200)
             readonly property real topPad: Math.round(Math.max(theme.space(10), Math.min(theme.space(26), page.height * 0.09)))
             readonly property real tail: theme.space(2)
+            // How far the backdrop runs on below the hero, behind the head and the top of Continue,
+            // which rise into the end of its fade
+            readonly property real reach: theme.space(14)
             // The tallest slide sets the height, so a step never moves Continue
             readonly property real contentH: {
                 var h = framed ? frameH : 0
@@ -1301,7 +1291,12 @@ Item {
                     fadeIn.stop()
                     fade = 1
                     prevId = -1
-                    shownId = heroIds.count ? heroIds.get(0).sid : -1
+                    // Home is built anew on every visit: the first list takes up the turn the
+                    // last visit left, so opening a page and coming back starts nothing over
+                    var kept = shownId < 0 && heroIds.count ? frame.heroTurn : null
+                    var resume = kept !== null && indexOf(kept.id) >= 0
+                    shownId = resume ? kept.id : heroIds.count ? heroIds.get(0).sid : -1
+                    startTurn(resume ? kept.progress : 0)
                 }
                 if (prevId >= 0 && indexOf(prevId) < 0) prevId = -1
                 index = Math.max(0, indexOf(shownId))
@@ -1313,10 +1308,9 @@ Item {
                 if (count < 2) return
                 i = (i % count + count) % count
                 var id = heroIds.get(i).sid
-                lastInput = Date.now()
                 if (fadeIn.running) { pendingId = id === shownId ? -1 : id; return }
                 if (id === shownId) return
-                // Focus on the outgoing slide goes to the incoming one's button, since the
+                // Focus on the outgoing slide goes to the incoming one's same button, since the
                 // outgoing slide is disabled and would drop it
                 var old = slides.itemAt(index)
                 var refocus = false
@@ -1324,7 +1318,8 @@ Item {
                 prevId = shownId
                 shownId = id
                 index = i
-                if (refocus) slides.itemAt(i).focusResume()
+                startTurn(0)
+                if (refocus) slides.itemAt(i).focusAction(old.openFocused)
                 if (theme.reducedMotion) { fadeIn.stop(); fade = 1; prevId = -1 }
                 else fadeIn.restart()
             }
@@ -1341,39 +1336,30 @@ Item {
                     if (next >= 0) hero.show(next)
                 }
             }
-            // On by itself every eight seconds. A pointer resting on the steps or on a Continue
-            // card holds it, and so does keyboard focus on the hero or Continue, since the
-            // next turn would move what the keys are on; a hero scrolled away or a hidden
-            // window waits. Any step and a scroll start the eight seconds again; a hold only pauses them.
-            readonly property int idleMs: 8000
-            property real lastInput: Date.now()
-            readonly property bool focusInside: {
-                if (!page.keyboardDriven) return false
-                for (var f = hero.Window.activeFocusItem; f; f = f.parent) if (f === hero) return true
-                return false
-            }
-            readonly property bool held: stepperHover.hovered || focusInside || continueRow.held
-            Connections { target: scroll; function onContentYChanged() { hero.lastInput = Date.now() } }
-            // The lit pill in the steps fills over the eight seconds; full, the hero steps on.
+            // On by itself every eight seconds, shown by the lit pill in the steps, which fills
+            // over them. One thing holds it: the pointer on the shown series' episode, synopsis
+            // or two buttons. Scrolling, the keys, the logo, the art, the steps and everything
+            // below the hero leave it running, and nothing but a step empties the pill. A hold,
+            // or a window nobody can see, freezes the pill where it is and lets it go on from there.
+            readonly property int turnMs: 8000
+            property real progress: 0
+            property real turnStart: Date.now()
+            readonly property bool held: { var s = slides.count ? slides.itemAt(indexOf(shownId)) : null; return s !== null && s.wordsHovered }
+            readonly property bool windowShown: Window.visibility !== Window.Hidden && Window.visibility !== Window.Minimized
+            readonly property bool cycling: count > 1 && page.visible && windowShown && !held
+            function startTurn(from) { progress = from; turnStart = Date.now() - from * turnMs }
+            onCyclingChanged: if (cycling) startTurn(progress)
+            Component.onDestruction: if (shownId >= 0) frame.heroTurn = { id: shownId, progress: progress }
             // A few steps a second, not an animation: the pill is a few pixels wide, so each
             // step moves it under a pixel and reads as a smooth fill, while an idle Home draws
             // five frames a second instead of one every vsync.
-            property real progress: 0
-            property real cycleStart: Date.now()
-            readonly property bool windowShown: Window.visibility !== Window.Hidden && Window.visibility !== Window.Minimized
-            readonly property bool cycling: count > 1 && page.visible && windowShown && !held && scroll.contentY < hero.height
-            function restartCycle() { cycleStart = Date.now(); progress = 0 }
-            onLastInputChanged: restartCycle()
-            // A hold freezes the lit pill where it is and letting go carries on from there; a step
-            // or a scroll is what starts the eight seconds again
-            onCyclingChanged: if (cycling) cycleStart = Date.now() - progress * idleMs
             Timer {
                 interval: 200
                 repeat: true
                 running: hero.cycling
                 onTriggered: {
-                    var p = (Date.now() - hero.cycleStart) / hero.idleMs
-                    if (p >= 1) { hero.show(hero.index + 1); hero.restartCycle() }
+                    var p = (Date.now() - hero.turnStart) / hero.turnMs
+                    if (p >= 1) hero.show(hero.index + 1)
                     else hero.progress = p
                 }
             }
@@ -1405,7 +1391,11 @@ Item {
                     // banner, else nothing and the poster wash below
                     readonly property string backdrop: d && d.backdrop ? d.backdrop : ""
                     readonly property string poster: c.poster || ""
-                    function focusResume() { resumeButton.forceActiveFocus() }
+                    readonly property bool openFocused: openButton.activeFocus
+                    function focusAction(open) { (open ? openButton : resumeButton).forceActiveFocus() }
+                    // The pointer on the words or a button: the one thing that holds the hero
+                    readonly property bool wordsHovered: episodeHover.hovered || synopsisHover.hovered
+                        || resumeButton.hovered || openButton.hovered
                     // The incoming slide fades in over the outgoing one, which stays whole
                     // under it, so the art never dips to the page between the two
                     z: current ? 2 : leaving ? 1 : 0
@@ -1423,7 +1413,7 @@ Item {
                         x: -scroll.gutter
                         y: -(hero.y + theme.space(7))
                         width: scroll.width
-                        height: hero.height - y
+                        height: hero.height - y + hero.reach
                         clip: true
                         opacity: slide.current ? hero.fade : 1
                         // Faded as one picture, or the scrims would fade apart from the art
@@ -1455,8 +1445,33 @@ Item {
                             opacity: 0.8
                             asynchronous: true
                         }
-                        // One flat scrim keeps the words readable; the art ends on the hero's foot
-                        Rectangle { visible: back.hasArt; anchors.fill: parent; color: theme.alpha(theme.bg, 0.62) }
+                        // Three scrims in the page's own ground: a flat one, one from the left
+                        // under the words, and the fade that takes the art into the page
+                        Rectangle { visible: back.hasArt; anchors.fill: parent; color: theme.alpha(theme.bg, 0.35) }
+                        Rectangle {
+                            visible: back.hasArt
+                            anchors.fill: parent
+                            gradient: Gradient {
+                                orientation: Gradient.Horizontal
+                                GradientStop { position: 0; color: theme.alpha(theme.bg, 0.7) }
+                                GradientStop { position: 0.5; color: theme.alpha(theme.bg, 0.3) }
+                                GradientStop { position: 0.85; color: theme.alpha(theme.bg, 0) }
+                            }
+                        }
+                        Rectangle {
+                            id: fade
+                            visible: back.hasArt
+                            anchors.fill: parent
+                            readonly property real start: Math.max(0.05, (hero.topPad - theme.space(24) - back.y) / back.height)
+                            readonly property real solid: Math.min(0.98, (hero.topPad + hero.contentH + hero.reach * 0.7 - back.y) / back.height)
+                            gradient: Gradient {
+                                GradientStop { position: 0; color: theme.alpha(theme.bg, 0) }
+                                GradientStop { position: fade.start; color: theme.alpha(theme.bg, 0) }
+                                GradientStop { position: fade.start + (fade.solid - fade.start) * 0.5; color: theme.alpha(theme.bg, 0.6) }
+                                GradientStop { position: fade.solid; color: theme.alpha(theme.bg, 0.97) }
+                                GradientStop { position: 1; color: theme.bg }
+                            }
+                        }
                     }
 
                     Item {
@@ -1573,6 +1588,8 @@ Item {
                                         font.pointSize: theme.typeNormal
                                         color: slide.ink
                                         elide: Text.ElideRight
+                                        // Over the words alone, not the empty line after them
+                                        Item { width: parent.contentWidth; height: parent.height; HoverHandler { id: episodeHover } }
                                     }
                                     Label {
                                         objectName: slide.current ? "home-hero-synopsis" : ""
@@ -1585,6 +1602,7 @@ Item {
                                         wrapMode: Text.Wrap
                                         maximumLineCount: 2
                                         elide: Text.ElideRight
+                                        Item { width: parent.contentWidth; height: parent.height; HoverHandler { id: synopsisHover } }
                                     }
                                 }
                                 // The actions keep clear of the steps on the same row at the
@@ -1610,7 +1628,10 @@ Item {
                                         onClicked: page.playEntry(slide.entry)
                                     }
                                     Button {
-                                        ghost: true
+                                        id: openButton
+                                        // The hero fades into the page's ground, so a light
+                                        // theme takes the page's button, not the white-ink one
+                                        ghost: theme.dark
                                         icon: "layers"
                                         msg: "action-open-series"
                                         onClicked: page.openSeries(slide.c)
@@ -1675,7 +1696,6 @@ Item {
                 readonly property real dotW: theme.space(2)
                 readonly property real pillW: theme.space(9)
                 readonly property real gap: theme.space(3.5)
-                HoverHandler { id: stepperHover }
 
                 Item {
                     id: strip
@@ -1702,7 +1722,8 @@ Item {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: height / 2
-                                color: stripArea.hoverAt === dot.at && dot.near < 0.5 ? theme.onArtFaint : theme.artEdgeStrong
+                                readonly property bool lit: stripArea.hoverAt === dot.at && dot.near < 0.5
+                                color: theme.dark ? (lit ? theme.onArtFaint : theme.artEdgeStrong) : theme.alpha(theme.text, lit ? 0.6 : 0.4)
                             }
                             // The lit pill fills toward the next turn; with reduced motion it
                             // stands full
@@ -1711,7 +1732,7 @@ Item {
                                 height: parent.height
                                 width: theme.reducedMotion ? parent.width : Math.max(height, parent.width * hero.progress)
                                 radius: height / 2
-                                color: theme.onArt
+                                color: theme.dark ? theme.onArt : theme.text
                             }
                         }
                     }
