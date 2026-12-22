@@ -789,12 +789,14 @@ FocusScope {
         ScanSummary { id: scanSummary }
         DiscordAsk {
             id: discordAsk
+            z: 22
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top; anchors.topMargin: theme.space(4)
         }
         // A device asking to pair (#557): under a Discord ask when both are up
         PairAsk {
             id: pairAsk
+            z: 22
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: discordAsk.visible ? discordAsk.bottom : parent.top
             anchors.topMargin: theme.space(4)
@@ -804,7 +806,7 @@ FocusScope {
         }
         UpdateNotice {
             id: updateNotice
-            covered: frame.fullWindow || whatsNew.visible || removeSheet.visible || connectSheet.visible || frame.onboardingShown || scanSummary.visible
+            covered: frame.fullWindow || whatsNew.visible || removeSheet.visible || connectSheet.visible || roomSheet.visible || frame.onboardingShown || scanSummary.visible
                      || aboutSheet.visible || sendSheet.visible || moveListsSheet.visible
             anchors.right: parent.right; anchors.rightMargin: theme.space(4)
             anchors.bottom: parent.bottom; anchors.bottomMargin: rail.footHeight + theme.space(4)
@@ -812,6 +814,7 @@ FocusScope {
         Frost {
             id: tip
             visible: false
+            z: 23
             radius: theme.radiusTile
             width: tipText.implicitWidth + theme.space(4); height: tipText.implicitHeight + theme.space(2)
             Label { id: tipText; anchors.centerIn: parent; role: "ui"; font.pointSize: theme.typeSmall }
@@ -880,6 +883,7 @@ FocusScope {
             id: toastBox
             objectName: "frame-toast"
             visible: false
+            z: 22
             radius: theme.radiusTile
             // Centred at the foot, and never on the update island: moved left of it where
             // it fits there, clear of the rail, and set above it where it does not (#1108)
