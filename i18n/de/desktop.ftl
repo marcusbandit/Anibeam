@@ -143,7 +143,6 @@ activity-column-cancelling = Bricht ab
 activity-column-cancel-all-tip = Diese Downloads abbrechen
 activity-column-cancel-tip = Diesen Download abbrechen
 activity-column-size-of = { $got } von { $total }
-activity-column-files-missing = Dateien fehlen
 activity-column-time-format = HH:mm
 activity-column-left = noch { $time }
 activity-column-waiting-peers = Wartet auf Peers
@@ -1739,7 +1738,6 @@ downloads-suggest-airing-span =
        *[no] Läuft, Folgen { $episode } bis { $through } in { $time }
     }
 downloads-suggest-finished = Beendet
-downloads-suggest-episodes = { $count } Folgen
 downloads-suggest-in-library = In deiner Bibliothek
 downloads-suggest-on-anilist = Auf AniList, nicht in deiner Bibliothek
 downloads-plan-to-watch = Vormerken
@@ -1853,7 +1851,13 @@ downloads-lens-gaps-count = Lücken in deiner Bibliothek  { $count }
 downloads-lens-airing-count = Läuft  { $count }
 downloads-lens-following-count = Abos  { $count }
 downloads-lens-downloaded-count = Geladen  { $count }
-downloads-lens-gaps = Lücken in deiner Bibliothek
+downloads-nothing-missing = Nichts fehlt
+downloads-need-files =
+    { $count ->
+        [one] Bei { $count } Download fehlen Dateien
+       *[other] Bei { $count } Downloads fehlen Dateien
+    }
+downloads-need-show = Anzeigen
 downloads-lens-gaps-none = Nichts fehlt: Jede ausgestrahlte Folge jeder Serie ist auf der Platte.
 downloads-lens-airing-none = Nichts in deiner Bibliothek läuft gerade
 downloads-airing-now = Läuft jetzt
@@ -1868,24 +1872,12 @@ downloads-card-next-span =
         [yes] Folgen { $episode } bis { $through } erwartet in { $time }
        *[no] Folgen { $episode } bis { $through } in { $time }
     }
-downloads-rules-unread = Deine Abos konnten nicht gelesen werden.
-downloads-none-yet = Noch keine.
-downloads-reading = Lese.
 downloads-rules-error = Anibeam konnte deine Abos nicht lesen. Versuch es gleich nochmal.
 downloads-removing-to-go = Entferne, noch { $count }
 downloads-unsubscribe-all = Alle { $count } Abos beenden
 downloads-unsubscribe = Abo beenden
 downloads-no-rules = Keine Abos
 downloads-search = Suchen
-downloads-lens-downloaded = Geladen
-downloads-dl-line = { $size } auf der Platte. { $rest }
-downloads-dl-client-off = { $client } ist nicht verbunden.
-downloads-dl-unread = Die Downloadliste konnte nicht gelesen werden.
-downloads-dl-in-client =
-    { $count ->
-        [one] { $count } Torrent, { $size } in { $client }.
-       *[other] { $count } Torrents, { $size } in { $client }.
-    }
 downloads-usage-watched = Geschaut
 downloads-usage-not-watched = Nicht geschaut
 downloads-deleting = Lösche

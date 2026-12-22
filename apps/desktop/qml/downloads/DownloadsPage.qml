@@ -145,6 +145,17 @@ Item {
     }
     property real connectJob: -1
     property bool connecting: false
+    // The client did not answer: held through a reconnect, so the words asking for one do not
+    // blink away while it tries. A host picked as the target answers for itself
+    property bool clientFailed: false
+    readonly property bool clientDown: clientFailed && !target
+    readonly property bool clientWaits: !status || connecting || settingUp
+    function judgeClient() { if (torrentOn) clientFailed = false; else if (!clientWaits) clientFailed = true }
+    onTorrentOnChanged: judgeClient()
+    onClientWaitsChanged: judgeClient()
+    // Sources are here and every one is switched off
+    readonly property bool sourcesOff: endpoints.length > 0 && enabledEndpoints.length === 0
+    readonly property int brokenCount: { var n = 0; for (var i = 0; i < showGroups.length; i++) n += showGroups[i].broken; return n }
     // How far the download of Anibeam's own qBittorrent is, while a connect or a test sets
     // it up the first time (#1726): the only progress those two jobs report
     property string setupLabel: ""
@@ -347,6 +358,8 @@ Item {
     }
     property string lens: frame.downloadsLens
     onLensChanged: frame.downloadsLens = lens
+    // The first visit opens on the first lens with something in it, not on an empty one
+    readonly property string firstLens: gapCards.length > 0 ? "gaps" : diskCards.length > 0 ? "downloaded" : airingCards.length > 0 ? "airing" : "gaps"
 
     // ---- The suggestions under the field: library shows, then AniList's
     property var aniHits: []
@@ -1274,12 +1287,13 @@ Item {
     }
     readonly property var downloading: showGroups.filter(function(g) { return page.groupState(g) === "downloading" })
     readonly property var dlSections: {
+        // What needs a hand stands first, as Cannot follow does in Following
         var defs = [
+            { key: "broken", title: words.t("downloads-group-broken"), dot: theme.red },
             { key: "downloading", title: words.t("downloads-group-downloading"), dot: theme.purple },
             { key: "seeding", title: words.t("downloads-group-seeding"), dot: theme.green },
             { key: "done", title: words.t("downloads-group-done"), dot: theme.textDim },
-            { key: "stopped", title: words.t("downloads-group-stopped"), dot: theme.textFaint },
-            { key: "broken", title: words.t("downloads-group-broken"), dot: theme.red }
+            { key: "stopped", title: words.t("downloads-group-stopped"), dot: theme.textFaint }
         ]
         var by = {}
         for (var i = 0; i < defs.length; i++) { defs[i].items = []; by[defs[i].key] = defs[i] }
@@ -2021,6 +2035,7 @@ Item {
         loadRules()
         pollTorrents()
         loadLibrary()
+        if (page.lens === "") page.lens = page.firstLens
         var pasted = frame.takePendingMagnet()
         if (pasted) Qt.callLater(function() { page.takeMagnet(pasted) })
         else if (props.query) { search.text = props.query; Qt.callLater(page.runSearch) }
@@ -2043,6 +2058,15 @@ Item {
     // ---- The geometry
     readonly property real gap: theme.space(4)
     readonly property real paneWidth: theme.space(90)
+    // The actions stand beside the releases where the table still fits whole, else over them
+    readonly property bool paneBeside: scroll.innerWidth >= table.fullWidth + gap + paneWidth
+    readonly property real emptyHeight: theme.space(60)
+    // In the grid a short section takes only its cards' width, so the next one stands beside
+    // it instead of a screen further down; one with a button in its head keeps room for it
+    function sectionWidth(count, buttoned, view) {
+        var span = Math.max(count, buttoned ? 2 : 1)
+        return view === "grid" && span < cols ? span * cardWidth + (span - 1) * tileGap : scroll.innerWidth
+    }
     readonly property real tileGap: theme.grout
     readonly property int cols: theme.gridCols(scroll.innerWidth, theme.posterWidth, tileGap)
     readonly property real cardWidth: theme.cellWidth(scroll.innerWidth, cols, tileGap)
@@ -2113,6 +2137,7 @@ Item {
     ActivityColumn {
         id: activity
         onReconnect: page.connect()
+        told: page.clientDown && page.home
         visible: page.activityShown || page.activityOpen
         z: 5
         anchors.right: page.activityShown ? parent.right : activityStrip.left
@@ -2146,7 +2171,7 @@ Item {
             id: pageHead
             // Room for the target beside the title: what only says all is well gives way, and
             // with a host picked so does this device's client
-            readonly property bool tight: page.downloadHosts.length > 0 && width < theme.space(260)
+            readonly property bool tight: width < (page.downloadHosts.length > 0 ? theme.textSpace(260) : theme.textSpace(165))
             text: words.t("downloads-title")
             trailingSpacing: theme.space(4)
             leading: Button {
@@ -2172,11 +2197,11 @@ Item {
             }
             Label {
                 objectName: "downloads-search-chip"
-                visible: !(pageHead.tight && page.searchReady)
+                visible: !page.noSources && (page.sourcesOff || !(pageHead.tight && page.searchReady))
                 anchors.verticalCenter: parent.verticalCenter
-                text: page.searchReady ? words.t("downloads-chip-search-ready") : page.connecting ? words.t("downloads-chip-search-starting") : words.t("downloads-chip-search-off")
+                text: page.sourcesOff ? words.t("downloads-chip-search-off") : page.searchReady ? words.t("downloads-chip-search-ready") : page.connecting ? words.t("downloads-chip-search-starting") : words.t("downloads-chip-search-off")
                 role: "ledger"; font.pointSize: theme.typeNormal
-                color: page.searchReady || page.connecting ? (searchChipMouse.containsMouse ? theme.text : theme.textDim) : theme.red
+                color: !page.sourcesOff && (page.searchReady || page.connecting) ? (searchChipMouse.containsMouse ? theme.text : theme.textDim) : theme.red
                 font.underline: searchChipMouse.containsMouse
                 // The words alone; the area reaches the click floor around them
                 PressArea { id: searchChipMouse; anchors.fill: parent; onActivated: frame.go("settings", { tab: "downloads" }); Accessible.name: theme.nameNear(parent) }
@@ -2203,7 +2228,8 @@ Item {
             }
             Button {
                 readonly property string said: page.connecting || page.settingUp ? words.t("downloads-connecting") : words.t("downloads-reconnect")
-                visible: !page.target
+                // With the client down the page says so with this same button (Need)
+                visible: !page.target && !(page.clientDown && page.home)
                 text: pageHead.tight ? "" : said
                 accessibleName: said
                 icon: "refresh-cw"
@@ -2296,6 +2322,7 @@ Item {
                             radius: theme.radiusSm
                             smoothing: theme.cornerSmoothing
                             source: srow.c ? (srow.c.poster ? Fmt.fileUrl(srow.c.poster) : "") : (srow.h && srow.h.cover_url ? srow.h.cover_url : "")
+                            glyph: "folder"
                             sourceSize: Qt.size(96, 140)
                         }
                         Column {
@@ -2322,9 +2349,9 @@ Item {
                                         return parts.join(". ")
                                     }
                                     var b = []
-                                    if (srow.h.format) b.push(srow.h.format)
+                                    if (srow.h.format) b.push(words.formatLabel(srow.h.format) || srow.h.format)
                                     if (srow.h.year) b.push(String(srow.h.year))
-                                    if (srow.h.episodes) b.push(words.t("downloads-suggest-episodes", { count: srow.h.episodes }))
+                                    if (srow.h.episodes) b.push(words.t("count-episodes", { count: srow.h.episodes }))
                                     return b.join(", ")
                                 }
                                 role: "ui"; color: theme.textDim; elide: Text.ElideRight
@@ -2419,6 +2446,36 @@ Item {
             }
         }
 
+        // ---- What stops downloads, each with its fix; nothing here while all is well
+        Column {
+            objectName: "downloads-needs"
+            visible: page.home && (page.clientDown || page.sourcesOff || (page.brokenCount > 0 && page.lens !== "downloaded"))
+            width: parent.width
+            spacing: page.tileGap
+            Need {
+                objectName: "downloads-need-client"
+                visible: page.clientDown
+                text: words.t("downloads-client-off-title", { client: page.activeClientName })
+                Button { objectName: "downloads-client-reconnect"; msg: "downloads-connect-again"; icon: "refresh-cw"; primary: true; busy: page.connecting || page.settingUp; onClicked: page.connect() }
+                Button { msg: "action-open-settings"; icon: "settings"; flat: true; onClicked: frame.go("settings", { tab: "downloads" }) }
+            }
+            Need {
+                objectName: "downloads-need-sources"
+                visible: page.sourcesOff
+                text: words.t("downloads-search-go-off")
+                Repeater {
+                    model: page.sourcesOff ? page.endpoints.slice(0, 2) : []
+                    Button { required property var modelData; text: words.t("downloads-turn-on", { name: modelData.name }); icon: "plus"; onClicked: page.setSource(modelData.name, true) }
+                }
+            }
+            Need {
+                objectName: "downloads-need-files"
+                visible: page.brokenCount > 0 && page.lens !== "downloaded"
+                text: words.t("downloads-need-files", { count: page.brokenCount })
+                Button { msg: "downloads-need-show"; icon: "arrow-right"; onClicked: page.lens = "downloaded" }
+            }
+        }
+
         // ---- The search up: the query line, the groups, Narrow and Best match, then the
         // releases and the actions pane
         Column {
@@ -2426,6 +2483,7 @@ Item {
             width: parent.width
             spacing: theme.space(3)
             Row {
+                visible: !!page.state || page.gridReturn !== null || page.history.length > 0 || searchNotice.visible
                 width: parent.width
                 height: theme.controlHeight
                 spacing: theme.space(3)
@@ -2439,7 +2497,7 @@ Item {
                     onClicked: page.backToGrid()
                     Tooltip { text: page.gridReturn ? words.t("downloads-back-to-grid.tip", { title: page.gridReturn.show.title }) : "" }
                 }
-                Button { msg: "action-back"; icon: "arrow-left"; flat: true; small: true; enabled: page.history.length > 0; anchors.verticalCenter: parent.verticalCenter; onClicked: page.back() }
+                Button { msg: "action-back"; icon: "arrow-left"; flat: true; small: true; visible: page.history.length > 0; anchors.verticalCenter: parent.verticalCenter; onClicked: page.back() }
                 Label { visible: !!page.state; text: page.state ? page.state.query : ""; role: "title"; font.pointSize: theme.typeNormal; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideMiddle; width: Math.min(implicitWidth, parent.width * 0.5) }
                 Label { visible: !!page.state; text: page.state ? words.t("downloads-releases-on", { count: page.items.length, name: page.state.endpoint }) : ""; role: "ledger"; color: theme.textDim; anchors.verticalCenter: parent.verticalCenter }
                 // The last in the row, so it gets what is left of it and elides there
@@ -2599,6 +2657,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     radius: theme.radiusSm
                     source: page.searchShow && page.searchShow.poster ? Fmt.fileUrl(page.searchShow.poster) : ""
+                    glyph: "folder"
                 }
                 Column {
                     anchors.left: stripPoster.right
@@ -2665,11 +2724,12 @@ Item {
                 id: resultsArea
                 visible: !!page.state
                 width: parent.width
-                height: page.items.length > 0 ? Math.max(table.implicitHeight, pane.implicitHeight) : noReleases.height
+                height: page.items.length === 0 ? noReleases.height : page.paneBeside ? Math.max(table.implicitHeight, pane.implicitHeight) : table.y + table.implicitHeight
                 ReleaseTable {
                     id: table
                     visible: page.items.length > 0
-                    width: parent.width - page.paneWidth - page.gap
+                    y: page.paneBeside ? 0 : pane.height + page.gap
+                    width: page.paneBeside ? parent.width - page.paneWidth - page.gap : parent.width
                     items: page.items
                     facts: page.facts
                     extras: page.extras
@@ -2690,7 +2750,7 @@ Item {
                     id: noReleases
                     visible: !!page.state && page.items.length === 0 && !page.searching
                     width: parent.width
-                    height: visible ? theme.space(48) : 0
+                    height: visible ? page.emptyHeight : 0
                     EmptyState {
                         icon: "search"
                         title: words.t("downloads-no-releases")
@@ -2703,100 +2763,111 @@ Item {
                 Tile {
                     id: pane
                     visible: page.items.length > 0
-                    x: parent.width - page.paneWidth
+                    x: parent.width - width
                     // Keeps in view while the table scrolls past
                     y: {
+                        if (!page.paneBeside) return 0
                         var top = resultsArea.mapToItem(scroll.contentItem, 0, 0).y
                         return Math.max(0, Math.min(scroll.contentY - top + theme.space(4), resultsArea.height - height))
                     }
-                    width: page.paneWidth
+                    width: page.paneBeside ? page.paneWidth : parent.width
                     implicitHeight: paneBody.implicitHeight + padding * 2
                     height: implicitHeight
                     padding: theme.space(4)
                     lit: false
-                    Column {
+                    Grid {
                         id: paneBody
+                        readonly property real part: page.paneBeside ? width : (width - columnSpacing) / 2
                         width: parent.width
-                        spacing: theme.space(2.5)
-                        // What is ticked
-                        Label { text: page.selectedCount ? words.t("downloads-ticked", { count: page.selectedCount }) : words.t("downloads-nothing-ticked"); role: "title"; font.pointSize: theme.typeNormal }
-                        Label {
-                            visible: text !== ""
-                            width: parent.width
-                            text: page.selectedCount && page.selectedBytes > 0 ? words.t("downloads-ticked-size", { size: words.bytes(page.selectedBytes) }) : ""
-                            role: "ui"
-                            font.pointSize: theme.typeSmall
-                            color: theme.textDim
-                            wrapMode: Text.Wrap
-                        }
-                        Row {
-                            spacing: theme.space(2)
-                            Button { msg: "downloads-tick-all"; flat: true; small: true; enabled: page.items.length > 0 && page.selectedCount < page.items.length; onClicked: page.toggleAll(true) }
-                            Button { msg: "action-clear"; flat: true; small: true; enabled: page.selectedCount > 0; onClicked: page.toggleAll(false) }
-                        }
-                        Button {
-                            objectName: "downloads-download"
-                            width: parent.width
-                            // All means every row the table shows, never the rows past its end
-                            readonly property var shown: table.order.slice(0, table.cap).map(function(i) { return page.items[i] })
-                            text: page.acting ? words.t("downloads-working") : page.selectedCount > 0 ? words.t("downloads-download-ticked", { count: page.selectedCount })
-                                : shown.length < page.items.length ? words.t("downloads-download-shown", { count: shown.length }) : words.t("downloads-download-all", { count: shown.length })
-                            icon: "download"
-                            primary: true
-                            enabled: !!page.state && page.items.length > 0 && !page.acting && !page.searching
-                            onClicked: page.download(page.selectedCount > 0 ? page.selectedItems() : shown)
-                        }
-                        Button {
-                            width: parent.width
-                            msg: "downloads-download-movie"
-                            icon: "clapperboard"
-                            flat: true
-                            enabled: page.selectedCount === 1 && !page.acting
-                            onClicked: page.movie()
-                            Tooltip { msg: "downloads-download-movie.tip" }
-                        }
-                        Rectangle { width: parent.width; height: 1; color: theme.line }
-                        // Keeping the show coming
-                        Label { msg: "downloads-subscribe"; role: "title"; font.pointSize: theme.typeNormal }
-                        Field {
-                            objectName: "downloads-name"
-                            width: parent.width
-                            placeholder: page.searchShow ? page.searchShow.title : words.t("downloads-name-placeholder")
-                            text: page.nameText
-                            onEdited: function(t) { page.nameText = t }
-                        }
-                        Button {
-                            objectName: "downloads-subscribe"
-                            width: parent.width
-                            text: page.acting ? words.t("downloads-working") : page.followable ? words.t("downloads-subscribe-search") : words.t("downloads-subscribe-no-feed")
-                            icon: "rss"
-                            enabled: !!page.state && page.items.length > 0 && !page.acting && !page.searching && page.followable
-                            onClicked: page.subscribe()
-                        }
-                        Button {
-                            width: parent.width
-                            text: page.preview ? words.t("downloads-preview-again") : words.t("downloads-preview-show")
-                            icon: "eye"
-                            flat: true
-                            enabled: !!page.state && page.items.length > 0 && !page.searching && page.followable
-                            onClicked: page.previewSubscription()
-                        }
+                        columns: page.paneBeside ? 1 : 2
+                        rowSpacing: theme.space(5)
+                        columnSpacing: theme.space(8)
                         Column {
-                            visible: !!page.preview
-                            width: parent.width
-                            spacing: theme.space(1)
-                            Label { width: parent.width; text: page.preview ? (page.preview.endpoint_name ? words.t("downloads-preview-from-named", { host: frame.feedHost(page.preview.feed_url), name: page.preview.endpoint_name }) : words.t("downloads-preview-from", { host: frame.feedHost(page.preview.feed_url) })) : ""; role: "ledger"; color: theme.textDim; elide: Text.ElideRight }
-                            Label { visible: !!(page.preview && page.preview.must_contain); width: parent.width; text: page.preview ? words.t("downloads-preview-must", { terms: page.preview.must_contain }) : ""; role: "ledger"; color: theme.textDim; wrapMode: Text.Wrap }
-                            Label { visible: !!(page.preview && page.preview.must_not_contain); width: parent.width; text: page.preview ? words.t("downloads-preview-must-not", { terms: page.preview.must_not_contain }) : ""; role: "ledger"; color: theme.textDim; wrapMode: Text.Wrap }
+                            width: paneBody.part
+                            spacing: theme.space(2.5)
+                            // What is ticked
+                            Label { text: page.selectedCount ? words.t("downloads-ticked", { count: page.selectedCount }) : words.t("downloads-nothing-ticked"); role: "title"; font.pointSize: theme.typeNormal }
+                            Label {
+                                visible: text !== ""
+                                width: parent.width
+                                text: page.selectedCount && page.selectedBytes > 0 ? words.t("downloads-ticked-size", { size: words.bytes(page.selectedBytes) }) : ""
+                                role: "ui"
+                                font.pointSize: theme.typeSmall
+                                color: theme.textDim
+                                wrapMode: Text.Wrap
+                            }
+                            Row {
+                                spacing: theme.space(2)
+                                Button { msg: "downloads-tick-all"; flat: true; small: true; enabled: page.items.length > 0 && page.selectedCount < page.items.length; onClicked: page.toggleAll(true) }
+                                Button { msg: "action-clear"; flat: true; small: true; enabled: page.selectedCount > 0; onClicked: page.toggleAll(false) }
+                            }
+                            Button {
+                                objectName: "downloads-download"
+                                width: parent.width
+                                // All means every row the table shows, never the rows past its end
+                                readonly property var shown: table.order.slice(0, table.cap).map(function(i) { return page.items[i] })
+                                text: page.acting ? words.t("downloads-working") : page.selectedCount > 0 ? words.t("downloads-download-ticked", { count: page.selectedCount })
+                                    : shown.length < page.items.length ? words.t("downloads-download-shown", { count: shown.length }) : words.t("downloads-download-all", { count: shown.length })
+                                icon: "download"
+                                primary: true
+                                enabled: !!page.state && page.items.length > 0 && !page.acting && !page.searching
+                                onClicked: page.download(page.selectedCount > 0 ? page.selectedItems() : shown)
+                            }
+                            Button {
+                                width: parent.width
+                                msg: "downloads-download-movie"
+                                icon: "clapperboard"
+                                flat: true
+                                enabled: page.selectedCount === 1 && !page.acting
+                                onClicked: page.movie()
+                                Tooltip { msg: "downloads-download-movie.tip" }
+                            }
                         }
-                        Label { visible: page.actionLine !== ""; width: parent.width; text: page.actionLine; role: "ui"; font.pointSize: theme.typeSmall; color: theme.caughtUp; wrapMode: Text.Wrap }
-                        ErrorLine {
-                            objectName: "downloads-action-error"
-                            width: parent.width
-                            text: page.actionError
-                            detail: page.actionErrorDetail
-                            actionText: page.actionFix.label || ""
-                            action: page.actionFix.act || null
+                        // Keeping the show coming
+                        Column {
+                            width: paneBody.part
+                            spacing: theme.space(2.5)
+                            Label { msg: "downloads-subscribe"; role: "title"; font.pointSize: theme.typeNormal }
+                            Field {
+                                objectName: "downloads-name"
+                                width: parent.width
+                                placeholder: page.searchShow ? page.searchShow.title : words.t("downloads-name-placeholder")
+                                text: page.nameText
+                                onEdited: function(t) { page.nameText = t }
+                            }
+                            Button {
+                                objectName: "downloads-subscribe"
+                                width: parent.width
+                                text: page.acting ? words.t("downloads-working") : page.followable ? words.t("downloads-subscribe-search") : words.t("downloads-subscribe-no-feed")
+                                icon: "rss"
+                                enabled: !!page.state && page.items.length > 0 && !page.acting && !page.searching && page.followable
+                                onClicked: page.subscribe()
+                            }
+                            Button {
+                                width: parent.width
+                                text: page.preview ? words.t("downloads-preview-again") : words.t("downloads-preview-show")
+                                icon: "eye"
+                                flat: true
+                                enabled: !!page.state && page.items.length > 0 && !page.searching && page.followable
+                                onClicked: page.previewSubscription()
+                            }
+                            Column {
+                                visible: !!page.preview
+                                width: parent.width
+                                spacing: theme.space(1)
+                                Label { width: parent.width; text: page.preview ? (page.preview.endpoint_name ? words.t("downloads-preview-from-named", { host: frame.feedHost(page.preview.feed_url), name: page.preview.endpoint_name }) : words.t("downloads-preview-from", { host: frame.feedHost(page.preview.feed_url) })) : ""; role: "ledger"; color: theme.textDim; elide: Text.ElideRight }
+                                Label { visible: !!(page.preview && page.preview.must_contain); width: parent.width; text: page.preview ? words.t("downloads-preview-must", { terms: page.preview.must_contain }) : ""; role: "ledger"; color: theme.textDim; wrapMode: Text.Wrap }
+                                Label { visible: !!(page.preview && page.preview.must_not_contain); width: parent.width; text: page.preview ? words.t("downloads-preview-must-not", { terms: page.preview.must_not_contain }) : ""; role: "ledger"; color: theme.textDim; wrapMode: Text.Wrap }
+                            }
+                            Label { visible: page.actionLine !== ""; width: parent.width; text: page.actionLine; role: "ui"; font.pointSize: theme.typeSmall; color: theme.caughtUp; wrapMode: Text.Wrap }
+                            ErrorLine {
+                                objectName: "downloads-action-error"
+                                width: parent.width
+                                text: page.actionError
+                                detail: page.actionErrorDetail
+                                actionText: page.actionFix.label || ""
+                                action: page.actionFix.act || null
+                            }
                         }
                     }
                 }
@@ -2898,6 +2969,19 @@ Item {
                 index: ["gaps", "airing", "following", "downloaded"].indexOf(page.lens)
                 onPicked: function(i) { page.lens = ["gaps", "airing", "following", "downloaded"][i] }
             }
+            // The grid or list switch of the lens up, once it has something to lay out
+            Seg {
+                readonly property bool subs: page.lens === "following"
+                objectName: subs ? "downloads-sub-view" : "downloads-dl-view"
+                visible: subs ? page.followed.length > 0 : page.lens === "downloaded" && page.downloadedCount > 0
+                anchors.right: parent.right
+                anchors.verticalCenter: lensSeg.verticalCenter
+                small: true
+                options: parent.width < lensSeg.width + theme.space(56) ? [{ icon: "layout-grid", name: words.t("downloads-view-grid") }, { icon: "list", name: words.t("downloads-view-list") }]
+                    : [{ text: words.t("downloads-view-grid"), icon: "layout-grid" }, { text: words.t("downloads-view-list"), icon: "list" }]
+                index: (subs ? frame.downloadsSubView : frame.downloadsDlView) === "list" ? 1 : 0
+                onPicked: function(i) { var v = i === 1 ? "list" : "grid"; if (subs) frame.downloadsSubView = v; else frame.downloadsDlView = v }
+            }
         }
 
         // ---- Gaps: aired episodes the library does not have, a show a row
@@ -2905,10 +2989,18 @@ Item {
             visible: page.home && page.lens === "gaps"
             width: parent.width
             spacing: theme.space(4)
-            BandHead {
-                text: words.t("downloads-lens-gaps")
-                count: page.gapCards.length || -1
-                fact: page.gapCards.length ? "" : words.t("downloads-lens-gaps-none")
+            // Every aired episode is on disk, or there is no library yet to have gaps
+            Item {
+                visible: page.gapCards.length === 0
+                width: parent.width
+                height: visible ? page.emptyHeight : 0
+                EmptyState {
+                    objectName: "downloads-gaps-empty"
+                    readonly property bool bare: page.libCards.length === 0
+                    icon: bare ? "folder" : "circle-check"
+                    title: bare ? words.t("library-empty-none") : words.t("downloads-nothing-missing")
+                    Button { visible: parent.parent.bare; msg: "library-empty-add-folder"; icon: "folder-plus"; primary: true; onClicked: frame.go("settings", { tab: "library" }) }
+                }
             }
             Flow {
                 width: parent.width + 0.5  // a hair wider so an exact row never wraps
@@ -2933,6 +3025,7 @@ Item {
                             radius: theme.radiusInner(theme.space(3))
                             smoothing: theme.cornerSmoothing
                             source: gap.modelData.poster ? Fmt.fileUrl(gap.modelData.poster) : ""
+                            glyph: "folder"
                             sourceSize: Qt.size(160, 232)
                         }
                         Column {
@@ -2956,15 +3049,11 @@ Item {
             visible: page.home && page.lens === "airing"
             width: parent.width
             spacing: theme.space(4)
-            BandHead {
-                text: words.t("downloads-sub-airing")
-                count: page.airingCards.length || -1
-            }
             // None yet: why, and where they come from
             Item {
                 visible: page.airingCards.length === 0
                 width: parent.width
-                height: visible ? theme.space(50) : 0
+                height: visible ? page.emptyHeight : 0
                 EmptyState {
                     icon: "calendar-clock"
                     title: words.t("downloads-lens-airing-none")
@@ -3002,15 +3091,6 @@ Item {
             visible: page.home && page.lens === "following"
             width: parent.width
             spacing: theme.space(4)
-            BandHead {
-                text: words.t("downloads-lens-following")
-                count: page.followed.length || -1
-                fact: page.rulesError !== "" ? words.t("downloads-rules-unread") : page.rulesLoaded ? (page.followed.length ? "" : words.t("downloads-none-yet")) : (page.searchReady ? words.t("downloads-reading") : "")
-                alarm: page.rulesError !== ""
-                view: frame.downloadsSubView
-                viewName: "downloads-sub-view"
-                onViewPicked: function(v) { frame.downloadsSubView = v }
-            }
             ErrorLine {
                 objectName: "downloads-rules-error"
                 width: parent.width
@@ -3019,83 +3099,87 @@ Item {
                 actionText: words.t("action-try-again")
                 action: function() { frame.readDownloadsRules() }
             }
-            Repeater {
-                model: page.subSections
-                Column {
-                    id: subSection
-                    required property var modelData
-                    width: parent.width
-                    spacing: theme.space(2)
-                    GroupHead {
-                        title: subSection.modelData.title
-                        dot: subSection.modelData.dot
-                        count: subSection.modelData.items.length
-                        Button {
-                            id: allButton
-                            objectName: "downloads-unsubscribe-complete"
-                            visible: subSection.modelData.key === "complete"
-                            text: page.queued > 1 ? words.t("downloads-removing-to-go", { count: page.queued }) : words.t("downloads-unsubscribe-all", { count: subSection.modelData.items.length })
-                            icon: "rss"
-                            small: true
-                            enabled: page.queued === 0
-                            onClicked: page.askUnsubscribeComplete(allButton)
-                        }
-                    }
-                    Flow {
-                        visible: frame.downloadsSubView === "grid"
-                        width: parent.width + 0.5  // a hair wider so an exact row never wraps
-                        spacing: page.tileGap
-                        Repeater {
-                            model: frame.downloadsSubView === "grid" ? subSection.modelData.items : []
-                            ShowCard {
-                                required property var modelData
-                                width: page.cardWidth
-                                // a feed with no library show is a full card too, so rows stay even
-                                height: implicitHeight
-                                poster: modelData.show && modelData.show.poster ? modelData.show.poster : ""
-                                title: page.titleOf(modelData)
-                                // A show followed more than once says so, and its action keeps one
-                                readonly property bool twice: !!modelData.twins
-                                tag: twice ? words.t("downloads-followed-times", { count: modelData.twins.length + 1 }) : page.ruleTag(modelData)
-                                tagDot: twice ? theme.yellow : page.stateDot(page.subState(modelData))
-                                ledger: page.ruleLedger(modelData)
-                                progress: page.ruleProgress(modelData)
-                                cubes: modelData.show && modelData.show.cubes ? modelData.show.cubes : ""
-                                actionText: twice ? words.t("downloads-keep-one") : words.t("downloads-unsubscribe")
-                                actionIcon: "rss"
-                                busy: page.isRemoving("r:" + modelData.name) || page.keeping(modelData.name)
-                                onOpened: page.openRule(modelData)
-                                onAction: function(anchor) { if (twice) page.askKeep(anchor, modelData); else page.askUnsubscribe(anchor, modelData) }
+            Flow {
+                width: parent.width + 0.5  // a hair wider so an exact row never wraps
+                spacing: page.tileGap
+                Repeater {
+                    model: page.subSections
+                    Column {
+                        id: subSection
+                        required property var modelData
+                        width: page.sectionWidth(modelData.items.length, modelData.key === "complete", frame.downloadsSubView)
+                        spacing: theme.space(2)
+                        GroupHead {
+                            title: subSection.modelData.title
+                            dot: subSection.modelData.dot
+                            count: subSection.modelData.items.length
+                            Button {
+                                id: allButton
+                                objectName: "downloads-unsubscribe-complete"
+                                visible: subSection.modelData.key === "complete"
+                                text: page.queued > 1 ? words.t("downloads-removing-to-go", { count: page.queued }) : words.t("downloads-unsubscribe-all", { count: subSection.modelData.items.length })
+                                icon: "rss"
+                                small: true
+                                enabled: page.queued === 0
+                                onClicked: page.askUnsubscribeComplete(allButton)
                             }
                         }
-                    }
-                    Column {
-                        visible: frame.downloadsSubView === "list"
-                        width: parent.width
-                        Repeater {
-                            model: frame.downloadsSubView === "list" ? subSection.modelData.items : []
-                            ShowRow {
-                                required property var modelData
-                                poster: modelData.show && modelData.show.poster ? modelData.show.poster : ""
-                                title: page.titleOf(modelData)
-                                readonly property bool twice: !!modelData.twins
-                                chips: {
-                                    var c = []
-                                    if (twice) c.push({ text: words.t("downloads-followed-times", { count: modelData.twins.length + 1 }), dot: theme.yellow })
-                                    var tag = page.ruleTag(modelData)
-                                    if (tag !== "") c.push({ text: tag, dot: page.stateDot(page.subState(modelData)) })
-                                    if (modelData.rule_enabled === false && tag !== words.t("status-paused")) c.push({ text: words.t("status-paused"), dot: theme.textFaint })
-                                    return c
+                        Flow {
+                            visible: frame.downloadsSubView === "grid"
+                            width: parent.width + 0.5  // a hair wider so an exact row never wraps
+                            spacing: page.tileGap
+                            Repeater {
+                                model: frame.downloadsSubView === "grid" ? subSection.modelData.items : []
+                                ShowCard {
+                                    required property var modelData
+                                    width: page.cardWidth
+                                    // a feed with no library show is a full card too, so rows stay even
+                                    height: implicitHeight
+                                    poster: modelData.show && modelData.show.poster ? modelData.show.poster : ""
+                                    title: page.titleOf(modelData)
+                                    // A show followed more than once says so, and its action keeps one
+                                    readonly property bool twice: !!modelData.twins
+                                    tag: twice ? words.t("downloads-followed-times", { count: modelData.twins.length + 1 }) : page.ruleTag(modelData)
+                                    tagDot: twice ? theme.yellow : page.stateDot(page.subState(modelData))
+                                    ledger: page.ruleLedger(modelData)
+                                    progress: page.ruleProgress(modelData)
+                                    cubes: modelData.show && modelData.show.cubes ? modelData.show.cubes : ""
+                                    actionText: twice ? words.t("downloads-keep-one") : words.t("downloads-unsubscribe")
+                                    actionIcon: "rss"
+                                    busy: page.isRemoving("r:" + modelData.name) || page.keeping(modelData.name)
+                                    onOpened: page.openRule(modelData)
+                                    onAction: function(anchor) { if (twice) page.askKeep(anchor, modelData); else page.askUnsubscribe(anchor, modelData) }
                                 }
-                                facts: page.ruleLedger(modelData) + (modelData.show ? ", " + words.t("downloads-torrents", { count: modelData.torrent_count || 0 }) : "")
-                                folder: modelData.save_path
-                                progress: page.ruleProgress(modelData)
-                                cubes: modelData.show && modelData.show.cubes ? modelData.show.cubes : ""
-                                actionText: twice ? words.t("downloads-keep-one") : words.t("downloads-unsubscribe")
-                                actionIcon: "rss"
-                                busy: page.isRemoving("r:" + modelData.name) || page.keeping(modelData.name)
-                                onOpened: page.openRule(modelData)
-                                onAction: function(anchor) { if (twice) page.askKeep(anchor, modelData); else page.askUnsubscribe(anchor, modelData) }
+                            }
+                        }
+                        Column {
+                            visible: frame.downloadsSubView === "list"
+                            width: parent.width
+                            Repeater {
+                                model: frame.downloadsSubView === "list" ? subSection.modelData.items : []
+                                ShowRow {
+                                    required property var modelData
+                                    poster: modelData.show && modelData.show.poster ? modelData.show.poster : ""
+                                    title: page.titleOf(modelData)
+                                    readonly property bool twice: !!modelData.twins
+                                    chips: {
+                                        var c = []
+                                        if (twice) c.push({ text: words.t("downloads-followed-times", { count: modelData.twins.length + 1 }), dot: theme.yellow })
+                                        var tag = page.ruleTag(modelData)
+                                        if (tag !== "") c.push({ text: tag, dot: page.stateDot(page.subState(modelData)) })
+                                        if (modelData.rule_enabled === false && tag !== words.t("status-paused")) c.push({ text: words.t("status-paused"), dot: theme.textFaint })
+                                        return c
+                                    }
+                                    facts: page.ruleLedger(modelData) + (modelData.show ? ", " + words.t("downloads-torrents", { count: modelData.torrent_count || 0 }) : "")
+                                    folder: modelData.save_path
+                                    progress: page.ruleProgress(modelData)
+                                    cubes: modelData.show && modelData.show.cubes ? modelData.show.cubes : ""
+                                    actionText: twice ? words.t("downloads-keep-one") : words.t("downloads-unsubscribe")
+                                    actionIcon: "rss"
+                                    busy: page.isRemoving("r:" + modelData.name) || page.keeping(modelData.name)
+                                    onOpened: page.openRule(modelData)
+                                    onAction: function(anchor) { if (twice) page.askKeep(anchor, modelData); else page.askUnsubscribe(anchor, modelData) }
+                                }
                             }
                         }
                     }
@@ -3104,7 +3188,7 @@ Item {
             Item {
                 visible: page.rulesLoaded && page.rules.length === 0 && page.rulesError === ""
                 width: parent.width
-                height: visible ? theme.space(30) : 0
+                height: visible ? page.emptyHeight : 0
                 EmptyState {
                     icon: "rss"; title: words.t("downloads-no-rules")
                     Button { objectName: "downloads-no-rules-search"; msg: "downloads-search"; icon: "search"; primary: true; onClicked: page.focusSearch() }
@@ -3117,17 +3201,6 @@ Item {
             visible: page.home && page.lens === "downloaded"
             width: parent.width
             spacing: theme.space(4)
-            BandHead {
-                text: words.t("downloads-lens-downloaded")
-                count: page.downloadedCount || -1
-                fact: words.t("downloads-dl-line", { size: words.bytes(page.diskBytes), rest: !page.torrentOn ? words.t("downloads-dl-client-off", { client: page.clientName })
-                      : page.torrentsError !== "" ? words.t("downloads-dl-unread")
-                      : page.torrentsRead ? words.t("downloads-dl-in-client", { count: page.torrents.length, size: words.bytes(page.downloadedSize), client: page.clientName }) : words.t("downloads-reading") })
-                alarm: !page.torrentOn || page.torrentsError !== ""
-                view: frame.downloadsDlView
-                viewName: "downloads-dl-view"
-                onViewPicked: function(v) { frame.downloadsDlView = v }
-            }
             ErrorLine {
                 objectName: "downloads-torrents-error"
                 width: parent.width
@@ -3165,29 +3238,33 @@ Item {
                     onClicked: frame.askDeleteWatched(deleteWatched, function() { return page.diskCards }, page.activeClientName)
                 }
             }
-            Repeater {
-                model: page.dlSections
-                Column {
-                    id: dlSection
-                    required property var modelData
-                    width: parent.width
-                    spacing: theme.space(2)
-                    GroupHead {
-                        title: dlSection.modelData.title
-                        dot: dlSection.modelData.dot
-                        count: dlSection.modelData.items.length
-                        Button {
-                            id: brokenButton
-                            objectName: "downloads-remove-broken"
-                            visible: dlSection.modelData.key === "broken"
-                            text: page.queued > 1 ? words.t("downloads-removing-to-go", { count: page.queued }) : words.t("downloads-remove-all", { count: dlSection.modelData.items.length })
-                            icon: "x"
-                            small: true
-                            enabled: page.queued === 0
-                            onClicked: page.askRemoveBroken(brokenButton, dlSection.modelData.items)
+            Flow {
+                width: parent.width + 0.5  // a hair wider so an exact row never wraps
+                spacing: page.tileGap
+                Repeater {
+                    model: page.dlSections
+                    Column {
+                        id: dlSection
+                        required property var modelData
+                        width: page.sectionWidth(modelData.items.length, modelData.key === "broken", frame.downloadsDlView)
+                        spacing: theme.space(2)
+                        GroupHead {
+                            title: dlSection.modelData.title
+                            dot: dlSection.modelData.dot
+                            count: dlSection.modelData.items.length
+                            Button {
+                                id: brokenButton
+                                objectName: "downloads-remove-broken"
+                                visible: dlSection.modelData.key === "broken"
+                                text: page.queued > 1 ? words.t("downloads-removing-to-go", { count: page.queued }) : words.t("downloads-remove-all", { count: dlSection.modelData.items.length })
+                                icon: "x"
+                                small: true
+                                enabled: page.queued === 0
+                                onClicked: page.askRemoveBroken(brokenButton, dlSection.modelData.items)
+                            }
                         }
+                        GroupList { groups: dlSection.modelData.items; state: dlSection.modelData.key; grid: frame.downloadsDlView === "grid" }
                     }
-                    GroupList { groups: dlSection.modelData.items; state: dlSection.modelData.key; grid: frame.downloadsDlView === "grid" }
                 }
             }
             // Every other series with files here: in the library, no torrent in the client
@@ -3203,14 +3280,14 @@ Item {
                 DiskList { cards: page.diskOnly; grid: frame.downloadsDlView === "grid" }
             }
             Item {
-                visible: page.torrentsRead && page.showGroups.length === 0 && page.diskOnly.length === 0
+                // The client is read, or there is none to read: its tile above says so
+                visible: (page.torrentsRead || page.clientDown) && page.showGroups.length === 0 && page.diskOnly.length === 0
                 width: parent.width
-                height: visible ? theme.space(30) : 0
+                height: visible ? page.emptyHeight : 0
                 EmptyState {
-                    icon: page.torrentOn ? "download" : "circle-alert"
-                    title: page.torrentOn ? words.t("downloads-nothing-downloaded") : words.t("downloads-client-off-title", { client: page.clientName })
-                    Button { objectName: "downloads-client-reconnect"; visible: !page.torrentOn; msg: "downloads-connect-again"; icon: "refresh-cw"; primary: true; busy: page.connecting || page.settingUp; onClicked: page.connect() }
-                    Button { visible: !page.torrentOn; msg: "action-open-settings"; icon: "settings"; flat: true; onClicked: frame.go("settings", { tab: "downloads" }) }
+                    objectName: "downloads-nothing"
+                    icon: "download"
+                    title: words.t("downloads-nothing-downloaded")
                 }
             }
         }
@@ -3253,24 +3330,31 @@ Item {
         }
     }
 
-    // A band's head: a section heading with no count at 0, its line elided, and the grid or
-    // list switch at the right when the band has one
-    component BandHead: SectionHead {
-        id: band
-        property bool alarm: false
-        property string view: ""
-        property string viewName: ""
-        signal viewPicked(string view)
-        factColor: alarm ? theme.red : theme.textDim
-        elideFact: true
-        actionInset: theme.space(1)
-        action: Seg {
-            objectName: band.viewName
-            visible: band.view !== ""
-            small: true
-            options: [{ text: words.t("downloads-view-grid"), icon: "layout-grid" }, { text: words.t("downloads-view-list"), icon: "list" }]
-            index: band.view === "list" ? 1 : 0
-            onPicked: function(i) { band.viewPicked(i === 1 ? "list" : "grid") }
+    // Something that stops downloads, said once with the buttons that fix it
+    component Need: Tile {
+        id: need
+        property string text: ""
+        property bool alarm: true
+        default property alias fixes: needFixes.data
+        readonly property bool stacked: width < needText.implicitWidth + needFixes.width + theme.space(28)
+        width: parent ? parent.width : 0
+        height: visible ? implicitHeight : 0
+        implicitHeight: (stacked ? needText.implicitHeight + needFixes.height + theme.space(3) : Math.max(needText.implicitHeight, needFixes.height)) + padding * 2
+        padding: theme.space(4)
+        lit: false
+        Icon { id: needIcon; x: theme.space(1); y: (need.stacked ? needText.implicitHeight : need.height - need.padding * 2) / 2 - height / 2; glyph: need.alarm ? "circle-alert" : "info"; size: theme.space(5); color: need.alarm ? theme.red : theme.textDim }
+        Label {
+            id: needText
+            x: needIcon.x + needIcon.width + theme.space(3)
+            y: need.stacked ? 0 : (need.height - need.padding * 2 - implicitHeight) / 2
+            width: Math.min(implicitWidth, parent.width - x - (need.stacked ? 0 : needFixes.width + theme.space(4)))
+            text: need.text; role: "title"; font.pointSize: theme.typeNormal; wrapMode: Text.Wrap
+        }
+        Row {
+            id: needFixes
+            x: need.stacked ? needText.x : parent.width - width
+            y: need.stacked ? needText.implicitHeight + theme.space(3) : (need.height - need.padding * 2 - height) / 2
+            spacing: theme.space(2)
         }
     }
 

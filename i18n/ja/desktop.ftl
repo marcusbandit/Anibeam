@@ -125,7 +125,6 @@ activity-column-cancelling = キャンセル中
 activity-column-cancel-all-tip = これらのダウンロードをキャンセル
 activity-column-cancel-tip = このダウンロードをキャンセル
 activity-column-size-of = { $got } / { $total }
-activity-column-files-missing = ファイルがありません
 activity-column-time-format = HH:mm
 activity-column-left = 残り{ $time }
 activity-column-waiting-peers = ピアを待っています
@@ -1350,7 +1349,6 @@ downloads-suggest-airing-span =
        *[no] 放送中、第{ $episode }〜{ $through }話まであと{ $time }
     }
 downloads-suggest-finished = 放送終了
-downloads-suggest-episodes = 全{ $count }話
 downloads-suggest-in-library = ライブラリにあり
 downloads-suggest-on-anilist = AniList上、ライブラリになし
 downloads-plan-to-watch = 視聴予定
@@ -1436,7 +1434,12 @@ downloads-lens-gaps-count = 欠け  { $count }
 downloads-lens-airing-count = 放送中  { $count }
 downloads-lens-following-count = フォロー中  { $count }
 downloads-lens-downloaded-count = 保存済み  { $count }
-downloads-lens-gaps = ライブラリの欠け
+downloads-nothing-missing = 欠けているファイルはありません
+downloads-need-files =
+    { $count ->
+       *[other] { $count }件のダウンロードでファイルが見つかりません
+    }
+downloads-need-show = 表示
 downloads-lens-gaps-none = 欠けはありません: すべての作品の放送済みエピソードがディスク上にあります。
 downloads-lens-airing-none = ライブラリに放送中の作品はありません
 downloads-airing-now = 放送中
@@ -1451,20 +1454,12 @@ downloads-card-next-span =
         [yes] 第{ $episode }〜{ $through }話まであと{ $time }（予定）
        *[no] 第{ $episode }〜{ $through }話まであと{ $time }
     }
-downloads-rules-unread = 購読を読み込めませんでした。
-downloads-none-yet = まだありません。
-downloads-reading = 読み込み中。
 downloads-rules-error = 購読を読み込めませんでした。少し待ってからもう一度お試しください。
 downloads-removing-to-go = 削除中、残り{ $count }件
 downloads-unsubscribe-all = { $count }件すべての購読を解除
 downloads-unsubscribe = 購読解除
 downloads-no-rules = 購読なし
 downloads-search = 検索
-downloads-lens-downloaded = 保存済み
-downloads-dl-line = ディスク上に{ $size }。{ $rest }
-downloads-dl-client-off = { $client }に接続していません。
-downloads-dl-unread = ダウンロード一覧を読み込めませんでした。
-downloads-dl-in-client = { $client }に{ $count }件のトレント、{ $size }。
 downloads-usage-watched = 視聴済み
 downloads-usage-not-watched = 未視聴
 downloads-deleting = 削除中

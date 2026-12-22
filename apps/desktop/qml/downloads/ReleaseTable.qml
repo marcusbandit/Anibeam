@@ -103,19 +103,23 @@ Item {
 
     // ---- The columns: the tick, the name, group and resolution, then the numbers, then the
     // room for the date, which the row's Download button replaces on hover. Leechers and downloads wait for a wide table.
-    readonly property bool wide: width >= theme.space(235)
+    readonly property bool wide: width >= fullWidth + theme.textSpace(60)
+    // The least the columns need beside a readable name; under it the rip and the group go,
+    // which the full name in the row's tip still says
+    readonly property real fullWidth: theme.space(49) + theme.textSpace(126)
+    readonly property bool slim: width < fullWidth
     readonly property real wCheck: theme.space(9)
-    readonly property real wGroup: theme.space(20)
-    readonly property real wRes: theme.space(14)
-    readonly property real wRip: theme.space(17)
-    readonly property real wEp: theme.space(13)
-    readonly property real wSize: theme.space(19)
-    readonly property real wSeed: theme.space(17)
-    readonly property real wLeech: wide ? theme.space(17) : 0
-    readonly property real wDl: wide ? theme.space(19) : 0
-    readonly property real wDate: theme.space(26)
+    readonly property real wGroup: width < fullWidth - theme.textSpace(26) ? 0 : theme.textSpace(20)
+    readonly property real wRes: theme.textSpace(14)
+    readonly property real wRip: slim ? 0 : theme.textSpace(17)
+    readonly property real wEp: theme.textSpace(13)
+    readonly property real wSize: theme.textSpace(19)
+    readonly property real wSeed: theme.textSpace(17)
+    readonly property real wLeech: wide ? theme.textSpace(17) : 0
+    readonly property real wDl: wide ? theme.textSpace(19) : 0
+    readonly property real wDate: theme.textSpace(26)
     readonly property real wTitle: Math.max(theme.space(40), width - wCheck - wGroup - wRes - wRip - wEp - wSize - wSeed - wLeech - wDl - wDate)
-    readonly property real rowHeight: theme.space(14)
+    readonly property real rowHeight: theme.textSpace(14)
     readonly property var columns: [
         { key: "group", text: words.t("release-table-col-group"), w: wGroup, left: true },
         { key: "resolution", text: words.t("release-table-col-res"), w: wRes },
@@ -225,6 +229,7 @@ Item {
                     x: root.wCheck + root.wTitle
                     height: parent.height
                     Item {
+                        visible: root.wGroup > 0
                         width: root.wGroup
                         height: parent.height
                         Label {
@@ -240,7 +245,7 @@ Item {
                         }
                     }
                     Cell { width: root.wRes; ink: theme.textDim; text: row.fact.resolution || "" }
-                    Cell { width: root.wRip; ink: theme.textDim; text: row.fact.rip || "" }
+                    Cell { visible: root.wRip > 0; width: root.wRip; ink: theme.textDim; text: row.fact.rip || "" }
                     Cell {
                         width: root.wEp
                         // A batch names its range when its title gives one (#1004)

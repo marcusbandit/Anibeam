@@ -129,7 +129,6 @@ activity-column-cancelling = 취소 중
 activity-column-cancel-all-tip = 이 다운로드들 취소
 activity-column-cancel-tip = 이 다운로드 취소
 activity-column-size-of = { $total } 중 { $got }
-activity-column-files-missing = 파일 없음
 activity-column-time-format = HH:mm
 activity-column-left = { $time } 남음
 activity-column-waiting-peers = 피어 기다리는 중
@@ -1564,7 +1563,6 @@ downloads-suggest-airing-span =
        *[no] 방영 중, { $episode }~{ $through }화 { $time } 후
     }
 downloads-suggest-finished = 방영 종료
-downloads-suggest-episodes = 에피소드 { $count }개
 downloads-suggest-in-library = 내 라이브러리에 있음
 downloads-suggest-on-anilist = AniList에 있음, 라이브러리에는 없음
 downloads-plan-to-watch = 시청 예정
@@ -1671,7 +1669,12 @@ downloads-lens-gaps-count = 라이브러리 누락  { $count }
 downloads-lens-airing-count = 방영 중  { $count }
 downloads-lens-following-count = 구독 중  { $count }
 downloads-lens-downloaded-count = 받은 항목  { $count }
-downloads-lens-gaps = 라이브러리 누락
+downloads-nothing-missing = 빠진 파일이 없어요
+downloads-need-files =
+    { $count ->
+       *[other] 다운로드 { $count }개의 파일이 없어요
+    }
+downloads-need-show = 보기
 downloads-lens-gaps-none = 누락 없음: 모든 작품의 방영된 에피소드가 디스크에 있어요.
 downloads-lens-airing-none = 라이브러리에 방영 중인 작품이 없어요
 downloads-airing-now = 방영 중
@@ -1686,23 +1689,12 @@ downloads-card-next-span =
         [yes] { $episode }~{ $through }화 { $time } 후 예상
        *[no] { $episode }~{ $through }화 { $time } 후
     }
-downloads-rules-unread = 구독을 읽지 못했어요.
-downloads-none-yet = 아직 없음.
-downloads-reading = 읽는 중.
 downloads-rules-error = Anibeam이 구독을 읽지 못했어요. 잠시 후 다시 시도하세요.
 downloads-removing-to-go = 제거 중, { $count }개 남음
 downloads-unsubscribe-all = { $count }개 모두 구독 해지
 downloads-unsubscribe = 구독 해지
 downloads-no-rules = 구독 없음
 downloads-search = 검색
-downloads-lens-downloaded = 받은 항목
-downloads-dl-line = 디스크에 { $size }. { $rest }
-downloads-dl-client-off = { $client }이(가) 연결되지 않았어요.
-downloads-dl-unread = 다운로드 목록을 읽지 못했어요.
-downloads-dl-in-client =
-    { $count ->
-       *[other] { $client }에 토렌트 { $count }개, { $size }.
-    }
 downloads-usage-watched = 시청함
 downloads-usage-not-watched = 미시청
 downloads-deleting = 삭제 중

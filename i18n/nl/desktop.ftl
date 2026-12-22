@@ -143,7 +143,6 @@ activity-column-cancelling = Annuleren
 activity-column-cancel-all-tip = Deze downloads annuleren
 activity-column-cancel-tip = Deze download annuleren
 activity-column-size-of = { $got } van { $total }
-activity-column-files-missing = Bestanden ontbreken
 activity-column-time-format = HH:mm
 activity-column-left = nog { $time }
 activity-column-waiting-peers = Wachten op peers
@@ -1739,7 +1738,6 @@ downloads-suggest-airing-span =
        *[no] Loopt, afleveringen { $episode } t/m { $through } over { $time }
     }
 downloads-suggest-finished = Afgelopen
-downloads-suggest-episodes = { $count } afleveringen
 downloads-suggest-in-library = In je bibliotheek
 downloads-suggest-on-anilist = Op AniList, niet in je bibliotheek
 downloads-plan-to-watch = Later kijken
@@ -1853,7 +1851,13 @@ downloads-lens-gaps-count = Gaten in je bibliotheek  { $count }
 downloads-lens-airing-count = Loopt  { $count }
 downloads-lens-following-count = Gevolgd  { $count }
 downloads-lens-downloaded-count = Gedownload  { $count }
-downloads-lens-gaps = Gaten in je bibliotheek
+downloads-nothing-missing = Niets ontbreekt
+downloads-need-files =
+    { $count ->
+        [one] Bij { $count } download ontbreken bestanden
+       *[other] Bij { $count } downloads ontbreken bestanden
+    }
+downloads-need-show = Tonen
 downloads-lens-gaps-none = Er ontbreekt niets: elke uitgezonden aflevering van elke serie staat op schijf.
 downloads-lens-airing-none = Niets in je bibliotheek loopt
 downloads-airing-now = Nu uitgezonden
@@ -1868,24 +1872,12 @@ downloads-card-next-span =
         [yes] Afleveringen { $episode } t/m { $through } verwacht over { $time }
        *[no] Afleveringen { $episode } t/m { $through } over { $time }
     }
-downloads-rules-unread = Je abonnementen konden niet worden gelezen.
-downloads-none-yet = Nog geen.
-downloads-reading = Lezen.
 downloads-rules-error = Anibeam kon je abonnementen niet lezen. Probeer het zo opnieuw.
 downloads-removing-to-go = Weghalen, nog { $count }
 downloads-unsubscribe-all = Alle { $count } opzeggen
 downloads-unsubscribe = Opzeggen
 downloads-no-rules = Geen abonnementen
 downloads-search = Zoeken
-downloads-lens-downloaded = Gedownload
-downloads-dl-line = { $size } op schijf. { $rest }
-downloads-dl-client-off = { $client } is niet gekoppeld.
-downloads-dl-unread = De downloadlijst kon niet worden gelezen.
-downloads-dl-in-client =
-    { $count ->
-        [one] { $count } torrent, { $size } in { $client }.
-       *[other] { $count } torrents, { $size } in { $client }.
-    }
 downloads-usage-watched = Gekeken
 downloads-usage-not-watched = Niet gekeken
 downloads-deleting = Wissen

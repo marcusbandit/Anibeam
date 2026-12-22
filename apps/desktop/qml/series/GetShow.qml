@@ -919,6 +919,8 @@ Item {
                 radius: theme.radiusMd
                 smoothing: theme.cornerSmoothing
                 source: !root.show || !root.show.poster ? "" : String(root.show.poster).indexOf("://") > 0 ? root.show.poster : Fmt.fileUrl(root.show.poster)
+                glyph: "folder"
+                glyphSize: theme.space(8)
             }
             // The title and its facts at the poster's top; where the show stands, and its
             // episodes, at its foot

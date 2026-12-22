@@ -155,7 +155,6 @@ activity-column-cancelling = Anulowanie
 activity-column-cancel-all-tip = Anuluj te pobrania
 activity-column-cancel-tip = Anuluj to pobranie
 activity-column-size-of = { $got } z { $total }
-activity-column-files-missing = Brak plików
 activity-column-time-format = HH:mm
 activity-column-left = Zostało { $time }
 activity-column-waiting-peers = Czekam na peerów
@@ -2004,7 +2003,6 @@ downloads-suggest-airing-span =
        *[no] W emisji, odcinki { $episode }-{ $through } za { $time }
     }
 downloads-suggest-finished = Zakończony
-downloads-suggest-episodes = Odcinki: { $count }
 downloads-suggest-in-library = W Twojej bibliotece
 downloads-suggest-on-anilist = Na AniList, nie w Twojej bibliotece
 downloads-plan-to-watch = Planuję obejrzeć
@@ -2132,7 +2130,15 @@ downloads-lens-gaps-count = Braki w bibliotece  { $count }
 downloads-lens-airing-count = W emisji  { $count }
 downloads-lens-following-count = Obserwowane  { $count }
 downloads-lens-downloaded-count = Pobrane  { $count }
-downloads-lens-gaps = Braki w bibliotece
+downloads-nothing-missing = Niczego nie brakuje
+downloads-need-files =
+    { $count ->
+        [one] W { $count } pobraniu brakuje plików
+        [few] W { $count } pobraniach brakuje plików
+        [many] W { $count } pobraniach brakuje plików
+       *[other] W { $count } pobraniach brakuje plików
+    }
+downloads-need-show = Pokaż
 downloads-lens-gaps-none = Niczego nie brakuje: każdy wyemitowany odcinek każdego serialu jest na dysku.
 downloads-lens-airing-none = Nic w bibliotece nie jest w emisji
 downloads-airing-now = Teraz w emisji
@@ -2147,26 +2153,12 @@ downloads-card-next-span =
         [yes] Odcinki { $episode }-{ $through } przewidywane za { $time }
        *[no] Odcinki { $episode }-{ $through } za { $time }
     }
-downloads-rules-unread = Nie udało się odczytać subskrypcji.
-downloads-none-yet = Jeszcze brak.
-downloads-reading = Czytanie.
 downloads-rules-error = Anibeam nie mógł odczytać subskrypcji. Spróbuj za chwilę.
 downloads-removing-to-go = Usuwanie, zostało { $count }
 downloads-unsubscribe-all = Anuluj wszystkie ({ $count })
 downloads-unsubscribe = Anuluj subskrypcję
 downloads-no-rules = Brak subskrypcji
 downloads-search = Szukaj
-downloads-lens-downloaded = Pobrane
-downloads-dl-line = { $size } na dysku. { $rest }
-downloads-dl-client-off = { $client } nie jest połączony.
-downloads-dl-unread = Nie udało się odczytać listy pobrań.
-downloads-dl-in-client =
-    { $count ->
-        [one] { $count } torrent, { $size } w { $client }.
-        [few] { $count } torrenty, { $size } w { $client }.
-        [many] { $count } torrentów, { $size } w { $client }.
-       *[other] { $count } torrenta, { $size } w { $client }.
-    }
 downloads-usage-watched = Obejrzane
 downloads-usage-not-watched = Nieobejrzane
 downloads-deleting = Usuwanie
