@@ -97,10 +97,10 @@ merge() {
 }
 
 consider() {
-  local pr="$1" info state sha title
+  local pr="$1" info state sha title stacked next
   # GitHub works out whether a pull request can merge after it is asked, so ask a few times.
   for _ in 1 2 3 4 5; do
-    info="$(gh pr view "$pr" --json state,isDraft,baseRefName,author,headRefOid,mergeStateStatus,labels,title)" ||
+    info="$(gh pr view "$pr" --json state,isDraft,baseRefName,author,headRefOid,headRefName,mergeStateStatus,labels,title)" ||
       { say "$pr" "could not read it"; return 0; }
     state="$(jq -r .mergeStateStatus <<<"$info")"
     [ "$state" = UNKNOWN ] || break
@@ -123,7 +123,11 @@ consider() {
   if [ "$DRY_RUN" != 0 ]; then
     say "$pr" "would merge ${sha:0:8}"
   else
-    merge "$pr" "$sha" "$title" || failed=1
+    # GitHub moves the pull requests stacked on this one to main as it merges, and tells no
+    # workflow when the workflow's own token merged it, so look at them from here.
+    stacked="$(gh pr list --state open --base "$(jq -r .headRefName <<<"$info")" --json number --jq '.[].number')"
+    merge "$pr" "$sha" "$title" || { failed=1; return 0; }
+    for next in $stacked; do consider "$next"; done
   fi
 }
 

@@ -62,6 +62,8 @@ WORKSPACE_WIDE = [
     "clippy.toml",
     ".clippy.toml",
     "scripts/ci/affected-crates.py",
+    "scripts/ci/pick-jobs.sh",
+    "scripts/ci/rust-toolchain.sh",
     ".github/workflows/ci.yml",
     "scripts/local-ci.sh",
     ".config/nextest.toml",

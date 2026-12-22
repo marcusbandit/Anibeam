@@ -30,7 +30,9 @@ areas() {
       apps/phone/src/metal.rs | apps/phone/src/*/metal.rs | apps/phone/src/metal/* | apps/phone/src/*/metal/*) ios=true ;;
       apps/phone/CHANGELOG.md | apps/desktop/CHANGELOG.md) site=true ;;
       apps/phone/*.md) ;;
-      apps/phone/* | .github/workflows/android.yml | rust-toolchain.toml) phone=true ;;
+      apps/phone/* | .github/workflows/android.yml) phone=true ;;
+      # A new toolchain brings new lints, and the iPhone's own files are read by its clippy alone.
+      rust-toolchain.toml) phone=true ios=true ;;
       site/* | assets/logo/* | .github/workflows/site.yml) site=true ;;
     esac
   done
@@ -51,7 +53,7 @@ none|crates/core/src/core.rs apps/desktop/qml/Main.qml docs/a.md README.md
 phone|apps/phone/src/main.rs
 phone|apps/phone/ui/pages/find.slint crates/core/src/core.rs
 phone|apps/phone/Cargo.lock
-phone|rust-toolchain.toml
+phone,ios|rust-toolchain.toml
 ios|apps/phone/ios/project.yml
 ios|apps/phone/src/platform/ios.rs
 ios|apps/phone/src/player/metal/view.rs
