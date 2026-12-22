@@ -72,6 +72,7 @@ Item {
         enabled: flip.live
         opacity: flip.live ? 1 : theme.disabledOpacity
         accessibleName: flip.label
+        Accessible.description: lineBlur.blurred ? "" : flip.line
         onToggled: function(on) { flip.toggled(on) }
     }
     Row { id: extras; x: flip.width - width - (width > 0 ? theme.space(2.5) : 0); anchors.verticalCenter: parent.verticalCenter; spacing: theme.space(1) }
