@@ -7,7 +7,10 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use crate::theme::colour::Rgb;
-use crate::theme::{Base16Theme, Mode, Steps, tokens};
+use crate::theme::{Base16Theme, Mode, Steps, base16, tokens};
+
+/// What the files made here begin with; any other name is a file a person brought.
+const OURS: &str = "own-";
 
 /// Red, orange, yellow, green, cyan, blue, purple and brown for a dark ground and a light one:
 /// Anibeam's own.
@@ -135,15 +138,17 @@ fn free_stem(dir: &Path, name: &str, mode: Mode, replaces: &str) -> String {
     let slug = if slug.is_empty() { "theme" } else { &slug };
     (1..)
         .map(|n| match n {
-            1 => format!("own-{slug}-{}", mode.as_str()),
-            n => format!("own-{slug}-{n}-{}", mode.as_str()),
+            1 => format!("{OURS}{slug}-{}", mode.as_str()),
+            n => format!("{OURS}{slug}-{n}-{}", mode.as_str()),
         })
         .find(|s| s == replaces || file_of(dir, s).is_none())
         .expect("the numbers do not run out")
 }
 
 /// Writes the theme, in the place of `replaces` when it is an edit, and gives it back as the
-/// engine will read it. The write is a rename, so the watcher never reads half a file.
+/// engine will read it. The app's own files take the theme's name; a file a person brought
+/// keeps its own, and everything in it that is no colour of ours. The write is a rename, so
+/// the watcher never reads half a file.
 pub fn save(
     dir: &Path,
     name: &str,
@@ -152,23 +157,52 @@ pub fn save(
     replaces: &str,
 ) -> io::Result<Base16Theme> {
     std::fs::create_dir_all(dir)?;
+    let old = (!replaces.is_empty())
+        .then(|| file_of(dir, replaces))
+        .flatten();
+    if let Some(path) = old.as_ref().filter(|_| !replaces.starts_with(OURS)) {
+        let text = std::fs::read_to_string(path)?;
+        if let Some(was) = base16::parse(replaces, &text) {
+            let t = brought(&was, name, palette);
+            write(path, &base16::rewrite(&text, &t))?;
+            return Ok(t);
+        }
+    }
     let t = theme(
         &free_stem(dir, &clean(name), mode, replaces),
         name,
         mode,
         palette,
     );
-    let part = dir.join(format!("{}.part", t.stem));
-    std::fs::write(&part, yaml(&t))?;
-    let old = (!replaces.is_empty())
-        .then(|| file_of(dir, replaces))
-        .flatten();
     let to = dir.join(format!("{}.yaml", t.stem));
-    std::fs::rename(&part, &to)?;
+    write(&to, &yaml(&t))?;
     if let Some(old) = old.filter(|o| *o != to) {
         std::fs::remove_file(old)?;
     }
     Ok(t)
+}
+
+/// An edit of a file a person brought. The editor showed its accent in base07 (`editable`): an
+/// accent still in the slot the file names stays there, and base07 gets its own colour back.
+fn brought(was: &Base16Theme, name: &str, mut palette: [Rgb; 16]) -> Base16Theme {
+    let mut t = was.clone();
+    t.name = clean(name);
+    t.own = true;
+    let accent = palette[7];
+    t.palette = palette;
+    if tokens::accent_of(&t).to_hex() == accent.to_hex() {
+        palette[7] = was.palette[7];
+        t.palette = palette;
+    } else {
+        t.accent = "base07".to_string();
+    }
+    t
+}
+
+fn write(to: &Path, text: &str) -> io::Result<()> {
+    let part = to.with_extension("part");
+    std::fs::write(&part, text)?;
+    std::fs::rename(&part, to)
 }
 
 pub fn delete(dir: &Path, stem: &str) -> io::Result<()> {
@@ -239,6 +273,49 @@ mod tests {
         assert_eq!(load_dir(&d).len(), 2);
         delete(&d, &c.stem).unwrap();
         delete(&d, "own-never-was-dark").unwrap();
+        assert_eq!(load_dir(&d).len(), 1);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_file_a_person_brought_is_edited_where_it_is() {
+        let d = dir("brought");
+        std::fs::create_dir_all(&d).unwrap();
+        let file = d.join("mine.yml");
+        let text = "system: \"base16\"\nname: 'Mine' # by hand\nauthor: \"Alex Example\"\nvariant: \"dark\"\npalette:\n".to_string()
+            + &(0..16).map(|i| format!("  base{i:02X}: \"#0000{i:02x}\" # slot {i}\n")).collect::<String>();
+        std::fs::write(&file, &text).unwrap();
+        let read = |stem: &str| match load_dir(&d).into_iter().find(|t| t.stem() == stem) {
+            Some(base16::Theme::Base16(t)) => t,
+            _ => panic!("{stem} is gone"),
+        };
+        // Saved as it was, nothing in it changes
+        let slots = editable(&read("mine"));
+        assert_eq!(slots[7].to_hex(), "#00000d");
+        assert_eq!(
+            save(&d, "Mine", Mode::Dark, slots, "mine").unwrap().stem,
+            "mine"
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+        // A new red and a new name change those two values
+        let mut red = slots;
+        red[8] = hex("#aa0000");
+        let t = save(&d, "Ours", Mode::Dark, red, "mine").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            text.replace("'Mine'", "\"Ours\"")
+                .replace("#000008", "#aa0000")
+        );
+        assert_eq!(
+            (t.accent.as_str(), t.palette[7].to_hex().as_str()),
+            ("base0D", "#000007")
+        );
+        // A new accent stands in base07, and the blue it used to be stays
+        red[7] = hex("#44dd88");
+        save(&d, "Ours", Mode::Dark, red, "mine").unwrap();
+        let t = read("mine");
+        assert_eq!(tokens::accent_of(&t).to_hex(), "#44dd88");
+        assert_eq!(t.palette[13].to_hex(), "#00000d");
         assert_eq!(load_dir(&d).len(), 1);
         std::fs::remove_dir_all(&d).unwrap();
     }

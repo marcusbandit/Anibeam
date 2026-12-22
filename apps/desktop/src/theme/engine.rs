@@ -236,6 +236,8 @@ pub async fn run(
                     eprintln!("anibeam: theme.toml: {e}");
                 }
                 inputs.settings = settings;
+                // The page may just have saved or deleted a theme, and the watcher is slower
+                inputs.themes = base16::load_all(&paths.builtin_themes_dir(), &paths.user_themes_dir());
                 rewatch(&mut debouncer, &mut watched, &inputs);
                 push(resolve(inputs.clone()));
             }
