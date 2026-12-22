@@ -167,8 +167,10 @@ Item {
         if (page.clientFailed && page.heldBefore) page.clientLost = true
         page.heldBefore = false
     }
-    // Sources are here and every one is switched off
-    readonly property bool sourcesOff: endpoints.length > 0 && enabledEndpoints.length === 0
+    // Nothing is left to search and the person switched a source off. One that only waits to be
+    // started is no fault: it is off until a search needs it
+    readonly property var switchedOff: { var m = frame.downloadsSources; return endpoints.filter(function(e) { return m[e.name] === false }) }
+    readonly property bool sourcesOff: switchedOff.length > 0 && enabledEndpoints.length === 0
     readonly property int brokenCount: torrents.filter(function(t) { return t.state === "missingFiles" }).length
     readonly property int failedCount: torrents.filter(function(t) { return t.state === "error" }).length
     // How far the download of Anibeam's own qBittorrent is, while a connect or a test sets
@@ -2536,7 +2538,7 @@ Item {
                 visible: page.sourcesOff
                 text: words.t("downloads-search-go-off")
                 Repeater {
-                    model: page.sourcesOff ? page.endpoints.slice(0, 2) : []
+                    model: page.sourcesOff ? page.switchedOff.slice(0, 2) : []
                     Button { required property var modelData; text: words.t("downloads-turn-on", { name: modelData.name }); icon: "plus"; onClicked: page.setSource(modelData.name, true) }
                 }
             }
