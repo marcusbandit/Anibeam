@@ -35,29 +35,35 @@ Panel {
     }
 
     function replyOf(r, name) { return r && r.kind === name ? r.reply : null }
-    // `again` is what Try again runs should this one have failed
-    function take(r, again) {
+    // The error line is one, and a refresh runs on its own each time the page opens: it neither
+    // clears nor covers what a change of the person's said. `again` is what Try again runs
+    property bool errorListed: false
+    function take(r, again, listing) {
         var c = replyOf(r, "EndpointCatalog")
-        if (c) { root.catalog = c.catalog; root.error = ""; return true }
-        if (r && r.error) { root.error = frame.plainText(r.error); root.errorFix = r.error.fix; root.again = again || null }
+        if (c) { root.catalog = c.catalog; if (!listing || root.errorListed) root.error = ""; return true }
+        if (r && r.error) root.fail(frame.plainText(r.error), r.error.fix, again, listing)
         return false
     }
-    function notStarted(again) { root.error = words.t("endpoint-repos-panel-could-not-start"); root.errorFix = "retry"; root.again = again || null }
+    function fail(text, fix, again, listing) {
+        if (listing && root.error !== "" && !root.errorListed) return
+        root.error = text; root.errorFix = fix; root.again = again || null; root.errorListed = !!listing
+    }
+    function notStarted(again, listing) { root.fail(words.t("endpoint-repos-panel-could-not-start"), "retry", again, listing) }
     // Whether it started; `done` gets the reply once it is in
-    function later(call, args, done, again) {
+    function later(call, args, done, again, listing) {
         if (frame.callAsync(call, args, done, root) >= 0) return true
-        root.notStarted(again)
+        root.notStarted(again, listing)
         return false
     }
     // What the error line's Try again runs: the last load, refresh or change
     property var again: null
     // The bridge's fix for the error shown: Try again only where trying again can help
     property var errorFix: undefined
-    function load() { root.take(Door.call("ListRepoEndpoints", {}), root.load) }
+    function load() { root.take(Door.call("ListRepoEndpoints", {}), root.load, true) }
     function refresh() {
         if (root.refreshing) return
         root.refreshing = true
-        if (!later("RefreshEndpointRepos", {}, function(r) { root.refreshing = false; root.take(r, root.refresh) }, root.refresh)) root.refreshing = false
+        if (!later("RefreshEndpointRepos", {}, function(r) { root.refreshing = false; root.take(r, root.refresh, true) }, root.refresh, true)) root.refreshing = false
     }
     function remove(url) { root.take(Door.call("RemoveEndpointRepo", { url: url }), function() { root.remove(url) }) }
     function uninstall(id) { var again = function() { root.uninstall(id) }; later("RemoveEndpoint", { install: id }, function(r) { root.take(r, again) }, again) }
@@ -186,7 +192,7 @@ Panel {
             icon: "refresh-cw"
             live: !root.refreshing
             label: root.refreshing ? words.t("endpoint-repos-panel-refreshing") : words.t("endpoint-repos-panel-refresh")
-            onClicked: root.refresh()
+            onClicked: { root.error = ""; root.refresh() }
         }
     }
     Row {
