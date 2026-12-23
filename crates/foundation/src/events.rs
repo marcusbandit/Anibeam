@@ -267,11 +267,17 @@ impl EventBus {
         });
     }
 
-    /// The state generation: moves on every event but a job's progress.
+    /// The state generation: moves on every event but a job's progress, and on every
+    /// call that writes (`touch`).
     /// Two reads under the same number saw the same state, up to the time
     /// of day.
     pub fn generation(&self) -> u64 {
         self.generation.load(Ordering::SeqCst)
+    }
+
+    /// Moves the generation for a write that has no event of its own to say it.
+    pub fn touch(&self) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
     }
 
     pub fn subscribe(&self, listener: Arc<dyn EventListener>) -> u64 {
@@ -760,6 +766,9 @@ mod tests {
         assert_eq!(bus.generation(), g1, "a torrent read is not a change");
         bus.debug(Stage::System, "a debug line", EventBody::Notice);
         assert!(bus.generation() > g1, "a debug-level event still counts");
+        let g2 = bus.generation();
+        bus.touch();
+        assert!(bus.generation() > g2, "and so does a write with no event");
     }
 
     /// A signal reaches every hook before `signal` returns, in the order the

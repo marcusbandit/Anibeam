@@ -156,6 +156,24 @@ FocusScope {
         tracked = !!ep && ep.cube === "w"
         var next = session.next ? d.reply.detail.episodes.find(function(e) { return e.file === session.next }) : null
         nextEpisode = next ? { number: next.number, title: next.title || "" } : null
+        asksRewatch = !!ep && (d.reply.detail.asks_rewatch || []).indexOf(session.file) >= 0
+        rewatchOf = asksRewatch && props.rewatchAsked !== session.series ? { number: ep.number, season: ep.season || null } : null
+    }
+    // An episode of a show already finished may be a rewatch (#1915): the card over the
+    // picture asks, once for a run of episodes. Null with nothing to ask, or once it went.
+    property bool asksRewatch: false
+    property var rewatchOf: null
+    function startRewatch() {
+        var args = { series: session.series, episode: rewatchOf.number, season: rewatchOf.season }
+        // A host's list is moved over the network: the window does not wait on it (#1778)
+        if (fromHost && frame.callAsync("StartRewatch", args, page.rewatchStarted, page) >= 0) return
+        rewatchStarted(Door.call("StartRewatch", args))
+    }
+    function rewatchStarted(r) {
+        if (r.error) { rewatchOf = null; page.sayError(r.error); return }
+        rewatchCard.started = true
+        // Seen before, and not yet this time
+        tracked = false
     }
     // The episode auto-next goes to, for the pill: its number and, unless Settings says
     // number only, its title
@@ -195,7 +213,7 @@ FocusScope {
     // The speed goes along: someone watching at 1.5x wants the next episode at 1.5x too
     // A cast goes on with the next episode on the same device (#756)
     // In a room the speed is the room's, so the next episode starts at 1x
-    function openNeighbour(file) { if (!file) return; frame.castCarry = castDevice; close("Switched"); frame.nav.replace("player", { file: file, speed: roomed ? 1 : heldSpeed > 0 ? heldSpeed : speed }, page.title) }
+    function openNeighbour(file) { if (!file) return; frame.castCarry = castDevice; close("Switched"); frame.nav.replace("player", { file: file, speed: roomed ? 1 : heldSpeed > 0 ? heldSpeed : speed, rewatchAsked: asksRewatch ? session.series : props.rewatchAsked }, page.title) }
     // N and P: the same neighbours, and the same rule, as the island's two buttons. An extra
     // has no place in the episode order, so it has neither.
     readonly property bool hasNext: !!(session && session.next && !session.is_extra)
@@ -1171,9 +1189,10 @@ FocusScope {
         visible: opacity > 0
         opacity: shown ? 1 : 0
         Behavior on opacity { enabled: !theme.reducedMotion && !hud.shown; NumberAnimation { duration: theme.motionSlow } }
-        // Under the rating prompt while that is up, so neither covers the other
-        anchors.top: rating.visible ? rating.bottom : parent.top
-        anchors.topMargin: rating.visible ? theme.space(3) : theme.space(20)
+        // Under the rating prompt or the rewatch card while one is up, so neither covers the other
+        readonly property Item over: rating.visible ? rating : rewatchCard.visible ? rewatchCard : null
+        anchors.top: over ? over.bottom : parent.top
+        anchors.topMargin: over ? theme.space(3) : theme.space(20)
         anchors.horizontalCenter: parent.horizontalCenter
         width: hudText.implicitWidth + theme.space(6); height: theme.controlHeight
         color: theme.glassVideo; borderColor: theme.glassVideoEdge; borderWidth: 1; highlight: theme.glassHighlight
@@ -1222,6 +1241,31 @@ FocusScope {
             Button { id: rateBtn; objectName: "player-rate"; anchors.verticalCenter: parent.verticalCenter; msg: "player-rate"; primary: true; takesFocus: false; onClicked: ratingPicker.openAt(rateBtn, -1) }
             Button { anchors.verticalCenter: parent.verticalCenter; msg: "player-not-now"; flat: true; takesFocus: false; onClicked: rating.visible = false }
         }
+    }
+    // ---- The rewatch card (#1915), on an episode of a show already finished: it comes down
+    // where the rating prompt does and goes by itself. Pressed, it turns to a check first.
+    Tile {
+        id: rewatchCard
+        objectName: "player-rewatch"
+        property bool started: false
+        readonly property bool up: page.loaded && !!page.rewatchOf && !rating.visible
+        visible: opacity > 0
+        opacity: up ? 1 : 0
+        property real drop: up ? 0 : -theme.space(6)
+        Behavior on opacity { NumberAnimation { duration: theme.reducedMotion ? 0 : theme.motionSlow } }
+        Behavior on drop { NumberAnimation { duration: theme.reducedMotion ? 0 : theme.motionSlow; easing.type: Easing.OutCubic } }
+        raised: true
+        color: theme.glassVideo; borderColor: theme.glassVideoEdge
+        padding: theme.space(3)
+        anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; anchors.topMargin: theme.space(24) + drop
+        width: rewatchBtn.implicitWidth + padding * 2; height: rewatchBtn.implicitHeight + padding * 2
+        // A click on the card's edge must not pause
+        MouseArea { anchors.fill: parent; anchors.margins: -rewatchCard.padding }
+        // The pointer on the card holds it
+        HoverHandler { id: rewatchHover }
+        Timer { interval: 8000; running: rewatchCard.up && !rewatchCard.started && !rewatchHover.hovered; onTriggered: page.rewatchOf = null }
+        Timer { interval: 900; running: rewatchCard.started; onTriggered: page.rewatchOf = null }
+        Button { id: rewatchBtn; objectName: "player-rewatching"; icon: rewatchCard.started ? "check" : "rotate-ccw"; msg: "player-rewatching"; interactive: !rewatchCard.started; opacity: 1; takesFocus: false; onClicked: page.startRewatch() }
     }
     // ScorePicker pushes itself on the frame's escape stack and pops on destruction, but it
     // knows nothing about the player's chrome, so the count that holds the chrome up while

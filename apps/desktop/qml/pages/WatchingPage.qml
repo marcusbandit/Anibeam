@@ -196,14 +196,15 @@ Item {
     function playSeries(id, title) {
         var r = Door.call("GetSeries", { series: id })
         var d = !r.error ? r.reply.detail : null
-        if (d && d.next_up) frame.playEpisode(d, d.next_up, title)
+        if (d && d.next_up) frame.go("player", { file: d.next_up }, title)
         else frame.go("series", { id: id }, title)
     }
     // Tracker events come in bursts (connect, then the state push): one read for them
     Timer { id: debounce; interval: 400; onTriggered: page.reload() }
-    Timer { interval: 30000; running: page.entries.length > 0; repeat: true; onTriggered: page.nowMs = Date.now() }
+    Timer { interval: 30000; running: page.visible && page.entries.length > 0; repeat: true; onTriggered: page.nowMs = Date.now() }
     Connections {
         target: Door
+        enabled: page.visible
         function onWatchingRefreshed(list) { page.refreshing = false; page.loadFailed = false; page.cutAt = Date.now(); page.nowMs = page.cutAt; page.entries = list.entries || []; page.readPlanning() }
         // Start watching, or a status changed anywhere, moves an entry between the sections
         function onJobFinished(job, kind, ok) { if (kind === "SetStatus") page.reload() }
@@ -212,6 +213,12 @@ Item {
         function onJobCancelled(job, kind) { if (kind === "RefreshWatching") page.refreshing = false }
     }
     Component.onCompleted: { reload(); refresh(false) }
+    // Shown again: see Frame.qml, the pages. A refresh that ended meanwhile is in the read
+    function returned(changed) {
+        page.nowMs = Date.now()
+        if (changed) { page.refreshing = false; page.reload() }
+        page.refresh(false)
+    }
 
     // ---- The grid's geometry: as many columns as the width holds at the poster width
     readonly property real gap: theme.space(4)

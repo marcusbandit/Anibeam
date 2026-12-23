@@ -925,9 +925,6 @@ series-play-continue-episode = 第{ $number }話の続きを再生
 series-play-next-season = 次のシーズンを続けて再生
 series-play-again-from = 第{ $number }話からもう一度見る
 series-play-episode = 第{ $number }話を再生
-rewatch-ask-title = { $title }を再視聴しますか?
-rewatch-ask-yes = 再視聴を始める
-rewatch-ask-no = この話だけ
 series-stop-rewatching = 再視聴をやめる
 series-page-not-tracked = 未記録
 series-not-tracked-on-disk = 未記録、ディスク上に{ $count }話
@@ -1683,6 +1680,7 @@ player-cast-device = { $device }、{ $kind }
 player-rate-prompt = 最終話を記録しました。この作品を評価しますか?
 player-rate = 評価
 player-not-now = 今はしない
+player-rewatching = 再視聴中ですか?
 
 ## EndpointReposPanel.qml
 

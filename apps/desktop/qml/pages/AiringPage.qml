@@ -393,11 +393,12 @@ Item {
     }
 
     Timer { id: debounce; interval: 400; onTriggered: page.reload() }
-    Timer { id: dueTimer; onTriggered: page.reload() }
-    Timer { interval: 30000; running: !!page.listed; repeat: true; onTriggered: page.nowMs = Date.now() }
+    Timer { id: dueTimer; onTriggered: if (page.visible) page.reload() }
+    Timer { interval: 30000; running: page.visible && !!page.listed; repeat: true; onTriggered: page.nowMs = Date.now() }
     Timer { id: undoTimer; interval: 8000; onTriggered: page.undo = null }
     Connections {
         target: Door
+        enabled: page.visible
         function onAiringNowRefreshed(season) {
             if (season !== page.season) return
             page.refreshing = false
@@ -418,6 +419,14 @@ Item {
         function onTrackersChanged() { debounce.restart() }
     }
     Component.onCompleted: { reload(); refresh(false) }
+    // Shown again: see Frame.qml, the pages. A refresh that ended meanwhile is in the read,
+    // and so is an episode that came out
+    function returned(changed) {
+        page.nowMs = Date.now()
+        if (changed) { page.refreshing = false; page.refreshJob = -1 }
+        if (changed || !dueTimer.running) page.reload()
+        page.refresh(false)
+    }
 
     // ---- The grid's geometry: as many columns as the width holds at the poster width
     readonly property real gap: theme.space(4)
@@ -627,20 +636,15 @@ Item {
                         Component {
                             id: outCard
                             Item {
-                                Image {
+                                Picture {
                                     id: outPoster
                                     visible: false
                                     width: pill.width; height: pill.height
                                     // AniList's wide banner, made for this shape; the tall cover only
                                     // when a show has none
-                                    source: !pill.show ? "" : pill.show.banner ? Fmt.fileUrl(pill.show.banner)
-                                          : pill.show.poster ? Fmt.fileUrl(pill.show.poster) : ""
+                                    from: pill.show ? pill.show.banner || pill.show.poster || "" : ""
                                     // Decoded at the tile's width, its height following the image's own shape
-                                    sourceSize.width: Math.ceil(pill.width * (Screen.devicePixelRatio || 1))
-                                    fillMode: Image.PreserveAspectCrop
-                                    smooth: true
-                                    asynchronous: true
-                                    cache: true
+                                    box: Qt.size(Math.ceil(pill.width * (Screen.devicePixelRatio || 1)), 0)
                                 }
                                 Corner {
                                     id: bareFill

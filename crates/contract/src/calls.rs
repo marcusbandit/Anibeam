@@ -267,8 +267,8 @@ pub enum Call {
         season: Option<u32>,
     },
     /// Ends a rewatch without counting it: a series on Rewatching goes back to
-    /// Completed, and one only played again here leaves Continue. Said before
-    /// a play, that play is no rewatch either. Answers as `SetListStatus` does.
+    /// Completed, and one only played again here leaves Continue, as does
+    /// what is played in the same sitting. Answers as `SetListStatus` does.
     StopRewatch {
         series: u64,
     },

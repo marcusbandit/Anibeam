@@ -128,7 +128,7 @@ Item {
         ;(page.detail && page.detail.absent ? page.detail.absent : []).forEach(function(e) { if (season === null || (e.season || 1) === season) mark(e.number, e.air_date, false) })
         ;(page.detail && page.detail.upcoming ? page.detail.upcoming : []).forEach(function(e) { if (season === null || (e.season || 1) === season) mark(e.number, e.at, e.predicted) })
         var endAt = card.episodes_set === undefined || card.episodes_set === null ? 0 : card.episodes_set
-        scheduleSheet.openFor(page.props.id, page.title, season, page.scheduleNotes, Math.max(upTo, endAt + 2), out, endAt, known, page.siteName)
+        scheduleSheet.need().openFor(page.props.id, page.title, season, page.scheduleNotes, Math.max(upTo, endAt + 2), out, endAt, known, page.siteName)
     }
     // The notes without a date, in words: "Episodes 8 to 15 TBC in 2027"
     readonly property string heldLine: {
@@ -150,7 +150,7 @@ Item {
         items.push(page.filesHere > 0
             ? { text: words.t("series-fix-files"), icon: "folder", action: function() { page.openFix(page.detail ? page.detail.suggested_fix : null, false) } }
             : { text: words.t("series-fix-rescan-folder"), icon: "refresh-cw", action: page.rescan })
-        items.push({ text: page.matched ? words.t("series-fix-match") : words.t("series-find-match"), icon: "link", action: function() { matchPanel.openFor(page.props.id, page.title, card.match_info) } })
+        items.push({ text: page.matched ? words.t("series-fix-match") : words.t("series-find-match"), icon: "link", action: function() { matchPanel.need().openFor(page.props.id, page.title, card.match_info) } })
         return items
     }
     // Logo or title (#1463): the show's own choice, else the setting in Appearance
@@ -170,7 +170,7 @@ Item {
         var items = []
         if (frame.canSetListStatus(card) && card.list_status)
             items.push({ text: page.detail && page.detail.notes ? words.t("series-your-notes") : words.t("series-add-notes"), icon: "pencil",
-                         action: function() { notesSheet.openFor(page.props.id, page.title, page.detail ? page.detail.notes : "") } })
+                         action: function() { notesSheet.need().openFor(page.props.id, page.title, page.detail ? page.detail.notes : "") } })
         items.push({ text: card.hidden ? words.t("series-unhide") : words.t("series-hide"), icon: card.hidden ? "eye" : "eye-off", action: page.toggleHidden })
         if (page.hasLogo)
             items.push({ text: page.logoChosen ? words.t("series-show-title-text") : words.t("series-show-logo"), icon: page.logoChosen ? "type" : "image",
@@ -268,12 +268,17 @@ Item {
     }
     // From the page's Quick fix the sheet comes filled in; from Fix files the suggestion waits
     // behind Fill in, so a fix of another file never carries it along
-    function openFix(suggested, fill) { fixSheet.openFor(page.props.id, page.title, page.fixRows(), suggested || null, !!fill) }
+    function openFix(suggested, fill) { fixSheet.need().openFor(page.props.id, page.title, page.fixRows(), suggested || null, !!fill) }
     function rescan() {
         var id = page.props.id
         var run = function() { return Door.call("RescanSeries", { series: id }) }
         var r = run()
         r.error ? frame.fail(r.error, page.retry(run, words.t("series-rescan-started"))) : frame.toast(words.t("series-rescan-started"))
+    }
+    // An episode row's height before it is built; a built one says its own
+    function rowGuess(row) {
+        if (page.stillsShown && (row.still || page.frames[row.file])) return theme.space(16.75) + theme.space(3)
+        return row.synopsis ? theme.textSpace(18) : theme.space(10)
     }
     function framesOf(d) {
         var out = {}
@@ -300,11 +305,22 @@ Item {
         graph = g.error ? null : g.reply.layout
     }
     Component.onCompleted: { load(); Door.call("RefreshAiring", { series: props.id }) }
-    Timer { interval: 1000; running: !!card.next_airing && card.next_airing.at * 1000 > page.nowMs; repeat: true; onTriggered: page.nowMs = Date.now() }
+    // Shown again: see Frame.qml, the pages. Opened from a card it starts on its episodes, as a
+    // page built for it does; Back finds it as it was
+    readonly property bool keep: page.detail !== null && page.deleteToken < 0 && !page.sheetUp
+    function reopened() { page.tab = 0; page.synopsisOpen = false; page.tagsOpen = false; page.deleting = false }
+    function returned(changed) {
+        page.nowMs = Date.now()
+        // What a click promised is in the read by now, or was refused while the page was hidden
+        if (changed) { page.optimisticProgress = -1; page.optimisticFile = -1; page.load(); if (page.detail && page.detail.has_graph) page.loadGraph() }
+        Door.call("RefreshAiring", { series: props.id })
+    }
+    Timer { interval: 1000; running: page.visible && !!card.next_airing && card.next_airing.at * 1000 > page.nowMs; repeat: true; onTriggered: page.nowMs = Date.now() }
     Timer { id: reloadDebounce; interval: 200; onTriggered: page.load() }
     Timer { id: graphDebounce; interval: 400; onTriggered: page.loadGraph() }
     Connections {
         target: Door
+        enabled: page.visible
         function onSeriesChanged(cards) { for (var i = 0; i < cards.length; i++) if (cards[i].id === page.props.id) { reloadDebounce.restart(); return } }
         function onAiringRefreshed(series, updated) { if (series === page.props.id && updated) reloadDebounce.restart() }
         // A write a tracker refused says so; the cubes go back to what the tracker holds
@@ -346,7 +362,7 @@ Item {
                      words.t("series-open-downloads"), function() { fr.go("downloads", { series: id }) })
             return
         }
-        frame.playEpisode(page.detail, file, page.title)
+        frame.go("player", { file: file }, page.title)
     }
     function isDownloading(ep) { return ep.downloading !== undefined && ep.downloading !== null }
     function status(s) { return words.releaseStatus(s) || s }
@@ -970,18 +986,17 @@ Item {
                         return Math.round(w)
                     }
                     height: logoShown ? Math.round(logoW / logoRatio) : titleLabel.height
-                    Image {
+                    Picture {
                         id: logo
                         objectName: "series-logo"
                         visible: titleBlock.logoShown
                         width: titleBlock.logoW
                         height: parent.height
-                        source: page.logoChosen && page.hasLogo ? Fmt.fileUrl(page.detail.logo) : ""
+                        from: page.logoChosen && page.hasLogo ? page.detail.logo : ""
+                        box: Qt.size(0, 0)
                         fillMode: Image.PreserveAspectFit
                         horizontalAlignment: Image.AlignLeft
                         verticalAlignment: Image.AlignBottom
-                        asynchronous: true
-                        smooth: true
                         mipmap: true
                         Accessible.role: Accessible.Heading
                         Accessible.name: page.title
@@ -1267,7 +1282,7 @@ Item {
                         ghost: true
                         icon: "star"
                         text: page.hasScore ? words.t("series-your-score", { score: words.score(card.my_score) }) : words.t("series-rate")
-                        onClicked: scorePicker.openAt(rateButton, page.hasScore ? card.my_score : -1)
+                        onClicked: scorePicker.need().openAt(rateButton, page.hasScore ? card.my_score : -1)
                     }
                     Button {
                         objectName: "series-anilist"
@@ -1424,29 +1439,35 @@ Item {
                             spacing: theme.space(4)
                             Repeater {
                                 model: page.episodeRows
-                                EpisodeRow {
-                                    // A page only a host holds says where once, in its head
-                                    placeShown: !page.hostOnly
-                                    markable: !page.hostOnly
+                                // Only the rows near the view are built (#1914)
+                                LazyTile {
+                                    id: tile
                                     required property var modelData
                                     required property int index
-                                    objectName: "episode-row-" + index
-                                    episode: modelData
-                                    hasTracker: page.hasTracker
-                                    title: page.episodeName(modelData)
-                                    watched: page.watchedWithOptimism(modelData)
-                                    versions: page.deleting ? [] : (modelData.versions || [])
-                                    onPlay: page.openFile(modelData.file)
-                                    onPlayVersion: function(file) { page.openFile(file) }
-                                    onMarker: page.marker(modelData)
-                                    picking: page.deleting
-                                    picked: page.deletePicked.indexOf(modelData.file) >= 0
-                                    onPick: page.togglePick(modelData.file)
-                                    gettable: !page.isMovie
-                                    onDownload: page.getEpisodes()
-                                    stillsShown: page.stillsShown
-                                    framePath: page.frames[modelData.file] || ""
-                                    minutes: page.detail && page.detail.episode_minutes ? page.detail.episode_minutes : 0
+                                    width: parent ? parent.width : 0
+                                    height: item ? item.rowHeight : page.rowGuess(modelData)
+                                    sourceComponent: EpisodeRow {
+                                        // A page only a host holds says where once, in its head
+                                        placeShown: !page.hostOnly
+                                        markable: !page.hostOnly
+                                        objectName: "episode-row-" + tile.index
+                                        episode: tile.modelData
+                                        hasTracker: page.hasTracker
+                                        title: page.episodeName(tile.modelData)
+                                        watched: page.watchedWithOptimism(tile.modelData)
+                                        versions: page.deleting ? [] : (tile.modelData.versions || [])
+                                        onPlay: page.openFile(tile.modelData.file)
+                                        onPlayVersion: function(file) { page.openFile(file) }
+                                        onMarker: page.marker(tile.modelData)
+                                        picking: page.deleting
+                                        picked: page.deletePicked.indexOf(tile.modelData.file) >= 0
+                                        onPick: page.togglePick(tile.modelData.file)
+                                        gettable: !page.isMovie
+                                        onDownload: page.getEpisodes()
+                                        stillsShown: page.stillsShown
+                                        framePath: page.frames[tile.modelData.file] || ""
+                                        minutes: page.detail && page.detail.episode_minutes ? page.detail.episode_minutes : 0
+                                    }
                                 }
                             }
                         }
@@ -1526,9 +1547,12 @@ Item {
                     }
                 }
 
-                SeasonsTab {
+                // Built on the tab's first visit, then kept
+                Loader {
                     visible: page.tab === 1
+                    active: visible || status === Loader.Ready
                     width: parent.width
+                    sourceComponent: SeasonsTab { }
                 }
             }
 
@@ -1607,7 +1631,7 @@ Item {
                     Heading { text: words.t("series-match") }
                     Row {
                         spacing: theme.space(2)
-                        Button { objectName: "series-find-match"; visible: !page.hostOnly; msg: "series-find-match"; icon: "search"; primary: true; onClicked: matchPanel.openFor(page.props.id, page.title, card.match_info) }
+                        Button { objectName: "series-find-match"; visible: !page.hostOnly; msg: "series-find-match"; icon: "search"; primary: true; onClicked: matchPanel.need().openFor(page.props.id, page.title, card.match_info) }
                         Button { msg: "series-open-in-show-info"; icon: "database"; flat: true; onClicked: frame.go("metadata", { q: page.title }) }
                     }
                     // What a name that matches looks like (#207): the show's title as AniList
@@ -1646,7 +1670,14 @@ Item {
                     width: parent.width
                     spacing: theme.space(3)
                     Heading { text: words.t("series-characters"); count: page.detail ? page.detail.characters.length : 0 }
-                    Flow { width: parent.width; spacing: theme.space(3); Repeater { model: page.detail ? page.detail.characters : []; PersonCard { required property var modelData; person: modelData } } }
+                    Flow { width: parent.width; spacing: theme.space(3); Repeater { model: page.detail ? page.detail.characters : []
+                        LazyTile {
+                            id: personTile
+                            required property var modelData
+                            width: theme.space(22)
+                            height: item ? item.implicitHeight : theme.space(16) + theme.textSpace(12)
+                            sourceComponent: PersonCard { person: personTile.modelData }
+                        } } }
                 }
 
                 // Tags by rank; spoiler and adult tags behind the toggle
@@ -1706,8 +1737,14 @@ Item {
                     Heading { text: words.t("series-recommendations"); count: page.detail ? page.detail.recommendations.length : 0 }
                     Grid { columns: recCol.cols; spacing: recCol.gap
                         Repeater { model: page.detail ? page.detail.recommendations : []
-                            RecommendationCard { required property var modelData; rec: modelData; width: recCol.cardW
-                                onOpened: modelData.owned ? frame.go("series", { id: modelData.owned }, modelData.title) : frame.openLink("https://anilist.co/anime/" + modelData.anilist_id) } } }
+                            LazyTile {
+                                id: recTile
+                                required property var modelData
+                                width: recCol.cardW
+                                height: Math.round(width * 1.5)
+                                sourceComponent: RecommendationCard { rec: recTile.modelData
+                                    onOpened: rec.owned ? frame.go("series", { id: rec.owned }, rec.title) : frame.openLink("https://anilist.co/anime/" + rec.anilist_id) }
+                            } } }
                 }
             }
         }
@@ -1864,14 +1901,12 @@ Item {
             smoothing: theme.cornerSmoothing
             color: theme.bandBase(scTone.tone, sc.node.poster ? 0.5 : 0.25)
             fillItem: banner.status === Image.Ready ? banner : null
-            Image {
+            Picture {
                 id: banner
                 visible: false
                 width: parent.width; height: parent.height
-                source: sc.node.banner ? Fmt.fileUrl(sc.node.banner) : ""
-                sourceSize.width: Math.ceil(width * theme.devicePixelRatio * 1.5)
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
+                from: sc.node.banner || ""
+                box: Qt.size(Math.ceil(width * theme.devicePixelRatio * 1.5), 0)
             }
         }
         // The words sit on a scrim rising from the foot
@@ -2055,68 +2090,27 @@ Item {
             Accessible.name: theme.nameNear(parent)
         }
     }
-    ScorePicker { id: scorePicker; parent: frame.overlay
-        // A score kept on this device has no job to report back, so it says so here (#213)
-        onSaved: function(v) { page.saveScore(v) }
-        onCleared: page.saveScore(-1) }
-
-    // The quick fix (#170), over the overlay like the match
-    FixSheet {
-        id: fixSheet
-        parent: frame.overlay
-        anchors.centerIn: parent
+    // What opens over the page, each built when it is first asked for. The list entry's notes
+    // (#211), the quick fix (#170), the schedule notes, from Fixes or the held line (#418), and
+    // the match, from Find a match or Fixes: the same popover Metadata opens.
+    Later { id: scorePicker; parent: frame.overlay
+        sheet: ScorePicker {
+            // A score kept on this device has no job to report back, so it says so here (#213)
+            onSaved: function(v) { page.saveScore(v) }
+            onCleared: page.saveScore(-1)
+        }
     }
+    Later { id: fixSheet; parent: frame.overlay; sheet: FixSheet { anchors.centerIn: parent } }
+    Later { id: notesSheet; parent: frame.overlay; sheet: NotesSheet { anchors.centerIn: parent } }
+    Later { id: scheduleSheet; parent: frame.overlay; sheet: ScheduleSheet { anchors.centerIn: parent } }
+    Later { id: matchPanel; parent: frame.overlay; sheet: MatchPanel { anchors.centerIn: parent } }
+    readonly property bool sheetUp: fixSheet.visible || notesSheet.visible || scheduleSheet.visible || matchPanel.visible
     Blocker {
         parent: frame.overlay
         anchors.fill: parent
         z: -1
-        visible: fixSheet.visible
+        visible: page.sheetUp
         dismissOnPress: true
-        onDismissed: fixSheet.close()
-    }
-
-    // The list entry's notes (#211)
-    NotesSheet {
-        id: notesSheet
-        parent: frame.overlay
-        anchors.centerIn: parent
-    }
-    Blocker {
-        parent: frame.overlay
-        anchors.fill: parent
-        z: -1
-        visible: notesSheet.visible
-        dismissOnPress: true
-        onDismissed: notesSheet.close()
-    }
-
-    // The schedule notes, from Fixes or the held line (#418)
-    ScheduleSheet {
-        id: scheduleSheet
-        parent: frame.overlay
-        anchors.centerIn: parent
-    }
-    Blocker {
-        parent: frame.overlay
-        anchors.fill: parent
-        z: -1
-        visible: scheduleSheet.visible
-        dismissOnPress: true
-        onDismissed: scheduleSheet.close()
-    }
-
-    // The match, from Find a match or Fixes: the same popover Metadata opens, over the overlay
-    MatchPanel {
-        id: matchPanel
-        parent: frame.overlay
-        anchors.centerIn: parent
-    }
-    Blocker {
-        parent: frame.overlay
-        anchors.fill: parent
-        z: -1
-        visible: matchPanel.visible
-        dismissOnPress: true
-        onDismissed: matchPanel.close()
+        onDismissed: [fixSheet, notesSheet, scheduleSheet, matchPanel].forEach(function(s) { if (s.visible) s.close() })
     }
 }

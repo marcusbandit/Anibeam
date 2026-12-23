@@ -1331,9 +1331,6 @@ series-play-continue-episode = Kontynuuj odcinek { $number }
 series-play-next-season = Kontynuuj od następnego sezonu
 series-play-again-from = Obejrzyj ponownie od odcinka { $number }
 series-play-episode = Odtwórz odcinek { $number }
-rewatch-ask-title = Powtarzasz { $title }?
-rewatch-ask-yes = Tak, powtarzam
-rewatch-ask-no = Tylko ten odcinek
 series-stop-rewatching = Zakończ powtarzanie
 series-page-not-tracked = Nieśledzony
 series-not-tracked-on-disk =
@@ -2406,6 +2403,7 @@ player-cast-device = { $device }, { $kind }
 player-rate-prompt = Zapisano ostatni odcinek. Ocenić ten serial?
 player-rate = Oceń
 player-not-now = Nie teraz
+player-rewatching = Oglądasz ponownie?
 
 ## EndpointReposPanel.qml
 

@@ -1160,9 +1160,6 @@ series-play-continue-episode = Verder met aflevering { $number }
 series-play-next-season = Verder naar het volgende seizoen
 series-play-again-from = Opnieuw kijken vanaf aflevering { $number }
 series-play-episode = Speel aflevering { $number }
-rewatch-ask-title = Ben je { $title } aan het herkijken?
-rewatch-ask-yes = Herkijken starten
-rewatch-ask-no = Alleen deze aflevering
 series-stop-rewatching = Stoppen met herkijken
 series-page-not-tracked = Niet bijgehouden
 series-not-tracked-on-disk =
@@ -2105,6 +2102,7 @@ player-cast-device = { $device }, { $kind }
 player-rate-prompt = De laatste aflevering is bijgehouden. Deze serie een score geven?
 player-rate = Score geven
 player-not-now = Niet nu
+player-rewatching = Serie aan het herkijken?
 
 ## EndpointReposPanel.qml
 

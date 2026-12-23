@@ -116,17 +116,23 @@ Item {
     }
     function openSeries(s) { frame.go("series", { id: s.id }, s.title) }
     Timer { id: debounce; interval: 250; onTriggered: page.reload() }
-    Timer { interval: 30000; running: page.cards.length > 0; repeat: true; onTriggered: page.nowMs = Date.now() }
+    Timer { interval: 30000; running: page.visible && page.cards.length > 0; repeat: true; onTriggered: page.nowMs = Date.now() }
     Connections {
         target: Door
+        enabled: page.visible
         function onSeriesChanged(changed) { debounce.restart() }
         function onSeriesRemoved(ids) { debounce.restart() }
-        function onPreferencesChanged(p) {
-            var want = p.feed_sort === "Upcoming" ? "Upcoming" : "Recent"
-            if (want !== page.sort) { page.sort = want; debounce.restart() }
-        }
+        function onPreferencesChanged(p) { if (page.takeSort(p)) debounce.restart() }
+    }
+    function takeSort(p) {
+        var want = p.feed_sort === "Upcoming" ? "Upcoming" : "Recent"
+        if (want === page.sort) return false
+        page.sort = want
+        return true
     }
     Component.onCompleted: reload()
+    // Shown again: see Frame.qml, the pages
+    function returned(changed) { if (page.takeSort(Door.preferences) || changed) page.reload(); else page.nowMs = Date.now() }
 
     // ---- The grid's geometry: as many columns as the width holds at the poster width
     readonly property real gap: theme.space(4)

@@ -17,7 +17,8 @@ SettingsTab {
     property bool confirmingClear: false
     property bool storageFailed: false
     function loadStorage() { var r = Door.call("GetStorage", {}); storageFailed = !!r.error; if (!r.error) storage = r.reply }
-    function clearImages() { var r = Door.call("ClearImages", {}); if (r.error) frame.fail(r.error, tab.clearImages) }
+    // The ready-made pixels (cpp/art.h) are made from these, and go with them
+    function clearImages() { Art.clear(); var r = Door.call("ClearImages", {}); if (r.error) frame.fail(r.error, tab.clearImages) }
     function path(url) { return Fmt.localPath(String(url)) }
     function dir(p) { var i = Math.max(String(p || "").lastIndexOf("/"), String(p || "").lastIndexOf("\\")); return i > 0 ? p.slice(0, i) : p }
     Connections {

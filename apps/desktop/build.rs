@@ -41,6 +41,7 @@ fn main() {
             .qml_file("qml/ui/Chip.qml")
             .qml_file("qml/ui/Seg.qml")
             .qml_file("qml/ui/Choice.qml")
+            .qml_file("qml/ui/Picture.qml")
             .qml_file("qml/ui/PosterImage.qml")
             .qml_file("qml/ui/Sheet.qml")
             .qml_file("qml/ui/SectionHead.qml")
@@ -74,7 +75,6 @@ fn main() {
             .qml_file("qml/shell/TourOverlay.qml")
             .qml_file("qml/shell/UpdateNotice.qml")
             .qml_file("qml/shell/DiscordAsk.qml")
-            .qml_file("qml/shell/RewatchAsk.qml")
             .qml_file("qml/shell/PairAsk.qml")
             .qml_file("qml/ui/EmptyState.qml")
             .qml_file("qml/pages/LibraryEmpty.qml")
@@ -105,7 +105,6 @@ fn main() {
             .qml_file("qml/ui/ConnectSheet.qml")
             .qml_file("qml/ui/TrackerNudge.qml")
             .qml_file("qml/ui/ConnectButton.qml")
-            .qml_file("qml/ui/PosterPool.qml")
             .qml_file("qml/ui/StatusDot.qml")
             .qml_file("qml/series/ScorePicker.qml")
             .qml_file("qml/shell/ActivityColumn.qml")
@@ -188,7 +187,8 @@ fn main() {
             .qml_file("qml/dev/HitboxOverlay.qml")
             .qml_file("qml/settings/SettingsDeveloperTab.qml")
             .qml_file("qml/settings/SettingsExperimentalTab.qml")
-            .qml_file("qml/ui/LazyTile.qml"),
+            .qml_file("qml/ui/LazyTile.qml")
+            .qml_file("qml/ui/Later.qml"),
     )
     .qt_module("Quick")
     .files([
@@ -208,6 +208,8 @@ fn main() {
     .cpp_files([
         "cpp/helpers.cpp",
         "cpp/devtools.cpp",
+        "cpp/art.h",
+        "cpp/art.cpp",
         "cpp/cardface.h",
         "cpp/cardface.cpp",
         "cpp/videoitem.h",
