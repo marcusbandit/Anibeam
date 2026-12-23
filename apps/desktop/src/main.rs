@@ -11,6 +11,7 @@ mod dbus;
 mod devstats;
 mod discord_link;
 mod format;
+mod home_view;
 mod hosting;
 mod i18n_watch;
 mod icons;
@@ -217,6 +218,7 @@ fn main() {
 
     let mut app = QGuiApplication::new();
     devstats::startup_mark("application");
+    bridge::helpers::ffi::warm_up();
     bridge::helpers::ffi::set_desktop_file_name(&QString::from(APP_ID));
 
     // The core opens on its own thread while the engine loads and the window shows its logo
@@ -240,6 +242,11 @@ fn main() {
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine) = engine.as_mut() {
         bridge::helpers::ffi::install_dev_tools(engine.as_mut());
+        let pictures = runtime::paths().cache_dir().join("pictures");
+        bridge::helpers::ffi::install_art(
+            engine.as_mut(),
+            &QString::from(&*pictures.to_string_lossy()),
+        );
         #[cfg(any(debug_assertions, feature = "dev-qml"))]
         let engine = install_dev_qml_dir(engine);
         engine.load(&QUrl::from(MAIN_QML));
@@ -308,5 +315,15 @@ fn open_core(hold_host: bool) {
         let _ = core.call(anibeam_core::Call::DiscordListen);
     }
     devstats::startup_mark("core open");
+    // Read here, while Qt still loads the window, so the first page finds it waiting. Only a
+    // launch that opens on Home asks for it.
+    let home = args.page.as_deref().is_none_or(|p| p == "home");
+    if home {
+        home_view::warming();
+    }
     runtime::install_core(core);
+    if home {
+        home_view::warm();
+        devstats::startup_mark("home read");
+    }
 }

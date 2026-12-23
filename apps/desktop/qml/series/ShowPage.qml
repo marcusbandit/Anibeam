@@ -34,8 +34,11 @@ Item {
         if (page.show.owned) frame.nav.replace("series", { id: page.show.owned }, page.show.title)
     }
     Component.onCompleted: load()
+    // Shown again: see Frame.qml, the pages. A read or a write that ended meanwhile is in the read
+    function returned(changed) { if (changed) { page.reading = null; page.writing = null; page.load() } }
     Connections {
         target: Door
+        enabled: page.visible
         function onEvent(envelope) {
             if (envelope.kind === "ShowPageRead" && envelope.body.anilist_id === page.anilistId) { page.reading = null; page.load() }
             if (envelope.kind === "RecommendedRefreshed") page.load()
@@ -229,18 +232,17 @@ Item {
                     readonly property real logoMaxH: theme.space(48)
                     readonly property real logoW: Math.round(Math.min(Math.sqrt(logoArea * logoRatio), width, logoMaxH * logoRatio))
                     height: logoShown ? Math.round(logoW / logoRatio) : titleLabel.height
-                    Image {
+                    Picture {
                         id: logo
                         objectName: "show-logo"
                         visible: titleBlock.logoShown
                         width: titleBlock.logoW
                         height: parent.height
-                        source: page.s.logo && Door.preferences.series_logos !== false ? Fmt.fileUrl(page.s.logo) : ""
+                        from: page.s.logo && Door.preferences.series_logos !== false ? page.s.logo : ""
+                        box: Qt.size(0, 0)
                         fillMode: Image.PreserveAspectFit
                         horizontalAlignment: Image.AlignLeft
                         verticalAlignment: Image.AlignBottom
-                        asynchronous: true
-                        smooth: true
                         mipmap: true
                         Accessible.role: Accessible.Heading
                         Accessible.name: page.title

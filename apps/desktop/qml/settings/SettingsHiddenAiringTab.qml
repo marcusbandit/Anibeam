@@ -111,12 +111,10 @@ Item {
                     radius: theme.radiusSm
                     color: theme.raised
                     clip: true
-                    Image {
+                    Picture {
                         anchors.fill: parent
-                        source: row.modelData.poster ? Fmt.fileUrl(row.modelData.poster) : ""
-                        sourceSize: Qt.size(Math.ceil(width * theme.devicePixelRatio), Math.ceil(height * theme.devicePixelRatio))
-                        fillMode: Image.PreserveAspectCrop
-                        asynchronous: true
+                        from: row.modelData.poster || ""
+                        box: Qt.size(Math.ceil(width * theme.devicePixelRatio), Math.ceil(height * theme.devicePixelRatio))
                     }
                 }
                 Label {

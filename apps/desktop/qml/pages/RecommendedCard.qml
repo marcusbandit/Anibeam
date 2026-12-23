@@ -64,13 +64,11 @@ Item {
             borderColor: art.status === Image.Ready ? "transparent" : theme.line
             borderWidth: art.status === Image.Ready ? 0 : 1
             fillItem: art.status === Image.Ready ? art : null
-            Image {
+            Picture {
                 id: art
                 visible: false
                 width: parent.width; height: parent.height
-                source: root.rec.poster ? Fmt.fileUrl(root.rec.poster) : ""
-                fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true
-                sourceSize: theme.posterDecodeSize
+                from: root.rec.poster || ""
             }
         }
         // The scrim rises far enough to hold all three lines (Compact grid only)

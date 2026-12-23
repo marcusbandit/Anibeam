@@ -46,8 +46,11 @@ Item {
     }
     onScopeChanged: load()
     Component.onCompleted: load()
+    // Shown again: see Frame.qml, the pages
+    function returned(changed) { if (changed) page.load() }
     Connections {
         target: Door
+        enabled: page.visible
         function onEvent(envelope) { if (envelope.kind === "RecommendedRefreshed") { page.refreshing = null; page.load() } }
         function onSeriesChanged() { debounce.restart() }
         function onTrackersChanged() { debounce.restart() }

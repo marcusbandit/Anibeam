@@ -260,30 +260,31 @@ Item {
         for (var i = 0; i < page.endpoints.length; i++) if (page.endpoints[i].name === name) at = i
         var chip = at >= 0 ? sourceChips.itemAt(at) : null
         if (chip && !chip.visible) chip = null
-        if (page.startJob < 0) startSheet.error = ""
-        startSheet.openAt(chip, name)
+        var sheet = startSheet.need()
+        if (page.startJob < 0) sheet.error = ""
+        sheet.openAt(chip, name)
     }
     function startService(name) {
-        var r = Door.call("StartEndpoint", { name: name })
-        if (r.error) { startSheet.error = page.errorWords(r.error); startSheet.detail = page.detailOf(r.error); return }
+        var r = Door.call("StartEndpoint", { name: name }), sheet = startSheet.need()
+        if (r.error) { sheet.error = page.errorWords(r.error); sheet.detail = page.detailOf(r.error); return }
         page.startJob = r.reply.job
         page.startName = name
-        startSheet.error = ""
-        startSheet.detail = ""
-        startSheet.busy = true
+        sheet.error = ""
+        sheet.detail = ""
+        sheet.busy = true
     }
     function startDone(ok, error) {
         var name = page.startName
         page.startJob = -1
         page.startName = ""
-        startSheet.busy = false
+        if (startSheet.item) startSheet.item.busy = false
         if (ok) {
             var up = page.searchUp()
             page.storeSource(name, true)
             page.askToo(name, up)
             startSheet.close()
             frame.toast(words.t("downloads-start-done", { name: name }))
-        } else if (startSheet.visible) { startSheet.error = page.errorWords(error); startSheet.detail = page.detailOf(error) }
+        } else if (startSheet.visible) { startSheet.item.error = page.errorWords(error); startSheet.item.detail = page.detailOf(error) }
         else frame.fail(error, function() { page.askStart(name) })
     }
 
@@ -320,6 +321,7 @@ Item {
     Timer { id: libDebounce; interval: 400; onTriggered: page.loadLibrary() }
     Connections {
         target: Door
+        enabled: page.visible
         // A read of the host libraries says so in series changes: the targets may have too
         function onSeriesChanged() { libDebounce.restart(); page.readTargets(); page.readHeld() }
         function onSeriesRemoved() { libDebounce.restart(); page.readHeld() }
@@ -393,7 +395,10 @@ Item {
         return out.join(", ")
     }
     property string lens: frame.downloadsLens
-    onLensChanged: frame.downloadsLens = lens
+    onLensChanged: { frame.downloadsLens = lens; see(lens) }
+    // The lenses looked at on this visit: a lens builds its cards when it is first shown (#1914)
+    property var lensSeen: ({})
+    function see(lens) { if (lens === "" || page.lensSeen[lens]) return; var m = Object.assign({}, page.lensSeen); m[lens] = true; page.lensSeen = m }
     // The first visit opens on the first lens with something in it, not on an empty one
     readonly property string firstLens: gapCards.length > 0 ? "gaps" : diskCards.length > 0 ? "downloaded" : airingCards.length > 0 ? "airing" : "gaps"
 
@@ -2067,7 +2072,7 @@ Item {
             if (job === page.searchJob) { page.searchJob = -1; page.searching = false; page.failSearch(error, function() { page.runSearch() }) }
             else if (job === page.actionJob) { page.acting = false; page.failAction(error, page.actionRetry) }
             else if (page.magnetJobs[job] !== undefined) frame.fail(error, page.takeMagnetJob(job).retry)
-            else if (job === page.connectJob) { page.reload(); page.connectEnded(); frame.fail(error, page.connect) }
+            else if (job === page.connectJob) { page.reload(); page.connectEnded(); if (page.visible) frame.fail(error, page.connect) }
             else if (job === page.previewJob) { page.previewJob = -1; frame.fail(error, page.previewSubscription) }
             else if (job === page.repairJob) { page.repairJob = -1; page.repairLabel = ""; frame.fail(error, page.repairRule) }
             else if (page.keepDone(job)) frame.fail(error)
@@ -2092,7 +2097,7 @@ Item {
                 var sr = Object.assign({}, page.searchResults); sr[sn] = { state: "idle" }; page.searchResults = sr
                 page.settleSearch()
             }
-            if (job === page.startJob) { page.startJob = -1; page.startName = ""; startSheet.busy = false }
+            if (job === page.startJob) { page.startJob = -1; page.startName = ""; if (startSheet.item) startSheet.item.busy = false }
             if (job === page.searchJob) { page.searchJob = -1; page.searching = false }
             else if (job === page.actionJob) page.acting = false
             else if (job === page.connectJob) page.connectEnded()
@@ -2110,6 +2115,7 @@ Item {
         pollTorrents()
         loadLibrary()
         if (page.lens === "") page.lens = page.firstLens
+        page.see(page.lens)
         var pasted = frame.takePendingMagnet()
         if (pasted) Qt.callLater(function() { page.takeMagnet(pasted) })
         else if (props.query) { search.text = props.query; Qt.callLater(page.runSearch) }
@@ -2122,6 +2128,27 @@ Item {
         if (props.series !== undefined && props.series !== null) page.openSeries(props.series, props.search === true)
         // Airing now's Get episodes (#202) for a show the library does not have: its view
         else if (props.hit) page.openGet(page.showFromHit(props.hit), props.search === true)
+    }
+    // Shown again: see Frame.qml, the pages. Kept only when it was left on its first screen with
+    // nothing on its way: a search, an open show or a running job goes with the page. A connect
+    // may still run, and ends while the page is hidden
+    readonly property bool keep: {
+        function none(map) { return Object.keys(map).length === 0 }
+        return page.home && page.query === "" && !page.acting && page.queue.length === 0 && !startSheet.visible
+            && page.checkJob < 0 && page.startJob < 0 && page.getJob < 0 && page.followJob < 0 && page.runningJob < 0 && page.repairJob < 0
+            && none(page.magnetJobs) && none(page.getJobs) && none(page.searchJobs) && none(page.keepJobs) && none(page.pending)
+    }
+    function returned(changed) {
+        page.nowMs = Date.now()
+        if (frame.downloadsLens !== "") page.lens = frame.downloadsLens
+        if (changed) page.reload()
+        page.readTargets()
+        if (!page.torrentOn && !page.connecting) page.connect()
+        page.loadRules()
+        page.pollTorrents()
+        if (changed) page.loadLibrary()
+        var pasted = frame.takePendingMagnet()
+        if (pasted) page.takeMagnet(pasted)
     }
     function openSeries(id, searchAtOnce) {
         var r = Door.call("GetSeries", { series: id })
@@ -3096,38 +3123,42 @@ Item {
                 width: parent.width + 0.5  // a hair wider so an exact row never wraps
                 spacing: page.tileGap
                 Repeater {
-                    model: page.gapCards
-                    Corner {
-                        id: gap
+                    model: page.lensSeen.gaps ? page.gapCards : []
+                    LazyTile {
+                        id: gapTile
                         required property var modelData
-                        objectName: "gap-" + modelData.id
                         width: page.lensCardWidth
                         height: theme.space(36)
-                        radius: theme.radiusTile
-                        smoothing: theme.cornerSmoothing
-                        color: gapMouse.containsMouse ? theme.raised : theme.tile
-                        PressArea { id: gapMouse; anchors.fill: parent; onActivated: page.openGet(page.showFromCard(gap.modelData)); onContainsMouseChanged: frame.hoverCard(gap, gap.modelData, containsMouse); Accessible.name: theme.nameNear(parent) }
-                        Component.onDestruction: frame.hoverCard(gap, null, false)
-                        PosterImage {
-                            id: gapPoster
-                            x: theme.space(3); y: theme.space(3)
-                            width: (parent.height - theme.space(6)) / 1.45; height: parent.height - theme.space(6)
-                            radius: theme.radiusInner(theme.space(3))
+                        sourceComponent: Corner {
+                            id: gap
+                            readonly property var modelData: gapTile.modelData
+                            objectName: "gap-" + modelData.id
+                            radius: theme.radiusTile
                             smoothing: theme.cornerSmoothing
-                            source: gap.modelData.poster ? Fmt.fileUrl(gap.modelData.poster) : ""
-                            glyph: "folder"
-                            sourceSize: Qt.size(160, 232)
-                        }
-                        Column {
-                            anchors.left: gapPoster.right
-                            anchors.leftMargin: theme.space(5)
-                            anchors.right: parent.right
-                            anchors.rightMargin: theme.space(5)
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: theme.space(2)
-                            Label { width: parent.width; text: gap.modelData.title; role: "heading"; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; lineHeight: theme.lineTight }
-                            Label { width: parent.width; text: page.gapWords(gap.modelData); role: "ui"; color: String(gap.modelData.cubes).indexOf("m") >= 0 ? theme.yellow : theme.textDim; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight }
-                            EpisodeCubes { width: parent.width; height: implicitHeight; codes: gap.modelData.cubes || ""; cubeSize: theme.space(2.5); minSize: 2; maxRows: 2 }
+                            color: gapMouse.containsMouse ? theme.raised : theme.tile
+                            PressArea { id: gapMouse; anchors.fill: parent; onActivated: page.openGet(page.showFromCard(gap.modelData)); onContainsMouseChanged: frame.hoverCard(gap, gap.modelData, containsMouse); Accessible.name: theme.nameNear(parent) }
+                            Component.onDestruction: frame.hoverCard(gap, null, false)
+                            PosterImage {
+                                id: gapPoster
+                                x: theme.space(3); y: theme.space(3)
+                                width: (parent.height - theme.space(6)) / 1.45; height: parent.height - theme.space(6)
+                                radius: theme.radiusInner(theme.space(3))
+                                smoothing: theme.cornerSmoothing
+                                source: gap.modelData.poster ? Fmt.fileUrl(gap.modelData.poster) : ""
+                                glyph: "folder"
+                                sourceSize: Qt.size(160, 232)
+                            }
+                            Column {
+                                anchors.left: gapPoster.right
+                                anchors.leftMargin: theme.space(5)
+                                anchors.right: parent.right
+                                anchors.rightMargin: theme.space(5)
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: theme.space(2)
+                                Label { width: parent.width; text: gap.modelData.title; role: "heading"; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; lineHeight: theme.lineTight }
+                                Label { width: parent.width; text: page.gapWords(gap.modelData); role: "ui"; color: String(gap.modelData.cubes).indexOf("m") >= 0 ? theme.yellow : theme.textDim; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight }
+                                EpisodeCubes { width: parent.width; height: implicitHeight; codes: gap.modelData.cubes || ""; cubeSize: theme.space(2.5); minSize: 2; maxRows: 2 }
+                            }
                         }
                     }
                 }
@@ -3154,23 +3185,27 @@ Item {
                 width: parent.width + 0.5  // a hair wider so an exact row never wraps
                 spacing: page.tileGap
                 Repeater {
-                    model: page.airingCards
-                    ShowCard {
+                    model: page.lensSeen.airing ? page.airingCards : []
+                    LazyTile {
+                        id: airingTile
                         required property var modelData
                         width: page.cardWidth
-                        height: implicitHeight
-                        poster: modelData.poster || ""
-                        title: modelData.title
-                        tag: { var r = page.ruleForSeries(modelData.id); return r ? words.t("downloads-lens-following") : "" }
-                        tagDot: theme.green
-                        ledger: {
-                            var na = modelData.next_airing
-                            if (!na) return words.t("downloads-sub-airing")
-                            var next = { episode: na.episode, through: na.through || 0, predicted: na.predicted ? "yes" : "no", time: words.countdown(na.at - page.nowMs / 1000) }
-                            return (na.through || 0) > na.episode ? words.t("downloads-card-next-span", next) : words.t("downloads-card-next", next)
+                        height: width * 1.5
+                        sourceComponent: ShowCard {
+                            readonly property var modelData: airingTile.modelData
+                            poster: modelData.poster || ""
+                            title: modelData.title
+                            tag: { var r = page.ruleForSeries(modelData.id); return r ? words.t("downloads-lens-following") : "" }
+                            tagDot: theme.green
+                            ledger: {
+                                var na = modelData.next_airing
+                                if (!na) return words.t("downloads-sub-airing")
+                                var next = { episode: na.episode, through: na.through || 0, predicted: na.predicted ? "yes" : "no", time: words.countdown(na.at - page.nowMs / 1000) }
+                                return (na.through || 0) > na.episode ? words.t("downloads-card-next-span", next) : words.t("downloads-card-next", next)
+                            }
+                            cubes: modelData.cubes || ""
+                            onOpened: page.openGet(page.showFromCard(modelData))
                         }
-                        cubes: modelData.cubes || ""
-                        onOpened: page.openGet(page.showFromCard(modelData))
                     }
                 }
             }
@@ -3193,7 +3228,7 @@ Item {
                 width: parent.width + 0.5  // a hair wider so an exact row never wraps
                 spacing: page.tileGap
                 Repeater {
-                    model: page.subSections
+                    model: page.lensSeen.following ? page.subSections : []
                     Column {
                         id: subSection
                         required property var modelData
@@ -3220,25 +3255,29 @@ Item {
                             spacing: page.tileGap
                             Repeater {
                                 model: frame.downloadsSubView === "grid" ? subSection.modelData.items : []
-                                ShowCard {
+                                LazyTile {
+                                    id: ruleTile
                                     required property var modelData
                                     width: page.cardWidth
-                                    // a feed with no library show is a full card too, so rows stay even
-                                    height: implicitHeight
-                                    poster: modelData.show && modelData.show.poster ? modelData.show.poster : ""
-                                    title: page.titleOf(modelData)
-                                    // A show followed more than once says so, and its action keeps one
-                                    readonly property bool twice: !!modelData.twins
-                                    tag: twice ? words.t("downloads-followed-times", { count: modelData.twins.length + 1 }) : page.ruleTag(modelData)
-                                    tagDot: twice ? theme.yellow : page.stateDot(page.subState(modelData))
-                                    ledger: page.ruleLedger(modelData)
-                                    progress: page.ruleProgress(modelData)
-                                    cubes: modelData.show && modelData.show.cubes ? modelData.show.cubes : ""
-                                    actionText: twice ? words.t("downloads-keep-one") : words.t("downloads-unsubscribe")
-                                    actionIcon: "rss"
-                                    busy: page.isRemoving("r:" + modelData.name) || page.keeping(modelData.name)
-                                    onOpened: page.openRule(modelData)
-                                    onAction: function(anchor) { if (twice) page.askKeep(anchor, modelData); else page.askUnsubscribe(anchor, modelData) }
+                                    height: width * 1.5
+                                    sourceComponent: ShowCard {
+                                        readonly property var modelData: ruleTile.modelData
+                                        // a feed with no library show is a full card too, so rows stay even
+                                        poster: modelData.show && modelData.show.poster ? modelData.show.poster : ""
+                                        title: page.titleOf(modelData)
+                                        // A show followed more than once says so, and its action keeps one
+                                        readonly property bool twice: !!modelData.twins
+                                        tag: twice ? words.t("downloads-followed-times", { count: modelData.twins.length + 1 }) : page.ruleTag(modelData)
+                                        tagDot: twice ? theme.yellow : page.stateDot(page.subState(modelData))
+                                        ledger: page.ruleLedger(modelData)
+                                        progress: page.ruleProgress(modelData)
+                                        cubes: modelData.show && modelData.show.cubes ? modelData.show.cubes : ""
+                                        actionText: twice ? words.t("downloads-keep-one") : words.t("downloads-unsubscribe")
+                                        actionIcon: "rss"
+                                        busy: page.isRemoving("r:" + modelData.name) || page.keeping(modelData.name)
+                                        onOpened: page.openRule(modelData)
+                                        onAction: function(anchor) { if (twice) page.askKeep(anchor, modelData); else page.askUnsubscribe(anchor, modelData) }
+                                    }
                                 }
                             }
                         }
@@ -3332,7 +3371,7 @@ Item {
                 width: parent.width + 0.5  // a hair wider so an exact row never wraps
                 spacing: page.tileGap
                 Repeater {
-                    model: page.dlSections
+                    model: page.lensSeen.downloaded ? page.dlSections : []
                     Column {
                         id: dlSection
                         required property var modelData
@@ -3367,7 +3406,7 @@ Item {
                     dot: theme.textDim
                     count: page.diskOnly.length
                 }
-                DiskList { cards: page.diskOnly; grid: frame.downloadsDlView === "grid" }
+                DiskList { cards: page.lensSeen.downloaded ? page.diskOnly : []; grid: frame.downloadsDlView === "grid" }
             }
             Item {
                 // The client is read, or there is none to read: its tile above says so, or with a
@@ -3387,10 +3426,8 @@ Item {
     }
 
     // The confirm before Anibeam starts a source's service; over everything on the page
-    StartSourceSheet {
-        id: startSheet
-        z: 20
-        onStartRequested: function(name) { page.startService(name) }
+    Later { id: startSheet; parent: page
+        sheet: StartSourceSheet { z: 20; onStartRequested: function(name) { page.startService(name) } }
     }
 
     // One kind of filter: its name, then a chip per group with its count. Hovering a chip
@@ -3482,28 +3519,32 @@ Item {
             spacing: page.tileGap
             Repeater {
                 model: gl.grid ? gl.groups : []
-                ShowCard {
+                LazyTile {
+                    id: groupTile
                     required property var modelData
                     width: page.cardWidth
-                    // A folder with no show is still a full card (ShowCard's poster-less
-                    // pane, its glyph centred), so the grid stays even
-                    height: implicitHeight
-                    glyph: "folder"
-                    poster: modelData.show && modelData.show.poster ? modelData.show.poster : ""
-                    title: modelData.title
-                    readonly property string trouble: page.groupTrouble(modelData)
-                    tag: trouble || page.groupWord(gl.state)
-                    tagDot: page.stateDot(trouble ? "broken" : gl.state)
-                    ledger: page.groupLedger(modelData)
-                    progress: gl.state === "downloading" ? modelData.have / Math.max(1, modelData.size) : -1
-                    progressCode: "t"
-                    cubes: gl.state !== "downloading" && modelData.show && modelData.show.cubes ? modelData.show.cubes : ""
-                    actionText: page.groupState(modelData) === "downloading" ? words.t("action-cancel") : words.t("action-remove")
-                    actionIcon: "x"
-                    busy: page.isRemoving("g:" + modelData.key)
-                    onOpened: page.openGroup(modelData)
-                    onAction: function(anchor) { page.askRemoveGroup(anchor, modelData) }
-                    GroupHover {}
+                    height: width * 1.5
+                    sourceComponent: ShowCard {
+                        readonly property var modelData: groupTile.modelData
+                        // A folder with no show is still a full card (ShowCard's poster-less
+                        // pane, its glyph centred), so the grid stays even
+                        glyph: "folder"
+                        poster: modelData.show && modelData.show.poster ? modelData.show.poster : ""
+                        title: modelData.title
+                        readonly property string trouble: page.groupTrouble(modelData)
+                        tag: trouble || page.groupWord(gl.state)
+                        tagDot: page.stateDot(trouble ? "broken" : gl.state)
+                        ledger: page.groupLedger(modelData)
+                        progress: gl.state === "downloading" ? modelData.have / Math.max(1, modelData.size) : -1
+                        progressCode: "t"
+                        cubes: gl.state !== "downloading" && modelData.show && modelData.show.cubes ? modelData.show.cubes : ""
+                        actionText: page.groupState(modelData) === "downloading" ? words.t("action-cancel") : words.t("action-remove")
+                        actionIcon: "x"
+                        busy: page.isRemoving("g:" + modelData.key)
+                        onOpened: page.openGroup(modelData)
+                        onAction: function(anchor) { page.askRemoveGroup(anchor, modelData) }
+                        GroupHover {}
+                    }
                 }
             }
         }
@@ -3571,25 +3612,29 @@ Item {
             spacing: page.tileGap
             Repeater {
                 model: dl.grid ? dl.cards : []
-                ShowCard {
-                    id: diskCard
+                LazyTile {
+                    id: diskTile
                     required property var modelData
-                    objectName: "disk-" + modelData.id
                     width: page.cardWidth
-                    height: implicitHeight
-                    glyph: "folder"
-                    poster: modelData.poster || ""
-                    title: modelData.title
-                    tag: modelData.finished_watched ? words.t("downloads-tag-watched") : ""
-                    tagDot: theme.green
-                    ledger: page.diskLedger(modelData)
-                    cubes: modelData.cubes || ""
-                    actionText: words.t("action-delete")
-                    actionIcon: "trash-2"
-                    onOpened: frame.go("series", { id: modelData.id }, modelData.title)
-                    onAction: function(anchor) { frame.askDeleteFiles(anchor, modelData, false, true) }
-                    HoverHandler { onHoveredChanged: frame.hoverCard(diskCard, diskCard.modelData, hovered) }
-                    Component.onDestruction: frame.hoverCard(diskCard, null, false)
+                    height: width * 1.5
+                    sourceComponent: ShowCard {
+                        id: diskCard
+                        readonly property var modelData: diskTile.modelData
+                        objectName: "disk-" + modelData.id
+                        glyph: "folder"
+                        poster: modelData.poster || ""
+                        title: modelData.title
+                        tag: modelData.finished_watched ? words.t("downloads-tag-watched") : ""
+                        tagDot: theme.green
+                        ledger: page.diskLedger(modelData)
+                        cubes: modelData.cubes || ""
+                        actionText: words.t("action-delete")
+                        actionIcon: "trash-2"
+                        onOpened: frame.go("series", { id: modelData.id }, modelData.title)
+                        onAction: function(anchor) { frame.askDeleteFiles(anchor, modelData, false, true) }
+                        HoverHandler { onHoveredChanged: frame.hoverCard(diskCard, diskCard.modelData, hovered) }
+                        Component.onDestruction: frame.hoverCard(diskCard, null, false)
+                    }
                 }
             }
         }

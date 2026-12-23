@@ -90,6 +90,32 @@ QSize loadSize(const QSize &src, const QSize &req)
     return QSize(std::max(1, int(std::round(src.width() * ratio))), std::max(1, int(std::round(src.height() * ratio))));
 }
 
+// What one decode cost, into the ring and the totals
+void record(double at, const QString &path, const QSize &src, const QImage &image)
+{
+    const double ms = dev_now_ms() - at;
+    // The file's size and name before the lock, so decoder threads never queue behind
+    // each other's stat calls
+    const QFileInfo info(path);
+    const qint64 bytes = info.size();
+    const QString name = info.fileName();
+    QMutexLocker held(&g_lock);
+    const Qt::HANDLE t = QThread::currentThreadId();
+    if (!g_threads.contains(t))
+        g_threads.insert(t, g_threads.size() + 1);
+    const Decode d{at, ms, name, bytes, src.width(), src.height(), image.width(), image.height(), g_threads.value(t)};
+    // A ring: once full, the oldest slot is overwritten instead of shifting the rest
+    if (g_decodes.size() < KEEP)
+        g_decodes.push_back(d);
+    else
+        g_decodes[g_next] = d;
+    g_next = (g_next + 1) % KEEP;
+    g_decodeCount += 1;
+    g_decodedBytes += image.sizeInBytes();
+    g_fileBytes += bytes;
+    g_decodeMs += ms;
+}
+
 class DevImageProvider : public QQuickImageProvider
 {
 public:
@@ -118,31 +144,9 @@ public:
         if (out.isValid() && out != src)
             reader.setScaledSize(out);
         const QImage image = reader.read();
-        const double ms = dev_now_ms() - at;
         if (size)
             *size = src;
-        // The file's size and name before the lock, so decoder threads never queue behind
-        // each other's stat calls
-        const QFileInfo info(path);
-        const qint64 bytes = info.size();
-        const QString name = info.fileName();
-        {
-            QMutexLocker held(&g_lock);
-            const Qt::HANDLE t = QThread::currentThreadId();
-            if (!g_threads.contains(t))
-                g_threads.insert(t, g_threads.size() + 1);
-            const Decode d{at, ms, name, bytes, src.width(), src.height(), image.width(), image.height(), g_threads.value(t)};
-            // A ring: once full, the oldest slot is overwritten instead of shifting the rest
-            if (g_decodes.size() < KEEP)
-                g_decodes.push_back(d);
-            else
-                g_decodes[g_next] = d;
-            g_next = (g_next + 1) % KEEP;
-            g_decodeCount += 1;
-            g_decodedBytes += image.sizeInBytes();
-            g_fileBytes += bytes;
-            g_decodeMs += ms;
-        }
+        record(at, path, src, image);
         g_pending.fetch_sub(1);
         return image;
     }
@@ -263,6 +267,22 @@ void install_dev_tools(QQmlApplicationEngine &engine)
     (void)dev_now_ms();
     engine.addImageProvider(QStringLiteral("dev"), new DevImageProvider);
     engine.addUrlInterceptor(new DevImageInterceptor);
+}
+
+bool dev_image_wanted()
+{
+    const bool images = g_images.load(std::memory_order_relaxed);
+    if (!images || g_measure.load(std::memory_order_relaxed))
+        g_requests.fetch_add(1);
+    if (!images)
+        g_blocked.fetch_add(1);
+    return images;
+}
+
+void dev_record_decode(double at, const QString &path, const QSize &source, const QImage &image)
+{
+    if (g_measure.load(std::memory_order_relaxed))
+        record(at, path, source, image);
 }
 
 void dev_set_image_flags(bool measure, bool images)

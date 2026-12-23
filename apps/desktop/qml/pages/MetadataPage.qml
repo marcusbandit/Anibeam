@@ -153,8 +153,8 @@ Item {
             var r = Door.call("GetSeries", { series: page.walkIds[page.walkAt] })
             if (!r.error) {
                 var c = r.reply.detail.card
-                matchPanel.walkLine = words.t("metadata-walk-position", { at: page.walkAt + 1, total: page.walkIds.length })
-                matchPanel.openFor(c.id, c.title, c.match_info)
+                matchPanel.need().walkLine = words.t("metadata-walk-position", { at: page.walkAt + 1, total: page.walkIds.length })
+                matchPanel.need().openFor(c.id, c.title, c.match_info)
                 return
             }
             page.walkAt++
@@ -165,12 +165,12 @@ Item {
         var left = page.walkIds.length - page.walkAt
         page.walkIds = []
         page.walkAt = -1
-        matchPanel.walkLine = ""
+        if (matchPanel.item) matchPanel.item.walkLine = ""
         if (done) frame.toast(words.t("metadata-walk-done"))
         else if (left > 0) frame.toast(words.t("metadata-walk-left", { count: left }))
     }
     Connections {
-        target: matchPanel
+        target: matchPanel.item
         function onEnded(how) {
             if (page.walkAt < 0) return
             if (how === "closed") { page.walkEnd(false); return }
@@ -180,8 +180,8 @@ Item {
     }
     function openTile(d) {
         var card = d.series || {}
-        if (isMatched(card)) episodesPane.openFor(card.id, detailOf(d))
-        else matchPanel.openFor(card.id, card.title, card.match_info)
+        if (isMatched(card)) episodesPane.need().openFor(card.id, detailOf(d))
+        else matchPanel.need().openFor(card.id, card.title, card.match_info)
     }
     // The tile's dim line: the countdown on an airing series, else the season or the year
     function noteOf(d) {
@@ -310,9 +310,10 @@ Item {
     }
     Timer { id: debounce; interval: 250; onTriggered: page.reload() }
     Timer { id: queryDebounce; interval: 250; onTriggered: { page.query = search.text; page.reload() } }
-    Timer { interval: 30000; running: page.rows.length > 0; repeat: true; onTriggered: page.nowMs = Date.now() }
+    Timer { interval: 30000; running: page.visible && page.rows.length > 0; repeat: true; onTriggered: page.nowMs = Date.now() }
     Connections {
         target: Door
+        enabled: page.visible
         function onSeriesChanged(changed) { debounce.restart() }
         function onSeriesRemoved(ids) { debounce.restart() }
         function onMatchApplied(series) { debounce.restart() }
@@ -336,6 +337,9 @@ Item {
         reload()
         if (props.walk && props.walk.length) { page.walkIds = props.walk; page.walkAt = 0; Qt.callLater(page.walkOpen) }
     }
+    // Shown again: see Frame.qml, the pages. One left with a panel open or on a walk is not kept
+    readonly property bool keep: !matchPanel.visible && !episodesPane.visible && page.walkAt < 0
+    function returned(changed) { if (changed) page.reload(); else page.nowMs = Date.now() }
 
     // ---- The crawl, while it runs: a label and a thin line in the tools
     readonly property bool crawling: crawlJob() !== null
@@ -688,11 +692,7 @@ Item {
         }
     }
 
-    MatchPanel {
-        id: matchPanel
-        parent: frame.overlay
-        anchors.centerIn: parent
-    }
+    Later { id: matchPanel; parent: frame.overlay; sheet: MatchPanel { anchors.centerIn: parent } }
     Blocker {
         objectName: "match-blocker"
         parent: frame.overlay
@@ -702,11 +702,11 @@ Item {
         dismissOnPress: true
         onDismissed: matchPanel.close()
     }
-    EpisodesPane {
-        id: episodesPane
-        parent: frame.overlay
-        anchors.centerIn: parent
-        onChangeMatch: function(id, title, matchInfo) { matchPanel.openFor(id, title, matchInfo) }
+    Later { id: episodesPane; parent: frame.overlay
+        sheet: EpisodesPane {
+            anchors.centerIn: parent
+            onChangeMatch: function(id, title, matchInfo) { matchPanel.need().openFor(id, title, matchInfo) }
+        }
     }
     Blocker {
         objectName: "episodes-blocker"
