@@ -791,7 +791,6 @@ core-trackers-error-see-log = Błąd { $tracker }, zobacz dziennik aktywności.
 # $episode is the number asked for, as it was typed.
 core-trackers-episode-not-whole = { $episode } musi być liczbą całkowitą większą od 0
 core-trackers-score-out-of-range = { $score } musi mieścić się w zakresie od 0 do 10
-core-trackers-rewatch-not-settable = powtórnego oglądania nie można ustawić ręcznie
 core-trackers-notes-too-long = notatki nie mogą przekraczać { $max } znaków
 core-trackers-nothing-picked = nic nie wybrano
 core-trackers-notes-not-on-list = Jeszcze nie ma tego na Twojej liście w { $tracker }. Najpierw dodaj to do listy.

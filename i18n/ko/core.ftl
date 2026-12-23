@@ -682,7 +682,6 @@ core-trackers-server-error = { $tracker } 서버 오류({ $status }). 나중에 
 core-trackers-error-see-log = { $tracker } 오류. 활동 로그를 확인하세요.
 core-trackers-episode-not-whole = { $episode }은(는) 0보다 큰 정수여야 해요
 core-trackers-score-out-of-range = { $score }은(는) 0~10 사이여야 해요
-core-trackers-rewatch-not-settable = 재시청은 직접 설정할 수 없어요
 core-trackers-notes-too-long = 메모는 { $max }자를 넘을 수 없어요
 core-trackers-nothing-picked = 선택한 항목 없음
 core-trackers-notes-not-on-list = 아직 { $tracker } 목록에 없어요. 먼저 목록에 추가하세요.

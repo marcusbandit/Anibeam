@@ -705,7 +705,6 @@ core-trackers-server-error = { $tracker } serverfout ({ $status }), probeer het 
 core-trackers-error-see-log = { $tracker } fout, zie het activiteitenlog.
 core-trackers-episode-not-whole = { $episode } moet een heel getal groter dan 0 zijn
 core-trackers-score-out-of-range = { $score } moet tussen 0 en 10 liggen
-core-trackers-rewatch-not-settable = herkijken kan niet handmatig worden ingesteld
 core-trackers-notes-too-long = notities mogen niet langer zijn dan { $max } tekens
 core-trackers-nothing-picked = niets geselecteerd
 core-trackers-notes-not-on-list = Nog niet op je { $tracker }-lijst. Zet het eerst op een lijst.

@@ -643,6 +643,24 @@ impl Core {
                 return writes::set_list_status_as(&self.trackers, profile, *series, *status)
                     .map(started_or_ok);
             }
+            Call::StartRewatch {
+                series,
+                episode,
+                season,
+            } => {
+                return writes::start_rewatch_as(
+                    &self.trackers,
+                    profile,
+                    *series,
+                    *episode,
+                    *season,
+                )
+                .map(started_or_ok);
+            }
+            Call::StopRewatch { series } => {
+                return writes::stop_rewatch_as(&self.trackers, profile, *series)
+                    .map(started_or_ok);
+            }
             Call::GetTrackers => {
                 return accounts::state_for(&self.services, profile)
                     .map(|state| Reply::Trackers { state });
@@ -959,6 +977,14 @@ impl Core {
             }
             Call::SetListStatus { series, status } => {
                 writes::set_list_status(&self.trackers, series, status).map(started_or_ok)
+            }
+            Call::StartRewatch {
+                series,
+                episode,
+                season,
+            } => writes::start_rewatch(&self.trackers, series, episode, season).map(started_or_ok),
+            Call::StopRewatch { series } => {
+                writes::stop_rewatch(&self.trackers, series).map(started_or_ok)
             }
             Call::SetSeriesNotes { series, notes } => {
                 writes::set_notes(&self.trackers, series, &notes).map(started)

@@ -17,8 +17,8 @@ use serde_json::Value;
 
 use crate::transfer::format::{
     self, Account, Accounts, Completed, Document, ExportedBy, FixEntry, History, ListEntry,
-    MatchEntry, PrefsEntry, ResumeEntry, SeriesEntry, SortEntry, SourceEntry, TmdbName,
-    TrackerName, TvmazeName, View,
+    MatchEntry, PrefsEntry, ResumeEntry, RewatchEntry, SeriesEntry, SortEntry, SourceEntry,
+    TmdbName, TrackerName, TvmazeName, View,
 };
 use anibeam_contract::*;
 use anibeam_foundation::atomic_file;
@@ -51,6 +51,7 @@ struct Row {
     english: Option<String>,
     list_status: Option<ListStatus>,
     list_score: Option<f64>,
+    rewatch: Option<RewatchEntry>,
 }
 
 /// The whole document, built off the reader connection and the secrets
@@ -191,10 +192,12 @@ fn series_rows(conn: &Connection) -> Result<Vec<Row>, CoreError> {
     let mut stmt = conn.prepare(
         "SELECT s.id, s.kind, s.path, s.folder_name, s.hidden, s.provider, s.anilist_id, s.mal_id, s.tmdb_id, s.tmdb_kind,
                 s.track_choice, COALESCE(t.name, d.name, m.title_romaji), m.title_english, s.tvmaze_id,
-                s.episodes_set, s.episodes_set_season, l.status, l.score
+                s.episodes_set, s.episodes_set_season, l.status, l.score,
+                w.began_at, w.season, w.progress
          FROM series s
          LEFT JOIN anilist_media m ON m.id = s.anilist_id
          LEFT JOIN local_lists l ON l.series_id = s.id AND l.profile_id = 1
+         LEFT JOIN rewatches w ON w.series_id = s.id AND w.profile_id = 1 AND l.status = 'repeating'
          LEFT JOIN tvmaze_shows t ON t.id = s.tvmaze_id AND s.provider = 'tvmaze'
          LEFT JOIN tmdb_titles d ON d.id = s.tmdb_id AND d.kind = s.tmdb_kind AND s.provider = 'tmdb'
          ORDER BY s.id",
@@ -225,6 +228,14 @@ fn series_rows(conn: &Connection) -> Result<Vec<Row>, CoreError> {
                     .get::<_, Option<String>>(16)?
                     .and_then(|s| ListStatus::from_column(&s)),
                 list_score: r.get(17)?,
+                rewatch: match r.get::<_, Option<i64>>(18)? {
+                    Some(began_at) => Some(RewatchEntry {
+                        began_at,
+                        season: r.get(19)?,
+                        progress: r.get(20)?,
+                    }),
+                    None => None,
+                },
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -333,6 +344,7 @@ fn entry(row: &Row, lang: TitleLanguage) -> SeriesEntry {
         list: (row.list_status.is_some() || row.list_score.is_some()).then(|| ListEntry {
             status: row.list_status.map(|s| s.as_str().to_string()),
             score: row.list_score,
+            rewatch: row.rewatch.clone(),
             extra: HashMap::new(),
         }),
         extra: HashMap::new(),
@@ -594,6 +606,7 @@ mod tests {
             english: None,
             list_status: None,
             list_score: None,
+            rewatch: None,
         }
     }
 

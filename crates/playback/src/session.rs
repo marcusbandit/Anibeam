@@ -1006,6 +1006,7 @@ fn complete(playback: &Playback, s: &Session) -> Result<(), CoreError> {
                  ON CONFLICT(profile_id, series_id, episode_key) DO UPDATE SET at = excluded.at",
                 params![series as i64, key, now, profile as i64],
             )?;
+            anibeam_trackers::local::finish_rewatch(tx, profile, series, &key, now)?;
         }
         if record && watched {
             anibeam_library::history::log_finish(

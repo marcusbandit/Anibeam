@@ -8,10 +8,10 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde_json::Value;
 
-use crate::cards::{next_up, upcoming};
+use crate::cards::{is_film, next_up, upcoming};
 use crate::classifier;
 use crate::labels;
-use crate::snapshot::{FileRow, MediaRow, SeriesRow, Snapshot, season_of};
+use crate::snapshot::{FileRow, MediaRow, Rerun, SeriesRow, Snapshot, season_of};
 use anibeam_contract::i18n::tr;
 use anibeam_contract::*;
 use anibeam_foundation::store::sql::{as_i64, placeholders};
@@ -258,9 +258,18 @@ impl Snapshot {
         // where the first watch got to (#1677). Before it finishes anything,
         // it starts at the first episode above zero, as a started entry does.
         let rewatch = self.rewatch_since(row);
-        let (last, progress) = match rewatch {
-            Some(r) => (self.last_completed_after(id, r.after), Some(0)),
-            None => (self.last_completed(id), card.watched),
+        // One the list says is under way goes on from the list's own count.
+        let rerun = self.rerun(row);
+        let (last, progress) = match (rewatch, rerun) {
+            (Some(r), _) => (self.last_completed_after(id, r.after), Some(0)),
+            (None, Some(r)) => {
+                let finished = self.last_completed_after(id, r.since);
+                match self.tracker(row) {
+                    Some(_) => (finished, Some(r.progress)),
+                    None => (self.furthest_seen_again(row, r, finished), Some(0)),
+                }
+            }
+            (None, None) => (self.last_completed(id), card.watched),
         };
         let next = next_up(&disk, last, progress);
 
@@ -276,11 +285,7 @@ impl Snapshot {
             _ => HashSet::new(),
         };
 
-        let completed_keys: HashSet<&str> = self
-            .completed
-            .get(&id)
-            .map(|rows| rows.iter().map(|(k, _)| k.as_str()).collect())
-            .unwrap_or_default();
+        let completed_keys = self.done_keys(row);
         let versions = episode_versions(&episodes);
         let zip = self.anizip_of(conn, row)?;
         // The torrent's name is a nicety: a read that fails leaves it out
@@ -323,7 +328,11 @@ impl Snapshot {
                 stopped_short: self.stopped_short(row, &f.episode_key)
                     && rewatch.is_none_or(|r| {
                         !(here || tracked) || self.resume_written_since(id, &f.episode_key, r.began)
-                    }),
+                    })
+                    // On Rewatching the ones after it read unwatched, so there every point is
+                    && rerun
+                        .and_then(|r| r.began)
+                        .is_none_or(|at| self.resume_written_since(id, &f.episode_key, at)),
                 watched: here || tracked,
                 next_up: next == Some(f.id),
                 downloading: None,
@@ -473,6 +482,8 @@ impl Snapshot {
             genres: media.map(|m| m.genres.clone()).unwrap_or_default(),
             tags: media.map(|m| tags_of(&m.tags)).unwrap_or_default(),
             rewatch_count: entry.map(|e| e.repeat).filter(|r| *r > 0),
+            rewatch_under_way: rewatch.is_some() || rerun.is_some(),
+            asks_rewatch: self.asks_rewatch(row, &card, &episodes, total),
             notes: entry.and_then(|e| e.notes.clone()),
             site_url: media.and_then(|m| m.site_url.clone()),
             progress: ProgressLine {
@@ -789,6 +800,46 @@ impl Snapshot {
     /// when no file does.
     fn last_completed(&self, id: u64) -> Option<(u32, f64)> {
         self.last_completed_after(id, i64::MIN)
+    }
+
+    /// Where a rewatch on the list kept here has got to: the last episode it
+    /// finished, or the furthest it began with.
+    fn furthest_seen_again(
+        &self,
+        row: &SeriesRow,
+        r: Rerun,
+        finished: Option<(u32, f64)>,
+    ) -> Option<(u32, f64)> {
+        self.seen_again(row, r)
+            .map(|f| (season_of(f), f.number))
+            .chain(finished)
+            .max_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
+    }
+
+    /// `SeriesDetail::asks_rewatch`: with no list to say so, a show watched to
+    /// its end here is finished too.
+    fn asks_rewatch(
+        &self,
+        row: &SeriesRow,
+        card: &SeriesCard,
+        episodes: &[&FileRow],
+        total: Option<u32>,
+    ) -> Vec<u64> {
+        let finished = match card.list_status {
+            Some(status) => status == ListStatus::Completed,
+            None => card.finished_watched,
+        };
+        if card.hidden || is_film(card) || !finished {
+            return Vec::new();
+        }
+        // The list kept here is the whole folder's
+        let season = self.tracker(row).map(|_| self.first_season(row.id));
+        episodes
+            .iter()
+            .filter(|f| season.is_none_or(|s| season_of(f) == s))
+            .filter(|f| total.is_none_or(|t| !self.past_the_end(row, f, t)))
+            .map(|f| f.id)
+            .collect()
     }
 
     /// [`Self::last_completed`] among the completions after `since`.

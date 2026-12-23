@@ -651,7 +651,6 @@ core-trackers-server-error = { $tracker } 服务器错误（{ $status }），请
 core-trackers-error-see-log = { $tracker } 出错，请查看活动日志。
 core-trackers-episode-not-whole = { $episode } 必须是大于 0 的整数
 core-trackers-score-out-of-range = { $score } 必须在 0 到 10 之间
-core-trackers-rewatch-not-settable = “重看”不能手动设置
 core-trackers-notes-too-long = 笔记不能超过 { $max } 个字符
 core-trackers-nothing-picked = 未选择任何内容
 core-trackers-notes-not-on-list = 还不在你的 { $tracker } 列表中。请先把它加入列表。

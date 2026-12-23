@@ -894,6 +894,7 @@ series-play-continue-episode = 继续第 { $number } 集
 series-play-next-season = 继续观看下一季
 series-play-again-from = 从第 { $number } 集重新观看
 series-play-episode = 播放第 { $number } 集
+series-stop-rewatching = 停止重看
 series-page-not-tracked = 未追踪
 series-not-tracked-on-disk = 未追踪，磁盘上有 { $count } 集
 series-watched = 已看 { $count } 集
@@ -1628,6 +1629,7 @@ player-cast-device = { $device }，{ $kind }
 player-rate-prompt = 已追踪最后一集。给这部番剧评个分？
 player-rate = 评分
 player-not-now = 以后再说
+player-rewatching = 在重看吗？
 
 ## EndpointReposPanel.qml
 

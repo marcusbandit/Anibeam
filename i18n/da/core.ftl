@@ -704,7 +704,6 @@ core-trackers-server-error = { $tracker }-serverfejl ({ $status }), prøv igen s
 core-trackers-error-see-log = { $tracker }-fejl, se aktivitetsloggen.
 core-trackers-episode-not-whole = { $episode } skal være et helt tal over 0
 core-trackers-score-out-of-range = { $score } skal være mellem 0 og 10
-core-trackers-rewatch-not-settable = genser kan ikke sættes manuelt
 core-trackers-notes-too-long = noter må højst være { $max } tegn
 core-trackers-nothing-picked = intet valgt
 core-trackers-notes-not-on-list = Ikke på din { $tracker }-liste endnu. Føj den til en liste først.

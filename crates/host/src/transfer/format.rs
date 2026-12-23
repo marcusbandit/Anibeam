@@ -133,8 +133,24 @@ pub struct ListEntry {
     pub status: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub score: Option<f64>,
+    /// Where the rewatch under way began (#1915), absent when there is none.
+    /// Additive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rewatch: Option<RewatchEntry>,
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
+}
+
+/// The rewatch a series on Rewatching is in: the episodes of `season` up to
+/// `progress` were counted as seen again when it began.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RewatchEntry {
+    pub began_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub season: Option<u32>,
+    #[serde(default)]
+    pub progress: u32,
 }
 
 /// One quick fix: what the user said a file is, against how its name read.

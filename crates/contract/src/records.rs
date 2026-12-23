@@ -150,8 +150,9 @@ pub struct SeriesCard {
     pub week_airings: Vec<WeekDrop>,
     pub last_viewed_at: Option<SystemTime>,
     /// A Completed series whose last play here, within the last week, was
-    /// of an episode finished here before: a rewatch, which Home's Continue
-    /// holds again though the tabs file it away (#1677).
+    /// of an episode finished here before, or came after the list was
+    /// completed: a rewatch, which Home's Continue holds again though the
+    /// tabs file it away (#1677, #1915).
     #[serde(default)]
     pub rewatching: bool,
     /// When the season before this one, a series of its own in the library,
@@ -562,6 +563,16 @@ pub struct SeriesDetail {
     pub genres: Vec<String>,
     pub tags: Vec<Tag>,
     pub rewatch_count: Option<u32>,
+    /// A rewatch is under way (#1915): the series is on Rewatching, or on
+    /// Completed and being played again here (`SeriesCard::rewatching`).
+    #[serde(default)]
+    pub rewatch_under_way: bool,
+    /// The files whose playing now is watching a finished show again, when no
+    /// list says so yet: the shells ask whether it is a rewatch (#1915). A
+    /// tracker's entry finishes one season, so a later one in the same folder
+    /// is not among them. Never a film, which is watched again in one sitting.
+    #[serde(default)]
+    pub asks_rewatch: Vec<u64>,
     /// The notes on the series' list entry, off the same tracker as the
     /// card's status: AniList's notes, MAL's comments (#211).
     #[serde(default)]

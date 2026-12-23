@@ -1162,6 +1162,7 @@ series-play-continue-episode = Continuar episódio { $number }
 series-play-next-season = Continuar para a próxima temporada
 series-play-again-from = Rever do episódio { $number }
 series-play-episode = Assistir episódio { $number }
+series-stop-rewatching = Parar de reassistir
 series-page-not-tracked = Não registrada
 series-not-tracked-on-disk =
     { $count ->
@@ -2103,6 +2104,7 @@ player-cast-device = { $device }, { $kind }
 player-rate-prompt = O último episódio foi registrado. Avaliar esta série?
 player-rate = Avaliar
 player-not-now = Agora não
+player-rewatching = Reassistindo à série?
 
 ## EndpointReposPanel.qml
 

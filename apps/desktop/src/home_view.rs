@@ -77,7 +77,8 @@ pub fn read(core: &Core) -> Value {
 /// being watched with episodes seen, since plenty get watched somewhere else. They go by the
 /// latest of the last play here, that finished season and, while an episode is out and
 /// unseen, the day it arrived. A dropped one is never among them, nor one on hold (#1464);
-/// a completed one only while it is being watched again (#1677).
+/// a completed one only while it is being watched again (#1677). One on Rewatching always
+/// is (#1915).
 fn started<'a>(series: &'a [SeriesCard], rewatching: &'a [SeriesCard]) -> Vec<&'a SeriesCard> {
     let on_shelf: std::collections::HashSet<u64> = series.iter().map(|c| c.id).collect();
     let mut out: Vec<&SeriesCard> = series
@@ -86,11 +87,11 @@ fn started<'a>(series: &'a [SeriesCard], rewatching: &'a [SeriesCard]) -> Vec<&'
         .filter(|c| match c.list_status {
             Some(ListStatus::Completed) => c.rewatching,
             Some(ListStatus::Dropped | ListStatus::Paused) => false,
+            Some(ListStatus::Repeating) => true,
             status => {
                 c.last_viewed_at.is_some()
                     || c.previous_season_finished_at.is_some()
-                    || (c.watched.unwrap_or(0) > 0
-                        && matches!(status, Some(ListStatus::Watching | ListStatus::Repeating)))
+                    || (c.watched.unwrap_or(0) > 0 && status == Some(ListStatus::Watching))
             }
         })
         .collect();
@@ -207,6 +208,8 @@ mod tests {
             card(3, json!({ "previous_season_finished_at": at(30) })),
             card(4, json!({ "list_status": "Watching", "watched": 3 })),
             card(5, json!({ "list_status": "Watching", "watched": 0 })),
+            // A rewatch begun and with nothing seen again yet
+            card(12, json!({ "list_status": "Repeating", "watched": 0 })),
             card(
                 6,
                 json!({ "last_viewed_at": at(90), "list_status": "Dropped" }),
@@ -238,7 +241,7 @@ mod tests {
             card(2, json!({ "last_viewed_at": at(10) })),
         ];
         let ids: Vec<u64> = started(&shelf, &rewatching).iter().map(|c| c.id).collect();
-        assert_eq!(ids, [11, 9, 3, 2, 10, 4]);
+        assert_eq!(ids, [11, 9, 3, 2, 10, 4, 12]);
     }
 
     #[test]

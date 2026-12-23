@@ -1160,6 +1160,7 @@ series-play-continue-episode = Continua ep. { $number }
 series-play-next-season = Continua con la prossima stagione
 series-play-again-from = Guarda di nuovo dall'ep. { $number }
 series-play-episode = Riproduci ep. { $number }
+series-stop-rewatching = Smetti di rivederlo
 series-page-not-tracked = Non tracciata
 series-not-tracked-on-disk =
     { $count ->
@@ -2101,6 +2102,7 @@ player-cast-device = { $device }, { $kind }
 player-rate-prompt = Ultimo episodio tracciato. Vuoi votare questa serie?
 player-rate = Vota
 player-not-now = Non ora
+player-rewatching = Stai rivedendo la serie?
 
 ## EndpointReposPanel.qml
 

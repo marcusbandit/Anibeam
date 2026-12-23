@@ -74,10 +74,9 @@ Item {
     // The site the record came from, named on the button that opens it
     readonly property string siteName: frame.providerName(card.match_info ? card.match_info.provider : "Anilist") || "AniList"
     readonly property var titles: card.titles || ({})
-    // The show's other titles under the display one: romaji, english, then the native script,
-    // each once and never the one already shown
-    readonly property var otherTitles: [titles.romaji, titles.english, titles.native]
-        .filter(function(s, i, all) { return !!s && s !== card.title && all.indexOf(s) === i })
+    // Every title the show has, each once: the one shown, english, romaji, then the native script
+    readonly property var otherTitles: [card.title, titles.english, titles.romaji, titles.native]
+        .filter(function(s, i, all) { return !!s && all.indexOf(s) === i })
     // The band's tone, read off the poster; kept as a string for old readers of `tone`
     readonly property string tone: String(toneOf.tone)
 
@@ -553,7 +552,9 @@ Item {
         var r = Door.call("GetSeries", { series: detail.next_season })
         return !r.error && r.reply.detail.next_up ? { file: r.reply.detail.next_up, title: r.reply.detail.card.title } : null
     }
-    readonly property string playVerb: nextEpisode && anyWatched ? "resume" : caughtUp ? "again" : "play"
+    // Watching it again: on Rewatching, or on Completed and played again here (#1915)
+    readonly property bool rewatching: !!detail && detail.rewatch_under_way === true
+    readonly property string playVerb: nextEpisode && (anyWatched || rewatching) ? "resume" : caughtUp ? "again" : "play"
     // "Continue episode 8", "Play episode 1", "Watch again from episode 1", "Play" for a lone film
     readonly property string playText: {
         if (waitingOnDownload) {
@@ -1229,6 +1230,16 @@ Item {
                             else if (page.playEpisode) page.openFile(page.playEpisode.file)
                         }
                     }
+                    // Done rewatching: back to Completed, and the first button is Watch again
+                    Button {
+                        objectName: "series-stop-rewatching"
+                        onArt: true
+                        visible: page.rewatching && !page.hostOnly
+                        ghost: true
+                        icon: "x"
+                        msg: "series-stop-rewatching"
+                        onClicked: frame.stopRewatch(page.props.id)
+                    }
                     // The list status, and with a tracker connected the menu that changes it
                     Button {
                         id: statusButton
@@ -1582,10 +1593,10 @@ Item {
                     Button { visible: synopsis.truncated || page.synopsisOpen; small: true; flat: true; text: page.synopsisOpen ? words.t("series-less") : words.t("series-more"); icon: page.synopsisOpen ? "chevron-up" : "chevron-down"; onClicked: page.synopsisOpen = !page.synopsisOpen }
                 }
 
-                // The show's other titles, one to a line, selectable so one can be copied
+                // The show's titles, one to a line, selectable so one can be copied
                 Column {
                     objectName: "series-other-titles"
-                    visible: page.otherTitles.length > 0
+                    visible: page.otherTitles.length > 1
                     width: parent.width
                     spacing: theme.space(3)
                     Heading { text: words.t("series-other-titles") }

@@ -1025,6 +1025,7 @@ series-play-continue-episode = { $number }화 이어 보기
 series-play-next-season = 다음 시즌 이어 보기
 series-play-again-from = { $number }화부터 다시 보기
 series-play-episode = { $number }화 재생
+series-stop-rewatching = 재시청 중지
 series-page-not-tracked = 추적 안 함
 series-not-tracked-on-disk =
     { $count ->
@@ -1909,6 +1910,7 @@ player-cast-device = { $device }, { $kind }
 player-rate-prompt = 마지막 에피소드를 기록했어요. 이 작품을 평가할까요?
 player-rate = 평가
 player-not-now = 나중에
+player-rewatching = 재시청 중인가요?
 
 ## EndpointReposPanel.qml
 

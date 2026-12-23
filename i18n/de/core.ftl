@@ -704,7 +704,6 @@ core-trackers-server-error = Serverfehler bei { $tracker } ({ $status }), versuc
 core-trackers-error-see-log = Fehler bei { $tracker }, siehe Aktivitätsprotokoll.
 core-trackers-episode-not-whole = { $episode } muss eine ganze Zahl größer als 0 sein
 core-trackers-score-out-of-range = { $score } muss zwischen 0 und 10 liegen
-core-trackers-rewatch-not-settable = Erneut schauen lässt sich nicht von Hand setzen
 core-trackers-notes-too-long = Notizen dürfen höchstens { $max } Zeichen haben
 core-trackers-nothing-picked = nichts ausgewählt
 core-trackers-notes-not-on-list = Noch nicht auf deiner Liste bei { $tracker }. Füge sie zuerst einer Liste hinzu.

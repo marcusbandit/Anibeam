@@ -1503,12 +1503,12 @@ FocusScope {
         if (frame.trackerOn("anilist") || frame.trackerOn("mal")) return words.t("frame-list-home-not-carried")
         return words.t("frame-list-home-offline")
     }
-    // The five lists a status pill or a card's right-click moves a series to, the one it is on
+    // The lists a status pill or a card's right-click moves a series to, the one it is on
     // already greyed out. The core writes it to every connected tracker.
     function listStatusItems(id, current) {
         // The core's status code, in menu order, to its words and its icon
-        var ids = { Watching: "status-watching", Planning: "status-planning", Completed: "status-completed", Paused: "status-on-hold", Dropped: "status-dropped" }
-        var icons = { Watching: "play", Planning: "bookmark", Completed: "circle-check", Paused: "pause", Dropped: "ban" }
+        var ids = { Watching: "status-watching", Repeating: "status-rewatching", Planning: "status-planning", Completed: "status-completed", Paused: "status-on-hold", Dropped: "status-dropped" }
+        var icons = { Watching: "play", Repeating: "rotate-ccw", Planning: "bookmark", Completed: "circle-check", Paused: "pause", Dropped: "ban" }
         var lists = Object.keys(ids).map(function(code) { return { status: code, text: words.t(ids[code]), icon: icons[code] } })
         return lists.map(function(l) {
             return { text: l.text, icon: l.icon, status: l.status, enabled: l.status !== current,
@@ -1517,7 +1517,11 @@ FocusScope {
     }
     // True when the write started, so a caller can go on (Start watching plays next)
     function setListStatus(id, status, label) {
-        var r = Door.call("SetListStatus", { series: id, status: status })
+        return frame.saidMoved(Door.call("SetListStatus", { series: id, status: status }), label)
+    }
+    // Done rewatching, back to Completed (#1915)
+    function stopRewatch(id) { return frame.saidMoved(Door.call("StopRewatch", { series: id }), words.t("status-completed")) }
+    function saidMoved(r, label) {
         if (r.error) { frame.fail(r.error); return false }
         // No job is the list kept on this device, already moved
         frame.toast(r.reply && r.reply.job !== undefined ? words.t("frame-moving-to", { list: label }) : words.t("frame-moved-to", { list: label }))
