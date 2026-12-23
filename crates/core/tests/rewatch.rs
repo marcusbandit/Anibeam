@@ -388,8 +388,8 @@ fn a_rewatch_knows_its_season() {
     status(ListStatus::Repeating);
     assert!(seen(&core).is_empty());
 
-    fixtures::match_series(&core, series, Some(7), None);
     fixtures::media(7, "Two").episodes(3).insert(&core);
+    fixtures::match_series(&core, series, Some(7), None);
     fixtures::insert_tracker_entry(&core, "anilist", 7, 3, "completed", None);
     assert_eq!(detail(&core, series).asks_rewatch, files[..4]);
 }
