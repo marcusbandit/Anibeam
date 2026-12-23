@@ -82,42 +82,27 @@ Window {
     }
     color: Theme.ready ? theme.bg : "#101216"
 
-    // The poster pool: every poster decoded once and held, so a page's first
-    // paint finds its pictures in the engine's cache instead of on the disk.
-    // Filled the way the pages show them: airing soonest, then recently
-    // viewed, then the shelf. Refilled (debounced) when the library says
-    // a series changed, only ever replacing the pool when the path set moved.
-    // Developer options can switch the pool off, and switching images off empties it too.
-    PosterPool {
-        id: posterPool
-        capacity: frame.item && frame.item.devOn && (!frame.item.devKept.posterPool || !frame.item.devKept.images) ? 0 : 60
-    }
+    // The posters a page is likely to show next, kept ready made at the size the cards draw
+    // them (Art, cpp/art.h), so a page opened for the first time finds them too: airing
+    // soonest, then recently viewed, then the shelf. It costs a stat a poster once they are
+    // kept, and holds nothing in memory. Again (debounced) when a series changes.
     // One read for both lists: listLibrary carries the airing rail with the shelf, and
     // the Door keeps the answer until the library changes, so a page reading the same
     // thing in the same beat pays nothing.
-    function fillPool() {
+    function warmPosters() {
+        if (frame.item && frame.item.devOn && (!frame.item.devKept.posterPool || !frame.item.devKept.images)) return
         var r = Door.call("ListLibrary", { tab: "All", query: "", sort: "LastViewed", direction: "Desc", reveal_hidden: false })
         if (r.error) return
-        var out = [], seen = {}
-        function push(c) { if (c.poster && !seen[c.poster]) { seen[c.poster] = true; out.push(c.poster) } }
+        var out = []
+        function push(c) { if (c.poster) out.push(c.poster) }
         r.reply.airing.forEach(function(c) { if (c.next_airing) push(c) })
         r.reply.series.forEach(push)
-        var paths = out.slice(0, posterPool.capacity)
-        if (paths.length !== posterPool.paths.length || paths.join("\u0001") !== posterPool.paths.join("\u0001"))
-            posterPool.paths = paths
+        Art.warm(out.slice(0, 400), theme.posterDecodeSize.width, theme.posterDecodeSize.height, true)
     }
-    Timer { id: poolDebounce; interval: 2000; onTriggered: window.fillPool() }
-    // Measuring sends posters through the image://dev provider, a different url from the
-    // file the pool decoded, so the pool would miss every page; it starts over instead.
-    Connections {
-        target: frame.item && frame.item.devOn !== undefined ? frame.item : null
-        function onDevOnChanged() { posterPool.paths = []; poolDebounce.restart() }
-    }
-    Connections { target: window.logoShown ? Door : null; function onSeriesChanged(cards) { poolDebounce.restart() } }
-    // The first fill waits a beat after the library is ready, so the first page's own
-    // posters reach the single pixmap reader thread ahead of the pool's.
-    Timer { id: poolStart; interval: 1500; onTriggered: window.fillPool() }
-    Connections { target: window.logoShown ? Door : null; function onReadyChanged() { if (Door.ready) poolStart.start() } }
+    Timer { id: warmDebounce; interval: 2000; onTriggered: window.warmPosters() }
+    Connections { target: window.logoShown ? Door : null; function onSeriesChanged(cards) { warmDebounce.restart() } }
+    // The first waits a beat after the library is ready, behind the first page's own posters
+    Connections { target: window.logoShown ? Door : null; function onReadyChanged() { if (Door.ready) warmDebounce.start() } }
 
     // Touching the Player singleton here is what constructs it, and constructing it is what
     // registers the Qt thread an MPRIS command is queued on. Without this the first media
@@ -178,6 +163,14 @@ Window {
     // catch-up scan would otherwise slow the GPU's first frame (#1623)
     readonly property bool frameReady: window.logoShown && Theme.ready && Door.ready
     property bool frameInitialized: false
+    // The core's own work (the folder watcher, the catch-up scan, the refreshes) starts once
+    // the first page is on screen, so none of it competes with the launch (#1914). A window
+    // that never paints one starts it anyway. A core attached anew is started the same way.
+    Timer {
+        interval: frame.item && frame.item.firstPagePainted === true ? 250 : 2000
+        running: window.frameReady
+        onTriggered: Door.begin()
+    }
     property bool reloadingQml: false
     property bool pendingReload: false
     property var reloadState: null
@@ -270,6 +263,9 @@ Window {
     // one event-loop beat later, while that frame renders. A window that never gets a frame
     // (opened on a hidden workspace, offscreen) builds it anyway after a short wait.
     property bool logoShown: false
+    // The frame's types and Home's are read on the QML thread meanwhile, so the build that
+    // follows only creates (#1914)
+    property var ahead: window.pageName === "home" ? [Qt.createComponent(Qt.resolvedUrl("shell/Frame.qml"), Component.Asynchronous), Qt.createComponent(Qt.resolvedUrl("pages/HomePage.qml"), Component.Asynchronous)] : []
     // The frame stays hidden until its first page is built, then fades in over the logo
     property bool revealed: false
     readonly property int revealMs: theme.motionFast

@@ -239,7 +239,7 @@ QtObject {
         }
         var title = episode.episode.series_title || ""
         // The player takes over from the frame's panel
-        if (frame.roomSheetPanel.open) frame.roomSheetPanel.close()
+        if (frame.roomSheetPanel && frame.roomSheetPanel.open) frame.roomSheetPanel.close()
         if (p) frame.nav.replace("player", { file: episode.file }, title)
         else frame.go("player", { file: episode.file }, title)
     }

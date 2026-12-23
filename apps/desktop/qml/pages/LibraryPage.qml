@@ -329,7 +329,7 @@ Item {
 
     // The core's library read is served at once from the last answer while a fresh one
     // runs elsewhere; when that one differs, the page reads again (#289)
-    Connections { target: Door; function onReadRefreshed() { Qt.callLater(page.reload) } }
+    Connections { target: Door; function onReadRefreshed() { if (page.visible) Qt.callLater(page.reload) } }
     function reload() {
         var keep = scroll.contentY
         reloading = true
@@ -344,10 +344,10 @@ Item {
         libraryEmpty = (n.all || 0) === 0 && !watchedExist && (n.hidden || 0) === 0
         scroll.contentY = Math.max(0, Math.min(keep, Math.max(0, scroll.contentHeight - scroll.height)))
     }
-    Timer { id: debounce; interval: 400; onTriggered: page.reload() }
+    Timer { id: debounce; interval: 400; onTriggered: if (page.visible) page.reload() }
     function soon() { if (!debounce.running) debounce.start() }
     Timer { id: queryDebounce; interval: 150; onTriggered: { page.query = search.text; page.syncProps(); page.reload() } }
-    Timer { interval: 30000; running: page.view.count > 0; repeat: true; onTriggered: page.nowMs = Date.now() }
+    Timer { interval: 30000; running: page.visible && page.view.count > 0; repeat: true; onTriggered: page.nowMs = Date.now() }
     Connections {
         target: Door
         function onSeriesChanged() { page.soon() }
@@ -388,6 +388,12 @@ Item {
         reload()
         // Home's See all names the box it stands for: the page opens on it
         if (props.box) Qt.callLater(page.revealBox, props.box)
+    }
+    // Shown again: see Frame.qml, the pages. Hidden, it still follows the preferences it shows
+    function returned(changed) {
+        Door.call("LookAtHosts", {})
+        if (changed) page.reload()
+        else page.nowMs = Date.now()
     }
     function revealBox(title) { // title: the box key Home sends ("In progress", "On hold", or legacy "Watching")
         var key = title === "Watching" ? "In progress" : title // i18n: none
@@ -799,7 +805,7 @@ Item {
                 hitHeight: pickBar.height
                 interactive: page.pickedTracked
                 msg: "library-rate"; icon: "star"
-                onClicked: pickScore.openAt(rateButton, -1)
+                onClicked: pickScore.need().openAt(rateButton, -1)
                 Tooltip { text: rateButton.interactive ? words.t("library-rate-tip") : words.t("library-needs-tracker") }
             }
             Button {
@@ -832,11 +838,11 @@ Item {
             Button { objectName: "library-picked-cancel"; small: true; flat: true; hitHeight: pickBar.height; msg: "action-cancel"; onClicked: page.clearPicks() }
         }
     }
-    ScorePicker {
-        id: pickScore
-        parent: frame.overlay
-        onSaved: function(v) { page.ratePicked(v) }
-        onCleared: page.ratePicked(null)
+    Later { id: pickScore; parent: frame.overlay
+        sheet: ScorePicker {
+            onSaved: function(v) { page.ratePicked(v) }
+            onCleared: page.ratePicked(null)
+        }
     }
 
     // The shared LibraryHeader stays over an empty library too, so On my list, Library health,

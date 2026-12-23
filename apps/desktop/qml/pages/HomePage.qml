@@ -44,7 +44,8 @@ Item {
         if (secs < 172800) return words.t("home-ago-hours", { count: Math.floor(secs / 3600) })
         return words.t("home-ago-days", { count: Math.floor(secs / 86400) })
     }
-    Timer { interval: 30000; running: true; repeat: true; onTriggered: page.nowMs = Date.now() }
+    Timer { interval: 30000; running: page.visible; repeat: true; onTriggered: page.tick() }
+    function tick() { page.nowMs = Date.now(); page.syncComingUp() }
 
     readonly property real gap: theme.space(4)
 
@@ -53,61 +54,13 @@ Item {
     function droppedOf(c) { return c.list_status === "Dropped" }
     function pausedOf(c) { return c.list_status === "Paused" }
 
-    // Continue: the series to go on with. An episode stopped short of its end comes first,
-    // else the series' next episode on disk; a series with neither is caught up and is
-    // passed over for the next one.
-    // A series counts as started when it was played here or when the tracker says it is
-    // being watched with episodes seen, since plenty get watched somewhere else. They are
-    // ordered by the later of the last play here and, while an episode is out and unseen,
-    // the day that episode arrived: a new episode of a show being followed is the obvious
-    // next watch. The hero cycles through all of them and Continue holds them all. At
-    // most sixteen series show, out of at most thirty-two read, so one with nothing to go on
-    // with takes no place. A dropped one is never among them, and one on hold is left out
-    // too: it is on hold for a reason (#1464). A completed one is filed away, except while
-    // the core calls it a rewatch: an episode finished before, played again within the
-    // week (#1677, `cards::rewatch_since`).
-    function rewatchingOf(c) { return c.rewatching === true }
-    // The season before this one was finished here, so this is its next episode (#1697)
-    function leadInAt(c) { return c.previous_season_finished_at || 0 }
-    function startedOf(c) {
-        if (c.list_status === "Completed") return page.rewatchingOf(c)
-        if (page.droppedOf(c) || page.pausedOf(c)) return false
-        if (page.viewedAt(c) > 0 || page.leadInAt(c) > 0) return true
-        return page.watchedOf(c) > 0 && (c.list_status === "Watching" || c.list_status === "Repeating")
-    }
-    function continueAt(c) {
-        var fresh = c.watched_state === "Behind" && c.latest_activity_at ? c.latest_activity_at : 0
-        return Math.max(page.viewedAt(c), page.leadInAt(c), fresh)
-    }
-    function pickContinue() {
-        var out = []
-        var seen = {}
-        shelf.forEach(function(c) { seen[c.id] = true })
-        var pool = shelf.concat(rewatches.filter(function(c) { return !seen[c.id] }))
-        var started = pool.filter(page.startedOf).sort(function(a, b) { return page.continueAt(b) - page.continueAt(a) })
-        for (var i = 0; i < started.length && out.length < 16 && i < 32; i++) {
-            var c = started[i]
-            var r = Door.call("GetSeries", { series: c.id })
-            if (r.error) continue
-            var d = r.reply.detail
-            var eps = d.episodes || []
-            // A rewatch saw every episode once already, so one stopped short counts anyway
-            var again = page.rewatchingOf(c)
-            var partial = null, next = null
-            for (var k = 0; k < eps.length; k++) {
-                var e = eps[k]
-                // Stopped before the outro (85 percent when no outro is known): a stop in
-                // the credits is a finished episode, a stop before them is not
-                // An episode a torrent is still writing is never what to go on with
-                if (e.downloading !== undefined && e.downloading !== null) continue
-                if ((!e.watched || again) && e.stopped_short && e.resume && e.resume.duration > 0)
-                    partial = e
-                if (d.next_up && e.file === d.next_up) next = e
-            }
-            var ep = partial || next
-            if (ep) out.push({ card: c, detail: d, episode: ep, partial: partial !== null })
-        }
-        return out
+    // Continue: the series to go on with, picked and ordered by the read itself
+    // (src/home_view.rs). The hero cycles through all of them and Continue holds them all.
+    function continuesOf(list) {
+        var cards = {}
+        rewatches.forEach(function(c) { cards[c.id] = c })
+        shelf.forEach(function(c) { cards[c.id] = c })
+        return list.map(function(e) { return { card: cards[e.id], detail: e.detail, episode: e.episode, partial: e.partial } })
     }
     property var continueList: []   // [{ card, detail, episode, partial }]
     // The hero's turn: every series in Continue, one at a time, in Continue's order, so the
@@ -142,27 +95,33 @@ Item {
     }
 
     function reload() {
-        var r = Door.call("ListLibrary", { tab: "All", query: "", sort: "LastViewed", direction: "Desc", reveal_hidden: false })
+        var r = Door.homeView()
         loadFailed = !!r.error && shelf.length === 0
         // A failed read is not an empty library, whatever the last read said
         if (r.error) { if (loadFailed) libraryEmpty = false; frame.fail(r.error, page.reload); return }
-        shelf = r.reply.series
-        rewatches = r.reply.rewatching || []
-        airingRows = r.reply.airing || []
-        var n = r.reply.counts || {}
+        var lib = r.library
+        shelf = lib.series
+        rewatches = lib.rewatching || []
+        airingRows = lib.airing || []
+        var n = lib.counts || {}
         // Hidden series are still a library, as Library counts them
         libraryEmpty = (n.all || 0) === 0 && (n.watched || 0) === 0 && (n.hidden || 0) === 0
-        continueList = pickContinue()
+        continueList = continuesOf(r.continues)
         nowMs = Date.now()
         syncComingUp()
     }
+    // The hero and Continue are built with the page and are in its first frame. What lies
+    // under them follows a row a frame, so a click never waits for what is below the fold.
+    // Back to a scrolled Home builds it all at once, or there would be nowhere to scroll to.
+    property int rows: frame.nav.pendingScroll > 0 ? 4 : 0
+    FrameAnimation { running: page.visible && page.rows < 4; onTriggered: if (currentFrame > 1) page.rows += 1 }
     // ---- Recommended for you (#779): the recommender's ranking held to one scope, best first.
     // The scope is a Home preference; the core refits after every tracker refresh and says so
     // with RecommendedRefreshed.
     readonly property var recScopes: ["All", "InLibrary", "OnList"]
     readonly property string recScope: Door.preferences.home_recommended || "All"
     property var recommended: null
-    readonly property var recList: recommended ? recommended.shows : []
+    readonly property var recList: recommended && page.rows >= 4 ? recommended.shows : []
     // Read off the Qt thread: the read parses the whole ranking
     property int recToken: -1
     function loadRecommended() {
@@ -185,6 +144,8 @@ Item {
     Timer { id: debounce; interval: 500; onTriggered: page.reload() }
     Connections {
         target: Door
+        enabled: page.visible
+        function onReadRefreshed() { Qt.callLater(page.reload) }
         function onSeriesChanged() { if (!debounce.running) debounce.start(); recDebounce.restart() }
         function onSeriesRemoved() { if (!debounce.running) debounce.start(); recDebounce.restart() }
         function onPreferencesChanged(p) { if (!debounce.running) debounce.start() }
@@ -197,6 +158,14 @@ Item {
         reload()
         loadRecommended()
         // AniList only when the last fit is stale; the fit ends in RecommendedRefreshed
+        Door.call("RefreshRecommended", { force: false })
+    }
+
+    // Shown again: see Frame.qml, the pages
+    function returned(changed) {
+        Door.call("LookAtHosts", {})
+        page.tick()
+        if (changed) { page.reload(); page.loadRecommended() }
         Door.call("RefreshRecommended", { force: false })
     }
 
@@ -333,10 +302,13 @@ Item {
     }
     // Rebuilt only when the day turns, language changes, or any card field or episode state
     // changes, so the 30s clock ticks update countdowns and relative times in place (#355).
-    readonly property string comingUpKey: {
+    property string comingUpKey: ""
+    property var comingUp: ({ recent: [], rhythm: [], days: [], later: [], totalUpcoming: 0 })
+    function syncComingUp() {
+        if (page.rows < 1) return
         var c = buildComingUp()
         function pack(list) { return list.map(function(x) { return [x.card, x.drop, x.state] }) }
-        return JSON.stringify([
+        var key = JSON.stringify([
             dayKey,
             words.lang,
             words.generation,
@@ -344,15 +316,19 @@ Item {
             c.days.map(function(d) { return [d.offset, d.next ? pack([d.next]) : null, pack(d.rest)] }),
             c.later
         ])
+        if (key === comingUpKey) return
+        comingUpKey = key
+        comingUp = c
     }
-    property var comingUp: ({ recent: [], rhythm: [], days: [], later: [], totalUpcoming: 0 })
-    function syncComingUp() { comingUp = buildComingUp() }
-    onComingUpKeyChanged: syncComingUp()
+    readonly property string spoken: words.lang + "/" + words.generation
+    onSpokenChanged: Qt.callLater(syncComingUp)
+    onRowsChanged: if (rows === 1) syncComingUp()
 
     // Series first seen in the library over the last 14 days, newest first. A new episode
     // for an existing series never moves added_at, so airing shows do not jump back here;
     // a series already in Continue stays there rather than repeating below it.
     readonly property var addedList: {
+        if (page.rows < 2) return []
         var since = nowMs / 1000 - 14 * 86400
         return shelf.filter(function(c) {
             return c.added_at && c.added_at >= since
@@ -371,6 +347,7 @@ Item {
     }
     // Never started, best rated first; series already in Recently added stay there
     readonly property var freshList: {
+        if (page.rows < 3) return []
         var list = shelf.filter(function(c) {
             return !page.continueIds[c.id] && !page.addedIds[c.id] && !page.droppedOf(c) && !page.pausedOf(c)
                 && page.viewedAt(c) === 0 && page.watchedOf(c) === 0 && (c.episodes_on_disk || 0) > 0
@@ -381,6 +358,7 @@ Item {
     // first, then the one touched here or given a new episode most lately
     function lastTouchOf(c) { return Math.max(page.viewedAt(c), c.latest_activity_at || 0) }
     readonly property var holdList: {
+        if (page.rows < 4) return []
         return shelf.filter(page.pausedOf).sort(function(a, b) {
             var pa = page.toWatchOf(a) > 0 ? 1 : 0, pb = page.toWatchOf(b) > 0 ? 1 : 0
             return pb - pa || page.lastTouchOf(b) - page.lastTouchOf(a)
@@ -886,10 +864,9 @@ Item {
             width: thumb.width; height: thumb.height
             Image {
                 anchors.fill: parent
-                // Only once the card's own (asynchronous) load has cached the picture, so this one
-                // reads the texture and never decodes on the GUI thread
-                source: thumb.ready ? thumb.source : ""
-                sourceSize: thumb.sourceSize
+                // Only once the card's own picture is there, so this one shares its texture and
+                // never decodes on the Qt thread
+                source: thumb.ready ? thumb.image.source : ""
                 fillMode: Image.PreserveAspectCrop
                 smooth: true
                 cache: true
@@ -1425,30 +1402,25 @@ Item {
                         layer.enabled: opacity < 1
                         readonly property bool hasArt: art.visible || soft.visible
                         Rectangle { anchors.fill: parent; color: theme.ground }
-                        Image {
+                        Picture {
                             id: art
                             visible: slide.backdrop !== "" && status === Image.Ready
                             anchors.fill: parent
-                            source: slide.loaded && slide.backdrop ? Fmt.fileUrl(slide.backdrop) : ""
+                            from: slide.loaded ? slide.backdrop : ""
                             // Decoded at the width it is drawn, not the picture's own
-                            sourceSize.width: Math.ceil(back.width * Screen.devicePixelRatio)
-                            fillMode: Image.PreserveAspectCrop
+                            box: Qt.size(Math.ceil(back.width * Screen.devicePixelRatio), 0)
                             // A banner strip keeps its top; a 16:9 background crops about its middle
                             verticalAlignment: slide.d && slide.backdrop === slide.d.banner ? Image.AlignTop : Image.AlignVCenter
-                            asynchronous: true
                         }
                         // No backdrop: the poster, decoded tiny and drawn large, so it reads as
                         // its colours and nothing sharp
-                        Image {
+                        Picture {
                             id: soft
                             visible: slide.backdrop === "" && slide.poster !== "" && status === Image.Ready
                             anchors.fill: parent
-                            source: slide.loaded && slide.backdrop === "" && slide.poster ? Fmt.fileUrl(slide.poster) : ""
-                            sourceSize: Qt.size(12, 18)
-                            fillMode: Image.PreserveAspectCrop
-                            smooth: true
+                            from: slide.loaded && slide.backdrop === "" ? slide.poster : ""
+                            box: Qt.size(12, 18)
                             opacity: 0.8
-                            asynchronous: true
                         }
                         // Three scrims in the page's own ground: a flat one, one from the left
                         // under the words, and the fade that takes the art into the page
@@ -1511,21 +1483,19 @@ Item {
                                 readonly property bool failed: failedSource.toString() !== "" && failedSource === logo.source
                                 readonly property real ratio: logoShown ? logo.implicitWidth / Math.max(1, logo.implicitHeight) : 1
                                 readonly property real logoW: Math.round(Math.min(Math.sqrt(theme.space(64) * theme.space(64) * ratio), width, height * ratio))
-                                Image {
+                                Picture {
                                     id: logo
                                     objectName: slide.current ? "home-hero-logo" : ""
                                     visible: logoArea.logoShown
                                     width: logoArea.logoW
                                     height: Math.round(logoArea.logoW / logoArea.ratio)
-                                    source: slide.loaded && slide.hasLogo ? Fmt.fileUrl(slide.d.logo) : ""
+                                    from: slide.loaded && slide.hasLogo ? slide.d.logo : ""
                                     // Decoded no taller than the room, so its own shape still reads
-                                    sourceSize: Qt.size(0, Math.ceil(logoArea.height * Screen.devicePixelRatio))
+                                    box: Qt.size(0, Math.ceil(logoArea.height * Screen.devicePixelRatio))
                                     fillMode: Image.PreserveAspectFit
                                     horizontalAlignment: Image.AlignLeft
                                     verticalAlignment: Image.AlignTop
-                                    asynchronous: true
                                     onStatusChanged: if (status === Image.Error) logoArea.failedSource = source
-                                    smooth: true
                                     mipmap: true
                                     // Hover lifts it a touch, so it reads as the link it is
                                     scale: theme.reducedMotion ? 1 : logoMouse.pressed ? 0.98 : logoMouse.containsMouse ? 1.02 : 1
@@ -2169,7 +2139,7 @@ Item {
             objectName: "home-recommended"
             width: parent.width
             spacing: theme.space(3)
-            visible: Door.preferences.browse_show_recommended !== false && !!page.recommended && page.recommended.counts.all > 0
+            visible: Door.preferences.browse_show_recommended !== false && page.rows >= 4 && !!page.recommended && page.recommended.counts.all > 0
             readonly property int cols: theme.gridCols(width, theme.posterWidth, page.gap)
             readonly property real cardWidth: theme.cellWidth(width, cols, page.gap)
             readonly property var shown: page.recList.slice(0, cols)

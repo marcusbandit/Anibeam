@@ -96,20 +96,19 @@ Item {
         root.host.showTip(root.target, root.text, root.reach || undefined, false, false, root.side)
         if (root.group) root.group.shown()
     }
-    function hide() { intent.stop(); if (host) host.hideTip() }
+    function hide() { if (watch) watch.intent.stop(); if (host) host.hideTip() }
     // The pointer left: let the frame keep the tip through the gap to a neighbour
-    function release() { intent.stop(); if (host) { if (host.releaseTip) host.releaseTip(root.reach || root.target); else host.hideTip() } }
+    function release() { if (watch) watch.intent.stop(); if (host) { if (host.releaseTip) host.releaseTip(root.reach || root.target); else host.hideTip() } }
     // The pointer reached the target (again): the tip comes after the hover intent, or at
     // once while another tip is up or has just gone
     function show() {
         if (root.text === "") return
         // The next tick, not this call: `over` follows the handler's own hover signal and has
         // not caught up with it yet while that signal is still being delivered
-        if (root.group) {
-            intent.interval = root.group.active ? 1 : root.group.showDelay
-            intent.restart()
-        } else if (root.host && root.host.tipWarm && root.host.tipWarm()) { intent.interval = 1; intent.restart() }
-        else { intent.interval = 600; intent.restart() }
+        var intent = watching().intent
+        if (root.group) intent.interval = root.group.active ? 1 : root.group.showDelay
+        else intent.interval = root.host && root.host.tipWarm && root.host.tipWarm() ? 1 : 600
+        intent.restart()
     }
 
     HoverHandler {
@@ -125,27 +124,34 @@ Item {
     }
     onTextChanged: if (root.over && text === "") hide()
     // Keyboard focus shows the tip too, after the same pause, and losing it takes it away
-    Connections {
-        target: root.target
-        function onActiveFocusChanged() {
-            if (root.target.activeFocus && root.text !== "" && !root.over) focusIntent.restart()
-            else if (!root.target.activeFocus) { focusIntent.stop(); if (!root.over) root.hide() }
+    readonly property bool focused: target !== null && target.activeFocus
+    onFocusedChanged: {
+        if (focused && text !== "" && !over) watching().focusIntent.restart()
+        else if (!focused) { if (watch) watch.focusIntent.stop(); if (!over) hide() }
+    }
+    // The waits and the watch on popovers, made once the pointer or the focus first reaches
+    // the item: a page holds a hundred tips and shows a few
+    property QtObject watch: null
+    function watching() {
+        if (!watch) watch = watchOf.createObject(root)
+        return watch
+    }
+    Component {
+        id: watchOf
+        QtObject {
+            readonly property Timer focusIntent: Timer {
+                interval: 600
+                onTriggered: if (root.target.activeFocus && root.host && root.text !== "" && !root.popoverUp()) root.host.showTip(root.target, root.text, root.target, true, true, root.side)
+            }
+            readonly property Timer intent: Timer {
+                interval: 600
+                onTriggered: root.fire()
+            }
+            // A tip already up when a popover opens (a click on the hovered button) goes
+            readonly property Connections popovers: Connections {
+                target: root.over && root.host ? root.host.escapeStack : null
+                function onEntriesChanged() { if (root.popoverUp()) root.hide() }
+            }
         }
-    }
-    Timer {
-        id: focusIntent
-        interval: 600
-        onTriggered: if (root.target.activeFocus && root.host && root.text !== "" && !root.popoverUp()) root.host.showTip(root.target, root.text, root.target, true, true, root.side)
-    }
-    // A tip already up when a popover opens (a click on the hovered button) goes
-    Connections {
-        target: root.over && root.host ? root.host.escapeStack : null
-        function onEntriesChanged() { if (root.popoverUp()) root.hide() }
-    }
-    Timer {
-        id: intent
-        interval: 600
-        function trigger() { stop(); triggered() }
-        onTriggered: root.fire()
     }
 }

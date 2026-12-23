@@ -70,20 +70,16 @@ FocusScope {
         sourceComponent: Corner {
             radius: theme.radiusTile
             fillItem: posterImage
-            Image {
+            Picture {
                 id: posterImage
                 visible: false
                 anchors.fill: parent
-                source: Fmt.fileUrl(root.poster)
+                from: root.poster
                 // The shared decode (a cache hit) while the card is about a grid poster's
                 // size; a card well past it, like a one-column grid in a narrow window, decodes at twice it
-                sourceSize: root.width > theme.posterDecodeSize.width / theme.devicePixelRatio
+                box: root.width > theme.posterDecodeSize.width / theme.devicePixelRatio
                             ? Qt.size(theme.posterDecodeSize.width * 2, theme.posterDecodeSize.height * 2)
                             : theme.posterDecodeSize
-                fillMode: Image.PreserveAspectCrop
-                smooth: true
-                asynchronous: true
-                cache: true
             }
         }
     }

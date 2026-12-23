@@ -512,6 +512,7 @@ impl Core {
                 bus.info(Stage::System, KEYRING_UNAVAILABLE, EventBody::Notice);
             }
         });
+        self.library.frames.wake();
         // A machine at its inotify limit still has a working library, just
         // one that only changes when a scan is asked for, so a watcher that
         // cannot be built is a warning rather than a failure to start.

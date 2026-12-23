@@ -180,6 +180,21 @@ would only show empty states. `target/debug/anibeam-cli --root <dir> list` print
 
     ANIBEAM_ROOT=<dir> scripts/drive.sh scripts/drive/capture-pages.json   # one PNG per page in captures/
 
+## What keeps the window fast
+
+- A page left is kept, hidden, and shown again on the next visit (`qml/shell/Frame.qml`). A page
+  holds its timers and reads behind `visible`, and `returned(changed)` tells it that it is back and
+  whether the core moved meanwhile. `keep: false` drops it on leaving; a page with no `returned`
+  is kept only while nothing changed.
+- A local picture goes through `Picture.qml`, never a bare `Image`. The first time one is shown at
+  a size its pixels are kept in the cache folder, and after that it is in the page's first frame
+  (`cpp/art.h`).
+- A sheet or picker sits in a `Later`, which builds it when it is first opened, and a long list's
+  rows sit in `LazyTile`s.
+- The core's own work (watcher, catch-up scan, refreshes) starts from `Door.begin()`, after the
+  first page has painted.
+- `ANIBEAM_TIMING=1` prints when each step of a launch happened and what each core call cost.
+
 ## Driving the open window: `anibeam ctl`
 
 `anibeam ctl` drives the window that is open on this machine, so an agent (or a script, or

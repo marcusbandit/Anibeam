@@ -331,6 +331,9 @@ pub fn lay_on(
 pub struct Frames {
     services: Arc<Services>,
     closed: Arc<AtomicBool>,
+    /// Off until the core starts ([`Frames::wake`]): what is asked for before
+    /// that waits, so ffprobe never runs beside a launch.
+    awake: AtomicBool,
     state: Mutex<State>,
 }
 
@@ -429,8 +432,17 @@ impl Frames {
         Arc::new(Frames {
             services,
             closed,
+            awake: AtomicBool::new(false),
             state: Mutex::new(State::default()),
         })
+    }
+
+    /// The core has started: what was asked for until now is taken, and so is
+    /// everything after it.
+    pub fn wake(self: &Arc<Self>) {
+        let state = recover(&self.state);
+        self.awake.store(true, Ordering::SeqCst);
+        self.start(state);
     }
 
     /// Queues `want` unless it was asked for already this launch, and starts
@@ -457,7 +469,7 @@ impl Frames {
 
     /// Starts the worker when something waits and it is not running.
     fn start(self: &Arc<Self>, mut state: std::sync::MutexGuard<'_, State>) {
-        if state.running || state.queue.is_empty() {
+        if state.running || state.queue.is_empty() || !self.awake.load(Ordering::SeqCst) {
             return;
         }
         state.running = true;

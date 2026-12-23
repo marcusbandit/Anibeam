@@ -13,8 +13,10 @@
 //   decoded pixels, and the images built outside the window.
 // - A monotonic clock in milliseconds that QML, Rust and the decode records share.
 #include <QtCore/QObject>
+#include <QtCore/QSize>
 #include <QtCore/QString>
 
+class QImage;
 class QQmlApplicationEngine;
 
 // Lets qmlprofiler attach (ANIBEAM_QML_PROFILE=1): Qt's QML debugging services, which
@@ -28,6 +30,11 @@ void install_dev_tools(QQmlApplicationEngine &engine);
 void dev_set_image_flags(bool measure, bool images);
 // Milliseconds since the process started, on a steady clock.
 double dev_now_ms();
+// A picture about to be asked for by Art (cpp/art.h), which decodes outside the `dev`
+// provider: counts it, and says whether images are on at all.
+bool dev_image_wanted();
+// One decode Art made, started at `at` on the dev clock. Recorded while measuring is on.
+void dev_record_decode(double at, const QString &path, const QSize &source, const QImage &image);
 // JSON: { requests, blocked, decodes, decodedBytes, fileBytes, decodeMs, pending,
 // list: [{ at, ms, file, bytes, srcW, srcH, w, h, thread }] } for decodes that started at
 // or after `since` (ms on the dev clock), newest last, at most 400 of them.

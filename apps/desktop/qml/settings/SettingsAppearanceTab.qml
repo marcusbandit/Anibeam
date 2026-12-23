@@ -213,17 +213,21 @@ SettingsTab {
             onActivated: root.picked()
         }
         HoverHandler { id: over; enabled: root.editable }
-        Button {
+        // Only the person's own themes have one, so no other tile builds it
+        Loader {
             id: pencil
-            objectName: root.objectName + "-edit"
+            active: root.editable
             visible: root.editable && (over.hovered || root.on || root.lit || activeFocus)
             anchors.right: parent.right; anchors.top: parent.top
             anchors.margins: theme.space(1.5)
-            small: true; round: true; bare: true; icon: "pencil"
-            glyphColor: theme.inkOn(root.c.bg)
-            accessibleName: words.t("settings-theme-edit") + ", " + root.spoken
-            onClicked: root.edited()
-            Tooltip { msg: "settings-theme-edit" }
+            sourceComponent: Button {
+                objectName: root.objectName + "-edit"
+                small: true; round: true; bare: true; icon: "pencil"
+                glyphColor: theme.inkOn(root.c.bg)
+                accessibleName: words.t("settings-theme-edit") + ", " + root.spoken
+                onClicked: root.edited()
+                Tooltip { msg: "settings-theme-edit" }
+            }
         }
     }
 
@@ -312,7 +316,7 @@ SettingsTab {
             objectName: "theme-create"   // a --drive target
             small: true; flat: true; icon: "plus"
             msg: "settings-theme-create"
-            onClicked: frame.themeEditor.create()
+            onClicked: frame.editThemes().create()
         }
         Item {
             id: grid
@@ -458,7 +462,7 @@ SettingsTab {
                             spoken: card.modelData.name + ", " + name + (card.modelData.stacked ? ", " + tab.modeNames[modelData.mode] : "")
                             editable: !!modelData.own
                             onPicked: tab.wear(modelData)
-                            onEdited: frame.themeEditor.edit(modelData.own)
+                            onEdited: frame.editThemes().edit(modelData.own)
                         }
                     }
                 }
@@ -469,7 +473,7 @@ SettingsTab {
                 readonly property bool on: false
                 readonly property bool lit: grid.activeFocus && grid.lit === spare
                 signal picked()
-                onPicked: frame.themeEditor.create()
+                onPicked: frame.editThemes().create()
                 readonly property var place: grid.places.spare || ({ x: 0, y: 0, w: 0, h: 0 })
                 visible: grid.places.spare !== null
                 x: place.x; y: place.y

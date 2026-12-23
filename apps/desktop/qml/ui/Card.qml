@@ -205,19 +205,15 @@ Item {
         border.width: 1
     }
 
-    // ---- The poster: decoded at the shared poster size (the pool's, so a warmed poster is a
-    // cache hit, not a second decode), a hero at twice it, off the Qt thread. The Image only
-    // decodes; the face draws its texture, cropped to the tile and rounded by a shader.
-    Image {
+    // ---- The poster: at the shared poster size, so one kept from any page is ready for every
+    // other, a hero at twice it. The Picture only loads; the face draws its texture, cropped
+    // to the tile and rounded by a shader.
+    Picture {
         id: posterImage
         visible: false
         width: root.width; height: root.posterHeight
-        source: root.live && !!root.item.poster ? Fmt.fileUrl(root.item.poster) : ""
-        sourceSize: root.hero ? Qt.size(theme.posterDecodeSize.width * 2, theme.posterDecodeSize.height * 2) : theme.posterDecodeSize
-        fillMode: Image.PreserveAspectCrop
-        smooth: true
-        asynchronous: true
-        cache: true
+        from: root.live && !!root.item.poster ? root.item.poster : ""
+        box: root.hero ? Qt.size(theme.posterDecodeSize.width * 2, theme.posterDecodeSize.height * 2) : theme.posterDecodeSize
         onStatusChanged: root.posterReady = status === Image.Ready
         Component.onCompleted: root.posterReady = status === Image.Ready
     }

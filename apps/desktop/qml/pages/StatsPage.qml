@@ -78,7 +78,6 @@ Item {
     }
 
     function reload() {
-        stale = false
         var y = page.year > 0 ? page.year : new Date().getFullYear()
         // The local midnights opening each month and the next January, so a month keeps its
         // edges across a clock change; the offset places the other years
@@ -94,10 +93,10 @@ Item {
     function pickYear(y) { page.year = y; frame.nav.current.props = { year: y }; page.reload() }
     // A finished episode changes the numbers, but a scan says SeriesChanged in bursts and
     // every read loads the library: read once the burst settles, and only while on screen
-    property bool stale: false
-    Timer { id: debounce; interval: 1500; onTriggered: page.visible ? page.reload() : (page.stale = true) }
-    Connections { target: Door; function onSeriesChanged() { debounce.restart() } }
-    onVisibleChanged: if (visible && stale) reload()
+    Timer { id: debounce; interval: 1500; onTriggered: if (page.visible) page.reload() }
+    Connections { target: Door; enabled: page.visible; function onSeriesChanged() { debounce.restart() } }
+    // Shown again: see Frame.qml, the pages
+    function returned(changed) { if (changed) page.reload() }
     Component.onCompleted: reload()
 
     // A figure: a dim word and its glyph over a big number, in its own box. `need` is the
