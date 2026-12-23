@@ -1242,11 +1242,12 @@ FocusScope {
             Button { anchors.verticalCenter: parent.verticalCenter; msg: "player-not-now"; flat: true; takesFocus: false; onClicked: rating.visible = false }
         }
     }
-    // ---- The rewatch card (#1915), on an episode of a show already finished: it comes down
-    // where the rating prompt does and goes by itself. Pressed, it turns to a check first.
-    Tile {
+    // ---- The rewatch card (#1915), on an episode of a show already finished: one button of
+    // the player's glass that comes down where the rating prompt does and goes by itself.
+    // Pressed, it turns to a check first.
+    Button {
         id: rewatchCard
-        objectName: "player-rewatch"
+        objectName: "player-rewatching"
         property bool started: false
         readonly property bool up: page.loaded && !!page.rewatchOf && !rating.visible
         visible: opacity > 0
@@ -1254,18 +1255,16 @@ FocusScope {
         property real drop: up ? 0 : -theme.space(6)
         Behavior on opacity { NumberAnimation { duration: theme.reducedMotion ? 0 : theme.motionSlow } }
         Behavior on drop { NumberAnimation { duration: theme.reducedMotion ? 0 : theme.motionSlow; easing.type: Easing.OutCubic } }
-        raised: true
-        color: theme.glassVideo; borderColor: theme.glassVideoEdge
-        padding: theme.space(3)
         anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; anchors.topMargin: theme.space(24) + drop
-        width: rewatchBtn.implicitWidth + padding * 2; height: rewatchBtn.implicitHeight + padding * 2
-        // A click on the card's edge must not pause
-        MouseArea { anchors.fill: parent; anchors.margins: -rewatchCard.padding }
+        color: theme.tone(theme.glassVideo, theme.raisedHover, hoverPhase)
+        borderColor: theme.glassVideoEdge
+        icon: started ? "check" : "rotate-ccw"
+        msg: "player-rewatching"
+        takesFocus: false
+        onClicked: if (up && !started) page.startRewatch()
         // The pointer on the card holds it
-        HoverHandler { id: rewatchHover }
-        Timer { interval: 8000; running: rewatchCard.up && !rewatchCard.started && !rewatchHover.hovered; onTriggered: page.rewatchOf = null }
+        Timer { interval: 8000; running: rewatchCard.up && !rewatchCard.started && !rewatchCard.hovered; onTriggered: page.rewatchOf = null }
         Timer { interval: 900; running: rewatchCard.started; onTriggered: page.rewatchOf = null }
-        Button { id: rewatchBtn; objectName: "player-rewatching"; icon: rewatchCard.started ? "check" : "rotate-ccw"; msg: "player-rewatching"; interactive: !rewatchCard.started; opacity: 1; takesFocus: false; onClicked: page.startRewatch() }
     }
     // ScorePicker pushes itself on the frame's escape stack and pops on destruction, but it
     // knows nothing about the player's chrome, so the count that holds the chrome up while
