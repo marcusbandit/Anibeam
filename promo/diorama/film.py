@@ -1,7 +1,7 @@
 """The shots. Run by Blender:
 
 blender -b --factory-startup -P film.py -- <shot> [--size 1440] [--samples 96] [--still seconds,...] [--step 1] [--part 0/1] [--exr]"""
-import argparse, os, pathlib, sys, time
+import argparse, itertools, os, pathlib, sys, time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from kit import *
@@ -68,19 +68,31 @@ def beam_mat(ends="both"):
     across = maths("SUBTRACT", maths("MULTIPLY", part_.outputs[2], 2.0), 1.0); sq = maths("MULTIPLY", across, across); edge = maths("SUBTRACT", 1.0, sq)
     wide = maths("MULTIPLY", maths("EXPONENT", maths("MULTIPLY", sq, -9.0)), edge); core = maths("MULTIPLY", maths("EXPONENT", maths("MULTIPLY", sq, -420.0)), 3.2)
     x = part_.outputs[0]; edge_ = {"both": lambda: maths("POWER", maths("SINE", maths("MULTIPLY", x, math.pi)), 1.5), "far": lambda: maths("MULTIPLY", maths("POWER", maths("SUBTRACT", 1.0, x), 1.6), maths("SUBTRACT", 1.0, maths("POWER", maths("SUBTRACT", 1.0, x), 22.0))), "none": lambda: maths("SUBTRACT", maths("SUBTRACT", 1.0, maths("POWER", x, 30.0)), maths("POWER", maths("SUBTRACT", 1.0, x), 30.0))}[ends](); level = n.new("ShaderNodeObjectInfo"); power = maths("MULTIPLY", maths("MULTIPLY", maths("ADD", maths("MULTIPLY", wide, .55), core), edge_), level.outputs["Alpha"])
+    if ends == "far":                                   # it fades out above the floor, where it would stop in a hard line
+        spot = n.new("ShaderNodeNewGeometry"); xyz = n.new("ShaderNodeSeparateXYZ"); l.new(spot.outputs["Position"], xyz.inputs[0]); low = n.new("ShaderNodeMapRange"); low.interpolation_type = "SMOOTHSTEP"; low.inputs["From Min"].default_value = .05; low.inputs["From Max"].default_value = 2.2; l.new(xyz.outputs[2], low.inputs["Value"]); power = maths("MULTIPLY", power, low.outputs[0])
     e = n.new("ShaderNodeEmission"); e.inputs[0].default_value = (*rgb("FFC93C"), 1); l.new(power, e.inputs[1]); add = n.new("ShaderNodeAddShader"); o = n.new("ShaderNodeOutputMaterial")
     l.new(n.new("ShaderNodeBsdfTransparent").outputs[0], add.inputs[0]); l.new(e.outputs[0], add.inputs[1]); l.new(add.outputs[0], o.inputs[0]); return m
 
 
+LAYER = itertools.count(1)
+
+
+def layer():
+    """A hair's depth of its own for every flat light. Of several in exactly the same plane only one is drawn, and it would cut the others off."""
+    return -.002 * next(LAYER)
+
+
 def beam(length, wide, parent=None):
     """Lies along x and faces the viewer. Its colour's alpha is how bright it is."""
-    ob = thing(mesh_of(lambda bm: bm.faces.new([bm.verts.new(v) for v in ((-length / 2, 0, -wide / 2), (length / 2, 0, -wide / 2), (length / 2, 0, wide / 2), (-length / 2, 0, wide / 2))]), False), beam_mat(), parent)
+    y = layer()
+    ob = thing(mesh_of(lambda bm: bm.faces.new([bm.verts.new(v) for v in ((-length / 2, y, -wide / 2), (length / 2, y, -wide / 2), (length / 2, y, wide / 2), (-length / 2, y, wide / 2))]), False), beam_mat(), parent)
     ob.visible_shadow = False; ob.visible_diffuse = False; ob.visible_glossy = False; return ob
 
 
 def ray(ends="none"):
     """A beam that starts at its own origin, one long and one wide, to be stretched into place."""
-    return ghost(thing(mesh_of(lambda bm: bm.faces.new([bm.verts.new(v) for v in ((0, 0, -.5), (1, 0, -.5), (1, 0, .5), (0, 0, .5))]), False), beam_mat(ends)))
+    y = layer()
+    return ghost(thing(mesh_of(lambda bm: bm.faces.new([bm.verts.new(v) for v in ((0, y, -.5), (1, y, -.5), (1, y, .5), (0, y, .5))]), False), beam_mat(ends)))
 
 
 def along(d):
@@ -486,7 +498,9 @@ def end(frames):
     a = T.END; front = Vector((0, -1.2, 6.6)); point = Vector((0, -1.2, 6.0)); room("B99AD3", [(a, point, "8E9FE3")], frames=frames); marked = title(frames, a, front, T.at(41), [T.LAST - T.at(.5), T.at(45), ]); mark = logo(TILE); plays(mark, frames, marked); burst(frames, a, point, 110, gone=T.at(45.5)); halo(frames, lambda t: marked(t)[0] + Vector((0, 2.2, 0)), a, long=21, calm=T.LINE)
     def rises(ob, at_, late, far=1.6): base = Euler((math.pi / 2, 0, 0)).to_quaternion(); plays(ob, frames, lambda t: (Vector(at_) + Vector((0, 0, -far * (1 - back(part(t, late, late + .34), 1.6)))), Quaternion((1, 0, 0), -1.3 * (1 - out(part(t, late, late + .34)))) @ base, max(1e-4, out(part(t, late, late + .25), 2)))); shows_when(ob, frames, lambda t: t > late)
     rises(words(LINE, .86, clay(CREAM, .5, .1), thick=.08, soft=.012, font="medium", space=1.0), (0, front.y, 4.0), T.LINE - .06, .9)
-    pill = empty("pill"); plate(4.6, 1.15, .3, .36, clay(YELLOW, .4, .02, .1, coat=.6), pill, soft=.06); words("anibeam.app", .62, clay(INK, .5), pill, (0, -.17, -.2), thick=.04, soft=.006); plays(pill, frames, lambda t: ((0, -1.2, 2.35), (0, 0, .3 * ring(t - T.SITE - .1, 2, 5)), max(1e-4, back(part(t, T.SITE - .04, T.SITE + .22), 2.6) * (1 + .07 * ring(t - T.LAST, 3, 6)))))
+    pill = empty("pill"); ink = clay(INK, .5); site = words(BUTTON, .62, ink, pill, thick=.04, soft=.006); cap = words("D", .62, ink); bpy.context.view_layer.update()
+    xs = [c[0] for c in site.bound_box]; ys = [c[1] for c in cap.bound_box]; site.location = (-(min(xs) + max(xs)) / 2, -.17, -(min(ys) + max(ys)) / 2 + .03); bpy.data.objects.remove(cap)      # the middle of its capitals on the middle of the button
+    plate(max(xs) - min(xs) + 1.5, 1.25, .3, .4, clay(YELLOW, .4, .02, .1, coat=.6), pill, soft=.06); plays(pill, frames, lambda t: ((0, -1.2, 2.35), (0, 0, .3 * ring(t - T.SITE - .1, 2, 5)), max(1e-4, back(part(t, T.SITE - .04, T.SITE + .22), 2.6) * (1 + .07 * ring(t - T.LAST, 3, 6)))))
     for s, (x, y, z, yaw) in enumerate([(-9.0, 3.0, 9.2, .3), (8.4, 1.6, 2.7, -.35), (-3.2, 7.0, 10.1, .1), (9.3, 3.5, 9.0, -.3), (-8.4, 1.6, 2.6, .38), (3.4, 7.0, 10.0, -.1), (-11.3, 6.5, 6.1, .3), (11.4, 6.5, 6.0, -.3)]):
         g, lid, shells, w = block(s)
         for o in (lid, *lid.children): bpy.data.objects.remove(o)
@@ -497,7 +511,7 @@ def end(frames):
     camera(frames, eye, 50, lambda t: ((eye(t)[0] - Vector((0, -1.2, 5))).length, .1), lambda t: beat(t, .02))
 
 
-LINE = "Free anime library and player"
+LINE, BUTTON = "Your anime. Your computer.", "Download at anibeam.app"     # the first is the website's own
 
 
 # ---- rendering ----------------------------------------------------------------------------------
@@ -512,7 +526,7 @@ def main():
     globals()[o.shot](frames)
     S.render.engine = "CYCLES"; prefs = bpy.context.preferences.addons["cycles"].preferences; prefs.compute_device_type = "OPTIX"; prefs.get_devices()
     for d in prefs.devices: d.use = d.type == "OPTIX"
-    c = S.cycles; c.device = "GPU"; c.samples = o.samples; c.use_adaptive_sampling = True; c.adaptive_threshold = .02; c.use_denoising = True; c.denoiser = "OPTIX"; c.denoising_input_passes = "RGB_ALBEDO_NORMAL"; c.max_bounces = 6; c.diffuse_bounces = 3; c.glossy_bounces = 3; c.transparent_max_bounces = 16; c.sample_clamp_indirect = 4; c.caustics_reflective = c.caustics_refractive = False; c.use_animated_seed = True
+    c = S.cycles; c.device = "GPU"; c.samples = o.samples; c.use_adaptive_sampling = True; c.adaptive_threshold = .02; c.use_denoising = True; c.denoiser = "OPTIX"; c.denoising_input_passes = "RGB_ALBEDO_NORMAL"; c.max_bounces = 6; c.diffuse_bounces = 3; c.glossy_bounces = 3; c.transparent_max_bounces = 64; c.sample_clamp_indirect = 4; c.caustics_reflective = c.caustics_refractive = False; c.use_animated_seed = True
     r = S.render; r.use_persistent_data = True; r.resolution_y = o.size; r.resolution_x = o.size * 16 // 9; r.use_motion_blur = True; r.motion_blur_shutter = .5 * o.step; S.view_settings.view_transform = os.environ.get("VIEW", "Khronos PBR Neutral"); S.view_settings.look = "None"; S.view_settings.exposure = float(os.environ.get("EV", 0))
     for ob in S.objects: ob.cycles.use_deform_motion = False
     folder = BUILD / o.out; k, of = map(int, o.part.split("/")); todo = [int(round(float(t) * 60)) for t in o.still.split(",")] if o.still else [f for f in frames if f % o.step == 0]; todo = todo[len(todo) * k // of: len(todo) * (k + 1) // of]; began = time.time(); (BUILD / "footage").mkdir(exist_ok=True)
