@@ -388,8 +388,12 @@ QString Art::url(const QString &file, int width, int height, bool crop) const
     if (file.isEmpty())
         return QString();
     Ask ask;
-    if (g_dir.isEmpty() || !askFor(file, width, height, crop, &ask))
-        return file;
+    if (g_dir.isEmpty() || !askFor(file, width, height, crop, &ask)) {
+        // Shown as it is. A path has to say it is a file: beside QML compiled into the app a
+        // bare one reads as a resource
+        const QString path = localPath(file);
+        return path.isEmpty() ? file : QString::fromLatin1(QUrl::fromLocalFile(path).toEncoded());
+    }
     if (!dev_image_wanted())
         return QStringLiteral("image://dev/off");
     const QFileInfo kept(ask.kept());

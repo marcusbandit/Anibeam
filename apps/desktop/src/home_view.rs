@@ -111,18 +111,15 @@ fn started<'a>(series: &'a [SeriesCard], rewatching: &'a [SeriesCard]) -> Vec<&'
 /// stopped short counts though it is watched.
 fn to_play(episodes: &[Episode], next_up: Option<u64>, again: bool) -> Option<(&Episode, bool)> {
     let here = || episodes.iter().filter(|e| e.downloading.is_none());
-    let partial = here()
-        .filter(|e| {
-            (!e.watched || again)
-                && e.stopped_short
-                && e.resume.as_ref().is_some_and(|r| r.duration > 0.0)
-        })
-        .last();
+    let partial = here().rfind(|e| {
+        (!e.watched || again)
+            && e.stopped_short
+            && e.resume.as_ref().is_some_and(|r| r.duration > 0.0)
+    });
     match partial {
         Some(e) => Some((e, true)),
         None => here()
-            .filter(|e| Some(e.file) == next_up)
-            .last()
+            .rfind(|e| Some(e.file) == next_up)
             .map(|e| (e, false)),
     }
 }

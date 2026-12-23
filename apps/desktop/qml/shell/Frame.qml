@@ -81,13 +81,14 @@ FocusScope {
     // Frame-owned overlays outlive a page. A navigation clears the stack, so they are
     // pushed back after the clear, in the order they were opened.
     function reclaimFrameOwned() {
-        function framed(e) { return e.closer === drawer || e.closer === connectSheet.item || e.closer === onboarding || e.closer === roomSheet.item || e.closer === themeEditor.item }
+        function framed(e) { return e.closer === drawer || e.closer === connectSheet.item || e.closer === onboarding || e.closer === roomSheet.item || e.closer === themeEditor.item || e.closer === tourLoader.item }
         var keep = escapeStack.entries.filter(framed)
         // The leaving page is kept (#1914), so what it has open is closed, not forgotten
         escapeStack.entries.filter(function(e) { return !framed(e) }).reverse().forEach(function(e) { if (e.closer && e.closer.close) e.closer.close() })
         escapeStack.clear()
         keep.forEach(function(e) {
-            if (e.closer === drawer ? drawer.open : e.closer.visible) escapeStack.push(e.kind, e.closer)
+            // The tour's first step may leave the page before the tour has faded in
+            if (e.closer === drawer ? drawer.open : e.closer === tourLoader.item ? e.closer.active : e.closer.visible) escapeStack.push(e.kind, e.closer)
         })
         hoverSeries = hoverSeriesItem = hoverEpisodeRow = hoverReleaseItem = null
     }
@@ -168,7 +169,7 @@ FocusScope {
             kept = page.slots.find(function(s) { return s !== old && s.key === key && s.item && (s.item.returned || s.generation === Door.generation()) }) || null
         // The same page asked for again, or a rail page with other props: built anew
         page.slots.filter(function(s) { return s !== kept && (s.key === key || (s.page === to.page && byId.indexOf(to.page) < 0)) }).forEach(page.drop)
-        if (old && page.slots.indexOf(old) >= 0) page.leave(old)
+        if (old && page.slots.indexOf(old) >= 0) page.leave(old, kept)
         if (kept) page.enter(kept)
         else page.build(to, key)
         if (frame.devOn) devRecorder.built()
@@ -330,10 +331,12 @@ FocusScope {
                 back.restart()
                 frame.startNotes()
             }
-            function leave(slot) {
+            // `next` is the kept page about to be shown, which is not the one to make room
+            function leave(slot, next) {
                 if (slot.page === "player" || !slot.item || slot.item.keep === false) { drop(slot); return }
-                slot.generation = Door.generation()
-                var few = slots.filter(function(s) { return frame.byId.indexOf(s.page) >= 0 })
+                // Left before it could read again, it still owes what happened since it was read
+                if (!back.running || back.slot !== slot) slot.generation = Door.generation()
+                var few = slots.filter(function(s) { return s !== next && frame.byId.indexOf(s.page) >= 0 })
                 few.slice(0, Math.max(0, few.length - frame.keptById)).forEach(drop)
             }
             function drop(slot) {

@@ -2147,6 +2147,8 @@ Item {
         page.loadRules()
         page.pollTorrents()
         if (changed) page.loadLibrary()
+        var pasted = frame.takePendingMagnet()
+        if (pasted) page.takeMagnet(pasted)
     }
     function openSeries(id, searchAtOnce) {
         var r = Door.call("GetSeries", { series: id })

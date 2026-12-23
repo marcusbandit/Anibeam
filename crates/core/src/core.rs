@@ -737,6 +737,9 @@ impl Core {
         let name =
             (!matches!(call, Call::NoteUsage { .. } | Call::ClearUsage)).then(|| call.name());
         let reply = self.route(call);
+        if name.is_some_and(writes) {
+            self.services.bus.touch();
+        }
         if let Some(name) = name
             && let Some(after) = self
                 .usage
@@ -746,6 +749,17 @@ impl Core {
         }
         reply
     }
+}
+
+/// Whether a call writes what a page reads, by its name, which says so for a call added
+/// later too. Some writes emit nothing (`SetNotInterested`), and what a shell keeps by the
+/// generation would outlive them.
+fn writes(name: &str) -> bool {
+    const VERBS: [&str; 12] = [
+        "Set", "Add", "Remove", "Clear", "Delete", "Forget", "Mark", "Plan", "Prune", "Apply",
+        "Move", "Edit",
+    ];
+    VERBS.iter().any(|verb| name.starts_with(verb))
 }
 
 impl Core {

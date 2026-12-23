@@ -312,7 +312,8 @@ Item {
     function reopened() { page.tab = 0; page.synopsisOpen = false; page.tagsOpen = false; page.deleting = false }
     function returned(changed) {
         page.nowMs = Date.now()
-        if (changed) { page.load(); if (page.detail && page.detail.has_graph) page.loadGraph() }
+        // What a click promised is in the read by now, or was refused while the page was hidden
+        if (changed) { page.optimisticProgress = -1; page.optimisticFile = -1; page.load(); if (page.detail && page.detail.has_graph) page.loadGraph() }
         Door.call("RefreshAiring", { series: props.id })
     }
     Timer { interval: 1000; running: page.visible && !!card.next_airing && card.next_airing.at * 1000 > page.nowMs; repeat: true; onTriggered: page.nowMs = Date.now() }
