@@ -1313,6 +1313,10 @@ series-play-continue-episode = Продолжить серию { $number }
 series-play-next-season = Продолжить со следующего сезона
 series-play-again-from = Смотреть снова с серии { $number }
 series-play-episode = Смотреть серию { $number }
+rewatch-ask-title = Пересматриваете «{ $title }»?
+rewatch-ask-yes = Начать пересмотр
+rewatch-ask-no = Только эту серию
+series-stop-rewatching = Завершить пересмотр
 series-page-not-tracked = Не отслеживается
 series-not-tracked-on-disk =
     { $count ->

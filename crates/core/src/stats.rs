@@ -38,7 +38,7 @@ fn minutes_of(row: &SeriesRow) -> u32 {
 /// whose files are gone still counts. Only plain episode keys count there:
 /// an episode 0, a half episode, a special or an extra finishes nothing.
 fn finished(snap: &Snapshot, row: &SeriesRow, done: &[(String, i64)]) -> bool {
-    if snap.finished_watched(row, &snap.watched_of(row)) {
+    if snap.finished_watched(row, &snap.ever_watched_of(row)) {
         return true;
     }
     let Some(media) = row.media.as_ref() else {

@@ -170,16 +170,16 @@ pub fn sample_times(duration: f64) -> Vec<f64> {
 /// Whether Home puts this series in Continue at all, the same test as its
 /// `startedOf` (`HomePage.qml`): never a Dropped or Paused entry, and a
 /// Completed one only while it is being rewatched ([`cards::rewatch_since`]);
-/// otherwise played here, or with episodes seen on the tracker while it is
-/// being watched or rewatched there.
+/// one on Rewatching always; otherwise played here, or with episodes seen on
+/// the tracker while it is being watched there.
 pub fn started(card: &SeriesCard) -> bool {
     match card.list_status {
         Some(ListStatus::Completed) => card.rewatching,
+        Some(ListStatus::Repeating) => true,
         Some(ListStatus::Dropped | ListStatus::Paused) => false,
         status => {
             card.last_viewed_at.is_some()
-                || (card.watched.is_some_and(|w| w > 0)
-                    && matches!(status, Some(ListStatus::Watching | ListStatus::Repeating)))
+                || (card.watched.is_some_and(|w| w > 0) && status == Some(ListStatus::Watching))
         }
     }
 }

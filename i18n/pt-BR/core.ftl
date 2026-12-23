@@ -704,7 +704,6 @@ core-trackers-server-error = Erro no servidor do { $tracker } ({ $status }), ten
 core-trackers-error-see-log = Erro no { $tracker }, veja o log de atividade.
 core-trackers-episode-not-whole = { $episode } precisa ser um número inteiro maior que 0
 core-trackers-score-out-of-range = { $score } precisa estar entre 0 e 10
-core-trackers-rewatch-not-settable = reassistir não pode ser definido manualmente
 core-trackers-notes-too-long = as notas não podem passar de { $max } caracteres
 core-trackers-nothing-picked = nada selecionado
 core-trackers-notes-not-on-list = Ainda não está na sua lista do { $tracker }. Inclua em uma lista primeiro.

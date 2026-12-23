@@ -1160,6 +1160,10 @@ series-play-continue-episode = Fortsæt afsnit { $number }
 series-play-next-season = Fortsæt til næste sæson
 series-play-again-from = Se igen fra afsnit { $number }
 series-play-episode = Afspil afsnit { $number }
+rewatch-ask-title = Genser du { $title }?
+rewatch-ask-yes = Begynd at gense
+rewatch-ask-no = Kun dette afsnit
+series-stop-rewatching = Afslut gensyn
 series-page-not-tracked = Ikke tracket
 series-not-tracked-on-disk =
     { $count ->

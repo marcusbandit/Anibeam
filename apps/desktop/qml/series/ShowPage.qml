@@ -54,8 +54,8 @@ Item {
     function statusLabel(st) { return words.releaseStatus(st) }
     readonly property var otherTitles: {
         var out = []
-        var names = [s.romaji, s.english, s.native]
-        for (var i = 0; i < names.length; i++) if (names[i] && names[i] !== s.title && out.indexOf(names[i]) < 0) out.push(names[i])
+        var names = [s.title, s.english, s.romaji, s.native]
+        for (var i = 0; i < names.length; i++) if (names[i] && out.indexOf(names[i]) < 0) out.push(names[i])
         return out
     }
     readonly property bool tracked: !!Door.trackers && ((!!Door.trackers.anilist && Door.trackers.anilist.connected === true)
@@ -75,6 +75,7 @@ Item {
     }
     function statusItems() {
         var lists = [{ status: "Watching", msg: "status-watching", icon: "play" },
+                     { status: "Repeating", msg: "status-rewatching", icon: "rotate-ccw" },
                      { status: "Planning", msg: "status-planning", icon: "bookmark" },
                      { status: "Completed", msg: "status-completed", icon: "circle-check" },
                      { status: "Paused", msg: "status-on-hold", icon: "pause" },
@@ -467,7 +468,7 @@ Item {
                 objectName: "show-other-titles"
                 width: parent.width
                 spacing: theme.space(3)
-                visible: page.otherTitles.length > 0
+                visible: page.otherTitles.length > 1
                 Heading { text: words.t("series-other-titles") }
                 Column {
                     width: Math.min(parent.width, theme.space(140))

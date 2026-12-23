@@ -712,7 +712,6 @@ core-trackers-error-see-log = { $tracker }でエラーが発生しました。�
 # $episode is the number asked for, as it was typed.
 core-trackers-episode-not-whole = { $episode }は1以上の整数にしてください
 core-trackers-score-out-of-range = { $score }は0〜10の範囲にしてください
-core-trackers-rewatch-not-settable = 再視聴は手動で設定できません
 core-trackers-notes-too-long = メモは{ $max }文字以内にしてください
 core-trackers-nothing-picked = 何も選択されていません
 core-trackers-notes-not-on-list = まだ{ $tracker }のリストにありません。先にリストに追加してください。

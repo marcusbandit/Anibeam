@@ -42,11 +42,7 @@ impl Snapshot {
         let card = self.card_of(row);
         let m = card.match_info.as_ref();
         let upcoming = self.upcoming(row, now);
-        let completed: HashSet<&str> = self
-            .completed
-            .get(&row.id)
-            .map(|rows| rows.iter().map(|(k, _)| k.as_str()).collect())
-            .unwrap_or_default();
+        let completed = self.done_keys(row);
         let files = self.episodes_on_disk(row.id);
         let versions = episode_versions(&files);
         let episodes = files

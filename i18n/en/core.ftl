@@ -831,7 +831,6 @@ core-trackers-error-see-log = { $tracker } error, see activity log.
 # $episode is the number asked for, as it was typed.
 core-trackers-episode-not-whole = { $episode } must be a whole number greater than 0
 core-trackers-score-out-of-range = { $score } must be between 0 and 10
-core-trackers-rewatch-not-settable = rewatching cannot be set manually
 core-trackers-notes-too-long = notes cannot exceed { $max } characters
 core-trackers-nothing-picked = nothing selected
 core-trackers-notes-not-on-list = Not on your { $tracker } list yet. Add it to a list first.

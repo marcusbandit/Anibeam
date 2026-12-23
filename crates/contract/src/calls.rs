@@ -255,6 +255,19 @@ pub enum Call {
         series: u64,
         status: ListStatus,
     },
+    /// Puts a series on Rewatching with the episodes before `episode` counted
+    /// as seen again (#1915), on every connected tracker, or on the list kept
+    /// here. Answers as `SetListStatus` does.
+    StartRewatch {
+        series: u64,
+        episode: f64,
+    },
+    /// Ends a rewatch without counting it: a series on Rewatching goes back to
+    /// Completed, and one only played again here leaves Continue. Said before
+    /// a play, that play is no rewatch either. Answers as `SetListStatus` does.
+    StopRewatch {
+        series: u64,
+    },
     /// What moving the list kept on this device up to `tracker` would
     /// change, one row a series, read off the cache (#580). Nothing is sent.
     PreviewListMove {
@@ -1128,6 +1141,8 @@ impl Call {
             Call::SetProgress { .. } => "SetProgress",
             Call::SetScore { .. } => "SetScore",
             Call::SetListStatus { .. } => "SetListStatus",
+            Call::StartRewatch { .. } => "StartRewatch",
+            Call::StopRewatch { .. } => "StopRewatch",
             Call::PreviewListMove { .. } => "PreviewListMove",
             Call::MoveLists { .. } => "MoveLists",
             Call::SetSeriesNotes { .. } => "SetSeriesNotes",

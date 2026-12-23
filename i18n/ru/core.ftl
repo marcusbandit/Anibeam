@@ -793,7 +793,6 @@ core-trackers-error-see-log = Ошибка { $tracker }, подробности 
 # $episode is the number asked for, as it was typed.
 core-trackers-episode-not-whole = { $episode } должно быть целым числом больше 0
 core-trackers-score-out-of-range = { $score } должно быть от 0 до 10
-core-trackers-rewatch-not-settable = пересмотр нельзя выставить вручную
 core-trackers-notes-too-long = заметки не могут быть длиннее { $max } символов
 core-trackers-nothing-picked = ничего не выбрано
 core-trackers-notes-not-on-list = Сериала ещё нет в вашем списке { $tracker }. Сначала добавьте его в список.

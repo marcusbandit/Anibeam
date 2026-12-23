@@ -529,6 +529,24 @@ pub fn set_progress_as(
         .store
         .read(|c| targets_for(c, series, profile))?;
     if kept_here(&trackers.services, &target, true)? {
+        // A rewatch keeps its own count, and what the first watch finished
+        // stays as it is (#1915)
+        let rewatching = trackers
+            .services
+            .store
+            .read(|c| local::status(c, profile, series))?
+            == Some(ListStatus::Repeating);
+        if rewatching {
+            let now = time::now_secs();
+            trackers
+                .services
+                .store
+                .tx(move |tx| local::start_rewatch(tx, profile, series, progress, now))?;
+            if profile == OWNER {
+                push_card(&trackers.services, series, "rewatch moved here");
+            }
+            return Ok(None);
+        }
         mark_here(
             &trackers.services,
             profile,
@@ -687,8 +705,8 @@ pub fn set_score_as(
 }
 
 /// Puts a series on one list on every connected tracker: the status pill's
-/// menu. Repeating is a rewatch the trackers keep their own count for, so
-/// it is not a status this menu sets.
+/// menu. Repeating starts a rewatch, from the first episode for a show that
+/// was finished; any other status ends the one under way.
 ///
 /// A series no connected tracker carries keeps its status on this device
 /// instead (#213), the way `set_score` keeps a score.
@@ -707,29 +725,144 @@ pub fn set_list_status_as(
     series: u64,
     status: ListStatus,
 ) -> Result<Option<u64>, CoreError> {
-    settable(status)?;
     let target = trackers
         .services
         .store
         .read(|c| targets_for(c, series, profile))?;
-    if kept_here(&trackers.services, &target, true)? {
-        let now = time::now_secs();
-        trackers
-            .services
-            .store
-            .write(move |c| local::set_status(c, profile, series, status, now))?;
+    set_status_of(trackers, target, Action::status(status))
+}
+
+/// One status write, to the connected trackers or to the list kept here.
+fn set_status_of(
+    trackers: &Arc<Trackers>,
+    target: Targets,
+    action: Action,
+) -> Result<Option<u64>, CoreError> {
+    let (profile, series) = (target.profile, target.series);
+    let here = kept_here(&trackers.services, &target, true)?;
+    let now = time::now_secs();
+    let kept = action.clone();
+    trackers
+        .services
+        .store
+        .tx(move |tx| keep_status(tx, profile, series, &kept, here, now))?;
+    if here {
         if profile == OWNER {
             push_card(&trackers.services, series, "list status kept here");
         }
         return Ok(None);
     }
-    start(
+    start(trackers, JobKind::SetStatus, target, action).map(Some)
+}
+
+/// What a status write leaves on this device: the status itself when the list
+/// is kept here, and, for any status but Rewatching, that no rewatch is under
+/// way any more.
+fn keep_status(
+    conn: &Connection,
+    profile: u64,
+    series: u64,
+    action: &Action,
+    here: bool,
+    now: i64,
+) -> Result<(), CoreError> {
+    match *action {
+        Action::Rewatch { progress } if here => {
+            local::start_rewatch(conn, profile, series, progress.unwrap_or(0), now)
+        }
+        Action::Status { status } => {
+            local::stop_rewatch(conn, profile, series, now)?;
+            if here {
+                local::set_status(conn, profile, series, status, now)?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Starts a rewatch at `episode` (#1915): Rewatching on every connected
+/// tracker, or on the list kept here, with the episodes before it counted as
+/// seen again. The rewatch count goes up when the last episode is marked.
+pub fn start_rewatch(
+    trackers: &Arc<Trackers>,
+    series: u64,
+    episode: f64,
+) -> Result<Option<u64>, CoreError> {
+    start_rewatch_as(trackers, OWNER, series, episode)
+}
+
+/// [`start_rewatch`] for one profile (#632).
+pub fn start_rewatch_as(
+    trackers: &Arc<Trackers>,
+    profile: u64,
+    series: u64,
+    episode: f64,
+) -> Result<Option<u64>, CoreError> {
+    if !episode.is_finite() || episode < 0.0 {
+        return Err(CoreError::invalid(
+            "episode",
+            tr(
+                "core-trackers-episode-not-whole",
+                &[("episode", episode.to_string().into())],
+            ),
+        ));
+    }
+    let target = trackers
+        .services
+        .store
+        .read(|c| targets_for(c, series, profile))?;
+    // 12.5 comes after 12, which a tracker counts as seen by then
+    let progress = (episode.ceil() as u32).saturating_sub(1);
+    set_status_of(
         trackers,
-        JobKind::SetStatus,
         target,
-        Action::Status { status },
+        Action::Rewatch {
+            progress: Some(progress),
+        },
     )
-    .map(Some)
+}
+
+/// Ends the rewatch under way without counting it (#1915). A series on
+/// Rewatching goes back to Completed. One the lists still have on Completed
+/// was only played again here, so nothing is sent: it leaves Continue.
+pub fn stop_rewatch(trackers: &Arc<Trackers>, series: u64) -> Result<Option<u64>, CoreError> {
+    stop_rewatch_as(trackers, OWNER, series)
+}
+
+/// [`stop_rewatch`] for one profile (#632).
+pub fn stop_rewatch_as(
+    trackers: &Arc<Trackers>,
+    profile: u64,
+    series: u64,
+) -> Result<Option<u64>, CoreError> {
+    let target = trackers
+        .services
+        .store
+        .read(|c| targets_for(c, series, profile))?;
+    let listed = trackers.services.store.read(|c| {
+        for t in [Tracker::Anilist, Tracker::Mal] {
+            if let Some(id) = target.id_for(t)
+                && let Some(entry) = cache::cached(c, profile, t, id)?
+                && entry.status == Some(ListStatus::Repeating)
+            {
+                return Ok(entry.status);
+            }
+        }
+        local::status(c, profile, series)
+    })?;
+    if listed == Some(ListStatus::Repeating) {
+        return set_status_of(trackers, target, Action::status(ListStatus::Completed));
+    }
+    let now = time::now_secs();
+    trackers
+        .services
+        .store
+        .write(move |c| local::stop_rewatch(c, profile, series, now))?;
+    if profile == OWNER {
+        push_card(&trackers.services, series, "rewatch stopped");
+    }
+    Ok(None)
 }
 
 /// The library's metadata for a show: its MAL id, episode count and three titles.
@@ -813,19 +946,12 @@ pub fn set_show_list_status(
     if let Some(series) = series_of(&trackers.services, anilist_id)? {
         return set_list_status(trackers, series, status);
     }
-    settable(status)?;
     let target = trackers
         .services
         .store
         .read(|c| show_targets(c, anilist_id))?;
     guard(&trackers.services, &target)?;
-    start(
-        trackers,
-        JobKind::SetStatus,
-        target,
-        Action::Status { status },
-    )
-    .map(Some)
+    start(trackers, JobKind::SetStatus, target, Action::status(status)).map(Some)
 }
 
 /// A score out of 10 for a show the library does not have, on every
@@ -859,18 +985,6 @@ fn out_of_ten(score: f64) -> Result<f64, CoreError> {
         ));
     }
     Ok(score)
-}
-
-/// A status the menus may set. Repeating is a rewatch the trackers keep
-/// their own count for, so no menu sets it.
-fn settable(status: ListStatus) -> Result<(), CoreError> {
-    if status == ListStatus::Repeating {
-        return Err(CoreError::invalid(
-            "status",
-            tr("core-trackers-rewatch-not-settable", &[]),
-        ));
-    }
-    Ok(())
 }
 
 /// Whether a status or a score stays on this device: the series has no
@@ -971,12 +1085,7 @@ pub fn start_many(
         ManyWrite::Score(score) => Action::Score {
             score: out_of_ten(score.unwrap_or(0.0))?,
         },
-        ManyWrite::Status(status) => Action::Status {
-            status: {
-                settable(status)?;
-                status
-            },
-        },
+        ManyWrite::Status(status) => Action::status(status),
     };
     let mut reachable = Vec::new();
     let mut refused = None;
@@ -985,13 +1094,21 @@ pub fn start_many(
     for &id in series {
         let target = trackers.services.store.read(|c| targets(c, id))?;
         match kept_here(&trackers.services, &target, false) {
-            Ok(false) => reachable.push(target),
+            Ok(false) => {
+                let kept = action.clone();
+                trackers
+                    .services
+                    .store
+                    .tx(move |tx| keep_status(tx, OWNER, id, &kept, false, now))?;
+                reachable.push(target);
+            }
             Ok(true) => {
-                trackers.services.store.write(move |c| match write {
+                let kept = action.clone();
+                trackers.services.store.tx(move |tx| match write {
                     ManyWrite::Score(score) => {
-                        local::set_score(c, OWNER, id, score.filter(|s| *s > 0.0), now)
+                        local::set_score(tx, OWNER, id, score.filter(|s| *s > 0.0), now)
                     }
-                    ManyWrite::Status(status) => local::set_status(c, OWNER, id, status, now),
+                    ManyWrite::Status(_) => keep_status(tx, OWNER, id, &kept, true, now),
                 })?;
                 push_card(&trackers.services, id, "kept here");
                 left_out.kept += 1;
@@ -1080,6 +1197,7 @@ async fn run_many(
         Action::Score { score } if *score > 0.0 => ("score", score.to_string(), ""),
         Action::Score { .. } => ("clear", String::new(), ""),
         Action::Status { status } => ("status", String::new(), status.as_str()),
+        Action::Rewatch { .. } => ("status", String::new(), ListStatus::Repeating.as_str()),
         Action::Mark { .. } | Action::Progress { .. } | Action::Notes { .. } if done > 0 => {
             unreachable!("not a many-write")
         }
@@ -1249,21 +1367,46 @@ fn other(t: Tracker) -> Tracker {
 /// mark is a completed show finished a second time (`finished_again`).
 #[derive(Clone, Debug)]
 pub(crate) enum Action {
-    Mark { episode: u32, again: bool },
-    Progress { progress: u32 },
-    Score { score: f64 },
-    Status { status: ListStatus },
-    Notes { notes: Option<String> },
+    Mark {
+        episode: u32,
+        again: bool,
+    },
+    Progress {
+        progress: u32,
+    },
+    Score {
+        score: f64,
+    },
+    Status {
+        status: ListStatus,
+    },
+    /// Onto Rewatching with this many episodes seen again (#1915). None is
+    /// the menu's: nought for a show that was finished, and the list's own
+    /// count for one that was not.
+    Rewatch {
+        progress: Option<u32>,
+    },
+    Notes {
+        notes: Option<String>,
+    },
 }
 
 impl Action {
+    /// The write that puts a series on `status`.
+    pub(crate) fn status(status: ListStatus) -> Action {
+        match status {
+            ListStatus::Repeating => Action::Rewatch { progress: None },
+            status => Action::Status { status },
+        }
+    }
+
     /// What the activity log calls this write when it fails.
     fn verb(&self) -> &'static str {
         match self {
             Action::Mark { .. } => "mark",
             Action::Progress { .. } => "set progress",
             Action::Score { .. } => "score",
-            Action::Status { .. } => "set status",
+            Action::Status { .. } | Action::Rewatch { .. } => "set status",
             Action::Notes { .. } => "save notes",
         }
     }
@@ -1440,6 +1583,11 @@ fn finished(target: &Targets, action: Action, outcomes: Vec<TrackerOutcome>) -> 
     let show = &target.folder_name;
     let level = level_of(&outcomes);
     let sites = landed_on(&outcomes);
+    // A rewatch started is a status set, to everyone who reads of it
+    let status = match action {
+        Action::Status { status } => status,
+        _ => ListStatus::Repeating,
+    };
     use anibeam_contract::words;
     let (plain, message, body) = match action {
         Action::Mark { episode, .. } => (
@@ -1499,7 +1647,7 @@ fn finished(target: &Targets, action: Action, outcomes: Vec<TrackerOutcome>) -> 
                 },
             )
         }
-        Action::Status { status } => (
+        Action::Status { .. } | Action::Rewatch { .. } => (
             sites.map(|s| {
                 words!(
                     "core-trackers-status-set",
@@ -1633,7 +1781,8 @@ pub(crate) async fn attempt(
             )
         }
         &Action::Progress { progress } => {
-            let status = if progress == 0 {
+            // A rewatch taken back to its start is still a rewatch
+            let status = if progress == 0 && entry.status != Some(ListStatus::Repeating) {
                 ListStatus::Planning
             } else {
                 watched_status(&entry, target.completes(progress))
@@ -1692,6 +1841,22 @@ pub(crate) async fn attempt(
                 Some(progress),
                 format!("status -> {}", status.as_str()),
                 extras.tail(),
+            )
+        }
+        &Action::Rewatch { progress } => {
+            let finished = entry.status == Some(ListStatus::Completed)
+                || (target.total.is_some() && target.completes(current));
+            let progress = progress.unwrap_or(if finished { 0 } else { current });
+            let status = ListStatus::Repeating;
+            // The dates and the count are the first watch's until it finishes
+            let stamp = remote
+                .send_list_status(status, Some(progress), &Extras::default())
+                .await?;
+            remote.record_progress(progress, status, stamp).await?;
+            (
+                Some(progress),
+                format!("rewatch {current} -> {progress}"),
+                String::new(),
             )
         }
         Action::Notes { notes } => {
@@ -2139,10 +2304,10 @@ impl<'a> Remote<'a> {
     }
 
     /// A status the user picked from the menu. MAL keeps a rewatch as a flag
-    /// beside the status, so the flag is cleared here, or a rewatch moved to
-    /// Watching would read back as Rewatching on the next refresh. `fill` is
-    /// the progress Completed raises the list to, when it is short of the
-    /// total.
+    /// beside the status, so the flag goes with every write, or a rewatch
+    /// moved to Watching would read back as Rewatching on the next refresh.
+    /// `fill` is the progress to send along: what Completed raises the list
+    /// to when it is short of the total, or where a rewatch begins.
     async fn send_list_status(
         &self,
         status: ListStatus,
@@ -2161,7 +2326,7 @@ impl<'a> Remote<'a> {
             (Tracker::Mal, fill) => {
                 let mut form = vec![
                     field("status", mal_status(status)),
-                    field("is_rewatching", false),
+                    field("is_rewatching", status == ListStatus::Repeating),
                 ];
                 if let Some(progress) = fill {
                     form.push(field("num_watched_episodes", progress));

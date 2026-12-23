@@ -1160,6 +1160,10 @@ series-play-continue-episode = Continuer l'épisode { $number }
 series-play-next-season = Continuer avec la saison suivante
 series-play-again-from = Revoir depuis l'épisode { $number }
 series-play-episode = Lire l'épisode { $number }
+rewatch-ask-title = Revisionnez-vous { $title } ?
+rewatch-ask-yes = Démarrer le revisionnage
+rewatch-ask-no = Juste cet épisode
+series-stop-rewatching = Arrêter le revisionnage
 series-page-not-tracked = Non suivie
 series-not-tracked-on-disk =
     { $count ->

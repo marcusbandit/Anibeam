@@ -234,7 +234,7 @@ async fn run(
             .status
             .filter(|s| Some(*s) != row.tracker_status && !rewatch)
         {
-            let action = writes::Action::Status { status };
+            let action = writes::Action::status(status);
             match sent(&trackers, &ctx, t, &target, media_id, user_id, action).await {
                 true => landed = true,
                 false => refused = true,

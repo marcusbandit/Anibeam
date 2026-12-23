@@ -1025,6 +1025,10 @@ series-play-continue-episode = { $number }화 이어 보기
 series-play-next-season = 다음 시즌 이어 보기
 series-play-again-from = { $number }화부터 다시 보기
 series-play-episode = { $number }화 재생
+rewatch-ask-title = { $title } 재시청 중인가요?
+rewatch-ask-yes = 재시청 시작
+rewatch-ask-no = 이 에피소드만
+series-stop-rewatching = 재시청 중지
 series-page-not-tracked = 추적 안 함
 series-not-tracked-on-disk =
     { $count ->

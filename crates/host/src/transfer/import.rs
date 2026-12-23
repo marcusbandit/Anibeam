@@ -359,9 +359,7 @@ async fn import_series(
                 // The file wins on the list kept here, as it does on the flag. A
                 // status this version does not know is named and left out.
                 if let Some(list) = &entry.list {
-                    let status = list.status.as_deref().map(|raw| {
-                        ListStatus::from_column(raw).filter(|s| *s != ListStatus::Repeating)
-                    });
+                    let status = list.status.as_deref().map(ListStatus::from_column);
                     if status.is_some_and(|s| s.is_none()) {
                         ignored.push(format!("series[{n}].list.status"));
                     }

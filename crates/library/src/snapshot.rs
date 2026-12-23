@@ -153,6 +153,25 @@ pub struct TrackerRow {
     pub score: Option<f64>,
     pub repeat: u32,
     pub notes: Option<String>,
+    /// When the tracker says the entry last changed, on its own clock.
+    pub updated_at: Option<i64>,
+}
+
+/// What this device knows of one person's latest rewatch of a series (#1915).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RewatchRow {
+    pub began_at: Option<i64>,
+    /// The episodes counted as seen again when it began.
+    pub progress: u32,
+    pub stopped_at: Option<i64>,
+}
+
+/// The rewatch a series on Rewatching is in: how far the list says it has got,
+/// and since when a finish here comes on top of that.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rerun {
+    pub progress: u32,
+    pub since: i64,
 }
 
 /// The IMDb title a series' match resolves to, and its rating when IMDb's
@@ -189,6 +208,10 @@ pub struct Snapshot {
     pub mal_entries: HashMap<u64, TrackerRow>,
     /// The list kept on this device, by series id (#213): status and score.
     pub local_entries: HashMap<u64, (Option<ListStatus>, Option<f64>)>,
+    /// When that list's entry last changed, by series id.
+    pub local_updated: HashMap<u64, i64>,
+    /// By series id.
+    pub rewatches: HashMap<u64, RewatchRow>,
     pub views: HashMap<u64, (String, i64)>,
     pub completed: HashMap<u64, Vec<(String, i64)>>,
     /// Every finish of an episode, by series: the watch log (#593), which
@@ -463,6 +486,8 @@ impl Snapshot {
             anilist_entries: HashMap::new(),
             mal_entries: HashMap::new(),
             local_entries: HashMap::new(),
+            local_updated: HashMap::new(),
+            rewatches: HashMap::new(),
             views: HashMap::new(),
             completed: HashMap::new(),
             finishes: HashMap::new(),
@@ -506,6 +531,7 @@ impl Snapshot {
         snap.load_tracker_entries(conn, profile, scope.map(|_| media_ids.as_slice()))?;
         snap.load_history(conn, profile, scoped_series)?;
         snap.load_local_entries(conn, profile, scoped_series)?;
+        snap.load_rewatches(conn, profile, scoped_series)?;
         snap.load_graph_seeds(conn, scope.map(|_| anilist_ids.as_slice()))?;
         snap.imdb = imdb_picks(conn, scoped_series)?;
         snap.mal_scores = mal_scores(conn, scoped_series)?;
@@ -924,7 +950,7 @@ impl Snapshot {
             None => format!(" WHERE profile_id = {profile}"),
         };
         let sql = format!(
-            "SELECT tracker, media_id, progress, status, score, repeat, notes FROM tracker_entries{where_sql}"
+            "SELECT tracker, media_id, progress, status, score, repeat, notes, updated_at FROM tracker_entries{where_sql}"
         );
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map(params_from_iter(ids_as_i64(scope.unwrap_or(&[]))), |r| {
@@ -939,6 +965,7 @@ impl Snapshot {
                     score: r.get(4)?,
                     repeat: r.get::<_, i64>(5)? as u32,
                     notes: r.get(6)?,
+                    updated_at: r.get(7)?,
                 },
             ))
         })?;
@@ -970,7 +997,7 @@ impl Snapshot {
             None => String::new(),
         };
         let mut stmt = conn.prepare(&format!(
-            "SELECT series_id, status, score FROM local_lists WHERE profile_id = ?{scope_sql}"
+            "SELECT series_id, status, score, updated_at FROM local_lists WHERE profile_id = ?{scope_sql}"
         ))?;
         let mut args = vec![profile as i64];
         args.extend(ids_as_i64(scope.unwrap_or(&[])));
@@ -980,13 +1007,101 @@ impl Snapshot {
                 r.get::<_, Option<String>>(1)?
                     .and_then(|s| ListStatus::from_column(&s)),
                 r.get::<_, Option<f64>>(2)?,
+                r.get::<_, i64>(3)?,
             ))
         })?;
         for row in rows {
-            let (series, status, score) = row?;
+            let (series, status, score, at) = row?;
             self.local_entries.insert(series, (status, score));
+            self.local_updated.insert(series, at);
         }
         Ok(())
+    }
+
+    fn load_rewatches(
+        &mut self,
+        conn: &Connection,
+        profile: u64,
+        scope: Option<&[u64]>,
+    ) -> Result<(), CoreError> {
+        let scope_sql = match scope {
+            Some(ids) => format!(" AND series_id IN ({})", placeholders(ids.len())),
+            None => String::new(),
+        };
+        let mut stmt = conn.prepare(&format!(
+            "SELECT series_id, began_at, progress, stopped_at FROM rewatches WHERE profile_id = ?{scope_sql}"
+        ))?;
+        let mut args = vec![profile as i64];
+        args.extend(ids_as_i64(scope.unwrap_or(&[])));
+        let rows = stmt.query_map(params_from_iter(args), |r| {
+            Ok((
+                r.get::<_, i64>(0)? as u64,
+                RewatchRow {
+                    began_at: r.get(1)?,
+                    progress: r.get::<_, i64>(2)? as u32,
+                    stopped_at: r.get(3)?,
+                },
+            ))
+        })?;
+        for row in rows {
+            let (series, rewatch) = row?;
+            self.rewatches.insert(series, rewatch);
+        }
+        Ok(())
+    }
+
+    /// When the list entry [`Self::list_of`] reads last changed.
+    pub(super) fn listed_at(&self, row: &SeriesRow) -> Option<i64> {
+        match self.tracker(row) {
+            Some(entry) => entry.updated_at,
+            None => self.local_updated.get(&row.id).copied(),
+        }
+    }
+
+    /// The rewatch of a series on Rewatching, None for any other. A tracker
+    /// counts it, so only a finish it has not heard of yet comes on top; the
+    /// list kept here has no count of its own and goes by where it began.
+    pub fn rerun(&self, row: &SeriesRow) -> Option<Rerun> {
+        if self.list_of(row).0 != Some(ListStatus::Repeating) {
+            return None;
+        }
+        let listed = self.listed_at(row).unwrap_or(i64::MAX);
+        Some(match self.tracker(row) {
+            Some(entry) => Rerun {
+                progress: entry.progress,
+                since: listed,
+            },
+            None => {
+                let kept = self.rewatches.get(&row.id).copied().unwrap_or_default();
+                Rerun {
+                    progress: kept.progress,
+                    since: kept.began_at.unwrap_or(listed),
+                }
+            }
+        })
+    }
+
+    /// The keys of the episodes finished here. On a rewatch only the ones
+    /// it has got to: what an earlier watch finished is to be seen again.
+    pub(crate) fn done_keys(&self, row: &SeriesRow) -> HashSet<&str> {
+        let rerun = self.rerun(row);
+        let mut done: HashSet<&str> = self
+            .completed
+            .get(&row.id)
+            .into_iter()
+            .flatten()
+            .filter(|(_, at)| rerun.is_none_or(|r| *at > r.since))
+            .map(|(key, _)| key.as_str())
+            .collect();
+        if let Some(r) = rerun.filter(|_| self.tracker(row).is_none()) {
+            done.extend(
+                self.files_of(row.id)
+                    .iter()
+                    .filter(|f| f.is_episode && f.number <= f64::from(r.progress))
+                    .map(|f| f.episode_key.as_str()),
+            );
+        }
+        done
     }
 
     /// The status and the score a card shows: the tracker's entry where

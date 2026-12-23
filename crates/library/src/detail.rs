@@ -8,7 +8,7 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde_json::Value;
 
-use crate::cards::{next_up, upcoming};
+use crate::cards::{is_film, next_up, upcoming};
 use crate::classifier;
 use crate::labels;
 use crate::snapshot::{FileRow, MediaRow, SeriesRow, Snapshot, season_of};
@@ -258,9 +258,12 @@ impl Snapshot {
         // where the first watch got to (#1677). Before it finishes anything,
         // it starts at the first episode above zero, as a started entry does.
         let rewatch = self.rewatch_since(row);
-        let (last, progress) = match rewatch {
-            Some(r) => (self.last_completed_after(id, r.after), Some(0)),
-            None => (self.last_completed(id), card.watched),
+        // One the list says is under way goes on from the list's own count.
+        let rerun = self.rerun(row);
+        let (last, progress) = match (rewatch, rerun) {
+            (Some(r), _) => (self.last_completed_after(id, r.after), Some(0)),
+            (None, Some(r)) => (self.last_completed_after(id, r.since), Some(r.progress)),
+            (None, None) => (self.last_completed(id), card.watched),
         };
         let next = next_up(&disk, last, progress);
 
@@ -276,11 +279,7 @@ impl Snapshot {
             _ => HashSet::new(),
         };
 
-        let completed_keys: HashSet<&str> = self
-            .completed
-            .get(&id)
-            .map(|rows| rows.iter().map(|(k, _)| k.as_str()).collect())
-            .unwrap_or_default();
+        let completed_keys = self.done_keys(row);
         let versions = episode_versions(&episodes);
         let zip = self.anizip_of(conn, row)?;
         // The torrent's name is a nicety: a read that fails leaves it out
@@ -473,6 +472,14 @@ impl Snapshot {
             genres: media.map(|m| m.genres.clone()).unwrap_or_default(),
             tags: media.map(|m| tags_of(&m.tags)).unwrap_or_default(),
             rewatch_count: entry.map(|e| e.repeat).filter(|r| *r > 0),
+            rewatch_under_way: rewatch.is_some() || rerun.is_some(),
+            // With no list to say so, a show watched to its end here is done too
+            asks_rewatch: !card.hidden
+                && !is_film(&card)
+                && match card.list_status {
+                    Some(status) => status == ListStatus::Completed,
+                    None => card.finished_watched,
+                },
             notes: entry.and_then(|e| e.notes.clone()),
             site_url: media.and_then(|m| m.site_url.clone()),
             progress: ProgressLine {

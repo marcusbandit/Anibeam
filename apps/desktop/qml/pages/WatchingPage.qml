@@ -196,7 +196,7 @@ Item {
     function playSeries(id, title) {
         var r = Door.call("GetSeries", { series: id })
         var d = !r.error ? r.reply.detail : null
-        if (d && d.next_up) frame.go("player", { file: d.next_up }, title)
+        if (d && d.next_up) frame.playEpisode(d, d.next_up, title)
         else frame.go("series", { id: id }, title)
     }
     // Tracker events come in bursts (connect, then the state push): one read for them

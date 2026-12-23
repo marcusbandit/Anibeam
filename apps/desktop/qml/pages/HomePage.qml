@@ -65,15 +65,15 @@ Item {
     // with takes no place. A dropped one is never among them, and one on hold is left out
     // too: it is on hold for a reason (#1464). A completed one is filed away, except while
     // the core calls it a rewatch: an episode finished before, played again within the
-    // week (#1677, `cards::rewatch_since`).
+    // week (#1677, `cards::rewatch_since`). One on Rewatching is always here (#1915).
     function rewatchingOf(c) { return c.rewatching === true }
     // The season before this one was finished here, so this is its next episode (#1697)
     function leadInAt(c) { return c.previous_season_finished_at || 0 }
     function startedOf(c) {
         if (c.list_status === "Completed") return page.rewatchingOf(c)
         if (page.droppedOf(c) || page.pausedOf(c)) return false
-        if (page.viewedAt(c) > 0 || page.leadInAt(c) > 0) return true
-        return page.watchedOf(c) > 0 && (c.list_status === "Watching" || c.list_status === "Repeating")
+        if (c.list_status === "Repeating" || page.viewedAt(c) > 0 || page.leadInAt(c) > 0) return true
+        return page.watchedOf(c) > 0 && c.list_status === "Watching"
     }
     function continueAt(c) {
         var fresh = c.watched_state === "Behind" && c.latest_activity_at ? c.latest_activity_at : 0
@@ -200,7 +200,6 @@ Item {
         Door.call("RefreshRecommended", { force: false })
     }
 
-    function playFile(file, title) { if (file) frame.go("player", { file: file }, title) }
     function openSeries(c) { frame.go("series", { id: c.id }, c.title) }
 
     // ---- The lists. A series in Continue shows in the hero and Continue, nowhere else.
@@ -850,7 +849,7 @@ Item {
     function minutesLeft(e) {
         return e && e.partial ? Math.max(1, Math.round((e.episode.resume.duration - e.episode.resume.position) / 60)) : 0
     }
-    function playEntry(e) { if (e && e.episode) page.playFile(e.episode.file, e.card.title) }
+    function playEntry(e) { if (e && e.episode && e.episode.file) frame.playEpisode(e.detail, e.episode.file, e.card.title) }
     component EpisodeCard: Item {
         id: ecard
         property var entry: null

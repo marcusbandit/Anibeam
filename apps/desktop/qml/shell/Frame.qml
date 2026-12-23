@@ -118,8 +118,17 @@ FocusScope {
         var d = !r.error ? r.reply.detail : null
         var first = d && d.episodes && d.episodes.length ? d.episodes[0] : null
         var file = d ? (d.next_up ? d.next_up : (d.card.kind === "Movie" && first && (first.downloading === undefined || first.downloading === null) ? first.file : null)) : null
-        if (file) go("player", { file: file }, title)
+        if (file) playEpisode(d, file, title)
         else go("series", { id: id }, title)
+    }
+    // Plays a file of a series in the library, `detail` its GetSeries. An episode of a show
+    // already finished asks first whether this is a rewatch (#1915); an extra never does.
+    function playEpisode(detail, file, title) {
+        var ep = detail.asks_rewatch ? detail.episodes.find(function(e) { return e.file === file }) : null
+        var answered = !!ep && rewatchAsk.answered[detail.card.id] === true
+        if (answered) rewatchAsk.notRewatching(detail.card.id)
+        if (ep && !answered) rewatchAsk.openFor({ id: detail.card.id, title: title, poster: detail.card.poster || "", file: file, number: ep.number })
+        else go("player", { file: file }, title)
     }
     function back() { nav.back(leavingScroll()) }
     function forward() { nav.forward(leavingScroll()) }
@@ -789,6 +798,7 @@ FocusScope {
         MoveListsSheet { id: moveListsSheet }
         AboutEpisodeSheet { id: aboutSheet }
         SendToHostSheet { id: sendSheet }
+        RewatchAsk { id: rewatchAsk }
         WhatsNew { id: whatsNew }
         ScanSummary { id: scanSummary }
         DiscordAsk {
@@ -1406,12 +1416,12 @@ FocusScope {
         if (frame.trackerOn("anilist") || frame.trackerOn("mal")) return words.t("frame-list-home-not-carried")
         return words.t("frame-list-home-offline")
     }
-    // The five lists a status pill or a card's right-click moves a series to, the one it is on
+    // The lists a status pill or a card's right-click moves a series to, the one it is on
     // already greyed out. The core writes it to every connected tracker.
     function listStatusItems(id, current) {
         // The core's status code, in menu order, to its words and its icon
-        var ids = { Watching: "status-watching", Planning: "status-planning", Completed: "status-completed", Paused: "status-on-hold", Dropped: "status-dropped" }
-        var icons = { Watching: "play", Planning: "bookmark", Completed: "circle-check", Paused: "pause", Dropped: "ban" }
+        var ids = { Watching: "status-watching", Repeating: "status-rewatching", Planning: "status-planning", Completed: "status-completed", Paused: "status-on-hold", Dropped: "status-dropped" }
+        var icons = { Watching: "play", Repeating: "rotate-ccw", Planning: "bookmark", Completed: "circle-check", Paused: "pause", Dropped: "ban" }
         var lists = Object.keys(ids).map(function(code) { return { status: code, text: words.t(ids[code]), icon: icons[code] } })
         return lists.map(function(l) {
             return { text: l.text, icon: l.icon, status: l.status, enabled: l.status !== current,
@@ -1420,7 +1430,12 @@ FocusScope {
     }
     // True when the write started, so a caller can go on (Start watching plays next)
     function setListStatus(id, status, label) {
-        var r = Door.call("SetListStatus", { series: id, status: status })
+        return frame.saidMoved(Door.call("SetListStatus", { series: id, status: status }), label)
+    }
+    // Rewatching from this episode on, and back to Completed (#1915)
+    function startRewatch(id, episode) { return frame.saidMoved(Door.call("StartRewatch", { series: id, episode: episode }), words.t("status-rewatching")) }
+    function stopRewatch(id) { return frame.saidMoved(Door.call("StopRewatch", { series: id }), words.t("status-completed")) }
+    function saidMoved(r, label) {
         if (r.error) { frame.fail(r.error); return false }
         // No job is the list kept on this device, already moved
         frame.toast(r.reply && r.reply.job !== undefined ? words.t("frame-moving-to", { list: label }) : words.t("frame-moved-to", { list: label }))
