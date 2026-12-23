@@ -7,7 +7,7 @@ import com.marcusrosado.Anibeam
 Sheet {
     id: root
     objectName: "rewatch-ask"
-    // { id, title, poster, file, number }
+    // { id, title, poster, file, number, season }
     property var ask: null
     property var answered: ({})
 
@@ -19,7 +19,7 @@ Sheet {
     function answer(again) {
         var a = ask
         close()
-        if (again) frame.startRewatch(a.id, a.number)
+        if (again) frame.startRewatch(a.id, a.number, a.season)
         else { var m = Object.assign({}, answered); m[a.id] = true; answered = m; notRewatching(a.id) }
         frame.go("player", { file: a.file }, a.title)
     }

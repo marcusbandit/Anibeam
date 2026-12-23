@@ -452,7 +452,10 @@ pub fn rewatch_since(
             .filter(|(at, _)| *at == top)
             .map(|(_, when)| *when)
             .max()?;
-        listed.filter(|l| ended - l > LIST_LAG).unwrap_or(ended)
+        // A finish of the last one ended a watch whatever the list's date says
+        listed
+            .filter(|l| top < last && ended - l > LIST_LAG)
+            .unwrap_or(ended)
     } else {
         listed.filter(|l| viewed - l > LIST_LAG)?
     };
@@ -1337,6 +1340,8 @@ mod tests {
         let end = now - 9 * DAY + 11;
         assert_eq!(at((0, now - 60), &all, end - 5), Some(end));
         assert_eq!(at((0, now - 60), &all, end + 5), Some(end));
+        // Watched to the end here since the list was completed: the next one starts over
+        assert_eq!(at((0, now - 60), &all, now - 400 * DAY), Some(end));
         // Completed on the list after the play: the play was the first watch's
         assert_eq!(at((4, now - 60), &four, now - 30), None);
         // Only the last episode played again is no rewatch

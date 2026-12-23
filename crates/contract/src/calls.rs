@@ -257,10 +257,14 @@ pub enum Call {
     },
     /// Puts a series on Rewatching with the episodes before `episode` counted
     /// as seen again (#1915), on every connected tracker, or on the list kept
-    /// here. Answers as `SetListStatus` does.
+    /// here. `season` is the file's own, for the list kept here, which holds a
+    /// whole folder; a tracker's entry is one season. Answers as
+    /// `SetListStatus` does.
     StartRewatch {
         series: u64,
         episode: f64,
+        #[serde(default)]
+        season: Option<u32>,
     },
     /// Ends a rewatch without counting it: a series on Rewatching goes back to
     /// Completed, and one only played again here leaves Continue. Said before

@@ -31,6 +31,7 @@ use anibeam_foundation::prefs;
 use anibeam_foundation::secrets::StoreKind;
 use anibeam_foundation::services::Services;
 use anibeam_foundation::time;
+use anibeam_foundation::trust::OWNER;
 use anibeam_library::cards;
 use anibeam_library::classifier;
 use anibeam_library::fixes;
@@ -40,6 +41,7 @@ use anibeam_metadata::fetch;
 use anibeam_metadata::record;
 use anibeam_net::images;
 use anibeam_trackers::accounts::{self, access_key, refresh_key, secret_key};
+use anibeam_trackers::local::begin_rewatch;
 
 /// The five sections a `JobProgress` counts through.
 const SECTIONS: u64 = 5;
@@ -373,6 +375,15 @@ async fn import_series(
                             now
                         ],
                     )?;
+                    // Its rewatch with it, or none: one noted here before is over
+                    tx.execute(
+                        "UPDATE rewatches SET began_at = NULL, season = NULL, progress = 0
+                         WHERE series_id = ?1 AND profile_id = 1",
+                        params![id as i64],
+                    )?;
+                    if let Some(r) = &list.rewatch {
+                        begin_rewatch(tx, OWNER, id, r.season, r.progress, r.began_at)?;
+                    }
                 }
                 if apply_fixes(tx, &path, kind, &entry.fixes, now, &mut moves)? {
                     unscanned.push(id);

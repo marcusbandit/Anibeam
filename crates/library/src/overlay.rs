@@ -571,7 +571,7 @@ pub fn host_detail(id: u64, hosts: &[HostLibrary], now: SystemTime) -> Option<Se
         tags: Vec::new(),
         rewatch_count: None,
         rewatch_under_way: false,
-        asks_rewatch: false,
+        asks_rewatch: Vec::new(),
         notes: None,
         site_url: s
             .anilist_id

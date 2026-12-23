@@ -196,6 +196,12 @@ pub fn targets_for(conn: &Connection, series: u64, profile: u64) -> Result<Targe
             .filter(|total| *total > 0),
         None => None,
     };
+    // A show no provider here knows the length of has the one it was completed
+    // at, noted when a rewatch lowered its count (#1915)
+    let total = match total {
+        Some(total) => Some(total),
+        None => local::kept_total(conn, profile, series)?,
+    };
     Ok(Targets {
         profile,
         series,
@@ -530,7 +536,7 @@ pub fn set_progress_as(
         .read(|c| targets_for(c, series, profile))?;
     if kept_here(&trackers.services, &target, true)? {
         // A rewatch keeps its own count, and what the first watch finished
-        // stays as it is (#1915)
+        // stays as it is (#1915). The last episode ends it, as a mark does.
         let rewatching = trackers
             .services
             .store
@@ -538,10 +544,15 @@ pub fn set_progress_as(
             == Some(ListStatus::Repeating);
         if rewatching {
             let now = time::now_secs();
-            trackers
-                .services
-                .store
-                .tx(move |tx| local::start_rewatch(tx, profile, series, progress, now))?;
+            trackers.services.store.tx(move |tx| {
+                local::begin_rewatch(tx, profile, series, season, progress, now)?;
+                let whole = f64::from(progress);
+                let status = match local::is_last(tx, series, season.unwrap_or(1), whole)? {
+                    true => ListStatus::Completed,
+                    false => ListStatus::Repeating,
+                };
+                local::set_status(tx, profile, series, status, now)
+            })?;
             if profile == OWNER {
                 push_card(&trackers.services, series, "rewatch moved here");
             }
@@ -767,8 +778,12 @@ fn keep_status(
     now: i64,
 ) -> Result<(), CoreError> {
     match *action {
-        Action::Rewatch { progress } if here => {
-            local::start_rewatch(conn, profile, series, progress.unwrap_or(0), now)
+        Action::Rewatch { season, progress } => {
+            local::begin_rewatch(conn, profile, series, season, progress.unwrap_or(0), now)?;
+            if here {
+                local::set_status(conn, profile, series, ListStatus::Repeating, now)?;
+            }
+            Ok(())
         }
         Action::Status { status } => {
             local::stop_rewatch(conn, profile, series, now)?;
@@ -788,8 +803,9 @@ pub fn start_rewatch(
     trackers: &Arc<Trackers>,
     series: u64,
     episode: f64,
+    season: Option<u32>,
 ) -> Result<Option<u64>, CoreError> {
-    start_rewatch_as(trackers, OWNER, series, episode)
+    start_rewatch_as(trackers, OWNER, series, episode, season)
 }
 
 /// [`start_rewatch`] for one profile (#632).
@@ -798,6 +814,7 @@ pub fn start_rewatch_as(
     profile: u64,
     series: u64,
     episode: f64,
+    season: Option<u32>,
 ) -> Result<Option<u64>, CoreError> {
     if !episode.is_finite() || episode < 0.0 {
         return Err(CoreError::invalid(
@@ -818,6 +835,7 @@ pub fn start_rewatch_as(
         trackers,
         target,
         Action::Rewatch {
+            season,
             progress: Some(progress),
         },
     )
@@ -1382,8 +1400,10 @@ pub(crate) enum Action {
     },
     /// Onto Rewatching with this many episodes seen again (#1915). None is
     /// the menu's: nought for a show that was finished, and the list's own
-    /// count for one that was not.
+    /// count for one that was not. The season is for the list kept here: a
+    /// tracker's entry is one season.
     Rewatch {
+        season: Option<u32>,
         progress: Option<u32>,
     },
     Notes {
@@ -1395,7 +1415,10 @@ impl Action {
     /// The write that puts a series on `status`.
     pub(crate) fn status(status: ListStatus) -> Action {
         match status {
-            ListStatus::Repeating => Action::Rewatch { progress: None },
+            ListStatus::Repeating => Action::Rewatch {
+                season: None,
+                progress: None,
+            },
             status => Action::Status { status },
         }
     }
@@ -1843,11 +1866,20 @@ pub(crate) async fn attempt(
                 extras.tail(),
             )
         }
-        &Action::Rewatch { progress } => {
+        &Action::Rewatch { progress, .. } => {
             let finished = entry.status == Some(ListStatus::Completed)
                 || (target.total.is_some() && target.completes(current));
             let progress = progress.unwrap_or(if finished { 0 } else { current });
             let status = ListStatus::Repeating;
+            if entry.status == Some(ListStatus::Completed) && target.total.is_none() && current > 0
+            {
+                let (profile, series) = (target.profile, target.series);
+                trackers
+                    .services
+                    .store
+                    .write_async(move |c| local::keep_total(c, profile, series, current))
+                    .await?;
+            }
             // The dates and the count are the first watch's until it finishes
             let stamp = remote
                 .send_list_status(status, Some(progress), &Extras::default())

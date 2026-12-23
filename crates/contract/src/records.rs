@@ -567,11 +567,12 @@ pub struct SeriesDetail {
     /// Completed and being played again here (`SeriesCard::rewatching`).
     #[serde(default)]
     pub rewatch_under_way: bool,
-    /// Playing an episode now is watching a finished show again, and no list
-    /// says so yet: the shells ask whether it is a rewatch (#1915). Never a
-    /// film, which is watched again in one sitting.
+    /// The files whose playing now is watching a finished show again, when no
+    /// list says so yet: the shells ask whether it is a rewatch (#1915). A
+    /// tracker's entry finishes one season, so a later one in the same folder
+    /// is not among them. Never a film, which is watched again in one sitting.
     #[serde(default)]
-    pub asks_rewatch: bool,
+    pub asks_rewatch: Vec<u64>,
     /// The notes on the series' list entry, off the same tracker as the
     /// card's status: AniList's notes, MAL's comments (#211).
     #[serde(default)]

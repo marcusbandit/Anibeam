@@ -124,10 +124,10 @@ FocusScope {
     // Plays a file of a series in the library, `detail` its GetSeries. An episode of a show
     // already finished asks first whether this is a rewatch (#1915); an extra never does.
     function playEpisode(detail, file, title) {
-        var ep = detail.asks_rewatch ? detail.episodes.find(function(e) { return e.file === file }) : null
+        var ep = (detail.asks_rewatch || []).indexOf(file) >= 0 ? detail.episodes.find(function(e) { return e.file === file }) : null
         var answered = !!ep && rewatchAsk.answered[detail.card.id] === true
         if (answered) rewatchAsk.notRewatching(detail.card.id)
-        if (ep && !answered) rewatchAsk.openFor({ id: detail.card.id, title: title, poster: detail.card.poster || "", file: file, number: ep.number })
+        if (ep && !answered) rewatchAsk.openFor({ id: detail.card.id, title: title, poster: detail.card.poster || "", file: file, number: ep.number, season: ep.season })
         else go("player", { file: file }, title)
     }
     function back() { nav.back(leavingScroll()) }
@@ -1433,7 +1433,9 @@ FocusScope {
         return frame.saidMoved(Door.call("SetListStatus", { series: id, status: status }), label)
     }
     // Rewatching from this episode on, and back to Completed (#1915)
-    function startRewatch(id, episode) { return frame.saidMoved(Door.call("StartRewatch", { series: id, episode: episode }), words.t("status-rewatching")) }
+    function startRewatch(id, episode, season) {
+        return frame.saidMoved(Door.call("StartRewatch", { series: id, episode: episode, season: season || null }), words.t("status-rewatching"))
+    }
     function stopRewatch(id) { return frame.saidMoved(Door.call("StopRewatch", { series: id }), words.t("status-completed")) }
     function saidMoved(r, label) {
         if (r.error) { frame.fail(r.error); return false }

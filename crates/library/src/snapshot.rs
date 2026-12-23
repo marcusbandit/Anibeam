@@ -161,7 +161,10 @@ pub struct TrackerRow {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RewatchRow {
     pub began_at: Option<i64>,
-    /// The episodes counted as seen again when it began.
+    /// How far counted as seen again when it began: the episodes of `season`
+    /// up to `progress`, None for the first season on disk, and every season
+    /// before it.
+    pub season: Option<u32>,
     pub progress: u32,
     pub stopped_at: Option<i64>,
 }
@@ -170,8 +173,11 @@ pub struct RewatchRow {
 /// and since when a finish here comes on top of that.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rerun {
+    pub season: Option<u32>,
     pub progress: u32,
     pub since: i64,
+    /// When it began, None when that was not here.
+    pub began: Option<i64>,
 }
 
 /// The IMDb title a series' match resolves to, and its rating when IMDb's
@@ -1029,7 +1035,7 @@ impl Snapshot {
             None => String::new(),
         };
         let mut stmt = conn.prepare(&format!(
-            "SELECT series_id, began_at, progress, stopped_at FROM rewatches WHERE profile_id = ?{scope_sql}"
+            "SELECT series_id, began_at, season, progress, stopped_at FROM rewatches WHERE profile_id = ?{scope_sql}"
         ))?;
         let mut args = vec![profile as i64];
         args.extend(ids_as_i64(scope.unwrap_or(&[])));
@@ -1038,8 +1044,9 @@ impl Snapshot {
                 r.get::<_, i64>(0)? as u64,
                 RewatchRow {
                     began_at: r.get(1)?,
-                    progress: r.get::<_, i64>(2)? as u32,
-                    stopped_at: r.get(3)?,
+                    season: r.get(2)?,
+                    progress: r.get(3)?,
+                    stopped_at: r.get(4)?,
                 },
             ))
         })?;
@@ -1066,18 +1073,49 @@ impl Snapshot {
             return None;
         }
         let listed = self.listed_at(row).unwrap_or(i64::MAX);
+        let kept = self.rewatches.get(&row.id).copied().unwrap_or_default();
         Some(match self.tracker(row) {
             Some(entry) => Rerun {
+                season: None,
                 progress: entry.progress,
                 since: listed,
+                began: kept.began_at,
             },
-            None => {
-                let kept = self.rewatches.get(&row.id).copied().unwrap_or_default();
-                Rerun {
-                    progress: kept.progress,
-                    since: kept.began_at.unwrap_or(listed),
-                }
-            }
+            None => Rerun {
+                season: kept.season,
+                progress: kept.progress,
+                since: kept.began_at.unwrap_or(listed),
+                began: kept.began_at,
+            },
+        })
+    }
+
+    /// The first season on disk, the one a tracker's progress counts.
+    pub(crate) fn first_season(&self, id: u64) -> u32 {
+        let numbered = |f: &&FileRow| f.is_episode && f.number > 0.0 && season_of(f) > 0;
+        self.files_of(id)
+            .iter()
+            .filter(numbered)
+            .map(season_of)
+            .min()
+            .unwrap_or(1)
+    }
+
+    /// The episodes a rewatch counts as seen again before anything was
+    /// finished in it. An episode 0 or a special is in no count.
+    pub(crate) fn seen_again<'a>(
+        &'a self,
+        row: &SeriesRow,
+        r: Rerun,
+    ) -> impl Iterator<Item = &'a FileRow> {
+        let season = r.season.unwrap_or_else(|| self.first_season(row.id));
+        let progress = f64::from(r.progress);
+        self.files_of(row.id).iter().filter(move |f| {
+            let at = season_of(f);
+            f.is_episode
+                && at > 0
+                && f.number >= 1.0
+                && (at < season || (at == season && f.number < progress + 1.0))
         })
     }
 
@@ -1094,12 +1132,7 @@ impl Snapshot {
             .map(|(key, _)| key.as_str())
             .collect();
         if let Some(r) = rerun.filter(|_| self.tracker(row).is_none()) {
-            done.extend(
-                self.files_of(row.id)
-                    .iter()
-                    .filter(|f| f.is_episode && f.number <= f64::from(r.progress))
-                    .map(|f| f.episode_key.as_str()),
-            );
+            done.extend(self.seen_again(row, r).map(|f| f.episode_key.as_str()));
         }
         done
     }
