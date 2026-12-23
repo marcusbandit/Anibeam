@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The soundtrack: warm analogue synths, a soft kick and the noises of the things on screen, all synthesised.
+"""The soundtrack: a dance tune on synths, drums and the noises of the things on screen, all synthesised.
 
 usage: music.py <out.wav>      (needs numpy and scipy)"""
 import functools, json, pathlib, sys, wave
@@ -47,9 +47,13 @@ def swept(x, cut, k=1.25, size=128):
     return out
 
 
-# F, G, A minor, E minor; the last time round it comes home to C
-ROUND = [(41, (57, 60, 64, 67)), (43, (59, 62, 64, 69)), (45, (55, 60, 64, 71)), (40, (55, 59, 62, 67))]
-HOME = (36, (55, 60, 64, 71))
+# F, G, E minor, A minor: always on the way somewhere. The root, then the chord over it
+ROUND = [(41, (57, 60, 64, 67)), (43, (59, 62, 65, 69)), (40, (55, 59, 62, 67)), (45, (57, 60, 64, 67))]
+# The tune, a bar at a time: (beat, note, beats). The same rhythm every time, so it sticks
+HOOK = [[(0, 76, .6), (.75, 76, .6), (1.5, 79, .4), (2, 81, .65), (2.75, 79, .6), (3.5, 76, .4)],
+        [(0, 74, .6), (.75, 74, .6), (1.5, 76, .4), (2, 79, 1.6)],
+        [(0, 71, .6), (.75, 74, .6), (1.5, 76, .4), (2, 79, .65), (2.75, 76, .6), (3.5, 74, .4)],
+        [(0, 76, .6), (.75, 72, .6), (1.5, 74, .4), (2, 76, .9), (3, 74, .4), (3.5, 72, .4)]]
 
 
 def chord(notes, seconds, wide=.012):
@@ -72,15 +76,47 @@ def clap(): t = secs(.3); e = sum(np.where(t > d, np.exp(-(t - d) * (170 if d < 
 def hat(open_=False): t = secs(.22 if open_ else .06); return high(noise(len(t)), 8200) * np.exp(-t * (17 if open_ else 75))
 
 
-def bass(m, long): t = secs(long); x = np.sin(2 * np.pi * hz(m) * t) + .28 * low(saw(hz(m), len(t)), 420); return x * np.minimum(1, t / .006) * np.minimum(1, (long - t) / .05) * (.62 + .38 * np.exp(-t * 6))
+@functools.cache
+def crash(): t = secs(1.9); x = high(rng.normal(size=(len(t), 2)), 4200); return x * (np.exp(-t * 2.6) * np.minimum(1, t / .002))[:, None] * .5
+@functools.cache
+def tom(m): t = secs(.32); return np.tanh(1.5 * np.sin(2 * np.pi * np.cumsum(hz(m) * (1 + .9 * np.exp(-t * 26))) / SR) * np.exp(-t * 11))
 
 
-def lead(line, seconds):
-    """One voice that glides between its notes: (beat, note, beats)."""
-    n = int(seconds * SR); f = np.zeros(n); a = np.zeros(n)
-    for at, m, long in line: i, j = int(at * B * SR), int((at + long) * B * SR); f[i:] = hz(m); a[i:min(n, j)] = 1
-    f[f == 0] = hz(line[0][1]); f = np.exp(low(np.log(f), 11, 1)) if len(f) else f; f[:2000] = hz(line[0][1]); t = np.arange(n) / SR; f = f * (1 + .0035 * np.sin(2 * np.pi * 5.1 * t)); a = low(a, 7, 1)
-    return low(.5 * saw(f, n) + .6 * np.sin(2 * np.pi * np.cumsum(f) / SR) + .3 * saw(f * 1.004, n, .3), 2100) * a
+def bass(m, long):
+    """Growls as it starts, then hums."""
+    n = int(long * SR); t = np.arange(n) / SR; x = (.7 * saw(hz(m), n) + .5 * saw(hz(m) * 1.006, n, .4))[:, None]; x = np.tanh(1.7 * swept(x, 260 + 2300 * np.exp(-t * 15), .7)[:, 0])
+    return (x * .62 + .75 * np.sin(2 * np.pi * hz(m) * t)) * np.minimum(1, t / .004) * np.minimum(1, (long - t) / .025)
+
+
+def stab(notes, long, bright=1.0):
+    """A handful of brass: the filter snaps shut behind it."""
+    x = chord(notes, long + .10, .010); t = np.arange(len(x)) / SR; x = swept(x, 380 + 6800 * bright * np.exp(-t * 11), .8); return np.tanh(2.0 * x) * (np.minimum(1, t / .003) * np.minimum(1, np.maximum(0, long + .10 - t) / .09))[:, None]
+
+
+def line_(notes, seconds, slide=26):
+    """Pitch and loudness for one voice that slides into its notes."""
+    n = int(seconds * SR); f = np.full(n, hz(notes[0][1])); a = np.zeros(n); fresh = np.zeros(n)
+    for at, m, long in notes: i, j = int(at * B * SR), min(n, int((at + long) * B * SR)); f[i:] = hz(m); a[i:j] = 1; fresh[i:] = np.exp(-np.arange(n - i) / SR * 9)
+    f = np.exp(low(np.log(f) - np.log(f[0]), slide, 1)) * f[0]; t = np.arange(n) / SR; late = 1 - np.clip(fresh * 4, 0, 1); f = f * (1 + .006 * late * np.sin(2 * np.pi * 5.6 * t)); return f, np.clip(low(a, 45, 1), 0, 1), fresh
+
+
+def lead(notes, seconds):
+    """The tune on a fat, bright synth: five saws and a square an octave down."""
+    f, a, fresh = line_(notes, seconds); n = len(f); out = np.zeros((n, 2))
+    for k, d in enumerate((-1, -.45, 0, .45, 1)): s = saw(f * (1 + .0065 * d), n, rng.random()); g = (d * .7 + 1) * np.pi / 4; out[:, 0] += s * np.cos(g); out[:, 1] += s * np.sin(g)
+    sub = np.tanh(4 * np.sin(np.pi * np.cumsum(f) / SR)) * .5; out += sub[:, None]; return np.tanh(.75 * swept(out, 1700 + 4800 * fresh, .9)) * a[:, None]
+
+
+def sings(notes, seconds, shift=0):
+    """Something like a voice on the tune: a buzz through the shape of a mouth, a new vowel for every note."""
+    f, a, fresh = line_(notes, seconds, 18); f = f * 2 ** (shift / 12); n = len(f); x = saw(f, n) + .6 * saw(f * 1.007, n, .5); out = np.zeros(n); mouths = (((820, 90, 1.0), (1250, 110, .7), (2900, 220, .35)), ((480, 70, 1.0), (1900, 140, .5), (2700, 220, .4)), ((430, 70, 1.0), (850, 90, .8), (2600, 220, .25)))
+    for v, shape in enumerate(mouths):
+        mine = np.zeros(n)
+        for k, (at, m, long) in enumerate(notes):
+            if k % 3 == v: mine[int(at * B * SR):int((at + long + .1) * B * SR)] = 1
+        if not mine.any(): continue
+        mine = low(mine, 30, 1); out += mine * sum(g * band(x, c - w, c + w) for c, w, g in shape)
+    return out * a * 1.5
 
 
 def riser(seconds):
@@ -100,49 +136,78 @@ def room(x, seconds=1.9, dark=4200):
 
 
 def score():
-    pads, drums, low_, tune, fx = (np.zeros((N, 2)) for _ in range(5)); beat = lambda k: k * B
-    bars = [(12 + 4 * i, ROUND[i % 4]) for i in range(10)]
-    # Files falling: one low chord that waits, and a pulse under it
-    for k, (root, notes) in ((0, (45, (57, 60, 64))), (8, (41, (57, 60, 65)))): put(pads, beat(k), shaped(chord(notes, (8 if k == 0 else 4) * B + .1), .9 if k == 0 else .1, .1), .8)
-    for k in range(12): put(low_, beat(k), bass(33 if k < 8 else 29, B * .42), .30 + .02 * k); put(low_, beat(k + .5), bass(33 if k < 8 else 29, B * .3), .16 + .012 * k)
-    for at, (root, notes) in bars:
-        put(pads, beat(at), shaped(chord(notes, 4 * B + .06), .02, .06), 1.0); quiet = 28 <= at < 36
-        if at < 52 and not quiet:
-            for off, long, m in ((0, .7, 0), (.75, .4, 0), (1.5, .8, 0), (2.5, .4, 12), (3, .45, 0), (3.5, .4, 7)): put(low_, beat(at + off), bass(root - 12, B * long) if m == 0 else bass(root - 12 + m, B * long), .5)
-            for off in range(4): put(drums, beat(at + off), kick(), .62)
-            for off in (1, 3): put(drums, beat(at + off), clap(), .42, .05)
-            for q in range(16): put(drums, beat(at + q / 4) + (.012 if q % 2 else 0), hat(q % 4 == 2), (.085, .045, .13, .045)[q % 4], .25 * (-1) ** q)
-        elif quiet: put(low_, beat(at), bass(root - 12, 3.8 * B), .42)
-    for q in range(8): put(drums, beat(34 + q / 4), clap(), .05 + .028 * q)                 # back in from the episode
-    root, notes = HOME; put(pads, beat(52), shaped(chord((48, *notes), T.LENGTH - T.END), .01, 3.6), 1.15); put(low_, beat(52), shaped(bass(36 - 12, T.LENGTH - T.END) + .5 * bass(36, T.LENGTH - T.END), .01, 3.5), .55); put(drums, beat(52), kick(), .7)
-    # The tune: a soft synth voice, first over the name, again over the screens and home at the end
-    a = [(0, 72, 1.4), (1.5, 74, .45), (2, 76, 1.8), (4, 74, 1.4), (5.5, 71, .45), (6, 67, 1.8), (8, 72, 1.4), (9.5, 71, .45), (10, 69, 1.4), (11.5, 67, .5), (12, 67, 3.6)]
-    for at, line, much in ((12, a, .20), (28, [(0, 76, 3), (3, 79, 1), (4, 74, 3.6)], .11), (36, [*a[:9], (11, 72, .9), (12, 74, 1.4), (13.5, 76, .45), (14, 79, 1.8)], .20), (52, [(0, 76, 1.4), (1.5, 74, .45), (2, 72, 5)], .2)): put(tune, beat(at), lead(line, min(18 * B, T.LENGTH - beat(at))), much)
-    # Its corner opens with the picture: shut while files fall, wide at the name, half shut inside the episode
-    t = np.arange(N) / SR / B; cut = np.exp(np.interp(t, [0, 7, 11.7, 12, 20, 27, 28.5, 33, 35.9, 36, 52, 55, 62], np.log([260, 420, 2600, 6800, 4800, 5600, 1200, 1500, 4600, 6800, 6000, 4200, 700])))
+    pads, stabs, drums, low_, tune, fx = (np.zeros((N, 2)) for _ in range(6)); beat = lambda k: k * B
+    # Which chord when: files fall (0), the name and the library (8), the episode (20), worlds, devices and lists (24), the name again (40), home (44)
+    bars = [(0, 3), (4, 0), (8, 0), (12, 1), (16, 2), (20, 3), (24, 0), (28, 1), (32, 2), (36, 3), (40, 0)]
+    for at, r in bars:
+        root, notes = ROUND[r]; full = 8 <= at < 20 or at >= 24
+        long = 2 if at == 4 else 4                      # the light gets a G under it, to lean on
+        spans = [(at, long, root, notes)] + ([(6, 1.5, *ROUND[1])] if at == 4 else []) if at != 40 else [(40, 2, *ROUND[0]), (42, 2, *ROUND[1])]
+        for a, n, root, notes in spans: put(pads, beat(a), shaped(chord(notes, n * B + .04), .02, .05), 1.0 if full or at == 20 else .75)
+        for q in np.arange(.5, 4, 1) if full or at < 4 else ():
+            a, n, root, notes = next(s for s in reversed(spans) if s[0] <= at + q); put(stabs, beat(at + q), stab([m + 12 for m in notes[:3]] + [notes[0]], .13, 1.0 if full else .22), .55 if full else .3)
+        if full:
+            for off, n, m in ((0, .42, 0), (.5, .2, 12), (.75, .36, 0), (1.5, .4, 0), (2, .2, 12), (2.5, .4, 0), (3, .2, 7), (3.25, .2, 12), (3.5, .42, 0)):
+                a, _, root, notes = next(s for s in reversed(spans) if s[0] <= at + off); put(low_, beat(at + off), bass(root - 12 + m, B * n), .46)
+            for q in range(16): put(drums, beat(at + q / 4) + (.010 if q % 2 else 0), hat(False), (.20, .11, .16, .13)[q % 4], .3 * (-1) ** q)
+            for q in range(4): put(drums, beat(at + q + .5), hat(True), .36, -.1)
+            for off in (1, 3): put(drums, beat(at + off), clap(), .75, .04); put(drums, beat(at + off), tom(55), .12)
+        elif at < 8:
+            for q in range(4 if at == 0 else 2): put(low_, beat(at + q), bass(root - 12, B * .32), .20 + .03 * (at + q)); put(low_, beat(at + q + .75), bass(root - 12, B * .18), .14 + .03 * (at + q)); put(drums, beat(at + q + .5), hat(False), .08 + .01 * at)
+        elif at == 20:
+            put(low_, beat(20), bass(root - 12, 2.9 * B), .34)
+            for q in range(6): put(drums, beat(20 + q / 2), hat(False), .07, .2 * (-1) ** q)
+    for k in T.KICKS: put(drums, k, kick(), .66)
+    # Rolls that lead in, and a breath of nothing before each hit
+    for start, many, step in ((6, 6, .25), (22.75, 5, .25), (38.75, 4, .25)):
+        for q in range(many): put(drums, beat(start + q * step), clap(), .10 + .30 * q / many); put(drums, beat(start + q * step), tom(50 + 2 * q), .10 + .16 * q / many)
+    for at, m in ((19, 57), (19.25, 55), (19.5, 52), (19.75, 48), (35.25, 55), (35.75, 50)): put(drums, beat(at), tom(m), .34, .4 - .06 * (60 - m))
+    for at in (8, 24, 40): put(drums, beat(at), crash(), .42)
+    # The tune: once over the name and the library, half hidden behind the episode, then all of it, louder, to the end
+    def plays(at, bars_, synth, voice, high_=0.0):
+        notes = [(k * 4 + b, m, n) for k, bar in enumerate(bars_) for b, m, n in bar]; long = min((len(bars_) * 4 + .2) * B, T.LENGTH - beat(at)); put(tune, beat(at), lead(notes, long), synth); put(tune, beat(at), sings(notes, long, -12), voice, -.15); put(tune, beat(at), sings(notes, long), voice * .55, .2)
+        if high_: put(tune, beat(at), lead([(b, m + 12, n) for b, m, n in notes], long), high_)
+    plays(8, HOOK[:3], .30, .34); plays(20, [HOOK[3][:4]], .07, .30); plays(24, HOOK, .32, .36, .07); plays(40, [[*HOOK[0][:3], (2, 79, .4), (2.5, 79, .4), (3, 81, .4), (3.5, 83, .45)]], .32, .36, .08)
+    # Home: one big chord, and the last three notes on their own
+    end = T.LENGTH - T.LAST; home = (48, 55, 60, 64, 71); put(pads, T.LAST, shaped(chord(home, end), .005, end * .8), 1.1); put(stabs, T.LAST, stab((60, 64, 67, 72), .5), .8); put(low_, T.LAST, shaped(bass(36, end), .003, end * .7), .55); put(drums, T.LAST, kick(), .8); put(drums, T.LAST, crash(), .42)
+    put(tune, T.LAST, lead([(0, 84, 1.2), (1.5, 79, .4), (2, 84, 1.8)], end), .20); put(tune, T.LAST, sings([(0, 84, 1.2), (1.5, 79, .4), (2, 84, 1.8)], end, -12), .24)
+    # The pads open with the picture: shut while files fall, wide at the name, half shut inside the episode
+    t = np.arange(N) / SR / B; cut = np.exp(np.interp(t, [0, 5, 7.4, 8, 18, 20, 20.6, 22.5, 23.8, 24, 38, 40, 44, 50], np.log([300, 700, 3800, 6000, 5200, 5200, 900, 1100, 5000, 7000, 7000, 7500, 6500, 900])))
     pads = swept(pads, cut)
     # Everything ducks under the kick
-    duck = np.ones(N); hits = [12 + k for k in range(40) if not 28 <= 12 + k < 36]
-    for k in hits: i = int(beat(k) * SR); n = min(N - i, int(.34 * SR)); duck[i:i + n] = np.minimum(duck[i:i + n], .36 + .64 * (np.arange(n) / n) ** 1.3)
-    pads *= duck[:, None]; low_ *= (duck ** .8)[:, None]; tune *= (duck ** .4)[:, None]
+    duck = np.ones(N)
+    for k in T.KICKS: i = int(k * SR); n = min(N - i, int(.30 * SR)); duck[i:i + n] = np.minimum(duck[i:i + n], .22 + .78 * (np.arange(n) / n) ** 1.2)
+    pads *= duck[:, None]; low_ *= duck[:, None]; stabs *= (duck ** .5)[:, None]; tune *= (duck ** .25)[:, None]
+    for x in (pads, stabs, drums, low_, tune):          # the breath
+        for at, n in ((7.62, .38), (23.8, .2), (39.72, .28)): i, j = int(beat(at) * SR), int(beat(at + n) * SR); x[i:j] *= np.linspace(1, 0, j - i)[:, None] ** 6
 
     # What the things on screen sound like
     kept = pathlib.Path(__file__).resolve().parent.parent / "build/diorama/hits.json"        # film.py knows when each file really lands
-    for i, (at, hard, x) in enumerate(json.loads(kept.read_text()) if kept.exists() else [(d + .85, 18, 0) for d in T.DROPS]):
-        size = rng.uniform(.8, 1.25); much = min(1, hard / 18); pan = max(-.6, min(.6, x / 7)); put(fx, at, thud(size), (.52 if i == 0 else .3) * much, pan); put(fx, at + .004, clack(size), (.3 if i == 0 else .16) * much, pan); put(fx, at + .13 + .05 * rng.random(), clack(size * .9), .08 * much, pan)
-    put(fx, T.SWEEP - .1, hush(2.0, 500, 6000), .16); put(fx, T.NAME - 3.2 * B, riser(3.2 * B), .5); put(fx, T.NAME, thud(1.7), .5); put(fx, T.NAME, hush(1.4, 7000, 500), .13)
-    put(fx, T.DOCK, hush(1.0, 700, 3000), .12); put(fx, T.DOCK + .95, thud(1.0), .24)
-    for i, d in enumerate(T.LANDS): put(fx, d - .02, clack(1.1 - .03 * i), .30, -.45 + .3 * (i % 4)); put(fx, d - .02, thud(.8), .13, -.45 + .3 * (i % 4))
-    put(fx, T.PICK, clack(.55), .34, -.2); put(fx, T.DIVE, hush(T.EPISODE - T.DIVE + .5, 300, 5200), .22)
-    for k in range(16): q = T.EPISODE + .25 + k * B / 2; put(fx, q, clack(1.9), .055 * (1 - .4 * (k % 2)), -.3); put(fx, q + .09, clack(2.1), .04, -.3)
-    wash = hush(T.DEVICES - T.EPISODE, 900, 900); put(fx, T.EPISODE, wash, .035); put(fx, T.DEVICES - .2, hush(1.6, 5000, 400), .12)
-    for i, d in enumerate(T.LIT): put(fx, d - .5, hush(.62, 700, 4200), .09, .3 * i); put(fx, d, hum((69, 72, 76)[i], .8), .13, (-.1, .2, .5)[i])
-    put(fx, T.SEEN, clack(.6), .28); put(fx, T.SEEN, hum(72, .7), .12)
-    for k, d in enumerate(T.TOLD): put(fx, d - .9, hush(.95, 600, 3600), .08, (-.5, .5)[k]); put(fx, d, hum((74, 79)[k], .9), .13, (-.5, .5)[k]); put(fx, d + .32, clack(.6), .2, (-.5, .5)[k])
-    put(fx, T.END - 2 * B, riser(2 * B), .28); put(fx, T.END, thud(1.7), .5); put(fx, T.END, hush(1.8, 6000, 500), .12); put(fx, T.END + 1.55, clack(.8), .16)
+    for i, (at, hard, x) in enumerate(json.loads(kept.read_text()) if kept.exists() else [(d + .7, 20, 0) for d in T.DROPS]):
+        size = rng.uniform(.8, 1.25); much = min(1, hard / 20); pan = max(-.6, min(.6, x / 7)); put(fx, at, thud(size), (.8 if i == 0 else .42) * much, pan); put(fx, at + .004, clack(size), (.4 if i == 0 else .22) * much, pan)
+    for k, a in enumerate(T.SLASHES): put(fx, a - .10, hush(.42, 900, 7500), .34, (-1) ** k * .4); put(fx, a, hum((69, 72, 76)[k], .5), .16)
+    put(fx, T.SWEEP, riser(T.NAME - T.SWEEP - .16), .75)
+    for a in (T.NAME, T.END): put(fx, a, thud(2.2), .9); put(fx, a, hush(1.2, 8000, 400), .26)
+    for k in range(7):
+        for a in (T.SPELL, T.at(41)): put(fx, a + .03 * k + .1, clack(.8 - .04 * k), .20, -.4 + .13 * k)
+    put(fx, T.DOCK - .05, hush(.6, 600, 4200), .24); put(fx, T.DOCK + .45, thud(1.0), .4)
+    for i, d in enumerate(T.LANDS): put(fx, d - .32, hush(.34, 1200, 7000), .12, -.45 + .3 * (i % 4)); put(fx, d - .01, clack(1.1 - .05 * i), .42, -.45 + .3 * (i % 4)); put(fx, d - .01, thud(.8), .24, -.45 + .3 * (i % 4))
+    put(fx, T.RIPPLE - .05, hush(.5, 800, 3500), .14); put(fx, T.PICK, clack(.5), .55, -.2); put(fx, T.DIVE, hush(T.EPISODE - T.DIVE + .2, 300, 6500), .42)
+    for k in range(12): q = T.EPISODE + .12 + k * B / 3; put(fx, q, clack(1.9), .10 * (1 - .4 * (k % 2)), -.3); put(fx, q + .06, clack(2.1), .06, -.3)
+    put(fx, T.FLASH[0] - 1.6 * B, riser(1.4 * B), .55)
+    for k, a in enumerate(T.FLASH): put(fx, a - .02, hush(.34, (400, 1500, 500, 2500)[k], (6000, 700, 3000, 9000)[k]), .24, (-1) ** k * .3); put(fx, a + (.07 if k == 3 else 0), thud(1.5), .4)
+    ding = secs(.7); put(fx, T.FLASH[3] + .07, sum(np.sin(2 * np.pi * f * ding) * np.exp(-ding * (6 + k)) for k, f in enumerate((2093, 3322, 4710))) * .3, .12, .2)
+    put(fx, T.DEVICES, hush(.8, 6000, 500), .24)
+    for i, d in enumerate(T.LIT): put(fx, d - .28, hush(.32, 700, 5200), .16, .3 * i); put(fx, d, clack(.7), .3, (-.1, .2, .5)[i]); put(fx, d + .26, thud(1.2 - .25 * i), .34, (-.1, .2, .5)[i])
+    for i, a in enumerate((32, 32.25, 32.5, 33)): put(fx, T.at(a) + .26, thud((1.3, .95, .75, 1.1)[i]), .3, (0, .3, .5, -.5)[i])
+    put(fx, T.LISTS - .24, hush(.48, 700, 6500), .42)
+    for k in range(2): put(fx, T.at(34.5 + .25 * k) + .1, thud(.9), .3, (-.5, .5)[k])
+    put(fx, T.SEEN, clack(.6), .45); put(fx, T.SEEN, hum(76, .5), .16)
+    for k, d in enumerate(T.TOLD): put(fx, d - .34, hush(.36, 600, 4600), .15, (-.5, .5)[k]); put(fx, d, hum((79, 84)[k], .6), .16, (-.5, .5)[k]); put(fx, d + .12, clack(.6), .36, (-.5, .5)[k])
+    put(fx, T.GATHER, riser(T.END - T.GATHER - .12), .8); put(fx, T.LINE - .06, hush(.4, 900, 4500), .14); put(fx, T.SITE, clack(.7), .42); put(fx, T.SITE, thud(.9), .3)
 
-    dry = high(pads, 110) * .62 + drums * .85 + low(low_, 900) * .62 + tune * .9 + fx; wet = room(high(pads, 250) * .25 + tune * .6 + fx * .32 + high(drums, 500) * .1)
-    x = high(dry + wet * .55, 28); x = np.tanh(x * 1.15 / 1.0) ; end = np.minimum(1, (N - np.arange(N)) / (SR * 1.6)) ** 1.5; return x * end[:, None]
+    dry = high(pads, 130) * .46 + high(stabs, 160) * .50 + drums * .95 + low(low_, 2600) * .66 + high(tune, 180) * .95 + fx * .8; wet = room(high(pads, 250) * .2 + stabs * .22 + tune * .5 + fx * .22 + high(drums, 500) * .10, 1.5, 5200)
+    x = high(dry + wet * .42, 30); x = low(x + .9 * high(x, 3200, 1), 15500); x = low(np.tanh(x * 1.05), 17500); fade = np.minimum(1, (N - np.arange(N)) / (SR * .9)) ** 1.3; return x * fade[:, None]
 
 
 if __name__ == "__main__":

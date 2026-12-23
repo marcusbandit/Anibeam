@@ -83,7 +83,7 @@ def box_(w, d, h, r, seg=4):
 
 
 @functools.cache
-def ball_(seg=40): return mesh_of(lambda bm: bmesh.ops.create_uvsphere(bm, u_segments=seg, v_segments=seg // 2, radius=1))
+def ball_(seg=64): return mesh_of(lambda bm: bmesh.ops.create_uvsphere(bm, u_segments=seg, v_segments=seg // 2, radius=1))
 
 
 @functools.cache

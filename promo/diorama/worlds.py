@@ -40,11 +40,11 @@ def train(p, wide=1.0):
     at, k = behind(.3, D - .06, 1.62); sun = ball(1, clay("F9DDA8", 1, .75, 0), p, at); sun.scale = (.37 * k, .02, .37 * k)
     thing(box_(W * (wide * 3 if big else 1), far + 6 if big else D + .4, .3, 0), water("83789E", .16, 2.6, .035) if big else clay("8C7FA0", .16, 0, 0), p, (0, far / 2 - 3 if big else D / 2, .16))
     cl = clay("F2CDBB", .9, .16)
-    for x, y, z, s, seed in ((-.52, .66, 1.06, .17, 1), (.62, .7, 1.95, .12, 2), *(((-2.1, .7, 1.5, .16, 3), (-3.4, .72, 1.1, .2, 4), (2.0, .7, 1.12, .19, 5), (3.3, .72, 1.8, .15, 6), (-1.3, .74, 2.2, .1, 7), (4.6, .7, 1.2, .2, 8), (-4.8, .7, 1.9, .16, 9), (6, .7, 1.6, .2, 10)) if big else ())):
+    for x, y, z, s, seed in ((-.52, .66, 1.06, .17, 1), (.62, .7, 1.95, .12, 2), *(((-2.1, .7, 1.5, .16, 3), (-3.4, .72, 1.1, .2, 4), (2.0, .7, 1.12, .19, 5), (3.3, .72, 1.8, .15, 6), (-1.3, .74, 2.2, .1, 7), (4.6, .7, 1.2, .2, 8), (-4.8, .7, 1.9, .16, 9), (6, .7, 1.6, .2, 10), (-5.6, .72, 1.2, .2, 11), (-6.6, .7, 1.7, .14, 12)) if big else ())):
         at, k = behind(x, y, z); puff(p, at, s * k, cl, seed)
     if big:
-        for x, w, h in ((-3.6, 1.3, .5), (-5.4, 1.6, .8), (3.4, 1.2, .42), (5.2, 1.8, .72), (8, 2, .8), (-8, 2, .7)): hill(p, (x, 4.3, .25), w, h, clay("A583A0", .9, .12), .3)
-    bed = clay("A98B8F", .8); y = .36; span = 34 if big else W
+        for x, w, h in ((-3.6, 1.3, .5), (-5.4, 1.6, .8), (3.4, 1.2, .42), (5.2, 1.8, .72), (8, 2, .8), (-8, 2, .7), (-10.5, 1.5, .5), (-13, 2.2, .85), (-16, 1.8, .6), (-19, 2, .75)): hill(p, (x, 4.3, .25), w, h, clay("A583A0", .9, .12), .3)
+    bed = clay("A98B8F", .8); y = .36; span = 52 if big else W
     box(span + 1, .34, .13, bed, p, (0, y, .36), .03)
     for k in range(int(span / W * 6)): cone(.045, .055, .3, bed, p, (-span / 2 + (k + .5) * W / 6, y, .2), seg=16)
     rail = clay("5F5871", .35, metal=.5); pole = clay("6A5C78", .7); n = int(span / 1.24 / 2)
@@ -60,7 +60,7 @@ def train(p, wide=1.0):
         for w in (-.26, .26): thing(cone_(.05, .05, .2, 20, .01), dark, car, (w, 0, .02), (math.pi / 2, 0, 0))
     gate(p, (-.58, .1, .28), .5)
     if big:
-        for x, y_, s in ((3.6, 1.9, 1.5), (-4.6, 2.2, 1.3), (-6.7, 1.6, 1.0), (-8.6, 2.6, 1.6)): gate(p, (x, y_, .28), s)
+        for x, y_, s in ((3.6, 1.9, 1.5), (-4.6, 2.2, 1.3), (-6.7, 1.6, 1.0), (-8.6, 2.6, 1.6), (-11.2, 1.7, 1.2), (-13.6, 2.3, 1.5), (-16.4, 1.8, 1.1)): gate(p, (x, y_, .28), s)
     if big:
         for o in below(p):
             if (o.matrix_basis.translation.y if o.parent == p else 0) > 3.2: o.visible_shadow = False
@@ -106,27 +106,34 @@ def peaks(p):
     for _ in range(40): ball(r.uniform(.008, .016), clay("F7F4EE", .8, .4), p, (r.uniform(-.8, .8), r.uniform(.05, .6), r.uniform(.5, 2.6)))
 
 
-def lighthouse(p):
-    sky(((0, "E8B48A"), (.35, "D58F7C"), (.7, "8E6C88"), (1, "5A5880")), p)
+def whale(p):
+    """A whale on its way out of the sea."""
+    sky(((0, "F3D9AE"), (.42, "A9D2C4"), (1, "4E93AD")), p)
+    puff(p, (-.5, .74, 2.05), .15, clay("F7EBD8", .9, .16), 3); puff(p, (.52, .76, 1.5), .11, clay("F7EBD8", .9, .16), 5)
     for i in range(4):
-        y = .74 - .2 * i; pts = [(x, .30 - .055 * i + .035 * math.sin(x * 9 + i * 1.9)) for x in np.linspace(-.86, .86, 48)]
-        thing(plate_([pts + [(.86, -.1), (-.86, -.1)]], .15, .008), clay(("6B93A0", "5C8896", "4F7C8C", "437080")[i], .4), p, (0, y, 0))
-    rock = clay("7C6472", .9); r = random.Random(8)
-    for x, y, z, s in ((.28, .5, .2, .42), (.05, .42, .12, .3), (.52, .42, .1, .34), (.34, .36, .3, .27)): b = thing(mesh_of(lambda bm: bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1), False), rock, p, (x, y, z), (r.random() * 3, r.random() * 3, 0), s)
-    t = empty("tower", p, (.3, .46, .52)); body, red = clay("F0E4D0", .55), clay("CF5B45", .55)
-    lathe([(0, 0), (.2, 0), (.13, 1.12), (0, 1.12)], body, t)
-    for a in (.14, .5, .86): lathe([(.202 - .0625 * a, a), (.202 - .0625 * (a + .17), a + .17)], red, t)
-    lathe([(0, 1.12), (.19, 1.12), (.19, 1.16), (0, 1.16)], clay("5A4C62", .6), t); lathe([(0, 1.16), (.09, 1.16), (.09, 1.34), (0, 1.34)], clay("FFE3A0", .5, 5, 0), t); lathe([(0, 1.5), (.02, 1.47), (.13, 1.36), (.13, 1.34), (0, 1.34)], red, t)
-    puff(p, (-.45, .74, 1.0), .15, clay("EFC4AC", .9, .16), 3); puff(p, (.55, .76, 2.34), .11, clay("C99CA0", .9, .14), 5)
-    b = empty("boat", p, (-.46, .24, .27), (0, .06, .2)); lathe([(0, 0), (.1, .02), (.15, .1), (0, .1)], clay("E8D9C0", .5), b).scale = (1.25, .6, 1); cone(.008, .008, .4, clay("6E4436", .8), b, (0, 0, .28), seg=10); thing(plate_([[(0, 0), (.2, 0), (0, .32)]], .012, .003), clay("F3E6D0", .7, .1), b, (.015, 0, .14))
-    beam = light("FFE3A0", .26); thing(plate_([[(0, .03), (-1.3, .3), (-1.3, -.22), (0, -.03)]], .01, 0), beam, p, (.24, .45, 1.77))
-
-
-@functools.cache
-def light(h, much, fade=None):
-    """Light hanging in the air: it adds to what is behind it and casts nothing."""
-    m = bpy.data.materials.new("light"); m.use_nodes = True; n = m.node_tree.nodes; l = m.node_tree.links; n.clear(); o = n.new("ShaderNodeOutputMaterial"); add = n.new("ShaderNodeAddShader"); e = n.new("ShaderNodeEmission"); e.name = "light"; e.inputs[0].default_value = (*rgb(h), 1); e.inputs[1].default_value = much
-    l.new(n.new("ShaderNodeBsdfTransparent").outputs[0], add.inputs[0]); l.new(e.outputs[0], add.inputs[1]); l.new(add.outputs[0], o.inputs[0]); return m
+        y = .74 - .2 * i; pts = [(x, .52 - .09 * i + .04 * math.sin(x * 9 + i * 1.9)) for x in np.linspace(-.86, .86, 48)]
+        thing(plate_([pts + [(.86, -.1), (-.86, -.1)]], .15, .008), clay(("5FA3B5", "4E94AB", "4186A0", "357793")[i], .35), p, (0, y, 0))
+    w = empty("whale", p, (.05, .44, 1.22), (0, .95, 0)); skin, pale, dark = clay("4B6E9C", .38, coat=.45), clay("EADFCF", .5), clay("2F3550", .3, coat=.8)
+    def back_(u): return Vector((-.72 + 1.5 * u, 0, .02 + .34 * max(0, u - .5) ** 1.5))          # nose to tail
+    def round_(u): return .335 * (1 - (1 - min(1, u / .34)) ** 2.4) ** .5 if u < .34 else .30 * (1 - ((u - .34) / .66) ** 1.35) + .035
+    def body(low, high, more):
+        def build(bm):
+            rows = [[bm.verts.new(back_(u) + Vector((0, (round_(u) + more) * 1.02 * math.sin(a), -(round_(u) + more) * math.cos(a)))) for a in np.linspace(low, high, 40)] for u in np.linspace(.004, .93, 60)]
+            for a, b in zip(rows, rows[1:]):
+                for i in range(39): bm.faces.new((a[i], b[i], b[i + 1], a[i + 1]))
+            bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
+        return mesh_of(build)
+    thing(body(-math.pi, math.pi, 0), skin, w); belly = thing(body(-1.12, 1.12, .006), pale, w)
+    belly.data.materials.append(pale)
+    for a in (-.8, -.5, -.2, .1, .4, .7, 1.0): tube([back_(u) + Vector((0, -(round_(u) + .008) * 1.02 * math.sin(a), -(round_(u) + .008) * math.cos(a))) for u in np.linspace(.07, .50, 24)], .006, clay("C9B9A8", .6), w)
+    ball(.036, dark, w, (-.44, -.292, .035)); ball(.012, clay("FFFFFF", .4, .8), w, (-.452, -.324, .05))
+    tail = empty("tail", w, back_(.93), (0, -.35, 0))
+    for s in (-1, 1): f = ball(1, skin, tail, (.10, s * .14, .02), (.25 * s, 0, s * .75)); f.scale = (.10, .24, .028)
+    for s in (-1, 1): f = ball(1, skin, w, (-.12, s * .30, -.13), (s * .75, .1, s * -.45)); f.scale = (.11, .27, .03)
+    foam = clay("F4F1EA", .8, .12); r = random.Random(6)
+    for i in range(30): a = r.uniform(-1, 1); ball(r.uniform(.03, .085), foam, p, (.34 + a * .40, r.uniform(.2, .56), .40 + .13 * (1 - a * a) + r.uniform(-.05, .05)))
+    drops = empty("drops", p, (.34, .36, .5))
+    for i in range(46): a = r.uniform(-1.4, 1.4); q = r.uniform(.2, .66); ball(r.uniform(.006, .022), foam, drops, (math.sin(a) * q * .8, r.uniform(-.15, .15), math.cos(a) * q))
 
 
 def city(p):
@@ -191,4 +198,4 @@ def ribbon(pts, wide):
     return mesh_of(build)
 
 
-SHOWS = [train, robot, lighthouse, planet, peaks, blossom, city, sword]
+SHOWS = [train, robot, whale, planet, peaks, blossom, city, sword]

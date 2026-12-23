@@ -1,6 +1,6 @@
 # Promo videos
 
-The newest one is `diorama/`, a 34 second film in 3D. The two before it are below.
+The newest one is `diorama/`, a 24 second film in 3D. The two before it are below.
 
 Two 56 second films about Anibeam, 2560 by 1440 at 60 frames a second, drawn entirely by code. They tell the same story to the same tune: `story/` by hand on paper, `beams/` in the look of anibeam.app, bright until an episode plays. Neither uses any artwork, footage or screenshots, so a UI change does not date them.
 
@@ -42,7 +42,7 @@ promo/diorama/render.sh full && promo/diorama/cut.sh full       # 1440p at 60
 | File in `diorama/` | What it does |
 | --- | --- |
 | `timeline.py` | When everything happens, counted in beats. |
-| `film.py` | The five shots. `--still <seconds>,...` renders single frames. |
+| `film.py` | The shots: files into a library, an episode, four quick worlds, every screen, the lists, the name. `--still <seconds>,...` renders single frames. |
 | `worlds.py` | The eight invented shows. |
 | `kit.py` | Clay, shapes, lettering, lamps and movement. |
 | `outlines.py` | Turns the logo, icons and typeface into outlines Blender can extrude. |
