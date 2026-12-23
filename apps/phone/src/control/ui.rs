@@ -1613,6 +1613,58 @@ mod tests {
     /// app.slint's `over()` numbers and OVER's names stay paired: each sheet and question
     /// Rust can open gets its own name in `where`, and closing it takes the name away.
     #[test]
+    fn a_tracker_signs_out_on_the_second_tap() {
+        let w = window();
+        let data = w.global::<AppData>();
+        let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let heard = asked.clone();
+        data.on_disconnect_tracker(move |which| heard.borrow_mut().push(which));
+        // What an `if` shows is built as the window is walked, over a few turns.
+        let shown = || {
+            for _ in 0..5 {
+                say("tree");
+                elapse(20);
+            }
+            say("tree")
+        };
+        say("go more");
+        w.global::<Settings>().set_section(0);
+
+        let out = |tracker: &str| {
+            tr_in(
+                Lang::En,
+                "acct-sign-out",
+                &[("tracker", tr_in(Lang::En, tracker, &[]).as_str().into())],
+            )
+        };
+        let (anilist, mal) = (out("tracker-anilist"), out("tracker-mal"));
+        let sure = tr_in(Lang::En, "acct-sign-out-confirm", &[]);
+
+        // Nothing to sign out of until a tracker is connected, and then only that one.
+        assert!(!shown().contains(&anilist), "{}", shown());
+        data.set_mal_connected(true);
+        let dump = shown();
+        assert!(dump.contains(&mal), "{dump}");
+        assert!(!dump.contains(&anilist), "{dump}");
+
+        // The first tap only asks, and the question lapses by itself.
+        say(&format!("click {mal:?}"));
+        assert!(asked.borrow().is_empty());
+        assert!(shown().contains(&format!("button {sure:?}")), "{}", shown());
+        elapse(6000);
+        assert!(shown().contains(&format!("button {mal:?}")), "{}", shown());
+
+        // One tracker's question is not the other's answer.
+        data.set_anilist_connected(true);
+        shown();
+        say(&format!("click {mal:?}"));
+        say(&format!("click {anilist:?}"));
+        assert!(asked.borrow().is_empty());
+        let pressed = say(&format!("click {sure:?}"));
+        assert_eq!(*asked.borrow(), [0], "{pressed}");
+    }
+
+    #[test]
     fn where_names_each_sheet_that_is_open() {
         let w = window();
         let named = |w: &AppWindow| {

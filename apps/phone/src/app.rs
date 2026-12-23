@@ -769,6 +769,8 @@ impl App {
             };
             data.set_anilist_state(line(0, anilist).into());
             data.set_mal_state(line(1, mal).into());
+            data.set_anilist_connected(anilist.connected);
+            data.set_mal_connected(mal.connected);
             // The warn dot shows only while a row says its sign-in failed.
             let failed = |which: i32, a: &TrackerAccount| matches!(&self.sign_in_error, Some((w, _)) if *w == which && !a.connected);
             data.set_sign_in_failed(failed(0, anilist) || failed(1, mal));
@@ -2061,6 +2063,29 @@ impl App {
         }
     }
 
+    /// Signs this phone out of a tracker. The library and the watch history stay.
+    fn disconnect_tracker(&mut self, which: i32) {
+        let tracker = if which == 0 {
+            Tracker::Anilist
+        } else {
+            Tracker::Mal
+        };
+        let error = match crate::local::core() {
+            None => tr!("acct-still-starting"),
+            Some(core) => match core.call(Call::DisconnectTracker { tracker }) {
+                Ok(_) => String::new(),
+                Err(e) => {
+                    crate::local::log(&format!("sign-out did not finish: {e}"));
+                    tr!("acct-sign-out-failed", error = e.to_string())
+                }
+            },
+        };
+        self.data().set_sign_out_error(error.into());
+        self.sign_in_error = None;
+        self.reload();
+        self.tick();
+    }
+
     /// Whether an event of `attempt` is for this screen (`pairs::heard`).
     fn hears(&self, attempt: &crate::pairs::Attempt, paired: bool) -> bool {
         crate::pairs::heard(self.pair_card, &self.saved_host, attempt, paired)
@@ -2621,6 +2646,7 @@ pub fn run(
         })
     });
     data.on_connect_tracker(|which| with_app(|app| app.connect_tracker(which)));
+    data.on_disconnect_tracker(|which| with_app(|app| app.disconnect_tracker(which)));
     data.on_start_delete(|| {
         with_app(|app| {
             app.deleting = true;

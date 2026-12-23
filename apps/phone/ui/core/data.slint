@@ -373,6 +373,10 @@ export global AppData {
     out property <int> onboarding-sites: 6;
     in property <string> anilist-state;
     in property <string> mal-state;
+    in property <bool> anilist-connected;
+    in property <bool> mal-connected;
+    // Why the last sign-out did not finish, or empty.
+    in-out property <string> sign-out-error;
     // The last sign-in to AniList or MAL failed.
     in property <bool> sign-in-failed;
     // The download notification: 0 on, 1 never asked, 2 turned down.
@@ -469,6 +473,8 @@ export global AppData {
     // On or off, and the amount in GB.
     callback set-limit(bool, float);
     callback connect-tracker(int);
+    // Signs this phone out of AniList (0) or MyAnimeList (1).
+    callback disconnect-tracker(int);
     callback finish-onboarding();
     // Android's notification dialog the first time, the app's notification settings after.
     callback allow-notifications();

@@ -290,6 +290,11 @@ acct-sign-in-failed = Sign-in failed: { $why }. Tap to try again.
 acct-sign-in-not-started = Sign-in did not start: { $error }. Tap to try again.
 # Goes in acct-sign-in-failed's { $why }.
 acct-sign-in-no-page = the sign-in page could not be shown
+acct-sign-out = Sign out of { $tracker }
+# The Sign out button after a first tap, asking for a second.
+acct-sign-out-confirm = Sign out
+acct-sign-out-warning = Signing out stops syncing to { $tracker }. Your library and watch history stay on this phone. Tap again to sign out.
+acct-sign-out-failed = Sign-out did not finish: { $error }. Try again.
 acct-still-starting = Anibeam is still starting. Try again in a moment.
 home-recently-watched = Recently watched
 home-recently-downloaded = Recently downloaded
@@ -375,8 +380,8 @@ disk-free-below-cap = This phone has { $free } free, less than the cap: the phon
 
 more-set-subs-size = Subtitle size and place
 more-set-subs-style = Subtitle style
-more-words-anilist = anilist tracker sign in login account connect list progress
-more-words-mal = mal myanimelist tracker sign in login account connect list progress
+more-words-anilist = anilist tracker sign in login sign out logout account connect list progress
+more-words-mal = mal myanimelist tracker sign in login sign out logout account connect list progress
 more-words-storage-cap = space disk limit gb full storage delete size
 more-words-rolling = rolling roll long show episodes ahead delete watched keep behind batch space
 more-words-wifi = wifi wi-fi mobile data cellular network
