@@ -1884,6 +1884,15 @@ repos-link-added = { $name } added.
 dl-no-feed = Its source has no feed
 dl-state-ahead = Up to date
 
+## Library in the Compose app (#1919)
+
+# A row in a held poster's menu: start picking shows, this one first.
+lib-select = Select
+# Under the heading of the sheet that asks before deleting: "1.2 GB from Anime/Show".
+lib-delete-from = { $size } from { $folder }
+# { $what } is a count such as "3 episodes".
+lib-deleted = { $what } of { $title } deleted
+
 ## Settings in the Compose app (#1919)
 
 settings-computers = Your computers
