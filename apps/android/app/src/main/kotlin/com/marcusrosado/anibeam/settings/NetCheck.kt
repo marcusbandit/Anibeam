@@ -3,23 +3,20 @@ package com.marcusrosado.anibeam.settings
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -34,14 +31,18 @@ import com.marcusrosado.anibeam.core.Core
 import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.core.view
+import com.marcusrosado.anibeam.ui.parts.Glyph
 import com.marcusrosado.anibeam.ui.theme.Look
 import com.marcusrosado.anibeam.ui.theme.Type
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 /** The connection check as `rust/src/views/netcheck.rs` shapes it. */
@@ -64,13 +65,22 @@ class NetCheckModel(private val core: Core, private val version: String) : ViewM
     private val now = MutableStateFlow(NetState())
     val state: StateFlow<NetState> = now.asStateFlow()
 
-    /** Runs the check off the main thread; a tap while it runs does nothing. */
+    /**
+     * Runs the check off the main thread. A tap while one runs, here or from a page that was
+     * left, does nothing: the native ask holds a lane until it answers, cancelled or not.
+     */
     fun run() {
-        if (now.value.checking) return
+        if (now.value.checking || !running.compareAndSet(false, true)) return
         now.update { it.copy(checking = true, said = null) }
         viewModelScope.launch {
             val next = try {
-                NetState(report = core.view<NetAsk, NetReport>("settings-netcheck", NetAsk(version)))
+                withContext(NonCancellable) {
+                    try {
+                        NetState(report = core.view<NetAsk, NetReport>("settings-netcheck", NetAsk(version)))
+                    } finally {
+                        running.set(false)
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -86,7 +96,13 @@ class NetCheckModel(private val core: Core, private val version: String) : ViewM
         val text = now.value.report?.text ?: return
         val clip = context.getSystemService(ClipboardManager::class.java) ?: return
         clip.setPrimaryClip(ClipData.newPlainText("Anibeam connection check", text)) // i18n: none
-        now.update { it.copy(said = tr("more-check-copied")) }
+        // Android 13 and later say so themselves
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) now.update { it.copy(said = tr("more-check-copied")) }
+    }
+
+    private companion object {
+        /** One check at a time in the process, whichever page started it. */
+        val running = AtomicBoolean(false)
     }
 }
 
@@ -106,7 +122,8 @@ internal fun NetCheckGroup() {
             icon = R.drawable.ic_wifi,
             chevron = !now.checking,
         )
-        report?.rows?.forEach { CheckLine(it) }
+        // The last run's lines would read as this one's
+        if (!now.checking) report?.rows?.forEach { CheckLine(it) }
         if (report != null && report.rows.isNotEmpty() && !now.checking) {
             LinkRow(tr("more-check-copy"), { model.copy(context) }, chevron = false)
         }
@@ -125,10 +142,8 @@ private fun CheckLine(row: NetRow) {
         Arrangement.spacedBy(14.dp),
         Alignment.Top,
     ) {
-        // As wide as a glyph, so the names line up under the button's
-        Box(Modifier.size(20.dp), Alignment.Center) {
-            Box(Modifier.size(10.dp).clip(CircleShape).background(if (row.ok) c.green else c.red))
-        }
+        // A tick or a cross as well as the colour, for eyes that do not tell them apart
+        Glyph(if (row.ok) R.drawable.ic_check else R.drawable.ic_x, tint = if (row.ok) c.green else c.red)
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             Text(row.name, style = Type.body, color = c.text)
             if (row.detail.isNotEmpty()) Text(row.detail, style = Type.ledger, color = c.dim)

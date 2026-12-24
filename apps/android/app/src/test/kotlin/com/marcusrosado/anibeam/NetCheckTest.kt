@@ -59,13 +59,13 @@ class NetCheckTest {
     }
 
     @Test
-    fun `copy puts the whole report on the clipboard`() {
+    fun `copy puts the whole report on the clipboard, and Android says so`() {
         open(settingsCore(mapOf("settings-netcheck" to SOME_CHECK)))
         runCheck()
         rule.waitUntil(5_000) { shown("Copy the results") }
         rule.onNodeWithText("Copy the results").performScrollTo().performClick()
-        rule.waitUntil(5_000) { shown("Copied. Paste it in a message.") }
         val clip = RuntimeEnvironment.getApplication().getSystemService(ClipboardManager::class.java)
+        rule.waitUntil(5_000) { clip.primaryClip != null }
         assertEquals(
             "Anibeam 3.1.0 connection check\nOK   DNS feeds.example.org: 203.0.113.4 (12 ms)\nFAIL HTTPS feeds.example.org: timed out (5000 ms)",
             clip.primaryClip!!.getItemAt(0).text.toString(),

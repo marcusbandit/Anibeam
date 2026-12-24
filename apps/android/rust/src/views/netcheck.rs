@@ -71,7 +71,8 @@ pub fn shape(checks: &[NetCheck], version: &str) -> Report {
             ok: c.ok,
         })
         .collect();
-    // The text goes to whoever helps, so it stays in English like the log
+    // The header and the marks stay in English for whoever helps; the core already
+    // words the steps and their details in the phone's language
     let text = std::iter::once(format!("Anibeam {version} connection check"))
         .chain(checks.iter().map(|c| {
             format!(
