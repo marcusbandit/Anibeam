@@ -9,7 +9,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.marcusrosado.anibeam.core.LocalCore
+import com.marcusrosado.anibeam.downloads.Links
+import com.marcusrosado.anibeam.onboarding.Intro
 import com.marcusrosado.anibeam.schedule.openFrom
+import com.marcusrosado.anibeam.ui.shell.Route
 import com.marcusrosado.anibeam.ui.shell.Shell
 import com.marcusrosado.anibeam.ui.shell.rememberNav
 import com.marcusrosado.anibeam.ui.shell.rememberSeam
@@ -24,18 +27,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        Links.take(intent)
         opened.value = intent
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // The look is a small file read beside the core's start; the splash waits for it
-        installSplashScreen().setKeepOnScreenCondition { LookStore.choice.value == null }
+        installSplashScreen().setKeepOnScreenCondition { LookStore.choice.value == null || Intro.due.value == null }
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val core = (application as App).core
+        Links.take(intent)
         if (savedInstanceState == null) opened.value = intent
         setContent {
             val nav = rememberNav()
+            // The first start opens on the introduction; the splash waited until that was known
+            LaunchedEffect(Unit) { if (Intro.due.value == true) nav.open(Route.Onboarding) }
             LaunchedEffect(nav) {
                 opened.filterNotNull().collect {
                     openFrom(nav, it)
@@ -43,6 +50,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             CompositionLocalProvider(LocalCore provides core) {
+                LaunchedEffect(nav) { Links.opened.collect(nav::open) }
                 AnibeamLook { Shell(nav, seam = rememberSeam(this)) }
             }
         }

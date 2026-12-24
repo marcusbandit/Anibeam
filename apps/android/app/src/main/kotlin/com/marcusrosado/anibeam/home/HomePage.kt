@@ -222,7 +222,7 @@ private fun Connect(nav: Nav, modifier: Modifier) {
             Glyph(R.drawable.ic_monitor, tint = c.accentInk)
             Text(tr("more-computer"), style = Type.titleLarge, color = c.text)
         }
-        MainButton(tr("action-connect"), { nav.open(Route.Settings("computers")) }, Modifier.fillMaxWidth())
+        MainButton(tr("action-connect"), { com.marcusrosado.anibeam.onboarding.Intro.open(nav, com.marcusrosado.anibeam.onboarding.Step.Computer) }, Modifier.fillMaxWidth())
     }
 }
 

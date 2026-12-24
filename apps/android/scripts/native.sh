@@ -44,6 +44,7 @@ for abi in "${abis[@]}"; do
   # 16 KB pages, which new phones have
   export "CARGO_TARGET_${up}_RUSTFLAGS=-Clink-arg=-Wl,-z,max-page-size=16384"
   command -v rustup >/dev/null && (cd rust && rustup target add "$triple" >/dev/null 2>&1 || true)
+  scripts/fetch-mpv.sh "$abi"
   if (( lint )); then
     (cd rust && cargo clippy --locked --lib --target "$triple" -- -D warnings)
     continue
@@ -52,5 +53,7 @@ for abi in "${abis[@]}"; do
   (cd rust && cargo build --locked --lib --profile "$profile" --target "$triple")
   mkdir -p "$libs/$abi"
   cp "${CARGO_TARGET_DIR:-rust/target}/$triple/$profile/libanibeam.so" "$libs/$abi/"
+  # The player's libmpv and ffmpeg, which libanibeam.so links (scripts/fetch-mpv.sh)
+  cp vendor/mpv/"$abi"/*.so "$libs/$abi/"
 done
 (( lint )) || ls -l "$libs"/*

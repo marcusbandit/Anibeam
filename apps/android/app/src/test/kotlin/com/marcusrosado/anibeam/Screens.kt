@@ -9,12 +9,17 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.marcusrosado.anibeam.core.Core
 import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.Words
+import com.marcusrosado.anibeam.core.decoder
+import com.marcusrosado.anibeam.core.disk
+import com.marcusrosado.anibeam.player.LocalPlayback
+import com.marcusrosado.anibeam.player.Shown
 import com.marcusrosado.anibeam.ui.shell.Nav
 import com.marcusrosado.anibeam.ui.shell.Seam
 import com.marcusrosado.anibeam.ui.shell.Shell
 import com.marcusrosado.anibeam.ui.theme.AnibeamDark
 import com.marcusrosado.anibeam.ui.theme.AnibeamLight
 import com.marcusrosado.anibeam.ui.theme.AnibeamTheme
+import kotlinx.coroutines.Dispatchers
 import org.robolectric.RuntimeEnvironment
 import java.io.File
 
@@ -29,13 +34,22 @@ enum class Held(val qualifiers: String, val seam: Seam? = null) {
 
 private val catalog by lazy { Catalog(File(System.getProperty("anibeam.i18n")!!, "en")) }
 
+/** Reads decode and keep on the thread that asks, so an idle rule has waited for them. */
+fun inPlace() {
+    decoder = Dispatchers.Unconfined
+    disk = Dispatchers.Unconfined
+}
+
 /** The whole app over [core], held as [held], from [nav]'s place. */
 fun ComposeContentTestRule.show(core: Core, held: Held, dark: Boolean = true, nav: @Composable () -> Nav) {
+    inPlace()
     Words.source = catalog::word
     Words.changed()
     RuntimeEnvironment.setQualifiers(held.qualifiers)
+    // The app's own player loads libmpv, which the JVM has not
+    val silent = FakePlayback(Shown())
     setContent {
-        CompositionLocalProvider(LocalCore provides core) {
+        CompositionLocalProvider(LocalCore provides core, LocalPlayback provides silent) {
             AnibeamTheme(if (dark) AnibeamDark else AnibeamLight) { Shell(nav(), held.seam) }
         }
     }

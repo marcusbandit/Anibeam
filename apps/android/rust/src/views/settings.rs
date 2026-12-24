@@ -20,7 +20,7 @@ use serde_json::{Map, Value};
 const NOTES: &str = include_str!("../../../../phone/CHANGELOG.md");
 
 /// Where the Slint app kept its files: the folder that holds the core's.
-fn files(core: &Core) -> Result<PathBuf, CoreError> {
+pub(crate) fn files(core: &Core) -> Result<PathBuf, CoreError> {
     match core.call(Call::About)? {
         // `files/core/data`: two up is `files`
         Reply::About { about } => Path::new(&about.data_dir)
@@ -32,7 +32,7 @@ fn files(core: &Core) -> Result<PathBuf, CoreError> {
     }
 }
 
-fn load(dir: &Path, name: &str) -> Map<String, Value> {
+pub(crate) fn load(dir: &Path, name: &str) -> Map<String, Value> {
     std::fs::read(dir.join(name))
         .ok()
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
@@ -75,9 +75,6 @@ impl Phone {
             .get("stream_quality")
             .and_then(|v| Quality::deserialize(v).ok())
             .unwrap_or_default()
-    }
-    fn to_computer(&self) -> bool {
-        flag(&self.0, "download_to_desk", false)
     }
     fn seen(&self) -> Seen {
         self.0
@@ -238,7 +235,11 @@ pub fn read(core: &Core, ask: Ask) -> Result<Read, CoreError> {
         wifi_only: phone.wifi_only(),
         cap_on: phone.cap_on(),
         cap_gb: phone.cap_gb(),
-        to_computer: phone.to_computer(),
+        // The same rule Get follows, so the switch shows where Get goes
+        to_computer: super::downloads::to_computer(
+            phone.0.get("download_to_desk").and_then(Value::as_bool),
+            !super::downloads::sendable(core)?.is_empty(),
+        ),
         rolling,
         images,
         image_bytes,
@@ -324,6 +325,8 @@ pub struct Change {
     nightly: Option<bool>,
     /// What's new was read, for this version.
     read_notes: Option<String>,
+    /// Onboarding ran to its end, or was closed.
+    onboarded: Option<bool>,
 }
 
 /// One change at a time: each reads, edits and writes whole preferences and files.
@@ -392,6 +395,7 @@ pub fn change(core: &Core, c: Change) -> Result<(), CoreError> {
         "download_to_desk",
         c.to_computer.map(Value::from),
     );
+    put(&mut phone, "onboarded", c.onboarded.map(Value::from));
     put(
         &mut phone,
         "stream_quality",
@@ -608,6 +612,23 @@ mod tests {
         )
         .unwrap();
         assert!(!read(&core, ask()).unwrap().news);
+    }
+
+    #[test]
+    fn onboarding_is_kept_where_the_slint_app_kept_it() {
+        let (core, dir) = core();
+        std::fs::write(dir.join("phone.json"), r#"{"wifi_only":false}"#).unwrap();
+        change(
+            &core,
+            Change {
+                onboarded: Some(true),
+                ..Change::default()
+            },
+        )
+        .unwrap();
+        let kept = load(&dir, "phone.json");
+        assert_eq!(kept["onboarded"].as_bool(), Some(true));
+        assert_eq!(kept["wifi_only"].as_bool(), Some(false));
     }
 
     #[test]
