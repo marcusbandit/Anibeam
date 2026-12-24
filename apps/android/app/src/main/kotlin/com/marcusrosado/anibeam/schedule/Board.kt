@@ -133,13 +133,17 @@ private fun BoardCard(show: Schedule.Show, item: Schedule.Item, clocks: Clocks, 
             Poster(show.poster, Modifier.width(36.dp))
             Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
                 Text(show.title, style = Type.ledger.copy(color = c.text), maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Text(episodes(item), style = Type.ledger, color = c.dim, maxLines = 1)
+                Text(episodeLine(item), style = Type.ledger, color = if (item.loading) c.accentInk else c.dim, maxLines = 2)
             }
         }
         val (line, tone) = when (item.state) {
             Schedule.State.Ready -> tr("common-play") to c.accentInk
             Schedule.State.Watched -> tr("phone-watched") to c.dim
-            Schedule.State.Missing -> tr("schedule-not-on-computer") to c.yellow
+            Schedule.State.Missing -> when {
+                item.overdue -> airs(item, clocks, clock.now) to c.dim
+                item.loading -> clocks.time(item.at) to c.dim
+                else -> tr("schedule-not-on-computer") to c.yellow
+            }
             Schedule.State.Soon -> (if (item.at - clock.now in 1..86_400) span(item.at - clock.now) else clocks.time(item.at)) to c.text
             Schedule.State.Out -> clocks.time(item.at) to c.dim
         }
