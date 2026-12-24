@@ -36,6 +36,12 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
     match name {
         "call" => answer(&core.call(read::<Call>(name, body)?)?),
         "library" => answer(&views::library::read(core, read(name, body)?)?),
+        "hosts" => answer(&views::hosts::read(core)),
+        "hosts.add" => answer(&views::hosts::add(core, read(name, body)?)?),
+        "hosts.forget" => answer(&views::hosts::forget(core, read(name, body)?)?),
+        "hosts.try" => answer(&views::hosts::try_now(core)),
+        "hosts.pair" => answer(&views::hosts::pair(core, read(name, body)?)?),
+        "hosts.trust" => answer(&views::hosts::trust(core, read(name, body)?)?),
         "settings" => answer(&views::settings::read(core, read(name, body)?)?),
         "settings-set" => answer(&views::settings::change(core, read(name, body)?)?),
         "whats-new" => answer(&views::settings::whats_new(core, read(name, body)?)?),

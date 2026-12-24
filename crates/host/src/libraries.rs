@@ -14,6 +14,11 @@
 //! A shell turns the reading on ([`Libraries::set_on`]), so a core in a test never asks
 //! the tailnet. `ANIBEAM_HOST_LIBRARIES`, a comma list of base URLs, reads those instead of
 //! the tailnet, for development and captures against a sandbox.
+//!
+//! A phone cannot list its tailnet, so its shell names the computers to read
+//! ([`Libraries::set_computers`]) and lends its own client for them (`reach`): their reads,
+//! the calls sent on and the player's file routes all go through it, signed where the
+//! computer asks for that. How each read went is kept for a page that lists them.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -29,6 +34,7 @@ use anibeam_host_api as wire;
 use anibeam_library::overlay::{self, HostLibrary};
 
 use crate::Host;
+use crate::reach::{self, Computer, Reach, Seen};
 use crate::trust;
 
 /// The env var that names the hosts to read in place of the tailnet.
@@ -79,12 +85,21 @@ pub struct Libraries {
     shown: Mutex<HashSet<u64>>,
     last: Mutex<Option<Instant>>,
     reading: AtomicBool,
+    /// A read was asked for, without waiting, while one ran: the running one reads again
+    /// as it ends, so a computer named during it is not left unread.
+    again: AtomicBool,
     /// One client for every forwarded call, so a tick does not build one each second.
     http: OnceLock<reqwest::Client>,
     /// The hosts a tick is on its way to: the next tick waits for none, it is dropped.
     ticking: Mutex<HashSet<u16>>,
     /// The hosts whose posters are on their way.
     fetching: Mutex<HashSet<u16>>,
+    /// The computers the shell named, in its order.
+    computers: Mutex<Vec<Computer>>,
+    /// The shell's own client for them; without one they are read as a tailnet host is.
+    reach: Mutex<Option<Arc<dyn Reach>>>,
+    /// How the last read of each named computer went, by base URL.
+    seen: Mutex<HashMap<String, Seen>>,
 }
 
 impl Libraries {
@@ -105,6 +120,55 @@ impl Libraries {
 
     pub fn libraries(&self) -> Arc<Vec<HostLibrary>> {
         recover(&self.read).clone()
+    }
+
+    /// Reads these computers beside what the tailnet finds, from the next read on. A
+    /// computer no longer named goes from the cards then.
+    pub fn set_computers(&self, computers: Vec<Computer>) {
+        let mut seen = recover(&self.seen);
+        let bases: HashSet<String> = computers.iter().map(Computer::base).collect();
+        seen.retain(|base, _| bases.contains(base));
+        for c in &computers {
+            let one = seen.entry(c.base()).or_default();
+            one.address = c.address.clone();
+            one.paired = !c.key.is_empty();
+        }
+        drop(seen);
+        *recover(&self.computers) = computers;
+        *recover(&self.last) = None;
+    }
+
+    pub fn computers(&self) -> Vec<Computer> {
+        recover(&self.computers).clone()
+    }
+
+    /// Reaches the named computers through the shell's own client.
+    pub fn set_reach(&self, reach: Arc<dyn Reach>) {
+        *recover(&self.reach) = Some(reach);
+    }
+
+    /// How the last read of each named computer went, in the shell's order.
+    pub fn seen(&self) -> Vec<Seen> {
+        let seen = recover(&self.seen);
+        self.computers()
+            .iter()
+            .map(|c| {
+                seen.get(&c.base()).cloned().unwrap_or_else(|| Seen {
+                    address: c.address.clone(),
+                    paired: !c.key.is_empty(),
+                    ..Seen::default()
+                })
+            })
+            .collect()
+    }
+
+    /// The shell's client, for a base URL that is one of the computers it named.
+    fn reach_for(&self, base: &str) -> Option<Arc<dyn Reach>> {
+        let named = recover(&self.computers).iter().any(|c| c.base() == base);
+        if !named {
+            return None;
+        }
+        recover(&self.reach).clone()
     }
 
     fn number(&self, base: &str) -> Option<u16> {
@@ -187,7 +251,15 @@ fn read_after(host: &Arc<Host>, age: Duration) {
             return;
         }
         if libs.reading.swap(true, Ordering::SeqCst) {
-            return;
+            if !age.is_zero() {
+                return;
+            }
+            libs.again.store(true, Ordering::SeqCst);
+            // The running read may have ended between the two.
+            if libs.reading.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            libs.again.store(false, Ordering::SeqCst);
         }
         *last = Some(Instant::now());
     }
@@ -222,6 +294,11 @@ pub(crate) async fn still_own(host: &Arc<Host>, id: &str, base: &str) -> bool {
     if host.libraries.bases().is_some() {
         return true;
     }
+    // A computer the shell named is the one it paired with: the shell's client checks its
+    // key on every request. One only typed in may since be another device at that address.
+    if let Some(c) = host.libraries.computers().iter().find(|c| c.base() == base) {
+        return !c.key.is_empty() && c.id() == id;
+    }
     let host = host.clone();
     let (id, base) = (id.to_string(), base.to_string());
     tokio::task::spawn_blocking(move || {
@@ -255,7 +332,15 @@ async fn refresh(host: &Arc<Host>, fixed: Option<Vec<String>>) {
                 base,
             })
             .collect(),
-        None => discover(host).await,
+        None => {
+            let mut found = named(&host.libraries);
+            for one in discover(host).await {
+                if !found.iter().any(|f| f.base == one.base) {
+                    found.push(one);
+                }
+            }
+            found
+        }
     };
     let mut reads = tokio::task::JoinSet::new();
     for (order, one) in found.into_iter().enumerate() {
@@ -277,6 +362,7 @@ async fn refresh(host: &Arc<Host>, fixed: Option<Vec<String>>) {
         }
     }
     found.sort_by_key(|(order, _)| *order);
+    let told = !host.libraries.computers().is_empty();
     let mut read = Vec::new();
     let mut wanted = Vec::new();
     for (_, (library, want)) in found {
@@ -292,15 +378,38 @@ async fn refresh(host: &Arc<Host>, fixed: Option<Vec<String>>) {
         .collect();
     let before = std::mem::replace(&mut *recover(&host.libraries.read), Arc::new(read));
     host.libraries.reading.store(false, Ordering::SeqCst);
+    if host.libraries.again.swap(false, Ordering::SeqCst) {
+        self::read(host, true);
+    }
     if !same(&before, &host.libraries.libraries()) {
         let host = host.clone();
         // The cards are a store read: off the runtime's own threads
         let _ = tokio::task::spawn_blocking(move || announce(&host)).await;
     }
+    if told {
+        host.services.bus.debug(
+            Stage::Library,
+            "the named computers were read",
+            EventBody::HostsRead,
+        );
+    }
     for (index, want) in wanted {
         fetch_posters(host, index, want);
     }
     forget_old_posters(&host.services.paths.cache_dir, &dirs).await;
+}
+
+/// The computers the shell named, as hosts to read. Only a paired one is the owner's to send
+/// to: its key proves it is the same device.
+fn named(libs: &Libraries) -> Vec<Found> {
+    libs.computers()
+        .iter()
+        .map(|c| Found {
+            base: c.base(),
+            id: c.id(),
+            own: !c.key.is_empty(),
+        })
+        .collect()
 }
 
 /// Whether two reads show the same: the same hosts holding the same series.
@@ -435,6 +544,70 @@ async fn fetch(
     Ok((bytes, kind))
 }
 
+/// How a request reaches one host: as anyone on the tailnet, or through the shell's client
+/// for a computer it named.
+#[derive(Clone)]
+enum Way {
+    Plain(reqwest::Client),
+    Shell(Arc<dyn Reach>),
+}
+
+impl Way {
+    /// The shell's client for a named computer, else `plain`.
+    fn to(
+        host: &Libraries,
+        base: &str,
+        plain: impl FnOnce() -> Result<reqwest::Client, CoreError>,
+    ) -> Result<Way, CoreError> {
+        Ok(match host.reach_for(base) {
+            Some(reach) => Way::Shell(reach),
+            None => Way::Plain(plain()?),
+        })
+    }
+
+    /// A series' poster, of up to `max` bytes, and what it says it is.
+    async fn poster(
+        &self,
+        base: &str,
+        series: u64,
+        max: usize,
+    ) -> Result<(Vec<u8>, Option<String>), CoreError> {
+        let Way::Shell(reach) = self else {
+            return self.get(base, &wire::poster_path(series), max).await;
+        };
+        let (reach, base) = (reach.clone(), base.to_string());
+        let body = tokio::task::spawn_blocking(move || reach.poster(&base, series))
+            .await
+            .map_err(|e| CoreError::internal(format!("host read: {e}")))??;
+        if body.len() > max {
+            return Err(CoreError::internal("too big"));
+        }
+        Ok((body, None))
+    }
+
+    /// A `GET` that answered 200, its body and what it says it is.
+    async fn get(
+        &self,
+        base: &str,
+        path: &str,
+        max: usize,
+    ) -> Result<(Vec<u8>, Option<String>), CoreError> {
+        match self {
+            Way::Plain(http) => fetch(http, &format!("{base}{path}"), max).await,
+            Way::Shell(reach) => {
+                let (reach, base, path) = (reach.clone(), base.to_string(), path.to_string());
+                let body = tokio::task::spawn_blocking(move || reach.get(&base, &path))
+                    .await
+                    .map_err(|e| CoreError::internal(format!("host read: {e}")))??;
+                if body.len() > max {
+                    return Err(CoreError::internal("too big"));
+                }
+                Ok((body, None))
+            }
+        }
+    }
+}
+
 /// The posters one read of a host still wants, and the room its folder has left.
 #[derive(Default)]
 struct Wanted {
@@ -449,20 +622,20 @@ async fn read_one(
     found: &Found,
 ) -> Result<Option<(HostLibrary, Wanted)>, CoreError> {
     let base = found.base.as_str();
-    let http = anibeam_net::lan_client(READ_FOR)?;
-    let (body, _) = fetch(&http, &format!("{base}{}", wire::HELLO), 64 * 1024).await?;
-    let Ok(hello) = serde_json::from_slice::<wire::Hello>(&body) else {
+    let answer = match host.libraries.reach_for(base) {
+        Some(reach) => {
+            let read = read_through(reach, base).await;
+            host.libraries.saw(base, &read);
+            read
+        }
+        None => read_plain(base).await,
+    };
+    let Some((hello, mut snapshot)) = answer? else {
         return Ok(None);
     };
-    if hello.app != wire::APP || hello.api > wire::API_VERSION {
-        return Ok(None);
-    }
     let Some(index) = host.libraries.number(base) else {
         return Ok(None);
     };
-    let (body, _) = fetch(&http, &format!("{base}{}", wire::SNAPSHOT), SNAPSHOT_MAX).await?;
-    let mut snapshot: wire::Snapshot = serde_json::from_slice(&body)
-        .map_err(|e| CoreError::internal(format!("{base}: the snapshot: {e}")))?;
     // A host that does not stream shows where its episodes are, and none of them plays.
     if !hello.features.iter().any(|f| f == wire::FEATURE_STREAM) {
         for e in snapshot
@@ -509,6 +682,88 @@ async fn read_one(
             kept_bytes,
         },
     )))
+}
+
+/// A hello and a snapshot over the tailnet, as anyone there may ask; None when what
+/// answers is not an Anibeam this core reads.
+async fn read_plain(base: &str) -> Result<Option<(wire::Hello, wire::Snapshot)>, CoreError> {
+    let http = anibeam_net::lan_client(READ_FOR)?;
+    let (body, _) = fetch(&http, &format!("{base}{}", wire::HELLO), 64 * 1024).await?;
+    let Ok(hello) = serde_json::from_slice::<wire::Hello>(&body) else {
+        return Ok(None);
+    };
+    if !readable(&hello) {
+        return Ok(None);
+    }
+    let (body, _) = fetch(&http, &format!("{base}{}", wire::SNAPSHOT), SNAPSHOT_MAX).await?;
+    let snapshot: wire::Snapshot = serde_json::from_slice(&body)
+        .map_err(|e| CoreError::internal(format!("{base}: the snapshot: {e}")))?;
+    Ok(Some((hello, snapshot)))
+}
+
+/// The same through the shell's client, for a computer it named.
+async fn read_through(
+    reach: Arc<dyn Reach>,
+    base: &str,
+) -> Result<Option<(wire::Hello, wire::Snapshot)>, CoreError> {
+    let base = base.to_string();
+    tokio::task::spawn_blocking(move || {
+        let hello = reach.hello(&base)?;
+        if !readable(&hello) {
+            return Ok(None);
+        }
+        Ok(Some((hello, reach.snapshot(&base)?)))
+    })
+    .await
+    .map_err(|e| CoreError::internal(format!("host read: {e}")))?
+}
+
+/// Whether a hello is an Anibeam whose snapshot this core reads.
+fn readable(hello: &wire::Hello) -> bool {
+    hello.app == wire::APP && hello.api <= wire::API_VERSION
+}
+
+impl Libraries {
+    /// Keeps how one read of a named computer went.
+    fn saw(&self, base: &str, read: &Result<Option<(wire::Hello, wire::Snapshot)>, CoreError>) {
+        let now = anibeam_foundation::time::now_secs();
+        let mut seen = recover(&self.seen);
+        let Some(one) = seen.get_mut(base) else {
+            return;
+        };
+        one.checked_at = now;
+        match read {
+            Ok(Some((hello, snapshot))) => {
+                let held = snapshot.series.iter().filter(|s| overlay::holds(s));
+                let (series, episodes) = held.fold((0u32, 0u32), |(n, e), s| {
+                    (n + 1, e.saturating_add(s.episodes.len() as u32))
+                });
+                one.online = true;
+                one.pair_first = false;
+                one.answered_at = now;
+                one.name = if hello.host.is_empty() {
+                    snapshot.host.clone()
+                } else {
+                    hello.host.clone()
+                };
+                one.version = hello.version.clone();
+                one.series = series;
+                one.episodes = episodes;
+                one.error = None;
+            }
+            Ok(None) => {
+                one.online = false;
+                one.pair_first = false;
+                one.error = None;
+            }
+            Err(e) => {
+                one.online = false;
+                one.pair_first =
+                    matches!(e, CoreError::Service { code, .. } if code == reach::PAIR_FIRST);
+                one.error = Some(e.to_string());
+            }
+        }
+    }
 }
 
 /// Where one host's posters are kept: a folder per host, named for its address.
@@ -602,7 +857,7 @@ async fn posters(host: &Arc<Host>, index: u16, want: Wanted) -> HashMap<u64, Str
     let Some(base) = host.libraries.base(index) else {
         return got;
     };
-    let Ok(http) = anibeam_net::lan_client(READ_FOR) else {
+    let Ok(way) = Way::to(&host.libraries, &base, || anibeam_net::lan_client(READ_FOR)) else {
         return got;
     };
     let dir = poster_dir(&host.services.paths.cache_dir, &base);
@@ -629,10 +884,10 @@ async fn posters(host: &Arc<Host>, index: u16, want: Wanted) -> HashMap<u64, Str
         if *recover(&room) == 0 {
             break;
         }
-        let (http, base, dir, room) = (http.clone(), base.clone(), dir.clone(), room.clone());
+        let (way, base, dir, room) = (way.clone(), base.clone(), dir.clone(), room.clone());
         set.spawn(async move {
             let _permit = permit;
-            match poster(&http, &base, &dir, &room, id, &tag).await {
+            match poster(&way, &base, &dir, &room, id, &tag).await {
                 Ok(path) => Some((id, path)),
                 Err(e) => {
                     tracing::debug!("host libraries: a poster from {base}: {e}");
@@ -650,7 +905,7 @@ async fn posters(host: &Arc<Host>, index: u16, want: Wanted) -> HashMap<u64, Str
 /// Fetches one series' poster into the host's folder, as `<id>-<tag name>.<ext>`, if the
 /// folder has room for it.
 async fn poster(
-    http: &reqwest::Client,
+    way: &Way,
     base: &str,
     dir: &Path,
     room: &Mutex<u64>,
@@ -659,12 +914,10 @@ async fn poster(
 ) -> Result<PathBuf, CoreError> {
     let io = |e: std::io::Error| CoreError::internal(format!("poster: {e}"));
     let left = usize::try_from(*recover(room)).unwrap_or(usize::MAX);
-    let (bytes, kind) = fetch(
-        http,
-        &format!("{base}{}", wire::poster_path(id)),
-        POSTER_MAX.min(left),
-    )
-    .await?;
+    let (bytes, kind) = way.poster(base, id, POSTER_MAX.min(left)).await?;
+    // The shell's client says nothing of the kind: the first bytes do.
+    let kind =
+        kind.or_else(|| Some(crate::server::content_type(Path::new(""), &bytes).to_string()));
     {
         let mut room = recover(room);
         let len = bytes.len() as u64;
@@ -854,6 +1107,9 @@ pub(crate) async fn post(
     wait: Duration,
 ) -> Result<Reply, CoreError> {
     let base = host.libraries.base(index).ok_or_else(|| gone(index))?;
+    if let Some(reach) = host.libraries.reach_for(&base) {
+        return post_through(reach, index, base, call, wait).await;
+    }
     let url = format!("{base}{}", wire::CALL);
     let http = host.libraries.http()?;
     let answer = http
@@ -888,6 +1144,44 @@ pub(crate) async fn post(
         .map_err(|e| CoreError::internal(format!("host {index}: the reply: {e}")))
 }
 
+/// [`post`] through the shell's client, for a computer it named.
+async fn post_through(
+    reach: Arc<dyn Reach>,
+    index: u16,
+    base: String,
+    call: &Call,
+    wait: Duration,
+) -> Result<Reply, CoreError> {
+    let body = serde_json::to_vec(call)?;
+    let sent = tokio::task::spawn_blocking(move || reach.post(&base, wire::CALL, &body));
+    // The shell's client has its own, longer limit: past `wait` the answer is not waited
+    // for, as a plain request's timeout would not.
+    let (status, body) = tokio::time::timeout(wait, sent)
+        .await
+        .map_err(|_| {
+            CoreError::service(
+                "host",
+                "unreachable",
+                anibeam_contract::i18n::tr(
+                    "core-host-library-unreachable",
+                    &[("error", "timed out".into())],
+                ),
+            )
+        })?
+        .map_err(|e| CoreError::internal(format!("host call: {e}")))??;
+    let body: serde_json::Value = serde_json::from_slice(&body)
+        .map_err(|_| CoreError::internal(format!("host {index} answered {status}")))?;
+    if status != 200 {
+        if let Ok(error) = serde_json::from_value::<CoreError>(body["core"].clone()) {
+            return Err(error);
+        }
+        let why = body["error"].as_str().unwrap_or("").to_string();
+        return Err(CoreError::service("host", "refused", why));
+    }
+    serde_json::from_value::<Reply>(body)
+        .map_err(|e| CoreError::internal(format!("host {index}: the reply: {e}")))
+}
+
 fn gone(index: u16) -> CoreError {
     CoreError::NotFound {
         what: Entity::File,
@@ -911,9 +1205,14 @@ fn open(host: &Arc<Host>, index: u16, file: u64) -> Result<Reply, CoreError> {
     session.series = ours(session.series)?;
     session.prev = session.prev.map(ours).transpose()?;
     session.next = session.next.map(ours).transpose()?;
-    session.path = format!("{base}{}", wire::file_path(file));
+    // A named computer may want a ticket for the player, which cannot sign.
+    let play = match host.libraries.reach_for(&base) {
+        Some(reach) => blocking(|| reach.play_base(&base, file))?,
+        None => base.clone(),
+    };
+    session.path = format!("{play}{}", wire::file_path(file));
     for (i, sidecar) in session.sidecars.iter_mut().enumerate() {
-        sidecar.path = format!("{base}{}", wire::sidecar_path(file, i));
+        sidecar.path = format!("{play}{}", wire::sidecar_path(file, i));
     }
     // The subtitles look the way this device's settings say, not the host's.
     if let Ok(settings) = host
@@ -940,16 +1239,16 @@ fn skip_later(host: &Arc<Host>, index: u16, theirs: u64, ours: u64) {
         return;
     };
     let bus = host.services.bus.clone();
-    let Ok(http) = host.libraries.http() else {
+    let Ok(way) = Way::to(&host.libraries, &base, || host.libraries.http()) else {
         return;
     };
     host.services.handle.spawn(async move {
-        let url = format!("{base}{}", wire::skip_path(theirs));
+        let path = wire::skip_path(theirs);
         // The host's lookup may wait on its own limiter: asked again, further apart each
         // time, until it has some or the episode is long over.
         for wait in SKIP_AFTER {
             tokio::time::sleep(wait).await;
-            let Ok((body, _)) = fetch(&http, &url, 256 * 1024).await else {
+            let Ok((body, _)) = way.get(&base, &path, 256 * 1024).await else {
                 continue;
             };
             if let Ok(windows) = serde_json::from_slice::<Vec<SkipWindow>>(&body)
