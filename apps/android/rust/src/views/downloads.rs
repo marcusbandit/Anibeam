@@ -243,7 +243,7 @@ fn link(core: &Core, torrents: &mut [Torrent]) {
         let mut held = LINKER.lock().unwrap_or_else(|e| e.into_inner());
         match held.as_ref() {
             Some((at, l)) if *at == now => l.clone(),
-            _ => match core.store().read(|c| Linker::load(c)) {
+            _ => match core.store().read(Linker::load) {
                 Ok(l) => {
                     let l = std::sync::Arc::new(l);
                     *held = Some((now, l.clone()));
