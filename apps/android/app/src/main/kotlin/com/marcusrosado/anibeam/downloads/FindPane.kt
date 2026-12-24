@@ -48,6 +48,7 @@ import com.marcusrosado.anibeam.ui.parts.Pill
 import com.marcusrosado.anibeam.ui.parts.Poster
 import com.marcusrosado.anibeam.ui.parts.QuietButton
 import com.marcusrosado.anibeam.ui.shell.LocalNav
+import com.marcusrosado.anibeam.ui.shell.LocalPosture
 import com.marcusrosado.anibeam.ui.shell.Route
 import com.marcusrosado.anibeam.ui.theme.Corner
 import com.marcusrosado.anibeam.ui.theme.Look
@@ -87,7 +88,7 @@ fun FindPane(model: DownloadsModel, more: More?, padding: PaddingValues, lay: La
                 else -> items(model.names, { "name ${it.series} ${it.title}" }, { "name" }) { n -> NameRow(n) { model.search(n.title) } } // i18n: none
             }
         }
-        if (found != null && found.rows.isNotEmpty()) GetBar(model, found, computers, get)
+        if (found != null && found.rows.isNotEmpty()) GetBar(model, found, computers, LocalPosture.current.short, get)
     }
 }
 
@@ -189,7 +190,7 @@ private fun FoundHead(model: DownloadsModel, found: Found, onShow: (Long) -> Uni
 
 /** What Get takes and where it sends it: the computer first while there is one, this phone second. */
 @Composable
-private fun GetBar(model: DownloadsModel, found: Found, computers: List<Sendable>, get: (Sendable?) -> Unit) {
+private fun GetBar(model: DownloadsModel, found: Found, computers: List<Sendable>, short: Boolean, get: (Sendable?) -> Unit) {
     val c = Look.colors
     val to = model.target(computers)
     val count = model.picks.size.takeIf { it > 0 } ?: found.rows.size
@@ -197,17 +198,22 @@ private fun GetBar(model: DownloadsModel, found: Found, computers: List<Sendable
         Modifier.fillMaxWidth().background(c.surface).padding(horizontal = 16.dp, vertical = 10.dp),
         Arrangement.spacedBy(8.dp),
     ) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val pills: @Composable () -> Unit = {
             computers.forEach { pc -> Pill(pc.name, to?.id == pc.id, { model.sendTo(pc.id) }, icon = R.drawable.ic_monitor) }
             if (computers.isNotEmpty()) Pill(tr("find-this-phone"), to == null, { model.sendTo(Prefs.PHONE) }, icon = R.drawable.ic_smartphone)
             Pill(tr("find-follow-new"), model.follow, { model.follow = !model.follow }, icon = R.drawable.ic_rss)
             if (count > 1) Pill(tr("find-roll-title"), model.rolling, { model.rolling = !model.rolling })
         }
-        MainButton(
-            if (model.picks.isEmpty()) tr("find-get-all", "count" to count) else tr("dl-get-count", "count" to count),
-            { get(to) },
-            Modifier.fillMaxWidth(),
-            icon = R.drawable.ic_download,
-        )
+        val label = if (model.picks.isEmpty()) tr("find-get-all", "count" to count) else tr("dl-get-count", "count" to count)
+        if (short) {
+            // A phone on its side keeps its height for the releases: one row, Get always in view
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { pills() }
+                MainButton(label, { get(to) }, icon = R.drawable.ic_download)
+            }
+        } else {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { pills() }
+            MainButton(label, { get(to) }, Modifier.fillMaxWidth(), icon = R.drawable.ic_download)
+        }
     }
 }
