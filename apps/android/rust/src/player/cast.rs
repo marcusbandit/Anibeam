@@ -190,6 +190,16 @@ pub(super) fn toggle(p: &mut Player) -> bool {
     true
 }
 
+/// The sleep timer ran out: a TV that plays pauses. False when nothing casts, and mpv
+/// pauses.
+pub(super) fn pause(p: &mut Player) -> bool {
+    let Some(c) = &p.cast else { return false };
+    if c.state == CastPlayState::Playing {
+        refused_says(p, Call::CastPause);
+    }
+    true
+}
+
 /// A seek while casting goes to the TV, from where the next jump adds up. False when
 /// nothing casts, and mpv seeks.
 pub(super) fn seek(p: &mut Player, to: f64) -> bool {
@@ -219,7 +229,10 @@ pub(super) fn control(p: &mut Player, m: &Mpv, c: Control) {
             controls::ask(p, m, c);
             start(p, Some(m), cast.device, None, cast.away);
         }
-        Control::Mark => controls::ask(p, m, c),
+        // The picture's size and fill are this screen's; the sleep timer runs here
+        Control::Mark | Control::SubSize { .. } | Control::Fill { .. } | Control::Sleep { .. } => {
+            controls::ask(p, m, c)
+        }
     }
 }
 
@@ -1108,6 +1121,20 @@ pub(super) mod tests {
         let calls = sent();
         assert_eq!(calls.len(), 1, "{calls:?}");
         assert!(calls[0].get("CastStart").is_some());
+    }
+
+    #[test]
+    fn the_sleep_timer_pauses_the_tv() {
+        let mut p = casting(tv(), MINE, None);
+        let name = "Living Room TV";
+        tell(&mut p, said(name, 41, CastPlayState::Connecting, 300.0));
+        tell(&mut p, said(name, 41, CastPlayState::Playing, 300.0));
+        assert!(pause(&mut p));
+        tell(&mut p, said(name, 41, CastPlayState::Paused, 301.0));
+        assert!(pause(&mut p), "paused already, it stays so");
+        assert_eq!(sent(), vec![serde_json::json!("CastPause")]);
+        p.cast = None;
+        assert!(!pause(&mut p));
     }
 
     #[test]
