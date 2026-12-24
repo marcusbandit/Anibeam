@@ -84,7 +84,6 @@ import com.marcusrosado.anibeam.ui.shell.LocalPageInsets
 import com.marcusrosado.anibeam.ui.shell.LocalPosture
 import com.marcusrosado.anibeam.ui.shell.Nav
 import com.marcusrosado.anibeam.ui.shell.Route
-import com.marcusrosado.anibeam.ui.shell.Tab
 import com.marcusrosado.anibeam.ui.theme.Corner
 import com.marcusrosado.anibeam.ui.theme.Look
 import com.marcusrosado.anibeam.ui.theme.Type
@@ -278,7 +277,7 @@ private fun LazyListScope.rows(home: Home, now: Long, nav: Nav, model: HomeModel
         shelf("later", home.later.mapNotNull { id -> home.card(id)?.let { Triple(id, Face.of(it), null) } }, now, nav, hold)
     }
     if (home.added.isNotEmpty()) {
-        head("added", tr("home-added")) { QuietButton(tr("action-see-all"), { nav.go(Tab.Library) }) }
+        head("added", tr("home-added")) { QuietButton(tr("action-see-all"), { nav.library() }) }
         shelf("added", home.added.mapNotNull { id -> home.card(id)?.let { Triple(id, Face.of(it), null) } }, now, nav, hold)
     }
     val scope = model.scope ?: home.scope

@@ -336,7 +336,8 @@ fn a_named_computer_is_read_by_change_and_followed() {
     assert!(!a.host_computers()[0].online);
     stand.down.store(false, Ordering::SeqCst);
     a.set_host_following(true);
-    until(Duration::from_secs(20), || a.host_computers()[0].online).expect("still away");
+    // The first answer may be held for the whole long poll (FOLLOW_WAIT, 15 s)
+    until(Duration::from_secs(45), || a.host_computers()[0].online).expect("still away");
     a.set_host_following(false);
 }
 

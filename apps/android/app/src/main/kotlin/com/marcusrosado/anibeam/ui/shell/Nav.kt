@@ -31,10 +31,15 @@ class Nav(
     /** A watch state Library opens on, by its section's key, once; Home's See all sets it. */
     var reveal by mutableStateOf<String?>(null)
 
-    /** To Library, on the section [box] of the grid arranged by watch state. */
-    fun library(box: String) {
+    /**
+     * To Library's grid, wherever its tab was left, and on the section [box] of it arranged by
+     * watch state when one is named.
+     */
+    fun library(box: String? = null) {
+        val stack = stacks[Tab.Library.ordinal]
+        while (stack.size > 1) stack.removeAt(stack.lastIndex)
         reveal = box
-        go(Tab.Library)
+        tab = Tab.Library
     }
 
     /** The page on top. */

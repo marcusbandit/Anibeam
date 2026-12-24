@@ -82,6 +82,7 @@ fn new_series() -> wire::Series {
             at: 19,
         }),
         last_watched_at: Some(19),
+        downloaded_at: Some(18),
         genres: vec!["Drama".into()],
         score: Some(7.9),
         my_score: Some(8.0),
@@ -111,6 +112,7 @@ fn a_new_client_reads_an_old_hosts_snapshot() {
     assert!(!snapshot.series.is_empty());
     for s in &snapshot.series {
         assert!(s.resume.is_none() && s.genres.is_empty() && s.score.is_none());
+        assert!(s.downloaded_at.is_none());
         assert!(s.episodes.iter().all(|e| e.resume.is_none()));
     }
     // Read back the way it came, nothing is lost.

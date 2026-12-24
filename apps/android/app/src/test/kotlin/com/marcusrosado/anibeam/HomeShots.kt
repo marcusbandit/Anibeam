@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import com.marcusrosado.anibeam.core.Core
 import com.marcusrosado.anibeam.ui.shell.Nav
+import com.marcusrosado.anibeam.ui.shell.Route
 import com.marcusrosado.anibeam.ui.shell.Tab
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -137,6 +138,15 @@ class HomeTest {
         rule.onAllNodes(hasText("See all") and hasClickAction()).onLast().performClick()
         rule.waitForIdle()
         assertEquals(Tab.Library, nav.tab)
+        assertEquals("On hold", nav.reveal)
+    }
+
+    @Test
+    fun `See all goes to Library's grid though a page was left open there`() {
+        val nav = Nav().apply { go(Tab.Library); open(Route.Show(3)); go(Tab.Home) }
+        nav.library("On hold")
+        assertEquals(Tab.Library, nav.tab)
+        assertEquals(Route.Library, nav.here)
         assertEquals("On hold", nav.reveal)
     }
 

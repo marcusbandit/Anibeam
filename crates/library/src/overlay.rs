@@ -233,6 +233,52 @@ pub fn overlay_places<'a>(
 }
 
 /// A card for a series only a host holds, or None when its id is out of the range.
+/// A host series's week as a local card's (`week_airings`): every episode from three days back
+/// to eight ahead, from the dates of the episodes it holds and of the ones scheduled, soonest
+/// first, with whether the host holds it. Episodes out at one moment are one drop.
+fn week(s: &wire::Series, on_disk: &BTreeSet<u32>, now: i64) -> Vec<WeekDrop> {
+    const DAY: i64 = 86_400;
+    let (from, to) = (now - 3 * DAY, now + 8 * DAY);
+    let mut at: std::collections::BTreeMap<(Option<u32>, u32), i64> = Default::default();
+    let held = s
+        .episodes
+        .iter()
+        .filter(|e| e.number >= 1.0 && e.number.fract() == 0.0)
+        .filter_map(|e| Some(((e.season, e.number as u32), e.aired_at?)));
+    let scheduled = s
+        .upcoming
+        .iter()
+        .chain(&s.next_airing)
+        .map(|a| ((a.season, a.episode), a.at));
+    for (k, t) in held.chain(scheduled) {
+        if (from..to).contains(&t) {
+            at.entry(k).or_insert(t);
+        }
+    }
+    let mut drops: Vec<((Option<u32>, u32), i64)> = at.into_iter().collect();
+    drops.sort_by_key(|&((season, n), t)| (t, season, n));
+    let mut out: Vec<WeekDrop> = Vec::new();
+    for ((season, n), t) in drops {
+        let here = on_disk.contains(&n);
+        if let Some(last) = out.last_mut()
+            && time::to_secs(last.at) == t
+            && last.season == season
+            && last.here == here
+        {
+            last.through = Some(n);
+            continue;
+        }
+        out.push(WeekDrop {
+            episode: n,
+            through: None,
+            season,
+            at: time::from_secs(t),
+            here,
+        });
+    }
+    out
+}
+
 pub fn host_card(host: &HostLibrary, s: &wire::Series, now: SystemTime) -> Option<SeriesCard> {
     let id = remote(host.index, s.id)?;
     let film = s.kind == wire::Kind::Movie || s.format.as_deref() == Some("MOVIE");
@@ -365,13 +411,13 @@ pub fn host_card(host: &HostLibrary, s: &wire::Series, now: SystemTime) -> Optio
             predicted: false,
             through: None,
         }),
-        week_airings: Vec::new(),
+        week_airings: week(s, &on_disk, now_secs),
         last_viewed_at: s.last_watched_at.map(time::from_secs),
         rewatching: false,
         previous_season_finished_at: None,
         latest_activity_at: time::from_secs(s.latest_activity_at),
         added_at: time::from_secs(s.added_at),
-        downloaded_at: None,
+        downloaded_at: s.downloaded_at.map(time::from_secs),
         downloading: Vec::new(),
         franchise: None,
         year: s.year,
@@ -680,6 +726,27 @@ mod tests {
         c.distinct_episodes = on_disk;
         c.episodes_on_disk = on_disk;
         c
+    }
+
+    /// A host card carries its week and its newest file as a local card does, so Home's feed
+    /// and its week take in a computer's series.
+    #[test]
+    fn a_host_card_has_its_week_and_its_newest_file() {
+        let now = 1_000_000_i64;
+        let mut s = wire_series(5, "Paper Comet", None, &[3.0, 4.0]);
+        s.episodes[0].aired_at = Some(now - 10 * 86_400);
+        s.episodes[1].aired_at = Some(now - 3600);
+        s.upcoming = vec![wire::Airing {
+            episode: 5,
+            at: now + 6 * 86_400,
+            ..Default::default()
+        }];
+        s.downloaded_at = Some(now - 1800);
+        let h = host(1, "Den", vec![s]);
+        let c = host_card(&h, &h.snapshot.series[0], time::from_secs(now)).unwrap();
+        assert_eq!(c.downloaded_at, Some(time::from_secs(now - 1800)));
+        let week: Vec<(u32, bool)> = c.week_airings.iter().map(|w| (w.episode, w.here)).collect();
+        assert_eq!(week, [(4, true), (5, false)]);
     }
 
     #[test]

@@ -105,6 +105,7 @@ impl Snapshot {
                 })
             }),
             last_watched_at: card.last_viewed_at.map(time::to_secs),
+            downloaded_at: card.downloaded_at.map(time::to_secs),
             genres: card.genres.clone(),
             score: card.community_score,
             my_score: card.my_score,

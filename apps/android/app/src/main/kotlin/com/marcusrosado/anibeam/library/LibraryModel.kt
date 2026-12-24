@@ -95,6 +95,13 @@ class LibraryModel(private val core: Core) : ViewModel() {
         ask = ask.copy(arrange = a)
     }
 
+    /** Every show, unsearched and of every genre, arranged by watch state: where See all opens. */
+    fun byWatchState() {
+        picked = emptySet()
+        typed = ""
+        ask = ask.copy(tab = LibraryTab.All, query = "", genre = "", arrange = Arrange.WatchState)
+    }
+
     fun group(on: Boolean) {
         ask = ask.copy(group = on)
     }

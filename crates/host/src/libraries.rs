@@ -749,6 +749,13 @@ async fn follow_one(host: &Arc<Host>, base: &str, turn: u64) -> bool {
             continue;
         };
         failed = 0;
+        // A loop turned off while its answer was held says nothing of the computer now: a
+        // read since may have found it away
+        let still = libs.following.load(Ordering::SeqCst)
+            && libs.follow_turn.load(Ordering::SeqCst) == turn;
+        if !still {
+            return false;
+        }
         if libs.answers(base, true) {
             told(host);
         }

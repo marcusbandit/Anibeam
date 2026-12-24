@@ -413,11 +413,16 @@ fn read_at(core: &Core, ask: &Ask, from: i64, to: i64, now: i64) -> Result<Sched
 
     let mut all: Vec<(Airings, Option<Air>)> = Vec::new();
     let mut held: HashSet<u64> = HashSet::new();
+    // Series with any date this read, known or guessed: never also under No date yet
+    let mut dated: HashSet<u64> = HashSet::new();
     for c in &followed {
         if let Some(a) = c.match_info.as_ref().and_then(|m| m.anilist_id) {
             held.insert(a);
         }
         let (times, next) = of_card(c, &snap, from, to, now);
+        if !times.is_empty() || next.is_some() {
+            dated.insert(c.id);
+        }
         let season = c.next_airing.as_ref().and_then(|a| a.season);
         all.push((
             Airings {
@@ -441,6 +446,7 @@ fn read_at(core: &Core, ask: &Ask, from: i64, to: i64, now: i64) -> Result<Sched
         if c.status == Some(anibeam_core::AiringStatus::Releasing)
             && c.next_airing.is_none()
             && c.week_airings.is_empty()
+            && !dated.contains(&c.id)
         {
             s.later.push(s.shows.len() as u32);
             s.shows.push(show_of(c, true));
