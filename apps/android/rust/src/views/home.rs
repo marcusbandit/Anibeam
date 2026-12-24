@@ -60,7 +60,7 @@ pub struct Home {
     fresh: Vec<u64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     hold: Vec<u64>,
-    /// The desktop's Feed: every show with files, as the core sorts it.
+    /// The desktop's Feed: the shows with files as the core sorts them, up to a row of each part.
     #[serde(skip_serializing_if = "Option::is_none")]
     feed: Option<Feed>,
     computers: Computers,

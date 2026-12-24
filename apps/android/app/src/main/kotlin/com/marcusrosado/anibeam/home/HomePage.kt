@@ -245,12 +245,15 @@ private fun LazyListScope.rows(home: Home, now: Long, nav: Nav, model: HomeModel
         head("aired", tr("home-recently-aired"))
         shelf("aired", home.aired.mapNotNull { d -> home.card(d.id)?.let { Triple(it.id, Face.of(it), aired(d, now)) } }, now, nav)
     }
-    // The next episode to air stands on its own, its countdown live; the rest of the week follows it
-    val next = home.soon.firstOrNull { it.at > now && it.state == "future" }?.takeIf { home.card(it.id) != null }
+    // The next episode to air stands on its own, its countdown live; the rest of the week follows it.
+    // A guessed time is no countdown, so only a drop the provider dated takes the card
+    val next = home.soon.firstOrNull { it.at > now && it.state == "future" && !it.guess }?.takeIf { home.card(it.id) != null }
     if (next != null) item("next", contentType = "next") { NextUp(home, next, nav, Modifier.padding(start = MARGIN.dp, end = MARGIN.dp, top = 20.dp)) }
     val later = home.soon.filter { it !== next }
     if (later.isNotEmpty()) {
-        head("soon", tr(if (next != null) "home-after-that" else "home-coming-up-title"))
+        // Overdue drops lead the row, and they are not after the next one
+        val after = next != null && later.none { it.state == "overdue" }
+        head("soon", tr(if (after) "home-after-that" else "home-coming-up-title"))
         shelf("soon", later.mapNotNull { d -> home.card(d.id)?.let { Triple(it.id, Face.of(it), soon(d, now)) } }, now, nav)
     }
     if (home.added.isNotEmpty()) {
