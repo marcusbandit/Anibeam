@@ -137,6 +137,19 @@ pub fn trust(core: &Core, ask: TrustAsk) -> Result<Paired, CoreError> {
     })
 }
 
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Awake {
+    awake: bool,
+}
+
+/// The app came to the front or left it: while in front, a change on a computer shows within
+/// a couple of seconds; behind, nothing is asked.
+pub fn awake(core: &Core, ask: Awake) -> Awake {
+    core.set_host_following(ask.awake);
+    ask
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

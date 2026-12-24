@@ -217,6 +217,12 @@ pub fn overlay_places<'a>(
                     {
                         card.places.push(host.place(count));
                     }
+                    // Watched on the host since it was here: Continue goes by the newer.
+                    if let Some(at) = s.last_watched_at.map(time::from_secs)
+                        && card.last_viewed_at.is_none_or(|here| at > here)
+                    {
+                        card.last_viewed_at = Some(at);
+                    }
                 }
                 None => alone.push((i, s)),
             }
@@ -288,7 +294,7 @@ pub fn host_card(host: &HostLibrary, s: &wire::Series, now: SystemTime) -> Optio
         format: s.format.clone(),
         film,
         status,
-        genres: Vec::new(),
+        genres: s.genres.clone(),
         hidden: false,
         missing: false,
         match_info: provider.map(|provider| MatchInfo {
@@ -309,7 +315,14 @@ pub fn host_card(host: &HostLibrary, s: &wire::Series, now: SystemTime) -> Optio
         count_season: None,
         bytes_on_disk: 0,
         watched_bytes: 0,
-        watched_on_disk: 0,
+        // Each episode once, however many releases of it the host has
+        watched_on_disk: s
+            .episodes
+            .iter()
+            .filter(|e| e.watched)
+            .map(|e| slot(e.season, e.number))
+            .collect::<HashSet<_>>()
+            .len() as u64,
         finished_watched: false,
         code: if film {
             Some("Movie".to_string())
@@ -341,8 +354,8 @@ pub fn host_card(host: &HostLibrary, s: &wire::Series, now: SystemTime) -> Optio
         },
         episodes_here: Vec::new(),
         distinct_episodes: u64::from(count),
-        community_score: None,
-        my_score: None,
+        community_score: s.score,
+        my_score: s.my_score,
         list_status: None,
         next_airing: next.map(|a| Airing {
             episode: a.episode,
@@ -352,7 +365,7 @@ pub fn host_card(host: &HostLibrary, s: &wire::Series, now: SystemTime) -> Optio
             through: None,
         }),
         week_airings: Vec::new(),
-        last_viewed_at: None,
+        last_viewed_at: s.last_watched_at.map(time::from_secs),
         rewatching: false,
         previous_season_finished_at: None,
         latest_activity_at: time::from_secs(s.latest_activity_at),
@@ -383,7 +396,9 @@ fn host_episode(host: &HostLibrary, e: &wire::Episode) -> Episode {
         air_date: e.aired_at.map(time::from_secs),
         path: String::new(),
         sidecars: Vec::new(),
-        resume: None,
+        resume: e
+            .resume
+            .map(|[position, duration]| ResumePoint { position, duration }),
         stopped_short: false,
         watched: e.watched,
         next_up: false,
@@ -612,6 +627,7 @@ mod tests {
             watched: false,
             aired_at: None,
             versions: Vec::new(),
+            resume: None,
         }
     }
 

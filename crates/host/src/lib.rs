@@ -20,10 +20,14 @@
 
 pub mod addr;
 pub mod build;
+pub mod changes;
 pub mod convert;
 pub mod history;
+pub mod kept;
 pub mod keys;
 pub mod libraries;
+#[doc(hidden)]
+pub mod made_up;
 mod pair_routes;
 pub mod pairing;
 pub mod peers;
@@ -31,6 +35,7 @@ mod place;
 pub mod reach;
 pub mod send;
 pub mod server;
+pub mod sized;
 pub mod stream;
 pub mod targets;
 pub mod tickets;

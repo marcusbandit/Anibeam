@@ -53,6 +53,7 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
         "hosts.try" => answer(&views::hosts::try_now(core)),
         "hosts.pair" => answer(&views::hosts::pair(core, read(name, body)?)?),
         "hosts.trust" => answer(&views::hosts::trust(core, read(name, body)?)?),
+        "hosts.awake" => answer(&views::hosts::awake(core, read(name, body)?)),
         "downloads" => answer(&views::downloads::queue(core)?),
         "downloads.more" => answer(&views::downloads::more(core)?),
         "downloads.do" => answer(&views::downloads::act(core, read(name, body)?)?),

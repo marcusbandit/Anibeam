@@ -22,7 +22,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -34,6 +34,7 @@ use anibeam_host_api as wire;
 use anibeam_library::overlay::{self, HostLibrary};
 
 use crate::Host;
+use crate::kept::{self, Kept};
 use crate::reach::{self, Computer, Reach, Seen};
 use crate::trust;
 
@@ -60,6 +61,20 @@ const POSTERS_AT_ONCE: usize = 4;
 const POSTERS_MAX_BYTES: u64 = 256 * 1024 * 1024;
 /// The poster folder of an address that has not answered for this long goes.
 const POSTERS_UNUSED_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// How long a followed computer holds an unchanged answer: under the phone client's own
+/// limit on one request.
+const FOLLOW_WAIT: u32 = 15;
+/// How long a follow loop waits after a request that failed, then longer each time.
+const FOLLOW_BACKOFF: [Duration; 4] = [
+    Duration::from_secs(5),
+    Duration::from_secs(15),
+    Duration::from_secs(30),
+    Duration::from_secs(60),
+];
+/// A call kept for a computer that could not be reached goes once it is this old.
+const QUEUED_FOR: i64 = 30 * 24 * 60 * 60;
+/// The most calls kept for computers that could not be reached.
+const QUEUE_MAX: usize = 500;
 /// When a forwarded session asks the host for the skip windows it found: a few seconds
 /// after the chapters went over, then further apart while the host has none yet.
 const SKIP_AFTER: [Duration; 5] = [
@@ -100,6 +115,50 @@ pub struct Libraries {
     reach: Mutex<Option<Arc<dyn Reach>>>,
     /// How the last read of each named computer went, by base URL.
     seen: Mutex<HashMap<String, Seen>>,
+    /// Each named computer's last read, by base URL: what a cold start shows, offline too,
+    /// and what the next read asks for the changes since.
+    kept: Mutex<HashMap<String, Kept>>,
+    /// The width posters are asked for; 0 for as the host keeps them.
+    poster_width: AtomicU32,
+    /// Whether the named computers are followed, which a shell in the foreground asks for.
+    following: AtomicBool,
+    /// Moves on with each turn of `following`, so a loop from before ends.
+    follow_turn: AtomicU64,
+    /// The bases a follow loop runs for.
+    followers: Mutex<HashSet<String>>,
+    /// Calls for named computers that could not be reached, to send once they answer.
+    queue: Mutex<Vec<Queued>>,
+    /// Whether the queue's file was read, which happens once a process.
+    queue_read: AtomicBool,
+    /// Held across a save of the queue, so the file ends with the newest one.
+    queue_saving: Mutex<()>,
+    /// The host's own file each forwarded session opened, by this core's session id, so a
+    /// close that cannot be sent is kept as one to make later.
+    sessions: Mutex<HashMap<(u16, u64), u64>>,
+}
+
+/// A call kept for a computer that could not be reached (#1919).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Queued {
+    /// The computer, by its stable id.
+    pub host: String,
+    /// When it was made here: Unix seconds.
+    pub at: i64,
+    pub what: Later,
+}
+
+/// What a kept call does on the computer, in its own ids.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum Later {
+    /// Marks an episode watched.
+    Mark { series: u64, episode: f64 },
+    /// Opens a file and closes it at `position`, as the player did here: the computer
+    /// keeps the place, or marks it watched past its end line.
+    Leave {
+        file: u64,
+        position: f64,
+        reason: CloseReason,
+    },
 }
 
 impl Libraries {
@@ -134,6 +193,9 @@ impl Libraries {
             one.paired = !c.key.is_empty();
         }
         drop(seen);
+        recover(&self.kept).retain(|base, _| bases.contains(base));
+        let ids: HashSet<String> = computers.iter().map(Computer::id).collect();
+        recover(&self.queue).retain(|q| ids.contains(&q.host));
         *recover(&self.computers) = computers;
         *recover(&self.last) = None;
     }
@@ -145,6 +207,16 @@ impl Libraries {
     /// Reaches the named computers through the shell's own client.
     pub fn set_reach(&self, reach: Arc<dyn Reach>) {
         *recover(&self.reach) = Some(reach);
+    }
+
+    /// Asks for posters at this width, as a phone draws them; 0 for as the host keeps them.
+    pub fn set_poster_width(&self, width: u32) {
+        self.poster_width.store(width, Ordering::SeqCst);
+    }
+
+    /// The calls kept for computers that could not be reached.
+    pub fn queued(&self) -> Vec<Queued> {
+        recover(&self.queue).clone()
     }
 
     /// How the last read of each named computer went, in the shell's order.
@@ -160,6 +232,11 @@ impl Libraries {
                 })
             })
             .collect()
+    }
+
+    /// The shell's client, for the host this core numbered `index` when it is a named one.
+    fn reach_for_index(&self, index: u16) -> Option<Arc<dyn Reach>> {
+        self.reach_for(&self.base(index)?)
     }
 
     /// The shell's client, for a base URL that is one of the computers it named.
@@ -347,18 +424,28 @@ async fn refresh(host: &Arc<Host>, fixed: Option<Vec<String>>) {
         let host = host.clone();
         reads.spawn(async move {
             let read = read_one(&host, &one).await;
-            (order, one.base, read)
+            (order, one, read)
         });
     }
     let mut found = Vec::new();
+    let mut answered = Vec::new();
     while let Some(done) = reads.join_next().await {
-        let Ok((order, base, read)) = done else {
+        let Ok((order, one, read)) = done else {
             continue;
         };
         match read {
-            Ok(Some(one)) => found.push((order, one)),
+            Ok(Some(library)) => {
+                answered.push(one.clone());
+                found.push((order, library));
+            }
             Ok(None) => {}
-            Err(e) => tracing::debug!("host libraries: {base}: {e}"),
+            Err(e) => {
+                tracing::debug!("host libraries: {}: {e}", one.base);
+                // A named computer that is away still shows what it held.
+                if let Some(library) = from_kept(host, &one).await {
+                    found.push((order, library));
+                }
+            }
         }
     }
     found.sort_by_key(|(order, _)| *order);
@@ -396,7 +483,466 @@ async fn refresh(host: &Arc<Host>, fixed: Option<Vec<String>>) {
     for (index, want) in wanted {
         fetch_posters(host, index, want);
     }
+    for one in &answered {
+        send_queued(host, one);
+    }
+    follow(host);
     forget_old_posters(&host.services.paths.cache_dir, &dirs).await;
+}
+
+/// A named computer's library as last kept, for one that did not answer.
+async fn from_kept(host: &Arc<Host>, found: &Found) -> Option<(HostLibrary, Wanted)> {
+    host.libraries.reach_for(&found.base)?;
+    let kept = host.libraries.kept_of(&found.base)?;
+    if kept.id != found.id {
+        return None;
+    }
+    let snapshot = wire::Snapshot {
+        host: kept.name.clone(),
+        generated_at: kept.read_at,
+        series: kept.series,
+        ..wire::Snapshot::default()
+    };
+    library_of(host, found, &kept.name, &kept.features, snapshot)
+        .await
+        .ok()
+}
+
+/// Lays each named computer's kept read over the cards at once, before any computer
+/// answers: a cold start shows the whole collective library, offline too. Reads the kept
+/// files the first time; blocking.
+pub fn lay_kept(host: &Arc<Host>) {
+    let libs = &host.libraries;
+    let cache = host.services.paths.cache_dir.clone();
+    // A computer no longer named takes its kept read with it.
+    let named: Vec<PathBuf> = libs
+        .computers()
+        .iter()
+        .map(|c| kept::path(&cache, &c.base()))
+        .chain(std::iter::once(queue_path(host)))
+        .collect();
+    kept::forget_others(&cache, &named);
+    let mut laid = Vec::new();
+    for c in libs.computers() {
+        let base = c.base();
+        let kept = match libs.kept_of(&base) {
+            Some(k) => Some(k),
+            None => kept::load(&kept::path(&cache, &base)).inspect(|k| {
+                recover(&libs.kept).insert(base.clone(), k.clone());
+            }),
+        };
+        let Some(kept) = kept.filter(|k| k.id == c.id()) else {
+            continue;
+        };
+        let Some(index) = libs.number(&base) else {
+            continue;
+        };
+        if libs.libraries().iter().any(|l| l.index == index) {
+            continue;
+        }
+        let tags: HashMap<u64, &str> = kept
+            .series
+            .iter()
+            .filter(|s| overlay::holds(s))
+            .filter_map(|s| Some((s.id, s.poster.as_deref()?)))
+            .collect();
+        let posters = posters_here(&poster_dir(&cache, &base), &tags);
+        let mut snapshot = wire::Snapshot {
+            host: kept.name.clone(),
+            generated_at: kept.read_at,
+            series: kept.series.clone(),
+            ..wire::Snapshot::default()
+        };
+        if !kept.features.iter().any(|f| f == wire::FEATURE_STREAM) {
+            for e in snapshot
+                .series
+                .iter_mut()
+                .flat_map(|s| s.episodes.iter_mut())
+            {
+                e.file = None;
+                e.versions.clear();
+            }
+        }
+        laid.push(HostLibrary {
+            index,
+            id: c.id(),
+            own: true,
+            name: kept.name.clone(),
+            snapshot,
+            posters,
+            features: kept.features.clone(),
+        });
+    }
+    if laid.is_empty() {
+        return;
+    }
+    {
+        let mut read = recover(&libs.read);
+        let mut next = (**read).clone();
+        next.extend(laid);
+        *read = Arc::new(next);
+    }
+    announce(host);
+}
+
+/// The posters of `tags` already in a host's folder, by series id; nothing is taken away.
+fn posters_here(dir: &Path, tags: &HashMap<u64, &str>) -> HashMap<u64, String> {
+    let mut here = HashMap::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return here;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if let Some((id, tag)) = poster_name(&name)
+            && tags.get(&id).is_some_and(|t| tag_name(t) == tag)
+        {
+            here.insert(id, entry.path().to_string_lossy().into_owned());
+        }
+    }
+    here
+}
+
+/// Follows the named computers that answer the library by change, or stops: a shell in
+/// the foreground follows them, so a change there shows here within a second or two, and
+/// one in the background asks nothing. A loop that is waiting ends with its answer.
+pub fn set_following(host: &Arc<Host>, on: bool) {
+    let libs = &host.libraries;
+    if libs.following.swap(on, Ordering::SeqCst) == on {
+        return;
+    }
+    libs.follow_turn.fetch_add(1, Ordering::SeqCst);
+    if on {
+        // What changed while it was away, then a loop per computer.
+        read(host, true);
+    }
+}
+
+/// A follow loop for each named computer that answers by change and has none yet.
+fn follow(host: &Arc<Host>) {
+    let libs = &host.libraries;
+    if !libs.following.load(Ordering::SeqCst) {
+        return;
+    }
+    let turn = libs.follow_turn.load(Ordering::SeqCst);
+    for c in libs.computers() {
+        let base = c.base();
+        let by_change = libs
+            .kept_of(&base)
+            .is_some_and(|k| !k.rev.is_empty() && k.id == c.id());
+        if !by_change || !recover(&libs.followers).insert(base.clone()) {
+            continue;
+        }
+        let host = host.clone();
+        host.services.handle.clone().spawn(async move {
+            let read_whole = follow_one(&host, &base, turn).await;
+            recover(&host.libraries.followers).remove(&base);
+            // Out of the followers first, so the read can start following it again.
+            if read_whole {
+                read(&host, true);
+                return;
+            }
+            // Turned off and on again while this loop still waited on its answer: the new
+            // turn found it running and started none, so it starts here.
+            let libs = &host.libraries;
+            if libs.following.load(Ordering::SeqCst)
+                && libs.follow_turn.load(Ordering::SeqCst) != turn
+            {
+                follow(&host);
+            }
+        });
+    }
+}
+
+/// Asks one computer for what changed, again as each answer lands, while following is on
+/// and the computer is still named. An unchanged answer comes back after [`FOLLOW_WAIT`].
+/// True when it ends for a whole read to take over: the computer answered with something
+/// this way cannot take.
+async fn follow_one(host: &Arc<Host>, base: &str, turn: u64) -> bool {
+    let libs = &host.libraries;
+    let mut failed = 0usize;
+    loop {
+        let still = libs.following.load(Ordering::SeqCst)
+            && libs.follow_turn.load(Ordering::SeqCst) == turn;
+        let Some(reach) = libs.reach_for(base).filter(|_| still) else {
+            return false;
+        };
+        let Some(kept) = libs.kept_of(base).filter(|k| !k.rev.is_empty()) else {
+            return false;
+        };
+        let (b, since) = (base.to_string(), kept.rev.clone());
+        let asked = tokio::task::spawn_blocking(move || {
+            reach.get(&b, &wire::library_query(Some(&since), FOLLOW_WAIT))
+        })
+        .await;
+        let library = match asked {
+            Ok(Ok(body)) => match crate::changes::decode(&body, SNAPSHOT_MAX) {
+                Some(library) => Some(library),
+                None => return true,
+            },
+            Ok(Err(e)) if !unreached(&e) => return true,
+            _ => None,
+        };
+        let Some(library) = library else {
+            let wait = FOLLOW_BACKOFF[failed.min(FOLLOW_BACKOFF.len() - 1)];
+            failed += 1;
+            tokio::time::sleep(wait).await;
+            continue;
+        };
+        failed = 0;
+        // A whole read may have kept a newer one while this answer was held: from that.
+        let moved = libs.kept_of(base).is_none_or(|now| now.rev != kept.rev);
+        if library.rev == kept.rev || moved {
+            continue;
+        }
+        let full = library.full;
+        let changed = full || !library.series.is_empty() || !library.gone.is_empty();
+        let hello = wire::Hello {
+            app: wire::APP.into(),
+            api: wire::API_VERSION,
+            version: String::new(),
+            host: kept.name.clone(),
+            now: 0,
+            features: kept.features.clone(),
+            key: String::new(),
+            streaming_off: false,
+            relayed: false,
+            profile: None,
+            limited: false,
+            tickets: false,
+            seal: String::new(),
+        };
+        let mut next = apply(Some(kept.clone()), library, &hello);
+        next.id = kept.id.clone();
+        next.features = kept.features.clone();
+        next.read_at = anibeam_foundation::time::now_secs();
+        let series = next.series.clone();
+        let rev = next.rev.clone();
+        libs.keep(host, base, next);
+        if changed {
+            lay_new(host, base, series, &rev).await;
+        }
+    }
+}
+
+/// Puts a followed computer's new series on the cards, and fetches the posters it lacks.
+async fn lay_new(host: &Arc<Host>, base: &str, series: Vec<wire::Series>, rev: &str) {
+    let libs = &host.libraries;
+    let Some(index) = libs.number(base) else {
+        return;
+    };
+    let Some(mut library) = libs.libraries().iter().find(|l| l.index == index).cloned() else {
+        return;
+    };
+    let mut snapshot = wire::Snapshot {
+        series,
+        ..library.snapshot.clone()
+    };
+    if !library.features.iter().any(|f| f == wire::FEATURE_STREAM) {
+        for e in snapshot
+            .series
+            .iter_mut()
+            .flat_map(|s| s.episodes.iter_mut())
+        {
+            e.file = None;
+            e.versions.clear();
+        }
+    }
+    let tags: HashMap<u64, &str> = snapshot
+        .series
+        .iter()
+        .filter(|s| overlay::holds(s))
+        .filter_map(|s| Some((s.id, s.poster.as_deref()?)))
+        .collect();
+    let dir = poster_dir(&host.services.paths.cache_dir, base);
+    let (posters, kept_bytes) = kept_posters(&dir, &tags).await;
+    let mut wanted: Vec<(u64, String)> = tags
+        .iter()
+        .filter(|(id, _)| !posters.contains_key(id))
+        .map(|(id, tag)| (*id, (*tag).to_string()))
+        .collect();
+    wanted.sort_unstable();
+    library.snapshot = snapshot;
+    library.posters = posters;
+    {
+        let mut read = recover(&libs.read);
+        // A newer read landed while the posters were looked for: it stands.
+        if libs.kept_of(base).is_none_or(|k| k.rev != rev) {
+            return;
+        }
+        let mut next = (**read).clone();
+        match next.iter_mut().find(|l| l.index == index) {
+            Some(l) => *l = library,
+            None => return,
+        }
+        *read = Arc::new(next);
+    }
+    let announcer = host.clone();
+    let _ = tokio::task::spawn_blocking(move || announce(&announcer)).await;
+    if !wanted.is_empty() {
+        fetch_posters(
+            host,
+            index,
+            Wanted {
+                posters: wanted,
+                kept_bytes,
+            },
+        );
+    }
+}
+
+/// Keeps a call for a named computer that could not be reached, on disk too.
+fn queue(host: &Arc<Host>, index: u16, what: Later) {
+    let libs = &host.libraries;
+    let Some(base) = libs.base(index) else {
+        return;
+    };
+    let Some(c) = libs.computers().into_iter().find(|c| c.base() == base) else {
+        return;
+    };
+    let now = anibeam_foundation::time::now_secs();
+    {
+        let mut queue = recover(&libs.queue);
+        queue.push(Queued {
+            host: c.id(),
+            at: now,
+            what,
+        });
+        if queue.len() > QUEUE_MAX {
+            let over = queue.len() - QUEUE_MAX;
+            queue.drain(..over);
+        }
+    }
+    save_queue(host);
+}
+
+fn queue_path(host: &Host) -> PathBuf {
+    kept::dir(&host.services.paths.cache_dir).join("queue.json")
+}
+
+pub fn save_queue(host: &Arc<Host>) {
+    let host = host.clone();
+    host.services.handle.clone().spawn_blocking(move || {
+        let _saving = recover(&host.libraries.queue_saving);
+        let queue = host.libraries.queued();
+        let path = queue_path(&host);
+        let _ = std::fs::create_dir_all(kept::dir(&host.services.paths.cache_dir));
+        if let Ok(bytes) = serde_json::to_vec(&queue) {
+            let _ = anibeam_foundation::atomic_file::write_private(&path, &bytes);
+        }
+    });
+}
+
+/// Reads the calls kept from before, once a process: after that the queue in memory is the
+/// newer. Only those for a computer still named are taken.
+pub fn load_queue(host: &Arc<Host>) {
+    let libs = &host.libraries;
+    if libs.queue_read.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let Ok(bytes) = std::fs::read(queue_path(host)) else {
+        return;
+    };
+    if let Ok(list) = serde_json::from_slice::<Vec<Queued>>(&bytes) {
+        let ids: HashSet<String> = libs.computers().iter().map(|c| c.id()).collect();
+        let mut queue = recover(&libs.queue);
+        let newer = std::mem::take(&mut *queue);
+        *queue = list.into_iter().filter(|q| ids.contains(&q.host)).collect();
+        queue.extend(newer);
+    }
+}
+
+/// Sends a computer that just answered the calls kept for it, in order, and forgets each
+/// one it took. One that fails again stays for the next time; one a month old goes.
+fn send_queued(host: &Arc<Host>, found: &Found) {
+    let now = anibeam_foundation::time::now_secs();
+    let Some(index) = host.libraries.number(&found.base) else {
+        return;
+    };
+    // Taken out while they are sent, so a read that ends meanwhile sends none of them again.
+    let mine: Vec<Queued> = {
+        let mut queue = recover(&host.libraries.queue);
+        let before = queue.len();
+        queue.retain(|q| now - q.at < QUEUED_FOR);
+        let (mine, rest): (Vec<Queued>, Vec<Queued>) = std::mem::take(&mut *queue)
+            .into_iter()
+            .partition(|q| q.host == found.id);
+        *queue = rest;
+        if mine.is_empty() {
+            if queue.len() != before {
+                drop(queue);
+                save_queue(host);
+            }
+            return;
+        }
+        mine
+    };
+    let host = host.clone();
+    host.services.handle.clone().spawn(async move {
+        let mut left = mine.into_iter();
+        while let Some(q) = left.next() {
+            let sent = match &q.what {
+                Later::Mark { series, episode } => {
+                    let call = Call::MarkEpisode {
+                        series: *series,
+                        episode: *episode,
+                    };
+                    post(&host, index, &call, CALL_FOR).await.map(|_| ())
+                }
+                Later::Leave {
+                    file,
+                    position,
+                    reason,
+                } => leave(&host, index, *file, *position, *reason).await,
+            };
+            if let Err(e) = sent {
+                tracing::debug!("host libraries: a kept call for {}: {e}", q.host);
+                if !unreached(&e) {
+                    // Refused, or taken too late to say: sent again it could count twice.
+                    continue;
+                }
+                // Back in front, in order, for the next time it answers.
+                let mut queue = recover(&host.libraries.queue);
+                let back: Vec<Queued> = std::iter::once(q).chain(left).collect();
+                queue.splice(0..0, back);
+                break;
+            }
+        }
+        save_queue(&host);
+    });
+}
+
+/// Opens a host's file and closes it at `position`: what a close that could not be sent
+/// does later.
+async fn leave(
+    host: &Arc<Host>,
+    index: u16,
+    file: u64,
+    position: f64,
+    reason: CloseReason,
+) -> Result<(), CoreError> {
+    let Reply::Playback { session } =
+        post(host, index, &Call::OpenPlayback { file }, CALL_FOR).await?
+    else {
+        return Err(CoreError::internal("the playback reply was not one"));
+    };
+    let close = Call::ClosePlayback {
+        session: session.session,
+        position,
+        reason,
+    };
+    post(host, index, &close, CALL_FOR).await.map(|_| ())
+}
+
+/// The forwarded sessions whose file is remembered at most, for a close kept for later.
+const SESSIONS_KEPT: usize = 64;
+
+/// The error of a call the computer did not answer in time: it may have taken it.
+const LATE: &str = "late";
+
+/// Whether an error says the computer was not reached, rather than that it refused or
+/// answered [`LATE`].
+fn unreached(e: &CoreError) -> bool {
+    matches!(e, CoreError::Service { code, .. } if code == "unreachable")
 }
 
 /// The computers the shell named, as hosts to read. Only a paired one is the owner's to send
@@ -570,13 +1116,18 @@ impl Way {
         &self,
         base: &str,
         series: u64,
+        width: u32,
         max: usize,
     ) -> Result<(Vec<u8>, Option<String>), CoreError> {
         let Way::Shell(reach) = self else {
-            return self.get(base, &wire::poster_path(series), max).await;
+            let path = match width {
+                0 => wire::poster_path(series),
+                w => wire::poster_sized_path(series, w),
+            };
+            return self.get(base, &path, max).await;
         };
         let (reach, base) = (reach.clone(), base.to_string());
-        let body = tokio::task::spawn_blocking(move || reach.poster(&base, series))
+        let body = tokio::task::spawn_blocking(move || reach.poster(&base, series, width))
             .await
             .map_err(|e| CoreError::internal(format!("host read: {e}")))??;
         if body.len() > max {
@@ -624,20 +1175,36 @@ async fn read_one(
     let base = found.base.as_str();
     let answer = match host.libraries.reach_for(base) {
         Some(reach) => {
-            let read = read_through(reach, base).await;
+            let read = read_named(host, reach, found).await;
             host.libraries.saw(base, &read);
             read
         }
         None => read_plain(base).await,
     };
-    let Some((hello, mut snapshot)) = answer? else {
+    let Some((hello, snapshot)) = answer? else {
         return Ok(None);
     };
-    let Some(index) = host.libraries.number(base) else {
-        return Ok(None);
-    };
+    library_of(host, found, &hello.host, &hello.features, snapshot)
+        .await
+        .map(Some)
+}
+
+/// One host's library out of what it said, with the posters already here, and the posters
+/// it still wants. None when this core has no number left for it.
+async fn library_of(
+    host: &Arc<Host>,
+    found: &Found,
+    name: &str,
+    features: &[String],
+    mut snapshot: wire::Snapshot,
+) -> Result<(HostLibrary, Wanted), CoreError> {
+    let base = found.base.as_str();
+    let index = host
+        .libraries
+        .number(base)
+        .ok_or_else(|| CoreError::internal("no number left for another host"))?;
     // A host that does not stream shows where its episodes are, and none of them plays.
-    if !hello.features.iter().any(|f| f == wire::FEATURE_STREAM) {
+    if !features.iter().any(|f| f == wire::FEATURE_STREAM) {
         for e in snapshot
             .series
             .iter_mut()
@@ -662,12 +1229,12 @@ async fn read_one(
         .map(|(id, tag)| (*id, (*tag).to_string()))
         .collect();
     wanted.sort_unstable();
-    let name = if hello.host.is_empty() {
+    let name = if name.is_empty() {
         snapshot.host.clone()
     } else {
-        hello.host.clone()
+        name.to_string()
     };
-    Ok(Some((
+    Ok((
         HostLibrary {
             index,
             id: found.id.clone(),
@@ -675,13 +1242,13 @@ async fn read_one(
             name,
             snapshot,
             posters,
-            features: hello.features.clone(),
+            features: features.to_vec(),
         },
         Wanted {
             posters: wanted,
             kept_bytes,
         },
-    )))
+    ))
 }
 
 /// A hello and a snapshot over the tailnet, as anyone there may ask; None when what
@@ -701,21 +1268,104 @@ async fn read_plain(base: &str) -> Result<Option<(wire::Hello, wire::Snapshot)>,
     Ok(Some((hello, snapshot)))
 }
 
-/// The same through the shell's client, for a computer it named.
-async fn read_through(
+/// The same through the shell's client, for a computer it named: only what changed since
+/// the read kept for it where it answers the library by change, the whole snapshot from
+/// one older than that. What it holds now is kept, on disk too.
+async fn read_named(
+    host: &Arc<Host>,
     reach: Arc<dyn Reach>,
-    base: &str,
+    found: &Found,
 ) -> Result<Option<(wire::Hello, wire::Snapshot)>, CoreError> {
-    let base = base.to_string();
-    tokio::task::spawn_blocking(move || {
+    let base = found.base.clone();
+    let prior = host.libraries.kept_of(&base).filter(|k| k.id == found.id);
+    let (hello, kept) = tokio::task::spawn_blocking(move || {
         let hello = reach.hello(&base)?;
         if !readable(&hello) {
-            return Ok(None);
+            return Ok::<_, CoreError>((hello, None));
         }
-        Ok(Some((hello, reach.snapshot(&base)?)))
+        let by_change = hello.features.iter().any(|f| f == wire::FEATURE_LIBRARY);
+        let since = prior
+            .as_ref()
+            .map(|k| k.rev.as_str())
+            .filter(|r| !r.is_empty());
+        let changed = if by_change {
+            // An answer that does not read is followed by the whole snapshot, and so is one
+            // that failed though the computer answered: the client may take less in one
+            // answer than it holds.
+            match reach.get(&base, &wire::library_query(since, 0)) {
+                Ok(body) => crate::changes::decode(&body, SNAPSHOT_MAX),
+                Err(e) if unreached(&e) => return Err(e),
+                Err(_) => None,
+            }
+        } else {
+            None
+        };
+        let kept = match changed {
+            Some(library) => apply(prior, library, &hello),
+            None => {
+                let snapshot = reach.snapshot(&base)?;
+                Kept {
+                    rev: String::new(),
+                    series: snapshot.series,
+                    ..Kept::default()
+                }
+            }
+        };
+        Ok((hello, Some(kept)))
     })
     .await
-    .map_err(|e| CoreError::internal(format!("host read: {e}")))?
+    .map_err(|e| CoreError::internal(format!("host read: {e}")))??;
+    let Some(mut kept) = kept else {
+        return Ok(None);
+    };
+    kept.id = found.id.clone();
+    kept.name = hello.host.clone();
+    kept.features = hello.features.clone();
+    kept.read_at = anibeam_foundation::time::now_secs();
+    let snapshot = wire::Snapshot {
+        api: hello.api,
+        host: hello.host.clone(),
+        version: hello.version.clone(),
+        generated_at: kept.read_at,
+        series: kept.series.clone(),
+        ..wire::Snapshot::default()
+    };
+    host.libraries.keep(host, &found.base, kept);
+    Ok(Some((hello, snapshot)))
+}
+
+/// What a computer holds now: the read kept for it with a change list laid on, or the
+/// change list alone when it is the whole library.
+fn apply(prior: Option<Kept>, library: wire::Library, hello: &wire::Hello) -> Kept {
+    let mut series: Vec<wire::Series> = match prior {
+        Some(k) if !library.full => k.series,
+        _ => Vec::new(),
+    };
+    let gone: HashSet<u64> = library.gone.iter().copied().collect();
+    let mut changed: HashMap<u64, wire::Series> = library
+        .series
+        .into_iter()
+        .map(|mut s| {
+            for e in &mut s.episodes {
+                wire::fill_episode(e);
+            }
+            (s.id, s)
+        })
+        .collect();
+    series.retain(|s| !gone.contains(&s.id));
+    for s in &mut series {
+        if let Some(new) = changed.remove(&s.id) {
+            *s = new;
+        }
+    }
+    series.extend(changed.into_values());
+    series.sort_by_key(|s| s.id);
+    Kept {
+        rev: library.rev,
+        name: hello.host.clone(),
+        series,
+        ..Kept::default()
+    }
 }
 
 /// Whether a hello is an Anibeam whose snapshot this core reads.
@@ -724,6 +1374,38 @@ fn readable(hello: &wire::Hello) -> bool {
 }
 
 impl Libraries {
+    /// The read kept for a named computer, from memory or else from disk.
+    fn kept_of(&self, base: &str) -> Option<Kept> {
+        recover(&self.kept).get(base).cloned()
+    }
+
+    /// Keeps what a named computer holds now, writing it to disk when it changed.
+    fn keep(&self, host: &Arc<Host>, base: &str, kept: Kept) {
+        let same = {
+            let mut all = recover(&self.kept);
+            let same = all
+                .get(base)
+                .is_some_and(|k| k.rev == kept.rev && k.series == kept.series && k.id == kept.id);
+            all.insert(base.to_string(), kept);
+            same
+        };
+        if same {
+            return;
+        }
+        let (host, base) = (host.clone(), base.to_string());
+        // Off the caller's thread: a few hundred kilobytes, written on every change. Each
+        // write takes what is kept by then, so two in a row never leave the older one.
+        host.services.handle.clone().spawn_blocking(move || {
+            let Some(latest) = host.libraries.kept_of(&base) else {
+                return;
+            };
+            let path = kept::path(&host.services.paths.cache_dir, &base);
+            if let Err(e) = kept::save(&path, &latest) {
+                tracing::debug!("host libraries: keeping {}: {e}", path.display());
+            }
+        });
+    }
+
     /// Keeps how one read of a named computer went.
     fn saw(&self, base: &str, read: &Result<Option<(wire::Hello, wire::Snapshot)>, CoreError>) {
         let now = anibeam_foundation::time::now_secs();
@@ -860,6 +1542,7 @@ async fn posters(host: &Arc<Host>, index: u16, want: Wanted) -> HashMap<u64, Str
     let Ok(way) = Way::to(&host.libraries, &base, || anibeam_net::lan_client(READ_FOR)) else {
         return got;
     };
+    let width = host.libraries.poster_width.load(Ordering::SeqCst);
     let dir = poster_dir(&host.services.paths.cache_dir, &base);
     if tokio::fs::create_dir_all(&dir).await.is_err() {
         return got;
@@ -887,7 +1570,7 @@ async fn posters(host: &Arc<Host>, index: u16, want: Wanted) -> HashMap<u64, Str
         let (way, base, dir, room) = (way.clone(), base.clone(), dir.clone(), room.clone());
         set.spawn(async move {
             let _permit = permit;
-            match poster(&way, &base, &dir, &room, id, &tag).await {
+            match poster(&way, width, &base, &dir, &room, id, &tag).await {
                 Ok(path) => Some((id, path)),
                 Err(e) => {
                     tracing::debug!("host libraries: a poster from {base}: {e}");
@@ -906,6 +1589,7 @@ async fn posters(host: &Arc<Host>, index: u16, want: Wanted) -> HashMap<u64, Str
 /// folder has room for it.
 async fn poster(
     way: &Way,
+    width: u32,
     base: &str,
     dir: &Path,
     room: &Mutex<u64>,
@@ -914,7 +1598,7 @@ async fn poster(
 ) -> Result<PathBuf, CoreError> {
     let io = |e: std::io::Error| CoreError::internal(format!("poster: {e}"));
     let left = usize::try_from(*recover(room)).unwrap_or(usize::MAX);
-    let (bytes, kind) = way.poster(base, id, POSTER_MAX.min(left)).await?;
+    let (bytes, kind) = way.poster(base, id, width, POSTER_MAX.min(left)).await?;
     // The shell's client says nothing of the kind: the first bytes do.
     let kind =
         kind.or_else(|| Some(crate::server::content_type(Path::new(""), &bytes).to_string()));
@@ -1006,8 +1690,27 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
                 reason: *reason,
             };
             // Nothing waits on the close: a host gone to sleep must not hold the window,
-            // and the host keeps the last tick's place if this one never arrives.
-            send(host, index, call, |_, _, _| {});
+            // and the host keeps the last tick's place if this one never arrives. A named
+            // computer that is not reached gets the close once it answers again; one that
+            // took too long to answer may have taken it, and a second close would count the
+            // play twice.
+            let file = recover(&host.libraries.sessions).remove(&(index, session));
+            let (position, reason) = (*position, *reason);
+            send(host, index, call, move |host, index, sent| {
+                if matches!(&sent, Err(e) if unreached(e))
+                    && let Some(file) = file
+                {
+                    queue(
+                        host,
+                        index,
+                        Later::Leave {
+                            file,
+                            position,
+                            reason,
+                        },
+                    );
+                }
+            });
             Some(Ok(Reply::Ok))
         }
         Call::ReportChapters {
@@ -1024,7 +1727,7 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
             };
             // The host's job is the host's: nothing here to follow.
             send(host, index, call, move |host, index, sent| {
-                if sent {
+                if sent.is_ok() {
                     skip_later(host, index, theirs, ours);
                 }
             });
@@ -1051,8 +1754,22 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
                 episode: *episode,
             };
             // The host's job runs on the host, so its number means nothing here: the
-            // mark went over, and that is the answer.
-            Some(forward(host, index, &call).map(|_| Reply::Ok))
+            // mark went over, and that is the answer. A named computer that is not reached
+            // gets it once it answers again.
+            Some(match forward(host, index, &call) {
+                Err(e) if unreached(&e) && host.libraries.reach_for_index(index).is_some() => {
+                    queue(
+                        host,
+                        index,
+                        Later::Mark {
+                            series,
+                            episode: *episode,
+                        },
+                    );
+                    Ok(Reply::Ok)
+                }
+                other => other.map(|_| Reply::Ok),
+            })
         }
         _ => None,
     }
@@ -1080,12 +1797,12 @@ fn forward(host: &Arc<Host>, index: u16, call: &Call) -> Result<Reply, CoreError
     blocking(|| services.handle.block_on(post(host, index, call, CALL_FOR)))
 }
 
-/// Sends one call on without waiting, and calls `then` with whether the host took it.
+/// Sends one call on without waiting, and calls `then` with how it went.
 fn send(
     host: &Arc<Host>,
     index: u16,
     call: Call,
-    then: impl FnOnce(&Arc<Host>, u16, bool) + Send + 'static,
+    then: impl FnOnce(&Arc<Host>, u16, Result<(), CoreError>) + Send + 'static,
 ) {
     let host = host.clone();
     let handle = host.services.handle.clone();
@@ -1094,7 +1811,7 @@ fn send(
         if let Err(e) = &sent {
             tracing::debug!("host libraries: {} to host {index}: {e}", call.name());
         }
-        then(&host, index, sent.is_ok());
+        then(&host, index, sent.map(|_| ()));
     });
 }
 
@@ -1161,7 +1878,7 @@ async fn post_through(
         .map_err(|_| {
             CoreError::service(
                 "host",
-                "unreachable",
+                LATE,
                 anibeam_contract::i18n::tr(
                     "core-host-library-unreachable",
                     &[("error", "timed out".into())],
@@ -1200,11 +1917,25 @@ fn open(host: &Arc<Host>, index: u16, file: u64) -> Result<Reply, CoreError> {
         )));
     };
     let ours = |id: u64| overlay::remote(index, id).ok_or_else(|| gone(index));
+    let theirs = session.session;
     session.session = ours(session.session)?;
     session.file = ours(session.file)?;
     session.series = ours(session.series)?;
     session.prev = session.prev.map(ours).transpose()?;
     session.next = session.next.map(ours).transpose()?;
+    // Which file it was, should its close not reach the computer. A session never closed
+    // leaves its entry, so past a few the oldest-numbered go.
+    if host.libraries.reach_for_index(index).is_some() {
+        let mut sessions = recover(&host.libraries.sessions);
+        if sessions.len() >= SESSIONS_KEPT {
+            let mut keys: Vec<(u16, u64)> = sessions.keys().copied().collect();
+            keys.sort_unstable_by_key(|(_, s)| *s);
+            for key in keys.iter().take(SESSIONS_KEPT / 2) {
+                sessions.remove(key);
+            }
+        }
+        sessions.insert((index, theirs), file);
+    }
     // A named computer may want a ticket for the player, which cannot sign.
     let play = match host.libraries.reach_for(&base) {
         Some(reach) => blocking(|| reach.play_base(&base, file))?,

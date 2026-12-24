@@ -18,8 +18,12 @@ import com.marcusrosado.anibeam.ui.shell.rememberNav
 import com.marcusrosado.anibeam.ui.shell.rememberSeam
 import com.marcusrosado.anibeam.ui.theme.AnibeamLook
 import com.marcusrosado.anibeam.ui.theme.LookStore
+import com.marcusrosado.anibeam.core.Core
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     /** What the app was opened for from outside: a notification, a widget. */
@@ -52,6 +56,34 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalCore provides core) {
                 LaunchedEffect(nav) { Links.opened.collect(nav::open) }
                 AnibeamLook { Shell(nav, seam = rememberSeam(this)) }
+            }
+        }
+    }
+
+    // In front, the computers' changes arrive as they happen; behind, nothing is asked
+    override fun onStart() {
+        super.onStart()
+        front.value = true
+        tell((application as App).core)
+    }
+
+    override fun onStop() {
+        front.value = false
+        super.onStop()
+    }
+
+    private companion object {
+        // One collector for the process, so a turn's stop and start land in order
+        val front = MutableStateFlow(false)
+        var telling = false
+
+        fun tell(core: Core) {
+            if (telling) return
+            telling = true
+            CoroutineScope(Dispatchers.Default).launch {
+                front.collect { on ->
+                    runCatching { core.ask("hosts.awake", """{"awake":$on}""".encodeToByteArray()) } // i18n: none
+                }
             }
         }
     }

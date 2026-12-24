@@ -278,6 +278,11 @@ impl Core {
     /// list its tailnet, names the ones its person saved. Read at once when reading is on.
     pub fn set_host_computers(&self, computers: Vec<host::reach::Computer>) {
         self.host.libraries.set_computers(computers);
+        // What each held at its last read shows now, before any of them answers. The queue
+        // is read once, and saved as the list left it.
+        crate::host::libraries::load_queue(&self.host);
+        crate::host::libraries::save_queue(&self.host);
+        crate::host::libraries::lay_kept(&self.host);
         // Before the start, whose own read has them
         if self.started.load(Ordering::SeqCst) {
             crate::host::libraries::read(&self.host, true);
@@ -288,6 +293,17 @@ impl Core {
     /// own client, which signs where a computer asks for it.
     pub fn set_host_reach(&self, reach: Arc<dyn host::reach::Reach>) {
         self.host.libraries.set_reach(reach);
+    }
+
+    /// Follows the named computers while the shell is in the foreground, so a change on
+    /// one shows here within a second or two; off, nothing is asked of them.
+    pub fn set_host_following(&self, on: bool) {
+        crate::host::libraries::set_following(&self.host, on);
+    }
+
+    /// Asks the hosts for posters this many pixels wide, as the shell draws them.
+    pub fn set_host_poster_width(&self, width: u32) {
+        self.host.libraries.set_poster_width(width);
     }
 
     /// How the last read of each named computer went, in the order they were named.

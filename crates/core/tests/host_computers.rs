@@ -107,7 +107,7 @@ impl Reach for Stand {
         self.get_url(format!("{base}{path}"))
     }
 
-    fn poster(&self, base: &str, series: u64) -> Result<Vec<u8>, CoreError> {
+    fn poster(&self, base: &str, series: u64, _width: u32) -> Result<Vec<u8>, CoreError> {
         self.asked(format!("poster {series}"));
         self.get_url(format!("{base}{}", wire::poster_path(series)))
     }
@@ -205,14 +205,22 @@ fn a_named_computer_is_read_listed_and_played_through_the_shells_client() {
     assert!(!seen[1].online && seen[1].pair_first, "{seen:#?}");
     assert!(seen[1].error.is_some());
 
-    // What it holds is on the cards, its poster and its snapshot read through the client.
+    // What it holds is on the cards, its poster and its library read through the client.
     let cards = common::cards(&a, Tab::All, false);
     let other = cards
         .iter()
         .find(|c| c.title == "Other")
         .expect("{cards:#?}");
     assert_eq!(other.places[0].holder, Holder::Host);
-    assert!(stand.asked.lock().unwrap().iter().any(|a| a == "snapshot"));
+    let library = format!("get {}", wire::LIBRARY);
+    assert!(
+        stand
+            .asked
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|a| a.starts_with(&library))
+    );
 
     // Playing one opens it there through the client, and the player gets the ticketed base.
     let Reply::SeriesDetail { detail } = a.call(Call::GetSeries { series: other.id }).unwrap()
