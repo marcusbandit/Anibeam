@@ -133,10 +133,10 @@ fun Tile(
         val dim = if (poster != null) OnPosterDim else c.dim
         val hot = if (poster != null) c.accent else c.accentInk
         val tags = tagsOf(face)
-        // Room for it beside the tags, and not under the pick's check
-        val count = countOf(face, meta).takeIf { pick == Pick.None && tags.size < 2 }
+        // The top is the count's while no tag wants it; under the pick's check it waits
+        val count = countOf(face, meta).takeIf { tags.isEmpty() }
         Words(face, now, meta, ink, dim, hot, Modifier.align(Alignment.BottomStart), counted = count != null)
-        if (count != null) Tag(count, OnPoster, Modifier.align(Alignment.TopStart).padding(6.dp))
+        if (count != null && pick == Pick.None) Tag(count, OnPoster, Modifier.align(Alignment.TopStart).padding(6.dp))
         Tags(tags, pick, Modifier.align(Alignment.TopEnd).padding(6.dp))
         if (pick != Pick.None) Check(pick == Pick.In, Modifier.align(Alignment.TopStart).padding(6.dp))
         if (pick == Pick.In) Box(Modifier.fillMaxSize().border(2.dp, c.accent, Corner.row))
@@ -182,7 +182,8 @@ internal fun countOf(face: Face, meta: String?): String? {
     return when {
         face.film && (allSeen || seen == 0) -> tr("series-film")
         allSeen && face.total != null && !face.estimate -> Said.files(false, face.total)
-        allSeen || (seen == 0 && face.have > 0) -> Said.files(false, face.have).takeIf { face.have > 0 }
+        // Not started, here or on a tracker
+        allSeen || (seen == 0 && (face.watched ?: 0) == 0 && face.have > 0) -> Said.files(false, face.have).takeIf { face.have > 0 }
         else -> null
     }
 }
@@ -245,16 +246,16 @@ private fun tagsOf(face: Face): List<Pair<String, Color>> {
  * reads as it always has.
  */
 internal fun placeOf(face: Face): String? = when {
-    face.hosts <= 0 -> null
-    face.hosts == 1 && face.device != null ->
-        tr(if (face.here) "place-also-on-host" else "place-on-host", "device" to face.device)
-    else -> tr(if (face.here) "place-also-on-hosts" else "place-on-hosts", "count" to face.hosts)
+    face.hosts == 1 -> face.device?.let { tr(if (face.here) "lib-place-also-on-host" else "lib-place-on-host", "device" to it) }
+    face.hosts > 1 -> tr(if (face.here) "lib-place-also-on-hosts" else "lib-place-on-hosts", "count" to face.hosts)
+    else -> null
 }
 
 @Composable
 private fun Tags(tags: List<Pair<String, Color>>, pick: Pick, modifier: Modifier) {
     if (tags.isEmpty()) return
-    Column(modifier, Arrangement.spacedBy(4.dp), Alignment.End) {
+    // As wide as the tile, clear of the pick's check: a long name ends in an ellipsis
+    Column(modifier.fillMaxWidth().padding(start = if (pick == Pick.None) 0.dp else 30.dp), Arrangement.spacedBy(4.dp), Alignment.End) {
         // With the pick's check at the left, only the first tag keeps its place
         tags.take(if (pick == Pick.None) 3 else 1).forEach { (text, ink) -> Tag(text, ink) }
     }
@@ -264,7 +265,7 @@ private fun Tags(tags: List<Pair<String, Color>>, pick: Pick, modifier: Modifier
 private fun Tag(text: String, ink: Color, modifier: Modifier = Modifier) = Text(
     text,
     modifier.clip(Corner.tag).background(TagFill).padding(horizontal = 6.dp, vertical = 2.dp),
-    style = Type.ledger.copy(fontSize = 11.sp), color = ink, maxLines = 1,
+    style = Type.ledger.copy(fontSize = 11.sp), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
 )
 
 @Composable

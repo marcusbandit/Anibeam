@@ -19,8 +19,8 @@ class TileTagsTest {
         Words.changed()
     }
 
-    private fun face(cubes: String = "", here: Boolean = true, hosts: Int = 0, device: String? = null, have: Int = 0, total: Int? = 12, film: Boolean = false) =
-        Face(1, "Paper Comet", null, cubes = cubes, here = here, hosts = hosts, device = device, have = have, total = total, film = film)
+    private fun face(cubes: String = "", here: Boolean = true, hosts: Int = 0, device: String? = null, have: Int = 0, total: Int? = 12, film: Boolean = false, watched: Int? = null) =
+        Face(1, "Paper Comet", null, cubes = cubes, here = here, hosts = hosts, device = device, have = have, total = total, film = film, watched = watched)
 
     @Test
     fun `a show on this phone alone has no place tag`() {
@@ -33,6 +33,7 @@ class TileTagsTest {
         assertEquals("Also on Study", placeOf(face(hosts = 1, device = "Study")))
         assertEquals("On 2 computers", placeOf(face(here = false, hosts = 2, device = "Study")))
         assertEquals("Also on 2 computers", placeOf(face(hosts = 2, device = "Study")))
+        assertNull(placeOf(face(hosts = 1)))
     }
 
     @Test
@@ -45,6 +46,8 @@ class TileTagsTest {
         assertNull(countOf(face(cubes = "wwdd", have = 4), null))
         // A page's own line wins
         assertNull(countOf(face(cubes = "dddd", have = 4), "Airs Friday"))
+        // Seen elsewhere, by a tracker: its watched line says how far
+        assertNull(countOf(face(cubes = "dddd", have = 4, watched = 3), null))
         // Nothing here and nothing seen
         assertNull(countOf(face(), null))
         assertEquals("Movie", countOf(face(cubes = "d", have = 1, film = true), null))
