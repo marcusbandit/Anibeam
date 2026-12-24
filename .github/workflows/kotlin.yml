@@ -71,7 +71,9 @@ jobs:
 
       # Only main saves, as with the Rust cache: a copy is 1 GB of the repo's 10. A build file
       # that changed falls back to main's newest, since a cold run downloads every library and
-      # Maven Central answers 429 when a few of those run at once.
+      # Maven Central answers 429 when a few of those run at once. Raise the 1 in both lines to
+      # start clean: when the copy has grown, or when the tests' `@Config(sdk)` changes, whose
+      # jar in ~/.m2 the key can't see.
       - uses: actions/cache/restore@v4
         id: gradle
         with:
@@ -79,8 +81,8 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
             ~/.m2/repository
-          key: gradle-android-${{ hashFiles('apps/android/**/*.gradle.kts', 'apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: gradle-android-
+          key: gradle-android-1-${{ hashFiles('apps/android/**/*.gradle.kts', 'apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-android-1-
 
       - name: Compile, test and draw every page
         run: scripts/build.sh gradle :app:testDebugUnitTest -Proborazzi.test.record=true
