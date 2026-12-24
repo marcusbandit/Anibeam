@@ -304,7 +304,7 @@ internal fun LazyListScope.episodes(show: Show, state: ShowState, list: LazyList
     }
     val heads = show.jumps.mapTo(HashSet()) { it.row }
     items(show.count, key = { "r$it" }, contentType = { if (it in heads) "head" else "row" }) { i ->
-        val row = state.model.windows.row(i)
+        val row = state.model.shown(i)
         EpisodeRow(row, show, state, i)
     }
 }
