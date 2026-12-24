@@ -11,6 +11,7 @@ pub mod hosts;
 pub mod library;
 pub mod listing;
 pub mod netcheck;
+pub mod remove;
 pub mod schedule;
 pub mod settings;
 pub mod show;
