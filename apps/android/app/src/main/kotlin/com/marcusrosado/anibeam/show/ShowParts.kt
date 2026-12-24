@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
@@ -520,16 +521,34 @@ internal fun countdown(secs: Long): String {
 
 /** A row of shows beside this one. */
 @Composable
-internal fun PickShelf(title: String, picks: List<Pick>, open: (Pick) -> Unit, more: @Composable () -> Unit = {}) {
+internal fun PickShelf(
+    title: String,
+    picks: List<Pick>,
+    open: (Pick) -> Unit,
+    /** Number the posters in order, the one at this index marked as the page's own. */
+    numbered: Int? = null,
+    more: @Composable () -> Unit = {},
+) {
     val c = Look.colors
     Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
         SectionHead(title, Modifier.padding(horizontal = SIDE))
         LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = SIDE), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(picks, { it.anilist }, contentType = { "pick" }) { p ->
-                Column(Modifier.width(112.dp).clip(Corner.row).clickable { open(p) }, Arrangement.spacedBy(6.dp)) {
-                    Poster(p.poster)
+            itemsIndexed(picks, { _, p -> p.anilist }, contentType = { _, _ -> "pick" }) { i, p ->
+                val here = numbered == i
+                Column(Modifier.width(112.dp).clip(Corner.row).clickable(enabled = !here) { open(p) }, Arrangement.spacedBy(6.dp)) {
+                    Poster(p.poster) {
+                        if (numbered != null) {
+                            Text(
+                                "${i + 1}", // i18n: none
+                                Modifier.align(Alignment.TopStart).padding(6.dp).clip(CircleShape)
+                                    .background(if (here) c.accent else c.ground.copy(alpha = 0.72f))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                                style = Type.strong, color = if (here) c.onAccent else c.text,
+                            )
+                        }
+                    }
                     Text(p.title, style = Type.title.copy(fontSize = Type.ledger.fontSize * 1.1f, lineHeight = Type.ledger.lineHeight), color = c.text, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val under = p.line.ifEmpty { if (p.owned != null) tr("show-card-owned") else "" }
+                    val under = if (here) tr("series-seasons-here") else p.line.ifEmpty { if (p.owned != null) tr("show-card-owned") else "" }
                     if (under.isNotEmpty()) Text(under, style = Type.ledger, color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -543,9 +562,18 @@ internal fun FamilyShelf(model: ShowModel, open: (Pick) -> Unit) {
     LaunchedEffect(model) { model.wantFamily() }
     val family by model.family.collectAsStateWithLifecycle()
     val f = family ?: return
-    if (f.picks.isEmpty() && !f.filling) return
-    PickShelf(tr("phone-show-related"), f.picks, open) {
+    if (f.seasons.isEmpty() && f.picks.isEmpty() && !f.filling) return
+    val filling: @Composable () -> Unit = {
         if (f.filling) Text(tr("show-related-filling"), Modifier.padding(horizontal = SIDE, vertical = 8.dp), style = Type.ledger, color = Look.colors.dim)
+    }
+    Column {
+        // The seasons in watch order, then what hangs off them; with no line, one Related shelf
+        if (f.seasons.isNotEmpty()) PickShelf(tr("series-seasons"), f.seasons, open, numbered = f.here ?: -1)
+        if (f.picks.isNotEmpty() || f.seasons.isEmpty()) {
+            PickShelf(tr(if (f.seasons.isEmpty()) "phone-show-related" else "series-relations"), f.picks, open, more = filling)
+        } else {
+            filling()
+        }
     }
 }
 

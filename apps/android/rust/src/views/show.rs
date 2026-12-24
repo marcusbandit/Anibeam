@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex};
 
 use anibeam_core::i18n::{Arg, tr};
 use anibeam_core::{
-    AiringStatus, Call, Core, CoreError, Episode, ExtraKind, FileReading, Holder, ListStatus,
-    MatchInfo, Place, Provider, Reply, SeriesDetail, SeriesKind, Tracker,
+    AiringStatus, Call, Core, CoreError, Episode, ExtraKind, FileReading, GraphNode, Holder,
+    ListStatus, MatchInfo, Place, Provider, Reply, SeriesDetail, SeriesKind, Tracker,
 };
 use serde::{Deserialize, Serialize};
 
@@ -290,9 +290,16 @@ pub struct Pick {
     pub status: Option<ListStatus>,
 }
 
-/// The franchise, the page's own left out, in the crawl's order.
+/// The franchise: its seasons in watch order and the rest under them.
 #[derive(Debug, Serialize)]
 pub struct Family {
+    /// The main line in watch order, the page's own among them, when it runs past it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    seasons: Vec<Pick>,
+    /// Where the page's own season sits among them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    here: Option<usize>,
+    /// The rest, grouped by the season each hangs off, then by year.
     picks: Vec<Pick>,
     /// The crawl is still walking it.
     #[serde(skip_serializing_if = "no")]
@@ -397,7 +404,8 @@ pub fn rows(core: &Core, ask: RowsAsk) -> Result<Rows, CoreError> {
     })
 }
 
-/// The franchise beside the show, for the Related shelf.
+/// The franchise beside the show: the seasons in watch order, then the rest grouped by the
+/// season they hang off (the desktop's Seasons tab).
 pub fn family(core: &Core, ask: Ask) -> Result<Family, CoreError> {
     let layout = match core.call(Call::GetFranchiseGraph { series: ask.series })? {
         Reply::Graph {
@@ -405,6 +413,8 @@ pub fn family(core: &Core, ask: Ask) -> Result<Family, CoreError> {
         } => layout,
         Reply::Graph { layout: None } => {
             return Ok(Family {
+                seasons: Vec::new(),
+                here: None,
                 picks: Vec::new(),
                 filling: true,
             });
@@ -415,33 +425,59 @@ pub fn family(core: &Core, ask: Ask) -> Result<Family, CoreError> {
             ));
         }
     };
-    let mut nodes: Vec<_> = layout.nodes.iter().filter(|n| !n.current).collect();
-    nodes.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
-    let picks = nodes
-        .into_iter()
-        .map(|n| {
-            let line: Vec<String> = [
-                Some(relation_label(n.relation.as_deref())).filter(|s| !s.is_empty()),
-                n.format.as_deref().map(|f| format_label(Some(f))),
-                n.year.map(|y| y.to_string()),
-            ]
-            .into_iter()
-            .flatten()
-            .collect();
-            Pick {
-                anilist: n.anilist_id,
-                title: n.title.clone(),
-                poster: n.poster.clone(),
-                owned: n.owned,
-                line: line.join(", "),
-                status: n.list_status,
-            }
-        })
+    Ok(family_of(&layout.nodes, !layout.complete))
+}
+
+pub(crate) fn family_of(nodes: &[GraphNode], filling: bool) -> Family {
+    let mut line: Vec<_> = nodes.iter().filter(|n| n.main_line).collect();
+    line.sort_by_key(|n| n.chain_position.unwrap_or(u32::MAX));
+    // A line of one is nothing to put in order; it joins the rest
+    if line.len() < 2 {
+        line.clear();
+    }
+    let at = |id: Option<u64>| {
+        id.and_then(|id| line.iter().position(|n| n.anilist_id == id))
+            .unwrap_or(usize::MAX)
+    };
+    let mut rest: Vec<_> = nodes
+        .iter()
+        .filter(|n| !n.current && !(n.main_line && !line.is_empty()))
         .collect();
-    Ok(Family {
-        picks,
-        filling: !layout.complete,
-    })
+    rest.sort_by(|a, b| {
+        at(a.anchor)
+            .cmp(&at(b.anchor))
+            .then(a.year.unwrap_or(u32::MAX).cmp(&b.year.unwrap_or(u32::MAX)))
+            .then(a.y.total_cmp(&b.y))
+            .then(a.x.total_cmp(&b.x))
+    });
+    let pick = |n: &GraphNode, relation: bool| {
+        let words: Vec<String> = [
+            relation
+                .then(|| relation_label(n.relation.as_deref()))
+                .filter(|s| !s.is_empty()),
+            n.format.as_deref().map(|f| format_label(Some(f))),
+            n.year.map(|y| y.to_string()),
+            (!relation).then(|| n.score.map(score)).flatten(),
+            (!n.released).then(|| tr("series-relation-unreleased", &[])),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        Pick {
+            anilist: n.anilist_id,
+            title: n.title.clone(),
+            poster: n.poster.clone(),
+            owned: n.owned,
+            line: words.join(", "),
+            status: n.list_status,
+        }
+    };
+    Family {
+        here: line.iter().position(|n| n.current),
+        seasons: line.iter().map(|n| pick(n, false)).collect(),
+        picks: rest.into_iter().map(|n| pick(n, true)).collect(),
+        filling,
+    }
 }
 
 fn now() -> i64 {
@@ -1477,6 +1513,57 @@ fn sentence(text: &str) -> String {
 pub(crate) mod tests {
     use super::*;
     use serde_json::{Value, json};
+
+    /// A made-up franchise node.
+    fn node(
+        id: u64,
+        main: Option<u32>,
+        anchor: Option<u64>,
+        year: u32,
+        current: bool,
+    ) -> GraphNode {
+        serde_json::from_value(json!({
+            "anilist_id": id, "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0,
+            "title": format!("Harbour {id}"), "poster": null, "owned": null,
+            "released": year < 2030, "format": "TV", "year": year, "relation": "SEQUEL",
+            "list_status": null, "current": current, "root": false, "pending": false,
+            "site_url": null, "chain_position": main, "main_line": main.is_some(),
+            "anchor": anchor,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn seasons_run_in_watch_order_and_the_rest_hang_under_them() {
+        let nodes = [
+            node(5, None, Some(3), 2021, false),
+            node(3, Some(2), None, 2022, false),
+            node(1, Some(0), None, 2018, false),
+            node(4, None, Some(1), 2019, false),
+            node(2, Some(1), None, 2020, true),
+            node(6, Some(3), None, 2031, false),
+        ];
+        let f = family_of(&nodes, false);
+        let ids = |p: &[Pick]| p.iter().map(|p| p.anilist).collect::<Vec<_>>();
+        assert_eq!(ids(&f.seasons), [1, 2, 3, 6]);
+        assert_eq!(f.here, Some(1));
+        assert_eq!(ids(&f.picks), [4, 5]);
+        assert!(
+            f.seasons[3]
+                .line
+                .contains(&tr("series-relation-unreleased", &[]))
+        );
+        // A line of one is the page alone: no seasons, and nothing of it among the rest
+        let alone = family_of(
+            &[
+                node(2, Some(0), None, 2020, true),
+                node(4, None, Some(2), 2019, false),
+            ],
+            false,
+        );
+        assert!(alone.seasons.is_empty() && alone.here.is_none());
+        assert_eq!(ids(&alone.picks), [4]);
+    }
 
     /// A made-up series of `count` episodes, `watched` of them watched, every one on this
     /// phone and the even ones on a computer too.

@@ -155,7 +155,15 @@ data class Pick(
 
 @Immutable
 @Serializable
-data class Family(val picks: List<Pick> = emptyList(), val filling: Boolean = false)
+data class Family(
+    /** The main line in watch order, the page's own among them. */
+    val seasons: List<Pick> = emptyList(),
+    /** Where the page's own season sits in [seasons]. */
+    val here: Int? = null,
+    /** The rest, grouped by the season each hangs off. */
+    val picks: List<Pick> = emptyList(),
+    val filling: Boolean = false,
+)
 
 /** A misreading of the files, each file's reading now and after, and the fixes handed back as they came. */
 @Immutable

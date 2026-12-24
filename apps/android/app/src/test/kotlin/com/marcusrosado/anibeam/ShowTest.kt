@@ -132,10 +132,12 @@ fun someShow(count: Int = 24, watched: Int = 9, seasons: Int = 1, tracked: Boole
 }
 
 private val family = Family(
-    listOf(
-        Pick(21, "Lantern Harbour: Winter Lights", line = "Sequel · TV · 2025"), // i18n: none
-        Pick(22, "Lantern Harbour Shorts", line = "Side story · ONA · 2024"), // i18n: none
+    seasons = listOf(
+        Pick(1, "Lantern Harbour", line = "TV, 2024"), // i18n: none
+        Pick(21, "Lantern Harbour: Winter Lights", line = "TV, 2025"), // i18n: none
     ),
+    here = 0,
+    picks = listOf(Pick(22, "Lantern Harbour Shorts", line = "Side story, ONA, 2024")), // i18n: none
 )
 
 /** A show the library does not hold. */
@@ -413,6 +415,18 @@ class ShowTest {
         rule.onAllNodes(unwatched).onFirst().performClick()
         rule.waitForIdle()
         assertEquals(before - 1, rule.onAllNodes(unwatched).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `the seasons run in watch order with this one marked, the rest under them`() {
+        rule.show(ShowCore(), Held.Slab) { showNav() }
+        rule.sees("Lantern Harbour")
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToKey("family")
+        rule.sees("Seasons")
+        rule.sees("You are here")
+        rule.sees("Winter Lights")
+        rule.sees("Relations")
+        rule.sees("Lantern Harbour Shorts")
     }
 
     @Test
