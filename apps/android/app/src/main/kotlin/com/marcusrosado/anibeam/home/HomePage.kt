@@ -394,8 +394,13 @@ private fun episodes(d: Home.Drop): String =
 
 private fun aired(d: Home.Drop, now: Long): String {
     val n = d.toWatch ?: 0
-    return if (n > 0) tr("home-recently-aired-meta", "episode" to episodes(d), "count" to n)
-    else tr("common-join-comma", "a" to episodes(d), "b" to Said.ago(now - d.at))
+    return when {
+        // Out but not here yet: on its way, or still to get
+        d.state == "downloading" -> tr("common-join-comma", "a" to episodes(d), "b" to tr("home-tile-downloading"))
+        d.state == "late" -> tr("common-join-comma", "a" to episodes(d), "b" to tr("home-out-not-downloaded"))
+        n > 0 -> tr("home-recently-aired-meta", "episode" to episodes(d), "count" to n)
+        else -> tr("common-join-comma", "a" to episodes(d), "b" to Said.ago(now - d.at))
+    }
 }
 
 private fun soon(d: Home.Drop, now: Long): String {
