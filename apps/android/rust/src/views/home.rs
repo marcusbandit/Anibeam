@@ -107,6 +107,12 @@ pub struct Go {
     from: Option<String>,
 }
 
+/// Whether a show's logo stands in for its title: the person's pick for the show, else the
+/// setting, as on its page.
+fn shows_logo(choice: Option<bool>, setting: bool) -> bool {
+    choice.unwrap_or(setting)
+}
+
 /// A synopsis's first paragraph, as the desktop's hero shows it; None when there is none.
 fn first_paragraph(text: &str) -> Option<String> {
     // Up to the first blank line, as the desktop splits on /\n\s*\n/
@@ -313,7 +319,7 @@ pub fn read(core: &Core, ask: Ask) -> Result<Home, CoreError> {
                 logo: detail
                     .logo
                     .clone()
-                    .filter(|_| detail.logo_choice.unwrap_or(prefs.series_logos)),
+                    .filter(|_| shows_logo(detail.logo_choice, prefs.series_logos)),
                 synopsis: first_paragraph(&detail.synopsis),
                 from: from(card, e),
             });
@@ -700,6 +706,14 @@ fn to_watch(c: &SeriesCard) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_show_picked_for_logo_or_title_wins_over_the_setting() {
+        assert!(shows_logo(Some(true), false));
+        assert!(!shows_logo(Some(false), true));
+        assert!(shows_logo(None, true));
+        assert!(!shows_logo(None, false));
+    }
 
     #[test]
     fn the_hero_keeps_a_synopsis_first_paragraph() {
