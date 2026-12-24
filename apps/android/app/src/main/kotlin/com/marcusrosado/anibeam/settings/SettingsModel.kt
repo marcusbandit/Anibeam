@@ -267,7 +267,6 @@ class SettingsModel(private val core: Core, private val app: Context, private va
         } catch (e: CoreException) {
             Load.Failed(e.message)
         }
-        }
         movesRead.value = try {
             core.view<JsonObject, Moves>("settings-moves", JsonObject(emptyMap())).lists
         } catch (_: CoreException) {
