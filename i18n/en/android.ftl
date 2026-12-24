@@ -653,6 +653,13 @@ show-entry-open-anilist = Open on AniList
 # The sheet's second line: { $line } is "Sequel, TV, 2024", { $status } a list status.
 show-entry-line = { $line }, { $status }
 
+## The show page in Compose (#1919)
+
+# The head over one season's episodes in the list.
+show-season-n = Season { $n }
+# The action that takes a show whose folder is gone off the library, history and all.
+show-forget = Remove from Anibeam
+
 ## Fix a wrong match
 
 phone-match-title = Match

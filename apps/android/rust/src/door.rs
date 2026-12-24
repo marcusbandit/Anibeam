@@ -36,6 +36,10 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
     match name {
         "call" => answer(&core.call(read::<Call>(name, body)?)?),
         "library" => answer(&views::library::read(core, read(name, body)?)?),
+        "show" => answer(&views::show::read(core, read(name, body)?)?),
+        "show-rows" => answer(&views::show::rows(core, read(name, body)?)?),
+        "show-family" => answer(&views::show::family(core, read(name, body)?)?),
+        "listing" => answer(&views::listing::read(core, read(name, body)?)?),
         _ => Err(CoreError::internal(format!("no ask named {name}"))),
     }
 }
