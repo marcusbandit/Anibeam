@@ -150,6 +150,7 @@ class DiscoverShots(private val held: Held) {
 
     @Test fun showSheet() {
         open(Way.Full, dark = false)
+        rule.seen("Harbour Lights")
         rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Seven Lanterns") and hasClickAction())
         rule.onAllNodes(hasText("Seven Lanterns") and hasClickAction())[0].performTouchHold()
         rule.waitForIdle()
@@ -184,6 +185,10 @@ class DiscoverShots(private val held: Held) {
         fun held() = Held.entries
     }
 }
+
+/** Waits for the core's answer to land: the page reads it off the main thread. */
+internal fun androidx.compose.ui.test.junit4.ComposeContentTestRule.seen(text: String) =
+    waitUntil(5_000) { onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
 
 /** Holds a node down long enough to count as a long press. */
 private fun SemanticsNodeInteraction.performTouchHold() = performTouchInput { longClick() }
@@ -222,6 +227,7 @@ class DiscoverTest {
         val core = DiscoverCore()
         val nav = Nav().apply { go(Tab.Discover) }
         rule.show(core, Held.Slab) { nav }
+        rule.seen("The Tin Astronomer")
         rule.onAllNodes(hasText("The Tin Astronomer") and hasClickAction())[0].performClick()
         rule.waitForIdle()
         assertEquals(Route.Show(2), nav.here)
