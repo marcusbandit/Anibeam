@@ -19,6 +19,9 @@ sealed interface Route : NavKey {
     /** A show the library does not hold, by its AniList id. */
     @Serializable data class Listing(val anilist: Long) : Route
 
+    /** Show info: every series cut into what needs doing. */
+    @Serializable data object Info : Route
+
     /** What is downloading, and getting more; [query] searches at once. */
     @Serializable data class Downloads(val query: String = "") : Route
 

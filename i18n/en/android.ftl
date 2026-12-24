@@ -1899,6 +1899,11 @@ lib-delete-from = Frees { $size } in { $folder }
 # { $what } is a count such as "3 episodes".
 lib-deleted = Deleted { $what }: { $title }
 
+## Show info in the Compose app (#1919)
+
+# While every folder is scanned, beside its progress and Cancel.
+info-scanning = Scanning
+
 ## Settings in the Compose app (#1919)
 
 settings-computers = Your computers
