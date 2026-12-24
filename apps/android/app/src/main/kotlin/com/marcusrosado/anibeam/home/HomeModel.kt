@@ -78,6 +78,9 @@ class Home(
         val left: Int? = null,
         val art: String? = null,
         val still: String? = null,
+        /** The show's clear logo, in place of its title. */
+        val logo: String? = null,
+        val synopsis: String? = null,
         val from: String? = null,
     )
 

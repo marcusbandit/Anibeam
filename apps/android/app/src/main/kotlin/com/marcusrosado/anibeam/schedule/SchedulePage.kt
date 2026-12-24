@@ -516,7 +516,7 @@ private fun NextUp(line: Line.Next, clocks: Clocks, clock: Tick, open: (Schedule
         }
         Column(horizontalAlignment = Alignment.End) {
             Countdown(line.item.at - clock.now)
-            Text(when1(line.item, clocks), style = Type.figure, color = c.dim, modifier = Modifier.padding(top = 4.dp))
+            Text(airs(line.item, clocks, clock.now), style = Type.figure, color = c.dim, modifier = Modifier.padding(top = 4.dp))
         }
     }
 }
@@ -530,10 +530,6 @@ private fun Countdown(seconds: Long) {
         modifier = Modifier.clip(CircleShape).background(c.accent).padding(horizontal = 8.dp, vertical = 2.dp),
     )
 }
-
-/** An air time, with a mark for a guess. */
-private fun when1(item: Schedule.Item, clocks: Clocks): String =
-    clocks.time(item.at).let { if (item.guess) tr("schedule-tile-guess", "date" to it) else it }
 
 @Composable
 private fun EpisodeRow(
@@ -554,12 +550,13 @@ private fun EpisodeRow(
         Alignment.CenterVertically,
     ) {
         Text(
-            when1(item, clocks),
+            airs(item, clocks, clock.now),
             Modifier.width(88.dp),
             style = Type.figure.copy(fontSize = 13.sp),
             color = if (out) c.dim else c.text,
-            maxLines = 1,
-            softWrap = false,
+            // A late one's weekday and time may not fit on one line
+            maxLines = if (item.overdue) 2 else 1,
+            softWrap = item.overdue,
         )
         Box {
             Poster(show.poster, Modifier.width(44.dp))
@@ -567,8 +564,8 @@ private fun EpisodeRow(
         }
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             Text(show.title, style = Type.title, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(episodes(item), style = Type.ledger, color = c.dim, maxLines = 1)
-            if (item.state == Schedule.State.Missing) {
+            Text(episodeLine(item), style = Type.ledger, color = if (item.loading) c.accentInk else c.dim, maxLines = 1)
+            if (item.lacking) {
                 Text(tr("schedule-not-on-computer"), style = Type.ledger, color = c.yellow, maxLines = 1)
             }
         }
@@ -587,7 +584,7 @@ private fun EpisodeRow(
                 Countdown(item.at - clock.now)
             }
             // Out, on no device and not on its way: off to Downloads, searching for the show
-            Schedule.State.Missing, Schedule.State.Out -> if (!show.far && !item.loading) {
+            Schedule.State.Missing, Schedule.State.Out -> if (!show.far && !item.loading && !item.overdue) {
                 QuietButton(tr("cal-get"), { get(show) })
             }
         }

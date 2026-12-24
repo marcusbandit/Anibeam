@@ -144,6 +144,9 @@ pub struct Item {
     /// Missing, and every missing episode of it is downloading already.
     #[serde(rename = "d", skip_serializing_if = "no")]
     pub loading: bool,
+    /// A guess past its time, after the last episode known, and not out: listed on today.
+    #[serde(rename = "o", skip_serializing_if = "no")]
+    pub overdue: bool,
 }
 
 impl Item {
@@ -170,6 +173,9 @@ struct Airings {
     state: Box<dyn Fn(u32) -> State>,
     /// The episodes downloading now.
     loading: BTreeSet<u32>,
+    /// When the last episode known airs: a guess after it that is past and not here is late
+    /// to come out. `i64::MAX` for a show the library does not hold.
+    known: i64,
 }
 
 /// Whether a list status is one a person follows a show by.
@@ -270,18 +276,21 @@ fn search(title: &str, romaji: Option<&str>) -> Option<String> {
         .map(str::to_string)
 }
 
-/// A library card's airings in `from..to`, and its next one after `now`.
+/// A library card's airings in `from..to`, its next one after `now`, and when the last one
+/// with a real date airs.
 fn of_card(
     c: &SeriesCard,
     snap: &Snapshot,
     from: i64,
     to: i64,
     now: i64,
-) -> (Vec<Air>, Option<Air>) {
+) -> (Vec<Air>, Option<Air>, i64) {
     let mut times: Vec<(u32, i64, bool)> = Vec::new();
     let mut next: Option<Air> = None;
     let total = c.total_episodes.filter(|t| *t > 0);
     let mut last_known: Option<(u32, i64)> = None;
+    // The last one with a real date: a guess, even the core's, says nothing of when one is late
+    let mut dated: Option<i64> = None;
     if let Some(row) = (c.id < REMOTE).then(|| snap.row(c.id)).flatten() {
         for a in snap.airing_of(row) {
             let Some(at) = a.aired_at else { continue };
@@ -294,6 +303,7 @@ fn of_card(
             if last_known.is_none_or(|(n, _)| a.number > n) {
                 last_known = Some((a.number, at));
             }
+            dated = Some(dated.map_or(at, |d| d.max(at)));
         }
     }
     // A computer's series, a guess from the dates out, or a record that names no rows
@@ -307,6 +317,9 @@ fn of_card(
         }
         if last_known.is_none_or(|(n, _)| a.episode > n) {
             last_known = Some((a.episode, at));
+        }
+        if !a.predicted {
+            dated = Some(dated.map_or(at, |d| d.max(at)));
         }
     }
     // A week on from the last episode known, while a record still has more to come
@@ -332,7 +345,7 @@ fn of_card(
             }
         }
     }
-    (times, next)
+    (times, next, dated.unwrap_or(i64::MAX))
 }
 
 /// An AniList show on air in `from..to`: its next episode, the ones out in the last day,
@@ -411,6 +424,9 @@ fn read_at(core: &Core, ask: &Ask, from: i64, to: i64, now: i64) -> Result<Sched
         .store()
         .read(|c| Snapshot::load(c, &images, anibeam_core::time::from_secs(now), Some(&local)))?;
 
+    // With today asked, a guess up to a week late is read too, to be listed on today
+    let today = ask.days.windows(2).any(|w| w[0] <= now && now < w[1]);
+    let early = if today { from.min(now - WEEK) } else { from };
     let mut all: Vec<(Airings, Option<Air>)> = Vec::new();
     let mut held: HashSet<u64> = HashSet::new();
     // Series with any date this read, known or guessed: never also under No date yet
@@ -419,7 +435,7 @@ fn read_at(core: &Core, ask: &Ask, from: i64, to: i64, now: i64) -> Result<Sched
         if let Some(a) = c.match_info.as_ref().and_then(|m| m.anilist_id) {
             held.insert(a);
         }
-        let (times, next) = of_card(c, &snap, from, to, now);
+        let (times, next, known) = of_card(c, &snap, early, to, now);
         if !times.is_empty() || next.is_some() {
             dated.insert(c.id);
         }
@@ -431,6 +447,7 @@ fn read_at(core: &Core, ask: &Ask, from: i64, to: i64, now: i64) -> Result<Sched
                 times,
                 state: card_state(c),
                 loading: c.downloading.iter().map(|d| d.number).collect(),
+                known,
             },
             next,
         ));
@@ -441,7 +458,6 @@ fn read_at(core: &Core, ask: &Ask, from: i64, to: i64, now: i64) -> Result<Sched
     let mut s = cut(all, &ask.days, now, secs_opt(season.fetched_at));
     // On air with no episode this week and none next, as Home and the desktop's No date yet;
     // only while the days asked hold today, since it says nothing of another time
-    let today = ask.days.windows(2).any(|w| w[0] <= now && now < w[1]);
     for c in followed.iter().filter(|_| today) {
         if c.status == Some(anibeam_core::AiringStatus::Releasing)
             && c.next_airing.is_none()
@@ -524,6 +540,7 @@ fn season_shows(
                 times,
                 state: Box::new(|_| State::Out),
                 loading: BTreeSet::new(),
+                known: i64::MAX,
             },
             next,
         ));
@@ -563,6 +580,7 @@ fn cut(all: Vec<(Airings, Option<Air>)>, days: &[i64], now: i64, season_read: i6
             _ if at > now => State::Soon,
             s => s,
         };
+        let loading = state == State::Missing && all[i].0.loading.contains(&e);
         Item {
             show,
             episode: e,
@@ -572,9 +590,12 @@ fn cut(all: Vec<(Airings, Option<Air>)>, days: &[i64], now: i64, season_read: i6
             off: 0,
             guess: g,
             state,
-            loading: state == State::Missing && all[i].0.loading.contains(&e),
+            loading,
+            overdue: g && state == State::Missing && !loading && at > all[i].0.known,
         }
     };
+    // Today, when it is one of the asked days: a late guess is listed there, like the desktop
+    let today = (0..days.len() - 1).find(|&d| days[d] <= now && now < days[d + 1]);
 
     let mut out: Vec<Vec<Item>> = vec![Vec::new(); days.len() - 1];
     let mut d = 0;
@@ -582,11 +603,20 @@ fn cut(all: Vec<(Airings, Option<Air>)>, days: &[i64], now: i64, season_read: i6
         while d + 1 < days.len() && at >= days[d + 1] {
             d += 1;
         }
-        if d + 1 >= days.len() || at < days[d] {
+        if d + 1 >= days.len() {
+            continue;
+        }
+        // Before the first day asked only a late guess shows, and only on today
+        let early = at < days[d];
+        let late = today
+            .filter(|&t| t > d || early)
+            .filter(|_| item(i, e, at, g, 0).overdue);
+        if early && late.is_none() {
             continue;
         }
         let show = name(i, &mut shows);
-        let list = &mut out[d];
+        let day = late.unwrap_or(d);
+        let list = &mut out[day];
         // Episodes of one show out at one moment are one drop
         if let Some(last) = list
             .iter_mut()
@@ -611,6 +641,10 @@ fn cut(all: Vec<(Airings, Option<Air>)>, days: &[i64], now: i64, season_read: i6
         let show = name(i, &mut shows);
         item(i, e, at, g, show)
     });
+    if let Some(t) = today {
+        // The late ones lead today, then the day in time order
+        out[t].sort_by_key(|x| (!x.overdue, x.at));
+    }
     for (d, list) in out.iter_mut().enumerate() {
         for x in list {
             x.off = x.at - days[d];
@@ -725,6 +759,7 @@ mod tests {
             times,
             state: Box::new(move |_| state),
             loading: BTreeSet::new(),
+            known: i64::MAX,
         }
     }
 
@@ -766,6 +801,87 @@ mod tests {
         let s = cut(vec![(one, None)], &days, DAY, 0);
         let got: Vec<(u32, bool)> = s.days[0].iter().map(|i| (i.episode, i.loading)).collect();
         assert_eq!(got, vec![(1, true), (2, true), (4, false)]);
+    }
+
+    /// A guess past its time after the last episode known, not here and not on its way, leads
+    /// today, even one due before the first day asked; one before the last known, or
+    /// downloading, stays where it was.
+    #[test]
+    fn a_late_guess_waits_on_today() {
+        let days = [DAY, 2 * DAY, 3 * DAY];
+        let now = 2 * DAY + 500;
+        let mut late = airings(
+            "Low Tide Radio",
+            vec![(2, 100, true), (3, 300, true), (4, DAY + 400, true)],
+            State::Missing,
+        );
+        late.known = 200;
+        late.loading = [4].into_iter().collect();
+        let early = airings(
+            "Fern Street",
+            vec![(9, 2 * DAY + 100, false)],
+            State::Missing,
+        );
+        let s = cut(vec![(late, None), (early, None)], &days, now, 0);
+        let day0: Vec<(u32, bool)> = s.days[0].iter().map(|i| (i.episode, i.overdue)).collect();
+        assert_eq!(day0, vec![(4, false)]);
+        assert!(s.days[0][0].loading);
+        let day1: Vec<(u32, bool)> = s.days[1].iter().map(|i| (i.episode, i.overdue)).collect();
+        assert_eq!(day1, vec![(3, true), (9, false)]);
+        assert_eq!(s.days[1][0].when(days[1]), 300);
+    }
+
+    /// A show whose next episode was guessed two hours ago and has not come: the guess counts
+    /// as late, though the core's own guess names it, and today lists it though it was due
+    /// before. (A day late, the core moves its guess on a week.)
+    #[test]
+    fn the_cores_missed_guess_is_late_today() {
+        let (core, _dir) = core();
+        let now = secs(std::time::SystemTime::now());
+        core.store()
+            .write(move |c| {
+                c.execute(
+                    "INSERT INTO sources (path, available, added_at) VALUES ('/lib', 1, ?1)",
+                    (now,),
+                )?;
+                let source = c.last_insert_rowid();
+                c.execute(
+                    "INSERT INTO anilist_media (id, media_type, title_romaji, format, status, episodes, fetched_at)
+                     VALUES (2002, 'ANIME', 'Fern Street', 'TV', 'RELEASING', 12, ?1)",
+                    (now,),
+                )?;
+                c.execute(
+                    "INSERT INTO series (source_id, kind, path, folder_name, added_at, provider, anilist_id, confirmed, matched_at)
+                     VALUES (?1, 'show', '/lib/Fern Street', 'Fern Street', ?2, 'anilist', 2002, 1, ?2)",
+                    (source, now),
+                )?;
+                // Held here, so it is the person's own
+                c.execute(
+                    "INSERT INTO files (series_id, path, size, mtime, kind, number, label, episode_key, sidecars, seen_at)
+                     VALUES (?1, '/lib/Fern Street/01.mkv', 0, ?2, 'episode', 1, '01', '01', '[]', ?2)",
+                    (c.last_insert_rowid(), now),
+                )?;
+                for (n, at) in [(1, now - 14 * DAY - 7200), (2, now - 7 * DAY - 7200)] {
+                    c.execute(
+                        "INSERT INTO anilist_episodes (anilist_id, number, title, aired_at) VALUES (2002, ?1, NULL, ?2)",
+                        (n, at),
+                    )?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        let days = vec![now - 100, now + DAY];
+        let ask = Ask {
+            all: false,
+            days: days.clone(),
+        };
+        let s = read_at(&core, &ask, days[0], days[1], now).unwrap();
+        let got: Vec<(u32, bool, bool)> = s.days[0]
+            .iter()
+            .map(|i| (i.episode, i.guess, i.overdue))
+            .collect();
+        assert_eq!(got, vec![(3, true, true)], "{s:?}");
+        assert_eq!(s.days[0][0].when(days[0]), now - 7200);
     }
 
     #[test]

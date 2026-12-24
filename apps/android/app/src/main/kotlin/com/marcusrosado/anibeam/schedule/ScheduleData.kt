@@ -68,6 +68,8 @@ data class Schedule(
         @SerialName("k") val state: State,
         /** Missing, and downloading already. */
         @SerialName("d") val loading: Boolean = false,
+        /** A guess past its time and not out yet, listed on today. */
+        @SerialName("o") val overdue: Boolean = false,
     )
 
     @Serializable

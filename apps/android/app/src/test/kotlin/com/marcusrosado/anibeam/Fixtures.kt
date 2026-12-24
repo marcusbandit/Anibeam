@@ -118,9 +118,11 @@ fun someHome(computers: Boolean = true, away: Boolean = false, posters: Boolean 
         val art = if (posters) ""","art":${q(Pictures.wide(i))}""" else ""
         val resume = if (i == 1) ""","at":0.42,"left":13""" else ""
         val from = if (i == 2) ""","from":"Den"""" else ""
-        """{"id":$i,"file":${100 + i},"number":${i + 3},"title":"The ${listOf("Long Night", "Glass Bridge", "Third Bell", "Quiet Tide")[i - 1]}"$resume$art$from}"""
+        val about = if (i == 1) ""","synopsis":"A keeper of a harbour light finds the lamp answers back, one ship at a time, and every answer costs a night of sleep."""" else ""
+        val logo = if (i == 3 && posters) ""","logo":${q(Pictures.poster(30, 300, 90))}""" else ""
+        """{"id":$i,"file":${100 + i},"number":${i + 3},"title":"The ${listOf("Long Night", "Glass Bridge", "Third Bell", "Quiet Tide")[i - 1]}"$resume$art$from$about$logo}"""
     }
-    val aired = """{"id":5,"episode":6,"at":${now - 5400},"state":"here","to_watch":2},{"id":6,"episode":3,"at":${now - 40000},"state":"late"}"""
+    val aired = """{"id":5,"episode":6,"at":${now - 5400},"state":"here","to_watch":2},{"id":6,"episode":3,"at":${now - 40000},"state":"late"},{"id":4,"episode":5,"at":${now - 60000},"state":"downloading"}"""
     val soon = """{"id":7,"episode":9,"at":${now + 3 * 3600},"state":"future"},{"id":8,"episode":2,"at":${now + 30 * 3600},"state":"future","guess":true},{"id":5,"episode":7,"at":${now + 3 * 86400},"state":"future"},{"id":7,"episode":10,"at":${now + 4 * 86400},"state":"future"}"""
     val rec = (20..25).joinToString(",") { i -> """{"anilist":$i,"title":${q(NAMES[i % NAMES.size])}${if (posters) ""","poster":${q(Pictures.poster(i))}""" else ""},"forecast":${60 + i}}""" }
     val c = if (!computers) """{"any":false}""" else if (away) """{"any":true,"away":["Den"]}""" else """{"any":true}"""

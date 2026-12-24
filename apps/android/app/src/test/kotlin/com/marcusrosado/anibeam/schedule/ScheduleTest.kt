@@ -37,7 +37,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** How the made-up core answers the schedule. */
-enum class Way { Full, Ready, Get, Kept, Undated, Empty, Failed, Waiting, Gaps, After }
+enum class Way { Full, Ready, Get, Kept, Late, Undated, Empty, Failed, Waiting, Gaps, After }
 
 /** A core with a made-up week around whatever days are asked, and a file for every episode. */
 class ScheduleCore(var way: Way = Way.Full) : Core {
@@ -59,6 +59,7 @@ class ScheduleCore(var way: Way = Way.Full) : Core {
                 Way.Get -> Answer(nowhere(days(text)).encodeToByteArray())
                 Way.Kept -> Answer(kept(days(text)).encodeToByteArray())
                 Way.Undated -> Answer(undated(days(text)).encodeToByteArray())
+                Way.Late -> Answer(late(days(text)).encodeToByteArray())
             }
             "schedule-file" -> Answer("""{"file":41}""".encodeToByteArray())
             "call" -> Answer("\"Ok\"".encodeToByteArray())
@@ -144,6 +145,14 @@ fun undated(midnights: List<Long>): String {
     return """{"shows":[{"i":6,"n":"Midnight Tram","m":true},{"i":7,"n":"Orchard of Glass","m":true}],"days":[$days],"later":[0,1]}"""
 }
 
+/** Every day: a guessed episode past its time and not out, one downloading, one on no device. */
+fun late(midnights: List<Long>): String {
+    val days = midnights.dropLast(1).joinToString(",") {
+        """[{"s":0,"e":6,"t":3600,"g":true,"k":"m","o":true},{"s":1,"e":4,"t":7200,"k":"m","d":true},{"s":2,"e":9,"t":10800,"k":"m"}]"""
+    }
+    return """{"shows":[{"i":5,"n":"Paper Comet","m":true},{"i":6,"n":"Midnight Tram","m":true},{"i":7,"n":"Orchard of Glass","m":true}],"days":[$days]}"""
+}
+
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
 class ScheduleShots(private val held: Held) {
@@ -184,6 +193,18 @@ class ScheduleShots(private val held: Held) {
             rule.onAllNodes(hasText("Board") and hasClickAction())[0].performClick()
             rule.waitForIdle()
             rule.shoot("schedule-undated-board-$name")
+        }
+    }
+
+    @Test fun states() {
+        open(Way.Late)
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Episode 4, downloading")).fetchSemanticsNodes().isNotEmpty() }
+        rule.shoot("schedule-states-$name")
+        val pill = rule.onAllNodes(hasText("Board") and hasClickAction()).fetchSemanticsNodes()
+        if (pill.isNotEmpty()) {
+            rule.onAllNodes(hasText("Board") and hasClickAction())[0].performClick()
+            rule.waitForIdle()
+            rule.shoot("schedule-states-board-$name")
         }
     }
 
@@ -357,6 +378,17 @@ class ScheduleTest {
         rule.onAllNodes(hasText("Midnight Tram")).onFirst().performClick()
         rule.waitUntil(5_000) { nav.here is Route.Show }
         assertEquals(Route.Show(6), nav.here)
+    }
+
+    @Test
+    fun `a late guess says it is not out and a download says so, neither offers Get`() {
+        rule.show(ScheduleCore(Way.Late), Held.Slab) { Nav().apply { go(Tab.Schedule) } }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Episode 6, not out yet")).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(rule.onAllNodes(hasText("Episode 4, downloading")).fetchSemanticsNodes().isNotEmpty())
+        val gets = rule.onAllNodes(hasText("Get") and hasClickAction()).fetchSemanticsNodes().size
+        val lacking = rule.onAllNodes(hasText("Not on a computer yet")).fetchSemanticsNodes().size
+        assertTrue(lacking > 0)
+        assertEquals(lacking, gets)
     }
 
     @Test
