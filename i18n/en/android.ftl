@@ -88,6 +88,8 @@ onb-cap-off = Off. Anibeam downloads until the phone is full.
 onb-start = Start
 onb-continue = Continue
 onb-back = Back
+onb-computer-share = On your computer, open Anibeam, go to Settings, then Connections, and turn on Host your library for other devices. Then type its address here.
+onb-computer-add = Connect a computer
 
 ## Appearance
 
