@@ -92,6 +92,7 @@ private val catalog by lazy { Catalog(File(System.getProperty("anibeam.i18n")!!,
 
 /** The app at the player over [playback], held as [held]. */
 fun ComposeContentTestRule.showPlayer(playback: Playback, held: Held, dark: Boolean = true, nav: Nav = playerNav()) {
+    inPlace()
     Words.source = catalog::word
     Words.changed()
     RuntimeEnvironment.setQualifiers(held.qualifiers)
