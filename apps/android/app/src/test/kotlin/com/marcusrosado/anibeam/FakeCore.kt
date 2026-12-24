@@ -23,16 +23,3 @@ class FakeCore(private val views: Map<String, String>) : Core {
         return Answer((views[call] ?: throw CoreException("no answer for $call")).encodeToByteArray())
     }
 }
-
-/** A made-up library, enough of it to fill a screen. */
-fun someLibrary(count: Int = 24): String {
-    val names = listOf(
-        "Lantern Harbour", "Nine Winters", "The Clockmaker's Apprentice", "Salt and Circuits", "Paper Comet",
-        "Orchard of Glass", "Midnight Tram", "A Short History of Rain", "Kitefighters", "Low Tide Radio",
-    )
-    val cubes = listOf("wwwwwwwwwwww", "wwwlldddffff", "wwwwwwmdddgg", "dddddddddddd", "w", "wwwwggggffffffffffffffff")
-    val series = (0 until count).joinToString(",") { i ->
-        """{"id":${i + 1},"title":"${names[i % names.size]}","cubes":"${cubes[i % cubes.size]}","have":${i % 13},"on":["Server"]}"""
-    }
-    return """{"series":[$series],"counts":{"all":$count,"series":${count - 2},"movies":2,"watched":3,"hidden":0}}"""
-}
