@@ -161,7 +161,7 @@ private fun Today(schedule: Schedule?, clocks: Clocks, open: Intent) {
                     val show = schedule!!.shows[item.show]
                     Row(GlanceModifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            clocks.time(item.at).let { if (item.guess) tr("schedule-tile-guess", "date" to it) else it },
+                            airs(item, clocks, System.currentTimeMillis() / 1000),
                             GlanceModifier.width(64.dp),
                             TextStyle(if (item.state == Schedule.State.Soon) text else dim, 13.sp),
                         )

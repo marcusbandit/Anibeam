@@ -102,7 +102,6 @@ fun span(seconds: Long): String {
     }
 }
 
-/** "Episode 5", "Episodes 5 to 7", with the season past the first: "S2 E5". */
 /** The episodes, with how they stand while out and not here: downloading, or late to come out. */
 fun episodeLine(item: Schedule.Item): String = when {
     item.overdue -> tr("common-join-comma", "a" to episodes(item), "b" to tr("home-tile-not-out"))
@@ -114,6 +113,12 @@ fun episodeLine(item: Schedule.Item): String = when {
 /** Out, on no device and not on its way. */
 val Schedule.Item.lacking: Boolean get() = state == Schedule.State.Missing && !loading && !overdue
 
+/** An air time, with a mark for a guess; a late one says its day instead when that is not today. */
+fun airs(item: Schedule.Item, clocks: Clocks, now: Long): String =
+    if (item.overdue) clocks.time(item.at, Instant.ofEpochSecond(now).atZone(clocks.zone).toLocalDate())
+    else clocks.time(item.at).let { if (item.guess) tr("schedule-tile-guess", "date" to it) else it }
+
+/** "Episode 5", "Episodes 5 to 7", with the season past the first: "S2 E5". */
 fun episodes(item: Schedule.Item): String {
     fun code(e: Int) = item.season?.let { "S$it E$e" } ?: "$e" // i18n: none
     val through = item.through?.takeIf { it > item.episode }

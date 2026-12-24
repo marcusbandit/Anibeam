@@ -80,7 +80,6 @@ import com.marcusrosado.anibeam.ui.theme.Corner
 import com.marcusrosado.anibeam.ui.theme.Look
 import com.marcusrosado.anibeam.ui.theme.Space
 import com.marcusrosado.anibeam.ui.theme.Type
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.delay
@@ -502,11 +501,6 @@ private fun Countdown(seconds: Long) {
     )
 }
 
-/** An air time, with a mark for a guess; a late one says its day instead. */
-private fun when1(item: Schedule.Item, clocks: Clocks, now: Long): String =
-    if (item.overdue) clocks.time(item.at, Instant.ofEpochSecond(now).atZone(clocks.zone).toLocalDate())
-    else clocks.time(item.at).let { if (item.guess) tr("schedule-tile-guess", "date" to it) else it }
-
 @Composable
 private fun EpisodeRow(
     line: Line.Episode,
@@ -526,12 +520,13 @@ private fun EpisodeRow(
         Alignment.CenterVertically,
     ) {
         Text(
-            when1(item, clocks, clock.now),
+            airs(item, clocks, clock.now),
             Modifier.width(88.dp),
             style = Type.figure.copy(fontSize = 13.sp),
             color = if (out) c.dim else c.text,
-            maxLines = 1,
-            softWrap = false,
+            // A late one's weekday and time may not fit on one line
+            maxLines = if (item.overdue) 2 else 1,
+            softWrap = item.overdue,
         )
         Box {
             Poster(show.poster, Modifier.width(44.dp))

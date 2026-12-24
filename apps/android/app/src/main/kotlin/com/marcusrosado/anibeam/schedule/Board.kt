@@ -43,7 +43,6 @@ import com.marcusrosado.anibeam.ui.theme.Corner
 import com.marcusrosado.anibeam.ui.theme.Look
 import com.marcusrosado.anibeam.ui.theme.Space
 import com.marcusrosado.anibeam.ui.theme.Type
-import java.time.Instant
 import java.time.LocalDate
 
 /**
@@ -141,7 +140,7 @@ private fun BoardCard(show: Schedule.Show, item: Schedule.Item, clocks: Clocks, 
             Schedule.State.Ready -> tr("common-play") to c.accentInk
             Schedule.State.Watched -> tr("phone-watched") to c.dim
             Schedule.State.Missing -> when {
-                item.overdue -> clocks.time(item.at, Instant.ofEpochSecond(clock.now).atZone(clocks.zone).toLocalDate()) to c.dim
+                item.overdue -> airs(item, clocks, clock.now) to c.dim
                 item.loading -> clocks.time(item.at) to c.dim
                 else -> tr("schedule-not-on-computer") to c.yellow
             }
