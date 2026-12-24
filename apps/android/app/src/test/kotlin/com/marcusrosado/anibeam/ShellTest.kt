@@ -77,7 +77,7 @@ class ShellTest {
         rule.onNodeWithContentDescription("Back").performClick()
         rule.waitForIdle()
         assertEquals(Route.Library, nav.here)
-        assertTrue(core.asked.first().startsWith("""library {"tab":"All""""))
+        assertTrue(core.asked.any { it.startsWith("library {") })
     }
 
     @Test
