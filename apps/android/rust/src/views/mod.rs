@@ -3,6 +3,7 @@
 //! Unix seconds, and a field that is empty or off is left out.
 
 pub mod card;
+pub mod hosts;
 pub mod library;
 pub mod listing;
 pub mod show;

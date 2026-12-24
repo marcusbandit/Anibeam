@@ -242,6 +242,9 @@ pub enum EventBody {
         #[serde(default)]
         people: Vec<TailnetPerson>,
     },
+    /// A read of the computers a shell named is done (#1919): how each went is new, so
+    /// a page that lists them reads them again. What they hold comes as `SeriesChanged`.
+    HostsRead,
     /// A device asks to pair (#557) and both sides now show its code.
     PairRequested {
         request: PairRequest,
