@@ -86,8 +86,12 @@ suspend inline fun <reified A, reified R> Core.view(name: String, ask: A): R =
 internal suspend inline fun <reified A, reified R> Core.viewNow(name: String, ask: A): R =
     ask(name, json.encodeToString(ask).encodeToByteArray()).read()
 
-/** Where answers are decoded. The page tests decode in place, since an idle Compose rule waits for no other thread. */
+/**
+ * Where answers are decoded, and where Home keeps its last one. The page tests do both in
+ * place, since an idle Compose rule waits for no other thread.
+ */
 internal var decoder: CoroutineDispatcher = Dispatchers.Default
+internal var disk: CoroutineDispatcher = Dispatchers.IO
 
 @PublishedApi
 internal suspend fun <T> onCpu(work: suspend () -> T): T = withContext(decoder) { work() }

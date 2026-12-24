@@ -10,6 +10,7 @@ import com.marcusrosado.anibeam.core.Core
 import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.Words
 import com.marcusrosado.anibeam.core.decoder
+import com.marcusrosado.anibeam.core.disk
 import com.marcusrosado.anibeam.ui.shell.Nav
 import com.marcusrosado.anibeam.ui.shell.Seam
 import com.marcusrosado.anibeam.ui.shell.Shell
@@ -31,9 +32,15 @@ enum class Held(val qualifiers: String, val seam: Seam? = null) {
 
 private val catalog by lazy { Catalog(File(System.getProperty("anibeam.i18n")!!, "en")) }
 
+/** Reads decode and keep on the thread that asks, so an idle rule has waited for them. */
+fun inPlace() {
+    decoder = Dispatchers.Unconfined
+    disk = Dispatchers.Unconfined
+}
+
 /** The whole app over [core], held as [held], from [nav]'s place. */
 fun ComposeContentTestRule.show(core: Core, held: Held, dark: Boolean = true, nav: @Composable () -> Nav) {
-    decoder = Dispatchers.Unconfined
+    inPlace()
     Words.source = catalog::word
     Words.changed()
     RuntimeEnvironment.setQualifiers(held.qualifiers)
