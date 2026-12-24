@@ -83,16 +83,8 @@ fn ahead(metered: bool) -> &'static str {
 
 /// The bytes free for this app where `dir` is.
 fn room(dir: &Path) -> Option<u64> {
-    use std::os::unix::ffi::OsStrExt;
-    let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
-    // SAFETY: statvfs is plain data, so all zeroes is a valid value for the call to fill.
-    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
-    // SAFETY: path is a NUL-terminated string and s is a statvfs the call writes into.
-    if unsafe { libc::statvfs(path.as_ptr(), &mut s) } != 0 {
-        return None;
-    }
-    #[allow(clippy::unnecessary_cast)]
-    Some(s.f_bavail as u64 * s.f_frsize as u64)
+    let s = rustix::fs::statvfs(dir).ok()?;
+    s.f_bavail.checked_mul(s.f_frsize)
 }
 
 /// Android's default network changed, or what it costs did. The read-ahead follows at once,
