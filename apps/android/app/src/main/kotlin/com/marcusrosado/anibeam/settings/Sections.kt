@@ -409,6 +409,7 @@ internal fun DownloadsSection(model: SettingsModel, c: Choices) {
             { model.set("wifi_only" to it) },
         )
     }
+    NetCheckGroup()
     Group {
         SwitchRow(tr("more-set-storage-cap"), c.capOn, { model.set("cap_on" to it) })
         if (c.capOn) {

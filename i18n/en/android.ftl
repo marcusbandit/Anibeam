@@ -350,6 +350,9 @@ more-check-failed = { $failed } of { $total } checks failed. A screenshot of thi
 # A step of the connection check and how long it took.
 more-check-row = { $step }  { $ms } ms
 more-check-copied = Copied. Paste it in a message.
+# What a screen reader says of one step of the connection check.
+more-check-pass = Passed
+more-check-fail = Failed
 more-version = Anibeam for Android { $version } (build { $build })
 dl-note-waiting = Waiting for Wi-Fi. Downloads go on by themselves when the phone is on Wi-Fi.
 dl-note-nothing = Nothing downloading.

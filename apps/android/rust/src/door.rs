@@ -68,6 +68,7 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
         "settings-set" => answer(&views::settings::change(core, read(name, body)?)?),
         "whats-new" => answer(&views::settings::whats_new(core, read(name, body)?)?),
         "log" => answer(&views::settings::log(core)?),
+        "settings-netcheck" => answer(&views::netcheck::run(core, read(name, body)?)?),
         _ => Err(CoreError::internal(format!("no ask named {name}"))),
     }
 }
