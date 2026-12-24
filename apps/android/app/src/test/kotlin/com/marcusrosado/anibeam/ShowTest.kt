@@ -1,5 +1,6 @@
 package com.marcusrosado.anibeam
 
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
@@ -25,6 +26,9 @@ import com.marcusrosado.anibeam.show.RowsAsk
 import com.marcusrosado.anibeam.show.Show
 import com.marcusrosado.anibeam.show.Status
 import com.marcusrosado.anibeam.show.Tile
+import com.marcusrosado.anibeam.show.refusals
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import com.marcusrosado.anibeam.show.Track
 import com.marcusrosado.anibeam.show.WINDOW
 import com.marcusrosado.anibeam.ui.shell.Nav
@@ -155,6 +159,8 @@ class ShowCore(
     private val count: Int = 24,
     private val watched: Int = 9,
     private val seasons: Int = 1,
+    /** Calls never answer, so a mark stays as drawn. */
+    private val holdCalls: Boolean = false,
 ) : Core {
     override val says = MutableSharedFlow<Said>(extraBufferCapacity = 8)
     val asked = mutableListOf<String>()
@@ -177,6 +183,7 @@ class ShowCore(
             }
             "show-family" -> fixtures.encodeToString(family)
             "listing" -> fixtures.encodeToString(listing)
+            "call" -> if (holdCalls && "SetProgress" in text) awaitCancellation() else throw CoreException("no answer for $name") // i18n: none
             "show-dates" -> fixtures.encodeToString(dates(fixtures.decodeFromString<DatesAsk>(text)))
             else -> throw CoreException("no answer for $name")
         }
@@ -366,6 +373,37 @@ class ShowTest {
         rule.onAllNodesWithText("14").onFirst().performClick()
         rule.sees("Episode 14:")
         assertTrue(synchronized(core.asked) { core.asked.any { it.startsWith("show-dates") && "\"tap\"" in it && "\"ep\":14" in it } })
+    }
+
+    @Test
+    fun `a mark flips at once, before the core answers`() {
+        rule.show(ShowCore(holdCalls = true), Held.Slab) { showNav() }
+        rule.sees("Lantern Harbour")
+        // The first nine are watched: bring the tenth, the first one not, into view, a few
+        // rows down so the page's own buttons along the top don't take the tap
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToKey("r5")
+        val unwatched = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Not watched yet") // i18n: none
+        rule.waitUntil(5_000) { rule.onAllNodes(unwatched).fetchSemanticsNodes().isNotEmpty() }
+        // The very box tapped reads watched while the core has not answered yet
+        val id = rule.onAllNodes(unwatched).fetchSemanticsNodes().first().id
+        val tapped = rule.onNode(SemanticsMatcher("node $id") { it.id == id }) // i18n: none
+        tapped.performClick()
+        rule.waitForIdle()
+        tapped.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Watched")) // i18n: none
+    }
+
+    @Test
+    fun `a refusal says why, and a list that did not answer offers settings`() {
+        fun outcome(tracker: String, ok: Boolean, reason: String? = null) = kotlinx.serialization.json.buildJsonObject {
+            put("tracker", kotlinx.serialization.json.JsonPrimitive(tracker))
+            put("ok", kotlinx.serialization.json.JsonPrimitive(ok))
+            if (reason != null) put("reason", kotlinx.serialization.json.JsonPrimitive(reason))
+        }
+        assertEquals(null, refusals(listOf(outcome("Anilist", true))))
+        val (why, settings) = refusals(listOf(outcome("Anilist", false, "Hidden")))!!
+        assertTrue(why.startsWith("AniList")) // i18n: none
+        assertEquals(false, settings)
+        assertEquals(true, refusals(listOf(outcome("Mal", false)))!!.second)
     }
 
     @Test
