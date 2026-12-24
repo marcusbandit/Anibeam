@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.marcusrosado.anibeam.core.LocalCore
+import com.marcusrosado.anibeam.downloads.Links
 import com.marcusrosado.anibeam.onboarding.Intro
 import com.marcusrosado.anibeam.schedule.openFrom
 import com.marcusrosado.anibeam.ui.shell.Route
@@ -30,6 +31,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        Links.take(intent)
         opened.value = intent
     }
 
@@ -39,6 +41,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val core = (application as App).core
+        Links.take(intent)
         if (savedInstanceState == null) opened.value = intent
         setContent {
             val nav = rememberNav()
@@ -51,6 +54,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             CompositionLocalProvider(LocalCore provides core) {
+                LaunchedEffect(nav) { Links.opened.collect(nav::open) }
                 AnibeamLook { Shell(nav, seam = rememberSeam(this)) }
             }
         }

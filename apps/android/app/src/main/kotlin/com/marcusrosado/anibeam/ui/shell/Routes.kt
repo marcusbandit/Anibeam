@@ -22,6 +22,9 @@ sealed interface Route : NavKey {
     /** What is downloading, and getting more; [query] searches at once. */
     @Serializable data class Downloads(val query: String = "") : Route
 
+    /** A source list an `anibeam://add-repo` link names, to look at before it is trusted; [refused] says why the link cannot be followed. */
+    @Serializable data class AddRepo(val url: String, val refused: String = "") : Route
+
     /** Settings, or one of its sections. */
     @Serializable data class Settings(val section: String = "") : Route
 
