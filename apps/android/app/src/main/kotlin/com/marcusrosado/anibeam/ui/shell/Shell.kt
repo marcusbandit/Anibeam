@@ -60,6 +60,7 @@ import com.marcusrosado.anibeam.home.HomePage
 import com.marcusrosado.anibeam.info.InfoPage
 import com.marcusrosado.anibeam.library.LibraryPage
 import com.marcusrosado.anibeam.onboarding.OnboardingPage
+import com.marcusrosado.anibeam.player.CastTile
 import com.marcusrosado.anibeam.player.PlayerPage
 import com.marcusrosado.anibeam.schedule.SchedulePage
 import com.marcusrosado.anibeam.settings.SettingsPage
@@ -103,6 +104,7 @@ fun Shell(nav: Nav = rememberNav(), seam: Seam? = null) {
                 if (rail) Rail(nav, Modifier.width(beside))
                 Column(Modifier.weight(1f)) {
                     Box(Modifier.weight(1f).fillMaxWidth()) { Pages(nav) }
+                    CastTile(nav.here)
                     AnimatedVisibility(
                         visible = framed && !posture.rail,
                         enter = expandVertically(tween(180), Alignment.Top),

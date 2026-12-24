@@ -52,6 +52,7 @@ data class Shown(
     val fill: Boolean = false,
     @SerialName("sleep_minutes") val sleepMinutes: Int = 0,
     @SerialName("sleep_end") val sleepEnd: Boolean = false,
+    val cast: CastShown? = null,
 )
 
 @Immutable
@@ -148,5 +149,8 @@ class NativePlayback private constructor(private val core: Core) : Playback {
         @Volatile private var made: NativePlayback? = null
 
         fun of(core: Core): NativePlayback = made ?: synchronized(this) { made ?: NativePlayback(core).also { made = it } }
+
+        /** The player if one was made, without making one: the cast tile reads it from any page. */
+        fun existing(): NativePlayback? = made
     }
 }

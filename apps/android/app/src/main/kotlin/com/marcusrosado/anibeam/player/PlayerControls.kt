@@ -55,7 +55,7 @@ internal fun speedText(speed: Double): String {
 }
 
 /** The pickers the controls open. */
-enum class Picker { Audio, Subtitles, Speed, Chapters, More, Sleep }
+enum class Picker { Audio, Subtitles, Speed, Chapters, More, Sleep, Cast }
 
 /** Audio, subtitles, speed, chapters, Mark watched, the rest and the lock, in a tile beside the header. */
 @Composable
@@ -77,6 +77,7 @@ internal fun Tools(shown: Shown, open: (Picker) -> Unit, ask: (Do) -> Unit, lock
         if (shown.chapters.size > 1) ChromeButton(R.drawable.ic_list_video, tr("player-chrome-chapters"), onTap = { open(Picker.Chapters) })
         if (shown.canMark) ChromeButton(R.drawable.ic_check, tr("player-chrome-mark-watched"), onTap = { ask(Mark) })
         ChromeButton(R.drawable.ic_ellipsis, tr("player-chrome-more"), onTap = { open(Picker.More) })
+        CastButton(shown) { open(Picker.Cast) }
         ChromeButton(R.drawable.ic_lock, tr("player-lock"), onTap = lock)
     }
 }
@@ -108,6 +109,7 @@ internal fun PickerSheet(picker: Picker, shown: Shown, position: () -> Double, a
         Picker.More -> return MoreSheet(shown, ask, open, close)
         // Back from the timer goes back to More, where it was opened
         Picker.Sleep -> return SleepSheet(shown, ask, close = { open(Picker.More) })
+        Picker.Cast -> return CastSheet(shown, ask, close)
     }
     val pick = { what: Do ->
         ask(what)
@@ -123,7 +125,7 @@ internal fun PickerSheet(picker: Picker, shown: Shown, position: () -> Double, a
             Picker.Speed -> SPEEDS.forEach { s ->
                 SheetRow(speedText(s), { pick(SetSpeed(s)) }, on = abs(s - shown.speed) < 0.01)
             }
-            Picker.Chapters, Picker.More, Picker.Sleep -> Unit
+            Picker.Chapters, Picker.More, Picker.Sleep, Picker.Cast -> Unit
         }
     }
 }

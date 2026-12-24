@@ -1101,6 +1101,12 @@ phone-player-cast-playing = Playing
 phone-player-cast-paused = Paused
 phone-player-cast-finished = Finished
 phone-player-cast-stopped = Stopped
+# Cast to sheet title once the look found nothing.
+player-cast-none = No Chromecasts or TVs found
+# Row in the Cast to sheet that looks around the network again.
+player-cast-look-again = Look again
+# Row in the Cast to sheet after Android's local network permission was refused; asks again.
+player-cast-allow = Allow nearby devices
 
 ## Player: the tracker's word
 

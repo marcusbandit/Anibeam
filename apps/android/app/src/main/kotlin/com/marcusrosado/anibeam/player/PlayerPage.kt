@@ -177,7 +177,8 @@ fun PlayerScreen(
     val split = posture.seam != null
     val held = shown.paused || shown.waiting || shown.error != null || shown.replay || scrub != null || picker != null
     val shows = !locked && (split || chrome || held)
-    Immersive(awake = !shown.paused && !shown.waiting && shown.error == null && !shown.replay)
+    // While a TV plays it, the phone is a remote and may sleep
+    Immersive(awake = shown.casting == null && !shown.paused && !shown.waiting && shown.error == null && !shown.replay)
     Landscape()
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val (pictureAt, controlsAt) = regions(maxWidth, maxHeight, posture.seam)
@@ -284,6 +285,7 @@ private fun Middle(shown: Shown, ask: (Do) -> Unit, back: () -> Unit) {
                 MainButton(tr("common-retry"), { ask(Do.Open(shown.file)) })
             }
         }
+        shown.casting != null -> CastCard(shown.casting!!)
         shown.replay && shown.nextUp?.counting != true -> ChromeButton(
             R.drawable.ic_rotate_ccw, tr("player-replay"), onTap = { ask(Do.Replay) },
             modifier = Modifier.glass(CircleShape), size = 72.dp, glyph = 32.dp,
