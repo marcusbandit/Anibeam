@@ -272,6 +272,10 @@ private fun LazyListScope.rows(home: Home, now: Long, nav: Nav, model: HomeModel
         head("soon", tr(if (after) "home-after-that" else "home-coming-up-title"))
         shelf("soon", later.mapNotNull { d -> home.card(d.id)?.let { Triple(it.id, Face.of(it), soon(d, now)) } }, now, nav, hold)
     }
+    if (home.later.isNotEmpty()) {
+        head("later", tr("home-no-date-yet"))
+        shelf("later", home.later.mapNotNull { id -> home.card(id)?.let { Triple(id, Face.of(it), null) } }, now, nav, hold)
+    }
     if (home.added.isNotEmpty()) {
         head("added", tr("home-added"))
         shelf("added", home.added.mapNotNull { id -> home.card(id)?.let { Triple(id, Face.of(it), null) } }, now, nav, hold)

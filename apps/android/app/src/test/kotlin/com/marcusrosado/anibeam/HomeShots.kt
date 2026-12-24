@@ -68,6 +68,15 @@ class HomeShots(private val held: Held) {
     }
 
     @Test
+    fun homeUndated() {
+        val home = someHome().replace("\"added\":", "\"later\":[11,12],\"added\":")
+        home(FakeCore(mapOf("home" to home)))
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("No date yet"))
+        settle()
+        rule.shoot("home-undated-$name")
+    }
+
+    @Test
     fun homeFeed() {
         home(FakeCore(mapOf("home" to someHome())))
         rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Earlier"))

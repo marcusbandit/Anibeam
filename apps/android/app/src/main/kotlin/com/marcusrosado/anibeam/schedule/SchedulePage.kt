@@ -364,6 +364,15 @@ sealed interface Line {
     data class Episode(val show: Schedule.Show, val item: Schedule.Item) : Line {
         override val key get() = "${item.show} ${item.episode} ${item.at}" // i18n: none
     }
+
+    /** The heading over the shows on air with no date. */
+    data object Undated : Line {
+        override val key get() = "undated" // i18n: none
+    }
+
+    data class Later(val show: Schedule.Show) : Line {
+        override val key get() = "later ${show.id} ${show.anilist}" // i18n: none
+    }
 }
 
 /** A week shows every day; a month only its own days that hold something, and today. */
@@ -386,6 +395,11 @@ private fun lay(shown: Shown, today: LocalDate): Rows {
             lines += Line.Quiet(date, at?.let { dates[it] }, first?.title)
         }
         day.forEach { item -> s.shows.getOrNull(item.show)?.let { lines += Line.Episode(it, item) } }
+    }
+    val later = s.later.mapNotNull { s.shows.getOrNull(it) }
+    if (later.isNotEmpty()) {
+        lines += Line.Undated
+        later.forEach { lines += Line.Later(it) }
     }
     return Rows(shown.pick, lines, heads)
 }
@@ -423,14 +437,15 @@ private fun DayList(
             bottom = pad.calculateBottomPadding() + 24.dp,
         ),
     ) {
-        if (rows != null && rows.lines.none { it is Line.Episode }) {
+        val none = rows != null && rows.lines.none { it is Line.Episode }
+        if (rows != null && none) {
             val week = rows.pick.period.span == Span.Week
             item("nothing", "empty") { // i18n: none
                 Empty(tr(if (week) "cal-note-none" else "schedule-nothing-month"))
             }
-            return@LazyColumn
         }
-        val lines = rows?.lines.orEmpty()
+        // With nothing airing, only the shows with no date stay under it
+        val lines = rows?.lines.orEmpty().filter { !none || it is Line.Undated || it is Line.Later }
         lines.forEach { line ->
             when (line) {
                 is Line.Next -> Unit
@@ -463,6 +478,24 @@ private fun DayList(
                 }
                 is Line.Episode -> item(line.key, "episode") { // i18n: none
                     EpisodeRow(line, all, clocks, clock, open, get, play)
+                }
+                Line.Undated -> item(line.key, "head") { // i18n: none
+                    Text(
+                        tr("home-no-date-yet"),
+                        Modifier.fillMaxWidth().heightIn(min = Space.touch).padding(top = 20.dp, bottom = 4.dp).semantics { heading() },
+                        style = Type.strong,
+                        color = c.text,
+                    )
+                }
+                is Line.Later -> item(line.key, "later") { // i18n: none
+                    Row(
+                        Modifier.fillMaxWidth().clip(Corner.row).clickable { open(line.show) }.heightIn(min = 64.dp).padding(vertical = 6.dp),
+                        Arrangement.spacedBy(12.dp),
+                        Alignment.CenterVertically,
+                    ) {
+                        Poster(line.show.poster, Modifier.width(36.dp))
+                        Text(line.show.title, Modifier.weight(1f), style = Type.title, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }

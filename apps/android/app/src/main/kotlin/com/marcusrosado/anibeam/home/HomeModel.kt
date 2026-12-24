@@ -49,6 +49,8 @@ class Home(
     val go: List<Go> = emptyList(),
     val aired: List<Drop> = emptyList(),
     val soon: List<Drop> = emptyList(),
+    /** Series on air with no date known for what comes next. */
+    val later: List<Long> = emptyList(),
     val added: List<Long> = emptyList(),
     val recommended: List<Rec> = emptyList(),
     /** Recommended was read: its row stays, scope and all, when the scope has nothing. */

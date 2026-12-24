@@ -59,6 +59,9 @@ pub struct Schedule {
     /// When the season on air was last read from AniList; 0 for never.
     #[serde(skip_serializing_if = "is_zero")]
     pub season_read: i64,
+    /// Places in `shows` of the person's shows on air with no date known at all.
+    #[serde(rename = "later", skip_serializing_if = "Vec::is_empty")]
+    pub later: Vec<u32>,
 }
 
 fn is_zero(n: &i64) -> bool {
@@ -431,6 +434,18 @@ fn read_at(core: &Core, ask: &Ask, from: i64, to: i64, now: i64) -> Result<Sched
     all.extend(season_shows(&season, &held, &owned, ask.all, from, to, now));
 
     let mut s = cut(all, &ask.days, now, secs_opt(season.fetched_at));
+    // On air with nothing dated, known or guessed: listed apart, as the desktop's No date yet
+    for c in &followed {
+        let dated = c.next_airing.is_some()
+            || (c.id < REMOTE)
+                .then(|| snap.row(c.id))
+                .flatten()
+                .is_some_and(|row| snap.airing_of(row).iter().any(|a| a.aired_at.is_some()));
+        if c.status == Some(anibeam_core::AiringStatus::Releasing) && !dated {
+            s.later.push(s.shows.len() as u32);
+            s.shows.push(show_of(c, true));
+        }
+    }
     s.base = format!("{}/", images.to_string_lossy().trim_end_matches('/'));
     for show in &mut s.shows {
         if let Some(p) = show.poster.as_mut()
@@ -602,6 +617,7 @@ fn cut(all: Vec<(Airings, Option<Air>)>, days: &[i64], now: i64, season_read: i6
         days: out,
         next,
         season_read,
+        later: Vec::new(),
     }
 }
 
@@ -789,6 +805,51 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("anibeam-schedule-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         (crate::open::core(&dir).unwrap(), dir)
+    }
+
+    /// A show on air this phone holds with no date anywhere, known or guessed, is listed apart.
+    #[test]
+    fn a_show_with_no_date_is_listed_apart() {
+        let (core, _dir) = core();
+        let now = secs(std::time::SystemTime::now());
+        core.store()
+            .write(move |c| {
+                c.execute(
+                    "INSERT INTO sources (path, available, added_at) VALUES ('/lib', 1, ?1)",
+                    (now,),
+                )?;
+                let source = c.last_insert_rowid();
+                c.execute(
+                    "INSERT INTO anilist_media (id, media_type, title_romaji, format, status, episodes, fetched_at)
+                     VALUES (2003, 'ANIME', 'Orchard of Glass', 'TV', 'RELEASING', NULL, ?1)",
+                    (now,),
+                )?;
+                c.execute(
+                    "INSERT INTO series (source_id, kind, path, folder_name, added_at, provider, anilist_id, confirmed, matched_at)
+                     VALUES (?1, 'show', '/lib/Orchard of Glass', 'Orchard of Glass', ?2, 'anilist', 2003, 1, ?2)",
+                    (source, now),
+                )?;
+                c.execute(
+                    "INSERT INTO files (series_id, path, size, mtime, kind, number, label, episode_key, sidecars, seen_at)
+                     VALUES (?1, '/lib/Orchard of Glass/01.mkv', 0, ?2, 'episode', 1, '01', '01', '[]', ?2)",
+                    (c.last_insert_rowid(), now),
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let days = vec![now - DAY, now + DAY];
+        let ask = Ask {
+            all: false,
+            days: days.clone(),
+        };
+        let s = read_at(&core, &ask, days[0], days[1], now).unwrap();
+        assert!(s.days.iter().all(Vec::is_empty), "{s:?}");
+        let later: Vec<&str> = s
+            .later
+            .iter()
+            .map(|&i| s.shows[i as usize].title.as_str())
+            .collect();
+        assert_eq!(later, ["Orchard of Glass"]);
     }
 
     /// A show this phone holds two episodes of, matched to a schedule: two out and here, one

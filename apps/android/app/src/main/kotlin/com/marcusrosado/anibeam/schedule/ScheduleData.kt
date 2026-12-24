@@ -35,6 +35,8 @@ data class Schedule(
     val days: List<List<Item>> = emptyList(),
     val next: Item? = null,
     @SerialName("season_read") val seasonRead: Long = 0,
+    /** Places in [shows] of shows on air with no date known at all. */
+    val later: List<Int> = emptyList(),
 ) {
     @Immutable
     @Serializable

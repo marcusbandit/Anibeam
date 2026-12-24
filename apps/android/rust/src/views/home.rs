@@ -50,6 +50,9 @@ pub struct Home {
     /// Episodes due this week, soonest first; one past its guessed time first of all.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     soon: Vec<Drop>,
+    /// Series on air with no date known for what comes next, as the desktop's No date yet.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    later: Vec<u64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     added: Vec<u64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -297,6 +300,7 @@ pub fn read(core: &Core, ask: Ask) -> Result<Home, CoreError> {
     let (aired, soon) = week(&airing, now);
     home.aired = aired;
     home.soon = soon;
+    home.later = dateless(&airing);
 
     let live = |c: &&SeriesCard| {
         !going.contains(&c.id)
@@ -408,7 +412,13 @@ pub fn read(core: &Core, ask: Ask) -> Result<Home, CoreError> {
     // Every card a row names, once, from wherever it was found
     let mut wanted: Vec<u64> = home.go.iter().map(|g| g.id).collect();
     wanted.extend(home.aired.iter().chain(&home.soon).map(|d| d.id));
-    wanted.extend(home.added.iter().chain(&home.fresh).chain(&home.hold));
+    wanted.extend(
+        home.added
+            .iter()
+            .chain(&home.fresh)
+            .chain(&home.hold)
+            .chain(&home.later),
+    );
     if let Some(feed) = &home.feed {
         wanted.extend(
             feed.shelves
@@ -543,6 +553,16 @@ struct Week {
     at: i64,
     guess: bool,
     here: bool,
+}
+
+/// The airing series with neither an episode this week nor a next one dated, in their order.
+fn dateless(airing: &[SeriesCard]) -> Vec<u64> {
+    airing
+        .iter()
+        .filter(|c| c.week_airings.is_empty() && c.next_airing.is_none())
+        .map(|c| c.id)
+        .take(ROW)
+        .collect()
 }
 
 /// Recently aired and the week ahead, as the desktop's Coming up cuts them.
@@ -744,6 +764,22 @@ mod tests {
         assert_eq!((aired[0].id, aired[0].to_watch), (1, Some(2)));
         let ahead: Vec<(u64, DropState)> = soon.iter().map(|d| (d.id, d.state)).collect();
         assert_eq!(ahead, [(4, DropState::Overdue), (3, DropState::Future)]);
+        // Every one of these has a date, this week or next
+        assert!(dateless(&airing).is_empty());
+    }
+
+    #[test]
+    fn a_series_with_no_date_waits_apart() {
+        let airing = [
+            card(1, json!({})),
+            card(2, json!({ "next_airing": { "episode": 3, "at": at(500) } })),
+            card(
+                3,
+                json!({ "week_airings": [{ "episode": 4, "at": at(400), "here": false }] }),
+            ),
+            card(4, json!({})),
+        ];
+        assert_eq!(dateless(&airing), [1, 4]);
     }
 
     fn fed(id: u64, reason: FeedReason) -> FeedCard {
