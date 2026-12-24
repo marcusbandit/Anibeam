@@ -76,6 +76,12 @@
 //! [`TRACKER_CALLS`], which can carry keys and tokens, are neither offered nor
 //! taken.
 //!
+//! A host that lists [`FEATURE_LIBRARY`] answers [`LIBRARY`] (#1919): the library by
+//! change, for a client that keeps the last one. Only what changed since the revision the
+//! client names crosses, gzipped, and with `wait` the host holds an unchanged answer until
+//! something changes. [`poster_path`] with `?w=` ([`poster_sized_path`]) answers the poster
+//! scaled to that width; a host from before ignores the query.
+//!
 //! Times are Unix seconds. Every optional field may be absent or `null`, and a
 //! client must ignore fields it does not know: [`API_VERSION`] only moves for a
 //! change an old client would misread.
@@ -84,6 +90,9 @@ use serde::{Deserialize, Serialize};
 
 /// Bumped only for a change an older client would misread.
 pub const API_VERSION: u32 = 1;
+
+mod library;
+pub use library::*;
 
 #[cfg(feature = "proof")]
 pub mod pair;
@@ -220,6 +229,13 @@ pub const CONVERT_HEIGHTS: &[u32] = &[1080, 720, 480];
 /// `GET` this for the poster of the series with this [`Series::id`].
 pub fn poster_path(series_id: u64) -> String {
     format!("/api/v1/posters/{series_id}")
+}
+
+/// [`poster_path`] scaled down to `width` pixels where the host can (#1919). A host
+/// rounds the width up to a step of its own, and sends a poster no wider than that as it
+/// is; one older than this sends every poster as it is.
+pub fn poster_sized_path(series_id: u64, width: u32) -> String {
+    format!("/api/v1/posters/{series_id}?w={width}")
 }
 
 /// `GET` the episode file with this [`Episode::file`], ranges honoured.
@@ -661,53 +677,83 @@ pub struct Series {
     pub kind: Kind,
     /// In the language the host's user picked.
     pub title: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Titles::is_empty")]
     pub titles: Titles,
     /// AniList's words: `Releasing`, `Finished`, `NotYetReleased`,
     /// `Cancelled`, `Hiatus`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
     /// `TV`, `MOVIE`, `OVA` and so on.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub year: Option<u32>,
     /// "Fall 2025".
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub season: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anilist_id: Option<u64>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mal_id: Option<u64>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tvmaze_id: Option<u64>,
     /// How many episodes the show has or will have, when known.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub total_episodes: Option<u32>,
     /// Episodes on the host's disk.
     pub episodes_on_disk: u64,
     /// The episode count the user's tracker (AniList or MAL) says they have
     /// watched.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<u32>,
     /// The next episode to air, when one is scheduled.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_airing: Option<Airing>,
     /// Every scheduled episode the host knows of, soonest first, the next one
     /// included. A client keeps counting down through these while the host
     /// is away.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub upcoming: Vec<Airing>,
     /// Set when the host has a poster: a tag that changes whenever the image
     /// does. Fetch it from [`poster_path`].
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poster: Option<String>,
     /// The episodes on disk, in order.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub episodes: Vec<Episode>,
     pub added_at: i64,
     /// The newest of: added, a new file, watched.
     pub latest_activity_at: i64,
+    /// The episode last left partway, and where (#1919): what Continue picks up. Absent
+    /// with none, and from an older host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume: Option<Resume>,
+    /// When an episode of it last played on the host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_watched_at: Option<i64>,
+    /// Its genres, as the match names them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub genres: Vec<String>,
+    /// The community's score, 0 to 10.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score: Option<f64>,
+    /// The score the person gave it on their tracker, on that tracker's own scale.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub my_score: Option<f64>,
+}
+
+/// Where an episode was left ([`Series::resume`]).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Resume {
+    /// The episode, by [`Episode::key`].
+    pub key: String,
+    /// Seconds in, and how long the episode is.
+    pub position: f64,
+    #[serde(default)]
+    pub duration: f64,
+    /// When it was left.
+    #[serde(default)]
+    pub at: i64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -720,12 +766,18 @@ pub enum Kind {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Titles {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub romaji: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub english: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native: Option<String>,
+}
+
+impl Titles {
+    pub fn is_empty(&self) -> bool {
+        self.romaji.is_none() && self.english.is_none() && self.native.is_none()
+    }
 }
 
 /// One episode's air time.
@@ -733,7 +785,7 @@ pub struct Titles {
 pub struct Airing {
     pub episode: u32,
     /// Set for a second or later season numbered on its own (TVmaze shows).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub season: Option<u32>,
     pub at: i64,
 }
@@ -741,21 +793,26 @@ pub struct Airing {
 /// One episode file on the host.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Episode {
-    /// The host's episode key: `"7"`, or `"S02E01"` past the first season.
+    /// The host's episode key: `"7"`, or `"S02E01"` past the first season. Left out of a
+    /// [`LIBRARY`] answer where it follows from the number ([`fill_episode`]). Never
+    /// empty in a [`Snapshot`], which a client older than that reads and needs it in.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub key: String,
     /// The host's id for the file, for [`file_path`] and the playback calls.
     /// Absent from a host older than streaming.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<u64>,
     pub number: f64,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub season: Option<u32>,
-    /// What the app shows for it: `"E07"`, `"S02E01"`.
+    /// What the app shows for it: `"E07"`, `"S02E01"`. Left out of a [`LIBRARY`] answer
+    /// where it follows from the number; never empty in a [`Snapshot`].
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub code: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub watched: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aired_at: Option<i64>,
     /// Every file of this episode when the host has it more than once, two
     /// releases of it, each named by its release; empty when there is one.
@@ -763,6 +820,10 @@ pub struct Episode {
     /// older than versions.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub versions: Vec<EpisodeVersion>,
+    /// Where it was left on the host, seconds in of how long it is (#1919). Absent when
+    /// it was not, and from an older host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume: Option<[f64; 2]>,
 }
 
 /// One file of an episode the host has more than once.

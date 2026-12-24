@@ -107,7 +107,7 @@ impl Reach for Stand {
         self.get_url(format!("{base}{path}"))
     }
 
-    fn poster(&self, base: &str, series: u64) -> Result<Vec<u8>, CoreError> {
+    fn poster(&self, base: &str, series: u64, _width: u32) -> Result<Vec<u8>, CoreError> {
         self.asked(format!("poster {series}"));
         self.get_url(format!("{base}{}", wire::poster_path(series)))
     }

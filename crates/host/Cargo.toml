@@ -28,6 +28,10 @@ tokio-util = { workspace = true, features = ["io"] }
 rusqlite.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form", "http2"] }
 sha2 = "0.11"
+# The library by change goes gzipped, and each computer's last read is kept so (#1919).
+flate2 = "1"
+# Posters scaled to the width a phone draws them (#1919): JPEG out, the cache's formats in.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 hmac = "0.13"
 http-body = "1"
 time = { version = "0.3", features = ["formatting", "parsing"] }

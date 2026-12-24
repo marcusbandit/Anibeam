@@ -57,8 +57,9 @@ pub trait Reach: Send + Sync {
     fn hello(&self, base: &str) -> Result<wire::Hello, CoreError>;
     /// The body of a `GET` that answered 200, of up to a megabyte.
     fn get(&self, base: &str, path: &str) -> Result<Vec<u8>, CoreError>;
-    /// A series' poster, which may be several megabytes.
-    fn poster(&self, base: &str, series: u64) -> Result<Vec<u8>, CoreError>;
+    /// A series' poster, which may be several megabytes; scaled to `width` pixels across
+    /// ([`wire::poster_sized_path`]) where it is not 0 and the computer can.
+    fn poster(&self, base: &str, series: u64, width: u32) -> Result<Vec<u8>, CoreError>;
     /// The whole snapshot, which may be many megabytes.
     fn snapshot(&self, base: &str) -> Result<wire::Snapshot, CoreError>;
     /// A `POST` of JSON, and the status and body that came back, whatever the status.

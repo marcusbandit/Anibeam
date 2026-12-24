@@ -3,7 +3,7 @@
 //! cards are, so the phone and the desktop page can never disagree about
 //! what is on disk, what is watched or when the next episode airs.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use anibeam_host_api as wire;
 
@@ -30,14 +30,22 @@ impl Snapshot {
     /// A missing series (its folder is gone) is out: nothing on disk to
     /// show for it.
     pub fn host_series(&self) -> Vec<HostSeries> {
+        // Each series' newest resume point, found in one pass.
+        let mut left: HashMap<u64, (&str, i64)> = HashMap::new();
+        for ((id, key), at) in &self.resume_at {
+            let newer = left.get(id).is_none_or(|(_, was)| *at > *was);
+            if newer && self.resume.contains_key(&(*id, key.clone())) {
+                left.insert(*id, (key.as_str(), *at));
+            }
+        }
         self.series
             .iter()
             .filter(|row| !row.hidden && !row.missing)
-            .map(|row| self.host_row(row))
+            .map(|row| self.host_row(row, left.get(&row.id).copied()))
             .collect()
     }
 
-    fn host_row(&self, row: &SeriesRow) -> HostSeries {
+    fn host_row(&self, row: &SeriesRow, left: Option<(&str, i64)>) -> HostSeries {
         let now = time::to_secs(self.now);
         let card = self.card_of(row);
         let m = card.match_info.as_ref();
@@ -84,6 +92,19 @@ impl Snapshot {
             episodes,
             added_at: row.added_at,
             latest_activity_at: time::to_secs(card.latest_activity_at),
+            resume: left.and_then(|(key, at)| {
+                let (position, duration) = self.resume.get(&(row.id, key.to_string()))?;
+                Some(wire::Resume {
+                    key: key.to_string(),
+                    position: *position,
+                    duration: *duration,
+                    at,
+                })
+            }),
+            last_watched_at: card.last_viewed_at.map(time::to_secs),
+            genres: card.genres.clone(),
+            score: card.community_score,
+            my_score: card.my_score,
         };
         HostSeries {
             series,
@@ -145,6 +166,10 @@ impl Snapshot {
                 || tracked.is_some_and(|w| f.number <= f64::from(w)),
             aired_at: air.and_then(|a| a.aired_at),
             versions: Vec::new(),
+            resume: self
+                .resume
+                .get(&(row.id, f.episode_key.clone()))
+                .map(|(position, duration)| [*position, *duration]),
         }
     }
 }

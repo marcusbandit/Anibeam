@@ -19,7 +19,9 @@ use axum::routing::{get, post, put};
 
 use super::Host;
 use super::build::{self, LibraryPart};
-use super::{PairedAs, addr, convert, history, keys, peers, send, stream, tickets, trust};
+use super::{
+    PairedAs, addr, changes, convert, history, keys, peers, send, sized, stream, tickets, trust,
+};
 use anibeam_contract::CoreError;
 use anibeam_foundation::machine::hostname;
 use anibeam_foundation::sync::recover;
@@ -46,6 +48,17 @@ pub struct Served {
     peers: tokio::sync::Mutex<Option<(Instant, Arc<Vec<wire::PeerHost>>)>>,
     /// The episodes on their way here from the owner's other devices (#1779).
     pub(super) inbox: send::Inbox,
+    /// The library by change (#1919), and the bus listener that wakes a held answer.
+    changes: changes::Changes,
+    bell: Option<u64>,
+}
+
+impl Drop for Served {
+    fn drop(&mut self) {
+        if let (Some(id), Some(team)) = (self.bell, self.team.upgrade()) {
+            team.services.bus.unsubscribe(id);
+        }
+    }
 }
 
 impl Served {
@@ -72,6 +85,10 @@ pub fn router(team: Weak<Host>) -> Router {
     if let Some(host) = team.upgrade() {
         send::clear_stale(&host.services.paths.receiving_dir());
     }
+    let changes = changes::Changes::default();
+    let bell = team
+        .upgrade()
+        .map(|host| host.services.bus.subscribe(changes.bell()));
     let served = Arc::new(Served {
         team,
         streams: stream::Streams::default(),
@@ -81,6 +98,8 @@ pub fn router(team: Weak<Host>) -> Router {
         profiles: std::sync::Mutex::new(HashMap::new()),
         peers: tokio::sync::Mutex::new(None),
         inbox: send::Inbox::default(),
+        changes,
+        bell,
     });
     // The episodes themselves answer only while "Stream episodes" is on.
     let streaming = Router::new()
@@ -102,6 +121,7 @@ pub fn router(team: Weak<Host>) -> Router {
         .route(wire::HELLO, get(hello))
         .route(wire::TICKETS, post(ticket))
         .route(wire::SNAPSHOT, get(snapshot))
+        .route(wire::LIBRARY, get(library_changes))
         .route(wire::PEERS, get(peer_list))
         .route(wire::HISTORY, get(history_document))
         .route(wire::PAIR_START, post(super::pair_routes::start))
@@ -998,6 +1018,7 @@ fn features(streaming: bool, keyed: bool, owner: bool, away: bool, receives: boo
     let mut out = vec![
         wire::FEATURE_PEERS.to_string(),
         wire::FEATURE_HISTORY.to_string(),
+        wire::FEATURE_LIBRARY.to_string(),
     ];
     if !away {
         out.push(wire::FEATURE_TRACKERS.to_string());
@@ -1109,6 +1130,56 @@ async fn snapshot_body(st: &Served, profile: u64) -> Result<Bytes, CoreError> {
     Ok(body)
 }
 
+/// What changed in the library since the revision the client names (#1919), held while
+/// nothing did for as long as it asks to wait.
+async fn library_changes(
+    State(st): State<Arc<Served>>,
+    axum::Extension(Profile(profile)): axum::Extension<Profile>,
+    listening: Option<axum::Extension<Listening>>,
+    uri: Uri,
+) -> Response {
+    let query = uri.query().unwrap_or("");
+    let since = wire::query_value(query, "since").filter(|r| wire::is_rev(r));
+    let wait = wire::query_value(query, "wait")
+        .and_then(|w| w.parse::<u32>().ok())
+        .unwrap_or(0)
+        .min(wire::LIBRARY_WAIT_MAX);
+    let Some(team) = st.live() else {
+        return failed(&CoreError::internal("core is shutting down"));
+    };
+    let ask = changes::Ask {
+        profile,
+        hostname: &st.host,
+        since: since.as_deref(),
+        wait: Duration::from_secs(u64::from(wait)),
+    };
+    let cut = listening.map(|l| l.0.cut.clone());
+    match changes::answer(&team, &st.changes, ask, cut).await {
+        Ok((answer, fresh)) => {
+            // The posters are everyone's; the owner's read keeps their table fresh.
+            if let Some(part) = fresh
+                && profile == anibeam_foundation::trust::OWNER
+            {
+                *st.library.lock().await = Some((Instant::now(), Arc::new(part)));
+            }
+            let kind = if answer.gzip {
+                wire::LIBRARY_GZIP
+            } else {
+                "application/json"
+            };
+            (
+                [
+                    (header::CONTENT_TYPE, kind),
+                    (header::CACHE_CONTROL, "no-cache"),
+                ],
+                Body::from(answer.body),
+            )
+                .into_response()
+        }
+        Err(e) => failed(&e),
+    }
+}
+
 /// The library half alone, for a poster request that comes before any
 /// snapshot, or long after the last one.
 async fn library(st: &Served) -> Result<Arc<LibraryPart>, CoreError> {
@@ -1137,6 +1208,7 @@ async fn poster(
     State(st): State<Arc<Served>>,
     Path(id): Path<String>,
     headers: HeaderMap,
+    uri: Uri,
 ) -> Response {
     let Ok(id) = id.parse::<u64>() else {
         return not_found().await;
@@ -1148,7 +1220,18 @@ async fn poster(
     let Some(poster) = part.posters.get(&id) else {
         return not_found().await;
     };
-    let etag = format!("\"{}\"", poster.tag);
+    // Asked for at a width (#1919): scaled once and kept, or as it is when it is no wider.
+    // Either way what answers for one width has its own tag.
+    let cache_dir = st_cache(&st);
+    let width = uri
+        .query()
+        .and_then(|q| wire::query_value(q, "w"))
+        .and_then(|w| sized::width(&w))
+        .filter(|_| !cache_dir.is_empty());
+    let etag = match width {
+        Some(width) => format!("\"{}-{width}\"", poster.tag),
+        None => format!("\"{}\"", poster.tag),
+    };
     let cache = [
         (header::ETAG, etag.clone()),
         (header::CACHE_CONTROL, POSTER_MAX_AGE.to_string()),
@@ -1163,6 +1246,25 @@ async fn poster(
     if matches {
         return (StatusCode::NOT_MODIFIED, cache).into_response();
     }
+    if let Some(width) = width {
+        let dir = std::path::PathBuf::from(cache_dir);
+        let (path, tag) = (poster.path.clone(), poster.tag.clone());
+        let scaled = tokio::task::spawn_blocking(move || sized::scaled(&dir, &path, &tag, width))
+            .await
+            .ok()
+            .flatten();
+        if let Some(bytes) = scaled {
+            return (
+                [
+                    (header::CONTENT_TYPE, "image/jpeg".to_string()),
+                    (header::ETAG, etag),
+                    (header::CACHE_CONTROL, POSTER_MAX_AGE.to_string()),
+                ],
+                Body::from(bytes),
+            )
+                .into_response();
+        }
+    }
     let Ok(bytes) = tokio::fs::read(&poster.path).await else {
         return not_found().await;
     };
@@ -1176,6 +1278,13 @@ async fn poster(
         Body::from(bytes),
     )
         .into_response()
+}
+
+/// The cache folder, where scaled posters are kept.
+fn st_cache(st: &Served) -> String {
+    st.live()
+        .map(|team| team.services.paths.cache_dir.clone())
+        .unwrap_or_default()
 }
 
 /// By extension first; a file whose extension says nothing is read by its

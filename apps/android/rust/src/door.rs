@@ -42,6 +42,7 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
         "hosts.try" => answer(&views::hosts::try_now(core)),
         "hosts.pair" => answer(&views::hosts::pair(core, read(name, body)?)?),
         "hosts.trust" => answer(&views::hosts::trust(core, read(name, body)?)?),
+        "hosts.awake" => answer(&views::hosts::awake(core, read(name, body)?)),
         _ => Err(CoreError::internal(format!("no ask named {name}"))),
     }
 }

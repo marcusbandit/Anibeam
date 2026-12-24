@@ -25,6 +25,9 @@ use crate::log;
 /// The list, beside the core's folder.
 const FILE: &str = "computers.json";
 
+/// Pixels across a poster the host scales to: a card at its widest on a phone, at about 3x.
+const POSTER_WIDTH: u32 = 360;
+
 /// The process's computers, once [`start`] ran.
 static HOSTS: OnceLock<Hosts> = OnceLock::new();
 
@@ -76,6 +79,7 @@ pub fn start(core: &Arc<Core>, data_dir: &Path) {
     core.set_host_reach(Arc::new(Companion {
         agent: agent.clone(),
     }));
+    core.set_host_poster_width(POSTER_WIDTH);
     core.set_host_libraries(true);
     core.set_host_computers(list.clone());
     let _ = HOSTS.set(Hosts {
@@ -285,8 +289,16 @@ impl Reach for Companion {
         self.client(base)?.get_bytes(path).map_err(error)
     }
 
-    fn poster(&self, base: &str, series: u64) -> Result<Vec<u8>, CoreError> {
-        self.client(base)?.poster(series).map_err(error)
+    fn poster(&self, base: &str, series: u64, width: u32) -> Result<Vec<u8>, CoreError> {
+        let client = self.client(base)?;
+        // Scaled, a poster is far under the client's megabyte; a computer from before
+        // scaling sends it whole, which only the poster's own limit takes.
+        if width > 0
+            && let Ok(bytes) = client.get_bytes(&wire::poster_sized_path(series, width))
+        {
+            return Ok(bytes);
+        }
+        client.poster(series).map_err(error)
     }
 
     fn snapshot(&self, base: &str) -> Result<wire::Snapshot, CoreError> {
