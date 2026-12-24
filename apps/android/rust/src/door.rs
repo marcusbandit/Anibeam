@@ -4,7 +4,7 @@ use anibeam_core::{Call, Core, CoreError};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::views;
+use crate::{player, views};
 
 /// The first byte of an answer that holds what was asked for.
 pub const OK: u8 = 1;
@@ -42,6 +42,7 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
         "hosts.try" => answer(&views::hosts::try_now(core)),
         "hosts.pair" => answer(&views::hosts::pair(core, read(name, body)?)?),
         "hosts.trust" => answer(&views::hosts::trust(core, read(name, body)?)?),
+        "player" => answer(&player::ask(core, read(name, body)?)?),
         _ => Err(CoreError::internal(format!("no ask named {name}"))),
     }
 }
