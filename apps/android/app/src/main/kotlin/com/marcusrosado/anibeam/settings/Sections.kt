@@ -406,6 +406,7 @@ internal fun NotificationsSection() {
 @Composable
 internal fun DownloadsSection(model: SettingsModel, c: Choices) {
     NetworkRow(model, c)
+    NetCheckGroup()
     CapRows(model, c)
     Group {
         SwitchRow(tr("settings-downloads-to-computer"), c.toComputer, { model.set("to_computer" to it) })
