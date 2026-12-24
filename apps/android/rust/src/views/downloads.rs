@@ -700,17 +700,8 @@ pub(crate) mod tests {
         assert!(matches!(d, Do::DeleteWatched { finished: true }));
     }
 
-    #[test]
-    fn get_goes_to_a_saved_computer_unless_told_otherwise() {
-        // Absent: the computer when one is saved, the phone when none is
-        assert!(to_computer(None, true));
-        assert!(!to_computer(None, false));
-        // Stored false wins over a saved computer; stored true needs one
-        assert!(!to_computer(Some(false), true));
-        assert!(to_computer(Some(true), true));
-        assert!(!to_computer(Some(true), false));
-
-        let pcs = vec![
+    fn pcs() -> Vec<Sendable> {
+        vec![
             Sendable {
                 id: "node-1".into(),
                 name: "Study".into(),
@@ -719,21 +710,35 @@ pub(crate) mod tests {
                 id: "node-2".into(),
                 name: "Den".into(),
             },
-        ];
-        let json = |v: serde_json::Value| v.as_object().cloned().unwrap();
-        assert_eq!(sent_to(&json(serde_json::json!({})), &pcs), "node-1");
-        assert_eq!(
-            sent_to(&json(serde_json::json!({"download_to": "node-2"})), &pcs),
-            "node-2"
-        );
-        assert_eq!(
-            sent_to(&json(serde_json::json!({"download_to": "gone"})), &pcs),
-            "node-1"
-        );
-        assert_eq!(
-            sent_to(&json(serde_json::json!({"download_to_desk": false})), &pcs),
-            ""
-        );
-        assert_eq!(sent_to(&json(serde_json::json!({})), &[]), "");
+        ]
+    }
+
+    fn phone(v: serde_json::Value) -> serde_json::Map<String, serde_json::Value> {
+        v.as_object().cloned().unwrap()
+    }
+
+    #[test]
+    fn absent_with_a_computer_goes_to_the_computer() {
+        assert!(to_computer(None, true));
+        assert_eq!(sent_to(&phone(serde_json::json!({})), &pcs()), "node-1");
+        let named = phone(serde_json::json!({"download_to": "node-2"}));
+        assert_eq!(sent_to(&named, &pcs()), "node-2");
+        let gone = phone(serde_json::json!({"download_to": "gone"}));
+        assert_eq!(sent_to(&gone, &pcs()), "node-1");
+    }
+
+    #[test]
+    fn absent_without_a_computer_stays_on_the_phone() {
+        assert!(!to_computer(None, false));
+        assert!(!to_computer(Some(true), false));
+        assert_eq!(sent_to(&phone(serde_json::json!({})), &[]), "");
+    }
+
+    #[test]
+    fn stored_false_stays_on_the_phone() {
+        assert!(!to_computer(Some(false), true));
+        assert!(to_computer(Some(true), true));
+        let off = phone(serde_json::json!({"download_to_desk": false, "download_to": "node-2"}));
+        assert_eq!(sent_to(&off, &pcs()), "");
     }
 }
