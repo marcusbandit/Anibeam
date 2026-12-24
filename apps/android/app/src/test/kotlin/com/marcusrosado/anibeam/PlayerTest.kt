@@ -19,7 +19,13 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.test.espresso.Espresso
+import androidx.compose.ui.test.performTouchInput
 import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.Words
 import com.marcusrosado.anibeam.player.At
@@ -30,6 +36,7 @@ import com.marcusrosado.anibeam.player.NextUp
 import com.marcusrosado.anibeam.player.Notice
 import com.marcusrosado.anibeam.player.Playback
 import com.marcusrosado.anibeam.player.Shown
+import com.marcusrosado.anibeam.player.TrackRow
 import com.marcusrosado.anibeam.ui.shell.Nav
 import com.marcusrosado.anibeam.ui.shell.Route
 import com.marcusrosado.anibeam.ui.shell.Shell
@@ -125,6 +132,12 @@ private val playing = Shown(
     chapters = listOf(62.0, 152.0, 760.0, 1302.0),
 )
 
+/** A file with two languages of sound and three subtitle tracks, the signs one picked. */
+private val tracked = playing.copy(
+    audio = listOf(TrackRow(1, "Japanese", on = true), TrackRow(2, "English")),
+    subtitles = listOf(TrackRow(1, "Full Dialogue · English"), TrackRow(2, "Signs · English", on = true), TrackRow(3, "Spanish (file)")),
+)
+
 /** Every state the page has, by name. */
 private val states: Map<String, Pair<Shown, At>> = mapOf(
     "waiting" to (Shown(file = 41, waiting = true) to At()),
@@ -136,6 +149,9 @@ private val states: Map<String, Pair<Shown, At>> = mapOf(
     "credits" to (playing.copy(nextUp = NextUp("Next", counting = true), skip = "Skip outro") to At(1395.0, 1420.0)),
     "ended" to (playing.copy(next = false, paused = true, replay = true) to At(1420.0, 1420.0)),
     "error" to (Shown(file = 41, error = "This file did not play: the computer did not answer.") to At()),
+    "tracks" to (tracked.copy(paused = true, speed = 1.5) to At(498.0, 640.0)),
+    "holding" to (tracked.copy(speed = 1.25, holding = true) to At(498.0, 640.0)),
+    "marking" to (tracked.copy(paused = true, canMark = true, notice = Notice("Marked watched")) to At(1300.0, 1420.0)),
 )
 
 @RunWith(ParameterizedRobolectricTestRunner::class)
@@ -153,6 +169,24 @@ class PlayerShots(private val held: Held, private val dark: Boolean) {
             rule.waitForIdle()
             rule.shoot("player-$name-${held.name.lowercase()}-${if (dark) "dark" else "light"}")
         }
+        playback.shown.value = tracked.copy(paused = true)
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Subtitles").performClick()
+        rule.waitForIdle()
+        rule.shoot("player-subtitles-sheet-${held.name.lowercase()}-${if (dark) "dark" else "light"}")
+        playback.shown.value = tracked.copy(paused = true, subtitleDelay = -0.25)
+        rule.onNodeWithText("Signs · English").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Subtitle and audio delay").performClick()
+        rule.waitForIdle()
+        rule.shoot("player-delay-sheet-${held.name.lowercase()}-${if (dark) "dark" else "light"}")
+        rule.onNodeWithContentDescription("Audio 0.1 s later").performClick()
+        Espresso.pressBack()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Lock").performClick()
+        rule.onRoot().performTouchInput { click(center) }
+        rule.waitForIdle()
+        rule.shoot("player-locked-${held.name.lowercase()}-${if (dark) "dark" else "light"}")
     }
 
     companion object {
@@ -200,6 +234,70 @@ class PlayerTest {
         val opens = playback.asked.filter { it.startsWith("""{"open":{"file":41,""") }
         assertEquals(2, opens.size)
         assertEquals("the same page asks again", opens[0], opens[1])
+    }
+
+    @Test
+    fun `the pickers ask for a track and a speed, and a held finger for twice the speed`() {
+        val playback = FakePlayback(tracked)
+        rule.showPlayer(playback, Held.Side)
+        rule.onNodeWithContentDescription("Subtitles").performClick()
+        rule.onNodeWithText("Spanish (file)").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Subtitles").performClick()
+        rule.onNodeWithText("Subtitles off").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Audio track").performClick()
+        rule.onNodeWithText("English").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Speed").performClick()
+        rule.onNodeWithText("1.5×").performClick()
+        rule.waitForIdle()
+        rule.onRoot().performTouchInput { longClick(center) }
+        rule.waitForIdle()
+        val asked = playback.asked.filter { it.contains("control") }
+        assertEquals(
+            listOf(
+                """{"control":{"subtitles":{"id":3}}}""",
+                """{"control":{"subtitles":{}}}""",
+                """{"control":{"audio":{"id":2}}}""",
+                """{"control":{"speed":{"to":1.5}}}""",
+                """{"control":{"hold":{"on":true}}}""",
+                """{"control":{"hold":{"on":false}}}""",
+            ),
+            asked,
+        )
+    }
+
+    @Test
+    fun `the delays step and reset, Mark asks, and the lock holds Back until Unlock`() {
+        val playback = FakePlayback(tracked.copy(canMark = true, subtitleDelay = 0.2))
+        val nav = playerNav()
+        rule.showPlayer(playback, Held.Side, nav = nav)
+        rule.onNodeWithContentDescription("Mark watched").performClick()
+        rule.onNodeWithContentDescription("Subtitle and audio delay").performClick()
+        rule.onNodeWithContentDescription("Subtitles 0.1 s earlier").performClick()
+        rule.onNodeWithContentDescription("Audio 0.1 s later").performClick()
+        rule.onAllNodesWithContentDescription("Reset to 0 until the next file")[0].performClick()
+        rule.waitForIdle()
+        assertEquals(
+            listOf(
+                """{"control":"mark"}""",
+                """{"control":{"delay":{"of":"subtitles","by":-0.1}}}""",
+                """{"control":{"delay":{"of":"audio","by":0.1}}}""",
+                """{"control":{"delay":{"of":"subtitles"}}}""",
+            ),
+            playback.asked.filter { it.contains("control") },
+        )
+        Espresso.pressBack()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Lock").performClick()
+        rule.waitForIdle()
+        Espresso.pressBack()
+        rule.waitForIdle()
+        assertEquals(Route.Player(41), nav.here)
+        rule.onNodeWithText("Unlock").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Back").assertExists()
     }
 
     @Test

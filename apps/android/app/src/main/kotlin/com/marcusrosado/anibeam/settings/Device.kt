@@ -112,4 +112,5 @@ internal object Device {
     val asksForUpdates get() = BuildConfig.ASKS_FOR_UPDATES
 
     const val PRIVACY = "https://anibeam.app/privacy/" // i18n: none
+    const val CHANGELOG = "https://github.com/marcusbandit/Anibeam/releases" // i18n: none
 }

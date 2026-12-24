@@ -1025,6 +1025,7 @@ player-connecting = Connecting
 player-hold-speed = 2× speed
 player-replay = Replay
 player-unlock = Unlock
+player-lock = Lock
 # Button on the auto-next tile: stay on this episode.
 player-next-stay = Stay
 # Button on the auto-next tile: go to the next episode.
