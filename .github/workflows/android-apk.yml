@@ -88,6 +88,13 @@ jobs:
           key: apk
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      # vendor/ is about 60 MB of pinned mpv-android libraries; fetch-mpv.sh refetches only when
+      # its pinned tag changes.
+      - uses: actions/cache@v4
+        with:
+          path: apps/android/vendor/mpv
+          key: mpv-android-${{ hashFiles('apps/android/scripts/fetch-mpv.sh') }}
+
       # The libraries kotlin.yml's app check saves on main; only restored here.
       - uses: actions/cache/restore@v4
         with:
