@@ -430,7 +430,9 @@ pub fn recommended(core: &Core, ask: RecommendedAsk) -> Result<Recommended, Core
                 episodes: s.episodes,
                 format: s.format,
                 year: s.year,
+                listed: s.list_status.is_some(),
                 forecast: Some(s.forecast),
+                url: s.site_url,
                 ..Tile::default()
             })
             .collect(),
@@ -489,7 +491,8 @@ pub fn search(core: &Core, ask: SearchAsk) -> Result<Found, CoreError> {
             .zip(posters.into_iter().chain(std::iter::repeat(String::new())))
             .map(|(s, p)| Tile {
                 anilist: s.id,
-                series: held.get(&s.id).copied().unwrap_or(0),
+                series: held.get(&s.id).map_or(0, |h| h.0),
+                listed: held.get(&s.id).is_some_and(|h| h.1),
                 title: s.title,
                 poster: Some(p).filter(|p| !p.is_empty()),
                 episodes: s.episodes,
@@ -501,8 +504,8 @@ pub fn search(core: &Core, ask: SearchAsk) -> Result<Found, CoreError> {
     })
 }
 
-/// Which library series holds each AniList show.
-fn held(core: &Core) -> Result<HashMap<u64, u64>, CoreError> {
+/// Which library series holds each AniList show, and whether it is on a tracker's list.
+fn held(core: &Core) -> Result<HashMap<u64, (u64, bool)>, CoreError> {
     let series = match core.call(Call::ListLibrary {
         tab: Tab::All,
         query: String::new(),
@@ -515,7 +518,12 @@ fn held(core: &Core) -> Result<HashMap<u64, u64>, CoreError> {
     };
     Ok(series
         .into_iter()
-        .filter_map(|c| c.match_info.and_then(|m| m.anilist_id).map(|a| (a, c.id)))
+        .filter_map(|c| {
+            let listed = c.list_status.is_some();
+            c.match_info
+                .and_then(|m| m.anilist_id)
+                .map(|a| (a, (c.id, listed)))
+        })
         .collect())
 }
 

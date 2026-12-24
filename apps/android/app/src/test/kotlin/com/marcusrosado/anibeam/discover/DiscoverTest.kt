@@ -240,6 +240,10 @@ class DiscoverTest {
         rule.waitUntil(5_000) { rule.onAllNodes(hasText("Velvet Orbit")).fetchSemanticsNodes().isNotEmpty() }
         assertEquals(1, core.asked.count { it.startsWith("discover-search ") })
         assertTrue(core.asked.any { it == """discover-search {"query":"velvet"}""" })
+        androidx.test.espresso.Espresso.pressBack()
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Velvet Orbit")).fetchSemanticsNodes().isEmpty() }
+        rule.onNodeWithText("Out now").assertExists()
     }
 
     @Test

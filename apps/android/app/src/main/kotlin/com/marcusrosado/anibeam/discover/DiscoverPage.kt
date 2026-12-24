@@ -194,7 +194,8 @@ fun DiscoverPage() {
             show.url?.let { url ->
                 SheetRow(tr("airing-open-on-anilist"), {
                     open = Open.None
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    // A phone with nothing that opens a link says nothing rather than closing
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                 }, R.drawable.ic_external_link)
             }
             SheetRow(tr("airing-not-interested"), { model.notInterested(show); open = Open.None }, R.drawable.ic_x, danger = true)
@@ -225,7 +226,7 @@ private fun Controls(
         Section.Airing -> AiringControls(model, airing.value?.read, sort, filter)
         Section.Recommended -> {
             val counts = ranked.value?.counts
-            val on = ranked.value?.scope ?: model.scope ?: Scope.All
+            val on = ranked.value?.scope ?: Scope.All
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Scope.entries.forEach { s ->
                     val n = when (s) {
@@ -246,7 +247,7 @@ private fun Controls(
 private fun AiringControls(model: DiscoverModel, read: Airing?, sort: () -> Unit, filter: () -> Unit) {
     val ask = model.airing
     val c = Look.colors
-    // The season by name, stepped by its arrows; Airing now is one step back from the next season
+    // The season by name, stepped a quarter at a time by its arrows, as the desktop steps it
     if (read != null) Row(Modifier.fillMaxWidth().heightIn(min = Space.touch), verticalAlignment = Alignment.CenterVertically) {
         Text(
             read.label,
@@ -295,21 +296,24 @@ private fun Results(
     val state = rememberLazyGridState()
     val searching = model.query.isNotBlank()
     // A new season, filter or sort starts at the top
-    LaunchedEffect(model.airing, model.section, model.scope, searching) { state.scrollToItem(0) }
+    val scope = (ranked as? Load.Ready)?.value?.scope
+    LaunchedEffect(model.airing, model.section, scope, searching) { state.scrollToItem(0) }
     TileGrid(Modifier.fillMaxSize(), state) {
         if (header != null) whole("head") { header() }
         when {
-            searching -> searchHits(found, open, hold)
+            searching -> searchHits(found, model::retrySearch, open, hold)
             model.section == Section.Airing -> airingShows(model, airing, now, open, hold)
             else -> recommendedShows(model, ranked, open, hold)
         }
     }
 }
 
-private fun LazyGridScope.searchHits(found: Load<Shown<String, Found>>?, open: (Tile) -> Unit, hold: (Tile) -> Unit) {
+private fun LazyGridScope.searchHits(found: Load<Shown<String, Found>>?, retry: () -> Unit, open: (Tile) -> Unit, hold: (Tile) -> Unit) {
     when (found) {
         null, Load.Waiting -> whole("wait") { Quiet(tr("find-suggesting")) }
-        is Load.Failed -> whole("failed") { Quiet(tr("find-suggest-failed", "error" to found.message)) }
+        is Load.Failed -> whole("failed") {
+            Empty(tr("find-suggest-failed", "error" to found.message), Modifier.padding(top = 32.dp)) { QuietButton(tr("common-retry"), retry) }
+        }
         is Load.Ready -> {
             val shows = found.value.read.shows
             if (shows.isEmpty()) whole("none") { Quiet(tr("lib-empty-search", "query" to found.value.ask)) }
@@ -332,19 +336,21 @@ private fun LazyGridScope.airingShows(
         }
         is Load.Ready -> load.value.read
     }
+    // What the read answers, not what is being asked now: a new ask's read is on its way
+    val asked = (load as Load.Ready).value.ask
     if (read.out.isNotEmpty()) {
         whole("out") { OutNow(read.out, now) { o -> open(Tile(o.anilist, o.series, o.title, o.poster)) } }
     }
     if (read.shows.isEmpty()) {
         whole("empty") {
-            val narrowed = model.airing.filter != Filter.All || model.airing.hideListed || model.airing.hideOwned
+            val narrowed = asked.filter != Filter.All || asked.hideListed || asked.hideOwned
             val text = when {
                 read.reading && read.read == 0L -> tr("airing-reading-title")
                 read.read == 0L -> tr("airing-nothing-read")
                 narrowed && read.unhidden > 0 -> tr("airing-hides-empty-title")
-                model.airing.filter == Filter.Lists -> tr("airing-lists-empty-title")
-                model.airing.filter == Filter.Library -> tr("airing-library-empty-title")
-                model.airing.season == NOW -> tr("airing-nothing-now")
+                asked.filter == Filter.Lists -> tr("airing-lists-empty-title")
+                asked.filter == Filter.Library -> tr("airing-library-empty-title")
+                asked.season == NOW -> tr("airing-nothing-now")
                 else -> tr("airing-nothing-for", "season" to read.label)
             }
             Empty(text, Modifier.padding(top = 32.dp)) {
@@ -411,13 +417,14 @@ private fun ShowTile(t: Tile, now: Long?, onOpen: () -> Unit, onHold: () -> Unit
             color = c.text, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
         val next = t.next
-        val line = when {
-            now != null && next != null && next.at > now -> tr("common-join-comma", "a" to tr("common-episode-n", "n" to next.episode), "b" to span(next.at - now))
-            t.series > 0 -> tr("airing-in-library")
-            t.year != null -> t.year.toString()
-            else -> null
+        val (line, held) = when {
+            now != null && next != null && next.at > now ->
+                tr("common-join-comma", "a" to tr("common-episode-n", "n" to next.episode), "b" to span(next.at - now)) to false
+            t.series > 0 -> tr("airing-in-library") to true
+            t.year != null -> t.year.toString() to false
+            else -> null to false
         }
-        if (line != null) Text(line, style = Type.ledger, color = if (t.series > 0 && next == null) c.accentInk else c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (line != null) Text(line, style = Type.ledger, color = if (held) c.accentInk else c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

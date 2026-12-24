@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -42,24 +43,27 @@ enum class Section(val word: String) { Airing("nav-airing"), Recommended("nav-re
 data class Shown<A, R>(val ask: A, val read: R)
 
 /** The core's events that bring a new read of each page. */
-private val AIRING = setOf("AiringNowRefreshed", "WatchingRefreshed", "TrackerConnected") // i18n: none
-private val RANKED = setOf("RecommendedRefreshed", "WatchingRefreshed", "TrackerConnected") // i18n: none
+private val AIRING = setOf("AiringNowRefreshed", "WatchingRefreshed", "TrackerConnected", "JobFailed") // i18n: none
+private val RANKED = setOf("RecommendedRefreshed", "WatchingRefreshed", "TrackerConnected", "JobFailed") // i18n: none
 
 class DiscoverModel(private val core: Core) : ViewModel() {
     var section by mutableStateOf(Section.Airing)
     var airing by mutableStateOf(AiringAsk())
         private set
-    var scope by mutableStateOf<Scope?>(null)
-        private set
     var query by mutableStateOf("")
 
     private var attempt by mutableIntStateOf(0)
+    private var searchAttempt by mutableIntStateOf(0)
 
     private val said = MutableSharedFlow<Toast>(extraBufferCapacity = 4)
     val toasts = said.asSharedFlow()
 
     fun retry() {
         attempt++
+    }
+
+    fun retrySearch() {
+        searchAttempt++
     }
 
     fun season(pick: JsonElement) {
@@ -93,8 +97,12 @@ class DiscoverModel(private val core: Core) : ViewModel() {
         airing = airing.copy(sort = order, rising = rising)
     }
 
+    /** Switches Recommended's scope, kept where Home's row reads it; the reads after only read. */
     fun scope(s: Scope) {
-        scope = s
+        viewModelScope.launch {
+            ask { core.view<RecommendedAsk, Recommended>("discover-recommended", RecommendedAsk(s)) }
+            attempt++
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -105,22 +113,22 @@ class DiscoverModel(private val core: Core) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Load.Waiting)
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val recommendedPage: StateFlow<Load<Recommended>> = snapshotFlow { attempt to scope }
-        .flatMapLatest { (_, s) ->
-            changes(RANKED).transform { emit(read { core.view<RecommendedAsk, Recommended>("discover-recommended", RecommendedAsk(s)) }) }
+    val recommendedPage: StateFlow<Load<Recommended>> = snapshotFlow { attempt }
+        .flatMapLatest {
+            changes(RANKED).transform { emit(read { core.view<RecommendedAsk, Recommended>("discover-recommended", RecommendedAsk()) }) }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Load.Waiting)
 
-    /** AniList's hits once the typing stops; nothing for an empty field. */
+    /**
+     * AniList's hits once the typing stops, read once a query; nothing for an empty field. The
+     * last hits stay up while the next are read.
+     */
     @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
-    val found: StateFlow<Load<Shown<String, Found>>?> = snapshotFlow { attempt to query.trim() }
+    val found: StateFlow<Load<Shown<String, Found>>?> = snapshotFlow { searchAttempt to query.trim() }
         .debounce { (_, q) -> if (q.isEmpty()) 0 else 400 }
         .flatMapLatest { (_, q) ->
-            if (q.isEmpty()) flowOf<Load<Shown<String, Found>>?>(null)
-            else changes(emptySet()).transform<Unit, Load<Shown<String, Found>>?> {
-                emit(Load.Waiting)
-                emit(read { Shown(q, core.view<SearchAsk, Found>("discover-search", SearchAsk(q))) })
-            }
+            if (q.isEmpty()) flowOf(null)
+            else flow<Load<Shown<String, Found>>?> { emit(read { Shown(q, core.view<SearchAsk, Found>("discover-search", SearchAsk(q))) }) }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -148,12 +156,17 @@ class DiscoverModel(private val core: Core) : ViewModel() {
                     put("force", JsonPrimitive(force))
                 }
             }
+            // Read again now the job is under way, so the page says it is reading
+            attempt++
         }
     }
 
     /** Ranks again when the last fit is twelve hours old, or at once with [force]. */
     fun rank(force: Boolean) {
-        viewModelScope.launch { ask { core.call<Unit>("RefreshRecommended") { put("force", JsonPrimitive(force)) } } }
+        viewModelScope.launch {
+            ask { core.call<Unit>("RefreshRecommended") { put("force", JsonPrimitive(force)) } }
+            attempt++
+        }
     }
 
     fun plan(show: Tile) {
