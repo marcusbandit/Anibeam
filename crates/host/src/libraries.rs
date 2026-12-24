@@ -151,14 +151,36 @@ pub struct Queued {
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Later {
     /// Marks an episode watched.
-    Mark { series: u64, episode: f64 },
+    Mark {
+        series: u64,
+        episode: f64,
+        /// The id it counts once by (`wire::call_once_path`): the one the first try
+        /// carried, which a computer may have taken. None in a call kept before it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        once: Option<String>,
+    },
     /// Opens a file and closes it at `position`, as the player did here: the computer
     /// keeps the place, or marks it watched past its end line.
     Leave {
         file: u64,
         position: f64,
         reason: CloseReason,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        once: Option<String>,
     },
+}
+
+impl Later {
+    fn once(&self) -> Option<&str> {
+        match self {
+            Later::Mark { once, .. } | Later::Leave { once, .. } => once.as_deref(),
+        }
+    }
+}
+
+/// A new id for a call to count once (`wire::call_once_path`).
+fn once_id() -> String {
+    format!("{:032x}", rand::random::<u128>())
 }
 
 impl Libraries {
@@ -851,6 +873,165 @@ pub fn load_queue(host: &Arc<Host>) {
     }
 }
 
+/// This device's own episodes finished in a close that began at `since` (Unix seconds),
+/// written back to each of the owner's named computers that holds the same show (#1919):
+/// that computer finishes its own file of the episode, as its player would at `position`.
+/// One that is away gets it through the queue once it answers again.
+pub fn finished_here(host: &Arc<Host>, since: i64, position: f64) {
+    if host.libraries.computers().is_empty() {
+        return;
+    }
+    let owner = anibeam_foundation::trust::OWNER;
+    let finished: Vec<(u64, String, i64, Option<u64>, Option<u64>)> = host
+        .services
+        .store
+        .read(|c| {
+            let mut stmt = c.prepare(
+                "SELECT c.series_id, c.episode_key, c.at, s.anilist_id, s.mal_id FROM completed c
+                 JOIN series s ON s.id = c.series_id
+                 WHERE c.profile_id = ?1 AND c.at >= ?2",
+            )?;
+            let rows = stmt.query_map(rusqlite::params![owner as i64, since], |r| {
+                Ok((
+                    r.get::<_, i64>(0)? as u64,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, Option<i64>>(3)?.map(|v| v as u64),
+                    r.get::<_, Option<i64>>(4)?.map(|v| v as u64),
+                ))
+            })?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        })
+        .unwrap_or_default();
+    for (ours, key, at, anilist, mal) in finished {
+        // Named by the finish itself, so a second close that looks back over the same
+        // second sends the same id, and the computer counts the finish once
+        let once = {
+            use std::hash::{Hash, Hasher};
+            let mut hash = std::collections::hash_map::DefaultHasher::new();
+            key.hash(&mut hash);
+            format!("done-{ours:x}-{at:x}-{:016x}", hash.finish())
+        };
+        for (index, series) in holders(host, anilist, mal) {
+            let Some(file) = series
+                .episodes
+                .iter()
+                .find(|e| e.key == key)
+                .and_then(|e| e.file)
+            else {
+                continue;
+            };
+            hand_back(
+                host,
+                index,
+                Later::Leave {
+                    file,
+                    position,
+                    reason: CloseReason::Ended,
+                    once: Some(once.clone()),
+                },
+            );
+        }
+    }
+}
+
+/// An episode of this device's own `series` marked watched, written back to each of the
+/// owner's named computers that holds the same show (#1919), through the queue when away.
+pub fn marked_here(host: &Arc<Host>, series: u64, episode: f64) {
+    if host.libraries.computers().is_empty() {
+        return;
+    }
+    let ids = host
+        .services
+        .store
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT anilist_id, mal_id FROM series WHERE id = ?1",
+                [series as i64],
+                |r| {
+                    Ok((
+                        r.get::<_, Option<i64>>(0)?.map(|v| v as u64),
+                        r.get::<_, Option<i64>>(1)?.map(|v| v as u64),
+                    ))
+                },
+            )?)
+        })
+        .ok();
+    let Some((anilist, mal)) = ids else {
+        return;
+    };
+    for (index, theirs) in holders(host, anilist, mal) {
+        hand_back(
+            host,
+            index,
+            Later::Mark {
+                series: theirs.id,
+                episode,
+                once: Some(once_id()),
+            },
+        );
+    }
+}
+
+/// The owner's named computers read now that hold the show these ids name, and their
+/// series of it.
+fn holders(host: &Host, anilist: Option<u64>, mal: Option<u64>) -> Vec<(u16, wire::Series)> {
+    if anilist.is_none() && mal.is_none() {
+        return Vec::new();
+    }
+    let named: HashSet<String> = host
+        .libraries
+        .computers()
+        .iter()
+        .map(Computer::id)
+        .collect();
+    let same = |s: &wire::Series| {
+        (anilist.is_some() && s.anilist_id == anilist) || (mal.is_some() && s.mal_id == mal)
+    };
+    host.libraries
+        .libraries()
+        .iter()
+        .filter(|l| l.own && named.contains(&l.id))
+        .filter_map(|l| {
+            let series = l.snapshot.series.iter().find(|s| same(s))?;
+            Some((l.index, series.clone()))
+        })
+        .collect()
+}
+
+/// Sends a call made here to a computer now, and keeps it for when that computer answers
+/// again when it is away or too slow to say whether it took it.
+fn hand_back(host: &Arc<Host>, index: u16, what: Later) {
+    let host = host.clone();
+    host.services.handle.clone().spawn(async move {
+        let once = what.once().map(str::to_string);
+        let sent = match &what {
+            Later::Mark {
+                series, episode, ..
+            } => {
+                let call = Call::MarkEpisode {
+                    series: *series,
+                    episode: *episode,
+                };
+                post_once(&host, index, &call, once.as_deref(), CALL_FOR)
+                    .await
+                    .map(|_| ())
+            }
+            Later::Leave {
+                file,
+                position,
+                reason,
+                ..
+            } => leave(&host, index, *file, *position, *reason, once.as_deref()).await,
+        };
+        match sent {
+            Err(e) if unreached(&e) || late(&e) => queue(&host, index, what),
+            Err(e) => tracing::debug!("host libraries: a write back to host {index}: {e}"),
+            Ok(()) => {}
+        }
+    });
+}
+
 /// Sends a computer that just answered the calls kept for it, in order, and forgets each
 /// one it took. One that fails again stays for the next time; one a month old goes.
 fn send_queued(host: &Arc<Host>, found: &Found) {
@@ -880,24 +1061,31 @@ fn send_queued(host: &Arc<Host>, found: &Found) {
     host.services.handle.clone().spawn(async move {
         let mut left = mine.into_iter();
         while let Some(q) = left.next() {
+            let once = q.what.once().map(str::to_string);
             let sent = match &q.what {
-                Later::Mark { series, episode } => {
+                Later::Mark {
+                    series, episode, ..
+                } => {
                     let call = Call::MarkEpisode {
                         series: *series,
                         episode: *episode,
                     };
-                    post(&host, index, &call, CALL_FOR).await.map(|_| ())
+                    post_once(&host, index, &call, once.as_deref(), CALL_FOR)
+                        .await
+                        .map(|_| ())
                 }
                 Later::Leave {
                     file,
                     position,
                     reason,
-                } => leave(&host, index, *file, *position, *reason).await,
+                    ..
+                } => leave(&host, index, *file, *position, *reason, once.as_deref()).await,
             };
             if let Err(e) = sent {
                 tracing::debug!("host libraries: a kept call for {}: {e}", q.host);
-                if !unreached(&e) {
-                    // Refused, or taken too late to say: sent again it could count twice.
+                // Refused, or taken too late to say: without an id to count it once by,
+                // sent again it could count twice.
+                if !(unreached(&e) || (late(&e) && once.is_some())) {
                     continue;
                 }
                 // Back in front, in order, for the next time it answers.
@@ -912,25 +1100,30 @@ fn send_queued(host: &Arc<Host>, found: &Found) {
 }
 
 /// Opens a host's file and closes it at `position`: what a close that could not be sent
-/// does later.
+/// does later. With `once`, a computer that took this close already answers the open with
+/// `Ok` and opens nothing.
 async fn leave(
     host: &Arc<Host>,
     index: u16,
     file: u64,
     position: f64,
     reason: CloseReason,
+    once: Option<&str>,
 ) -> Result<(), CoreError> {
-    let Reply::Playback { session } =
-        post(host, index, &Call::OpenPlayback { file }, CALL_FOR).await?
-    else {
-        return Err(CoreError::internal("the playback reply was not one"));
+    let session = match post_once(host, index, &Call::OpenPlayback { file }, once, CALL_FOR).await?
+    {
+        Reply::Playback { session } => session,
+        Reply::Ok if once.is_some() => return Ok(()),
+        _ => return Err(CoreError::internal("the playback reply was not one")),
     };
     let close = Call::ClosePlayback {
         session: session.session,
         position,
         reason,
     };
-    post(host, index, &close, CALL_FOR).await.map(|_| ())
+    post_once(host, index, &close, once, CALL_FOR)
+        .await
+        .map(|_| ())
 }
 
 /// The forwarded sessions whose file is remembered at most, for a close kept for later.
@@ -943,6 +1136,11 @@ const LATE: &str = "late";
 /// answered [`LATE`].
 fn unreached(e: &CoreError) -> bool {
     matches!(e, CoreError::Service { code, .. } if code == "unreachable")
+}
+
+/// Whether an error says the computer took too long to answer: it may have taken the call.
+fn late(e: &CoreError) -> bool {
+    matches!(e, CoreError::Service { code, .. } if code == LATE)
 }
 
 /// The computers the shell named, as hosts to read. Only a paired one is the owner's to send
@@ -1691,26 +1889,34 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
             };
             // Nothing waits on the close: a host gone to sleep must not hold the window,
             // and the host keeps the last tick's place if this one never arrives. A named
-            // computer that is not reached gets the close once it answers again; one that
-            // took too long to answer may have taken it, and a second close would count the
-            // play twice.
+            // computer that is not reached, or took too long to answer, gets the close once
+            // it answers again, under the same id, so one that took it already counts it
+            // once (#1919).
             let file = recover(&host.libraries.sessions).remove(&(index, session));
             let (position, reason) = (*position, *reason);
-            send(host, index, call, move |host, index, sent| {
-                if matches!(&sent, Err(e) if unreached(e))
-                    && let Some(file) = file
-                {
-                    queue(
-                        host,
-                        index,
-                        Later::Leave {
-                            file,
-                            position,
-                            reason,
-                        },
-                    );
-                }
-            });
+            let once = once_id();
+            send_once(
+                host,
+                index,
+                call,
+                Some(once.clone()),
+                move |host, index, sent| {
+                    if matches!(&sent, Err(e) if unreached(e) || late(e))
+                        && let Some(file) = file
+                    {
+                        queue(
+                            host,
+                            index,
+                            Later::Leave {
+                                file,
+                                position,
+                                reason,
+                                once: Some(once),
+                            },
+                        );
+                    }
+                },
+            );
             Some(Ok(Reply::Ok))
         }
         Call::ReportChapters {
@@ -1754,16 +1960,22 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
                 episode: *episode,
             };
             // The host's job runs on the host, so its number means nothing here: the
-            // mark went over, and that is the answer. A named computer that is not reached
-            // gets it once it answers again.
-            Some(match forward(host, index, &call) {
-                Err(e) if unreached(&e) && host.libraries.reach_for_index(index).is_some() => {
+            // mark went over, and that is the answer. A named computer that is not reached,
+            // or took too long to answer, gets it once it answers again, under the same id
+            // (#1919).
+            let once = once_id();
+            Some(match forward_once(host, index, &call, Some(&once)) {
+                Err(e)
+                    if (unreached(&e) || late(&e))
+                        && host.libraries.reach_for_index(index).is_some() =>
+                {
                     queue(
                         host,
                         index,
                         Later::Mark {
                             series,
                             episode: *episode,
+                            once: Some(once),
                         },
                     );
                     Ok(Reply::Ok)
@@ -1793,8 +2005,22 @@ pub fn names_a_host(call: &Call) -> bool {
 /// Sends one call to the host this core numbered `index` and waits for its reply, for the
 /// calls the player waits on.
 fn forward(host: &Arc<Host>, index: u16, call: &Call) -> Result<Reply, CoreError> {
+    forward_once(host, index, call, None)
+}
+
+/// [`forward`] under an id the computer counts it once by.
+fn forward_once(
+    host: &Arc<Host>,
+    index: u16,
+    call: &Call,
+    once: Option<&str>,
+) -> Result<Reply, CoreError> {
     let services = &host.services;
-    blocking(|| services.handle.block_on(post(host, index, call, CALL_FOR)))
+    blocking(|| {
+        services
+            .handle
+            .block_on(post_once(host, index, call, once, CALL_FOR))
+    })
 }
 
 /// Sends one call on without waiting, and calls `then` with how it went.
@@ -1804,10 +2030,21 @@ fn send(
     call: Call,
     then: impl FnOnce(&Arc<Host>, u16, Result<(), CoreError>) + Send + 'static,
 ) {
+    send_once(host, index, call, None, then);
+}
+
+/// [`send`] under an id the computer counts it once by.
+fn send_once(
+    host: &Arc<Host>,
+    index: u16,
+    call: Call,
+    once: Option<String>,
+    then: impl FnOnce(&Arc<Host>, u16, Result<(), CoreError>) + Send + 'static,
+) {
     let host = host.clone();
     let handle = host.services.handle.clone();
     handle.spawn(async move {
-        let sent = post(&host, index, &call, SEND_FOR).await;
+        let sent = post_once(&host, index, &call, once.as_deref(), SEND_FOR).await;
         if let Err(e) = &sent {
             tracing::debug!("host libraries: {} to host {index}: {e}", call.name());
         }
@@ -1823,11 +2060,23 @@ pub(crate) async fn post(
     call: &Call,
     wait: Duration,
 ) -> Result<Reply, CoreError> {
+    post_once(host, index, call, None, wait).await
+}
+
+/// [`post`] under an id the computer counts it once by (`wire::call_once_path`).
+async fn post_once(
+    host: &Host,
+    index: u16,
+    call: &Call,
+    once: Option<&str>,
+    wait: Duration,
+) -> Result<Reply, CoreError> {
     let base = host.libraries.base(index).ok_or_else(|| gone(index))?;
+    let path = once.map_or_else(|| wire::CALL.to_string(), wire::call_once_path);
     if let Some(reach) = host.libraries.reach_for(&base) {
-        return post_through(reach, index, base, call, wait).await;
+        return post_through(reach, index, base, path, call, wait).await;
     }
-    let url = format!("{base}{}", wire::CALL);
+    let url = format!("{base}{path}");
     let http = host.libraries.http()?;
     let answer = http
         .post(&url)
@@ -1866,11 +2115,12 @@ async fn post_through(
     reach: Arc<dyn Reach>,
     index: u16,
     base: String,
+    path: String,
     call: &Call,
     wait: Duration,
 ) -> Result<Reply, CoreError> {
     let body = serde_json::to_vec(call)?;
-    let sent = tokio::task::spawn_blocking(move || reach.post(&base, wire::CALL, &body));
+    let sent = tokio::task::spawn_blocking(move || reach.post(&base, &path, &body));
     // The shell's client has its own, longer limit: past `wait` the answer is not waited
     // for, as a plain request's timeout would not.
     let (status, body) = tokio::time::timeout(wait, sent)

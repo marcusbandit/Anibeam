@@ -1007,7 +1007,17 @@ impl Core {
             Call::HandOverTracker { .. } => self.hand_over(crate::profiles::OWNER, call),
             Call::SetMainTracker { tracker } => accounts::set_main(&self.services, tracker),
             Call::MarkEpisode { series, episode } => {
-                writes::mark(&self.trackers, series, episode).map(started)
+                let marked = writes::mark(&self.trackers, series, episode);
+                // Also on each of the owner's computers holding the show, whatever this
+                // device's own trackers said (#1919): theirs may be connected where these
+                // are not.
+                if matches!(
+                    marked,
+                    Ok(_) | Err(CoreError::Refused { .. } | CoreError::NotConnected { .. })
+                ) {
+                    crate::host::libraries::marked_here(&self.host, series, episode);
+                }
+                marked.map(started)
             }
             Call::SetProgress {
                 series,
@@ -1333,7 +1343,14 @@ impl Core {
                 session,
                 position,
                 reason,
-            } => session::close(&self.playback, session, position, reason).map(|()| Reply::Ok),
+            } => {
+                let since = crate::time::now_secs();
+                session::close(&self.playback, session, position, reason)?;
+                // An episode of this device's own that the close finished is finished on
+                // each of the owner's computers holding the show too (#1919).
+                crate::host::libraries::finished_here(&self.host, since, position);
+                Ok(Reply::Ok)
+            }
             Call::SetTrackChoice {
                 series,
                 audio,
