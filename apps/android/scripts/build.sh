@@ -47,6 +47,14 @@ args=("${abi[@]}")
 (( native )) && scripts/native.sh "${args[@]}"
 mkdir -p build
 name="${version[0]#-Panibeam.versionName=}"
+# What's new reads CHANGELOG.md into the app: a build that ships carries its own version's notes.
+if (( dist || bundle )); then
+  notes=$(sed -n 's/^## \([^ ]*\).*/\1/p' CHANGELOG.md | head -1)
+  if [ "$notes" != "${name%%-*}" ]; then
+    echo "build.sh: the newest heading in CHANGELOG.md is ${notes:-missing}, but the version is ${name%%-*}. Add its notes first." >&2
+    exit 1
+  fi
+fi
 # A phone runs arm64 only: a file without it installs and dies on launch.
 arm64() {
   if ! unzip -l "$1" "$2lib/arm64-v8a/libanibeam.so" > /dev/null 2>&1; then

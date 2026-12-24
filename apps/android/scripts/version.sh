@@ -23,7 +23,10 @@ fi
 case "$name" in
   "$base") step=$([ -n "${ANIBEAM_RELEASE_VERSION:-}" ] && echo 9999 || echo 0) ;;
   "$base"-nightly.*.*) step="${name##*.}"; [[ "$step" =~ ^[1-9][0-9]*$ ]] || step=99999
-    (( step > 1 )) || step=99999 ;; # 1 is a test build's
+    if [ "$step" = 1 ]; then
+      echo "version.sh: $name: a nightly's run number must be above 1, which a test build's code takes." >&2
+      exit 1
+    fi ;;
   "$base"-pr.*.*) step=1 ;;
   *) echo "version.sh: $name is neither a stable version, a nightly nor a test build." >&2; exit 1 ;;
 esac
