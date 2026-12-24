@@ -40,6 +40,23 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="anibeam" android:host="add-repo" />
             </intent-filter>
+            <!-- A watch together room (player/RoomLink.kt): anibeam://room/<code>, the link the
+                 relay's join page opens, and the relay's own https://rooms.anibeam.app/<code>.
+                 The https link is not verified, so Android hands it to the app only once the
+                 person allows it; otherwise the browser shows the join page. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="anibeam" android:host="room" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="rooms.anibeam.app" android:pathPattern="/......" />
+                <data android:pathPattern="/....../" />
+            </intent-filter>
         </activity>
 
         <!-- Keeps the process up while a download moves on this phone (downloads/DownloadService.kt). -->

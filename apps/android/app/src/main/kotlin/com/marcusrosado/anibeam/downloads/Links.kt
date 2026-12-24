@@ -30,7 +30,7 @@ object Links {
     fun route(link: String): Route? = when {
         link.startsWith(DOWNLOADS) -> Route.Downloads()
         link.startsWith("anibeam://add-repo") -> repo(link).let { (url, not) -> Route.AddRepo(url, not) } // i18n: none
-        else -> null
+        else -> com.marcusrosado.anibeam.player.RoomLink.route(link)
     }
 
     /** What a link says to add, or the id of the words for why it cannot. */
