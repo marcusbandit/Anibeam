@@ -17,6 +17,8 @@ use serde::{Deserialize, Serialize};
 
 use super::card::secs;
 
+pub mod dates;
+
 /// The rows a window holds: the first comes with the head, the rest as the list asks.
 pub const WINDOW: usize = 40;
 
@@ -144,12 +146,9 @@ pub struct Show {
     anilist: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     site: Option<String>,
-    /// What the person set of the episode count, said in a line.
+    /// What the person told the season, its count and a break in its dates, in a line.
     #[serde(skip_serializing_if = "Option::is_none")]
     count_line: Option<String>,
-    /// The count set by hand, for the sheet that changes it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    count_set: Option<u32>,
     /// The search a download of more episodes starts from.
     query: String,
 }
@@ -607,8 +606,7 @@ pub(crate) fn shape(detail: SeriesDetail, anilist: bool, mal: bool, logos: bool,
         files,
         anilist: anilist_id,
         site: detail.site_url.clone(),
-        count_line: count_line(&detail),
-        count_set: card.episodes_set,
+        count_line: dates::told(&detail),
         // A matched show searches by its name, any other by its folder's, brackets left out
         query: if matched {
             card.titles
@@ -695,8 +693,8 @@ fn fix_of(detail: &SeriesDetail, fix: &SuggestedFix) -> Fix {
 /// How a file reads, the desktop fix sheet's words: "Season 2 episode 5", "Opening 1".
 fn reading(r: &FileReading) -> String {
     match r {
-        FileReading::Episode { number, season } => {
-            let n = number_word(*number);
+        FileReading::Episode { number: at, season } => {
+            let n = number(*at);
             match season {
                 Some(s) => tr(
                     "fix-reads-season-episode",
@@ -724,15 +722,6 @@ fn reading(r: &FileReading) -> String {
                 None => kind,
             }
         }
-    }
-}
-
-/// 5 for 5.0, 5.5 for 5.5.
-fn number_word(n: f64) -> String {
-    if n.fract() == 0.0 {
-        format!("{}", n as i64)
-    } else {
-        format!("{n}")
     }
 }
 
@@ -1293,23 +1282,6 @@ fn place_line(places: &[Place]) -> String {
         (many, true) => tr("lib-place-also-on-hosts", &[("count", many.len().into())]),
         (many, false) => tr("lib-place-on-hosts", &[("count", many.len().into())]),
     }
-}
-
-/// What the person set of the count, as the desktop's head says it.
-fn count_line(detail: &SeriesDetail) -> Option<String> {
-    let card = &detail.card;
-    let set = card.episodes_set?;
-    if !card.episodes_set_applied {
-        return Some(tr("series-count-gave-way", &[("count", set.into())]));
-    }
-    let ends = match card.count_season {
-        Some(season) => tr(
-            "series-count-season-ends",
-            &[("season", season.into()), ("number", set.into())],
-        ),
-        None => tr("series-count-ends", &[("number", set.into())]),
-    };
-    Some(tr("series-count-set-by-you", &[("line", ends.into())]))
 }
 
 /// Whether a mark can count up to an episode: an episode 0 would mark nothing and clear the

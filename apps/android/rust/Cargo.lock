@@ -247,6 +247,7 @@ version = "3.0.0"
 dependencies = [
  "anibeam-companion",
  "anibeam-core",
+ "chrono",
  "jni 0.21.1",
  "serde",
  "serde_json",

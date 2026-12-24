@@ -220,7 +220,42 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
 
     fun fix(fix: Fix) = act("FixFiles", { say(tr("show-rescan-started")) }) { put("fixes", fix.fixes) }
 
-    fun count(count: Int?) = act("SetEpisodeCount") { if (count == null) put("count", JsonNull) else put("count", count) }
+    /** The episodes and dates sheet, as its last tap left it; null while it opens. */
+    val dates = MutableStateFlow<Dates?>(null)
+
+    /** The sheet's saving, so a second Save waits for the first. */
+    val savingDates = MutableStateFlow(false)
+
+    private var datesTurn: kotlinx.coroutines.Job? = null
+
+    /**
+     * One tap on the dates sheet, to the draft in Rust. Taps run in order, each after the one
+     * before, so a quick second tap never lands on a sheet the first has not drawn.
+     */
+    fun dates(act: String, ep: Int? = null, text: String? = null, onSaved: () -> Unit = {}) {
+        if (act == "save" && savingDates.value) return
+        if (act == "save") savingDates.value = true
+        if (act == "open") dates.value = null
+        val before = datesTurn
+        datesTurn = viewModelScope.launch {
+            before?.join()
+            try {
+                val now = core.view<DatesAsk, Dates>("show-dates", DatesAsk(series, act, ep, text))
+                if (now.saved != null) {
+                    dates.value = null
+                    say(now.saved)
+                    onSaved()
+                } else {
+                    dates.value = now
+                }
+            } catch (e: CoreException) {
+                // A sheet that could not open still says why, with its way out
+                dates.value = (dates.value ?: Dates()).copy(error = e.message)
+            } finally {
+                if (act == "save") savingDates.value = false
+            }
+        }
+    }
 
     fun delete(files: List<Long>) = act("DeleteEpisodes") { put("files", JsonArray(files.map(::JsonPrimitive))) }
 
