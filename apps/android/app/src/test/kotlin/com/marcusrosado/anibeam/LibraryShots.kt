@@ -64,8 +64,8 @@ class LibraryShots(private val held: Held) {
         library(FakeCore(mapOf("library" to someLibrary(posters = true))))
         rule.onAllNodes(hasText(NAMES[0])).onFirst().performTouchInput { longClick() }
         // A held poster opens its menu, where Select starts picking
-        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Select")).fetchSemanticsNodes().isNotEmpty() }
-        rule.onAllNodes(hasText("Select")).onFirst().performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Select shows")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodes(hasText("Select shows")).onFirst().performClick()
         rule.waitForIdle()
         rule.onAllNodes(hasText(NAMES[2])).onFirst().performClick()
         settle()

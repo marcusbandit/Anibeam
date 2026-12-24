@@ -53,7 +53,7 @@ class LibraryMenuTest {
         rule.onAllNodes(hasText("Delete episodes")).onFirst().performClick()
         // The heading's count is a nested plural, which the JVM's catalog leaves as written
         rule.waitUntil(5_000) { rule.onAllNodes(hasText("of Lantern Harbour?", substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        assertTrue(rule.onAllNodes(hasText("from Anime/Lantern Harbour", substring = true)).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(rule.onAllNodes(hasText("in Anime/Lantern Harbour", substring = true)).fetchSemanticsNodes().isNotEmpty())
         captureScreenRoboImage("library-delete-ask.png")
         // Nothing goes until it is confirmed
         assertFalse(core.asked.any { "DeleteEpisodes" in it })
@@ -101,8 +101,8 @@ class LibraryMenuTest {
     fun selectStartsPicking() {
         library(FakeCore(mapOf("library" to someLibrary(), "remove" to somePlan)))
         rule.onAllNodes(hasText(NAMES[0])).onFirst().performTouchInput { longClick() }
-        waitFor("Select")
-        rule.onAllNodes(hasText("Select")).onFirst().performClick()
+        waitFor("Select shows")
+        rule.onAllNodes(hasText("Select shows")).onFirst().performClick()
         waitFor("1 selected")
     }
 
