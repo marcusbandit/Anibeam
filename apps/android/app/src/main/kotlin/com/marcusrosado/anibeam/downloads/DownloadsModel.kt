@@ -69,8 +69,8 @@ class DownloadsModel(private val core: Core, query: String, private val prefs: P
     var follow by mutableStateOf(false)
     var rolling by mutableStateOf(false)
 
-    /** Where Get sends, as [Prefs.sendTo] says it. */
-    var sendTo by mutableStateOf(prefs?.sendTo.orEmpty())
+    /** Where the person sent Get on this page: [Prefs.PHONE] or a computer's id; null till they pick. */
+    var sendTo by mutableStateOf<String?>(null)
         private set
 
     var wifiOnly by mutableStateOf(prefs?.wifiOnly ?: true)
@@ -95,11 +95,13 @@ class DownloadsModel(private val core: Core, query: String, private val prefs: P
         if (files != null) viewModelScope.launch(Dispatchers.IO) { free = runCatching { StatFs(files.path).availableBytes }.getOrNull()?.takeIf { it > 0 } }
     }
 
-    /** Where Get goes now: the computer picked, the first that takes downloads, or this phone. */
-    fun target(computers: List<Sendable>): Sendable? = when (sendTo) {
-        Prefs.PHONE -> null
-        "" -> computers.firstOrNull()
-        else -> computers.firstOrNull { it.id == sendTo } ?: computers.firstOrNull()
+    /** Where Get goes now: the place picked on this page, else where the Rust view says. */
+    fun target(more: More?): Sendable? {
+        val computers = more?.computers.orEmpty()
+        return when (val to = sendTo ?: more?.to.orEmpty().ifEmpty { Prefs.PHONE }) {
+            Prefs.PHONE -> null
+            else -> computers.firstOrNull { it.id == to } ?: computers.firstOrNull()
+        }
     }
 
     fun sendTo(to: String) {

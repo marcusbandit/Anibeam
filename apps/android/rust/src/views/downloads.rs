@@ -401,6 +401,49 @@ pub struct More {
     pub sources: u32,
     /// The owner's computers that take downloads from this phone.
     pub computers: Vec<Sendable>,
+    /// Where Get goes until the person picks: a computer's id, or empty for this phone.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub to: String,
+}
+
+/// Whether Get goes to a computer, for Downloads and Settings alike. `stored` is
+/// `download_to_desk` in `phone.json`, the switch the Slint app kept; `saved` whether a
+/// computer that takes downloads is saved. A stored choice wins, a phone that never chose
+/// sends to its computer, and with no computer everything stays on the phone.
+pub fn to_computer(stored: Option<bool>, saved: bool) -> bool {
+    saved && stored.unwrap_or(true)
+}
+
+/// The owner's computers that take downloads from this phone.
+pub fn sendable(core: &Core) -> Result<Vec<Sendable>, CoreError> {
+    Ok(match core.call(Call::ListTargets)? {
+        Reply::Targets { hosts } => hosts
+            .into_iter()
+            .filter(|h| h.downloads)
+            .map(|h| Sendable {
+                id: h.id,
+                name: h.device,
+            })
+            .collect(),
+        _ => Vec::new(),
+    })
+}
+
+/// Where Get goes: the computer `phone.json` names when it is still saved, else the first.
+fn sent_to(phone: &serde_json::Map<String, serde_json::Value>, computers: &[Sendable]) -> String {
+    let stored = phone
+        .get("download_to_desk")
+        .and_then(serde_json::Value::as_bool);
+    if !to_computer(stored, !computers.is_empty()) {
+        return String::new();
+    }
+    let named = phone.get("download_to").and_then(serde_json::Value::as_str);
+    computers
+        .iter()
+        .find(|c| Some(c.id.as_str()) == named)
+        .unwrap_or(&computers[0])
+        .id
+        .clone()
 }
 
 pub fn more(core: &Core) -> Result<More, CoreError> {
@@ -442,21 +485,15 @@ pub fn more(core: &Core) -> Result<More, CoreError> {
         Reply::PhoneSources { sources } => sources.iter().filter(|s| s.enabled).count() as u32,
         _ => 0,
     };
-    let computers = match core.call(Call::ListTargets)? {
-        Reply::Targets { hosts } => hosts
-            .into_iter()
-            .filter(|h| h.downloads)
-            .map(|h| Sendable {
-                id: h.id,
-                name: h.device,
-            })
-            .collect(),
-        _ => Vec::new(),
-    };
+    let computers = sendable(core)?;
+    let phone = super::settings::files(core)
+        .map(|dir| super::settings::load(&dir, "phone.json"))
+        .unwrap_or_default();
     Ok(More {
         storage,
         following,
         sources,
+        to: sent_to(&phone, &computers),
         computers,
     })
 }
@@ -661,5 +698,42 @@ pub(crate) mod tests {
         assert!(matches!(d, Do::Pause { .. }));
         let d: Do = serde_json::from_str(r#"{"do":"delete-watched","finished":true}"#).unwrap();
         assert!(matches!(d, Do::DeleteWatched { finished: true }));
+    }
+
+    #[test]
+    fn get_goes_to_a_saved_computer_unless_told_otherwise() {
+        // Absent: the computer when one is saved, the phone when none is
+        assert!(to_computer(None, true));
+        assert!(!to_computer(None, false));
+        // Stored false wins over a saved computer; stored true needs one
+        assert!(!to_computer(Some(false), true));
+        assert!(to_computer(Some(true), true));
+        assert!(!to_computer(Some(true), false));
+
+        let pcs = vec![
+            Sendable {
+                id: "node-1".into(),
+                name: "Study".into(),
+            },
+            Sendable {
+                id: "node-2".into(),
+                name: "Den".into(),
+            },
+        ];
+        let json = |v: serde_json::Value| v.as_object().cloned().unwrap();
+        assert_eq!(sent_to(&json(serde_json::json!({})), &pcs), "node-1");
+        assert_eq!(
+            sent_to(&json(serde_json::json!({"download_to": "node-2"})), &pcs),
+            "node-2"
+        );
+        assert_eq!(
+            sent_to(&json(serde_json::json!({"download_to": "gone"})), &pcs),
+            "node-1"
+        );
+        assert_eq!(
+            sent_to(&json(serde_json::json!({"download_to_desk": false})), &pcs),
+            ""
+        );
+        assert_eq!(sent_to(&json(serde_json::json!({})), &[]), "");
     }
 }

@@ -28,21 +28,9 @@ class Prefs(private val file: File) {
             return (gb * 1e9).toLong()
         }
 
-    /**
-     * Where Get sends: [PHONE], a computer's id, or empty for the first computer that takes
-     * downloads. Whether it goes to a computer at all is `download_to_desk`, the switch the
-     * Slint app and Settings share; `download_to` only names which computer. A phone that never
-     * chose sends to a computer first.
-     */
-    val sendTo: String
-        get() {
-            val held = read()
-            if (held["download_to_desk"]?.bool == false) return PHONE
-            return (held["download_to"] as? JsonPrimitive)?.content?.takeIf { it != PHONE }.orEmpty()
-        }
-
     fun setWifiOnly(on: Boolean) = write("wifi_only", JsonPrimitive(on))
 
+    /** Where Get goes from now on; the Rust views read it back (`downloads::to_computer`). */
     fun setSendTo(to: String) {
         write("download_to_desk", JsonPrimitive(to != PHONE))
         if (to != PHONE) write("download_to", JsonPrimitive(to))

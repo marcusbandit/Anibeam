@@ -44,7 +44,7 @@ val someQueue = """
 val someMore = """
 {"storage":{"bytes":48200000000,"watched":17600000000,"episodes":61,"finished":2},
  "following":[{"name":"Low Tide Radio","title":"Low Tide Radio","taken":6},{"name":"Kitefighters","title":"Kitefighters","stuck":true}],
- "sources":2,"computers":[{"id":"node-1","name":"Study"}]}
+ "sources":2,"computers":[{"id":"node-1","name":"Study"}],"to":"node-1"}
 """.trimIndent()
 
 val someFound = """

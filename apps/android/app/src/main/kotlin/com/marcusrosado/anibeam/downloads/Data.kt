@@ -84,6 +84,8 @@ data class More(
     val following: List<Follow> = emptyList(),
     val sources: Int = 0,
     val computers: List<Sendable> = emptyList(),
+    /** Where Get goes until the person picks: a computer's id, or empty for this phone. */
+    val to: String = "",
 )
 
 /** What a button on the page did. */

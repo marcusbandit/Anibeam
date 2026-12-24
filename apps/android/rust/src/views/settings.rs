@@ -20,7 +20,7 @@ use serde_json::{Map, Value};
 const NOTES: &str = include_str!("../../../../phone/CHANGELOG.md");
 
 /// Where the Slint app kept its files: the folder that holds the core's.
-fn files(core: &Core) -> Result<PathBuf, CoreError> {
+pub(crate) fn files(core: &Core) -> Result<PathBuf, CoreError> {
     match core.call(Call::About)? {
         // `files/core/data`: two up is `files`
         Reply::About { about } => Path::new(&about.data_dir)
@@ -32,7 +32,7 @@ fn files(core: &Core) -> Result<PathBuf, CoreError> {
     }
 }
 
-fn load(dir: &Path, name: &str) -> Map<String, Value> {
+pub(crate) fn load(dir: &Path, name: &str) -> Map<String, Value> {
     std::fs::read(dir.join(name))
         .ok()
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
@@ -75,9 +75,6 @@ impl Phone {
             .get("stream_quality")
             .and_then(|v| Quality::deserialize(v).ok())
             .unwrap_or_default()
-    }
-    fn to_computer(&self) -> bool {
-        flag(&self.0, "download_to_desk", false)
     }
     fn seen(&self) -> Seen {
         self.0
@@ -238,7 +235,11 @@ pub fn read(core: &Core, ask: Ask) -> Result<Read, CoreError> {
         wifi_only: phone.wifi_only(),
         cap_on: phone.cap_on(),
         cap_gb: phone.cap_gb(),
-        to_computer: phone.to_computer(),
+        // The same rule Get follows, so the switch shows where Get goes
+        to_computer: super::downloads::to_computer(
+            phone.0.get("download_to_desk").and_then(Value::as_bool),
+            !super::downloads::sendable(core)?.is_empty(),
+        ),
         rolling,
         images,
         image_bytes,

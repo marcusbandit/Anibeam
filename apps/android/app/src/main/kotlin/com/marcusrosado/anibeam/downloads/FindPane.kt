@@ -59,7 +59,6 @@ import com.marcusrosado.anibeam.ui.theme.Type
 fun FindPane(model: DownloadsModel, more: More?, padding: PaddingValues, lay: Lay, get: (Sendable?) -> Unit, idle: LazyListScope.() -> Unit) {
     val nav = LocalNav.current
     val found = model.found.lastOrNull()
-    val computers = more?.computers.orEmpty()
     Column(Modifier.fillMaxSize().padding(padding)) {
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
@@ -88,7 +87,7 @@ fun FindPane(model: DownloadsModel, more: More?, padding: PaddingValues, lay: La
                 else -> items(model.names, { "name ${it.series} ${it.title}" }, { "name" }) { n -> NameRow(n) { model.search(n.title) } } // i18n: none
             }
         }
-        if (found != null && found.rows.isNotEmpty()) GetBar(model, found, computers, LocalPosture.current.short, get)
+        if (found != null && found.rows.isNotEmpty()) GetBar(model, found, more, LocalPosture.current.short, get)
     }
 }
 
@@ -190,9 +189,10 @@ private fun FoundHead(model: DownloadsModel, found: Found, onShow: (Long) -> Uni
 
 /** What Get takes and where it sends it: the computer first while there is one, this phone second. */
 @Composable
-private fun GetBar(model: DownloadsModel, found: Found, computers: List<Sendable>, short: Boolean, get: (Sendable?) -> Unit) {
+private fun GetBar(model: DownloadsModel, found: Found, more: More?, short: Boolean, get: (Sendable?) -> Unit) {
+    val computers = more?.computers.orEmpty()
     val c = Look.colors
-    val to = model.target(computers)
+    val to = model.target(more)
     val count = model.picks.size.takeIf { it > 0 } ?: found.rows.size
     Column(
         Modifier.fillMaxWidth().background(c.surface).padding(horizontal = 16.dp, vertical = 10.dp),
