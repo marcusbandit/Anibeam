@@ -1,5 +1,6 @@
 package com.marcusrosado.anibeam
 
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import com.marcusrosado.anibeam.core.Core
 import com.marcusrosado.anibeam.ui.shell.Nav
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -111,5 +113,18 @@ class HomeTest {
         rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Coming soon"))
         rule.onAllNodesWithText("Coming soon").onFirst().performClick()
         rule.waitUntil(5_000) { synchronized(core.asked) { core.asked.any { it.startsWith("home ") && it.contains("\"feed\":\"Upcoming\"") } } }
+    }
+
+    @Test
+    fun `a Recommended scope with nothing left keeps its row and the way back to All`() {
+        val empty = someHome().replace(Regex(""""recommended":\[.*?\],"scope":"All""""), """"recs":true,"scope":"InLibrary"""")
+        assertTrue(empty.contains("\"recs\":true"))
+        val core = FakeCore(mapOf("home" to empty))
+        rule.show(core, Held.Slab) { Nav() }
+        rule.waitUntil(5_000) {
+            runCatching { rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Nothing left here")) }.isSuccess
+        }
+        rule.onAllNodes(hasText("All") and hasClickAction()).onFirst().performClick()
+        rule.waitUntil(5_000) { synchronized(core.asked) { core.asked.any { it.startsWith("home ") && it.contains("\"scope\":\"All\"") } } }
     }
 }

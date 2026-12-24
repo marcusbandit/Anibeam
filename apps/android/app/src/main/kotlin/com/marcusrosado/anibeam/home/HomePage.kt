@@ -276,11 +276,18 @@ private fun LazyListScope.rows(home: Home, now: Long, nav: Nav, model: HomeModel
         head("added", tr("home-added"))
         shelf("added", home.added.mapNotNull { id -> home.card(id)?.let { Triple(id, Face.of(it), null) } }, now, nav, hold)
     }
-    if (home.recommended.isNotEmpty()) {
+    val scope = model.scope ?: home.scope
+    if (home.recommended.isNotEmpty() || (home.recs && scope != "All")) {
         head("recommended", tr("home-recommended")) {
-            Pill(tr(SCOPES.first { it.first == (model.scope ?: home.scope) }.second), false, onScope, icon = R.drawable.ic_chevron_down)
+            Pill(tr(SCOPES.first { it.first == scope }.second), false, onScope, icon = R.drawable.ic_chevron_down)
         }
-        item("recommended", contentType = "shelf") {
+        // The scope has nothing left: say so, with the way back to All
+        if (home.recommended.isEmpty()) item("recommended none", contentType = "none") { // i18n: none
+            Row(Modifier.padding(horizontal = MARGIN.dp, vertical = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Text(tr("recommended-nothing-left-title"), style = Type.body, color = Look.colors.dim)
+                QuietButton(tr("home-recommended-all"), { model.pickScope("All") })
+            }
+        } else item("recommended", contentType = "shelf") {
             LazyRow(contentPadding = PaddingValues(horizontal = MARGIN.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(home.recommended, { it.anilist }, contentType = { "tile" }) { r ->
                     Tile(

@@ -51,6 +51,8 @@ class Home(
     val soon: List<Drop> = emptyList(),
     val added: List<Long> = emptyList(),
     val recommended: List<Rec> = emptyList(),
+    /** Recommended was read: its row stays, scope and all, when the scope has nothing. */
+    val recs: Boolean = false,
     val scope: String = "All",
     val fresh: List<Long> = emptyList(),
     val hold: List<Long> = emptyList(),

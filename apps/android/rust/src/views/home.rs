@@ -54,6 +54,9 @@ pub struct Home {
     added: Vec<u64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     recommended: Vec<Rec>,
+    /// Whether Recommended was read, so a scope with nothing left keeps its row and the way back.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    recs: bool,
     scope: RecommendedScope,
     /// Never started, best rated first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -387,6 +390,7 @@ pub fn read(core: &Core, ask: Ask) -> Result<Home, CoreError> {
         && let Ok(Reply::Recommended { recommended, .. }) =
             core.call(Call::ListRecommended { scope: home.scope })
     {
+        home.recs = true;
         home.recommended = recommended
             .shows
             .into_iter()
