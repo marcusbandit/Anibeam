@@ -74,7 +74,11 @@ object Downloads {
     fun look(on: Boolean) {
         looking += if (on) 1 else -1
         // In the foreground again, Android lets the service start again
-        if (on) DownloadService.spent = false
+        if (on) {
+            DownloadService.spent = false
+            // Settings writes the same file
+            if (running) choice.value = prefs.wifiOnly
+        }
         poke()
     }
 

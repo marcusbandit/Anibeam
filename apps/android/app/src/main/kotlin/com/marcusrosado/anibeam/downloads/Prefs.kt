@@ -30,20 +30,23 @@ class Prefs(private val file: File) {
 
     /**
      * Where Get sends: [PHONE], a computer's id, or empty for the first computer that takes
-     * downloads, which is where a phone that watches from its computer wants them.
+     * downloads. Whether it goes to a computer at all is `download_to_desk`, the switch the
+     * Slint app and Settings share; `download_to` only names which computer. A phone that never
+     * chose sends to a computer first.
      */
     val sendTo: String
         get() {
             val held = read()
-            (held["download_to"] as? JsonPrimitive)?.let { return it.content }
-            // The phone app kept only whether Get went to the computer; a fresh install sends
-            // to a computer first
-            return if (held["download_to_desk"]?.bool == false) PHONE else ""
+            if (held["download_to_desk"]?.bool == false) return PHONE
+            return (held["download_to"] as? JsonPrimitive)?.content?.takeIf { it != PHONE }.orEmpty()
         }
 
     fun setWifiOnly(on: Boolean) = write("wifi_only", JsonPrimitive(on))
 
-    fun setSendTo(to: String) = write("download_to", JsonPrimitive(to))
+    fun setSendTo(to: String) {
+        write("download_to_desk", JsonPrimitive(to != PHONE))
+        if (to != PHONE) write("download_to", JsonPrimitive(to))
+    }
 
     private val JsonElement.bool get() = (this as? JsonPrimitive)?.booleanOrNull
 
