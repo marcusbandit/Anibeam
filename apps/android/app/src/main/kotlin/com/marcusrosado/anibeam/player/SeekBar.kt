@@ -50,9 +50,8 @@ fun SeekBar(
     // knob does not flick back while mpv seeks. Negative when idle.
     var scrub by remember { mutableFloatStateOf(-1f) }
     var held by remember { mutableStateOf(false) }
-    var width by remember { mutableFloatStateOf(1f) }
     val length = duration.toFloat()
-    fun timeAt(x: Float) = if (length > 0f) (x / width).coerceIn(0f, 1f) * length else 0f
+    fun timeAt(x: Float, across: Float) = if (length > 0f && across > 0f) (x / across).coerceIn(0f, 1f) * length else 0f
     // A seek mpv clamps or refuses never lands within reach: the knob goes back to the truth
     LaunchedEffect(scrub, held) {
         if (scrub >= 0f && !held) {
@@ -81,7 +80,7 @@ fun SeekBar(
             }
             .pointerInput(length) {
                 detectTapGestures { o ->
-                    scrub = timeAt(o.x)
+                    scrub = timeAt(o.x, size.width.toFloat())
                     onSeek(scrub.toDouble())
                 }
             }
@@ -89,7 +88,7 @@ fun SeekBar(
                 detectHorizontalDragGestures(
                     onDragStart = { o ->
                         held = true
-                        scrub = timeAt(o.x)
+                        scrub = timeAt(o.x, size.width.toFloat())
                         onScrub(scrub.toDouble())
                     },
                     onDragEnd = {
@@ -104,12 +103,11 @@ fun SeekBar(
                     },
                 ) { change, _ ->
                     change.consume()
-                    scrub = timeAt(change.position.x)
+                    scrub = timeAt(change.position.x, size.width.toFloat())
                     onScrub(scrub.toDouble())
                 }
             },
     ) {
-        width = size.width
         val h = 4.dp.toPx()
         val y = (size.height - h) / 2
         val r = CornerRadius(h / 2)
