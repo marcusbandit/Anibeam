@@ -315,7 +315,14 @@ pub fn host_card(host: &HostLibrary, s: &wire::Series, now: SystemTime) -> Optio
         count_season: None,
         bytes_on_disk: 0,
         watched_bytes: 0,
-        watched_on_disk: 0,
+        // Each episode once, however many releases of it the host has
+        watched_on_disk: s
+            .episodes
+            .iter()
+            .filter(|e| e.watched)
+            .map(|e| slot(e.season, e.number))
+            .collect::<HashSet<_>>()
+            .len() as u64,
         finished_watched: false,
         code: if film {
             Some("Movie".to_string())
