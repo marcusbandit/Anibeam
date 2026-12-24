@@ -1023,6 +1023,21 @@ player-hold-speed = 2× speed
 player-replay = Replay
 player-unlock = Unlock
 player-lock = Lock
+player-chrome-chapters = Chapters
+player-fill = Fill screen
+player-sub-size = Subtitle size
+player-sub-size-smaller = Smaller subtitles
+player-sub-size-bigger = Larger subtitles
+# { $value } is a percentage like 120%.
+player-sub-size-now = Subtitle size { $value }
+player-sleep = Sleep timer
+# { $minutes } is a number of minutes, such as 30.
+player-sleep-minutes = { $minutes } min
+player-sleep-end = End of episode
+# { $value } is the chosen sleep timer option, such as "30 min" or "End of episode".
+player-sleep-now = Sleep timer: { $value }
+player-sleep-off-now = Sleep timer off
+player-sleep-done = Paused by sleep timer
 # Button on the auto-next tile: stay on this episode.
 player-next-stay = Stay
 # Button on the auto-next tile: go to the next episode.

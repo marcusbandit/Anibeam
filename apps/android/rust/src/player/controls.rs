@@ -7,16 +7,26 @@
 //! file. Mark watched marks the episode on the device that holds it, and says what the
 //! trackers made of it.
 //!
+//! The subtitle size steps by a tenth and is kept, as the settings keep it. Fill covers the
+//! screen, cutting the picture's edges and any black bars a scan found, for every episode
+//! until it is turned off. The sleep timer pauses after some minutes, whatever plays then,
+//! or lets this episode end without going on to the next.
+//!
 //! The page asks through `Ask::Control`, and hears what there is in [`Controls`], which
 //! crosses with the rest of [`Shown`](super::Shown) and only when it changed.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
+
+use anibeam_core::playback::options;
 use anibeam_core::playback::tracks::{self, Pick, Track};
-use anibeam_core::{Call, CoreError, Refusal, Reply};
+use anibeam_core::{Call, Chapter, CoreError, Refusal, Reply};
 use anibeam_core::{SubtitleChoice, TrackChoice};
 use serde::{Deserialize, Serialize};
 
 use super::mpv::Mpv;
-use super::{NOTICE_FOR, Player, act, word};
+use super::{NOTICE_FOR, Player, act, after, word};
 
 /// What the page asks of the controls.
 #[derive(Debug, Deserialize, PartialEq)]
@@ -45,6 +55,21 @@ pub enum Control {
         by: Option<f64>,
     },
     Mark,
+    /// The subtitle size moves by `by`, a share of the plain size, and is kept.
+    SubSize {
+        by: f64,
+    },
+    /// The picture covers the screen, or fits inside it.
+    Fill {
+        on: bool,
+    },
+    /// Pause after `minutes`, at the end of this episode, or neither.
+    Sleep {
+        #[serde(default)]
+        minutes: Option<u32>,
+        #[serde(default)]
+        end: bool,
+    },
 }
 
 /// The subtitles' delay or the sound's.
@@ -78,6 +103,20 @@ pub struct Controls {
     /// An episode, not an extra: it can be marked watched.
     #[serde(skip_serializing_if = "no")]
     pub can_mark: bool,
+    /// The chapters' names, beside their starts, when the file names any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub chapter_titles: Vec<String>,
+    /// The subtitle size kept, a share of the plain size, left out at 1.
+    #[serde(skip_serializing_if = "one")]
+    pub sub_size: f64,
+    #[serde(skip_serializing_if = "no")]
+    pub fill: bool,
+    /// The sleep timer's minutes, while it counts.
+    #[serde(skip_serializing_if = "none")]
+    pub sleep_minutes: u32,
+    /// The sleep timer lets this episode end and goes no further.
+    #[serde(skip_serializing_if = "no")]
+    pub sleep_end: bool,
 }
 
 /// Nothing to pick and the speed at 1, which crosses as nothing at all.
@@ -92,6 +131,11 @@ impl Default for Controls {
             subtitle_delay: 0.0,
             audio_delay: 0.0,
             can_mark: false,
+            chapter_titles: Vec::new(),
+            sub_size: 1.0,
+            fill: false,
+            sleep_minutes: 0,
+            sleep_end: false,
         }
     }
 }
@@ -113,6 +157,8 @@ pub struct Held {
     holding: bool,
     subtitle_delay: f64,
     audio_delay: f64,
+    chapter_titles: Vec<String>,
+    sleep_end: bool,
 }
 
 impl Held {
@@ -121,13 +167,50 @@ impl Held {
         self.aid = pick.aid;
         self.sid = pick.sid;
     }
+
+    /// The file's chapters, named or not.
+    pub fn chaptered(&mut self, chapters: &[Chapter]) {
+        self.chapter_titles = if chapters.iter().any(|c| !c.title.is_empty()) {
+            chapters.iter().map(|c| c.title.clone()).collect()
+        } else {
+            Vec::new()
+        };
+    }
 }
 
-/// A new file starts with no delay: mpv keeps the last file's otherwise.
-pub fn start(m: &Mpv) {
+/// Fill, kept for every episode until it is turned off.
+static FILL: AtomicBool = AtomicBool::new(false);
+/// The sleep timer: a count of the times it was set, and its minutes while it runs.
+static SLEEP: Mutex<(u64, u32)> = Mutex::new((0, 0));
+
+fn sleep() -> MutexGuard<'static, (u64, u32)> {
+    SLEEP.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A new file starts with no delay, as mpv would keep the last file's, and with the picture
+/// as Fill has it.
+pub fn start(p: &Player, m: &Mpv) {
     m.set("sub-delay", "0");
     m.set("audio-delay", "0");
+    picture(p, m);
 }
+
+/// Fill zooms the picture to cover the screen, and first cuts the black bars a scan found;
+/// off, the whole frame fits inside it.
+fn picture(p: &Player, m: &Mpv) {
+    let fill = FILL.load(Ordering::Relaxed);
+    m.set("panscan", if fill { "1.0" } else { "0.0" });
+    let crop = p
+        .session
+        .crop
+        .filter(|_| fill)
+        .map(|c| format!("{}x{}+{}+{}", c.w, c.h, c.x, c.y)) // i18n: none
+        .unwrap_or_default();
+    m.set("video-crop", &crop);
+}
+
+/// What the settings allow of the subtitle size.
+const SUB_SIZES: std::ops::RangeInclusive<f64> = 0.5..=2.0;
 
 /// The speeds the picker offers: the desktop's quarter steps over the useful range.
 pub const SPEEDS: [f64; 8] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0];
@@ -196,7 +279,86 @@ pub fn ask(p: &mut Player, m: &Mpv, c: Control) {
             p.flash(word(line, &[("value", seconds(to))]), None, NOTICE_FOR);
         }
         Control::Mark => mark(p),
+        Control::SubSize { by } => {
+            let d = &mut p.session.subtitle_defaults;
+            let to = (((d.scale + by) * 100.0).round() / 100.0)
+                .clamp(*SUB_SIZES.start(), *SUB_SIZES.end());
+            if (to - d.scale).abs() < 1e-9 {
+                return;
+            }
+            d.scale = to;
+            let header = m.get("sub-ass-extradata").unwrap_or_default();
+            m.set(
+                "sub-scale",
+                &options::subtitle_scale(d, &header).to_string(),
+            );
+            super::call(Call::SetSubtitleDefaults {
+                defaults: d.clone(),
+            });
+            p.flash(
+                word("player-sub-size-now", &[("value", percent(to))]),
+                None,
+                NOTICE_FOR,
+            );
+        }
+        Control::Fill { on } => {
+            FILL.store(on, Ordering::Relaxed);
+            picture(p, m);
+        }
+        Control::Sleep { minutes, end } => {
+            let minutes = minutes.filter(|m| (1..=600).contains(m));
+            let end = end && minutes.is_none();
+            let set = {
+                let mut s = sleep();
+                s.0 += 1;
+                s.1 = minutes.unwrap_or(0);
+                s.0
+            };
+            if let Some(minutes) = minutes {
+                after(Duration::from_secs(u64::from(minutes) * 60), move || {
+                    {
+                        let mut s = sleep();
+                        // Set again or turned off meanwhile
+                        if s.0 != set {
+                            return;
+                        }
+                        s.1 = 0;
+                    }
+                    act(|p, m| {
+                        m.set("pause", "yes");
+                        p.flash(word("player-sleep-done", &[]), None, NOTICE_FOR);
+                    });
+                });
+            }
+            // The end of this episode: no next pill and no count, so it stops at its end
+            if end {
+                p.rules.stay();
+            } else if p.held.sleep_end {
+                p.rules.next_dismissed = false;
+            }
+            p.held.sleep_end = end;
+            let line = match (minutes, end) {
+                (Some(m), _) => word(
+                    "player-sleep-now",
+                    &[(
+                        "value",
+                        word("player-sleep-minutes", &[("minutes", m.to_string())]),
+                    )],
+                ),
+                (None, true) => word(
+                    "player-sleep-now",
+                    &[("value", word("player-sleep-end", &[]))],
+                ),
+                (None, false) => word("player-sleep-off-now", &[]),
+            };
+            p.flash(line, None, NOTICE_FOR);
+        }
     }
+}
+
+/// `120%`: a subtitle size as the sheet and the notice write it.
+pub fn percent(share: f64) -> String {
+    format!("{}%", (share * 100.0).round() as i64) // i18n: none
 }
 
 /// `+0.1 s`, `-0.25 s`, `0.0 s`: a delay as the sheet and the notice write it.
@@ -293,6 +455,11 @@ fn find(all: &[Track], kind: &str, id: i64) -> Option<Track> {
 pub fn shown(p: &Player) -> Controls {
     Controls {
         can_mark: !p.session.is_extra,
+        chapter_titles: p.held.chapter_titles.clone(),
+        sub_size: p.session.subtitle_defaults.scale,
+        fill: FILL.load(Ordering::Relaxed),
+        sleep_minutes: sleep().1,
+        sleep_end: p.held.sleep_end,
         ..controls(&p.tracks, &p.held, p.speed)
     }
 }
@@ -317,7 +484,7 @@ fn controls(all: &[Track], held: &Held, speed: f64) -> Controls {
         holding: held.holding,
         subtitle_delay: held.subtitle_delay,
         audio_delay: held.audio_delay,
-        can_mark: false,
+        ..Controls::default()
     }
 }
 
@@ -331,6 +498,10 @@ fn zero(v: &f64) -> bool {
 
 fn one(v: &f64) -> bool {
     (*v - 1.0).abs() < f64::EPSILON
+}
+
+fn none(v: &u32) -> bool {
+    *v == 0
 }
 
 #[cfg(test)]
@@ -375,6 +546,52 @@ mod tests {
             }
         );
         assert_eq!(read(r#""mark""#), Control::Mark);
+        assert_eq!(
+            read(r#"{"sub_size":{"by":0.1}}"#),
+            Control::SubSize { by: 0.1 }
+        );
+        assert_eq!(read(r#"{"fill":{"on":true}}"#), Control::Fill { on: true });
+        assert_eq!(
+            read(r#"{"sleep":{"minutes":30}}"#),
+            Control::Sleep {
+                minutes: Some(30),
+                end: false
+            }
+        );
+        assert_eq!(
+            read(r#"{"sleep":{"end":true}}"#),
+            Control::Sleep {
+                minutes: None,
+                end: true
+            }
+        );
+        assert_eq!(
+            read(r#"{"sleep":{}}"#),
+            Control::Sleep {
+                minutes: None,
+                end: false
+            }
+        );
+    }
+
+    #[test]
+    fn sizes_read_as_a_share_of_the_plain_size() {
+        assert_eq!(percent(1.0), "100%");
+        assert_eq!(percent(1.2000000000000002), "120%");
+        assert_eq!(percent(0.5), "50%");
+    }
+
+    #[test]
+    fn chapter_names_cross_only_when_the_file_names_them() {
+        let c = |title: &str, start: f64| Chapter {
+            title: title.into(),
+            start,
+        };
+        let mut held = Held::default();
+        held.chaptered(&[c("", 0.0), c("", 90.0)]);
+        assert!(held.chapter_titles.is_empty());
+        held.chaptered(&[c("Opening", 0.0), c("", 90.0)]);
+        assert_eq!(held.chapter_titles, ["Opening", ""]);
     }
 
     #[test]

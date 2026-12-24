@@ -878,7 +878,7 @@ impl Player {
         }
         m.set("volume", "100");
         m.set("speed", &self.speed.to_string());
-        controls::start(m);
+        controls::start(self, m);
         let start = self
             .session
             .resume_from
@@ -952,6 +952,7 @@ impl Player {
             .map(|j| chapters(&j))
             .unwrap_or_default();
         self.chapters = chapters.iter().map(|c| c.start).collect();
+        self.held.chaptered(&chapters);
         if self.rules.duration > 0.0 {
             call(Call::ReportChapters {
                 session: self.session.session,
