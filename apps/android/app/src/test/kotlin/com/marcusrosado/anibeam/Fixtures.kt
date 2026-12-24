@@ -121,7 +121,7 @@ fun someHome(computers: Boolean = true, away: Boolean = false, posters: Boolean 
         """{"id":$i,"file":${100 + i},"number":${i + 3},"title":"The ${listOf("Long Night", "Glass Bridge", "Third Bell", "Quiet Tide")[i - 1]}"$resume$art$from}"""
     }
     val aired = """{"id":5,"episode":6,"at":${now - 5400},"state":"here","to_watch":2},{"id":6,"episode":3,"at":${now - 40000},"state":"late"}"""
-    val soon = """{"id":7,"episode":9,"at":${now + 3 * 3600},"state":"future"},{"id":8,"episode":2,"at":${now + 30 * 3600},"state":"future","guess":true},{"id":5,"episode":7,"at":${now + 3 * 86400},"state":"future"}"""
+    val soon = """{"id":7,"episode":9,"at":${now + 3 * 3600},"state":"future"},{"id":8,"episode":2,"at":${now + 30 * 3600},"state":"future","guess":true},{"id":5,"episode":7,"at":${now + 3 * 86400},"state":"future"},{"id":7,"episode":10,"at":${now + 4 * 86400},"state":"future"}"""
     val rec = (20..25).joinToString(",") { i -> """{"anilist":$i,"title":${q(NAMES[i % NAMES.size])}${if (posters) ""","poster":${q(Pictures.poster(i))}""" else ""},"forecast":${60 + i}}""" }
     val c = if (!computers) """{"any":false}""" else if (away) """{"any":true,"away":["Den"]}""" else """{"any":true}"""
     return """{"cards":[$cards],"go":[$go],"aired":[$aired],"soon":[$soon],"added":[9,10,11],"recommended":[$rec],""" +
