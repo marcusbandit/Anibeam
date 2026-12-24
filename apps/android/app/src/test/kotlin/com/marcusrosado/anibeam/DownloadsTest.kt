@@ -72,6 +72,7 @@ class DownloadsShots(private val held: Held) {
     @Test
     fun queue() {
         rule.show(FakeCore(views()), held) { Nav().apply { open(Route.Downloads()) } }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Lantern Harbour")).fetchSemanticsNodes().isNotEmpty() }
         rule.shoot("downloads-$name")
     }
 
@@ -87,6 +88,7 @@ class DownloadsShots(private val held: Held) {
     @Test
     fun sheet() {
         rule.show(FakeCore(views()), held) { Nav().apply { open(Route.Downloads()) } }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Nine Winters") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         rule.onNode(hasText("Nine Winters") and hasClickAction()).performClick()
         rule.waitForIdle()
         captureScreenRoboImage("downloads-sheet-$name.png")
@@ -108,13 +110,14 @@ class DownloadsTest {
     fun `light, with nothing anywhere`() {
         val empty = views(queue = "{}", more = """{"sources":0}""")
         rule.show(FakeCore(empty), Held.Slab, dark = false) { Nav().apply { open(Route.Downloads()) } }
-        rule.onNodeWithText("Nothing downloading.").assertExists()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Nothing downloading.")).fetchSemanticsNodes().isNotEmpty() }
         rule.shoot("downloads-empty-light")
     }
 
     @Test
     fun `light, full`() {
         rule.show(FakeCore(views()), Held.Slab, dark = false) { Nav().apply { open(Route.Downloads()) } }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Lantern Harbour")).fetchSemanticsNodes().isNotEmpty() }
         rule.shoot("downloads-light")
     }
 
@@ -161,7 +164,7 @@ class DownloadsTest {
         rule.waitUntil(5_000) { rule.onAllNodes(hasText("Get all 4")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithContentDescription("Close").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("Downloading").assertExists()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Downloading")).fetchSemanticsNodes().isNotEmpty() }
         assertEquals(Route.Downloads("Paper Comet"), nav.here)
     }
 
