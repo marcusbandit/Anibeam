@@ -19,6 +19,9 @@ android {
         targetSdk = 36
         versionCode = versionCode_
         versionName = versionName_
+        // The architectures the Rust half builds for, and the ones the Slint app shipped. A
+        // library's 32-bit copies would otherwise let a phone the core cannot run on install it.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         // A release train's APK asks GitHub for its updates; a Play build and a local one never do
         val play = providers.gradleProperty("anibeam.play").orNull == "true"
         val trained = providers.gradleProperty("anibeam.versionCode").isPresent

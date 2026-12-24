@@ -49,7 +49,7 @@ mkdir -p build
 name="${version[0]#-Panibeam.versionName=}"
 # A phone runs arm64 only: a file without it installs and dies on launch.
 arm64() {
-  if ! unzip -l "$1" | grep -q "$2lib/arm64-v8a/libanibeam.so"; then
+  if ! unzip -l "$1" "$2lib/arm64-v8a/libanibeam.so" > /dev/null 2>&1; then
     echo "build.sh: $1 has no arm64-v8a code; refusing to put it in dist/" >&2
     exit 1
   fi
