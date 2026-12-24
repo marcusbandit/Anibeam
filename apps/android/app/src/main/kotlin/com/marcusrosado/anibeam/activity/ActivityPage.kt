@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -64,12 +65,10 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -105,11 +104,16 @@ class ActivityModel(private val core: Core) : ViewModel() {
         open = if (run in open) open - run else open + run
     }
 
-    /** The log, read again once a burst of new lines settles. */
-    @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+    /** Why Clear did not work, until the next try. */
+    var failed by mutableStateOf<String?>(null)
+        private set
+
+    /** The log, read again as lines come, at most twice a second. */
+    @OptIn(ExperimentalCoroutinesApi::class)
     val page: StateFlow<Load<Log>> = snapshotFlow { Triple(attempt, problems, open) }
         .flatMapLatest { (_, p, o) ->
-            core.says.filter { it is Said.Event }.debounce(500).map { }.onStart { emit(Unit) }.conflate()
+            // Progress and torrent reads come several times a second and are never lines
+            core.says.filter { it is Said.Event && !it.plain.isNullOrEmpty() }.map { }.onStart { emit(Unit) }.conflate()
                 .transform {
                     emit(
                         try {
@@ -118,16 +122,18 @@ class ActivityModel(private val core: Core) : ViewModel() {
                             Load.Failed(e.message)
                         },
                     )
+                    delay(500)
                 }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Load.Waiting)
 
     fun clear() {
         viewModelScope.launch {
-            try {
+            failed = try {
                 core.call<Unit>("ClearEvents")
-            } catch (_: CoreException) {
-                // The read after says what is left
+                null
+            } catch (e: CoreException) {
+                e.message
             }
             open = emptySet()
             attempt++
@@ -154,6 +160,8 @@ internal fun strf(p: String): String {
         if (!pad) j++
         val f = when (p.getOrNull(j)) {
             'H' -> if (pad) "HH" else "H"
+            'k' -> "H"
+            'l' -> "h"
             'I' -> if (pad) "hh" else "h"
             'M' -> "mm"
             'S' -> "ss"
@@ -166,8 +174,10 @@ internal fun strf(p: String): String {
             'a' -> "EEE"
             'A' -> "EEEE"
             'Y' -> "yyyy"
+            'y' -> "yy"
             '%' -> { lit.append('%'); null }
-            else -> null
+            // Kept as written, so a pattern this does not know shows where it went wrong
+            else -> { lit.append(p, i, (j + 1).coerceAtMost(p.length)); null }
         }
         if (f != null) {
             flush()
@@ -187,7 +197,8 @@ internal fun stamp(at: Long, zone: ZoneId = ZoneId.systemDefault(), today: Local
 }
 
 /** A row as one line of text, for Copy. */
-internal fun line(r: LogRow): String = stamp(r.at) + "  " + r.msg + if (r.count > 1) "  ×${r.count}" else ""
+internal fun line(r: LogRow, today: LocalDate = LocalDate.now()): String =
+    stamp(r.at, today = today) + "  " + r.msg + if (r.count > 1) "  ×${r.count}" else "" // i18n: none
 
 private fun copy(context: Context, text: String) {
     context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(tr("more-activity"), text))
@@ -206,10 +217,17 @@ fun ActivityPage() {
     val posture = LocalPosture.current
     val insets = LocalPageInsets.current
     val rows = (load as? Load.Ready)?.value?.rows.orEmpty()
+    // Past midnight, the lines of the day before say their day
+    val today by produceState(LocalDate.now()) {
+        while (true) {
+            delay(60_000)
+            value = LocalDate.now()
+        }
+    }
 
     val head: @Composable () -> Unit = {
         PageHead(tr("more-activity"))
-        Controls(model, rows)
+        Controls(model, rows, today)
     }
     val list: LazyListScope.() -> Unit = {
         when (val l = load) {
@@ -219,7 +237,7 @@ fun ActivityPage() {
                 if (l.value.rows.isEmpty()) {
                     item { Empty(tr(if (model.problems && l.value.any) "activity-no-problems" else "activity-nothing-yet")) }
                 }
-                items(l.value.rows, key = { it.key }) { r -> LogLine(r, model) }
+                items(l.value.rows, key = { it.key }) { r -> LogLine(r, today, model) }
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
@@ -244,7 +262,7 @@ fun ActivityPage() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Controls(model: ActivityModel, rows: List<LogRow>) {
+private fun Controls(model: ActivityModel, rows: List<LogRow>, today: LocalDate) {
     val context = LocalContext.current
     var copied by remember { mutableIntStateOf(0) }
     var armed by remember { mutableIntStateOf(0) }
@@ -270,7 +288,7 @@ private fun Controls(model: ActivityModel, rows: List<LogRow>) {
         Spacer(Modifier.weight(1f))
         if (rows.isNotEmpty()) {
             QuietButton(tr(if (copied > 0) "activity-copied" else "common-copy"), {
-                copy(context, rows.joinToString("\n", transform = ::line))
+                copy(context, rows.joinToString("\n") { line(it, today) })
                 copied++
             })
             QuietButton(tr(if (armed > 0) "activity-clear-every-line" else "common-clear"), {
@@ -283,11 +301,12 @@ private fun Controls(model: ActivityModel, rows: List<LogRow>) {
             })
         }
     }
+    model.failed?.let { Text(it, style = Type.body, color = Look.colors.red, modifier = Modifier.padding(bottom = Space.gap)) }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LogLine(r: LogRow, model: ActivityModel) {
+private fun LogLine(r: LogRow, today: LocalDate, model: ActivityModel) {
     val c = Look.colors
     val context = LocalContext.current
     val run = r.count > 1
@@ -301,13 +320,13 @@ private fun LogLine(r: LogRow, model: ActivityModel) {
             .fillMaxWidth()
             .heightIn(min = Space.touch)
             .combinedClickable(
-                onClick = { if (run) model.toggle(r.key) else copy(context, line(r)) },
-                onLongClick = { copy(context, line(r)) },
+                onClick = { if (run) model.toggle(r.key) else copy(context, line(r, today)) },
+                onLongClick = { copy(context, line(r, today)) },
             )
             .padding(PaddingValues(horizontal = 16.dp, vertical = 6.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(stamp(r.at), style = Type.ledger, color = c.dim)
+        Text(stamp(r.at, today = today), style = Type.ledger, color = c.dim)
         Spacer(Modifier.width(Space.grout))
         Text(r.msg, style = Type.body, color = tint, modifier = Modifier.weight(1f))
         if (run) {

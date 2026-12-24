@@ -138,4 +138,16 @@ class ActivityTest {
         assertEquals("12:05:09", stamp(noon, zone, today))
         assertTrue(stamp(noon - 86_400, zone, today).startsWith("13 "))
     }
+
+    @Test fun `every language's time patterns read whole`() {
+        val root = java.io.File(System.getProperty("anibeam.i18n")!!)
+        val patterns = root.listFiles()!!.mapNotNull { java.io.File(it, "android.ftl").takeIf(java.io.File::exists) }
+            .flatMap { f -> f.readLines().filter { it.startsWith("activity-time-") }.map { it.substringAfter("=").trim() } }
+        assertTrue(patterns.size >= 13)
+        for (p in patterns) {
+            val f = strf(p)
+            assertTrue("$p reads as $f", '%' !in f)
+            java.time.format.DateTimeFormatter.ofPattern(f)
+        }
+    }
 }
