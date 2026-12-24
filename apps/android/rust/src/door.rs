@@ -87,7 +87,11 @@ pub fn refuse(e: CoreError) -> Vec<u8> {
     let p = crate::problem::plain(&e);
     let refused = Refused {
         message: p.said,
-        next: p.next,
+        next: if names_a_desktop_place(&e) {
+            String::new()
+        } else {
+            p.next
+        },
         fix: section(&p.fix.key()),
         detail: e.to_string(),
         error: e,
@@ -96,6 +100,27 @@ pub fn refuse(e: CoreError) -> Vec<u8> {
     // Strings and numbers alone, which always serialize
     let _ = serde_json::to_writer(&mut out, &refused);
     out
+}
+
+/// Whether the desktop's next step for `e` names a place only the desktop has (Settings >
+/// Accounts, Settings > Library, the desktop's keyring). On the phone the fix button opens
+/// the right section, so the line is left out rather than sending a person somewhere else.
+fn names_a_desktop_place(e: &CoreError) -> bool {
+    match e {
+        CoreError::NotConnected { .. }
+        | CoreError::Unavailable { .. }
+        | CoreError::Keyring { .. } => true,
+        CoreError::Provider {
+            provider, status, ..
+        } => {
+            matches!(status, Some(401) | Some(403))
+                && matches!(
+                    provider,
+                    anibeam_core::Provider::Anilist | anibeam_core::Provider::Mal
+                )
+        }
+        _ => false,
+    }
 }
 
 /// The desktop's settings tab as the Android Settings section that holds the same thing.
@@ -167,6 +192,31 @@ mod tests {
         assert_eq!(v["fix"], "retry");
         assert!(!v["next"].as_str().unwrap().is_empty());
         assert!(v["error"].is_object());
+    }
+
+    #[test]
+    fn no_next_step_sends_a_phone_to_a_desktop_place() {
+        use anibeam_core::{Provider, Tracker};
+        let errors = [
+            CoreError::NotConnected {
+                tracker: Tracker::Anilist,
+            },
+            CoreError::Unavailable { path: "/m".into() },
+            CoreError::Keyring {
+                message: "no such object".into(),
+            },
+            CoreError::Provider {
+                provider: Provider::Anilist,
+                status: Some(401),
+                retry_after: None,
+                message: "unauthorized".into(),
+            },
+        ];
+        for e in errors {
+            let v: serde_json::Value = serde_json::from_slice(&refuse(e)[1..]).unwrap();
+            assert!(v.get("next").is_none(), "{v}");
+            assert!(!v["message"].as_str().unwrap().contains("desktop"), "{v}");
+        }
     }
 
     #[test]

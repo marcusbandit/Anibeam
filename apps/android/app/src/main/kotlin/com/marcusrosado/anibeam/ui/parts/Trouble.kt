@@ -34,7 +34,8 @@ import com.marcusrosado.anibeam.ui.theme.Type
 fun Trouble(failed: Load.Failed, retry: () -> Unit, modifier: Modifier = Modifier) {
     val c = Look.colors
     val nav = LocalNav.current
-    var open by rememberSaveable { mutableStateOf(false) }
+    // A new refusal opens with its Details shut
+    var open by rememberSaveable(failed.message, failed.detail) { mutableStateOf(false) }
     // The core's text is worth a tap only when it says more than the plain words
     val detail = failed.detail.takeIf { it.isNotBlank() && it != failed.message }
     Column(
@@ -51,7 +52,10 @@ fun Trouble(failed: Load.Failed, retry: () -> Unit, modifier: Modifier = Modifie
         ) {
             val section = failed.fix.removePrefix("settings:").takeIf { failed.fix.startsWith("settings:") }
             if (section != null) MainButton(tr("action-open-settings"), { nav.open(Route.Settings(section)) })
-            QuietButton(tr("common-retry"), retry)
+            // The core says when asking again cannot help (a refusal, an unsupported feature); a
+            // failure it did not word keeps Try again
+            val worded = failed.detail.isNotBlank()
+            if (failed.fix.isNotEmpty() || !worded) QuietButton(tr("common-retry"), retry)
             if (detail != null) {
                 QuietButton(tr(if (open) "error-line-hide-details" else "error-line-details"), { open = !open })
             }
