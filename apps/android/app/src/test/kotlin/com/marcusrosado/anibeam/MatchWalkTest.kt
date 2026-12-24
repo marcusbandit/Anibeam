@@ -5,13 +5,14 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.test.espresso.Espresso
+import com.marcusrosado.anibeam.core.Answer
+import com.marcusrosado.anibeam.core.Core
+import com.marcusrosado.anibeam.core.CoreException
 import com.marcusrosado.anibeam.ui.shell.Nav
 import com.marcusrosado.anibeam.ui.shell.Route
 import com.marcusrosado.anibeam.ui.shell.Tab
 import kotlinx.serialization.json.Json
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,13 +32,15 @@ private const val THREE_UNKNOWN = """
 class MatchWalkTest {
     @get:Rule val rule = createComposeRule()
 
-    private val core = FakeCore(
+    private val answers =
         mapOf(
             "info" to THREE_UNKNOWN,
             "show" to Json { encodeDefaults = false }.encodeToString(someShow()),
             "SearchProvider" to """{"Started":{"job":1}}""",
-        ),
-    )
+            "AutoMatch" to """{"Started":{"job":2}}""",
+        )
+
+    private val core = FakeCore(answers)
 
     private fun seen(text: String) = rule.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
 
@@ -82,14 +85,33 @@ class MatchWalkTest {
     }
 
     @Test
-    fun anUnknownTileOpensItsMatch() {
-        val nav = open()
-        tap("Glass Orchard")
-        waitFor("Match")
-        rule.waitUntil(5_000) { core.asked.any { it.startsWith("show ") && "12" in it } }
-        // One series alone is no walk: no place in it and no Skip
-        assertFalse(seen("Skip"))
-        assertTrue(seen("Look up every folder Anibeam does not know yet"))
-        assertEquals(Route.Info, nav.here)
+    fun aShowThatCannotBeReadIsPassedOverAndSaysWhy() {
+        val fake = FakeCore(answers)
+        val refusing = object : Core by fake {
+            override suspend fun ask(name: String, body: ByteArray): Answer {
+                if (name == "show" && "12" in body.decodeToString()) {
+                    throw CoreException("This show could not be read") // i18n: none
+                }
+                return fake.ask(name, body)
+            }
+        }
+        rule.show(refusing, Held.Slab) { Nav().apply { go(Tab.Library); open(Route.Info) } }
+        waitFor("Paper Comet")
+        tap("Match 3")
+        waitFor("Match, 1 of 3")
+        tap("Skip")
+        waitFor("This show could not be read")
+        waitFor("Match, 3 of 3")
+    }
+
+    @Test
+    fun lookingUpEveryFolderEndsTheWalkQuietly() {
+        open()
+        tap("Match 3")
+        waitFor("Match, 1 of 3")
+        tap("Look up every folder Anibeam does not know yet")
+        rule.waitUntil(5_000) { core.asked.any { "AutoMatch" in it } }
+        rule.waitUntil(5_000) { !seen("Match, 1 of 3") }
+        assertFalse(seen("3 left under Not recognized"))
     }
 }

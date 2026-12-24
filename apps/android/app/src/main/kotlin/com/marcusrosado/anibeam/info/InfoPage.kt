@@ -75,7 +75,7 @@ fun InfoPage() {
     val now by clock()
     val snacks = remember { SnackbarHostState() }
     var gone by remember { mutableStateOf<Info.Row?>(null) }
-    // The series being matched one after another, or the one tile tapped
+    // The series being matched one after another
     var walk by rememberSaveable { mutableStateOf<List<Long>?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -95,14 +95,7 @@ fun InfoPage() {
                 }
                 items(s.rows.size, key = { "${s.key} ${s.rows[it].id}" }, contentType = { "tile" }) { at -> // i18n: none
                     val row = s.rows[at]
-                    Tile(row, s.key, now) {
-                        when (s.key) {
-                            Key.Missing -> gone = row
-                            // Not recognised: its match at once, as nothing else on its page holds
-                            Key.Unmatched -> walk = listOf(row.id)
-                            else -> nav.open(Route.Show(row.id))
-                        }
-                    }
+                    Tile(row, s.key, now) { if (s.key == Key.Missing) gone = row else nav.open(Route.Show(row.id)) }
                 }
             }
             when (val state = load) {
@@ -125,7 +118,7 @@ fun InfoPage() {
             ids,
             onEnd = { left ->
                 walk = null
-                if (ids.size > 1) {
+                if (left != QUIET) {
                     val said = if (left == 0) tr("metadata-walk-done") else tr("metadata-walk-left", "count" to left)
                     scope.launch { snacks.showSnackbar(said) }
                 }

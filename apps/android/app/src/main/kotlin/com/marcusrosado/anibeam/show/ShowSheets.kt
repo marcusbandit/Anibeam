@@ -172,7 +172,7 @@ private fun MoreSheet(show: Show, state: ShowState, onClose: () -> Unit) {
 /**
  * Which show this folder is: a search, a pasted link, or the automatic match run again. In a
  * walk through several ([walk] says where, "2 of 5"), a match made calls [onDone] and Skip
- * [onSkip], so the next one opens; closing ends the walk.
+ * [onSkip], so the next one opens; closing ends the walk, and [onLookUpAll] ends it quietly.
  */
 @Composable
 internal fun MatchSheet(
@@ -182,6 +182,7 @@ internal fun MatchSheet(
     walk: String? = null,
     onDone: () -> Unit = onClose,
     onSkip: (() -> Unit)? = null,
+    onLookUpAll: () -> Unit = onClose,
 ) {
     val c = Look.colors
     val providers = show.providers.ifEmpty { listOf("Anilist", "Tvmaze") } // i18n: none
@@ -276,7 +277,7 @@ internal fun MatchSheet(
             }
         }
         onSkip?.let { SheetRow(tr("match-skip"), it) }
-        SheetRow(tr("match-look-up-all"), { model.autoMatch(); onClose() })
+        SheetRow(tr("match-look-up-all"), { model.autoMatch(); onLookUpAll() })
         if (show.matched) {
             SheetRow(tr(if (clearing) "match-clear-it" else "phone-match-clear"), {
                 if (clearing) {
