@@ -52,25 +52,42 @@ private fun catalog(vararg installed: Pair<String, String>) =
     """{"EndpointCatalog":{"catalog":{"repos":[],"offered":[],"installed":[""" +
         installed.joinToString(",") { (id, repo) -> """{"install_id":"$id","repo_url":"$repo","enabled":true,"missing":[]}""" } + "]}}}"
 
-/** A phone with no sources yet, where a feed and a made-up source list can be added. */
-fun sourcesCore() = onboardingCore(
-    more = mapOf(
-        "ListRepoEndpoints" to catalog(),
-        "AddCustomEndpoint" to catalog("custom-1" to ""),
-        "AddEndpointRepo" to """{"EndpointRepoPreview":{"preview":{"url":"$LIST","name":"Example lists","key":"k1",""" +
-            """"fingerprint":"AB12 CD34 EF56 7890","endpoints":[{"name":"Source one"},{"name":"Source two"}],"trusted":false}}}""",
-        "TrustEndpointRepo" to catalog(),
-        "AttachEndpointRepo" to catalog("one" to LIST, "two" to LIST),
+private fun searchSource(i: Int) = """{"name":"Source $i","kind":"rss","url":"https://feed.example.com/$i","enabled":true}"""
+
+/**
+ * A phone with no sources yet, where a feed and a made-up source list can be added. A search
+ * then asks one source a feed added and two a list attached.
+ */
+class SourcesCore(
+    private val fake: FakeCore = onboardingCore(
+        more = mapOf(
+            "AddCustomEndpoint" to catalog("custom-1" to ""),
+            "AddEndpointRepo" to """{"EndpointRepoPreview":{"preview":{"url":"$LIST","name":"Example lists","key":"k1",""" +
+                """"fingerprint":"AB12 CD34 EF56 7890","endpoints":[{"name":"Source one"},{"name":"Source two"}],"trusted":false}}}""",
+            "TrustEndpointRepo" to catalog(),
+            "AttachEndpointRepo" to catalog("one" to LIST, "two" to LIST),
+        ),
     ),
-)
+) : Core by fake {
+    val asked get() = fake.asked
+
+    override suspend fun ask(name: String, body: ByteArray): Answer {
+        val text = body.decodeToString()
+        if (name != "call" || "PhoneSearchSources" !in text) return fake.ask(name, body)
+        val on = synchronized(fake.asked) {
+            fake.asked += "$name $text"
+            fake.asked.count { "AddCustomEndpoint" in it } + 2 * fake.asked.count { "AttachEndpointRepo" in it }
+        }
+        return Answer("""{"PhoneSources":{"sources":[${(1..on).joinToString(",", transform = ::searchSource)}]}}""".encodeToByteArray())
+    }
+}
+
+fun sourcesCore() = SourcesCore()
 
 /** A core that refuses the contract call [refused] with [why], as one that cannot read an address. */
-class RefusingCore(private val inner: FakeCore, private val refused: String, private val why: String) : Core by inner {
+class RefusingCore(private val inner: Core, private val refused: String, private val why: String) : Core by inner {
     override suspend fun ask(name: String, body: ByteArray): Answer {
-        if (name == "call" && body.decodeToString().contains("\"$refused\"")) {
-            synchronized(inner.asked) { inner.asked += "$name ${body.decodeToString()}" }
-            throw com.marcusrosado.anibeam.core.CoreException(why)
-        }
+        if (name == "call" && body.decodeToString().contains("\"$refused\"")) throw com.marcusrosado.anibeam.core.CoreException(why)
         return inner.ask(name, body)
     }
 }

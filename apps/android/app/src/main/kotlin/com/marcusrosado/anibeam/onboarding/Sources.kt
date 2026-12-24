@@ -68,8 +68,6 @@ private class Catalog(val installed: List<Installed> = emptyList(), val offered:
     class Installed(
         @SerialName("install_id") val id: String, // i18n: none
         @SerialName("repo_url") val repo: String = "", // i18n: none
-        val enabled: Boolean = true,
-        val missing: List<String> = emptyList(),
     )
 
     @Serializable
@@ -80,13 +78,17 @@ private class Catalog(val installed: List<Installed> = emptyList(), val offered:
         val nsfw: Boolean = false,
         val installed: String? = null,
     )
-
-    /** Switched on and asking for nothing more: what a search asks. */
-    val ready get() = installed.count { it.enabled && it.missing.isEmpty() }
 }
 
 @Serializable
 private class Listed(val catalog: Catalog)
+
+/** What a search asks (`PhoneSearchSources`): the sources on, and those saved before source lists. */
+@Serializable
+private class Searched(val sources: List<On> = emptyList()) {
+    @Serializable
+    class On(val enabled: Boolean = false)
+}
 
 @Serializable
 private class Previewed(val preview: RepoPreview)
@@ -105,10 +107,8 @@ class SourcesModel(private val core: Core) : ViewModel() {
     /** How many sources a search asks now. */
     val ready: StateFlow<Int> = count.asStateFlow()
 
-    /** The first read of what is on, dropped once an add answers with newer. */
-    private val first = viewModelScope.launch {
-        runCatching { core.call<Listed>("ListRepoEndpoints").catalog }.getOrNull()?.let(::keep) // i18n: none
-    }
+    /** The first count, dropped once an add answers with a newer one. */
+    private val first = viewModelScope.launch { recount() }
 
     /** The add being asked, stopped when the other kind is picked or another starts. */
     private var job: Job? = null
@@ -119,12 +119,12 @@ class SourcesModel(private val core: Core) : ViewModel() {
         if (url.isEmpty() || now.value == Adding.Asking) return
         val name = HOST.find(url)?.groupValues?.get(1)?.removePrefix("www.") ?: "RSS" // i18n: none
         act {
-            val c = core.call<Listed>("AddCustomEndpoint") { // i18n: none
+            core.call<Unit>("AddCustomEndpoint") { // i18n: none
                 put("name", name) // i18n: none
                 put("url", url) // i18n: none
                 put("credentials", JsonArray(emptyList())) // i18n: none
-            }.catalog
-            keep(c)
+            }
+            counted()
             now.value = Adding.Typing(added = tr("onboarding-search-rss-added", "name" to name))
         }
     }
@@ -147,7 +147,7 @@ class SourcesModel(private val core: Core) : ViewModel() {
                 put("key", p.key) // i18n: none
             }.catalog.installed.mapTo(HashSet()) { it.id }
             val c = core.call<Listed>("AttachEndpointRepo") { put("url", p.url) }.catalog // i18n: none
-            keep(c)
+            counted()
             val mine = { repo: String -> repo.equals(p.url, ignoreCase = true) }
             val on = c.installed.count { mine(it.repo) && it.id !in before }
             val waiting = c.offered.filter { mine(it.repo) && it.installed == null && it.auth.isNotEmpty() && (p.nsfw || !it.nsfw) }
@@ -163,9 +163,20 @@ class SourcesModel(private val core: Core) : ViewModel() {
         now.value = Adding.Typing()
     }
 
-    private fun keep(c: Catalog) {
+    /** Counted again after an add, the first count no longer wanted. */
+    private suspend fun counted() {
         first.cancel()
-        count.value = c.ready
+        recount()
+    }
+
+    private suspend fun recount() {
+        try {
+            count.value = core.call<Searched>("PhoneSearchSources").sources.count { it.enabled } // i18n: none
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Not counted: the step still goes on by Skip
+        }
     }
 
     private fun act(work: suspend () -> Unit) {
