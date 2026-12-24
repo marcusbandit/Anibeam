@@ -36,6 +36,7 @@ The pictures land in `captures/screens`. `Held` in `Screens.kt` lists the postur
 | `ui/shell` | Tabs, routes, Back, and how the phone is held (`LocalPosture`, `LocalPageInsets`). |
 | `ui/theme`, `ui/parts` | The desktop's colours and type, and the controls every page is built from. |
 | `home`, `schedule`, `library`, ... | One folder a page: the page, its model, its data. |
+| `player`, `rust/src/player` | libmpv drawing straight into a SurfaceView. The Rust half keeps the session and every rule; the page draws its `Shown` and asks through `player`. `scripts/fetch-mpv.sh` brings libmpv, pinned by hash. |
 
 ## Rules
 
