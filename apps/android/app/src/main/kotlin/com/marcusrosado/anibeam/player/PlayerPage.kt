@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -216,8 +217,9 @@ fun PlayerScreen(
         }
         Box(Modifier.offset(ctl.x, ctl.y).size(ctl.w, ctl.h).padding(insets).padding(Space.grout)) {
             AnimatedVisibility(shows, Modifier.align(Alignment.TopStart).fillMaxWidth(), enter = fadeIn(), exit = fadeOut()) {
-                Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-                    Header(shown, back, Modifier.weight(1f, fill = false).padding(end = Space.gap))
+                // The tools go under the title where both do not fit on one line
+                FlowRow(horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(Space.gap)) {
+                    Header(shown, back, Modifier.padding(end = Space.gap))
                     Tools(shown, open = { picker = it }, ask = ask, lock = { locked = true })
                 }
             }
