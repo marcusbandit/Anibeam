@@ -20,7 +20,8 @@ data class ScheduleAsk(@EncodeDefault val all: Boolean = false, @EncodeDefault v
 suspend fun Core.schedule(ask: ScheduleAsk): Schedule = view<ScheduleAsk, Schedule>("schedule", ask).let { s ->
     s.copy(
         base = "",
-        shows = if (s.base.isEmpty()) s.shows else s.shows.map { it.copy(poster = it.poster?.let { p -> s.base + p }) },
+        // A poster outside the folder, a computer's, keeps its whole path
+        shows = if (s.base.isEmpty()) s.shows else s.shows.map { it.copy(poster = it.poster?.let { p -> if (p.startsWith('/')) p else s.base + p }) },
         days = s.days.mapIndexed { d, list -> list.map { it.copy(at = ask.days[d] + it.off, off = 0) } },
     )
 }

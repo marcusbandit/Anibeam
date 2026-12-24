@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -46,7 +47,6 @@ object ScheduleNotify {
     private const val ON = "notify" // i18n: none
     private const val SEEN = "seen" // i18n: none
     private const val CHANNEL = "schedule" // i18n: none
-    private const val KEEP = 400
 
     fun on(context: Context): Boolean = prefs(context).getBoolean(ON, false)
 
@@ -93,14 +93,17 @@ object ScheduleNotify {
         val prefs = prefs(context)
         val first = !prefs.contains(SEEN)
         val seen = prefs.getStringSet(SEEN, emptySet()).orEmpty()
-        fun key(i: Schedule.Item) = "${schedule.shows[i.show].id}:${i.season ?: 1}:${i.episode}" // i18n: none
-        val fresh = ready.filter { key(it) !in seen }
-        prefs.edit { putStringSet(SEEN, (seen + fresh.map(::key)).toList().takeLast(KEEP).toSet()) }
+        val fresh = ready.filter { key(schedule, it) !in seen }
+        // Only what this read holds: an episode leaves the three days once and never comes back
+        prefs.edit { putStringSet(SEEN, ready.map { key(schedule, it) }.toSet()) }
         if (first || !allowed(context)) return@withLock
-        fresh.forEach { post(context, schedule.shows[it.show], it) }
+        fresh.forEach { post(context, schedule.shows[it.show], it, key(schedule, it)) }
     }
 
-    private fun post(context: Context, show: Schedule.Show, item: Schedule.Item) {
+    private fun key(schedule: Schedule, i: Schedule.Item) =
+        "${schedule.shows[i.show].id}:${i.season ?: 1}:${i.episode}" // i18n: none
+
+    private fun post(context: Context, show: Schedule.Show, item: Schedule.Item, key: String) {
         val manager = NotificationManagerCompat.from(context)
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(
@@ -109,8 +112,10 @@ object ScheduleNotify {
         }
         val open = PendingIntent.getActivity(
             context,
-            show.id.toInt(),
+            0,
+            // The data keeps one series' intent apart from another's; ids past 32 bits included
             Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW)
+                .setData(Uri.fromParts("anibeam", "series/${show.id}", null)) // i18n: none
                 .putExtra(SERIES, show.id).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
@@ -123,7 +128,7 @@ object ScheduleNotify {
             .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
             .build()
         try {
-            manager.notify("${show.id}:${item.episode}", NOTE, note) // i18n: none
+            manager.notify(key, NOTE, note)
         } catch (_: SecurityException) {
             // The permission went away between the check and the post
         }

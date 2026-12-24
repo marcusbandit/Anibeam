@@ -513,10 +513,11 @@ fn cut(all: Vec<(Airings, Option<Air>)>, days: &[i64], now: i64, season_read: i6
         at,
         off: 0,
         guess: g,
-        state: if at > now {
-            State::Soon
-        } else {
-            (all[i].0.state)(e)
+        // A file can land before the listed time; then it plays like any other
+        state: match (all[i].0.state)(e) {
+            s @ (State::Ready | State::Watched) => s,
+            _ if at > now => State::Soon,
+            s => s,
         },
     };
 
@@ -603,7 +604,13 @@ pub fn file(core: &Core, ask: FileAsk) -> Result<File, CoreError> {
         .iter()
         .filter(|e| e.number == f64::from(ask.episode) && e.downloading.is_none())
         .filter(|e| ask.season.is_none_or(|s| e.season.unwrap_or(1) == s))
-        .min_by_key(|e| e.file >= REMOTE)
+        // No season asked means the first: a numbered match from a later season comes last
+        .min_by_key(|e| {
+            (
+                e.season.unwrap_or(1) != ask.season.unwrap_or(1),
+                e.file >= REMOTE,
+            )
+        })
         .ok_or_else(|| CoreError::internal("no file for that episode"))?;
     Ok(File { file: found.file })
 }
@@ -644,6 +651,24 @@ mod tests {
             times,
             state: Box::new(move |_| state),
         }
+    }
+
+    #[test]
+    fn a_file_before_its_time_plays() {
+        let days = [0, DAY];
+        let all = vec![
+            (
+                airings("Quiet Harbour", vec![(4, 5000, true)], State::Ready),
+                None,
+            ),
+            (
+                airings("Fern Street", vec![(9, 6000, false)], State::Missing),
+                None,
+            ),
+        ];
+        let s = cut(all, &days, 100, 0);
+        let got: Vec<State> = s.days[0].iter().map(|i| i.state).collect();
+        assert_eq!(got, vec![State::Ready, State::Soon]);
     }
 
     #[test]

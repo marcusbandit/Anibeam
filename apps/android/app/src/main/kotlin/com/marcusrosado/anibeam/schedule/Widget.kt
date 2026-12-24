@@ -1,5 +1,8 @@
 package com.marcusrosado.anibeam.schedule
 
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.text.format.DateFormat
@@ -73,14 +76,59 @@ class ScheduleWidget : GlanceAppWidget() {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
         /** Draws every placed widget again, after something it shows changed. */
-        fun refresh(context: Context) {
-            scope.launch { runCatching { ScheduleWidget().updateAll(context) }.onFailure { } }
+        fun refresh(context: Context, then: () -> Unit = {}) {
+            scope.launch {
+                try {
+                    ScheduleWidget().updateAll(context)
+                } catch (_: Exception) {
+                    // No widget placed, or the host went away; the next change draws it
+                } finally {
+                    then()
+                }
+            }
         }
     }
 }
 
 class ScheduleWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget = ScheduleWidget()
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        when (intent.action) {
+            AppWidgetManager.ACTION_APPWIDGET_DISABLED -> return
+            MIDNIGHT, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> {
+                val done = goAsync()
+                ScheduleWidget.refresh(context) { done.finish() }
+            }
+        }
+        midnight(context)
+    }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        alarms(context).cancel(wake(context))
+    }
+
+    /** Today changes at midnight: one inexact alarm a day redraws it, and asks for the next. */
+    private fun midnight(context: Context) {
+        val zone = ZoneId.systemDefault()
+        val at = LocalDate.now(zone).plusDays(1).atZone(zone) * 1000 + 60_000
+        alarms(context).set(AlarmManager.RTC, at, wake(context))
+    }
+
+    private fun alarms(context: Context) = context.getSystemService(AlarmManager::class.java)
+
+    private fun wake(context: Context) = PendingIntent.getBroadcast(
+        context,
+        0,
+        Intent(context, ScheduleWidgetReceiver::class.java).setAction(MIDNIGHT),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    private companion object {
+        const val MIDNIGHT = "com.marcusrosado.anibeam.schedule.MIDNIGHT" // i18n: none
+    }
 }
 
 private fun ink(day: Color, night: Color): Ink = ColorProvider(day, night)
@@ -103,7 +151,9 @@ private fun Today(schedule: Schedule?, clocks: Clocks, open: Intent) {
             Image(ImageProvider(R.drawable.ic_glyph_mono), null, GlanceModifier.size(18.dp))
         }
         Spacer(GlanceModifier.size(8.dp))
-        if (items.isEmpty()) {
+        if (schedule == null) {
+            // The read was refused: say nothing rather than that nothing airs
+        } else if (items.isEmpty()) {
             Text(tr("cal-nothing-today"), style = TextStyle(dim, 14.sp))
         } else {
             LazyColumn {

@@ -15,6 +15,7 @@ import com.marcusrosado.anibeam.core.Said
 import com.marcusrosado.anibeam.core.call
 import com.marcusrosado.anibeam.core.view
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -71,14 +72,16 @@ class ScheduleModel(
     /** A week or a month on, or back with a negative [by]. */
     fun move(by: Long) {
         val p = pick.period
-        val to = if (p.span == Span.Week) day.plusWeeks(by) else day.plusMonths(by)
+        val to = if (p.span == Span.Week) day.plusWeeks(by) else p.month.plusMonths(by).atDay(1).let { first ->
+            if (YearMonth.from(day) == p.month) first.withDayOfMonth(minOf(day.dayOfMonth, first.lengthOfMonth())) else first
+        }
         day = to
         pick = pick.copy(period = Period.of(p.span, to))
     }
 
     fun goTo(date: LocalDate) {
         day = date
-        if (date !in pick.period) pick = pick.copy(period = Period.of(pick.period.span, date))
+        if (!pick.period.holds(date)) pick = pick.copy(period = Period.of(pick.period.span, date))
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

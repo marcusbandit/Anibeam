@@ -210,7 +210,7 @@ private fun Controls(model: ScheduleModel, clocks: Clocks, today: LocalDate, jum
     }
     Row(Modifier.fillMaxWidth().heightIn(min = Space.touch), verticalAlignment = Alignment.CenterVertically) {
         Text(
-            clocks.month(model.day),
+            clocks.month(if (pick.period.span == Span.Month) pick.period.month.atDay(1) else model.day),
             Modifier.weight(1f).semantics { heading() },
             style = Type.titleLarge, color = Look.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
@@ -278,7 +278,7 @@ private fun MonthGrid(
     period: Period, day: LocalDate, today: LocalDate, counts: Map<LocalDate, Count>?, clocks: Clocks, pick: (LocalDate) -> Unit,
 ) {
     val c = Look.colors
-    val month = day.month
+    val month = period.month.month
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(2.dp)) {
         Row(Modifier.fillMaxWidth()) {
             period.dates.take(7).forEach {
@@ -354,7 +354,7 @@ private fun lay(shown: Shown, today: LocalDate): Rows {
     val lines = ArrayList<Line>()
     val heads = HashMap<LocalDate, Int>()
     val period = shown.pick.period
-    val month = if (period.span == Span.Month) period.first.plusDays(15).month else null
+    val month = if (period.span == Span.Month) period.month.month else null
     period.dates.forEachIndexed { i, date ->
         val day = s.days.getOrNull(i).orEmpty()
         if (month != null && (date.month != month || (day.isEmpty() && date != today))) return@forEachIndexed

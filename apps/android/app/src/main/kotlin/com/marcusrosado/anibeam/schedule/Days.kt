@@ -6,6 +6,7 @@ import com.marcusrosado.anibeam.core.tr
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
@@ -28,6 +29,12 @@ data class Period(val span: Span, val first: LocalDate, val last: LocalDate) {
         dates.map { it.atStartOfDay(zone).toEpochSecond() } + last.plusDays(1).atStartOfDay(zone).toEpochSecond()
 
     operator fun contains(date: LocalDate) = date in first..last
+
+    /** The month a month view is of; its first and last rows run into the months beside it. */
+    val month: YearMonth get() = YearMonth.from(first.plusDays((last.toEpochDay() - first.toEpochDay()) / 2))
+
+    /** Whether [date] is one of this period's own days, not a neighbour's in a month's edge rows. */
+    fun holds(date: LocalDate) = if (span == Span.Month) YearMonth.from(date) == month else date in this
 
     companion object {
         fun of(span: Span, around: LocalDate, start: DayOfWeek = firstWeekday()): Period {
