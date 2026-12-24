@@ -8,6 +8,7 @@
 
 pub mod door;
 pub mod events;
+pub mod hosts;
 #[cfg(target_os = "android")]
 mod jni;
 pub mod open;
