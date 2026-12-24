@@ -9,14 +9,9 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.github.takahirom.roborazzi.captureScreenRoboImage
-import com.marcusrosado.anibeam.core.Answer
-import com.marcusrosado.anibeam.core.Core
-import com.marcusrosado.anibeam.core.Said
 import com.marcusrosado.anibeam.downloads.Links
 import com.marcusrosado.anibeam.ui.shell.Nav
 import com.marcusrosado.anibeam.ui.shell.Route
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -66,12 +61,6 @@ private fun views(queue: String = someQueue, more: String = someMore) = mapOf(
     "downloads.do" to "{}",
     "find.get" to """{"to":"Study","count":4}""",
 )
-
-/** A core that never answers, so a page shows what it shows while it waits. */
-class SilentCore : Core {
-    override val says = MutableSharedFlow<Said>()
-    override suspend fun ask(name: String, body: ByteArray): Answer = awaitCancellation()
-}
 
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
