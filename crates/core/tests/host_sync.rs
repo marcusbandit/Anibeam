@@ -223,17 +223,31 @@ fn id_of(core: &Core, title: &str) -> u64 {
         .id
 }
 
-/// Plays a file to its end: watched, without a tracker.
-fn finish(core: &Core, file: u64) {
-    let Reply::Playback { session } = core.call(Call::OpenPlayback { file }).unwrap() else {
-        panic!()
+/// Plays a host's file to its end through its call route, as a phone writing back does: the
+/// host keeps it for the person the request comes as.
+fn finish_there(rt: &tokio::runtime::Runtime, address: &str, file: u64) {
+    let call = |call: &Call| -> serde_json::Value {
+        rt.block_on(async {
+            reqwest::Client::new()
+                .post(format!("http://{address}{}", wire::CALL))
+                .json(call)
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap()
+        })
     };
-    core.call(Call::ClosePlayback {
-        session: session.session,
+    let opened = call(&Call::OpenPlayback { file });
+    let session = opened["Playback"]["session"]["session"]
+        .as_u64()
+        .expect("{opened}");
+    call(&Call::ClosePlayback {
+        session,
         position: 1400.0,
         reason: CloseReason::Ended,
-    })
-    .unwrap();
+    });
 }
 
 fn kept_rev(cache: &str, base: &str) -> Option<String> {
@@ -281,8 +295,7 @@ fn a_named_computer_is_read_by_change_and_followed() {
 
     // One episode watched on the host: only that series crosses.
     let on_b = files(&b, id_of(&b, "Lumo Vante"));
-    finish(&b, on_b[0]);
-    until(Duration::from_secs(5), || watched(&b, "Lumo Vante") == 1).expect("marked");
+    finish_there(&rt, &address, on_b[0]);
     // The host builds again at most every second and a half.
     std::thread::sleep(Duration::from_millis(1600));
     let (one, one_body) = raw_get(&address, &since);
@@ -295,7 +308,7 @@ fn a_named_computer_is_read_by_change_and_followed() {
     // Following, a change on the host shows here by itself, within a couple of seconds.
     a.set_host_following(true);
     until(Duration::from_secs(10), || watched(&a, "Lumo Vante") == 1).expect("caught up");
-    finish(&b, on_b[1]);
+    finish_there(&rt, &address, on_b[1]);
     let took = until(Duration::from_secs(10), || watched(&a, "Lumo Vante") == 2)
         .expect("a followed change never arrived");
     eprintln!(
@@ -371,9 +384,13 @@ fn the_last_read_shows_at_once_offline_and_a_finish_waits_for_its_computer() {
     })
     .unwrap();
     std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(watched(&b, "Lumo Vante"), 0);
-    stand.down.store(false, Ordering::SeqCst);
     read(&a, &a_c);
-    until(Duration::from_secs(10), || watched(&b, "Lumo Vante") == 1)
-        .expect("the queued finish never reached the host");
+    assert_eq!(watched(&a, "Lumo Vante"), 0, "away, nothing reached it");
+    stand.down.store(false, Ordering::SeqCst);
+    // The read that finds it back sends the queue; the one after shows what it did.
+    until(Duration::from_secs(15), || {
+        read(&a, &a_c);
+        watched(&a, "Lumo Vante") == 1
+    })
+    .expect("the queued finish never reached the host");
 }

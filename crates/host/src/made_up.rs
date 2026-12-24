@@ -127,7 +127,7 @@ pub fn library(n: usize) -> Vec<wire::Series> {
                 },
                 titles: wire::Titles {
                     romaji: Some(title.clone()),
-                    english: d.chance(60).then(|| d.words()),
+                    english: d.chance(60).then(|| format!("{} {}", d.words(), d.name())),
                     native: None,
                 },
                 title,
@@ -139,8 +139,8 @@ pub fn library(n: usize) -> Vec<wire::Series> {
                     ["Winter", "Spring", "Summer", "Fall"][d.below(4)],
                     1995 + d.below(32)
                 )),
-                anilist_id: Some(10_000 + d.below(170_000) as u64),
-                mal_id: d.chance(90).then(|| 1000 + d.below(60_000) as u64),
+                anilist_id: Some(10_000 + i * 13),
+                mal_id: d.chance(90).then(|| 1000 + i * 11),
                 tvmaze_id: None,
                 total_episodes: Some(run),
                 episodes_on_disk: u64::from(on_disk),
