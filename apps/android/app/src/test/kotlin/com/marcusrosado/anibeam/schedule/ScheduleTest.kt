@@ -132,10 +132,13 @@ class ScheduleShots(private val held: Held) {
 
     @Test fun board() {
         open(Way.Full)
-        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Lantern Harbour")).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
         // Offered unfolded only; on a phone held upright the week stays a list
         val pill = rule.onAllNodes(hasText("Board") and hasClickAction()).fetchSemanticsNodes()
-        if (pill.isNotEmpty()) rule.onAllNodes(hasText("Board") and hasClickAction())[0].performClick()
+        if (pill.isNotEmpty()) {
+            rule.onAllNodes(hasText("Board") and hasClickAction())[0].performClick()
+            rule.waitUntil(5_000) { rule.onAllNodes(hasText("Lantern Harbour")).fetchSemanticsNodes().isNotEmpty() }
+        }
         rule.waitForIdle()
         rule.shoot("schedule-board-$name")
     }
