@@ -81,7 +81,9 @@ class MatchWalkTest {
         Espresso.pressBack()
         rule.waitUntil(5_000) { !seen("Match, 2 of 3") }
         assertFalse(seen("Skip"))
-        assertFalse(core.asked.any { it.startsWith("show ") && "13" in it })
+        // The next show was read ahead, but its sheet never opens
+        rule.waitForIdle()
+        assertFalse(seen("Match, 3 of 3"))
     }
 
     @Test
