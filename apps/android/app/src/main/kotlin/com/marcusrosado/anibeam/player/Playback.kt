@@ -5,8 +5,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.marcusrosado.anibeam.core.Answer
 import com.marcusrosado.anibeam.core.Core
-import com.marcusrosado.anibeam.core.CoreException
 import com.marcusrosado.anibeam.core.read
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -54,10 +54,12 @@ data class At(val position: Double = 0.0, val cached: Double = 0.0)
 
 /** What the page asks; the JSON is what `rust/src/player/mod.rs` reads. */
 sealed class Do(val json: String) {
-    class Open(file: Long) : Do("""{"open":{"file":$file}}""")
+    /** For the page numbered [page]: the same episode already playing goes on for it. */
+    class Open(val file: Long, page: Long = 0) : Do("""{"open":{"file":$file,"page":$page}}""")
     class Seek(to: Double) : Do("""{"seek":{"to":$to}}""")
     class Jump(by: Double) : Do("""{"jump":{"by":$by}}""")
-    data object Close : Do("\"close\"")
+    /** The page numbered [page] went; a page that went after the next opened closes nothing. */
+    class Close(page: Long) : Do("""{"close":{"page":$page}}""")
     data object Toggle : Do("\"toggle\"")
     data object Skip : Do("\"skip\"")
     data object Undo : Do("\"undo\"")
@@ -108,15 +110,18 @@ class NativePlayback private constructor(private val core: Core) : Playback {
     }
 
     override fun ask(what: Do) {
-        if (what is Do.Open || what is Do.Replay || what is Do.Next || what is Do.Prev) atNow.value = At()
+        val moves = what is Do.Open && what.file != shownNow.value.file
+        if (moves || what is Do.Replay || what is Do.Next || what is Do.Prev) atNow.value = At()
         asks.trySend(what)
     }
 
     private suspend fun send(what: Do) {
         try {
             core.ask("player", what.json.encodeToByteArray())
-        } catch (_: CoreException) {
-            // The player says what went wrong in what it shows
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The player says what went wrong in what it shows, and the next ask still goes
         }
     }
 

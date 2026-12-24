@@ -170,7 +170,7 @@ class PlayerTest {
     fun `the page opens its episode and the buttons ask the player`() {
         val playback = FakePlayback(playing.copy(file = 0))
         rule.showPlayer(playback, Held.Side)
-        assertEquals("""{"open":{"file":41}}""", playback.asked.first())
+        assertTrue(playback.asked.first().startsWith("""{"open":{"file":41,"page":"""))
         playback.shown.value = playing
         rule.waitForIdle()
         rule.onNodeWithContentDescription("Pause").performClick()
@@ -179,21 +179,15 @@ class PlayerTest {
     }
 
     @Test
-    fun `the same episode still playing is not opened again`() {
-        val playback = FakePlayback(playing)
-        rule.showPlayer(playback, Held.Slab)
-        assertTrue(playback.asked.none { it.startsWith("{\"open\"") })
-    }
-
-    @Test
-    fun `back leaves the player, and the episode closes with it`() {
+    fun `back leaves the player, and the episode closes for the page that opened it`() {
         val playback = FakePlayback(playing)
         val nav = playerNav()
         rule.showPlayer(playback, Held.Slab, nav = nav)
+        val page = Regex(""""page":(\d+)""").find(playback.asked.first())!!.groupValues[1]
         rule.onNodeWithContentDescription("Back").performClick()
         rule.waitForIdle()
         assertEquals(Route.Show(3), nav.here)
-        rule.waitUntil(5_000) { "\"close\"" in playback.asked }
+        rule.waitUntil(5_000) { """{"close":{"page":$page}}""" in playback.asked }
     }
 
     @Test
@@ -202,7 +196,9 @@ class PlayerTest {
         val nav = playerNav()
         rule.showPlayer(playback, Held.Slab, nav = nav)
         rule.onNodeWithText("Try again").performClick()
-        assertTrue("""{"open":{"file":41}}""" in playback.asked)
+        val opens = playback.asked.filter { it.startsWith("""{"open":{"file":41,""") }
+        assertEquals(2, opens.size)
+        assertEquals("the same page asks again", opens[0], opens[1])
     }
 
     @Test

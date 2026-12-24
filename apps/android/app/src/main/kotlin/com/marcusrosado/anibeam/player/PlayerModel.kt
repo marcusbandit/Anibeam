@@ -9,6 +9,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
 
 /** The controls hide this long after the last touch. */
 private const val CHROME_FOR = 2_500L
@@ -27,15 +28,17 @@ class PlayerModel(private val playback: Playback, file: Long) : ViewModel() {
 
     private var hiding: Job? = null
 
+    /** This page's own number, so a page that went closes nothing of the one after it. */
+    private val page = pages.incrementAndGet()
+
     init {
-        val now = playback.shown.value
-        // The same episode still playing, as after a trip through picture in picture
-        if (now.file != file || now.error != null) playback.ask(Do.Open(file))
+        // The player itself goes on with the same episode when it already plays it
+        playback.ask(Do.Open(file, page))
         show()
     }
 
     fun ask(what: Do) {
-        playback.ask(what)
+        playback.ask(if (what is Do.Open) Do.Open(what.file, page) else what)
         show()
     }
 
@@ -58,5 +61,9 @@ class PlayerModel(private val playback: Playback, file: Long) : ViewModel() {
         }
     }
 
-    override fun onCleared() = playback.ask(Do.Close)
+    override fun onCleared() = playback.ask(Do.Close(page))
+
+    private companion object {
+        val pages = AtomicLong()
+    }
 }

@@ -31,8 +31,8 @@ const FONTS: [(&str, &[u8]); 4] = [
 ];
 
 /// Makes mpv's folder under `config` and its caches under `cache`, and gives the folder to
-/// pass as `config-dir`. Files already right are left alone, so a start after the first
-/// only reads them.
+/// pass as `config-dir`. The fonts are written when the stamp beside them names other ones
+/// than these, so a start after the first reads a few bytes, not the fonts.
 pub fn prepare(config: &Path, cache: &Path) -> PathBuf {
     let dir = config.join("mpv");
     let fonts = dir.join("fonts");
@@ -42,20 +42,36 @@ pub fn prepare(config: &Path, cache: &Path) -> PathBuf {
             crate::log(&format!("player: no folder {}: {e}", d.display()));
         }
     }
-    for (name, bytes) in FONTS {
-        write_if_changed(&fonts.join(name), bytes);
+    let stamp = dir.join("fonts.stamp");
+    let these = stamp_of(&FONTS);
+    if std::fs::read_to_string(&stamp).ok().as_deref() != Some(these.as_str()) {
+        for (name, bytes) in FONTS {
+            write(&fonts.join(name), bytes);
+        }
+        // libass's default font, for a line no other font has the glyphs of
+        write(&dir.join("subfont.ttf"), FONTS[0].1);
+        write(&stamp, these.as_bytes());
     }
-    // libass's default font, for a line no other font has the glyphs of
-    write_if_changed(&dir.join("subfont.ttf"), FONTS[0].1);
-    write_if_changed(&dir.join("fonts.conf"), conf(&cached, &fonts).as_bytes());
+    let conf = conf(&cached, &fonts);
+    if std::fs::read_to_string(dir.join("fonts.conf")).ok() != Some(conf.clone()) {
+        write(&dir.join("fonts.conf"), conf.as_bytes());
+    }
     dir
 }
 
-fn write_if_changed(path: &Path, bytes: &[u8]) {
-    // By length first, so a start reads no font whole
-    let same = std::fs::metadata(path).is_ok_and(|m| m.len() == bytes.len() as u64)
-        && std::fs::read(path).is_ok_and(|on_disk| on_disk == bytes);
-    if !same && let Err(e) = std::fs::write(path, bytes) {
+/// Names these fonts: FNV-1a over their names and bytes, in memory.
+fn stamp_of(fonts: &[(&str, &[u8])]) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for (name, bytes) in fonts {
+        for b in name.bytes().chain(bytes.iter().copied()) {
+            h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    format!("{h:016x}")
+}
+
+fn write(path: &Path, bytes: &[u8]) {
+    if let Err(e) = std::fs::write(path, bytes) {
         crate::log(&format!("player: cannot write {}: {e}", path.display()));
     }
 }

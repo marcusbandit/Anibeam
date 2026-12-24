@@ -54,12 +54,19 @@ const VO: &str = "gpu-next,gpu";
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ask {
-    /// Plays a file of the library, the phone's own or a computer's.
+    /// Plays a file of the library, the phone's own or a computer's, for the page numbered
+    /// `page`. The episode already playing for another page is handed over, not reopened.
     Open {
         file: u64,
+        #[serde(default)]
+        page: u64,
     },
-    /// Back: the session closes where it stands.
-    Close,
+    /// The page numbered `page` went: its session closes where it stands. A page that went
+    /// after the next one opened closes nothing.
+    Close {
+        #[serde(default)]
+        page: u64,
+    },
     Toggle,
     Seek {
         to: f64,
@@ -88,9 +95,14 @@ pub trait Sink: Send + Sync {
 /// episode is a round trip to it, so never on the UI thread.
 pub fn ask(core: &Core, ask: Ask) -> Result<(), CoreError> {
     match ask {
-        Ask::Open { file } => open(core, file, 1.0),
-        Ask::Close => {
-            close_page();
+        Ask::Open { file, page } => {
+            if take_over(file, page) {
+                return Ok(());
+            }
+            open(core, file, 1.0, Some(page))
+        }
+        Ask::Close { page } => {
+            close_page(page);
             Ok(())
         }
         Ask::Next => neighbour(core, true),
@@ -98,7 +110,7 @@ pub fn ask(core: &Core, ask: Ask) -> Result<(), CoreError> {
         Ask::Replay => {
             let file = state().player.as_ref().map(|p| (p.session.file, p.speed));
             match file {
-                Some((file, speed)) => open(core, file, speed),
+                Some((file, speed)) => open(core, file, speed, None),
                 None => Ok(()),
             }
         }
@@ -110,8 +122,9 @@ pub fn ask(core: &Core, ask: Ask) -> Result<(), CoreError> {
                 }
                 Ask::Seek { to } => p.seek(m, to),
                 Ask::Jump { by } => {
-                    let to = (p.rules.position + by).max(0.0);
-                    p.seek(m, to);
+                    // From where the last seek is going, so quick taps add up
+                    let from = p.aim.unwrap_or(p.rules.position);
+                    p.seek(m, (from + by).max(0.0));
                 }
                 Ask::Skip => {
                     if let Some(w) = p.rules.current().cloned() {
@@ -146,6 +159,8 @@ struct State {
     opening: Option<u64>,
     /// Asked for and refused, with why.
     failed: Option<(u64, String)>,
+    /// The page the episode plays for.
+    page: u64,
     /// The last [`Shown`] sent, so the same is not sent twice.
     last: Vec<u8>,
 }
@@ -154,10 +169,12 @@ static STATE: Mutex<State> = Mutex::new(State {
     player: None,
     opening: None,
     failed: None,
+    page: 0,
     last: Vec::new(),
 });
 static SINK: Mutex<Option<Arc<dyn Sink>>> = Mutex::new(None);
-static MPV: OnceLock<Result<Arc<Mpv>, String>> = OnceLock::new();
+/// The process's mpv once one started. A start that failed is tried again at the next open.
+static MPV: OnceLock<Arc<Mpv>> = OnceLock::new();
 /// Moves on with every open and close, so a session that opens after the page moved on is
 /// let go instead of played.
 static TICKET: AtomicU64 = AtomicU64::new(0);
@@ -171,7 +188,7 @@ fn state() -> MutexGuard<'static, State> {
 }
 
 fn the_mpv() -> Option<Arc<Mpv>> {
-    MPV.get().and_then(|m| m.as_ref().ok()).cloned()
+    MPV.get().cloned()
 }
 
 /// One line of the catalog.
@@ -304,9 +321,30 @@ fn auto_skip(core: &Core) -> AutoSkip {
 
 // Opening and closing
 
+/// The episode `file` already plays, as after a trip through picture in picture or a page
+/// opened again before the last one closed: it goes on for `page` instead of starting over.
+fn take_over(file: u64, page: u64) -> bool {
+    let out = {
+        let mut st = state();
+        let playing = st
+            .player
+            .as_ref()
+            .is_some_and(|p| p.session.file == file && !p.closed && p.error.is_none());
+        if !playing || st.opening.is_some() {
+            return false;
+        }
+        st.page = page;
+        st.last.clear();
+        publish(&mut st)
+    };
+    send(out);
+    true
+}
+
 /// Opens `file` behind the ask: the ask answers at once, so a Back right after it is not held
 /// up while the core opens the session, and the open that finds it was overtaken lets go.
-fn open(core: &Core, file: u64, speed: f64) -> Result<(), CoreError> {
+/// `page` is the page it opens for; None keeps the one there is, as the next episode does.
+fn open(core: &Core, file: u64, speed: f64, page: Option<u64>) -> Result<(), CoreError> {
     let ticket = TICKET.fetch_add(1, Ordering::SeqCst) + 1;
     let asked = Instant::now();
     hear(core);
@@ -314,7 +352,19 @@ fn open(core: &Core, file: u64, speed: f64) -> Result<(), CoreError> {
     let out = {
         let mut st = state();
         if let Some(mut p) = st.player.take() {
-            p.close(CloseReason::Switched);
+            let reason = if p.ended {
+                CloseReason::Ended
+            } else {
+                CloseReason::Switched
+            };
+            p.close(reason);
+            // Its picture stays until the next one's first frame; its sound stops now
+            if let Some(m) = the_mpv() {
+                m.set("pause", "yes");
+            }
+        }
+        if let Some(page) = page {
+            st.page = page;
         }
         st.opening = Some(file);
         st.failed = None;
@@ -406,6 +456,10 @@ fn fail(ticket: u64, file: u64, e: CoreError) -> Result<(), CoreError> {
         st.failed = Some((file, e.to_string()));
         publish(&mut st)
     };
+    // Nothing of the episode before plays on behind the refusal
+    if let Some(m) = the_mpv() {
+        m.command(&["stop"]);
+    }
     send(out);
     Ok(())
 }
@@ -419,13 +473,21 @@ fn closing(s: &PlaybackSession, position: f64, reason: CloseReason) -> Call {
 }
 
 /// The page went: the session closes where it stands, and mpv lets the file go but stays,
-/// warm, for the next one.
-fn close_page() {
-    TICKET.fetch_add(1, Ordering::SeqCst);
+/// warm, for the next one. A page that went after another opened leaves that one be.
+fn close_page(page: u64) {
     let out = {
         let mut st = state();
+        if page != st.page {
+            return;
+        }
+        TICKET.fetch_add(1, Ordering::SeqCst);
         if let Some(mut p) = st.player.take() {
-            p.close(CloseReason::Stopped);
+            let reason = if p.ended {
+                CloseReason::Ended
+            } else {
+                CloseReason::Stopped
+            };
+            p.close(reason);
         }
         st.opening = None;
         st.failed = None;
@@ -448,7 +510,7 @@ fn neighbour(core: &Core, forward: bool) -> Result<(), CoreError> {
         to.filter(|_| !p.session.is_extra).map(|f| (f, p.speed))
     });
     match target {
-        Some((file, speed)) => open(core, file, speed),
+        Some((file, speed)) => open(core, file, speed, None),
         None => Ok(()),
     }
 }
@@ -456,20 +518,25 @@ fn neighbour(core: &Core, forward: bool) -> Result<(), CoreError> {
 // mpv
 
 fn start_mpv(core: &Core) -> Result<Arc<Mpv>, String> {
-    MPV.get_or_init(|| {
-        let t = Instant::now();
-        let paths = &core.services().paths;
-        let config = fonts::prepare(Path::new(&paths.config_dir), Path::new(&paths.cache_dir));
-        let cache = Path::new(&paths.cache_dir).join("mpv");
-        let _ = std::fs::create_dir_all(&cache);
-        let made = Mpv::new(&boot_options(&config, &cache), Box::new(on_mpv));
-        if let Ok(m) = &made {
-            surface::apply(m);
-            crate::log(&format!("player: mpv up in {} ms", t.elapsed().as_millis()));
-        }
-        made
-    })
-    .clone()
+    static STARTING: Mutex<()> = Mutex::new(());
+    if let Some(m) = the_mpv() {
+        return Ok(m);
+    }
+    let _one = recover(&STARTING);
+    if let Some(m) = the_mpv() {
+        return Ok(m);
+    }
+    let t = Instant::now();
+    let paths = &core.services().paths;
+    let config = fonts::prepare(Path::new(&paths.config_dir), Path::new(&paths.cache_dir));
+    let cache = Path::new(&paths.cache_dir).join("mpv");
+    let _ = std::fs::create_dir_all(&cache);
+    let m = Mpv::new(&boot_options(&config, &cache), Box::new(on_mpv))?;
+    let m = MPV.get_or_init(|| m).clone();
+    // After the cell is set, so a Surface that came meanwhile is shown here or by its attach
+    surface::apply(&m);
+    crate::log(&format!("player: mpv up in {} ms", t.elapsed().as_millis()));
+    Ok(m)
 }
 
 /// The options set before mpv starts. The picture goes to the page's Surface once there is
@@ -554,26 +621,46 @@ pub mod surface {
         /// A JNI global reference to the Surface, as mpv's `wid` takes it, or 0.
         wid: i64,
         size: Option<(i32, i32)>,
+        /// mpv draws into it.
+        shown: bool,
     }
 
-    static HELD: Mutex<Held> = Mutex::new(Held { wid: 0, size: None });
+    static HELD: Mutex<Held> = Mutex::new(Held {
+        wid: 0,
+        size: None,
+        shown: false,
+    });
 
     /// The page has a Surface: mpv draws into it from now on, and a file waiting for it
-    /// loads.
+    /// loads. This comes on Android's main thread and bringing an output up is slow, so it
+    /// happens on a thread of its own; an mpv not up yet shows it as it starts.
     pub fn attach(wid: i64, width: i32, height: i32) {
         {
             let mut held = recover(&HELD);
             held.wid = wid;
             held.size = Some((width, height));
-            if let Some(m) = the_mpv() {
-                show(&m, &held);
-            }
+            held.shown = false;
         }
-        act(|p, m| {
-            if !p.requested {
-                p.load(m);
-            }
-        });
+        let _ = std::thread::Builder::new()
+            .name("player-surface".into())
+            .spawn(move || {
+                let Some(m) = the_mpv() else { return };
+                {
+                    let mut held = recover(&HELD);
+                    // Gone again, or another came, before this ran
+                    if held.wid != wid {
+                        return;
+                    }
+                    if !held.shown {
+                        show(&m, &mut held);
+                    }
+                }
+                act(|p, m| {
+                    if !p.requested {
+                        p.load(m);
+                    }
+                });
+            });
     }
 
     pub fn resize(width: i32, height: i32) {
@@ -595,27 +682,30 @@ pub mod surface {
         }
         held.wid = 0;
         held.size = None;
+        held.shown = false;
     }
 
     /// What there is of a Surface, for an mpv that starts after it came.
     pub(super) fn apply(m: &Mpv) {
-        let held = recover(&HELD);
-        if held.wid != 0 {
-            show(m, &held);
+        let mut held = recover(&HELD);
+        if held.wid != 0 && !held.shown {
+            show(m, &mut held);
         }
     }
 
+    /// mpv draws into a Surface, so a file can load.
     pub(super) fn attached() -> bool {
-        recover(&HELD).wid != 0
+        recover(&HELD).shown
     }
 
-    fn show(m: &Mpv, held: &Held) {
+    fn show(m: &Mpv, held: &mut Held) {
         m.set_wid(held.wid);
         if let Some((w, h)) = held.size {
             m.set_now("android-surface-size", &format!("{w}x{h}"));
         }
         m.set_now("force-window", "yes");
         m.set_now("vo", VO);
+        held.shown = true;
     }
 }
 
@@ -651,6 +741,8 @@ struct Player {
     /// When the episode was asked for and when the last seek was, to time what follows.
     asked: Instant,
     seek_asked: Option<Instant>,
+    /// Where the last seek is going, until mpv gets there.
+    aim: Option<f64>,
     framed: bool,
     speed: f64,
 }
@@ -679,6 +771,7 @@ impl Player {
             last_at: None,
             asked,
             seek_asked: None,
+            aim: None,
             framed: false,
             speed,
         }
@@ -776,11 +869,15 @@ impl Player {
         }
         match event {
             Event::FileLoaded => self.loaded(m),
-            Event::EndFile { error: Some(e) } if !self.rules.loaded => {
+            // A file that would not open, or a stream that broke mid-episode: the page says
+            // why and offers it again, and the session keeps the place it got to
+            Event::EndFile { error: Some(e) } => {
                 self.error = Some(word("player-file-failed", &[("why", e)]));
+                self.close(CloseReason::Stopped);
             }
             Event::EndFile { .. } => {}
             Event::Restarted => {
+                self.aim = None;
                 if let Some(at) = self.seek_asked.take() {
                     crate::log(&format!(
                         "player: seek to picture in {} ms",
@@ -822,13 +919,49 @@ impl Player {
                 duration: self.rules.duration,
             });
         }
-        // Every sidecar the core found beside the file; mpv adds none of its own
-        for s in &self.session.sidecars {
-            let title = s.title.clone().unwrap_or_default();
-            let lang = s.language.clone().unwrap_or_default();
-            m.command_now(&["sub-add", &s.path, "auto", &title, &lang]);
+        // The pick is made before the first frame, from what the file holds
+        self.pick(m);
+        // Every sidecar the core found beside the file; mpv adds none of its own. For a
+        // computer's episode each is a fetch, so they are added off the lock, and the pick
+        // is made again once they are in.
+        if !self.session.sidecars.is_empty()
+            && let Some(mpv) = the_mpv()
+        {
+            let (sidecars, session) = (self.session.sidecars.clone(), self.session.session);
+            let _ = std::thread::Builder::new()
+                .name("player-sidecars".into())
+                .spawn(move || {
+                    for s in &sidecars {
+                        // Moved on meanwhile: the next episode's file is not this one's
+                        let here = state()
+                            .player
+                            .as_ref()
+                            .is_some_and(|p| p.session.session == session);
+                        if !here {
+                            return;
+                        }
+                        let title = s.title.clone().unwrap_or_default();
+                        let lang = s.language.clone().unwrap_or_default();
+                        mpv.command_now(&["sub-add", &s.path, "auto", &title, &lang]);
+                    }
+                    act(|p, m| {
+                        if p.session.session == session {
+                            p.pick(m);
+                        }
+                    });
+                });
         }
-        // The pick is made before the first frame
+        if let Some(at) = self.session.resume_from.filter(|r| *r > 5.0) {
+            self.flash(
+                word("phone-player-resumed-at", &[("time", clock(at))]),
+                Some(Undo::StartOver),
+                RESUMED_FOR,
+            );
+        }
+    }
+
+    /// The core's track pick over the tracks there are now.
+    fn pick(&mut self, m: &Mpv) {
         self.tracks = m
             .get("track-list")
             .map(|j| parse_tracks(&j))
@@ -842,13 +975,6 @@ impl Player {
         m.set("aid", &id(pick.aid));
         m.set("sid", &id(pick.sid));
         self.even_subtitle_size(m);
-        if let Some(at) = self.session.resume_from.filter(|r| *r > 5.0) {
-            self.flash(
-                word("phone-player-resumed-at", &[("time", clock(at))]),
-                Some(Undo::StartOver),
-                RESUMED_FOR,
-            );
-        }
     }
 
     /// A styled file brings its own text size, and no two releases agree on one; its
@@ -889,8 +1015,14 @@ impl Player {
                 if was != paused {
                     self.tick();
                 }
-                // A pause stops the countdown; playing back into the zone starts it again
-                if paused && let Some(step) = self.rules.stop_count() {
+                // A pause stops the countdown, playing back into the zone starts it again. The
+                // pause mpv makes at the end of the file is not one.
+                let at_end =
+                    self.rules.duration > 0.0 && self.rules.position >= self.rules.duration - 1.0;
+                if paused
+                    && !at_end
+                    && let Some(step) = self.rules.stop_count()
+                {
                     self.apply(m, step);
                 }
             }
@@ -910,12 +1042,14 @@ impl Player {
             }
             // A seek back from the end leaves the last frame: Replay goes, Play works again
             ("eof-reached", Value::Flag(false)) if self.ended => self.ended = false,
+            // The session stays open at the end, so a seek back plays on with its history; it
+            // closes as ended when the page leaves or moves on. A count the file ran out
+            // before goes on to the next episode now.
             ("eof-reached", Value::Flag(true)) if !self.ended && self.rules.loaded => {
                 self.ended = true;
-                let counting = self.rules.next_counting;
-                self.close(CloseReason::Ended);
-                // The file ran out before the count did: the next episode comes now
-                if counting {
+                self.tick();
+                if self.rules.next_counting {
+                    self.count_gen += 1;
                     let session = self.session.session;
                     after(Duration::ZERO, move || {
                         let still = state()
@@ -977,6 +1111,7 @@ impl Player {
         }
         .max(0.0);
         self.seek_asked = Some(Instant::now());
+        self.aim = Some(to);
         m.command(&["seek", &to.to_string(), "absolute"]);
     }
 
@@ -1070,7 +1205,9 @@ mod tests {
     #[test]
     fn asks_read_as_the_page_writes_them() {
         let open: Ask = serde_json::from_str(r#"{"open":{"file":7}}"#).unwrap();
-        assert!(matches!(open, Ask::Open { file: 7 }));
+        assert!(matches!(open, Ask::Open { file: 7, page: 0 }));
+        let close: Ask = serde_json::from_str(r#"{"close":{"page":3}}"#).unwrap();
+        assert!(matches!(close, Ask::Close { page: 3 }));
         let seek: Ask = serde_json::from_str(r#"{"seek":{"to":12.5}}"#).unwrap();
         assert!(matches!(seek, Ask::Seek { to } if to == 12.5));
         assert!(matches!(
@@ -1113,7 +1250,7 @@ mod tests {
         let core = crate::open::core(&dir).unwrap();
         let heard = Arc::new(Heard(Mutex::new(Vec::new())));
         listen(heard.clone());
-        ask(&core, Ask::Open { file: 99 }).unwrap();
+        ask(&core, Ask::Open { file: 99, page: 1 }).unwrap();
         let said = recover(&heard.0).clone();
         assert!(
             said.iter().any(|s| s.contains(r#""waiting":true"#)),
@@ -1122,8 +1259,11 @@ mod tests {
         let last: serde_json::Value = serde_json::from_str(said.last().unwrap()).unwrap();
         assert_eq!(last["file"], 99);
         assert!(!last["error"].as_str().unwrap().is_empty());
-        // Back from it leaves nothing to show
-        ask(&core, Ask::Close).unwrap();
+        // A page that went before this one closes nothing of it; Back from it leaves
+        // nothing to show
+        ask(&core, Ask::Close { page: 0 }).unwrap();
+        assert!(recover(&heard.0).last().unwrap().contains("error"));
+        ask(&core, Ask::Close { page: 1 }).unwrap();
         assert_eq!(recover(&heard.0).last().unwrap(), r#"{"file":0}"#);
         ask(&core, Ask::Toggle).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
