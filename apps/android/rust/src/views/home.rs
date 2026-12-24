@@ -95,10 +95,35 @@ pub struct Go {
     /// The episode's own picture.
     #[serde(skip_serializing_if = "Option::is_none")]
     still: Option<String>,
+    /// The show's clear logo, drawn in place of its title where the person wants logos.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    logo: Option<String>,
+    /// The first paragraph of the show's synopsis.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    synopsis: Option<String>,
     /// The computer it plays from, said only where it matters: the places hold different
     /// episodes and this one is not on the phone.
     #[serde(skip_serializing_if = "Option::is_none")]
     from: Option<String>,
+}
+
+/// Whether a show's logo stands in for its title: the person's pick for the show, else the
+/// setting, as on its page.
+fn shows_logo(choice: Option<bool>, setting: bool) -> bool {
+    choice.unwrap_or(setting)
+}
+
+/// A synopsis's first paragraph, as the desktop's hero shows it; None when there is none.
+fn first_paragraph(text: &str) -> Option<String> {
+    // Up to the first blank line, as the desktop splits on /\n\s*\n/
+    let lines: Vec<&str> = text
+        .lines()
+        .skip_while(|l| l.trim().is_empty())
+        .take_while(|l| !l.trim().is_empty())
+        .collect();
+    let first = lines.join("\n");
+    let first = first.trim();
+    (!first.is_empty()).then(|| first.chars().take(400).collect())
 }
 
 /// One episode on the week, or several out at once.
@@ -266,6 +291,9 @@ pub fn read(core: &Core, ask: Ask) -> Result<Home, CoreError> {
         ..Home::default()
     };
 
+    // A scope or a sort picked here is kept where the desktop reads it, in one write below;
+    // the logo setting is read first, for the hero
+    let mut prefs = preferences(core)?;
     let mut go = Vec::new();
     for card in started(&series, &rewatching).into_iter().take(READ) {
         if go.len() == SHOWN {
@@ -287,6 +315,12 @@ pub fn read(core: &Core, ask: Ask) -> Result<Home, CoreError> {
                 left: resume.map(|r| ((r.duration - r.position).max(0.0) / 60.0).ceil() as u32),
                 art: detail.backdrop.clone().or_else(|| detail.banner.clone()),
                 still: e.still.clone().or_else(|| e.frame.clone()),
+                // The show's own pick wins over the setting, as on its page
+                logo: detail
+                    .logo
+                    .clone()
+                    .filter(|_| shows_logo(detail.logo_choice, prefs.series_logos)),
+                synopsis: first_paragraph(&detail.synopsis),
                 from: from(card, e),
             });
         }
@@ -347,8 +381,6 @@ pub fn read(core: &Core, ask: Ask) -> Result<Home, CoreError> {
     hold.truncate(ROW);
     home.hold = hold.iter().map(|c| c.id).collect();
 
-    // A scope or a sort picked here is kept where the desktop reads it, in one write
-    let mut prefs = preferences(core)?;
     let mut changed = false;
     if let Some(scope) = ask.scope.filter(|s| *s != prefs.home_recommended) {
         prefs.home_recommended = scope;
@@ -674,6 +706,26 @@ fn to_watch(c: &SeriesCard) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_show_picked_for_logo_or_title_wins_over_the_setting() {
+        assert!(shows_logo(Some(true), false));
+        assert!(!shows_logo(Some(false), true));
+        assert!(shows_logo(None, true));
+        assert!(!shows_logo(None, false));
+    }
+
+    #[test]
+    fn the_hero_keeps_a_synopsis_first_paragraph() {
+        assert_eq!(first_paragraph(""), None);
+        assert_eq!(first_paragraph("  \n "), None);
+        assert_eq!(
+            first_paragraph("A lighthouse keeper.\r\n\r\n(Source: somewhere)").as_deref(),
+            Some("A lighthouse keeper.")
+        );
+        assert_eq!(first_paragraph("A.\n \nB.").as_deref(), Some("A."));
+        assert_eq!(first_paragraph(&"a".repeat(900)).unwrap().len(), 400);
+    }
     use crate::views::library::tests::{at, card};
     use serde_json::json;
 
