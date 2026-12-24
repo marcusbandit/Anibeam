@@ -14,6 +14,7 @@ name: CI
 #   desktop        the Qt shell, three jobs side by side: its tests, the app opening its pages,
 #                  and its clippy
 #   phone          only when apps/phone/ changes
+#   kotlin         only when apps/android/ changes
 #   ios            only when a file just the iPhone reads changes
 #   site           only when the website or a patch note changes
 # `ci` at the end is the check main's ruleset requires, and the only one automerge.yml reads.
@@ -49,6 +50,7 @@ jobs:
       crates: ${{ steps.pick.outputs.crates }}
       desktop: ${{ steps.pick.outputs.desktop }}
       phone: ${{ steps.pick.outputs.phone }}
+      kotlin: ${{ steps.pick.outputs.kotlin }}
       ios: ${{ steps.pick.outputs.ios }}
       site: ${{ steps.pick.outputs.site }}
     env:
@@ -250,6 +252,11 @@ jobs:
     if: needs.pick.outputs.phone == 'true'
     uses: ./.github/workflows/android.yml
 
+  kotlin:
+    needs: pick
+    if: needs.pick.outputs.kotlin == 'true'
+    uses: ./.github/workflows/kotlin.yml
+
   ios:
     needs: pick
     if: needs.pick.outputs.ios == 'true'
@@ -268,7 +275,7 @@ jobs:
   # or was not needed, and fails when any failed or was cancelled, or when `pick` said nothing.
   ci:
     if: always()
-    needs: [pick, quick, lint, test, desktop, phone, ios, site]
+    needs: [pick, quick, lint, test, desktop, phone, kotlin, ios, site]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

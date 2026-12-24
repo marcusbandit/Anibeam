@@ -1,0 +1,40 @@
+package com.marcusrosado.anibeam.ui.shell
+
+import androidx.annotation.DrawableRes
+import androidx.navigation3.runtime.NavKey
+import com.marcusrosado.anibeam.R
+import kotlinx.serialization.Serializable
+
+/** Every place the app has. A page is opened with `Nav.open(Route.Show(id))`. */
+@Serializable
+sealed interface Route : NavKey {
+    @Serializable data object Home : Route
+    @Serializable data object Schedule : Route
+    @Serializable data object Library : Route
+    @Serializable data object Discover : Route
+
+    /** A series in the library, by the core's id. */
+    @Serializable data class Show(val series: Long) : Route
+
+    /** A show the library does not hold, by its AniList id. */
+    @Serializable data class Listing(val anilist: Long) : Route
+
+    /** What is downloading, and getting more; [query] searches at once. */
+    @Serializable data class Downloads(val query: String = "") : Route
+
+    /** Settings, or one of its sections. */
+    @Serializable data class Settings(val section: String = "") : Route
+
+    /** The player, over everything. */
+    @Serializable data class Player(val file: Long) : Route
+
+    @Serializable data object Onboarding : Route
+}
+
+/** The four places in the bar, watching first. */
+enum class Tab(val route: Route, val word: String, @param:DrawableRes val icon: Int, @param:DrawableRes val on: Int) {
+    Home(Route.Home, "nav-home", R.drawable.ic_house, R.drawable.ic_house_filled),
+    Schedule(Route.Schedule, "nav-schedule", R.drawable.ic_calendar, R.drawable.ic_calendar_clock),
+    Library(Route.Library, "nav-library", R.drawable.ic_library_big, R.drawable.ic_library_big_filled),
+    Discover(Route.Discover, "nav-discover", R.drawable.ic_radio, R.drawable.ic_radio_filled),
+}

@@ -1,0 +1,14 @@
+.gradle/
+.kotlin/
+.idea/
+build/
+dist/
+captures/
+local.properties
+rust/target/
+# Cargo's libraries and libmpv, put there by scripts/native.sh
+app/src/main/jniLibs/
+# The language files, copied out of i18n/ by the build
+.env*
+*.jks
+*.keystore

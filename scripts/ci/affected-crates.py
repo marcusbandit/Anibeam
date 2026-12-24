@@ -80,8 +80,8 @@ NO_CRATE = [
     "relay/worker/",
     "relay/dev/",
     "apps/phone/",
-    # Build output a pull leaves behind in a checkout from before the app folder renames.
     "apps/android/",
+    # Build output a pull leaves behind in a checkout from before the app folder renames.
     "apps/linux/",
     "scripts/",
     ".github/",

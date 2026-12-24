@@ -1,0 +1,68 @@
+name: Android (Compose)
+
+# The checks of apps/android: its Rust half's tests and lints on the host, which needs no NDK,
+# and the Kotlin app compiled, linted and drawn in every posture in the JVM, which needs no
+# emulator. ci.yml calls it when a file under apps/android/ changed. ANIBEAM_BUILD_SCOPED skips
+# the scripts' systemd memory cap, which a runner has no user session for.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  ANIBEAM_BUILD_SCOPED: '1'
+
+defaults:
+  run:
+    working-directory: apps/android
+
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        run: ../../scripts/ci/rust-toolchain.sh x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # Only main saves (#986): a PR restores main's cache and saves none.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          workspaces: apps/android/rust
+
+      - run: cargo fmt --check
+        working-directory: apps/android/rust
+      - run: cargo test --locked
+        working-directory: apps/android/rust
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: apps/android/rust
+
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Compile, test and draw every page
+        run: scripts/build.sh gradle :app:testDebugUnitTest -Proborazzi.test.record=true
+
+      # The pages as drawn, to look at beside the change
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: apps/android/captures/screens
+          if-no-files-found: ignore
+          retention-days: 7
