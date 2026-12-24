@@ -65,6 +65,10 @@ data class Face(
     val downloading: Boolean = false,
     val hidden: Boolean = false,
     val matched: Boolean = true,
+    /** Held on this phone, how many computers hold it, and the first one's name. */
+    val here: Boolean = true,
+    val hosts: Int = 0,
+    val device: String? = null,
 ) {
     val dropped get() = list == "Dropped"
     val onHold get() = list == "Paused"
@@ -128,8 +132,12 @@ fun Tile(
         val ink = if (poster != null) OnPoster else c.text
         val dim = if (poster != null) OnPosterDim else c.dim
         val hot = if (poster != null) c.accent else c.accentInk
-        Words(face, now, meta, ink, dim, hot, Modifier.align(Alignment.BottomStart))
-        Tags(face, pick, Modifier.align(Alignment.TopEnd).padding(6.dp))
+        val tags = tagsOf(face)
+        // Room for it beside the tags, and not under the pick's check
+        val count = countOf(face, meta).takeIf { pick == Pick.None && tags.size < 2 }
+        Words(face, now, meta, ink, dim, hot, Modifier.align(Alignment.BottomStart), counted = count != null)
+        if (count != null) Tag(count, OnPoster, Modifier.align(Alignment.TopStart).padding(6.dp))
+        Tags(tags, pick, Modifier.align(Alignment.TopEnd).padding(6.dp))
         if (pick != Pick.None) Check(pick == Pick.In, Modifier.align(Alignment.TopStart).padding(6.dp))
         if (pick == Pick.In) Box(Modifier.fillMaxSize().border(2.dp, c.accent, Corner.row))
         else Box(Modifier.fillMaxSize().border(1.dp, c.line, Corner.row))
@@ -153,14 +161,38 @@ private fun Initials(title: String, modifier: Modifier) {
     Text(letters, modifier, style = Type.page.copy(fontSize = 34.sp, lineHeight = 36.sp), color = Look.colors.faint)
 }
 
-@Composable
-private fun Words(face: Face, now: Long, meta: String?, ink: Color, dim: Color, hot: Color, modifier: Modifier) {
+/** Whether a tile draws its episode cubes: a show under way, or one with an episode missing. */
+private fun strip(face: Face): Boolean {
     val seen = face.cubes.count { it == 'w' || it == 'l' }
     val wrong = face.cubes.any { it == 'm' || it == 'e' || it == 't' }
     val rowSeen = seen > 0 && seen == face.cubes.length
-    val strip = !face.dropped && !rowSeen && (seen > 0 || wrong)
+    return !face.dropped && !rowSeen && (seen > 0 || wrong)
+}
+
+/**
+ * With no progress to show, the count of episodes goes on the poster and the line under
+ * the title keeps the score, as the desktop's card does: a show all watched, or one not
+ * started that has files. A show half seen still says how far it came.
+ */
+internal fun countOf(face: Face, meta: String?): String? {
+    if (meta != null || strip(face)) return null
+    val seen = face.cubes.count { it == 'w' || it == 'l' }
+    val allSeen = seen > 0 && seen == face.cubes.length &&
+        (face.total == null || face.total <= face.cubes.length || (face.watched ?: 0) >= face.total)
+    return when {
+        face.film && (allSeen || seen == 0) -> tr("series-film")
+        allSeen && face.total != null && !face.estimate -> Said.files(false, face.total)
+        allSeen || (seen == 0 && face.have > 0) -> Said.files(false, face.have).takeIf { face.have > 0 }
+        else -> null
+    }
+}
+
+@Composable
+private fun Words(face: Face, now: Long, meta: String?, ink: Color, dim: Color, hot: Color, modifier: Modifier, counted: Boolean) {
+    val strip = strip(face)
     val airs = meta == null && face.next != null && face.nextAt > now
     val line = meta ?: when {
+        counted -> null
         face.watched != null -> Said.watched(face.watched, face.total, face.estimate)
         face.film || face.have > 0 -> Said.files(face.film, face.have)
         else -> null
@@ -193,28 +225,47 @@ private fun Words(face: Face, now: Long, meta: String?, ink: Color, dim: Color, 
     }
 }
 
+/** The tags along the top: new, downloading, on hold, dropped, hidden, and where it lives. */
 @Composable
-private fun Tags(face: Face, pick: Pick, modifier: Modifier) {
+private fun tagsOf(face: Face): List<Pair<String, Color>> {
     val c = Look.colors
-    val tags = buildList {
+    return buildList {
         if (face.new && !face.dropped && !face.onHold) add(tr("card-tag-new") to c.accent)
         if (face.downloading) add(tr("card-tag-downloading") to c.purple)
         if (face.onHold) add(tr("status-on-hold") to OnPoster)
         if (face.dropped) add(tr("status-dropped") to OnPosterDim)
         if (face.hidden) add(tr("card-tag-hidden") to OnPosterDim)
+        // Only on a computer is the louder of the two
+        placeOf(face)?.let { add(it to if (face.here) OnPosterDim else OnPoster) }
     }
+}
+
+/**
+ * Where a show lives (#1778), once a computer holds some of it: a show on this phone alone
+ * reads as it always has.
+ */
+internal fun placeOf(face: Face): String? = when {
+    face.hosts <= 0 -> null
+    face.hosts == 1 && face.device != null ->
+        tr(if (face.here) "place-also-on-host" else "place-on-host", "device" to face.device)
+    else -> tr(if (face.here) "place-also-on-hosts" else "place-on-hosts", "count" to face.hosts)
+}
+
+@Composable
+private fun Tags(tags: List<Pair<String, Color>>, pick: Pick, modifier: Modifier) {
     if (tags.isEmpty()) return
     Column(modifier, Arrangement.spacedBy(4.dp), Alignment.End) {
         // With the pick's check at the left, only the first tag keeps its place
-        tags.take(if (pick == Pick.None) 3 else 1).forEach { (text, ink) ->
-            Text(
-                text,
-                Modifier.clip(Corner.tag).background(TagFill).padding(horizontal = 6.dp, vertical = 2.dp),
-                style = Type.ledger.copy(fontSize = 11.sp), color = ink, maxLines = 1,
-            )
-        }
+        tags.take(if (pick == Pick.None) 3 else 1).forEach { (text, ink) -> Tag(text, ink) }
     }
 }
+
+@Composable
+private fun Tag(text: String, ink: Color, modifier: Modifier = Modifier) = Text(
+    text,
+    modifier.clip(Corner.tag).background(TagFill).padding(horizontal = 6.dp, vertical = 2.dp),
+    style = Type.ledger.copy(fontSize = 11.sp), color = ink, maxLines = 1,
+)
 
 @Composable
 private fun Check(on: Boolean, modifier: Modifier) {
