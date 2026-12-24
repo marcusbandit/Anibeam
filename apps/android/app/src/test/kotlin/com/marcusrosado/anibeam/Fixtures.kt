@@ -101,7 +101,7 @@ fun someLibrary(count: Int = 24, arranged: Boolean = false, posters: Boolean = f
         """"genres":["Comedy","Drama","Mystery"],"tracked":true,"sections":$sections$stacks$marks,"cards":{$cols}}"""
 }
 
-/** An empty tab: Hidden with nothing in it. */
+/** An empty tab: Movies with none in it. */
 fun emptyTab() =
     """{"tab":"Movies","sort":"Alpha","direction":"Asc","arrange":"None","group":true,"watched":false,""" +
         """"counts":{"all":5,"series":5,"movies":0,"watched":0,"hidden":0},"genres":[],"sections":[],"cards":{}}"""

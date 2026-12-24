@@ -70,6 +70,7 @@ data class Library(
     val watched: Boolean = false,
     val counts: Counts = Counts(),
     val genres: List<String> = emptyList(),
+    val genre: String = "",
     val tracked: Boolean = false,
     val sections: List<Section> = emptyList(),
     val stacks: List<Stack> = emptyList(),

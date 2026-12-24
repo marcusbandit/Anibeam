@@ -45,6 +45,9 @@ pub struct Library {
     counts: TabCounts,
     /// Every genre the tab holds, A to Z, for the filter.
     genres: Vec<String>,
+    /// The genre this read was cut to; absent for all.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    genre: String,
     /// A tracker is connected, so a pick can be rated and listed.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     tracked: bool,
@@ -367,6 +370,7 @@ pub fn read(core: &Core, ask: Ask) -> Result<Library, CoreError> {
         watched,
         counts,
         genres,
+        genre: ask.genre,
         tracked,
         sections,
         stacks: wire_stacks,
@@ -422,6 +426,12 @@ fn poster_dir(cards: &[&SeriesCard]) -> String {
 
 /// The season now, as a card's label reads it ("Fall 2026"), by the UTC month.
 fn season_now(now: i64) -> String {
+    let (year, month) = civil(now);
+    format!("{} {year}", SEASONS[((month - 1) / 3) as usize])
+}
+
+/// The UTC year and month (1 to 12) of a Unix time.
+fn civil(now: i64) -> (i64, i64) {
     let days = now.div_euclid(86400);
     // Civil from days (Howard Hinnant's algorithm)
     let z = days + 719_468;
@@ -432,7 +442,7 @@ fn season_now(now: i64) -> String {
     let mp = (5 * doy + 2) / 153;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + i64::from(month <= 2);
-    format!("{} {year}", SEASONS[((month - 1) / 3) as usize])
+    (year, month)
 }
 
 const SEASONS: [&str; 4] = ["Winter", "Spring", "Summer", "Fall"];
@@ -453,6 +463,9 @@ enum Entry<'a> {
 struct Franchise<'a> {
     id: String,
     title: String,
+    /// The member at whose place the stack sits, first in the sort; it files the stack
+    lead: &'a SeriesCard,
+    /// In release order, when every member has a year
     members: Vec<&'a SeriesCard>,
 }
 
@@ -504,7 +517,7 @@ impl Cut {
         let lead = |e: &Entry<'a>, stacks: &[Franchise<'a>]| -> &'a SeriesCard {
             match e {
                 Entry::Series(c) => c,
-                Entry::Stack(n) => stacks[*n].members[0],
+                Entry::Stack(n) => stacks[*n].lead,
             }
         };
         let mut keys: Vec<String> = Vec::new();
@@ -636,6 +649,7 @@ impl Cut {
             stacks.push(Franchise {
                 id: f.id.clone(),
                 title: f.title.clone(),
+                lead: c,
                 members,
             });
         }
@@ -792,7 +806,7 @@ fn marks(
     for (at, e) in section.entries.iter().enumerate() {
         let c = match e {
             Entry::Series(c) => *c,
-            Entry::Stack(n) => stacks[*n].members[0],
+            Entry::Stack(n) => stacks[*n].lead,
         };
         let (key, mark) = match sort {
             Sort::Alpha => {
@@ -818,8 +832,10 @@ fn marks(
                     c.downloaded_at
                 };
                 let t = t.map_or(0, secs);
-                // A month is 30 days near enough to place a stop; the shell words the month
-                (format!("{}", t / (86400 * 30)), (None, Some(t)))
+                // One stop a calendar month, which the shell words; never seen is one stop too
+                let (year, month) = civil(t);
+                let key = if t == 0 { -1 } else { year * 12 + month };
+                (format!("{key}"), (None, Some(t)))
             }
             Sort::CommunityScore | Sort::MyScore => {
                 let s = if sort == Sort::MyScore {
@@ -919,6 +935,47 @@ pub(crate) mod tests {
         assert_eq!((s[0].entries.len(), s[0].count), (2, 3));
         let ids: Vec<u64> = stacks[0].members.iter().map(|c| c.id).collect();
         assert_eq!(ids, [2, 1], "a stack runs in release order");
+    }
+
+    #[test]
+    fn a_stack_is_filed_by_the_member_first_in_the_sort() {
+        let f = json!({ "id": "7", "title": "Saga", "size": 2 });
+        let cards = [
+            card(
+                1,
+                json!({ "franchise": f, "year": 2020, "season": "Fall 2020" }),
+            ),
+            card(
+                2,
+                json!({ "franchise": f, "year": 2025, "season": "Fall 2025" }),
+            ),
+        ];
+        // Watched last first: the later season leads
+        let list: Vec<&SeriesCard> = vec![&cards[1], &cards[0]];
+        let (s, stacks) = cut(Arrange::Season).sections(&list, &HashSet::new());
+        assert_eq!(keys(&s), ["Fall 2025"]);
+        let ids: Vec<u64> = stacks[0].members.iter().map(|c| c.id).collect();
+        assert_eq!(ids, [1, 2]);
+    }
+
+    #[test]
+    fn a_month_is_one_stop_however_its_days_fall() {
+        let viewed = |t: u64| json!({ "last_viewed_at": at(t) });
+        // 2026-03-02, 2026-03-30, 2026-04-01, never
+        let cards: Vec<SeriesCard> = [1_772_409_600u64, 1_774_828_800, 1_775_001_600]
+            .iter()
+            .cycle()
+            .take(42)
+            .enumerate()
+            .map(|(i, t)| card(i as u64 + 1, viewed(*t)))
+            .chain([card(99, json!({}))])
+            .collect();
+        let mut list: Vec<&SeriesCard> = cards.iter().collect();
+        list.sort_by_key(|c| std::cmp::Reverse(c.last_viewed_at.map_or(0, secs)));
+        let (s, stacks) = cut(Arrange::Flat).sections(&list, &HashSet::new());
+        let m = marks(&list, &s, &stacks, Sort::LastViewed);
+        let stops: Vec<u32> = m.iter().map(|m| m.at).collect();
+        assert_eq!(stops, [0, 14, 42], "April, March, never");
     }
 
     #[test]

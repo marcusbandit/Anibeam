@@ -123,7 +123,8 @@ class LibraryModel(private val core: Core) : ViewModel() {
     fun hide(hide: Boolean, said: (Int) -> String) {
         val ids = picked.toList()
         act(ids, buildJsonObject { put("Hide", buildJsonObject { put("hidden", hide) }) }) {
-            Toast(said(ids.size)) { act(ids, buildJsonObject { put("Hide", buildJsonObject { put("hidden", !hide) }) }) }
+            // Undone while picking again, the new picks stay
+            Toast(said(ids.size)) { act(ids, buildJsonObject { put("Hide", buildJsonObject { put("hidden", !hide) }) }, unpick = false) }
         }
     }
 
@@ -143,8 +144,8 @@ class LibraryModel(private val core: Core) : ViewModel() {
     fun findMatch(said: String) = act(picked.toList(), JsonPrimitive("FindMatch")) { Toast(said) }
 
     /** One call for every pick. A refusal says why; the picks go either way. [done] is what it says when it worked, if anything. */
-    private fun act(ids: List<Long>, action: JsonElement, done: () -> Toast? = { null }) {
-        picked = emptySet()
+    private fun act(ids: List<Long>, action: JsonElement, unpick: Boolean = true, done: () -> Toast? = { null }) {
+        if (unpick) picked = emptySet()
         viewModelScope.launch {
             val toast = try {
                 core.call<Unit>("ActOnSeries") {

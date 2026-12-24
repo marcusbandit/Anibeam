@@ -94,7 +94,7 @@ fun LibraryPage() {
     val load by model.page.collectAsStateWithLifecycle()
     val library = load.ready
     var open by rememberSaveable { mutableStateOf(Open.None) }
-    var stack by remember { mutableStateOf<Library.Stack?>(null) }
+    var stack by remember { mutableStateOf<String?>(null) }
     val now by clock()
     val posture = LocalPosture.current
     val tent = posture.seam?.upright == false
@@ -109,9 +109,13 @@ fun LibraryPage() {
         }
     }
     BackHandler(model.picking) { model.unpick() }
-    // A new cut starts at its top
-    LaunchedEffect(model.ask.tab, model.ask.sort, model.ask.direction, model.ask.arrange, model.ask.genre) {
-        if (grid.firstVisibleItemIndex > 0) grid.scrollToItem(0)
+    // A new cut starts at its top, once its read is drawn: the grid would keep its place by
+    // the first card's key, wherever that card went
+    val cut = library?.let { listOf(it.tab, it.sort, it.direction, it.arrange, it.group, it.watched, it.genre) }
+    var shown by remember { mutableStateOf<List<Any>?>(null) }
+    LaunchedEffect(cut) {
+        if (cut != null && shown != null && cut != shown) grid.scrollToItem(0)
+        if (cut != null) shown = cut
     }
 
     val controls: @Composable (Boolean) -> Unit = { roomy ->
@@ -143,7 +147,7 @@ fun LibraryPage() {
                     ) { at ->
                         val lib = library ?: return@items
                         when (val cell = cells[at]) {
-                            is Cell.Head -> Head(lib.sections[cell.section], now)
+                            is Cell.Head -> Head(lib.sections[cell.section], lib.arrange, now)
                             is Cell.Card -> {
                                 val face = remember(lib, cell.index) { lib.cards.face(cell.index) }
                                 Tile(
@@ -158,7 +162,7 @@ fun LibraryPage() {
                                 val ids = s.members.map { lib.cards.id[it] }
                                 StackTile(
                                     lib.cards.face(s.members.first()), s.title, s.members.size, now,
-                                    onOpen = { if (model.picking) model.toggle(ids) else stack = s },
+                                    onOpen = { if (model.picking) model.toggle(ids) else stack = s.id },
                                     onHold = { model.toggle(ids) },
                                     pick = pickOf(model, ids),
                                 )
@@ -214,7 +218,9 @@ fun LibraryPage() {
             }
         }
     }
-    val s = stack
+    // Found again in every read by its id, as its members' places change with each one
+    val s = stack?.let { id -> lib?.stacks?.firstOrNull { it.id == id } }
+    if (stack != null && lib != null && s == null) LaunchedEffect(Unit) { stack = null }
     if (s != null && lib != null) {
         Sheet({ stack = null }, s.title) {
             FlowRow(
@@ -437,14 +443,14 @@ private fun Nothing(model: LibraryModel, library: Library) {
 
 /** A section's head: its name, how many, and its one fact. */
 @Composable
-private fun Head(s: Library.Section, now: Long) {
+private fun Head(s: Library.Section, arrange: Arrange, now: Long) {
     val c = Look.colors
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 12.dp),
         Arrangement.spacedBy(10.dp),
         Alignment.Bottom,
     ) {
-        Text(boxTitle(s.key), style = Type.titleLarge, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(boxTitle(s.key, arrange), style = Type.titleLarge, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text("${s.count}", Modifier.padding(bottom = 3.dp), style = Type.figure, color = c.dim) // i18n: none
         Box(Modifier.weight(1f))
         factOf(s.fact, now)?.let {
@@ -454,7 +460,18 @@ private fun Head(s: Library.Section, now: Long) {
 }
 
 /** A box's title in the app's language: the boxes the code names, a season, or a genre as it came. */
-internal fun boxTitle(key: String): String = when (key) {
+internal fun boxTitle(key: String, arrange: Arrange): String = when {
+    // A genre is shown as it came, but for the box of series without one
+    arrange == Arrange.Genre -> when (key) {
+        "Airing" -> tr("library-view-airing")
+        "Dropped" -> tr("status-dropped")
+        "Unmatched" -> tr("library-view-no-genre")
+        else -> key
+    }
+    else -> typedBox(key)
+}
+
+private fun typedBox(key: String): String = when (key) {
     "Airing" -> tr("library-view-airing")
     "No date" -> tr("library-view-no-date") // i18n: none
     "Dropped" -> tr("status-dropped")
@@ -505,10 +522,11 @@ internal fun cellsOf(l: Library): List<Cell> = buildList {
  */
 internal fun stopsOf(l: Library, cells: List<Cell>, first: Int): List<Stop> {
     val heads = cells.withIndex().filter { it.value is Cell.Head }
-    if (heads.size > 1) return heads.map { (at, cell) -> Stop(first + at, boxTitle(l.sections[(cell as Cell.Head).section].key)) }
+    if (heads.size > 1) return heads.map { (at, cell) -> Stop(first + at, boxTitle(l.sections[(cell as Cell.Head).section].key, l.arrange)) }
     val offset = first + heads.size
-    return l.marks.map { m ->
-        Stop(offset + m.at, m.text ?: m.time?.let { if (it == 0L) "\u2013" else Said.at(it, "schedule-month-format") } ?: "") // i18n: none
+    // A stop for never seen has nothing to say, so it is left out
+    return l.marks.filter { it.time != 0L }.map { m ->
+        Stop(offset + m.at, m.text ?: m.time?.let { Said.at(it, "schedule-month-format") }.orEmpty())
     }
 }
 
