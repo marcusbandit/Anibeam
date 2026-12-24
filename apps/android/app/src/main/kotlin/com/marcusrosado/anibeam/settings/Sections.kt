@@ -184,23 +184,7 @@ internal fun WatchingSection(model: SettingsModel, c: Choices) {
             { first -> model.set("audio" to listOf(first) + c.audio.filter { it != first }) },
         )
     }
-    Group(tr("settings-subtitles-title")) {
-        SliderRow(
-            tr("settings-subtitles-size"), c.subsScale.toFloat(), 0.5f..2f,
-            { model.set("subs_scale" to (Math.round(it * 20) / 20.0)) }, { "%.2f×".format(it) }, // i18n: none
-        )
-        ChoiceRow(
-            tr("settings-subtitles-styled"), listOf("AsScripted", "ScaleOnly", "Force"), c.styled, // i18n: none
-            {
-                when (it) {
-                    "AsScripted" -> tr("settings-subtitles-as-made") // i18n: none
-                    "Force" -> tr("settings-subtitles-mine") // i18n: none
-                    else -> tr("settings-subtitles-size-only")
-                }
-            },
-            { model.set("styled" to it) },
-        )
-    }
+    SubtitleLook(model, c)
     Group {
         SwitchRow(tr("settings-playback-skip-intros"), c.skipIntro, { model.set("skip_intro" to it) })
         SwitchRow(tr("settings-playback-skip-outros"), c.skipOutro, { model.set("skip_outro" to it) })

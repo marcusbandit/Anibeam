@@ -66,6 +66,16 @@ data class Choices(
     val audio: List<String> = emptyList(),
     @SerialName("subs_scale") val subsScale: Double = 1.0,
     val styled: String = "ScaleOnly", // i18n: none
+    @SerialName("subs_font") val subsFont: String = "",
+    @SerialName("subs_bold") val subsBold: Boolean = false,
+    @SerialName("subs_colour") val subsColour: String = "#ffffff", // i18n: none
+    @SerialName("subs_line") val subsLine: String = "#000000", // i18n: none
+    @SerialName("subs_outline") val subsOutline: Double = 1.65,
+    @SerialName("subs_shadow") val subsShadow: Double = 0.0,
+    @SerialName("subs_box") val subsBox: Double = 0.0,
+    /** Top, Middle or Bottom; none for a place set on the desktop. */
+    @SerialName("subs_spot") val subsSpot: String? = "Bottom", // i18n: none
+    @SerialName("subs_restyled") val subsRestyled: Boolean = false,
     @SerialName("skip_intro") val skipIntro: Boolean = false,
     @SerialName("skip_outro") val skipOutro: Boolean = false,
     val quality: String = "Auto", // i18n: none
