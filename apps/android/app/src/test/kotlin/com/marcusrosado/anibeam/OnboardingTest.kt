@@ -32,7 +32,7 @@ private fun computer(state: String) =
 /** A fresh phone: no computer, signed in nowhere. */
 private val FRESH = """{"anilist":{"can":true},"mal":{"can":true}}"""
 
-fun onboardingCore(state: String = "pair", library: String = emptyTab()) = FakeCore(
+fun onboardingCore(state: String = "pair", library: String = emptyTab(), more: Map<String, String> = emptyMap()) = FakeCore(
     mapOf(
         "settings" to FRESH,
         "hosts" to """{"computers":[]}""",
@@ -42,8 +42,38 @@ fun onboardingCore(state: String = "pair", library: String = emptyTab()) = FakeC
         "hosts.trust" to """{"paired":true}""",
         "settings-set" to "null",
         "library" to library,
+    ) + more,
+)
+
+private const val LIST = "https://lists.example.com/index.json"
+
+/** The sources as the core keeps them: [installed] pairs of install id and source list. */
+private fun catalog(vararg installed: Pair<String, String>) =
+    """{"EndpointCatalog":{"catalog":{"repos":[],"offered":[],"installed":[""" +
+        installed.joinToString(",") { (id, repo) -> """{"install_id":"$id","repo_url":"$repo","enabled":true,"missing":[]}""" } + "]}}}"
+
+/** A phone with no sources yet, where a feed and a made-up source list can be added. */
+fun sourcesCore() = onboardingCore(
+    more = mapOf(
+        "ListRepoEndpoints" to catalog(),
+        "AddCustomEndpoint" to catalog("custom-1" to ""),
+        "AddEndpointRepo" to """{"EndpointRepoPreview":{"preview":{"url":"$LIST","name":"Example lists","key":"k1",""" +
+            """"fingerprint":"AB12 CD34 EF56 7890","endpoints":[{"name":"Source one"},{"name":"Source two"}],"trusted":false}}}""",
+        "TrustEndpointRepo" to catalog(),
+        "AttachEndpointRepo" to catalog("one" to LIST, "two" to LIST),
     ),
 )
+
+/** A core that refuses the contract call [refused] with [why], as one that cannot read an address. */
+class RefusingCore(private val inner: FakeCore, private val refused: String, private val why: String) : Core by inner {
+    override suspend fun ask(name: String, body: ByteArray): Answer {
+        if (name == "call" && body.decodeToString().contains("\"$refused\"")) {
+            synchronized(inner.asked) { inner.asked += "$name ${body.decodeToString()}" }
+            throw com.marcusrosado.anibeam.core.CoreException(why)
+        }
+        return inner.ask(name, body)
+    }
+}
 
 /** A core that never answers [slow], as a computer that has not decided yet. */
 class SlowCore(private val inner: FakeCore, private val slow: Set<String>) : Core by inner {
@@ -57,7 +87,7 @@ class SlowCore(private val inner: FakeCore, private val slow: Set<String>) : Cor
 }
 
 /** Every page as a fresh phone first sees it, and each stage of a computer being connected. */
-enum class Page { Welcome, Computer, Code, Waiting, Linked, Lists, Notifications, Light }
+enum class Page { Welcome, Computer, Code, Waiting, Linked, Lists, Notifications, Sources, SourceList, Light }
 
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
@@ -70,6 +100,7 @@ class OnboardingShots(private val held: Held, private val page: Page) {
         val core: Core = when (page) {
             Page.Waiting -> SlowCore(onboardingCore(), setOf("hosts.trust"))
             Page.Linked -> onboardingCore("online", someLibrary(12))
+            Page.Sources, Page.SourceList -> sourcesCore()
             else -> onboardingCore()
         }
         val step = when (page) {
@@ -77,6 +108,7 @@ class OnboardingShots(private val held: Held, private val page: Page) {
             Page.Computer, Page.Code, Page.Waiting, Page.Linked -> Step.Computer
             Page.Lists -> Step.Lists
             Page.Notifications -> Step.Notifications
+            Page.Sources, Page.SourceList -> Step.Sources
         }
         val nav = Nav()
         Intro.open(nav, step)
@@ -89,6 +121,13 @@ class OnboardingShots(private val held: Held, private val page: Page) {
                 rule.onNode(hasText("Trust") and hasClickAction()).performClick()
                 rule.waitForIdle()
             }
+        }
+        if (page == Page.SourceList) {
+            rule.waitUntil(5_000) { rule.onAllNodes(hasText("Source list") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNode(hasText("Source list") and hasClickAction()).performClick()
+            rule.onNode(hasSetText()).performTextInput(LIST)
+            rule.onNode(hasText("Add") and hasClickAction()).performClick()
+            rule.waitUntil(5_000) { rule.onAllNodesWithText("AB12 CD34 EF56 7890").fetchSemanticsNodes().isNotEmpty() }
         }
         rule.shoot("onboarding-${page.name.lowercase()}-${held.name.lowercase()}")
     }
@@ -182,6 +221,63 @@ class OnboardingTest {
         rule.onNode(hasText("Pair") and hasClickAction()).performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("No answer").fetchSemanticsNodes().isNotEmpty() }
         rule.onNode(hasSetText()).assertExists()
+    }
+
+    @Test
+    fun `an RSS feed is added by its address, named after its host, and the step can go on`() {
+        val core = sourcesCore()
+        open(core, Step.Sources)
+        rule.waitUntil(5_000) { rule.onAllNodes(hasSetText()).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Skip for now").assertExists()
+        rule.onNode(hasSetText()).performTextInput("https://www.feed.example.com/rss?q={query}")
+        rule.onNode(hasText("Add") and hasClickAction()).performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Added feed.example.com as a search feed.").fetchSemanticsNodes().isNotEmpty() }
+        val add = synchronized(core.asked) { core.asked.first { "AddCustomEndpoint" in it } }
+        assertTrue(add, add.contains("\"name\":\"feed.example.com\"") && add.contains("\"url\":\"https://www.feed.example.com/rss?q={query}\""))
+        rule.onNodeWithText("1 source ready to search.").assertExists()
+        rule.onNodeWithText("Get started").assertExists()
+    }
+
+    @Test
+    fun `a source list shows its key and turns its sources on only once trusted`() {
+        val core = sourcesCore()
+        open(core, Step.Sources)
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Source list") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(hasText("Source list") and hasClickAction()).performClick()
+        rule.onNode(hasSetText()).performTextInput(LIST)
+        rule.onNode(hasText("Add") and hasClickAction()).performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("AB12 CD34 EF56 7890").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(synchronized(core.asked) { core.asked.none { "TrustEndpointRepo" in it || "AttachEndpointRepo" in it } })
+        rule.onNode(hasText("Trust") and hasClickAction()).performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Added Example lists: 2 sources are on.").fetchSemanticsNodes().isNotEmpty() }
+        val (trust, attach) = synchronized(core.asked) {
+            core.asked.indexOfFirst { "TrustEndpointRepo" in it } to core.asked.indexOfFirst { "AttachEndpointRepo" in it }
+        }
+        assertTrue("$trust then $attach", trust >= 0 && attach > trust)
+        rule.onNodeWithText("2 sources ready to search.").assertExists()
+    }
+
+    @Test
+    fun `a refused address says why and stays to be typed again`() {
+        val core = RefusingCore(sourcesCore(), "AddCustomEndpoint", "The address has no {query} in it.")
+        open(core, Step.Sources)
+        rule.waitUntil(5_000) { rule.onAllNodes(hasSetText()).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(hasSetText()).performTextInput("https://feed.example.com/rss")
+        rule.onNode(hasText("Add") and hasClickAction()).performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("The address has no {query} in it.").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(hasSetText()).assertExists()
+        rule.onNodeWithText("Skip for now").assertExists()
+    }
+
+    @Test
+    fun `skipping the sources step ends onboarding`() {
+        val core = sourcesCore()
+        val nav = open(core, Step.Sources)
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Skip for now").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Skip for now").performClick()
+        rule.waitUntil(5_000) { synchronized(core.asked) { core.asked.any { it.startsWith("settings-set") } } }
+        assertEquals(Route.Home, nav.here)
+        assertEquals(false, Intro.due.value)
     }
 
     @Test
