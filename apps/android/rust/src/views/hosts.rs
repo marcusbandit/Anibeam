@@ -89,7 +89,7 @@ pub struct Address {
 #[serde(default)]
 pub struct PairAsk {
     address: String,
-    /// What the computer shows this phone as.
+    /// What the computer shows this phone as: the page sends the model, `Build.MODEL`.
     name: String,
 }
 
@@ -121,8 +121,9 @@ pub fn try_now(core: &Core) -> Computers {
 }
 
 pub fn pair(core: &Core, ask: PairAsk) -> Result<Code, CoreError> {
+    // The platform's name, as the Slint app falls back to, when the page sends no model
     let name = if ask.name.trim().is_empty() {
-        "Android"
+        "Android" // i18n: none
     } else {
         ask.name.trim()
     };

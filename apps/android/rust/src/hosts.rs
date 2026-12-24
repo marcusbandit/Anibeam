@@ -90,9 +90,15 @@ pub fn start(core: &Arc<Core>, data_dir: &Path) {
 /// The saved list, or the Slint app's one computer when there is no list yet.
 fn load(file: &Path, store: &Store) -> Vec<Computer> {
     if let Ok(bytes) = std::fs::read(file) {
-        return serde_json::from_slice::<Saved>(&bytes)
-            .map(|s| s.computers)
-            .unwrap_or_default();
+        match serde_json::from_slice::<Saved>(&bytes) {
+            Ok(saved) => return saved.computers,
+            // Kept aside rather than written over by the next change, so its keys can still
+            // be recovered by hand.
+            Err(e) => {
+                log(&format!("computers: {} does not read: {e}", file.display()));
+                let _ = std::fs::rename(file, file.with_extension("json.unread"));
+            }
+        }
     }
     let settings = store.settings();
     settings
@@ -122,19 +128,19 @@ impl Hosts {
         self.list.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Changes the list, writes it, and hands it to the core.
+    /// Changes the list, writes it, and hands it to the core, all under the list's lock: two
+    /// changes at once land one after the other, the file and the core with both.
     fn change(&self, core: &Core, edit: impl FnOnce(&mut Vec<Computer>)) -> Result<(), CoreError> {
-        let list = {
-            let mut list = self.list();
-            edit(&mut list);
-            list.clone()
-        };
+        let mut list = self.list();
+        let mut next = list.clone();
+        edit(&mut next);
         let bytes = serde_json::to_vec(&Saved {
-            computers: list.clone(),
+            computers: next.clone(),
         })?;
         anibeam_core::atomic_file::write_private(&self.file, &bytes)
             .map_err(|e| CoreError::internal(format!("computers: {e}")))?;
-        core.set_host_computers(list);
+        *list = next.clone();
+        core.set_host_computers(next);
         Ok(())
     }
 }
@@ -228,7 +234,18 @@ pub fn trust(core: &Core, trust: bool) -> Result<bool, CoreError> {
         .take()
         .ok_or_else(|| CoreError::internal("no pairing is under way"))?;
     let host = HostClient::new(hosts.agent.clone(), open.address.clone());
-    let paired = host.pair_answer(&open.pairing, trust).map_err(error)?;
+    let paired = match host.pair_answer(&open.pairing, trust) {
+        Ok(paired) => paired,
+        // Not reached: the code is still on both screens, so another try can answer it.
+        Err(e @ HostError::Unreachable(_)) => {
+            let mut pairing = hosts.pairing.lock().unwrap_or_else(|e| e.into_inner());
+            if pairing.is_none() {
+                *pairing = Some(open);
+            }
+            return Err(error(e));
+        }
+        Err(e) => return Err(error(e)),
+    };
     if paired {
         let shown = open.address.display();
         let key = open.pairing.host_key.to_ascii_lowercase();
@@ -266,6 +283,10 @@ impl Reach for Companion {
 
     fn get(&self, base: &str, path: &str) -> Result<Vec<u8>, CoreError> {
         self.client(base)?.get_bytes(path).map_err(error)
+    }
+
+    fn poster(&self, base: &str, series: u64) -> Result<Vec<u8>, CoreError> {
+        self.client(base)?.poster(series).map_err(error)
     }
 
     fn snapshot(&self, base: &str) -> Result<wire::Snapshot, CoreError> {

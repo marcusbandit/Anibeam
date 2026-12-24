@@ -58,6 +58,8 @@ struct Stand {
     rt: tokio::runtime::Handle,
     http: reqwest::Client,
     pair_first: String,
+    /// A computer that takes a second and a half to say it is not there.
+    slow: String,
     asked: Mutex<Vec<String>>,
 }
 
@@ -92,6 +94,10 @@ impl Reach for Stand {
         if base.ends_with(&self.pair_first) {
             return Err(reach::needs_pairing("pair first"));
         }
+        if base.ends_with(&self.slow) {
+            std::thread::sleep(Duration::from_millis(1500));
+            return Err(CoreError::service("host", "unreachable", "slow"));
+        }
         let body = self.get_url(format!("{base}{}", wire::HELLO))?;
         Ok(serde_json::from_slice(&body).unwrap())
     }
@@ -99,6 +105,11 @@ impl Reach for Stand {
     fn get(&self, base: &str, path: &str) -> Result<Vec<u8>, CoreError> {
         self.asked(format!("get {path}"));
         self.get_url(format!("{base}{path}"))
+    }
+
+    fn poster(&self, base: &str, series: u64) -> Result<Vec<u8>, CoreError> {
+        self.asked(format!("poster {series}"));
+        self.get_url(format!("{base}{}", wire::poster_path(series)))
     }
 
     fn snapshot(&self, base: &str) -> Result<wire::Snapshot, CoreError> {
@@ -163,6 +174,7 @@ fn a_named_computer_is_read_listed_and_played_through_the_shells_client() {
         rt: rt.handle().clone(),
         http: reqwest::Client::new(),
         pair_first: ":2".into(),
+        slow: "nothing".into(),
         asked: Mutex::default(),
     });
     a.set_tailscale_status(Some(ALONE.to_vec()));
@@ -241,6 +253,7 @@ fn a_computer_that_does_not_answer_is_offline_with_why() {
         rt: rt.handle().clone(),
         http: reqwest::Client::new(),
         pair_first: "nothing".into(),
+        slow: "nothing".into(),
         asked: Mutex::default(),
     }));
     a.set_host_libraries(true);
@@ -254,4 +267,43 @@ fn a_computer_that_does_not_answer_is_offline_with_why() {
     assert!(seen[0].paired && !seen[0].online && !seen[0].pair_first);
     assert!(seen[0].checked_at > 0 && seen[0].answered_at == 0);
     assert!(seen[0].error.is_some());
+}
+
+#[test]
+fn a_computer_named_while_a_read_runs_is_read_when_it_ends() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_a_dir, a, a_c) = common::open_core();
+    let (b_dir, b, b_c) = common::open_core();
+    show(b_dir.path(), &b, &b_c, &["Show"]);
+    let address = serve(&rt, &b);
+    a.set_tailscale_status(Some(ALONE.to_vec()));
+    a.set_host_reach(Arc::new(Stand {
+        rt: rt.handle().clone(),
+        http: reqwest::Client::new(),
+        pair_first: "nothing".into(),
+        slow: ":3".into(),
+        asked: Mutex::default(),
+    }));
+    a.set_host_libraries(true);
+    let slow = Computer {
+        address: "198.51.100.8:3".into(),
+        key: String::new(),
+    };
+    a.set_host_computers(vec![slow.clone()]);
+    a.read_hosts_now();
+    std::thread::sleep(Duration::from_millis(300));
+    // Saved while the slow read still runs: the read that runs reads again as it ends.
+    a.set_host_computers(vec![
+        slow,
+        Computer {
+            address,
+            key: String::new(),
+        },
+    ]);
+    a.read_hosts_now();
+    let read = a_c.wait_for(
+        |_| a.host_computers().get(1).is_some_and(|s| s.online),
+        Duration::from_secs(15),
+    );
+    assert!(read, "{:#?}", a.host_computers());
 }
