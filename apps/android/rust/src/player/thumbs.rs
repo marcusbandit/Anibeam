@@ -128,7 +128,7 @@ fn to_shot(raw: &Raw, at: f64) -> Option<Shot> {
     let (wu, hu, stride) = (w as usize, h as usize, stride as usize);
     let mut pixels = Vec::with_capacity(wu * hu);
     for row in raw.bytes.chunks(stride).take(hu) {
-        for px in row[..wu * 4].chunks_exact(4) {
+        for px in row[..wu * 4].as_chunks::<4>().0 {
             let (b, g, r) = (px[0] as u32, px[1] as u32, px[2] as u32);
             pixels.push((0xff00_0000 | (r << 16) | (g << 8) | b) as i32);
         }
