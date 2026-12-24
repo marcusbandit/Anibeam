@@ -9,8 +9,9 @@
 //! BENCH_PLAN=1 cargo bench --locked --bench reads # and every statement that scans a table
 //! ```
 //!
-//! A later change runs it again and compares. Writes and network asks (`find`, the host
-//! actions, `settings-set`, the player) are not reads and are left out.
+//! A later change runs it again and compares. Writes and network asks (`find`,
+//! `discover-search`, `discover-airing`, the host actions, `settings-set`, `show-dates`, the
+//! player) are left out.
 
 use std::collections::BTreeMap;
 use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
@@ -30,7 +31,7 @@ const TITLES: usize = 1500;
 const DAY: i64 = 86400;
 /// Runs of each ask, cold and warm; the table shows the fastest of each, which a busy box
 /// disturbs least.
-const COLD: usize = 3;
+const COLD: usize = 9;
 const WARM: usize = 9;
 
 // ---------------------------------------------------------------------------------------
@@ -401,7 +402,7 @@ fn snapshot(
                     title: None,
                     watched: n <= seen,
                     aired_at: Some(t.began + i64::from(n - 1) * 7 * DAY),
-                    versions: Vec::new(),
+                    ..Default::default()
                 })
                 .collect();
             files += episodes.len();
@@ -445,6 +446,10 @@ fn snapshot(
                 episodes,
                 added_at: now - (t.i as i64 % 200) * DAY,
                 latest_activity_at: now - (t.i as i64 % 50) * DAY,
+                last_watched_at: (seen > 0).then(|| now - t.i as i64 * 3600),
+                genres: vec![GENRES[t.i % 10].into(), GENRES[(t.i / 10) % 10].into()],
+                score: Some(f64::from(t.score) / 10.0),
+                ..Default::default()
             }
         })
         .collect();
@@ -760,11 +765,28 @@ fn main() {
             "schedule-file",
             format!(r#"{{"series":{local},"episode":1}}"#),
         ),
+        ("discover-lists", "discover-lists", "{}".into()),
+        (
+            "discover-next",
+            "discover-next",
+            format!(r#"{{"series":{local}}}"#),
+        ),
+        (
+            "discover-stats",
+            "discover-stats",
+            r#"{"utc_offset":0}"#.into(),
+        ),
+        ("discover-recommended", "discover-recommended", "{}".into()),
+        ("remove", "remove", format!(r#"{{"series":{local}}}"#)),
         ("hosts", "hosts", "{}".into()),
         ("downloads", "downloads", "{}".into()),
+        ("downloads.storage", "downloads.storage", "{}".into()),
         ("settings", "settings", r#"{"version":"3.0.0"}"#.into()),
+        ("news", "news", r#"{"version":"3.0.0"}"#.into()),
         ("whats-new", "whats-new", r#"{"version":"3.0.0"}"#.into()),
         ("log", "log", "{}".into()),
+        ("activity", "activity", "{}".into()),
+        ("info", "info", "{}".into()),
         ("call GetPreferences", "call", r#""GetPreferences""#.into()),
     ];
     let rows: Vec<Row> = asks
