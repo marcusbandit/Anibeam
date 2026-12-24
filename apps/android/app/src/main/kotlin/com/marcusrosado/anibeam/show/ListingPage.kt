@@ -59,6 +59,13 @@ fun ListingPage(anilist: Long) {
             page != null -> {
                 val head: LazyListScope.(Dp) -> Unit = { top -> listingHead(page, top, unfolded, { unfolded = !unfolded }, { over = it }, nav, uri) }
                 val shelves: LazyListScope.() -> Unit = {
+                    if (page.because.isNotEmpty() || page.hidden != null) {
+                        item("because", "shelf") {
+                            PickShelf(tr("show-because-you-watched"), page.because, open) {
+                                page.hidden?.let { Ledger(listOf(it)) }
+                            }
+                        }
+                    }
                     if (page.related.isNotEmpty()) item("related", "shelf") { PickShelf(tr("phone-show-related"), page.related, open) }
                     if (page.recs.isNotEmpty()) item("recs", "shelf") { PickShelf(tr("phone-show-recommendations"), page.recs, open) }
                 }
@@ -112,6 +119,7 @@ private fun LazyListScope.listingHead(
         Column(Modifier.padding(top = 12.dp), Arrangement.spacedBy(6.dp)) {
             Ledger(page.facts)
             Ledger(page.scores)
+            page.forecast?.let { Ledger(listOf(it), Look.colors.accentInk) }
             Ledger(listOf(tr("show-not-in-library")))
         }
     }

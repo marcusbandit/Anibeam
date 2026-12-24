@@ -148,6 +148,9 @@ private val listing = Listing(
     synopsis = "Nine travellers cross a frozen country, one winter at a time.", // i18n: none
     related = listOf(Pick(31, "Nine Winters: The Thaw", line = "Sequel · TV · 2024")), // i18n: none
     recs = listOf(Pick(1, "Lantern Harbour", owned = 1, line = "TV · 2024")), // i18n: none
+    forecast = "84% for you", // i18n: none
+    because = listOf(Pick(41, "Salt Road", line = "You gave it 9")), // i18n: none
+    hidden = "Matches 2 hidden tags you tend to like", // i18n: none
     query = "Nine Winters", // i18n: none
 )
 
@@ -410,6 +413,20 @@ class ShowTest {
         rule.onAllNodes(unwatched).onFirst().performClick()
         rule.waitForIdle()
         assertEquals(before - 1, rule.onAllNodes(unwatched).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `a show you do not have says its forecast and what it is like`() {
+        val nav = Nav().apply {
+            go(Tab.Discover)
+            open(Route.Listing(11))
+        }
+        rule.show(ShowCore(), Held.Slab) { nav }
+        rule.sees("84% for you")
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToKey("because")
+        rule.sees("Because you watched")
+        rule.sees("You gave it 9")
+        rule.sees("Matches 2 hidden tags you tend to like")
     }
 
     @Test

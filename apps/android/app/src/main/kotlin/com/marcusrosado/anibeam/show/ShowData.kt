@@ -252,6 +252,12 @@ data class Listing(
     val score: Double? = null,
     val related: List<Pick> = emptyList(),
     val recs: List<Pick> = emptyList(),
+    /** "84% for you", when the recommender ranked it. */
+    val forecast: String? = null,
+    /** The user's own shows it is most like, each with the score they gave it. */
+    val because: List<Pick> = emptyList(),
+    /** The hidden tags the user tends to like it carries, as a sentence. */
+    val hidden: String? = null,
     val owned: Long? = null,
     val reading: Boolean = false,
     val site: String? = null,

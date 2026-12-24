@@ -47,6 +47,15 @@ pub struct Listing {
     related: Vec<Pick>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     recs: Vec<Pick>,
+    /// "84% for you": the share of the user's rated shows the recommender thinks it beats.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    forecast: Option<String>,
+    /// The user's own shows it is most like, each with the score they gave it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    because: Vec<Pick>,
+    /// How many hidden tags the user tends to like it carries, as a sentence.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hidden: Option<String>,
     /// The library series that has it: the page is that series' own page.
     #[serde(skip_serializing_if = "Option::is_none")]
     owned: Option<u64>,
@@ -145,6 +154,27 @@ pub(crate) fn shape(page: ShowPage, logos: bool) -> Listing {
         })
         .collect();
     let tags = super::show::tag_chips(&page.tags);
+    let because = page
+        .because
+        .iter()
+        .map(|b| Pick {
+            anilist: b.anilist_id,
+            title: b.title.clone(),
+            poster: b.poster.clone(),
+            owned: b.owned,
+            line: b
+                .score
+                .filter(|s| *s > 0.0)
+                .map(|s| tr("show-you-gave-it", &[("score", score(s).into())]))
+                .unwrap_or_default(),
+            status: None,
+        })
+        .collect();
+    let forecast = page
+        .forecast
+        .map(|f| tr("show-forecast", &[("percent", f.to_string().into())]));
+    let hidden = (page.hidden_loved > 0)
+        .then(|| tr("show-hidden-loved", &[("count", page.hidden_loved.into())]));
     Listing {
         anilist: page.anilist_id,
         query: page.romaji.clone().unwrap_or_else(|| page.title.clone()),
@@ -163,6 +193,9 @@ pub(crate) fn shape(page: ShowPage, logos: bool) -> Listing {
         score: page.score.filter(|s| *s > 0.0),
         related,
         recs,
+        forecast,
+        because,
+        hidden,
         owned: page.owned,
         reading: !page.known,
         site: page.site_url,
