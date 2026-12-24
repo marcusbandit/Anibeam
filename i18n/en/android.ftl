@@ -1859,3 +1859,17 @@ dl-get-count = Get { $count }
 repos-link-added = { $name } added.
 dl-no-feed = Its source has no feed
 dl-state-ahead = Up to date
+
+## Settings in the Compose app (#1919)
+
+settings-computers = Your computers
+settings-watching = Watching
+settings-step-less = Fewer
+settings-step-more = More
+settings-computer-online = Online
+settings-computer-offline = Offline
+settings-computer-forget = Forget this computer
+settings-downloads-to-computer = Get episodes on my computer first
+settings-about-save-log = Save the activity log
+settings-log-saved = Saved
+settings-computer-pair = Needs pairing

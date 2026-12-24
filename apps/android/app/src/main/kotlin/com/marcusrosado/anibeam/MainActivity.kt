@@ -13,11 +13,13 @@ import com.marcusrosado.anibeam.downloads.Links
 import com.marcusrosado.anibeam.ui.shell.Shell
 import com.marcusrosado.anibeam.ui.shell.rememberNav
 import com.marcusrosado.anibeam.ui.shell.rememberSeam
-import com.marcusrosado.anibeam.ui.theme.AnibeamTheme
+import com.marcusrosado.anibeam.ui.theme.AnibeamLook
+import com.marcusrosado.anibeam.ui.theme.LookStore
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        // The look is a small file read beside the core's start; the splash waits for it
+        installSplashScreen().setKeepOnScreenCondition { LookStore.choice.value == null }
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val core = (application as App).core
@@ -26,7 +28,7 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalCore provides core) {
                 val nav = rememberNav()
                 LaunchedEffect(nav) { Links.opened.collect(nav::open) }
-                AnibeamTheme { Shell(nav, seam = rememberSeam(this)) }
+                AnibeamLook { Shell(nav, seam = rememberSeam(this)) }
             }
         }
     }
