@@ -87,8 +87,8 @@ internal fun MoreSheet(shown: Shown, ask: (Do) -> Unit, open: (Picker) -> Unit, 
                 step = { ask(SizeSubtitles(it * 0.1)) },
             )
         }
-        DelayRow(tr("player-sub-delay"), shown.subtitleDelay, "subtitles", "player-delays-subtitles-earlier", "player-delays-subtitles-later", ask)
-        DelayRow(tr("player-audio-delay"), shown.audioDelay, "audio", "player-delays-audio-earlier", "player-delays-audio-later", ask)
+        DelayRow(tr("player-more-sub-delay"), shown.subtitleDelay, "subtitles", "player-delays-subtitles-earlier", "player-delays-subtitles-later", ask)
+        DelayRow(tr("player-more-audio-delay"), shown.audioDelay, "audio", "player-delays-audio-earlier", "player-delays-audio-later", ask)
         Row(
             Modifier.fillMaxWidth().toggleable(value = shown.fill, role = Role.Switch, onValueChange = { ask(Fill(it)) })
                 .heightIn(min = 56.dp).padding(horizontal = 24.dp),

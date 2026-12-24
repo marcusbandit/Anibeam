@@ -1026,8 +1026,8 @@ player-lock = Lock
 player-chrome-chapters = Chapters
 player-fill = Fill screen
 player-sub-size = Subtitle size
-player-sub-delay = Subtitle delay
-player-audio-delay = Audio delay
+player-more-sub-delay = Subtitle delay
+player-more-audio-delay = Audio delay
 player-sub-size-smaller = Smaller subtitles
 player-sub-size-bigger = Larger subtitles
 # { $value } is a percentage like 120%.
