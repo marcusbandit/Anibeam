@@ -4,7 +4,7 @@ use anibeam_core::{Call, Core, CoreError};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::views;
+use crate::{player, views};
 
 /// The first byte of an answer that holds what was asked for.
 pub const OK: u8 = 1;
@@ -35,6 +35,7 @@ pub fn ask(core: &Core, name: &str, body: &[u8]) -> Vec<u8> {
 fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
     match name {
         "call" => answer(&core.call(read::<Call>(name, body)?)?),
+        "player" => answer(&player::ask(core, read(name, body)?)?),
         "home" => answer(&views::home::read(core, read(name, body)?)?),
         "schedule" => answer(&views::schedule::read(core, read(name, body)?)?),
         "schedule-file" => answer(&views::schedule::file(core, read(name, body)?)?),
