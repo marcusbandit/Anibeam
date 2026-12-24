@@ -56,6 +56,7 @@ import com.marcusrosado.anibeam.R
 import com.marcusrosado.anibeam.core.Load
 import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.tr
+import com.marcusrosado.anibeam.library.Said
 import com.marcusrosado.anibeam.library.SearchField
 import com.marcusrosado.anibeam.schedule.span
 import com.marcusrosado.anibeam.ui.parts.Empty
@@ -69,6 +70,7 @@ import com.marcusrosado.anibeam.ui.parts.SectionHead
 import com.marcusrosado.anibeam.ui.parts.SheetRow
 import com.marcusrosado.anibeam.ui.parts.TabHead
 import com.marcusrosado.anibeam.ui.parts.TileGrid
+import com.marcusrosado.anibeam.ui.parts.Trouble
 import com.marcusrosado.anibeam.ui.parts.stacked
 import com.marcusrosado.anibeam.ui.parts.whole
 import com.marcusrosado.anibeam.ui.shell.LocalNav
@@ -351,7 +353,7 @@ private fun LazyGridScope.searchHits(found: Load<Shown<String, Found>>?, retry: 
     when (found) {
         null, Load.Waiting -> whole("wait") { Quiet(tr("find-suggesting")) }
         is Load.Failed -> whole("failed") {
-            Empty(tr("find-suggest-failed", "error" to found.message), Modifier.padding(top = 32.dp)) { QuietButton(tr("common-retry"), retry) }
+            Trouble(found, retry, Modifier.padding(top = 32.dp))
         }
         is Load.Ready -> {
             val shows = found.value.read.shows
@@ -371,7 +373,7 @@ private fun LazyGridScope.airingShows(
     val read = when (load) {
         Load.Waiting -> return whole("wait") { Quiet(tr("airing-reading-title")) }
         is Load.Failed -> return whole("failed") {
-            Empty(load.message, Modifier.padding(top = 32.dp)) { QuietButton(tr("common-retry"), model::retry) }
+            Trouble(load, model::retry, Modifier.padding(top = 32.dp))
         }
         is Load.Ready -> load.value.read
     }
@@ -406,7 +408,7 @@ private fun LazyGridScope.recommendedShows(model: DiscoverModel, load: Load<Reco
     val read = when (load) {
         Load.Waiting -> return whole("wait") { Quiet(tr("recommended-ranking")) }
         is Load.Failed -> return whole("failed") {
-            Empty(load.message, Modifier.padding(top = 32.dp)) { QuietButton(tr("common-retry"), model::retry) }
+            Trouble(load, model::retry, Modifier.padding(top = 32.dp))
         }
         is Load.Ready -> load.value
     }
@@ -438,7 +440,7 @@ private fun LazyGridScope.shelves(
     val read = when (load) {
         Load.Waiting -> return whole("wait") { Quiet(tr("watching-refreshing")) }
         is Load.Failed -> return whole("failed") {
-            Empty(load.message, Modifier.padding(top = 32.dp)) { QuietButton(tr("common-retry"), model::retry) }
+            Trouble(load, model::retry, Modifier.padding(top = 32.dp))
         }
         is Load.Ready -> load.value
     }
@@ -547,18 +549,13 @@ private fun OutNow(out: List<Out>, now: Long, open: (Out) -> Unit) {
                     Poster(o.poster)
                     Spacer(Modifier.height(4.dp))
                     Text(o.title, style = Type.ledger.copy(color = c.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // One short line under every poster, so no card is taller than the rest
                     Text(
-                        tr("airing-episode-out", "episode" to tr("common-episode-n", "n" to o.episode), "ago" to ago(now - o.at)),
-                        style = Type.ledger, color = c.dim, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
+                        tr("common-join-comma", "a" to Said.episode(o.episode.toDouble(), null), "b" to Said.ago(now - o.at)),
+                        style = Type.ledger, color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
     }
-}
-
-private fun ago(seconds: Long): String = when {
-    seconds >= 86_400 -> tr("airing-ago-days", "days" to seconds / 86_400)
-    seconds >= 3_600 -> tr("airing-ago-hours", "hours" to seconds / 3_600)
-    else -> tr("airing-ago-minutes", "minutes" to (seconds / 60).coerceAtLeast(1))
 }

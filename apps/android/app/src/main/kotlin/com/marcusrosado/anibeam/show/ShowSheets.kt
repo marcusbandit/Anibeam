@@ -169,9 +169,21 @@ private fun MoreSheet(show: Show, state: ShowState, onClose: () -> Unit) {
     }
 }
 
-/** Which show this folder is: a search, a pasted link, or the automatic match run again. */
+/**
+ * Which show this folder is: a search, a pasted link, or the automatic match run again. In a
+ * walk through several ([walk] says where, "2 of 5"), a match made calls [onDone] and Skip
+ * [onSkip], so the next one opens; closing ends the walk, and [onLookUpAll] ends it quietly.
+ */
 @Composable
-private fun MatchSheet(show: Show, model: ShowModel, onClose: () -> Unit) {
+internal fun MatchSheet(
+    show: Show,
+    model: ShowModel,
+    onClose: () -> Unit,
+    walk: String? = null,
+    onDone: () -> Unit = onClose,
+    onSkip: (() -> Unit)? = null,
+    onLookUpAll: () -> Unit = onClose,
+) {
     val c = Look.colors
     val providers = show.providers.ifEmpty { listOf("Anilist", "Tvmaze") } // i18n: none
     var provider by rememberSaveable { mutableStateOf(show.provider?.takeIf { it in providers } ?: providers.first()) }
@@ -185,7 +197,7 @@ private fun MatchSheet(show: Show, model: ShowModel, onClose: () -> Unit) {
         model.forgetLookups()
         model.search(provider, query)
     }
-    Sheet(onClose, tr("phone-match-title")) {
+    Sheet(onClose, walk?.let { tr("match-title-walk", "walk" to it) } ?: tr("phone-match-title")) {
         if (show.matchedOn.isNotEmpty()) Text(show.matchedOn, PAD.padding(bottom = 8.dp), style = Type.ledger, color = c.dim)
         if (providers.size > 1) {
             Row(PAD, Arrangement.spacedBy(8.dp)) {
@@ -230,7 +242,7 @@ private fun MatchSheet(show: Show, model: ShowModel, onClose: () -> Unit) {
                     )
                     SheetRow((listOf(hit.title) + line).joinToString("\n"), {
                         model.applyMatch(hit)
-                        onClose()
+                        onDone()
                     })
                 }
             }
@@ -261,10 +273,11 @@ private fun MatchSheet(show: Show, model: ShowModel, onClose: () -> Unit) {
             }
             is Load.Ready -> Row(PAD.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Text(now.value.text, Modifier.weight(1f), style = Type.body, color = c.text)
-                MainButton(tr("match-apply"), { model.applyTarget(now.value.target); onClose() })
+                MainButton(tr("match-apply"), { model.applyTarget(now.value.target); onDone() })
             }
         }
-        SheetRow(tr("match-look-up-all"), { model.autoMatch(); onClose() })
+        onSkip?.let { SheetRow(tr("match-skip"), it) }
+        SheetRow(tr("match-look-up-all"), { model.autoMatch(); onLookUpAll() })
         if (show.matched) {
             SheetRow(tr(if (clearing) "match-clear-it" else "phone-match-clear"), {
                 if (clearing) {

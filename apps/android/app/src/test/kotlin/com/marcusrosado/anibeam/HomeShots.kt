@@ -6,10 +6,13 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import com.marcusrosado.anibeam.core.Core
 import com.marcusrosado.anibeam.ui.shell.Nav
+import com.marcusrosado.anibeam.ui.shell.Tab
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -122,6 +125,32 @@ class HomeTest {
         rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Coming soon"))
         rule.onAllNodesWithText("Coming soon").onFirst().performClick()
         rule.waitUntil(5_000) { synchronized(core.asked) { core.asked.any { it.startsWith("home ") && it.contains("\"feed\":\"Upcoming\"") } } }
+    }
+
+    @Test
+    fun `See all on On hold opens Library on that section`() {
+        val nav = Nav()
+        rule.show(FakeCore(mapOf("home" to someHome())), Held.Slab) { nav }
+        rule.waitUntil(5_000) {
+            runCatching { rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("On hold")) }.isSuccess
+        }
+        rule.onAllNodes(hasText("See all") and hasClickAction()).onLast().performClick()
+        rule.waitForIdle()
+        assertEquals(Tab.Library, nav.tab)
+        assertEquals("On hold", nav.reveal)
+    }
+
+    @Test
+    fun `Library opens on the section Home asked for`() {
+        val library = someLibrary(count = 60, arranged = true)
+            .replace("\"arrange\":\"Season\"", "\"arrange\":\"WatchState\"")
+            .replace("\"box\":\"No date\"", "\"box\":\"On hold\"")
+        val core = FakeCore(mapOf("library" to library))
+        val nav = Nav().apply { library("On hold") }
+        rule.show(core, Held.Slab) { nav }
+        rule.waitUntil(5_000) { nav.reveal == null }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("On hold", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(synchronized(core.asked) { core.asked.none { it.contains("\"arrange\":\"WatchState\"") } })
     }
 
     @Test

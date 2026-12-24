@@ -575,7 +575,9 @@ private fun EpisodeRow(
         when (item.state) {
             Schedule.State.Ready -> Box(
                 Modifier.size(Space.touch).clip(CircleShape).background(c.accent)
-                    .clickable(onClickLabel = tr("common-play"), role = Role.Button) { play(show, item) },
+                    .clickable(onClickLabel = tr("common-play"), role = Role.Button) { play(show, item) }
+                    // A glyph alone, so the button says what it does
+                    .semantics { contentDescription = tr("common-play") },
                 Alignment.Center,
             ) { Glyph(R.drawable.ic_play, tint = c.onAccent) }
             Schedule.State.Watched -> Box(Modifier.size(Space.touch), Alignment.Center) {

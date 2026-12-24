@@ -13,6 +13,10 @@ pub mod hosts;
 mod jni;
 pub mod open;
 pub mod player;
+// The desktop's own wording of every core error, shared as written
+#[path = "../../../desktop/src/problem.rs"]
+#[allow(dead_code)]
+mod problem;
 pub mod views;
 
 /// One line to logcat, or to stderr off the phone.

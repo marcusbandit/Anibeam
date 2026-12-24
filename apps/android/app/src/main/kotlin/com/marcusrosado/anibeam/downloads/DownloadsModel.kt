@@ -230,8 +230,9 @@ class DownloadsModel(private val core: Core, query: String, private val prefs: P
                 again.value++
             } catch (e: CoreException) {
                 said = Note(
-                    if (to != null) tr("find-desk-refused", "name" to to.name, "error" to e.message)
-                    else tr("find-not-added", "error" to e.message),
+                    // These lines end on the core's own words, as they always did; a sentence reads wrong after the colon
+                    if (to != null) tr("find-desk-refused", "name" to to.name, "error" to e.detail.ifEmpty { e.message })
+                    else tr("find-not-added", "error" to e.detail.ifEmpty { e.message }),
                     wrong = true,
                 )
             }
