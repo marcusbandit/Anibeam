@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex, Once};
 
 use jni::objects::{GlobalRef, JClass, JObject, JValue};
-use jni::sys::jint;
+use jni::sys::{jboolean, jint};
 use jni::{JNIEnv, JavaVM};
 
 use super::{Sink, surface};
@@ -111,6 +111,17 @@ extern "system" fn Java_com_marcusrosado_anibeam_player_PlayerNative_debugBuild<
     _: JClass<'a>,
 ) {
     super::debug_build();
+}
+
+/// Android's default network changed, what it costs did, or Android validated it.
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_marcusrosado_anibeam_player_PlayerNative_network<'a>(
+    _: JNIEnv<'a>,
+    _: JClass<'a>,
+    metered: jboolean,
+    ready: jboolean,
+) {
+    super::stream::network(metered != 0, ready != 0);
 }
 
 #[unsafe(no_mangle)]

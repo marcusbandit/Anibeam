@@ -53,6 +53,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -99,7 +100,8 @@ internal fun Modifier.glass(shape: Shape = Corner.pane) =
 @Composable
 fun PlayerPage(file: Long) {
     val core = LocalCore.current
-    val playback = LocalPlayback.current ?: remember(core) { NativePlayback.of(core) }
+    val context = LocalContext.current
+    val playback = LocalPlayback.current ?: remember(core) { NativePlayback.of(core, context) }
     val model = viewModel { PlayerModel(playback, file) }
     val shown by model.shown.collectAsStateWithLifecycle()
     val at = model.at.collectAsStateWithLifecycle()
