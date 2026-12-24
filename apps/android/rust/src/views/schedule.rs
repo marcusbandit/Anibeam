@@ -15,7 +15,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use anibeam_core::library::overlay::REMOTE;
 use anibeam_core::library::snapshot::Snapshot;
 use anibeam_core::{
-    AiringNow, AiringShow, Call, Core, CoreError, Direction, ListStatus, Reply, SeasonPick,
+    AiringNow, AiringShow, Call, Core, CoreError, Direction, Holder, ListStatus, Reply, SeasonPick,
     SeriesCard, Sort, Tab,
 };
 use serde::{Deserialize, Serialize};
@@ -75,8 +75,9 @@ pub struct Show {
     pub anilist: u64,
     #[serde(rename = "n")]
     pub title: String,
-    /// What Get searches Downloads for, when it is not the title: the romaji name, as the
-    /// show page's search.
+    /// What Get searches Downloads for, when it is not the title: the romaji name. A series
+    /// with no match never airs here, so the folder name the show page falls back to is not
+    /// needed.
     #[serde(rename = "q", skip_serializing_if = "Option::is_none")]
     pub query: Option<String>,
     #[serde(rename = "p", skip_serializing_if = "Option::is_none")]
@@ -84,6 +85,9 @@ pub struct Show {
     /// One the person follows: on a list, or in the library.
     #[serde(rename = "m", skip_serializing_if = "no")]
     pub mine: bool,
+    /// Only a computer holds it: its episodes are that computer's to get, as on the show page.
+    #[serde(rename = "f", skip_serializing_if = "no")]
+    pub far: bool,
 }
 
 fn is_zero_u(n: &u64) -> bool {
@@ -134,6 +138,9 @@ pub struct Item {
     pub guess: bool,
     #[serde(rename = "k")]
     pub state: State,
+    /// Missing, and every missing episode of it is downloading already.
+    #[serde(rename = "d", skip_serializing_if = "no")]
+    pub loading: bool,
 }
 
 impl Item {
@@ -158,6 +165,8 @@ struct Airings {
     times: Vec<(u32, i64, bool)>,
     /// What an episode that is out is: by number.
     state: Box<dyn Fn(u32) -> State>,
+    /// The episodes downloading now.
+    loading: BTreeSet<u32>,
 }
 
 /// Whether a list status is one a person follows a show by.
@@ -246,6 +255,7 @@ fn show_of(c: &SeriesCard, is_mine: bool) -> Show {
         ),
         poster: c.poster.clone(),
         mine: is_mine,
+        far: !c.places.is_empty() && !c.places.iter().any(|p| p.holder == Holder::Here),
     }
 }
 
@@ -412,6 +422,7 @@ fn read_at(core: &Core, ask: &Ask, from: i64, to: i64, now: i64) -> Result<Sched
                 season,
                 times,
                 state: card_state(c),
+                loading: c.downloading.iter().map(|d| d.number).collect(),
             },
             next,
         ));
@@ -483,6 +494,7 @@ fn season_shows(
             query: search(&s.title, s.romaji.as_deref()),
             poster: s.poster.clone(),
             mine: is_mine,
+            far: false,
         };
         out.push((
             Airings {
@@ -490,6 +502,7 @@ fn season_shows(
                 season: None,
                 times,
                 state: Box::new(|_| State::Out),
+                loading: BTreeSet::new(),
             },
             next,
         ));
@@ -522,20 +535,24 @@ fn cut(all: Vec<(Airings, Option<Air>)>, days: &[i64], now: i64, season_read: i6
             (shows.len() - 1) as u32
         })
     };
-    let item = |i: usize, e: u32, at: i64, g: bool, show: u32| Item {
-        show,
-        episode: e,
-        through: None,
-        season: all[i].0.season.filter(|s| *s > 1),
-        at,
-        off: 0,
-        guess: g,
+    let item = |i: usize, e: u32, at: i64, g: bool, show: u32| {
         // A file can land before the listed time; then it plays like any other
-        state: match (all[i].0.state)(e) {
+        let state = match (all[i].0.state)(e) {
             s @ (State::Ready | State::Watched) => s,
             _ if at > now => State::Soon,
             s => s,
-        },
+        };
+        Item {
+            show,
+            episode: e,
+            through: None,
+            season: all[i].0.season.filter(|s| *s > 1),
+            at,
+            off: 0,
+            guess: g,
+            state,
+            loading: state == State::Missing && all[i].0.loading.contains(&e),
+        }
     };
 
     let mut out: Vec<Vec<Item>> = vec![Vec::new(); days.len() - 1];
@@ -555,8 +572,13 @@ fn cut(all: Vec<(Airings, Option<Air>)>, days: &[i64], now: i64, season_read: i6
             .rev()
             .find(|x| x.show == show && x.at == at && x.guess == g)
         {
-            let state = item(i, e, at, g, show).state;
+            let one = item(i, e, at, g, show);
+            let state = one.state;
             last.through = Some(e.max(last.through.unwrap_or(last.episode)));
+            // Get stays off a drop only while every missing episode of it is downloading
+            if state == State::Missing {
+                last.loading = one.loading && (last.state != State::Missing || last.loading);
+            }
             if state != last.state {
                 last.state = worst(last.state, state);
             }
@@ -675,10 +697,12 @@ mod tests {
                 query: None,
                 poster: None,
                 mine: true,
+                far: false,
             },
             season: None,
             times,
             state: Box::new(move |_| state),
+            loading: BTreeSet::new(),
         }
     }
 
@@ -698,6 +722,28 @@ mod tests {
         let s = cut(all, &days, 100, 0);
         let got: Vec<State> = s.days[0].iter().map(|i| i.state).collect();
         assert_eq!(got, vec![State::Ready, State::Soon]);
+    }
+
+    /// Get stays off an episode already downloading, and off a drop only while all of its
+    /// missing episodes are.
+    #[test]
+    fn an_episode_downloading_is_not_offered_again() {
+        let days = [0, DAY];
+        let mut one = airings(
+            "Fern Street",
+            vec![
+                (1, 100, false),
+                (2, 200, false),
+                (3, 200, false),
+                (4, 300, false),
+                (5, 300, false),
+            ],
+            State::Missing,
+        );
+        one.loading = [1, 2, 3, 4].into_iter().collect();
+        let s = cut(vec![(one, None)], &days, DAY, 0);
+        let got: Vec<(u32, bool)> = s.days[0].iter().map(|i| (i.episode, i.loading)).collect();
+        assert_eq!(got, vec![(1, true), (2, true), (4, false)]);
     }
 
     #[test]

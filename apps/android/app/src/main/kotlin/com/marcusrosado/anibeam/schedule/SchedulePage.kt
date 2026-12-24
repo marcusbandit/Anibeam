@@ -528,8 +528,10 @@ private fun EpisodeRow(
             Schedule.State.Soon -> if (item.at - clock.now in 1..86_400) {
                 Countdown(item.at - clock.now)
             }
-            // Out and on no device: off to Downloads, searching for the show
-            Schedule.State.Missing, Schedule.State.Out -> QuietButton(tr("cal-get"), { get(show) })
+            // Out, on no device and not on its way: off to Downloads, searching for the show
+            Schedule.State.Missing, Schedule.State.Out -> if (!show.far && !item.loading) {
+                QuietButton(tr("cal-get"), { get(show) })
+            }
         }
     }
 }

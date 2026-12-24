@@ -47,6 +47,8 @@ data class Schedule(
         @SerialName("q") val query: String? = null,
         @SerialName("p") val poster: String? = null,
         @SerialName("m") val mine: Boolean = false,
+        /** Only a computer holds it: its episodes are that computer's to get. */
+        @SerialName("f") val far: Boolean = false,
     )
 
     @Immutable
@@ -62,6 +64,8 @@ data class Schedule(
         @SerialName("t") val off: Long = 0,
         @SerialName("g") val guess: Boolean = false,
         @SerialName("k") val state: State,
+        /** Missing, and downloading already. */
+        @SerialName("d") val loading: Boolean = false,
     )
 
     @Serializable

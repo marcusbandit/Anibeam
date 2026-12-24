@@ -34,7 +34,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** How the made-up core answers the schedule. */
-enum class Way { Full, Ready, Get, Empty, Failed, Waiting }
+enum class Way { Full, Ready, Get, Kept, Empty, Failed, Waiting }
 
 /** A core with a made-up week around whatever days are asked, and a file for every episode. */
 class ScheduleCore(var way: Way = Way.Full) : Core {
@@ -52,6 +52,7 @@ class ScheduleCore(var way: Way = Way.Full) : Core {
                 Way.Full -> Answer(week(days(text), text.contains("\"all\":true")).encodeToByteArray())
                 Way.Ready -> Answer(ready(days(text)).encodeToByteArray())
                 Way.Get -> Answer(nowhere(days(text)).encodeToByteArray())
+                Way.Kept -> Answer(kept(days(text)).encodeToByteArray())
             }
             "schedule-file" -> Answer("""{"file":41}""".encodeToByteArray())
             "call" -> Answer("\"Ok\"".encodeToByteArray())
@@ -110,6 +111,12 @@ fun ready(midnights: List<Long>): String {
 fun nowhere(midnights: List<Long>): String {
     val days = midnights.dropLast(1).joinToString(",") { """[{"s":0,"e":3,"t":60,"k":"m"},{"s":1,"e":7,"t":120,"k":"o"}]""" }
     return """{"shows":[{"i":5,"n":"Paper Comet","q":"Kami no Suisei","m":true},{"a":108,"n":"Kitefighters"}],"days":[$days]}"""
+}
+
+/** Missing episodes Get leaves alone: one downloading already, one of a show only a computer holds. */
+fun kept(midnights: List<Long>): String {
+    val days = midnights.dropLast(1).joinToString(",") { """[{"s":0,"e":3,"t":60,"k":"m","d":true},{"s":1,"e":7,"t":120,"k":"m"}]""" }
+    return """{"shows":[{"i":5,"n":"Paper Comet","m":true},{"i":9,"n":"Kitefighters","m":true,"f":true}],"days":[$days]}"""
 }
 
 @RunWith(ParameterizedRobolectricTestRunner::class)
@@ -242,12 +249,17 @@ class ScheduleTest {
         assertEquals(Route.Downloads("Kitefighters"), nav.here)
     }
 
-    @Test
-    fun `an episode here has no Get`() {
-        rule.show(ScheduleCore(Way.Ready), Held.Slab) { Nav().apply { go(Tab.Schedule) } }
+    private fun noGet(way: Way) {
+        rule.show(ScheduleCore(way), Held.Slab) { Nav().apply { go(Tab.Schedule) } }
         rule.waitUntil(5_000) { rule.onAllNodes(hasText("Paper Comet")).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(rule.onAllNodes(hasText("Get")).fetchSemanticsNodes().isEmpty())
     }
+
+    @Test
+    fun `an episode here has no Get`() = noGet(Way.Ready)
+
+    @Test
+    fun `an episode downloading or a computer's has no Get`() = noGet(Way.Kept)
 
     @Test
     fun `a refused read says why and tries again`() {
