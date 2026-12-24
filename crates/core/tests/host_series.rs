@@ -274,7 +274,7 @@ fn a_computers_series_opens_full_and_costs_nothing_unchanged() {
     assert_eq!(full.genres, ["Drama", "Mystery"]);
     assert_eq!(full.studio.as_deref(), Some("Example Works"));
     assert_eq!(full.tags[0].name, "Coastal");
-    assert_eq!(full.episodes[0].title, "The Lamp on the Pier");
+    assert_eq!(full.episodes[0].title.as_deref(), Some("The Lamp on the Pier"));
     assert!(full.episodes.iter().all(|e| e.path.is_empty()));
     let first = stand.pages();
     assert_eq!(first.len(), 1, "{first:?}");

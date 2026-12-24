@@ -680,7 +680,7 @@ pub fn lay_page(detail: &mut SeriesDetail, hosts: &[HostLibrary], id: u64, kept:
             continue;
         };
         if let Some(title) = a.title.clone() {
-            e.title = title;
+            e.title = Some(title);
         }
         e.synopsis = a.synopsis.clone();
         e.still = kept.image(a.still.as_ref());

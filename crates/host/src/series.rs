@@ -67,7 +67,7 @@ pub fn shape(detail: &SeriesDetail, graph: Option<&FranchiseLayout>) -> Built {
         .map(|e| wire::EpisodeAbout {
             number: e.number,
             season: e.season,
-            title: Some(e.title.clone()).filter(|t| !t.is_empty()),
+            title: e.title.clone().filter(|t| !t.is_empty()),
             synopsis: e.synopsis.clone().filter(|s| !s.is_empty()),
             still: image(e.still.as_ref().or(e.frame.as_ref())),
         })
