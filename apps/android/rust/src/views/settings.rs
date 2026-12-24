@@ -325,6 +325,8 @@ pub struct Change {
     nightly: Option<bool>,
     /// What's new was read, for this version.
     read_notes: Option<String>,
+    /// Onboarding ran to its end, or was closed.
+    onboarded: Option<bool>,
 }
 
 /// One change at a time: each reads, edits and writes whole preferences and files.
@@ -393,6 +395,7 @@ pub fn change(core: &Core, c: Change) -> Result<(), CoreError> {
         "download_to_desk",
         c.to_computer.map(Value::from),
     );
+    put(&mut phone, "onboarded", c.onboarded.map(Value::from));
     put(
         &mut phone,
         "stream_quality",
@@ -609,6 +612,23 @@ mod tests {
         )
         .unwrap();
         assert!(!read(&core, ask()).unwrap().news);
+    }
+
+    #[test]
+    fn onboarding_is_kept_where_the_slint_app_kept_it() {
+        let (core, dir) = core();
+        std::fs::write(dir.join("phone.json"), r#"{"wifi_only":false}"#).unwrap();
+        change(
+            &core,
+            Change {
+                onboarded: Some(true),
+                ..Change::default()
+            },
+        )
+        .unwrap();
+        let kept = load(&dir, "phone.json");
+        assert_eq!(kept["onboarded"].as_bool(), Some(true));
+        assert_eq!(kept["wifi_only"].as_bool(), Some(false));
     }
 
     #[test]
