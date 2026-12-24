@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -85,13 +87,18 @@ fun OnboardingPage() {
     val model = viewModel { OnboardingModel(core) }
     val settings = viewModel { SettingsModel(core, context, BuildConfig.VERSION_NAME) }
     val nav = LocalNav.current
-    var step by rememberSaveable { mutableIntStateOf(Intro.takeStart()) }
+    // Opened at a later step, Back from there returns to where it was opened
+    val start = rememberSaveable { Intro.takeStart() }
+    var step by rememberSaveable { mutableIntStateOf(start) }
     val close = {
         model.finish()
         nav.back()
     }
     // Back goes a step back, and from the first one leaves as the close button does
-    BackHandler { if (step > 0) step-- else close() }
+    BackHandler { if (step > start) step-- else close() }
+    // Signing in to a list opens the tracker's page in the browser
+    val uri = LocalUriHandler.current
+    LaunchedEffect(settings) { settings.opens.collect { runCatching { uri.openUri(it) } } }
     val last = step == Step.entries.lastIndex
     val link by model.link.collectAsStateWithLifecycle()
     val choices by settings.choices.collectAsStateWithLifecycle()
@@ -261,13 +268,14 @@ private fun Welcome(model: OnboardingModel) {
 /** A computer by its address: its code when it wants pairing, then its shows. */
 @Composable
 private fun ComputerStep(model: OnboardingModel) {
+    // Kept above the steps, so a refused code goes back to the address as typed
+    var typed by rememberSaveable { mutableStateOf("") }
     val link by model.link.collectAsStateWithLifecycle()
     val c = Look.colors
     Title(tr("onb-computer-title"))
     when (val now = link) {
         is Link.Typing, Link.Asking -> {
             Text(tr("onb-computer-share"), style = Type.body, color = c.dim)
-            var typed by rememberSaveable { mutableStateOf("") }
             val asking = now == Link.Asking
             BasicTextField(
                 typed,

@@ -71,7 +71,7 @@ import kotlinx.serialization.Serializable
 
 private fun size(context: Context, bytes: Long) = Formatter.formatShortFileSize(context, bytes)
 
-private fun gb(gb: Double) = if (gb % 1.0 == 0.0) "${gb.toInt()} GB" else "%.1f GB".format(gb) // i18n: none
+private fun gb(gb: Double) = tr("fmt-bytes-gb", "value" to if (gb % 1.0 == 0.0) "${gb.toInt()}" else "%.1f".format(gb))
 
 /** The state a section is in, under its name in the list. */
 internal fun status(s: Section, c: Choices, hosts: Hosts?, look: LookChoice?, context: Context): String? = when (s) {
@@ -255,8 +255,9 @@ internal fun TrackersSection(model: SettingsModel, c: Choices, said: String?, ac
         SwitchRow(tr("settings-tracking-show-airing-time"), c.airingTime, { model.set("airing_time" to it) })
         SwitchRow(tr("settings-accounts-move-on-hold"), c.onHold, { model.set("on_hold" to it) })
         if (c.onHold) {
+            // The row's title already counts in days
             StepRow(tr("settings-accounts-after-line"), c.onHoldDays, 1..365, { model.set("on_hold_days" to it) }) {
-                "$it ${tr("settings-accounts-days-unit")}" // i18n: none
+                "$it"
             }
         }
     }
@@ -312,7 +313,7 @@ private fun LanguageRow(model: SettingsModel, c: Choices) {
     val picked = (if (Device.perAppLanguage) Device.appLanguage(context, codes) else "").ifEmpty { c.language }
     ChoiceRow(
         tr("settings-appearance-language"), listOf("") + codes, picked,
-        { code -> if (code.isEmpty()) tr("lang-follow-phone") else c.languages.first { it.code == code }.name },
+        { code -> if (code.isEmpty()) tr("lang-follow-phone") else c.languages.firstOrNull { it.code == code }?.name ?: code },
         { code -> model.speak(context, code) },
     )
 }

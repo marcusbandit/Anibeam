@@ -16,11 +16,13 @@ import com.marcusrosado.anibeam.core.json
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.core.view
 import java.io.File
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -99,7 +101,7 @@ data class Language(val code: String, val name: String)
 data class Rolling(
     val big: Boolean = true,
     val ahead: Int = 12,
-    val over: Int = 24,
+    val over: Int = 30,
     @SerialName("delete_watched") val deleteWatched: Boolean = true,
     @SerialName("keep_watched") val keepWatched: Int = 1,
 )
@@ -283,9 +285,12 @@ class SettingsModel(private val core: Core, private val app: Context, private va
         else -> error("no setting holds $v") // i18n: none
     }
 
-    /** Runs a call and says what went wrong under [section], if anything did. */
-    private fun act(section: Section, work: suspend () -> Unit) {
-        viewModelScope.launch {
+    /**
+     * Runs a call and says what went wrong under [section], if anything did. One that [keeps]
+     * goes on after the page is left, as a backup the person is waiting for.
+     */
+    private fun act(section: Section, keeps: Boolean = false, work: suspend () -> Unit) {
+        viewModelScope.launch(if (keeps) NonCancellable else EmptyCoroutineContext) {
             try {
                 work()
             } catch (e: CancellationException) {
@@ -332,7 +337,7 @@ class SettingsModel(private val core: Core, private val app: Context, private va
     }
 
     /** A backup through the core, written where the person picked. */
-    fun backUp(to: Uri, private: Boolean) = act(Section.Backup) {
+    fun backUp(to: Uri, private: Boolean) = act(Section.Backup, keeps = true) {
         val tmp = File(app.cacheDir, "backup.json")
         try {
             withContext(Dispatchers.IO) { tmp.delete() }
@@ -353,7 +358,7 @@ class SettingsModel(private val core: Core, private val app: Context, private va
         tell(Section.Backup, tr("backup-done"))
     }
 
-    fun restore(from: Uri) = act(Section.Backup) {
+    fun restore(from: Uri) = act(Section.Backup, keeps = true) {
         val tmp = File(app.cacheDir, "restore.json")
         val done = try {
             withContext(Dispatchers.IO) {
@@ -388,10 +393,11 @@ class SettingsModel(private val core: Core, private val app: Context, private va
     }
 
     /** Starts a job and waits for its [event], or says why it failed. Events are heard before it starts. */
-    private suspend fun jobDone(event: String, start: suspend () -> Long): Said.Event {
+    private suspend fun jobDone(event: String, start: suspend () -> Long): Said.Event = coroutineScope {
         // Everything heard is kept until the job's id is known, so an end heard early still counts
         val heard = Channel<Said.Event>(Channel.UNLIMITED)
-        val listening = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+        // A child of the caller, so it hears on while a backup outlives the page
+        val listening = launch(start = CoroutineStart.UNDISPATCHED) {
             core.says.collect { e -> if (e is Said.Event && (e.kind == event || e.kind == "JobFailed")) heard.trySend(e) }
         }
         try {
@@ -402,7 +408,7 @@ class SettingsModel(private val core: Core, private val app: Context, private va
                 e
             } ?: throw CoreException(tr("common-retry"))
             if (e.kind == "JobFailed") throw CoreException(e.plain ?: e.body.toString())
-            return e
+            e
         } finally {
             listening.cancel()
         }

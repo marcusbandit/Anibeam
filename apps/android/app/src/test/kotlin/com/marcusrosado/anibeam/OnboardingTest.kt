@@ -149,6 +149,26 @@ class OnboardingTest {
     }
 
     @Test
+    fun `a computer saved before is not taken for the one typed`() {
+        val saved = """{"address":"attic-pc:8790","name":"Attic PC","state":"online"}"""
+        val core = FakeCore(
+            mapOf(
+                "settings" to FRESH, "settings-set" to "null", "library" to emptyTab(),
+                "hosts" to """{"computers":[$saved]}""",
+                "hosts.add" to """{"computers":[$saved,{"address":"den-pc:8790","name":"Den PC","state":"pair"}]}""",
+                "hosts.pair" to """{"code":"481 207","host":"Den PC","lasts":120}""",
+            ),
+        )
+        open(core, Step.Computer)
+        // Typed without the port, which the core adds
+        rule.onNode(hasSetText()).performTextInput("den-pc")
+        rule.onNode(hasText("Pair") and hasClickAction()).performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("481 207").fetchSemanticsNodes().isNotEmpty() }
+        val pair = synchronized(core.asked) { core.asked.first { it.startsWith("hosts.pair") } }
+        assertTrue(pair, pair.contains("\"address\":\"den-pc:8790\""))
+    }
+
+    @Test
     fun `a computer that does not answer says why and stays to be typed again`() {
         val core = FakeCore(
             mapOf(

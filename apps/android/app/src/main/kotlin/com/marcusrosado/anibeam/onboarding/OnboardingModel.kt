@@ -13,6 +13,7 @@ import com.marcusrosado.anibeam.library.LibraryAsk
 import com.marcusrosado.anibeam.settings.Computer
 import com.marcusrosado.anibeam.settings.Hosts
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,6 +66,9 @@ class OnboardingModel(private val core: Core) : ViewModel() {
 
     private var address = ""
 
+    /** The addresses saved before this one was added, to tell the new one apart. */
+    private var before = emptySet<String>()
+
     init {
         // Reopened later, the first page shows the shows already here
         viewModelScope.launch { readShelf() }
@@ -85,8 +89,10 @@ class OnboardingModel(private val core: Core) : ViewModel() {
         if (address.isEmpty()) return
         linkNow.value = Link.Asking
         act {
+            before = core.view<JsonObject, Hosts>("hosts", JsonObject(emptyMap())).computers.map { it.address }.toSet()
             val hosts = core.view<JsonObject, Hosts>("hosts.add", buildJsonObject { put("address", JsonPrimitive(address)) })
-            settle(hosts.find())
+            val pc = hosts.find()
+            if (pc == null) linkNow.value = Link.Typing(com.marcusrosado.anibeam.core.tr("common-retry")) else settle(pc)
         }
     }
 
@@ -117,12 +123,19 @@ class OnboardingModel(private val core: Core) : ViewModel() {
     /** Onboarding is over, whichever way it ended. */
     fun finish() {
         Intro.done()
-        viewModelScope.launch {
+        // Closing pops this page at once, so the write must outlive it
+        viewModelScope.launch(NonCancellable) {
             runCatching { core.view<JsonObject, JsonElement>("settings-set", buildJsonObject { put("onboarded", JsonPrimitive(true)) }) }
         }
     }
 
-    private fun Hosts.find(): Computer? = computers.firstOrNull { it.address == address } ?: computers.lastOrNull()
+    /**
+     * The computer just typed. The core keeps the address in its own form, such as with the
+     * port added, so a new entry counts as it, and one saved before by how it starts.
+     */
+    private fun Hosts.find(): Computer? = computers.firstOrNull { it.address == address }
+        ?: computers.singleOrNull { it.address !in before }
+        ?: computers.firstOrNull { it.address.startsWith(address) || address.startsWith(it.address) }
 
     private suspend fun settle(pc: Computer?) {
         when (pc?.state) {
