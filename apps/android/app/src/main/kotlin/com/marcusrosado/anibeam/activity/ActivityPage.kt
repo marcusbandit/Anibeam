@@ -7,8 +7,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -226,8 +224,8 @@ fun ActivityPage() {
     }
 
     val head: @Composable () -> Unit = {
-        PageHead(tr("more-activity"))
-        Controls(model, rows, today)
+        PageHead(tr("more-activity")) { Actions(model, rows, today) }
+        Filters(model)
     }
     val list: LazyListScope.() -> Unit = {
         when (val l = load) {
@@ -260,9 +258,9 @@ fun ActivityPage() {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** Copy every row shown, and Clear, which asks a second tap before it empties the log. */
 @Composable
-private fun Controls(model: ActivityModel, rows: List<LogRow>, today: LocalDate) {
+private fun Actions(model: ActivityModel, rows: List<LogRow>, today: LocalDate) {
     val context = LocalContext.current
     var copied by remember { mutableIntStateOf(0) }
     var armed by remember { mutableIntStateOf(0) }
@@ -278,28 +276,28 @@ private fun Controls(model: ActivityModel, rows: List<LogRow>, today: LocalDate)
             armed = 0
         }
     }
-    FlowRow(
-        Modifier.fillMaxWidth().padding(bottom = Space.gap),
-        horizontalArrangement = Arrangement.spacedBy(Space.gap),
-        verticalArrangement = Arrangement.spacedBy(Space.gap),
-    ) {
+    if (rows.isEmpty()) return
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.gap)) {
+        QuietButton(tr(if (copied > 0) "activity-copied" else "common-copy"), {
+            copy(context, rows.joinToString("\n") { line(it, today) })
+            copied++
+        })
+        QuietButton(tr(if (armed > 0) "activity-clear-every-line" else "common-clear"), {
+            if (armed > 0) {
+                armed = 0
+                model.clear()
+            } else {
+                armed++
+            }
+        })
+    }
+}
+
+@Composable
+private fun Filters(model: ActivityModel) {
+    Row(Modifier.fillMaxWidth().padding(bottom = Space.gap), horizontalArrangement = Arrangement.spacedBy(Space.gap)) {
         Pill(tr("activity-everything"), !model.problems, { model.problems = false })
         Pill(tr("activity-problems"), model.problems, { model.problems = true })
-        Spacer(Modifier.weight(1f))
-        if (rows.isNotEmpty()) {
-            QuietButton(tr(if (copied > 0) "activity-copied" else "common-copy"), {
-                copy(context, rows.joinToString("\n") { line(it, today) })
-                copied++
-            })
-            QuietButton(tr(if (armed > 0) "activity-clear-every-line" else "common-clear"), {
-                if (armed > 0) {
-                    armed = 0
-                    model.clear()
-                } else {
-                    armed++
-                }
-            })
-        }
     }
     model.failed?.let { Text(it, style = Type.body, color = Look.colors.red, modifier = Modifier.padding(bottom = Space.gap)) }
 }

@@ -90,7 +90,7 @@ class ActivityShots(private val held: Held) {
         rule.seen("×3")
         rule.onAllNodes(hasText("×3")).onFirst().performClick()
         rule.seen("Fold")
-        rule.shoot("activity-open-$name")
+        rule.shoot("activity-run-$name")
     }
 
     @Test fun activityEmpty() {
