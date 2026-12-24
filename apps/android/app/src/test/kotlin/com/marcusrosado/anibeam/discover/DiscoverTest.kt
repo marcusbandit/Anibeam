@@ -65,7 +65,7 @@ class DiscoverCore(var way: Way = Way.Full) : Core {
                     "discover-search" -> """{"shows":[{"anilist":301,"title":"Velvet Orbit","year":2025},{"anilist":302,"series":9,"title":"Velvet Orbit: Second Lap","year":2026}]}"""
                     "discover-lists" -> lists()
                     "discover-stats" -> year()
-                    "schedule-file" -> """{"file":77}"""
+                    "discover-next" -> """{"file":77}"""
                     else -> throw CoreException("no answer for $name")
                 }.encodeToByteArray(),
             )
@@ -350,7 +350,7 @@ class DiscoverTest {
         rule.onAllNodes(hasText("Paper Wings") and hasClickAction())[0].performTouchHold()
         rule.waitForIdle()
         rule.onNodeWithText("Play next").performClick()
-        rule.waitUntil(5_000) { core.asked.any { it == """schedule-file {"series":14,"episode":9}""" } }
+        rule.waitUntil(5_000) { core.asked.any { it == """discover-next {"series":14}""" } }
         rule.waitUntil(5_000) { nav.here == Route.Player(77) }
         nav.back()
         rule.waitForIdle()

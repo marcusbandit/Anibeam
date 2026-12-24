@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -136,7 +137,9 @@ private fun seasonName(name: String): String {
 @Composable
 fun StatsPage(first: Int) {
     val core = LocalCore.current
-    val model = viewModel { StatsModel(core, first) }
+    // The year picked outlives the process, as the desktop keeps it in the page's props
+    var picked by rememberSaveable { mutableIntStateOf(first) }
+    val model = viewModel { StatsModel(core, picked) }
     val load by model.page.collectAsStateWithLifecycle()
     val posture = LocalPosture.current
     val insets = LocalPageInsets.current
@@ -144,7 +147,7 @@ fun StatsPage(first: Int) {
 
     val head: @Composable () -> Unit = {
         PageHead(tr("stats-title"))
-        Years(read, model.year) { model.year = it }
+        Years(read, model.year) { model.year = it; picked = it }
     }
     val body: @Composable (Boolean) -> Unit = { side ->
         when (val l = load) {

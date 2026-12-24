@@ -648,7 +648,7 @@ fn cut(entries: Vec<WatchingEntry>, now: i64) -> Vec<Shelf> {
             3
         } else if airs {
             0
-        } else if e.total.is_some_and(|t| e.progress >= t) {
+        } else if e.total.is_some_and(|t| t > 0 && e.progress >= t) {
             2
         } else {
             1
@@ -686,6 +686,28 @@ fn entry(e: WatchingEntry) -> Entry {
         url: e.site_url,
         search,
         title: e.title,
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct NextAsk {
+    pub series: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct NextFile {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<u64>,
+}
+
+/// The file Play next plays: the series' own next up, as the desktop plays it, so a library
+/// folder with several seasons or progress AniList has not caught up with plays the right one.
+pub fn next(core: &Core, ask: NextAsk) -> Result<NextFile, CoreError> {
+    match core.call(Call::GetSeries { series: ask.series })? {
+        Reply::SeriesDetail { detail } => Ok(NextFile {
+            file: detail.next_up,
+        }),
+        _ => Err(CoreError::internal("GetSeries answered something else")),
     }
 }
 
@@ -904,6 +926,7 @@ mod tests {
                 watching(4, true, 2, Some(12), Some(500)),
                 watching(5, true, 4, Some(12), Some(1_500)),
                 watching(6, true, 4, None, None),
+                watching(7, true, 0, Some(0), None),
             ],
             now,
         );
@@ -916,7 +939,8 @@ mod tests {
             vec![
                 (Part::Airing, vec![5, 1]),
                 // An episode that already aired is waiting, and so is a run of unknown length
-                (Part::Waiting, vec![4, 6]),
+                // A total of 0 is no total, as the desktop reads it
+                (Part::Waiting, vec![4, 6, 7]),
                 (Part::Done, vec![2]),
                 (Part::Away, vec![3]),
             ]
@@ -964,7 +988,7 @@ mod tests {
         let y = stats(
             &core,
             StatsAsk {
-                year: None,
+                year: Some(2026),
                 utc_offset: 0,
                 month_starts: Vec::new(),
                 now: Some(1_798_070_400),

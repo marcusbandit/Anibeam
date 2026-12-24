@@ -43,6 +43,7 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
         "discover-recommended" => answer(&views::discover::recommended(core, read(name, body)?)?),
         "discover-search" => answer(&views::discover::search(core, read(name, body)?)?),
         "discover-lists" => answer(&views::discover::lists(core, read(name, body)?)?),
+        "discover-next" => answer(&views::discover::next(core, read(name, body)?)?),
         "discover-stats" => answer(&views::discover::stats(core, read(name, body)?)?),
         "library" => answer(&views::library::read(core, read(name, body)?)?),
         "show" => answer(&views::show::read(core, read(name, body)?)?),

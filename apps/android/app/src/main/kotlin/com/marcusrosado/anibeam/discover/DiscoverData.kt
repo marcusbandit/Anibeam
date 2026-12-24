@@ -178,6 +178,12 @@ data class Lists(
     val reading: Boolean = false,
 )
 
+@Serializable
+data class NextAsk(val series: Long)
+
+@Serializable
+data class NextFile(val file: Long? = null)
+
 // Stats
 
 @Serializable
