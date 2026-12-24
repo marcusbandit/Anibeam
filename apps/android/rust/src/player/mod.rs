@@ -912,7 +912,21 @@ impl Player {
             ("eof-reached", Value::Flag(false)) if self.ended => self.ended = false,
             ("eof-reached", Value::Flag(true)) if !self.ended && self.rules.loaded => {
                 self.ended = true;
+                let counting = self.rules.next_counting;
                 self.close(CloseReason::Ended);
+                // The file ran out before the count did: the next episode comes now
+                if counting {
+                    let session = self.session.session;
+                    after(Duration::ZERO, move || {
+                        let still = state()
+                            .player
+                            .as_ref()
+                            .is_some_and(|p| p.session.session == session);
+                        if still && let Some(core) = crate::open::opened() {
+                            let _ = neighbour(core, true);
+                        }
+                    });
+                }
             }
             ("track-list", Value::Text(j)) => self.tracks = parse_tracks(&j),
             ("sid", _) if self.rules.loaded => self.even_subtitle_size(m),
