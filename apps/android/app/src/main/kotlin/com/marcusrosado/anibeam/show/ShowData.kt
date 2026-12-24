@@ -2,6 +2,7 @@ package com.marcusrosado.anibeam.show
 
 import androidx.compose.runtime.Immutable
 import com.marcusrosado.anibeam.core.Card
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 
@@ -61,7 +62,6 @@ data class Show(
     val anilist: Long? = null,
     val site: String? = null,
     @kotlinx.serialization.SerialName("count_line") val countLine: String? = null,
-    @kotlinx.serialization.SerialName("count_set") val countSet: Int? = null,
     val query: String = "",
 )
 
@@ -166,6 +166,43 @@ data class Fix(val text: String, val lines: List<FixLine> = emptyList(), val fix
 @Immutable
 @Serializable
 data class FixLine(val name: String, val now: String, val then: String)
+
+@Serializable
+data class DatesAsk(val series: Long, val act: String, val ep: Int? = null, val text: String? = null)
+
+/** The episodes and dates sheet as the draft in Rust stands (`show-dates`). */
+@Immutable
+@Serializable
+data class Dates(
+    val line: String = "",
+    val tiles: List<Tile> = emptyList(),
+    val picked: Int = 0,
+    @SerialName("picked_word") val pickedWord: String = "",
+    @SerialName("typed_ok") val typedOk: Boolean = false,
+    val weekly: Boolean = false,
+    val run: Boolean = false,
+    @SerialName("is_last") val isLast: Boolean = false,
+    @SerialName("can_clear") val canClear: Boolean = false,
+    val summary: String = "",
+    val dirty: Boolean = false,
+    val more: Boolean = false,
+    val saved: String? = null,
+    val error: String? = null,
+)
+
+/** One episode's tile: `kind` 0 none, 1 a day, 2 a month, 3 a year, 4 no date yet. */
+@Immutable
+@Serializable
+data class Tile(
+    val ep: Int,
+    val date: String = "",
+    val kind: Int = 0,
+    val picked: Boolean = false,
+    val out: Boolean = false,
+    val end: Boolean = false,
+    val past: Boolean = false,
+    val record: Boolean = false,
+)
 
 /** A show the library does not hold (`rust/src/views/listing.rs`). */
 @Immutable
