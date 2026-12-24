@@ -11,6 +11,8 @@ import com.marcusrosado.anibeam.core.Answer
 import com.marcusrosado.anibeam.core.Core
 import com.marcusrosado.anibeam.core.CoreException
 import com.marcusrosado.anibeam.core.Said
+import com.marcusrosado.anibeam.show.Dates
+import com.marcusrosado.anibeam.show.DatesAsk
 import com.marcusrosado.anibeam.show.Family
 import com.marcusrosado.anibeam.show.Jump
 import com.marcusrosado.anibeam.show.Listing
@@ -22,6 +24,7 @@ import com.marcusrosado.anibeam.show.Rows
 import com.marcusrosado.anibeam.show.RowsAsk
 import com.marcusrosado.anibeam.show.Show
 import com.marcusrosado.anibeam.show.Status
+import com.marcusrosado.anibeam.show.Tile
 import com.marcusrosado.anibeam.show.Track
 import com.marcusrosado.anibeam.show.WINDOW
 import com.marcusrosado.anibeam.ui.shell.Nav
@@ -174,11 +177,42 @@ class ShowCore(
             }
             "show-family" -> fixtures.encodeToString(family)
             "listing" -> fixtures.encodeToString(listing)
+            "show-dates" -> fixtures.encodeToString(dates(fixtures.decodeFromString<DatesAsk>(text)))
             else -> throw CoreException("no answer for $name")
         }
         synchronized(bytes) { bytes[name] = (bytes[name] ?: 0) + answer.length }
         return Answer(answer.encodeToByteArray())
     }
+}
+
+/** A season of 16 with eight out, two dated by hand, the 12th marked last; a tap picks it. */
+private fun dates(ask: DatesAsk): Dates {
+    val picked = if (ask.act == "tap") setOfNotNull(ask.ep) else emptySet() // i18n: none
+    val tiles = (1..16).map { ep ->
+        Tile(
+            ep,
+            date = when { // i18n: none
+                ep <= 8 -> "Out"
+                ep in 9..10 -> "${ep + 4} Mar"
+                ep == 11 -> "≈ 22 Mar"
+                ep == 12 -> "Last"
+                else -> ""
+            },
+            kind = if (ep in 9..10) 1 else 0,
+            picked = ep in picked,
+            out = ep <= 8,
+            end = ep == 12,
+            past = ep > 12,
+        )
+    }
+    return Dates(
+        tiles = tiles,
+        picked = picked.size,
+        pickedWord = if (picked.isEmpty()) "" else "Episode ${picked.first()}:", // i18n: none
+        summary = "Ends at episode 12 · 2 dates set by you · 1 guessed", // i18n: none
+        dirty = picked.isNotEmpty(),
+        more = true,
+    )
 }
 
 /** Waits for [text] on screen: the core answers off the main thread. */
@@ -245,6 +279,17 @@ class ShowShots(private val held: Held, private val dark: Boolean) {
     }
 
     @Test
+    fun dates() {
+        rule.show(ShowCore(), held, dark) { showNav() }
+        rule.sees("Lantern Harbour")
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.sees("Episodes and dates")
+        rule.onAllNodesWithText("Episodes and dates").onFirst().performClick()
+        rule.sees("Ends at episode 12")
+        rule.shoot("show-dates-$name")
+    }
+
+    @Test
     fun listing() {
         val nav = Nav().apply {
             go(Tab.Discover)
@@ -307,6 +352,20 @@ class ShowTest {
         rule.onNodeWithContentDescription("Back").performClick()
         rule.waitForIdle()
         assertEquals(Route.Library, nav.here)
+    }
+
+    @Test
+    fun `a tile tapped on the dates sheet goes to the draft and comes back picked`() {
+        val core = ShowCore()
+        rule.show(core, Held.Slab) { showNav() }
+        rule.sees("Lantern Harbour")
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.sees("Episodes and dates")
+        rule.onAllNodesWithText("Episodes and dates").onFirst().performClick()
+        rule.sees("Ends at episode 12")
+        rule.onAllNodesWithText("14").onFirst().performClick()
+        rule.sees("Episode 14:")
+        assertTrue(synchronized(core.asked) { core.asked.any { it.startsWith("show-dates") && "\"tap\"" in it && "\"ep\":14" in it } })
     }
 
     @Test

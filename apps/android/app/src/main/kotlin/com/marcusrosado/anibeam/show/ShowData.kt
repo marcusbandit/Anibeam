@@ -2,6 +2,7 @@ package com.marcusrosado.anibeam.show
 
 import androidx.compose.runtime.Immutable
 import com.marcusrosado.anibeam.core.Card
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 
@@ -49,6 +50,11 @@ data class Show(
     val family: Boolean = false,
     val fix: Fix? = null,
     val matched: Boolean = false,
+    /** What this build matches on, in the match sheet's order: `Anilist`, `Tvmaze`, `Tmdb`. */
+    val providers: List<String> = emptyList(),
+    /** The provider of the match there is. */
+    val provider: String? = null,
+    @kotlinx.serialization.SerialName("matched_on") val matchedOn: String = "",
     val hidden: Boolean = false,
     val missing: Boolean = false,
     val far: Boolean = false,
@@ -56,7 +62,6 @@ data class Show(
     val anilist: Long? = null,
     val site: String? = null,
     @kotlinx.serialization.SerialName("count_line") val countLine: String? = null,
-    @kotlinx.serialization.SerialName("count_set") val countSet: Int? = null,
     val query: String = "",
 )
 
@@ -135,7 +140,7 @@ data class Rows(val rev: Long, val rows: List<Row>)
 
 @Immutable
 @Serializable
-data class Person(val name: String, val role: String, val image: String? = null, val actor: String? = null)
+data class Person(val name: String, val role: String, val anilist: Long? = null, val image: String? = null, val actor: String? = null)
 
 /** A show beside this one, related or recommended. */
 @Immutable
@@ -153,10 +158,51 @@ data class Pick(
 @Serializable
 data class Family(val picks: List<Pick> = emptyList(), val filling: Boolean = false)
 
-/** A misreading of the files, and the fixes that undo it, handed back as they came. */
+/** A misreading of the files, each file's reading now and after, and the fixes handed back as they came. */
 @Immutable
 @Serializable
-data class Fix(val text: String, val fixes: JsonElement)
+data class Fix(val text: String, val lines: List<FixLine> = emptyList(), val fixes: JsonElement)
+
+@Immutable
+@Serializable
+data class FixLine(val name: String, val now: String, val then: String)
+
+@Serializable
+data class DatesAsk(val series: Long, val act: String, val ep: Int? = null, val text: String? = null)
+
+/** The episodes and dates sheet as the draft in Rust stands (`show-dates`). */
+@Immutable
+@Serializable
+data class Dates(
+    val line: String = "",
+    val tiles: List<Tile> = emptyList(),
+    val picked: Int = 0,
+    @SerialName("picked_word") val pickedWord: String = "",
+    @SerialName("typed_ok") val typedOk: Boolean = false,
+    val weekly: Boolean = false,
+    val run: Boolean = false,
+    @SerialName("is_last") val isLast: Boolean = false,
+    @SerialName("can_clear") val canClear: Boolean = false,
+    val summary: String = "",
+    val dirty: Boolean = false,
+    val more: Boolean = false,
+    val saved: String? = null,
+    val error: String? = null,
+)
+
+/** One episode's tile: `kind` 0 none, 1 a day, 2 a month, 3 a year, 4 no date yet. */
+@Immutable
+@Serializable
+data class Tile(
+    val ep: Int,
+    val date: String = "",
+    val kind: Int = 0,
+    val picked: Boolean = false,
+    val out: Boolean = false,
+    val end: Boolean = false,
+    val past: Boolean = false,
+    val record: Boolean = false,
+)
 
 /** A show the library does not hold (`rust/src/views/listing.rs`). */
 @Immutable

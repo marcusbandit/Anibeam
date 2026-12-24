@@ -30,7 +30,7 @@ fun Palette.cube(code: Char): Pair<Color?, Color?> = when (code) {
 
 /**
  * A show's episodes in one line, one mark each. Past what the width holds at a mark's least,
- * the marks stand for runs of episodes and take the state that opens the run.
+ * the marks stand for runs of episodes and take the most urgent state in the run.
  */
 @Composable
 fun Cubes(codes: String, modifier: Modifier = Modifier, height: Dp = 5.dp) {
@@ -41,12 +41,18 @@ fun Cubes(codes: String, modifier: Modifier = Modifier, height: Dp = 5.dp) {
             val gap = 2.dp.toPx()
             val least = 3.dp.toPx()
             val room = ((size.width + gap) / (least + gap)).toInt().coerceAtLeast(1)
-            val n = minOf(codes.length, room)
+            // Episodes past the room fold together, and a folded mark keeps the most urgent
+            // state among them, the desktop's rule, so a gap never hides inside a run
+            val fold = ((codes.length + room - 1) / room).coerceAtLeast(1)
+            val cells = (codes.indices step fold).map { from ->
+                (from until minOf(codes.length, from + fold)).map(codes::get).minBy { urgency(it) }
+            }
+            val n = cells.size
             val w = minOf((size.width - gap * (n - 1)) / n, size.height * 2.4f)
             val r = CornerRadius(minOf(w, size.height) * 0.3f)
             val edge = 1.dp.toPx()
             for (i in 0 until n) {
-                val (fill, line) = c.cube(codes[i * codes.length / n])
+                val (fill, line) = c.cube(cells[i])
                 val at = Offset(i * (w + gap), 0f)
                 if (fill != null) drawRoundRect(fill, at, Size(w, size.height), r)
                 if (line != null) {
@@ -56,3 +62,8 @@ fun Cubes(codes: String, modifier: Modifier = Modifier, height: Dp = 5.dp) {
         },
     )
 }
+
+/** The order a folded mark picks its state in, most urgent first: the desktop's `urgency`. */
+private const val URGENCY = "emtpgadlwfn" // i18n: none
+
+private fun urgency(code: Char) = URGENCY.indexOf(code).let { if (it < 0) 4 else it }

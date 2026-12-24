@@ -150,6 +150,7 @@ fun SchedulePage() {
             Spacer(Modifier.height(8.dp))
         }
     }) { pad ->
+        val get = { show: Schedule.Show -> nav.open(Route.Downloads(show.query ?: show.title)) }
         val play = { show: Schedule.Show, item: Schedule.Item ->
             scope.launch {
                 val file = model.file(show.id, item)
@@ -159,7 +160,7 @@ fun SchedulePage() {
         }
         val week = shown?.takeIf { model.board && it.pick == model.pick && it.pick.period.span == Span.Week }
         if (week != null) WeekBoard(week, model.day, today, pad, clocks, clock, ::open, play)
-        else DayList(load, rows, list, pad, clocks, clock, today, model.pick.all, open = ::open, play = play, retry = model::retry, jump = ::jump)
+        else DayList(load, rows, list, pad, clocks, clock, today, model.pick.all, open = ::open, get = get, play = play, retry = model::retry, jump = ::jump)
     }
 }
 
@@ -400,6 +401,7 @@ private fun DayList(
     today: LocalDate,
     all: Boolean,
     open: (Schedule.Show) -> Unit,
+    get: (Schedule.Show) -> Unit,
     play: (Schedule.Show, Schedule.Item) -> Unit,
     retry: () -> Unit,
     jump: (LocalDate) -> Unit,
@@ -460,7 +462,7 @@ private fun DayList(
                     }
                 }
                 is Line.Episode -> item(line.key, "episode") { // i18n: none
-                    EpisodeRow(line, all, clocks, clock, open, play)
+                    EpisodeRow(line, all, clocks, clock, open, get, play)
                 }
             }
         }
@@ -505,7 +507,13 @@ private fun when1(item: Schedule.Item, clocks: Clocks): String =
 
 @Composable
 private fun EpisodeRow(
-    line: Line.Episode, all: Boolean, clocks: Clocks, clock: Tick, open: (Schedule.Show) -> Unit, play: (Schedule.Show, Schedule.Item) -> Unit,
+    line: Line.Episode,
+    all: Boolean,
+    clocks: Clocks,
+    clock: Tick,
+    open: (Schedule.Show) -> Unit,
+    get: (Schedule.Show) -> Unit,
+    play: (Schedule.Show, Schedule.Item) -> Unit,
 ) {
     val c = Look.colors
     val (show, item) = line
@@ -546,7 +554,10 @@ private fun EpisodeRow(
             Schedule.State.Soon -> if (item.at - clock.now in 1..86_400) {
                 Countdown(item.at - clock.now)
             }
-            else -> Unit
+            // Out, on no device and not on its way: off to Downloads, searching for the show
+            Schedule.State.Missing, Schedule.State.Out -> if (!show.far && !item.loading) {
+                QuietButton(tr("cal-get"), { get(show) })
+            }
         }
     }
 }

@@ -178,6 +178,40 @@ pub struct Ask {
     version: String,
 }
 
+/// The phone's own settings, and whether this version's notes are not read yet. A fresh
+/// install has seen this version's notes, so a later change to phone.json never makes it
+/// look like an older install.
+fn notes(dir: &Path, version: &str) -> Result<(Phone, bool), CoreError> {
+    let used_before = crate_used_before(dir);
+    let mut phone = Phone(load(dir, "phone.json"));
+    if !version.is_empty()
+        && let Some(seen) = phone.seen().started(version, used_before)
+    {
+        let _held = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        let mut kept = load(dir, "phone.json");
+        kept.insert(
+            "notes".into(),
+            serde_json::to_value(seen).unwrap_or_default(),
+        );
+        keep(dir, "phone.json", kept.clone())?;
+        phone = Phone(kept);
+    }
+    let news = !version.is_empty() && phone.seen().due(version, used_before);
+    Ok((phone, news))
+}
+
+/// Whether What's new has notes not read yet, which the app opens once at its start.
+#[derive(Debug, Serialize)]
+pub struct News {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    news: bool,
+}
+
+pub fn news(core: &Core, ask: Ask) -> Result<News, CoreError> {
+    let (_, news) = notes(&files(core)?, &ask.version)?;
+    Ok(News { news })
+}
+
 pub fn read(core: &Core, ask: Ask) -> Result<Read, CoreError> {
     let dir = files(core)?;
     let prefs = preferences(core)?;
@@ -197,25 +231,9 @@ pub fn read(core: &Core, ask: Ask) -> Result<Read, CoreError> {
         }) => (image_count, image_bytes),
         _ => (0, 0),
     };
-    let used_before = crate_used_before(&dir);
-    let mut phone = Phone(load(&dir, "phone.json"));
-    // A fresh install has seen this version's notes, so a later change to phone.json never
-    // makes it look like an older install
-    if !ask.version.is_empty()
-        && let Some(seen) = phone.seen().started(&ask.version, used_before)
-    {
-        let _held = FILES.lock().unwrap_or_else(|e| e.into_inner());
-        let mut kept = load(&dir, "phone.json");
-        kept.insert(
-            "notes".into(),
-            serde_json::to_value(seen).unwrap_or_default(),
-        );
-        keep(&dir, "phone.json", kept.clone())?;
-        phone = Phone(kept);
-    }
+    let (phone, news) = notes(&dir, &ask.version)?;
     let TrackerState { main, anilist, mal } = trackers;
     let subs = settings.subtitle_defaults;
-    let news = !ask.version.is_empty() && phone.seen().due(&ask.version, used_before);
     Ok(Read {
         main,
         anilist: (&anilist).into(),
@@ -584,6 +602,10 @@ mod tests {
             .unwrap()
             .news
         );
+        let ask = || Ask {
+            version: version.clone(),
+        };
+        assert!(news(&core, ask()).unwrap().news);
         change(
             &core,
             Change {
@@ -592,6 +614,7 @@ mod tests {
             },
         )
         .unwrap();
+        assert!(!news(&core, ask()).unwrap().news);
         assert!(!read(&core, Ask { version }).unwrap().news);
     }
 

@@ -19,6 +19,8 @@ crate-type = ["cdylib", "rlib"]
 anibeam-core = { path = "../../../crates/core", features = ["phone", "cast"] }
 # The Slint app's client, store and pairing, so a computer paired there stays paired (#1919).
 anibeam-companion = { path = "../../phone/companion" }
+# The months of the dates sheet, in the language the app speaks, as the companion writes them.
+chrono = { version = "0.4", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The companion's agent type, which the core reaches the computers through.

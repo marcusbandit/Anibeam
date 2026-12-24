@@ -28,6 +28,9 @@ sealed interface Route : NavKey {
     /** Settings, or one of its sections. */
     @Serializable data class Settings(val section: String = "") : Route
 
+    /** A year of watching added up; 0 is this year. */
+    @Serializable data class Stats(val year: Int = 0) : Route
+
     /** The player, over everything. */
     @Serializable data class Player(val file: Long) : Route
 

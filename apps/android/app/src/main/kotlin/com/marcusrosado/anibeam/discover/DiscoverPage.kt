@@ -65,6 +65,7 @@ import com.marcusrosado.anibeam.ui.parts.Pill
 import com.marcusrosado.anibeam.ui.parts.Poster
 import com.marcusrosado.anibeam.ui.parts.QuietButton
 import com.marcusrosado.anibeam.ui.parts.Sheet
+import com.marcusrosado.anibeam.ui.parts.SectionHead
 import com.marcusrosado.anibeam.ui.parts.SheetRow
 import com.marcusrosado.anibeam.ui.parts.TabHead
 import com.marcusrosado.anibeam.ui.parts.TileGrid
@@ -81,11 +82,12 @@ import com.marcusrosado.anibeam.ui.theme.Type
 import kotlinx.coroutines.delay
 
 /** Which sheet is open over the page. */
-private enum class Open { None, Sort, Filter, Show }
+private enum class Open { None, Sort, Filter, Show, Entry }
 
 /**
- * What there is to find: Airing now with the desktop's seasons, filters, hides and sorts, and
- * Recommended with its scopes, under one search of AniList. A phone held upright keeps the
+ * What there is to find: Airing now with the desktop's seasons, filters, hides and sorts,
+ * Recommended with its scopes, and the tracker lists with Stats a step in, under one search of
+ * AniList. A phone held upright keeps the
  * controls at the top of the grid; with room, or across a seam, they get a pane of their own.
  */
 @Composable
@@ -96,9 +98,11 @@ fun DiscoverPage() {
     val model = viewModel { DiscoverModel(core) }
     val airing by model.airingPage.collectAsStateWithLifecycle()
     val ranked by model.recommendedPage.collectAsStateWithLifecycle()
+    val lists by model.listsPage.collectAsStateWithLifecycle()
     val found by model.found.collectAsStateWithLifecycle()
     var open by rememberSaveable { mutableStateOf(Open.None) }
     var held by remember { mutableStateOf<Tile?>(null) }
+    var heldEntry by remember { mutableStateOf<Pair<Part, Entry>?>(null) }
     val snacks = remember { SnackbarHostState() }
     val now by produceState(System.currentTimeMillis() / 1000) {
         while (true) {
@@ -114,25 +118,30 @@ fun DiscoverPage() {
             if (r == SnackbarResult.ActionPerformed) undo?.invoke()
         }
     }
-    // Back clears a search first, then leaves Recommended for Airing now; the tab's own back does the rest
+    // Back clears a search first, then goes back to Airing now; the tab's own back does the rest
     BackHandler(model.query.isNotEmpty()) { model.query = "" }
     BackHandler(model.query.isEmpty() && model.section != Section.Airing) { model.section = Section.Airing }
 
     fun openShow(t: Tile) = nav.open(if (t.series > 0) Route.Show(t.series) else Route.Listing(t.anilist))
     val hold = { t: Tile -> held = t; open = Open.Show }
+    val holdEntry = { p: Part, e: Entry -> heldEntry = p to e; open = Open.Entry }
 
     val posture = LocalPosture.current
     val insets = LocalPageInsets.current
     val controls: @Composable () -> Unit = {
         TabHead(tr("nav-discover")) {
             IconTap(R.drawable.ic_refresh_cw, tr("action-refresh"), {
-                if (model.section == Section.Airing) model.refresh(force = true) else model.rank(force = true)
+                when (model.section) {
+                    Section.Airing -> model.refresh(force = true)
+                    Section.Recommended -> model.rank(force = true)
+                    Section.Lists -> model.watch(force = true)
+                }
             })
         }
         Controls(model, airing, ranked, { open = Open.Sort }, { open = Open.Filter })
     }
     val grid: @Composable (header: (@Composable () -> Unit)?) -> Unit = { header ->
-        Results(model, airing, ranked, found, now, header, ::openShow, hold)
+        Results(model, airing, ranked, lists, found, now, header, ::openShow, hold, holdEntry)
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -201,6 +210,29 @@ fun DiscoverPage() {
             SheetRow(tr("airing-not-interested"), { model.notInterested(show); open = Open.None }, R.drawable.ic_x, danger = true)
         }
     }
+    val entry = heldEntry
+    if (open == Open.Entry && entry != null) {
+        val (part, e) = entry
+        Sheet({ open = Open.None }, e.title) {
+            if (e.series > 0 && part == Part.Planning) {
+                SheetRow(tr("watching-start-watching"), { open = Open.None; model.play(e, true, nav::open) }, R.drawable.ic_play)
+            } else if (e.series > 0 && part != Part.Done) {
+                SheetRow(tr("watching-play-next"), { open = Open.None; model.play(e, false, nav::open) }, R.drawable.ic_play)
+            }
+            if (e.series > 0) SheetRow(tr("action-open-series"), { open = Open.None; nav.open(Route.Show(e.series)) }, R.drawable.ic_library_big)
+            if (part != Part.Done) SheetRow(
+                tr(if (e.series > 0) "airing-get-more-episodes" else "airing-get-episodes"),
+                { open = Open.None; nav.open(Route.Downloads(e.search ?: e.title)) },
+                R.drawable.ic_download,
+            )
+            e.url?.let { url ->
+                SheetRow(tr("watching-open-on-anilist"), {
+                    open = Open.None
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                }, R.drawable.ic_external_link)
+            }
+        }
+    }
 }
 
 private val <T> Load<T>.value: T? get() = (this as? Load.Ready<T>)?.value
@@ -224,6 +256,10 @@ private fun Controls(
     Spacer(Modifier.height(16.dp))
     when (model.section) {
         Section.Airing -> AiringControls(model, airing.value?.read, sort, filter)
+        Section.Lists -> {
+            val nav = LocalNav.current
+            Pill(tr("stats-title"), false, { nav.open(Route.Stats()) }, icon = R.drawable.ic_chart_column)
+        }
         Section.Recommended -> {
             val counts = ranked.value?.counts
             val on = ranked.value?.scope ?: Scope.All
@@ -287,11 +323,13 @@ private fun Results(
     model: DiscoverModel,
     airing: Load<Shown<AiringAsk, Airing>>,
     ranked: Load<Recommended>,
+    lists: Load<Lists>,
     found: Load<Shown<String, Found>>?,
     now: Long,
     header: (@Composable () -> Unit)?,
     open: (Tile) -> Unit,
     hold: (Tile) -> Unit,
+    holdEntry: (Part, Entry) -> Unit,
 ) {
     val state = rememberLazyGridState()
     val searching = model.query.isNotBlank()
@@ -303,7 +341,8 @@ private fun Results(
         when {
             searching -> searchHits(found, model::retrySearch, open, hold)
             model.section == Section.Airing -> airingShows(model, airing, now, open, hold)
-            else -> recommendedShows(model, ranked, open, hold)
+            model.section == Section.Recommended -> recommendedShows(model, ranked, open, hold)
+            else -> shelves(model, lists, now, { e -> open(Tile(e.anilist, e.series, e.title, e.poster)) }, holdEntry)
         }
     }
 }
@@ -387,6 +426,74 @@ private fun LazyGridScope.recommendedShows(model: DiscoverModel, load: Load<Reco
         return
     }
     items(read.shows, { "r${it.anilist}" }) { t -> ShowTile(t, null, { open(t) }, { hold(t) }) } // i18n: none
+}
+
+private fun LazyGridScope.shelves(
+    model: DiscoverModel,
+    load: Load<Lists>,
+    now: Long,
+    open: (Entry) -> Unit,
+    hold: (Part, Entry) -> Unit,
+) {
+    val read = when (load) {
+        Load.Waiting -> return whole("wait") { Quiet(tr("watching-refreshing")) }
+        is Load.Failed -> return whole("failed") {
+            Empty(load.message, Modifier.padding(top = 32.dp)) { QuietButton(tr("common-retry"), model::retry) }
+        }
+        is Load.Ready -> load.value
+    }
+    if (!read.connected) return whole("connect") {
+        val nav = LocalNav.current
+        Empty(tr("watching-connect-title"), Modifier.padding(top = 32.dp)) {
+            QuietButton(tr("watching-connect-anilist"), { nav.open(Route.Settings("trackers")) }) // i18n: none
+        }
+    }
+    if (read.failed) whole("watching-failed") { // i18n: none
+        Empty(tr("watching-load-failed-title"), Modifier.padding(top = 32.dp)) { QuietButton(tr("common-retry"), { model.watch(force = true) }) }
+    } else if (read.shelves.isEmpty() && !read.planningFailed) return whole("empty") {
+        val reading = read.reading && read.read == 0L
+        Empty(tr(if (reading) "watching-refreshing" else "watching-empty-title"), Modifier.padding(top = 32.dp)) {
+            if (!read.reading) QuietButton(tr("action-refresh"), { model.watch(force = true) })
+        }
+    }
+    read.shelves.forEach { shelf ->
+        whole("h-${shelf.part}") { SectionHead(tr(shelf.part.word), Modifier.padding(top = 8.dp)) } // i18n: none
+        items(shelf.shows, { "${shelf.part}${it.anilist}" }) { e -> // i18n: none
+            EntryTile(shelf.part, e, now, { open(e) }, { hold(shelf.part, e) })
+        }
+    }
+    if (read.planningFailed) whole("planning-failed") { // i18n: none
+        Empty(tr("watching-planning-failed-title")) { QuietButton(tr("common-retry"), model::retry) }
+    }
+}
+
+/** One show on a list: its poster, its name, and what is next for it. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun EntryTile(part: Part, e: Entry, now: Long, onOpen: () -> Unit, onHold: () -> Unit) {
+    val c = Look.colors
+    Column(Modifier.clip(Corner.row).combinedClickable(onClick = onOpen, onLongClick = onHold)) {
+        Poster(e.poster)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            e.title, Modifier.fillMaxWidth(),
+            style = Type.title.copy(fontSize = Type.ledger.fontSize * 1.1f, lineHeight = Type.ledger.lineHeight),
+            color = c.text, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+        val next = e.next
+        val (line, held) = when (part) {
+            Part.Airing if next != null ->
+                tr("common-join-comma", "a" to tr("common-episode-n", "n" to next.episode), "b" to span((next.at - now).coerceAtLeast(0))) to false
+            Part.Planning -> when {
+                e.series > 0 -> tr("watching-on-disk") to true
+                e.total != null -> tr("count-episodes", "count" to e.total) to false
+                else -> tr("watching-on-anilist") to false
+            }
+            Part.Done -> (e.total ?: e.progress).let { tr("count-episodes", "count" to it) } to false
+            else -> tr("common-episode-n", "n" to e.progress + 1) to false
+        }
+        Text(line, style = Type.ledger, color = if (held) c.accentInk else c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 @Composable
