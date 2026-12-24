@@ -8,6 +8,10 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -68,6 +72,7 @@ internal sealed interface Over {
     data object More : Over
     data object Match : Over
     data object Count : Over
+    data object Fix : Over
     /** One episode's sheet, held by the row it was opened from, so a re-read never swaps it. */
     data class Episode(val row: Row) : Over
 }
@@ -106,7 +111,7 @@ fun ShowPage(series: Long) {
             load is Load.Failed -> Failed((load as Load.Failed).message)
             else -> Waiting()
         }
-        TopButtons(if (state.scrolled) show?.title else null, onMore = show?.let { { state.over = Over.More } })
+        TopButtons(Route.Show(series), if (state.scrolled) show?.title else null, onMore = show?.let { { state.over = Over.More } })
         model.note?.let { NoteLine(it, model::unsay, Modifier.align(Alignment.BottomCenter)) }
         if (state.picking && show != null) PickBar(show, state, Modifier.align(Alignment.BottomCenter))
     }
@@ -230,7 +235,7 @@ internal fun Panes(first: @Composable (top: Dp, bottom: Dp) -> Unit, second: @Co
 
 /** Back, and the page's other actions, over the art. */
 @Composable
-private fun TopButtons(title: String?, onMore: (() -> Unit)?) {
+private fun TopButtons(self: Route, title: String?, onMore: (() -> Unit)?) {
     val nav = LocalNav.current
     val insets = LocalPageInsets.current
     val c = Look.colors
@@ -241,13 +246,44 @@ private fun TopButtons(title: String?, onMore: (() -> Unit)?) {
             .height(BAR),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconTap(R.drawable.ic_arrow_left, tr("common-back"), nav::back, Modifier.clip(CircleShape).background(c.ground.copy(alpha = 0.72f)))
+        BackTo(self)
         Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
             if (title != null) Text(title, style = Type.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (onMore != null) {
             IconTap(R.drawable.ic_ellipsis, tr("series-more"), onMore, Modifier.clip(CircleShape).background(c.ground.copy(alpha = 0.72f)))
         }
+    }
+}
+
+/** Back, named for the page it returns to when that is one of the app's own places. */
+@Composable
+internal fun BackTo(self: Route) {
+    val nav = LocalNav.current
+    val c = Look.colors
+    val stack = nav.stacks[nav.tab.ordinal]
+    // The page below this one, not below the top: during a predictive back both pages show
+    val at = stack.lastIndexOf(self).takeIf { it >= 0 } ?: stack.size - 1
+    val word = when (stack.getOrNull(at - 1)) {
+        Route.Home -> "series-back-home" // i18n: none
+        Route.Library -> "series-back-library" // i18n: none
+        Route.Schedule -> "series-back-calendar" // i18n: none
+        is Route.Downloads -> "series-back-downloads" // i18n: none
+        else -> null
+    }
+    val shape = Modifier.clip(CircleShape).background(c.ground.copy(alpha = 0.72f))
+    if (word == null) {
+        IconTap(R.drawable.ic_arrow_left, tr("common-back"), nav::back, shape)
+        return
+    }
+    Row(
+        shape.heightIn(min = 48.dp).clickable(onClickLabel = tr("common-back"), role = Role.Button, onClick = nav::back)
+            .padding(start = 13.dp, end = 18.dp),
+        Arrangement.spacedBy(8.dp),
+        Alignment.CenterVertically,
+    ) {
+        androidx.compose.material3.Icon(painterResource(R.drawable.ic_arrow_left), tr("common-back"), Modifier.size(22.dp), c.text)
+        Text(tr(word), style = Type.strong, color = c.text, maxLines = 1)
     }
 }
 

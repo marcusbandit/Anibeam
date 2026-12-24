@@ -185,7 +185,8 @@ internal fun LazyListScope.head(show: Show, state: ShowState, top: Dp, openUri: 
                 Alignment.CenterVertically,
             ) {
                 Text(fix.text, Modifier.weight(1f), style = Type.body, color = Look.colors.text)
-                QuietButton(tr("series-quick-fix"), { state.model.fix(fix) })
+                // It opens for a look first: which files, and what each will read as
+                QuietButton(tr("series-quick-fix"), { state.over = Over.Fix })
             }
         }
     }
@@ -491,11 +492,21 @@ internal fun FamilyShelf(model: ShowModel, open: (Pick) -> Unit) {
 @Composable
 internal fun PeopleShelf(people: List<Person>) {
     val c = Look.colors
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
     Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
         SectionHead(tr("show-characters"), Modifier.padding(horizontal = SIDE))
         LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = SIDE), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(people, { it.name + it.role }, contentType = { "person" }) { p ->
-                Column(Modifier.width(88.dp).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
+                // A character with an AniList page opens it
+                val page = p.anilist?.let { "https://anilist.co/character/$it" } // i18n: none
+                Column(
+                    Modifier.width(88.dp).clip(Corner.row)
+                        .then(if (page != null) Modifier.clickable(role = Role.Button) { uri.openUri(page) } else Modifier)
+                        .semantics(mergeDescendants = true) {}
+                        .padding(vertical = 4.dp),
+                    Arrangement.spacedBy(6.dp),
+                    Alignment.CenterHorizontally,
+                ) {
                     Box(Modifier.size(72.dp).clip(CircleShape).background(c.raised), Alignment.Center) {
                         if (p.image != null) {
                             AsyncImage(p.image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

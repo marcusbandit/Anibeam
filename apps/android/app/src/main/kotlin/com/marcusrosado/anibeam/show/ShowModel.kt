@@ -42,6 +42,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
@@ -70,6 +71,33 @@ internal fun <T> reading(wakes: Flow<Unit>, read: suspend () -> T): Flow<Load<T>
             },
         )
     }
+
+/** The events that end a search or a link's look-up. */
+private val JOB_ENDS = setOf("SearchFinished", "LinkResolved", "JobFailed")
+
+/** What a pasted link found: the words, and the target `ApplyMatch` takes. */
+@Immutable
+data class Found(val text: String, val target: JsonElement)
+
+/** "Found it on AniList, season 2", from the core's `MatchTarget`. */
+internal fun foundWord(target: JsonElement): String {
+    val (kind, inner) = (target as? JsonObject)?.entries?.firstOrNull() ?: return ""
+    return when (kind) {
+        "Tvmaze" -> tr("phone-match-found-tvmaze")
+        "Tmdb" -> tr("phone-match-found-tmdb")
+        "Mal" -> tr("phone-match-found-mal")
+        else -> ((inner as? JsonObject)?.get("season") as? JsonPrimitive)?.longOrNull
+            ?.let { tr("phone-match-found-anilist-season", "season" to it) } ?: tr("phone-match-found-anilist")
+    }
+}
+
+/** A provider's name, as the match sheet says it. */
+internal fun providerWord(provider: String) = when (provider) {
+    "Tvmaze" -> tr("match-tvmaze")
+    "Tmdb" -> tr("match-tmdb")
+    "Mal" -> tr("tracker-mal")
+    else -> tr("tracker-anilist")
+}
 
 /** A line at the foot of the page, for a moment: what a write did, and how to take it back. */
 @Immutable
@@ -198,44 +226,96 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
 
     fun clearMatch() = act("ClearMatch", { say(tr("match-cleared")) }) {}
 
-    fun applyMatch(hit: Hit) = act("ApplyMatch", { say(tr("match-applied")) }) {
-        put(
-            "target",
-            buildJsonObject {
-                put(
-                    hit.provider,
-                    buildJsonObject {
-                        put("id", hit.id)
-                        if (hit.provider == "Anilist") put("season", JsonNull)
-                        if (hit.provider == "Tmdb") put("kind", if (hit.format == "MOVIE") "Movie" else "Tv")
-                    },
-                )
-            },
-        )
+    fun applyMatch(hit: Hit) = applyTarget(
+        buildJsonObject {
+            put(
+                hit.provider,
+                buildJsonObject {
+                    put("id", hit.id)
+                    if (hit.provider == "Anilist") put("season", JsonNull)
+                    if (hit.provider == "Tmdb") put("kind", if (hit.format == "MOVIE") "Movie" else "Tv")
+                },
+            )
+        },
+    )
+
+    /** A match the core's own words name: a hit, or what a pasted link found. */
+    fun applyTarget(target: JsonElement) = act("ApplyMatch", { say(tr("match-applied")) }) { put("target", target) }
+
+    /** Every folder the library does not know yet, looked up again on its own. */
+    fun autoMatch() {
+        viewModelScope.launch {
+            try {
+                core.call<JsonElement>("AutoMatch")
+                say(tr("match-auto-looking"))
+            } catch (e: CoreException) {
+                say(e.message)
+            }
+        }
     }
 
     /** The hits of the last search, as they land. */
     val hits = MutableStateFlow<Load<List<Hit>>?>(null)
+
+    /** What the last pasted link found, as words and as the target Apply sends. */
+    val link = MutableStateFlow<Load<Found>?>(null)
+
     private var searching: Long? = null
+    private var resolving: Long? = null
 
-    /** Searches that finished before their call answered with the job, by job. */
-    private val finished = LinkedHashMap<Long, JsonObject>()
+    /** A search or a look-up that ended before its call answered with the job, by job. */
+    private val finished = LinkedHashMap<Long, Said.Event>()
 
-    private fun found(body: JsonObject) {
-        hits.value = Load.Ready(
-            body["results"]?.jsonArray.orEmpty().mapNotNull { runCatching { json.decodeFromJsonElement<Hit>(it) }.getOrNull() },
-        )
+    private fun hitsOf(body: JsonObject) =
+        body["results"]?.jsonArray.orEmpty().mapNotNull { runCatching { json.decodeFromJsonElement<Hit>(it) }.getOrNull() }
+
+    /** Why a job failed, in the words the core gave, or that the provider said nothing. */
+    private fun why(said: Said.Event, provider: String): String =
+        said.plain
+            // `CoreError` comes tagged by its variant: {"Provider": {"message": ...}}
+            ?: ((said.body["error"] as? JsonObject)?.values?.firstOrNull() as? JsonObject)
+                ?.let { it["message"] as? JsonPrimitive }?.contentOrNull
+            ?: tr("match-provider-silent", "provider" to providerWord(provider))
+
+    /** The provider a pasted link is from, for when its look-up fails without words. */
+    private fun linkProvider(url: String) = when {
+        "myanimelist" in url -> "Mal" // i18n: none
+        "tvmaze" in url || "imdb" in url -> "Tvmaze" // i18n: none
+        "themoviedb" in url -> "Tmdb" // i18n: none
+        else -> "Anilist" // i18n: none
+    }
+
+    private var resolvingUrl = ""
+
+    private var asked = "Anilist" // i18n: none
+
+    private fun land(said: Said.Event) {
+        val job = said.job?.id
+        when (job) {
+            searching -> {
+                searching = null
+                hits.value = if (said.kind == "JobFailed") Load.Failed(why(said, asked)) else Load.Ready(hitsOf(said.body))
+            }
+            resolving -> {
+                resolving = null
+                link.value = when (said.kind) {
+                    "LinkResolved" -> said.body["target"]?.let { Load.Ready(Found(foundWord(it), it)) }
+                        ?: Load.Failed(why(said, linkProvider(resolvingUrl)))
+                    else -> Load.Failed(why(said, linkProvider(resolvingUrl)))
+                }
+            }
+        }
     }
 
     init {
         viewModelScope.launch {
             core.says.collect { said ->
-                if (said !is Said.Event || said.kind != "SearchFinished") return@collect
+                if (said !is Said.Event || said.kind !in JOB_ENDS) return@collect
                 val job = said.job?.id ?: return@collect
-                if (job == searching) {
-                    found(said.body)
+                if (job == searching || job == resolving) {
+                    land(said)
                 } else {
-                    finished[job] = said.body
+                    finished[job] = said
                     if (finished.size > 8) finished.remove(finished.keys.first())
                 }
             }
@@ -244,6 +324,7 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
 
     fun search(provider: String, query: String) {
         if (query.trim().length < 2) return
+        asked = provider
         hits.value = Load.Waiting
         viewModelScope.launch {
             try {
@@ -252,13 +333,36 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
                     put("query", query.trim())
                     put("limit", 12)
                 }
-                val job = (reply["job"] as? JsonPrimitive)?.longOrNull
-                searching = job
-                finished.remove(job)?.let(::found)
+                searching = (reply["job"] as? JsonPrimitive)?.longOrNull
+                finished.remove(searching)?.let(::land)
             } catch (e: CoreException) {
                 hits.value = Load.Failed(e.message)
             }
         }
+    }
+
+    /** Looks a pasted AniList, MyAnimeList, TVmaze, TMDB or IMDb link up. */
+    fun resolve(url: String) {
+        if (url.isBlank()) return
+        link.value = Load.Waiting
+        resolvingUrl = url.trim()
+        viewModelScope.launch {
+            try {
+                val reply = core.call<JsonObject>("ResolveLink") { put("url", url.trim()) }
+                resolving = (reply["job"] as? JsonPrimitive)?.longOrNull
+                finished.remove(resolving)?.let(::land)
+            } catch (e: CoreException) {
+                link.value = Load.Failed(e.message)
+            }
+        }
+    }
+
+    /** The match sheet opens fresh. */
+    fun forgetLookups() {
+        hits.value = null
+        link.value = null
+        searching = null
+        resolving = null
     }
 
     /** The franchise, read once the shelf comes into view and again while the crawl walks it. */
