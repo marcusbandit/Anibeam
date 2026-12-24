@@ -35,6 +35,7 @@ pub fn ask(core: &Core, name: &str, body: &[u8]) -> Vec<u8> {
 fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
     match name {
         "call" => answer(&core.call(read::<Call>(name, body)?)?),
+        "home" => answer(&views::home::read(core, read(name, body)?)?),
         "library" => answer(&views::library::read(core, read(name, body)?)?),
         "show" => answer(&views::show::read(core, read(name, body)?)?),
         "show-rows" => answer(&views::show::rows(core, read(name, body)?)?),
@@ -46,6 +47,10 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
         "hosts.try" => answer(&views::hosts::try_now(core)),
         "hosts.pair" => answer(&views::hosts::pair(core, read(name, body)?)?),
         "hosts.trust" => answer(&views::hosts::trust(core, read(name, body)?)?),
+        "settings" => answer(&views::settings::read(core, read(name, body)?)?),
+        "settings-set" => answer(&views::settings::change(core, read(name, body)?)?),
+        "whats-new" => answer(&views::settings::whats_new(core, read(name, body)?)?),
+        "log" => answer(&views::settings::log(core)?),
         _ => Err(CoreError::internal(format!("no ask named {name}"))),
     }
 }
