@@ -408,7 +408,6 @@ internal fun DownloadsSection(model: SettingsModel, c: Choices) {
     NetworkRow(model, c)
     CapRows(model, c)
     Group {
-    Group {
         SwitchRow(tr("settings-downloads-to-computer"), c.toComputer, { model.set("to_computer" to it) })
     }
     val r = c.rolling
