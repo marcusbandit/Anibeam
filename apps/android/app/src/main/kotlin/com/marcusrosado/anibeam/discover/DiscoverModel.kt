@@ -15,6 +15,9 @@ import com.marcusrosado.anibeam.core.call
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.core.view
 import com.marcusrosado.anibeam.library.Toast
+import com.marcusrosado.anibeam.schedule.FileAsk
+import com.marcusrosado.anibeam.schedule.PlayFile
+import com.marcusrosado.anibeam.ui.shell.Route
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
@@ -36,8 +39,8 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 
-/** Discover's two places, the desktop's Airing now and Recommended. */
-enum class Section(val word: String) { Airing("nav-airing"), Recommended("nav-recommended") }
+/** Discover's places: the desktop's Airing now, Recommended, and the tracker lists. */
+enum class Section(val word: String) { Airing("nav-airing"), Recommended("nav-recommended"), Lists("onb-lists-title") }
 
 /** A read and the ask it answers, so a page never lays one season's shows under another's name. */
 data class Shown<A, R>(val ask: A, val read: R)
@@ -45,6 +48,7 @@ data class Shown<A, R>(val ask: A, val read: R)
 /** The core's events that bring a new read of each page. */
 private val AIRING = setOf("AiringNowRefreshed", "WatchingRefreshed", "TrackerConnected", "JobFailed") // i18n: none
 private val RANKED = setOf("RecommendedRefreshed", "WatchingRefreshed", "TrackerConnected", "JobFailed") // i18n: none
+private val LISTED = setOf("WatchingRefreshed", "TrackerConnected", "TrackersChanged", "JobFailed") // i18n: none
 
 class DiscoverModel(private val core: Core) : ViewModel() {
     var section by mutableStateOf(Section.Airing)
@@ -119,6 +123,13 @@ class DiscoverModel(private val core: Core) : ViewModel() {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Load.Waiting)
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val listsPage: StateFlow<Load<Lists>> = snapshotFlow { attempt }
+        .flatMapLatest {
+            changes(LISTED).transform { emit(read { core.view<ListsAsk, Lists>("discover-lists", ListsAsk()) }) }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Load.Waiting)
+
     /**
      * AniList's hits once the typing stops, read once a query; nothing for an empty field. The
      * last hits stay up while the next are read.
@@ -169,6 +180,35 @@ class DiscoverModel(private val core: Core) : ViewModel() {
         }
     }
 
+    /** Reads the AniList lists again when the last read is five minutes old, or at once with [force]. */
+    fun watch(force: Boolean) {
+        viewModelScope.launch {
+            ask { core.call<Unit>("RefreshWatching") { put("force", JsonPrimitive(force)) } }
+            attempt++
+        }
+    }
+
+    /**
+     * Plays the episode after the last one seen, from the library; a show with no file for it
+     * opens instead. [start] first moves a show on Planning to Watching, as the desktop does.
+     */
+    fun play(e: Entry, start: Boolean, go: (Route) -> Unit) {
+        viewModelScope.launch {
+            if (start) ask {
+                core.call<Unit>("SetListStatus") {
+                    put("series", JsonPrimitive(e.series))
+                    put("status", JsonPrimitive("Watching")) // i18n: none
+                }
+            }
+            val file = try {
+                core.view<FileAsk, PlayFile>("schedule-file", FileAsk(e.series, e.progress + 1)).file
+            } catch (_: CoreException) {
+                null
+            }
+            go(if (file != null) Route.Player(file) else Route.Show(e.series))
+        }
+    }
+
     fun plan(show: Tile) {
         viewModelScope.launch {
             ask {
@@ -203,5 +243,6 @@ class DiscoverModel(private val core: Core) : ViewModel() {
     init {
         refresh(force = false)
         rank(force = false)
+        watch(force = false)
     }
 }
