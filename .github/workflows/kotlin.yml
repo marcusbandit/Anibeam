@@ -68,10 +68,31 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: gradle
+
+      # Only main saves, as with the Rust cache: a copy is 1 GB of the repo's 10. A build file
+      # that changed falls back to main's newest, since a cold run downloads every library and
+      # Maven Central answers 429 when a few of those run at once.
+      - uses: actions/cache/restore@v4
+        id: gradle
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: gradle-android-${{ hashFiles('apps/android/**/*.gradle.kts', 'apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-android-
 
       - name: Compile, test and draw every page
         run: scripts/build.sh gradle :app:testDebugUnitTest -Proborazzi.test.record=true
+
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/main' && steps.gradle.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: ${{ steps.gradle.outputs.cache-primary-key }}
 
       # The pages as drawn, to look at beside the change
       - uses: actions/upload-artifact@v4
