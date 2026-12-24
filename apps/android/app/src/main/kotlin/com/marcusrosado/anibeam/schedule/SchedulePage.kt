@@ -455,10 +455,20 @@ private fun NextUp(line: Line.Next, clocks: Clocks, clock: Tick, open: (Schedule
             Text(episodes(line.item), style = Type.ledger, color = c.dim, maxLines = 1)
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text(countdown(line.item.at - clock.now), style = Type.figure.copy(fontSize = Type.strong.fontSize), color = c.text)
-            Text(when1(line.item, clocks), style = Type.figure, color = c.dim)
+            Countdown(line.item.at - clock.now)
+            Text(when1(line.item, clocks), style = Type.figure, color = c.dim, modifier = Modifier.padding(top = 4.dp))
         }
     }
+}
+
+/** The time to an episode, as the desktop draws it everywhere: a small pill in the accent. */
+@Composable
+private fun Countdown(seconds: Long) {
+    val c = Look.colors
+    Text(
+        span(seconds), style = Type.figure, color = c.onAccent, maxLines = 1,
+        modifier = Modifier.clip(CircleShape).background(c.accent).padding(horizontal = 8.dp, vertical = 2.dp),
+    )
 }
 
 /** An air time, with a mark for a guess. */
@@ -506,7 +516,7 @@ private fun EpisodeRow(
                 Glyph(R.drawable.ic_check, tint = c.dim)
             }
             Schedule.State.Soon -> if (item.at - clock.now in 1..86_400) {
-                Text(countdown(item.at - clock.now), style = Type.figure, color = c.accentInk)
+                Countdown(item.at - clock.now)
             }
             else -> Unit
         }

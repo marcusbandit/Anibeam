@@ -40,7 +40,6 @@ import com.marcusrosado.anibeam.MainActivity
 import com.marcusrosado.anibeam.R
 import com.marcusrosado.anibeam.core.CoreException
 import com.marcusrosado.anibeam.core.tr
-import com.marcusrosado.anibeam.core.view
 import com.marcusrosado.anibeam.ui.theme.AnibeamDark
 import com.marcusrosado.anibeam.ui.theme.AnibeamLight
 import java.time.LocalDate
@@ -57,7 +56,7 @@ class ScheduleWidget : GlanceAppWidget() {
         val today = LocalDate.now(zone)
         val schedule = try {
             (context.applicationContext as App).core
-                .view<ScheduleAsk, Schedule>("schedule", ScheduleAsk(false, listOf(today.atZone(zone), today.plusDays(1).atZone(zone))))
+                .schedule(ScheduleAsk(false, listOf(today.atZone(zone), today.plusDays(1).atZone(zone))))
         } catch (_: CoreException) {
             null
         }

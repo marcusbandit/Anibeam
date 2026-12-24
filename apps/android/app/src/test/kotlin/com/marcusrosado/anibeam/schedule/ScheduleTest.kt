@@ -72,7 +72,7 @@ fun week(midnights: List<Long>, all: Boolean): String {
     val now = System.currentTimeMillis() / 1000
     val shows = SHOWS.mapIndexed { i, t ->
         val mine = all.not() || i % 3 != 0
-        """{"id":${if (i == 7) 0 else i + 1},"anilist":${100 + i},"title":"$t"${if (mine) ""","mine":true""" else ""}}"""
+        """{"i":${if (i == 7) 0 else i + 1},"a":${100 + i},"n":"$t"${if (mine) ""","m":true""" else ""}}"""
     }
     val hours = listOf(13 * 3600 + 1800, 17 * 3600, 22 * 3600 + 900, 23 * 3600 + 1800)
     var next: String? = null
@@ -83,17 +83,17 @@ fun week(midnights: List<Long>, all: Boolean): String {
             val at = start + hours[k]
             val episode = 3 + d / 7
             val state = when {
-                at > now -> "soon"
-                show == 7 -> "out"
-                (d + k) % 4 == 0 -> "missing"
-                (d + k) % 4 == 1 -> "watched"
-                else -> "ready"
+                at > now -> "s"
+                show == 7 -> "o"
+                (d + k) % 4 == 0 -> "m"
+                (d + k) % 4 == 1 -> "w"
+                else -> "r"
             }
-            val guess = if (d % 5 == 4 && k == 1) ""","guess":true""" else ""
-            val through = if (d % 6 == 2 && k == 0) ""","through":${episode + 2}""" else ""
-            val item = """{"show":$show,"episode":$episode$through,"at":$at$guess,"state":"$state"}"""
-            if (next == null && at > now) next = item
-            item
+            val guess = if (d % 5 == 4 && k == 1) ""","g":true""" else ""
+            val through = if (d % 6 == 2 && k == 0) ""","u":${episode + 2}""" else ""
+            val item = """"s":$show,"e":$episode$through$guess,"k":"$state""""
+            if (next == null && at > now) next = """{$item,"at":$at}"""
+            """{$item,"t":${hours[k]}}"""
         }
     }
     return """{"shows":[${shows.joinToString(",")}],"days":[${days.joinToString(",")}]${next?.let { ""","next":$it""" } ?: ""}}"""
@@ -101,8 +101,8 @@ fun week(midnights: List<Long>, all: Boolean): String {
 
 /** One episode a day a minute after midnight, every one of them ready to play. */
 fun ready(midnights: List<Long>): String {
-    val days = midnights.dropLast(1).joinToString(",") { """[{"show":0,"episode":2,"at":${it + 60},"state":"ready"}]""" }
-    return """{"shows":[{"id":5,"title":"Paper Comet","mine":true},{"anilist":108,"title":"Kitefighters"}],"days":[$days]}"""
+    val days = midnights.dropLast(1).joinToString(",") { """[{"s":0,"e":2,"t":60,"k":"r"}]""" }
+    return """{"shows":[{"i":5,"n":"Paper Comet","m":true},{"a":108,"n":"Kitefighters"}],"days":[$days]}"""
 }
 
 @RunWith(ParameterizedRobolectricTestRunner::class)

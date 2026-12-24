@@ -89,9 +89,6 @@ fun span(seconds: Long): String {
     }
 }
 
-/** "in 2d 4h". */
-fun countdown(seconds: Long): String = tr("phone-fmt-in", "span" to span(seconds))
-
 /** "Episode 5", "Episodes 5 to 7", with the season past the first: "S2 E5". */
 fun episodes(item: Schedule.Item): String {
     fun code(e: Int) = item.season?.let { "S$it E$e" } ?: "$e" // i18n: none

@@ -42,8 +42,13 @@ pub struct Ask {
     pub days: Vec<i64>,
 }
 
+/// What crosses JNI is kept short: one-letter names, a poster as its file name under `base`,
+/// and an episode's time as seconds into its own day.
 #[derive(Debug, Serialize)]
 pub struct Schedule {
+    /// The folder every poster below is a file in.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub base: String,
     /// Each show the days name, once.
     pub shows: Vec<Show>,
     /// One list a day asked, in air order.
@@ -63,16 +68,17 @@ fn is_zero(n: &i64) -> bool {
 #[derive(Debug, Clone, Serialize)]
 pub struct Show {
     /// The series in the library, or 0 for a show it does not hold.
-    #[serde(skip_serializing_if = "is_zero_u")]
+    #[serde(rename = "i", skip_serializing_if = "is_zero_u")]
     pub id: u64,
     /// AniList's id, which opens a show the library does not hold.
-    #[serde(skip_serializing_if = "is_zero_u")]
+    #[serde(rename = "a", skip_serializing_if = "is_zero_u")]
     pub anilist: u64,
+    #[serde(rename = "n")]
     pub title: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "p", skip_serializing_if = "Option::is_none")]
     pub poster: Option<String>,
     /// One the person follows: on a list, or in the library.
-    #[serde(skip_serializing_if = "no")]
+    #[serde(rename = "m", skip_serializing_if = "no")]
     pub mine: bool,
 }
 
@@ -82,37 +88,63 @@ fn is_zero_u(n: &u64) -> bool {
 
 /// Where an episode stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
 pub enum State {
     /// Still to air.
+    #[serde(rename = "s")]
     Soon,
     /// Out, and a file of it is here or on a computer: it plays.
+    #[serde(rename = "r")]
     Ready,
     /// Out and watched.
+    #[serde(rename = "w")]
     Watched,
     /// Out, and no file of it anywhere yet.
+    #[serde(rename = "m")]
     Missing,
     /// Out, of a show the library does not hold.
+    #[serde(rename = "o")]
     Out,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Item {
     /// The show's place in `shows`.
+    #[serde(rename = "s")]
     pub show: u32,
+    #[serde(rename = "e")]
     pub episode: u32,
     /// The last of several episodes out at once.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "u", skip_serializing_if = "Option::is_none")]
     pub through: Option<u32>,
     /// A season, for a show numbered within seasons, past its first.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "n", skip_serializing_if = "Option::is_none")]
     pub season: Option<u32>,
+    /// Unix seconds. Sent only for `next`; a day's episodes send `off`.
+    #[serde(skip_serializing_if = "is_zero")]
     pub at: i64,
+    /// Seconds after the start of the day it is listed under.
+    #[serde(rename = "t", skip_serializing_if = "is_zero")]
+    pub off: i64,
     /// Guessed, a week on from the episodes known.
-    #[serde(skip_serializing_if = "no")]
+    #[serde(rename = "g", skip_serializing_if = "no")]
     pub guess: bool,
+    #[serde(rename = "k")]
     pub state: State,
 }
+
+impl Item {
+    /// When it airs, in Unix seconds, listed under the day that starts at `day`.
+    pub fn when(&self, day: i64) -> i64 {
+        if self.at != 0 {
+            self.at
+        } else {
+            day + self.off
+        }
+    }
+}
+
+/// One episode's air: its number, Unix seconds, and whether the time is a guess.
+type Air = (u32, i64, bool);
 
 /// One show's airings before they are cut into days.
 struct Airings {
@@ -216,9 +248,9 @@ fn of_card(
     from: i64,
     to: i64,
     now: i64,
-) -> (Vec<(u32, i64, bool)>, Option<(u32, i64, bool)>) {
+) -> (Vec<Air>, Option<Air>) {
     let mut times: Vec<(u32, i64, bool)> = Vec::new();
-    let mut next: Option<(u32, i64, bool)> = None;
+    let mut next: Option<Air> = None;
     let total = c.total_episodes.filter(|t| *t > 0);
     let mut last_known: Option<(u32, i64)> = None;
     if let Some(row) = (c.id < REMOTE).then(|| snap.row(c.id)).flatten() {
@@ -250,8 +282,8 @@ fn of_card(
     }
     // A week on from the last episode known, while a record still has more to come
     if let Some(known) = last_known {
-        let releasing = c.status == Some(anibeam_core::AiringStatus::Releasing)
-            || c.next_airing.is_some();
+        let releasing =
+            c.status == Some(anibeam_core::AiringStatus::Releasing) || c.next_airing.is_some();
         let more = total.is_none_or(|t| known.0 < t);
         if releasing && more {
             for g in weekly(known, total, from, to) {
@@ -282,7 +314,7 @@ fn of_season(
     from: i64,
     to: i64,
     now: i64,
-) -> (Vec<(u32, i64, bool)>, Option<(u32, i64, bool)>) {
+) -> (Vec<Air>, Option<Air>) {
     let mut times: Vec<(u32, i64, bool)> = aired
         .iter()
         .filter(|(_, at)| *at >= from && *at < to)
@@ -346,16 +378,11 @@ fn read_at(core: &Core, ask: &Ask, from: i64, to: i64, now: i64) -> Result<Sched
         .filter(|id| *id < REMOTE)
         .collect();
     let images = core.services().paths.images_dir();
-    let snap = core.store().read(|c| {
-        Snapshot::load(
-            c,
-            &images,
-            anibeam_core::time::from_secs(now),
-            Some(&local),
-        )
-    })?;
+    let snap = core
+        .store()
+        .read(|c| Snapshot::load(c, &images, anibeam_core::time::from_secs(now), Some(&local)))?;
 
-    let mut all: Vec<(Airings, Option<(u32, i64, bool)>)> = Vec::new();
+    let mut all: Vec<(Airings, Option<Air>)> = Vec::new();
     let mut held: HashSet<u64> = HashSet::new();
     for c in &followed {
         if let Some(a) = c.match_info.as_ref().and_then(|m| m.anilist_id) {
@@ -376,7 +403,16 @@ fn read_at(core: &Core, ask: &Ask, from: i64, to: i64, now: i64) -> Result<Sched
     let owned: HashMap<u64, &SeriesCard> = cards.iter().map(|c| (c.id, c)).collect();
     all.extend(season_shows(&season, &held, &owned, ask.all, from, to, now));
 
-    Ok(cut(all, &ask.days, now, secs_opt(season.fetched_at)))
+    let mut s = cut(all, &ask.days, now, secs_opt(season.fetched_at));
+    s.base = format!("{}/", images.to_string_lossy().trim_end_matches('/'));
+    for show in &mut s.shows {
+        if let Some(p) = show.poster.as_mut()
+            && let Some(name) = p.strip_prefix(&s.base)
+        {
+            *p = name.to_string();
+        }
+    }
+    Ok(s)
 }
 
 fn secs_opt(t: Option<std::time::SystemTime>) -> i64 {
@@ -393,7 +429,7 @@ fn season_shows(
     from: i64,
     to: i64,
     now: i64,
-) -> Vec<(Airings, Option<(u32, i64, bool)>)> {
+) -> Vec<(Airings, Option<Air>)> {
     let mut aired: HashMap<u64, Vec<(u32, i64)>> = HashMap::new();
     for a in &season.aired {
         aired
@@ -407,7 +443,10 @@ fn season_shows(
             continue;
         }
         // A library series this read left out (hidden, dropped) stays out
-        if s.owned.is_some_and(|id| owned.get(&id).is_none_or(|c| !mine(c))) && !all {
+        if s.owned
+            .is_some_and(|id| owned.get(&id).is_none_or(|c| !mine(c)))
+            && !all
+        {
             continue;
         }
         let is_mine = following(s.list_status);
@@ -443,12 +482,7 @@ fn season_shows(
 
 /// The airings cut into the asked days, episodes out at one moment as one, the shows named
 /// once in the order they first air.
-fn cut(
-    all: Vec<(Airings, Option<(u32, i64, bool)>)>,
-    days: &[i64],
-    now: i64,
-    season_read: i64,
-) -> Schedule {
+fn cut(all: Vec<(Airings, Option<Air>)>, days: &[i64], now: i64, season_read: i64) -> Schedule {
     let mut flat: Vec<(usize, u32, i64, bool)> = Vec::new();
     let mut next: Option<(usize, u32, i64, bool)> = None;
     for (i, (a, n)) in all.iter().enumerate() {
@@ -477,6 +511,7 @@ fn cut(
         through: None,
         season: all[i].0.season.filter(|s| *s > 1),
         at,
+        off: 0,
         guess: g,
         state: if at > now {
             State::Soon
@@ -515,7 +550,14 @@ fn cut(
         let show = name(i, &mut shows);
         item(i, e, at, g, show)
     });
+    for (d, list) in out.iter_mut().enumerate() {
+        for x in list {
+            x.off = x.at - days[d];
+            x.at = 0;
+        }
+    }
     Schedule {
+        base: String::new(),
         shows,
         days: out,
         next,
@@ -552,9 +594,7 @@ pub struct File {
 /// The file that plays an episode: this phone's copy before a computer's, none while a
 /// download is still writing it.
 pub fn file(core: &Core, ask: FileAsk) -> Result<File, CoreError> {
-    let detail = match core.call(Call::GetSeries {
-        series: ask.series,
-    })? {
+    let detail = match core.call(Call::GetSeries { series: ask.series })? {
         Reply::SeriesDetail { detail } => detail,
         _ => return Err(CoreError::internal("GetSeries answered something else")),
     };
@@ -612,11 +652,19 @@ mod tests {
         let now = DAY + 100;
         let all = vec![
             (
-                airings("Paper Comet", vec![(1, 50, false), (2, DAY + 10, false), (3, DAY + 10, false)], State::Ready),
+                airings(
+                    "Paper Comet",
+                    vec![(1, 50, false), (2, DAY + 10, false), (3, DAY + 10, false)],
+                    State::Ready,
+                ),
                 None,
             ),
             (
-                airings("Low Tide Radio", vec![(7, DAY + 5000, true), (8, 4 * DAY, true)], State::Missing),
+                airings(
+                    "Low Tide Radio",
+                    vec![(7, DAY + 5000, true), (8, 4 * DAY, true)],
+                    State::Missing,
+                ),
                 Some((7, DAY + 5000, true)),
             ),
         ];
@@ -627,6 +675,8 @@ mod tests {
         assert_eq!(s.days[1][0].through, Some(3));
         assert_eq!(s.days[1][0].state, State::Ready);
         assert_eq!(s.days[1][1].state, State::Soon);
+        assert_eq!(s.days[1][1].when(days[1]), DAY + 5000);
+        assert_eq!(s.days[1][1].off, 5000);
         assert!(s.days[1][1].guess);
         assert!(s.days[2].is_empty());
         assert_eq!(s.shows.len(), 2);
@@ -683,13 +733,19 @@ mod tests {
             })
             .unwrap();
         let days: Vec<i64> = (0..=30).map(|d| now - 15 * DAY + d * DAY).collect();
-        let ask = Ask { all: false, days: days.clone() };
+        let ask = Ask {
+            all: false,
+            days: days.clone(),
+        };
         let s = read_at(&core, &ask, days[0], days[30], now).unwrap();
         assert_eq!(s.shows.len(), 1, "{s:?}");
         assert_eq!(s.shows[0].id, series);
         assert!(s.shows[0].mine);
         let items: Vec<&Item> = s.days.iter().flatten().collect();
-        let got: Vec<(u32, State, bool)> = items.iter().map(|i| (i.episode, i.state, i.guess)).collect();
+        let got: Vec<(u32, State, bool)> = items
+            .iter()
+            .map(|i| (i.episode, i.state, i.guess))
+            .collect();
         assert_eq!(
             got,
             vec![
@@ -700,18 +756,40 @@ mod tests {
                 (5, State::Soon, true),
             ],
         );
-        assert_eq!(items[4].at, now + 13 * DAY);
+        assert_eq!(s.days[28][0].episode, 5);
+        assert_eq!(s.days[28][0].when(days[28]), now + 13 * DAY);
         assert_eq!(s.next.as_ref().map(|n| n.episode), Some(4));
         // Each day holds only its own
         for (d, list) in s.days.iter().enumerate() {
-            assert!(list.iter().all(|i| i.at >= days[d] && i.at < days[d + 1]));
+            assert!(
+                list.iter()
+                    .all(|i| i.when(days[d]) >= days[d] && i.when(days[d]) < days[d + 1])
+            );
         }
         let bytes = serde_json::to_vec(&s).unwrap().len();
-        assert!(bytes < 600, "{bytes} bytes");
+        assert!(bytes < 400, "{bytes} bytes");
 
-        let f = file(&core, FileAsk { series, episode: 2, season: None }).unwrap();
+        let f = file(
+            &core,
+            FileAsk {
+                series,
+                episode: 2,
+                season: None,
+            },
+        )
+        .unwrap();
         assert!(f.file > 0);
-        assert!(file(&core, FileAsk { series, episode: 3, season: None }).is_err());
+        assert!(
+            file(
+                &core,
+                FileAsk {
+                    series,
+                    episode: 3,
+                    season: None
+                }
+            )
+            .is_err()
+        );
     }
 
     /// A library of 300 airing shows: how long a week and a month take to read, and how many
@@ -761,16 +839,25 @@ mod tests {
             .unwrap();
         for (name, span) in [("week", 7), ("month", 42)] {
             let days: Vec<i64> = (0..=span).map(|d| now - 3 * DAY + d * DAY).collect();
-            let ask = Ask { all: false, days: days.clone() };
+            let ask = Ask {
+                all: false,
+                days: days.clone(),
+            };
             let _ = read_at(&core, &ask, days[0], days[span as usize], now).unwrap();
             let t = std::time::Instant::now();
             let s = read_at(&core, &ask, days[0], days[span as usize], now).unwrap();
             let took = t.elapsed();
             let bytes = serde_json::to_vec(&s).unwrap().len();
             let items: usize = s.days.iter().map(Vec::len).sum();
-            eprintln!("schedule {name}: {items} episodes of {} shows, {bytes} bytes, {took:?}", s.shows.len());
+            eprintln!(
+                "schedule {name}: {items} episodes of {} shows, {bytes} bytes, {took:?}",
+                s.shows.len()
+            );
             assert!(items >= 300 * span as usize / 7 - 300, "{name}: {items}");
-            assert!(bytes < items * 90 + s.shows.len() * 120, "{name}: {bytes} bytes");
+            assert!(
+                bytes < items * 40 + s.shows.len() * 60,
+                "{name}: {bytes} bytes"
+            );
         }
     }
 }

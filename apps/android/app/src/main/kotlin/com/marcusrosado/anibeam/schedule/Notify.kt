@@ -18,7 +18,6 @@ import com.marcusrosado.anibeam.core.Core
 import com.marcusrosado.anibeam.core.CoreException
 import com.marcusrosado.anibeam.core.Said
 import com.marcusrosado.anibeam.core.tr
-import com.marcusrosado.anibeam.core.view
 import com.marcusrosado.anibeam.ui.shell.Nav
 import com.marcusrosado.anibeam.ui.shell.Route
 import com.marcusrosado.anibeam.ui.shell.Tab
@@ -85,7 +84,7 @@ object ScheduleNotify {
         val today = LocalDate.now(zone)
         val days = listOf(today.minusDays(1), today, today.plusDays(1)).map { it.atZone(zone) }
         val schedule = try {
-            core.view<ScheduleAsk, Schedule>("schedule", ScheduleAsk(false, days))
+            core.schedule(ScheduleAsk(false, days))
         } catch (_: CoreException) {
             return@withLock
         }

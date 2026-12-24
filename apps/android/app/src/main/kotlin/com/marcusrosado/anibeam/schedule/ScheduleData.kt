@@ -1,6 +1,8 @@
 package com.marcusrosado.anibeam.schedule
 
 import androidx.compose.runtime.Immutable
+import com.marcusrosado.anibeam.core.Core
+import com.marcusrosado.anibeam.core.view
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
@@ -11,9 +13,23 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class ScheduleAsk(@EncodeDefault val all: Boolean = false, @EncodeDefault val days: List<Long>)
 
+/**
+ * Reads the schedule and fills in what the wire leaves short: each episode's time from its day's
+ * midnight, and each poster's folder.
+ */
+suspend fun Core.schedule(ask: ScheduleAsk): Schedule = view<ScheduleAsk, Schedule>("schedule", ask).let { s ->
+    s.copy(
+        base = "",
+        shows = if (s.base.isEmpty()) s.shows else s.shows.map { it.copy(poster = it.poster?.let { p -> s.base + p }) },
+        days = s.days.mapIndexed { d, list -> list.map { it.copy(at = ask.days[d] + it.off, off = 0) } },
+    )
+}
+
+/** Names on the wire are one letter: the read runs often and a month holds hundreds of episodes. */
 @Immutable
 @Serializable
 data class Schedule(
+    val base: String = "",
     val shows: List<Show> = emptyList(),
     val days: List<List<Item>> = emptyList(),
     val next: Item? = null,
@@ -23,32 +39,35 @@ data class Schedule(
     @Serializable
     data class Show(
         /** The series in the library, or 0 for one it does not hold. */
-        val id: Long = 0,
-        val anilist: Long = 0,
-        val title: String,
-        val poster: String? = null,
-        val mine: Boolean = false,
+        @SerialName("i") val id: Long = 0,
+        @SerialName("a") val anilist: Long = 0,
+        @SerialName("n") val title: String,
+        @SerialName("p") val poster: String? = null,
+        @SerialName("m") val mine: Boolean = false,
     )
 
     @Immutable
     @Serializable
     data class Item(
-        val show: Int,
-        val episode: Int,
-        val through: Int? = null,
-        val season: Int? = null,
-        val at: Long,
-        val guess: Boolean = false,
-        val state: State,
+        @SerialName("s") val show: Int,
+        @SerialName("e") val episode: Int,
+        @SerialName("u") val through: Int? = null,
+        @SerialName("n") val season: Int? = null,
+        /** Unix seconds; on the wire only for `next`, a day's episodes send `off`. */
+        val at: Long = 0,
+        /** Seconds after the midnight of the day it is listed under. */
+        @SerialName("t") val off: Long = 0,
+        @SerialName("g") val guess: Boolean = false,
+        @SerialName("k") val state: State,
     )
 
     @Serializable
     enum class State {
-        @SerialName("soon") Soon,
-        @SerialName("ready") Ready,
-        @SerialName("watched") Watched,
-        @SerialName("missing") Missing,
-        @SerialName("out") Out,
+        @SerialName("s") Soon,
+        @SerialName("r") Ready,
+        @SerialName("w") Watched,
+        @SerialName("m") Missing,
+        @SerialName("o") Out,
     }
 }
 

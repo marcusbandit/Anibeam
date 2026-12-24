@@ -87,7 +87,7 @@ class ScheduleModel(
             changes().transform {
                 emit(
                     try {
-                        Load.Ready(Shown(pick, core.view("schedule", ScheduleAsk(pick.all, pick.period.midnights(zone)))))
+                        Load.Ready(Shown(pick, core.schedule(ScheduleAsk(pick.all, pick.period.midnights(zone)))))
                     } catch (e: CoreException) {
                         Load.Failed(e.message)
                     },
