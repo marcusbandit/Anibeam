@@ -170,7 +170,7 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
 
     private var noteJob: Job? = null
 
-    fun say(text: String, undo: (() -> Unit)? = null, settings: Boolean = false) {
+    fun say(text: String, settings: Boolean = false, undo: (() -> Unit)? = null) {
         note = Note(text, undo, settings = settings)
         noteJob?.cancel()
         noteJob = viewModelScope.launch {
