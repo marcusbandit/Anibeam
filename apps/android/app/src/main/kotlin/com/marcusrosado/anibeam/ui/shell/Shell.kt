@@ -1,6 +1,7 @@
 package com.marcusrosado.anibeam.ui.shell
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -61,6 +62,7 @@ import com.marcusrosado.anibeam.schedule.SchedulePage
 import com.marcusrosado.anibeam.settings.SettingsPage
 import com.marcusrosado.anibeam.show.ListingPage
 import com.marcusrosado.anibeam.show.ShowPage
+import com.marcusrosado.anibeam.ui.parts.LocalShared
 import com.marcusrosado.anibeam.ui.theme.Look
 
 /** What the system's bars and cutout cover of a page. A page scrolls under it. */
@@ -121,13 +123,18 @@ private fun Pages(nav: Nav) {
         )
     }
     val shown = tabs[nav.tab.ordinal]
-    NavDisplay(
-        entries = if (nav.tab == Tab.Home) shown else tabs[Tab.Home.ordinal].take(1) + shown,
-        onBack = nav::back,
-        transitionSpec = { arrive },
-        popTransitionSpec = { leave },
-        predictivePopTransitionSpec = { leave },
-    )
+    // A poster moves from its tile into the page it opens
+    SharedTransitionLayout {
+        CompositionLocalProvider(LocalShared provides this) {
+            NavDisplay(
+                entries = if (nav.tab == Tab.Home) shown else tabs[Tab.Home.ordinal].take(1) + shown,
+                onBack = nav::back,
+                transitionSpec = { arrive },
+                popTransitionSpec = { leave },
+                predictivePopTransitionSpec = { leave },
+            )
+        }
+    }
 }
 
 private val arrive = ContentTransform(
