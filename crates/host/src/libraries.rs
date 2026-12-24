@@ -128,6 +128,10 @@ pub struct Libraries {
     followers: Mutex<HashSet<String>>,
     /// Calls for named computers that could not be reached, to send once they answer.
     queue: Mutex<Vec<Queued>>,
+    /// Whether the queue's file was read, which happens once a process.
+    queue_read: AtomicBool,
+    /// Held across a save of the queue, so the file ends with the newest one.
+    queue_saving: Mutex<()>,
     /// The host's own file each forwarded session opened, by this core's session id, so a
     /// close that cannot be sent is kept as one to make later.
     sessions: Mutex<HashMap<(u16, u64), u64>>,
@@ -685,7 +689,9 @@ async fn follow_one(host: &Arc<Host>, base: &str, turn: u64) -> bool {
             continue;
         };
         failed = 0;
-        if library.rev == kept.rev {
+        // A whole read may have kept a newer one while this answer was held: from that.
+        let moved = libs.kept_of(base).is_none_or(|now| now.rev != kept.rev);
+        if library.rev == kept.rev || moved {
             continue;
         }
         let full = library.full;
@@ -710,15 +716,16 @@ async fn follow_one(host: &Arc<Host>, base: &str, turn: u64) -> bool {
         next.features = kept.features.clone();
         next.read_at = anibeam_foundation::time::now_secs();
         let series = next.series.clone();
+        let rev = next.rev.clone();
         libs.keep(host, base, next);
         if changed {
-            lay_new(host, base, series).await;
+            lay_new(host, base, series, &rev).await;
         }
     }
 }
 
 /// Puts a followed computer's new series on the cards, and fetches the posters it lacks.
-async fn lay_new(host: &Arc<Host>, base: &str, series: Vec<wire::Series>) {
+async fn lay_new(host: &Arc<Host>, base: &str, series: Vec<wire::Series>, rev: &str) {
     let libs = &host.libraries;
     let Some(index) = libs.number(base) else {
         return;
@@ -758,6 +765,10 @@ async fn lay_new(host: &Arc<Host>, base: &str, series: Vec<wire::Series>) {
     library.posters = posters;
     {
         let mut read = recover(&libs.read);
+        // A newer read landed while the posters were looked for: it stands.
+        if libs.kept_of(base).is_none_or(|k| k.rev != rev) {
+            return;
+        }
         let mut next = (**read).clone();
         match next.iter_mut().find(|l| l.index == index) {
             Some(l) => *l = library,
@@ -808,9 +819,10 @@ fn queue_path(host: &Host) -> PathBuf {
     kept::dir(&host.services.paths.cache_dir).join("queue.json")
 }
 
-fn save_queue(host: &Arc<Host>) {
+pub fn save_queue(host: &Arc<Host>) {
     let host = host.clone();
     host.services.handle.clone().spawn_blocking(move || {
+        let _saving = recover(&host.libraries.queue_saving);
         let queue = host.libraries.queued();
         let path = queue_path(&host);
         let _ = std::fs::create_dir_all(kept::dir(&host.services.paths.cache_dir));
@@ -820,16 +832,22 @@ fn save_queue(host: &Arc<Host>) {
     });
 }
 
-/// Reads the calls kept from before, once a start.
+/// Reads the calls kept from before, once a process: after that the queue in memory is the
+/// newer. Only those for a computer still named are taken.
 pub fn load_queue(host: &Arc<Host>) {
+    let libs = &host.libraries;
+    if libs.queue_read.swap(true, Ordering::SeqCst) {
+        return;
+    }
     let Ok(bytes) = std::fs::read(queue_path(host)) else {
         return;
     };
     if let Ok(list) = serde_json::from_slice::<Vec<Queued>>(&bytes) {
-        let mut queue = recover(&host.libraries.queue);
-        if queue.is_empty() {
-            *queue = list;
-        }
+        let ids: HashSet<String> = libs.computers().iter().map(|c| c.id()).collect();
+        let mut queue = recover(&libs.queue);
+        let newer = std::mem::take(&mut *queue);
+        *queue = list.into_iter().filter(|q| ids.contains(&q.host)).collect();
+        queue.extend(newer);
     }
 }
 
@@ -837,26 +855,31 @@ pub fn load_queue(host: &Arc<Host>) {
 /// one it took. One that fails again stays for the next time; one a month old goes.
 fn send_queued(host: &Arc<Host>, found: &Found) {
     let now = anibeam_foundation::time::now_secs();
+    let Some(index) = host.libraries.number(&found.base) else {
+        return;
+    };
+    // Taken out while they are sent, so a read that ends meanwhile sends none of them again.
     let mine: Vec<Queued> = {
         let mut queue = recover(&host.libraries.queue);
         let before = queue.len();
         queue.retain(|q| now - q.at < QUEUED_FOR);
-        let mine: Vec<Queued> = queue
-            .iter()
-            .filter(|q| q.host == found.id)
-            .cloned()
-            .collect();
-        if mine.is_empty() && queue.len() == before {
+        let (mine, rest): (Vec<Queued>, Vec<Queued>) = std::mem::take(&mut *queue)
+            .into_iter()
+            .partition(|q| q.host == found.id);
+        *queue = rest;
+        if mine.is_empty() {
+            if queue.len() != before {
+                drop(queue);
+                save_queue(host);
+            }
             return;
         }
         mine
     };
-    let Some(index) = host.libraries.number(&found.base) else {
-        return;
-    };
     let host = host.clone();
     host.services.handle.clone().spawn(async move {
-        for q in mine {
+        let mut left = mine.into_iter();
+        while let Some(q) = left.next() {
             let sent = match &q.what {
                 Later::Mark { series, episode } => {
                     let call = Call::MarkEpisode {
@@ -871,12 +894,17 @@ fn send_queued(host: &Arc<Host>, found: &Found) {
                     reason,
                 } => leave(&host, index, *file, *position, *reason).await,
             };
-            match sent {
-                Ok(()) => recover(&host.libraries.queue).retain(|k| k != &q),
-                Err(e) => {
-                    tracing::debug!("host libraries: a kept call for {}: {e}", q.host);
-                    break;
+            if let Err(e) = sent {
+                tracing::debug!("host libraries: a kept call for {}: {e}", q.host);
+                if !unreached(&e) {
+                    // Refused, or taken too late to say: sent again it could count twice.
+                    continue;
                 }
+                // Back in front, in order, for the next time it answers.
+                let mut queue = recover(&host.libraries.queue);
+                let back: Vec<Queued> = std::iter::once(q).chain(left).collect();
+                queue.splice(0..0, back);
+                break;
             }
         }
         save_queue(&host);
@@ -905,7 +933,14 @@ async fn leave(
     post(host, index, &close, CALL_FOR).await.map(|_| ())
 }
 
-/// Whether an error says the computer was not reached, rather than that it refused.
+/// The forwarded sessions whose file is remembered at most, for a close kept for later.
+const SESSIONS_KEPT: usize = 64;
+
+/// The error of a call the computer did not answer in time: it may have taken it.
+const LATE: &str = "late";
+
+/// Whether an error says the computer was not reached, rather than that it refused or
+/// answered [`LATE`].
 fn unreached(e: &CoreError) -> bool {
     matches!(e, CoreError::Service { code, .. } if code == "unreachable")
 }
@@ -1656,11 +1691,15 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
             };
             // Nothing waits on the close: a host gone to sleep must not hold the window,
             // and the host keeps the last tick's place if this one never arrives. A named
-            // computer that is not reached gets the close once it answers again.
+            // computer that is not reached gets the close once it answers again; one that
+            // took too long to answer may have taken it, and a second close would count the
+            // play twice.
             let file = recover(&host.libraries.sessions).remove(&(index, session));
             let (position, reason) = (*position, *reason);
             send(host, index, call, move |host, index, sent| {
-                if !sent && let Some(file) = file {
+                if matches!(&sent, Err(e) if unreached(e))
+                    && let Some(file) = file
+                {
                     queue(
                         host,
                         index,
@@ -1688,7 +1727,7 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
             };
             // The host's job is the host's: nothing here to follow.
             send(host, index, call, move |host, index, sent| {
-                if sent {
+                if sent.is_ok() {
                     skip_later(host, index, theirs, ours);
                 }
             });
@@ -1758,12 +1797,12 @@ fn forward(host: &Arc<Host>, index: u16, call: &Call) -> Result<Reply, CoreError
     blocking(|| services.handle.block_on(post(host, index, call, CALL_FOR)))
 }
 
-/// Sends one call on without waiting, and calls `then` with whether the host took it.
+/// Sends one call on without waiting, and calls `then` with how it went.
 fn send(
     host: &Arc<Host>,
     index: u16,
     call: Call,
-    then: impl FnOnce(&Arc<Host>, u16, bool) + Send + 'static,
+    then: impl FnOnce(&Arc<Host>, u16, Result<(), CoreError>) + Send + 'static,
 ) {
     let host = host.clone();
     let handle = host.services.handle.clone();
@@ -1772,7 +1811,7 @@ fn send(
         if let Err(e) = &sent {
             tracing::debug!("host libraries: {} to host {index}: {e}", call.name());
         }
-        then(&host, index, sent.is_ok());
+        then(&host, index, sent.map(|_| ()));
     });
 }
 
@@ -1839,7 +1878,7 @@ async fn post_through(
         .map_err(|_| {
             CoreError::service(
                 "host",
-                "unreachable",
+                LATE,
                 anibeam_contract::i18n::tr(
                     "core-host-library-unreachable",
                     &[("error", "timed out".into())],
@@ -1878,15 +1917,25 @@ fn open(host: &Arc<Host>, index: u16, file: u64) -> Result<Reply, CoreError> {
         )));
     };
     let ours = |id: u64| overlay::remote(index, id).ok_or_else(|| gone(index));
-    // Which file it was, should its close not reach the computer.
-    if host.libraries.reach_for_index(index).is_some() {
-        recover(&host.libraries.sessions).insert((index, session.session), file);
-    }
+    let theirs = session.session;
     session.session = ours(session.session)?;
     session.file = ours(session.file)?;
     session.series = ours(session.series)?;
     session.prev = session.prev.map(ours).transpose()?;
     session.next = session.next.map(ours).transpose()?;
+    // Which file it was, should its close not reach the computer. A session never closed
+    // leaves its entry, so past a few the oldest-numbered go.
+    if host.libraries.reach_for_index(index).is_some() {
+        let mut sessions = recover(&host.libraries.sessions);
+        if sessions.len() >= SESSIONS_KEPT {
+            let mut keys: Vec<(u16, u64)> = sessions.keys().copied().collect();
+            keys.sort_unstable_by_key(|(_, s)| *s);
+            for key in keys.iter().take(SESSIONS_KEPT / 2) {
+                sessions.remove(key);
+            }
+        }
+        sessions.insert((index, theirs), file);
+    }
     // A named computer may want a ticket for the player, which cannot sign.
     let play = match host.libraries.reach_for(&base) {
         Some(reach) => blocking(|| reach.play_base(&base, file))?,

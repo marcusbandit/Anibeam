@@ -6,22 +6,21 @@
 
 use std::path::{Path, PathBuf};
 
-/// Widths are rounded up to a step of this, so a few files serve every client.
-const STEP: u32 = 40;
-/// The narrowest and widest a client may ask for.
-const NARROWEST: u32 = 80;
-const WIDEST: u32 = 1200;
+/// The only widths a poster is scaled to: an asked width is rounded up to one of these, so a
+/// few files serve every client and nobody can make the host encode many copies of each.
+/// Wider than the last, the poster goes as it is.
+const WIDTHS: [u32; 5] = [120, 240, 360, 480, 720];
 /// The JPEG quality a scaled poster is written at.
 const QUALITY: u8 = 82;
 /// More scaled posters than this and the oldest half go.
 const KEPT_MAX: usize = 6000;
 
-/// The width a `w` query value asks for, rounded up to a step and held in range.
+/// The width a `w` query value asks for, rounded up to one of [`WIDTHS`]; None for none, or
+/// wider than them all.
 pub fn width(asked: &str) -> Option<u32> {
     let w: u32 = asked.parse().ok()?;
     (w > 0).then_some(())?;
-    let w = w.clamp(NARROWEST, WIDEST);
-    Some(w.div_ceil(STEP) * STEP)
+    WIDTHS.into_iter().find(|step| *step >= w)
 }
 
 /// Where the scaled copies are kept.
@@ -119,11 +118,11 @@ mod tests {
     }
 
     #[test]
-    fn a_width_is_rounded_up_and_held_in_range() {
-        assert_eq!(width("300"), Some(320));
-        assert_eq!(width("320"), Some(320));
-        assert_eq!(width("1"), Some(80));
-        assert_eq!(width("99999"), Some(1200));
+    fn a_width_is_rounded_up_to_one_of_a_few() {
+        assert_eq!(width("300"), Some(360));
+        assert_eq!(width("360"), Some(360));
+        assert_eq!(width("1"), Some(120));
+        assert_eq!(width("721"), None, "as it is");
         assert_eq!(width("0"), None);
         assert_eq!(width("wide"), None);
     }
@@ -134,9 +133,9 @@ mod tests {
         let source = dir.path().join("cover.jpg");
         let big = jpeg(920, 1300);
         std::fs::write(&source, &big).unwrap();
-        let small = scaled(dir.path(), &source, "0a1b2c3d4e", 320).unwrap();
+        let small = scaled(dir.path(), &source, "0a1b2c3d4e", 360).unwrap();
         let read = image::load_from_memory(&small).unwrap();
-        assert_eq!((read.width(), read.height()), (320, 452));
+        assert_eq!((read.width(), read.height()), (360, 508));
         assert!(
             small.len() < big.len() / 4,
             "{} of {}",
@@ -145,11 +144,11 @@ mod tests {
         );
         // The second ask reads the kept copy, even with the source gone.
         std::fs::remove_file(&source).unwrap();
-        assert_eq!(scaled(dir.path(), &source, "0a1b2c3d4e", 320), Some(small));
+        assert_eq!(scaled(dir.path(), &source, "0a1b2c3d4e", 360), Some(small));
 
         let narrow = dir.path().join("narrow.jpg");
         std::fs::write(&narrow, jpeg(200, 280)).unwrap();
-        assert_eq!(scaled(dir.path(), &narrow, "ffff000011", 320), None);
-        assert_eq!(scaled(dir.path(), &narrow, "../escape", 320), None);
+        assert_eq!(scaled(dir.path(), &narrow, "ffff000011", 360), None);
+        assert_eq!(scaled(dir.path(), &narrow, "../escape", 360), None);
     }
 }

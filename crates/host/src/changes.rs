@@ -72,14 +72,18 @@ impl Changes {
         recover(&self.books).entry(profile).or_default().clone()
     }
 
-    fn rev(&self, n: u64) -> String {
-        format!("{}.{n}", self.epoch)
+    /// A revision names the run of the host and the profile's book it came from, so one
+    /// from another run, or another person's book, is no place to count changes from.
+    fn rev(&self, profile: u64, n: u64) -> String {
+        format!("{}.{profile}.{n}", self.epoch)
     }
 
-    /// The number in a revision of this process's, or None for any other.
-    fn number(&self, rev: &str) -> Option<u64> {
-        let (epoch, n) = rev.split_once('.')?;
-        (epoch == self.epoch).then_some(())?;
+    /// The number in a revision of this run's book for `profile`, or None for any other.
+    fn number(&self, profile: u64, rev: &str) -> Option<u64> {
+        let mut parts = rev.split('.');
+        let (epoch, of, n) = (parts.next()?, parts.next()?, parts.next()?);
+        (parts.next().is_none() && epoch == self.epoch && of.parse::<u64>().ok()? == profile)
+            .then_some(())?;
         n.parse().ok()
     }
 }
@@ -235,7 +239,7 @@ pub async fn answer(
     ask: Ask<'_>,
     cut: Option<tokio_util::sync::CancellationToken>,
 ) -> Result<(Answer, Option<LibraryPart>), CoreError> {
-    let since = ask.since.and_then(|r| changes.number(r));
+    let since = ask.since.and_then(|r| changes.number(ask.profile, r));
     let until = Instant::now() + ask.wait;
     let book = changes.book(ask.profile);
     let cut = cut.unwrap_or_default();
@@ -248,7 +252,7 @@ pub async fn answer(
             fresh = Some(part);
         }
         let (full, series, gone) = book.since(since);
-        let rev = changes.rev(book.n);
+        let rev = changes.rev(ask.profile, book.n);
         drop(book);
         let over = Instant::now() >= until || cut.is_cancelled();
         if full || !series.is_empty() || !gone.is_empty() || over {
@@ -384,10 +388,16 @@ mod tests {
     fn a_revision_is_this_starts_own() {
         let a = Changes::default();
         let b = Changes::default();
-        assert_eq!(a.number(&a.rev(7)), Some(7));
-        assert_eq!(a.number(&b.rev(7)), None);
-        assert_eq!(a.number("junk"), None);
-        assert!(wire::is_rev(&a.rev(123)));
+        assert_eq!(a.number(1, &a.rev(1, 7)), Some(7));
+        assert_eq!(a.number(1, &b.rev(1, 7)), None, "another run");
+        assert_eq!(a.number(2, &a.rev(1, 7)), None, "another person's book");
+        assert_eq!(a.number(1, "junk"), None);
+        assert_eq!(
+            a.number(1, &format!("{}.7", a.epoch)),
+            None,
+            "the old shape"
+        );
+        assert!(wire::is_rev(&a.rev(1, 123)));
     }
 
     #[test]
@@ -418,7 +428,7 @@ mod tests {
         let body = |book: &Book, since: Option<u64>| {
             let (full, series, gone) = book.since(since);
             let library = wire::Library {
-                rev: changes.rev(book.n),
+                rev: changes.rev(1, book.n),
                 full,
                 series: series.into_iter().map(trimmed).collect(),
                 gone,

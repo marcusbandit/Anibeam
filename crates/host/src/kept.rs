@@ -87,7 +87,9 @@ pub fn forget_others(cache: &str, keep: &[PathBuf]) {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if !keep.contains(&path) {
+        // Kept reads only: a save on its way is a temporary file beside them.
+        let read = path.to_string_lossy().ends_with(".json.gz");
+        if read && !keep.contains(&path) {
             let _ = std::fs::remove_file(path);
         }
     }

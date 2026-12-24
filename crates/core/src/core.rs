@@ -278,8 +278,10 @@ impl Core {
     /// list its tailnet, names the ones its person saved. Read at once when reading is on.
     pub fn set_host_computers(&self, computers: Vec<host::reach::Computer>) {
         self.host.libraries.set_computers(computers);
-        // What each held at its last read shows now, before any of them answers
+        // What each held at its last read shows now, before any of them answers. The queue
+        // is read once, and saved as the list left it.
         crate::host::libraries::load_queue(&self.host);
+        crate::host::libraries::save_queue(&self.host);
         crate::host::libraries::lay_kept(&self.host);
         // Before the start, whose own read has them
         if self.started.load(Ordering::SeqCst) {

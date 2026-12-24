@@ -30,10 +30,13 @@ impl Snapshot {
     /// A missing series (its folder is gone) is out: nothing on disk to
     /// show for it.
     pub fn host_series(&self) -> Vec<HostSeries> {
-        // Each series' newest resume point, found in one pass.
+        // Each series' newest resume point, found in one pass. A tie goes to the larger key,
+        // so the pick is the same whatever order the map walks in.
         let mut left: HashMap<u64, (&str, i64)> = HashMap::new();
         for ((id, key), at) in &self.resume_at {
-            let newer = left.get(id).is_none_or(|(_, was)| *at > *was);
+            let newer = left
+                .get(id)
+                .is_none_or(|(k, was)| (*at, key.as_str()) > (*was, *k));
             if newer && self.resume.contains_key(&(*id, key.clone())) {
                 left.insert(*id, (key.as_str(), *at));
             }
