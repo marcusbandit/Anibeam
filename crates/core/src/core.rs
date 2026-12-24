@@ -274,6 +274,32 @@ impl Core {
         self.host.set_bind(bind);
     }
 
+    /// Reads these computers beside what the tailnet finds (#1919): a phone, which cannot
+    /// list its tailnet, names the ones its person saved. Read at once when reading is on.
+    pub fn set_host_computers(&self, computers: Vec<host::reach::Computer>) {
+        self.host.libraries.set_computers(computers);
+        // Before the start, whose own read has them
+        if self.started.load(Ordering::SeqCst) {
+            crate::host::libraries::read(&self.host, true);
+        }
+    }
+
+    /// Reaches the computers named with [`Core::set_host_computers`] through the shell's
+    /// own client, which signs where a computer asks for it.
+    pub fn set_host_reach(&self, reach: Arc<dyn host::reach::Reach>) {
+        self.host.libraries.set_reach(reach);
+    }
+
+    /// How the last read of each named computer went, in the order they were named.
+    pub fn host_computers(&self) -> Vec<host::reach::Seen> {
+        self.host.libraries.seen()
+    }
+
+    /// Reads every host again now, however recent the last read: a person asked.
+    pub fn read_hosts_now(&self) {
+        crate::host::libraries::read(&self.host, true);
+    }
+
     /// Reads these other Anibeams' libraries now, in place of the tailnet's, and waits for
     /// the read (#1778). For a test; not part of the contract.
     #[doc(hidden)]

@@ -31,6 +31,8 @@ pub fn open(data_dir: &Path) -> Result<(), CoreError> {
     }
     let core = core(data_dir)?;
     let _ = CORE.set(core.clone());
+    // The computers it reads, named before the first read
+    crate::hosts::start(&core, data_dir);
     core.start()
 }
 

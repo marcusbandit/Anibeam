@@ -1315,6 +1315,7 @@ impl qobject::Door {
             // Pairing (#557): the island and Settings read these off the envelope.
             | EventBody::PairRequested { .. }
             | EventBody::PairRequestEnded { .. }
+            | EventBody::HostsRead
             | EventBody::PairedDevicesChanged { .. }
             | EventBody::ShowPageRead { .. }
             | EventBody::LanguagesScanned { .. } => {}
