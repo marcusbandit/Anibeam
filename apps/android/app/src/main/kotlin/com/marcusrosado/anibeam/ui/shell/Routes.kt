@@ -31,6 +31,9 @@ sealed interface Route : NavKey {
     /** A year of watching added up; 0 is this year. */
     @Serializable data class Stats(val year: Int = 0) : Route
 
+    /** What Anibeam did, newest first. */
+    @Serializable data object Activity : Route
+
     /** The player, over everything. */
     @Serializable data class Player(val file: Long) : Route
 

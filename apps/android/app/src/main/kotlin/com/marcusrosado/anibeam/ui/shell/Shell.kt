@@ -50,6 +50,7 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import com.marcusrosado.anibeam.activity.ActivityPage
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.discover.DiscoverPage
 import com.marcusrosado.anibeam.discover.StatsPage
@@ -156,6 +157,7 @@ private fun Page(key: NavKey) {
         is Route.AddRepo -> AddRepoPage(route.url, route.refused)
         is Route.Settings -> SettingsPage(route.section)
         is Route.Stats -> StatsPage(route.year)
+        Route.Activity -> ActivityPage()
         is Route.Player -> PlayerPage(route.file)
         Route.Onboarding -> OnboardingPage()
     }
