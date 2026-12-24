@@ -8,7 +8,12 @@ import kotlinx.coroutines.flow.Flow
 sealed interface Load<out T> {
     data object Waiting : Load<Nothing>
     @Immutable data class Ready<T>(val value: T) : Load<T>
-    @Immutable data class Failed(val message: String) : Load<Nothing>
+    /** [next], [fix] and [detail] as [CoreException] has them, when the core said them. */
+    @Immutable data class Failed(val message: String, val next: String = "", val fix: String = "", val detail: String = "") : Load<Nothing> {
+        companion object {
+            fun of(e: CoreException) = Failed(e.message, e.next, e.fix, e.detail)
+        }
+    }
 }
 
 /** [live] for a page: a read the core refused is one [Load.Failed], and the next change reads again. */
@@ -16,7 +21,7 @@ fun <T> Core.loads(of: Set<Long>? = null, read: suspend () -> T): Flow<Load<T>> 
     try {
         Load.Ready(read())
     } catch (e: CoreException) {
-        Load.Failed(e.message)
+        Load.Failed.of(e)
     }
 }
 
