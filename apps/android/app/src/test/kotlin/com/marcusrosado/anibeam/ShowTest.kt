@@ -411,8 +411,9 @@ class ShowTest {
     fun `a mark flips at once, before the core answers`() {
         rule.show(ShowCore(holdCalls = true), Held.Slab) { showNav() }
         rule.sees("Lantern Harbour")
-        // The first nine are watched: bring the tenth, the first one not, into view
-        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToKey("r9")
+        // The first nine are watched: bring the tenth, the first one not, into view, a few
+        // rows down so the page's own buttons along the top don't take the tap
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToKey("r5")
         val unwatched = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Not watched yet") // i18n: none
         rule.waitUntil(5_000) { rule.onAllNodes(unwatched).fetchSemanticsNodes().isNotEmpty() }
         // The very box tapped reads watched while the core has not answered yet
