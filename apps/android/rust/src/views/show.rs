@@ -527,7 +527,8 @@ pub(crate) fn shape(detail: SeriesDetail, anilist: bool, mal: bool, logos: bool,
         .chain(detail.unmatched_files.iter().map(|f| f.file))
         .collect();
     let first: Vec<Row> = rows.iter().take(WINDOW).cloned().collect();
-    let seasons: std::collections::HashSet<u32> = rows.iter().filter_map(|r| r.mark).map(|m| m.1).collect();
+    let seasons: std::collections::HashSet<u32> =
+        rows.iter().filter_map(|r| r.mark).map(|m| m.1).collect();
     let before = track.watched.filter(|_| seasons.len() <= 1);
     Show {
         id: card.id,
