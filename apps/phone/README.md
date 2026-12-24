@@ -52,8 +52,7 @@ windows on it, previous, play and next, Skip intro or outro while inside one, th
 subtitle pickers, speed and Mark watched; the auto-next pill rises at the outro and counts
 five seconds, and Replay sits on the last frame. A tap shows or hides the controls, and a
 double tap on either side jumps ten seconds. mpv draws each frame through its render API
-into a texture on a GL context shared with Slint's (`src/video.rs`), so it never touches
-the context Slint draws with.
+into an IOSurface that Slint shows as a Metal texture (`src/video/metal.rs`).
 
 **Casting**: the cast button at the player's top right looks for Chromecasts (mDNS) and
 DLNA TVs (SSDP) on the Wi-Fi while its sheet is up, and hands the episode over from where it
@@ -134,7 +133,7 @@ ios/                the iPhone's Xcode project (project.yml for xcodegen), Info.
 ui/                 the Slint screens; ui/core/theme.slint is the one token file, fonts/ holds
                     Archivo and B612 as on the desktop
 fonts/              Liberation Sans, the font libass takes a subtitle's missing glyphs from
-scripts/            the iPhone build and its libmpv
+scripts/            the iPhone build, its libmpv, and the font cutter
 ```
 
 The wire format is the `anibeam-host-api` crate in `crates/host-api/`,

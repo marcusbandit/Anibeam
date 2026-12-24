@@ -64,7 +64,7 @@ ios|apps/phone/ios/project.yml
 ios|apps/phone/src/platform/ios.rs
 ios|apps/phone/src/player/metal/view.rs
 ios|apps/phone/scripts/build-ios.sh
-phone,ios|apps/phone/src/platform/ios.rs apps/phone/src/platform/android.rs
+phone,ios|apps/phone/src/platform/ios.rs apps/phone/src/platform/other.rs
 site|site/index.html
 site|apps/desktop/CHANGELOG.md
 phone,kotlin,site|apps/android/CHANGELOG.md

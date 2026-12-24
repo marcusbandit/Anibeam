@@ -9,7 +9,13 @@ fn main() {
     let train = std::fs::read_to_string(&train_file)
         .unwrap_or_else(|e| panic!("{}: {e}", train_file.display()))
         .lines()
-        .find_map(|l| Some(l.strip_prefix("version = \"")?.strip_suffix('"')?.to_string()))
+        .find_map(|l| {
+            Some(
+                l.strip_prefix("version = \"")?
+                    .strip_suffix('"')?
+                    .to_string(),
+            )
+        })
         .expect("a version in apps/android/rust/Cargo.toml");
     println!("cargo:rustc-env=ANIBEAM_TRAIN={train}");
     for (key, fallback) in [
