@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- A download goes on with the screen off: the CPU and the Wi-Fi stay awake while one moves. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Casting: finding Chromecasts and TVs on the Wi-Fi with mDNS and SSDP. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
@@ -38,6 +40,12 @@
                 <data android:scheme="anibeam" android:host="add-repo" />
             </intent-filter>
         </activity>
+
+        <!-- Keeps the process up while a download moves on this phone (downloads/DownloadService.kt). -->
+        <service
+            android:name=".downloads.DownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <!-- The launcher icons, one alias each over the activity. Settings turns one on and the
              rest off. A phone remembers which by name, so the names stay as they are. -->
