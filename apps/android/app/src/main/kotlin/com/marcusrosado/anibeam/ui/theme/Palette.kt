@@ -60,7 +60,7 @@ internal fun mix(a: Color, b: Color, t: Float) = Color(
     a.blue + (b.blue - a.blue) * t,
 )
 
-private fun base16(id: String, name: String, dark: Boolean, accentSlot: Int, vararg base: Long): Palette {
+internal fun base16(id: String, name: String, dark: Boolean, accentSlot: Int, vararg base: Long): Palette {
     fun c(i: Int) = Color(0xFF000000 or base[i])
     return Palette(
         id, name, dark,

@@ -1,0 +1,70 @@
+package com.marcusrosado.anibeam.settings
+
+import android.app.LocaleManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.LocaleList
+import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
+import com.marcusrosado.anibeam.BuildConfig
+
+/** What only the phone itself knows and changes: the icon, notifications, the app's language. */
+internal object Device {
+    /** The launcher icons, an alias over the activity each (`AndroidManifest.xml`), and their words. */
+    val ICONS = listOf(
+        "IconDefault" to "more-icon-default", // i18n: none
+        "IconDark" to "more-icon-dark", // i18n: none
+        "IconLine" to "more-icon-line", // i18n: none
+    )
+
+    private fun alias(context: Context, name: String) = ComponentName(context.packageName, "com.marcusrosado.anibeam.$name")
+
+    fun icon(context: Context): String = ICONS.map { it.first }.firstOrNull { name ->
+        val state = context.packageManager.getComponentEnabledSetting(alias(context, name))
+        state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
+            state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && name == ICONS[0].first
+    } ?: ICONS[0].first
+
+    /** The picked icon on and the others off, the one on first so the launcher never has none. */
+    fun pickIcon(context: Context, name: String) {
+        val pm = context.packageManager
+        pm.setComponentEnabledSetting(alias(context, name), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+        ICONS.map { it.first }.filter { it != name }.forEach {
+            pm.setComponentEnabledSetting(alias(context, it), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+        }
+    }
+
+    fun notificationsOn(context: Context) = NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    /** Android's own page for this app's notifications. */
+    fun notificationSettings(context: Context) = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    /** Android 13 and later keep a language per app, which its own settings page also changes. */
+    val perAppLanguage get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+    /** The app's own language as Android keeps it, as a catalog code, or empty for the phone's. */
+    fun appLanguage(context: Context, codes: List<String>): String {
+        if (!perAppLanguage) return ""
+        val tag = context.getSystemService(LocaleManager::class.java)?.applicationLocales?.get(0)?.toLanguageTag() ?: return ""
+        return codes.firstOrNull { it.equals(tag, ignoreCase = true) }
+            ?: codes.firstOrNull { it.substringBefore('-').equals(tag.substringBefore('-'), ignoreCase = true) }
+            ?: ""
+    }
+
+    /** Sets the app's language with Android, which brings the activity back in it. */
+    fun setAppLanguage(context: Context, code: String) {
+        if (!perAppLanguage) return
+        context.getSystemService(LocaleManager::class.java)?.applicationLocales =
+            if (code.isEmpty()) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(code)
+    }
+
+    /** Only an APK from a release train asks GitHub for its updates; a Play build and a local one never do. */
+    val asksForUpdates get() = BuildConfig.ASKS_FOR_UPDATES
+
+    const val PRIVACY = "https://anibeam.app/privacy/" // i18n: none
+}
