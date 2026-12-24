@@ -169,6 +169,25 @@ class SettingsTest {
     }
 
     @Test
+    fun `the list kept here is offered to a tracker and moves only on Move`() {
+        val moves = """{"lists":[{"tracker":"Anilist","title":"Move your list to AniList","lead":"Two shows have a status or a score only on this phone.",
+"go":"Move 2 shows","rows":[{"series":7,"title":"Example Show","here":"On this phone: On hold, score 8.3","there":"On AniList now: Not on your list"},
+{"series":8,"title":"Another Example","here":"On this phone: score 6.0","there":"On AniList now: Planning"}]}]}"""
+        val core = settingsCore(mapOf("settings-moves" to moves, "settings-move" to """{"line":"Moving 2 shows to AniList"}"""))
+        val nav = Nav().apply { open(Route.Settings(Section.Trackers.key)) }
+        rule.show(core, Held.Slab) { nav }
+        rule.onNodeWithText("Move your list to AniList").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Another Example").assertExists()
+        assertTrue(synchronized(core.asked) { core.asked.none { it.startsWith("settings-move ") } })
+        rule.shoot("settings-move-slab")
+        // The sheet's own row, not the one under it that opened the sheet
+        rule.onNode(hasText("Move 2 shows") and !hasText("Move your list to AniList")).performClick()
+        rule.waitUntil(5_000) { synchronized(core.asked) { core.asked.any { it.startsWith("settings-move ") } } }
+        assertEquals("""settings-move {"tracker":"Anilist","series":[7,8]}""", synchronized(core.asked) { core.asked.first { it.startsWith("settings-move ") } })
+    }
+
+    @Test
     fun `a search lists what it finds and a hit opens its section`() {
         val core = settingsCore(mapOf("settings-find" to """{"hits":[{"section":"downloads","label":"Mobile data"},{"section":"computers","label":"Computers"}]}"""))
         val nav = Nav().apply {

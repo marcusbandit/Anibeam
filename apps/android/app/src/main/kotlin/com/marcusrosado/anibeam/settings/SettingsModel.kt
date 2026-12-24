@@ -97,6 +97,24 @@ data class Choices(
     fun account(tracker: String) = if (tracker == "Mal") mal else anilist // i18n: none
 }
 
+/** Moving the list kept here up to one tracker, worded (`rust/src/views/settings/lists.rs`). */
+@Immutable
+@Serializable
+data class MoveList(val tracker: String, val title: String, val lead: String, val go: String, val rows: List<MoveRow> = emptyList())
+
+@Immutable
+@Serializable
+data class MoveRow(val series: Long, val title: String, val here: String, val there: String)
+
+@Serializable
+internal data class Moves(val lists: List<MoveList> = emptyList())
+
+@Serializable
+internal data class MoveGo(val tracker: String, val series: List<Long>)
+
+@Serializable
+internal data class MoveStarted(val line: String)
+
 /** A setting a search found: the section that holds it and its row's name. */
 @Immutable
 @Serializable
@@ -180,7 +198,7 @@ private class Summary(
 /** The core's events after which a setting may read otherwise. */
 private val CHANGES = setOf(
     "TrackersChanged", "TrackerConnected", "PreferencesChanged", "SettingsChanged", "ImagesCleared", // i18n: none
-    "ProgressRefreshed", "ImportFinished", "HostsRead", // i18n: none
+    "ProgressRefreshed", "ImportFinished", "HostsRead", "ListsMoved", // i18n: none
 )
 
 class SettingsModel(private val core: Core, private val app: Context, private val version: String) : ViewModel() {
@@ -215,6 +233,10 @@ class SettingsModel(private val core: Core, private val app: Context, private va
     private val offered = MutableStateFlow<Load<Offer?>?>(null)
     val update: StateFlow<Load<Offer?>?> = offered.asStateFlow()
 
+    /** What the list kept here would change on each connected tracker it has something for. */
+    private val movesRead = MutableStateFlow<List<MoveList>>(emptyList())
+    val moves: StateFlow<List<MoveList>> = movesRead.asStateFlow()
+
     private val freeBytes = MutableStateFlow<Long?>(null)
     val free: StateFlow<Long?> = freeBytes.asStateFlow()
 
@@ -245,6 +267,12 @@ class SettingsModel(private val core: Core, private val app: Context, private va
         } catch (e: CoreException) {
             Load.Failed(e.message)
         }
+        }
+        movesRead.value = try {
+            core.view<JsonObject, Moves>("settings-moves", JsonObject(emptyMap())).lists
+        } catch (_: CoreException) {
+            emptyList()
+        }
     }
 
     @Serializable
@@ -254,6 +282,15 @@ class SettingsModel(private val core: Core, private val app: Context, private va
         when (e.kind) {
             "AuthUrlReady" -> e.body["open_url"]?.jsonPrimitive?.content?.let { toOpen.tryEmit(it) }
             "TrackerConnected" -> e.body["tracker"]?.jsonPrimitive?.content?.let { t -> signing.update { it - t } }
+            "ListsMoved" -> {
+                val site = if (e.body["tracker"]?.jsonPrimitive?.content == "Mal") tr("tracker-mal") else tr("tracker-anilist") // i18n: none
+                val moved = e.body["moved"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
+                val failed = e.body["failed"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
+                when {
+                    failed > 0 -> tell(Section.Trackers, tr("move-failed", "count" to failed, "site" to site))
+                    moved > 0 -> tell(Section.Trackers, tr("move-moved", "count" to moved, "site" to site))
+                }
+            }
             "JobFailed", "JobCancelled" -> {
                 val job = e.job?.id ?: return
                 val failed = signing.value.entries.firstOrNull { it.value == job }
@@ -463,6 +500,12 @@ class SettingsModel(private val core: Core, private val app: Context, private va
 
     fun open(url: String) {
         toOpen.tryEmit(url)
+    }
+
+    /** Sends what the list kept here holds for [list]'s shows up to its tracker: the one write that does. */
+    fun moveUp(list: MoveList) = act(Section.Trackers) {
+        val started = core.view<MoveGo, MoveStarted>("settings-move", MoveGo(list.tracker, list.rows.map { it.series }))
+        tell(Section.Trackers, started.line)
     }
 
     fun readNotes() = set("read_notes" to version)

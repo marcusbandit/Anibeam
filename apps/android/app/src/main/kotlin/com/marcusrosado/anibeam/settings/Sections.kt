@@ -193,6 +193,34 @@ internal fun WatchingSection(model: SettingsModel, c: Choices) {
 
 // ── Trackers ──
 
+/** A show with a status or a score only on this phone, offered to each connected tracker, and the sheet that moves them. */
+@Composable
+private fun MoveLists(model: SettingsModel) {
+    val moves by model.moves.collectAsStateWithLifecycle()
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    if (moves.isEmpty()) return
+    Group(tr("move-lists-label")) {
+        moves.forEach { m -> LinkRow(m.title, { open = m.tracker }, value = m.go, icon = R.drawable.ic_upload) }
+    }
+    val m = moves.firstOrNull { it.tracker == open } ?: return
+    val c = Look.colors
+    Sheet({ open = null }, m.title) {
+        Text(m.lead, Modifier.padding(24.dp, 0.dp, 24.dp, 12.dp), style = Type.body, color = c.dim)
+        m.rows.forEach { r ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), Arrangement.spacedBy(2.dp)) {
+                Text(r.title, style = Type.strong, color = c.text)
+                Text(r.here, style = Type.ledger, color = c.dim)
+                Text(r.there, style = Type.ledger, color = c.dim)
+            }
+        }
+        SheetRow(m.go, {
+            open = null
+            model.moveUp(m)
+        }, icon = R.drawable.ic_upload)
+        SheetRow(tr("move-not-now"), { open = null })
+    }
+}
+
 private val TRACKERS = listOf("Anilist", "Mal") // i18n: none
 
 private fun trackerName(t: String) = if (t == "Mal") tr("tracker-mal") else tr("tracker-anilist") // i18n: none
@@ -219,6 +247,7 @@ internal fun TrackersSection(model: SettingsModel, c: Choices, said: String?, ac
             )
         }
     }
+    MoveLists(model)
     Notice(said)
     leaving?.let { t ->
         Sheet({ leaving = null }, tr("tracker-row-disconnect-question", "name" to trackerName(t))) {

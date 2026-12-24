@@ -16,6 +16,7 @@ use anibeam_core::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+pub mod lists;
 mod look;
 pub mod search;
 
