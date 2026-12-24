@@ -31,6 +31,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.marcusrosado.anibeam.BuildConfig
+import com.marcusrosado.anibeam.ui.theme.LookStore
 import com.marcusrosado.anibeam.R
 import com.marcusrosado.anibeam.core.Load
 import com.marcusrosado.anibeam.core.LocalCore
@@ -120,8 +125,10 @@ fun SettingsPage(section: String) {
     val posture = LocalPosture.current
     val split = split(posture)
     val open = Section.of(section)
-    // Side by side the first section is open from the start
-    val shown = open ?: Section.Computers.takeIf { split != Split.One }
+    // On a flat phone the last section stays while it slides away; side by side the first is open from the start
+    var last by remember { mutableStateOf(open) }
+    SideEffect { if (open != null) last = open }
+    val shown = open ?: if (split == Split.One) last else Section.Computers
     val go = { to: Section ->
         val here = nav.here
         if (split != Split.One && here is Route.Settings && here.section.isNotEmpty()) nav.swap(Route.Settings(to.key))
@@ -231,10 +238,11 @@ private fun ColumnScope.Sections(model: SettingsModel, shown: Section?, go: (Sec
     val load by model.choices.collectAsStateWithLifecycle()
     val hosts by model.hosts.collectAsStateWithLifecycle()
     val update by model.update.collectAsStateWithLifecycle()
+    val look by LookStore.choice.collectAsStateWithLifecycle()
     val choices = load.ready
     if (load is Load.Failed) Empty((load as Load.Failed).message)
     Section.entries.filter { it.listed }.forEach { s ->
-        val state = choices?.let { status(s, it, hosts.ready, LocalContext.current) }
+        val state = choices?.let { status(s, it, hosts.ready, look, LocalContext.current) }
         val dot = s == Section.About && choices != null && (choices.news || update?.ready != null)
         SectionRow(s, state, s == shown, dot) { go(s) }
     }

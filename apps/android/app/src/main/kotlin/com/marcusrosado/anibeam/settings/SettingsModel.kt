@@ -16,8 +16,11 @@ import com.marcusrosado.anibeam.core.json
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.core.view
 import java.io.File
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -31,6 +34,8 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
@@ -225,12 +230,21 @@ class SettingsModel(private val core: Core, private val app: Context, private va
             "TrackerConnected" -> e.body["tracker"]?.jsonPrimitive?.content?.let { t -> signing.update { it - t } }
             "JobFailed", "JobCancelled" -> {
                 val job = e.job?.id ?: return
-                val failed = signing.value.entries.firstOrNull { it.value == job } ?: return
+                val failed = signing.value.entries.firstOrNull { it.value == job }
+                if (failed == null) {
+                    // A sign-in can end before its start has answered with the job
+                    endedEarly[job] = if (e.kind == "JobFailed") e.plain ?: tr("connect-did-not-finish") else null
+                    if (endedEarly.size > 16) endedEarly.remove(endedEarly.keys.first())
+                    return
+                }
                 signing.update { it - failed.key }
                 if (e.kind == "JobFailed") tell(Section.Trackers, e.plain ?: tr("connect-did-not-finish"))
             }
         }
     }
+
+    /** Jobs that ended before anything here knew them, and why, heard on the main thread. */
+    private val endedEarly = mutableMapOf<Long, String?>()
 
     private fun tell(section: Section, line: String) {
         said.value = section.key to line
@@ -241,15 +255,20 @@ class SettingsModel(private val core: Core, private val app: Context, private va
         val patch = JsonObject(change.associate { (k, v) -> k to jsonOf(v) })
         pending.update { JsonObject(it + patch) }
         viewModelScope.launch {
-            try {
-                core.view<JsonObject, JsonElement>("settings-set", patch)
-            } catch (e: CoreException) {
-                said.value = "" to e.message
+            // In the order they were made, so a later change is never overtaken by an earlier one
+            changing.withLock {
+                try {
+                    core.view<JsonObject, JsonElement>("settings-set", patch)
+                } catch (e: CoreException) {
+                    said.value = "" to e.message
+                }
+                reread()
             }
-            reread()
-            pending.update { now -> JsonObject(now.filterKeys { it !in patch.keys }) }
+            pending.update { now -> JsonObject(now.filterNot { (k, v) -> patch[k] == v }) }
         }
     }
+
+    private val changing = Mutex()
 
     private fun jsonOf(v: Any?): JsonElement = when (v) {
         null -> JsonNull
@@ -266,15 +285,19 @@ class SettingsModel(private val core: Core, private val app: Context, private va
         viewModelScope.launch {
             try {
                 work()
-            } catch (e: CoreException) {
-                tell(section, e.message)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A file the person picked can be gone or refused too, not only a call
+                tell(section, (e as? CoreException)?.message ?: tr("common-retry"))
             }
         }
     }
 
     fun signIn(tracker: String) = act(Section.Trackers) {
         val job = core.call<Started>("ConnectTracker") { put("tracker", JsonPrimitive(tracker)) }.job
-        signing.update { it + (tracker to job) }
+        if (job in endedEarly) endedEarly.remove(job)?.let { tell(Section.Trackers, it) }
+        else signing.update { it + (tracker to job) }
     }
 
     fun signOut(tracker: String) = act(Section.Trackers) {
@@ -308,29 +331,38 @@ class SettingsModel(private val core: Core, private val app: Context, private va
     /** A backup through the core, written where the person picked. */
     fun backUp(to: Uri, private: Boolean) = act(Section.Backup) {
         val tmp = File(app.cacheDir, "backup.json")
-        withContext(Dispatchers.IO) { tmp.delete() }
-        jobDone("ExportFinished") {
-            core.call<Started>("Export") {
-                put("path", JsonPrimitive(tmp.path))
-                put("private", JsonPrimitive(private))
-            }.job
-        }
-        withContext(Dispatchers.IO) {
-            app.contentResolver.openOutputStream(to, "wt")?.use { out -> tmp.inputStream().use { it.copyTo(out) } }
-            tmp.delete()
+        try {
+            withContext(Dispatchers.IO) { tmp.delete() }
+            jobDone("ExportFinished") {
+                core.call<Started>("Export") {
+                    put("path", JsonPrimitive(tmp.path))
+                    put("private", JsonPrimitive(private))
+                }.job
+            }
+            withContext(Dispatchers.IO) {
+                val out = app.contentResolver.openOutputStream(to, "wt") ?: throw CoreException(tr("common-retry"))
+                out.use { o -> tmp.inputStream().use { it.copyTo(o) } }
+            }
+        } finally {
+            // A private backup holds sign-ins, so it never stays behind
+            withContext(NonCancellable + Dispatchers.IO) { tmp.delete() }
         }
         tell(Section.Backup, tr("backup-done"))
     }
 
     fun restore(from: Uri) = act(Section.Backup) {
         val tmp = File(app.cacheDir, "restore.json")
-        withContext(Dispatchers.IO) {
-            app.contentResolver.openInputStream(from)?.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+        val done = try {
+            withContext(Dispatchers.IO) {
+                val input = app.contentResolver.openInputStream(from) ?: throw CoreException(tr("common-retry"))
+                input.use { i -> tmp.outputStream().use { i.copyTo(it) } }
+            }
+            jobDone("ImportFinished") {
+                core.call<Started>("Import") { put("path", JsonPrimitive(tmp.path)) }.job
+            }
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { tmp.delete() }
         }
-        val done = jobDone("ImportFinished") {
-            core.call<Started>("Import") { put("path", JsonPrimitive(tmp.path)) }.job
-        }
-        withContext(Dispatchers.IO) { tmp.delete() }
         val summary = done.body["summary"]?.let { json.decodeFromJsonElement<Summary>(it) } ?: Summary()
         tell(Section.Backup, summaryLine(summary))
     }
@@ -354,16 +386,18 @@ class SettingsModel(private val core: Core, private val app: Context, private va
 
     /** Starts a job and waits for its [event], or says why it failed. Events are heard before it starts. */
     private suspend fun jobDone(event: String, start: suspend () -> Long): Said.Event {
-        val heard = CompletableDeferred<Said.Event>()
-        var job = -1L
-        val listening = viewModelScope.launch {
-            core.says.collect { e ->
-                if (e is Said.Event && (e.kind == event || e.kind == "JobFailed" && e.job?.id == job)) heard.complete(e)
-            }
+        // Everything heard is kept until the job's id is known, so an end heard early still counts
+        val heard = Channel<Said.Event>(Channel.UNLIMITED)
+        val listening = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            core.says.collect { e -> if (e is Said.Event && (e.kind == event || e.kind == "JobFailed")) heard.trySend(e) }
         }
         try {
-            job = start()
-            val e = withTimeoutOrNull(120_000) { heard.await() } ?: throw CoreException(tr("common-retry"))
+            val job = start()
+            val e = withTimeoutOrNull(120_000) {
+                var e: Said.Event
+                do e = heard.receive() while (e.job?.id.let { it != null && it != job })
+                e
+            } ?: throw CoreException(tr("common-retry"))
             if (e.kind == "JobFailed") throw CoreException(e.plain ?: e.body.toString())
             return e
         } finally {
@@ -375,7 +409,8 @@ class SettingsModel(private val core: Core, private val app: Context, private va
     fun saveLog(to: Uri) = act(Section.About) {
         val log = core.view<JsonObject, Log>("log", JsonObject(emptyMap()))
         withContext(Dispatchers.IO) {
-            app.contentResolver.openOutputStream(to, "wt")?.use { it.write(log.text.encodeToByteArray()) }
+            val out = app.contentResolver.openOutputStream(to, "wt") ?: throw CoreException(tr("common-retry"))
+            out.use { it.write(log.text.encodeToByteArray()) }
         }
         tell(Section.About, tr("settings-log-saved"))
     }
@@ -409,8 +444,10 @@ class SettingsModel(private val core: Core, private val app: Context, private va
     fun speak(context: Context, code: String) = act(Section.Appearance) {
         val perApp = Device.perAppLanguage
         core.view<JsonObject, JsonElement>("settings-set", buildJsonObject { put("language", JsonPrimitive(if (perApp) "" else code)) })
+        // Android tells the app of a new language only when its own list changes, and the Slint
+        // app's pick can have been the language in use, so speak the new one now either way
+        Words.speak(app.filesDir, (if (perApp) code else "").ifEmpty { app.resources.configuration.locales[0].toLanguageTag() })
         if (perApp) Device.setAppLanguage(context, code)
-        else Words.speak(app.filesDir, app.resources.configuration.locales[0].toLanguageTag())
         reread()
     }
 }

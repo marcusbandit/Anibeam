@@ -21,7 +21,8 @@ android {
         versionName = versionName_
         // A release train's APK asks GitHub for its updates; a Play build and a local one never do
         val play = providers.gradleProperty("anibeam.play").orNull == "true"
-        buildConfigField("boolean", "ASKS_FOR_UPDATES", (!play && versionCode_ % 10_000 != 0).toString())
+        val trained = providers.gradleProperty("anibeam.versionCode").isPresent
+        buildConfigField("boolean", "ASKS_FOR_UPDATES", (!play && trained && versionCode_ % 10_000 != 0).toString())
     }
 
     signingConfigs {

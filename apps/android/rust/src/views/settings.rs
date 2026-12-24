@@ -200,10 +200,25 @@ pub fn read(core: &Core, ask: Ask) -> Result<Read, CoreError> {
         }) => (image_count, image_bytes),
         _ => (0, 0),
     };
-    let phone = Phone(load(&dir, "phone.json"));
+    let used_before = crate_used_before(&dir);
+    let mut phone = Phone(load(&dir, "phone.json"));
+    // A fresh install has seen this version's notes, so a later change to phone.json never
+    // makes it look like an older install
+    if !ask.version.is_empty() {
+        if let Some(seen) = phone.seen().started(&ask.version, used_before) {
+            let _held = FILES.lock().unwrap_or_else(|e| e.into_inner());
+            let mut kept = load(&dir, "phone.json");
+            kept.insert(
+                "notes".into(),
+                serde_json::to_value(seen).unwrap_or_default(),
+            );
+            keep(&dir, "phone.json", kept.clone())?;
+            phone = Phone(kept);
+        }
+    }
     let TrackerState { main, anilist, mal } = trackers;
     let subs = settings.subtitle_defaults;
-    let news = !ask.version.is_empty() && phone.seen().due(&ask.version, crate_used_before(&dir));
+    let news = !ask.version.is_empty() && phone.seen().due(&ask.version, used_before);
     Ok(Read {
         main,
         anilist: (&anilist).into(),
@@ -311,7 +326,11 @@ pub struct Change {
     read_notes: Option<String>,
 }
 
+/// One change at a time: each reads, edits and writes whole preferences and files.
+static FILES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn change(core: &Core, c: Change) -> Result<(), CoreError> {
+    let _held = FILES.lock().unwrap_or_else(|e| e.into_inner());
     let dir = files(core)?;
 
     if c.on_hold.is_some()
@@ -570,6 +589,25 @@ mod tests {
         )
         .unwrap();
         assert!(!read(&core, Ask { version }).unwrap().news);
+    }
+
+    #[test]
+    fn a_fresh_install_hears_of_no_news_after_a_change() {
+        let (core, _dir) = core();
+        let version = changelog::parse(NOTES)[0].version.clone();
+        let ask = || Ask {
+            version: version.clone(),
+        };
+        assert!(!read(&core, ask()).unwrap().news);
+        change(
+            &core,
+            Change {
+                wifi_only: Some(false),
+                ..Change::default()
+            },
+        )
+        .unwrap();
+        assert!(!read(&core, ask()).unwrap().news);
     }
 
     #[test]

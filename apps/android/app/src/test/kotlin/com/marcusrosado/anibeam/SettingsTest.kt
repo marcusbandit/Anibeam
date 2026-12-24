@@ -3,6 +3,7 @@ package com.marcusrosado.anibeam
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -170,7 +171,8 @@ class SettingsTest {
         rule.show(core, Held.Slab) { nav }
         rule.onNodeWithText("MyAnimeList").performClick()
         rule.waitUntil(5_000) { synchronized(core.asked) { core.asked.any { it.startsWith("call {\"ConnectTracker\"") } } }
-        rule.onNodeWithText("Waiting for you to approve in the browser").assertExists()
+        // The answer is drawn a frame after the ask
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Waiting for you to approve in the browser").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test

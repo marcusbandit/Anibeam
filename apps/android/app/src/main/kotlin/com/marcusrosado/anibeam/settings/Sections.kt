@@ -72,7 +72,7 @@ private fun size(context: Context, bytes: Long) = Formatter.formatShortFileSize(
 private fun gb(gb: Double) = if (gb % 1.0 == 0.0) "${gb.toInt()} GB" else "%.1f GB".format(gb) // i18n: none
 
 /** The state a section is in, under its name in the list. */
-internal fun status(s: Section, c: Choices, hosts: Hosts?, context: Context): String? = when (s) {
+internal fun status(s: Section, c: Choices, hosts: Hosts?, look: LookChoice?, context: Context): String? = when (s) {
     Section.Computers -> hosts?.computers?.firstOrNull()?.let { tr("common-join-comma", "a" to it.title, "b" to stateWord(it.state)) }
         ?: tr("more-computer-status-none")
     Section.Watching -> qualityWord(c.quality)
@@ -82,7 +82,7 @@ internal fun status(s: Section, c: Choices, hosts: Hosts?, context: Context): St
         c.mal.on -> tr("more-accounts-syncing", "tracker" to tr("tracker-mal"))
         else -> tr("more-accounts-none")
     }
-    Section.Appearance -> LookStore.choice.value?.let { lookStatus(it) }
+    Section.Appearance -> look?.let { lookStatus(it) }
     Section.Notifications -> if (Device.notificationsOn(context)) tr("common-on") else tr("common-off")
     Section.Downloads -> when {
         c.wifiOnly && c.capOn -> tr("more-dl-status-wifi-cap", "cap" to gb(c.capGb))
@@ -286,14 +286,18 @@ internal fun LookSection(model: SettingsModel, c: Choices) {
             }
         }
     }
+    var icon by remember { mutableStateOf(Device.icon(context)) }
     Group {
         val sizes = listOf("look-size-smaller", "look-size-normal", "look-size-large", "look-size-larger", "look-size-largest")
         ChoiceRow(tr("look-text-size"), sizes.indices.toList(), look.size, { tr(sizes[it]) }, { i -> LookStore.pick { it.copy(size = i) } })
         LanguageRow(model, c)
         ChoiceRow(
-            tr("settings-appearance-app-icon"), Device.ICONS.map { it.first }, remember { Device.icon(context) },
+            tr("settings-appearance-app-icon"), Device.ICONS.map { it.first }, icon,
             { name -> tr(Device.ICONS.first { it.first == name }.second) },
-            { Device.pickIcon(context, it) },
+            {
+                Device.pickIcon(context, it)
+                icon = it
+            },
         )
     }
 }
