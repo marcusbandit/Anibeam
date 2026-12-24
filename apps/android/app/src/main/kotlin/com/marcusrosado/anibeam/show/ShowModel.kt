@@ -254,8 +254,10 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
         say(if (reply.started()) tr("phone-show-moving-to", "label" to word) else tr("phone-show-moved-to", "label" to word))
     }) { put("status", status.name) }
 
-    fun score(score: Double?) = act("SetScore", {
-        say(tr(if (score == null) "show-score-cleared" else "show-score-saved"))
+    // A score kept on this phone says so at once; one a tracker takes says nothing until it
+    // answers, and only a refusal is said then
+    fun score(score: Double?) = act("SetScore", { reply ->
+        if (!reply.started()) say(tr(if (score == null) "show-score-cleared" else "show-score-saved"))
     }) { if (score == null) put("score", JsonNull) else put("score", score) }
 
     fun notes(text: String) = act("SetSeriesNotes", {
