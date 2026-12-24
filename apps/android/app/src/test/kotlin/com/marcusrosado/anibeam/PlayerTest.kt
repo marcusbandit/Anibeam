@@ -367,9 +367,10 @@ class PlayerTest {
         val previews = FakePreviews()
         rule.showPlayer(FakePlayback(tracked.copy(paused = true), At(498.0, 640.0)), Held.Slab, previews = previews)
         val bar = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+        // Well past the touch slop, a few steps at a time, and held there
         bar.performTouchInput {
-            down(Offset(width * 0.5f, centerY))
-            moveTo(Offset(width * 0.55f, centerY))
+            down(Offset(width * 0.4f, centerY))
+            for (step in 1..5) moveTo(Offset(width * (0.4f + 0.03f * step), centerY))
         }
         rule.waitForIdle()
         assertTrue(previews.asked.isNotEmpty())
