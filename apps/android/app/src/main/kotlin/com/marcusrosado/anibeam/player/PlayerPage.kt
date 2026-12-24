@@ -53,6 +53,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -100,6 +102,7 @@ internal fun Modifier.glass(shape: Shape = Corner.pane) =
 fun PlayerPage(file: Long) {
     val core = LocalCore.current
     val playback = LocalPlayback.current ?: remember(core) { NativePlayback.of(core) }
+    val previews = LocalPreviews.current ?: remember(playback) { if (playback is NativePlayback) NativePreviews else null }
     val model = viewModel { PlayerModel(playback, file) }
     val shown by model.shown.collectAsStateWithLifecycle()
     val at = model.at.collectAsStateWithLifecycle()
@@ -116,6 +119,7 @@ fun PlayerPage(file: Long) {
             tap = model::tap,
             back = nav::back,
             picture = still ?: { m -> VideoSurface(playback, m) },
+            previews = previews,
         )
     }
 }
@@ -166,6 +170,7 @@ fun PlayerScreen(
     tap: () -> Unit,
     back: () -> Unit,
     picture: @Composable (Modifier) -> Unit,
+    previews: Previews? = null,
 ) {
     val posture = LocalPosture.current
     val insets = LocalPageInsets.current
@@ -173,6 +178,13 @@ fun PlayerScreen(
     var picker by remember { mutableStateOf<Picker?>(null) }
     var locked by remember { mutableStateOf(false) }
     val swipe = remember { Swipe() }
+    val density = LocalDensity.current
+    var islandHeight by remember { mutableStateOf(0.dp) }
+    // A held seek bar asks for the frame under the finger; a let go one forgets the last
+    LaunchedEffect(scrub) {
+        val s = scrub
+        if (s == null) previews?.clear() else previews?.ask(s)
+    }
     val levels = rememberLevels()
     val split = posture.seam != null
     val held = shown.paused || shown.waiting || shown.error != null || shown.replay || scrub != null || picker != null
@@ -233,10 +245,19 @@ fun PlayerScreen(
                 AnimatedVisibility(
                     // While it waits there is nothing yet to move through
                     shows && shown.error == null && !shown.waiting,
+                    Modifier.onSizeChanged { islandHeight = with(density) { it.height.toDp() } },
                     enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
                     exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
                 ) {
                     Island(shown, at, scrub, onScrub = { scrub = it }, ask = ask)
+                }
+            }
+            // Over the island and whatever stands above it, so nothing moves while the bar is held
+            scrub?.let { s ->
+                if (shows) {
+                    Box(Modifier.align(Alignment.BottomCenter).widthIn(max = 720.dp).fillMaxWidth().padding(bottom = islandHeight + Space.gap)) {
+                        PreviewBubble(s, shown, previews)
+                    }
                 }
             }
         }

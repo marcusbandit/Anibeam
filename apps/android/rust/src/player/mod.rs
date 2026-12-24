@@ -20,6 +20,7 @@ mod jni;
 pub mod mpv;
 mod rules;
 mod shown;
+mod thumbs;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

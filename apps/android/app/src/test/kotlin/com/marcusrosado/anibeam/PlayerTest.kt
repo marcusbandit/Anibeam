@@ -15,6 +15,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -33,6 +36,9 @@ import com.marcusrosado.anibeam.player.At
 import com.marcusrosado.anibeam.player.Do
 import com.marcusrosado.anibeam.player.LocalPicture
 import com.marcusrosado.anibeam.player.LocalPlayback
+import com.marcusrosado.anibeam.player.LocalPreviews
+import com.marcusrosado.anibeam.player.Preview
+import com.marcusrosado.anibeam.player.Previews
 import com.marcusrosado.anibeam.player.NextUp
 import com.marcusrosado.anibeam.player.Notice
 import com.marcusrosado.anibeam.player.Playback
@@ -56,6 +62,24 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
+
+/** A frame of one colour for every ask, and the asks made. */
+class FakePreviews : Previews {
+    val asked = mutableListOf<Double>()
+    var cleared = 0
+    private val frame = android.graphics.Bitmap.createBitmap(IntArray(160 * 90) { 0xFF35577A.toInt() }, 160, 90, android.graphics.Bitmap.Config.ARGB_8888)
+    override val preview = MutableStateFlow<Preview?>(null)
+
+    override fun ask(at: Double) {
+        asked += at
+        preview.value = Preview(frame.asImageBitmap(), at)
+    }
+
+    override fun clear() {
+        cleared++
+        preview.value = null
+    }
+}
 
 /** A player that plays nothing and shows what it is told. */
 class FakePlayback(shown: Shown, at: At = At()) : Playback {
@@ -99,7 +123,7 @@ private fun Still(modifier: Modifier) {
 private val catalog by lazy { Catalog(File(System.getProperty("anibeam.i18n")!!, "en")) }
 
 /** The app at the player over [playback], held as [held]. */
-fun ComposeContentTestRule.showPlayer(playback: Playback, held: Held, dark: Boolean = true, nav: Nav = playerNav()) {
+fun ComposeContentTestRule.showPlayer(playback: Playback, held: Held, dark: Boolean = true, nav: Nav = playerNav(), previews: Previews? = null) {
     inPlace()
     Words.source = catalog::word
     Words.changed()
@@ -108,6 +132,7 @@ fun ComposeContentTestRule.showPlayer(playback: Playback, held: Held, dark: Bool
         CompositionLocalProvider(
             LocalCore provides FakeCore(emptyMap()),
             LocalPlayback provides playback,
+            LocalPreviews provides previews,
             LocalPicture provides { m -> Still(m) },
         ) {
             AnibeamTheme(if (dark) AnibeamDark else AnibeamLight) { Shell(nav, held.seam) }
@@ -335,6 +360,27 @@ class PlayerTest {
             playback.asked.filter { it.contains("control") },
         )
         assertTrue(playback.asked.contains("""{"seek":{"to":760.0}}"""))
+    }
+
+    @Test
+    fun `a held seek bar shows the frame, the time and the chapter under the finger`() {
+        val previews = FakePreviews()
+        rule.showPlayer(FakePlayback(tracked.copy(paused = true), At(498.0, 640.0)), Held.Slab, previews = previews)
+        val bar = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+        // Well past the touch slop, a few steps at a time, and held there
+        bar.performTouchInput {
+            down(Offset(width * 0.4f, centerY))
+            for (step in 1..5) moveTo(Offset(width * (0.4f + 0.03f * step), centerY))
+        }
+        rule.waitForIdle()
+        assertTrue(previews.asked.isNotEmpty())
+        rule.onNodeWithText("Part B").assertExists()
+        rule.shoot("player-preview-slab-dark")
+        val cleared = previews.cleared
+        bar.performTouchInput { up() }
+        rule.waitForIdle()
+        assertTrue(previews.cleared > cleared)
+        rule.onNodeWithText("Part B").assertDoesNotExist()
     }
 
     @Test

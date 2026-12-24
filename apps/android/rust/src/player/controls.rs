@@ -194,6 +194,7 @@ pub fn closed() {
     let mut s = sleep();
     s.0 += 1;
     s.1 = 0;
+    super::thumbs::close();
 }
 
 /// A black bar scan finished while the episode plays.
@@ -208,6 +209,7 @@ pub fn start(p: &Player, m: &Mpv) {
     m.set("sub-delay", "0");
     m.set("audio-delay", "0");
     picture(p, m);
+    super::thumbs::prepare(&p.session.path);
 }
 
 /// Fill zooms the picture to cover the screen, and first cuts the black bars a scan found;
