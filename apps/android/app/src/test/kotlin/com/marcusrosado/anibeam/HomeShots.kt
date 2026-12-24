@@ -65,9 +65,48 @@ class HomeShots(private val held: Held) {
         rule.shoot("home-sheet-$name")
     }
 
+    @Test
+    fun homeFeed() {
+        home(FakeCore(mapOf("home" to someHome())))
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Earlier"))
+        settle()
+        rule.shoot("home-feed-$name")
+    }
+
+    @Test
+    fun homeNextUp() {
+        home(FakeCore(mapOf("home" to someHome())), dark = false)
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Next to air"))
+        settle()
+        rule.shoot("home-next-light-$name")
+    }
+
     companion object {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
         fun held() = Held.entries
+    }
+}
+
+/** What Home asks and opens. */
+@RunWith(org.robolectric.RobolectricTestRunner::class)
+@Config(sdk = [36], application = android.app.Application::class)
+class HomeTest {
+    @get:Rule val rule = createComposeRule()
+
+    @Before
+    fun forget() {
+        File(RuntimeEnvironment.getApplication().cacheDir, "home.json").delete()
+    }
+
+    @Test
+    fun `the next to air stands alone, and the feed's sort is asked of the core`() {
+        val core = FakeCore(mapOf("home" to someHome()))
+        rule.show(core, Held.Slab) { Nav() }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Next to air")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("After that"))
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Coming soon"))
+        rule.onAllNodesWithText("Coming soon").onFirst().performClick()
+        rule.waitUntil(5_000) { synchronized(core.asked) { core.asked.any { it.startsWith("home ") && it.contains("\"feed\":\"Upcoming\"") } } }
     }
 }

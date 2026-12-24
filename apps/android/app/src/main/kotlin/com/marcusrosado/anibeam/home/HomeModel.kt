@@ -54,6 +54,7 @@ class Home(
     val scope: String = "All",
     val fresh: List<Long> = emptyList(),
     val hold: List<Long> = emptyList(),
+    val feed: Feed? = null,
     val computers: Computers = Computers(),
     val empty: Boolean = false,
 ) {
@@ -93,6 +94,21 @@ class Home(
     @Serializable
     class Rec(val anilist: Long, val title: String, val poster: String? = null, val owned: Long? = null, val forecast: Int = 0)
 
+    /** The desktop's Feed, as the core sorts it: `Recent` or `Upcoming`, cut in two. */
+    @Immutable
+    @Serializable
+    class Feed(val sort: String = "Recent", val shelves: List<Shelf> = emptyList())
+
+    /** One part of the feed, under its title's message id. */
+    @Immutable
+    @Serializable
+    class Shelf(val part: String, val items: List<FeedItem> = emptyList())
+
+    /** Why a show is where it is: `aired`, `downloaded`, `scheduled` or `none`. */
+    @Immutable
+    @Serializable
+    class FeedItem(val id: Long, val kind: String = "none", val episode: Int? = null, val season: Int? = null, val at: Long = 0)
+
     @Immutable
     @Serializable
     class Computers(val any: Boolean = false, val away: List<String> = emptyList())
@@ -100,7 +116,7 @@ class Home(
 
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
-private class HomeAsk(val scope: String? = null)
+private class HomeAsk(val scope: String? = null, val feed: String? = null)
 
 /** What the core says that changes Home besides a series: a new fit of the recommender, a read of the computers. */
 private val WAKES = setOf("RecommendedRefreshed", "HostsRead")
@@ -112,6 +128,10 @@ private val WAKES = setOf("RecommendedRefreshed", "HostsRead")
 class HomeModel(private val core: Core, private val kept: File?) : ViewModel() {
     /** The Recommended row's scope, once picked here. */
     var scope by mutableStateOf<String?>(null)
+        private set
+
+    /** The feed's sort, once picked here. */
+    var feed by mutableStateOf<String?>(null)
         private set
 
     var refreshing by mutableStateOf(false)
@@ -135,7 +155,7 @@ class HomeModel(private val core: Core, private val kept: File?) : ViewModel() {
         val wakes = merge(
             core.says.filter { it is Said.Series || (it is Said.Event && it.kind in WAKES) }.map { },
             pulls,
-            snapshotFlow { scope }.drop(1).map { },
+            snapshotFlow { scope to feed }.drop(1).map { },
         ).onStart { emit(Unit) }.conflate()
         emitAll(wakes.map { read() })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Load.Waiting)
@@ -164,7 +184,7 @@ class HomeModel(private val core: Core, private val kept: File?) : ViewModel() {
     }
 
     private suspend fun fetch(): Load<Home> {
-        val body = json.encodeToString(HomeAsk(scope)).encodeToByteArray()
+        val body = json.encodeToString(HomeAsk(scope, feed)).encodeToByteArray()
         val answer = core.ask("home", body)
         val home = onCpu { answer.read<Home>() }
         kept?.let { file ->
@@ -194,5 +214,9 @@ class HomeModel(private val core: Core, private val kept: File?) : ViewModel() {
 
     fun pickScope(s: String) {
         scope = s
+    }
+
+    fun pickFeed(sort: String) {
+        feed = sort
     }
 }

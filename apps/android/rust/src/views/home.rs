@@ -8,8 +8,8 @@ use std::collections::{HashMap, HashSet};
 use std::time::SystemTime;
 
 use anibeam_core::{
-    Call, Core, CoreError, Direction, Episode, Holder, ListStatus, Preferences, RecommendedScope,
-    Reply, SeriesCard, Sort, Tab, WatchedState,
+    Call, Core, CoreError, Direction, Episode, FeedCard, FeedReason, FeedSort, Holder, ListStatus,
+    Preferences, RecommendedScope, Reply, SeriesCard, Sort, Tab, WatchedState,
 };
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +34,8 @@ pub struct Ask {
     now: Option<i64>,
     /// The Recommended row's scope, kept in the preferences when it is a new one.
     scope: Option<RecommendedScope>,
+    /// The feed's sort, kept in the preferences the desktop reads when it is a new one.
+    feed: Option<FeedSort>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -58,6 +60,9 @@ pub struct Home {
     fresh: Vec<u64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     hold: Vec<u64>,
+    /// The desktop's Feed: every show with files, as the core sorts it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    feed: Option<Feed>,
     computers: Computers,
     /// Nothing anywhere: no series here, none on a computer, none hidden.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -134,6 +139,95 @@ pub struct Rec {
     owned: Option<u64>,
     /// The share of the person's rated shows it is guessed to beat, 0 to 100.
     forecast: u32,
+}
+
+/// The feed, sorted by the core (`ListFeed`) and cut as the desktop and the Slint app cut it:
+/// Recently released is this week's over the earlier ones, Coming soon the scheduled ones
+/// over everything else.
+#[derive(Debug, Serialize)]
+pub struct Feed {
+    sort: FeedSort,
+    shelves: Vec<Shelf>,
+}
+
+/// One part of the feed, under its title's message id.
+#[derive(Debug, Serialize)]
+pub struct Shelf {
+    part: &'static str,
+    items: Vec<FeedItem>,
+}
+
+/// Why a show is where it is on the feed.
+#[derive(Debug, Serialize)]
+pub struct FeedItem {
+    id: u64,
+    kind: FeedKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    episode: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    season: Option<u32>,
+    #[serde(skip_serializing_if = "is_zero")]
+    at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FeedKind {
+    Aired,
+    Downloaded,
+    Scheduled,
+    None,
+}
+
+fn is_zero(n: &i64) -> bool {
+    *n == 0
+}
+
+fn item(c: &FeedCard) -> FeedItem {
+    let (kind, episode, season, at) = match &c.reason {
+        FeedReason::Aired { episode, at } => (FeedKind::Aired, Some(*episode), None, secs(*at)),
+        FeedReason::Downloaded { at } => (FeedKind::Downloaded, None, None, secs(*at)),
+        FeedReason::Scheduled {
+            episode,
+            at,
+            season,
+        } => (FeedKind::Scheduled, Some(*episode), *season, secs(*at)),
+        FeedReason::None => (FeedKind::None, None, None, 0),
+    };
+    FeedItem {
+        id: c.series.id,
+        kind,
+        episode,
+        season,
+        at,
+    }
+}
+
+/// The feed's cards cut into its two parts, each cut to a row's length; an empty part goes.
+fn cut(cards: &[FeedCard], sort: FeedSort, now: i64) -> Vec<Shelf> {
+    let items: Vec<FeedItem> = cards.iter().map(item).collect();
+    let fresh = |i: &FeedItem| {
+        matches!(i.kind, FeedKind::Aired | FeedKind::Downloaded) && i.at > 0 && now - i.at <= WEEK
+    };
+    let (first, rest): (Vec<FeedItem>, Vec<FeedItem>) = match sort {
+        FeedSort::Recent => items.into_iter().partition(fresh),
+        FeedSort::Upcoming => items
+            .into_iter()
+            .partition(|i| i.kind == FeedKind::Scheduled),
+    };
+    let names = match sort {
+        FeedSort::Recent => ["feed-this-week", "feed-earlier"],
+        FeedSort::Upcoming => ["feed-coming-soon", "feed-everything-else"],
+    };
+    names
+        .into_iter()
+        .zip([first, rest])
+        .filter(|(_, items)| !items.is_empty())
+        .map(|(part, mut items)| {
+            items.truncate(ROW);
+            Shelf { part, items }
+        })
+        .collect()
 }
 
 /// The computers this phone reads, as far as Home needs them.
@@ -250,16 +344,45 @@ pub fn read(core: &Core, ask: Ask) -> Result<Home, CoreError> {
     hold.truncate(ROW);
     home.hold = hold.iter().map(|c| c.id).collect();
 
-    let prefs = preferences(core)?;
-    home.scope = match ask.scope {
-        Some(scope) if scope != prefs.home_recommended => {
-            let mut p = prefs.clone();
-            p.home_recommended = scope;
-            core.call(Call::SetPreferences { preferences: p })?;
-            scope
+    // A scope or a sort picked here is kept where the desktop reads it, in one write
+    let mut prefs = preferences(core)?;
+    let mut changed = false;
+    if let Some(scope) = ask.scope.filter(|s| *s != prefs.home_recommended) {
+        prefs.home_recommended = scope;
+        changed = true;
+    }
+    if let Some(sort) = ask.feed.filter(|s| *s != prefs.feed_sort) {
+        prefs.feed_sort = sort;
+        changed = true;
+    }
+    if changed {
+        core.call(Call::SetPreferences {
+            preferences: prefs.clone(),
+        })?;
+    }
+    home.scope = prefs.home_recommended;
+    let mut fed: Vec<SeriesCard> = Vec::new();
+    if let Ok(Reply::Feed { cards }) = core.call(Call::ListFeed {
+        sort: prefs.feed_sort,
+    }) {
+        let shelves = cut(&cards, prefs.feed_sort, now);
+        let named: HashSet<u64> = shelves
+            .iter()
+            .flat_map(|s| s.items.iter().map(|i| i.id))
+            .collect();
+        fed = cards
+            .into_iter()
+            .map(|c| c.series)
+            .filter(|c| named.contains(&c.id))
+            .collect();
+        // An empty feed has nothing to sort, so its sort stays off the page too
+        if !shelves.is_empty() {
+            home.feed = Some(Feed {
+                sort: prefs.feed_sort,
+                shelves,
+            });
         }
-        _ => prefs.home_recommended,
-    };
+    }
     if prefs.browse_show_recommended
         && let Ok(Reply::Recommended { recommended, .. }) =
             core.call(Call::ListRecommended { scope: home.scope })
@@ -282,8 +405,20 @@ pub fn read(core: &Core, ask: Ask) -> Result<Home, CoreError> {
     let mut wanted: Vec<u64> = home.go.iter().map(|g| g.id).collect();
     wanted.extend(home.aired.iter().chain(&home.soon).map(|d| d.id));
     wanted.extend(home.added.iter().chain(&home.fresh).chain(&home.hold));
+    if let Some(feed) = &home.feed {
+        wanted.extend(
+            feed.shelves
+                .iter()
+                .flat_map(|s| s.items.iter().map(|i| i.id)),
+        );
+    }
     let mut by_id: HashMap<u64, SeriesCard> = HashMap::new();
-    for c in rewatching.into_iter().chain(airing).chain(series) {
+    for c in fed
+        .into_iter()
+        .chain(rewatching)
+        .chain(airing)
+        .chain(series)
+    {
         by_id.insert(c.id, c);
     }
     let mut seen = HashSet::new();
@@ -607,6 +742,79 @@ mod tests {
         assert_eq!(ahead, [(4, DropState::Overdue), (3, DropState::Future)]);
     }
 
+    fn fed(id: u64, reason: FeedReason) -> FeedCard {
+        FeedCard {
+            series: card(id, serde_json::json!({})),
+            reason,
+            highest_on_disk: None,
+        }
+    }
+
+    fn when(secs: i64) -> SystemTime {
+        SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs as u64)
+    }
+
+    #[test]
+    fn the_feed_is_cut_as_the_desktop_cuts_it() {
+        let now = 100 * WEEK;
+        let cards = vec![
+            fed(
+                1,
+                FeedReason::Aired {
+                    episode: 3,
+                    at: when(now - 3600),
+                },
+            ),
+            fed(
+                2,
+                FeedReason::Downloaded {
+                    at: when(now - 2 * WEEK),
+                },
+            ),
+            fed(
+                3,
+                FeedReason::Scheduled {
+                    episode: 5,
+                    at: when(now + 600),
+                    season: Some(2),
+                },
+            ),
+            fed(
+                4,
+                FeedReason::Downloaded {
+                    at: when(now - 86_400),
+                },
+            ),
+            fed(5, FeedReason::None),
+        ];
+        let parts = |sort| {
+            cut(&cards, sort, now)
+                .into_iter()
+                .map(|s| (s.part, s.items.iter().map(|i| i.id).collect::<Vec<_>>()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            parts(FeedSort::Recent),
+            [
+                ("feed-this-week", vec![1, 4]),
+                ("feed-earlier", vec![2, 3, 5])
+            ]
+        );
+        assert_eq!(
+            parts(FeedSort::Upcoming),
+            [
+                ("feed-coming-soon", vec![3]),
+                ("feed-everything-else", vec![1, 2, 4, 5])
+            ]
+        );
+        let s = cut(&cards, FeedSort::Upcoming, now);
+        assert_eq!(
+            (s[0].items[0].episode, s[0].items[0].season),
+            (Some(5), Some(2))
+        );
+        assert!(cut(&[], FeedSort::Recent, now).is_empty());
+    }
+
     #[test]
     fn an_empty_library_reads_as_empty() {
         let dir = std::env::temp_dir().join(format!("anibeam-home-{}", std::process::id()));
@@ -616,5 +824,15 @@ mod tests {
         assert!(home.empty && home.go.is_empty() && !home.computers.any);
         let said = serde_json::to_string(&home).unwrap();
         assert!(said.len() < 120, "{said}");
+        // A sort picked here is kept where the desktop reads it
+        read(
+            &core,
+            Ask {
+                feed: Some(FeedSort::Upcoming),
+                ..Ask::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(preferences(&core).unwrap().feed_sort, FeedSort::Upcoming);
     }
 }
