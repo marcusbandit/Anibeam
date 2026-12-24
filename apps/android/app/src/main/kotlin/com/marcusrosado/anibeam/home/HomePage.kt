@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,6 +45,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
@@ -393,8 +395,13 @@ private fun episodes(d: Home.Drop): String =
 
 private fun aired(d: Home.Drop, now: Long): String {
     val n = d.toWatch ?: 0
-    return if (n > 0) tr("home-recently-aired-meta", "episode" to episodes(d), "count" to n)
-    else tr("common-join-comma", "a" to episodes(d), "b" to Said.ago(now - d.at))
+    return when {
+        // Out but not here yet: on its way, or still to get
+        d.state == "downloading" -> tr("common-join-comma", "a" to episodes(d), "b" to tr("home-tile-downloading"))
+        d.state == "late" -> tr("common-join-comma", "a" to episodes(d), "b" to tr("home-out-not-downloaded"))
+        n > 0 -> tr("home-recently-aired-meta", "episode" to episodes(d), "count" to n)
+        else -> tr("common-join-comma", "a" to episodes(d), "b" to Said.ago(now - d.at))
+    }
 }
 
 private fun soon(d: Home.Drop, now: Long): String {
@@ -441,8 +448,12 @@ private fun HeroPage(home: Home, g: Home.Go, nav: Nav, flat: Boolean) {
     val play = { nav.open(Route.Player(g.file)) }
     val words: @Composable (Modifier) -> Unit = { m ->
         Column(m, Arrangement.spacedBy(8.dp)) {
-            Text(title, style = Type.titleLarge, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Name(g.logo, title, steady = home.go.any { it.logo != null })
             Text(said(g), style = Type.body, color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Two lines kept on every page once one has a synopsis, so a swipe moves nothing below
+            if (home.go.any { it.synopsis != null }) {
+                Text(g.synopsis.orEmpty(), style = Type.body, color = c.dim, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
             if (g.at != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Bar(g.at, Modifier.weight(1f))
@@ -468,6 +479,33 @@ private fun HeroPage(home: Home, g: Home.Go, nav: Nav, flat: Boolean) {
         Column(Modifier.fillMaxWidth().clip(Corner.pane).background(c.surface)) {
             Art(picture, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) { nav.open(Route.Show(g.id)) }
             words(Modifier.padding(16.dp))
+        }
+    }
+}
+
+/**
+ * The show's logo where it has one and it loads, else its title. [steady] keeps the room a
+ * logo takes on every page, so a swipe between shows does not move what is below.
+ */
+@Composable
+private fun Name(logo: String?, title: String, steady: Boolean) {
+    var failed by remember(logo) { mutableStateOf(false) }
+    var loaded by remember(logo) { mutableStateOf(false) }
+    val room = if (steady) Modifier.height(64.dp) else Modifier
+    Box(room.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+        // The title stands in while the logo loads, and stays if it never does
+        if (logo == null || failed || !loaded) {
+            Text(title, style = Type.titleLarge, color = Look.colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (logo != null && !failed) {
+            AsyncImage(
+                logo, title,
+                Modifier.height(64.dp).widthIn(max = 240.dp).alpha(if (loaded) 1f else 0f),
+                alignment = Alignment.CenterStart,
+                contentScale = ContentScale.Fit,
+                onSuccess = { loaded = true },
+                onError = { failed = true },
+            )
         }
     }
 }

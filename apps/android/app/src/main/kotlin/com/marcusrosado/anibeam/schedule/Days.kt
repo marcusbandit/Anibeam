@@ -61,12 +61,18 @@ fun dateOf(at: Long, zone: ZoneId): LocalDate = Instant.ofEpochSecond(at).atZone
 class Clocks(locale: Locale, twentyFour: Boolean, val zone: ZoneId) {
     // Skeletons, not words: Android picks the locale's own order and marks for each
     private val time = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, if (twentyFour) "Hm" else "hm"), locale) // i18n: none
+    private val dayTime = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, if (twentyFour) "EEEHm" else "EEEhm"), locale)
     private val day = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEEdMMMM"), locale)
     private val month = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "LLLLyyyy"), locale)
     private val weekday = DateTimeFormatter.ofPattern("EEEEE", locale)
     private val weekdayShort = DateTimeFormatter.ofPattern("EEE", locale)
 
     fun time(at: Long): String = time.format(Instant.ofEpochSecond(at).atZone(zone))
+
+    /** The time, with the weekday when it is not on `today`. */
+    fun time(at: Long, today: LocalDate): String = Instant.ofEpochSecond(at).atZone(zone).let {
+        if (it.toLocalDate() == today) time.format(it) else dayTime.format(it)
+    }
 
     /** "Today", "Tomorrow", "Yesterday", else the weekday and the date. */
     fun day(date: LocalDate, today: LocalDate): String = when (date.toEpochDay() - today.toEpochDay()) {
@@ -95,6 +101,22 @@ fun span(seconds: Long): String {
         else -> tr("fmt-span-seconds", "s" to s)
     }
 }
+
+/** The episodes, with how they stand while out and not here: downloading, or late to come out. */
+fun episodeLine(item: Schedule.Item): String = when {
+    item.overdue -> tr("common-join-comma", "a" to episodes(item), "b" to tr("home-tile-not-out"))
+    item.state == Schedule.State.Missing && item.loading ->
+        tr("common-join-comma", "a" to episodes(item), "b" to tr("home-tile-downloading"))
+    else -> episodes(item)
+}
+
+/** Out, on no device and not on its way. */
+val Schedule.Item.lacking: Boolean get() = state == Schedule.State.Missing && !loading && !overdue
+
+/** An air time, with a mark for a guess; a late one says its day instead when that is not today. */
+fun airs(item: Schedule.Item, clocks: Clocks, now: Long): String =
+    if (item.overdue) clocks.time(item.at, Instant.ofEpochSecond(now).atZone(clocks.zone).toLocalDate())
+    else clocks.time(item.at).let { if (item.guess) tr("schedule-tile-guess", "date" to it) else it }
 
 /** "Episode 5", "Episodes 5 to 7", with the season past the first: "S2 E5". */
 fun episodes(item: Schedule.Item): String {
