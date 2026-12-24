@@ -963,6 +963,7 @@ impl Player {
             ));
         }
         m.set("start", "none");
+        stream::opened(m, &self.session.path);
         self.rules.duration = m
             .get("duration")
             .and_then(|d| d.parse().ok())

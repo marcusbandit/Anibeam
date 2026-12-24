@@ -1,39 +1,43 @@
-//! How a computer's episode streams. mpv reads it ahead into a file in the app's cache, the
-//! whole episode on Wi-Fi and a minute on a network that costs data, so a seek back is never
-//! fetched again and a short loss of signal plays on. A stream that broke anyway, as when the
+//! How a computer's episode streams. mpv reads it ahead, the whole episode on Wi-Fi and a
+//! minute on a network that costs data, into a file in the app's cache when the episode fits
+//! there with room to spare, so a seek back is never fetched again and a short loss of signal
+//! plays on. A stream that broke anyway, as when the
 //! phone moves from Wi-Fi to mobile data, opens again where it stopped.
 //!
 //! mpv's own stream already tries a dropped transfer again from where it was, five times
 //! straight; between two networks every one of those fails at once, so the player's own
 //! tries ([`Mend`]) wait between them and go at once when Android says a network came.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// Whether the network costs data, as Android last said. Until it says, it may.
 static METERED: AtomicBool = AtomicBool::new(true);
+/// Where the read-ahead's file goes.
+static AHEAD_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 /// How far ahead a stream reads on a network that costs data.
 const METERED_AHEAD: &str = "60";
 /// mpv's own default, set back on a free network: so far that the file's end comes first.
 const FREE_AHEAD: &str = "3600000";
-/// The read-ahead goes to disk only while this much is free, since its file grows by every
-/// byte streamed until the episode closes.
-const DISK_ROOM: u64 = 4 << 30;
+/// The read-ahead goes to disk only when the whole episode fits with this much to spare, since
+/// its file grows by every byte streamed until the episode closes.
+const SPARE: u64 = 1 << 30;
 /// A file that stops this far before its duration stopped short.
 const SHORT: f64 = 5.0;
 /// The player's tries at a broken stream stop after this long, and the page says why.
 const GIVE_UP: Duration = Duration::from_secs(60);
 
-/// The options for streams, set before mpv starts. The read-ahead goes to a file under
-/// `cache` while the phone has room for it, else it stays in memory within mpv's limits; a
-/// connection that does not answer gives up after 10 s, so the next try comes sooner.
+/// The options for streams, set before mpv starts. The read-ahead stays in memory within
+/// mpv's limits until [`opened`] moves it to disk; a connection that does not answer gives up
+/// after 10 s, so the next try comes sooner.
 pub(super) fn boot_options(cache: &Path) -> Vec<(&'static str, String)> {
     let dir = cache.join("ahead");
-    let disk = std::fs::create_dir_all(&dir).is_ok() && room(&dir).is_some_and(|r| r >= DISK_ROOM);
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = AHEAD_DIR.set(dir.clone());
     vec![
-        ("cache-on-disk", if disk { "yes" } else { "no" }.into()),
         ("demuxer-cache-dir", dir.to_string_lossy().into_owned()),
         // With the read-ahead on disk these two bound only what mpv keeps about it in memory
         ("demuxer-max-bytes", "64MiB".into()),
@@ -41,6 +45,26 @@ pub(super) fn boot_options(cache: &Path) -> Vec<(&'static str, String)> {
         ("cache-secs", ahead(METERED.load(Ordering::SeqCst)).into()),
         ("curl-connect-timeout", "10".into()),
     ]
+}
+
+/// A file opened: a streamed one reads ahead to disk when it fits there with [`SPARE`] left
+/// over, else in memory.
+pub(super) fn opened(m: &super::Mpv, path: &str) {
+    let size = m.get("file-size").and_then(|s| s.parse::<u64>().ok());
+    let room = AHEAD_DIR.get().and_then(|d| room(d));
+    let disk = streamed(path) && fits(size, room);
+    m.set("cache-on-disk", if disk { "yes" } else { "no" });
+    if streamed(path) {
+        crate::log(&format!(
+            "player: reading ahead to {}",
+            if disk { "disk" } else { "memory" }
+        ));
+    }
+}
+
+fn fits(size: Option<u64>, room: Option<u64>) -> bool {
+    let need = size.and_then(|s| s.checked_add(SPARE));
+    matches!((need, room), (Some(need), Some(room)) if room >= need)
 }
 
 fn ahead(metered: bool) -> &'static str {
@@ -182,11 +206,23 @@ mod tests {
             get("demuxer-cache-dir"),
             Some(dir.join("ahead").to_string_lossy().into())
         );
-        assert!(matches!(
-            get("cache-on-disk").as_deref(),
-            Some("yes" | "no")
-        ));
-        assert!(room(&dir).is_some());
+        assert!(room(&dir.join("ahead")).is_some());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_read_ahead_goes_to_disk_when_the_episode_fits_with_room_to_spare() {
+        let gib = 1u64 << 30;
+        assert!(fits(Some(gib), Some(2 * gib)));
+        assert!(
+            !fits(Some(gib), Some(2 * gib - 1)),
+            "a gibibyte is left over"
+        );
+        assert!(
+            !fits(None, Some(8 * gib)),
+            "a size not known is not known to fit"
+        );
+        assert!(!fits(Some(gib), None));
+        assert!(!fits(Some(u64::MAX), Some(u64::MAX)));
     }
 }
