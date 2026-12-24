@@ -158,8 +158,15 @@ impl Snapshot {
         tracked: Option<u32>,
     ) -> wire::Episode {
         let air = self.episode_airing(row, f);
+        // An empty key would be left off the wire, and a client older than #1919 refuses
+        // a snapshot with an episode that has none
+        let key = if f.episode_key.is_empty() {
+            wire::episode_names(f.season, f.number).0
+        } else {
+            f.episode_key.clone()
+        };
         wire::Episode {
-            key: f.episode_key.clone(),
+            key,
             number: f.number,
             season: f.season,
             code: episode_code(f.season, f.number),
