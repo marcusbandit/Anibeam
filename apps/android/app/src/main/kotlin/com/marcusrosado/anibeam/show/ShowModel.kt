@@ -249,7 +249,8 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
                     dates.value = now
                 }
             } catch (e: CoreException) {
-                dates.value = dates.value?.copy(error = e.message)
+                // A sheet that could not open still says why, with its way out
+                dates.value = (dates.value ?: Dates()).copy(error = e.message)
             } finally {
                 if (act == "save") savingDates.value = false
             }

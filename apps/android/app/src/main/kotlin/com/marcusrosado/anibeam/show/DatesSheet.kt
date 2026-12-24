@@ -51,7 +51,7 @@ import kotlinx.coroutines.delay
  * season there or clear them; or paste a release list. The draft is in Rust (`show-dates`).
  */
 @Composable
-internal fun DatesSheet(model: ShowModel, onClose: () -> Unit) {
+internal fun DatesSheet(model: ShowModel, onClose: () -> Unit, onSaved: () -> Unit = onClose) {
     val c = Look.colors
     val now by model.dates.collectAsStateWithLifecycle()
     val saving by model.savingDates.collectAsStateWithLifecycle()
@@ -64,6 +64,8 @@ internal fun DatesSheet(model: ShowModel, onClose: () -> Unit) {
         delay(250)
         model.dates("typed", text = typed)
     }
+    // Once the picked tiles are dated or let go, the field starts empty for the next ones
+    LaunchedEffect(now?.picked) { if (now?.picked == 0) typed = "" }
     LaunchedEffect(paste) {
         if (paste.isBlank()) return@LaunchedEffect
         delay(400)
@@ -80,7 +82,6 @@ internal fun DatesSheet(model: ShowModel, onClose: () -> Unit) {
             OutlinedTextField(
                 paste, { paste = it }, PAD.fillMaxWidth().heightIn(min = 120.dp).padding(bottom = 12.dp),
                 textStyle = Type.body,
-                placeholder = { Text(tr("dates-paste-hint"), style = Type.body) },
             )
         }
         FlowRow(PAD.fillMaxWidth(), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
@@ -100,22 +101,22 @@ internal fun DatesSheet(model: ShowModel, onClose: () -> Unit) {
                 singleLine = true, textStyle = Type.body,
                 placeholder = { Text(tr("dates-field-hint"), style = Type.body) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { if (d.typedOk) { model.dates("set"); typed = "" } }),
+                keyboardActions = KeyboardActions(onDone = { if (typed.isNotBlank()) model.dates("set", text = typed) }),
             )
             FlowRow(PAD.fillMaxWidth().padding(top = 10.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
-                if (d.typedOk) MainButton(tr("dates-set"), { model.dates("set"); typed = "" })
+                if (typed.isNotBlank()) MainButton(tr("dates-set"), { model.dates("set", text = typed) })
                 QuietButton(tr("dates-no-date"), { model.dates("no-date"); typed = "" })
                 if (d.picked > 1) Pill(tr("dates-weekly"), d.weekly, { model.dates("weekly") })
                 if (d.picked == 1) QuietButton(tr(if (d.isLast) "dates-not-last" else "dates-last"), { model.dates("last") })
                 if (d.canClear) QuietButton(tr("dates-clear"), { model.dates("clear") })
             }
         }
-        Text(d.summary, PAD.padding(top = 16.dp), style = Type.ledger, color = c.dim)
+        if (d.summary.isNotEmpty()) Text(d.summary, PAD.padding(top = 16.dp), style = Type.ledger, color = c.dim)
         d.error?.let { Text(it, PAD.padding(top = 8.dp), style = Type.body, color = c.red) }
         Row(PAD.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(12.dp, Alignment.End)) {
             QuietButton(tr("dates-cancel"), onClose)
             if (saving) QuietButton(tr("dates-saving"), {})
-            else if (d.dirty) MainButton(tr("dates-save"), { model.dates("save", onSaved = onClose) })
+            else if (d.dirty) MainButton(tr("dates-save"), { model.dates("save", onSaved = onSaved) })
         }
     }
 }

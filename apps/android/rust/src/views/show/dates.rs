@@ -186,7 +186,8 @@ impl Sheet {
             season: page.season,
             saved: page.notes.clone(),
             draft,
-            up_to: page.up_to.max(top).clamp(12, MOST),
+            // A count set past the grid's limit keeps its tile, so it can still be moved
+            up_to: page.up_to.max(top).clamp(12, MOST).max(page.end_at),
             aired: page.aired.clone(),
             end_at: page.end_at,
             saved_end: page.end_at,
@@ -422,11 +423,11 @@ impl Sheet {
         if self.end_at > 0 && top > self.end_at {
             self.end_at = 0;
         }
-        self.up_to = self.up_to.max(top + 1).min(MOST);
+        self.up_to = self.up_to.max((top + 1).min(MOST));
     }
 
     fn more(&mut self) {
-        self.up_to = (self.up_to + 12).min(MOST);
+        self.up_to = self.up_to.max((self.up_to + 12).min(MOST));
     }
 
     fn view(&self) -> Dates {
@@ -590,6 +591,15 @@ fn parse(core: &Core, text: &str) -> Option<Vec<NoteRow>> {
     }
 }
 
+/// A typed date, read by the same parser as a paste: "7 Jan", "March 2027", "TBC".
+fn read_typed(core: &Core, text: &str) -> Option<When> {
+    if text.is_empty() {
+        return None;
+    }
+    parse(core, &format!("Episode 1 - {text}")) // i18n: none
+        .and_then(|notes| notes.first().map(|n| n.when))
+}
+
 /// `show-dates`: one tap on the sheet, and the sheet after it.
 pub fn act(core: &Core, ask: Ask) -> Result<Dates, CoreError> {
     let mut held = SHEET.lock().unwrap_or_else(|e| e.into_inner());
@@ -609,15 +619,10 @@ pub fn act(core: &Core, ask: Ask) -> Result<Dates, CoreError> {
             }
         }
         // A typed date read by the same parser as a paste: "7 Jan", "March 2027", "TBC"
-        "typed" => {
-            s.typed = if text.is_empty() {
-                None
-            } else {
-                parse(core, &format!("Episode 1 - {text}")) // i18n: none
-                    .and_then(|notes| notes.first().map(|n| n.when))
-            };
-        }
+        "typed" => s.typed = read_typed(core, text),
+        // The field as it stands when Set is pressed, not the last read of it
         "set" => {
+            s.typed = read_typed(core, text);
             if let Some(when) = s.typed {
                 s.apply(when);
             }
@@ -632,8 +637,9 @@ pub fn act(core: &Core, ask: Ask) -> Result<Dates, CoreError> {
         "clear" => s.unset(),
         "more" => s.more(),
         "paste" => {
+            // Text that reads as nothing yet leaves the draft alone
             if !text.is_empty()
-                && let Some(notes) = parse(core, text)
+                && let Some(notes) = parse(core, text).filter(|n| !n.is_empty())
             {
                 s.pasted(&notes);
             }
@@ -647,7 +653,7 @@ pub fn act(core: &Core, ask: Ask) -> Result<Dates, CoreError> {
 /// Saves the draft through the desktop's calls. The sheet closes once the core took it; a
 /// refusal stays on the sheet with the draft kept.
 fn save(core: &Core, held: &mut Option<Sheet>) -> Dates {
-    let Some(s) = held.as_ref() else {
+    let Some(s) = held.as_mut() else {
         return Dates::default();
     };
     let notes: Vec<_> = s.draft.iter().map(|n| n.to_wire()).collect();
@@ -660,6 +666,11 @@ fn save(core: &Core, held: &mut Option<Sheet>) -> Dates {
             notes,
         })
         .err();
+    // The notes are kept now: a retry sends only the count, and the error says so
+    let kept = failed.is_none() && s.saved != s.draft;
+    if failed.is_none() {
+        s.saved = s.draft.clone();
+    }
     if failed.is_none() && s.end_at != s.saved_end {
         failed = core
             .call(Call::SetEpisodeCount {
@@ -670,7 +681,17 @@ fn save(core: &Core, held: &mut Option<Sheet>) -> Dates {
     }
     if let Some(error) = failed {
         let mut view = s.view();
-        view.error = Some(error.to_string());
+        view.error = Some(if kept {
+            tr(
+                "find-join-sentences",
+                &[
+                    ("a", tr("dates-saved", &[]).into()),
+                    ("b", error.to_string().into()),
+                ],
+            )
+        } else {
+            error.to_string()
+        });
         return view;
     }
     *held = None;

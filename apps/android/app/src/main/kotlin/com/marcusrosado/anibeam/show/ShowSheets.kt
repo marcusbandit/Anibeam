@@ -60,7 +60,8 @@ internal fun ShowSheets(show: Show, state: ShowState) {
         Over.Notes -> NotesSheet(show.track.notes, show.track.sites, close, model::notes)
         Over.More -> MoreSheet(show, state, close)
         Over.Match -> MatchSheet(show, model, close)
-        Over.Dates -> DatesSheet(model, close)
+        // A save that lands after the sheet was left closes nothing else
+        Over.Dates -> DatesSheet(model, close) { if (state.over == Over.Dates) close() }
         Over.Fix -> {
             val fix = show.fix
             // A fix that went away while open closes its sheet, so the next one waits for a tap

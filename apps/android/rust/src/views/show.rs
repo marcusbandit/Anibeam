@@ -149,9 +149,6 @@ pub struct Show {
     /// What the person told the season, its count and a break in its dates, in a line.
     #[serde(skip_serializing_if = "Option::is_none")]
     count_line: Option<String>,
-    /// The count set by hand, for the sheet that changes it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    count_set: Option<u32>,
     /// The search a download of more episodes starts from.
     query: String,
 }
@@ -610,7 +607,6 @@ pub(crate) fn shape(detail: SeriesDetail, anilist: bool, mal: bool, logos: bool,
         anilist: anilist_id,
         site: detail.site_url.clone(),
         count_line: dates::told(&detail),
-        count_set: card.episodes_set,
         // A matched show searches by its name, any other by its folder's, brackets left out
         query: if matched {
             card.titles
@@ -697,8 +693,8 @@ fn fix_of(detail: &SeriesDetail, fix: &SuggestedFix) -> Fix {
 /// How a file reads, the desktop fix sheet's words: "Season 2 episode 5", "Opening 1".
 fn reading(r: &FileReading) -> String {
     match r {
-        FileReading::Episode { number, season } => {
-            let n = number(*number);
+        FileReading::Episode { number: at, season } => {
+            let n = number(*at);
             match season {
                 Some(s) => tr(
                     "fix-reads-season-episode",

@@ -62,7 +62,6 @@ data class Show(
     val anilist: Long? = null,
     val site: String? = null,
     @kotlinx.serialization.SerialName("count_line") val countLine: String? = null,
-    @kotlinx.serialization.SerialName("count_set") val countSet: Int? = null,
     val query: String = "",
 )
 
