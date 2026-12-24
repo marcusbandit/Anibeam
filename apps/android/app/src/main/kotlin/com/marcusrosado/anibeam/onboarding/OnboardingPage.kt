@@ -62,6 +62,7 @@ import com.marcusrosado.anibeam.settings.CapRows
 import com.marcusrosado.anibeam.settings.Group
 import com.marcusrosado.anibeam.settings.LanguageRow
 import com.marcusrosado.anibeam.settings.NetworkRow
+import com.marcusrosado.anibeam.settings.Notice
 import com.marcusrosado.anibeam.settings.NotificationsSection
 import com.marcusrosado.anibeam.settings.SettingsModel
 import com.marcusrosado.anibeam.settings.TrackersSection
@@ -81,7 +82,8 @@ import com.marcusrosado.anibeam.ui.theme.Type
 enum class Step { Welcome, Language, Computer, Lists, Downloads, Notifications }
 
 /**
- * The introduction: what Anibeam gives, then a computer, a list and notifications. Shown at
+ * The introduction: what Anibeam gives, then the language, a computer, a list, how to
+ * download and notifications. Shown at
  * the first start and from Settings again, with a way out from its first page.
  */
 @Composable
@@ -136,6 +138,7 @@ fun OnboardingPage() {
                 Step.Language -> {
                     Title(tr("onb-language-title"))
                     choices.ready?.let { Group { LanguageRow(settings, it) } }
+                    Said(settings)
                 }
                 Step.Downloads -> {
                     Title(tr("settings-downloads-title"))
@@ -143,6 +146,7 @@ fun OnboardingPage() {
                         NetworkRow(settings, it)
                         CapRows(settings, it)
                     }
+                    Said(settings)
                 }
             }
         },
@@ -161,6 +165,13 @@ fun OnboardingPage() {
             }
         },
     )
+}
+
+/** What went wrong with a change on a step, as Settings says it. */
+@Composable
+private fun Said(settings: SettingsModel) {
+    val notice by settings.notice.collectAsStateWithLifecycle()
+    Notice(notice?.takeIf { it.first != "trackers" }?.second) // i18n: none
 }
 
 /**

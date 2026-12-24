@@ -51,16 +51,16 @@ import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.ready
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.core.view
+import com.marcusrosado.anibeam.onboarding.Intro
+import com.marcusrosado.anibeam.onboarding.Step
 import com.marcusrosado.anibeam.ui.parts.Pill
 import com.marcusrosado.anibeam.ui.parts.Sheet
 import com.marcusrosado.anibeam.ui.parts.SheetRow
-import com.marcusrosado.anibeam.onboarding.Intro
-import com.marcusrosado.anibeam.onboarding.Step
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.Route
+import com.marcusrosado.anibeam.ui.theme.Look
 import com.marcusrosado.anibeam.ui.theme.LookChoice
 import com.marcusrosado.anibeam.ui.theme.LookStore
-import com.marcusrosado.anibeam.ui.theme.Look
 import com.marcusrosado.anibeam.ui.theme.Palette
 import com.marcusrosado.anibeam.ui.theme.Themes
 import com.marcusrosado.anibeam.ui.theme.Type
@@ -68,6 +68,10 @@ import com.marcusrosado.anibeam.ui.theme.hues
 import com.marcusrosado.anibeam.ui.theme.theme
 import java.util.Locale
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 
 private fun size(context: Context, bytes: Long) = Formatter.formatShortFileSize(context, bytes)
 
@@ -434,7 +438,6 @@ internal fun NetworkRow(model: SettingsModel, c: Choices) {
     }
     if (asking) {
         Sheet({ asking = false }, tr("app-mobile-title")) {
-            Text(tr("app-mobile-note"), Modifier.padding(24.dp, 0.dp, 24.dp, 12.dp), style = Type.body, color = Look.colors.dim)
             SheetRow(tr("app-mobile-keep"), { asking = false })
             SheetRow(tr("app-mobile-use"), {
                 asking = false
@@ -586,9 +589,16 @@ private class NotesAsk(val version: String)
 @Serializable
 private class News(val news: Boolean = false)
 
-/** This version's notes are not read yet: the app opens What's new once at its start. */
-suspend fun hasNews(core: com.marcusrosado.anibeam.core.Core): Boolean =
-    runCatching { core.view<NotesAsk, News>("news", NotesAsk(com.marcusrosado.anibeam.BuildConfig.VERSION_NAME)).news }.getOrDefault(false)
+/**
+ * This version's notes are not read yet: the app opens What's new once at its start. They
+ * count as read from here, so a page left before they load does not open again.
+ */
+suspend fun takeNews(core: com.marcusrosado.anibeam.core.Core): Boolean {
+    val version = com.marcusrosado.anibeam.BuildConfig.VERSION_NAME
+    val news = runCatching { core.view<NotesAsk, News>("news", NotesAsk(version)).news }.getOrDefault(false)
+    if (news) runCatching { core.view<JsonObject, JsonElement>("settings-set", buildJsonObject { put("read_notes", JsonPrimitive(version)) }) }
+    return news
+}
 
 @Composable
 internal fun WhatsNewSection(model: SettingsModel) {
