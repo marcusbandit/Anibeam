@@ -25,6 +25,10 @@ data class Show(
     val poster: String? = null,
     val backdrop: String? = null,
     val logo: String? = null,
+    /** It has a logo, shown or not. */
+    val logos: Boolean = false,
+    /** Where progress stands for a mark to move from, when every mark counts in one season. */
+    val before: Int? = null,
     val film: Boolean = false,
     val facts: List<String> = emptyList(),
     val scores: List<String> = emptyList(),

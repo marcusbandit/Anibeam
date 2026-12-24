@@ -60,7 +60,7 @@ internal fun ShowSheets(show: Show, state: ShowState) {
         Over.More -> MoreSheet(show, state, close)
         Over.Match -> MatchSheet(show, model, close)
         Over.Count -> CountSheet(show.countSet, close, model::count)
-        is Over.Episode -> EpisodeSheet(show, state, over.index, close)
+        is Over.Episode -> EpisodeSheet(show, state, over.row, close)
     }
 }
 
@@ -108,7 +108,6 @@ private fun NotesSheet(now: String, onClose: () -> Unit, onSave: (String) -> Uni
     Sheet(onClose, tr("show-notes-title")) {
         OutlinedTextField(
             text, { text = it }, PAD.fillMaxWidth().heightIn(min = 160.dp),
-            placeholder = { Text(tr("show-notes-placeholder"), style = Type.body) },
             textStyle = Type.body,
         )
         if (over > 0) Text(tr("show-notes-over", "count" to over), PAD.padding(top = 8.dp), style = Type.ledger, color = Look.colors.red)
@@ -128,15 +127,14 @@ private fun MoreSheet(show: Show, state: ShowState, onClose: () -> Unit) {
     var forgetting by remember { mutableStateOf(false) }
     Sheet(onClose) {
         if (!show.far && !show.film) SheetRow(tr("series-get-episodes"), { onClose(); nav.open(Route.Downloads(show.query)) })
-        val site = show.anilist?.let { "https://anilist.co/anime/$it" } ?: show.site // i18n: none
-        if (site != null) SheetRow(tr("series-open-anilist"), { onClose(); uri.openUri(site) })
+        show.anilist?.let { id -> SheetRow(tr("series-open-anilist"), { onClose(); uri.openUri("https://anilist.co/anime/$id") }) } // i18n: none
         if (!show.far) {
             if (!show.film) SheetRow(tr("series-fix-schedule"), { state.over = Over.Count })
             SheetRow(tr(if (show.matched) "series-fix-match" else "series-find-match"), { state.over = Over.Match })
             if (show.matched) SheetRow(tr("match-refresh"), { onClose(); model.refresh() })
             SheetRow(tr("series-fix-rescan-folder"), { onClose(); model.rescan() })
         }
-        if (show.logo != null || show.also.isNotEmpty()) {
+        if (show.logos) {
             SheetRow(tr(if (show.logo != null) "series-show-title-text" else "series-show-logo"), { onClose(); model.logo(show.logo == null) })
         }
         if (!show.far) SheetRow(tr(if (show.hidden) "series-unhide" else "series-hide"), { onClose(); model.hide(!show.hidden, show.title) })
@@ -239,9 +237,8 @@ private fun CountSheet(now: Int?, onClose: () -> Unit, onSave: (Int?) -> Unit) {
 
 /** One episode held: play a release of it, mark from it, get it, delete it, and what it is about. */
 @Composable
-private fun EpisodeSheet(show: Show, state: ShowState, index: Int, onClose: () -> Unit) {
+private fun EpisodeSheet(show: Show, state: ShowState, row: Row, onClose: () -> Unit) {
     val nav = LocalNav.current
-    val row = state.model.windows.row(index) ?: return onClose()
     val c = Look.colors
     Sheet(onClose, row.title) {
         val line = listOfNotNull(row.n.takeIf { it.isNotEmpty() }, row.at.takeIf { it > 0 }?.let { day(it, row.k == "u", row.guess) }, row.on.takeIf { it.isNotEmpty() })
@@ -256,7 +253,7 @@ private fun EpisodeSheet(show: Show, state: ShowState, index: Int, onClose: () -
         if (row.mark != null && !show.far) {
             SheetRow(tr(if (row.seen) "frame-mark-unwatched" else "frame-mark-watched"), {
                 onClose()
-                state.model.mark(row, show.track.watched)
+                state.model.mark(row, show.before)
             }, R.drawable.ic_check)
         }
         if (row.k == "a" && !show.far) SheetRow(tr("episode-row-get"), { onClose(); nav.open(Route.Downloads(show.query)) })

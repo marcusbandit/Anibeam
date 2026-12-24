@@ -21,12 +21,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transform
@@ -60,6 +62,11 @@ internal fun <T> reading(wakes: Flow<Unit>, read: suspend () -> T): Flow<Load<T>
                 Load.Ready(read())
             } catch (e: CoreException) {
                 Load.Failed(e.message)
+            } catch (e: kotlinx.serialization.SerializationException) {
+                Load.Failed(e.message ?: e.toString())
+            } catch (e: IllegalArgumentException) {
+                // What a read that does not decode throws besides the above
+                Load.Failed(e.message ?: e.toString())
             },
         )
     }
@@ -82,10 +89,15 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
         }
         .map { }
 
-    val page: StateFlow<Load<Show>> = reading(wakes) { core.view<ShowAsk, Show>("show", ShowAsk(series)) }
+    /** A window came from a newer list than the head: the head is read again to match it. */
+    private val stale = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    val page: StateFlow<Load<Show>> = reading(merge(wakes, stale)) { core.view<ShowAsk, Show>("show", ShowAsk(series)) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Load.Waiting)
 
-    val windows = Windows(viewModelScope) { from -> core.view<RowsAsk, Rows>("show-rows", RowsAsk(series, from, WINDOW)) }
+    val windows = Windows(viewModelScope, { stale.tryEmit(Unit) }) { from ->
+        core.view<RowsAsk, Rows>("show-rows", RowsAsk(series, from, WINDOW))
+    }
 
     var note by mutableStateOf<Note?>(null)
         private set
@@ -206,14 +218,25 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
     val hits = MutableStateFlow<Load<List<Hit>>?>(null)
     private var searching: Long? = null
 
+    /** Searches that finished before their call answered with the job, by job. */
+    private val finished = LinkedHashMap<Long, JsonObject>()
+
+    private fun found(body: JsonObject) {
+        hits.value = Load.Ready(
+            body["results"]?.jsonArray.orEmpty().mapNotNull { runCatching { json.decodeFromJsonElement<Hit>(it) }.getOrNull() },
+        )
+    }
+
     init {
         viewModelScope.launch {
             core.says.collect { said ->
-                if (said is Said.Event && said.kind == "SearchFinished" && said.job?.id == searching) {
-                    val found = said.body["results"]?.jsonArray.orEmpty().mapNotNull {
-                        runCatching { json.decodeFromJsonElement<Hit>(it) }.getOrNull()
-                    }
-                    hits.value = Load.Ready(found)
+                if (said !is Said.Event || said.kind != "SearchFinished") return@collect
+                val job = said.job?.id ?: return@collect
+                if (job == searching) {
+                    found(said.body)
+                } else {
+                    finished[job] = said.body
+                    if (finished.size > 8) finished.remove(finished.keys.first())
                 }
             }
         }
@@ -229,7 +252,9 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
                     put("query", query.trim())
                     put("limit", 12)
                 }
-                searching = (reply["job"] as? JsonPrimitive)?.longOrNull
+                val job = (reply["job"] as? JsonPrimitive)?.longOrNull
+                searching = job
+                finished.remove(job)?.let(::found)
             } catch (e: CoreException) {
                 hits.value = Load.Failed(e.message)
             }
@@ -263,7 +288,11 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
  * blinks when the list changes under it.
  */
 @Stable
-class Windows(private val scope: CoroutineScope, private val load: suspend (from: Int) -> Rows) {
+class Windows(
+    private val scope: CoroutineScope,
+    private val onNewer: () -> Unit = {},
+    private val load: suspend (from: Int) -> Rows,
+) {
     private class Held(val rev: Long, val rows: List<Row>)
 
     private val held = mutableStateMapOf<Int, Held>()
@@ -294,10 +323,17 @@ class Windows(private val scope: CoroutineScope, private val load: suspend (from
             if (!asking.add(w)) continue
             scope.launch {
                 try {
-                    val got = load(w * WINDOW)
-                    reads++
+                    var got: Rows
+                    do {
+                        // The list moved on while this window was on its way: ask again for the new one
+                        val asked = rev
+                        got = load(w * WINDOW)
+                        reads++
+                    } while (got.rev != rev && rev != asked)
                     held[w] = Held(got.rev, got.rows)
+                    if (got.rev != rev) onNewer()
                 } catch (_: CoreException) {
+                } catch (_: kotlinx.serialization.SerializationException) {
                 } finally {
                     asking.remove(w)
                 }
@@ -308,6 +344,10 @@ class Windows(private val scope: CoroutineScope, private val load: suspend (from
 
 @Stable
 class ListingModel(private val core: Core, val anilist: Long) : ViewModel() {
+    fun unsay() {
+        note = null
+    }
+
     private val wakes: Flow<Unit> = core.says
         .filter { it is Said.Event && (it.kind == "ShowPageRead" || it.kind == "RecommendedRefreshed" || it.kind == "ListStatusSet" || it.kind == "Scored") }
         .map { }

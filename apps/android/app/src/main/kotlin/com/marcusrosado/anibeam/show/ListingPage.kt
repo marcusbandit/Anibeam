@@ -85,7 +85,7 @@ fun ListingPage(anilist: Long) {
         Row(Modifier.fillMaxWidth().padding(top = insets.calculateTopPadding()).padding(8.dp)) {
             IconTap(R.drawable.ic_arrow_left, tr("common-back"), nav::back, Modifier.background(Look.colors.ground.copy(alpha = 0.72f), androidx.compose.foundation.shape.CircleShape))
         }
-        model.note?.let { NoteLine(it, {}, Modifier.align(Alignment.BottomCenter)) }
+        model.note?.let { NoteLine(it, model::unsay, Modifier.align(Alignment.BottomCenter)) }
     }
     if (page != null) {
         when (over) {

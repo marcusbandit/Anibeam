@@ -273,8 +273,9 @@ internal fun LazyListScope.episodes(show: Show, state: ShowState, list: LazyList
                 show.jumps.forEach { jump ->
                     Pill(jump.label, jump == current, {
                         // The list's own index of the row: what comes before the rows, plus the row
-                        val before = list.layoutInfo.visibleItemsInfo.firstOrNull { (it.key as? String)?.startsWith("r") == true }
-                            ?.let { it.index - (it.key as String).removePrefix("r").toInt() }
+                        val before = list.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { item ->
+                            (item.key as? String)?.removePrefix("r")?.toIntOrNull()?.let { item.index - it }
+                        }
                         if (before != null) scope.launch { list.scrollToItem(before + jump.row) }
                     })
                 }
@@ -323,10 +324,10 @@ private fun EpisodeRow(row: Row?, show: Show, state: ShowState, index: Int) {
                     when {
                         state.picking -> if (picks) { if (picked) state.picked.remove(row.file) else state.picked.add(row.file) }
                         row.playable -> nav.open(Route.Player(row.file))
-                        else -> state.over = Over.Episode(index)
+                        else -> state.over = Over.Episode(row)
                     }
                 },
-                onLongClick = { if (!state.picking) state.over = Over.Episode(index) },
+                onLongClick = { if (!state.picking) state.over = Over.Episode(row) },
             )
             .padding(start = SIDE, end = 4.dp, top = 8.dp, bottom = 8.dp),
         Arrangement.spacedBy(12.dp),
@@ -358,7 +359,7 @@ private fun EpisodeRow(row: Row?, show: Show, state: ShowState, index: Int) {
         if (state.picking) {
             if (picks) Tick(picked)
         } else if (mark != null && !show.far) {
-            MarkBox(row) { state.model.mark(row, show.track.watched) }
+            MarkBox(row) { state.model.mark(row, show.before) }
         } else {
             Spacer(Modifier.width(8.dp))
         }

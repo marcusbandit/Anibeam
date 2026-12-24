@@ -68,7 +68,8 @@ internal sealed interface Over {
     data object More : Over
     data object Match : Over
     data object Count : Over
-    data class Episode(val index: Int) : Over
+    /** One episode's sheet, held by the row it was opened from, so a re-read never swaps it. */
+    data class Episode(val row: Row) : Over
 }
 
 /** What the page's parts share: the show, its model, and what is open over it. */
@@ -304,7 +305,7 @@ private fun PickBar(show: Show, state: ShowState, modifier: Modifier) {
         Alignment.CenterVertically,
     ) {
         Text(
-            if (state.picked.isEmpty()) tr("series-delete-tap") else tr("phone-series-delete-picked", "count" to state.picked.size),
+            tr("phone-series-delete-picked", "count" to state.picked.size),
             Modifier.weight(1f), style = Type.body, color = c.text,
         )
         QuietButton(tr("common-cancel"), state::stopPicking)
