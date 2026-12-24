@@ -43,6 +43,8 @@ data class Schedule(
         @SerialName("i") val id: Long = 0,
         @SerialName("a") val anilist: Long = 0,
         @SerialName("n") val title: String,
+        /** What Get searches Downloads for, when it is not the title. */
+        @SerialName("q") val query: String? = null,
         @SerialName("p") val poster: String? = null,
         @SerialName("m") val mine: Boolean = false,
     )

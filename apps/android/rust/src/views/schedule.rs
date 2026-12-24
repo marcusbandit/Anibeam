@@ -75,6 +75,10 @@ pub struct Show {
     pub anilist: u64,
     #[serde(rename = "n")]
     pub title: String,
+    /// What Get searches Downloads for, when it is not the title: the romaji name, as the
+    /// show page's search.
+    #[serde(rename = "q", skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
     #[serde(rename = "p", skip_serializing_if = "Option::is_none")]
     pub poster: Option<String>,
     /// One the person follows: on a list, or in the library.
@@ -236,9 +240,21 @@ fn show_of(c: &SeriesCard, is_mine: bool) -> Show {
             .and_then(|m| m.anilist_id)
             .unwrap_or(0),
         title: c.title.clone(),
+        query: search(
+            &c.title,
+            c.match_info.as_ref().and(c.titles.romaji.as_deref()),
+        ),
         poster: c.poster.clone(),
         mine: is_mine,
     }
+}
+
+/// The search Get starts from, kept off the wire when it is the title already.
+fn search(title: &str, romaji: Option<&str>) -> Option<String> {
+    romaji
+        .map(str::trim)
+        .filter(|r| !r.is_empty() && *r != title)
+        .map(str::to_string)
 }
 
 /// A library card's airings in `from..to`, and its next one after `now`.
@@ -464,6 +480,7 @@ fn season_shows(
             id: s.owned.unwrap_or(0),
             anilist: s.anilist_id,
             title: s.title.clone(),
+            query: search(&s.title, s.romaji.as_deref()),
             poster: s.poster.clone(),
             mine: is_mine,
         };
@@ -638,12 +655,24 @@ mod tests {
         assert_eq!(eps, vec![9, 11]);
     }
 
+    #[test]
+    fn get_searches_the_romaji_name_only_when_it_is_not_the_title() {
+        assert_eq!(
+            search("Paper Comet", Some("Kami no Suisei")),
+            Some("Kami no Suisei".into())
+        );
+        assert_eq!(search("Paper Comet", Some("Paper Comet")), None);
+        assert_eq!(search("Paper Comet", Some("  ")), None);
+        assert_eq!(search("Paper Comet", None), None);
+    }
+
     fn airings(title: &str, times: Vec<(u32, i64, bool)>, state: State) -> Airings {
         Airings {
             show: Show {
                 id: 1,
                 anilist: 0,
                 title: title.into(),
+                query: None,
                 poster: None,
                 mine: true,
             },

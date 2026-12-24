@@ -34,7 +34,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** How the made-up core answers the schedule. */
-enum class Way { Full, Ready, Empty, Failed, Waiting }
+enum class Way { Full, Ready, Get, Empty, Failed, Waiting }
 
 /** A core with a made-up week around whatever days are asked, and a file for every episode. */
 class ScheduleCore(var way: Way = Way.Full) : Core {
@@ -51,6 +51,7 @@ class ScheduleCore(var way: Way = Way.Full) : Core {
                 Way.Empty -> Answer("""{"days":[${days(text).dropLast(1).joinToString(",") { "[]" }}]}""".encodeToByteArray())
                 Way.Full -> Answer(week(days(text), text.contains("\"all\":true")).encodeToByteArray())
                 Way.Ready -> Answer(ready(days(text)).encodeToByteArray())
+                Way.Get -> Answer(nowhere(days(text)).encodeToByteArray())
             }
             "schedule-file" -> Answer("""{"file":41}""".encodeToByteArray())
             "call" -> Answer("\"Ok\"".encodeToByteArray())
@@ -103,6 +104,12 @@ fun week(midnights: List<Long>, all: Boolean): String {
 fun ready(midnights: List<Long>): String {
     val days = midnights.dropLast(1).joinToString(",") { """[{"s":0,"e":2,"t":60,"k":"r"}]""" }
     return """{"shows":[{"i":5,"n":"Paper Comet","m":true},{"a":108,"n":"Kitefighters"}],"days":[$days]}"""
+}
+
+/** Two episodes out a day and on no device: one of a held show with its own search, one of a show not held. */
+fun nowhere(midnights: List<Long>): String {
+    val days = midnights.dropLast(1).joinToString(",") { """[{"s":0,"e":3,"t":60,"k":"m"},{"s":1,"e":7,"t":120,"k":"o"}]""" }
+    return """{"shows":[{"i":5,"n":"Paper Comet","q":"Kami no Suisei","m":true},{"a":108,"n":"Kitefighters"}],"days":[$days]}"""
 }
 
 @RunWith(ParameterizedRobolectricTestRunner::class)
@@ -217,6 +224,29 @@ class ScheduleTest {
         rule.onAllNodes(hasText("Paper Comet") and hasClickAction())[0].performClick()
         rule.waitForIdle()
         assertEquals(Route.Show(5), nav.here)
+    }
+
+    @Test
+    fun `an episode out and on no device gets it from Downloads`() {
+        val nav = Nav().apply { go(Tab.Schedule) }
+        rule.show(ScheduleCore(Way.Get), Held.Slab) { nav }
+        val gets = hasText("Get") and hasClickAction()
+        rule.waitUntil(5_000) { rule.onAllNodes(gets).fetchSemanticsNodes().size >= 2 }
+        rule.onAllNodes(gets)[0].performClick()
+        rule.waitUntil(5_000) { nav.here is Route.Downloads }
+        assertEquals(Route.Downloads("Kami no Suisei"), nav.here)
+        nav.back()
+        rule.waitUntil(5_000) { rule.onAllNodes(gets).fetchSemanticsNodes().size >= 2 }
+        rule.onAllNodes(gets)[1].performClick()
+        rule.waitUntil(5_000) { nav.here is Route.Downloads }
+        assertEquals(Route.Downloads("Kitefighters"), nav.here)
+    }
+
+    @Test
+    fun `an episode here has no Get`() {
+        rule.show(ScheduleCore(Way.Ready), Held.Slab) { Nav().apply { go(Tab.Schedule) } }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Paper Comet")).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(rule.onAllNodes(hasText("Get")).fetchSemanticsNodes().isEmpty())
     }
 
     @Test

@@ -145,7 +145,9 @@ fun SchedulePage() {
             Spacer(Modifier.height(8.dp))
         }
     }) { pad ->
-        DayList(load, rows, list, pad, clocks, clock, today, model.pick.all, open = ::open, play = { show, item ->
+        DayList(load, rows, list, pad, clocks, clock, today, model.pick.all, open = ::open, get = { show ->
+            nav.open(Route.Downloads(show.query ?: show.title))
+        }, play = { show, item ->
             scope.launch {
                 val file = model.file(show.id, item)
                 if (file != null) nav.open(Route.Player(file)) else nav.open(Route.Show(show.id))
@@ -378,6 +380,7 @@ private fun DayList(
     today: LocalDate,
     all: Boolean,
     open: (Schedule.Show) -> Unit,
+    get: (Schedule.Show) -> Unit,
     play: (Schedule.Show, Schedule.Item) -> Unit,
     retry: () -> Unit,
 ) {
@@ -433,7 +436,7 @@ private fun DayList(
                     )
                 }
                 is Line.Episode -> item(line.key, "episode") { // i18n: none
-                    EpisodeRow(line, all, clocks, clock, open, play)
+                    EpisodeRow(line, all, clocks, clock, open, get, play)
                 }
             }
         }
@@ -478,7 +481,13 @@ private fun when1(item: Schedule.Item, clocks: Clocks): String =
 
 @Composable
 private fun EpisodeRow(
-    line: Line.Episode, all: Boolean, clocks: Clocks, clock: Tick, open: (Schedule.Show) -> Unit, play: (Schedule.Show, Schedule.Item) -> Unit,
+    line: Line.Episode,
+    all: Boolean,
+    clocks: Clocks,
+    clock: Tick,
+    open: (Schedule.Show) -> Unit,
+    get: (Schedule.Show) -> Unit,
+    play: (Schedule.Show, Schedule.Item) -> Unit,
 ) {
     val c = Look.colors
     val (show, item) = line
@@ -519,7 +528,8 @@ private fun EpisodeRow(
             Schedule.State.Soon -> if (item.at - clock.now in 1..86_400) {
                 Countdown(item.at - clock.now)
             }
-            else -> Unit
+            // Out and on no device: off to Downloads, searching for the show
+            Schedule.State.Missing, Schedule.State.Out -> QuietButton(tr("cal-get"), { get(show) })
         }
     }
 }
