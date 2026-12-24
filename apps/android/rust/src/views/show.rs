@@ -10,14 +10,15 @@ use std::sync::{Arc, Mutex};
 
 use anibeam_core::i18n::{Arg, tr};
 use anibeam_core::{
-    AiringStatus, Call, Core, CoreError, Episode, ExtraKind, FileFix, FileReading, Holder,
-    ListStatus, MatchInfo, Place, Provider, Reply, SeriesDetail, SeriesKind, SuggestedFix, Tracker,
+    AiringStatus, Call, Core, CoreError, Episode, ExtraKind, FileReading, Holder, ListStatus,
+    MatchInfo, Place, Provider, Reply, SeriesDetail, SeriesKind, Tracker,
 };
 use serde::{Deserialize, Serialize};
 
 use super::card::secs;
 
 pub mod dates;
+pub mod files;
 
 /// The rows a window holds: the first comes with the head, the rest as the list asks.
 pub const WINDOW: usize = 40;
@@ -116,8 +117,7 @@ pub struct Show {
     /// Whether the franchise can be read (`family`).
     #[serde(skip_serializing_if = "no")]
     family: bool,
-    /// A misreading of the files the core can see, in one sentence, its fixes, and what
-    /// each file reads as now and after, for the person to look over before it applies.
+    /// A misreading of the files the core can see, in one sentence.
     #[serde(skip_serializing_if = "Option::is_none")]
     fix: Option<Fix>,
     #[serde(skip_serializing_if = "no")]
@@ -595,7 +595,9 @@ pub(crate) fn shape(detail: SeriesDetail, anilist: bool, mal: bool, logos: bool,
             })
             .collect(),
         family: detail.has_graph,
-        fix: detail.suggested_fix.as_ref().map(|f| fix_of(&detail, f)),
+        fix: detail.suggested_fix.as_ref().map(|f| Fix {
+            text: f.text.clone(),
+        }),
         matched,
         providers: Vec::new(),
         provider: card.match_info.as_ref().map(|m| m.provider),
@@ -621,73 +623,10 @@ pub(crate) fn shape(detail: SeriesDetail, anilist: bool, mal: bool, logos: bool,
     }
 }
 
-/// A suggested fix as the review sheet shows it.
+/// The banner's sentence for a misreading the core can see; the editor reads the files.
 #[derive(Debug, Serialize)]
 pub struct Fix {
     text: String,
-    /// One line a file: its name, what it reads as now and what it will.
-    lines: Vec<FixLine>,
-    /// The fixes as the core gave them, for `FixFiles`.
-    fixes: Vec<FileFix>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct FixLine {
-    name: String,
-    now: String,
-    then: String,
-}
-
-fn fix_of(detail: &SeriesDetail, fix: &SuggestedFix) -> Fix {
-    let name = |path: &str| path.rsplit(['/', '\\']).next().unwrap_or(path).to_string();
-    // A file the page cannot find is left off the list; its fix still applies
-    let lines = fix
-        .fixes
-        .iter()
-        .filter_map(|f| {
-            let episode = detail
-                .episodes
-                .iter()
-                .chain(&detail.unmatched_files)
-                .find(|e| e.file == f.file);
-            let extra = detail.extras.iter().find(|x| x.file == f.file);
-            let (file, now) = match (episode, extra) {
-                // An unmatched file reads as nothing yet
-                (Some(e), _) if detail.unmatched_files.iter().any(|u| u.file == e.file) => {
-                    (name(&e.path), String::new())
-                }
-                (Some(e), _) => (
-                    name(&e.path),
-                    reading(&FileReading::Episode {
-                        number: e.number,
-                        season: e.season,
-                    }),
-                ),
-                (None, Some(x)) => (
-                    name(&x.path),
-                    reading(&FileReading::Extra {
-                        kind: x.kind,
-                        index: x.index,
-                    }),
-                ),
-                (None, None) => return None,
-            };
-            Some(FixLine {
-                name: file,
-                now,
-                then: f
-                    .reading
-                    .as_ref()
-                    .map(reading)
-                    .unwrap_or_else(|| tr("fix-read-by-name", &[])),
-            })
-        })
-        .collect();
-    Fix {
-        text: fix.text.clone(),
-        lines,
-        fixes: fix.fixes.clone(),
-    }
 }
 
 /// How a file reads, the desktop fix sheet's words: "Season 2 episode 5", "Opening 1".
@@ -695,10 +634,11 @@ fn reading(r: &FileReading) -> String {
     match r {
         FileReading::Episode { number: at, season } => {
             let n = number(*at);
-            match season {
+            // Season 1 reads as no season, as the desktop's sheet says it
+            match season.filter(|&s| s != 1) {
                 Some(s) => tr(
                     "fix-reads-season-episode",
-                    &[("season", (*s).into()), ("number", n.into())],
+                    &[("season", s.into()), ("number", n.into())],
                 ),
                 None => tr("episode-number", &[("number", n.into())]),
             }
@@ -1684,31 +1624,5 @@ pub(crate) mod tests {
             "Invented Show S02"
         );
         assert_eq!(folder_title("Plain Name"), "Plain Name");
-    }
-
-    #[test]
-    fn a_fix_says_what_each_file_reads_as_now_and_after() {
-        let mut detail = invented(7, 2, 0);
-        let file = detail.episodes[1].file;
-        let fix = SuggestedFix {
-            text: "Two files share a number.".into(),
-            fixes: vec![FileFix {
-                file,
-                reading: Some(FileReading::Extra {
-                    kind: ExtraKind::Op,
-                    index: Some(1),
-                }),
-            }],
-        };
-        detail.suggested_fix = Some(fix.clone());
-        let shaped = fix_of(&detail, &fix);
-        assert_eq!(shaped.lines.len(), 1);
-        assert!(!shaped.lines[0].name.is_empty());
-        assert!(shaped.lines[0].now.contains('2'), "{}", shaped.lines[0].now);
-        assert!(
-            shaped.lines[0].then.contains('1'),
-            "{}",
-            shaped.lines[0].then
-        );
     }
 }

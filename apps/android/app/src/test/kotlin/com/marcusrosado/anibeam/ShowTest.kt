@@ -13,7 +13,10 @@ import com.marcusrosado.anibeam.core.CoreException
 import com.marcusrosado.anibeam.core.Said
 import com.marcusrosado.anibeam.show.Dates
 import com.marcusrosado.anibeam.show.DatesAsk
+import com.marcusrosado.anibeam.show.Edit
 import com.marcusrosado.anibeam.show.Family
+import com.marcusrosado.anibeam.show.FileRow
+import com.marcusrosado.anibeam.show.Files
 import com.marcusrosado.anibeam.show.Jump
 import com.marcusrosado.anibeam.show.Listing
 import com.marcusrosado.anibeam.show.Person
@@ -183,6 +186,7 @@ class ShowCore(
             "show-family" -> fixtures.encodeToString(family)
             "listing" -> fixtures.encodeToString(listing)
             "call" -> if (holdCalls && "SetProgress" in text) awaitCancellation() else throw CoreException("no answer for $name") // i18n: none
+            "show-files" -> fixtures.encodeToString(files)
             "show-dates" -> fixtures.encodeToString(dates(fixtures.decodeFromString<DatesAsk>(text)))
             else -> throw CoreException("no answer for $name")
         }
@@ -190,6 +194,16 @@ class ShowCore(
         return Answer(answer.encodeToByteArray())
     }
 }
+
+/** Three files, one read wrongly, with a suggestion that reads it as the opening. */
+private val files = Files(
+    rows = listOf(
+        FileRow(101, "Lantern Harbour - 01.mkv", "Episode 1", 0, "1"), // i18n: none
+        FileRow(102, "Lantern Harbour - 02.mkv", "Episode 2", 0, "2"), // i18n: none
+        FileRow(103, "Lantern Harbour - NCOP.mkv", "Episode 3", 0, "3"), // i18n: none
+    ),
+    suggested = listOf(Edit(103, 1, "1")),
+)
 
 /** A season of 16 with eight out, two dated by hand, the 12th marked last; a tap picks it. */
 private fun dates(ask: DatesAsk): Dates {
@@ -296,6 +310,17 @@ class ShowShots(private val held: Held, private val dark: Boolean) {
     }
 
     @Test
+    fun fix() {
+        rule.show(ShowCore(), held, dark) { showNav() }
+        rule.sees("Lantern Harbour")
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.sees("Fix how files are read")
+        rule.onAllNodesWithText("Fix how files are read").onFirst().performClick()
+        rule.sees("NCOP")
+        rule.shoot("show-fix-$name")
+    }
+
+    @Test
     fun listing() {
         val nav = Nav().apply {
             go(Tab.Discover)
@@ -398,6 +423,22 @@ class ShowTest {
         assertTrue(why.startsWith("AniList")) // i18n: none
         assertEquals(false, settings)
         assertEquals(true, refusals(listOf(outcome("Mal", false)))!!.second)
+    }
+
+    @Test
+    fun `the fix editor fills in the suggestion and asks before it is left`() {
+        val nav = showNav()
+        rule.show(ShowCore(), Held.Slab) { nav }
+        rule.sees("Lantern Harbour")
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.sees("Fix how files are read")
+        rule.onAllNodesWithText("Fix how files are read").onFirst().performClick()
+        rule.sees("NCOP")
+        rule.onAllNodesWithText("Fill in").onFirst().performClick()
+        rule.sees("Apply 1 fix")
+        androidx.test.espresso.Espresso.pressBack()
+        rule.sees("Close without applying 1 fix?")
+        assertEquals(Route.Show(1), nav.here)
     }
 
     @Test

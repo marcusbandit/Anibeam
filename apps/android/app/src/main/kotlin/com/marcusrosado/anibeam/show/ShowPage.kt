@@ -72,7 +72,11 @@ internal sealed interface Over {
     data object More : Over
     data object Match : Over
     data object Dates : Over
+    /** The quick fix editor, filled in with the suggestion. */
     data object Fix : Over
+
+    /** The quick fix editor, the suggestion behind Fill in. */
+    data object Files : Over
     /** One episode's sheet, held by the row it was opened from, so a re-read never swaps it. */
     data class Episode(val row: Row) : Over
 }
@@ -114,6 +118,10 @@ fun ShowPage(series: Long) {
         TopButtons(Route.Show(series), if (state.scrolled) show?.title else null, onMore = show?.let { { state.over = Over.More } })
         model.note?.let { NoteLine(it, model::unsay, Modifier.align(Alignment.BottomCenter)) }
         if (state.picking && show != null) PickBar(show, state, Modifier.align(Alignment.BottomCenter))
+        // The editor covers the page: a phone needs the room, and leaving it asks first
+        if (show != null && (state.over == Over.Fix || state.over == Over.Files)) {
+            FixEditor(model, state.over == Over.Fix) { state.over = null }
+        }
     }
     if (show != null) ShowSheets(show, state)
 }

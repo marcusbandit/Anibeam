@@ -50,6 +50,7 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
         "show-rows" => answer(&views::show::rows(core, read(name, body)?)?),
         "show-family" => answer(&views::show::family(core, read(name, body)?)?),
         "show-dates" => answer(&views::show::dates::act(core, read(name, body)?)?),
+        "show-files" => answer(&views::show::files::read(core, read(name, body)?)?),
         "listing" => answer(&views::listing::read(core, read(name, body)?)?),
         "hosts" => answer(&views::hosts::read(core)),
         "hosts.add" => answer(&views::hosts::add(core, read(name, body)?)?),

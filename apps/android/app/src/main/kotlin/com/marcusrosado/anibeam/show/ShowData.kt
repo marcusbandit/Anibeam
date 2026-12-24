@@ -4,7 +4,6 @@ import androidx.compose.runtime.Immutable
 import com.marcusrosado.anibeam.core.Card
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonElement
 
 /** What the Show page asks for (`rust/src/views/show.rs`). */
 @Serializable
@@ -161,11 +160,35 @@ data class Family(val picks: List<Pick> = emptyList(), val filling: Boolean = fa
 /** A misreading of the files, each file's reading now and after, and the fixes handed back as they came. */
 @Immutable
 @Serializable
-data class Fix(val text: String, val lines: List<FixLine> = emptyList(), val fixes: JsonElement)
+data class Fix(val text: String)
 
+@Serializable
+data class FilesAsk(val series: Long)
+
+/** Every file of the series for the quick fix editor (`show-files`), and the suggestion as values. */
 @Immutable
 @Serializable
-data class FixLine(val name: String, val now: String, val then: String)
+data class Files(val rows: List<FileRow> = emptyList(), val suggested: List<Edit> = emptyList())
+
+/** One file: its name, how it reads now, the controls' first values and whether it was fixed by hand. */
+@Immutable
+@Serializable
+data class FileRow(
+    val file: Long,
+    val name: String,
+    val reads: String,
+    val kind: Int = 0,
+    val number: String = "",
+    val season: Int? = null,
+    val fixed: Boolean = false,
+) {
+    val now get() = Edit(file, kind, number, season)
+}
+
+/** A row's controls: `kind` 0 an episode, 1 opening, 2 ending, 3 preview, 4 special, 5 other. */
+@Immutable
+@Serializable
+data class Edit(val file: Long, val kind: Int = 0, val number: String = "", val season: Int? = null)
 
 @Serializable
 data class DatesAsk(val series: Long, val act: String, val ep: Int? = null, val text: String? = null)

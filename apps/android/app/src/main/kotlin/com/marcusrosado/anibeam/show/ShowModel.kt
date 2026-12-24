@@ -298,7 +298,35 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
 
     fun forget(done: () -> Unit) = act("ForgetSeries", { done() }) {}
 
-    fun fix(fix: Fix) = act("FixFiles", { say(tr("show-rescan-started")) }) { put("fixes", fix.fixes) }
+    /** The files as the quick fix editor reads them, while it is open. */
+    val files = mutableStateOf<Load<Files>?>(null)
+
+    fun readFiles() {
+        files.value = Load.Waiting
+        viewModelScope.launch {
+            files.value = try {
+                Load.Ready(core.view<FilesAsk, Files>("show-files", FilesAsk(series)))
+            } catch (e: CoreException) {
+                Load.Failed(e.message)
+            }
+        }
+    }
+
+    /** Sends the editor's fixes; [done] has the core's words when it refused them, else null. */
+    fun applyFixes(fixes: JsonArray, done: (String?) -> Unit) {
+        viewModelScope.launch {
+            try {
+                core.call<JsonElement>("FixFiles") {
+                    put("series", series)
+                    put("fixes", fixes)
+                }
+                say(tr("show-rescan-started"))
+                done(null)
+            } catch (e: CoreException) {
+                done(e.message)
+            }
+        }
+    }
 
     /** The episodes and dates sheet, as its last tap left it; null while it opens. */
     val dates = MutableStateFlow<Dates?>(null)

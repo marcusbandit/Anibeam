@@ -62,12 +62,9 @@ internal fun ShowSheets(show: Show, state: ShowState) {
         Over.Match -> MatchSheet(show, model, close)
         // A save that lands after the sheet was left closes nothing else
         Over.Dates -> DatesSheet(model, close) { if (state.over == Over.Dates) close() }
-        Over.Fix -> {
-            val fix = show.fix
-            // A fix that went away while open closes its sheet, so the next one waits for a tap
-            if (fix != null) FixSheet(fix, close) { model.fix(fix) } else LaunchedEffect(Unit) { close() }
-        }
         is Over.Episode -> EpisodeSheet(show, state, over.row, close)
+        // The editor is drawn over the page itself, by ShowPage
+        Over.Fix, Over.Files -> Unit
     }
 }
 
@@ -145,6 +142,7 @@ private fun MoreSheet(show: Show, state: ShowState, onClose: () -> Unit) {
         show.anilist?.let { id -> SheetRow(tr("series-open-anilist"), { onClose(); uri.openUri("https://anilist.co/anime/$id") }) } // i18n: none
         if (!show.far) {
             if (!show.film) SheetRow(tr("series-fix-schedule"), { state.over = Over.Dates })
+            SheetRow(tr("fix-title"), { state.over = Over.Files })
             SheetRow(tr(if (show.matched) "series-fix-match" else "series-find-match"), { state.over = Over.Match })
             if (show.matched) SheetRow(tr("match-refresh"), { onClose(); model.refresh() })
             SheetRow(tr("series-fix-rescan-folder"), { onClose(); model.rescan() })
@@ -288,34 +286,6 @@ private fun formatWord(format: String) = when (format) {
     "MOVIE" -> tr("show-format-film") // i18n: none
     "MUSIC" -> tr("match-format-music") // i18n: none
     else -> format.lowercase().replaceFirstChar { it.uppercase() }.replace('_', ' ')
-}
-
-/** A quick fix looked over before it applies: each file, what it reads as now, and what it will. */
-@Composable
-private fun FixSheet(fix: Fix, onClose: () -> Unit, onApply: () -> Unit) {
-    val c = Look.colors
-    Sheet(onClose, tr("series-quick-fix")) {
-        Text(fix.text, PAD.padding(bottom = 8.dp), style = Type.body, color = c.text)
-        fix.lines.forEach { line ->
-            Column(PAD.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(2.dp)) {
-                Text(line.name, style = Type.strong, color = c.text, maxLines = 2)
-                if (line.now.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(tr("fix-column-reads-as"), style = Type.ledger, color = c.dim)
-                        Text(line.now, style = Type.ledger, color = c.text)
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(tr("fix-column-should-be"), style = Type.ledger, color = c.dim)
-                    Text(line.then, style = Type.ledger, color = c.accentInk)
-                }
-            }
-        }
-        Row(PAD.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(12.dp, Alignment.End)) {
-            QuietButton(tr("common-cancel"), onClose)
-            MainButton(tr("fix-apply-count", "count" to fix.lines.size), { onApply(); onClose() })
-        }
-    }
 }
 
 /** One episode held: play a release of it, mark from it, get it, delete it, and what it is about. */
