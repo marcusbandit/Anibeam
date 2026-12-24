@@ -191,10 +191,14 @@ fun PlayerScreen(
                 var holding = false
                 detectTapGestures(
                     onPress = {
-                        tryAwaitRelease()
-                        if (holding) {
-                            holding = false
-                            ask(Hold(false))
+                        // A gesture cancelled mid-hold lets go of 2x too
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            if (holding) {
+                                holding = false
+                                ask(Hold(false))
+                            }
                         }
                     },
                     onLongPress = {

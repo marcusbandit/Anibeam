@@ -56,7 +56,7 @@ pub enum Delay {
 }
 
 /// What the controls show, beside the rest of the page.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Controls {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub audio: Vec<Row>,
@@ -78,6 +78,22 @@ pub struct Controls {
     /// An episode, not an extra: it can be marked watched.
     #[serde(skip_serializing_if = "no")]
     pub can_mark: bool,
+}
+
+/// Nothing to pick and the speed at 1, which crosses as nothing at all.
+impl Default for Controls {
+    fn default() -> Controls {
+        Controls {
+            audio: Vec::new(),
+            subtitles: Vec::new(),
+            subtitles_off: false,
+            speed: 1.0,
+            holding: false,
+            subtitle_delay: 0.0,
+            audio_delay: 0.0,
+            can_mark: false,
+        }
+    }
 }
 
 /// One track in a picker.

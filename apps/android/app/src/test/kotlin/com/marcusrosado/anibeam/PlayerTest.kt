@@ -181,6 +181,7 @@ class PlayerShots(private val held: Held, private val dark: Boolean) {
         rule.waitForIdle()
         rule.shoot("player-delay-sheet-${held.name.lowercase()}-${if (dark) "dark" else "light"}")
         rule.onNodeWithContentDescription("Audio 0.1 s later").performClick()
+        Espresso.pressBack()
         rule.waitForIdle()
         rule.onNodeWithContentDescription("Lock").performClick()
         rule.onRoot().performTouchInput { click(center) }

@@ -7,10 +7,10 @@ import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.provider.Settings
 import android.view.WindowManager
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.draw.alpha
+import kotlin.coroutines.cancellation.CancellationException
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -119,13 +119,20 @@ private fun StepButton(sign: String, name: String, onTap: () -> Unit) {
 }
 
 /**
- * Locked, every touch on the player is let go but one: a tap shows Unlock for a moment,
- * and Back does nothing until it is pressed.
+ * Locked, every touch on the player is let go but one: Unlock stays, faint, and a tap or
+ * Back brings it up for a moment. Back does nothing more until it is pressed.
  */
 @Composable
 internal fun LockCover(unlock: () -> Unit) {
     var hint by remember { mutableIntStateOf(0) }
-    BackHandler { hint++ }
+    PredictiveBackHandler { progress ->
+        try {
+            progress.collect {}
+            hint++
+        } catch (_: CancellationException) {
+            // The swipe went back to where it started
+        }
+    }
     LaunchedEffect(hint) {
         if (hint > 0) {
             delay(2_500)
@@ -133,19 +140,18 @@ internal fun LockCover(unlock: () -> Unit) {
         }
     }
     Box(
-        Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { hint++ } },
-        Alignment.Center,
+        Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { hint++ } }.padding(bottom = 32.dp),
+        Alignment.BottomCenter,
     ) {
-        AnimatedVisibility(hint > 0, enter = fadeIn(), exit = fadeOut()) {
-            Row(
-                Modifier.glass(CircleShape).clickable(role = Role.Button, onClick = unlock)
-                    .heightIn(min = Space.touch).padding(horizontal = 20.dp),
-                Arrangement.spacedBy(10.dp),
-                Alignment.CenterVertically,
-            ) {
-                Icon(painterResource(R.drawable.ic_lock_open), null, Modifier.size(20.dp), Look.colors.text)
-                Text(tr("player-unlock"), style = Type.strong, color = Look.colors.text)
-            }
+        val strength by animateFloatAsState(if (hint > 0) 1f else 0.35f, label = "unlock") // i18n: none
+        Row(
+            Modifier.alpha(strength).glass(CircleShape).clickable(role = Role.Button, onClick = unlock)
+                .heightIn(min = Space.touch).padding(horizontal = 20.dp),
+            Arrangement.spacedBy(10.dp),
+            Alignment.CenterVertically,
+        ) {
+            Icon(painterResource(R.drawable.ic_lock_open), null, Modifier.size(20.dp), Look.colors.text)
+            Text(tr("player-unlock"), style = Type.strong, color = Look.colors.text)
         }
     }
 }
@@ -176,8 +182,9 @@ private class DeviceLevels(private val context: Context) : Levels {
             if (own >= 0f) {
                 own
             } else {
+                // The system's own level, on its 0 to 255 scale; some phones count higher
                 runCatching { Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f }
-                    .getOrDefault(0.5f)
+                    .getOrDefault(0.5f).coerceIn(0f, 1f)
             }
         }
         Level.Volume -> audio?.let {
