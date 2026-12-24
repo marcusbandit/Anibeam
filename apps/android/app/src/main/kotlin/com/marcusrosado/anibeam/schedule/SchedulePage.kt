@@ -486,7 +486,7 @@ private fun NextUp(line: Line.Next, clocks: Clocks, clock: Tick, open: (Schedule
         }
         Column(horizontalAlignment = Alignment.End) {
             Countdown(line.item.at - clock.now)
-            Text(when1(line.item, clocks), style = Type.figure, color = c.dim, modifier = Modifier.padding(top = 4.dp))
+            Text(airs(line.item, clocks, clock.now), style = Type.figure, color = c.dim, modifier = Modifier.padding(top = 4.dp))
         }
     }
 }

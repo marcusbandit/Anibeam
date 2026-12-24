@@ -810,8 +810,9 @@ mod tests {
         assert_eq!(s.days[1][0].when(days[1]), 300);
     }
 
-    /// A show whose next episode was guessed and has not come: the guess counts as late,
-    /// though the core's own guess names it, and today lists it though it was due before.
+    /// A show whose next episode was guessed two hours ago and has not come: the guess counts
+    /// as late, though the core's own guess names it, and today lists it though it was due
+    /// before. (A day late, the core moves its guess on a week.)
     #[test]
     fn the_cores_missed_guess_is_late_today() {
         let (core, _dir) = core();
@@ -839,7 +840,7 @@ mod tests {
                      VALUES (?1, '/lib/Fern Street/01.mkv', 0, ?2, 'episode', 1, '01', '01', '[]', ?2)",
                     (c.last_insert_rowid(), now),
                 )?;
-                for (n, at) in [(1, now - 15 * DAY), (2, now - 8 * DAY)] {
+                for (n, at) in [(1, now - 14 * DAY - 7200), (2, now - 7 * DAY - 7200)] {
                     c.execute(
                         "INSERT INTO anilist_episodes (anilist_id, number, title, aired_at) VALUES (2002, ?1, NULL, ?2)",
                         (n, at),
@@ -859,7 +860,7 @@ mod tests {
             .map(|i| (i.episode, i.guess, i.overdue))
             .collect();
         assert_eq!(got, vec![(3, true, true)], "{s:?}");
-        assert_eq!(s.days[0][0].when(days[0]), now - DAY);
+        assert_eq!(s.days[0][0].when(days[0]), now - 7200);
     }
 
     #[test]
