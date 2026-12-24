@@ -1661,6 +1661,8 @@ schedule-later = Later
 # An episode that is out, with no file of it on this phone or any computer.
 schedule-not-on-computer = Not on a computer yet
 schedule-nothing-month = Nothing airs this month
+# The week laid out as a column a day, beside Days, its list.
+schedule-board = Board
 # The bell on the Schedule tab, read out by a screen reader.
 schedule-notify = Tell me when a new episode can be played
 # The name of the notifications in the phone's settings.

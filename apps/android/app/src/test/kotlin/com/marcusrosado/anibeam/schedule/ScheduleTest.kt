@@ -34,7 +34,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** How the made-up core answers the schedule. */
-enum class Way { Full, Ready, Empty, Failed, Waiting }
+enum class Way { Full, Ready, Empty, Failed, Waiting, Gaps }
 
 /** A core with a made-up week around whatever days are asked, and a file for every episode. */
 class ScheduleCore(var way: Way = Way.Full) : Core {
@@ -51,6 +51,7 @@ class ScheduleCore(var way: Way = Way.Full) : Core {
                 Way.Empty -> Answer("""{"days":[${days(text).dropLast(1).joinToString(",") { "[]" }}]}""".encodeToByteArray())
                 Way.Full -> Answer(week(days(text), text.contains("\"all\":true")).encodeToByteArray())
                 Way.Ready -> Answer(ready(days(text)).encodeToByteArray())
+                Way.Gaps -> Answer(gaps(days(text)).encodeToByteArray())
             }
             "schedule-file" -> Answer("""{"file":41}""".encodeToByteArray())
             "call" -> Answer("\"Ok\"".encodeToByteArray())
@@ -105,6 +106,12 @@ fun ready(midnights: List<Long>): String {
     return """{"shows":[{"i":5,"n":"Paper Comet","m":true},{"a":108,"n":"Kitefighters"}],"days":[$days]}"""
 }
 
+/** Something on every third day only, so most days are empty and point at the next one. */
+fun gaps(midnights: List<Long>): String {
+    val days = midnights.dropLast(1).mapIndexed { d, _ -> if (d % 3 == 2) """[{"s":${d % 2},"e":${4 + d},"t":${20 * 3600},"k":"s"}]""" else "[]" }
+    return """{"shows":[{"i":5,"n":"Paper Comet","m":true},{"i":6,"n":"Midnight Tram","m":true}],"days":[${days.joinToString(",")}]}"""
+}
+
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
 class ScheduleShots(private val held: Held) {
@@ -121,6 +128,22 @@ class ScheduleShots(private val held: Held) {
     @Test fun week() {
         open(Way.Full)
         rule.shoot("schedule-week-$name")
+    }
+
+    @Test fun board() {
+        open(Way.Full)
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Lantern Harbour")).fetchSemanticsNodes().isNotEmpty() }
+        // Offered unfolded only; on a phone held upright the week stays a list
+        val pill = rule.onAllNodes(hasText("Board") and hasClickAction()).fetchSemanticsNodes()
+        if (pill.isNotEmpty()) rule.onAllNodes(hasText("Board") and hasClickAction())[0].performClick()
+        rule.waitForIdle()
+        rule.shoot("schedule-board-$name")
+    }
+
+    @Test fun gaps() {
+        open(Way.Gaps, dark = false)
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Next airing", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        rule.shoot("schedule-gaps-light-$name")
     }
 
     @Test fun weekLight() {
@@ -198,6 +221,29 @@ class ScheduleTest {
         rule.waitForIdle()
         assertTrue(core.asked.last { it.startsWith("schedule ") }.contains("\"all\":true"))
         assertTrue(core.asked.any { it.contains("RefreshAiringNow") })
+    }
+
+    @Test
+    fun `an empty day jumps to the next one with something`() {
+        val core = ScheduleCore(Way.Gaps)
+        rule.show(core, Held.Slab) { Nav().apply { go(Tab.Schedule) } }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Next airing", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodes(hasText("Next airing", substring = true) and hasClickAction())[0].performClick()
+        rule.waitForIdle()
+        // The pick moved on: Today is offered to come back
+        rule.onAllNodes(hasText("Today") and hasClickAction())[0].assertExists()
+    }
+
+    @Test
+    fun `unfolded, the week turns into a board and back`() {
+        val core = ScheduleCore(Way.Full)
+        rule.show(core, Held.Open) { Nav().apply { go(Tab.Schedule) } }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Lantern Harbour")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodes(hasText("Board") and hasClickAction())[0].performClick()
+        rule.waitForIdle()
+        rule.onAllNodes(hasText("Days") and hasClickAction())[0].performClick()
+        rule.waitForIdle()
+        rule.onAllNodes(hasText("Board") and hasClickAction())[0].assertExists()
     }
 
     @Test
