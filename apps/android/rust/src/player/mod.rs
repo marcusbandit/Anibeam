@@ -18,6 +18,7 @@ mod fonts;
 #[cfg(target_os = "android")]
 mod jni;
 pub mod mpv;
+pub mod room;
 mod rules;
 mod shown;
 
@@ -117,11 +118,13 @@ pub fn ask(core: &Core, ask: Ask) -> Result<(), CoreError> {
                 None => Ok(()),
             }
         }
+        Ask::Control(ref c) if room::holds_speed(c) => Ok(()),
         other => {
             act(|p, m| match other {
                 Ask::Toggle => {
                     let paused = !p.paused;
                     m.set("pause", if paused { "yes" } else { "no" });
+                    room::toggled(p, paused);
                 }
                 Ask::Seek { to } => p.seek(m, to),
                 Ask::Jump { by } => {
@@ -441,6 +444,7 @@ fn opening(
         st.opening = None;
         let p = st.player.insert(Player::new(session, auto, speed, asked));
         p.start(&mpv);
+        room::opened(p);
         publish(&mut st)
     };
     send(out);
@@ -1163,6 +1167,7 @@ impl Player {
         self.seek_asked = Some(Instant::now());
         self.aim = Some(to);
         m.command(&["seek", &to.to_string(), "absolute"]);
+        room::seeked(self, to);
     }
 
     fn undo(&mut self, m: &Mpv) {

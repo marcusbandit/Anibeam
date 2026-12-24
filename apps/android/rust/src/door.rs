@@ -43,6 +43,7 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
     match name {
         "call" => answer(&core.call(read::<Call>(name, body)?)?),
         "player" => answer(&player::ask(core, read(name, body)?)?),
+        "room" => answer(&player::room::ask(core, read(name, body)?)),
         "home" => answer(&views::home::read(core, read(name, body)?)?),
         "activity" => answer(&views::activity::read(core, read(name, body)?)?),
         "schedule" => answer(&views::schedule::read(core, read(name, body)?)?),
@@ -246,5 +247,14 @@ mod tests {
         let (core, _dir) = core();
         let said = ask(&core, "library", br#"{"tab":"All"}"#);
         assert_eq!(said[0], OK, "{}", String::from_utf8_lossy(&said));
+    }
+
+    #[test]
+    fn a_room_reads_out_of_a_room() {
+        let (core, _dir) = core();
+        let said = ask(&core, "room", br#""read""#);
+        assert_eq!(said[0], OK, "{}", String::from_utf8_lossy(&said));
+        let v: serde_json::Value = serde_json::from_slice(&said[1..]).unwrap();
+        assert!(v.get("room").is_none());
     }
 }
