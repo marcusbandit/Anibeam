@@ -266,7 +266,8 @@ internal fun clock(): androidx.compose.runtime.State<Long> {
 @Composable
 private fun Controls(model: LibraryModel, library: Library?, roomy: Boolean, onView: () -> Unit, onGenres: () -> Unit) {
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-        TabHead(tr("library-title"))
+        val nav = LocalNav.current
+        TabHead(tr("library-title")) { IconTap(R.drawable.ic_info, tr("metadata-title"), { nav.open(Route.Info) }) }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             SearchField(model.typed, model::type, tr("library-search-placeholder"), Modifier.weight(1f))
             if (!roomy) {

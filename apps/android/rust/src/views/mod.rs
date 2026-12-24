@@ -8,6 +8,7 @@ pub mod downloads;
 pub mod find;
 pub mod home;
 pub mod hosts;
+pub mod info;
 pub mod library;
 pub mod listing;
 pub mod schedule;

@@ -46,6 +46,7 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
         "discover-next" => answer(&views::discover::next(core, read(name, body)?)?),
         "discover-stats" => answer(&views::discover::stats(core, read(name, body)?)?),
         "library" => answer(&views::library::read(core, read(name, body)?)?),
+        "info" => answer(&views::info::read(core, read(name, body)?)?),
         "show" => answer(&views::show::read(core, read(name, body)?)?),
         "show-rows" => answer(&views::show::rows(core, read(name, body)?)?),
         "show-family" => answer(&views::show::family(core, read(name, body)?)?),

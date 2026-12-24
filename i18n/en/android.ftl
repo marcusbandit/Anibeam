@@ -1884,6 +1884,11 @@ repos-link-added = { $name } added.
 dl-no-feed = Its source has no feed
 dl-state-ahead = Up to date
 
+## Show info in the Compose app (#1919)
+
+# While every folder is scanned, beside its progress and Cancel.
+info-scanning = Scanning
+
 ## Settings in the Compose app (#1919)
 
 settings-computers = Your computers

@@ -56,6 +56,7 @@ import com.marcusrosado.anibeam.discover.StatsPage
 import com.marcusrosado.anibeam.downloads.AddRepoPage
 import com.marcusrosado.anibeam.downloads.DownloadsPage
 import com.marcusrosado.anibeam.home.HomePage
+import com.marcusrosado.anibeam.info.InfoPage
 import com.marcusrosado.anibeam.library.LibraryPage
 import com.marcusrosado.anibeam.onboarding.OnboardingPage
 import com.marcusrosado.anibeam.player.PlayerPage
@@ -152,6 +153,7 @@ private fun Page(key: NavKey) {
         Route.Discover -> DiscoverPage()
         is Route.Show -> ShowPage(route.series)
         is Route.Listing -> ListingPage(route.anilist)
+        Route.Info -> InfoPage()
         is Route.Downloads -> DownloadsPage(route.query)
         is Route.AddRepo -> AddRepoPage(route.url, route.refused)
         is Route.Settings -> SettingsPage(route.section)
