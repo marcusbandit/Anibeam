@@ -205,8 +205,10 @@ class ScheduleTest {
         val core = ScheduleCore(Way.Ready)
         val nav = Nav().apply { go(Tab.Schedule) }
         rule.show(core, Held.Slab) { nav }
-        rule.onAllNodes(SemanticsMatcher("plays") { SemanticsActions.OnClick in it.config && it.config[SemanticsActions.OnClick].label == "Play" })[0]
-            .performClick()
+        val plays = SemanticsMatcher("plays") { SemanticsActions.OnClick in it.config && it.config[SemanticsActions.OnClick].label == "Play" }
+        // The read lands off the main thread
+        rule.waitUntil(5_000) { rule.onAllNodes(plays).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodes(plays)[0].performClick()
         rule.waitUntil(5_000) { nav.here is Route.Player }
         assertEquals(Route.Player(41), nav.here)
         assertTrue(core.asked.any { it == """schedule-file {"series":5,"episode":2}""" })
@@ -221,7 +223,7 @@ class ScheduleTest {
     fun `a refused read says why and tries again`() {
         val core = ScheduleCore(Way.Failed)
         rule.show(core, Held.Slab) { Nav().apply { go(Tab.Schedule) } }
-        rule.onNodeWithText("The library could not be read").assertExists()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("The library could not be read")).fetchSemanticsNodes().isNotEmpty() }
         core.way = Way.Full
         rule.onNodeWithText("Try again").performClick()
         rule.waitUntil(5_000) { rule.onAllNodes(hasText("The library could not be read")).fetchSemanticsNodes().isEmpty() }
