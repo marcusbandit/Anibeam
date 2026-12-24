@@ -28,6 +28,15 @@ class Nav(
 
     private val stack get() = stacks[tab.ordinal]
 
+    /** A watch state Library opens on, by its section's key, once; Home's See all sets it. */
+    var reveal by mutableStateOf<String?>(null)
+
+    /** To Library, on the section [box] of the grid arranged by watch state. */
+    fun library(box: String) {
+        reveal = box
+        go(Tab.Library)
+    }
+
     /** The page on top. */
     val here: Route get() = stack.last() as Route
 

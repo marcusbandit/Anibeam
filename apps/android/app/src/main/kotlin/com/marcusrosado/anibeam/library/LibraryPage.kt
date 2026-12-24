@@ -139,6 +139,22 @@ fun LibraryPage() {
         Controls(model, library, roomy, onView = { open = Open.View }, onGenres = { open = Open.Genres })
     }
     val cells = remember(library) { library?.let(::cellsOf).orEmpty() }
+    // Home's See all opens on one watch state: arranged by it first, then at its section
+    val reveal = nav.reveal
+    var arranged by remember { mutableStateOf(false) }
+    LaunchedEffect(reveal, library) {
+        val box = reveal ?: return@LaunchedEffect
+        val lib = library ?: return@LaunchedEffect
+        if (lib.arrange != Arrange.WatchState && !arranged) {
+            arranged = true
+            return@LaunchedEffect model.arrange(Arrange.WatchState)
+        }
+        arranged = false
+        val at = cells.indexOfFirst { it is Cell.Head && lib.sections[it.section].key == box }
+        nav.reveal = null
+        // The controls lead the grid unless they sit under the seam
+        if (at >= 0) grid.scrollToItem(at + if (tent) 0 else 1)
+    }
     val stops = remember(library, cells, tent) { library?.let { stopsOf(it, cells, first = if (tent) 0 else 1) }.orEmpty() }
 
     Box(Modifier.fillMaxSize()) {
