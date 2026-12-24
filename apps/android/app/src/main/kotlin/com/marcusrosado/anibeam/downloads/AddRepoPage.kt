@@ -100,6 +100,9 @@ fun AddRepoPage(url: String, refused: String) {
                                 put("url", now.preview.url) // i18n: none
                                 put("key", now.preview.key) // i18n: none
                             }
+                            // Pinned first, so a list that swapped its key since the preview is
+                            // refused here; then its sources go on, as the desktop's Add does
+                            core.call<Unit>("AttachEndpointRepo") { put("url", now.preview.url) } // i18n: none
                             Step.Added(now.preview.name)
                         } catch (e: CoreException) {
                             Step.Refused(e.message)

@@ -2,7 +2,7 @@ package com.marcusrosado.anibeam.downloads
 
 import android.Manifest
 import android.os.Build
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +47,7 @@ import com.marcusrosado.anibeam.ui.shell.LocalPosture
 import com.marcusrosado.anibeam.ui.shell.Route
 import com.marcusrosado.anibeam.ui.theme.Look
 import com.marcusrosado.anibeam.ui.theme.Type
+import kotlin.coroutines.cancellation.CancellationException
 
 /** What a sheet on the page is open on. */
 private sealed interface Open {
@@ -80,8 +81,15 @@ fun DownloadsPage(query: String) {
         Downloads.look(true)
         onStopOrDispose { Downloads.look(false) }
     }
-    // Back closes the search before it leaves the page
-    BackHandler(model.found.isNotEmpty() || model.searching != null) { model.back() }
+    val searching = model.found.isNotEmpty() || model.searching != null || model.field.isNotBlank()
+    // Back closes the search a step at a time before it leaves the page
+    PredictiveBackHandler(searching) { progress ->
+        try {
+            progress.collect { }
+            model.back()
+        } catch (_: CancellationException) {
+        }
+    }
 
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val get: (Sendable?) -> Unit = { to ->
@@ -92,7 +100,9 @@ fun DownloadsPage(query: String) {
         model.get(to)
     }
 
-    val searching = model.found.isNotEmpty() || model.searching != null || model.field.isNotBlank()
+    // Unfolded, what is followed and the storage sit beside the queue while the search is idle,
+    // and under it while the search pane is in use
+    val restBeside = lay == Lay.Side && !searching && more != null && more.sources != 0
     Panes(
         posture = posture,
         open = searching,
@@ -102,11 +112,11 @@ fun DownloadsPage(query: String) {
             Head(model, insets.of(lay, 0)) { if (model.wifiOnly) open = Open.Mobile else model.setWifi(true) }
         },
         queue = {
-            QueuePane(queueLoad, more, insets.of(lay, 1), model, rest = lay != Lay.Side, onOpen = { open = it })
+            QueuePane(queueLoad, more, insets.of(lay, 1), model, rest = !restBeside, onOpen = { open = it })
         },
         find = {
             FindPane(model, more, insets.of(lay, 2), lay, get) {
-                if (lay == Lay.Side) rest(more, model) { open = it }
+                if (restBeside) rest(more, model) { open = it }
             }
         },
     )

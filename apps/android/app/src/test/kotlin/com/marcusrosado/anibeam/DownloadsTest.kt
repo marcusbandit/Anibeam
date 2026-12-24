@@ -189,12 +189,17 @@ class DownloadsTest {
     fun `an add-repo link shows the list and adds nothing until trusted`() {
         val preview = """{"EndpointRepoPreview":{"preview":{"url":"https://lists.example.com/index.json","name":"Example lists","key":"k1",""" +
             """"fingerprint":"AB12 CD34 EF56 7890","endpoints":[{"name":"Source one"},{"name":"Source two"}],"trusted":false}}}"""
-        val core = FakeCore(mapOf("AddEndpointRepo" to preview, "TrustEndpointRepo" to "\"Ok\""))
+        val core = FakeCore(mapOf("AddEndpointRepo" to preview, "TrustEndpointRepo" to "\"Ok\"", "AttachEndpointRepo" to "\"Ok\""))
         rule.show(core, Held.Slab) { Nav().apply { open(Route.AddRepo("https://lists.example.com/index.json")) } }
         rule.waitUntil(5_000) { rule.onAllNodes(hasText("Example lists")).fetchSemanticsNodes().isNotEmpty() }
         rule.shoot("add-repo")
         assertTrue(synchronized(core.asked) { core.asked.none { it.contains("TrustEndpointRepo") } })
         rule.onNodeWithText("Trust").performClick()
         rule.waitUntil(5_000) { rule.onAllNodes(hasText("Example lists added.")).fetchSemanticsNodes().isNotEmpty() }
+        // Its key pinned first, then its sources on
+        val (trust, attach) = synchronized(core.asked) {
+            core.asked.indexOfFirst { "TrustEndpointRepo" in it } to core.asked.indexOfFirst { "AttachEndpointRepo" in it }
+        }
+        assertTrue("$trust then $attach", trust >= 0 && attach > trust)
     }
 }

@@ -32,7 +32,14 @@ class Prefs(private val file: File) {
      * Where Get sends: [PHONE], a computer's id, or empty for the first computer that takes
      * downloads, which is where a phone that watches from its computer wants them.
      */
-    val sendTo: String get() = (read()["download_to"] as? JsonPrimitive)?.content.orEmpty()
+    val sendTo: String
+        get() {
+            val held = read()
+            (held["download_to"] as? JsonPrimitive)?.let { return it.content }
+            // The phone app kept only whether Get went to the computer; a fresh install sends
+            // to a computer first
+            return if (held["download_to_desk"]?.bool == false) PHONE else ""
+        }
 
     fun setWifiOnly(on: Boolean) = write("wifi_only", JsonPrimitive(on))
 

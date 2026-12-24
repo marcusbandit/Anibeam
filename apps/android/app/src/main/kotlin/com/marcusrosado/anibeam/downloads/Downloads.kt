@@ -73,6 +73,8 @@ object Downloads {
     /** A page that shows the queue is open, or closed again. */
     fun look(on: Boolean) {
         looking += if (on) 1 else -1
+        // In the foreground again, Android lets the service start again
+        if (on) DownloadService.spent = false
         poke()
     }
 

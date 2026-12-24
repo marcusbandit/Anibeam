@@ -53,10 +53,14 @@ class DownloadService : Service() {
         front(note(this, now))
         when (intent?.action) {
             PAUSE -> {
-                pausedHere = true
-                pressed("pause", now?.moving.orEmpty().map { it.hash })
+                pausedHere = now?.moving.orEmpty().map { it.hash }.toSet()
+                pressed("pause", pausedHere.toList())
             }
-            RESUME -> pressed("resume", now?.here.orEmpty().filter { it.state == State.Paused }.map { it.hash })
+            // Only what the notification paused: one paused on the page stays paused
+            RESUME -> {
+                pressed("resume", now?.here.orEmpty().filter { it.state == State.Paused && it.hash in pausedHere }.map { it.hash })
+                pausedHere = emptySet()
+            }
         }
         if (watching == null) watching = scope.launch { follow() }
         return START_STICKY
@@ -64,7 +68,12 @@ class DownloadService : Service() {
 
     private fun front(note: Notification) {
         val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
-        runCatching { ServiceCompat.startForeground(this, NOTE, note, type) }.onFailure { stopSelf() }
+        runCatching { ServiceCompat.startForeground(this, NOTE, note, type) }.onFailure {
+            // Refused (the day's time is spent, or the app is in the background): ask no more
+            // until the person opens Downloads
+            spent = true
+            stopSelf()
+        }
         lockOn()
     }
 
@@ -96,10 +105,9 @@ class DownloadService : Service() {
 
     /** Nothing moves: the notification goes, unless the person paused from it and may resume. */
     private fun quit(queue: Queue) {
-        val paused = queue.here.filter { it.state == State.Paused }
+        val paused = queue.here.any { it.state == State.Paused && it.hash in pausedHere }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        if (paused.isNotEmpty() && pausedHere) notifications()?.notify(NOTE, note(this, queue, paused = true))
-        pausedHere = false
+        if (paused) notifications()?.notify(NOTE, note(this, queue, paused = true))
         stopSelf()
     }
 
@@ -121,6 +129,7 @@ class DownloadService : Service() {
 
     // Android 15 gives a dataSync service six hours a day: past that it must stop
     override fun onTimeout(startId: Int, fgsType: Int) {
+        spent = true
         stopSelf()
     }
 
@@ -140,15 +149,18 @@ class DownloadService : Service() {
         private const val LOCK_FOR = 6 * 60 * 60 * 1000L
         private const val GRACE = 8_000L
 
-        /** Pause pressed in the notification, so the notification stays to resume from. */
-        @Volatile private var pausedHere = false
+        /** What Pause in the notification paused, so the notification stays to resume those. */
+        @Volatile private var pausedHere: Set<String> = emptySet()
+
+        /** Android refused or timed the service out; set again when the person opens Downloads. */
+        @Volatile var spent = false
 
         @Volatile private var asked = 0L
 
         /** Starts the service, once, when something moves. Refused in the background, it is asked again later. */
         fun ensure(context: Context) {
             val now = System.currentTimeMillis()
-            if (now - asked < 5_000) return
+            if (spent || now - asked < 5_000) return
             asked = now
             runCatching { ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java)) }
         }
@@ -175,7 +187,7 @@ class DownloadService : Service() {
 
         private fun note(context: Context, queue: Queue?, paused: Boolean = false): Notification {
             context.notifications()
-            val moving = if (paused) queue?.here.orEmpty().filter { it.state == State.Paused } else queue?.moving.orEmpty()
+            val moving = if (paused) queue?.here.orEmpty().filter { it.state == State.Paused && it.hash in pausedHere } else queue?.moving.orEmpty()
             val size = moving.sumOf { it.size }
             val got = moving.sumOf { it.size * it.done / 1000 }
             val percent = if (size > 0) (got * 100 / size).toInt() else -1
@@ -196,7 +208,6 @@ class DownloadService : Service() {
             } else {
                 PendingIntent.getService(context, 1, press, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             }
-            if (!paused) pausedHere = false
             return NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(if (paused) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_sys_download)
                 .setContentTitle(title)

@@ -14,6 +14,7 @@ import com.marcusrosado.anibeam.core.loads
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.core.view
 import java.io.File
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -117,9 +118,11 @@ class DownloadsModel(private val core: Core, query: String, private val prefs: P
         field = query
         names = emptyList()
         running?.cancel()
-        running = viewModelScope.launch {
-            searching = query
-            said = null
+        searching = query
+        said = null
+        lateinit var job: Job
+        // Lazy, so `running` names it before its first line runs
+        job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
                 val now = core.view<FindAsk, Found>("find", FindAsk(query, endpoint))
                 found = listOf(now)
@@ -128,9 +131,12 @@ class DownloadsModel(private val core: Core, query: String, private val prefs: P
             } catch (e: CoreException) {
                 said = Note(e.message, wrong = true)
             } finally {
-                searching = null
+                // A search that replaced this one is still going
+                if (running === job) searching = null
             }
         }
+        running = job
+        job.start()
     }
 
     /** Back a step through narrowing, and out of the search from its first. */
@@ -155,13 +161,16 @@ class DownloadsModel(private val core: Core, query: String, private val prefs: P
             said = Note(tr("find-refine-empty"), wrong = true)
             return
         }
-        viewModelScope.launch {
+        running?.cancel()
+        running = viewModelScope.launch {
             try {
                 val step = core.view<NarrowAsk, Narrowed>(
                     "find.narrow",
                     if (word == null) NarrowAsk("best", now.id) else NarrowAsk("word", now.id, word),
                 )
                 val next = step.found
+                // The search moved on while this narrowed: it is no longer the one shown
+                if (found.lastOrNull()?.id != now.id) return@launch
                 if (next != null) {
                     found = found + next
                     picks = emptySet()
