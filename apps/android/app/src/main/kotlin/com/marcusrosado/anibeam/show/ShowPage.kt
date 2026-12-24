@@ -71,7 +71,7 @@ internal sealed interface Over {
     data object Notes : Over
     data object More : Over
     data object Match : Over
-    data object Count : Over
+    data object Dates : Over
     data object Fix : Over
     /** One episode's sheet, held by the row it was opened from, so a re-read never swaps it. */
     data class Episode(val row: Row) : Over

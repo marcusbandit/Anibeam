@@ -1,0 +1,149 @@
+package com.marcusrosado.anibeam.show
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.marcusrosado.anibeam.R
+import com.marcusrosado.anibeam.core.tr
+import com.marcusrosado.anibeam.ui.parts.MainButton
+import com.marcusrosado.anibeam.ui.parts.Pill
+import com.marcusrosado.anibeam.ui.parts.QuietButton
+import com.marcusrosado.anibeam.ui.parts.Sheet
+import com.marcusrosado.anibeam.ui.theme.Corner
+import com.marcusrosado.anibeam.ui.theme.Look
+import com.marcusrosado.anibeam.ui.theme.Type
+import kotlinx.coroutines.delay
+
+/**
+ * Episodes and dates: every episode a tile with its date, tap some, then date them, end the
+ * season there or clear them; or paste a release list. The draft is in Rust (`show-dates`).
+ */
+@Composable
+internal fun DatesSheet(model: ShowModel, onClose: () -> Unit) {
+    val c = Look.colors
+    val now by model.dates.collectAsStateWithLifecycle()
+    val saving by model.savingDates.collectAsStateWithLifecycle()
+    var typed by rememberSaveable { mutableStateOf("") }
+    var pasting by rememberSaveable { mutableStateOf(false) }
+    var paste by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(Unit) { model.dates("open") }
+    // What is typed and pasted is read as it settles, by the same rules as the desktop
+    LaunchedEffect(typed) {
+        delay(250)
+        model.dates("typed", text = typed)
+    }
+    LaunchedEffect(paste) {
+        if (paste.isBlank()) return@LaunchedEffect
+        delay(400)
+        model.dates("paste", text = paste)
+    }
+    Sheet(onClose, tr("dates-title")) {
+        val d = now ?: return@Sheet
+        if (d.line.isNotEmpty()) Text(d.line, PAD.padding(bottom = 8.dp), style = Type.ledger, color = c.dim)
+        Row(PAD.fillMaxWidth().padding(bottom = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Pill(tr("dates-run"), d.run, { model.dates("run") })
+            Pill(tr(if (pasting) "dates-paste-done" else "dates-paste-open"), pasting, { pasting = !pasting })
+        }
+        if (pasting) {
+            OutlinedTextField(
+                paste, { paste = it }, PAD.fillMaxWidth().heightIn(min = 120.dp).padding(bottom = 12.dp),
+                textStyle = Type.body,
+                placeholder = { Text(tr("dates-paste-hint"), style = Type.body) },
+            )
+        }
+        FlowRow(PAD.fillMaxWidth(), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
+            d.tiles.forEach { tile -> DateTile(tile) { model.dates("tap", ep = tile.ep) } }
+            if (d.more) {
+                Box(
+                    Modifier.size(TILE_W, TILE_H).clip(Corner.row).background(c.raised)
+                        .clickable(onClickLabel = tr("series-more"), role = Role.Button) { model.dates("more") },
+                    Alignment.Center,
+                ) { Icon(painterResource(R.drawable.ic_plus), tr("series-more"), Modifier.size(20.dp), c.dim) }
+            }
+        }
+        if (d.picked > 0) {
+            Text(d.pickedWord, PAD.padding(top = 16.dp, bottom = 8.dp), style = Type.strong, color = c.text)
+            OutlinedTextField(
+                typed, { typed = it }, PAD.fillMaxWidth(),
+                singleLine = true, textStyle = Type.body,
+                placeholder = { Text(tr("dates-field-hint"), style = Type.body) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (d.typedOk) { model.dates("set"); typed = "" } }),
+            )
+            FlowRow(PAD.fillMaxWidth().padding(top = 10.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+                if (d.typedOk) MainButton(tr("dates-set"), { model.dates("set"); typed = "" })
+                QuietButton(tr("dates-no-date"), { model.dates("no-date"); typed = "" })
+                if (d.picked > 1) Pill(tr("dates-weekly"), d.weekly, { model.dates("weekly") })
+                if (d.picked == 1) QuietButton(tr(if (d.isLast) "dates-not-last" else "dates-last"), { model.dates("last") })
+                if (d.canClear) QuietButton(tr("dates-clear"), { model.dates("clear") })
+            }
+        }
+        Text(d.summary, PAD.padding(top = 16.dp), style = Type.ledger, color = c.dim)
+        d.error?.let { Text(it, PAD.padding(top = 8.dp), style = Type.body, color = c.red) }
+        Row(PAD.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(12.dp, Alignment.End)) {
+            QuietButton(tr("dates-cancel"), onClose)
+            if (saving) QuietButton(tr("dates-saving"), {})
+            else if (d.dirty) MainButton(tr("dates-save"), { model.dates("save", onSaved = onClose) })
+        }
+    }
+}
+
+private val TILE_W = 64.dp
+private val TILE_H = 52.dp
+
+@Composable
+private fun DateTile(tile: Tile, onTap: () -> Unit) {
+    val c = Look.colors
+    val fill = when (tile.kind) {
+        1 -> c.accent.copy(alpha = 0.22f)
+        2 -> c.blue.copy(alpha = 0.22f)
+        3 -> c.yellow.copy(alpha = 0.22f)
+        4 -> c.faint.copy(alpha = 0.22f)
+        else -> c.raised
+    }
+    Column(
+        Modifier.size(TILE_W, TILE_H).alpha(if (tile.past) 0.4f else 1f).clip(Corner.row).background(fill)
+            .then(if (tile.picked) Modifier.border(BorderStroke(2.dp, c.accent), Corner.row) else Modifier)
+            .clickable(role = Role.Button, onClick = onTap)
+            .semantics(mergeDescendants = true) { selected = tile.picked },
+        Arrangement.Center,
+        Alignment.CenterHorizontally,
+    ) {
+        Text(tile.ep.toString(), style = Type.strong, color = if (tile.out) c.dim else c.text, maxLines = 1)
+        if (tile.date.isNotEmpty()) {
+            Text(tile.date, style = Type.ledger, color = if (tile.end) c.accentInk else c.dim, maxLines = 1)
+        }
+    }
+}
