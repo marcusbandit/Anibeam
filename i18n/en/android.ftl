@@ -1842,3 +1842,9 @@ client-key-changed = { $host } answered with a different key than when you paire
 client-cannot-pair = { $host } runs Anibeam { $version }, which cannot pair yet. Update Anibeam there.
 client-pair-failed = Pairing could not finish: { $why }
 client-tailscale-only = To download to { $host }, connect to its Tailscale address.
+
+## Downloads in the Compose app (#1919)
+
+find-nothing-asked = Type what to search for.
+find-nothing-picked = Pick a release first.
+find-search-gone = That search is gone. Search again.

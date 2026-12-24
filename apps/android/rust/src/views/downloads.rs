@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use anibeam_core::downloads::link::Linker;
 use anibeam_core::{
     Call, Core, CoreError, Direction, PhoneAction, Reply, SeriesCard, Sort, Tab, Torrent,
 };
@@ -37,6 +38,8 @@ pub enum State {
     /// Held for Wi-Fi.
     Waiting,
     Error,
+    /// Rolling, with the episodes it keeps ahead all here; it moves on as they are watched.
+    Ahead,
     /// Whole, and on this device.
     Done,
 }
@@ -47,7 +50,13 @@ pub fn state(word: &str, progress: f64, held: bool, rolling: bool) -> State {
         return State::Done;
     }
     match word {
-        "pausedDL" | "error" if held => State::Waiting,
+        // A rolling download with every episode it keeps ahead already here.
+        "pausedUP" | "stoppedUP" | "uploading" | "stalledUP" | "queuedUP" | "forcedUP"
+            if rolling =>
+        {
+            State::Ahead
+        }
+        "pausedDL" if held => State::Waiting,
         "pausedDL" | "stoppedDL" => State::Paused,
         "stalledDL" | "metaDL" => State::Peers,
         "checkingDL" | "checkingResumeData" => State::Check,
@@ -130,6 +139,8 @@ pub fn queue(core: &Core) -> Result<Queue, CoreError> {
         Reply::PhoneTorrents { torrents, held } => (torrents, held),
         _ => return Err(CoreError::internal("PhoneTorrents answered something else")),
     };
+    let mut torrents = torrents;
+    link(core, &mut torrents);
     let names = if torrents.iter().any(|t| t.series_id.is_some()) {
         names(core)?
     } else {
@@ -149,15 +160,11 @@ fn order(rows: &mut [Row]) {
     let rank = |r: &Row| match r.state {
         State::Down | State::Check | State::Peers => 0,
         State::Error => 1,
-        State::Paused | State::Waiting => 2,
+        State::Paused | State::Waiting | State::Ahead => 2,
         State::Done => 3,
     };
-    rows.sort_by(|a, b| {
-        rank(a)
-            .cmp(&rank(b))
-            .then(b.done.cmp(&a.done))
-            .then(a.title.cmp(&b.title))
-    });
+    // Stable, so whole ones keep the engine's newest-first order.
+    rows.sort_by(|a, b| rank(a).cmp(&rank(b)).then(b.done.cmp(&a.done)));
 }
 
 fn thousandths(progress: f64) -> u16 {
@@ -222,6 +229,35 @@ fn row(t: Torrent, held: bool, names: &Names) -> Row {
 }
 
 /// A title and a poster by series id.
+/// The library's folders, to find each phone download's show, read again only when the
+/// library changed. The phone engine leaves `series_id` empty; the desktop's list is linked
+/// the same way in the core.
+static LINKER: Mutex<Option<(u64, std::sync::Arc<Linker>)>> = Mutex::new(None);
+
+fn link(core: &Core, torrents: &mut [Torrent]) {
+    if torrents.is_empty() || torrents.iter().all(|t| t.series_id.is_some()) {
+        return;
+    }
+    let now = core.generation();
+    let linker = {
+        let mut held = LINKER.lock().unwrap_or_else(|e| e.into_inner());
+        match held.as_ref() {
+            Some((at, l)) if *at == now => l.clone(),
+            _ => match core.store().read(|c| Linker::load(c)) {
+                Ok(l) => {
+                    let l = std::sync::Arc::new(l);
+                    *held = Some((now, l.clone()));
+                    l
+                }
+                Err(_) => return,
+            },
+        }
+    };
+    for t in torrents.iter_mut().filter(|t| t.series_id.is_none()) {
+        t.series_id = linker.find_torrent(t);
+    }
+}
+
 type Names = HashMap<u64, (String, Option<String>)>;
 
 /// The library's names, read again only when the library changed.
@@ -561,6 +597,8 @@ pub(crate) mod tests {
         assert_eq!(state("pausedDL", 0.4, false, false), State::Paused);
         assert_eq!(state("stalledDL", 0.0, false, false), State::Peers);
         assert_eq!(state("error", 0.1, false, false), State::Error);
+        assert_eq!(state("error", 0.1, true, false), State::Error);
+        assert_eq!(state("pausedUP", 1.0, false, true), State::Ahead);
         assert_eq!(state("uploading", 1.0, false, false), State::Done);
         // A rolling download is never done while it rolls
         assert_eq!(state("downloading", 1.0, false, true), State::Down);

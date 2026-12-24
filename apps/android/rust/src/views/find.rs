@@ -56,7 +56,12 @@ fn kept<T>(id: u64, read: impl FnOnce(&Held) -> T) -> Result<T, CoreError> {
         .iter()
         .find(|h| h.id == id)
         .map(read)
-        .ok_or_else(|| CoreError::internal(format!("search {id} is gone")))
+        .ok_or_else(|| said("find-search-gone"))
+}
+
+/// A refusal the page shows as it is.
+fn said(id: &str) -> CoreError {
+    CoreError::service("find", "refused", anibeam_core::i18n::tr(id, &[]))
 }
 
 #[derive(Debug, Deserialize)]
@@ -192,7 +197,7 @@ fn found(search: ReleaseSearch) -> Found {
 pub fn search(core: &Core, ask: Ask) -> Result<Found, CoreError> {
     let query = ask.query.trim().to_string();
     if query.is_empty() {
-        return Err(CoreError::internal("nothing to search for"));
+        return Err(said("find-nothing-asked"));
     }
     let fallback = ask.endpoint.is_none();
     match core.call(Call::PhoneSearch {
@@ -233,7 +238,7 @@ pub struct Narrowed {
 pub fn narrow(core: &Core, step: Narrow) -> Result<Narrowed, CoreError> {
     let (id, op) = match step {
         Narrow::Word { id, word, out } => {
-            let term = word.trim().trim_start_matches('-').to_string();
+            let term = word.trim().trim_start_matches('-').trim().to_string();
             let out = out || word.trim().starts_with('-');
             (
                 id,
@@ -246,8 +251,13 @@ pub fn narrow(core: &Core, step: Narrow) -> Result<Narrowed, CoreError> {
         }
         Narrow::Best { id } => (id, RefineOp::BestFit),
     };
-    let (query, endpoint, items) = kept(id, |h| {
-        (h.query.clone(), h.endpoint.clone(), h.items.clone())
+    let (query, endpoint, items, fetched) = kept(id, |h| {
+        (
+            h.query.clone(),
+            h.endpoint.clone(),
+            h.items.clone(),
+            h.fetched.clone(),
+        )
     })?;
     let refined = match core.call(Call::PhoneRefine {
         query,
@@ -264,7 +274,6 @@ pub fn narrow(core: &Core, step: Narrow) -> Result<Narrowed, CoreError> {
             not: Some(refined.reason.unwrap_or_else(|| "noop".into())),
         });
     }
-    let fetched = kept(id, |h| h.fetched.clone())?;
     let search = ReleaseSearch {
         query: refined.query,
         endpoint: refined.endpoint,
@@ -316,20 +325,33 @@ pub struct Got {
     pub count: usize,
     #[serde(skip_serializing_if = "no")]
     pub followed: bool,
+    /// Why following did not take, when the episodes went anyway.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unfollowed: Option<String>,
 }
 
 pub fn get(core: &Core, get: Get) -> Result<Got, CoreError> {
-    let (fetched, endpoint, items) = kept(get.id, |h| {
-        let items: Vec<Release> = get
-            .picks
+    let mut picks = get.picks.clone();
+    picks.sort_unstable();
+    picks.dedup();
+    let (query, fetched, endpoint, items) = kept(get.id, |h| {
+        let items: Vec<Release> = picks
             .iter()
             .filter_map(|&i| h.items.get(i).cloned())
             .collect();
-        (h.fetched.clone(), h.endpoint.clone(), items)
+        (
+            h.query.clone(),
+            h.fetched.clone(),
+            h.endpoint.clone(),
+            items,
+        )
     })?;
     if items.is_empty() {
-        return Err(CoreError::internal("nothing picked"));
+        return Err(said("find-nothing-picked"));
     }
+    // Follow keeps the narrowing: the rule's words are the narrowed query, the feed is what
+    // the source was asked.
+    let wire_query = (fetched != query).then_some(fetched);
     let count = items.len();
     let target = target(core, &get.to, &get.name)?;
     if target.holder == Holder::Host {
@@ -343,21 +365,25 @@ pub fn get(core: &Core, get: Get) -> Result<Got, CoreError> {
                 ..DownloadOptions::default()
             },
         })?;
-        if get.follow {
+        let unfollowed = if get.follow {
             core.call(Call::Subscribe {
-                query: fetched,
+                query,
                 endpoint,
                 items,
                 name: None,
-                wire_query: None,
+                wire_query,
                 series: None,
                 to: vec![target.clone()],
-            })?;
-        }
+            })
+            .err()
+        } else {
+            None
+        };
         return Ok(Got {
             to: target.device,
             count,
-            followed: get.follow,
+            followed: get.follow && unfollowed.is_none(),
+            unfollowed: unfollowed.map(|e| e.to_string()),
         });
     }
     core.call(Call::PhoneDownload {
@@ -366,18 +392,22 @@ pub fn get(core: &Core, get: Get) -> Result<Got, CoreError> {
         limit_bytes: get.limit,
         rolling: get.rolling,
     })?;
-    if get.follow {
+    let unfollowed = if get.follow {
         core.call(Call::PhoneSubscribe {
-            query: fetched,
+            query,
             endpoint,
             items,
             name: None,
-        })?;
-    }
+        })
+        .err()
+    } else {
+        None
+    };
     Ok(Got {
         to: String::new(),
         count,
-        followed: get.follow,
+        followed: get.follow && unfollowed.is_none(),
+        unfollowed: unfollowed.map(|e| e.to_string()),
     })
 }
 
