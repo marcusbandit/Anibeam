@@ -103,7 +103,10 @@ class HomeTest {
     fun `the next to air stands alone, and the feed's sort is asked of the core`() {
         val core = FakeCore(mapOf("home" to someHome()))
         rule.show(core, Held.Slab) { Nav() }
-        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Next to air")).fetchSemanticsNodes().isNotEmpty() }
+        // The card sits below the fold of a lazy list, so it exists only once scrolled to
+        rule.waitUntil(5_000) {
+            runCatching { rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Next to air")) }.isSuccess
+        }
         rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("After that"))
         rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Coming soon"))
         rule.onAllNodesWithText("Coming soon").onFirst().performClick()
