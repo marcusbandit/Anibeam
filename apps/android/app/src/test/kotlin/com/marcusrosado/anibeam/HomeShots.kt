@@ -119,9 +119,9 @@ class HomeTest {
     fun `a recently aired episode that is not here says whether it is on its way`() {
         rule.show(FakeCore(mapOf("home" to someHome())), Held.Slab) { Nav() }
         rule.waitUntil(5_000) {
-            runCatching { rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Not downloaded yet", substring = true)) }.isSuccess
+            runCatching { rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("EP 3, Not downloaded yet")) }.isSuccess
         }
-        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("downloading", substring = true))
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("EP 5, downloading"))
     }
 
     @Test
