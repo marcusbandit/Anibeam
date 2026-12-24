@@ -200,4 +200,17 @@ class InfoTest {
         InfoModel(core, kept).complete(Order.Title)
         assertEquals(Order.Title, InfoModel(core, kept).ask.complete)
     }
+
+    @Test
+    fun aLoneUnknownShowSaysOnlyWhatThereIs() {
+        val lone = """{"counts":{"all":1,"series":1,"movies":0,"missing":0},"figures":{"unmatched":1,"have":2,"expected":0},
+            "sections":[{"key":"unmatched","rows":[{"id":1,"title":"Paper Comet","have":2}]}],"folders":true}"""
+        info(FakeCore(mapOf("info" to lone)))
+        waitFor("Files on disk")
+        assertFalse(seen("2 of 0"))
+        assertTrue(seen("All 1"))
+        assertTrue(seen("Series 1"))
+        assertFalse(seen("Movies 0"))
+        assertFalse(seen("Complete"))
+    }
 }

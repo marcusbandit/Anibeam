@@ -125,7 +125,11 @@ private fun Head(model: InfoModel, info: Info?) {
         SearchField(model.typed, model::type, tr("metadata-search-placeholder"), Modifier.fillMaxWidth())
         Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Filter.entries.forEach { f ->
-                Pill(tr(f.word, "count" to (info?.counts?.of(f) ?: 0L)), model.ask.filter == f, { model.filter(f) })
+                // A filter with nothing under it is left out, bar All and the one picked
+                val count = info?.counts?.of(f) ?: 0L
+                if (count > 0 || f == Filter.All || model.ask.filter == f) {
+                    Pill(tr(f.word, "count" to count), model.ask.filter == f, { model.filter(f) })
+                }
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -161,8 +165,15 @@ private fun Figures(f: Info.Figures) {
         Arrangement.spacedBy(24.dp),
         Arrangement.spacedBy(12.dp),
     ) {
-        Key.entries.forEach { k -> Figure("${f.of(k)}", tr(k.word)) } // i18n: none
-        Figure(tr("metadata-files-of", "have" to f.have, "expected" to f.expected), tr("metadata-files-on-disk"))
+        // Only what there is: a section with none is no figure
+        Key.entries.forEach { k -> if (f.of(k) > 0) Figure("${f.of(k)}", tr(k.word)) } // i18n: none
+        // With no total known, the files alone
+        if (f.have > 0) {
+            Figure(
+                if (f.expected > 0) tr("metadata-files-of", "have" to f.have, "expected" to f.expected) else "${f.have}", // i18n: none
+                tr("metadata-files-on-disk"),
+            )
+        }
     }
 }
 
