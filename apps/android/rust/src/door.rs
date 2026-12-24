@@ -35,6 +35,7 @@ pub fn ask(core: &Core, name: &str, body: &[u8]) -> Vec<u8> {
 fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
     match name {
         "call" => answer(&core.call(read::<Call>(name, body)?)?),
+        "home" => answer(&views::home::read(core, read(name, body)?)?),
         "library" => answer(&views::library::read(core, read(name, body)?)?),
         "hosts" => answer(&views::hosts::read(core)),
         "hosts.add" => answer(&views::hosts::add(core, read(name, body)?)?),
