@@ -37,6 +37,7 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
         "call" => answer(&core.call(read::<Call>(name, body)?)?),
         "player" => answer(&player::ask(core, read(name, body)?)?),
         "home" => answer(&views::home::read(core, read(name, body)?)?),
+        "activity" => answer(&views::activity::read(core, read(name, body)?)?),
         "schedule" => answer(&views::schedule::read(core, read(name, body)?)?),
         "schedule-file" => answer(&views::schedule::file(core, read(name, body)?)?),
         "discover-airing" => answer(&views::discover::airing(core, read(name, body)?)?),
@@ -46,6 +47,7 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
         "discover-next" => answer(&views::discover::next(core, read(name, body)?)?),
         "discover-stats" => answer(&views::discover::stats(core, read(name, body)?)?),
         "library" => answer(&views::library::read(core, read(name, body)?)?),
+        "info" => answer(&views::info::read(core, read(name, body)?)?),
         "show" => answer(&views::show::read(core, read(name, body)?)?),
         "show-rows" => answer(&views::show::rows(core, read(name, body)?)?),
         "show-family" => answer(&views::show::family(core, read(name, body)?)?),
@@ -72,6 +74,7 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
         "settings-set" => answer(&views::settings::change(core, read(name, body)?)?),
         "whats-new" => answer(&views::settings::whats_new(core, read(name, body)?)?),
         "log" => answer(&views::settings::log(core)?),
+        "settings-netcheck" => answer(&views::netcheck::run(core, read(name, body)?)?),
         _ => Err(CoreError::internal(format!("no ask named {name}"))),
     }
 }

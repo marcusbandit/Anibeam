@@ -406,6 +406,7 @@ internal fun NotificationsSection() {
 @Composable
 internal fun DownloadsSection(model: SettingsModel, c: Choices) {
     NetworkRow(model, c)
+    NetCheckGroup()
     CapRows(model, c)
     Group {
         SwitchRow(tr("settings-downloads-to-computer"), c.toComputer, { model.set("to_computer" to it) })
@@ -555,6 +556,7 @@ internal fun AboutSection(model: SettingsModel, c: Choices, said: String?, go: (
     Group(tr("settings-privacy-title")) {
         SwitchRow(tr("settings-about-usage"), c.usage, { model.set("usage" to it) })
         LinkRow(tr("settings-about-privacy-policy"), { model.open(Device.PRIVACY) }, icon = R.drawable.ic_shield_check, chevron = false)
+        LinkRow(tr("more-activity"), { nav.open(Route.Activity) }, icon = R.drawable.ic_logs)
         LinkRow(tr("settings-about-save-log"), { saveLog.launch("anibeam-log.txt") }, icon = R.drawable.ic_file_down, chevron = false) // i18n: none
     }
     Notice(said)

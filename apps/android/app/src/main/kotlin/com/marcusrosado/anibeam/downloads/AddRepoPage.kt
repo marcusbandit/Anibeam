@@ -93,7 +93,7 @@ fun AddRepoPage(url: String, refused: String) {
                 Step.Reading -> Text(tr("common-reading"), style = Type.body, color = Look.colors.dim)
                 is Step.Refused -> Empty(now.message) { QuietButton(tr("common-close"), nav::back) }
                 is Step.Added -> Empty(tr("repos-link-added", "name" to now.name)) { MainButton(tr("common-done"), nav::back) }
-                is Step.Shown -> Shown(now.preview, onTrust = {
+                is Step.Shown -> RepoShown(now.preview, onTrust = {
                     scope.launch {
                         step = try {
                             core.call<Unit>("TrustEndpointRepo") {
@@ -121,8 +121,9 @@ private suspend fun preview(core: Core, url: String): Step = try {
     Step.Refused(e.message)
 }
 
+/** What a source list is and whose key signs it, with Trust and Cancel. Onboarding shows it too. */
 @Composable
-private fun Shown(preview: RepoPreview, onTrust: () -> Unit, onCancel: () -> Unit) {
+internal fun RepoShown(preview: RepoPreview, onTrust: () -> Unit, onCancel: () -> Unit) {
     val c = Look.colors
     Text(preview.name, style = Type.titleLarge, color = c.text)
     Text(preview.url, style = Type.figure, color = c.dim)

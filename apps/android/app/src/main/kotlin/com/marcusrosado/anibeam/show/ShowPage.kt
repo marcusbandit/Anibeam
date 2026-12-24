@@ -321,7 +321,10 @@ internal fun NoteLine(note: Note, onClose: () -> Unit, modifier: Modifier = Modi
     ) {
         Text(note.text, Modifier.weight(1f, fill = false), style = Type.body, color = c.text, maxLines = 2)
         val undo = note.undo
-        if (undo != null) {
+        val nav = LocalNav.current
+        if (note.settings) {
+            QuietButton(tr("action-open-settings"), { onClose(); nav.open(Route.Settings("trackers")) }) // i18n: none
+        } else if (undo != null) {
             QuietButton(tr("series-undo"), { onClose(); undo() })
         } else {
             IconTap(R.drawable.ic_x, tr("common-close"), onClose)

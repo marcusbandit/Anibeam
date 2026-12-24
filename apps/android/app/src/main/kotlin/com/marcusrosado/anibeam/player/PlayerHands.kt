@@ -53,7 +53,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.anibeam.R
 import com.marcusrosado.anibeam.core.tr
-import com.marcusrosado.anibeam.ui.parts.Sheet
 import com.marcusrosado.anibeam.ui.theme.Look
 import com.marcusrosado.anibeam.ui.theme.Space
 import com.marcusrosado.anibeam.ui.theme.Type
@@ -80,17 +79,9 @@ internal fun seconds(v: Double): String {
     return tr("phone-player-delay-seconds", "value" to value)
 }
 
-/** The delays, a row each: a step earlier, the value, a step later, and back to 0. */
+/** One delay: a step earlier, the value, a step later, and back to 0. */
 @Composable
-internal fun DelaySheet(shown: Shown, ask: (Do) -> Unit, close: () -> Unit) {
-    Sheet(close, tr("player-delays-title")) {
-        DelayRow(tr("player-delays-subtitles"), shown.subtitleDelay, "subtitles", "player-delays-subtitles-earlier", "player-delays-subtitles-later", ask)
-        DelayRow(tr("player-delays-audio"), shown.audioDelay, "audio", "player-delays-audio-earlier", "player-delays-audio-later", ask)
-    }
-}
-
-@Composable
-private fun DelayRow(name: String, value: Double, of: String, earlier: String, later: String, ask: (Do) -> Unit) {
+internal fun DelayRow(name: String, value: Double, of: String, earlier: String, later: String, ask: (Do) -> Unit) {
     val c = Look.colors
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp),
@@ -109,13 +100,13 @@ private fun DelayRow(name: String, value: Double, of: String, earlier: String, l
 }
 
 @Composable
-private fun StepButton(sign: String, name: String, onTap: () -> Unit) {
+internal fun StepButton(sign: String, name: String, enabled: Boolean = true, onTap: () -> Unit) {
     Box(
         Modifier.size(Space.touch).clip(CircleShape).background(Look.colors.raised)
-            .clickable(onClickLabel = name, role = Role.Button, onClick = onTap)
+            .clickable(enabled = enabled, onClickLabel = name, role = Role.Button, onClick = onTap)
             .semantics { contentDescription = name },
         Alignment.Center,
-    ) { Text(sign, style = Type.title, color = Look.colors.text) }
+    ) { Text(sign, style = Type.title, color = if (enabled) Look.colors.text else Look.colors.faint) }
 }
 
 /**

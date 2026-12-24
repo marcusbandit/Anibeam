@@ -244,7 +244,7 @@ fun PlayerScreen(
         }
         if (locked) LockCover(unlock = { locked = false })
     }
-    picker?.let { PickerSheet(it, shown, ask, close = { picker = null }) }
+    picker?.let { PickerSheet(it, shown, position = { at.value.position }, ask = ask, open = { picker = it }, close = { picker = null }) }
 }
 
 /** The system bars go while the player shows, and the screen stays on while it plays. */
