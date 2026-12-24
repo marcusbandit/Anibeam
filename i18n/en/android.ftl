@@ -1842,3 +1842,17 @@ client-key-changed = { $host } answered with a different key than when you paire
 client-cannot-pair = { $host } runs Anibeam { $version }, which cannot pair yet. Update Anibeam there.
 client-pair-failed = Pairing could not finish: { $why }
 client-tailscale-only = To download to { $host }, connect to its Tailscale address.
+
+## Settings in the Compose app (#1919)
+
+settings-computers = Your computers
+settings-watching = Watching
+settings-step-less = Fewer
+settings-step-more = More
+settings-computer-online = Online
+settings-computer-offline = Offline
+settings-computer-forget = Forget this computer
+settings-downloads-to-computer = Get episodes on my computer first
+settings-about-save-log = Save the activity log
+settings-log-saved = Saved
+settings-computer-pair = Needs pairing

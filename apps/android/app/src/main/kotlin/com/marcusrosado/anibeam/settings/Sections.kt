@@ -1,0 +1,593 @@
+package com.marcusrosado.anibeam.settings
+
+import android.Manifest
+import android.content.Context
+import android.os.Build
+import android.text.format.DateUtils
+import android.text.format.Formatter
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.marcusrosado.anibeam.R
+import com.marcusrosado.anibeam.core.Load
+import com.marcusrosado.anibeam.core.LocalCore
+import com.marcusrosado.anibeam.core.ready
+import com.marcusrosado.anibeam.core.tr
+import com.marcusrosado.anibeam.core.view
+import com.marcusrosado.anibeam.ui.parts.Pill
+import com.marcusrosado.anibeam.ui.parts.Sheet
+import com.marcusrosado.anibeam.ui.parts.SheetRow
+import com.marcusrosado.anibeam.ui.shell.LocalNav
+import com.marcusrosado.anibeam.ui.shell.Route
+import com.marcusrosado.anibeam.ui.theme.LookChoice
+import com.marcusrosado.anibeam.ui.theme.LookStore
+import com.marcusrosado.anibeam.ui.theme.Look
+import com.marcusrosado.anibeam.ui.theme.Palette
+import com.marcusrosado.anibeam.ui.theme.Themes
+import com.marcusrosado.anibeam.ui.theme.Type
+import com.marcusrosado.anibeam.ui.theme.hues
+import com.marcusrosado.anibeam.ui.theme.theme
+import java.util.Locale
+import kotlinx.serialization.Serializable
+
+private fun size(context: Context, bytes: Long) = Formatter.formatShortFileSize(context, bytes)
+
+private fun gb(gb: Double) = if (gb % 1.0 == 0.0) "${gb.toInt()} GB" else "%.1f GB".format(gb) // i18n: none
+
+/** The state a section is in, under its name in the list. */
+internal fun status(s: Section, c: Choices, hosts: Hosts?, context: Context): String? = when (s) {
+    Section.Computers -> hosts?.computers?.firstOrNull()?.let { tr("common-join-comma", "a" to it.title, "b" to stateWord(it.state)) }
+        ?: tr("more-computer-status-none")
+    Section.Watching -> qualityWord(c.quality)
+    Section.Trackers -> when {
+        c.anilist.on && c.mal.on -> tr("more-accounts-syncing-both")
+        c.anilist.on -> tr("more-accounts-syncing", "tracker" to tr("tracker-anilist"))
+        c.mal.on -> tr("more-accounts-syncing", "tracker" to tr("tracker-mal"))
+        else -> tr("more-accounts-none")
+    }
+    Section.Appearance -> LookStore.choice.value?.let { lookStatus(it) }
+    Section.Notifications -> if (Device.notificationsOn(context)) tr("common-on") else tr("common-off")
+    Section.Downloads -> when {
+        c.wifiOnly && c.capOn -> tr("more-dl-status-wifi-cap", "cap" to gb(c.capGb))
+        c.wifiOnly -> tr("more-dl-status-wifi")
+        c.capOn -> tr("more-dl-status-mobile-cap", "cap" to gb(c.capGb))
+        else -> tr("more-dl-status-mobile")
+    }
+    Section.Storage -> tr("disk-storage-line", "used" to size(context, c.episodes + c.imageBytes))
+    Section.Backup -> null
+    Section.About -> com.marcusrosado.anibeam.BuildConfig.VERSION_NAME
+    Section.WhatsNew -> null
+}
+
+private fun lookStatus(l: LookChoice) = when (l.mode) {
+    0 -> theme(l.dark, true).name
+    1 -> theme(l.light, false).name
+    else -> tr("more-look-status-phone")
+}
+
+private val Computer.title get() = name.ifEmpty { address }
+
+private fun stateWord(state: String) = when (state) {
+    "online" -> tr("settings-computer-online") // i18n: none
+    "unread" -> tr("common-checking") // i18n: none
+    "pair" -> tr("settings-computer-pair") // i18n: none
+    else -> tr("settings-computer-offline")
+}
+
+private val QUALITIES = listOf("Auto", "Original", "P1080", "P720", "P480") // i18n: none
+
+private fun qualityWord(q: String) = when (q) {
+    "Auto" -> tr("stream-quality-auto") // i18n: none
+    "Original" -> tr("stream-quality-original") // i18n: none
+    else -> q.removePrefix("P") + "p" // i18n: none
+}
+
+private fun ago(at: Long?) = at?.let { DateUtils.getRelativeTimeSpanString(it * 1000).toString() } ?: tr("tracker-row-never")
+
+// ── Your computers ──
+
+@Composable
+internal fun ComputersSection(model: SettingsModel) {
+    val hosts by model.hosts.collectAsStateWithLifecycle()
+    var picked by rememberSaveable { mutableStateOf<String?>(null) }
+    val computers = hosts.ready?.computers.orEmpty()
+    Group {
+        if (computers.isEmpty()) FactRow(tr("more-computer-status-none"))
+        computers.forEach { pc ->
+            val facts = listOfNotNull(
+                stateWord(pc.state),
+                pc.episodes.takeIf { it > 0 }?.let { tr("common-episodes", "count" to it) },
+                pc.error.takeIf { pc.state == "offline" }, // i18n: none
+            )
+            LinkRow(pc.title, { picked = pc.address }, value = facts.joinToString(" · "), icon = R.drawable.ic_monitor) // i18n: none
+        }
+    }
+    computers.firstOrNull { it.address == picked }?.let { pc ->
+        Sheet({ picked = null }, pc.title) {
+            SheetRow(tr("settings-about-check-now"), {
+                picked = null
+                model.tryNow()
+            }, icon = R.drawable.ic_refresh_cw)
+            SheetRow(tr("settings-computer-forget"), {
+                picked = null
+                model.forget(pc.address)
+            }, icon = R.drawable.ic_trash_2, danger = true)
+        }
+    }
+}
+
+// ── Watching ──
+
+/** The languages offered first; the codes subtitle and audio tracks are matched by. */
+private val LANGUAGES = listOf("en", "ja", "es", "pt", "fr", "de", "it", "ru", "ko", "zh", "da", "nl", "pl", "ar") // i18n: none
+
+private fun languageName(code: String): String {
+    val here = Locale.getDefault()
+    return Locale.forLanguageTag(code).getDisplayLanguage(here).replaceFirstChar { it.titlecase(here) }
+}
+
+@Composable
+internal fun WatchingSection(model: SettingsModel, c: Choices) {
+    Group(tr("more-set-stream-quality")) {
+        ChoiceRow(tr("more-set-stream-quality"), QUALITIES, c.quality, ::qualityWord, { model.set("quality" to it) })
+    }
+    Group(tr("settings-playback-languages")) {
+        ChoiceRow(
+            tr("settings-playback-subtitle-languages"), LANGUAGES, c.subs.firstOrNull() ?: "en", ::languageName, // i18n: none
+            { first -> model.set("subs" to listOf(first) + c.subs.filter { it != first }) },
+        )
+        ChoiceRow(
+            tr("settings-playback-audio-languages"), LANGUAGES, c.audio.firstOrNull() ?: "ja", ::languageName, // i18n: none
+            { first -> model.set("audio" to listOf(first) + c.audio.filter { it != first }) },
+        )
+    }
+    Group(tr("settings-subtitles-title")) {
+        SliderRow(
+            tr("settings-subtitles-size"), c.subsScale.toFloat(), 0.5f..2f,
+            { model.set("subs_scale" to (Math.round(it * 20) / 20.0)) }, { "%.2f×".format(it) }, // i18n: none
+        )
+        ChoiceRow(
+            tr("settings-subtitles-styled"), listOf("AsScripted", "ScaleOnly", "Force"), c.styled, // i18n: none
+            {
+                when (it) {
+                    "AsScripted" -> tr("settings-subtitles-as-made") // i18n: none
+                    "Force" -> tr("settings-subtitles-mine") // i18n: none
+                    else -> tr("settings-subtitles-size-only")
+                }
+            },
+            { model.set("styled" to it) },
+        )
+    }
+    Group {
+        SwitchRow(tr("settings-playback-skip-intros"), c.skipIntro, { model.set("skip_intro" to it) })
+        SwitchRow(tr("settings-playback-skip-outros"), c.skipOutro, { model.set("skip_outro" to it) })
+    }
+}
+
+// ── Trackers ──
+
+private val TRACKERS = listOf("Anilist", "Mal") // i18n: none
+
+private fun trackerName(t: String) = if (t == "Mal") tr("tracker-mal") else tr("tracker-anilist") // i18n: none
+
+@Composable
+internal fun TrackersSection(model: SettingsModel, c: Choices, said: String?) {
+    val waiting by model.waiting.collectAsStateWithLifecycle()
+    var leaving by rememberSaveable { mutableStateOf<String?>(null) }
+    Group(tr("settings-accounts-lists")) {
+        TRACKERS.forEach { t ->
+            val a = c.account(t)
+            val state = when {
+                t in waiting -> tr("tracker-row-waiting")
+                a.on -> tr("tracker-row-connected", "user" to (a.name ?: tr("tracker-row-unknown-user")), "when" to ago(a.synced))
+                !a.can -> tr("acct-not-in-build")
+                else -> tr("tracker-row-not-connected")
+            }
+            LinkRow(
+                trackerName(t),
+                { if (a.on) leaving = t else if (a.can) model.signIn(t) },
+                value = state,
+                icon = if (a.on) R.drawable.ic_log_out else R.drawable.ic_external_link,
+                chevron = false,
+            )
+        }
+    }
+    Notice(said)
+    if (c.anilist.on || c.mal.on) {
+        Group {
+            if (c.anilist.on && c.mal.on) {
+                ChoiceRow(tr("settings-accounts-main-list"), TRACKERS, c.main, ::trackerName, model::main)
+            }
+            LinkRow(tr("settings-accounts-sync-now"), model::sync, icon = R.drawable.ic_refresh_cw, chevron = false)
+        }
+    }
+    Group(tr("settings-tracking-title")) {
+        SwitchRow(tr("settings-tracking-update-after-watching"), c.markAfter, { model.set("mark_after" to it) })
+        SwitchRow(tr("settings-tracking-show-airing-time"), c.airingTime, { model.set("airing_time" to it) })
+        SwitchRow(tr("settings-accounts-move-on-hold"), c.onHold, { model.set("on_hold" to it) })
+        if (c.onHold) {
+            StepRow(tr("settings-accounts-after-line"), c.onHoldDays, 1..365, { model.set("on_hold_days" to it) }) {
+                "$it ${tr("settings-accounts-days-unit")}" // i18n: none
+            }
+        }
+    }
+    leaving?.let { t ->
+        Sheet({ leaving = null }, tr("tracker-row-disconnect-question", "name" to trackerName(t))) {
+            SheetRow(tr("tracker-row-disconnect"), {
+                leaving = null
+                model.signOut(t)
+            }, icon = R.drawable.ic_log_out, danger = true)
+            SheetRow(tr("common-cancel"), { leaving = null })
+        }
+    }
+}
+
+// ── Look ──
+
+@Composable
+internal fun LookSection(model: SettingsModel, c: Choices) {
+    val context = LocalContext.current
+    val look = LookStore.choice.collectAsStateWithLifecycle().value ?: LookChoice()
+    Group(tr("settings-appearance-mode")) {
+        Row(Modifier.fillMaxWidth().background(Look.colors.surface).padding(12.dp), Arrangement.spacedBy(8.dp)) {
+            listOf("look-dark", "look-light", "look-system").forEachIndexed { i, word ->
+                Pill(tr(word), look.mode == i, { LookStore.pick { it.copy(mode = i) } })
+            }
+        }
+    }
+    if (look.mode != 1) ThemePicker(tr("look-dark-theme"), true, look.dark) { id -> LookStore.pick { it.copy(dark = id) } }
+    if (look.mode != 0) ThemePicker(tr("look-light-theme"), false, look.light) { id -> LookStore.pick { it.copy(light = id) } }
+    Group(tr("look-accent")) {
+        val base = theme(if (Look.colors.dark) look.dark else look.light, Look.colors.dark)
+        FlowRow(
+            Modifier.fillMaxWidth().background(Look.colors.surface).padding(12.dp),
+            Arrangement.spacedBy(10.dp),
+            Arrangement.spacedBy(10.dp),
+        ) {
+            (listOf(base.accent) + base.hues).forEachIndexed { i, colour ->
+                Swatch(colour, look.accent == i - 1, tr("look-accent")) { LookStore.pick { it.copy(accent = i - 1) } }
+            }
+        }
+    }
+    Group {
+        val sizes = listOf("look-size-smaller", "look-size-normal", "look-size-large", "look-size-larger", "look-size-largest")
+        ChoiceRow(tr("look-text-size"), sizes.indices.toList(), look.size, { tr(sizes[it]) }, { i -> LookStore.pick { it.copy(size = i) } })
+        LanguageRow(model, c)
+        ChoiceRow(
+            tr("settings-appearance-app-icon"), Device.ICONS.map { it.first }, remember { Device.icon(context) },
+            { name -> tr(Device.ICONS.first { it.first == name }.second) },
+            { Device.pickIcon(context, it) },
+        )
+    }
+}
+
+@Composable
+private fun LanguageRow(model: SettingsModel, c: Choices) {
+    val context = LocalContext.current
+    val codes = c.languages.map { it.code }
+    val picked = (if (Device.perAppLanguage) Device.appLanguage(context, codes) else "").ifEmpty { c.language }
+    ChoiceRow(
+        tr("settings-appearance-language"), listOf("") + codes, picked,
+        { code -> if (code.isEmpty()) tr("lang-follow-phone") else c.languages.first { it.code == code }.name },
+        { code -> model.speak(context, code) },
+    )
+}
+
+@Composable
+private fun ThemePicker(title: String, dark: Boolean, picked: String, onPick: (String) -> Unit) {
+    val now = theme(picked, dark).id
+    Group(title) {
+        FlowRow(
+            Modifier.fillMaxWidth().background(Look.colors.surface).padding(12.dp),
+            Arrangement.spacedBy(10.dp),
+            Arrangement.spacedBy(10.dp),
+        ) {
+            Themes.filter { it.dark == dark }.forEach { p -> ThemeTile(p, p.id == now) { onPick(p.id) } }
+        }
+    }
+}
+
+/** A theme as it looks: its ground, its text, its accent. */
+@Composable
+private fun ThemeTile(p: Palette, on: Boolean, onTap: () -> Unit) {
+    val c = Look.colors
+    Column(
+        Modifier.width(100.dp).clip(RoundedTile).semantics { selected = on }
+            .clickable(role = Role.RadioButton, onClick = onTap).padding(4.dp),
+        Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(60.dp).clip(RoundedTile).background(p.ground)
+                .border(if (on) BorderStroke(2.dp, c.accent) else BorderStroke(1.dp, c.lineStrong), RoundedTile)
+                .padding(10.dp),
+        ) {
+            Text("Aa", style = Type.title, color = p.text) // i18n: none
+            Row(Modifier.align(Alignment.BottomEnd), Arrangement.spacedBy(4.dp)) {
+                listOf(p.accent, p.green, p.red).forEach { Box(Modifier.size(10.dp).clip(CircleShape).background(it)) }
+            }
+        }
+        Text(p.name, style = Type.ledger.copy(fontWeight = if (on) FontWeight.SemiBold else null), color = if (on) c.text else c.dim, maxLines = 2)
+    }
+}
+
+private val RoundedTile = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+
+@Composable
+private fun Swatch(colour: Color, on: Boolean, name: String, onTap: () -> Unit) {
+    val c = Look.colors
+    Box(
+        Modifier.size(48.dp).clip(CircleShape).semantics { selected = on; contentDescription = name }
+            .clickable(role = Role.RadioButton, onClick = onTap)
+            .border(2.dp, if (on) c.text else Color.Transparent, CircleShape).padding(6.dp)
+            .clip(CircleShape).background(colour),
+    )
+}
+
+// ── Notifications ──
+
+@Composable
+internal fun NotificationsSection() {
+    val context = LocalContext.current
+    var on by remember { mutableStateOf(Device.notificationsOn(context)) }
+    var asked by rememberSaveable { mutableStateOf(false) }
+    // Android's answer, or its settings page, comes back here
+    LifecycleResumeEffect(Unit) {
+        on = Device.notificationsOn(context)
+        onPauseOrDispose {}
+    }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        asked = true
+        on = granted
+    }
+    Group {
+        LinkRow(
+            if (on || asked || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) tr("notify-row-open-settings") else tr("notify-row-allow"),
+            {
+                if (!on && !asked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+                else context.startActivity(Device.notificationSettings(context))
+            },
+            value = if (on) tr("common-on") else tr("common-off"),
+            icon = R.drawable.ic_bell,
+        )
+    }
+}
+
+// ── Downloads ──
+
+@Composable
+internal fun DownloadsSection(model: SettingsModel, c: Choices) {
+    val free by model.free.collectAsStateWithLifecycle()
+    Group(tr("more-network")) {
+        ChoiceRow(
+            tr("more-network"), listOf(true, false), c.wifiOnly,
+            { if (it) tr("more-network-wifi") else tr("more-network-mobile") },
+            { model.set("wifi_only" to it) },
+        )
+    }
+    Group(tr("more-set-storage-cap")) {
+        SwitchRow(tr("onb-use-cap"), c.capOn, { model.set("cap_on" to it) })
+        if (c.capOn) {
+            // Up to all the phone could hold: what is free and what the episodes take now
+            val most = (((free ?: 0L) + c.episodes) / 1e9).coerceIn(minOf(c.capGb.coerceAtLeast(20.0), 4000.0), 4000.0).toFloat()
+            SliderRow(tr("more-set-storage-cap"), c.capGb.toFloat(), 1f..most, { model.set("cap_gb" to it.toDouble()) }, { gb(snapCap(it)) })
+        }
+    }
+    Group {
+        SwitchRow(tr("settings-downloads-to-computer"), c.toComputer, { model.set("to_computer" to it) })
+    }
+    val r = c.rolling
+    Group(tr("more-set-rolling")) {
+        SwitchRow(tr("more-roll-big"), r.big, { model.set("rolling" to r.copy(big = it)) })
+        StepRow(tr("more-roll-ahead"), r.ahead, 1..48, { model.set("rolling" to r.copy(ahead = it)) })
+        StepRow(tr("more-roll-over"), r.over, 2..200, { model.set("rolling" to r.copy(over = it)) })
+        ChoiceRow(
+            tr("more-roll-watched"), listOf(true, false), r.deleteWatched,
+            { if (it) tr("more-roll-delete") else tr("more-roll-keep-all") },
+            { model.set("rolling" to r.copy(deleteWatched = it)) },
+        )
+        if (r.deleteWatched) StepRow(tr("more-roll-behind"), r.keepWatched, 0..12, { model.set("rolling" to r.copy(keepWatched = it)) })
+    }
+}
+
+/** As the core snaps a slid cap: half gigabytes up to 100, whole ones past it. */
+internal fun snapCap(gb: Float): Double = if (gb < 100f) Math.round(gb.coerceAtLeast(1f) * 2) / 2.0 else Math.round(gb).toDouble()
+
+// ── Storage ──
+
+@Composable
+internal fun StorageSection(model: SettingsModel, c: Choices, said: String?) {
+    val context = LocalContext.current
+    val free by model.free.collectAsStateWithLifecycle()
+    var clearing by rememberSaveable { mutableStateOf(false) }
+    Group {
+        FactRow(
+            tr("disk-on-phone"),
+            free?.let { tr("disk-storage-line-free", "used" to size(context, c.episodes), "free" to size(context, it)) }
+                ?: tr("disk-storage-line", "used" to size(context, c.episodes)),
+        )
+    }
+    Group(tr("backup-images-title")) {
+        FactRow(
+            tr("backup-images-title"),
+            if (c.images == 0L) tr("backup-images-none")
+            else tr("backup-images-line", "size" to size(context, c.imageBytes), "count" to c.images),
+        )
+        if (c.images > 0) LinkRow(tr("common-clear"), { clearing = true }, icon = R.drawable.ic_trash_2, danger = true, chevron = false)
+    }
+    Notice(said)
+    if (clearing) {
+        Sheet({ clearing = false }, tr("backup-images-question", "count" to c.images)) {
+            SheetRow(tr("common-clear"), {
+                clearing = false
+                model.clearImages()
+            }, icon = R.drawable.ic_trash_2, danger = true)
+            SheetRow(tr("backup-keep"), { clearing = false })
+        }
+    }
+}
+
+// ── Backup ──
+
+@Composable
+internal fun BackupSection(model: SettingsModel, said: String?) {
+    var private by rememberSaveable { mutableStateOf(false) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        uri?.let { model.backUp(it, private) }
+    }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(model::restore)
+    }
+    Group {
+        LinkRow(tr("backup-export"), { save.launch("anibeam-backup.json") }, icon = R.drawable.ic_file_down, chevron = false) // i18n: none
+        SwitchRow(tr("backup-private"), private, { private = it })
+    }
+    Group {
+        LinkRow(tr("backup-restore"), { open.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }, icon = R.drawable.ic_file_up, chevron = false) // i18n: none
+    }
+    Notice(said)
+}
+
+// ── About ──
+
+@Composable
+internal fun AboutSection(model: SettingsModel, c: Choices, said: String?, go: (Section) -> Unit) {
+    val nav = LocalNav.current
+    val update by model.update.collectAsStateWithLifecycle()
+    val saveLog = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        uri?.let(model::saveLog)
+    }
+    LaunchedEffect(Unit) { if (Device.asksForUpdates && update == null) model.checkUpdate(c.nightly) }
+    Group {
+        FactRow(tr("settings-about-version"), com.marcusrosado.anibeam.BuildConfig.VERSION_NAME)
+        LinkRow(tr("settings-about-whats-new"), { nav.open(Route.Settings(Section.WhatsNew.key)) }, dot = c.news)
+    }
+    if (Device.asksForUpdates) {
+        Group(tr("settings-about-updates")) {
+            ChoiceRow(
+                tr("settings-about-updates"), listOf(false, true), c.nightly,
+                { if (it) tr("settings-about-nightly") else tr("settings-about-stable") },
+                {
+                    model.set("nightly" to it)
+                    model.checkUpdate(it)
+                },
+            )
+            when (val u = update) {
+                is Load.Ready -> u.value?.let { offer ->
+                    LinkRow(tr("more-update-out", "version" to offer.version), { model.open(offer.url) }, value = tr("more-update-download"), icon = R.drawable.ic_download, dot = true)
+                } ?: LinkRow(tr("update-notice-up-to-date"), { model.checkUpdate(c.nightly) }, value = tr("settings-about-check-now"), icon = R.drawable.ic_refresh_cw, chevron = false)
+                is Load.Failed -> LinkRow(tr("settings-about-check-now"), { model.checkUpdate(c.nightly) }, value = u.message, icon = R.drawable.ic_refresh_cw, chevron = false)
+                Load.Waiting, null -> FactRow(tr("common-checking"))
+            }
+        }
+    }
+    Group(tr("settings-privacy-title")) {
+        SwitchRow(tr("settings-about-usage"), c.usage, { model.set("usage" to it) })
+        LinkRow(tr("settings-about-privacy-policy"), { model.open(Device.PRIVACY) }, icon = R.drawable.ic_shield_check, chevron = false)
+        LinkRow(tr("settings-about-save-log"), { saveLog.launch("anibeam-log.txt") }, icon = R.drawable.ic_file_down, chevron = false) // i18n: none
+    }
+    Notice(said)
+    Group(tr("settings-about-credits")) {
+        FactRow(tr("about-ratings"), tr("about-ratings-credit"))
+        FactRow(tr("about-tmdb"), tr("about-tmdb-credit"))
+    }
+}
+
+// ── What's new ──
+
+@Immutable
+@Serializable
+private data class Notes(val line: String = "", val above: Int = 0, val versions: List<Version> = emptyList()) {
+    @Immutable
+    @Serializable
+    data class Version(val version: String, val title: String = "", val day: String = "", val lit: Boolean = true, val blocks: List<Block> = emptyList())
+
+    @Immutable
+    @Serializable
+    data class Block(val kind: String, val text: String = "", val items: List<Item> = emptyList())
+
+    @Immutable
+    @Serializable
+    data class Item(val lead: String = "", val body: String = "")
+}
+
+@Serializable
+private class NotesAsk(val version: String)
+
+@Composable
+internal fun WhatsNewSection(model: SettingsModel) {
+    val core = LocalCore.current
+    val notes by produceState<Notes?>(null) {
+        value = runCatching { core.view<NotesAsk, Notes>("whats-new", NotesAsk(com.marcusrosado.anibeam.BuildConfig.VERSION_NAME)) }.getOrNull()
+        model.readNotes()
+    }
+    val c = Look.colors
+    notes?.versions?.forEachIndexed { i, v ->
+        val ink = if (v.lit) c.text else c.dim
+        Column(Modifier.padding(bottom = 24.dp), Arrangement.spacedBy(10.dp)) {
+            Text(listOf(v.version, v.title).filter { it.isNotEmpty() }.joinToString(" · "), style = Type.titleLarge, color = ink) // i18n: none
+            if (v.day.isNotEmpty()) Text(v.day, style = Type.figure, color = c.dim)
+            v.blocks.forEach { b ->
+                when (b.kind) {
+                    "heading" -> Text(b.text, style = Type.strong, color = ink) // i18n: none
+                    "list" -> b.items.forEach { item -> // i18n: none
+                        Row(Arrangement.spacedBy(10.dp)) {
+                            Box(Modifier.padding(top = 8.dp).size(5.dp).clip(CircleShape).background(c.accent))
+                            Text(
+                                androidx.compose.ui.text.buildAnnotatedString {
+                                    if (item.lead.isNotEmpty()) {
+                                        pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.SemiBold))
+                                        append(item.lead + ". ") // i18n: none
+                                        pop()
+                                    }
+                                    append(item.body)
+                                },
+                                style = Type.body, color = ink,
+                            )
+                        }
+                    }
+                    else -> Text(b.text, style = Type.body, color = ink)
+                }
+            }
+        }
+        if (i + 1 == notes?.above && !notes?.line.isNullOrEmpty()) {
+            Text(notes!!.line, Modifier.padding(bottom = 24.dp), style = Type.strong, color = c.accentInk)
+        }
+    }
+}
