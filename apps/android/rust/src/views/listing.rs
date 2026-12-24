@@ -36,7 +36,7 @@ pub struct Listing {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     genres: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    tags: Vec<String>,
+    tags: Vec<super::show::TagChip>,
     #[serde(skip_serializing_if = "String::is_empty")]
     synopsis: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -144,13 +144,7 @@ pub(crate) fn shape(page: ShowPage, logos: bool) -> Listing {
             status: r.list_status,
         })
         .collect();
-    let tags = page
-        .tags
-        .iter()
-        .filter(|t| !t.spoiler && !t.adult)
-        .take(8)
-        .map(|t| t.name.clone())
-        .collect();
+    let tags = super::show::tag_chips(&page.tags);
     Listing {
         anilist: page.anilist_id,
         query: page.romaji.clone().unwrap_or_else(|| page.title.clone()),

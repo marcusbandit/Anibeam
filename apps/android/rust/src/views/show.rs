@@ -89,7 +89,7 @@ pub struct Show {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     genres: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    tags: Vec<String>,
+    tags: Vec<TagChip>,
     #[serde(skip_serializing_if = "String::is_empty")]
     synopsis: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -524,13 +524,7 @@ pub(crate) fn shape(detail: SeriesDetail, anilist: bool, mal: bool, logos: bool,
     if let Some(n) = detail.rewatch_count.filter(|n| *n > 0) {
         scores.push(tr("series-rewatched", &[("count", n.into())]));
     }
-    let tags = detail
-        .tags
-        .iter()
-        .filter(|t| !t.spoiler && !t.adult)
-        .take(8)
-        .map(|t| t.name.clone())
-        .collect();
+    let tags = tag_chips(&detail.tags);
     let next = card
         .next_airing
         .as_ref()
@@ -638,6 +632,30 @@ pub(crate) fn shape(detail: SeriesDetail, anilist: bool, mal: bool, logos: bool,
                 .unwrap_or_else(|| card.title.clone())
         },
     }
+}
+
+/// One tag as a chip: "Found family, 92%", and whether it is a spoiler or adult, kept behind
+/// Spoilers.
+#[derive(Debug, Serialize)]
+pub struct TagChip {
+    text: String,
+    #[serde(skip_serializing_if = "no")]
+    covered: bool,
+}
+
+/// Every tag by rank, the desktop's chips; the page covers the spoilers until asked.
+pub(crate) fn tag_chips(tags: &[anibeam_core::Tag]) -> Vec<TagChip> {
+    let mut tags: Vec<_> = tags.iter().collect();
+    tags.sort_by(|a, b| b.rank.cmp(&a.rank));
+    tags.into_iter()
+        .map(|t| TagChip {
+            text: tr(
+                "series-tag",
+                &[("name", t.name.as_str().into()), ("rank", t.rank.into())],
+            ),
+            covered: t.spoiler || t.adult,
+        })
+        .collect()
 }
 
 /// The banner's sentence for a misreading the core can see; the editor reads the files.

@@ -33,7 +33,7 @@ data class Show(
     val facts: List<String> = emptyList(),
     val scores: List<String> = emptyList(),
     val genres: List<String> = emptyList(),
-    val tags: List<String> = emptyList(),
+    val tags: List<TagChip> = emptyList(),
     val synopsis: String = "",
     val next: Card.Next? = null,
     val track: Track,
@@ -162,6 +162,11 @@ data class Family(val picks: List<Pick> = emptyList(), val filling: Boolean = fa
 @Serializable
 data class Fix(val text: String)
 
+/** A tag by rank, "Found family, 92%"; a [covered] one is a spoiler, shown when asked. */
+@Immutable
+@Serializable
+data class TagChip(val text: String, val covered: Boolean = false)
+
 @Serializable
 data class FilesAsk(val series: Long)
 
@@ -241,7 +246,7 @@ data class Listing(
     val facts: List<String> = emptyList(),
     val scores: List<String> = emptyList(),
     val genres: List<String> = emptyList(),
-    val tags: List<String> = emptyList(),
+    val tags: List<TagChip> = emptyList(),
     val synopsis: String = "",
     val status: Status? = null,
     val score: Double? = null,

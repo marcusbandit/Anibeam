@@ -32,6 +32,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -128,9 +131,12 @@ internal fun Ledger(parts: List<String>, color: Color = Look.colors.dim) {
     }
 }
 
-/** The synopsis, four lines until asked for the rest, and the genres and tags under it. */
+/**
+ * The synopsis, four lines until asked for the rest, the genres, and the tags by rank under
+ * them: a few until All tags, spoilers covered until asked.
+ */
 @Composable
-internal fun About(synopsis: String, genres: List<String>, tags: List<String>, also: List<String>, unfolded: Boolean, onFold: () -> Unit) {
+internal fun About(synopsis: String, genres: List<String>, tags: List<TagChip>, also: List<String>, unfolded: Boolean, onFold: () -> Unit) {
     val c = Look.colors
     Column(Modifier.fillMaxWidth().padding(horizontal = SIDE, vertical = 8.dp), Arrangement.spacedBy(12.dp)) {
         if (synopsis.isNotBlank()) {
@@ -150,18 +156,58 @@ internal fun About(synopsis: String, genres: List<String>, tags: List<String>, a
                 style = Type.strong, color = c.accentInk,
             )
         }
-        val chips = genres + tags.filter { it !in genres }
-        if (chips.isNotEmpty()) {
+        if (genres.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                chips.forEach {
-                    Text(
-                        it, Modifier.clip(CircleShape).background(c.raised).padding(horizontal = 12.dp, vertical = 6.dp),
-                        style = Type.ledger, color = c.dim,
-                    )
-                }
+                genres.forEach { Chip(it, c.dim) }
             }
         }
+        if (tags.isNotEmpty()) Tags(tags)
     }
+}
+
+/** How many tags show before All tags: about two rows on a phone. */
+private const val FEW_TAGS = 8
+
+/** The tags by rank: a few until All tags, the spoilers out of sight until Spoilers. */
+@Composable
+private fun Tags(tags: List<TagChip>) {
+    val c = Look.colors
+    var all by rememberSaveable { mutableStateOf(false) }
+    var spoilers by rememberSaveable { mutableStateOf(false) }
+    val shown = tags.filter { spoilers || !it.covered }
+    Column(Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("series-tags"), Modifier.weight(1f), style = Type.strong, color = c.text)
+            if (tags.any { it.covered }) {
+                Text(
+                    tr(if (spoilers) "series-hide-spoilers" else "series-spoilers"),
+                    Modifier.clip(CircleShape).clickable(role = Role.Switch) { spoilers = !spoilers }
+                        .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 14.dp),
+                    style = Type.strong, color = c.accentInk,
+                )
+            }
+            if (shown.size > FEW_TAGS) {
+                Text(
+                    tr(if (all) "series-less" else "series-all-tags"),
+                    Modifier.clip(CircleShape).clickable(role = Role.Button) { all = !all }
+                        .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 14.dp),
+                    style = Type.strong, color = c.accentInk,
+                )
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // A spoiler shown on asking reads brighter, so it is plain which ones they are
+            (if (all) shown else shown.take(FEW_TAGS)).forEach { Chip(it.text, if (it.covered) c.text else c.dim) }
+        }
+    }
+}
+
+@Composable
+private fun Chip(text: String, color: Color) {
+    Text(
+        text, Modifier.clip(CircleShape).background(Look.colors.raised).padding(horizontal = 12.dp, vertical = 6.dp),
+        style = Type.ledger, color = color,
+    )
 }
 
 /** The head of a series: art, facts, the big button, the list entry and what it is about. */

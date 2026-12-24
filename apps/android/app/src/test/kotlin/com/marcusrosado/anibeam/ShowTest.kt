@@ -27,6 +27,7 @@ import com.marcusrosado.anibeam.show.Rows
 import com.marcusrosado.anibeam.show.RowsAsk
 import com.marcusrosado.anibeam.show.Show
 import com.marcusrosado.anibeam.show.Status
+import com.marcusrosado.anibeam.show.TagChip
 import com.marcusrosado.anibeam.show.Tile
 import com.marcusrosado.anibeam.show.refusals
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -98,7 +99,7 @@ fun someShow(count: Int = 24, watched: Int = 9, seasons: Int = 1, tracked: Boole
         facts = listOf("TV", "$count episodes", "Spring 2024", "Finished"), // i18n: none
         scores = listOf("82%"), // i18n: none
         genres = listOf("Drama", "Mystery", "Slice of Life"), // i18n: none
-        tags = listOf("Coastal", "Found family"), // i18n: none
+        tags = listOf(TagChip("Coastal, 88%"), TagChip("Found family, 74%"), TagChip("A twist at the end, 61%", covered = true)), // i18n: none
         synopsis = "A lighthouse keeper's apprentice finds letters in the harbour that nobody admits to writing, " + // i18n: none
             "and the town's quiet winter turns into a search for who keeps sending them.", // i18n: none
         track = if (tracked) {
