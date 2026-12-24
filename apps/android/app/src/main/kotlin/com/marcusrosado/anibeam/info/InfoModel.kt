@@ -1,5 +1,6 @@
 package com.marcusrosado.anibeam.info
 
+import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -34,8 +35,11 @@ import kotlinx.serialization.json.put
 /** A scan of every folder under way: its job, and how far it has come when the core says. */
 data class Scanning(val job: Long, val done: Long = 0, val total: Long? = null)
 
-class InfoModel(private val core: Core) : ViewModel() {
-    var ask by mutableStateOf(InfoAsk())
+/** [kept] holds the Complete section's order between visits, as the desktop keeps it. */
+class InfoModel(private val core: Core, private val kept: SharedPreferences? = null) : ViewModel() {
+    var ask by mutableStateOf(
+        InfoAsk(complete = kept?.getString(ORDER, null)?.let { runCatching { Order.valueOf(it) }.getOrNull() } ?: Order.Added),
+    )
         private set
 
     /** What the search field holds; the ask follows it a moment later. */
@@ -46,6 +50,9 @@ class InfoModel(private val core: Core) : ViewModel() {
         private set
 
     private var tries by mutableStateOf(0)
+
+    /** Scans the core said were over, so one that ends before Scan answers is not shown running. */
+    private val ended = ArrayDeque<Long>()
 
     private val said = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val toasts = said.asSharedFlow()
@@ -63,14 +70,20 @@ class InfoModel(private val core: Core) : ViewModel() {
         // The scan's progress and its end, by its job
         viewModelScope.launch {
             core.says.collect { s ->
+                if (s !is Said.Event) return@collect
+                val job = s.job?.id ?: return@collect
+                if (s.kind in ENDS) {
+                    ended.addLast(job)
+                    if (ended.size > 16) ended.removeFirst()
+                }
                 val now = scanning ?: return@collect
-                if (s !is Said.Event || s.job?.id != now.job) return@collect
+                if (job != now.job) return@collect
                 when (s.kind) {
                     "JobProgress" -> scanning = now.copy( // i18n: none
                         done = s.body["done"]?.jsonPrimitive?.longOrNull ?: now.done, // i18n: none
                         total = s.body["total"]?.jsonPrimitive?.longOrNull, // i18n: none
                     )
-                    "ScanFinished", "JobCancelled", "JobFailed" -> { // i18n: none
+                    in ENDS -> {
                         scanning = null
                         tries++
                     }
@@ -90,6 +103,7 @@ class InfoModel(private val core: Core) : ViewModel() {
 
     fun complete(o: Order) {
         ask = ask.copy(complete = o)
+        kept?.edit()?.putString(ORDER, o.name)?.apply()
     }
 
     fun retry() {
@@ -99,7 +113,10 @@ class InfoModel(private val core: Core) : ViewModel() {
     /** Every folder looked at again; Cancel stops it. */
     fun scanAll() = act {
         val r = core.call<JsonObject>("Scan") { put("source", JsonNull) } // i18n: none
-        r["job"]?.jsonPrimitive?.longOrNull?.let { scanning = Scanning(it) } // i18n: none
+        r["job"]?.jsonPrimitive?.longOrNull?.let { // i18n: none
+            // Events and this answer both land on the main thread, so the check cannot race
+            if (it in ended) tries++ else scanning = Scanning(it)
+        }
         said.tryEmit(tr("metadata-scan-started"))
     }
 
@@ -122,6 +139,11 @@ class InfoModel(private val core: Core) : ViewModel() {
     fun forget(id: Long, title: String) = act {
         core.call<Unit>("ForgetSeries") { put("series", id) } // i18n: none
         said.tryEmit(tr("metadata-forgot", "title" to title))
+    }
+
+    private companion object {
+        const val ORDER = "complete_order" // i18n: none
+        val ENDS = setOf("ScanFinished", "JobCancelled", "JobFailed") // i18n: none
     }
 
     private fun act(work: suspend () -> Unit) {

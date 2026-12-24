@@ -6,6 +6,13 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasScrollToIndexAction
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.marcusrosado.anibeam.core.Answer
+import com.marcusrosado.anibeam.core.Core
+import com.marcusrosado.anibeam.core.Said
+import com.marcusrosado.anibeam.info.InfoModel
+import com.marcusrosado.anibeam.info.Order
 import com.marcusrosado.anibeam.ui.shell.Nav
 import com.marcusrosado.anibeam.ui.shell.Route
 import com.marcusrosado.anibeam.ui.shell.Tab
@@ -18,6 +25,8 @@ import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonObject
 
 /** Every section once, the figures, and the counts by filter. */
 fun someInfo(posters: Boolean = false): String {
@@ -37,6 +46,7 @@ fun someInfo(posters: Boolean = false): String {
 """.trimIndent()
 }
 
+private const val NO_FOLDER = """{"counts":{"all":0,"series":0,"movies":0,"missing":0},"figures":{},"sections":[],"folders":false}"""
 private const val NO_INFO = """{"counts":{"all":0,"series":0,"movies":0,"missing":0},"figures":{},"sections":[],"folders":true}"""
 
 @RunWith(ParameterizedRobolectricTestRunner::class)
@@ -158,5 +168,46 @@ class InfoTest {
         rule.onNode(androidx.compose.ui.test.hasContentDescription("Show info")).performClick()
         rule.waitForIdle()
         assertEquals(Route.Info, nav.here)
+    }
+
+    @Test
+    fun aScanThatEndsBeforeItsAnswerIsNotLeftRunning() {
+        // The core says the scan is over before Scan has answered with its job
+        val fake = FakeCore(mapOf("info" to someInfo(), "Scan" to """{"Started":{"job":42}}"""))
+        val core = object : Core by fake {
+            override suspend fun ask(name: String, body: ByteArray): Answer {
+                if (name == "call" && "Scan" in body.decodeToString()) {
+                    fake.says.emit(Said.Event("ScanFinished", JsonObject(emptyMap()), null, Said.Job(42))) // i18n: none
+                    delay(100)
+                }
+                return fake.ask(name, body)
+            }
+        }
+        rule.show(core, Held.Open) { Nav().apply { go(Tab.Library); open(Route.Info) } }
+        waitFor("Paper Comet")
+        rule.onAllNodes(hasText("Scan all")).onFirst().performClick()
+        rule.waitUntil(5_000) { fake.asked.count { it.startsWith("info ") } >= 2 }
+        rule.waitForIdle()
+        assertFalse(seen("Scanning"))
+        assertTrue(seen("Scan all"))
+    }
+
+    @Test
+    fun withNoFolderEpisodesComeFromDownloads() {
+        val nav = Nav().apply { go(Tab.Library); open(Route.Info) }
+        rule.show(FakeCore(mapOf("info" to NO_FOLDER)), Held.Slab) { nav }
+        waitFor("No show info yet")
+        assertFalse(seen("Scan all"))
+        rule.onAllNodes(hasText("Get episodes")).onFirst().performClick()
+        rule.waitForIdle()
+        assertEquals(Route.Downloads(), nav.here)
+    }
+
+    @Test
+    fun theCompleteOrderIsKept() {
+        val kept = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("info-test", Context.MODE_PRIVATE) // i18n: none
+        val core = FakeCore(mapOf("info" to someInfo()))
+        InfoModel(core, kept).complete(Order.Title)
+        assertEquals(Order.Title, InfoModel(core, kept).ask.complete)
     }
 }

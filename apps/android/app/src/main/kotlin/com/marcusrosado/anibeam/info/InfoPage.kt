@@ -1,5 +1,6 @@
 package com.marcusrosado.anibeam.info
 
+import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,7 +65,8 @@ import com.marcusrosado.anibeam.ui.theme.Type
 fun InfoPage() {
     val core = LocalCore.current
     val nav = LocalNav.current
-    val model = viewModel { InfoModel(core) }
+    val context = LocalContext.current
+    val model = viewModel { InfoModel(core, context.getSharedPreferences("info", Context.MODE_PRIVATE)) } // i18n: none
     val load by model.page.collectAsStateWithLifecycle()
     val info = load.ready
     val now by clock()
@@ -231,11 +234,17 @@ private fun noteOf(row: Info.Row, now: Long): String? = when {
 /** What an empty page says, and the way out of it. */
 @Composable
 private fun Nothing(model: InfoModel, info: Info) {
+    val nav = LocalNav.current
     when {
-        info.counts.all == 0L && model.ask.query.isEmpty() && model.ask.filter == Filter.All ->
-            Empty(tr(if (info.folders) "metadata-empty-scanned-title" else "metadata-no-info")) {
-                if (model.scanning == null) MainButton(tr("metadata-scan-all"), model::scanAll, icon = R.drawable.ic_scan)
+        info.counts.all == 0L -> Empty(tr(if (info.folders) "metadata-empty-scanned-title" else "metadata-no-info")) {
+            // The phone's one folder is added at start, so with none there is nothing to scan:
+            // episodes come from Downloads
+            if (!info.folders) {
+                MainButton(tr("app-menu-get"), { nav.open(Route.Downloads()) }, icon = R.drawable.ic_download)
+            } else if (model.scanning == null) {
+                MainButton(tr("metadata-scan-all"), model::scanAll, icon = R.drawable.ic_scan)
             }
+        }
         model.ask.query.isNotEmpty() -> Empty(tr("metadata-no-matches", "query" to model.ask.query)) {
             QuietButton(tr("metadata-clear-search"), { model.type("") }, icon = R.drawable.ic_x)
         }

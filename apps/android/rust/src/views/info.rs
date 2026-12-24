@@ -154,11 +154,12 @@ pub fn read(core: &Core, ask: Ask) -> Result<Info, CoreError> {
         .map_or(0, |d| d.as_secs() as i64);
     let (rows, counts) = list(core, ask.filter, &ask.query)?;
     // The figures are the library's whatever the filter: one more read only when the
-    // filtered list is not already the whole library
+    // filtered list is not already the whole library. Should that read fail, the figures
+    // come from the list in hand rather than the page failing.
     let whole = if ask.filter == MetadataFilter::All && ask.query.is_empty() {
         None
     } else {
-        Some(list(core, MetadataFilter::All, "")?.0)
+        list(core, MetadataFilter::All, "").ok().map(|l| l.0)
     };
     let items: Vec<Item> = rows.iter().map(|r| Item::of(r, now)).collect();
     let figures = match &whole {
@@ -470,25 +471,33 @@ mod tests {
             next: Some((2, 900)),
             ..item(2, "Earlier title")
         };
+        // Each order puts a different show first
         let old = Item {
             expected: 1,
             have: 1,
             added: 10,
             season: Some("Spring 2020".into()),
-            ..item(3, "Bravo")
+            ..item(3, "Alpha")
         };
         let new = Item {
             expected: 1,
             have: 1,
+            added: 30,
+            season: Some("Spring 2021".into()),
+            ..item(4, "Bravo")
+        };
+        let mid = Item {
+            expected: 1,
+            have: 1,
             added: 20,
             season: Some("Fall 2024".into()),
-            ..item(4, "Alpha")
+            ..item(6, "Charlie")
         };
         let lost = Item {
             matched: false,
-            ..item(5, "Charlie")
+            ..item(5, "Delta")
         };
-        let items = vec![old.clone(), late, new.clone(), soon, lost];
+        let items = vec![old.clone(), late, mid, new.clone(), soon, lost];
         let cut_by = |o| cut(items.clone(), o);
         let ids = |s: &Section| -> Vec<u64> { s.rows.iter().map(|r| r.id).collect() };
 
@@ -496,9 +505,9 @@ mod tests {
         let keys: Vec<Key> = s.iter().map(|s| s.key).collect();
         assert_eq!(keys, [Key::Unmatched, Key::Airing, Key::Complete]);
         assert_eq!(ids(&s[1]), [1, 2]);
-        assert_eq!(ids(&s[2]), [4, 3]);
-        assert_eq!(ids(&cut_by(Order::Title)[2]), [4, 3]);
-        assert_eq!(ids(&cut_by(Order::Season)[2]), [4, 3]);
+        assert_eq!(ids(&s[2]), [4, 6, 3]);
+        assert_eq!(ids(&cut_by(Order::Title)[2]), [3, 4, 6]);
+        assert_eq!(ids(&cut_by(Order::Season)[2]), [6, 4, 3]);
         // By title when the season ties
         let tie = vec![
             Item {
