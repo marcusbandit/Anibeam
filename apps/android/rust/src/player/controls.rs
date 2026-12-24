@@ -344,7 +344,9 @@ pub fn ask(p: &mut Player, m: &Mpv, c: Control) {
                         s.1 = 0;
                     }
                     act(|p, m| {
-                        m.set("pause", "yes");
+                        if !super::cast::pause(p) {
+                            m.set("pause", "yes");
+                        }
                         p.flash(word("player-sleep-done", &[]), None, NOTICE_FOR);
                     });
                 });
