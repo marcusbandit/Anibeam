@@ -75,19 +75,34 @@ object NativePreviews : Previews {
     private val now = MutableStateFlow<Preview?>(null)
     override val preview: StateFlow<Preview?> = now.asStateFlow()
 
+    /** The spots this drag asked for. A frame for any other is late: from a drag let go, or a file before. */
+    private val asked = ArrayDeque<Double>()
+
     init {
         PlayerThumbs.listen(object : PlayerThumbs.Sink {
             override fun shot(width: Int, height: Int, pixels: IntArray, at: Double) {
+                if (synchronized(asked) { at !in asked }) return
                 runCatching { Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888) }
-                    .onSuccess { now.value = Preview(it.asImageBitmap(), at) }
+                    .onSuccess { bitmap ->
+                        synchronized(asked) { if (at in asked) now.value = Preview(bitmap.asImageBitmap(), at) }
+                    }
             }
         })
     }
 
-    override fun ask(at: Double) = PlayerThumbs.at(at)
+    override fun ask(at: Double) {
+        synchronized(asked) {
+            asked.addLast(at)
+            while (asked.size > 64) asked.removeFirst()
+        }
+        PlayerThumbs.at(at)
+    }
 
     override fun clear() {
-        now.value = null
+        synchronized(asked) {
+            asked.clear()
+            now.value = null
+        }
     }
 }
 

@@ -5,7 +5,7 @@
 //! newest spot, so a fast drag never queues a backlog.
 //!
 //! The page asks through `PlayerThumbs.at` and hears through `PlayerThumbs.listen`
-//! (`player/PlayerThumbs.kt`); nothing here goes through the door or the player's lock.
+//! (`player/PlayerPreviews.kt`); nothing here goes through the door or the player's lock.
 
 #![cfg_attr(not(libmpv), allow(dead_code))]
 
@@ -26,11 +26,18 @@ pub struct Shot {
 struct Here {
     path: Option<String>,
     asks: Option<Sender<f64>>,
+    /// Cores started for this file. One that ended early, such as a file slow to open, is
+    /// started again at the next ask, a few times at most.
+    tries: u8,
 }
+
+/// How many cores one file may start.
+const TRIES: u8 = 3;
 
 static HERE: Mutex<Here> = Mutex::new(Here {
     path: None,
     asks: None,
+    tries: 0,
 });
 
 fn here() -> MutexGuard<'static, Here> {
@@ -46,6 +53,7 @@ pub fn prepare(path: &str) {
     h.path = Some(path.to_string());
     // Dropping the sender ends the thread, which closes its core
     h.asks = None;
+    h.tries = 0;
 }
 
 /// The player closed: nothing more to preview.
@@ -56,21 +64,26 @@ pub fn close() {
 /// The frame at `t` seconds; a newer ask replaces one not yet started.
 pub fn at(t: f64) {
     let mut h = here();
-    if h.asks.is_none() {
-        let Some(path) = h.path.clone() else {
-            return;
-        };
-        let (tx, rx) = channel();
-        let started = std::thread::Builder::new()
-            .name("mpv-thumbs".into())
-            .spawn(move || imp::run(&path, rx, deliver));
-        if started.is_err() {
-            return;
-        }
-        h.asks = Some(tx);
+    // A core that ended early hung up: the next one may start
+    if let Some(tx) = &h.asks
+        && tx.send(t).is_ok()
+    {
+        return;
     }
-    if let Some(tx) = &h.asks {
-        let _ = tx.send(t);
+    h.asks = None;
+    if h.tries >= TRIES {
+        return;
+    }
+    let Some(path) = h.path.clone() else {
+        return;
+    };
+    h.tries += 1;
+    let (tx, rx) = channel();
+    let started = std::thread::Builder::new()
+        .name("mpv-thumbs".into())
+        .spawn(move || imp::run(&path, rx, deliver));
+    if started.is_ok() && tx.send(t).is_ok() {
+        h.asks = Some(tx);
     }
 }
 
@@ -243,6 +256,7 @@ mod imp {
         size: usize,
     }
 
+    const EVENT_NONE: c_int = 0;
     const FORMAT_NONE: c_int = 0;
     const FORMAT_STRING: c_int = 1;
     const FORMAT_INT64: c_int = 4;
@@ -341,6 +355,17 @@ mod imp {
             }
         }
 
+        /// Lets go of every event already waiting, so the next wait hears only what follows.
+        fn drain(&self) {
+            loop {
+                // SAFETY: as in wait_for; a timeout of 0 returns at once.
+                let e = unsafe { &*mpv_wait_event(self.handle, 0.0) };
+                if e.event_id == EVENT_NONE {
+                    return;
+                }
+            }
+        }
+
         /// `screenshot-raw video`: the decoded frame after the scale filter, as a shot.
         fn shot(&self, at: f64) -> Option<Shot> {
             let (_owned, mut ptrs) = argv(&["screenshot-raw", "video"]);
@@ -402,7 +427,10 @@ mod imp {
                     // SAFETY: a FORMAT_BYTE_ARRAY value points to an mpv_byte_array whose
                     // data holds size bytes, alive until the node is freed after this read.
                     let ba = unsafe { &*v.u.ba };
-                    bytes = unsafe { std::slice::from_raw_parts(ba.data as *const u8, ba.size) };
+                    if ba.size > 0 && !ba.data.is_null() {
+                        bytes =
+                            unsafe { std::slice::from_raw_parts(ba.data as *const u8, ba.size) };
+                    }
                 }
                 _ => {}
             }
@@ -435,6 +463,14 @@ mod imp {
             ("terminal", "no"),
             ("config", "no"),
             ("load-scripts", "no"),
+            ("osc", "no"),
+            ("ytdl", "no"),
+            ("load-stats-overlay", "no"),
+            ("load-console", "no"),
+            ("load-auto-profiles", "no"),
+            ("load-select", "no"),
+            ("load-commands", "no"),
+            ("load-positioning", "no"),
             ("hr-seek", "no"),
             ("vd-lavc-skiploopfilter", "all"),
             ("vd-lavc-fast", "yes"),
@@ -449,7 +485,11 @@ mod imp {
             crate::log("thumbs: the file did not open");
             return;
         }
+        // The load's own first frame, which a seek must not take for its own
+        mpv.wait_for(EVENT_PLAYBACK_RESTART, 5.0);
         while let Some(t) = newest(&rx) {
+            // A seek that timed out may still answer: its restart is not this one's
+            mpv.drain();
             if !mpv.command(&["seek", &t.to_string(), "absolute+keyframes"]) {
                 continue;
             }
@@ -538,8 +578,12 @@ mod tests {
         assert_eq!(newest(&rx), None);
     }
 
+    /// The two tests below share the one preview there is.
+    static ONE: Mutex<()> = Mutex::new(());
+
     #[test]
     fn a_new_file_drops_the_old_core_and_closing_forgets_the_file() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         prepare("/s/a.mkv");
         assert_eq!(here().path.as_deref(), Some("/s/a.mkv"));
         at(3.0);
@@ -550,5 +594,21 @@ mod tests {
         assert!(here().path.is_none());
         at(3.0);
         assert!(here().asks.is_none());
+    }
+
+    #[test]
+    fn a_core_that_ended_is_started_again_a_few_times() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        prepare("/s/c.mkv");
+        // Without libmpv the core drains its asks and lives on; a hung up one is stood in
+        // for by a sender whose receiver is gone
+        for _ in 0..5 {
+            let (tx, rx) = channel::<f64>();
+            drop(rx);
+            here().asks = Some(tx);
+            at(1.0);
+        }
+        assert_eq!(here().tries, TRIES);
+        close();
     }
 }

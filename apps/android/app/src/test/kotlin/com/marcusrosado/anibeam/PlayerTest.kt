@@ -63,7 +63,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
 
-/** A player that plays nothing and shows what it is told. */
 /** A frame of one colour for every ask, and the asks made. */
 class FakePreviews : Previews {
     val asked = mutableListOf<Double>()
@@ -82,6 +81,7 @@ class FakePreviews : Previews {
     }
 }
 
+/** A player that plays nothing and shows what it is told. */
 class FakePlayback(shown: Shown, at: At = At()) : Playback {
     override val shown = MutableStateFlow(shown)
     override val at = MutableStateFlow(at)

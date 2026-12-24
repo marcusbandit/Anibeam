@@ -53,6 +53,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -176,6 +178,8 @@ fun PlayerScreen(
     var picker by remember { mutableStateOf<Picker?>(null) }
     var locked by remember { mutableStateOf(false) }
     val swipe = remember { Swipe() }
+    val density = LocalDensity.current
+    var islandHeight by remember { mutableStateOf(0.dp) }
     // A held seek bar asks for the frame under the finger; a let go one forgets the last
     LaunchedEffect(scrub) {
         val s = scrub
@@ -238,14 +242,22 @@ fun PlayerScreen(
                 Alignment.End,
             ) {
                 if (!locked) Pills(shown, ask)
-                scrub?.let { if (shows) PreviewBubble(it, shown, previews) }
                 AnimatedVisibility(
                     // While it waits there is nothing yet to move through
                     shows && shown.error == null && !shown.waiting,
+                    Modifier.onSizeChanged { islandHeight = with(density) { it.height.toDp() } },
                     enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
                     exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
                 ) {
                     Island(shown, at, scrub, onScrub = { scrub = it }, ask = ask)
+                }
+            }
+            // Over the island and whatever stands above it, so nothing moves while the bar is held
+            scrub?.let { s ->
+                if (shows) {
+                    Box(Modifier.align(Alignment.BottomCenter).widthIn(max = 720.dp).fillMaxWidth().padding(bottom = islandHeight + Space.gap)) {
+                        PreviewBubble(s, shown, previews)
+                    }
                 }
             }
         }
