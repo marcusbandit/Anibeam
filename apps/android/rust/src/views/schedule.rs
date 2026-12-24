@@ -434,14 +434,14 @@ fn read_at(core: &Core, ask: &Ask, from: i64, to: i64, now: i64) -> Result<Sched
     all.extend(season_shows(&season, &held, &owned, ask.all, from, to, now));
 
     let mut s = cut(all, &ask.days, now, secs_opt(season.fetched_at));
-    // On air with nothing dated, known or guessed: listed apart, as the desktop's No date yet
-    for c in &followed {
-        let dated = c.next_airing.is_some()
-            || (c.id < REMOTE)
-                .then(|| snap.row(c.id))
-                .flatten()
-                .is_some_and(|row| snap.airing_of(row).iter().any(|a| a.aired_at.is_some()));
-        if c.status == Some(anibeam_core::AiringStatus::Releasing) && !dated {
+    // On air with no episode this week and none next, as Home and the desktop's No date yet;
+    // only while the days asked hold today, since it says nothing of another time
+    let today = ask.days.windows(2).any(|w| w[0] <= now && now < w[1]);
+    for c in followed.iter().filter(|_| today) {
+        if c.status == Some(anibeam_core::AiringStatus::Releasing)
+            && c.next_airing.is_none()
+            && c.week_airings.is_empty()
+        {
             s.later.push(s.shows.len() as u32);
             s.shows.push(show_of(c, true));
         }
@@ -807,7 +807,8 @@ mod tests {
         (crate::open::core(&dir).unwrap(), dir)
     }
 
-    /// A show on air this phone holds with no date anywhere, known or guessed, is listed apart.
+    /// A show on air this phone holds with no date this week or next is listed apart, only
+    /// under days that hold today.
     #[test]
     fn a_show_with_no_date_is_listed_apart() {
         let (core, _dir) = core();
@@ -850,6 +851,14 @@ mod tests {
             .map(|&i| s.shows[i as usize].title.as_str())
             .collect();
         assert_eq!(later, ["Orchard of Glass"]);
+
+        let past = vec![now - 40 * DAY, now - 39 * DAY];
+        let ask = Ask {
+            all: false,
+            days: past.clone(),
+        };
+        let s = read_at(&core, &ask, past[0], past[1], now).unwrap();
+        assert!(s.later.is_empty(), "{s:?}");
     }
 
     /// A show this phone holds two episodes of, matched to a schedule: two out and here, one

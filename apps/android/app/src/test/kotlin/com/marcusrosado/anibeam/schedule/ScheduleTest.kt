@@ -179,6 +179,12 @@ class ScheduleShots(private val held: Held) {
         open(Way.Undated)
         rule.waitUntil(5_000) { rule.onAllNodes(hasText("Orchard of Glass")).fetchSemanticsNodes().isNotEmpty() }
         rule.shoot("schedule-undated-$name")
+        val pill = rule.onAllNodes(hasText("Board") and hasClickAction()).fetchSemanticsNodes()
+        if (pill.isNotEmpty()) {
+            rule.onAllNodes(hasText("Board") and hasClickAction())[0].performClick()
+            rule.waitForIdle()
+            rule.shoot("schedule-undated-board-$name")
+        }
     }
 
     @Test fun gaps() {

@@ -396,12 +396,11 @@ private fun lay(shown: Shown, today: LocalDate): Rows {
         }
         day.forEach { item -> s.shows.getOrNull(item.show)?.let { lines += Line.Episode(it, item) } }
     }
-    val later = s.later.mapNotNull { s.shows.getOrNull(it) }
-    if (later.isNotEmpty()) {
-        lines += Line.Undated
-        later.forEach { lines += Line.Later(it) }
-    }
-    return Rows(shown.pick, lines, heads)
+    val later = s.later.mapNotNull { s.shows.getOrNull(it) }.map { Line.Later(it) }
+    val undated = if (later.isEmpty()) emptyList() else listOf(Line.Undated) + later
+    // With nothing airing only the shows with no date are listed, so no day has a place to scroll to
+    if (lines.none { it is Line.Episode }) return Rows(shown.pick, undated, emptyMap())
+    return Rows(shown.pick, lines + undated, heads)
 }
 
 @Composable
@@ -437,15 +436,13 @@ private fun DayList(
             bottom = pad.calculateBottomPadding() + 24.dp,
         ),
     ) {
-        val none = rows != null && rows.lines.none { it is Line.Episode }
-        if (rows != null && none) {
+        if (rows != null && rows.lines.none { it is Line.Episode }) {
             val week = rows.pick.period.span == Span.Week
             item("nothing", "empty") { // i18n: none
                 Empty(tr(if (week) "cal-note-none" else "schedule-nothing-month"))
             }
         }
-        // With nothing airing, only the shows with no date stay under it
-        val lines = rows?.lines.orEmpty().filter { !none || it is Line.Undated || it is Line.Later }
+        val lines = rows?.lines.orEmpty()
         lines.forEach { line ->
             when (line) {
                 is Line.Next -> Unit

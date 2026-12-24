@@ -114,6 +114,28 @@ internal fun WeekBoard(
                     }
                 }
             }
+            // The shows on air with no date stand after the days, in a column of their own
+            val later = s.later.mapNotNull { s.shows.getOrNull(it) }
+            if (later.isNotEmpty()) item("undated") { // i18n: none
+                Column(Modifier.width(column).fillMaxHeight().padding(8.dp), Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        tr("home-no-date-yet"), Modifier.padding(start = 4.dp, top = 4.dp).heightIn(min = 40.dp).semantics { heading() },
+                        style = Type.strong, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                        later.forEach { show ->
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = Space.touch).clip(Corner.row).background(c.raised)
+                                    .clickable { open(show) }.padding(8.dp),
+                                Arrangement.spacedBy(8.dp),
+                            ) {
+                                Poster(show.poster, Modifier.width(36.dp))
+                                Text(show.title, Modifier.weight(1f), style = Type.ledger.copy(color = c.text), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
