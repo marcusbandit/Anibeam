@@ -80,6 +80,7 @@ import com.marcusrosado.anibeam.ui.theme.Corner
 import com.marcusrosado.anibeam.ui.theme.Look
 import com.marcusrosado.anibeam.ui.theme.Space
 import com.marcusrosado.anibeam.ui.theme.Type
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.delay
@@ -501,9 +502,10 @@ private fun Countdown(seconds: Long) {
     )
 }
 
-/** An air time, with a mark for a guess. */
-private fun when1(item: Schedule.Item, clocks: Clocks): String =
-    clocks.time(item.at).let { if (item.guess) tr("schedule-tile-guess", "date" to it) else it }
+/** An air time, with a mark for a guess; a late one says its day instead. */
+private fun when1(item: Schedule.Item, clocks: Clocks, now: Long): String =
+    if (item.overdue) clocks.time(item.at, Instant.ofEpochSecond(now).atZone(clocks.zone).toLocalDate())
+    else clocks.time(item.at).let { if (item.guess) tr("schedule-tile-guess", "date" to it) else it }
 
 @Composable
 private fun EpisodeRow(
@@ -524,7 +526,7 @@ private fun EpisodeRow(
         Alignment.CenterVertically,
     ) {
         Text(
-            when1(item, clocks),
+            when1(item, clocks, clock.now),
             Modifier.width(88.dp),
             style = Type.figure.copy(fontSize = 13.sp),
             color = if (out) c.dim else c.text,
@@ -537,8 +539,8 @@ private fun EpisodeRow(
         }
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             Text(show.title, style = Type.title, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(episodes(item), style = Type.ledger, color = c.dim, maxLines = 1)
-            if (item.state == Schedule.State.Missing) {
+            Text(episodeLine(item), style = Type.ledger, color = if (item.loading) c.accentInk else c.dim, maxLines = 1)
+            if (item.lacking) {
                 Text(tr("schedule-not-on-computer"), style = Type.ledger, color = c.yellow, maxLines = 1)
             }
         }
@@ -555,7 +557,7 @@ private fun EpisodeRow(
                 Countdown(item.at - clock.now)
             }
             // Out, on no device and not on its way: off to Downloads, searching for the show
-            Schedule.State.Missing, Schedule.State.Out -> if (!show.far && !item.loading) {
+            Schedule.State.Missing, Schedule.State.Out -> if (!show.far && !item.loading && !item.overdue) {
                 QuietButton(tr("cal-get"), { get(show) })
             }
         }

@@ -43,6 +43,7 @@ import com.marcusrosado.anibeam.ui.theme.Corner
 import com.marcusrosado.anibeam.ui.theme.Look
 import com.marcusrosado.anibeam.ui.theme.Space
 import com.marcusrosado.anibeam.ui.theme.Type
+import java.time.Instant
 import java.time.LocalDate
 
 /**
@@ -133,13 +134,17 @@ private fun BoardCard(show: Schedule.Show, item: Schedule.Item, clocks: Clocks, 
             Poster(show.poster, Modifier.width(36.dp))
             Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
                 Text(show.title, style = Type.ledger.copy(color = c.text), maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Text(episodes(item), style = Type.ledger, color = c.dim, maxLines = 1)
+                Text(episodeLine(item), style = Type.ledger, color = if (item.loading) c.accentInk else c.dim, maxLines = 2)
             }
         }
         val (line, tone) = when (item.state) {
             Schedule.State.Ready -> tr("common-play") to c.accentInk
             Schedule.State.Watched -> tr("phone-watched") to c.dim
-            Schedule.State.Missing -> tr("schedule-not-on-computer") to c.yellow
+            Schedule.State.Missing -> when {
+                item.overdue -> clocks.time(item.at, Instant.ofEpochSecond(clock.now).atZone(clocks.zone).toLocalDate()) to c.dim
+                item.loading -> clocks.time(item.at) to c.dim
+                else -> tr("schedule-not-on-computer") to c.yellow
+            }
             Schedule.State.Soon -> (if (item.at - clock.now in 1..86_400) span(item.at - clock.now) else clocks.time(item.at)) to c.text
             Schedule.State.Out -> clocks.time(item.at) to c.dim
         }

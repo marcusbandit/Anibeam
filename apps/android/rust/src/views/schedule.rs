@@ -141,6 +141,9 @@ pub struct Item {
     /// Missing, and every missing episode of it is downloading already.
     #[serde(rename = "d", skip_serializing_if = "no")]
     pub loading: bool,
+    /// A guess past its time, after the last episode known, and not out: listed on today.
+    #[serde(rename = "o", skip_serializing_if = "no")]
+    pub overdue: bool,
 }
 
 impl Item {
@@ -167,6 +170,9 @@ struct Airings {
     state: Box<dyn Fn(u32) -> State>,
     /// The episodes downloading now.
     loading: BTreeSet<u32>,
+    /// When the last episode known airs: a guess after it that is past and not here is late
+    /// to come out. `i64::MAX` for a show the library does not hold.
+    known: i64,
 }
 
 /// Whether a list status is one a person follows a show by.
@@ -267,14 +273,15 @@ fn search(title: &str, romaji: Option<&str>) -> Option<String> {
         .map(str::to_string)
 }
 
-/// A library card's airings in `from..to`, and its next one after `now`.
+/// A library card's airings in `from..to`, its next one after `now`, and when the last one
+/// known airs.
 fn of_card(
     c: &SeriesCard,
     snap: &Snapshot,
     from: i64,
     to: i64,
     now: i64,
-) -> (Vec<Air>, Option<Air>) {
+) -> (Vec<Air>, Option<Air>, i64) {
     let mut times: Vec<(u32, i64, bool)> = Vec::new();
     let mut next: Option<Air> = None;
     let total = c.total_episodes.filter(|t| *t > 0);
@@ -329,7 +336,8 @@ fn of_card(
             }
         }
     }
-    (times, next)
+    let known = last_known.map_or(i64::MAX, |(_, at)| at);
+    (times, next, known)
 }
 
 /// An AniList show on air in `from..to`: its next episode, the ones out in the last day,
@@ -414,7 +422,7 @@ fn read_at(core: &Core, ask: &Ask, from: i64, to: i64, now: i64) -> Result<Sched
         if let Some(a) = c.match_info.as_ref().and_then(|m| m.anilist_id) {
             held.insert(a);
         }
-        let (times, next) = of_card(c, &snap, from, to, now);
+        let (times, next, known) = of_card(c, &snap, from, to, now);
         let season = c.next_airing.as_ref().and_then(|a| a.season);
         all.push((
             Airings {
@@ -423,6 +431,7 @@ fn read_at(core: &Core, ask: &Ask, from: i64, to: i64, now: i64) -> Result<Sched
                 times,
                 state: card_state(c),
                 loading: c.downloading.iter().map(|d| d.number).collect(),
+                known,
             },
             next,
         ));
@@ -503,6 +512,7 @@ fn season_shows(
                 times,
                 state: Box::new(|_| State::Out),
                 loading: BTreeSet::new(),
+                known: i64::MAX,
             },
             next,
         ));
@@ -542,6 +552,7 @@ fn cut(all: Vec<(Airings, Option<Air>)>, days: &[i64], now: i64, season_read: i6
             _ if at > now => State::Soon,
             s => s,
         };
+        let loading = state == State::Missing && all[i].0.loading.contains(&e);
         Item {
             show,
             episode: e,
@@ -551,9 +562,12 @@ fn cut(all: Vec<(Airings, Option<Air>)>, days: &[i64], now: i64, season_read: i6
             off: 0,
             guess: g,
             state,
-            loading: state == State::Missing && all[i].0.loading.contains(&e),
+            loading,
+            overdue: g && state == State::Missing && !loading && at > all[i].0.known,
         }
     };
+    // Today, when it is one of the asked days: a late guess is listed there, like the desktop
+    let today = (0..days.len() - 1).find(|&d| days[d] <= now && now < days[d + 1]);
 
     let mut out: Vec<Vec<Item>> = vec![Vec::new(); days.len() - 1];
     let mut d = 0;
@@ -565,7 +579,14 @@ fn cut(all: Vec<(Airings, Option<Air>)>, days: &[i64], now: i64, season_read: i6
             continue;
         }
         let show = name(i, &mut shows);
-        let list = &mut out[d];
+        let mut day = d;
+        if let Some(t) = today
+            && t > d
+            && item(i, e, at, g, show).overdue
+        {
+            day = t;
+        }
+        let list = &mut out[day];
         // Episodes of one show out at one moment are one drop
         if let Some(last) = list
             .iter_mut()
@@ -590,6 +611,10 @@ fn cut(all: Vec<(Airings, Option<Air>)>, days: &[i64], now: i64, season_read: i6
         let show = name(i, &mut shows);
         item(i, e, at, g, show)
     });
+    if let Some(t) = today {
+        // The late ones lead today, then the day in time order
+        out[t].sort_by_key(|x| (!x.overdue, x.at));
+    }
     for (d, list) in out.iter_mut().enumerate() {
         for x in list {
             x.off = x.at - days[d];
@@ -703,6 +728,7 @@ mod tests {
             times,
             state: Box::new(move |_| state),
             loading: BTreeSet::new(),
+            known: i64::MAX,
         }
     }
 
@@ -744,6 +770,29 @@ mod tests {
         let s = cut(vec![(one, None)], &days, DAY, 0);
         let got: Vec<(u32, bool)> = s.days[0].iter().map(|i| (i.episode, i.loading)).collect();
         assert_eq!(got, vec![(1, true), (2, true), (4, false)]);
+    }
+
+    /// A guess past its time after the last episode known, not here and not on its way, leads
+    /// today; one before it, or downloading, stays on its day.
+    #[test]
+    fn a_late_guess_waits_on_today() {
+        let days = [0, DAY, 2 * DAY];
+        let now = DAY + 500;
+        let mut late = airings(
+            "Low Tide Radio",
+            vec![(2, 100, true), (3, 300, true), (4, 400, true)],
+            State::Missing,
+        );
+        late.known = 200;
+        late.loading = [4].into_iter().collect();
+        let early = airings("Fern Street", vec![(9, DAY + 100, false)], State::Missing);
+        let s = cut(vec![(late, None), (early, None)], &days, now, 0);
+        let day0: Vec<(u32, bool)> = s.days[0].iter().map(|i| (i.episode, i.overdue)).collect();
+        assert_eq!(day0, vec![(2, false), (4, false)]);
+        let day1: Vec<(u32, bool)> = s.days[1].iter().map(|i| (i.episode, i.overdue)).collect();
+        assert_eq!(day1, vec![(3, true), (9, false)]);
+        assert_eq!(s.days[1][0].when(days[1]), 300);
+        assert!(s.days[0][1].loading);
     }
 
     #[test]

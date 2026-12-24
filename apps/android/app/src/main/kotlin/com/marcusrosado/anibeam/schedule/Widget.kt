@@ -168,8 +168,8 @@ private fun Today(schedule: Schedule?, clocks: Clocks, open: Intent) {
                         Column(GlanceModifier.defaultWeight()) {
                             Text(show.title, style = TextStyle(text, 14.sp, FontWeight.Medium), maxLines = 1)
                             Text(
-                                if (item.state == Schedule.State.Missing) tr("schedule-not-on-computer") else episodes(item),
-                                style = TextStyle(if (item.state == Schedule.State.Missing) warn else dim, 12.sp),
+                                if (item.lacking) tr("schedule-not-on-computer") else episodeLine(item),
+                                style = TextStyle(if (item.lacking) warn else if (item.loading) accent else dim, 12.sp),
                                 maxLines = 1,
                             )
                         }
