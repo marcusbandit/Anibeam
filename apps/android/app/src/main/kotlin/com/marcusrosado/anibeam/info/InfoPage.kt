@@ -23,11 +23,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,6 +57,7 @@ import com.marcusrosado.anibeam.ui.theme.Corner
 import com.marcusrosado.anibeam.ui.theme.Look
 import com.marcusrosado.anibeam.ui.theme.Space
 import com.marcusrosado.anibeam.ui.theme.Type
+import kotlinx.coroutines.launch
 
 /**
  * Show info: every series cut into the sections a librarian works in order, with the
@@ -72,6 +75,9 @@ fun InfoPage() {
     val now by clock()
     val snacks = remember { SnackbarHostState() }
     var gone by remember { mutableStateOf<Info.Row?>(null) }
+    // The series being matched one after another
+    var walk by rememberSaveable { mutableStateOf<List<Long>?>(null) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(model) { model.toasts.collect { snacks.showSnackbar(it) } }
 
@@ -85,7 +91,7 @@ fun InfoPage() {
             }
             info?.sections?.forEach { s ->
                 item("h ${s.key}", { GridItemSpan(maxLineSpan) }, "section") { // i18n: none
-                    SectionHead(s, model)
+                    SectionHead(s, model) { walk = s.rows.map { it.id } }
                 }
                 items(s.rows.size, key = { "${s.key} ${s.rows[it].id}" }, contentType = { "tile" }) { at -> // i18n: none
                     val row = s.rows[at]
@@ -105,6 +111,20 @@ fun InfoPage() {
         SnackbarHost(snacks, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp)) {
             Snackbar(it, containerColor = Look.colors.raised, contentColor = Look.colors.text, actionColor = Look.colors.accentInk)
         }
+    }
+
+    walk?.let { ids ->
+        MatchWalk(
+            ids,
+            onEnd = { left ->
+                walk = null
+                if (left != QUIET) {
+                    val said = if (left == 0) tr("metadata-walk-done") else tr("metadata-walk-left", "count" to left)
+                    scope.launch { snacks.showSnackbar(said) }
+                }
+            },
+            onSaid = { scope.launch { snacks.showSnackbar(it) } },
+        )
     }
 
     gone?.let { row ->
@@ -176,7 +196,7 @@ private fun Figure(value: String, caption: String) {
 
 /** A section's title with its count; Complete has its own sort beside it. */
 @Composable
-private fun SectionHead(s: Info.Section, model: InfoModel) {
+private fun SectionHead(s: Info.Section, model: InfoModel, onWalk: () -> Unit) {
     val c = Look.colors
     Column(Modifier.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -185,6 +205,9 @@ private fun SectionHead(s: Info.Section, model: InfoModel) {
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text("${s.rows.size}", Modifier.padding(bottom = 3.dp), style = Type.figure, color = c.dim) // i18n: none
+        }
+        if (s.key == Key.Unmatched) {
+            QuietButton(tr("scan-summary-match", "count" to s.rows.size), onWalk, icon = R.drawable.ic_search)
         }
         if (s.key == Key.Complete) {
             Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {

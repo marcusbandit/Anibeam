@@ -3,6 +3,7 @@ package com.marcusrosado.anibeam.show
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -195,12 +196,19 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
     }
 
     /** Runs a call off the page; a refusal is the line at the foot. */
+    /** Writes sent and not yet answered, so a walk through several shows can wait on them. */
+    var working by mutableIntStateOf(0)
+        private set
+
     private fun act(name: String, done: (JsonElement) -> Unit = {}, args: JsonObjectBuilder.() -> Unit) {
+        working++
         viewModelScope.launch {
             try {
                 done(core.call<JsonElement>(name) { put("series", series); args() })
             } catch (e: CoreException) {
                 say(e.message)
+            } finally {
+                working--
             }
         }
     }
@@ -359,12 +367,15 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
 
     /** Every folder the library does not know yet, looked up again on its own. */
     fun autoMatch() {
+        working++
         viewModelScope.launch {
             try {
                 core.call<JsonElement>("AutoMatch")
                 say(tr("match-auto-looking"))
             } catch (e: CoreException) {
                 say(e.message)
+            } finally {
+                working--
             }
         }
     }
