@@ -445,6 +445,7 @@ fn opening(
         if TICKET.load(Ordering::SeqCst) != ticket {
             // Gone back, or asked for another, while this one opened
             call(closing(&session, 0.0, CloseReason::Stopped));
+            cast::dropped();
             return Ok(());
         }
         st.opening = None;
@@ -474,6 +475,7 @@ fn fail(ticket: u64, file: u64, e: CoreError) -> Result<(), CoreError> {
         }
         st.opening = None;
         st.failed = Some((file, e.to_string()));
+        cast::dropped();
         publish(&mut st)
     };
     // Nothing of the episode before plays on behind the refusal
@@ -511,6 +513,7 @@ fn close_page(page: u64) {
             p.close(reason);
         }
         controls::closed();
+        cast::dropped();
         st.opening = None;
         st.failed = None;
         publish(&mut st)
@@ -991,9 +994,11 @@ impl Player {
         // Every sidecar the core found beside the file; mpv adds none of its own. For a
         // computer's episode each is a fetch, so they are added off the lock, and the pick
         // is made again once they are in.
+        let mut sidecars_later = false;
         if !self.session.sidecars.is_empty()
             && let Some(mpv) = the_mpv()
         {
+            sidecars_later = true;
             let (sidecars, session) = (self.session.sidecars.clone(), self.session.session);
             let _ = std::thread::Builder::new()
                 .name("player-sidecars".into())
@@ -1014,6 +1019,8 @@ impl Player {
                     act(|p, m| {
                         if p.session.session == session {
                             p.pick(m);
+                            // A cast waiting for the file starts with the subtitles beside it
+                            cast::loaded(p, m);
                         }
                     });
                 });
@@ -1025,7 +1032,9 @@ impl Player {
                 RESUMED_FOR,
             );
         }
-        cast::loaded(self, m);
+        if !sidecars_later {
+            cast::loaded(self, m);
+        }
     }
 
     /// The core's track pick over the tracks there are now.
@@ -1241,7 +1250,7 @@ impl Player {
         }
         self.closed = true;
         self.count_gen += 1;
-        cast::closing(self, reason);
+        cast::closing(self);
         call(closing(&self.session, self.rules.position, reason));
     }
 }

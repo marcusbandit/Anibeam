@@ -18,7 +18,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anibeam_companion::api as wire;
 use anibeam_core::playback::tracks;
@@ -38,6 +38,10 @@ use super::{the_mpv, word};
 const HEIGHT: u32 = 1080;
 /// A tick goes once a second while the TV plays; its position comes about as often.
 const TICK_EVERY: Duration = Duration::from_millis(900);
+/// How near a seek's aim the TV's position has to come before it counts as landed.
+const AIM_NEAR: f64 = 3.0;
+/// How long the TV's positions far from a seek's aim are taken for ones from before it.
+const AIM_WAIT: Duration = Duration::from_secs(5);
 
 /// What the page asks of casting, as `{"cast": ...}`.
 #[derive(Debug, Deserialize, PartialEq)]
@@ -94,20 +98,43 @@ pub struct DeviceRow {
     pub on: bool,
 }
 
-/// The device a cast goes on to the next episode with.
+/// A cast that starts once `file` has loaded: the next episode a cast goes on to, or a cast
+/// asked for before the file had loaded.
 #[derive(Clone, Debug)]
 struct Carry {
     device: CastDevice,
     file: u64,
+    /// The session that set it, whose close leaves the TV playing for it.
+    from: u64,
     away: bool,
+    /// The TV plays the episode before, so a carry let go stops it.
+    playing: bool,
 }
 
 /// The devices found on this network, kept across episodes.
 static DEVICES: Mutex<Vec<CastDevice>> = Mutex::new(Vec::new());
 /// The sheet is open.
 static LOOKING: AtomicBool = AtomicBool::new(false);
-/// Set as the player moves on while casting, taken when the next file has loaded.
-static CARRY: Mutex<Option<Carry>> = Mutex::new(None);
+/// The carry, set as the player moves on while casting and taken when the next file has
+/// loaded. A test's is its thread's own, as tests run side by side.
+fn with_carry<R>(f: impl FnOnce(&mut Option<Carry>) -> R) -> R {
+    #[cfg(test)]
+    {
+        tests::CARRY.with(|c| f(&mut c.borrow_mut()))
+    }
+    #[cfg(not(test))]
+    {
+        static CARRY: Mutex<Option<Carry>> = Mutex::new(None);
+        f(&mut recover(&CARRY))
+    }
+}
+
+/// A carry that never reached its file goes, and the TV it left playing stops.
+pub(super) fn dropped() {
+    if with_carry(Option::take).is_some_and(|c| c.playing) {
+        work(Call::CastStop, |_| {});
+    }
+}
 
 /// Answers one ask. Nothing here waits on the core: its calls go on a thread of their own.
 pub fn ask(core: &Core, ask: CastAsk) -> Result<(), CoreError> {
@@ -129,10 +156,7 @@ pub fn ask(core: &Core, ask: CastAsk) -> Result<(), CoreError> {
         }
         CastAsk::To { device } => {
             let found = recover(&DEVICES).iter().find(|d| d.id == device).cloned();
-            on_player(|p, m| match found {
-                Some(d) => start(p, m, d, None, false),
-                None => p.flash(word("core-cast-device-gone", &[]), None, NOTICE_FOR),
-            });
+            on_player(|p, m| cast_to(p, m, found));
         }
         CastAsk::Stop => on_player(|p, _| {
             if p.cast.is_some() {
@@ -152,6 +176,33 @@ pub fn ask(core: &Core, ask: CastAsk) -> Result<(), CoreError> {
         }),
     }
     Ok(())
+}
+
+/// The sheet's pick: the episode casts to `found` from where it is. A session closed after
+/// its end or a refusal records nothing more and could not be taken back, so it casts
+/// nothing; a file not loaded yet casts once it has, from where it picks up, with its tracks.
+fn cast_to(p: &mut Player, m: Option<&Mpv>, found: Option<CastDevice>) {
+    let Some(device) = found else {
+        return p.flash(word("core-cast-device-gone", &[]), None, NOTICE_FOR);
+    };
+    if p.closed || p.error.is_some() {
+        return;
+    }
+    if !p.rules.loaded {
+        if let Some(m) = m {
+            m.set("pause", "yes");
+        }
+        let carry = Carry {
+            device,
+            file: p.session.file,
+            from: p.session.session,
+            away: false,
+            playing: false,
+        };
+        with_carry(|c| *c = Some(carry));
+        return;
+    }
+    start(p, m, device, None, false);
 }
 
 /// Runs `f` on the open episode, then tells the page what changed.
@@ -206,7 +257,9 @@ pub(super) fn seek(p: &mut Player, to: f64) -> bool {
     if p.cast.is_none() {
         return false;
     }
-    p.aim = None;
+    // The TV's next positions may be from before the seek: the aim holds until one lands
+    p.aim = Some(to);
+    p.seek_asked = Some(Instant::now());
     p.rules.position = to;
     refused_says(p, Call::CastSeek { to });
     true
@@ -226,8 +279,12 @@ pub(super) fn control(p: &mut Player, m: &Mpv, c: Control) {
         ),
         Control::Hold { .. } => {}
         Control::Audio { .. } | Control::Subtitles { .. } => {
+            let before = p.session.track_choice.clone();
             controls::ask(p, m, c);
-            start(p, Some(m), cast.device, None, cast.away);
+            // The same track again, or one that is not there, changes nothing on the TV
+            if p.session.track_choice != before {
+                start(p, Some(m), cast.device, None, cast.away);
+            }
         }
         // The picture's size and fill are this screen's; the sleep timer runs here
         Control::Mark | Control::SubSize { .. } | Control::Fill { .. } | Control::Sleep { .. } => {
@@ -237,26 +294,25 @@ pub(super) fn control(p: &mut Player, m: &Mpv, c: Control) {
 }
 
 /// A new file opens: carried from a cast, it stays paused here, since the TV plays it. A
-/// carry for another file is let go.
+/// carry for another file is let go, and the TV it left playing stops.
 pub(super) fn starting(p: &Player, m: &Mpv) {
-    let mut carry = recover(&CARRY);
-    if carry.as_ref().is_some_and(|c| c.file == p.session.file) {
+    let ours = with_carry(|c| c.as_ref().is_some_and(|c| c.file == p.session.file));
+    if ours {
         m.set("pause", "yes");
     } else {
-        *carry = None;
+        dropped();
     }
 }
 
 /// The file loaded: a cast carried to it starts, from where the episode picks up.
 pub(super) fn loaded(p: &mut Player, m: &Mpv) {
-    let carry = {
-        let mut c = recover(&CARRY);
+    let carry = with_carry(|c| {
         if c.as_ref().is_some_and(|c| c.file == p.session.file) {
             c.take()
         } else {
             None
         }
-    };
+    });
     if let Some(c) = carry {
         let at = p
             .session
@@ -270,20 +326,25 @@ pub(super) fn loaded(p: &mut Player, m: &Mpv) {
 /// The player moves on to `file` while casting: the cast goes on there.
 pub(super) fn carry(p: &Player, file: u64) {
     if let Some(c) = &p.cast {
-        *recover(&CARRY) = Some(Carry {
+        let carry = Carry {
             device: c.device.clone(),
             file,
+            from: p.session.session,
             away: c.away,
-        });
+            playing: true,
+        };
+        with_carry(|c| *c = Some(carry));
     }
 }
 
-/// The session closes: the cast stops with it, unless it goes on with the next episode.
-pub(super) fn closing(p: &mut Player, reason: CloseReason) {
+/// The session closes: the cast stops with it, unless it goes on with the next episode,
+/// whether this one ended on the TV or was skipped.
+pub(super) fn closing(p: &mut Player) {
     if p.cast.take().is_none() {
         return;
     }
-    let carried = reason == CloseReason::Switched && recover(&CARRY).is_some();
+    let session = p.session.session;
+    let carried = with_carry(|c| c.as_ref().is_some_and(|c| c.from == session));
     if !carried {
         work(Call::CastStop, |_| {});
     }
@@ -476,6 +537,8 @@ fn let_go(st: &mut State, reason: CloseReason) {
         p.cast = None;
         p.close(reason);
     }
+    // A sleep timer set for it would pause a later, unrelated play
+    controls::closed();
     st.opening = None;
     if let Some(m) = the_mpv() {
         m.command(&["stop"]);
@@ -511,26 +574,35 @@ fn heard(p: &mut Player, m: Option<&Mpv>, said: CastState, out: &mut Vec<Out>) -
             let was = p.paused;
             p.paused = said.state != CastPlayState::Playing;
             p.buffering = said.state == CastPlayState::Buffering;
-            if p.rules.loaded {
-                for step in p.rules.moved(said.position) {
-                    match m {
-                        Some(m) => p.apply(m, step),
-                        // A test's player has no mpv; a skip goes to the TV all the same
-                        None => {
-                            if let Step::Skip { to, .. } = step {
-                                seek(p, to);
+            // A position far from a seek's aim, soon after it, is from before the seek
+            let aim = p.aim.filter(|aim| {
+                (said.position - aim).abs() > AIM_NEAR
+                    && p.seek_asked.is_some_and(|t| t.elapsed() < AIM_WAIT)
+            });
+            // Meanwhile the page goes on showing the aim
+            if aim.is_none() {
+                p.aim = None;
+                if p.rules.loaded {
+                    for step in p.rules.moved(said.position) {
+                        match m {
+                            Some(m) => p.apply(m, step),
+                            // A test's player has no mpv; a skip goes to the TV all the same
+                            None => {
+                                if let Step::Skip { to, .. } = step {
+                                    seek(p, to);
+                                }
                             }
                         }
                     }
+                } else {
+                    p.rules.position = said.position;
                 }
-            } else {
-                p.rules.position = said.position;
             }
             let due = p.last_tick.is_none_or(|l| l.elapsed() >= TICK_EVERY);
             if was != p.paused || (!p.paused && due) {
                 p.tick();
             }
-            out.push(Out::At(said.position, 0.0));
+            out.push(Out::At(aim.unwrap_or(said.position), 0.0));
             Then::Nothing
         }
         CastPlayState::Ended => {
@@ -563,6 +635,7 @@ fn stopped(p: &mut Player, at: f64, error: Option<String>) -> Then {
 /// session closes there.
 fn stopped_at(p: &mut Player, m: Option<&Mpv>, at: f64, error: Option<String>) -> Then {
     let away = p.cast.take().is_some_and(|c| c.away);
+    p.aim = None;
     if let Some(e) = error {
         p.flash(e, None, NOTICE_FOR);
     }
@@ -773,13 +846,14 @@ fn no(b: &bool) -> bool {
 pub(super) mod tests {
     use super::*;
     use std::cell::RefCell;
-    use std::time::Instant;
 
     use anibeam_core::{AutoSkip, PlaybackSession, SubtitleDefaults, TrackChoice};
 
     thread_local! {
         /// The cast calls this thread sent, in order.
         pub(in crate::player) static SENT: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
+        /// This thread's carry.
+        pub(super) static CARRY: RefCell<Option<Carry>> = const { RefCell::new(None) };
     }
 
     fn sent() -> Vec<serde_json::Value> {
@@ -1121,6 +1195,149 @@ pub(super) mod tests {
         let calls = sent();
         assert_eq!(calls.len(), 1, "{calls:?}");
         assert!(calls[0].get("CastStart").is_some());
+        // The same pick again leaves the TV playing
+        control(&mut p, &m, Control::Subtitles { id: None });
+        assert!(sent().is_empty());
+    }
+
+    const NEXT: &str = "/storage/emulated/0/Anibeam/Paper Comet/05.mkv";
+
+    /// A player for `file` of the phone, opened and not loaded yet.
+    fn opened(file: u64) -> Player {
+        Player::new(
+            session(file, NEXT, None),
+            AutoSkip::default(),
+            1.0,
+            Instant::now(),
+        )
+    }
+
+    #[test]
+    fn an_end_that_goes_on_stops_nothing_before_the_next_cast() {
+        let name = "Living Room TV";
+        let mut p = casting(tv(), MINE, Some(42));
+        p.rules.has_next = true;
+        tell(&mut p, said(name, 41, CastPlayState::Connecting, 300.0));
+        assert_eq!(
+            tell(&mut p, said(name, 41, CastPlayState::Ended, 1400.0)),
+            Then::Next(p.session.session)
+        );
+        // What neighbour and open do next: the carry, then the close as ended
+        carry(&p, 42);
+        p.close(CloseReason::Ended);
+        assert!(sent().is_empty(), "no stop goes before the next cast");
+        let mut next = opened(42);
+        starting(&next, &Mpv);
+        next.rules.loaded = true;
+        loaded(&mut next, &Mpv);
+        let calls = sent();
+        assert_eq!(calls.len(), 1, "{calls:?}");
+        assert_eq!(calls[0]["CastStart"]["file"], 42);
+        assert_eq!(calls[0]["CastStart"]["device"], tv().id.as_str());
+        assert!(next.cast.is_some());
+        assert!(with_carry(|c| c.is_none()));
+    }
+
+    #[test]
+    fn a_carry_that_never_reaches_its_file_stops_the_tv_and_casts_nothing_later() {
+        let mut p = casting(tv(), MINE, Some(42));
+        carry(&p, 42);
+        p.close(CloseReason::Switched);
+        assert!(sent().is_empty());
+        // The next episode's open failed, was overtaken or lost its page
+        dropped();
+        assert_eq!(sent(), vec![serde_json::json!("CastStop")]);
+        // Later the file plays here, and here only
+        let mut later = opened(42);
+        starting(&later, &Mpv);
+        later.rules.loaded = true;
+        loaded(&mut later, &Mpv);
+        assert!(sent().is_empty());
+        assert!(later.cast.is_none());
+
+        // Another session's carry leaves this one's close a stop
+        let mut p = casting(tv(), MINE, None);
+        let theirs = Carry {
+            device: tv(),
+            file: 42,
+            from: 999,
+            away: false,
+            playing: true,
+        };
+        with_carry(|c| *c = Some(theirs));
+        p.close(CloseReason::Switched);
+        assert_eq!(sent(), vec![serde_json::json!("CastStop")]);
+        // and a file other than the carry's lets it go, stopping the TV it left playing
+        starting(&opened(50), &Mpv);
+        assert_eq!(sent(), vec![serde_json::json!("CastStop")]);
+        assert!(with_carry(|c| c.is_none()));
+    }
+
+    #[test]
+    fn a_closed_episode_casts_nothing_and_one_still_loading_casts_once_loaded() {
+        let mut p = opened(42);
+        p.rules.loaded = true;
+        p.closed = true;
+        cast_to(&mut p, None, Some(stick()));
+        p.closed = false;
+        p.error = Some("The file could not be read.".into());
+        cast_to(&mut p, None, Some(stick()));
+        assert!(sent().is_empty());
+        assert!(p.cast.is_none());
+
+        // Not loaded yet: it waits for the file and starts where the episode picks up
+        let mut p = opened(42);
+        p.session.resume_from = Some(612.0);
+        cast_to(&mut p, None, Some(stick()));
+        assert!(sent().is_empty());
+        assert!(p.cast.is_none());
+        p.rules.loaded = true;
+        loaded(&mut p, &Mpv);
+        let calls = sent();
+        assert_eq!(calls.len(), 1, "{calls:?}");
+        assert_eq!(calls[0]["CastStart"]["start"], 612.0);
+        assert_eq!(calls[0]["CastStart"]["device"], "cast:4f2a");
+        assert!(p.cast.is_some());
+
+        // A device gone from the network says so
+        let mut p = opened(42);
+        cast_to(&mut p, None, None);
+        assert_eq!(
+            p.notice.as_ref().unwrap().0.line,
+            word("core-cast-device-gone", &[])
+        );
+        assert!(with_carry(|c| c.is_none()));
+    }
+
+    #[test]
+    fn quick_jumps_add_up_while_the_tv_catches_up() {
+        let name = "Living Room TV";
+        let mut p = casting(tv(), MINE, None);
+        tell(&mut p, said(name, 41, CastPlayState::Connecting, 300.0));
+        tell(&mut p, said(name, 41, CastPlayState::Playing, 300.0));
+        assert!(seek(&mut p, 310.0));
+        // The TV's report from before the seek moves nothing back
+        let mut out = Vec::new();
+        heard(
+            &mut p,
+            None,
+            said(name, 41, CastPlayState::Playing, 301.0),
+            &mut out,
+        );
+        assert_eq!(p.rules.position, 310.0);
+        assert_eq!(p.aim, Some(310.0));
+        assert!(matches!(out.last(), Some(Out::At(t, _)) if *t == 310.0));
+        // Once it lands near the aim, the TV drives again
+        heard(
+            &mut p,
+            None,
+            said(name, 41, CastPlayState::Playing, 311.0),
+            &mut out,
+        );
+        assert_eq!(p.aim, None);
+        assert_eq!(p.rules.position, 311.0);
+        assert!(matches!(out.last(), Some(Out::At(t, _)) if *t == 311.0));
+        sent();
     }
 
     #[test]
