@@ -25,6 +25,9 @@ We're happy to bring a whole new Anibeam to Android, built from the ground up to
 - **Everything you can watch.** Home and Library show your whole collection, from the phone and from every computer you've paired, in one place.
 - **The desktop's Library.** The same tabs, sorts and arrangements as Anibeam on your computer.
 - **Show pages.** Every episode, season and detail, laid out in two panes on a foldable.
+- **The player.** Plays an episode from the phone or from a computer, with tracks, speed, delays, swipes and landscape, and goes on to the next one.
+- **Downloads.** Search, queue and follow shows on the phone, and a download keeps going with the screen off.
+- **Discover.** Airing now and Recommended, with the desktop's filters and sorts and a search.
 - **Schedule.** Its own tab, with the week or the month of what airs next, a home screen widget and a notification when an episode is out.
 - **Every theme.** All of the desktop's themes, on the phone too.
 
