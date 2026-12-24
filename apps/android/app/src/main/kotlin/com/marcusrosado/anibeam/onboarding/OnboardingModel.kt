@@ -4,7 +4,6 @@ import android.os.Build
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.marcusrosado.anibeam.core.Card
 import com.marcusrosado.anibeam.core.Core
 import com.marcusrosado.anibeam.core.CoreException
 import com.marcusrosado.anibeam.core.Said
@@ -54,10 +53,10 @@ class OnboardingModel(private val core: Core) : ViewModel() {
     private val linkNow = MutableStateFlow<Link>(Link.Typing())
     val link: StateFlow<Link> = linkNow.asStateFlow()
 
-    private val shelf = MutableStateFlow<List<Card>>(emptyList())
+    private val shelf = MutableStateFlow<List<String?>>(emptyList())
 
-    /** The first of the computer's shows, once it answers. */
-    val shows: StateFlow<List<Card>> = shelf.asStateFlow()
+    /** The posters of the first of the library's shows, once it answers. */
+    val shows: StateFlow<List<String?>> = shelf.asStateFlow()
 
     private val counted = MutableStateFlow(0)
 
@@ -157,8 +156,10 @@ class OnboardingModel(private val core: Core) : ViewModel() {
 
     private suspend fun readShelf() {
         val lib = runCatching { core.view<LibraryAsk, Library>("library", LibraryAsk()) }.getOrNull() ?: return
-        counted.value = lib.series.size
-        shelf.value = lib.series.filter { it.poster != null }.take(SHELF).ifEmpty { lib.series.take(SHELF) }
+        val cards = lib.cards
+        counted.value = lib.counts.all.toInt()
+        val posters = (0 until cards.size).map(cards::poster)
+        shelf.value = posters.filterNotNull().take(SHELF).ifEmpty { posters.take(SHELF) }
     }
 
     private fun act(work: suspend () -> Unit) {

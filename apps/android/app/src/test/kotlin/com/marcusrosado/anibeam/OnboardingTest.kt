@@ -32,7 +32,7 @@ private fun computer(state: String) =
 /** A fresh phone: no computer, signed in nowhere. */
 private val FRESH = """{"anilist":{"can":true},"mal":{"can":true}}"""
 
-fun onboardingCore(state: String = "pair", library: String = """{"series":[],"counts":{"all":0,"series":0,"movies":0,"watched":0,"hidden":0}}""") = FakeCore(
+fun onboardingCore(state: String = "pair", library: String = emptyTab()) = FakeCore(
     mapOf(
         "settings" to FRESH,
         "hosts" to """{"computers":[]}""",
@@ -153,7 +153,7 @@ class OnboardingTest {
         val core = FakeCore(
             mapOf(
                 "settings" to FRESH, "hosts" to """{"computers":[]}""", "settings-set" to "null",
-                "library" to """{"series":[],"counts":{"all":0,"series":0,"movies":0,"watched":0,"hidden":0}}""",
+                "library" to emptyTab(),
                 "hosts.add" to """{"computers":[{"address":"198.51.100.7:8790","state":"offline","error":"No answer"}]}""",
             ),
         )

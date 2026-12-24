@@ -53,7 +53,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.marcusrosado.anibeam.BuildConfig
 import com.marcusrosado.anibeam.R
-import com.marcusrosado.anibeam.core.Card
 import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.ready
 import com.marcusrosado.anibeam.core.tr
@@ -319,13 +318,13 @@ private fun ComputerStep(model: OnboardingModel) {
 
 /** The first of the library's shows, three or four to a row. */
 @Composable
-private fun Shelf(shows: List<Card>) {
+private fun Shelf(shows: List<String?>) {
     if (shows.isEmpty()) return
     val across = if (LocalPosture.current.wide) 4 else 3
     Column(Modifier.fillMaxWidth().widthIn(max = 560.dp), Arrangement.spacedBy(Space.gap)) {
         shows.take(across * 2).chunked(across).forEach { row ->
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Space.gap)) {
-                row.forEach { card -> Poster(card.poster, Modifier.weight(1f)) }
+                row.forEach { poster -> Poster(poster, Modifier.weight(1f)) }
                 repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
