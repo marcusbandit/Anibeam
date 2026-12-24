@@ -204,17 +204,17 @@ pub fn read(core: &Core, ask: Ask) -> Result<Read, CoreError> {
     let mut phone = Phone(load(&dir, "phone.json"));
     // A fresh install has seen this version's notes, so a later change to phone.json never
     // makes it look like an older install
-    if !ask.version.is_empty() {
-        if let Some(seen) = phone.seen().started(&ask.version, used_before) {
-            let _held = FILES.lock().unwrap_or_else(|e| e.into_inner());
-            let mut kept = load(&dir, "phone.json");
-            kept.insert(
-                "notes".into(),
-                serde_json::to_value(seen).unwrap_or_default(),
-            );
-            keep(&dir, "phone.json", kept.clone())?;
-            phone = Phone(kept);
-        }
+    if !ask.version.is_empty()
+        && let Some(seen) = phone.seen().started(&ask.version, used_before)
+    {
+        let _held = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        let mut kept = load(&dir, "phone.json");
+        kept.insert(
+            "notes".into(),
+            serde_json::to_value(seen).unwrap_or_default(),
+        );
+        keep(&dir, "phone.json", kept.clone())?;
+        phone = Phone(kept);
     }
     let TrackerState { main, anilist, mal } = trackers;
     let subs = settings.subtitle_defaults;
