@@ -3,7 +3,6 @@ package com.marcusrosado.anibeam.onboarding
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -56,6 +55,7 @@ import com.marcusrosado.anibeam.BuildConfig
 import com.marcusrosado.anibeam.R
 import com.marcusrosado.anibeam.core.Card
 import com.marcusrosado.anibeam.core.LocalCore
+import com.marcusrosado.anibeam.core.ready
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.settings.NotificationsSection
 import com.marcusrosado.anibeam.settings.SettingsModel
@@ -94,6 +94,14 @@ fun OnboardingPage() {
     // Back goes a step back, and from the first one leaves as the close button does
     BackHandler { if (step > 0) step-- else close() }
     val last = step == Step.entries.lastIndex
+    val link by model.link.collectAsStateWithLifecycle()
+    val choices by settings.choices.collectAsStateWithLifecycle()
+    // A step not done yet offers only to skip it; done, it goes on
+    val done = when (Step.entries[step]) {
+        Step.Welcome, Step.Notifications -> true
+        Step.Computer -> link is Link.Linked
+        Step.Lists -> choices.ready?.let { it.anilist.on || it.mal.on } == true
+    }
     Frame(
         top = {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -109,7 +117,7 @@ fun OnboardingPage() {
                     Title(tr("onboarding-title-lists"))
                     val load by settings.choices.collectAsStateWithLifecycle()
                     val notice by settings.notice.collectAsStateWithLifecycle()
-                    load.ready?.let { TrackersSection(settings, it, notice?.takeIf { n -> n.first == "trackers" }?.second) } // i18n: none
+                    load.ready?.let { TrackersSection(settings, it, notice?.takeIf { n -> n.first == "trackers" }?.second, accountsOnly = true) } // i18n: none
                 }
                 Step.Notifications -> {
                     Title(tr("onb-notify-title"))
@@ -118,12 +126,15 @@ fun OnboardingPage() {
             }
         },
         foot = {
-            MainButton(
-                tr(if (last) "onboarding-get-started" else "onboarding-continue"),
-                { if (last) close() else step++ },
-                Modifier.fillMaxWidth(),
-            )
-            if (step > 0 && !last) QuietButton(tr("onboarding-skip-step"), { step++ }, Modifier.fillMaxWidth())
+            if (done) {
+                MainButton(
+                    tr(if (last) "onboarding-get-started" else "onboarding-continue"),
+                    { if (last) close() else step++ },
+                    Modifier.fillMaxWidth(),
+                )
+            } else {
+                QuietButton(tr("onboarding-skip-step"), { step++ }, Modifier.fillMaxWidth())
+            }
         },
     )
 }
@@ -228,8 +239,8 @@ private fun Title(text: String) {
 private fun Welcome(model: OnboardingModel) {
     val shows by model.shows.collectAsStateWithLifecycle()
     val c = Look.colors
-    if (shows.isEmpty()) {
-        Image(painterResource(R.drawable.ic_glyph), null, Modifier.padding(top = 24.dp).size(88.dp))
+    if (shows.isEmpty() && !LocalPosture.current.short) {
+        androidx.compose.material3.Icon(painterResource(R.drawable.ic_glyph_mono), null, Modifier.padding(top = 24.dp).size(88.dp), c.accent)
     }
     Title(tr("onboarding-title-welcome"))
     if (shows.isNotEmpty()) Shelf(shows)

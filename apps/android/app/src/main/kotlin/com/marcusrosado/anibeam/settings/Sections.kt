@@ -210,7 +210,7 @@ private val TRACKERS = listOf("Anilist", "Mal") // i18n: none
 private fun trackerName(t: String) = if (t == "Mal") tr("tracker-mal") else tr("tracker-anilist") // i18n: none
 
 @Composable
-internal fun TrackersSection(model: SettingsModel, c: Choices, said: String?) {
+internal fun TrackersSection(model: SettingsModel, c: Choices, said: String?, accountsOnly: Boolean = false) {
     val waiting by model.waiting.collectAsStateWithLifecycle()
     var leaving by rememberSaveable { mutableStateOf<String?>(null) }
     Group(tr("settings-accounts-lists")) {
@@ -232,6 +232,16 @@ internal fun TrackersSection(model: SettingsModel, c: Choices, said: String?) {
         }
     }
     Notice(said)
+    leaving?.let { t ->
+        Sheet({ leaving = null }, tr("tracker-row-disconnect-question", "name" to trackerName(t))) {
+            SheetRow(tr("tracker-row-disconnect"), {
+                leaving = null
+                model.signOut(t)
+            }, icon = R.drawable.ic_log_out, danger = true)
+            SheetRow(tr("common-cancel"), { leaving = null })
+        }
+    }
+    if (accountsOnly) return
     if (c.anilist.on || c.mal.on) {
         Group {
             if (c.anilist.on && c.mal.on) {
@@ -248,15 +258,6 @@ internal fun TrackersSection(model: SettingsModel, c: Choices, said: String?) {
             StepRow(tr("settings-accounts-after-line"), c.onHoldDays, 1..365, { model.set("on_hold_days" to it) }) {
                 "$it ${tr("settings-accounts-days-unit")}" // i18n: none
             }
-        }
-    }
-    leaving?.let { t ->
-        Sheet({ leaving = null }, tr("tracker-row-disconnect-question", "name" to trackerName(t))) {
-            SheetRow(tr("tracker-row-disconnect"), {
-                leaving = null
-                model.signOut(t)
-            }, icon = R.drawable.ic_log_out, danger = true)
-            SheetRow(tr("common-cancel"), { leaving = null })
         }
     }
 }
