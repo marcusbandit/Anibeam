@@ -9,7 +9,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -23,6 +22,8 @@ import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.Route
 import com.marcusrosado.anibeam.ui.theme.Look
 import com.marcusrosado.anibeam.ui.theme.Type
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -48,18 +49,20 @@ private data class PlanAsk(val series: Long)
  * A poster held down: what can be done to the show without opening it. Get episodes looks
  * for it in Downloads; Delete episodes asks first, naming how many go, how much and from
  * where. [more] adds the page's own rows under them. [onSaid] hears what was done.
+ *
+ * The delete runs on [scope], the page's: the menu leaves the screen as it starts.
  */
 @Composable
 fun ShowMenu(
     series: Long,
     title: String,
     onClose: () -> Unit,
+    scope: CoroutineScope,
     onSaid: (String) -> Unit = {},
     more: @Composable ColumnScope.(close: () -> Unit) -> Unit = {},
 ) {
     val core = LocalCore.current
     val nav = LocalNav.current
-    val scope = rememberCoroutineScope()
     var plan by remember(series) { mutableStateOf<DeletePlan?>(null) }
     var asking by remember(series) { mutableStateOf(false) }
     LaunchedEffect(series) {
@@ -78,13 +81,18 @@ fun ShowMenu(
             SheetRow(tr("series-delete-button", "count" to p.episodes), {
                 onClose()
                 scope.launch {
-                    val done = runCatching {
+                    val said = try {
                         core.call<Unit>("DeleteEpisodes") { // i18n: none
                             put("series", series) // i18n: none
                             put("files", JsonArray(p.files.map(::JsonPrimitive))) // i18n: none
                         }
+                        tr("lib-deleted", "what" to what, "title" to p.title.ifEmpty { title })
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        e.message?.takeIf { it.isNotBlank() } ?: tr("downloads-error-unknown")
                     }
-                    onSaid(done.fold({ tr("lib-deleted", "what" to what, "title" to p.title.ifEmpty { title }) }, { it.message.orEmpty() }))
+                    onSaid(said)
                 }
             }, icon = R.drawable.ic_trash_2, danger = true)
             SheetRow(tr("common-cancel"), { asking = false })

@@ -149,7 +149,8 @@ fun LibraryPage() {
         val gridWidth by animateDpAsState(book?.from ?: posture.page, tween(320), label = "grid") // i18n: none
         val gridModifier = when {
             seam != null -> Modifier.height(seam.from)
-            book != null -> Modifier.fillMaxHeight().width(gridWidth)
+            // Out of a book too, until the grid has slid back to the page's width
+            book != null || gridWidth < posture.page -> Modifier.fillMaxHeight().width(gridWidth)
             else -> Modifier.fillMaxSize()
         }
         val gridInsets = when {
@@ -257,7 +258,7 @@ fun LibraryPage() {
         }
     }
     held?.let { (id, title) ->
-        ShowMenu(id, title, { held = null }, onSaid = { said -> scope.launch { snacks.showSnackbar(said) } }) { close ->
+        ShowMenu(id, title, { held = null }, scope, onSaid = { said -> scope.launch { snacks.showSnackbar(said) } }) { close ->
             SheetRow(tr("lib-select"), { close(); model.toggle(listOf(id)) }, icon = R.drawable.ic_check)
         }
     }
@@ -587,7 +588,8 @@ private fun Glance(library: Library?, modifier: Modifier) {
     val c = Look.colors
     var used by remember { mutableStateOf<Long?>(null) }
     var free by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(library?.counts?.all) {
+    // Again with each read, so a delete or a finished download shows
+    LaunchedEffect(library) {
         used = runCatching { core.view<JsonObject, Storage>("downloads.storage", JsonObject(emptyMap())).bytes }.getOrNull() // i18n: none
         free = withContext(Dispatchers.IO) { runCatching { StatFs(context.filesDir.path).availableBytes }.getOrNull() }
     }

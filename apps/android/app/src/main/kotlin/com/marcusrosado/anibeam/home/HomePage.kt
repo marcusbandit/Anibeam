@@ -140,7 +140,7 @@ fun HomePage() {
         }
     }
     held?.let { (id, title) ->
-        ShowMenu(id, title, { held = null }, onSaid = { said -> scope.launch { snacks.showSnackbar(said) } })
+        ShowMenu(id, title, { held = null }, scope, onSaid = { said -> scope.launch { snacks.showSnackbar(said) } })
     }
     if (scoping) {
         Sheet({ scoping = false }, tr("home-recommended-scope")) {
