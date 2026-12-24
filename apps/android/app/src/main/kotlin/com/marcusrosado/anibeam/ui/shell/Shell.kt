@@ -161,6 +161,7 @@ private fun Page(key: NavKey) {
         is Route.Stats -> StatsPage(route.year)
         Route.Activity -> ActivityPage()
         is Route.Player -> PlayerPage(route.file)
+        is Route.Room -> com.marcusrosado.anibeam.player.RoomPage(route.code)
         Route.Onboarding -> OnboardingPage()
     }
 }

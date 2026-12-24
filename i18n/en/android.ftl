@@ -1934,3 +1934,8 @@ settings-downloads-to-computer = Get episodes on my computer first
 settings-about-save-log = Save the activity log
 settings-log-saved = Saved
 settings-computer-pair = Needs pairing
+
+## Watch together in the Compose app (#1919)
+
+# Opens the system share sheet with the room link.
+phone-room-share = Share link

@@ -73,6 +73,7 @@ internal fun Tools(shown: Shown, open: (Picker) -> Unit, ask: (Do) -> Unit, lock
                 faint = shown.subtitlesOff,
             )
         }
+        RoomTool()
         SpeedButton(shown.speed) { open(Picker.Speed) }
         if (shown.chapters.size > 1) ChromeButton(R.drawable.ic_list_video, tr("player-chrome-chapters"), onTap = { open(Picker.Chapters) })
         if (shown.canMark) ChromeButton(R.drawable.ic_check, tr("player-chrome-mark-watched"), onTap = { ask(Mark) })

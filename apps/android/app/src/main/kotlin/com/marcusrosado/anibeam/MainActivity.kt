@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
             }
             CompositionLocalProvider(LocalCore provides core) {
                 LaunchedEffect(nav) { Links.opened.collect(nav::open) }
+                com.marcusrosado.anibeam.player.RoomFollow(nav)
                 AnibeamLook { Shell(nav, seam = rememberSeam(this)) }
             }
         }

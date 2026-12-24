@@ -37,6 +37,9 @@ sealed interface Route : NavKey {
     /** What Anibeam did, newest first. */
     @Serializable data object Activity : Route
 
+    /** Watch together; [code] is a room a link named, to join. */
+    @Serializable data class Room(val code: String = "") : Route
+
     /** The player, over everything. */
     @Serializable data class Player(val file: Long) : Route
 

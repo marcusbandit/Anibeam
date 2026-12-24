@@ -171,6 +171,7 @@ private fun languageName(code: String): String {
 
 @Composable
 internal fun WatchingSection(model: SettingsModel, c: Choices) {
+    com.marcusrosado.anibeam.player.RoomEntry()
     Group {
         ChoiceRow(tr("more-set-stream-quality"), QUALITIES, c.quality, ::qualityWord, { model.set("quality" to it) })
     }

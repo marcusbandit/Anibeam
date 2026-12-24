@@ -240,6 +240,7 @@ fun PlayerScreen(
                 }
             }
         }
+        RoomLayer(shown, ask)
         if (locked) LockCover(unlock = { locked = false })
     }
     picker?.let { PickerSheet(it, shown, position = { at.value.position }, ask = ask, open = { picker = it }, close = { picker = null }) }
