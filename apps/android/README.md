@@ -1,0 +1,50 @@
+# Anibeam for Android
+
+Kotlin and Jetpack Compose over the same Rust core the desktop app runs (#1919). It takes over
+from the Slint app in `apps/phone` once it does all of it; until then only `apps/phone` ships.
+Same application ID, same files, same signing key: it installs over the old one.
+
+What the phone is for, in order: watching what a computer of yours holds, knowing what comes
+next, and only then downloading to the phone itself.
+
+## Build and look
+
+```bash
+scripts/build.sh                 # build/Anibeam-debug.apk for an emulator, Rust included
+scripts/build.sh --kotlin        # the same, with the Rust half as it was last built
+scripts/build.sh --release       # build/Anibeam.apk for a phone: minified, arm64
+scripts/run.sh [--no-build]      # install and launch
+scripts/fold.sh fold|unfold      # the hinge; scripts/shot.sh <name> for a picture
+```
+
+Every page is drawn in the JVM in all the ways the phone is held, no emulator needed:
+
+```bash
+scripts/build.sh gradle :app:testDebugUnitTest -Proborazzi.test.record=true
+```
+
+The pictures land in `captures/screens`. `Held` in `Screens.kt` lists the postures.
+
+## How it fits together
+
+| | |
+| --- | --- |
+| `rust/src/door.rs` | The table of asks. `call` passes any contract `Call` through; every other name is a read shaped for one screen in `views/`. |
+| `rust/src/events.rs` | What the core says. Changed series go over as one line of ids per beat. |
+| `core/Core.kt` | The Kotlin side: `core.view("library", ask)`, `core.call<R>("GetTrackers")`, `core.live { }` for a read that follows changes. |
+| `core/Words.kt` | `tr("home-continue")`, from the catalog in `i18n/` every shell shares. |
+| `ui/shell` | Tabs, routes, Back, and how the phone is held (`LocalPosture`, `LocalPageInsets`). |
+| `ui/theme`, `ui/parts` | The desktop's colours and type, and the controls every page is built from. |
+| `home`, `schedule`, `library`, ... | One folder a page: the page, its model, its data. |
+
+## Rules
+
+- A page is a stateless composable over a `ViewModel` that reads through `core.live`. No page
+  loads the native library or parses JSON itself.
+- What crosses JNI is what the page draws. A new screen gets its own view, not a contract reply
+  passed through and trimmed in Kotlin.
+- Nothing on the main thread that can wait: no core call, no file, no decode.
+- Lists have keys and content types. Data classes in state are `@Immutable`.
+- A page draws under the system bars and pads by `LocalPageInsets`. Nothing to read or tap sits
+  on `LocalPosture.current.seam`.
+- Back undoes one step, and a posture change moves things without swapping the tree.

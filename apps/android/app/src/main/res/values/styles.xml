@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The ground shows before the first frame, so there is no flash. -->
+    <style name="Anibeam" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:colorBackground">@color/ground</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <style name="Anibeam.Starting" parent="Theme.SplashScreen.IconBackground">
+        <item name="windowSplashScreenBackground">@color/ground</item>
+        <item name="windowSplashScreenIconBackgroundColor">@color/icon_ground</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_glyph</item>
+        <item name="postSplashScreenTheme">@style/Anibeam</item>
+    </style>
+</resources>

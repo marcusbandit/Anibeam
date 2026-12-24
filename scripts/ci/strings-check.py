@@ -27,6 +27,7 @@ BASELINE = ROOT / "scripts" / "ci" / "strings-baseline.txt"
 UI = [
     "apps/desktop/qml/**/*.qml",
     "apps/phone/ui/**/*.slint",
+    "apps/android/app/src/main/kotlin/**/*.kt",
 ]
 
 # Developer tools nobody but a developer sees: the drive and recording harness, the
@@ -45,6 +46,7 @@ CODE = UI + [
     "apps/desktop/src/**/*.rs",
     "apps/cli/src/**/*.rs",
     "apps/phone/src/**/*.rs",
+    "apps/android/rust/src/**/*.rs",
 ]
 
 # Properties that never hold words for a person, so a literal on their line is a code.

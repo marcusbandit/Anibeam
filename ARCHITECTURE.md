@@ -11,6 +11,7 @@ anibeam/
 ├── apps/                    # User-facing applications
 │   ├── desktop/             #   Desktop app: Qt 6 + QML (Linux, macOS, Windows)
 │   ├── phone/               #   Mobile app: Slint (Android & iOS) + companion crate
+│   ├── android/             #   The Android app being built to replace it there: Kotlin + Compose (#1919)
 │   └── cli/                 #   Terminal CLI over anibeam-core
 ├── crates/                  # 15 layered Rust crates (listed below)
 ├── relay/                   # Watch Together relays and the dev Worker
@@ -74,9 +75,10 @@ The Rust workspace is split into focused crates arranged in strict dependency la
 
 ## Standalone Cargo workspaces
 
-Three directories intentionally define their own `[workspace]` and `Cargo.lock` so `cargo test --workspace` at the repo root stays fast and does not require mobile NDKs or WASM toolchains:
+Four directories intentionally define their own `[workspace]` and `Cargo.lock` so `cargo test --workspace` at the repo root stays fast and does not require mobile NDKs or WASM toolchains:
 
 - `apps/phone/` (members `.` and `companion/`) builds the Android native library and iOS executable on top of `anibeam-core` with `--features phone,cast`.
+- `apps/android/rust/` builds the native library of the Compose app on top of `anibeam-core`, with the same features. Its screens are Kotlin and reach it over JNI; see [apps/android/README.md](apps/android/README.md).
 - `relay/worker/` builds the `wasm32-unknown-unknown` Cloudflare Worker on top of `anibeam-room`.
 - `relay/dev/` builds the `wasm32-unknown-unknown` Cloudflare Worker for the developer endpoints at `dev.anibeam.app` (the usage log's collection point), with no workspace crates.
 
@@ -89,6 +91,7 @@ Three directories intentionally define their own `[workspace]` and `Cargo.lock` 
 | Desktop video player or C++/Obj-C++ glue | `apps/desktop/cpp/` (`videoitem.*`, `nowplaying.mm`) and `apps/desktop/mpv.conf` |
 | Desktop installers / OS packaging | `apps/desktop/packaging/{linux,macos,windows,aur,brew}/` and `Casks/anibeam.rb` |
 | A mobile screen, Android Java, or iOS setup | `apps/phone/ui/`, `apps/phone/src/`, `apps/phone/android/`, `apps/phone/ios/` |
+| A screen of the Compose Android app | `apps/android/app/src/main/kotlin/` and the read behind it in `apps/android/rust/src/views/` |
 | Phone Tailscale companion client | `apps/phone/companion/src/` and `crates/host-api/src/` |
 | Any user-visible text or translation | `i18n/en/{core,desktop,android}.ftl` (then other `i18n/<lang>/` folders) |
 | A new core Call, Reply, or Event | `crates/contract/src/{calls,records,events}.rs`, routed in `crates/core/src/core.rs` |

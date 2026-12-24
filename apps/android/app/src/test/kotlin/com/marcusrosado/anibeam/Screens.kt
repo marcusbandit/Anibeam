@@ -1,0 +1,46 @@
+package com.marcusrosado.anibeam
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
+import com.github.takahirom.roborazzi.captureRoboImage
+import com.marcusrosado.anibeam.core.Core
+import com.marcusrosado.anibeam.core.LocalCore
+import com.marcusrosado.anibeam.core.Words
+import com.marcusrosado.anibeam.ui.shell.Nav
+import com.marcusrosado.anibeam.ui.shell.Seam
+import com.marcusrosado.anibeam.ui.shell.Shell
+import com.marcusrosado.anibeam.ui.theme.AnibeamDark
+import com.marcusrosado.anibeam.ui.theme.AnibeamLight
+import com.marcusrosado.anibeam.ui.theme.AnibeamTheme
+import org.robolectric.RuntimeEnvironment
+import java.io.File
+
+/** The ways the phone is held that every page is drawn in. */
+enum class Held(val qualifiers: String, val seam: Seam? = null) {
+    Slab("w411dp-h923dp-420dpi"),
+    Side("w923dp-h411dp-land-420dpi"),
+    Open("w852dp-h883dp-390dpi"),
+    Book("w852dp-h883dp-390dpi", Seam(true, 426.dp, 426.dp)),
+    Tent("w883dp-h852dp-land-390dpi", Seam(false, 426.dp, 426.dp)),
+}
+
+private val catalog by lazy { Catalog(File(System.getProperty("anibeam.i18n")!!, "en")) }
+
+/** The whole app over [core], held as [held], from [nav]'s place. */
+fun ComposeContentTestRule.show(core: Core, held: Held, dark: Boolean = true, nav: @Composable () -> Nav) {
+    Words.source = catalog::word
+    Words.changed()
+    RuntimeEnvironment.setQualifiers(held.qualifiers)
+    setContent {
+        CompositionLocalProvider(LocalCore provides core) {
+            AnibeamTheme(if (dark) AnibeamDark else AnibeamLight) { Shell(nav(), held.seam) }
+        }
+    }
+    waitForIdle()
+}
+
+/** A picture in `captures/screens`. */
+fun ComposeContentTestRule.shoot(name: String) = onRoot().captureRoboImage("$name.png")

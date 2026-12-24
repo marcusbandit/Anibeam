@@ -1,0 +1,42 @@
+[package]
+name = "anibeam-mobile"
+description = "The Rust half of Anibeam for Android: the core behind one JNI door, with reads shaped per screen"
+version = "3.0.0"
+edition = "2024"
+rust-version = "1.95"
+license = "GPL-3.0-or-later"
+publish = false
+
+# Its own workspace, so the desktop workspace and its CI never build it.
+[workspace]
+resolver = "3"
+
+[lib]
+name = "anibeam"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+anibeam-core = { path = "../../../crates/core", features = ["phone", "cast"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+
+# The same pin apps/phone carries, so both apps build one set of dependencies.
+[patch.crates-io]
+librqbit-dualstack-sockets = { git = "https://github.com/zerx-lab/librqbit-dualstack-sockets", rev = "ab2d894db4115e7ed7d4e67716e395e8b85be93f" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+
+# What the emulator and a test build run: optimised enough to judge speed by, quick to link.
+[profile.dev-phone]
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 16
+incremental = true

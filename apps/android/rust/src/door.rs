@@ -1,0 +1,107 @@
+//! Asks and answers. The first byte of an answer says how it went, the rest is JSON.
+
+use anibeam_core::{Call, Core, CoreError};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+use crate::views;
+
+/// The first byte of an answer that holds what was asked for.
+pub const OK: u8 = 1;
+/// The first byte of an answer that holds a [`Refused`].
+pub const REFUSED: u8 = 0;
+
+/// Why an ask got no answer: the words to show, and the core's own error for a page that
+/// branches on it.
+#[derive(Debug, Serialize)]
+pub struct Refused {
+    pub message: String,
+    pub error: CoreError,
+}
+
+/// Answers one ask. Blocks for as long as the core does, so never on the UI thread. A panic
+/// answers as an error: it must not unwind into Java.
+pub fn ask(core: &Core, name: &str, body: &[u8]) -> Vec<u8> {
+    let asked = std::panic::AssertUnwindSafe(|| route(core, name, body));
+    let answer = std::panic::catch_unwind(asked)
+        .unwrap_or_else(|_| Err(CoreError::internal(format!("{name} panicked"))));
+    match answer {
+        Ok(bytes) => bytes,
+        Err(e) => refuse(e),
+    }
+}
+
+/// The one table of names. A new screen's read is a line here and a module in `views`.
+fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
+    match name {
+        "call" => answer(&core.call(read::<Call>(name, body)?)?),
+        "library" => answer(&views::library::read(core, read(name, body)?)?),
+        _ => Err(CoreError::internal(format!("no ask named {name}"))),
+    }
+}
+
+pub fn refuse(e: CoreError) -> Vec<u8> {
+    let refused = Refused {
+        message: e.to_string(),
+        error: e,
+    };
+    let mut out = vec![REFUSED];
+    // Strings and numbers alone, which always serialize
+    let _ = serde_json::to_writer(&mut out, &refused);
+    out
+}
+
+fn read<T: DeserializeOwned>(name: &str, body: &[u8]) -> Result<T, CoreError> {
+    serde_json::from_slice(body).map_err(|e| CoreError::internal(format!("{name}: {e}")))
+}
+
+fn answer<T: Serialize>(value: &T) -> Result<Vec<u8>, CoreError> {
+    let mut out = Vec::with_capacity(4096);
+    out.push(OK);
+    serde_json::to_writer(&mut out, value).map_err(|e| CoreError::internal(e.to_string()))?;
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn core() -> (std::sync::Arc<Core>, std::path::PathBuf) {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("anibeam-door-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        (crate::open::core(&dir).unwrap(), dir)
+    }
+
+    #[test]
+    fn a_core_call_passes_through() {
+        let (core, _dir) = core();
+        let said = ask(&core, "call", br#""ListSources""#);
+        assert_eq!(said[0], OK, "{}", String::from_utf8_lossy(&said));
+        let v: serde_json::Value = serde_json::from_slice(&said[1..]).unwrap();
+        assert_eq!(v["Sources"]["sources"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_call_that_fails_says_why() {
+        let (core, _dir) = core();
+        for (name, body) in [
+            ("call", &br#"{"GetSeries":{"series":99}}"#[..]),
+            ("call", b"not json"),
+            ("nothing", b"null"),
+        ] {
+            let said = ask(&core, name, body);
+            assert_eq!(said[0], REFUSED);
+            let v: serde_json::Value = serde_json::from_slice(&said[1..]).unwrap();
+            assert!(!v["message"].as_str().unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn an_empty_library_reads() {
+        let (core, _dir) = core();
+        let said = ask(&core, "library", br#"{"tab":"All"}"#);
+        assert_eq!(said[0], OK, "{}", String::from_utf8_lossy(&said));
+    }
+}

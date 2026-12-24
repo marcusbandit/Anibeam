@@ -11,7 +11,7 @@
 #   args=      what local-ci.sh is given to pick the same crates again
 #   crates=    true when a crate, or a test target by itself, has something to check
 #   desktop=   true when the change reaches the Qt shell
-#   phone=, ios=, site=
+#   phone=, kotlin=, ios=, site=
 #
 # The phone's checks run only for its own files: a change in the core or the shared crates that
 # breaks the phone shows in nightly.yml's APK and IPA builds after the merge, and clippy over the
@@ -19,9 +19,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-# The files on stdin, one a line, to the phone, ios and site lines.
+# The files on stdin, one a line, to the phone, kotlin, ios and site lines.
 areas() {
-  local f phone=false ios=false site=false
+  local f phone=false kotlin=false ios=false site=false
   while IFS= read -r f; do
     case "$f" in
       # Files only the iPhone build reads; automerge.sh's ONLY is the same list.
@@ -31,14 +31,15 @@ areas() {
       # The phone compiles its patch notes in and tests them.
       apps/phone/CHANGELOG.md) phone=true site=true ;;
       apps/desktop/CHANGELOG.md) site=true ;;
-      apps/phone/*.md) ;;
+      apps/phone/*.md | apps/android/*.md) ;;
+      apps/android/* | .github/workflows/kotlin.yml) kotlin=true ;;
       apps/phone/* | .github/workflows/android.yml) phone=true ;;
       # A new toolchain brings new lints, and the iPhone's own files are read by its clippy alone.
-      rust-toolchain.toml) phone=true ios=true ;;
+      rust-toolchain.toml) phone=true kotlin=true ios=true ;;
       site/* | assets/logo/* | .github/workflows/site.yml) site=true ;;
     esac
   done
-  printf 'phone=%s\nios=%s\nsite=%s\n' "$phone" "$ios" "$site"
+  printf 'phone=%s\nkotlin=%s\nios=%s\nsite=%s\n' "$phone" "$kotlin" "$ios" "$site"
 }
 
 self_test() {
@@ -55,7 +56,7 @@ none|crates/core/src/core.rs apps/desktop/qml/Main.qml docs/a.md README.md
 phone|apps/phone/src/main.rs
 phone|apps/phone/ui/pages/find.slint crates/core/src/core.rs
 phone|apps/phone/Cargo.lock
-phone,ios|rust-toolchain.toml
+phone,kotlin,ios|rust-toolchain.toml
 ios|apps/phone/ios/project.yml
 ios|apps/phone/src/platform/ios.rs
 ios|apps/phone/src/player/metal/view.rs
@@ -65,6 +66,8 @@ site|site/index.html
 site|apps/desktop/CHANGELOG.md
 phone,site|apps/phone/CHANGELOG.md
 none|apps/phone/README.md
+kotlin|apps/android/app/src/main/AndroidManifest.xml apps/android/README.md
+kotlin|apps/android/rust/src/lib.rs
 CASES
   return $failed
 }
