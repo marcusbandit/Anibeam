@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -144,7 +145,11 @@ private fun Sample(c: Choices) {
     ) {
         Box(Modifier.background(Color.Black.copy(alpha = c.subsBox.toFloat())).padding(horizontal = 6.dp, vertical = 2.dp)) {
             if (c.subsOutline > 0) {
-                Text(line, style = style.copy(color = colorOf(c.subsLine), drawStyle = Stroke(width = (c.subsOutline * 2 * px).toFloat())))
+                // The outline under the line, read once by TalkBack
+                Text(
+                    line, Modifier.clearAndSetSemantics {},
+                    style = style.copy(color = colorOf(c.subsLine), drawStyle = Stroke(width = (c.subsOutline * 2 * px).toFloat())),
+                )
             }
             Text(
                 line,
