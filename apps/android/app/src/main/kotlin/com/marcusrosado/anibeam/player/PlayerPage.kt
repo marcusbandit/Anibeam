@@ -91,7 +91,7 @@ private val glide = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 private val Glass = Color.Black.copy(alpha = 0.55f)
 private val GlassEdge = Color.White.copy(alpha = 0.08f)
 
-private fun Modifier.glass(shape: Shape = Corner.pane) =
+internal fun Modifier.glass(shape: Shape = Corner.pane) =
     clip(shape).background(Glass).border(1.dp, GlassEdge, shape)
 
 /** The player, over everything: it opens [file] with the page and closes it when the page goes. */
@@ -169,8 +169,9 @@ fun PlayerScreen(
     val posture = LocalPosture.current
     val insets = LocalPageInsets.current
     var scrub by remember { mutableStateOf<Double?>(null) }
+    var picker by remember { mutableStateOf<Picker?>(null) }
     val split = posture.seam != null
-    val held = shown.paused || shown.waiting || shown.error != null || shown.replay || scrub != null
+    val held = shown.paused || shown.waiting || shown.error != null || shown.replay || scrub != null || picker != null
     val shows = split || chrome || held
     Immersive(awake = !shown.paused && !shown.waiting && shown.error == null && !shown.replay)
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
@@ -179,10 +180,23 @@ fun PlayerScreen(
         val ctl = animate(controlsAt)
         val there = Modifier.offset(pic.x, pic.y).size(pic.w, pic.h)
         picture(there)
-        // A tap shows or hides the controls; a double tap on a side jumps ten seconds
+        // A tap shows or hides the controls; a double tap on a side jumps ten seconds; a finger
+        // held down plays at twice the speed until it lifts
         Box(
             there.pointerInput(Unit) {
+                var holding = false
                 detectTapGestures(
+                    onPress = {
+                        tryAwaitRelease()
+                        if (holding) {
+                            holding = false
+                            ask(Hold(false))
+                        }
+                    },
+                    onLongPress = {
+                        holding = true
+                        ask(Hold(true))
+                    },
                     onTap = { tap() },
                     onDoubleTap = { o -> ask(Do.Jump(if (o.x < size.width / 2) -10.0 else 10.0)) },
                 )
@@ -190,9 +204,13 @@ fun PlayerScreen(
         )
         Box(there, Alignment.Center) { Middle(shown, ask, back) }
         Box(Modifier.offset(ctl.x, ctl.y).size(ctl.w, ctl.h).padding(insets).padding(Space.grout)) {
-            AnimatedVisibility(shows, Modifier.align(Alignment.TopStart), enter = fadeIn(), exit = fadeOut()) {
-                Header(shown, back)
+            AnimatedVisibility(shows, Modifier.align(Alignment.TopStart).fillMaxWidth(), enter = fadeIn(), exit = fadeOut()) {
+                Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                    Header(shown, back, Modifier.weight(1f, fill = false).padding(end = Space.gap))
+                    Tools(shown, open = { picker = it })
+                }
             }
+            if (shown.holding) HoldPill(Modifier.align(Alignment.TopCenter))
             Column(
                 Modifier.align(Alignment.BottomCenter).widthIn(max = 720.dp).fillMaxWidth(),
                 Arrangement.spacedBy(Space.gap),
@@ -210,6 +228,7 @@ fun PlayerScreen(
             }
         }
     }
+    picker?.let { PickerSheet(it, shown, ask, close = { picker = null }) }
 }
 
 /** The system bars go while the player shows, and the screen stays on while it plays. */
@@ -263,10 +282,10 @@ private fun Middle(shown: Shown, ask: (Do) -> Unit, back: () -> Unit) {
 
 /** Back, the series and the episode, in a tile as small as its words. */
 @Composable
-private fun Header(shown: Shown, back: () -> Unit) {
+private fun Header(shown: Shown, back: () -> Unit, modifier: Modifier = Modifier) {
     val c = Look.colors
     Row(
-        Modifier.widthIn(max = 520.dp).glass().padding(end = 16.dp),
+        modifier.widthIn(max = 520.dp).glass().padding(end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ChromeButton(R.drawable.ic_arrow_left, tr("player-chrome-back"), onTap = back)
@@ -381,7 +400,7 @@ private fun Elapsed(at: State<At>, scrub: Double?) {
 }
 
 @Composable
-private fun ChromeButton(
+internal fun ChromeButton(
     @DrawableRes icon: Int,
     name: String,
     onTap: () -> Unit,
@@ -389,13 +408,14 @@ private fun ChromeButton(
     enabled: Boolean = true,
     size: Dp = Space.touch,
     glyph: Dp = 24.dp,
+    faint: Boolean = false,
 ) {
     Box(
         modifier.size(size).clip(CircleShape)
             .clickable(enabled = enabled, onClickLabel = name, role = Role.Button, onClick = onTap),
         Alignment.Center,
     ) {
-        Icon(painterResource(icon), name, Modifier.size(glyph), Look.colors.text.copy(alpha = if (enabled) 1f else 0.32f))
+        Icon(painterResource(icon), name, Modifier.size(glyph), Look.colors.text.copy(alpha = if (!enabled) 0.32f else if (faint) 0.6f else 1f))
     }
 }
 
