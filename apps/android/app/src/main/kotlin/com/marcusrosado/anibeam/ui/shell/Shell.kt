@@ -52,6 +52,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.discover.DiscoverPage
+import com.marcusrosado.anibeam.downloads.AddRepoPage
 import com.marcusrosado.anibeam.downloads.DownloadsPage
 import com.marcusrosado.anibeam.home.HomePage
 import com.marcusrosado.anibeam.library.LibraryPage
@@ -151,6 +152,7 @@ private fun Page(key: NavKey) {
         is Route.Show -> ShowPage(route.series)
         is Route.Listing -> ListingPage(route.anilist)
         is Route.Downloads -> DownloadsPage(route.query)
+        is Route.AddRepo -> AddRepoPage(route.url, route.refused)
         is Route.Settings -> SettingsPage(route.section)
         is Route.Player -> PlayerPage(route.file)
         Route.Onboarding -> OnboardingPage()

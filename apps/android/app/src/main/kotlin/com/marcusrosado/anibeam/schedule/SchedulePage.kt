@@ -66,6 +66,7 @@ import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.ui.parts.Empty
 import com.marcusrosado.anibeam.ui.parts.Glyph
+import com.marcusrosado.anibeam.ui.parts.Panes
 import com.marcusrosado.anibeam.ui.parts.IconTap
 import com.marcusrosado.anibeam.ui.parts.Pill
 import com.marcusrosado.anibeam.ui.parts.Poster

@@ -1,4 +1,4 @@
-package com.marcusrosado.anibeam.schedule
+package com.marcusrosado.anibeam.ui.parts
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -18,8 +18,21 @@ import com.marcusrosado.anibeam.ui.shell.Posture
 /** How the two panes share the page. */
 private enum class Lay { Stacked, Beside, Above }
 
+private fun lay(posture: Posture): Lay {
+    val seam = posture.seam
+    return when {
+        seam != null && seam.upright -> Lay.Beside
+        seam != null -> Lay.Above
+        posture.wide || posture.short -> Lay.Beside
+        else -> Lay.Stacked
+    }
+}
+
+/** A phone held upright, where [Panes] puts one pane over the other. */
+fun stacked(posture: Posture) = lay(posture) == Lay.Stacked
+
 /**
- * The calendar and the list, as the phone is held: one over the other on a phone held
+ * Two panes, a side and a main one, as the phone is held: one over the other on a phone held
  * upright, side by side with room or on its side, and either side of a seam that is there.
  * One tree in every posture; only where the panes sit moves, and it slides.
  *
@@ -34,12 +47,7 @@ fun Panes(
     main: @Composable (PaddingValues) -> Unit,
 ) {
     val seam = posture.seam
-    val lay = when {
-        seam != null && seam.upright -> Lay.Beside
-        seam != null -> Lay.Above
-        posture.wide || posture.short -> Lay.Beside
-        else -> Lay.Stacked
-    }
+    val lay = lay(posture)
     // Where the side pane ends and the main one starts, in the page's own coordinates
     val (cut, gap) = when {
         seam != null -> seam.from to (seam.to - seam.from)

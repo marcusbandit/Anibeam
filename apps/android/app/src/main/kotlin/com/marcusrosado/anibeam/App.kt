@@ -10,6 +10,7 @@ import coil3.request.crossfade
 import com.marcusrosado.anibeam.core.Core
 import com.marcusrosado.anibeam.core.NativeCore
 import com.marcusrosado.anibeam.core.Words
+import com.marcusrosado.anibeam.downloads.Downloads
 import com.marcusrosado.anibeam.onboarding.Intro
 import com.marcusrosado.anibeam.schedule.ScheduleNotify
 import com.marcusrosado.anibeam.settings.Device
@@ -27,6 +28,7 @@ class App : Application(), SingletonImageLoader.Factory {
         // Once: a Slint pick becomes Android's app language, spoken now before Android calls back with it
         speak(Device.adoptOldPick(this, filesDir))
         core = NativeCore(filesDir.path)
+        Downloads.start(this, core)
         ScheduleNotify.watch(this, core)
     }
 

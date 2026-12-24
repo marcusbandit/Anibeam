@@ -1875,6 +1875,14 @@ client-tailscale-only = To download to { $host }, connect to its Tailscale addre
 find-nothing-asked = Type what to search for.
 find-nothing-picked = Pick a release first.
 find-search-gone = That search is gone. Search again.
+dl-open-show = Open the show
+dl-cancel = Stop and delete
+dl-roll-fewer = One fewer ahead
+dl-roll-more-ahead = One more ahead
+dl-get-count = Get { $count }
+repos-link-added = { $name } added.
+dl-no-feed = Its source has no feed
+dl-state-ahead = Up to date
 
 ## Settings in the Compose app (#1919)
 
