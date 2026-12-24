@@ -116,6 +116,15 @@ class HomeTest {
     }
 
     @Test
+    fun `a recently aired episode that is not here says whether it is on its way`() {
+        rule.show(FakeCore(mapOf("home" to someHome())), Held.Slab) { Nav() }
+        rule.waitUntil(5_000) {
+            runCatching { rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Not downloaded yet", substring = true)) }.isSuccess
+        }
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("downloading", substring = true))
+    }
+
+    @Test
     fun `a Recommended scope with nothing left keeps its row and the way back to All`() {
         val empty = someHome().replace(Regex(""""recommended":\[.*?\],"scope":"All""""), """"recs":true,"scope":"InLibrary"""")
         assertTrue(empty.contains("\"recs\":true"))
