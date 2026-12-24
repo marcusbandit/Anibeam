@@ -5,6 +5,7 @@
 //! phone's client.
 
 mod common;
+mod fixtures;
 
 use std::io::{Read, Write};
 use std::net::SocketAddr;
@@ -62,6 +63,8 @@ struct Stand {
     http: reqwest::Client,
     down: AtomicBool,
     asked: Mutex<Vec<(String, usize)>>,
+    /// Every call posted, as its path and body.
+    posted: Mutex<Vec<(String, String)>>,
 }
 
 impl Stand {
@@ -71,6 +74,7 @@ impl Stand {
             http: reqwest::Client::new(),
             down: AtomicBool::new(false),
             asked: Mutex::default(),
+            posted: Mutex::default(),
         })
     }
 
@@ -103,6 +107,10 @@ impl Stand {
 
     fn asked(&self) -> Vec<(String, usize)> {
         self.asked.lock().unwrap().clone()
+    }
+
+    fn posted(&self) -> Vec<(String, String)> {
+        self.posted.lock().unwrap().clone()
     }
 }
 
@@ -140,6 +148,10 @@ impl Reach for Stand {
 
     fn post(&self, base: &str, path: &str, body: &[u8]) -> Result<(u16, Vec<u8>), CoreError> {
         self.away()?;
+        self.posted
+            .lock()
+            .unwrap()
+            .push((path.to_string(), String::from_utf8_lossy(body).into_owned()));
         let (http, url, body) = (self.http.clone(), format!("{base}{path}"), body.to_vec());
         self.rt.block_on(async move {
             let answer = http
@@ -399,4 +411,93 @@ fn the_last_read_shows_at_once_offline_and_a_finish_waits_for_its_computer() {
         watched(&a, "Lumo Vante") == 1
     })
     .expect("the queued finish never reached the host");
+}
+
+#[test]
+fn a_finish_or_a_mark_of_a_copy_here_reaches_the_computer_holding_the_show() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (a_dir, a, a_c) = common::open_core();
+    let (b_dir, b, b_c) = common::open_core();
+    // The same show on both, matched alike: on the computer, and a copy on the phone.
+    show(b_dir.path(), &b, &b_c, &["Lumo Vante"]);
+    show(a_dir.path(), &a, &a_c, &["Lumo Vante"]);
+    let (theirs, mine) = (id_of(&b, "Lumo Vante"), id_of(&a, "Lumo Vante"));
+    for (core, series) in [(&b, theirs), (&a, mine)] {
+        fixtures::media(4242, "Lumo Vante").episodes(3).insert(core);
+        fixtures::match_series(core, series, Some(4242), None);
+    }
+    // The phone's own file, before the computer's show lays over its card
+    let file = files(&a, mine)[0];
+    let address = serve(&rt, &b);
+
+    let stand = Stand::new(&rt);
+    a.set_tailscale_status(Some(ALONE.to_vec()));
+    a.set_host_reach(stand.clone());
+    a.set_host_libraries(true);
+    // Paired: only the owner's own computers are written back to
+    a.set_host_computers(vec![Computer {
+        address: address.clone(),
+        key: "ab12".into(),
+    }]);
+    read(&a, &a_c);
+
+    // Played on the phone across its end line, then stopped: the episode finished on a tick,
+    // and the computer finishes its own file of it.
+    let Reply::Playback { session } = a.call(Call::OpenPlayback { file }).unwrap() else {
+        panic!()
+    };
+    let session = session.session;
+    let _ = a.call(Call::ReportChapters {
+        session,
+        chapters: Vec::new(),
+        duration: 40.0,
+    });
+    for second in 0..=36 {
+        a.call(Call::Tick {
+            session,
+            position: f64::from(second),
+            paused: false,
+        })
+        .unwrap();
+    }
+    a.call(Call::ClosePlayback {
+        session,
+        position: 36.0,
+        reason: CloseReason::Stopped,
+    })
+    .unwrap();
+    until(Duration::from_secs(10), || watched(&b, "Lumo Vante") == 1)
+        .expect("the finish never reached the computer");
+    let posted = stand.posted();
+    assert!(
+        posted.iter().all(|(path, _)| path.contains("once=done-")),
+        "{posted:?}"
+    );
+
+    // Marked on the phone while the computer is away: it waits, then goes under one id.
+    stand.down.store(true, Ordering::SeqCst);
+    // No tracker here: the computer's marks it, and that is the answer
+    let marked = a.call(Call::MarkEpisode {
+        series: mine,
+        episode: 2.0,
+    });
+    assert!(matches!(marked, Ok(Reply::Ok)), "{marked:?}");
+    std::thread::sleep(Duration::from_millis(300));
+    let marks = |posted: &[(String, String)]| {
+        posted
+            .iter()
+            .filter(|(_, body)| body.contains("MarkEpisode") && body.contains(&format!("{theirs}")))
+            .map(|(path, _)| path.clone())
+            .collect::<Vec<_>>()
+    };
+    assert!(marks(&stand.posted()).is_empty());
+    stand.down.store(false, Ordering::SeqCst);
+    read(&a, &a_c);
+    until(Duration::from_secs(10), || {
+        !marks(&stand.posted()).is_empty()
+    })
+    .expect("the mark never reached the computer");
+    let sent = marks(&stand.posted());
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert!(sent[0].contains("once="), "{sent:?}");
 }

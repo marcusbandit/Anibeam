@@ -28,6 +28,7 @@ pub mod keys;
 pub mod libraries;
 #[doc(hidden)]
 pub mod made_up;
+mod once;
 mod pair_routes;
 pub mod pairing;
 pub mod peers;
@@ -159,6 +160,8 @@ pub struct Host {
     pub tickets: tickets::Tickets,
     /// Other Anibeams' libraries, read beside this one (#1778).
     pub libraries: libraries::Libraries,
+    /// The calls devices sent to count once that it took (#1919).
+    pub(crate) onces: once::Onces,
 }
 
 /// How a paired device is answered off the tailnet ([`Host::paired_as`]).
@@ -217,6 +220,7 @@ impl Host {
         downloads: Arc<anibeam_downloads::Downloads>,
     ) -> Host {
         let bus = services.bus.clone();
+        let onces = once::Onces::new(&services.paths.data_dir);
         Host {
             services,
             net,
@@ -245,6 +249,7 @@ impl Host {
             pairing: pairing::Pairing::default(),
             tickets: tickets::Tickets::default(),
             libraries: libraries::Libraries::default(),
+            onces,
         }
     }
 
