@@ -1851,3 +1851,17 @@ client-tailscale-only = To download to { $host }, connect to its Tailscale addre
 find-nothing-asked = Type what to search for.
 find-nothing-picked = Pick a release first.
 find-search-gone = That search is gone. Search again.
+
+## Settings in the Compose app (#1919)
+
+settings-computers = Your computers
+settings-watching = Watching
+settings-step-less = Fewer
+settings-step-more = More
+settings-computer-online = Online
+settings-computer-offline = Offline
+settings-computer-forget = Forget this computer
+settings-downloads-to-computer = Get episodes on my computer first
+settings-about-save-log = Save the activity log
+settings-log-saved = Saved
+settings-computer-pair = Needs pairing

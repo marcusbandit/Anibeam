@@ -50,6 +50,10 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
         "find.narrow" => answer(&views::find::narrow(core, read(name, body)?)?),
         "find.get" => answer(&views::find::get(core, read(name, body)?)?),
         "find.names" => answer(&views::find::names(core, read(name, body)?)?),
+        "settings" => answer(&views::settings::read(core, read(name, body)?)?),
+        "settings-set" => answer(&views::settings::change(core, read(name, body)?)?),
+        "whats-new" => answer(&views::settings::whats_new(core, read(name, body)?)?),
+        "log" => answer(&views::settings::log(core)?),
         _ => Err(CoreError::internal(format!("no ask named {name}"))),
     }
 }
