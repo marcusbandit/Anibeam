@@ -27,7 +27,7 @@ class LanguageTest {
     fun `the Slint pick moves to Android once, and the file keeps the rest`() {
         locales.applicationLocales = LocaleList.getEmptyLocaleList()
         val dir = files("""{"pick":"da","other":1}""")
-        Device.adoptOldPick(context, dir)
+        assertEquals("da", Device.adoptOldPick(context, dir))
         assertEquals("da", locales.applicationLocales.toLanguageTags())
         assertEquals("""{"pick":"","other":1}""", File(dir, "language.json").readText())
         // Changed on Android's page later, a second start leaves it alone
@@ -40,16 +40,26 @@ class LanguageTest {
     fun `a language already set with Android stays`() {
         locales.applicationLocales = LocaleList.forLanguageTags("fr")
         val dir = files("""{"pick":"da"}""")
-        Device.adoptOldPick(context, dir)
+        assertEquals("", Device.adoptOldPick(context, dir))
         assertEquals("fr", locales.applicationLocales.toLanguageTags())
-        assertEquals("", Device.takeOldPick(dir))
+        assertEquals("", Device.oldPick(dir))
+    }
+
+    @Test
+    fun `a file that cannot be read is left alone`() {
+        locales.applicationLocales = LocaleList.getEmptyLocaleList()
+        val dir = files("not json")
+        assertEquals("", Device.adoptOldPick(context, dir))
+        assertEquals("", locales.applicationLocales.toLanguageTags())
+        assertEquals("not json", File(dir, "language.json").readText())
     }
 
     @Test
     fun `no file, or no pick, changes nothing`() {
-        assertEquals("", Device.takeOldPick(files(null)))
+        assertEquals("", Device.adoptOldPick(context, files(null)))
+        assertEquals(false, Device.clearOldPick(files(null)))
         val dir = files("""{"pick":""}""")
-        assertEquals("", Device.takeOldPick(dir))
+        assertEquals("", Device.adoptOldPick(context, dir))
         assertEquals("""{"pick":""}""", File(dir, "language.json").readText())
     }
 }

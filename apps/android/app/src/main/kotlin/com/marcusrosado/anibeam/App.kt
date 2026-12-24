@@ -14,7 +14,6 @@ import com.marcusrosado.anibeam.onboarding.Intro
 import com.marcusrosado.anibeam.schedule.ScheduleNotify
 import com.marcusrosado.anibeam.settings.Device
 import com.marcusrosado.anibeam.ui.theme.LookStore
-import kotlin.concurrent.thread
 
 class App : Application(), SingletonImageLoader.Factory {
     /** Opens as the process starts, beside the first frame and not before it. */
@@ -25,9 +24,8 @@ class App : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         LookStore.load(filesDir)
         Intro.load(filesDir)
-        // Once: a Slint pick becomes Android's app language, which then calls back with it
-        thread(name = "language") { Device.adoptOldPick(this, filesDir) }
-        speak()
+        // Once: a Slint pick becomes Android's app language, spoken now before Android calls back with it
+        speak(Device.adoptOldPick(this, filesDir))
         core = NativeCore(filesDir.path)
         ScheduleNotify.watch(this, core)
     }
@@ -40,10 +38,10 @@ class App : Application(), SingletonImageLoader.Factory {
 
     private var spoken = ""
 
-    private fun speak() {
+    private fun speak(handed: String = "") {
         spoken = resources.configuration.locales[0].toLanguageTag()
         // From Android 13 the language is Android's, which then calls back with the new one
-        Words.speak(filesDir, spoken, ownPick = !Device.perAppLanguage)
+        Words.speak(filesDir, handed.ifEmpty { spoken }, ownPick = !Device.perAppLanguage)
     }
 
     // Posters are files in the core's own cache, so a second disk cache would only copy them

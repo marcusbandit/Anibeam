@@ -64,26 +64,41 @@ internal object Device {
 
     /**
      * Hands a language picked in the Slint app to Android once, from Android 13, so its page
-     * and the app's picker agree from then on. A language already set there stays.
+     * and the app's picker agree from then on. A language already set there stays. The pick
+     * leaves the file only once Android holds a language. Returns the language it handed over,
+     * or empty. A failure leaves everything as it was, for the next start to try again.
      */
-    fun adoptOldPick(context: Context, files: File) {
-        if (!perAppLanguage) return
-        val pick = takeOldPick(files)
-        if (pick.isEmpty()) return
-        val locales = context.getSystemService(LocaleManager::class.java) ?: return
-        if (locales.applicationLocales.isEmpty) locales.applicationLocales = LocaleList.forLanguageTags(pick)
+    fun adoptOldPick(context: Context, files: File): String {
+        if (!perAppLanguage) return ""
+        return runCatching {
+            val pick = oldPick(files)
+            if (pick.isEmpty()) return ""
+            val locales = context.getSystemService(LocaleManager::class.java) ?: return ""
+            val handed = if (locales.applicationLocales.isEmpty) {
+                locales.applicationLocales = LocaleList.forLanguageTags(pick)
+                pick
+            } else {
+                ""
+            }
+            clearOldPick(files)
+            handed
+        }.getOrDefault("")
     }
 
-    /** The pick in `language.json`, left empty behind it, or empty for none. */
-    fun takeOldPick(files: File): String {
+    /** The pick in `language.json`, or empty for none. */
+    fun oldPick(files: File): String = runCatching {
+        (json.parseToJsonElement(File(files, "language.json").readText()).jsonObject["pick"] as? JsonPrimitive)?.contentOrNull
+    }.getOrNull().orEmpty()
+
+    /** Empties the pick in `language.json` and keeps the rest; false if the file stays as it was. */
+    fun clearOldPick(files: File): Boolean {
         val file = File(files, "language.json")
-        val kept = runCatching { json.parseToJsonElement(file.readText()).jsonObject }.getOrNull() ?: return ""
-        val pick = (kept["pick"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-        if (pick.isEmpty()) return ""
+        val kept = runCatching { json.parseToJsonElement(file.readText()).jsonObject }.getOrNull() ?: return false
         val tmp = File(files, "language.json.tmp")
-        tmp.writeText(JsonObject(kept + ("pick" to JsonPrimitive(""))).toString())
-        tmp.renameTo(file)
-        return pick
+        return runCatching {
+            tmp.writeText(JsonObject(kept + ("pick" to JsonPrimitive(""))).toString())
+            tmp.renameTo(file)
+        }.getOrDefault(false).also { if (!it) tmp.delete() }
     }
 
     /** Sets the app's language with Android, which brings the activity back in it. */
