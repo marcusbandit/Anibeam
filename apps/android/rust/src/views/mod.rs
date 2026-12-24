@@ -6,4 +6,6 @@ pub mod card;
 pub mod home;
 pub mod hosts;
 pub mod library;
+pub mod listing;
 pub mod settings;
+pub mod show;
