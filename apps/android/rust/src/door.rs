@@ -79,6 +79,7 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
         "settings" => answer(&views::settings::read(core, read(name, body)?)?),
         "news" => answer(&views::settings::news(core, read(name, body)?)?),
         "settings-set" => answer(&views::settings::change(core, read(name, body)?)?),
+        "settings-find" => answer(&views::settings::search::find(read(name, body)?)),
         "whats-new" => answer(&views::settings::whats_new(core, read(name, body)?)?),
         "log" => answer(&views::settings::log(core)?),
         "settings-netcheck" => answer(&views::netcheck::run(core, read(name, body)?)?),

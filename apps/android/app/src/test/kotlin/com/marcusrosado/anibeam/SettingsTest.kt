@@ -1,6 +1,7 @@
 package com.marcusrosado.anibeam
 
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -8,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import com.marcusrosado.anibeam.settings.Section
 import com.marcusrosado.anibeam.ui.shell.Nav
 import com.marcusrosado.anibeam.ui.shell.Route
@@ -164,6 +166,23 @@ class SettingsTest {
         rule.onNodeWithText("Skip outros").performScrollTo().performClick()
         rule.waitUntil(5_000) { synchronized(core.asked) { core.asked.any { it.startsWith("settings-set") } } }
         assertEquals("""settings-set {"skip_outro":true}""", synchronized(core.asked) { core.asked.first { it.startsWith("settings-set") } })
+    }
+
+    @Test
+    fun `a search lists what it finds and a hit opens its section`() {
+        val core = settingsCore(mapOf("settings-find" to """{"hits":[{"section":"downloads","label":"Mobile data"},{"section":"computers","label":"Computers"}]}"""))
+        val nav = Nav().apply {
+            go(Tab.Library)
+            open(Route.Settings())
+        }
+        rule.show(core, Held.Slab) { nav }
+        rule.onNode(hasSetTextAction()).performTextInput("wifi")
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Mobile data").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(synchronized(core.asked) { core.asked.contains("""settings-find {"query":"wifi"}""") })
+        rule.shoot("settings-search-slab")
+        rule.onNodeWithText("Mobile data").performClick()
+        rule.waitForIdle()
+        assertEquals(Route.Settings("downloads"), nav.here)
     }
 
     @Test

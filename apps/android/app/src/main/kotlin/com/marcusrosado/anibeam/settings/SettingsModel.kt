@@ -97,6 +97,17 @@ data class Choices(
     fun account(tracker: String) = if (tracker == "Mal") mal else anilist // i18n: none
 }
 
+/** A setting a search found: the section that holds it and its row's name. */
+@Immutable
+@Serializable
+data class SettingHit(val section: String, val label: String)
+
+@Serializable
+internal data class FindAsk(val query: String)
+
+@Serializable
+internal data class Found(val hits: List<SettingHit> = emptyList())
+
 @Immutable
 @Serializable
 data class Account(val on: Boolean = false, val name: String? = null, val synced: Long? = null, val can: Boolean = false)
@@ -455,6 +466,13 @@ class SettingsModel(private val core: Core, private val app: Context, private va
     }
 
     fun readNotes() = set("read_notes" to version)
+
+    /** The settings a search finds, those it names first; none for a refused one. */
+    suspend fun find(query: String): List<SettingHit> = try {
+        core.view<FindAsk, Found>("settings-find", FindAsk(query)).hits
+    } catch (_: CoreException) {
+        emptyList()
+    }
 
     /**
      * Speaks [code], or the phone's language for none. From Android 13 the app's language is

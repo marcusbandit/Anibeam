@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 mod look;
+pub mod search;
 
 /// The phone's own patch notes, built in, as the Slint app shows them.
 const NOTES: &str = include_str!("../../../../phone/CHANGELOG.md");
@@ -238,6 +239,7 @@ pub fn read(core: &Core, ask: Ask) -> Result<Read, CoreError> {
     let (phone, news) = notes(&dir, &ask.version)?;
     let TrackerState { main, anilist, mal } = trackers;
     let subs = settings.subtitle_defaults;
+    let look = look::shown(&subs);
     Ok(Read {
         main,
         anilist: (&anilist).into(),
@@ -248,7 +250,7 @@ pub fn read(core: &Core, ask: Ask) -> Result<Read, CoreError> {
         airing_time: prefs.track_show_airing_time,
         subs: subs.subtitle_languages,
         audio: subs.audio_languages,
-        look: look::shown(&subs),
+        look,
         subs_scale: subs.scale,
         styled: subs.ass_override,
         skip_intro: settings.auto_skip.intro,

@@ -34,6 +34,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +60,7 @@ import com.marcusrosado.anibeam.core.Load
 import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.ready
 import com.marcusrosado.anibeam.core.tr
+import com.marcusrosado.anibeam.library.SearchField
 import com.marcusrosado.anibeam.ui.parts.Empty
 import com.marcusrosado.anibeam.ui.parts.Glyph
 import com.marcusrosado.anibeam.ui.parts.PageHead
@@ -139,9 +142,12 @@ fun SettingsPage(section: String) {
         split,
         detailShown = open != null,
         list = { insets ->
+            var query by rememberSaveable { mutableStateOf("") }
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(insets).padding(horizontal = 12.dp)) {
                 PageHead(tr("settings-title"))
-                Sections(model, shown.takeIf { split != Split.One }, go)
+                SearchField(query, { query = it }, tr("more-search"), Modifier.fillMaxWidth().padding(bottom = 12.dp))
+                if (query.isBlank()) Sections(model, shown.takeIf { split != Split.One }, go)
+                else Hits(model, query, go)
             }
         },
         detail = { insets ->
@@ -245,6 +251,36 @@ private fun ColumnScope.Sections(model: SettingsModel, shown: Section?, go: (Sec
         val state = choices?.let { status(s, it, hosts.ready, look, LocalContext.current) }
         val dot = s == Section.About && choices != null && (choices.news || update?.ready != null)
         SectionRow(s, state, s == shown, dot) { go(s) }
+    }
+}
+
+/** What a search finds, each with the section it is in; a tap opens that section. */
+@Composable
+private fun Hits(model: SettingsModel, query: String, go: (Section) -> Unit) {
+    // The last hits stay while the next are read, so typing does not flicker
+    val hits by produceState<List<SettingHit>?>(null, query) { value = model.find(query) }
+    val now = hits ?: return
+    if (now.isEmpty()) Empty(tr("more-search-none"))
+    now.forEach { hit ->
+        val s = Section.of(hit.section) ?: return@forEach
+        HitRow(hit.label, s) { go(s) }
+    }
+}
+
+@Composable
+private fun HitRow(label: String, s: Section, onTap: () -> Unit) {
+    val c = Look.colors
+    Row(
+        Modifier.fillMaxWidth().clip(Corner.row).clickable(role = Role.Button, onClick = onTap)
+            .heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+        Arrangement.spacedBy(16.dp),
+        Alignment.CenterVertically,
+    ) {
+        Glyph(s.icon, tint = c.dim)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+            Text(label, style = Type.strong, color = c.text)
+            Text(tr(s.word), style = Type.ledger, color = c.dim, maxLines = 1)
+        }
     }
 }
 
