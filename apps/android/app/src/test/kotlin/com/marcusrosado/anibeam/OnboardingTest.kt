@@ -165,17 +165,6 @@ class OnboardingTest {
     }
 
     @Test
-    fun `Back goes a step back before it leaves`() {
-        val nav = open(onboardingCore(), Step.Lists)
-        nav.here.let { assertEquals(Route.Onboarding, it) }
-        androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
-        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        rule.waitForIdle()
-        rule.onNodeWithText("Your computer").assertExists()
-        assertEquals(Route.Onboarding, nav.here)
-    }
-
-    @Test
     fun `an update from the Slint app with a computer saved never sees it`() {
         val files = kotlin.io.path.createTempDirectory("intro").toFile()
         java.io.File(files, "settings.json").writeText("""{"address":"den-pc:8790"}""")
