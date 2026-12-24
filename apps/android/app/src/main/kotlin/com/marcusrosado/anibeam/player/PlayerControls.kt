@@ -106,7 +106,8 @@ internal fun PickerSheet(picker: Picker, shown: Shown, position: () -> Double, a
         Picker.Speed -> tr("phone-player-speed")
         Picker.Chapters -> return ChaptersSheet(shown, position, ask, close)
         Picker.More -> return MoreSheet(shown, ask, open, close)
-        Picker.Sleep -> return SleepSheet(shown, ask, close)
+        // Back from the timer goes back to More, where it was opened
+        Picker.Sleep -> return SleepSheet(shown, ask, close = { open(Picker.More) })
     }
     val pick = { what: Do ->
         ask(what)

@@ -296,17 +296,24 @@ fn call(c: Call) {
     let _ = recover(tx).send(c);
 }
 
-/// AniSkip's windows, which come a while after the session opened.
+/// AniSkip's windows, which come a while after the session opened, and a black bar scan
+/// that finishes while the episode plays.
 struct Heard;
 
 impl EventListener for Heard {
     fn on_event(&self, event: CoreEvent) {
-        if let EventBody::SkipWindowsReady { session, windows } = event.body {
-            act(|p, _| {
+        match event.body {
+            EventBody::SkipWindowsReady { session, windows } => act(|p, _| {
                 if p.session.session == session {
                     p.rules.windows = windows;
                 }
-            });
+            }),
+            EventBody::PictureCropReady { session, crop } => act(|p, m| {
+                if p.session.session == session {
+                    controls::cropped(p, m, crop);
+                }
+            }),
+            _ => {}
         }
     }
 }
@@ -493,6 +500,7 @@ fn close_page(page: u64) {
             };
             p.close(reason);
         }
+        controls::closed();
         st.opening = None;
         st.failed = None;
         publish(&mut st)

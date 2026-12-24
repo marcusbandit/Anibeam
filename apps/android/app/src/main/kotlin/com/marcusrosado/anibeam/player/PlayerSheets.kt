@@ -12,6 +12,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -27,7 +30,7 @@ import kotlin.math.roundToInt
 /** The subtitle size moves by [by], a share of the plain size; the settings keep it. */
 class SizeSubtitles(by: Double) : Do("""{"control":{"sub_size":{"by":$by}}}""")
 
-/** The picture covers the screen, or fits inside it, for every episode after. */
+/** The picture covers the screen, or fits inside it, for every episode while the app runs. */
 class Fill(on: Boolean) : Do("""{"control":{"fill":{"on":$on}}}""")
 
 /** Pause after [minutes], at the end of this episode, or neither (`controls::Control::Sleep`). */
@@ -150,7 +153,8 @@ internal fun SleepSheet(shown: Shown, ask: (Do) -> Unit, close: () -> Unit) {
 @Composable
 internal fun ChaptersSheet(shown: Shown, position: () -> Double, ask: (Do) -> Unit, close: () -> Unit) {
     val c = Look.colors
-    val here = shown.chapters.indexOfLast { it <= position() + 0.5 }
+    // Only a new chapter draws the rows again, not every move of the position
+    val here by remember(shown.chapters) { derivedStateOf { shown.chapters.indexOfLast { it <= position() + 0.5 } } }
     Sheet(close, tr("player-chrome-chapters")) {
         shown.chapters.forEachIndexed { i, start ->
             val title = shown.chapterTitles.getOrNull(i).orEmpty()

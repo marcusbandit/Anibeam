@@ -319,6 +319,10 @@ class PlayerTest {
         rule.waitForIdle()
         rule.onNodeWithText("30 min").performClick()
         rule.waitForIdle()
+        // The timer closes back to More, and Back closes that
+        rule.onNodeWithText("Fill screen").assertExists()
+        Espresso.pressBack()
+        rule.waitForIdle()
         rule.onNodeWithContentDescription("Chapters").performClick()
         rule.onNodeWithText("Part B").performClick()
         rule.waitForIdle()

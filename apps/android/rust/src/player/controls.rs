@@ -9,8 +9,8 @@
 //!
 //! The subtitle size steps by a tenth and is kept, as the settings keep it. Fill covers the
 //! screen, cutting the picture's edges and any black bars a scan found, for every episode
-//! until it is turned off. The sleep timer pauses after some minutes, whatever plays then,
-//! or lets this episode end without going on to the next.
+//! while the app runs. The sleep timer pauses after some minutes, whatever plays then, or
+//! lets this episode end without going on to the next; leaving the player turns it off.
 //!
 //! The page asks through `Ask::Control`, and hears what there is in [`Controls`], which
 //! crosses with the rest of [`Shown`](super::Shown) and only when it changed.
@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use anibeam_core::playback::options;
 use anibeam_core::playback::tracks::{self, Pick, Track};
-use anibeam_core::{Call, Chapter, CoreError, Refusal, Reply};
+use anibeam_core::{Call, Chapter, CoreError, PictureCrop, Refusal, Reply};
 use anibeam_core::{SubtitleChoice, TrackChoice};
 use serde::{Deserialize, Serialize};
 
@@ -159,6 +159,8 @@ pub struct Held {
     audio_delay: f64,
     chapter_titles: Vec<String>,
     sleep_end: bool,
+    /// The viewer had dismissed the next pill before End of episode did.
+    stayed: bool,
 }
 
 impl Held {
@@ -178,13 +180,26 @@ impl Held {
     }
 }
 
-/// Fill, kept for every episode until it is turned off.
+/// Fill, kept for every episode while the app runs.
 static FILL: AtomicBool = AtomicBool::new(false);
 /// The sleep timer: a count of the times it was set, and its minutes while it runs.
 static SLEEP: Mutex<(u64, u32)> = Mutex::new((0, 0));
 
 fn sleep() -> MutexGuard<'static, (u64, u32)> {
     SLEEP.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The player closed: a sleep timer still counting would pause a later, unrelated play.
+pub fn closed() {
+    let mut s = sleep();
+    s.0 += 1;
+    s.1 = 0;
+}
+
+/// A black bar scan finished while the episode plays.
+pub fn cropped(p: &mut Player, m: &Mpv, crop: PictureCrop) {
+    p.session.crop = Some(crop);
+    picture(p, m);
 }
 
 /// A new file starts with no delay, as mpv would keep the last file's, and with the picture
@@ -292,9 +307,13 @@ pub fn ask(p: &mut Player, m: &Mpv, c: Control) {
                 "sub-scale",
                 &options::subtitle_scale(d, &header).to_string(),
             );
-            super::call(Call::SetSubtitleDefaults {
-                defaults: d.clone(),
-            });
+            // At once, not through the queue: Next opens its session from what is stored
+            let defaults = d.clone();
+            if let Some(core) = crate::open::opened()
+                && let Err(e) = core.call(Call::SetSubtitleDefaults { defaults })
+            {
+                crate::log(&format!("player: the subtitle size was refused: {e}"));
+            }
             p.flash(
                 word("player-sub-size-now", &[("value", percent(to))]),
                 None,
@@ -330,10 +349,12 @@ pub fn ask(p: &mut Player, m: &Mpv, c: Control) {
                     });
                 });
             }
-            // The end of this episode: no next pill and no count, so it stops at its end
-            if end {
+            // The end of this episode: no next pill and no count, so it stops at its end. Off
+            // again, the pill comes back unless the viewer had dismissed it first.
+            if end && !p.held.sleep_end {
+                p.held.stayed = p.rules.next_dismissed;
                 p.rules.stay();
-            } else if p.held.sleep_end {
+            } else if !end && p.held.sleep_end && !p.held.stayed {
                 p.rules.next_dismissed = false;
             }
             p.held.sleep_end = end;
