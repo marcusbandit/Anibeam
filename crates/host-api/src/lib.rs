@@ -82,6 +82,11 @@
 //! something changes. [`poster_path`] with `?w=` ([`poster_sized_path`]) answers the poster
 //! scaled to that width; a host from before ignores the query.
 //!
+//! A host that lists [`FEATURE_SERIES`] answers [`series_path`] (#1919): one series as its
+//! page shows it, the story, characters, episode stills and the shows around it that the
+//! snapshot leaves out, with a tag so an unchanged page costs nothing. Its images are
+//! named by tag and served at [`series_image_path`], scaled with `?w=` as posters are.
+//!
 //! Times are Unix seconds. Every optional field may be absent or `null`, and a
 //! client must ignore fields it does not know: [`API_VERSION`] only moves for a
 //! change an old client would misread.
@@ -93,6 +98,8 @@ pub const API_VERSION: u32 = 1;
 
 mod library;
 pub use library::*;
+mod series;
+pub use series::*;
 
 #[cfg(feature = "proof")]
 pub mod pair;

@@ -347,12 +347,18 @@ fn trackers(core: &Core) -> (bool, bool) {
 
 pub fn read(core: &Core, ask: Ask) -> Result<Show, CoreError> {
     let detail = detail(core, ask.series)?;
+    // A computer's series: drawn now from what is kept, and its page asked for, which says
+    // when it brings more (#1919)
+    if anibeam_core::library::overlay::split(ask.series).is_some() {
+        core.want_host_page(ask.series);
+    }
     let (anilist, mal) = trackers(core);
     let logos = match core.call(Call::GetPreferences) {
         Ok(Reply::Preferences { preferences }) => preferences.series_logos,
         _ => true,
     };
     let mut show = shape(detail, anilist, mal, logos, now());
+    stills(core, ask.series, &show.rows);
     show.providers = match core.call(Call::GetMatchProviders) {
         Ok(Reply::MatchProviders { providers }) => providers,
         _ => vec![Provider::Anilist, Provider::Tvmaze],
@@ -374,10 +380,27 @@ pub fn rows(core: &Core, ask: RowsAsk) -> Result<Rows, CoreError> {
     };
     let from = ask.from.min(rows.len());
     let to = from.saturating_add(ask.count.min(400)).min(rows.len());
+    stills(core, ask.series, &rows[from..to]);
     Ok(Rows {
         rev,
         rows: rows[from..to].to_vec(),
     })
+}
+
+/// Asks the computer that holds a series for the stills of the rows a window shows, where
+/// they are not here yet: only what is on screen crosses.
+fn stills(core: &Core, series: u64, rows: &[Row]) {
+    if anibeam_core::library::overlay::split(series).is_none() {
+        return;
+    }
+    let files: Vec<u64> = rows
+        .iter()
+        .filter(|r| r.still.is_none() && r.file != 0)
+        .map(|r| r.file)
+        .collect();
+    if !files.is_empty() {
+        core.want_host_stills(series, &files);
+    }
 }
 
 /// The franchise beside the show, for the Related shelf.
@@ -525,7 +548,17 @@ pub(crate) fn shape(detail: SeriesDetail, anilist: bool, mal: bool, logos: bool,
         });
     let leads = leads(&detail.episodes);
     let here: Vec<&Episode> = leads.iter().copied().filter(|e| here(&e.places)).collect();
-    let track = track(&detail, anilist, mal, movie, here.len() as u64);
+    // A computer's series counts what that computer holds, by its name
+    let held = if here.is_empty() {
+        card.places
+            .iter()
+            .filter(|p| p.holder == Holder::Host)
+            .max_by_key(|p| p.episodes)
+            .map(|p| (p.device.clone(), u64::from(p.episodes)))
+    } else {
+        None
+    };
+    let track = track(&detail, anilist, mal, movie, here.len() as u64, held);
     let play = play(&detail, &leads, movie);
     let matched = card.match_info.is_some();
     // Every episode is a computer's: its lists, marks and files are that computer's
@@ -559,7 +592,12 @@ pub(crate) fn shape(detail: SeriesDetail, anilist: bool, mal: bool, logos: bool,
         film: card.film,
         facts,
         scores,
-        genres: detail.genres.clone(),
+        // A computer from before the page sends the genres with the series alone
+        genres: if detail.genres.is_empty() {
+            card.genres.clone()
+        } else {
+            detail.genres.clone()
+        },
         tags,
         synopsis: detail.synopsis.clone(),
         next,
@@ -808,13 +846,24 @@ fn leads(episodes: &[Episode]) -> Vec<&Episode> {
         .collect()
 }
 
-fn track(detail: &SeriesDetail, anilist: bool, mal: bool, movie: bool, here: u64) -> Track {
+fn track(
+    detail: &SeriesDetail,
+    anilist: bool,
+    mal: bool,
+    movie: bool,
+    here: u64,
+    held: Option<(String, u64)>,
+) -> Track {
     let card = &detail.card;
     let watched = detail.progress.watched;
-    let progress = match (movie, detail.progress.total, watched) {
-        (true, _, None) => tr("series-not-tracked", &[]),
-        (false, _, None) => tr("series-not-tracked-on-phone", &[("count", here.into())]),
-        (true, _, Some(w)) => tr(
+    let progress = match (movie, detail.progress.total, watched, held) {
+        (true, _, None, _) => tr("series-not-tracked", &[]),
+        (false, _, None, Some((device, count))) => tr(
+            "show-not-tracked-on-device",
+            &[("count", count.into()), ("device", device.into())],
+        ),
+        (false, _, None, None) => tr("series-not-tracked-on-phone", &[("count", here.into())]),
+        (true, _, Some(w), _) => tr(
             if w > 0 {
                 "phone-watched"
             } else {
@@ -822,13 +871,26 @@ fn track(detail: &SeriesDetail, anilist: bool, mal: bool, movie: bool, here: u64
             },
             &[],
         ),
-        (false, Some(total), Some(w)) if total > 0 => tr(
+        (false, Some(total), Some(w), Some((device, count))) if total > 0 => tr(
+            "show-progress-on-device",
+            &[
+                ("watched", w.min(total).into()),
+                ("total", total.into()),
+                ("count", count.into()),
+                ("device", device.into()),
+            ],
+        ),
+        (false, Some(total), Some(w), None) if total > 0 => tr(
             "phone-progress",
             &[
                 ("watched", w.min(total).into()),
                 ("total", total.into()),
                 ("count", here.into()),
             ],
+        ),
+        (_, _, _, Some((device, count))) => tr(
+            "show-on-device",
+            &[("count", count.into()), ("device", device.into())],
         ),
         _ => tr("phone-on-this-phone", &[("count", here.into())]),
     };

@@ -1858,6 +1858,14 @@ series-not-tracked-on-phone =
         [one] Not tracked, { $count } episode on this phone
        *[other] Not tracked, { $count } episodes on this phone
     }
+# Progress line naming the computer that holds the episodes; { $device } is its name.
+show-progress-on-device = { $watched } of { $total } watched, { $count } on { $device }
+show-on-device = { $count } on { $device }
+show-not-tracked-on-device =
+    { $count ->
+        [one] Not tracked, { $count } episode on { $device }
+       *[other] Not tracked, { $count } episodes on { $device }
+    }
 
 ## Your computer
 

@@ -278,9 +278,15 @@ pub fn get_series(
     if overlay::split(series).is_some() {
         let hosts = host_libraries(library);
         return match overlay::host_detail(series, &hosts, now) {
-            Some(detail) => Ok(Reply::SeriesDetail {
-                detail: Box::new(detail),
-            }),
+            Some(mut detail) => {
+                // The page kept of it, where the host serves one (#1919)
+                if let Some(page) = library.hosts.get().and_then(|h| h.page(series)) {
+                    overlay::lay_page(&mut detail, &hosts, series, &page);
+                }
+                Ok(Reply::SeriesDetail {
+                    detail: Box::new(detail),
+                })
+            }
             None => Err(CoreError::NotFound {
                 what: Entity::Series,
                 id: series,
