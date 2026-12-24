@@ -22,7 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** A core that refuses every read the way the door words it. */
-private class RefusingCore : Core {
+private class WordedRefusals : Core {
     override val says = MutableSharedFlow<Said>(extraBufferCapacity = 8)
     var asks = 0
 
@@ -43,7 +43,7 @@ class TroubleTest {
     @get:Rule val rule = createComposeRule()
 
     @Test fun `a refusal says what to do, offers its fix, and keeps the core's words under Details`() {
-        val core = RefusingCore()
+        val core = WordedRefusals()
         val nav = Nav().apply { go(Tab.Discover); open(Route.Stats()) }
         rule.show(core, Held.Slab) { nav }
         rule.seen("AniList could not be reached.")
