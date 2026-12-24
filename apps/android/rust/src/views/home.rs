@@ -95,10 +95,23 @@ pub struct Go {
     /// The episode's own picture.
     #[serde(skip_serializing_if = "Option::is_none")]
     still: Option<String>,
+    /// The show's clear logo, drawn in place of its title where the person wants logos.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    logo: Option<String>,
+    /// The first paragraph of the show's synopsis.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    synopsis: Option<String>,
     /// The computer it plays from, said only where it matters: the places hold different
     /// episodes and this one is not on the phone.
     #[serde(skip_serializing_if = "Option::is_none")]
     from: Option<String>,
+}
+
+/// A synopsis's first paragraph, as the desktop's hero shows it; None when there is none.
+fn first_paragraph(text: &str) -> Option<String> {
+    let text = text.replace("\r\n", "\n");
+    let first = text.split("\n\n").next().unwrap_or("").trim();
+    (!first.is_empty()).then(|| first.chars().take(400).collect())
 }
 
 /// One episode on the week, or several out at once.
@@ -267,6 +280,8 @@ pub fn read(core: &Core, ask: Ask) -> Result<Home, CoreError> {
     };
 
     let mut go = Vec::new();
+    // Shows the person has not picked logo or title for follow the setting, read below
+    let mut undecided: HashSet<u64> = HashSet::new();
     for card in started(&series, &rewatching).into_iter().take(READ) {
         if go.len() == SHOWN {
             break;
@@ -287,11 +302,20 @@ pub fn read(core: &Core, ask: Ask) -> Result<Home, CoreError> {
                 left: resume.map(|r| ((r.duration - r.position).max(0.0) / 60.0).ceil() as u32),
                 art: detail.backdrop.clone().or_else(|| detail.banner.clone()),
                 still: e.still.clone().or_else(|| e.frame.clone()),
+                logo: detail
+                    .logo
+                    .clone()
+                    .filter(|_| detail.logo_choice != Some(false)),
+                synopsis: first_paragraph(&detail.synopsis),
                 from: from(card, e),
             });
+            if detail.logo_choice.is_none() {
+                undecided.insert(card.id);
+            }
         }
     }
     let going: HashSet<u64> = go.iter().map(|g| g.id).collect();
+    let undecided_logos = undecided;
     home.go = go;
 
     let (aired, soon) = week(&airing, now);
@@ -349,6 +373,15 @@ pub fn read(core: &Core, ask: Ask) -> Result<Home, CoreError> {
 
     // A scope or a sort picked here is kept where the desktop reads it, in one write
     let mut prefs = preferences(core)?;
+    if !prefs.series_logos {
+        for g in home
+            .go
+            .iter_mut()
+            .filter(|g| undecided_logos.contains(&g.id))
+        {
+            g.logo = None;
+        }
+    }
     let mut changed = false;
     if let Some(scope) = ask.scope.filter(|s| *s != prefs.home_recommended) {
         prefs.home_recommended = scope;
@@ -674,6 +707,17 @@ fn to_watch(c: &SeriesCard) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hero_keeps_a_synopsis_first_paragraph() {
+        assert_eq!(first_paragraph(""), None);
+        assert_eq!(first_paragraph("  \n "), None);
+        assert_eq!(
+            first_paragraph("A lighthouse keeper.\r\n\r\n(Source: somewhere)").as_deref(),
+            Some("A lighthouse keeper.")
+        );
+        assert_eq!(first_paragraph(&"a".repeat(900)).unwrap().len(), 400);
+    }
     use crate::views::library::tests::{at, card};
     use serde_json::json;
 

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -441,8 +442,9 @@ private fun HeroPage(home: Home, g: Home.Go, nav: Nav, flat: Boolean) {
     val play = { nav.open(Route.Player(g.file)) }
     val words: @Composable (Modifier) -> Unit = { m ->
         Column(m, Arrangement.spacedBy(8.dp)) {
-            Text(title, style = Type.titleLarge, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Name(g.logo, title)
             Text(said(g), style = Type.body, color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            g.synopsis?.let { Text(it, style = Type.body, color = c.dim, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             if (g.at != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Bar(g.at, Modifier.weight(1f))
@@ -469,6 +471,23 @@ private fun HeroPage(home: Home, g: Home.Go, nav: Nav, flat: Boolean) {
             Art(picture, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) { nav.open(Route.Show(g.id)) }
             words(Modifier.padding(16.dp))
         }
+    }
+}
+
+/** The show's logo where it has one and it loads, else its title. */
+@Composable
+private fun Name(logo: String?, title: String) {
+    var failed by remember(logo) { mutableStateOf(false) }
+    if (logo != null && !failed) {
+        AsyncImage(
+            logo, title,
+            Modifier.heightIn(max = 64.dp).widthIn(max = 240.dp),
+            alignment = Alignment.CenterStart,
+            contentScale = ContentScale.Fit,
+            onError = { failed = true },
+        )
+    } else {
+        Text(title, style = Type.titleLarge, color = Look.colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
