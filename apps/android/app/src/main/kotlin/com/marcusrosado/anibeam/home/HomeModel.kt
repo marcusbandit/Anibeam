@@ -13,10 +13,11 @@ import com.marcusrosado.anibeam.core.CoreException
 import com.marcusrosado.anibeam.core.Load
 import com.marcusrosado.anibeam.core.Said
 import com.marcusrosado.anibeam.core.call
+import com.marcusrosado.anibeam.core.disk
 import com.marcusrosado.anibeam.core.json
+import com.marcusrosado.anibeam.core.onCpu
 import com.marcusrosado.anibeam.core.read
 import com.marcusrosado.anibeam.core.Answer
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -124,8 +125,8 @@ class HomeModel(private val core: Core, private val kept: File?) : ViewModel() {
 
     val page: StateFlow<Load<Home>> = flow {
         kept?.let { file ->
-            withContext(Dispatchers.IO) { runCatching { file.readBytes() }.getOrNull() }
-                ?.let { bytes -> runCatching { Answer(bytes).read<Home>() }.getOrNull() }
+            withContext(disk) { runCatching { file.readBytes() }.getOrNull() }
+                ?.let { bytes -> onCpu { runCatching { Answer(bytes).read<Home>() }.getOrNull() } }
                 ?.let {
                     last = it
                     emit(Load.Ready(it))
@@ -165,9 +166,9 @@ class HomeModel(private val core: Core, private val kept: File?) : ViewModel() {
     private suspend fun fetch(): Load<Home> {
         val body = json.encodeToString(HomeAsk(scope)).encodeToByteArray()
         val answer = core.ask("home", body)
-        val home = withContext(Dispatchers.Default) { answer.read<Home>() }
+        val home = onCpu { answer.read<Home>() }
         kept?.let { file ->
-            withContext(Dispatchers.IO) {
+            withContext(disk) {
                 runCatching {
                     val next = File(file.path + ".new")
                     next.outputStream().use { it.write(answer.bytes, answer.from, answer.bytes.size - answer.from) }
