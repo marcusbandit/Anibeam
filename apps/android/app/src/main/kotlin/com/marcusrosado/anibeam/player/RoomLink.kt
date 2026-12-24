@@ -12,6 +12,9 @@ import java.net.URI
 object RoomLink {
     private const val SCHEME = "anibeam://room/" // i18n: none
 
+    /** The relay whose links open the app, as the manifest names it. */
+    private const val RELAY = "rooms.anibeam.app" // i18n: none
+
     /** The room alphabet, as `crates/room/src/code.rs`: no I, O, 0 or 1. */
     private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // i18n: none
     private const val LEN = 6
@@ -22,8 +25,8 @@ object RoomLink {
 
     /**
      * The code a link names: `anibeam://room/K7QM2X`, with a query, a fragment or a trailing
-     * slash, or a relay's `https://rooms.example.com/K7QM2X`. Up to 16 letters, digits and
-     * dashes, as the desktop takes them.
+     * slash, or the relay's `https://rooms.anibeam.app/K7QM2X`. Up to 16 letters, digits and
+     * dashes, as the desktop takes them. Another site's link is none, whatever its path.
      */
     fun code(link: String): String? {
         val text = link.trim()
@@ -40,7 +43,7 @@ object RoomLink {
     /** A relay link's one path segment, the code, with whatever follows it. */
     private fun relayPath(text: String): String? {
         val uri = runCatching { URI(text) }.getOrNull() ?: return null
-        if (uri.host.isNullOrEmpty() || uri.userInfo != null) return null
+        if (!uri.host.equals(RELAY, ignoreCase = true) || uri.userInfo != null || uri.port != -1) return null
         val path = uri.rawPath.orEmpty().trim('/')
         if (path.isEmpty() || '/' in path) return null
         return path

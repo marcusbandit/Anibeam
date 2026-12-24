@@ -22,8 +22,8 @@ class RoomLinkTest {
     @Test
     fun `the relay's own link names its code too`() {
         assertEquals("K7QM2X", RoomLink.code("https://rooms.anibeam.app/K7QM2X"))
-        assertEquals("K7QM2X", RoomLink.code("https://rooms.example.com/K7QM2X/"))
-        assertEquals("K7QM2X", RoomLink.code("https://rooms.example.com/K7QM2X?from=chat"))
+        assertEquals("K7QM2X", RoomLink.code("https://rooms.anibeam.app/K7QM2X/"))
+        assertEquals("K7QM2X", RoomLink.code("https://Rooms.Anibeam.App/K7QM2X?from=chat"))
     }
 
     @Test
@@ -34,10 +34,13 @@ class RoomLinkTest {
             "anibeam://room/K7QM2X/extra",
             "anibeam://room/ABCDEFGHJKLMNPQRS",
             "anibeam://series/12",
-            "https://rooms.example.com/",
-            "https://example.com/room/K7QM2X",
-            "https://alex@rooms.example.com/K7QM2X",
-            "http://rooms.example.com/K7QM2X",
+            "https://rooms.anibeam.app/",
+            "https://rooms.anibeam.app/room/K7QM2X",
+            "https://rooms.example.com/K7QM2X",
+            "https://example.com/K7QM2X",
+            "https://alex@rooms.anibeam.app/K7QM2X",
+            "https://rooms.anibeam.app:8443/K7QM2X",
+            "http://rooms.anibeam.app/K7QM2X",
             "K7QM2X",
         ).forEach { assertNull(it, RoomLink.code(it)) }
     }
@@ -49,6 +52,7 @@ class RoomLinkTest {
         assertEquals(Route.Downloads(), Links.route("anibeam://downloads"))
         assertTrue(Links.route("anibeam://add-repo?url=https%3A%2F%2Fexample.com%2Frepo.json") is Route.AddRepo)
         assertNull(Links.route("anibeam://series/12"))
+        assertNull(Links.route("https://example.com/ABCDEF"))
     }
 
     @Test
