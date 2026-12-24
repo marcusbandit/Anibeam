@@ -3,9 +3,11 @@ package com.marcusrosado.anibeam.player
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Switch
@@ -24,6 +26,7 @@ import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.ui.parts.Sheet
 import com.marcusrosado.anibeam.ui.parts.SheetRow
 import com.marcusrosado.anibeam.ui.theme.Look
+import com.marcusrosado.anibeam.ui.theme.Space
 import com.marcusrosado.anibeam.ui.theme.Type
 import kotlin.math.roundToInt
 
@@ -84,8 +87,8 @@ internal fun MoreSheet(shown: Shown, ask: (Do) -> Unit, open: (Picker) -> Unit, 
                 step = { ask(SizeSubtitles(it * 0.1)) },
             )
         }
-        DelayRow(tr("player-delays-subtitles"), shown.subtitleDelay, "subtitles", "player-delays-subtitles-earlier", "player-delays-subtitles-later", ask)
-        DelayRow(tr("player-delays-audio"), shown.audioDelay, "audio", "player-delays-audio-earlier", "player-delays-audio-later", ask)
+        DelayRow(tr("player-sub-delay"), shown.subtitleDelay, "subtitles", "player-delays-subtitles-earlier", "player-delays-subtitles-later", ask)
+        DelayRow(tr("player-audio-delay"), shown.audioDelay, "audio", "player-delays-audio-earlier", "player-delays-audio-later", ask)
         Row(
             Modifier.fillMaxWidth().toggleable(value = shown.fill, role = Role.Switch, onValueChange = { ask(Fill(it)) })
                 .heightIn(min = 56.dp).padding(horizontal = 24.dp),
@@ -126,6 +129,8 @@ private fun Stepped(name: String, value: String, lit: Boolean, less: Pair<String
         StepButton("−", less.first, enabled = less.second) { step(-1) } // i18n: none
         Text(value, Modifier.width(80.dp), style = Type.figure, color = if (lit) c.accentInk else c.dim, textAlign = TextAlign.Center)
         StepButton("+", more.first, enabled = more.second) { step(1) } // i18n: none
+        // Where the delays have their reset, so the values line up
+        Spacer(Modifier.size(Space.touch))
     }
 }
 
