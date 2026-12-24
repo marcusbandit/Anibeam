@@ -21,7 +21,7 @@ mod rules;
 mod shown;
 
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -531,7 +531,11 @@ fn start_mpv(core: &Core) -> Result<Arc<Mpv>, String> {
     let config = fonts::prepare(Path::new(&paths.config_dir), Path::new(&paths.cache_dir));
     let cache = Path::new(&paths.cache_dir).join("mpv");
     let _ = std::fs::create_dir_all(&cache);
-    let m = Mpv::new(&boot_options(&config, &cache), Box::new(on_mpv))?;
+    let m = Mpv::new(
+        &boot_options(&config, &cache),
+        &log_level(),
+        Box::new(on_mpv),
+    )?;
     let m = MPV.get_or_init(|| m).clone();
     // After the cell is set, so a Surface that came meanwhile is shown here or by its attach
     surface::apply(&m);
@@ -544,6 +548,9 @@ fn start_mpv(core: &Core) -> Result<Arc<Mpv>, String> {
 /// fallback and software after that, and sound goes to AudioTrack. The scripts mpv carries
 /// never load: none is wanted, and each costs a start. Anibeam's owned options and the
 /// subtitle table follow at each load.
+///
+/// mpv reads `mpv.conf` from the config folder, so options can be tried on a debug build
+/// without a rebuild: `adb shell run-as <app> sh -c 'cat > files/core/config/mpv/mpv.conf'`.
 ///
 /// `sub-font-size` is the size of a plain subtitle, which libass draws in Liberation Sans
 /// (`fonts.rs`); 32 draws it as large as the Slint app did.
@@ -585,6 +592,27 @@ fn boot_options(config: &Path, cache: &Path) -> Vec<(&'static str, String)> {
     .into_iter()
     .map(|(k, v)| (k, v.to_string()))
     .collect()
+}
+
+/// Set by a debug build only, before the first episode, so `debug.anibeam.mpv` reaches mpv.
+static DEBUG_BUILD: AtomicBool = AtomicBool::new(false);
+
+// The JNI call is Android's own
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn debug_build() {
+    DEBUG_BUILD.store(true, Ordering::SeqCst);
+}
+
+/// How much of mpv's own log goes to the app's: warnings, or in a debug build what
+/// `adb shell setprop debug.anibeam.mpv v` asks for, read when mpv starts.
+fn log_level() -> String {
+    #[cfg(target_os = "android")]
+    if DEBUG_BUILD.load(Ordering::SeqCst)
+        && let Some(level) = jni::prop(c"debug.anibeam.mpv").filter(|l| !l.trim().is_empty())
+    {
+        return level;
+    }
+    "warn".into()
 }
 
 /// Whether this is the Android emulator rather than a phone.
@@ -902,6 +930,10 @@ impl Player {
             return;
         }
         self.rules.loaded = true;
+        crate::log(&format!(
+            "player: file open after {} ms",
+            self.asked.elapsed().as_millis()
+        ));
         m.set("start", "none");
         self.rules.duration = m
             .get("duration")

@@ -198,7 +198,12 @@ mod imp {
     impl Mpv {
         /// A core with `options` set before it starts, its properties observed and its
         /// events handed to `listener` on a thread of its own.
-        pub fn new(options: &[(&str, String)], listener: Listener) -> Result<Arc<Mpv>, String> {
+        /// mpv's own log lines from `level` up go to the app's log.
+        pub fn new(
+            options: &[(&str, String)],
+            level: &str,
+            listener: Listener,
+        ) -> Result<Arc<Mpv>, String> {
             // SAFETY: mpv_create takes no arguments; a null result is handled.
             let handle = unsafe { mpv_create() };
             if handle.is_null() {
@@ -213,8 +218,9 @@ mod imp {
                     crate::log(&format!("mpv: option {k}={v}: {}", error(code)));
                 }
             }
-            // SAFETY: handle is live and not yet initialized; the level is a static C string.
-            unsafe { mpv_request_log_messages(handle, c"warn".as_ptr()) };
+            let level = c(level);
+            // SAFETY: handle is live and not yet initialized; level outlives the call.
+            unsafe { mpv_request_log_messages(handle, level.as_ptr()) };
             let code = unsafe { mpv_initialize(handle) };
             if code < 0 {
                 // SAFETY: initialize failed and nothing else holds handle.
@@ -394,7 +400,11 @@ mod host {
     pub struct Mpv;
 
     impl Mpv {
-        pub fn new(_options: &[(&str, String)], _listener: Listener) -> Result<Arc<Mpv>, String> {
+        pub fn new(
+            _options: &[(&str, String)],
+            _level: &str,
+            _listener: Listener,
+        ) -> Result<Arc<Mpv>, String> {
             Err(crate::player::word("player-android-only", &[]))
         }
         pub fn set(&self, _name: &str, _value: &str) {}

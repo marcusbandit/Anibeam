@@ -3,6 +3,7 @@ package com.marcusrosado.anibeam.player
 import android.view.Surface
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.marcusrosado.anibeam.BuildConfig
 import com.marcusrosado.anibeam.core.Answer
 import com.marcusrosado.anibeam.core.Core
 import com.marcusrosado.anibeam.core.read
@@ -95,6 +96,7 @@ class NativePlayback private constructor(private val core: Core) : Playback {
     override val at: StateFlow<At> = atNow.asStateFlow()
 
     init {
+        if (BuildConfig.DEBUG) PlayerNative.debugBuild()
         PlayerNative.listen(object : PlayerNative.Sink {
             override fun shown(json: ByteArray) {
                 runCatching { Answer(json).read<Shown>() }.onSuccess { shownNow.value = it }
