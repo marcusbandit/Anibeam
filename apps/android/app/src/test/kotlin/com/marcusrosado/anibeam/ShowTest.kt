@@ -1,5 +1,6 @@
 package com.marcusrosado.anibeam
 
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
@@ -407,10 +408,12 @@ class ShowTest {
         rule.onAllNodes(hasScrollAction()).onFirst().performScrollToKey("r9")
         val unwatched = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Not watched yet") // i18n: none
         rule.waitUntil(5_000) { rule.onAllNodes(unwatched).fetchSemanticsNodes().isNotEmpty() }
-        val before = rule.onAllNodes(unwatched).fetchSemanticsNodes().size
-        rule.onAllNodes(unwatched).onFirst().performClick()
+        // The very box tapped reads watched while the core has not answered yet
+        val id = rule.onAllNodes(unwatched).fetchSemanticsNodes().first().id
+        val tapped = rule.onNode(SemanticsMatcher("node $id") { it.id == id }) // i18n: none
+        tapped.performClick()
         rule.waitForIdle()
-        assertEquals(before - 1, rule.onAllNodes(unwatched).fetchSemanticsNodes().size)
+        tapped.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Watched")) // i18n: none
     }
 
     @Test
