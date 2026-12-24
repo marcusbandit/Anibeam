@@ -346,13 +346,30 @@ fn trackers(core: &Core) -> (bool, bool) {
 }
 
 pub fn read(core: &Core, ask: Ask) -> Result<Show, CoreError> {
-    let detail = detail(core, ask.series)?;
+    let mut detail = detail(core, ask.series)?;
+    // Finished, with the next season in the library: Continue plays its next episode. A next
+    // season with nothing next up has been watched too, and the button starts this one again
+    let after = detail
+        .next_season
+        .and_then(|s| match core.call(Call::GetSeries { series: s }) {
+            Ok(Reply::SeriesDetail { detail }) => detail.next_up,
+            _ => None,
+        });
+    if after.is_none() {
+        detail.next_season = None;
+    }
     let (anilist, mal) = trackers(core);
     let logos = match core.call(Call::GetPreferences) {
         Ok(Reply::Preferences { preferences }) => preferences.series_logos,
         _ => true,
     };
     let mut show = shape(detail, anilist, mal, logos, now());
+    if let (Some(file), Some(play)) = (after, show.play.as_mut())
+        && play.series.is_some()
+    {
+        play.file = file;
+        play.series = None;
+    }
     show.providers = match core.call(Call::GetMatchProviders) {
         Ok(Reply::MatchProviders { providers }) => providers,
         _ => vec![Provider::Anilist, Provider::Tvmaze],
