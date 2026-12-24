@@ -1,8 +1,9 @@
 # Anibeam for Android
 
-Kotlin and Jetpack Compose over the same Rust core the desktop app runs (#1919). It takes over
-from the Slint app in `apps/phone` once it does all of it; until then only `apps/phone` ships.
-Same application ID, same files, same signing key: it installs over the old one.
+Kotlin and Jetpack Compose over the same Rust core the desktop app runs (#1919). From 3.0.0 it
+is the Android app every build ships, in place of the Slint app in `apps/phone`, which stays as
+the iPhone app. Same application ID, same files, same signing key, a higher versionCode: it
+installs over the old one.
 
 What the phone is for, in order: watching what a computer of yours holds, knowing what comes
 next, and only then downloading to the phone itself.
@@ -13,6 +14,9 @@ next, and only then downloading to the phone itself.
 scripts/build.sh                 # build/Anibeam-debug.apk for an emulator, Rust included
 scripts/build.sh --kotlin        # the same, with the Rust half as it was last built
 scripts/build.sh --release       # build/Anibeam.apk for a phone: minified, arm64
+scripts/build.sh --dist          # what a release ships: arm64 and x86_64, dist/Anibeam-<version>.apk
+scripts/build.sh --bundle --dist # the Play bundle, dist/Anibeam-<version>.aab
+scripts/emulator.sh              # start the emulator, headless
 scripts/run.sh [--no-build]      # install and launch
 scripts/fold.sh fold|unfold      # the hinge; scripts/shot.sh <name> for a picture
 ```
@@ -23,7 +27,19 @@ Every page is drawn in the JVM in all the ways the phone is held, no emulator ne
 scripts/build.sh gradle :app:testDebugUnitTest -Proborazzi.test.record=true
 ```
 
-The pictures land in `captures/screens`. `Held` in `Screens.kt` lists the postures.
+The pictures land in `captures/screens`. `Held` in `Screens.kt` lists the postures. On the
+emulator, `scripts/shot.sh <name>` takes a picture and `adb shell input tap|text|keyevent`
+does what a finger would; there is no control channel of its own.
+
+## Version and releases
+
+The phone's one version is `version` in `rust/Cargo.toml`, and the iPhone app in `apps/phone`
+builds as it too. `scripts/version.sh` turns it, or what CI ships the build as in
+`ANIBEAM_RELEASE_VERSION`, into the versionName and versionCode, and the notes both apps show
+are `CHANGELOG.md` here. CI's `android-apk.yml` builds `--dist` and `--bundle --dist` signed
+with the project's key for the nightly, a release and a pull request's test build; the files
+keep the names every installed Anibeam's update check looks for. `docs/releasing.md` has the
+whole line.
 
 ## How it fits together
 

@@ -31,10 +31,10 @@ One naming scheme runs from issue to branch, commits, PR title, and the squash c
 
 Name the crate or area the change belongs to: `core`, `library`, `metadata`, `trackers`, `downloads`, `playback`, `releases`, `host`, `net`, `foundation`, `contract`, `shell` (for `apps/desktop`), `cli` (for `apps/cli`), or `relay`. Desktop UI changes scoped to one screen may name it directly: `home`, `library`, `series`, `feed`, `watching`, `downloads`, `metadata`, `tokens`, `settings`, `player`.
 
-For `apps/phone` (Android and iOS):
-- `android`: Android-only files (`android/`, `src/platform/android.rs`)
-- `ios`: iOS-only files (`ios/`, `src/platform/ios.rs`, `*ios*` scripts)
-- `phone core`: shared mobile code built into both platforms
+For the phone apps:
+- `android`: the Android app, `apps/android` (Kotlin and Compose over its Rust half)
+- `ios`: the iPhone app, `apps/phone` (Slint), and its iOS-only files (`ios/`, `src/platform/ios.rs`, `*ios*` scripts)
+- `phone core`: the core's phone features (`--features phone,cast`) that both apps build on
 
 For documentation changes, name the document (`readme`, `architecture`, `contributing`, `context`). Outside crates and docs, use `packaging`, `site`, or `ci`. Comma-separate two scopes when genuinely spanning both (`fix(core,shell): ...`); more than two usually means the PR should be split.
 
@@ -85,7 +85,7 @@ Every PR closes an open issue (`Closes`, `Fixes`, or `Resolves`), typo-sized one
 
 ## Patch notes
 
-Each app maintains its own curated `CHANGELOG.md` (`apps/desktop/CHANGELOG.md` for desktop, `apps/phone/CHANGELOG.md` for phone). Both apps embed it for "What's new", and `anibeam.app/whats-new/` builds from the same files.
+Each app maintains its own curated `CHANGELOG.md` (`apps/desktop/CHANGELOG.md` for desktop, `apps/android/CHANGELOG.md` for the phone, which the Android and iPhone apps share since they ride one release train). The apps embed it for "What's new", and `anibeam.app/whats-new/` builds from the same files.
 
 - Regular PRs do not touch `CHANGELOG.md`. Per-PR edits cause merge conflicts and noisy dumps, and GitHub Releases already lists every PR via `--generate-notes`.
 - Maintainers curate entries before shipping using `scripts/changelog-draft.sh desktop|phone`: a short, warm 1 to 2 sentence intro, 3 to 8 user-focused highlight bullets (`- **Feature.** Description.`), an optional `### Heads up`, and a concise `### Fixes & polish` summary. Use plain English, no issue numbers, and no em or en dashes.

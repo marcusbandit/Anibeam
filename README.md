@@ -39,8 +39,8 @@ airing schedules, plays episodes with a built-in mpv player, and syncs your prog
 AniList and MyAnimeList.
 
 No media server, account, or telemetry required. Desktop builds for Linux, Windows, and
-Apple silicon Macs bundle the player. The Android app runs on its own. An iPhone app is in the
-works as an early preview.
+Apple silicon Macs bundle the player. The Android app, native in Jetpack Compose, runs on its
+own. An iPhone app is in the works as an early preview.
 
 ## Features
 
@@ -98,7 +98,7 @@ On Linux the script installs the AppImage with a menu entry and icon, and it upd
 On Windows and Android, download the right build for your device from **[anibeam.app/download](https://anibeam.app/download/)**. All builds are also available on [GitHub Releases](https://github.com/marcusbandit/Anibeam/releases/latest).
 
 > [!NOTE]
-> **The iPhone app is not finished.** It is an early preview that still uses the Android app's interface while a native iPhone interface is being built. You sideload it yourself. Expect rough edges.
+> **The iPhone app is not finished.** It is an early preview that still uses the interface the Android app had before 3.0 while a native iPhone interface is being built. You sideload it yourself. Expect rough edges.
 
 ### By platform
 
@@ -350,7 +350,7 @@ Anibeam is free and open source. If you get good use out of it and want to suppo
 - [AniList](https://anilist.co), [TVmaze](https://www.tvmaze.com), [IMDb](https://www.imdb.com), and [AniSkip](https://aniskip.com) for metadata, ratings, and skip times; [MyAnimeList](https://myanimelist.net) for tracking.
 - [TMDB](https://www.themoviedb.org) for films and the series TVmaze lacks. This product uses the TMDB API but is not endorsed or certified by TMDB.
 - [ani.zip](https://ani.zip) for episode titles, synopses, stills, and show artwork, drawn from [AniDB](https://anidb.net) and [TheTVDB](https://thetvdb.com).
-- [mpv](https://mpv.io) and KDE's [MpvQt](https://invent.kde.org/libraries/mpvqt) for video playback; [Qt](https://www.qt.io) (desktop) and [Slint](https://slint.dev) (mobile) for the UI.
+- [mpv](https://mpv.io) and KDE's [MpvQt](https://invent.kde.org/libraries/mpvqt) for video playback; [Qt](https://www.qt.io) (desktop), [Jetpack Compose](https://developer.android.com/compose) (Android) and [Slint](https://slint.dev) (iPhone) for the UI.
 - [qBittorrent](https://www.qbittorrent.org) and [librqbit](https://github.com/ikatson/rqbit) for downloads.
 
 ## Code signing policy
