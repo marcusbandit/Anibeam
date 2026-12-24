@@ -441,14 +441,29 @@ fn a_finish_or_a_mark_of_a_copy_here_reaches_the_computer_holding_the_show() {
     }]);
     read(&a, &a_c);
 
-    // Finished on the phone: the computer finishes its own file of the episode.
+    // Played on the phone across its end line, then stopped: the episode finished on a tick,
+    // and the computer finishes its own file of it.
     let Reply::Playback { session } = a.call(Call::OpenPlayback { file }).unwrap() else {
         panic!()
     };
+    let session = session.session;
+    let _ = a.call(Call::ReportChapters {
+        session,
+        chapters: Vec::new(),
+        duration: 40.0,
+    });
+    for second in 0..=36 {
+        a.call(Call::Tick {
+            session,
+            position: f64::from(second),
+            paused: false,
+        })
+        .unwrap();
+    }
     a.call(Call::ClosePlayback {
-        session: session.session,
-        position: 1400.0,
-        reason: CloseReason::Ended,
+        session,
+        position: 36.0,
+        reason: CloseReason::Stopped,
     })
     .unwrap();
     until(Duration::from_secs(10), || watched(&b, "Lumo Vante") == 1)
@@ -461,10 +476,12 @@ fn a_finish_or_a_mark_of_a_copy_here_reaches_the_computer_holding_the_show() {
 
     // Marked on the phone while the computer is away: it waits, then goes under one id.
     stand.down.store(true, Ordering::SeqCst);
-    let _ = a.call(Call::MarkEpisode {
+    // No tracker here: the computer's marks it, and that is the answer
+    let marked = a.call(Call::MarkEpisode {
         series: mine,
         episode: 2.0,
     });
+    assert!(matches!(marked, Ok(Reply::Ok)), "{marked:?}");
     std::thread::sleep(Duration::from_millis(300));
     let marks = |posted: &[(String, String)]| {
         posted

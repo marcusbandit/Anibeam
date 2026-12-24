@@ -1019,6 +1019,7 @@ fn features(streaming: bool, keyed: bool, owner: bool, away: bool, receives: boo
         wire::FEATURE_PEERS.to_string(),
         wire::FEATURE_HISTORY.to_string(),
         wire::FEATURE_LIBRARY.to_string(),
+        wire::FEATURE_ONCE.to_string(),
     ];
     if !away {
         out.push(wire::FEATURE_TRACKERS.to_string());

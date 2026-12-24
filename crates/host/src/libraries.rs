@@ -135,6 +135,8 @@ pub struct Libraries {
     /// The host's own file each forwarded session opened, by this core's session id, so a
     /// close that cannot be sent is kept as one to make later.
     sessions: Mutex<HashMap<(u16, u64), u64>>,
+    /// Whether this device's own finishes are heard, to write back ([`listen`]).
+    listening: AtomicBool,
 }
 
 /// A call kept for a computer that could not be reached (#1919).
@@ -873,73 +875,110 @@ pub fn load_queue(host: &Arc<Host>) {
     }
 }
 
-/// This device's own episodes finished in a close that began at `since` (Unix seconds),
-/// written back to each of the owner's named computers that holds the same show (#1919):
-/// that computer finishes its own file of the episode, as its player would at `position`.
-/// One that is away gets it through the queue once it answers again.
-pub fn finished_here(host: &Arc<Host>, since: i64, position: f64) {
+/// Starts writing this device's own finishes back to the computers that hold the show
+/// (#1919), once per core. Playback says an episode finished by clearing its resume point,
+/// on the tick that crossed its end line or on the close.
+pub fn listen(host: &Arc<Host>) {
+    if host.libraries.listening.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    struct Finishes(std::sync::Weak<Host>);
+    impl EventListener for Finishes {
+        fn on_event(&self, event: Event) {
+            let EventBody::ResumePointChanged {
+                file,
+                position: None,
+            } = event.body
+            else {
+                return;
+            };
+            if overlay::split(file).is_some() {
+                return;
+            }
+            if let Some(host) = self.0.upgrade() {
+                // Off the bus: what follows reads the store
+                let handle = host.services.handle.clone();
+                handle.spawn_blocking(move || finished_here(&host, file));
+            }
+        }
+    }
+    host.services
+        .bus
+        .subscribe(Arc::new(Finishes(Arc::downgrade(host))));
+}
+
+/// This device's own `file` finished, written back to each of the owner's named computers
+/// that holds the same show: that computer finishes its own file of the episode. One that is
+/// away gets it through the queue once it answers again.
+fn finished_here(host: &Arc<Host>, file: u64) {
     if host.libraries.computers().is_empty() {
         return;
     }
     let owner = anibeam_foundation::trust::OWNER;
-    let finished: Vec<(u64, String, i64, Option<u64>, Option<u64>)> = host
+    // Only an episode the library counts: an extra completes without a row
+    let finished = host
         .services
         .store
         .read(|c| {
-            let mut stmt = c.prepare(
-                "SELECT c.series_id, c.episode_key, c.at, s.anilist_id, s.mal_id FROM completed c
-                 JOIN series s ON s.id = c.series_id
-                 WHERE c.profile_id = ?1 AND c.at >= ?2",
-            )?;
-            let rows = stmt.query_map(rusqlite::params![owner as i64, since], |r| {
-                Ok((
-                    r.get::<_, i64>(0)? as u64,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, i64>(2)?,
-                    r.get::<_, Option<i64>>(3)?.map(|v| v as u64),
-                    r.get::<_, Option<i64>>(4)?.map(|v| v as u64),
-                ))
-            })?;
-            Ok(rows.collect::<Result<Vec<_>, _>>()?)
-        })
-        .unwrap_or_default();
-    for (ours, key, at, anilist, mal) in finished {
-        // Named by the finish itself, so a second close that looks back over the same
-        // second sends the same id, and the computer counts the finish once
-        let once = {
-            use std::hash::{Hash, Hasher};
-            let mut hash = std::collections::hash_map::DefaultHasher::new();
-            key.hash(&mut hash);
-            format!("done-{ours:x}-{at:x}-{:016x}", hash.finish())
-        };
-        for (index, series) in holders(host, anilist, mal) {
-            let Some(file) = series
-                .episodes
-                .iter()
-                .find(|e| e.key == key)
-                .and_then(|e| e.file)
-            else {
-                continue;
-            };
-            hand_back(
-                host,
-                index,
-                Later::Leave {
-                    file,
-                    position,
-                    reason: CloseReason::Ended,
-                    once: Some(once.clone()),
+            Ok(c.query_row(
+                "SELECT f.series_id, f.episode_key, c.at, s.anilist_id, s.mal_id FROM files f
+                 JOIN completed c ON c.series_id = f.series_id AND c.episode_key = f.episode_key
+                     AND c.profile_id = ?2
+                 JOIN series s ON s.id = f.series_id
+                 WHERE f.id = ?1",
+                rusqlite::params![file as i64, owner as i64],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)? as u64,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(2)?,
+                        r.get::<_, Option<i64>>(3)?.map(|v| v as u64),
+                        r.get::<_, Option<i64>>(4)?.map(|v| v as u64),
+                    ))
                 },
-            );
-        }
+            )?)
+        })
+        .ok();
+    let Some((ours, key, at, anilist, mal)) = finished else {
+        return;
+    };
+    // Named by the finish itself, so the same finish heard twice sends one id
+    let once = {
+        use std::hash::{Hash, Hasher};
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        key.hash(&mut hash);
+        format!("done-{ours:x}-{at:x}-{:016x}", hash.finish())
+    };
+    for (index, series) in holders(host, anilist, mal) {
+        let Some(theirs) = series
+            .episodes
+            .iter()
+            .find(|e| e.key == key)
+            .and_then(|e| e.file)
+        else {
+            continue;
+        };
+        // Closed as ended at its start: the computer finishes it, and neither counts a
+        // view nor writes the trackers this device's own player already wrote
+        hand_back(
+            host,
+            index,
+            Later::Leave {
+                file: theirs,
+                position: 0.0,
+                reason: CloseReason::Ended,
+                once: Some(once.clone()),
+            },
+        );
     }
 }
 
 /// An episode of this device's own `series` marked watched, written back to each of the
 /// owner's named computers that holds the same show (#1919), through the queue when away.
-pub fn marked_here(host: &Arc<Host>, series: u64, episode: f64) {
+/// How many it went to.
+pub fn marked_here(host: &Arc<Host>, series: u64, episode: f64) -> usize {
     if host.libraries.computers().is_empty() {
-        return;
+        return 0;
     }
     let ids = host
         .services
@@ -958,9 +997,11 @@ pub fn marked_here(host: &Arc<Host>, series: u64, episode: f64) {
         })
         .ok();
     let Some((anilist, mal)) = ids else {
-        return;
+        return 0;
     };
-    for (index, theirs) in holders(host, anilist, mal) {
+    let holders = holders(host, anilist, mal);
+    for (index, theirs) in &holders {
+        let (index, theirs) = (*index, theirs);
         hand_back(
             host,
             index,
@@ -971,6 +1012,7 @@ pub fn marked_here(host: &Arc<Host>, series: u64, episode: f64) {
             },
         );
     }
+    holders.len()
 }
 
 /// The owner's named computers read now that hold the show these ids name, and their
@@ -1025,7 +1067,7 @@ fn hand_back(host: &Arc<Host>, index: u16, what: Later) {
             } => leave(&host, index, *file, *position, *reason, once.as_deref()).await,
         };
         match sent {
-            Err(e) if unreached(&e) || late(&e) => queue(&host, index, what),
+            Err(e) if again(&host, index, &e) => queue(&host, index, what),
             Err(e) => tracing::debug!("host libraries: a write back to host {index}: {e}"),
             Ok(()) => {}
         }
@@ -1085,7 +1127,7 @@ fn send_queued(host: &Arc<Host>, found: &Found) {
                 tracing::debug!("host libraries: a kept call for {}: {e}", q.host);
                 // Refused, or taken too late to say: without an id to count it once by,
                 // sent again it could count twice.
-                if !(unreached(&e) || (late(&e) && once.is_some())) {
+                if !(unreached(&e) || (late(&e) && once.is_some() && takes_once(&host, index))) {
                     continue;
                 }
                 // Back in front, in order, for the next time it answers.
@@ -1141,6 +1183,22 @@ fn unreached(e: &CoreError) -> bool {
 /// Whether an error says the computer took too long to answer: it may have taken the call.
 fn late(e: &CoreError) -> bool {
     matches!(e, CoreError::Service { code, .. } if code == LATE)
+}
+
+/// Whether the computer this core numbered `index` counts a call once by its id
+/// (`wire::FEATURE_ONCE`), so one that only timed out may go again.
+fn takes_once(host: &Host, index: u16) -> bool {
+    host.libraries
+        .libraries()
+        .iter()
+        .find(|l| l.index == index)
+        .is_some_and(|l| l.features.iter().any(|f| f == wire::FEATURE_ONCE))
+}
+
+/// Whether a call sent under an id that failed this way goes again later: one not
+/// reached, or one that timed out on a computer that counts it once.
+fn again(host: &Host, index: u16, e: &CoreError) -> bool {
+    unreached(e) || (late(e) && takes_once(host, index))
 }
 
 /// The computers the shell named, as hosts to read. Only a paired one is the owner's to send
@@ -1901,7 +1959,7 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
                 call,
                 Some(once.clone()),
                 move |host, index, sent| {
-                    if matches!(&sent, Err(e) if unreached(e) || late(e))
+                    if matches!(&sent, Err(e) if again(host, index, e))
                         && let Some(file) = file
                     {
                         queue(
@@ -1966,7 +2024,7 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
             let once = once_id();
             Some(match forward_once(host, index, &call, Some(&once)) {
                 Err(e)
-                    if (unreached(&e) || late(&e))
+                    if again(host, index, &e)
                         && host.libraries.reach_for_index(index).is_some() =>
                 {
                     queue(

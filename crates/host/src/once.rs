@@ -3,9 +3,9 @@
 //! took, on disk so a restart between the two does not forget it, and the same id again
 //! does nothing.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
 
 use anibeam_foundation::sync::recover;
 
@@ -26,8 +26,10 @@ pub(crate) struct Onces {
     path: PathBuf,
     /// Read from the file on first use, oldest first.
     taken: Mutex<Option<VecDeque<Taken>>>,
-    /// Held from the look to the keep, so the same id sent twice at once runs once.
-    turn: Mutex<()>,
+    /// The ids running now: the same id sent twice at once waits for the first to end, so
+    /// it runs once; any other goes on beside it.
+    running: Mutex<HashSet<(u64, String)>>,
+    ended: Condvar,
 }
 
 impl Onces {
@@ -35,7 +37,8 @@ impl Onces {
         Onces {
             path: Path::new(data_dir).join("host-once.json"),
             taken: Mutex::new(None),
-            turn: Mutex::new(()),
+            running: Mutex::new(HashSet::new()),
+            ended: Condvar::new(),
         }
     }
 
@@ -52,7 +55,7 @@ impl Onces {
         let Some(id) = id else {
             return call();
         };
-        let _turn = recover(&self.turn);
+        let _turn = self.turn(profile, id);
         if self.has(profile, id) {
             tracing::debug!("host: a call sent again, taken once already");
             return Ok(done());
@@ -62,6 +65,20 @@ impl Onces {
             self.keep(profile, id);
         }
         Ok(answer)
+    }
+
+    /// Waits until no call with this id runs, and marks it running until the turn drops.
+    fn turn(&self, profile: u64, id: &str) -> Turn<'_> {
+        let key = (profile, id.to_string());
+        let mut running = recover(&self.running);
+        while running.contains(&key) {
+            running = self
+                .ended
+                .wait(running)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+        running.insert(key.clone());
+        Turn { onces: self, key }
     }
 
     fn has(&self, profile: u64, id: &str) -> bool {
@@ -84,6 +101,18 @@ impl Onces {
             taken.pop_front();
         }
         save(&self.path, taken);
+    }
+}
+
+struct Turn<'a> {
+    onces: &'a Onces,
+    key: (u64, String),
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        recover(&self.onces.running).remove(&self.key);
+        self.onces.ended.notify_all();
     }
 }
 
@@ -147,6 +176,37 @@ mod tests {
         let later = Onces::new(data);
         assert_eq!(run(&later, 1, Some("close-0001"), &mut ran), "done");
         assert_eq!(ran, 4);
+    }
+
+    #[test]
+    fn the_same_id_sent_twice_at_once_runs_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let onces = std::sync::Arc::new(Onces::new(dir.path().to_str().unwrap()));
+        let ran = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let both: Vec<_> = (0..2)
+            .map(|_| {
+                let (onces, ran) = (onces.clone(), ran.clone());
+                std::thread::spawn(move || {
+                    onces
+                        .run(
+                            1,
+                            Some("close-0002"),
+                            || (),
+                            || {
+                                ran.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                std::thread::sleep(std::time::Duration::from_millis(100));
+                                Ok::<_, ()>(())
+                            },
+                            |_| true,
+                        )
+                        .unwrap();
+                })
+            })
+            .collect();
+        for one in both {
+            one.join().unwrap();
+        }
+        assert_eq!(ran.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     #[test]

@@ -120,6 +120,10 @@ pub const APP: &str = "anibeam";
 pub const CALL: &str = "/api/v1/call";
 /// The [`CALL`] query key that names a call to count once (#1919): [`call_once_path`].
 pub const ONCE: &str = "once";
+/// In [`Hello::features`] when the host counts a call once by its [`ONCE`] id. A client
+/// sends a call that only timed out again only to such a host: one from before takes it
+/// again.
+pub const FEATURE_ONCE: &str = "once";
 
 /// [`CALL`] for a call that must count once however often it is sent: a close or a mark a
 /// client may send again after an answer that never came. A host that took a call with
