@@ -4,11 +4,13 @@
 //! so a list never waits behind a long write.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::Library;
 use crate::cards;
+use crate::detail::{Fill, Zips};
 use crate::frames;
 use crate::overlay;
 use crate::snapshot::Snapshot;
@@ -62,7 +64,12 @@ pub struct KeptLoad {
     generation: u64,
     at: std::time::Instant,
     loaded: Loaded,
+    /// What the host libraries add to these cards, for the host libraries it was worked
+    /// out for: a new read of a host is a new `Arc`, and works it out again.
+    hosts: Option<(HostsRead, Arc<overlay::HostLayer>)>,
 }
+
+type HostsRead = Arc<Vec<overlay::HostLibrary>>;
 
 /// As long as a kept load may stand with nothing changed: the cards follow
 /// the time of day (an episode airs, the rail and the tabs move).
@@ -71,17 +78,19 @@ const KEEP_FOR: std::time::Duration = std::time::Duration::from_secs(30);
 /// Every card, with what a torrent is still writing laid over them (the
 /// overlay is live state, so it goes on after the cache, never into it).
 fn load_all(library: &Library) -> Result<Loaded, CoreError> {
-    let mut loaded = load_kept(library)?;
+    let hosts = host_libraries(library);
+    let (mut loaded, layer) = load_kept(library, &hosts)?;
     if let Some(incoming) = library.incoming.get() {
         incoming.overlay(&mut loaded.cards);
     }
     // The host libraries go on last: what is still downloading is this device's own.
-    overlay::overlay_cards(&mut loaded.cards, &host_libraries(library), time::now());
+    // Downloading changes no card's identity, so a layer worked out before it still fits.
+    layer.lay(&mut loaded.cards);
     Ok(loaded)
 }
 
 /// The host libraries as last read (#1778); empty with no host team or none read.
-fn host_libraries(library: &Library) -> std::sync::Arc<Vec<overlay::HostLibrary>> {
+fn host_libraries(library: &Library) -> HostsRead {
     library
         .hosts
         .get()
@@ -89,29 +98,51 @@ fn host_libraries(library: &Library) -> std::sync::Arc<Vec<overlay::HostLibrary>
         .unwrap_or_default()
 }
 
-fn load_kept(library: &Library) -> Result<Loaded, CoreError> {
+/// The library's own cards and what the host libraries add to them, both kept for the
+/// rest of the state generation when the cache is on.
+fn load_kept(
+    library: &Library,
+    hosts: &HostsRead,
+) -> Result<(Loaded, Arc<overlay::HostLayer>), CoreError> {
+    let layer_over =
+        |loaded: &Loaded| Arc::new(overlay::HostLayer::over(&loaded.cards, hosts, time::now()));
     if !library
         .snapshot_cache
         .load(std::sync::atomic::Ordering::Relaxed)
     {
-        return load_fresh(&library.services);
+        let loaded = load_fresh(&library.services)?;
+        let layer = layer_over(&loaded);
+        return Ok((loaded, layer));
     }
     // Read before the load, so a change that lands during it leaves the
     // load stamped with the generation it may not have seen.
     let generation = library.services.bus.generation();
-    if let Some(kept) = recover(&library.kept_load).as_ref()
-        && kept.generation == generation
-        && kept.at.elapsed() < KEEP_FOR
     {
-        return Ok(kept.loaded.clone());
+        let mut kept = recover(&library.kept_load);
+        if let Some(kept) = kept.as_mut()
+            && kept.generation == generation
+            && kept.at.elapsed() < KEEP_FOR
+        {
+            let layer = match &kept.hosts {
+                Some((read, layer)) if Arc::ptr_eq(read, hosts) => layer.clone(),
+                _ => {
+                    let layer = layer_over(&kept.loaded);
+                    kept.hosts = Some((hosts.clone(), layer.clone()));
+                    layer
+                }
+            };
+            return Ok((kept.loaded.clone(), layer));
+        }
     }
     let loaded = load_fresh(&library.services)?;
+    let layer = layer_over(&loaded);
     *recover(&library.kept_load) = Some(KeptLoad {
         generation,
         at: std::time::Instant::now(),
         loaded: loaded.clone(),
+        hosts: Some((hosts.clone(), layer.clone())),
     });
-    Ok(loaded)
+    Ok((loaded, layer))
 }
 
 fn load_fresh(services: &Services) -> Result<Loaded, CoreError> {
@@ -274,58 +305,109 @@ pub fn get_series(
     series: u64,
     reach: frames::Reach,
 ) -> Result<Reply, CoreError> {
+    let detail = series_details(library, &[series], reach, Fill::Full)
+        .pop()
+        .unwrap_or(Err(CoreError::NotFound {
+            what: Entity::Series,
+            id: series,
+        }))?;
+    Ok(Reply::SeriesDetail {
+        detail: Box::new(detail),
+    })
+}
+
+/// Several series, filled as far as `fill` says, from one load of what they
+/// hold: a page that shows a few at once (the phone's Home) pays for one
+/// read, not one a series. An answer per id, in their order; name each id
+/// once.
+pub fn series_details(
+    library: &Library,
+    ids: &[u64],
+    reach: frames::Reach,
+    fill: Fill,
+) -> Vec<Result<SeriesDetail, CoreError>> {
     let now = time::now();
-    if overlay::split(series).is_some() {
-        let hosts = host_libraries(library);
-        return match overlay::host_detail(series, &hosts, now) {
-            Some(detail) => Ok(Reply::SeriesDetail {
-                detail: Box::new(detail),
-            }),
-            None => Err(CoreError::NotFound {
-                what: Entity::Series,
-                id: series,
-            }),
-        };
-    }
-    let images_dir = library.services.paths.images_dir();
-    let (detail, gaps, poster, stamps) = library.services.store.read(|c| {
-        let snap = Snapshot::load(c, &images_dir, now, Some(&[series]))?;
-        let poster = snap
-            .row(series)
-            .filter(|r| r.poster_path.is_some())
-            .and_then(|r| r.media.as_ref()?.cover_url.clone());
-        let stamps: HashMap<u64, (u64, i64)> = snap
-            .files_of(series)
-            .iter()
-            .map(|f| (f.id, (f.size, f.mtime)))
-            .collect();
-        Ok((
-            snap.detail_and_stills(c, series)?,
-            snap.gaps.clone(),
-            poster,
-            stamps,
-        ))
-    })?;
-    match detail {
-        Some((mut detail, stills_coming)) => {
+    let not_found = |id: u64| CoreError::NotFound {
+        what: Entity::Series,
+        id,
+    };
+    let hosts = host_libraries(library);
+    let local: Vec<u64> = ids
+        .iter()
+        .copied()
+        .filter(|id| overlay::split(*id).is_none())
+        .collect();
+    type Found = (
+        SeriesDetail,
+        std::collections::HashSet<u64>,
+        Option<String>,
+        HashMap<u64, (u64, i64)>,
+    );
+    let read = if local.is_empty() {
+        Ok((HashMap::new(), Vec::new()))
+    } else {
+        let images_dir = library.services.paths.images_dir();
+        library.services.store.read(|c| {
+            let snap = Snapshot::load(c, &images_dir, now, Some(&local))?;
+            // Several at once read ani.zip's rows once for all of them
+            let zips = match local.len() {
+                1 => None,
+                _ => Some(Zips::read(c, &snap.zip_ids(&local))?),
+            };
+            let mut found: HashMap<u64, Found> = HashMap::new();
+            for &series in &local {
+                let poster = snap
+                    .row(series)
+                    .filter(|r| r.poster_path.is_some())
+                    .and_then(|r| r.media.as_ref()?.cover_url.clone());
+                let stamps: HashMap<u64, (u64, i64)> = snap
+                    .files_of(series)
+                    .iter()
+                    .map(|f| (f.id, (f.size, f.mtime)))
+                    .collect();
+                if let Some((detail, stills_coming)) =
+                    snap.detail_filled(c, series, fill, zips.as_ref())?
+                {
+                    found.insert(series, (detail, stills_coming, poster, stamps));
+                }
+            }
+            Ok((found, snap.gaps.clone()))
+        })
+    };
+    let (mut found, gaps) = match read {
+        Ok(read) => read,
+        Err(e) => return ids.iter().map(|_| Err(e.clone())).collect(),
+    };
+    let any_here = !found.is_empty();
+    let frames_dir = frames::dir(&library.services.paths);
+    let mut used: Vec<String> = Vec::new();
+    let mut wanted = Vec::new();
+    let out = ids
+        .iter()
+        .map(|&series| {
+            if overlay::split(series).is_some() {
+                return overlay::host_detail(series, &hosts, now).ok_or_else(|| not_found(series));
+            }
+            let (mut detail, stills_coming, poster, stamps) =
+                found.remove(&series).ok_or_else(|| not_found(series))?;
             if let Some(incoming) = library.incoming.get() {
                 incoming.overlay_detail(&mut detail);
             }
             // After the overlay, so an episode a torrent is still writing is
             // never framed
-            let frames_dir = frames::dir(&library.services.paths);
-            let wants = frames::lay_on(&mut detail, &stamps, &stills_coming, &frames_dir, reach);
-            match reach {
-                frames::Reach::Continue => wants.into_iter().for_each(|w| library.frames.want(w)),
-                // The page open now goes before what an earlier read asked
-                frames::Reach::Page => library.frames.want_first(wants),
-            }
+            wanted.extend(frames::lay_on(
+                &mut detail,
+                &stamps,
+                &stills_coming,
+                &frames_dir,
+                reach,
+            ));
             // After the frames, so only this device's own files are framed
-            overlay::overlay_detail(&mut detail, &host_libraries(library));
+            overlay::overlay_detail(&mut detail, &hosts);
             // The first background (#1475): marked used when it is on
             // disk, so the cap keeps the ones people open, and fetched on
             // its own when it is not, since only Continue's come up front.
-            let mut used: Vec<String> = poster.into_iter().collect();
+            used.extend(poster);
             if let Some(fanart) = detail.artwork.iter().find(|a| a.kind == "Fanart") {
                 if fanart.path.is_some() {
                     used.push(fanart.url.clone());
@@ -333,16 +415,18 @@ pub fn get_series(
                     images::fetch_asked(&library.net, fanart.url.clone());
                 }
             }
-            after_read(library, &gaps, used);
-            Ok(Reply::SeriesDetail {
-                detail: Box::new(detail),
-            })
-        }
-        None => Err(CoreError::NotFound {
-            what: Entity::Series,
-            id: series,
-        }),
+            Ok(detail)
+        })
+        .collect();
+    match reach {
+        frames::Reach::Continue => wanted.into_iter().for_each(|w| library.frames.want(w)),
+        // The page open now goes before what an earlier read asked
+        frames::Reach::Page => library.frames.want_first(wanted),
     }
+    if any_here {
+        after_read(library, &gaps, used);
+    }
+    out
 }
 
 pub fn set_hidden(services: &Services, series: u64, hidden: bool) -> Result<Reply, CoreError> {

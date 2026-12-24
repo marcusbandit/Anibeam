@@ -266,29 +266,35 @@ pub fn read(core: &Core, ask: Ask) -> Result<Home, CoreError> {
         ..Home::default()
     };
 
+    // Read as many as are shown in one load, and only then the rest of the candidates if
+    // some had nothing to go on with: never one read a series.
     let mut go = Vec::new();
-    for card in started(&series, &rewatching).into_iter().take(READ) {
-        if go.len() == SHOWN {
-            break;
-        }
-        let Ok(Reply::SeriesDetail { detail }) = core.call(Call::GetSeries { series: card.id })
-        else {
-            continue;
-        };
-        if let Some((e, partial)) = to_play(&detail.episodes, detail.next_up, card.rewatching) {
-            let resume = e.resume.as_ref().filter(|_| partial);
-            go.push(Go {
-                id: card.id,
-                file: e.file,
-                number: e.number,
-                season: e.season,
-                title: e.title.clone(),
-                at: resume.map(|r| (r.position / r.duration).clamp(0.0, 1.0) as f32),
-                left: resume.map(|r| ((r.duration - r.position).max(0.0) / 60.0).ceil() as u32),
-                art: detail.backdrop.clone().or_else(|| detail.banner.clone()),
-                still: e.still.clone().or_else(|| e.frame.clone()),
-                from: from(card, e),
-            });
+    let candidates = started(&series, &rewatching);
+    let candidates = &candidates[..candidates.len().min(READ)];
+    let mut from_at = 0;
+    while go.len() < SHOWN && from_at < candidates.len() {
+        let batch = &candidates[from_at..candidates.len().min(from_at + SHOWN - go.len())];
+        from_at += batch.len();
+        let ids: Vec<u64> = batch.iter().map(|c| c.id).collect();
+        for (card, detail) in batch.iter().zip(core.series_to_play(&ids)) {
+            let Ok(detail) = detail else {
+                continue;
+            };
+            if let Some((e, partial)) = to_play(&detail.episodes, detail.next_up, card.rewatching) {
+                let resume = e.resume.as_ref().filter(|_| partial);
+                go.push(Go {
+                    id: card.id,
+                    file: e.file,
+                    number: e.number,
+                    season: e.season,
+                    title: e.title.clone(),
+                    at: resume.map(|r| (r.position / r.duration).clamp(0.0, 1.0) as f32),
+                    left: resume.map(|r| ((r.duration - r.position).max(0.0) / 60.0).ceil() as u32),
+                    art: detail.backdrop.clone().or_else(|| detail.banner.clone()),
+                    still: e.still.clone().or_else(|| e.frame.clone()),
+                    from: from(card, e),
+                });
+            }
         }
     }
     let going: HashSet<u64> = go.iter().map(|g| g.id).collect();

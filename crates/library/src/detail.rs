@@ -62,6 +62,130 @@ impl AniZipView {
     }
 }
 
+/// How much of a series a read fills in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fill {
+    /// Everything the series page draws.
+    Full,
+    /// What plays next and the picture behind it, for a page that shows several series
+    /// at once (Continue): the episodes and the backdrop. The characters, the
+    /// recommendations, the logo and the torrents behind the files stay empty.
+    Play,
+}
+
+/// One ani.zip or fallback episode row, as read.
+#[derive(Clone)]
+struct ZipEpisode {
+    number: i64,
+    title: Option<String>,
+    still: Option<String>,
+    aired_at: Option<i64>,
+    synopsis: Option<String>,
+    has_still_url: bool,
+}
+
+/// One ani.zip image row, as read.
+#[derive(Clone)]
+struct ZipImage {
+    kind: String,
+    url: String,
+    lang: Option<String>,
+    path: Option<String>,
+    not_a_logo: bool,
+}
+
+/// ani.zip's rows and the franchise fallback's for a set of AniList ids, read in one
+/// statement a table however many series a read names.
+#[derive(Default)]
+pub struct Zips {
+    episodes: HashMap<u64, Vec<ZipEpisode>>,
+    fallback: HashMap<u64, Vec<ZipEpisode>>,
+    images: HashMap<u64, Vec<ZipImage>>,
+}
+
+impl Zips {
+    pub fn read(conn: &Connection, anilist: &[u64]) -> Result<Zips, CoreError> {
+        let mut zips = Zips::default();
+        if anilist.is_empty() {
+            return Ok(zips);
+        }
+        let ids = || params_from_iter(anilist.iter().map(|a| as_i64(*a)));
+        let list = placeholders(anilist.len());
+        let mut stmt = conn.prepare(&format!(
+            "SELECT z.anilist_id, z.number, z.title, i.path, z.aired_at, z.air_date, z.synopsis,
+                    z.still_url IS NOT NULL
+             FROM anizip_episodes z LEFT JOIN images i ON i.url = z.still_url
+             WHERE z.anilist_id IN ({list}) AND z.number IS NOT NULL"
+        ))?;
+        let rows = stmt.query_map(ids(), |r| {
+            let air_date: Option<String> = r.get(5)?;
+            Ok((
+                r.get::<_, i64>(0)?,
+                ZipEpisode {
+                    number: r.get(1)?,
+                    title: r.get(2)?,
+                    still: r.get(3)?,
+                    aired_at: r
+                        .get::<_, Option<i64>>(4)?
+                        .or_else(|| air_date.as_deref().and_then(day_start)),
+                    synopsis: r.get(6)?,
+                    has_still_url: r.get(7)?,
+                },
+            ))
+        })?;
+        for row in rows {
+            let (id, e) = row?;
+            zips.episodes.entry(id as u64).or_default().push(e);
+        }
+        let mut stmt = conn.prepare(&format!(
+            "SELECT e.anilist_id, e.number, e.title, i.path, e.aired_at, e.synopsis,
+                    e.still_url IS NOT NULL
+             FROM fallback_episodes e LEFT JOIN images i ON i.url = e.still_url
+             WHERE e.anilist_id IN ({list})"
+        ))?;
+        let rows = stmt.query_map(ids(), |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                ZipEpisode {
+                    number: r.get(1)?,
+                    title: r.get(2)?,
+                    still: r.get(3)?,
+                    aired_at: r.get(4)?,
+                    synopsis: r.get(5)?,
+                    has_still_url: r.get(6)?,
+                },
+            ))
+        })?;
+        for row in rows {
+            let (id, e) = row?;
+            zips.fallback.entry(id as u64).or_default().push(e);
+        }
+        let mut stmt = conn.prepare(&format!(
+            "SELECT a.anilist_id, a.kind, a.url, a.lang, i.path,
+                    EXISTS (SELECT 1 FROM logo_checks v WHERE v.url = a.url AND v.verdict = 0)
+             FROM anizip_images a LEFT JOIN images i ON i.url = a.url
+             WHERE a.anilist_id IN ({list}) ORDER BY a.anilist_id, a.rank"
+        ))?;
+        let rows = stmt.query_map(ids(), |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                ZipImage {
+                    kind: r.get(1)?,
+                    url: r.get(2)?,
+                    lang: r.get(3)?,
+                    path: r.get(4)?,
+                    not_a_logo: r.get::<_, Option<bool>>(5)?.unwrap_or(false),
+                },
+            ))
+        })?;
+        for row in rows {
+            let (id, image) = row?;
+            zips.images.entry(id as u64).or_default().push(image);
+        }
+        Ok(zips)
+    }
+}
+
 /// The wide picture behind the hero and the series head (#1475): of
 /// ani.zip's first background and the banner, whichever are on disk, the
 /// one with more pixels across. A width the header does not give away loses
@@ -230,6 +354,29 @@ impl Snapshot {
         conn: &Connection,
         id: u64,
     ) -> Result<Option<(SeriesDetail, HashSet<u64>)>, CoreError> {
+        self.detail_filled(conn, id, Fill::Full, None)
+    }
+
+    /// The AniList ids whose ani.zip rows the series page of each of `ids` reads, for
+    /// [`Zips::read`].
+    pub fn zip_ids(&self, ids: &[u64]) -> Vec<u64> {
+        ids.iter()
+            .filter_map(|id| self.row(*id))
+            .filter(|r| r.provider == Some(Provider::Anilist))
+            .filter_map(|r| r.anilist_id)
+            .collect()
+    }
+
+    /// [`Self::detail_and_stills`] filled as far as `fill` says, with the ani.zip rows
+    /// read beforehand for several series when `zips` holds them.
+    pub fn detail_filled(
+        &self,
+        conn: &Connection,
+        id: u64,
+        fill: Fill,
+        zips: Option<&Zips>,
+    ) -> Result<Option<(SeriesDetail, HashSet<u64>)>, CoreError> {
+        let full = fill == Fill::Full;
         let Some(row) = self.row(id) else {
             return Ok(None);
         };
@@ -287,13 +434,17 @@ impl Snapshot {
 
         let completed_keys = self.done_keys(row);
         let versions = episode_versions(&episodes);
-        let zip = self.anizip_of(conn, row)?;
+        let zip = self.anizip_of(conn, row, fill, zips)?;
         // The torrent's name is a nicety: a read that fails leaves it out
         // rather than failing the page.
-        let torrents = torrents_of(conn, files).unwrap_or_else(|e| {
-            tracing::debug!("series {id}: file origins not read: {e}");
+        let torrents = if full {
+            torrents_of(conn, files).unwrap_or_else(|e| {
+                tracing::debug!("series {id}: file origins not read: {e}");
+                HashMap::new()
+            })
+        } else {
             HashMap::new()
-        });
+        };
         let torrent = |f: &FileRow| torrents.get(&f.path).cloned();
         let episode = |f: &FileRow| {
             let air = self.episode_airing(row, f);
@@ -533,14 +684,22 @@ impl Snapshot {
                 .filter(|f| unmatched.contains(&f.id))
                 .map(|f| episode(f))
                 .collect(),
-            characters: self.characters(conn, media)?,
-            recommendations: self.recommendations(conn, row.anilist_id)?,
+            characters: if full {
+                self.characters(conn, media)?
+            } else {
+                Vec::new()
+            },
+            recommendations: if full {
+                self.recommendations(conn, row.anilist_id)?
+            } else {
+                Vec::new()
+            },
             has_graph: row
                 .anilist_id
                 .is_some_and(|a| self.graph_seeds.contains(&a)),
             relations_known: match row.anilist_id {
-                Some(a) => relations_known(conn, a)?,
-                None => false,
+                Some(a) if full => relations_known(conn, a)?,
+                _ => false,
             },
             suggested_fix,
             logo: zip.logo,
@@ -550,15 +709,18 @@ impl Snapshot {
                 row.banner_path.as_deref(),
                 anibeam_net::dimensions::width_of,
             ),
-            logo_choice: conn
-                .query_row(
+            logo_choice: if full {
+                conn.query_row(
                     "SELECT logo_choice FROM series WHERE id = ?1",
                     [id as i64],
                     |r| r.get::<_, Option<i64>>(0),
                 )
                 .optional()?
                 .flatten()
-                .map(|v| v != 0),
+                .map(|v| v != 0)
+            } else {
+                None
+            },
             card,
         };
         Ok(Some((detail, stills_coming)))
@@ -578,7 +740,12 @@ impl Snapshot {
     /// still, by season, and the clear logo fanart.tv or TheTVDB has for the
     /// TheTVDB series TVmaze names. A path is handed out only when the image
     /// cache holds the file's row.
-    fn tvmaze_of(&self, conn: &Connection, show_id: u64) -> Result<AniZipView, CoreError> {
+    fn tvmaze_of(
+        &self,
+        conn: &Connection,
+        show_id: u64,
+        fill: Fill,
+    ) -> Result<AniZipView, CoreError> {
         let mut view = AniZipView {
             seasoned: true,
             ..AniZipView::default()
@@ -609,6 +776,9 @@ impl Snapshot {
                 },
             );
         }
+        if fill == Fill::Play {
+            return Ok(view);
+        }
         let tvdb_id: Option<i64> = conn
             .query_row(
                 "SELECT thetvdb FROM tvmaze_shows WHERE id = ?1",
@@ -627,9 +797,15 @@ impl Snapshot {
     /// match gets its own (`tvmaze_of`); nothing for any other match or an
     /// unmatched folder, the same rule the image cache fetches and pins by.
     /// A path is handed out only when the image cache holds the file's row.
-    fn anizip_of(&self, conn: &Connection, row: &SeriesRow) -> Result<AniZipView, CoreError> {
+    fn anizip_of(
+        &self,
+        conn: &Connection,
+        row: &SeriesRow,
+        fill: Fill,
+        zips: Option<&Zips>,
+    ) -> Result<AniZipView, CoreError> {
         if let (Some(Provider::Tvmaze), Some(show_id)) = (row.provider, row.tvmaze_id) {
-            return self.tvmaze_of(conn, show_id);
+            return self.tvmaze_of(conn, show_id, fill);
         }
         let mut view = AniZipView::default();
         let Some(anilist_id) = row
@@ -639,97 +815,64 @@ impl Snapshot {
             return Ok(view);
         };
         let local = |p: Option<String>| self.local(p);
-        let mut stmt = conn.prepare(
-            "SELECT z.number, z.title, i.path, z.aired_at, z.air_date, z.synopsis,
-                    z.still_url IS NOT NULL
-             FROM anizip_episodes z LEFT JOIN images i ON i.url = z.still_url
-             WHERE z.anilist_id = ?1 AND z.number IS NOT NULL",
-        )?;
-        let rows = stmt.query_map([anilist_id as i64], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, Option<String>>(1)?,
-                r.get::<_, Option<String>>(2)?,
-                r.get::<_, Option<i64>>(3)?,
-                r.get::<_, Option<String>>(4)?,
-                r.get::<_, Option<String>>(5)?,
-                r.get::<_, bool>(6)?,
-            ))
-        })?;
-        for row in rows {
-            let (number, title, still, aired_at, air_date, synopsis, has_still_url) = row?;
-            let aired_at = aired_at.or_else(|| air_date.as_deref().and_then(day_start));
+        let read;
+        let zips = match zips {
+            Some(zips) => zips,
+            None => {
+                read = Zips::read(conn, &[anilist_id])?;
+                &read
+            }
+        };
+        let none = Vec::new();
+        let episodes = zips.episodes.get(&anilist_id).unwrap_or(&none);
+        for e in episodes {
             view.episodes.insert(
-                (0, number),
+                (0, e.number),
                 AniZipEpisodeView {
-                    title,
-                    still: local(still),
-                    has_still_url,
-                    synopsis,
-                    aired_at,
+                    title: e.title.clone(),
+                    still: local(e.still.clone()),
+                    has_still_url: e.has_still_url,
+                    synopsis: e.synopsis.clone(),
+                    aired_at: e.aired_at,
                 },
             );
         }
         // The franchise fallback stands in while ani.zip has no regular
         // episodes for the series, and only then (#1461): once ani.zip maps
         // the season, another source's guesses never fill its gaps.
-        let mut stmt = conn.prepare(
-            "SELECT e.number, e.title, i.path, e.aired_at, e.synopsis,
-                    e.still_url IS NOT NULL
-             FROM fallback_episodes e LEFT JOIN images i ON i.url = e.still_url
-             WHERE e.anilist_id = ?1
-               AND NOT EXISTS (SELECT 1 FROM anizip_episodes z WHERE z.anilist_id = ?1 AND z.number IS NOT NULL)",
-        )?;
-        let rows = stmt.query_map([anilist_id as i64], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, Option<String>>(1)?,
-                r.get::<_, Option<String>>(2)?,
-                r.get::<_, Option<i64>>(3)?,
-                r.get::<_, Option<String>>(4)?,
-                r.get::<_, bool>(5)?,
-            ))
-        })?;
-        for row in rows {
-            let (number, title, still, aired_at, synopsis, has_still_url) = row?;
-            let e = view.episodes.entry((0, number)).or_default();
-            e.title = e.title.take().or(title);
-            e.still = e.still.take().or_else(|| local(still));
-            e.has_still_url |= has_still_url;
-            e.synopsis = e.synopsis.take().or(synopsis);
-            e.aired_at = e.aired_at.or(aired_at);
+        if episodes.is_empty() {
+            for f in zips.fallback.get(&anilist_id).unwrap_or(&none) {
+                let e = view.episodes.entry((0, f.number)).or_default();
+                e.title = e.title.take().or_else(|| f.title.clone());
+                e.still = e.still.take().or_else(|| local(f.still.clone()));
+                e.has_still_url |= f.has_still_url;
+                e.synopsis = e.synopsis.take().or_else(|| f.synopsis.clone());
+                e.aired_at = e.aired_at.or(f.aired_at);
+            }
         }
-        let mut stmt = conn.prepare(
-            "SELECT a.kind, a.url, a.lang, i.path, EXISTS (SELECT 1 FROM logo_checks v WHERE v.url = a.url AND v.verdict = 0) FROM anizip_images a
-             LEFT JOIN images i ON i.url = a.url
-             WHERE a.anilist_id = ?1 ORDER BY a.rank",
-        )?;
-        let rows = stmt.query_map([anilist_id as i64], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, Option<String>>(2)?,
-                r.get::<_, Option<String>>(3)?,
-                r.get::<_, Option<bool>>(4)?.unwrap_or(false),
-            ))
-        })?;
         // Each usable logo's language and file, in the reply's order.
         let mut logos: Vec<(Option<String>, Option<String>)> = Vec::new();
         let mut seen_fanart = false;
-        for row in rows {
-            let (kind, url, lang, path, not_a_logo) = row?;
-            let path = local(path);
+        for image in zips.images.get(&anilist_id).into_iter().flatten() {
+            let path = local(image.path.clone());
             // A logo on a solid rectangle is no logo (#1470): the next one
             // is picked, then a franchise season's, then the title.
-            if kind == "Clearlogo" && !not_a_logo {
-                logos.push((lang.clone(), path.clone()));
-            } else if kind == "Fanart" && !seen_fanart {
+            if image.kind == "Clearlogo" && !image.not_a_logo {
+                logos.push((image.lang.clone(), path.clone()));
+            } else if image.kind == "Fanart" && !seen_fanart {
                 // The first one only, on disk or not: the one the cache
                 // fetches and pins, so the pick and the pin agree.
                 seen_fanart = true;
                 view.fanart = path.clone();
             }
-            view.artwork.push(Artwork { kind, url, path });
+            view.artwork.push(Artwork {
+                kind: image.kind.clone(),
+                url: image.url.clone(),
+                path,
+            });
+        }
+        if fill == Fill::Play {
+            return Ok(view);
         }
         // fanart.tv's, TheTVDB's and ani.zip's, picked by language
         // (`pick_logo`). No logo of its own at all: the nearest franchise

@@ -134,6 +134,96 @@ pub fn same_series(card: &SeriesCard, s: &wire::Series) -> bool {
     .any(|t| theirs.contains(&fold(t)))
 }
 
+/// The cards [`same_series`] could answer yes for, found by id and by folded title in
+/// place of a walk over every card for every host series: a library on three computers
+/// is thousands of each. The first card that truly is the series wins, as a walk in card
+/// order would find it.
+/// Up to this many cards are walked rather than indexed.
+const FEW: usize = 8;
+
+#[derive(Default)]
+struct Finder {
+    anilist: HashMap<u64, Vec<usize>>,
+    mal: HashMap<u64, Vec<usize>>,
+    tvmaze: HashMap<u64, Vec<usize>>,
+    titles: HashMap<String, Vec<usize>>,
+}
+
+impl Finder {
+    fn over(cards: &[SeriesCard], from: usize) -> Finder {
+        let mut finder = Finder::default();
+        for (i, card) in cards.iter().enumerate().skip(from) {
+            finder.add(i, card);
+        }
+        finder
+    }
+
+    fn add(&mut self, i: usize, card: &SeriesCard) {
+        if let Some(m) = card.match_info.as_ref() {
+            for (by, id) in [
+                (&mut self.anilist, m.anilist_id),
+                (&mut self.mal, m.mal_id),
+                (&mut self.tvmaze, m.tvmaze_id),
+            ] {
+                if let Some(id) = id {
+                    by.entry(id).or_default().push(i);
+                }
+            }
+        }
+        let titles = [
+            Some(&card.title),
+            card.titles.romaji.as_ref(),
+            card.titles.english.as_ref(),
+            Some(&card.titles.folder),
+        ];
+        for t in titles.into_iter().flatten().map(|t| fold(t)) {
+            if t.is_empty() {
+                continue;
+            }
+            let at = self.titles.entry(t).or_default();
+            if at.last() != Some(&i) {
+                at.push(i);
+            }
+        }
+    }
+
+    /// The first card, in card order, that `keep` lets through and [`same_series`] says
+    /// is `s`.
+    fn first(
+        &self,
+        cards: &[SeriesCard],
+        s: &wire::Series,
+        keep: impl Fn(&SeriesCard) -> bool,
+    ) -> Option<usize> {
+        let mut near: Vec<usize> = Vec::new();
+        for (by, id) in [
+            (&self.anilist, s.anilist_id),
+            (&self.mal, s.mal_id),
+            (&self.tvmaze, s.tvmaze_id),
+        ] {
+            if let Some(found) = id.and_then(|id| by.get(&id)) {
+                near.extend(found);
+            }
+        }
+        for t in [
+            Some(&s.title),
+            s.titles.romaji.as_ref(),
+            s.titles.english.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if let Some(found) = self.titles.get(&fold(t)) {
+                near.extend(found);
+            }
+        }
+        near.sort_unstable();
+        near.dedup();
+        near.into_iter()
+            .find(|i| keep(&cards[*i]) && same_series(&cards[*i], s))
+    }
+}
+
 /// An episode's place in its series: its season, the first when it names none, and its
 /// number.
 fn slot(season: Option<u32>, number: f64) -> (u32, u64) {
@@ -161,27 +251,96 @@ fn here(episodes: u64) -> Place {
 /// live, and a series only a host holds becomes a card of its own. With no host library
 /// the cards stay as they are.
 pub fn overlay_cards(cards: &mut Vec<SeriesCard>, hosts: &[HostLibrary], now: SystemTime) {
-    if hosts.is_empty() {
-        return;
-    }
-    let alone = overlay_places(cards, hosts);
-    // A show two hosts hold and this device does not is one card, the first host's,
-    // with a place for each.
-    let first = cards.len();
-    for (host, s) in alone {
-        let host = &hosts[host];
-        if let Some(card) = cards[first..].iter_mut().find(|c| same_series(c, s)) {
-            if !card.places.iter().any(|p| p.id == host.id) {
-                let count =
-                    distinct(&s.episodes).max(s.episodes_on_disk.min(u64::from(u32::MAX)) as u32);
-                card.places.push(host.place(count));
+    HostLayer::over(cards, hosts, now).lay(cards);
+}
+
+/// What the host libraries add to a set of cards, worked out once: the host places each
+/// card gains, and a card for each series only hosts hold. Worked out over a set of cards,
+/// it is laid over those same cards ([`HostLayer::lay`]) for the cost of a clone, so a
+/// read that keeps its load (`library::reads`) keeps this beside it and does not make a
+/// thousand host cards again each time.
+#[derive(Clone, Debug, Default)]
+pub struct HostLayer {
+    /// Any host library at all: with none the cards are left as they are.
+    hosts: bool,
+    /// The host places, by the card's place in the cards worked out over.
+    places: Vec<(usize, Place)>,
+    /// A card for each series only hosts hold.
+    cards: Vec<SeriesCard>,
+}
+
+impl HostLayer {
+    pub fn over(cards: &[SeriesCard], hosts: &[HostLibrary], now: SystemTime) -> HostLayer {
+        let mut layer = HostLayer {
+            hosts: !hosts.is_empty(),
+            ..HostLayer::default()
+        };
+        if hosts.is_empty() {
+            return layer;
+        }
+        let finder = Finder::over(cards, 0);
+        let mut placed: HashSet<(usize, &str)> = HashSet::new();
+        let mut alone = Vec::new();
+        for (i, host) in hosts.iter().enumerate() {
+            for s in &host.snapshot.series {
+                if !holds(s) {
+                    continue;
+                }
+                // A missing local series reads under no tab, so the host's copy stands on its own.
+                match finder.first(cards, s, |c| !c.missing) {
+                    Some(at) => {
+                        if placed.insert((at, host.id.as_str())) {
+                            layer.places.push((at, host.place(count_of(s))));
+                        }
+                    }
+                    None => alone.push((i, s)),
+                }
             }
-            continue;
         }
-        if let Some(card) = host_card(host, s, now) {
-            cards.push(card);
+        // A show two hosts hold and this device does not is one card, the first host's,
+        // with a place for each. Only the host cards made here are looked through.
+        let mut finder = Finder::default();
+        for (host, s) in alone {
+            let host = &hosts[host];
+            if let Some(i) = finder.first(&layer.cards, s, |_| true) {
+                let card = &mut layer.cards[i];
+                if !card.places.iter().any(|p| p.id == host.id) {
+                    card.places.push(host.place(count_of(s)));
+                }
+                continue;
+            }
+            if let Some(card) = host_card(host, s, now) {
+                finder.add(layer.cards.len(), &card);
+                layer.cards.push(card);
+            }
         }
+        layer
     }
+
+    /// Lays this over the cards it was worked out over, or over the same cards with
+    /// only what is downloading changed.
+    pub fn lay(&self, cards: &mut Vec<SeriesCard>) {
+        if !self.hosts {
+            return;
+        }
+        // Every card here is here, its folder empty or not: a host's place beside it is
+        // "also there", never "only there".
+        for card in cards.iter_mut() {
+            card.places = vec![here(card.distinct_episodes)];
+        }
+        for (at, place) in &self.places {
+            if let Some(card) = cards.get_mut(*at) {
+                card.places.push(place.clone());
+            }
+        }
+        cards.extend(self.cards.iter().cloned());
+    }
+}
+
+/// How many episodes a host's series counts: the different ones it lists, or what it
+/// says is on its disk, whichever is more.
+fn count_of(s: &wire::Series) -> u32 {
+    distinct(&s.episodes).max(s.episodes_on_disk.min(u64::from(u32::MAX)) as u32)
 }
 
 /// Lays the host libraries over cards already made, places only: for a card a scan just
@@ -200,22 +359,28 @@ pub fn overlay_places<'a>(
     for card in cards.iter_mut() {
         card.places = vec![here(card.distinct_episodes)];
     }
+    // A series page lays them over its one card: a walk beats building an index
+    let finder = (cards.len() > FEW).then(|| Finder::over(cards, 0));
     for (i, host) in hosts.iter().enumerate() {
         for s in &host.snapshot.series {
             if !holds(s) {
                 continue;
             }
-            let count =
-                distinct(&s.episodes).max(s.episodes_on_disk.min(u64::from(u32::MAX)) as u32);
             // A missing local series reads under no tab, so the host's copy stands on its own.
-            match cards.iter_mut().find(|c| !c.missing && same_series(c, s)) {
-                Some(card) => {
+            let keep = |c: &SeriesCard| !c.missing;
+            let found = match &finder {
+                Some(finder) => finder.first(cards, s, keep),
+                None => cards.iter().position(|c| keep(c) && same_series(c, s)),
+            };
+            match found {
+                Some(at) => {
+                    let card = &mut cards[at];
                     if !card
                         .places
                         .iter()
                         .any(|p| p.holder == Holder::Host && p.id == host.id)
                     {
-                        card.places.push(host.place(count));
+                        card.places.push(host.place(count_of(s)));
                     }
                     // Watched on the host since it was here: Continue goes by the newer.
                     if let Some(at) = s.last_watched_at.map(time::from_secs)
@@ -743,6 +908,57 @@ mod tests {
             &bare,
             &wire_series(2, "Some Show 2", None, &[])
         ));
+    }
+
+    /// The index finds what a walk over every card finds: ids first, titles only where
+    /// no id is shared, two ids that differ never, and the first such card in order.
+    #[test]
+    fn the_finder_finds_what_a_walk_would() {
+        let mut film = local(7, "Some Film", None, 1);
+        film.film = true;
+        let mut missing = local(8, "Gone", Some(40), 0);
+        missing.missing = true;
+        let mut on_mal = wire_series(9, "Mal Show", None, &[]);
+        on_mal.mal_id = Some(77);
+        let h = host(0, "x", vec![on_mal]);
+        let mut mal_only = host_card(&h, &h.snapshot.series[0], SystemTime::UNIX_EPOCH).unwrap();
+        mal_only.id = 9;
+        mal_only.places.clear();
+        let cards = vec![
+            local(1, "Same", Some(5), 1),
+            local(2, "Same", Some(6), 1),
+            local(3, "Some Show!", None, 1),
+            local(4, "some show", None, 1),
+            local(5, "Other", Some(5), 1),
+            film,
+            missing,
+            local(10, "Gone", Some(40), 1),
+            mal_only,
+        ];
+        let mut asked: Vec<wire::Series> = vec![
+            wire_series(1, "Same", Some(5), &[]),
+            wire_series(2, "Same", Some(6), &[]),
+            wire_series(3, "Same", Some(7), &[]),
+            wire_series(4, "Same", None, &[]),
+            wire_series(5, "SOME show", None, &[]),
+            wire_series(6, "Some Film", None, &[]),
+            wire_series(7, "Gone", Some(40), &[]),
+            wire_series(8, "Nothing like it", None, &[]),
+            wire_series(9, "", None, &[]),
+        ];
+        let mut movie = wire_series(10, "Some Film", None, &[]);
+        movie.kind = wire::Kind::Movie;
+        asked.push(movie);
+        let mut by_mal = wire_series(11, "Renamed", None, &[]);
+        by_mal.mal_id = Some(77);
+        asked.push(by_mal);
+        let finder = Finder::over(&cards, 0);
+        for s in &asked {
+            for keep in [|_: &SeriesCard| true, |c: &SeriesCard| !c.missing] {
+                let walked = cards.iter().position(|c| keep(c) && same_series(c, s));
+                assert_eq!(finder.first(&cards, s, keep), walked, "{}", s.title);
+            }
+        }
     }
 
     #[test]

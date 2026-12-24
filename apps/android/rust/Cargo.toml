@@ -26,6 +26,15 @@ serde_json = "1"
 # The companion's agent type, which the core reaches the computers through.
 ureq = { version = "3", default-features = false }
 
+[dev-dependencies]
+# The bench builds snapshots as a computer serves them and counts SQL through SQLite's own trace.
+anibeam-host-api = { path = "../../../crates/host-api" }
+rusqlite = "0.40"
+
+[[bench]]
+name = "reads"
+harness = false
+
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
 
@@ -38,6 +47,13 @@ opt-level = 3
 lto = "thin"
 codegen-units = 4
 strip = true
+
+# The bench measures what the emulator runs.
+[profile.bench]
+opt-level = 2
+lto = false
+codegen-units = 16
+incremental = true
 
 # What the emulator and a test build run: optimised enough to judge speed by, quick to link.
 [profile.dev-phone]

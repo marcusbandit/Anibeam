@@ -543,7 +543,20 @@ impl Snapshot {
         snap.mal_scores = mal_scores(conn, scoped_series)?;
         snap.franchises = super::franchises::load(conn, snap.lang)?;
         snap.next_seasons = super::seasons::load(conn)?;
-        snap.led_into = super::seasons::led_into(conn, profile, &snap.next_seasons)?;
+        // A scoped load needs only the seasons that lead into what it holds
+        snap.led_into = match scoped_series {
+            Some(ids) => {
+                let held: HashSet<u64> = ids.iter().copied().collect();
+                let leading: HashMap<u64, u64> = snap
+                    .next_seasons
+                    .iter()
+                    .filter(|(_, following)| held.contains(following))
+                    .map(|(s, f)| (*s, *f))
+                    .collect();
+                super::seasons::led_into(conn, profile, &leading)?
+            }
+            None => super::seasons::led_into(conn, profile, &snap.next_seasons)?,
+        };
         Ok(snap)
     }
 

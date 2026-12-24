@@ -11,7 +11,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use rusqlite::Connection;
 
 use anibeam_contract::CoreError;
-use anibeam_foundation::store::sql::as_u64;
+use anibeam_foundation::store::sql::{as_u64, placeholders};
 
 /// AniList's formats that are a season rather than a film or a special.
 const SEASON_FORMATS: [&str; 3] = ["TV", "TV_SHORT", "ONA"];
@@ -124,28 +124,42 @@ fn link(
 }
 
 /// For every next season, when the season before it was finished here: its
-/// last episode on disk, played to the end by `profile`.
+/// last episode on disk, played to the end by `profile`. One statement for
+/// every pair, never one a series.
 pub fn led_into(
     conn: &Connection,
     profile: u64,
     next: &HashMap<u64, u64>,
 ) -> Result<HashMap<u64, i64>, CoreError> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT c.at FROM files f
-         JOIN completed c ON c.series_id = f.series_id AND c.episode_key = f.episode_key AND c.profile_id = ?2
-         WHERE f.series_id = ?1 AND f.kind = 'episode'
-           AND f.number = (SELECT MAX(number) FROM files WHERE series_id = ?1 AND kind = 'episode'
-                             AND COALESCE(season, 1) > 0 AND number = CAST(number AS INTEGER))
-         ORDER BY c.at DESC LIMIT 1",
-    )?;
     let mut out: HashMap<u64, i64> = HashMap::new();
-    for (series, following) in next {
-        let mut rows = stmt.query(rusqlite::params![*series as i64, profile as i64])?;
-        if let Some(row) = rows.next()? {
-            let at: i64 = row.get(0)?;
-            let newest = out.entry(*following).or_insert(at);
-            *newest = at.max(*newest);
-        }
+    if next.is_empty() {
+        return Ok(out);
+    }
+    let sql = format!(
+        "WITH last AS (
+             SELECT series_id, MAX(number) AS n FROM files
+             WHERE series_id IN ({}) AND kind = 'episode'
+               AND COALESCE(season, 1) > 0 AND number = CAST(number AS INTEGER)
+             GROUP BY series_id)
+         SELECT f.series_id, MAX(c.at) FROM last
+         JOIN files f ON f.series_id = last.series_id AND f.kind = 'episode' AND f.number = last.n
+         JOIN completed c ON c.series_id = f.series_id AND c.episode_key = f.episode_key AND c.profile_id = ?
+         GROUP BY f.series_id",
+        placeholders(next.len())
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let mut args: Vec<i64> = next.keys().map(|s| *s as i64).collect();
+    args.push(profile as i64);
+    let rows = stmt.query_map(rusqlite::params_from_iter(args), |r| {
+        Ok((as_u64(r.get(0)?), r.get::<_, i64>(1)?))
+    })?;
+    for row in rows {
+        let (series, at) = row?;
+        let Some(following) = next.get(&series) else {
+            continue;
+        };
+        let newest = out.entry(*following).or_insert(at);
+        *newest = at.max(*newest);
     }
     Ok(out)
 }
@@ -204,5 +218,32 @@ mod tests {
         two.first = 13.0;
         let got = link(&[own(1, 10, true), two], &edges, &HashSet::new());
         assert_eq!(got, HashMap::from([(1, 2)]));
+    }
+
+    /// The last whole episode on disk, played by this profile, in one read for every pair:
+    /// a second copy of it counts, a later special and another profile do not.
+    #[test]
+    fn a_season_played_to_its_end_leads_into_the_next() {
+        let c = anibeam_foundation::store::testing::conn();
+        c.execute_batch(
+            "INSERT INTO sources (id, path, added_at) VALUES (1, '/l', 0);
+             INSERT INTO profiles (id, created_at) VALUES (2, 0);
+             INSERT INTO series (id, source_id, kind, path, folder_name, added_at) VALUES
+                 (1, 1, 'show', '/l/a', 'a', 0), (2, 1, 'show', '/l/b', 'b', 0),
+                 (3, 1, 'show', '/l/c', 'c', 0), (4, 1, 'show', '/l/d', 'd', 0);
+             INSERT INTO files (series_id, path, size, mtime, kind, number, label, episode_key, seen_at) VALUES
+                 (1, '/l/a/1', 1, 0, 'episode', 1, '1', '1', 0),
+                 (1, '/l/a/2', 1, 0, 'episode', 2, '2', '2', 0),
+                 (1, '/l/a/2b', 1, 0, 'episode', 2, '2', '2', 0),
+                 (1, '/l/a/2.5', 1, 0, 'episode', 2.5, '2.5', '2.5', 0),
+                 (3, '/l/c/1', 1, 0, 'episode', 1, '1', '1', 0);
+             INSERT INTO completed (profile_id, series_id, episode_key, at) VALUES
+                 (1, 1, '1', 10), (1, 1, '2', 20), (1, 1, '2.5', 90), (2, 3, '1', 30);",
+        )
+        .unwrap();
+        let next = HashMap::from([(1, 2), (3, 4)]);
+        assert_eq!(led_into(&c, 1, &next).unwrap(), HashMap::from([(2, 20)]));
+        assert_eq!(led_into(&c, 2, &next).unwrap(), HashMap::from([(4, 30)]));
+        assert!(led_into(&c, 1, &HashMap::new()).unwrap().is_empty());
     }
 }

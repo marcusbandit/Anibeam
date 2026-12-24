@@ -318,6 +318,19 @@ impl Core {
         crate::host::libraries::read(&self.host, true);
     }
 
+    /// `GetSeries` for several series at once, as far as Continue needs them: the episodes
+    /// and the backdrop, not the characters, recommendations, logo or torrents. One read of
+    /// what they hold, an answer per id in their order, for a shell's page that shows a few
+    /// at once (the phone's Home) and would otherwise read the library once a series.
+    pub fn series_to_play(&self, ids: &[u64]) -> Vec<Result<SeriesDetail, CoreError>> {
+        reads::series_details(
+            &self.library,
+            ids,
+            frames::Reach::Continue,
+            crate::library::detail::Fill::Play,
+        )
+    }
+
     /// Reads these other Anibeams' libraries now, in place of the tailnet's, and waits for
     /// the read (#1778). For a test; not part of the contract.
     #[doc(hidden)]
