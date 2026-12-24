@@ -524,23 +524,7 @@ fn boot_options(config: &Path, cache: &Path) -> Vec<(&'static str, String)> {
 fn emulator() -> bool {
     #[cfg(target_os = "android")]
     {
-        use std::ffi::{CStr, c_char};
-        unsafe extern "C" {
-            fn __system_property_get(name: *const c_char, value: *mut c_char) -> i32;
-        }
-        let read = |name: &CStr| {
-            let mut buf = [0 as c_char; 92];
-            // SAFETY: a property value is at most 92 bytes with its NUL, and buf has 92.
-            let n = unsafe { __system_property_get(name.as_ptr(), buf.as_mut_ptr()) };
-            (n > 0).then(|| {
-                // SAFETY: the call wrote a NUL-terminated string into buf.
-                unsafe { CStr::from_ptr(buf.as_ptr()) }
-                    .to_string_lossy()
-                    .into_owned()
-            })
-        };
-        read(c"ro.kernel.qemu").as_deref() == Some("1")
-            || read(c"ro.hardware").is_some_and(|h| h.contains("ranchu") || h.contains("goldfish"))
+        jni::emulator()
     }
     #[cfg(not(target_os = "android"))]
     {
