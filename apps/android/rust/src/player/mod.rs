@@ -907,6 +907,10 @@ impl Player {
             .map(|r| r.to_string())
             .unwrap_or_else(|| "none".into());
         m.set("start", &start);
+        // The resume point opens on the keyframe at or before it, not the exact frame: an
+        // exact one decodes every frame since that keyframe, up to seconds of them, before
+        // the first shows. Seeks are exact again from the first frame on.
+        m.set("hr-seek", "no");
         if surface::attached() {
             self.load(m);
         }
@@ -949,6 +953,7 @@ impl Player {
                 }
                 if !self.framed && self.rules.loaded {
                     self.framed = true;
+                    m.set("hr-seek", "default");
                     crate::log(&format!(
                         "player: first frame after {} ms",
                         self.asked.elapsed().as_millis()
