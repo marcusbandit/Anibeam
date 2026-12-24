@@ -24,16 +24,17 @@ from pathlib import Path
 
 DESKTOP = "No new desktop nightly goes out until it passes again: Linux, Windows and macOS ship together."
 # The job in nightly.yml: what people call it, the workflow it builds with, the one to run on a
-# branch to check a fix (the APK and the IPA have no Run workflow), and what its failure holds back.
+# branch to check a fix (the IPA has no Run workflow, and the APK's wants a version), and what its
+# failure holds back.
 PLATFORMS = {
     "macos": ("macOS build", "macos.yml", "macos.yml", DESKTOP),
     "linux": ("Linux build", "linux.yml", "linux.yml", DESKTOP),
     "windows": ("Windows build", "windows.yml", "windows.yml", DESKTOP),
     "arch": ("Arch build", "arch.yml", "arch.yml", "It holds no nightly back, but the next release cannot ship its Arch package."),
-    "android": ("Android build", "android-apk.yml", "android.yml", "No new phone nightly goes out until it passes again."),
+    "android": ("Android build", "android-apk.yml", "kotlin.yml", "No new phone nightly goes out until it passes again."),
     "ios": ("iPhone build", "ios-ipa.yml", "ios.yml", "The phone's nightlies go out without an iPhone build, so iPhones stay on the last one that had it."),
-    "phone-checks": ("phone check", "android.yml", "android.yml", "It holds no nightly back, but the next change to the phone app cannot merge."),
-    "kotlin-checks": ("Compose app check", "kotlin.yml", "kotlin.yml", "It holds no nightly back, but the next change to apps/android cannot merge."),
+    "phone-checks": ("iPhone app check", "phone.yml", "phone.yml", "It holds no nightly back, but the next change to apps/phone cannot merge."),
+    "kotlin-checks": ("Android app check", "kotlin.yml", "kotlin.yml", "It holds no nightly back, but the next change to apps/android cannot merge."),
 }
 # A timed-out job counts as cancelled; a cancelled run never gets here (nightly.yml).
 FAILED = ("failure", "cancelled", "timed_out")

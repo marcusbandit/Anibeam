@@ -671,7 +671,7 @@ FAKE = {
     "trackers": {"dir": "trackers", "reads": [], "uses": {"metadata"}},
     "relay": {"dir": "relay/server", "reads": [], "uses": {"room"}},
     "core": {"dir": "core", "reads": ["apps/desktop/packaging/"],
-             "test_reads": {"changelog": ["apps/desktop/CHANGELOG.md", "apps/phone/CHANGELOG.md"]},
+             "test_reads": {"changelog": ["apps/desktop/CHANGELOG.md", "apps/android/CHANGELOG.md"]},
              "uses": {"trackers", "room"}, "dev": {"relay"}},
     "cli": {"dir": "apps/cli", "reads": [], "uses": {"core"}},
     "shell": {"dir": "apps/desktop", "reads": [], "uses": {"core"}},
@@ -698,7 +698,7 @@ CASES = [
     (["apps/desktop/packaging/linux/appimage.sh"], {"shell", "core", "cli"}),
     # Patch notes: the shell builds its own in, the core only tests them (TEST_CASES).
     (["apps/desktop/CHANGELOG.md"], {"shell"}),
-    (["apps/phone/CHANGELOG.md"], set()),
+    (["apps/android/CHANGELOG.md"], set()),
     # Touches no crate.
     (["docs/agents/triage.md"], set()),
     (["README.md", "site/index.html", ".github/workflows/site.yml"], set()),
@@ -717,11 +717,11 @@ CASES = [
 
 # Files a test target reads by itself: the crates to check in full, and the targets to run.
 TEST_CASES = [
-    (["apps/phone/CHANGELOG.md"], set(), ["core:changelog"]),
+    (["apps/android/CHANGELOG.md"], set(), ["core:changelog"]),
     (["apps/desktop/CHANGELOG.md"], {"shell"}, ["core:changelog"]),
-    (["apps/desktop/CHANGELOG.md", "apps/phone/CHANGELOG.md"], {"shell"}, ["core:changelog"]),
+    (["apps/desktop/CHANGELOG.md", "apps/android/CHANGELOG.md"], {"shell"}, ["core:changelog"]),
     # The core checked in full runs the target anyway.
-    (["apps/phone/CHANGELOG.md", "trackers/src/a.rs"], {"trackers", "core", "cli", "shell"},
+    (["apps/android/CHANGELOG.md", "trackers/src/a.rs"], {"trackers", "core", "cli", "shell"},
      []),
     (["docs/x.md"], set(), []),
 ]
@@ -922,7 +922,7 @@ def self_test():
     if any(has_doctest(r) for r in real.crates["anibeam-cli"]["lib_roots"]):
         bad += 1
         print("self-test: the cli has no library, so no doctests", file=sys.stderr)
-    got, _, tests, why = select(ws, ["apps/phone/CHANGELOG.md"], skip=["core"])
+    got, _, tests, why = select(ws, ["apps/android/CHANGELOG.md"], skip=["core"])
     total += 1
     if tests or not any("left out: core --test changelog" in w for w in why):
         bad += 1

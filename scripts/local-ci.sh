@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The checks ci.yml runs on a pull request, run on your own machine instead of a runner (#986),
-# the Qt shell's included. The phone's own checks are in apps/phone/README.md. It needs what
+# the Qt shell's included. The phone apps' own builds and checks are in apps/android/README.md
+# (Android) and apps/phone/README.md (iPhone). It needs what
 # building the shell needs (docs/build-from-source.md) and runs from anywhere:
 #
 #   scripts/local-ci.sh              every check, then a tester build to try by hand
@@ -95,9 +96,10 @@ fetch_main() {
 if [ $quick -eq 1 ]; then
   [ -z "$base" ] && fetch_main
   step fmt cargo fmt --all --check
-  # The phone is its own workspace. Its two packages by name: --all would follow the path
-  # dependencies into the root workspace, which the step above checks.
-  step "fmt phone" cargo fmt --manifest-path apps/phone/Cargo.toml --check -p anibeam-android -p anibeam-companion
+  # The phone apps are workspaces of their own. Their packages by name: --all would follow the
+  # path dependencies into the root workspace, which the step above checks.
+  step "fmt android" cargo fmt --manifest-path apps/android/rust/Cargo.toml --check -p anibeam-mobile
+  step "fmt iphone" cargo fmt --manifest-path apps/phone/Cargo.toml --check -p anibeam-android -p anibeam-companion
   # A base with no merge base fails here rather than letting the script fall back to a stale
   # origin/main.
   step changelog bash -c 'mb="$(git merge-base HEAD "$1")" && scripts/ci/changelog-newest.sh "$mb"' _ "${base:-origin/main}"
@@ -168,8 +170,8 @@ if [ $cargo -eq 1 ]; then
       for crate in "${alone[@]}"; do
         step "clippy $crate alone" cargo clippy --locked -p "$crate" --all-targets -- -D warnings
       done
-      # Only the phone build compiles the core's phone and cast features, and CI builds no phone
-      # on a push, so without this a desktop change can break the APK and stay green (#309).
+      # Only the phone apps compile the core's phone and cast features, and CI builds no phone
+      # app on a push, so without this a desktop change can break the APK and stay green (#309).
       # The host target is enough: these features need no NDK.
       [ "$core" = true ] && step "clippy phone features" cargo clippy --locked -p anibeam-core --features phone,cast --all-targets -- -D warnings
       # The phone's torrent engine and casting have tests behind the downloads and playback

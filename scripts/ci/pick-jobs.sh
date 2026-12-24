@@ -11,10 +11,12 @@
 #   args=      what local-ci.sh is given to pick the same crates again
 #   crates=    true when a crate, or a test target by itself, has something to check
 #   desktop=   true when the change reaches the Qt shell
-#   phone=, kotlin=, ios=, site=
+#   phone=   the iPhone app's checks on Linux (apps/phone, phone.yml)
+#   kotlin=  the Android app's checks (apps/android, kotlin.yml)
+#   ios=, site=
 #
-# The phone's checks run only for its own files: a change in the core or the shared crates that
-# breaks the phone shows in nightly.yml's APK and IPA builds after the merge, and clippy over the
+# The phone apps' checks run only for their own files: a change in the core or the shared crates
+# that breaks one shows in nightly.yml's APK and IPA builds after the merge, and clippy over the
 # core's phone features (local-ci.sh) catches the likeliest of those before it.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -28,12 +30,13 @@ areas() {
       apps/phone/ios/* | apps/phone/scripts/*ios* | .github/workflows/ios.yml) ios=true ;;
       apps/phone/src/ios.rs | apps/phone/src/*/ios.rs | apps/phone/src/ios/* | apps/phone/src/*/ios/*) ios=true ;;
       apps/phone/src/metal.rs | apps/phone/src/*/metal.rs | apps/phone/src/metal/* | apps/phone/src/*/metal/*) ios=true ;;
-      # The phone compiles its patch notes in and tests them.
-      apps/phone/CHANGELOG.md) phone=true site=true ;;
+      # Both phone apps compile the phone's patch notes in, and build as the version beside them.
+      apps/android/CHANGELOG.md) phone=true kotlin=true site=true ;;
+      apps/android/rust/Cargo.toml) phone=true kotlin=true ;;
       apps/desktop/CHANGELOG.md) site=true ;;
       apps/phone/*.md | apps/android/*.md) ;;
-      apps/android/* | .github/workflows/kotlin.yml) kotlin=true ;;
-      apps/phone/* | .github/workflows/android.yml) phone=true ;;
+      apps/android/* | .github/workflows/kotlin.yml | .github/workflows/android-apk.yml) kotlin=true ;;
+      apps/phone/* | .github/workflows/phone.yml) phone=true ;;
       # A new toolchain brings new lints, and the iPhone's own files are read by its clippy alone.
       rust-toolchain.toml) phone=true kotlin=true ios=true ;;
       site/* | assets/logo/* | .github/workflows/site.yml) site=true ;;
@@ -64,7 +67,9 @@ ios|apps/phone/scripts/build-ios.sh
 phone,ios|apps/phone/src/platform/ios.rs apps/phone/src/platform/android.rs
 site|site/index.html
 site|apps/desktop/CHANGELOG.md
-phone,site|apps/phone/CHANGELOG.md
+phone,kotlin,site|apps/android/CHANGELOG.md
+phone,kotlin|apps/android/rust/Cargo.toml
+phone|.github/workflows/phone.yml
 none|apps/phone/README.md
 kotlin|apps/android/app/src/main/AndroidManifest.xml apps/android/README.md
 kotlin|apps/android/rust/src/lib.rs

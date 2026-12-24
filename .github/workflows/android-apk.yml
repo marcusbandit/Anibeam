@@ -1,14 +1,21 @@
 name: Android APK
 
-# Builds the phone's APK, for phones and the emulator (arm64-v8a and x86_64 in one file), as the
-# version it ships as, signed with the project's key, and uploads it as the phone-apk artifact,
-# with the App Bundle for Google Play (Anibeam-<version>.aab, the Play flavor) beside it.
-# nightly.yml and release.yml call it and put both on their release. It has no Run workflow
-# of its own: an APK without a train version would sit below every nightly and not install
-# over one, so a build to try is a Nightly run. The key is the ANIBEAM_ANDROID_KEYSTORE secret, a
-# base64 keystore: every APK has to carry the same key, or Android refuses it as an update to
-# the Anibeam already on a phone. A run without the secret stops instead of signing with a
-# throwaway key.
+# Builds the Android app (apps/android, #1919) as the version it ships as, for phones and the
+# emulator (arm64-v8a and x86_64 in one APK), signed with the project's key, and uploads it as
+# the phone-apk artifact with the App Bundle for Google Play beside it (the Play flavor, which
+# never checks GitHub for updates). nightly.yml and release.yml call it and put both on their
+# release, and pr-build.yml on a pull request's test build.
+#
+# The files are Anibeam-<version>.apk and Anibeam-<version>.aab. The update check in every
+# Anibeam already on a phone, the Slint app's included, looks for exactly that APK name on an
+# android-v<version> release (crates/core/src/update.rs, newest_phone_on), so the names stay.
+#
+# Run workflow builds one by hand to look at, published nowhere; give it a version on the
+# phone's train (3.0.0-nightly.20270113.41 for rust/Cargo.toml's 3.0.0), since an APK with a
+# lower versionCode does not install over a nightly. The key is the ANIBEAM_ANDROID_KEYSTORE
+# secret, a base64 keystore: every APK has to carry the same key, or Android refuses it as an
+# update to the Anibeam already on a phone. A run without the secret stops instead of signing
+# with a throwaway key.
 on:
   workflow_call:
     inputs:
@@ -18,15 +25,21 @@ on:
       version:
         type: string
         default: ''
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to build as, 3.0.0-nightly.20270113.41
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 env:
   CARGO_TERM_COLOR: always
-  # scripts/build.sh skips its systemd memory cap; a runner has no user session for one.
+  # The scripts skip their systemd memory cap; a runner has no user session for one.
   ANIBEAM_BUILD_SCOPED: '1'
-  # The version the APK ships as, 2.4.3 or 2.4.3-nightly.20261113.41; empty builds Cargo.toml's.
+  # The version the APK ships as, 3.0.0 or 3.0.0-nightly.20270113.41; empty builds Cargo.toml's.
   ANIBEAM_RELEASE_VERSION: ${{ inputs.version }}
   # The project's AniList and MAL registrations, so the phone signs in with one tap.
   ANIBEAM_ANILIST_CLIENT_ID: ${{ secrets.ANIBEAM_ANILIST_CLIENT_ID }}
@@ -44,7 +57,7 @@ jobs:
     timeout-minutes: 90
     defaults:
       run:
-        working-directory: apps/phone
+        working-directory: apps/android
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,52 +74,61 @@ jobs:
           base64 -d <<<"$KEYSTORE" > "$RUNNER_TEMP/anibeam.keystore"
           echo "ANIBEAM_KEYSTORE=$RUNNER_TEMP/anibeam.keystore" >> "$GITHUB_ENV"
 
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
       - name: Rust toolchain
-        run: |
-          rustup toolchain install
-          # A runner can hold a partial toolchain without rustc (#674)
-          rustup component add rustc cargo rust-std
-          rustup target add aarch64-linux-android x86_64-linux-android
+        run: ../../scripts/ci/rust-toolchain.sh aarch64-linux-android x86_64-linux-android
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: apps/phone
+          workspaces: apps/android/rust
           key: apk
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      # vendor/ is about 60 MB of pinned mpv-android libraries; build.sh refetches only when
-      # the pinned tag changes.
-      - uses: actions/cache@v4
+      # The libraries kotlin.yml's app check saves on main; only restored here.
+      - uses: actions/cache/restore@v4
         with:
-          path: apps/phone/vendor/mpv
-          key: mpv-${{ hashFiles('apps/phone/scripts/fetch-mpv.sh') }}
-
-      # The bundletool jar the bundle needs, pinned and hash-checked by fetch-bundletool.sh.
-      - uses: actions/cache@v4
-        with:
-          path: apps/phone/vendor/bundletool
-          key: bundletool-${{ hashFiles('apps/phone/scripts/fetch-bundletool.sh') }}
-
-      # build.sh links against platforms;android-36, which the runner image may not carry yet.
-      - name: Android platform
-        run: |
-          if [ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" > /dev/null
-          fi
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: gradle-android-1-${{ hashFiles('apps/android/**/*.gradle.kts', 'apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-android-1-
 
       - name: Build
         run: |
-          export ANDROID_NDK_ROOT="$ANDROID_NDK_LATEST_HOME" JAVA_HOME="$JAVA_HOME_17_X64"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_LATEST_HOME"
           scripts/build.sh --dist
-          # The bundle reuses the crates the APK's build above compiled. Once the app reads
-          # ANIBEAM_FLAVOR, the Play flavor recompiles the app crate and nothing else.
-          scripts/build.sh --bundle --dist
+          # The bundle packs the libraries the APK's build above compiled; only Kotlin differs.
+          scripts/build.sh --bundle --dist --kotlin
           ls -la dist
+
+      # What every phone and Play need of the files: both architectures, and native libraries
+      # stored on 16 KB page boundaries, which new phones require.
+      - name: Check the files
+        run: |
+          bt="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          for apk in dist/*.apk; do
+            "$bt/zipalign" -c -P 16 4 "$apk"
+            for abi in arm64-v8a x86_64; do
+              unzip -l "$apk" "lib/$abi/libanibeam.so" > /dev/null || { echo "::error::$apk has no $abi"; exit 1; }
+            done
+            "$bt/aapt2" dump badging "$apk" | grep -E "^package:|^native-code:"
+          done
+          for aab in dist/*.aab; do
+            for abi in arm64-v8a x86_64; do
+              unzip -l "$aab" "base/lib/$abi/libanibeam.so" > /dev/null || { echo "::error::$aab has no $abi"; exit 1; }
+            done
+          done
 
       - uses: actions/upload-artifact@v4
         with:
           name: phone-apk
           overwrite: true # the failed jobs run again upload it again
           path: |
-            apps/phone/dist/*.apk
-            apps/phone/dist/*.aab
+            apps/android/dist/*.apk
+            apps/android/dist/*.aab
           if-no-files-found: error

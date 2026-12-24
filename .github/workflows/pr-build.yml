@@ -2,9 +2,11 @@ name: PR build
 
 # Installers for a pull request, so someone can try a branch before it merges. Put the
 # `test build` label on the PR: every platform builds the PR's head as 2.5.0-pr.280.3 (the
-# workspace version, the PR and this workflow's run number; the iPhone IPA takes the phone's
-# own version, 2.4.3-pr.280.3), the files go on the one `pr-builds` pre-release under that
-# name, and a comment on the PR links them, saying so when the IPA failed. A new push
+# workspace version, the PR and this workflow's run number; the Android APK and the iPhone IPA
+# take the phone's own version, 3.0.0-pr.280.3), the files go on the one `pr-builds`
+# pre-release under that name, and a comment on the PR links them, saying so when the APK or
+# the IPA failed. The APK's versionCode sits below every nightly's (apps/android/scripts/
+# version.sh): it installs over a stable release, not over a nightly. A new push
 # while the label is on builds again and replaces them; closing the PR or taking the label
 # off removes them. A test build is never offered as an update, and is offered the stable
 # release it was tested for once that ships. A fork's PR builds, but its files stay on the
@@ -65,7 +67,7 @@ jobs:
           echo "remove=$remove" >> "$GITHUB_OUTPUT"
           echo "version=$base-pr.$PR.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
           # The phone keeps its own version, as nightly.yml's phone_version does.
-          phone_base="$(sed -n 's/^version = "\(.*\)"$/\1/p' apps/phone/Cargo.toml | head -n1)"
+          phone_base="$(sed -n 's/^version = "\(.*\)"$/\1/p' apps/android/rust/Cargo.toml | head -n1)"
           echo "phone_version=$phone_base-pr.$PR.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
           echo "build=$build remove=$remove"
 
@@ -96,6 +98,16 @@ jobs:
       ref: ${{ github.event.pull_request.head.sha }}
       version: ${{ needs.gate.outputs.version }}
 
+  # The Android app's APK, signed with the project's key so it installs over a stable release.
+  android:
+    needs: gate
+    if: needs.gate.outputs.build == 'true'
+    uses: ./.github/workflows/android-apk.yml
+    secrets: inherit
+    with:
+      ref: ${{ github.event.pull_request.head.sha }}
+      version: ${{ needs.gate.outputs.phone_version }}
+
   # The phone's unsigned IPA, for AltStore and LiveContainer to sign. PR builds only.
   ios:
     needs: gate
@@ -107,8 +119,9 @@ jobs:
       version: ${{ needs.gate.outputs.phone_version }}
 
   publish:
-    needs: [gate, macos, linux, windows, ios]
-    # The IPA is optional: a phone build that fails still lets the desktop installers out.
+    needs: [gate, macos, linux, windows, android, ios]
+    # The APK and the IPA are optional: a phone build that fails still lets the desktop
+    # installers out.
     if: >-
       !cancelled() && github.event.pull_request.head.repo.full_name == github.repository
       && needs.macos.result == 'success' && needs.linux.result == 'success'
@@ -120,6 +133,7 @@ jobs:
       VERSION: ${{ needs.gate.outputs.version }}
       PHONE_VERSION: ${{ needs.gate.outputs.phone_version }}
       IOS_RESULT: ${{ needs.ios.result }}
+      ANDROID_RESULT: ${{ needs.android.result }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       SHA: ${{ github.event.pull_request.head.sha }}
     steps:
@@ -134,6 +148,17 @@ jobs:
         with:
           name: phone-ipa
           path: ipa
+
+      # The APK alone: the Play bundle beside it is for the store, not for trying a branch.
+      - uses: actions/download-artifact@v4
+        if: needs.android.result == 'success'
+        with:
+          name: phone-apk
+          path: apk
+
+      - name: Take the APK
+        if: needs.android.result == 'success'
+        run: mv apk/*.apk dist/
 
       - name: Name the IPA for this build
         if: needs.ios.result == 'success'
@@ -169,6 +194,9 @@ jobs:
             fi
             if [ "$IOS_RESULT" != success ]; then
               echo "- The iPhone IPA did not build ($IOS_RESULT): see [the run]($RUN_URL)."
+            fi
+            if [ "$ANDROID_RESULT" != success ]; then
+              echo "- The Android APK did not build ($ANDROID_RESULT): see [the run]($RUN_URL)."
             fi
             echo
             echo "The files go away when the PR closes or the label comes off."
