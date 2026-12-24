@@ -29,6 +29,7 @@ import com.marcusrosado.anibeam.show.Show
 import com.marcusrosado.anibeam.show.Status
 import com.marcusrosado.anibeam.show.TagChip
 import com.marcusrosado.anibeam.show.Tile
+import com.marcusrosado.anibeam.show.Version
 import com.marcusrosado.anibeam.show.refusals
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -429,6 +430,28 @@ class ShowTest {
         rule.sees("Winter Lights")
         rule.sees("Relations")
         rule.sees("Lantern Harbour Shorts")
+    }
+
+    @Test
+    fun `a lone film gets its own panel that plays and marks it`() {
+        val film = someShow(1, 0).copy(
+            film = true,
+            rows = listOf(
+                Row(
+                    "d", 1001, "1", mark = listOf(1, 1), title = "Lantern Harbour", resume = 0.4f, // i18n: none
+                    note = "Resume at 0:43:12", about = "The keeper's last winter, told from the lamp room.", // i18n: none
+                    versions = listOf(Version(1001, "1080p"), Version(1002, "720p")), // i18n: none
+                ),
+            ),
+        )
+        rule.show(ShowCore(film, count = 1, watched = 0, holdCalls = true), Held.Slab) { showNav() }
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToKey("r0")
+        rule.sees("Resume at 0:43:12")
+        rule.sees("The keeper's last winter")
+        rule.sees("2 versions")
+        rule.sees("About film")
+        rule.onAllNodesWithText("Mark watched").onFirst().performClick()
+        rule.sees("Mark unwatched")
     }
 
     @Test

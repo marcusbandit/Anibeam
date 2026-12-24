@@ -349,6 +349,11 @@ internal fun LazyListScope.episodes(show: Show, state: ShowState, list: LazyList
             Text(tr("series-no-episodes"), Modifier.padding(SIDE), style = Type.body, color = Look.colors.dim)
         }
     }
+    // A lone film gets its own panel, not a list of one
+    if (show.film && show.count == 1 && show.jumps.isEmpty()) {
+        item("r0", "film") { state.model.shown(0)?.takeIf { !it.head }?.let { FilmPanel(it, show, state) } }
+        return
+    }
     val heads = show.jumps.mapTo(HashSet()) { it.row }
     items(show.count, key = { "r$it" }, contentType = { if (it in heads) "head" else "row" }) { i ->
         val row = state.model.shown(i)
@@ -424,6 +429,57 @@ private fun EpisodeRow(row: Row?, show: Show, state: ShowState, index: Int) {
             MarkBox(row) { state.model.mark(row, show.before) }
         } else {
             Spacer(Modifier.width(8.dp))
+        }
+    }
+}
+
+/**
+ * A lone film: a 16:9 frame that plays it with the resume point along its foot, where it
+ * stands, its own description when it has one, and what to do with it.
+ */
+@Composable
+private fun FilmPanel(row: Row, show: Show, state: ShowState) {
+    val c = Look.colors
+    val nav = LocalNav.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = SIDE, vertical = 8.dp), Arrangement.spacedBy(12.dp)) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(Corner.row).background(c.surface)
+                .clickable(onClickLabel = tr("action-play")) {
+                    if (row.playable) nav.open(Route.Player(row.file)) else state.over = Over.Episode(row)
+                },
+            Alignment.Center,
+        ) {
+            (row.still ?: show.backdrop)?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            if (row.playable) {
+                Box(Modifier.size(56.dp).clip(CircleShape).background(c.ground.copy(alpha = 0.72f)), Alignment.Center) {
+                    Glyph(R.drawable.ic_play, Modifier.size(24.dp), tint = c.text)
+                }
+            }
+            if (row.resume > 0f && !row.seen) {
+                Box(
+                    Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).drawBehind {
+                        drawRect(Color.Black.copy(alpha = 0.4f), size = size)
+                        drawRect(c.accent, size = Size(size.width * row.resume, size.height))
+                    },
+                )
+            }
+        }
+        Text(
+            row.note.ifEmpty { tr(if (row.seen) "series-film-watched" else "series-film-not-started") },
+            style = Type.strong, color = if (row.next) c.accentInk else c.dim,
+        )
+        val about = row.about?.trim().orEmpty()
+        if (about.isNotEmpty() && about != show.synopsis.trim()) Text(about, style = Type.body, color = c.dim)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (row.mark != null && !show.far) {
+                QuietButton(
+                    tr(if (row.seen) "series-film-mark-unwatched" else "series-film-mark-watched"),
+                    { state.model.mark(row, show.before) },
+                    Modifier.semantics { stateDescription = tr(if (row.seen) "phone-watched" else "phone-not-watched") },
+                )
+            }
+            if (row.versions.size > 1) QuietButton(tr("episode-row-versions", "count" to row.versions.size), { state.over = Over.Episode(row) })
+            QuietButton(tr("frame-about-film"), { state.over = Over.Episode(row) })
         }
     }
 }
