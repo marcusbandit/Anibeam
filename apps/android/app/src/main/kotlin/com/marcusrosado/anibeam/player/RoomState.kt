@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
@@ -49,20 +50,37 @@ class Rooms private constructor(private val core: Core) {
 
     private val following = Mutex()
 
+    /** How many answers have been shown, so a read that a newer ask overtook is dropped. */
+    @Volatile private var written = 0L
+
+    /** A file of the room's to open in the player, once the player is back on top. */
+    var waiting by mutableStateOf<Long?>(null)
+
     enum class Busy { Start, Join }
 
     /** Does [what] and shows the room after it. A read keeps the last refusal on show. */
     suspend fun ask(what: RoomAsk, waits: Busy? = null): RoomView {
         if (waits != null) busy = waits
-        val was = held.value
-        val now = try {
+        val from = written
+        var refused: String? = null
+        val answer = try {
             onCpu { core.ask("room", what.json.encodeToByteArray()).read<RoomView>() }.copy(read = true) // i18n: none
         } catch (e: CoreException) {
-            was.copy(error = e.message, read = true)
+            refused = e.message
+            null
         } finally {
             if (waits != null) busy = null
         }
-        val shown = if (what == RoomAsk.Read && now.error == null) now.copy(error = was.error, nameWrong = was.nameWrong) else now
+        // Merged with what shows now, not with what showed when the ask went out
+        val was = held.value
+        val reading = what == RoomAsk.Read
+        if (reading && written != from) return was
+        val shown = when {
+            answer == null -> was.copy(error = refused, read = true)
+            reading && answer.error == null -> answer.copy(error = was.error, nameWrong = was.nameWrong)
+            else -> answer
+        }
+        written++
         held.value = shown
         return shown
     }
@@ -72,10 +90,12 @@ class Rooms private constructor(private val core: Core) {
         held.value = held.value.copy(error = null, nameWrong = false)
     }
 
-    /** Reads the room again each time the core says it changed. One follower at a time. */
+    /**
+     * Reads the room again each time the core says it changed. One follower at a time; another
+     * waits and takes over when the first one's page goes.
+     */
     suspend fun follow() {
-        if (!following.tryLock()) return
-        try {
+        following.withLock {
             core.says.collect { said ->
                 if (said !is Said.Event) return@collect
                 when (said.kind) {
@@ -86,8 +106,6 @@ class Rooms private constructor(private val core: Core) {
                     }
                 }
             }
-        } finally {
-            following.unlock()
         }
     }
 
@@ -113,6 +131,23 @@ fun RoomFollow(nav: Nav) {
     val rooms = rememberRooms()
     LaunchedEffect(rooms) { rooms.follow() }
     LaunchedEffect(rooms, nav) {
-        rooms.opens.collect { file -> if (nav.here !is Route.Player) nav.open(Route.Player(file)) }
+        rooms.opens.collect { file -> openRoomEpisode(nav, rooms, file) }
     }
+}
+
+/**
+ * Opens the room's [file]. The player on top takes it over itself; a player further down
+ * the tab is gone back to and takes it over there, so Back never finds an older episode
+ * under it; with no player, it opens.
+ */
+internal fun openRoomEpisode(nav: Nav, rooms: Rooms, file: Long) {
+    if (nav.here is Route.Player) return
+    val stack = nav.stacks[nav.tab.ordinal]
+    val at = stack.indexOfLast { it is Route.Player }
+    if (at < 0) {
+        nav.open(Route.Player(file))
+        return
+    }
+    while (stack.lastIndex > at) nav.back()
+    rooms.waiting = file
 }

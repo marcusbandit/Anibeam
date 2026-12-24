@@ -37,11 +37,15 @@ fun RoomPage(code: String = "") {
     val nav = LocalNav.current
     LaunchedEffect(rooms) { rooms.follow() }
     LaunchedEffect(rooms) { rooms.ask(RoomAsk.Read) }
+    // Decided once, at the first read: with a name saved the link joins now; without one the
+    // panel asks for it and joins itself, and a name saved by that try joins nothing more
     var joined by rememberSaveable(code) { mutableStateOf(false) }
-    LaunchedEffect(v.read, v.name, code) {
-        if (joined || code.isEmpty() || !v.read || v.name.isBlank()) return@LaunchedEffect
+    LaunchedEffect(v.read, code) {
+        if (joined || code.isEmpty() || !v.read) return@LaunchedEffect
         joined = true
-        if (!v.room?.code.equals(code, ignoreCase = true)) rooms.ask(RoomAsk.Join(code), Rooms.Busy.Join)
+        if (v.name.isNotBlank() && !v.room?.code.equals(code, ignoreCase = true)) {
+            rooms.ask(RoomAsk.Join(code), Rooms.Busy.Join)
+        }
     }
     Box(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(LocalPageInsets.current),

@@ -81,6 +81,12 @@ internal fun RoomLayer(shown: Shown, ask: (Do) -> Unit) {
             }
         }
     }
+    // A player gone back to from another page takes over the room's episode now
+    LaunchedEffect(rooms.waiting) {
+        val f = rooms.waiting ?: return@LaunchedEffect
+        rooms.waiting = null
+        if (f != file) asks(Do.Open(f))
+    }
     DisposableEffect(rooms) { onDispose { rooms.panel = false } }
     val go: (RoomAsk) -> Unit = { what -> scope.launch { rooms.ask(what) } }
     val gate = v.room?.gate

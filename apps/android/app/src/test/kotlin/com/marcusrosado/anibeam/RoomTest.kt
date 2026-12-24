@@ -14,6 +14,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import com.marcusrosado.anibeam.core.Answer
 import com.marcusrosado.anibeam.core.Core
 import com.marcusrosado.anibeam.core.CoreException
@@ -134,6 +138,48 @@ class RoomTest {
     }
 
     @Test
+    fun `a link's join that fails after the name was saved is not sent again`() {
+        val core = RoomCore {
+            when {
+                it.startsWith("{\"join\"") -> """{"name":"Robin Example","error":"No room has that code."}"""
+                else -> "{}"
+            }
+        }
+        rule.showRoom(core, roomNav("K7QM2X"))
+        rule.onNode(hasSetTextAction()).performTextInput("Robin Example")
+        rule.onNodeWithText("Join the room").performClick()
+        rule.waitForIdle()
+        assertEquals(1, core.rooms().count { it.startsWith("{\"join\"") })
+        rule.onNodeWithText("No room has that code.").assertExists()
+    }
+
+    @Test
+    fun `Back closes the name form before it leaves the page`() {
+        val nav = roomNav("K7QM2X")
+        rule.showRoom(RoomCore { "{}" }, nav)
+        rule.onNodeWithText("Join the room").assertExists()
+        Espresso.pressBack()
+        rule.waitForIdle()
+        rule.onNodeWithText("Join the room").assertDoesNotExist()
+        assertEquals(Route.Room("K7QM2X"), nav.here)
+    }
+
+    @Test
+    fun `Back closes the Leave and Remove questions before it leaves`() {
+        val nav = roomNav()
+        rule.showRoom(RoomCore { HOSTING }, nav)
+        rule.onNodeWithText("Leave the room").performScrollTo().performClick()
+        Espresso.pressBack()
+        rule.waitForIdle()
+        rule.onNodeWithText("Leave the room").performScrollTo().assertExists()
+        rule.onAllNodesWithContentDescription("Remove from the room").onFirst().performScrollTo().performClick()
+        Espresso.pressBack()
+        rule.waitForIdle()
+        rule.onNodeWithText("Remove Sam Example from the room?").assertDoesNotExist()
+        assertEquals(Route.Room(), nav.here)
+    }
+
+    @Test
     fun `starting a room with no name asks for the name and starts with it`() {
         val core = RoomCore { if (it.startsWith("{\"start\"")) HOSTING else "{}" }
         rule.showRoom(core, roomNav())
@@ -197,6 +243,42 @@ class RoomTest {
         core.says.tryEmit(Said.Event("RoomEpisode", buildJsonObject { put("file", JsonPrimitive(41)) }, null, null))
         rule.waitForIdle()
         assertEquals(Route.Player(41), nav.here)
+    }
+
+    @Test
+    fun `the room's episode goes back to a player further down rather than stacking another`() {
+        val core = RoomCore { LACKING }
+        val playback = FakePlayback(Shown(file = 5, title = "Paper Comet", episode = "Episode 2", duration = 1420.0, paused = true))
+        val nav = Nav().apply {
+            go(Tab.Library)
+            open(Route.Player(5))
+            open(Route.Room())
+        }
+        rule.showRoom(core, nav, playback = playback)
+        core.says.tryEmit(Said.Event("RoomEpisode", buildJsonObject { put("file", JsonPrimitive(9)) }, null, null))
+        rule.waitForIdle()
+        assertEquals(Route.Player(5), nav.here)
+        assertEquals(listOf(Route.Library, Route.Player(5)), nav.stacks[Tab.Library.ordinal].toList())
+        assertTrue(synchronized(playback.asked) { playback.asked.any { it.startsWith("""{"open":{"file":9""") } })
+    }
+
+    @Test
+    fun `a read overtaken by a newer ask does not bring back the room it saw`() {
+        val gate = CompletableDeferred<String>()
+        val core = object : Core {
+            override val says = MutableSharedFlow<Said>()
+            override suspend fun ask(name: String, body: ByteArray): Answer =
+                Answer((if (body.decodeToString() == "\"read\"") gate.await() else """{"name":"Alex Example"}""").encodeToByteArray())
+        }
+        inPlace()
+        val rooms = Rooms.of(core)
+        runBlocking {
+            val reading = launch(start = CoroutineStart.UNDISPATCHED) { rooms.ask(RoomAsk.Read) }
+            rooms.ask(RoomAsk.Leave)
+            gate.complete(HOSTING)
+            reading.join()
+        }
+        assertEquals(null, rooms.view.value.room)
     }
 
     @Test

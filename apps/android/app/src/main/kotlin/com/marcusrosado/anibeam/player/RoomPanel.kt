@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -129,6 +130,11 @@ private fun Outside(rooms: Rooms, v: RoomView, linked: String) {
     }
 
     Warn(v.error)
+    // Back closes the name form before it leaves the page
+    BackHandler(asking != null) {
+        pending = null
+        rooms.dismiss()
+    }
     if (asking != null) {
         OutlinedTextField(
             name, { name = it }, Modifier.fillMaxWidth(),
@@ -347,6 +353,10 @@ private fun Member(p: RoomPerson, room: InRoom, go: (RoomAsk) -> Unit) {
     val c = Look.colors
     var choosing by rememberSaveable(p.id) { mutableStateOf(false) }
     var removing by rememberSaveable(p.id) { mutableStateOf(false) }
+    BackHandler(choosing || removing) {
+        choosing = false
+        removing = false
+    }
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), Arrangement.spacedBy(Space.gap)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             val hue = hueOf(p.hue)
@@ -451,6 +461,7 @@ private fun Offset(room: InRoom, go: (RoomAsk) -> Unit) {
 private fun Leave(room: InRoom, go: (RoomAsk) -> Unit) {
     val c = Look.colors
     var asking by rememberSaveable(room.code) { mutableStateOf(false) }
+    BackHandler(asking) { asking = false }
     if (!asking) {
         QuietButton(tr("room-panel-leave"), {
             if (room.leaveAsks) {
