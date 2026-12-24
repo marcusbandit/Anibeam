@@ -38,6 +38,7 @@ import com.marcusrosado.anibeam.ui.parts.QuietButton
 import com.marcusrosado.anibeam.ui.theme.Look
 import com.marcusrosado.anibeam.ui.theme.Type
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -104,11 +105,13 @@ class SourcesModel(private val core: Core) : ViewModel() {
     /** How many sources a search asks now. */
     val ready: StateFlow<Int> = count.asStateFlow()
 
-    init {
-        viewModelScope.launch {
-            runCatching { core.call<Listed>("ListRepoEndpoints").catalog }.getOrNull()?.let(::keep) // i18n: none
-        }
+    /** The first read of what is on, dropped once an add answers with newer. */
+    private val first = viewModelScope.launch {
+        runCatching { core.call<Listed>("ListRepoEndpoints").catalog }.getOrNull()?.let(::keep) // i18n: none
     }
+
+    /** The add being asked, stopped when the other kind is picked or another starts. */
+    private var job: Job? = null
 
     /** Adds the feed at [typed], named after its host as the desktop names it. */
     fun feed(typed: String) {
@@ -156,28 +159,34 @@ class SourcesModel(private val core: Core) : ViewModel() {
 
     /** Back to the address, as from a list not trusted or the other kind picked. */
     fun again() {
+        job?.cancel()
         now.value = Adding.Typing()
     }
 
     private fun keep(c: Catalog) {
+        first.cancel()
         count.value = c.ready
     }
 
     private fun act(work: suspend () -> Unit) {
+        job?.cancel()
         now.value = Adding.Asking
-        viewModelScope.launch {
+        job = viewModelScope.launch {
             try {
                 work()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: CoreException) {
                 now.value = Adding.Typing(error = e.message)
+            } catch (e: Exception) {
+                // A reply of another shape: said, not a crash in the middle of onboarding
+                now.value = Adding.Typing(error = tr("common-retry"))
             }
         }
     }
 
     private companion object {
-        val HOST = Regex("^https?://([^/:?#]+)", RegexOption.IGNORE_CASE) // i18n: none
+        val HOST = Regex("^https?://(?:[^/@?#]*@)?([^/:?#]+)", RegexOption.IGNORE_CASE) // i18n: none
     }
 }
 
