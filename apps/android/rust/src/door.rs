@@ -37,6 +37,7 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
         "call" => answer(&core.call(read::<Call>(name, body)?)?),
         "player" => answer(&player::ask(core, read(name, body)?)?),
         "home" => answer(&views::home::read(core, read(name, body)?)?),
+        "activity" => answer(&views::activity::read(core, read(name, body)?)?),
         "schedule" => answer(&views::schedule::read(core, read(name, body)?)?),
         "schedule-file" => answer(&views::schedule::file(core, read(name, body)?)?),
         "discover-airing" => answer(&views::discover::airing(core, read(name, body)?)?),

@@ -2,6 +2,7 @@
 //! what the phone draws, so a library of hundreds crosses in tens of kilobytes. Times are
 //! Unix seconds, and a field that is empty or off is left out.
 
+pub mod activity;
 pub mod card;
 pub mod discover;
 pub mod downloads;
