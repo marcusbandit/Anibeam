@@ -455,7 +455,7 @@ class SettingsModel(private val core: Core, private val app: Context, private va
         core.view<JsonObject, JsonElement>("settings-set", buildJsonObject { put("language", JsonPrimitive(if (perApp) "" else code)) })
         // Android tells the app of a new language only when its own list changes, and the Slint
         // app's pick can have been the language in use, so speak the new one now either way
-        Words.speak(app.filesDir, (if (perApp) code else "").ifEmpty { app.resources.configuration.locales[0].toLanguageTag() })
+        Words.speak(app.filesDir, (if (perApp) code else "").ifEmpty { app.resources.configuration.locales[0].toLanguageTag() }, ownPick = !perApp)
         if (perApp) Device.setAppLanguage(context, code)
         reread()
     }
