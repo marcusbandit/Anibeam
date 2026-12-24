@@ -96,7 +96,7 @@ class NativePlayback private constructor(private val core: Core) : Playback {
     override val at: StateFlow<At> = atNow.asStateFlow()
 
     init {
-        if (BuildConfig.DEBUG) PlayerNative.trials()
+        if (BuildConfig.DEBUG) PlayerNative.debugBuild()
         PlayerNative.listen(object : PlayerNative.Sink {
             override fun shown(json: ByteArray) {
                 runCatching { Answer(json).read<Shown>() }.onSuccess { shownNow.value = it }

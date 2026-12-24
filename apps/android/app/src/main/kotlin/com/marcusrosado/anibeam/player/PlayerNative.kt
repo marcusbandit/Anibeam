@@ -19,8 +19,8 @@ internal object PlayerNative {
 
     @JvmStatic external fun listen(sink: Sink)
 
-    /** A debug build only: mpv's log level and trial options may come from `adb shell setprop`. */
-    @JvmStatic external fun trials()
+    /** A debug build only: mpv's log level may then come from `adb shell setprop debug.anibeam.mpv`. */
+    @JvmStatic external fun debugBuild()
 
     /** mpv draws into [surface] from now on. */
     @JvmStatic external fun attach(surface: Surface, width: Int, height: Int)

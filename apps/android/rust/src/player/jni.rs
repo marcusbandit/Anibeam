@@ -103,14 +103,14 @@ extern "system" fn Java_com_marcusrosado_anibeam_player_PlayerNative_listen<'a>(
     super::listen(Arc::new(JavaSink { vm, sink }));
 }
 
-/// A debug build lets the `debug.anibeam.mpv*` properties reach mpv; a release build never
-/// calls this, so it takes no mpv options from outside.
+/// A debug build says so, and `debug.anibeam.mpv` may then set mpv's log level; a release
+/// build never calls this.
 #[unsafe(no_mangle)]
-extern "system" fn Java_com_marcusrosado_anibeam_player_PlayerNative_trials<'a>(
+extern "system" fn Java_com_marcusrosado_anibeam_player_PlayerNative_debugBuild<'a>(
     _: JNIEnv<'a>,
     _: JClass<'a>,
 ) {
-    super::allow_trials();
+    super::debug_build();
 }
 
 #[unsafe(no_mangle)]

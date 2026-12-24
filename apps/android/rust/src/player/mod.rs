@@ -531,10 +531,11 @@ fn start_mpv(core: &Core) -> Result<Arc<Mpv>, String> {
     let config = fonts::prepare(Path::new(&paths.config_dir), Path::new(&paths.cache_dir));
     let cache = Path::new(&paths.cache_dir).join("mpv");
     let _ = std::fs::create_dir_all(&cache);
-    let trial = trial_options();
-    let mut options: Vec<(&str, String)> = boot_options(&config, &cache);
-    options.extend(trial.iter().map(|(k, v)| (k.as_str(), v.clone())));
-    let m = Mpv::new(&options, &log_level(), Box::new(on_mpv))?;
+    let m = Mpv::new(
+        &boot_options(&config, &cache),
+        &log_level(),
+        Box::new(on_mpv),
+    )?;
     let m = MPV.get_or_init(|| m).clone();
     // After the cell is set, so a Surface that came meanwhile is shown here or by its attach
     surface::apply(&m);
@@ -547,6 +548,9 @@ fn start_mpv(core: &Core) -> Result<Arc<Mpv>, String> {
 /// fallback and software after that, and sound goes to AudioTrack. The scripts mpv carries
 /// never load: none is wanted, and each costs a start. Anibeam's owned options and the
 /// subtitle table follow at each load.
+///
+/// mpv reads `mpv.conf` from the config folder, so options can be tried on a debug build
+/// without a rebuild: `adb shell run-as <app> sh -c 'cat > files/core/config/mpv/mpv.conf'`.
 ///
 /// `sub-font-size` is the size of a plain subtitle, which libass draws in Liberation Sans
 /// (`fonts.rs`); 32 draws it as large as the Slint app did.
@@ -590,51 +594,25 @@ fn boot_options(config: &Path, cache: &Path) -> Vec<(&'static str, String)> {
     .collect()
 }
 
-/// Set by a debug build only, before the first episode: the two properties below reach mpv.
-static TRIALS: AtomicBool = AtomicBool::new(false);
+/// Set by a debug build only, before the first episode, so `debug.anibeam.mpv` reaches mpv.
+static DEBUG_BUILD: AtomicBool = AtomicBool::new(false);
 
 // The JNI call is Android's own
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-pub(crate) fn allow_trials() {
-    TRIALS.store(true, Ordering::SeqCst);
-}
-
-/// A system property a debug build reads when mpv starts.
-fn trial_prop(name: &std::ffi::CStr) -> Option<String> {
-    if !TRIALS.load(Ordering::SeqCst) {
-        return None;
-    }
-    #[cfg(target_os = "android")]
-    {
-        jni::prop(name)
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        let _ = name;
-        None
-    }
+pub(crate) fn debug_build() {
+    DEBUG_BUILD.store(true, Ordering::SeqCst);
 }
 
 /// How much of mpv's own log goes to the app's: warnings, or in a debug build what
-/// `adb shell setprop debug.anibeam.mpv v` asks for.
+/// `adb shell setprop debug.anibeam.mpv v` asks for, read when mpv starts.
 fn log_level() -> String {
-    trial_prop(c"debug.anibeam.mpv")
-        .filter(|l| !l.trim().is_empty())
-        .unwrap_or_else(|| "warn".into())
-}
-
-/// Options a debug build tries without a rebuild, after the boot options:
-/// `adb shell setprop debug.anibeam.mpvset 'cache=yes;demuxer-readahead-secs=20'`.
-fn trial_options() -> Vec<(String, String)> {
-    parse_trial(&trial_prop(c"debug.anibeam.mpvset").unwrap_or_default())
-}
-
-fn parse_trial(set: &str) -> Vec<(String, String)> {
-    set.split(';')
-        .filter_map(|kv| kv.split_once('='))
-        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
-        .filter(|(k, _)| !k.is_empty())
-        .collect()
+    #[cfg(target_os = "android")]
+    if DEBUG_BUILD.load(Ordering::SeqCst)
+        && let Some(level) = jni::prop(c"debug.anibeam.mpv").filter(|l| !l.trim().is_empty())
+    {
+        return level;
+    }
+    "warn".into()
 }
 
 /// Whether this is the Android emulator rather than a phone.
@@ -1331,20 +1309,5 @@ mod tests {
         assert_eq!(get("config-dir"), Some("/c/mpv"));
         assert_eq!(get("load-scripts"), Some("no"));
         assert_eq!(get("hwdec"), Some("mediacodec,mediacodec-copy"));
-    }
-
-    #[test]
-    fn trial_options_read_as_key_value_pairs() {
-        assert_eq!(
-            parse_trial(" cache=yes ; stream-lavf-o=reconnect=1,multiple_requests=1;;junk;=x"),
-            vec![
-                ("cache".to_string(), "yes".to_string()),
-                (
-                    "stream-lavf-o".to_string(),
-                    "reconnect=1,multiple_requests=1".to_string()
-                ),
-            ]
-        );
-        assert!(parse_trial("").is_empty());
     }
 }
