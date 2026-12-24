@@ -12,6 +12,7 @@ window = "1.5.1"
 coroutines = "1.11.0"
 serialization = "1.13.0"
 coil = "3.7.0"
+glance = "1.2.0"
 profileinstaller = "1.4.1"
 junit = "4.13.2"
 robolectric = "4.18.1"
@@ -38,6 +39,7 @@ nav3-ui = { module = "androidx.navigation3:navigation3-ui", version.ref = "nav3"
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
+glance-appwidget = { module = "androidx.glance:glance-appwidget", version.ref = "glance" }
 junit = { module = "junit:junit", version.ref = "junit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 roborazzi = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }

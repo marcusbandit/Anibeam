@@ -54,6 +54,8 @@ import com.marcusrosado.anibeam.core.view
 import com.marcusrosado.anibeam.ui.parts.Pill
 import com.marcusrosado.anibeam.ui.parts.Sheet
 import com.marcusrosado.anibeam.ui.parts.SheetRow
+import com.marcusrosado.anibeam.onboarding.Intro
+import com.marcusrosado.anibeam.onboarding.Step
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.Route
 import com.marcusrosado.anibeam.ui.theme.LookChoice
@@ -69,7 +71,7 @@ import kotlinx.serialization.Serializable
 
 private fun size(context: Context, bytes: Long) = Formatter.formatShortFileSize(context, bytes)
 
-private fun gb(gb: Double) = if (gb % 1.0 == 0.0) "${gb.toInt()} GB" else "%.1f GB".format(gb) // i18n: none
+private fun gb(gb: Double) = tr("fmt-bytes-gb", "value" to if (gb % 1.0 == 0.0) "${gb.toInt()}" else "%.1f".format(gb))
 
 /** The state a section is in, under its name in the list. */
 internal fun status(s: Section, c: Choices, hosts: Hosts?, look: LookChoice?, context: Context): String? = when (s) {
@@ -102,8 +104,6 @@ private fun lookStatus(l: LookChoice) = when (l.mode) {
     else -> tr("more-look-status-phone")
 }
 
-private val Computer.title get() = name.ifEmpty { address }
-
 private fun stateWord(state: String) = when (state) {
     "online" -> tr("settings-computer-online") // i18n: none
     "unread" -> tr("common-checking") // i18n: none
@@ -128,6 +128,7 @@ internal fun ComputersSection(model: SettingsModel) {
     val hosts by model.hosts.collectAsStateWithLifecycle()
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
     val computers = hosts.ready?.computers.orEmpty()
+    val nav = LocalNav.current
     Group {
         if (computers.isEmpty()) FactRow(tr("more-computer-status-none"))
         computers.forEach { pc ->
@@ -138,6 +139,7 @@ internal fun ComputersSection(model: SettingsModel) {
             )
             LinkRow(pc.title, { picked = pc.address }, value = facts.joinToString(" · "), icon = R.drawable.ic_monitor) // i18n: none
         }
+        LinkRow(tr("onb-computer-add"), { Intro.open(nav, Step.Computer) }, icon = R.drawable.ic_plus)
     }
     computers.firstOrNull { it.address == picked }?.let { pc ->
         Sheet({ picked = null }, pc.title) {
@@ -208,7 +210,7 @@ private val TRACKERS = listOf("Anilist", "Mal") // i18n: none
 private fun trackerName(t: String) = if (t == "Mal") tr("tracker-mal") else tr("tracker-anilist") // i18n: none
 
 @Composable
-internal fun TrackersSection(model: SettingsModel, c: Choices, said: String?) {
+internal fun TrackersSection(model: SettingsModel, c: Choices, said: String?, accountsOnly: Boolean = false) {
     val waiting by model.waiting.collectAsStateWithLifecycle()
     var leaving by rememberSaveable { mutableStateOf<String?>(null) }
     Group(tr("settings-accounts-lists")) {
@@ -230,6 +232,16 @@ internal fun TrackersSection(model: SettingsModel, c: Choices, said: String?) {
         }
     }
     Notice(said)
+    leaving?.let { t ->
+        Sheet({ leaving = null }, tr("tracker-row-disconnect-question", "name" to trackerName(t))) {
+            SheetRow(tr("tracker-row-disconnect"), {
+                leaving = null
+                model.signOut(t)
+            }, icon = R.drawable.ic_log_out, danger = true)
+            SheetRow(tr("common-cancel"), { leaving = null })
+        }
+    }
+    if (accountsOnly) return
     if (c.anilist.on || c.mal.on) {
         Group {
             if (c.anilist.on && c.mal.on) {
@@ -243,18 +255,10 @@ internal fun TrackersSection(model: SettingsModel, c: Choices, said: String?) {
         SwitchRow(tr("settings-tracking-show-airing-time"), c.airingTime, { model.set("airing_time" to it) })
         SwitchRow(tr("settings-accounts-move-on-hold"), c.onHold, { model.set("on_hold" to it) })
         if (c.onHold) {
+            // The row's title already counts in days
             StepRow(tr("settings-accounts-after-line"), c.onHoldDays, 1..365, { model.set("on_hold_days" to it) }) {
-                "$it ${tr("settings-accounts-days-unit")}" // i18n: none
+                "$it"
             }
-        }
-    }
-    leaving?.let { t ->
-        Sheet({ leaving = null }, tr("tracker-row-disconnect-question", "name" to trackerName(t))) {
-            SheetRow(tr("tracker-row-disconnect"), {
-                leaving = null
-                model.signOut(t)
-            }, icon = R.drawable.ic_log_out, danger = true)
-            SheetRow(tr("common-cancel"), { leaving = null })
         }
     }
 }
@@ -309,7 +313,7 @@ private fun LanguageRow(model: SettingsModel, c: Choices) {
     val picked = (if (Device.perAppLanguage) Device.appLanguage(context, codes) else "").ifEmpty { c.language }
     ChoiceRow(
         tr("settings-appearance-language"), listOf("") + codes, picked,
-        { code -> if (code.isEmpty()) tr("lang-follow-phone") else c.languages.first { it.code == code }.name },
+        { code -> if (code.isEmpty()) tr("lang-follow-phone") else c.languages.firstOrNull { it.code == code }?.name ?: code },
         { code -> model.speak(context, code) },
     )
 }
@@ -501,6 +505,7 @@ internal fun AboutSection(model: SettingsModel, c: Choices, said: String?, go: (
     Group {
         FactRow(tr("settings-about-version"), com.marcusrosado.anibeam.BuildConfig.VERSION_NAME)
         LinkRow(tr("settings-about-whats-new"), { nav.open(Route.Settings(Section.WhatsNew.key)) }, dot = c.news)
+        LinkRow(tr("settings-about-run-setup"), { nav.open(Route.Onboarding) })
     }
     if (Device.asksForUpdates) {
         Group {

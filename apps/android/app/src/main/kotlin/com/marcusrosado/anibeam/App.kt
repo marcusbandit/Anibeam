@@ -10,6 +10,8 @@ import coil3.request.crossfade
 import com.marcusrosado.anibeam.core.Core
 import com.marcusrosado.anibeam.core.NativeCore
 import com.marcusrosado.anibeam.core.Words
+import com.marcusrosado.anibeam.onboarding.Intro
+import com.marcusrosado.anibeam.schedule.ScheduleNotify
 import com.marcusrosado.anibeam.ui.theme.LookStore
 
 class App : Application(), SingletonImageLoader.Factory {
@@ -20,8 +22,10 @@ class App : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         LookStore.load(filesDir)
+        Intro.load(filesDir)
         speak()
         core = NativeCore(filesDir.path)
+        ScheduleNotify.watch(this, core)
     }
 
     // The activity is made again for a new language, and the process is not

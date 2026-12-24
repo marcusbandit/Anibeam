@@ -88,6 +88,8 @@ onb-cap-off = Off. Anibeam downloads until the phone is full.
 onb-start = Start
 onb-continue = Continue
 onb-back = Back
+onb-computer-share = On your computer, open Anibeam, go to Settings, then Connections, and turn on Host your library for other devices. Then type its address here.
+onb-computer-add = Connect a computer
 
 ## Appearance
 
@@ -655,6 +657,13 @@ show-entry-get = Get episodes
 show-entry-open-anilist = Open on AniList
 # The sheet's second line: { $line } is "Sequel, TV, 2024", { $status } a list status.
 show-entry-line = { $line }, { $status }
+
+## The show page in Compose (#1919)
+
+# The head over one season's episodes in the list.
+show-season-n = Season { $n }
+# The action that takes a show whose folder is gone off the library, history and all.
+show-forget = Remove from Anibeam
 
 ## Fix a wrong match
 
@@ -1642,6 +1651,21 @@ phone-feed-new-episodes = { $count ->
 phone-feed-aired = aired { $ago }
 phone-feed-downloaded = downloaded { $ago }
 
+## Schedule (#1919)
+
+schedule-mine = My shows
+schedule-everything = Everything on air
+schedule-month = Month
+# The arrow to the next week or month. The one back is feed-earlier.
+schedule-later = Later
+# An episode that is out, with no file of it on this phone or any computer.
+schedule-not-on-computer = Not on a computer yet
+schedule-nothing-month = Nothing airs this month
+# The bell on the Schedule tab, read out by a screen reader.
+schedule-notify = Tell me when a new episode can be played
+# The name of the notifications in the phone's settings.
+schedule-notify-channel = New episodes
+
 ## Files and the file picker
 
 files-already-picking = A file is already being picked.
@@ -1845,6 +1869,12 @@ client-key-changed = { $host } answered with a different key than when you paire
 client-cannot-pair = { $host } runs Anibeam { $version }, which cannot pair yet. Update Anibeam there.
 client-pair-failed = Pairing could not finish: { $why }
 client-tailscale-only = To download to { $host }, connect to its Tailscale address.
+
+## Downloads in the Compose app (#1919)
+
+find-nothing-asked = Type what to search for.
+find-nothing-picked = Pick a release first.
+find-search-gone = That search is gone. Search again.
 
 ## Settings in the Compose app (#1919)
 
