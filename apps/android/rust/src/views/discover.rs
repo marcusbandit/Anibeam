@@ -1,5 +1,6 @@
 //! Discover: what there is to find. Airing now with the desktop's seasons, filters, hides and
-//! sorts (`AiringPage.qml`), Recommended with its scopes (`RecommendedPage.qml`), and a search
+//! sorts (`AiringPage.qml`), Recommended with its scopes (`RecommendedPage.qml`), the tracker
+//! lists cut as `WatchingPage.qml` cuts them, a year of watching (`StatsPage.qml`), and a search
 //! over AniList. Each read is off what the core already holds, so it draws at once and offline;
 //! the refreshes that go to AniList are their own calls, through the shared rate limiter.
 
@@ -8,7 +9,7 @@ use std::collections::HashMap;
 
 use anibeam_core::{
     AiringShow, Call, Core, CoreError, Direction, Preferences, RecommendedScope, RecommendedState,
-    Reply, SeasonName, SeasonPick, Sort, Tab,
+    Reply, SeasonName, SeasonPick, Sort, Stats, Tab, WatchingEntry,
 };
 use serde::{Deserialize, Serialize};
 
@@ -527,6 +528,252 @@ fn held(core: &Core) -> Result<HashMap<u64, (u64, bool)>, CoreError> {
         .collect())
 }
 
+// Your lists ------------------------------------------------------------------------------
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ListsAsk {
+    /// Unix seconds, for a test; now when left out.
+    pub now: Option<i64>,
+}
+
+/// The parts the desktop cuts the lists into, in its order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Part {
+    /// On the library and on air, the soonest first.
+    Airing,
+    /// On the library, finished airing, with episodes left.
+    Waiting,
+    /// On the library and seen to the end.
+    Done,
+    /// Watching on AniList, but not in the library.
+    Away,
+    /// On Planning, the shows on disk first.
+    Planning,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Shelf {
+    pub part: Part,
+    pub shows: Vec<Entry>,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Entry {
+    pub anilist: u64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub series: u64,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub poster: Option<String>,
+    pub progress: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<Next>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// The latin title Get episodes searches by, when the page shows another.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub search: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Lists {
+    pub connected: bool,
+    pub shelves: Vec<Shelf>,
+    /// The watching list did not read; Planning still shows, off its own cache.
+    #[serde(skip_serializing_if = "no")]
+    pub failed: bool,
+    #[serde(skip_serializing_if = "no")]
+    pub planning_failed: bool,
+    /// When AniList was last read, or 0.
+    pub read: i64,
+    pub reading: bool,
+}
+
+/// The AniList lists, off the cache the watching refresh fills, so they show at once and offline.
+pub fn lists(core: &Core, ask: ListsAsk) -> Result<Lists, CoreError> {
+    let connected = match core.call(Call::GetTrackers)? {
+        Reply::Trackers { state } => state.anilist.connected,
+        _ => return Err(CoreError::internal("GetTrackers answered something else")),
+    };
+    let mut out = Lists {
+        connected,
+        shelves: Vec::new(),
+        failed: false,
+        planning_failed: false,
+        read: 0,
+        reading: false,
+    };
+    if !connected {
+        return Ok(out);
+    }
+    let now = ask
+        .now
+        .unwrap_or_else(|| secs(std::time::SystemTime::now()));
+    match core.call(Call::ListWatching) {
+        Ok(Reply::Watching { list, refreshing }) => {
+            out.read = list.fetched_at.map_or(0, secs);
+            out.reading = refreshing.is_some();
+            out.shelves = cut(list.entries, now);
+        }
+        _ => out.failed = true,
+    }
+    match core.call(Call::ListPlanning) {
+        Ok(Reply::Planning { list }) => {
+            let (mut here, away): (Vec<_>, Vec<_>) =
+                list.entries.into_iter().partition(|e| e.owned.is_some());
+            here.extend(away);
+            if !here.is_empty() {
+                out.shelves.push(Shelf {
+                    part: Part::Planning,
+                    shows: here.into_iter().map(entry).collect(),
+                });
+            }
+        }
+        _ => out.planning_failed = true,
+    }
+    Ok(out)
+}
+
+/// Watching cut as the desktop cuts it: every entry the library lacks is away; of the rest, one
+/// with an episode still to air is airing, one seen to its last episode done, the rest waiting.
+fn cut(entries: Vec<WatchingEntry>, now: i64) -> Vec<Shelf> {
+    let mut parts: [Vec<WatchingEntry>; 4] = Default::default();
+    for e in entries {
+        let airs = e.next_airing.as_ref().is_some_and(|a| secs(a.at) > now);
+        let i = if e.owned.is_none() {
+            3
+        } else if airs {
+            0
+        } else if e.total.is_some_and(|t| t > 0 && e.progress >= t) {
+            2
+        } else {
+            1
+        };
+        parts[i].push(e);
+    }
+    parts[0].sort_by_key(|e| e.next_airing.as_ref().map_or(i64::MAX, |a| secs(a.at)));
+    [Part::Airing, Part::Waiting, Part::Done, Part::Away]
+        .into_iter()
+        .zip(parts)
+        .filter(|(_, shows)| !shows.is_empty())
+        .map(|(part, shows)| Shelf {
+            part,
+            shows: shows.into_iter().map(entry).collect(),
+        })
+        .collect()
+}
+
+fn entry(e: WatchingEntry) -> Entry {
+    let search = e
+        .romaji
+        .clone()
+        .or_else(|| e.english.clone())
+        .filter(|t| *t != e.title);
+    Entry {
+        anilist: e.anilist_id,
+        series: e.owned.unwrap_or(0),
+        poster: e.poster,
+        progress: e.progress,
+        total: e.total,
+        next: e.next_airing.map(|a| Next {
+            episode: a.episode,
+            at: secs(a.at),
+        }),
+        url: e.site_url,
+        search,
+        title: e.title,
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct NextAsk {
+    pub series: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct NextFile {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<u64>,
+}
+
+/// The file Play next plays: the series' own next up, as the desktop plays it, so a library
+/// folder with several seasons or progress AniList has not caught up with plays the right one.
+pub fn next(core: &Core, ask: NextAsk) -> Result<NextFile, CoreError> {
+    match core.call(Call::GetSeries { series: ask.series })? {
+        Reply::SeriesDetail { detail } => Ok(NextFile {
+            file: detail.next_up,
+        }),
+        _ => Err(CoreError::internal("GetSeries answered something else")),
+    }
+}
+
+// Stats ------------------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+pub struct StatsAsk {
+    #[serde(default)]
+    pub year: Option<i32>,
+    pub utc_offset: i32,
+    /// The thirteen local midnights that open each month of the year and the next January.
+    #[serde(default)]
+    pub month_starts: Vec<i64>,
+    /// Unix seconds, for a test; now when left out.
+    #[serde(default)]
+    pub now: Option<i64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Year {
+    #[serde(flatten)]
+    pub stats: Stats,
+    /// The years to pick from, newest first: this one, the one shown, and every year with any
+    /// watching.
+    pub choices: Vec<i32>,
+    /// The month with the most minutes, 0 for January, None for a year with none.
+    pub busiest: Option<usize>,
+}
+
+/// A year of watching added up, off the history on this phone.
+pub fn stats(core: &Core, ask: StatsAsk) -> Result<Year, CoreError> {
+    let stats = match core.call(Call::GetStats {
+        year: ask.year,
+        utc_offset: ask.utc_offset,
+        month_starts: ask.month_starts,
+    })? {
+        Reply::Stats { stats } => stats,
+        _ => return Err(CoreError::internal("GetStats answered something else")),
+    };
+    let (this, _) = quarter(
+        ask.now
+            .unwrap_or_else(|| secs(std::time::SystemTime::now()))
+            + i64::from(ask.utc_offset),
+    );
+    let mut choices = stats.years.clone();
+    choices.extend([this, stats.year]);
+    choices.sort_unstable_by(|a, b| b.cmp(a));
+    choices.dedup();
+    // The first of the most, as the desktop picks it
+    let busiest = stats
+        .months
+        .iter()
+        .enumerate()
+        .fold(None, |best: Option<(usize, u64)>, (i, m)| match best {
+            Some((_, n)) if n >= m.minutes => best,
+            _ if m.minutes > 0 => Some((i, m.minutes)),
+            _ => best,
+        })
+        .map(|(i, _)| i);
+    Ok(Year {
+        stats,
+        choices,
+        busiest,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -637,6 +884,81 @@ mod tests {
         assert_eq!(step(first, -1, now), None);
     }
 
+    fn watching(
+        id: u64,
+        owned: bool,
+        progress: u32,
+        total: Option<u32>,
+        airs: Option<i64>,
+    ) -> WatchingEntry {
+        WatchingEntry {
+            anilist_id: id,
+            title: format!("Show {id}"),
+            romaji: None,
+            english: None,
+            native: None,
+            poster: None,
+            progress,
+            total,
+            updated_at: UNIX_EPOCH,
+            owned: owned.then_some(id * 10),
+            repeating: false,
+            site_url: None,
+            next_airing: airs.map(|at| anibeam_core::Airing {
+                episode: progress + 1,
+                at: UNIX_EPOCH + Duration::from_secs(at as u64),
+                season: None,
+                predicted: false,
+                through: None,
+            }),
+            score: None,
+        }
+    }
+
+    #[test]
+    fn watching_is_cut_as_the_desktop_cuts_it() {
+        let now = 1_000;
+        let shelves = cut(
+            vec![
+                watching(1, true, 3, Some(12), Some(5_000)),
+                watching(2, true, 12, Some(12), None),
+                watching(3, false, 1, None, Some(2_000)),
+                watching(4, true, 2, Some(12), Some(500)),
+                watching(5, true, 4, Some(12), Some(1_500)),
+                watching(6, true, 4, None, None),
+                watching(7, true, 0, Some(0), None),
+            ],
+            now,
+        );
+        let got: Vec<(Part, Vec<u64>)> = shelves
+            .iter()
+            .map(|s| (s.part, s.shows.iter().map(|e| e.anilist).collect()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (Part::Airing, vec![5, 1]),
+                // An episode that already aired is waiting, and so is a run of unknown length
+                // A total of 0 is no total, as the desktop reads it
+                (Part::Waiting, vec![4, 6, 7]),
+                (Part::Done, vec![2]),
+                (Part::Away, vec![3]),
+            ]
+        );
+        assert_eq!(shelves[0].shows[0].series, 50);
+        assert_eq!(shelves[3].shows[0].series, 0);
+    }
+
+    #[test]
+    fn get_episodes_searches_by_the_latin_title() {
+        let mut e = watching(1, true, 0, None, None);
+        e.romaji = Some("Show 1".into());
+        e.english = Some("The First Show".into());
+        assert_eq!(entry(e.clone()).search, None);
+        e.romaji = None;
+        assert_eq!(entry(e).search.as_deref(), Some("The First Show"));
+    }
+
     #[test]
     fn an_empty_core_reads_every_page() {
         let dir = std::env::temp_dir().join(format!("anibeam-discover-{}", std::process::id()));
@@ -661,6 +983,20 @@ mod tests {
         assert_eq!(r.scope, RecommendedScope::OnList);
         let found = search(&core, SearchAsk { query: "  ".into() }).unwrap();
         assert!(found.shows.is_empty());
+        let l = lists(&core, ListsAsk::default()).unwrap();
+        assert!(!l.connected && l.shelves.is_empty());
+        let y = stats(
+            &core,
+            StatsAsk {
+                year: Some(2026),
+                utc_offset: 0,
+                month_starts: Vec::new(),
+                now: Some(1_798_070_400),
+            },
+        )
+        .unwrap();
+        assert_eq!(y.choices, vec![2026]);
+        assert_eq!(y.busiest, None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
