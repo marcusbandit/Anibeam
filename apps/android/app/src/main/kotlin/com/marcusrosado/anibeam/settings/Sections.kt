@@ -307,7 +307,7 @@ internal fun LookSection(model: SettingsModel, c: Choices) {
 }
 
 @Composable
-private fun LanguageRow(model: SettingsModel, c: Choices) {
+internal fun LanguageRow(model: SettingsModel, c: Choices) {
     val context = LocalContext.current
     val codes = c.languages.map { it.code }
     val picked = (if (Device.perAppLanguage) Device.appLanguage(context, codes) else "").ifEmpty { c.language }
@@ -401,22 +401,9 @@ internal fun NotificationsSection() {
 
 @Composable
 internal fun DownloadsSection(model: SettingsModel, c: Choices) {
-    val free by model.free.collectAsStateWithLifecycle()
+    NetworkRow(model, c)
+    CapRows(model, c)
     Group {
-        ChoiceRow(
-            tr("more-network"), listOf(true, false), c.wifiOnly,
-            { if (it) tr("more-network-wifi") else tr("more-network-mobile") },
-            { model.set("wifi_only" to it) },
-        )
-    }
-    Group {
-        SwitchRow(tr("more-set-storage-cap"), c.capOn, { model.set("cap_on" to it) })
-        if (c.capOn) {
-            // Up to all the phone could hold: what is free and what the episodes take now
-            val most = (((free ?: 0L) + c.episodes) / 1e9).coerceIn(minOf(c.capGb.coerceAtLeast(20.0), 4000.0), 4000.0).toFloat()
-            SliderRow("", c.capGb.toFloat(), 1f..most, { model.set("cap_gb" to it.toDouble()) }, { gb(snapCap(it)) })
-        }
-    }
     Group {
         SwitchRow(tr("settings-downloads-to-computer"), c.toComputer, { model.set("to_computer" to it) })
     }
@@ -431,6 +418,43 @@ internal fun DownloadsSection(model: SettingsModel, c: Choices) {
             { model.set("rolling" to r.copy(deleteWatched = it)) },
         )
         if (r.deleteWatched) StepRow(tr("more-roll-behind"), r.keepWatched, 0..12, { model.set("rolling" to r.copy(keepWatched = it)) })
+    }
+}
+
+/** Wi-Fi only, or mobile data too: leaving Wi-Fi only asks first, as an episode is big. */
+@Composable
+internal fun NetworkRow(model: SettingsModel, c: Choices) {
+    var asking by remember { mutableStateOf(false) }
+    Group {
+        ChoiceRow(
+            tr("more-network"), listOf(true, false), c.wifiOnly,
+            { if (it) tr("more-network-wifi") else tr("more-network-mobile") },
+            { if (it) model.set("wifi_only" to true) else if (c.wifiOnly) asking = true },
+        )
+    }
+    if (asking) {
+        Sheet({ asking = false }, tr("app-mobile-title")) {
+            Text(tr("app-mobile-note"), Modifier.padding(24.dp, 0.dp, 24.dp, 12.dp), style = Type.body, color = Look.colors.dim)
+            SheetRow(tr("app-mobile-keep"), { asking = false })
+            SheetRow(tr("app-mobile-use"), {
+                asking = false
+                model.set("wifi_only" to false)
+            })
+        }
+    }
+}
+
+/** The storage cap, and how far it goes: up to all the phone could hold. */
+@Composable
+internal fun CapRows(model: SettingsModel, c: Choices) {
+    val free by model.free.collectAsStateWithLifecycle()
+    Group {
+        SwitchRow(tr("more-set-storage-cap"), c.capOn, { model.set("cap_on" to it) })
+        if (c.capOn) {
+            // What is free and what the episodes take now
+            val most = (((free ?: 0L) + c.episodes) / 1e9).coerceIn(minOf(c.capGb.coerceAtLeast(20.0), 4000.0), 4000.0).toFloat()
+            SliderRow("", c.capGb.toFloat(), 1f..most, { model.set("cap_gb" to it.toDouble()) }, { gb(snapCap(it)) })
+        }
     }
 }
 
@@ -559,6 +583,13 @@ private data class Notes(val line: String = "", val above: Int = 0, val versions
 @Serializable
 private class NotesAsk(val version: String)
 
+@Serializable
+private class News(val news: Boolean = false)
+
+/** This version's notes are not read yet: the app opens What's new once at its start. */
+suspend fun hasNews(core: com.marcusrosado.anibeam.core.Core): Boolean =
+    runCatching { core.view<NotesAsk, News>("news", NotesAsk(com.marcusrosado.anibeam.BuildConfig.VERSION_NAME)).news }.getOrDefault(false)
+
 @Composable
 internal fun WhatsNewSection(model: SettingsModel) {
     val core = LocalCore.current
@@ -597,6 +628,11 @@ internal fun WhatsNewSection(model: SettingsModel) {
         }
         if (i + 1 == notes?.above && !notes?.line.isNullOrEmpty()) {
             Text(notes!!.line, Modifier.padding(bottom = 24.dp), style = Type.strong, color = c.accentInk)
+        }
+    }
+    if (notes != null) {
+        Group {
+            LinkRow(tr("notes-github"), { model.open(Device.CHANGELOG) }, icon = R.drawable.ic_external_link, chevron = false)
         }
     }
 }

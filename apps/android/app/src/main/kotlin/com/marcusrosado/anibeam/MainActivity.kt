@@ -12,6 +12,8 @@ import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.downloads.Links
 import com.marcusrosado.anibeam.onboarding.Intro
 import com.marcusrosado.anibeam.schedule.openFrom
+import com.marcusrosado.anibeam.settings.Section
+import com.marcusrosado.anibeam.settings.hasNews
 import com.marcusrosado.anibeam.ui.shell.Route
 import com.marcusrosado.anibeam.ui.shell.Shell
 import com.marcusrosado.anibeam.ui.shell.rememberNav
@@ -46,7 +48,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             val nav = rememberNav()
             // The first start opens on the introduction; the splash waited until that was known
-            LaunchedEffect(Unit) { if (Intro.due.value == true) nav.open(Route.Onboarding) }
+            // A later start after an update opens What's new once, over Home
+            LaunchedEffect(Unit) {
+                if (Intro.due.value == true) {
+                    nav.open(Route.Onboarding)
+                } else if (savedInstanceState == null && hasNews(core)) {
+                    nav.open(Route.Settings(Section.WhatsNew.key))
+                }
+            }
             LaunchedEffect(nav) {
                 opened.filterNotNull().collect {
                     openFrom(nav, it)

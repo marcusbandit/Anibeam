@@ -58,6 +58,10 @@ import com.marcusrosado.anibeam.R
 import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.ready
 import com.marcusrosado.anibeam.core.tr
+import com.marcusrosado.anibeam.settings.CapRows
+import com.marcusrosado.anibeam.settings.Group
+import com.marcusrosado.anibeam.settings.LanguageRow
+import com.marcusrosado.anibeam.settings.NetworkRow
 import com.marcusrosado.anibeam.settings.NotificationsSection
 import com.marcusrosado.anibeam.settings.SettingsModel
 import com.marcusrosado.anibeam.settings.TrackersSection
@@ -74,7 +78,7 @@ import com.marcusrosado.anibeam.ui.theme.Space
 import com.marcusrosado.anibeam.ui.theme.Type
 
 /** The steps, one idea each. Every one after the first can be skipped. */
-enum class Step { Welcome, Computer, Lists, Notifications }
+enum class Step { Welcome, Language, Computer, Lists, Downloads, Notifications }
 
 /**
  * The introduction: what Anibeam gives, then a computer, a list and notifications. Shown at
@@ -104,7 +108,7 @@ fun OnboardingPage() {
     val choices by settings.choices.collectAsStateWithLifecycle()
     // A step not done yet offers only to skip it; done, it goes on
     val done = when (Step.entries[step]) {
-        Step.Welcome, Step.Notifications -> true
+        Step.Welcome, Step.Language, Step.Downloads, Step.Notifications -> true
         Step.Computer -> link is Link.Linked
         Step.Lists -> choices.ready?.let { it.anilist.on || it.mal.on } == true
     }
@@ -129,17 +133,31 @@ fun OnboardingPage() {
                     Title(tr("onb-notify-title"))
                     NotificationsSection()
                 }
+                Step.Language -> {
+                    Title(tr("onb-language-title"))
+                    choices.ready?.let { Group { LanguageRow(settings, it) } }
+                }
+                Step.Downloads -> {
+                    Title(tr("settings-downloads-title"))
+                    choices.ready?.let {
+                        NetworkRow(settings, it)
+                        CapRows(settings, it)
+                    }
+                }
             }
         },
         foot = {
-            if (done) {
-                MainButton(
-                    tr(if (last) "onboarding-get-started" else "onboarding-continue"),
-                    { if (last) close() else step++ },
-                    Modifier.fillMaxWidth(),
-                )
-            } else {
-                QuietButton(tr("onboarding-skip-step"), { step++ }, Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (step > start) QuietButton(tr("onb-back"), { step-- })
+                if (done) {
+                    MainButton(
+                        tr(if (last) "onboarding-get-started" else "onboarding-continue"),
+                        { if (last) close() else step++ },
+                        Modifier.weight(1f),
+                    )
+                } else {
+                    QuietButton(tr("onboarding-skip-step"), { step++ }, Modifier.weight(1f))
+                }
             }
         },
     )
