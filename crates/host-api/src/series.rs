@@ -43,7 +43,9 @@ pub fn series_image_path(id: u64, image: &str, width: u32) -> String {
 
 /// Whether text can be a tag: lowercase hex, short.
 pub fn is_tag(tag: &str) -> bool {
-    !tag.is_empty() && tag.len() <= 32 && tag.bytes().all(|b| b.is_ascii_hexdigit())
+    !tag.is_empty()
+        && tag.len() <= 32
+        && tag.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// `GET` [`series_path`]. Every field may be missing, and unknown ones are ignored, as in

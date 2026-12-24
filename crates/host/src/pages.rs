@@ -160,6 +160,10 @@ pub fn want(host: &Arc<Host>, id: u64) {
         let kept = page_blocking(&host, id).await;
         let mut came = 0;
         if let Some(kept) = kept {
+            // Opened now: what the trim takes first is what was opened longest ago
+            let mut used: Vec<PathBuf> = kept.images.values().map(PathBuf::from).collect();
+            used.push(page_file(&host.services.paths.cache_dir, &base, sid));
+            let _ = tokio::task::spawn_blocking(move || touch(&used)).await;
             let art = art(&kept.page)
                 .filter(|(tag, _)| !kept.images.contains_key(tag))
                 .collect();
@@ -204,7 +208,10 @@ async fn page_blocking(host: &Arc<Host>, id: u64) -> Option<HostPage> {
 
 /// Reads the page, naming the tag of the one kept; whether a new one came and was kept.
 async fn read(host: &Arc<Host>, base: &str, id: u64, sid: u64) -> Result<bool, CoreError> {
-    let have = page_blocking(host, id).await.map(|p| p.page.tag.clone());
+    let have = page_blocking(host, id)
+        .await
+        .map(|p| p.page.tag.clone())
+        .filter(|t| wire::is_tag(t));
     let way = Way::to(&host.libraries, base, || anibeam_net::lan_client(READ_FOR))?;
     let (body, _) = way
         .get(base, &wire::series_path(sid, have.as_deref()), PAGE_MAX)
@@ -313,6 +320,10 @@ async fn fetch(host: &Arc<Host>, base: &str, sid: u64, want: Vec<(String, u32)>)
     let gate = Arc::new(tokio::sync::Semaphore::new(IMAGES_AT_ONCE));
     let mut set = tokio::task::JoinSet::new();
     for (tag, width) in want {
+        // The tag names a file here, so one that is not a plain tag is never asked for
+        if !wire::is_tag(&tag) {
+            continue;
+        }
         let part = dir.join(format!("{tag}.part"));
         // Asked for already, by this page or another naming the same image
         if !recover(&host.libraries.pages.coming).insert(part.clone()) {
@@ -363,12 +374,23 @@ async fn fetch(host: &Arc<Host>, base: &str, sid: u64, want: Vec<(String, u32)>)
     came
 }
 
+/// Marks files as used now, for [`trim`].
+fn touch(paths: &[PathBuf]) {
+    let now = SystemTime::now();
+    for path in paths {
+        if let Ok(file) = std::fs::File::options().write(true).open(path) {
+            let _ = file.set_modified(now);
+        }
+    }
+}
+
 enum Bound {
     Files(usize),
     Bytes(u64),
 }
 
-/// Takes the oldest files under `root`, one folder down, away until what is left fits.
+/// Takes the files under `root`, one folder down, used longest ago away until what is left
+/// fits.
 fn trim(root: &Path, bound: Bound) {
     let mut files: Vec<(SystemTime, u64, PathBuf)> = Vec::new();
     let Ok(folders) = std::fs::read_dir(root) else {

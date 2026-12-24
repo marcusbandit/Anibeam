@@ -72,13 +72,6 @@ pub fn shape(detail: &SeriesDetail, graph: Option<&FranchiseLayout>) -> Built {
             still: image(e.still.as_ref().or(e.frame.as_ref())),
         })
         .collect();
-    episodes.extend(detail.absent.iter().map(|a| wire::EpisodeAbout {
-        number: f64::from(a.number),
-        season: a.season,
-        title: a.title.clone().filter(|t| !t.is_empty()),
-        synopsis: a.synopsis.clone().filter(|s| !s.is_empty()),
-        still: image(a.still.as_ref()),
-    }));
     episodes.extend(detail.upcoming.iter().map(|u| wire::EpisodeAbout {
         number: f64::from(u.number),
         season: u.season,

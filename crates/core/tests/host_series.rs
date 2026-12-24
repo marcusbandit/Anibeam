@@ -363,6 +363,29 @@ fn first_body(rt: &tokio::runtime::Runtime, base: &str, path: &str) -> Vec<u8> {
 }
 
 #[test]
+fn a_hidden_series_has_no_page_and_no_images() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (b_dir, b, b_c) = offline();
+    let on_b = show(b_dir.path(), &b, &b_c);
+    b.call(Call::SetHidden {
+        series: on_b,
+        hidden: true,
+    })
+    .unwrap();
+    let address = serve(&rt, &b);
+    let (status, _, _) = raw_get(&address, &wire::series_path(on_b, None), "");
+    assert_eq!(status, 404);
+    let (status, _, _) = raw_get(
+        &address,
+        &wire::series_image_path(on_b, "abcdef0123", 0),
+        "",
+    );
+    assert_eq!(status, 404);
+    let (status, _, _) = raw_get(&address, &wire::series_path(on_b + 1000, None), "");
+    assert_eq!(status, 404);
+}
+
+#[test]
 fn an_older_computer_keeps_the_page_the_snapshot_makes() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let (_a_dir, a, a_c) = offline();

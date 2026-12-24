@@ -548,12 +548,13 @@ pub(crate) fn shape(detail: SeriesDetail, anilist: bool, mal: bool, logos: bool,
         });
     let leads = leads(&detail.episodes);
     let here: Vec<&Episode> = leads.iter().copied().filter(|e| here(&e.places)).collect();
-    // A computer's series counts what that computer holds, by its name
+    // A computer's series counts what that computer holds, by its name. A card only
+    // computers hold is the first one's, the one its rows and play come from, and that
+    // computer's place comes first.
     let held = if here.is_empty() {
         card.places
             .iter()
-            .filter(|p| p.holder == Holder::Host)
-            .max_by_key(|p| p.episodes)
+            .find(|p| p.holder == Holder::Host)
             .map(|p| (p.device.clone(), u64::from(p.episodes)))
     } else {
         None
