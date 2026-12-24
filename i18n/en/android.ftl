@@ -88,6 +88,8 @@ onb-cap-off = Off. Anibeam downloads until the phone is full.
 onb-start = Start
 onb-continue = Continue
 onb-back = Back
+onb-computer-share = On your computer, open Anibeam, go to Settings, then Connections, and turn on Host your library for other devices. Then type its address here.
+onb-computer-add = Connect a computer
 
 ## Appearance
 
@@ -1648,6 +1650,21 @@ phone-feed-new-episodes = { $count ->
 # Small print under a show. { $ago } is a time such as "3h ago".
 phone-feed-aired = aired { $ago }
 phone-feed-downloaded = downloaded { $ago }
+
+## Schedule (#1919)
+
+schedule-mine = My shows
+schedule-everything = Everything on air
+schedule-month = Month
+# The arrow to the next week or month. The one back is feed-earlier.
+schedule-later = Later
+# An episode that is out, with no file of it on this phone or any computer.
+schedule-not-on-computer = Not on a computer yet
+schedule-nothing-month = Nothing airs this month
+# The bell on the Schedule tab, read out by a screen reader.
+schedule-notify = Tell me when a new episode can be played
+# The name of the notifications in the phone's settings.
+schedule-notify-channel = New episodes
 
 ## Files and the file picker
 

@@ -10,6 +10,8 @@ import coil3.request.crossfade
 import com.marcusrosado.anibeam.core.Core
 import com.marcusrosado.anibeam.core.NativeCore
 import com.marcusrosado.anibeam.core.Words
+import com.marcusrosado.anibeam.onboarding.Intro
+import com.marcusrosado.anibeam.schedule.ScheduleNotify
 import com.marcusrosado.anibeam.settings.Device
 import com.marcusrosado.anibeam.ui.theme.LookStore
 import kotlin.concurrent.thread
@@ -22,10 +24,12 @@ class App : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         LookStore.load(filesDir)
+        Intro.load(filesDir)
         // Once: a Slint pick becomes Android's app language, which then calls back with it
         thread(name = "language") { Device.adoptOldPick(this, filesDir) }
         speak()
         core = NativeCore(filesDir.path)
+        ScheduleNotify.watch(this, core)
     }
 
     // The activity is made again for a new language, and the process is not
