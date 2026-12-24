@@ -616,7 +616,9 @@ pub(crate) fn shape(detail: SeriesDetail, anilist: bool, mal: bool, logos: bool,
                 .clone()
                 .unwrap_or_else(|| card.title.clone())
         } else {
-            folder_title(&card.titles.folder)
+            Some(folder_title(&card.titles.folder))
+                .filter(|q| !q.is_empty())
+                .unwrap_or_else(|| card.title.clone())
         },
     }
 }
@@ -640,10 +642,11 @@ pub struct FixLine {
 
 fn fix_of(detail: &SeriesDetail, fix: &SuggestedFix) -> Fix {
     let name = |path: &str| path.rsplit(['/', '\\']).next().unwrap_or(path).to_string();
+    // A file the page cannot find is left off the list; its fix still applies
     let lines = fix
         .fixes
         .iter()
-        .map(|f| {
+        .filter_map(|f| {
             let episode = detail
                 .episodes
                 .iter()
@@ -651,8 +654,9 @@ fn fix_of(detail: &SeriesDetail, fix: &SuggestedFix) -> Fix {
                 .find(|e| e.file == f.file);
             let extra = detail.extras.iter().find(|x| x.file == f.file);
             let (file, now) = match (episode, extra) {
+                // An unmatched file reads as nothing yet
                 (Some(e), _) if detail.unmatched_files.iter().any(|u| u.file == e.file) => {
-                    (name(&e.path), tr("fix-leave-as-read", &[]))
+                    (name(&e.path), String::new())
                 }
                 (Some(e), _) => (
                     name(&e.path),
@@ -668,9 +672,9 @@ fn fix_of(detail: &SeriesDetail, fix: &SuggestedFix) -> Fix {
                         index: x.index,
                     }),
                 ),
-                (None, None) => (String::new(), String::new()),
+                (None, None) => return None,
             };
-            FixLine {
+            Some(FixLine {
                 name: file,
                 now,
                 then: f
@@ -678,7 +682,7 @@ fn fix_of(detail: &SeriesDetail, fix: &SuggestedFix) -> Fix {
                     .as_ref()
                     .map(reading)
                     .unwrap_or_else(|| tr("fix-read-by-name", &[])),
-            }
+            })
         })
         .collect();
     Fix {
@@ -698,7 +702,7 @@ fn reading(r: &FileReading) -> String {
                     "fix-reads-season-episode",
                     &[("season", (*s).into()), ("number", n.into())],
                 ),
-                None => format!("{} {n}", tr("fix-kind-episode", &[])),
+                None => tr("episode-number", &[("number", n.into())]),
             }
         }
         FileReading::Extra { kind, index } => {
@@ -747,13 +751,19 @@ fn matched_on(info: &MatchInfo) -> String {
     if info.tmdb_id.is_some() {
         sites.push(tr("match-tmdb", &[]));
     }
-    let mut sites = sites.into_iter();
-    let Some(first) = sites.next() else {
+    // "A, B and C": commas, and "and" before the last
+    let Some(last) = sites.pop() else {
         return String::new();
     };
-    let all = sites.fold(first, |all, next| {
-        tr("common-join-and", &[("a", all.into()), ("b", next.into())])
-    });
+    let all = match sites.into_iter().reduce(|all, next| {
+        tr(
+            "common-join-comma",
+            &[("a", all.into()), ("b", next.into())],
+        )
+    }) {
+        Some(rest) => tr("common-join-and", &[("a", rest.into()), ("b", last.into())]),
+        None => last,
+    };
     tr("phone-match-matched-on", &[("sites", all.into())])
 }
 

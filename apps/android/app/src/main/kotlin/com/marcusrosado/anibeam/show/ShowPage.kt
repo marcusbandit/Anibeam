@@ -111,7 +111,7 @@ fun ShowPage(series: Long) {
             load is Load.Failed -> Failed((load as Load.Failed).message)
             else -> Waiting()
         }
-        TopButtons(if (state.scrolled) show?.title else null, onMore = show?.let { { state.over = Over.More } })
+        TopButtons(Route.Show(series), if (state.scrolled) show?.title else null, onMore = show?.let { { state.over = Over.More } })
         model.note?.let { NoteLine(it, model::unsay, Modifier.align(Alignment.BottomCenter)) }
         if (state.picking && show != null) PickBar(show, state, Modifier.align(Alignment.BottomCenter))
     }
@@ -235,7 +235,7 @@ internal fun Panes(first: @Composable (top: Dp, bottom: Dp) -> Unit, second: @Co
 
 /** Back, and the page's other actions, over the art. */
 @Composable
-private fun TopButtons(title: String?, onMore: (() -> Unit)?) {
+private fun TopButtons(self: Route, title: String?, onMore: (() -> Unit)?) {
     val nav = LocalNav.current
     val insets = LocalPageInsets.current
     val c = Look.colors
@@ -246,7 +246,7 @@ private fun TopButtons(title: String?, onMore: (() -> Unit)?) {
             .height(BAR),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BackTo()
+        BackTo(self)
         Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
             if (title != null) Text(title, style = Type.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -258,11 +258,13 @@ private fun TopButtons(title: String?, onMore: (() -> Unit)?) {
 
 /** Back, named for the page it returns to when that is one of the app's own places. */
 @Composable
-internal fun BackTo() {
+internal fun BackTo(self: Route) {
     val nav = LocalNav.current
     val c = Look.colors
     val stack = nav.stacks[nav.tab.ordinal]
-    val word = when (stack.getOrNull(stack.size - 2)) {
+    // The page below this one, not below the top: during a predictive back both pages show
+    val at = stack.lastIndexOf(self).takeIf { it >= 0 } ?: stack.size - 1
+    val word = when (stack.getOrNull(at - 1)) {
         Route.Home -> "series-back-home" // i18n: none
         Route.Library -> "series-back-library" // i18n: none
         Route.Schedule -> "series-back-calendar" // i18n: none

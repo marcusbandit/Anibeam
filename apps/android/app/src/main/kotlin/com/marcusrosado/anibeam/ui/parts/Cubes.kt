@@ -43,7 +43,7 @@ fun Cubes(codes: String, modifier: Modifier = Modifier, height: Dp = 5.dp) {
             val room = ((size.width + gap) / (least + gap)).toInt().coerceAtLeast(1)
             // Episodes past the room fold together, and a folded mark keeps the most urgent
             // state among them, the desktop's rule, so a gap never hides inside a run
-            val fold = (codes.length + room - 1) / room
+            val fold = ((codes.length + room - 1) / room).coerceAtLeast(1)
             val cells = (codes.indices step fold).map { from ->
                 (from until minOf(codes.length, from + fold)).map(codes::get).minBy { urgency(it) }
             }

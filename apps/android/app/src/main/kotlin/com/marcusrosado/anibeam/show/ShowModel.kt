@@ -271,9 +271,21 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
 
     /** Why a job failed, in the words the core gave, or that the provider said nothing. */
     private fun why(said: Said.Event, provider: String): String =
-        ((said.body["error"] as? JsonObject)?.get("message") as? JsonPrimitive)?.contentOrNull
-            ?: said.plain
+        said.plain
+            // `CoreError` comes tagged by its variant: {"Provider": {"message": ...}}
+            ?: ((said.body["error"] as? JsonObject)?.values?.firstOrNull() as? JsonObject)
+                ?.let { it["message"] as? JsonPrimitive }?.contentOrNull
             ?: tr("match-provider-silent", "provider" to providerWord(provider))
+
+    /** The provider a pasted link is from, for when its look-up fails without words. */
+    private fun linkProvider(url: String) = when {
+        "myanimelist" in url -> "Mal" // i18n: none
+        "tvmaze" in url || "imdb" in url -> "Tvmaze" // i18n: none
+        "themoviedb" in url -> "Tmdb" // i18n: none
+        else -> "Anilist" // i18n: none
+    }
+
+    private var resolvingUrl = ""
 
     private var asked = "Anilist" // i18n: none
 
@@ -287,8 +299,9 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
             resolving -> {
                 resolving = null
                 link.value = when (said.kind) {
-                    "LinkResolved" -> said.body["target"]?.let { Load.Ready(Found(foundWord(it), it)) } ?: Load.Failed(why(said, asked))
-                    else -> Load.Failed(why(said, asked))
+                    "LinkResolved" -> said.body["target"]?.let { Load.Ready(Found(foundWord(it), it)) }
+                        ?: Load.Failed(why(said, linkProvider(resolvingUrl)))
+                    else -> Load.Failed(why(said, linkProvider(resolvingUrl)))
                 }
             }
         }
@@ -332,6 +345,7 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
     fun resolve(url: String) {
         if (url.isBlank()) return
         link.value = Load.Waiting
+        resolvingUrl = url.trim()
         viewModelScope.launch {
             try {
                 val reply = core.call<JsonObject>("ResolveLink") { put("url", url.trim()) }

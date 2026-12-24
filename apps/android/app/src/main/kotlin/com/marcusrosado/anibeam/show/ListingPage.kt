@@ -82,7 +82,7 @@ fun ListingPage(anilist: Long) {
             else -> Waiting()
         }
         Row(Modifier.fillMaxWidth().padding(top = insets.calculateTopPadding()).padding(8.dp)) {
-            BackTo()
+            BackTo(Route.Listing(anilist))
         }
         model.note?.let { NoteLine(it, model::unsay, Modifier.align(Alignment.BottomCenter)) }
     }

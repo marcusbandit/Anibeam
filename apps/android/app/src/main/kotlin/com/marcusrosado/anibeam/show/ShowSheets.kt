@@ -61,7 +61,11 @@ internal fun ShowSheets(show: Show, state: ShowState) {
         Over.More -> MoreSheet(show, state, close)
         Over.Match -> MatchSheet(show, model, close)
         Over.Count -> CountSheet(show.countSet, close, model::count)
-        Over.Fix -> show.fix?.let { FixSheet(it, close) { model.fix(it) } }
+        Over.Fix -> {
+            val fix = show.fix
+            // A fix that went away while open closes its sheet, so the next one waits for a tap
+            if (fix != null) FixSheet(fix, close) { model.fix(fix) } else LaunchedEffect(Unit) { close() }
+        }
         is Over.Episode -> EpisodeSheet(show, state, over.row, close)
     }
 }
@@ -209,7 +213,7 @@ private fun MatchSheet(show: Show, model: ShowModel, onClose: () -> Unit) {
         )
         val name = providerWord(provider)
         when (val now = hits) {
-            null -> if (query.trim().length < 2) Text(tr("phone-match-type-more", "name" to name), PAD.padding(vertical = 16.dp), style = Type.body, color = c.dim)
+            null -> Unit
             Load.Waiting -> Text(tr("phone-match-searching", "name" to name), PAD.padding(vertical = 16.dp), style = Type.body, color = c.dim)
             is Load.Failed -> Row(PAD.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Text(now.message, Modifier.weight(1f), style = Type.body, color = c.text)
@@ -294,11 +298,13 @@ private fun FixSheet(fix: Fix, onClose: () -> Unit, onApply: () -> Unit) {
         fix.lines.forEach { line ->
             Column(PAD.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(2.dp)) {
                 Text(line.name, style = Type.strong, color = c.text, maxLines = 2)
-                Row(Arrangement.spacedBy(8.dp)) {
-                    Text(tr("fix-column-reads-as"), style = Type.ledger, color = c.dim)
-                    Text(line.now, style = Type.ledger, color = c.text)
+                if (line.now.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(tr("fix-column-reads-as"), style = Type.ledger, color = c.dim)
+                        Text(line.now, style = Type.ledger, color = c.text)
+                    }
                 }
-                Row(Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(tr("fix-column-should-be"), style = Type.ledger, color = c.dim)
                     Text(line.then, style = Type.ledger, color = c.accentInk)
                 }
