@@ -114,14 +114,17 @@ fun SchedulePage() {
     // A day picked moves the list to it; the list scrolled by hand moves the pick
     fun jump(date: LocalDate) {
         model.goTo(date)
+        // The board follows the day by itself; the list, not on screen, catches up when Days comes back
+        if (model.board && model.pick.period.span == Span.Week) return
         val at = rows?.takeIf { date in it.pick.period }?.heads?.get(date) ?: return
         scope.launch {
             jumping = true
             try { list.animateScrollToItem(at) } finally { jumping = false }
         }
     }
-    LaunchedEffect(rows?.pick) {
+    LaunchedEffect(rows?.pick, model.board) {
         val r = rows ?: return@LaunchedEffect
+        if (model.board && r.pick.period.span == Span.Week) return@LaunchedEffect
         r.heads[model.day]?.let { list.scrollToItem(it) } ?: list.scrollToItem(0)
     }
     LaunchedEffect(rows) {
@@ -131,12 +134,14 @@ fun SchedulePage() {
         }
     }
 
-    Panes(LocalPosture.current, LocalPageInsets.current, Modifier.fillMaxSize(), side = { pad ->
+    val posture = LocalPosture.current
+    Panes(posture, LocalPageInsets.current, Modifier.fillMaxSize(), side = { pad ->
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(pad).padding(horizontal = 16.dp),
         ) {
             TabHead(tr("nav-schedule")) { Bell() }
-            Controls(model, clocks, today, ::jump)
+            // The board is offered unfolded; once on, it stays whatever the phone does, so a fold never swaps the page
+            Controls(model, clocks, today, posture.wide || model.board, ::jump)
             val counts = remember(shown, model.pick) { shown?.takeIf { it.pick == model.pick }?.let { counts(it) } }
             if (model.pick.period.span == Span.Week) WeekStrip(model.pick.period, model.day, today, counts, clocks, ::jump)
             else MonthGrid(model.pick.period, model.day, today, counts, clocks, ::jump)
@@ -145,14 +150,17 @@ fun SchedulePage() {
             Spacer(Modifier.height(8.dp))
         }
     }) { pad ->
-        DayList(load, rows, list, pad, clocks, clock, today, model.pick.all, open = ::open, get = { show ->
-            nav.open(Route.Downloads(show.query ?: show.title))
-        }, play = { show, item ->
+        val get = { show: Schedule.Show -> nav.open(Route.Downloads(show.query ?: show.title)) }
+        val play = { show: Schedule.Show, item: Schedule.Item ->
             scope.launch {
                 val file = model.file(show.id, item)
                 if (file != null) nav.open(Route.Player(file)) else nav.open(Route.Show(show.id))
             }
-        }, retry = model::retry)
+            Unit
+        }
+        val week = shown?.takeIf { model.board && it.pick == model.pick && it.pick.period.span == Span.Week }
+        if (week != null) WeekBoard(week, model.day, today, pad, clocks, clock, ::open, play)
+        else DayList(load, rows, list, pad, clocks, clock, today, model.pick.all, open = ::open, get = get, play = play, retry = model::retry, jump = ::jump)
     }
 }
 
@@ -200,7 +208,7 @@ private fun rememberTick(load: Load<Shown>): Tick {
 }
 
 @Composable
-private fun Controls(model: ScheduleModel, clocks: Clocks, today: LocalDate, jump: (LocalDate) -> Unit) {
+private fun Controls(model: ScheduleModel, clocks: Clocks, today: LocalDate, boardable: Boolean, jump: (LocalDate) -> Unit) {
     val pick = model.pick
     Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Pill(tr("schedule-mine"), !pick.all, { model.everything(false) })
@@ -210,6 +218,12 @@ private fun Controls(model: ScheduleModel, clocks: Clocks, today: LocalDate, jum
         Pill(tr("cal-week"), pick.period.span == Span.Week, { model.span(Span.Week) })
         Pill(tr("schedule-month"), pick.period.span == Span.Month, { model.span(Span.Month) })
         if (today !in pick.period || model.day != today) Pill(tr("cal-today"), false, { jump(today) })
+    }
+    if (boardable && pick.period.span == Span.Week) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Pill(tr("cal-days"), !model.board, { model.board = false })
+            Pill(tr("schedule-board"), model.board, { model.board = true })
+        }
     }
     Row(Modifier.fillMaxWidth().heightIn(min = Space.touch), verticalAlignment = Alignment.CenterVertically) {
         Text(
@@ -342,7 +356,8 @@ sealed interface Line {
         override val key get() = date.toEpochDay()
     }
 
-    data class Quiet(val date: LocalDate) : Line {
+    /** A day with nothing on it, and the next day of the period that has something, with its first show. */
+    data class Quiet(val date: LocalDate, val next: LocalDate? = null, val title: String? = null) : Line {
         override val key get() = "q${date.toEpochDay()}" // i18n: none
     }
 
@@ -358,12 +373,18 @@ private fun lay(shown: Shown, today: LocalDate): Rows {
     val heads = HashMap<LocalDate, Int>()
     val period = shown.pick.period
     val month = if (period.span == Span.Month) period.month.month else null
+    val dates = period.dates
     period.dates.forEachIndexed { i, date ->
         val day = s.days.getOrNull(i).orEmpty()
         if (month != null && (date.month != month || (day.isEmpty() && date != today))) return@forEachIndexed
         heads[date] = lines.size
         lines += Line.Head(date, day.size)
-        if (day.isEmpty()) lines += Line.Quiet(date)
+        if (day.isEmpty()) {
+            // An empty day points at the next one with something, as the Slint calendar does
+            val at = (i + 1 until dates.size).firstOrNull { s.days.getOrNull(it).orEmpty().isNotEmpty() }
+            val first = at?.let { s.days[it].first() }?.let { s.shows.getOrNull(it.show) }
+            lines += Line.Quiet(date, at?.let { dates[it] }, first?.title)
+        }
         day.forEach { item -> s.shows.getOrNull(item.show)?.let { lines += Line.Episode(it, item) } }
     }
     return Rows(shown.pick, lines, heads)
@@ -383,6 +404,7 @@ private fun DayList(
     get: (Schedule.Show) -> Unit,
     play: (Schedule.Show, Schedule.Item) -> Unit,
     retry: () -> Unit,
+    jump: (LocalDate) -> Unit,
 ) {
     val c = Look.colors
     if (load is Load.Failed) {
@@ -422,18 +444,22 @@ private fun DayList(
                     )
                 }
                 is Line.Quiet -> item(line.key, "quiet") { // i18n: none
-                    Text(
-                        tr(
-                            when (line.date.toEpochDay() - today.toEpochDay()) {
-                                0L -> "cal-nothing-today"
-                                1L -> "cal-nothing-tomorrow"
-                                -1L -> "cal-nothing-aired-yesterday"
-                                else -> if (line.date < today) "cal-nothing-aired-that-day" else "cal-nothing-that-day"
-                            },
-                        ),
-                        Modifier.padding(vertical = 8.dp),
-                        style = Type.body, color = c.dim,
-                    )
+                    Column(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            tr(
+                                when (line.date.toEpochDay() - today.toEpochDay()) {
+                                    0L -> "cal-nothing-today"
+                                    1L -> "cal-nothing-tomorrow"
+                                    -1L -> "cal-nothing-aired-yesterday"
+                                    else -> if (line.date < today) "cal-nothing-aired-that-day" else "cal-nothing-that-day"
+                                },
+                            ),
+                            style = Type.body, color = c.dim,
+                        )
+                        val next = line.next
+                        // "Next airing" only points ahead, never at an episode already out
+                        if (next != null && next >= today && line.title != null) QuietButton(tr("cal-next-airing", "title" to line.title), { jump(next) })
+                    }
                 }
                 is Line.Episode -> item(line.key, "episode") { // i18n: none
                     EpisodeRow(line, all, clocks, clock, open, get, play)

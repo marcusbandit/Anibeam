@@ -61,6 +61,9 @@ class ScheduleModel(
     /** The day the strip marks and the list is at. */
     var day by mutableStateOf(today)
 
+    /** The week as a board of day columns rather than a list of days, once picked unfolded. */
+    var board by mutableStateOf(false)
+
     fun everything(all: Boolean) {
         pick = pick.copy(all = all)
     }
