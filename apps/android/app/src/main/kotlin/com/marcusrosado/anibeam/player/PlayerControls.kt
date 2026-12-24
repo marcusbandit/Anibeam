@@ -77,7 +77,8 @@ internal fun Tools(shown: Shown, open: (Picker) -> Unit, ask: (Do) -> Unit, lock
         if (shown.chapters.size > 1) ChromeButton(R.drawable.ic_list_video, tr("player-chrome-chapters"), onTap = { open(Picker.Chapters) })
         if (shown.canMark) ChromeButton(R.drawable.ic_check, tr("player-chrome-mark-watched"), onTap = { ask(Mark) })
         ChromeButton(R.drawable.ic_ellipsis, tr("player-chrome-more"), onTap = { open(Picker.More) })
-        CastButton(shown) { open(Picker.Cast) }
+        // A finished episode's session is closed: there is nothing to cast
+        if (!shown.replay || shown.casting != null) CastButton(shown) { open(Picker.Cast) }
         ChromeButton(R.drawable.ic_lock, tr("player-lock"), onTap = lock)
     }
 }

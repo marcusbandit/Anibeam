@@ -208,6 +208,13 @@ class CastTest {
     }
 
     @Test
+    fun `a finished episode has no Cast button`() {
+        rule.showPlayer(FakePlayback(episode.copy(next = false, replay = true, paused = true)), Held.Slab)
+        rule.onNodeWithContentDescription("Cast to a TV").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Lock").assertExists()
+    }
+
+    @Test
     fun `nothing casting, no tile`() {
         val playback = FakePlayback(episode)
         rule.showLibrary(playback, Held.Slab, libraryNav())
