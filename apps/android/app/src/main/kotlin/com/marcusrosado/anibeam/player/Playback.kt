@@ -155,22 +155,24 @@ class NativePlayback private constructor(private val core: Core) : Playback {
         }
 
         /**
-         * Tells the player when a network takes over and whether it costs data, so a stream
-         * reads ahead less on mobile data and one that broke tries again at once.
+         * Tells the player when a network takes over, whether it costs data, and when Android
+         * has validated it, so a stream reads ahead less on mobile data and one that broke
+         * tries again as soon as the new network carries traffic.
          */
         private fun watchNetwork(context: Context) {
             val net = context.getSystemService(ConnectivityManager::class.java) ?: return
             val callback = object : ConnectivityManager.NetworkCallback() {
-                private var last: Pair<Network, Boolean>? = null
+                private var last: Triple<Network, Boolean, Boolean>? = null
 
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                     val free = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ||
                         (Build.VERSION.SDK_INT >= 30 && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_TEMPORARILY_NOT_METERED))
-                    val now = network to !free
+                    val ready = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    val now = Triple(network, !free, ready)
                     // The same network again, as its signal changes, is no news
                     if (now == last) return
                     last = now
-                    PlayerNative.network(!free)
+                    PlayerNative.network(!free, ready)
                 }
             }
             runCatching { net.registerDefaultNetworkCallback(callback) }

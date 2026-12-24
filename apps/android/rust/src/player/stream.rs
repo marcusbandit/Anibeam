@@ -47,6 +47,16 @@ pub(super) fn boot_options(cache: &Path) -> Vec<(&'static str, String)> {
     ]
 }
 
+/// A file starts to load: in memory until [`opened`] knows it fits on disk, so a file never
+/// opens with the disk the last one was given.
+pub(super) fn loading(m: &super::Mpv) {
+    m.set("cache-on-disk", "no");
+}
+
+/// What the viewer set that a reload would lose: the tracks they picked and their delays,
+/// which mpv sets back to nothing at every file.
+pub(super) const KEPT: [&str; 4] = ["aid", "sid", "sub-delay", "audio-delay"];
+
 /// A file opened: a streamed one reads ahead to disk when it fits there with [`SPARE`] left
 /// over, else in memory.
 pub(super) fn opened(m: &super::Mpv, path: &str) {
@@ -86,10 +96,11 @@ fn room(dir: &Path) -> Option<u64> {
 }
 
 /// Android's default network changed, or what it costs did. The read-ahead follows at once,
-/// and a broken stream waiting for its next try goes now.
+/// and once the network is `ready` (Android validated it) a broken stream waiting for its
+/// next try goes now.
 // The JNI call is Android's own
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-pub(crate) fn network(metered: bool) {
+pub(crate) fn network(metered: bool, ready: bool) {
     let was = METERED.swap(metered, Ordering::SeqCst);
     crate::log(&format!(
         "player: network {}",
@@ -100,7 +111,9 @@ pub(crate) fn network(metered: bool) {
     {
         m.set("cache-secs", ahead(metered));
     }
-    super::act(|p, m| p.mend_now(m));
+    if ready {
+        super::act(|p, m| p.mend_now(m));
+    }
 }
 
 /// Whether the file is a computer's, streamed, and not one on the phone.
@@ -123,15 +136,25 @@ pub(super) struct Mend {
     pub at: f64,
     /// Moves on with every try, so a try that waits is dropped once another went.
     pub generation: u64,
+    /// A try is opening: a network that comes meanwhile does not start another.
+    pub opening: bool,
+    /// Whether the viewer wants it paused once it plays again. The pause mpv makes at the
+    /// end it ran into is not theirs; one they make while it waits is.
+    pub pause: bool,
+    /// [`KEPT`] as it was when it broke, set back once it opens again.
+    pub keep: Vec<(&'static str, String)>,
 }
 
 impl Mend {
-    pub fn new(at: f64) -> Mend {
+    pub fn new(at: f64, pause: bool, keep: Vec<(&'static str, String)>) -> Mend {
         Mend {
             tries: 0,
             since: Instant::now(),
             at,
             generation: 0,
+            opening: false,
+            pause,
+            keep,
         }
     }
 
@@ -177,7 +200,7 @@ mod tests {
 
     #[test]
     fn the_tries_wait_longer_each_time_and_stop_after_a_minute() {
-        let mut mend = Mend::new(88.5);
+        let mut mend = Mend::new(88.5, false, Vec::new());
         let waits: Vec<u64> = (0..6).map(|_| mend.next().unwrap().as_secs()).collect();
         assert_eq!(waits, [0, 1, 2, 4, 8, 8]);
         assert_eq!(mend.tries(), 6);

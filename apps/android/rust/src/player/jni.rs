@@ -113,14 +113,15 @@ extern "system" fn Java_com_marcusrosado_anibeam_player_PlayerNative_debugBuild<
     super::debug_build();
 }
 
-/// Android's default network changed, or what it costs did.
+/// Android's default network changed, what it costs did, or Android validated it.
 #[unsafe(no_mangle)]
 extern "system" fn Java_com_marcusrosado_anibeam_player_PlayerNative_network<'a>(
     _: JNIEnv<'a>,
     _: JClass<'a>,
     metered: jboolean,
+    ready: jboolean,
 ) {
-    super::stream::network(metered != 0);
+    super::stream::network(metered != 0, ready != 0);
 }
 
 #[unsafe(no_mangle)]

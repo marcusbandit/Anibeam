@@ -120,6 +120,13 @@ pub fn ask(core: &Core, ask: Ask) -> Result<(), CoreError> {
         }
         other => {
             act(|p, m| match other {
+                // While a broken stream waits, the wish waits with it
+                Ask::Toggle if p.mend.is_some() => {
+                    if let Some(mend) = p.mend.as_mut() {
+                        mend.pause = !mend.pause;
+                        p.paused = mend.pause;
+                    }
+                }
                 Ask::Toggle => {
                     let paused = !p.paused;
                     m.set("pause", if paused { "yes" } else { "no" });
@@ -903,6 +910,7 @@ impl Player {
             "player: loading after {} ms",
             self.asked.elapsed().as_millis()
         ));
+        stream::loading(m);
         m.command(&["loadfile", &self.session.path]);
     }
 
@@ -949,7 +957,8 @@ impl Player {
             return;
         }
         self.rules.loaded = true;
-        if let Some(mend) = self.mend.take() {
+        let mended = self.mend.take();
+        if let Some(mend) = &mended {
             self.buffering = false;
             crate::log(&format!(
                 "player: stream back after {} ms, try {}",
@@ -973,15 +982,20 @@ impl Player {
             .map(|j| chapters(&j))
             .unwrap_or_default();
         self.chapters = chapters.iter().map(|c| c.start).collect();
-        if self.rules.duration > 0.0 {
+        if mended.is_none() && self.rules.duration > 0.0 {
             call(Call::ReportChapters {
                 session: self.session.session,
                 chapters,
                 duration: self.rules.duration,
             });
         }
-        // The pick is made before the first frame, from what the file holds
-        self.pick(m);
+        // The pick is made before the first frame, from what the file holds. A stream that
+        // opened again keeps what the viewer had instead.
+        let keep = mended.map(|b| b.keep);
+        match &keep {
+            Some(keep) => keep.iter().for_each(|(k, v)| m.set(k, v)),
+            None => self.pick(m),
+        }
         // Every sidecar the core found beside the file; mpv adds none of its own. For a
         // computer's episode each is a fetch, so they are added off the lock, and the pick
         // is made again once they are in.
@@ -989,6 +1003,7 @@ impl Player {
             && let Some(mpv) = the_mpv()
         {
             let (sidecars, session) = (self.session.sidecars.clone(), self.session.session);
+            let keep = keep.clone();
             let _ = std::thread::Builder::new()
                 .name("player-sidecars".into())
                 .spawn(move || {
@@ -1007,12 +1022,19 @@ impl Player {
                     }
                     act(|p, m| {
                         if p.session.session == session {
-                            p.pick(m);
+                            match &keep {
+                                Some(keep) => keep.iter().for_each(|(k, v)| m.set(k, v)),
+                                None => p.pick(m),
+                            }
                         }
                     });
                 });
         }
-        if let Some(at) = self.session.resume_from.filter(|r| *r > 5.0) {
+        if let Some(at) = self
+            .session
+            .resume_from
+            .filter(|r| keep.is_none() && *r > 5.0)
+        {
             self.flash(
                 word("phone-player-resumed-at", &[("time", clock(at))]),
                 Some(Undo::StartOver),
@@ -1071,6 +1093,11 @@ impl Player {
                 }
             }
             ("duration", Value::Double(t)) if t > 0.0 => self.rules.duration = t,
+            // The pause mpv makes at a broken stream's end, and any change while it waits, is
+            // not the viewer's
+            ("pause", Value::Flag(_))
+                if self.mend.is_some()
+                    || (m.get("eof-reached").as_deref() == Some("yes") && self.broke()) => {}
             ("pause", Value::Flag(paused)) => {
                 let was = self.paused;
                 self.paused = paused;
@@ -1150,14 +1177,26 @@ impl Player {
     /// that failed.
     fn mend(&mut self, m: &Mpv, why: Option<String>) {
         let at = self.rules.position;
-        if self.mend.is_none() {
+        if let Some(mend) = self.mend.as_mut() {
+            mend.opening = false;
+        } else {
             self.broke_at = match self.broke_at {
                 Some((there, times)) if (there - at).abs() <= 1.0 => Some((there, times + 1)),
                 _ => Some((at, 1)),
             };
             crate::log(&format!("player: stream broke at {at:.1} s"));
+            // mpv paused itself at the end it ran into; a file that failed was not paused
+            let pause = why.is_some() && self.paused;
+            let keep = stream::KEPT
+                .into_iter()
+                .filter_map(|k| m.get(k).map(|v| (k, v)))
+                .collect();
+            self.mend = Some(stream::Mend::new(at, pause, keep));
+            self.paused = pause;
         }
-        let mend = self.mend.get_or_insert_with(|| stream::Mend::new(at));
+        let Some(mend) = self.mend.as_mut() else {
+            return;
+        };
         let Some(wait) = mend.next() else {
             self.mend = None;
             self.buffering = false;
@@ -1185,24 +1224,28 @@ impl Player {
     /// A network came: a broken stream waiting for its next try goes now.
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     fn mend_now(&mut self, m: &Mpv) {
-        if self.closed || self.mend.is_none() {
+        if self.closed {
             return;
         }
-        if let Some(mend) = self.mend.as_mut() {
-            // The try that waits is dropped
-            mend.generation += 1;
+        match self.mend.as_mut() {
+            // One that is opening already gets its answer first
+            Some(mend) if !mend.opening => {
+                // The try that waits is dropped
+                mend.generation += 1;
+                self.reload(m);
+            }
+            _ => {}
         }
-        self.reload(m);
     }
 
-    /// The same file again from where the stream broke. The pause mpv made at the end it ran
-    /// into is not the viewer's.
+    /// The same file again from where the stream broke, paused only if the viewer wants it.
     fn reload(&mut self, m: &Mpv) {
-        let Some(at) = self.mend.as_ref().map(|b| b.at) else {
+        let Some(mend) = self.mend.as_mut() else {
             return;
         };
-        m.set("start", &at.to_string());
-        m.set("pause", "no");
+        mend.opening = true;
+        m.set("start", &mend.at.to_string());
+        m.set("pause", if mend.pause { "yes" } else { "no" });
         m.command(&["loadfile", &self.session.path]);
     }
 
@@ -1242,6 +1285,12 @@ impl Player {
     }
 
     fn seek(&mut self, m: &Mpv, to: f64) {
+        // A seek while a broken stream waits goes where the viewer chose instead: within what
+        // was read ahead it plays, past it mpv opens the stream there itself
+        if let Some(mend) = self.mend.take() {
+            self.buffering = false;
+            m.set("pause", if mend.pause { "yes" } else { "no" });
+        }
         let to = if self.rules.duration > 0.0 {
             to.min(self.rules.duration - 0.5)
         } else {
@@ -1339,6 +1388,116 @@ fn parse_tracks(json: &str) -> Vec<tracks::Track> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The broken stream's flow, over the mpv that is no mpv (a host build links none)
+    #[cfg(not(libmpv))]
+    mod mending {
+        use super::*;
+
+        /// An episode a computer streams, open and playing at 1:28 of 6:00.
+        fn streaming(path: &str) -> Player {
+            let session = PlaybackSession {
+                session: 4,
+                file: 3,
+                path: path.into(),
+                series: 1,
+                series_title: "Signal Orchard".into(),
+                episode_title: None,
+                code: "3".into(),
+                is_extra: false,
+                is_last_episode: false,
+                resume_from: Some(40.0),
+                prev: None,
+                next: None,
+                next_is_season: false,
+                sidecars: Vec::new(),
+                skip_windows: Vec::new(),
+                artwork: None,
+                subtitle_defaults: Default::default(),
+                track_choice: Default::default(),
+                crop: None,
+            };
+            let mut p = Player::new(session, AutoSkip::default(), 1.0, Instant::now());
+            p.requested = true;
+            p.rules.loaded = true;
+            p.rules.duration = 360.0;
+            p.rules.position = 88.5;
+            p
+        }
+
+        const STREAM: &str = "http://203.0.113.7:8790/api/v1/files/3";
+
+        fn run_out(p: &mut Player) {
+            p.on(
+                &Mpv,
+                Event::Property("eof-reached", Value::Flag(true)),
+                &mut Vec::new(),
+            );
+        }
+
+        #[test]
+        fn a_stream_that_runs_out_early_opens_again_and_goes_on_as_it_was() {
+            let mut p = streaming(STREAM);
+            run_out(&mut p);
+            assert!(p.mend.is_some() && p.buffering && !p.ended && !p.paused);
+            assert!(!p.shown().replay, "no Replay partway through");
+            // mpv pauses at the end it ran into
+            p.on(
+                &Mpv,
+                Event::Property("pause", Value::Flag(true)),
+                &mut Vec::new(),
+            );
+            assert!(!p.paused, "mpv's own pause is not the viewer's");
+            p.on(&Mpv, Event::FileLoaded, &mut Vec::new());
+            assert!(p.mend.is_none() && !p.buffering);
+            assert!(p.notice.is_none(), "no second Resumed at");
+        }
+
+        #[test]
+        fn a_seek_while_it_waits_goes_where_the_viewer_chose() {
+            let mut p = streaming(STREAM);
+            run_out(&mut p);
+            p.seek(&Mpv, 60.0);
+            assert!(p.mend.is_none() && !p.buffering);
+            assert_eq!(p.aim, Some(60.0));
+        }
+
+        #[test]
+        fn a_file_that_keeps_running_out_at_one_place_ends_there() {
+            let mut p = streaming(STREAM);
+            for _ in 0..3 {
+                run_out(&mut p);
+                assert!(p.mend.is_some());
+                p.on(&Mpv, Event::FileLoaded, &mut Vec::new());
+                // The mpv that is no mpv knows no duration; a real one reads it again
+                p.rules.duration = 360.0;
+            }
+            run_out(&mut p);
+            assert!(p.mend.is_none() && p.ended);
+        }
+
+        #[test]
+        fn the_phones_own_file_and_a_streams_last_seconds_end_as_before() {
+            let mut p = streaming("/storage/emulated/0/Anime/ep.mkv");
+            run_out(&mut p);
+            assert!(p.mend.is_none() && p.ended);
+            let mut p = streaming(STREAM);
+            p.rules.position = 358.0;
+            run_out(&mut p);
+            assert!(p.mend.is_none() && p.ended);
+        }
+
+        #[test]
+        fn a_stream_that_never_opened_says_why_at_once() {
+            let mut p = streaming(STREAM);
+            p.rules.loaded = false;
+            let failed = Event::EndFile {
+                error: Some("loading failed".into()),
+            };
+            p.on(&Mpv, failed, &mut Vec::new());
+            assert!(p.mend.is_none() && p.error.is_some());
+        }
+    }
 
     #[test]
     fn asks_read_as_the_page_writes_them() {
