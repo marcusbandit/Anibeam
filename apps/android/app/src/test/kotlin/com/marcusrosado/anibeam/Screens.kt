@@ -11,6 +11,8 @@ import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.Words
 import com.marcusrosado.anibeam.core.decoder
 import com.marcusrosado.anibeam.core.disk
+import com.marcusrosado.anibeam.player.LocalPlayback
+import com.marcusrosado.anibeam.player.Shown
 import com.marcusrosado.anibeam.ui.shell.Nav
 import com.marcusrosado.anibeam.ui.shell.Seam
 import com.marcusrosado.anibeam.ui.shell.Shell
@@ -44,8 +46,10 @@ fun ComposeContentTestRule.show(core: Core, held: Held, dark: Boolean = true, na
     Words.source = catalog::word
     Words.changed()
     RuntimeEnvironment.setQualifiers(held.qualifiers)
+    // The app's own player loads libmpv, which the JVM has not
+    val silent = FakePlayback(Shown())
     setContent {
-        CompositionLocalProvider(LocalCore provides core) {
+        CompositionLocalProvider(LocalCore provides core, LocalPlayback provides silent) {
             AnibeamTheme(if (dark) AnibeamDark else AnibeamLight) { Shell(nav(), held.seam) }
         }
     }
