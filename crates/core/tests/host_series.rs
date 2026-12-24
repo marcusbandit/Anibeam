@@ -25,6 +25,12 @@ const ALONE: &[u8] =
 const STORY: &str =
     "A keeper's apprentice finds letters in the harbour that nobody admits to writing.";
 
+/// A core with no way out: the franchise crawl behind a page read would otherwise reach
+/// AniList and change the page under the test.
+fn offline() -> (common::Dir, Arc<Core>, Arc<anibeam_core::events::Collector>) {
+    common::open_core_with_http(anibeam_core::net::FakeHttp::new())
+}
+
 fn serve(rt: &tokio::runtime::Runtime, core: &Arc<Core>) -> String {
     let me: SocketAddr = "127.0.0.1:40000".parse().unwrap();
     let app = core.host_router().layer(MockConnectInfo(me));
@@ -247,11 +253,12 @@ fn remote_id(core: &Core) -> u64 {
 #[test]
 fn a_computers_series_opens_full_and_costs_nothing_unchanged() {
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let (a_dir, a, a_c) = common::open_core();
-    let (b_dir, b, b_c) = common::open_core();
+    let (a_dir, a, a_c) = offline();
+    let (b_dir, b, b_c) = offline();
     let on_b = show(b_dir.path(), &b, &b_c);
     let address = serve(&rt, &b);
     let base = format!("http://{address}");
+    settled(&rt, &base, on_b);
     let cache = CorePaths::under(a_dir.path()).cache_dir;
 
     let stand = Stand::new(&rt);
@@ -274,7 +281,10 @@ fn a_computers_series_opens_full_and_costs_nothing_unchanged() {
     assert_eq!(full.genres, ["Drama", "Mystery"]);
     assert_eq!(full.studio.as_deref(), Some("Example Works"));
     assert_eq!(full.tags[0].name, "Coastal");
-    assert_eq!(full.episodes[0].title.as_deref(), Some("The Lamp on the Pier"));
+    assert_eq!(
+        full.episodes[0].title.as_deref(),
+        Some("The Lamp on the Pier")
+    );
     assert!(full.episodes.iter().all(|e| e.path.is_empty()));
     let first = stand.pages();
     assert_eq!(first.len(), 1, "{first:?}");
@@ -290,7 +300,14 @@ fn a_computers_series_opens_full_and_costs_nothing_unchanged() {
     until(Duration::from_secs(10), || stand.pages().len() == 2).expect("asked again");
     let second = stand.pages()[1].clone();
     assert!(second.0.contains("have="), "{second:?}");
-    assert_eq!(second.1, 0, "{second:?}");
+    if second.1 != 0 {
+        let now = first_body(&rt, &base, &wire::series_path(on_b, None));
+        let now = anibeam_core::host::series::decode(&now, 1 << 24).unwrap();
+        panic!(
+            "the page moved after the first open: {second:?} {}",
+            serde_json::to_string(&now).unwrap()
+        );
+    }
 
     // As it crosses: the whole page, then an unchanged one by either way of naming its tag.
     let tag = second.0.split("have=").nth(1).unwrap().to_string();
@@ -312,6 +329,26 @@ fn a_computers_series_opens_full_and_costs_nothing_unchanged() {
     assert!(!json.contains(b_dir.path().to_str().unwrap()), "{json}");
 }
 
+/// Waits until the computer's page stops changing: matching and the franchise crawl behind
+/// the first read of it may still be writing when the test starts.
+fn settled(rt: &tokio::runtime::Runtime, base: &str, series: u64) {
+    let path = wire::series_path(series, None);
+    let mut last = first_body(rt, base, &path);
+    let start = Instant::now();
+    loop {
+        std::thread::sleep(Duration::from_millis(1_500));
+        let now = first_body(rt, base, &path);
+        if now == last {
+            return;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "the page never settled"
+        );
+        last = now;
+    }
+}
+
 fn first_body(rt: &tokio::runtime::Runtime, base: &str, path: &str) -> Vec<u8> {
     let url = format!("{base}{path}");
     rt.block_on(async move {
@@ -328,8 +365,8 @@ fn first_body(rt: &tokio::runtime::Runtime, base: &str, path: &str) -> Vec<u8> {
 #[test]
 fn an_older_computer_keeps_the_page_the_snapshot_makes() {
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let (_a_dir, a, a_c) = common::open_core();
-    let (b_dir, b, b_c) = common::open_core();
+    let (_a_dir, a, a_c) = offline();
+    let (b_dir, b, b_c) = offline();
     show(b_dir.path(), &b, &b_c);
     let address = serve(&rt, &b);
     let stand = Stand::new(&rt);
@@ -354,7 +391,7 @@ fn an_older_computer_keeps_the_page_the_snapshot_makes() {
 #[test]
 fn a_kept_page_shows_with_the_computer_away() {
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let (c_dir, c, _c_c) = common::open_core();
+    let (c_dir, c, _c_c) = offline();
     let address = "198.51.100.7:8790";
     let base = format!("http://{address}");
     let cache = CorePaths::under(c_dir.path()).cache_dir;
