@@ -20,6 +20,7 @@ mod jni;
 pub mod mpv;
 mod rules;
 mod shown;
+mod stream;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -587,14 +588,13 @@ fn boot_options(config: &Path, cache: &Path) -> Vec<(&'static str, String)> {
         ("gpu-shader-cache-dir", &cache.to_string_lossy()),
         ("ao", "audiotrack,opensles"),
         ("sub-font-size", "32"),
-        ("demuxer-max-bytes", "64MiB"),
-        ("demuxer-max-back-bytes", "32MiB"),
         ("idle", "yes"),
         ("force-window", "no"),
         ("terminal", "no"),
     ]
     .into_iter()
     .map(|(k, v)| (k, v.to_string()))
+    .chain(stream::boot_options(cache))
     .collect()
 }
 
@@ -778,6 +778,11 @@ struct Player {
     framed: bool,
     speed: f64,
     held: controls::Held,
+    /// A computer's stream that broke before the end, being opened again, and where the
+    /// last one broke and how often in a row it broke there: a file that keeps running out
+    /// at one place has its end there.
+    mend: Option<stream::Mend>,
+    broke_at: Option<(f64, u32)>,
 }
 
 impl Player {
@@ -808,6 +813,8 @@ impl Player {
             framed: false,
             speed,
             held: controls::Held::default(),
+            mend: None,
+            broke_at: None,
         }
     }
 
@@ -905,6 +912,10 @@ impl Player {
         }
         match event {
             Event::FileLoaded => self.loaded(m),
+            // A computer's stream that broke tries again for a while before the page says so
+            Event::EndFile { error: Some(e) } if self.mend.is_some() || self.broke() => {
+                self.mend(m, Some(e));
+            }
             // A file that would not open, or a stream that broke mid-episode: the page says
             // why and offers it again, and the session keeps the place it got to
             Event::EndFile { error: Some(e) } => {
@@ -938,10 +949,19 @@ impl Player {
             return;
         }
         self.rules.loaded = true;
-        crate::log(&format!(
-            "player: file open after {} ms",
-            self.asked.elapsed().as_millis()
-        ));
+        if let Some(mend) = self.mend.take() {
+            self.buffering = false;
+            crate::log(&format!(
+                "player: stream back after {} ms, try {}",
+                mend.since().elapsed().as_millis(),
+                mend.tries()
+            ));
+        } else {
+            crate::log(&format!(
+                "player: file open after {} ms",
+                self.asked.elapsed().as_millis()
+            ));
+        }
         m.set("start", "none");
         self.rules.duration = m
             .get("duration")
@@ -1083,6 +1103,10 @@ impl Player {
             }
             // A seek back from the end leaves the last frame: Replay goes, Play works again
             ("eof-reached", Value::Flag(false)) if self.ended => self.ended = false,
+            // A computer's file that ran out early broke: it opens again where it stopped
+            ("eof-reached", Value::Flag(true)) if !self.ended && self.broke() => {
+                self.mend(m, None);
+            }
             // The session stays open at the end, so a seek back plays on with its history; it
             // closes as ended when the page leaves or moves on. A count the file ran out
             // before goes on to the next episode now.
@@ -1107,6 +1131,78 @@ impl Player {
             ("sid", _) if self.rules.loaded => self.even_subtitle_size(m),
             _ => {}
         }
+    }
+
+    /// A computer's file stopped before its end because its stream broke. One that broke
+    /// three times in a row at the same place ends there, as a file shorter than it says.
+    fn broke(&self) -> bool {
+        let at = self.rules.position;
+        self.rules.loaded
+            && stream::cut_short(&self.session.path, at, self.rules.duration)
+            && self
+                .broke_at
+                .is_none_or(|(there, times)| (there - at).abs() > 1.0 || times < 3)
+    }
+
+    /// The next try at a broken stream, at once or after a wait, or once the tries are up
+    /// the page says why, as for a file that would not open: `why` is mpv's word for the try
+    /// that failed.
+    fn mend(&mut self, m: &Mpv, why: Option<String>) {
+        let at = self.rules.position;
+        if self.mend.is_none() {
+            self.broke_at = match self.broke_at {
+                Some((there, times)) if (there - at).abs() <= 1.0 => Some((there, times + 1)),
+                _ => Some((at, 1)),
+            };
+            crate::log(&format!("player: stream broke at {at:.1} s"));
+        }
+        let mend = self.mend.get_or_insert_with(|| stream::Mend::new(at));
+        let Some(wait) = mend.next() else {
+            self.mend = None;
+            self.buffering = false;
+            let why = why.unwrap_or_else(|| "loading failed".into());
+            self.error = Some(word("player-file-failed", &[("why", why)]));
+            self.close(CloseReason::Stopped);
+            return;
+        };
+        self.buffering = true;
+        if wait.is_zero() {
+            self.reload(m);
+            return;
+        }
+        let (session, generation) = (self.session.session, mend.generation);
+        after(wait, move || {
+            act(|p, m| {
+                let due = p.mend.as_ref().is_some_and(|b| b.generation == generation);
+                if due && !p.closed && p.session.session == session {
+                    p.reload(m);
+                }
+            })
+        });
+    }
+
+    /// A network came: a broken stream waiting for its next try goes now.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    fn mend_now(&mut self, m: &Mpv) {
+        if self.closed || self.mend.is_none() {
+            return;
+        }
+        if let Some(mend) = self.mend.as_mut() {
+            // The try that waits is dropped
+            mend.generation += 1;
+        }
+        self.reload(m);
+    }
+
+    /// The same file again from where the stream broke. The pause mpv made at the end it ran
+    /// into is not the viewer's.
+    fn reload(&mut self, m: &Mpv) {
+        let Some(at) = self.mend.as_ref().map(|b| b.at) else {
+            return;
+        };
+        m.set("start", &at.to_string());
+        m.set("pause", "no");
+        m.command(&["loadfile", &self.session.path]);
     }
 
     fn apply(&mut self, m: &Mpv, step: Step) {

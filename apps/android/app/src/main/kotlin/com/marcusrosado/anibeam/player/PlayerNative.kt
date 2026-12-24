@@ -22,6 +22,9 @@ internal object PlayerNative {
     /** A debug build only: mpv's log level may then come from `adb shell setprop debug.anibeam.mpv`. */
     @JvmStatic external fun debugBuild()
 
+    /** Android's default network changed, or what it costs did. */
+    @JvmStatic external fun network(metered: Boolean)
+
     /** mpv draws into [surface] from now on. */
     @JvmStatic external fun attach(surface: Surface, width: Int, height: Int)
 
