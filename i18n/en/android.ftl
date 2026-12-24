@@ -1022,6 +1022,7 @@ player-connecting = Connecting
 player-hold-speed = 2× speed
 player-replay = Replay
 player-unlock = Unlock
+player-lock = Lock
 # Button on the auto-next tile: stay on this episode.
 player-next-stay = Stay
 # Button on the auto-next tile: go to the next episode.
@@ -1883,6 +1884,15 @@ dl-get-count = Get { $count }
 repos-link-added = { $name } added.
 dl-no-feed = Its source has no feed
 dl-state-ahead = Up to date
+
+## Library in the Compose app (#1919)
+
+# A row in a held poster's menu: start picking shows, this one first.
+lib-select = Select shows
+# Under the heading of the sheet that asks before deleting: "Frees 1.2 GB in Anime/Show".
+lib-delete-from = Frees { $size } in { $folder }
+# { $what } is a count such as "3 episodes".
+lib-deleted = Deleted { $what }: { $title }
 
 ## Show info in the Compose app (#1919)
 

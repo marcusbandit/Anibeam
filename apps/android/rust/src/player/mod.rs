@@ -13,6 +13,7 @@
 //! episode a computer holds plays from there; the core's session names its address
 //! (`crates/host/src/libraries.rs`), and its calls find their way there by themselves.
 
+mod controls;
 mod fonts;
 #[cfg(target_os = "android")]
 mod jni;
@@ -83,6 +84,8 @@ pub enum Ask {
     /// The next pill's Stay.
     Stay,
     Replay,
+    /// The tracks and the speed (`controls.rs`).
+    Control(controls::Control),
 }
 
 /// Where the page hears the player: [`Shown`] as JSON, and the position.
@@ -133,6 +136,7 @@ pub fn ask(core: &Core, ask: Ask) -> Result<(), CoreError> {
                 }
                 Ask::Undo => p.undo(m),
                 Ask::Stay => p.rules.stay(),
+                Ask::Control(c) => controls::ask(p, m, c),
                 _ => {}
             });
             Ok(())
@@ -773,6 +777,7 @@ struct Player {
     aim: Option<f64>,
     framed: bool,
     speed: f64,
+    held: controls::Held,
 }
 
 impl Player {
@@ -802,6 +807,7 @@ impl Player {
             aim: None,
             framed: false,
             speed,
+            held: controls::Held::default(),
         }
     }
 
@@ -854,6 +860,7 @@ impl Player {
                 .collect(),
             chapters: self.chapters.clone(),
             notice: self.notice.as_ref().map(|(n, _)| n.clone()),
+            controls: controls::shown(self),
         }
     }
 
@@ -871,6 +878,7 @@ impl Player {
         }
         m.set("volume", "100");
         m.set("speed", &self.speed.to_string());
+        controls::start(m);
         let start = self
             .session
             .resume_from
@@ -1006,6 +1014,7 @@ impl Player {
         let id = |t: Option<i64>| t.map(|t| t.to_string()).unwrap_or_else(|| "no".into());
         m.set("aid", &id(pick.aid));
         m.set("sid", &id(pick.sid));
+        self.held.picked(&pick);
         self.even_subtitle_size(m);
     }
 

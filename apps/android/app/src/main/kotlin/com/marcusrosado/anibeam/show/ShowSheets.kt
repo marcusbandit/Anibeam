@@ -46,7 +46,7 @@ import kotlin.math.roundToInt
 /** The longest note a tracker takes, as the desktop holds it. */
 private const val NOTE_LIMIT = 2000
 
-private val PAD = Modifier.padding(horizontal = 24.dp)
+internal val PAD = Modifier.padding(horizontal = 24.dp)
 
 /** Whatever is open over the Show page. */
 @Composable
@@ -60,7 +60,8 @@ internal fun ShowSheets(show: Show, state: ShowState) {
         Over.Notes -> NotesSheet(show.track.notes, show.track.sites, close, model::notes)
         Over.More -> MoreSheet(show, state, close)
         Over.Match -> MatchSheet(show, model, close)
-        Over.Count -> CountSheet(show.countSet, close, model::count)
+        // A save that lands after the sheet was left closes nothing else
+        Over.Dates -> DatesSheet(model, close) { if (state.over == Over.Dates) close() }
         Over.Fix -> {
             val fix = show.fix
             // A fix that went away while open closes its sheet, so the next one waits for a tap
@@ -143,7 +144,7 @@ private fun MoreSheet(show: Show, state: ShowState, onClose: () -> Unit) {
         if (!show.far && !show.film) SheetRow(tr("series-get-episodes"), { onClose(); nav.open(Route.Downloads(show.query)) })
         show.anilist?.let { id -> SheetRow(tr("series-open-anilist"), { onClose(); uri.openUri("https://anilist.co/anime/$id") }) } // i18n: none
         if (!show.far) {
-            if (!show.film) SheetRow(tr("series-fix-schedule"), { state.over = Over.Count })
+            if (!show.film) SheetRow(tr("series-fix-schedule"), { state.over = Over.Dates })
             SheetRow(tr(if (show.matched) "series-fix-match" else "series-find-match"), { state.over = Over.Match })
             if (show.matched) SheetRow(tr("match-refresh"), { onClose(); model.refresh() })
             SheetRow(tr("series-fix-rescan-folder"), { onClose(); model.rescan() })
@@ -313,25 +314,6 @@ private fun FixSheet(fix: Fix, onClose: () -> Unit, onApply: () -> Unit) {
         Row(PAD.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(12.dp, Alignment.End)) {
             QuietButton(tr("common-cancel"), onClose)
             MainButton(tr("fix-apply-count", "count" to fix.lines.size), { onApply(); onClose() })
-        }
-    }
-}
-
-/** The episode count, set by hand when the record has none or the wrong one. */
-@Composable
-private fun CountSheet(now: Int?, onClose: () -> Unit, onSave: (Int?) -> Unit) {
-    var text by rememberSaveable { mutableStateOf(now?.toString().orEmpty()) }
-    val count = text.toIntOrNull()?.takeIf { it in 1..9999 }
-    Sheet(onClose, tr("schedule-title")) {
-        OutlinedTextField(
-            text, { t -> text = t.filter(Char::isDigit).take(4) }, PAD.fillMaxWidth(),
-            singleLine = true, textStyle = Type.body,
-            label = { Text(tr("schedule-last-episode"), style = Type.ledger) },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-        )
-        Row(PAD.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(12.dp, Alignment.End)) {
-            if (now != null) QuietButton(tr("action-clear"), { onSave(null); onClose() })
-            if (count != null && count != now) MainButton(tr("common-save"), { onSave(count); onClose() })
         }
     }
 }

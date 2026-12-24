@@ -43,6 +43,9 @@ pub struct Shown {
     pub chapters: Vec<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notice: Option<Notice>,
+    /// The tracks and the speed (`controls.rs`).
+    #[serde(flatten)]
+    pub controls: super::controls::Controls,
 }
 
 /// The pill that rises at the credits.

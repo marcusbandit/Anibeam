@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -171,7 +172,20 @@ internal fun LazyListScope.head(show: Show, state: ShowState, top: Dp, openUri: 
             Ledger(show.facts)
             Ledger(show.scores)
             show.next?.let { next -> Ledger(listOf(airs(next.episode, next.at, next.guess))) }
-            show.countLine?.let { Ledger(listOf(it), Look.colors.text) }
+            show.countLine?.let { told ->
+                // What the person told the season, with the way back to the sheet that set it
+                Row(Modifier.fillMaxWidth().padding(start = SIDE, end = SIDE - 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(told, Modifier.weight(1f), style = Type.ledger, color = Look.colors.text)
+                    if (!show.far) {
+                        Text(
+                            tr("dates-change"),
+                            Modifier.clip(Corner.row).clickable(role = Role.Button) { state.over = Over.Dates }
+                                .heightIn(min = 48.dp).padding(horizontal = 12.dp).wrapContentHeight(),
+                            style = Type.ledger, color = Look.colors.accentInk,
+                        )
+                    }
+                }
+            }
         }
     }
     item("play", "play") { PlayButton(show) }
