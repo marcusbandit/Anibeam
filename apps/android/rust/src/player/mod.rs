@@ -878,6 +878,7 @@ impl Player {
         }
         m.set("volume", "100");
         m.set("speed", &self.speed.to_string());
+        controls::start(m);
         let start = self
             .session
             .resume_from

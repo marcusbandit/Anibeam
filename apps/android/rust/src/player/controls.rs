@@ -3,16 +3,20 @@
 //! this file and the episodes Next and Previous open from it. A finger held on the picture
 //! plays at twice the speed until it lifts, and never changes the speed that is kept.
 //!
+//! The subtitle and audio delays step by a tenth of a second and go back to 0 with the next
+//! file. Mark watched marks the episode on the device that holds it, and says what the
+//! trackers made of it.
+//!
 //! The page asks through `Ask::Control`, and hears what there is in [`Controls`], which
 //! crosses with the rest of [`Shown`](super::Shown) and only when it changed.
 
-use anibeam_core::Call;
 use anibeam_core::playback::tracks::{self, Pick, Track};
+use anibeam_core::{Call, CoreError, Refusal, Reply};
 use anibeam_core::{SubtitleChoice, TrackChoice};
 use serde::{Deserialize, Serialize};
 
-use super::Player;
 use super::mpv::Mpv;
+use super::{NOTICE_FOR, Player, act, word};
 
 /// What the page asks of the controls.
 #[derive(Debug, Deserialize, PartialEq)]
@@ -34,6 +38,21 @@ pub enum Control {
     Hold {
         on: bool,
     },
+    /// One delay moves by `by` seconds, or back to 0 with none.
+    Delay {
+        of: Delay,
+        #[serde(default)]
+        by: Option<f64>,
+    },
+    Mark,
+}
+
+/// The subtitles' delay or the sound's.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Delay {
+    Subtitles,
+    Audio,
 }
 
 /// What the controls show, beside the rest of the page.
@@ -51,6 +70,14 @@ pub struct Controls {
     pub speed: f64,
     #[serde(skip_serializing_if = "no")]
     pub holding: bool,
+    /// The delays in seconds, left out at 0.
+    #[serde(skip_serializing_if = "zero")]
+    pub subtitle_delay: f64,
+    #[serde(skip_serializing_if = "zero")]
+    pub audio_delay: f64,
+    /// An episode, not an extra: it can be marked watched.
+    #[serde(skip_serializing_if = "no")]
+    pub can_mark: bool,
 }
 
 /// One track in a picker.
@@ -68,6 +95,8 @@ pub struct Held {
     aid: Option<i64>,
     sid: Option<i64>,
     holding: bool,
+    subtitle_delay: f64,
+    audio_delay: f64,
 }
 
 impl Held {
@@ -76,6 +105,12 @@ impl Held {
         self.aid = pick.aid;
         self.sid = pick.sid;
     }
+}
+
+/// A new file starts with no delay: mpv keeps the last file's otherwise.
+pub fn start(m: &Mpv) {
+    m.set("sub-delay", "0");
+    m.set("audio-delay", "0");
 }
 
 /// The speeds the picker offers: the desktop's quarter steps over the useful range.
@@ -129,7 +164,99 @@ pub fn ask(p: &mut Player, m: &Mpv, c: Control) {
             let speed = if on { HELD_SPEED } else { p.speed };
             m.set("speed", &speed.to_string());
         }
+        Control::Delay { of, by } => {
+            let now = match of {
+                Delay::Subtitles => &mut p.held.subtitle_delay,
+                Delay::Audio => &mut p.held.audio_delay,
+            };
+            // Hundredths, so a step from a fine value moves by exactly a tenth
+            let to = by.map_or(0.0, |by| ((*now + by) * 100.0).round() / 100.0);
+            *now = to;
+            let (property, line) = match of {
+                Delay::Subtitles => ("sub-delay", "player-sub-delay-now"),
+                Delay::Audio => ("audio-delay", "player-audio-delay-now"),
+            };
+            m.set(property, &to.to_string());
+            p.flash(word(line, &[("value", seconds(to))]), None, NOTICE_FOR);
+        }
+        Control::Mark => mark(p),
     }
+}
+
+/// `+0.1 s`, `-0.25 s`, `0.0 s`: a delay as the sheet and the notice write it.
+pub fn seconds(v: f64) -> String {
+    let r = (v * 100.0).round() / 100.0;
+    let value = if r == 0.0 {
+        "0.0".to_string()
+    } else {
+        let sign = if r > 0.0 { "+" } else { "" };
+        let fine = (r * 10.0 - (r * 10.0).round()).abs() > 1e-6;
+        if fine {
+            format!("{sign}{r:.2}")
+        } else {
+            format!("{sign}{r:.1}")
+        }
+    };
+    word("phone-player-delay-seconds", &[("value", value)])
+}
+
+/// Marks the episode watched where it lives, then says how it went. The session carries
+/// the file, not the episode's number, so the series is read for it, on a thread of its own.
+fn mark(p: &Player) {
+    if p.session.is_extra {
+        return;
+    }
+    let (series, file, session) = (p.session.series, p.session.file, p.session.session);
+    let _ = std::thread::Builder::new()
+        .name("player-mark".into())
+        .spawn(move || {
+            let Some(core) = crate::open::opened() else {
+                return;
+            };
+            let line = match marked(core, series, file) {
+                Ok(()) => word("player-marked-watched", &[]),
+                Err(CoreError::Refused { reason }) => {
+                    word("player-not-tracked-why", &[("reason", refusal(&reason))])
+                }
+                Err(e) => e.to_string(),
+            };
+            act(|p, _| {
+                if p.session.session == session {
+                    p.flash(line, None, NOTICE_FOR);
+                }
+            });
+        });
+}
+
+fn marked(core: &anibeam_core::Core, series: u64, file: u64) -> Result<(), CoreError> {
+    let number = match core.call(Call::GetSeries { series })? {
+        Reply::SeriesDetail { detail } => detail
+            .episodes
+            .iter()
+            .find(|e| e.file == file)
+            .map(|e| e.number),
+        _ => None,
+    };
+    let Some(episode) = number else {
+        return Err(CoreError::Refused {
+            reason: Refusal::Extra,
+        });
+    };
+    core.call(Call::MarkEpisode { series, episode }).map(|_| ())
+}
+
+/// Why a mark was refused, in the words the Slint app uses.
+fn refusal(r: &Refusal) -> String {
+    let id = match r {
+        Refusal::Hidden => "refusal-hidden",
+        // The phone matches from the show's page; the shared words name the desktop's Show info
+        Refusal::NoMatch => "phone-player-refusal-no-match",
+        Refusal::NotNewer => "refusal-not-newer",
+        Refusal::Extra => "refusal-extra",
+        Refusal::Unmatched => "refusal-unmatched",
+        Refusal::OnDisk => "refusal-on-disk",
+    };
+    word(id, &[])
 }
 
 /// The choice goes to the core for the series, which tells a computer's series to it.
@@ -148,7 +275,10 @@ fn find(all: &[Track], kind: &str, id: i64) -> Option<Track> {
 
 /// What the controls show for `p`.
 pub fn shown(p: &Player) -> Controls {
-    controls(&p.tracks, &p.held, p.speed)
+    Controls {
+        can_mark: !p.session.is_extra,
+        ..controls(&p.tracks, &p.held, p.speed)
+    }
 }
 
 fn controls(all: &[Track], held: &Held, speed: f64) -> Controls {
@@ -169,11 +299,18 @@ fn controls(all: &[Track], held: &Held, speed: f64) -> Controls {
         subtitles,
         speed,
         holding: held.holding,
+        subtitle_delay: held.subtitle_delay,
+        audio_delay: held.audio_delay,
+        can_mark: false,
     }
 }
 
 fn no(b: &bool) -> bool {
     !*b
+}
+
+fn zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 fn one(v: &f64) -> bool {
@@ -207,6 +344,29 @@ mod tests {
         );
         assert_eq!(read(r#"{"speed":{"to":1.5}}"#), Control::Speed { to: 1.5 });
         assert_eq!(read(r#"{"hold":{"on":true}}"#), Control::Hold { on: true });
+        assert_eq!(
+            read(r#"{"delay":{"of":"subtitles","by":-0.1}}"#),
+            Control::Delay {
+                of: Delay::Subtitles,
+                by: Some(-0.1)
+            }
+        );
+        assert_eq!(
+            read(r#"{"delay":{"of":"audio"}}"#),
+            Control::Delay {
+                of: Delay::Audio,
+                by: None
+            }
+        );
+        assert_eq!(read(r#""mark""#), Control::Mark);
+    }
+
+    #[test]
+    fn delays_read_with_their_sign_and_tenths() {
+        assert_eq!(seconds(0.0), "0.0 s");
+        assert_eq!(seconds(0.1), "+0.1 s");
+        assert_eq!(seconds(-0.25), "-0.25 s");
+        assert_eq!(seconds(0.30000000000000004), "+0.3 s");
     }
 
     #[test]
@@ -225,6 +385,7 @@ mod tests {
             aid: Some(2),
             sid: None,
             holding: true,
+            ..Held::default()
         };
         let c = controls(&all, &held, 1.5);
         assert_eq!(c.audio.len(), 2);

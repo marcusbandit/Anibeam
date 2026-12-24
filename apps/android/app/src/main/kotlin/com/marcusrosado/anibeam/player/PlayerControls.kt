@@ -55,11 +55,11 @@ internal fun speedText(speed: Double): String {
 }
 
 /** The pickers the controls open. */
-enum class Picker { Audio, Subtitles, Speed }
+enum class Picker { Audio, Subtitles, Speed, Delay }
 
-/** Audio, subtitles and speed, in a tile of their own beside the header. */
+/** Audio, subtitles, speed, the delays, Mark watched and the lock, in a tile beside the header. */
 @Composable
-internal fun Tools(shown: Shown, open: (Picker) -> Unit, modifier: Modifier = Modifier) {
+internal fun Tools(shown: Shown, open: (Picker) -> Unit, ask: (Do) -> Unit, lock: () -> Unit, modifier: Modifier = Modifier) {
     if (shown.waiting || shown.error != null) return
     Row(modifier.glass(CircleShape), verticalAlignment = Alignment.CenterVertically) {
         if (shown.audio.size > 1) {
@@ -74,6 +74,9 @@ internal fun Tools(shown: Shown, open: (Picker) -> Unit, modifier: Modifier = Mo
             )
         }
         SpeedButton(shown.speed) { open(Picker.Speed) }
+        ChromeButton(R.drawable.ic_clock, tr("player-chrome-delays"), onTap = { open(Picker.Delay) })
+        if (shown.canMark) ChromeButton(R.drawable.ic_check, tr("player-chrome-mark-watched"), onTap = { ask(Mark) })
+        ChromeButton(R.drawable.ic_lock, tr("player-lock"), onTap = lock)
     }
 }
 
@@ -100,6 +103,7 @@ internal fun PickerSheet(picker: Picker, shown: Shown, ask: (Do) -> Unit, close:
         Picker.Audio -> tr("player-audio")
         Picker.Subtitles -> tr("player-subtitles")
         Picker.Speed -> tr("phone-player-speed")
+        Picker.Delay -> return DelaySheet(shown, ask, close)
     }
     val pick = { what: Do ->
         ask(what)
@@ -115,6 +119,7 @@ internal fun PickerSheet(picker: Picker, shown: Shown, ask: (Do) -> Unit, close:
             Picker.Speed -> SPEEDS.forEach { s ->
                 SheetRow(speedText(s), { pick(SetSpeed(s)) }, on = abs(s - shown.speed) < 0.01)
             }
+            Picker.Delay -> Unit
         }
     }
 }

@@ -170,10 +170,14 @@ fun PlayerScreen(
     val insets = LocalPageInsets.current
     var scrub by remember { mutableStateOf<Double?>(null) }
     var picker by remember { mutableStateOf<Picker?>(null) }
+    var locked by remember { mutableStateOf(false) }
+    val swipe = remember { Swipe() }
+    val levels = rememberLevels()
     val split = posture.seam != null
     val held = shown.paused || shown.waiting || shown.error != null || shown.replay || scrub != null || picker != null
-    val shows = split || chrome || held
+    val shows = !locked && (split || chrome || held)
     Immersive(awake = !shown.paused && !shown.waiting && shown.error == null && !shown.replay)
+    Landscape()
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val (pictureAt, controlsAt) = regions(maxWidth, maxHeight, posture.seam)
         val pic = animate(pictureAt)
@@ -183,7 +187,7 @@ fun PlayerScreen(
         // A tap shows or hides the controls; a double tap on a side jumps ten seconds; a finger
         // held down plays at twice the speed until it lifts
         Box(
-            there.pointerInput(Unit) {
+            there.swipeLevels(levels, swipe).pointerInput(Unit) {
                 var holding = false
                 detectTapGestures(
                     onPress = {
@@ -203,11 +207,14 @@ fun PlayerScreen(
             },
         )
         Box(there, Alignment.Center) { Middle(shown, ask, back) }
+        Box(there.padding(horizontal = 32.dp), if (swipe.level == Level.Brightness) Alignment.CenterStart else Alignment.CenterEnd) {
+            LevelBar(swipe)
+        }
         Box(Modifier.offset(ctl.x, ctl.y).size(ctl.w, ctl.h).padding(insets).padding(Space.grout)) {
             AnimatedVisibility(shows, Modifier.align(Alignment.TopStart).fillMaxWidth(), enter = fadeIn(), exit = fadeOut()) {
                 Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
                     Header(shown, back, Modifier.weight(1f, fill = false).padding(end = Space.gap))
-                    Tools(shown, open = { picker = it })
+                    Tools(shown, open = { picker = it }, ask = ask, lock = { locked = true })
                 }
             }
             if (shown.holding) HoldPill(Modifier.align(Alignment.TopCenter))
@@ -216,7 +223,7 @@ fun PlayerScreen(
                 Arrangement.spacedBy(Space.gap),
                 Alignment.End,
             ) {
-                Pills(shown, ask)
+                if (!locked) Pills(shown, ask)
                 AnimatedVisibility(
                     // While it waits there is nothing yet to move through
                     shows && shown.error == null && !shown.waiting,
@@ -227,6 +234,7 @@ fun PlayerScreen(
                 }
             }
         }
+        if (locked) LockCover(unlock = { locked = false })
     }
     picker?.let { PickerSheet(it, shown, ask, close = { picker = null }) }
 }

@@ -44,6 +44,9 @@ data class Shown(
     @SerialName("subtitles_off") val subtitlesOff: Boolean = false,
     val speed: Double = 1.0,
     val holding: Boolean = false,
+    @SerialName("subtitle_delay") val subtitleDelay: Double = 0.0,
+    @SerialName("audio_delay") val audioDelay: Double = 0.0,
+    @SerialName("can_mark") val canMark: Boolean = false,
 )
 
 @Immutable

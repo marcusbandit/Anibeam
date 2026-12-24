@@ -21,7 +21,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.test.espresso.Espresso
 import androidx.compose.ui.test.performTouchInput
 import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.Words
@@ -148,6 +151,7 @@ private val states: Map<String, Pair<Shown, At>> = mapOf(
     "error" to (Shown(file = 41, error = "This file did not play: the computer did not answer.") to At()),
     "tracks" to (tracked.copy(paused = true, speed = 1.5) to At(498.0, 640.0)),
     "holding" to (tracked.copy(speed = 1.25, holding = true) to At(498.0, 640.0)),
+    "marking" to (tracked.copy(paused = true, canMark = true, notice = Notice("Marked watched")) to At(1300.0, 1420.0)),
 )
 
 @RunWith(ParameterizedRobolectricTestRunner::class)
@@ -170,6 +174,18 @@ class PlayerShots(private val held: Held, private val dark: Boolean) {
         rule.onNodeWithContentDescription("Subtitles").performClick()
         rule.waitForIdle()
         rule.shoot("player-subtitles-sheet-${held.name.lowercase()}-${if (dark) "dark" else "light"}")
+        playback.shown.value = tracked.copy(paused = true, subtitleDelay = -0.25)
+        rule.onNodeWithText("Signs · English").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Subtitle and audio delay").performClick()
+        rule.waitForIdle()
+        rule.shoot("player-delay-sheet-${held.name.lowercase()}-${if (dark) "dark" else "light"}")
+        rule.onNodeWithContentDescription("Audio 0.1 s later").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Lock").performClick()
+        rule.onRoot().performTouchInput { click(center) }
+        rule.waitForIdle()
+        rule.shoot("player-locked-${held.name.lowercase()}-${if (dark) "dark" else "light"}")
     }
 
     companion object {
@@ -249,6 +265,38 @@ class PlayerTest {
             ),
             asked,
         )
+    }
+
+    @Test
+    fun `the delays step and reset, Mark asks, and the lock holds Back until Unlock`() {
+        val playback = FakePlayback(tracked.copy(canMark = true, subtitleDelay = 0.2))
+        val nav = playerNav()
+        rule.showPlayer(playback, Held.Side, nav = nav)
+        rule.onNodeWithContentDescription("Mark watched").performClick()
+        rule.onNodeWithContentDescription("Subtitle and audio delay").performClick()
+        rule.onNodeWithContentDescription("Subtitles 0.1 s earlier").performClick()
+        rule.onNodeWithContentDescription("Audio 0.1 s later").performClick()
+        rule.onAllNodesWithContentDescription("Reset to 0 until the next file")[0].performClick()
+        rule.waitForIdle()
+        assertEquals(
+            listOf(
+                """{"control":"mark"}""",
+                """{"control":{"delay":{"of":"subtitles","by":-0.1}}}""",
+                """{"control":{"delay":{"of":"audio","by":0.1}}}""",
+                """{"control":{"delay":{"of":"subtitles"}}}""",
+            ),
+            playback.asked.filter { it.contains("control") },
+        )
+        Espresso.pressBack()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Lock").performClick()
+        rule.waitForIdle()
+        Espresso.pressBack()
+        rule.waitForIdle()
+        assertEquals(Route.Player(41), nav.here)
+        rule.onNodeWithText("Unlock").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Back").assertExists()
     }
 
     @Test
