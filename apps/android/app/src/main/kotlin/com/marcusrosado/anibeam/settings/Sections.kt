@@ -165,7 +165,7 @@ private fun languageName(code: String): String {
 
 @Composable
 internal fun WatchingSection(model: SettingsModel, c: Choices) {
-    Group(tr("more-set-stream-quality")) {
+    Group {
         ChoiceRow(tr("more-set-stream-quality"), QUALITIES, c.quality, ::qualityWord, { model.set("quality" to it) })
     }
     Group(tr("settings-playback-languages")) {
@@ -238,7 +238,7 @@ internal fun TrackersSection(model: SettingsModel, c: Choices, said: String?) {
             LinkRow(tr("settings-accounts-sync-now"), model::sync, icon = R.drawable.ic_refresh_cw, chevron = false)
         }
     }
-    Group(tr("settings-tracking-title")) {
+    Group {
         SwitchRow(tr("settings-tracking-update-after-watching"), c.markAfter, { model.set("mark_after" to it) })
         SwitchRow(tr("settings-tracking-show-airing-time"), c.airingTime, { model.set("airing_time" to it) })
         SwitchRow(tr("settings-accounts-move-on-hold"), c.onHold, { model.set("on_hold" to it) })
@@ -394,19 +394,19 @@ internal fun NotificationsSection() {
 @Composable
 internal fun DownloadsSection(model: SettingsModel, c: Choices) {
     val free by model.free.collectAsStateWithLifecycle()
-    Group(tr("more-network")) {
+    Group {
         ChoiceRow(
             tr("more-network"), listOf(true, false), c.wifiOnly,
             { if (it) tr("more-network-wifi") else tr("more-network-mobile") },
             { model.set("wifi_only" to it) },
         )
     }
-    Group(tr("more-set-storage-cap")) {
-        SwitchRow(tr("onb-use-cap"), c.capOn, { model.set("cap_on" to it) })
+    Group {
+        SwitchRow(tr("more-set-storage-cap"), c.capOn, { model.set("cap_on" to it) })
         if (c.capOn) {
             // Up to all the phone could hold: what is free and what the episodes take now
             val most = (((free ?: 0L) + c.episodes) / 1e9).coerceIn(minOf(c.capGb.coerceAtLeast(20.0), 4000.0), 4000.0).toFloat()
-            SliderRow(tr("more-set-storage-cap"), c.capGb.toFloat(), 1f..most, { model.set("cap_gb" to it.toDouble()) }, { gb(snapCap(it)) })
+            SliderRow("", c.capGb.toFloat(), 1f..most, { model.set("cap_gb" to it.toDouble()) }, { gb(snapCap(it)) })
         }
     }
     Group {
@@ -443,7 +443,7 @@ internal fun StorageSection(model: SettingsModel, c: Choices, said: String?) {
                 ?: tr("disk-storage-line", "used" to size(context, c.episodes)),
         )
     }
-    Group(tr("backup-images-title")) {
+    Group {
         FactRow(
             tr("backup-images-title"),
             if (c.images == 0L) tr("backup-images-none")
@@ -499,7 +499,7 @@ internal fun AboutSection(model: SettingsModel, c: Choices, said: String?, go: (
         LinkRow(tr("settings-about-whats-new"), { nav.open(Route.Settings(Section.WhatsNew.key)) }, dot = c.news)
     }
     if (Device.asksForUpdates) {
-        Group(tr("settings-about-updates")) {
+        Group {
             ChoiceRow(
                 tr("settings-about-updates"), listOf(false, true), c.nightly,
                 { if (it) tr("settings-about-nightly") else tr("settings-about-stable") },
@@ -567,7 +567,7 @@ internal fun WhatsNewSection(model: SettingsModel) {
                 when (b.kind) {
                     "heading" -> Text(b.text, style = Type.strong, color = ink) // i18n: none
                     "list" -> b.items.forEach { item -> // i18n: none
-                        Row(Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Box(Modifier.padding(top = 8.dp).size(5.dp).clip(CircleShape).background(c.accent))
                             Text(
                                 androidx.compose.ui.text.buildAnnotatedString {

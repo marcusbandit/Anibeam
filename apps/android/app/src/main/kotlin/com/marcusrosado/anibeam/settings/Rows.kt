@@ -118,7 +118,7 @@ fun FactRow(title: String, value: String? = null) = Line(Modifier, title, value)
 fun SwitchRow(title: String, on: Boolean, onChange: (Boolean) -> Unit, value: String? = null, enabled: Boolean = true) {
     val c = Look.colors
     Line(
-        Modifier.toggleable(on, enabled, Role.Switch, onChange),
+        Modifier.toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onChange),
         title, value, if (enabled) c.text else c.faint,
     ) {
         Switch(

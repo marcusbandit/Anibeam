@@ -2,9 +2,9 @@ package com.marcusrosado.anibeam.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Every theme the desktop ships (`apps/desktop/themes/*.yaml`, base16), and the Slint app's
-// Graphite Glass pair, which the desktop does not have. Written out by hand from the files'
-// slots base00 to base0E and the slot each names as its accent (base0D when it names none).
+// Every theme the desktop ships (`apps/desktop/themes/*.yaml`, base16), written out by hand from
+// the files' slots base00 to base0E and the slot each names as its accent (base0D when it names
+// none). The Slint app's Graphite Glass pair is the desktop's tesserae pair, so its ids lead there.
 
 private val CatppuccinFrappe = base16("catppuccin-frappe", "Catppuccin Frappe", true, 13, 0x303446, 0x292c3c, 0x414559, 0x51576d, 0x626880, 0xc6d0f5, 0xf2d5cf, 0xbabbf1, 0xe78284, 0xef9f76, 0xe5c890, 0xa6d189, 0x81c8be, 0x8caaee, 0xca9ee6) // i18n: none
 private val CatppuccinLatte = base16("catppuccin-latte", "Catppuccin Latte", false, 13, 0xeff1f5, 0xe6e9ef, 0xccd0da, 0xbcc0cc, 0xacb0be, 0x4c4f69, 0xdc8a78, 0x7287fd, 0xd20f39, 0xfe640b, 0xdf8e1d, 0x40a02b, 0x179299, 0x1e66f5, 0x8839ef) // i18n: none
@@ -40,36 +40,14 @@ private val TokyoNightLight = base16("tokyo-night-light", "Tokyo Night Light", f
 private val TokyoNightMoon = base16("tokyo-night-moon", "Tokyo Night Moon", true, 13, 0x222436, 0x1e2030, 0x2d3f76, 0x3b4261, 0x636da6, 0x828bb8, 0xaeb4d1, 0xc8d3f5, 0xff757f, 0xffc777, 0xffdf77, 0xc3e88d, 0x86e1fc, 0x82aaff, 0xfca7ea) // i18n: none
 private val TokyoNightStorm = base16("tokyo-night-storm", "Tokyo Night Storm", true, 13, 0x24283b, 0x16161e, 0x343a52, 0x444b6a, 0x787c99, 0xa9b1d6, 0xcbccd1, 0xd5d6db, 0xc0caf5, 0xa9b1d6, 0x0db9d7, 0x9ece6a, 0xb4f9f8, 0x2ac3de, 0xbb9af7) // i18n: none
 
-/** The Slint app's own dark theme (`apps/phone/src/look.rs`), its surfaces mixed from the ground. */
-private val GraphiteDark = glass(
-    "graphite-dark", "Graphite Glass", true, // i18n: none
-    0x0e1013, 0xeef2f5, 0x9aa3ad, 0x646c75, 0xf2f4f6,
-    0xff7a4d, 0xf0955a, 0xe0b25a, 0x8cc58a, 0x6cc4c0, 0x7fb3d4, 0xb49be0,
-)
-private val GraphiteLight = glass(
-    "graphite-light", "Graphite Glass Light", false, // i18n: none
-    0xf4f5f7, 0x14161a, 0x5a626c, 0x8b929b, 0x1a1c20,
-    0xd4491e, 0xc9692a, 0xb07d12, 0x3f8f45, 0x1f8a86, 0x2f6fa8, 0x7a56c2,
-)
-
-private fun glass(id: String, name: String, dark: Boolean, vararg rgb: Long): Palette {
-    fun c(i: Int) = Color(0xFF000000 or rgb[i])
-    val ground = c(0)
-    val ink = if (dark) Color.White else c(1)
-    return Palette(
-        id, name, dark,
-        ground = ground, surface = mix(ground, ink, if (dark) 0.05f else 0.04f), raised = mix(ground, ink, if (dark) 0.1f else 0.08f),
-        text = c(1), dim = c(2), faint = c(3), accent = c(4),
-        red = c(5), orange = c(6), yellow = c(7), green = c(8), cyan = c(9), blue = c(10), purple = c(11),
-    )
-}
-
 /** Every theme, Anibeam's first and the rest by name. */
 val Themes: List<Palette> = listOf(AnibeamDark, AnibeamLight) +
-    listOf(GraphiteDark, GraphiteLight, CatppuccinFrappe, CatppuccinLatte, CatppuccinMacchiato, CatppuccinMocha, DiabloDark, Dracula, EverforestDarkHard, EverforestDarkMedium, EverforestDarkSoft, EverforestLightHard, EverforestLightMedium, EverforestLightSoft, GruvboxDarkHard, GruvboxDarkMedium, GruvboxDarkSoft, GruvboxLightHard, GruvboxLightMedium, GruvboxLightSoft, KanagawaDragon, Kanagawa, LobbyDark, LobbyLight, NordLight, Nord, Onedark, SolarizedDark, SolarizedLight, TesseraeDark, TesseraeLight, TokyoNightDark, TokyoNightLight, TokyoNightMoon, TokyoNightStorm).sortedBy { it.name }
+    listOf(CatppuccinFrappe, CatppuccinLatte, CatppuccinMacchiato, CatppuccinMocha, DiabloDark, Dracula, EverforestDarkHard, EverforestDarkMedium, EverforestDarkSoft, EverforestLightHard, EverforestLightMedium, EverforestLightSoft, GruvboxDarkHard, GruvboxDarkMedium, GruvboxDarkSoft, GruvboxLightHard, GruvboxLightMedium, GruvboxLightSoft, KanagawaDragon, Kanagawa, LobbyDark, LobbyLight, NordLight, Nord, Onedark, SolarizedDark, SolarizedLight, TesseraeDark, TesseraeLight, TokyoNightDark, TokyoNightLight, TokyoNightMoon, TokyoNightStorm).sortedBy { it.name }
 
 /** The Slint app's names for themes the desktop has too, so a choice made there carries over. */
 private val SAME = mapOf(
+    "graphite-dark" to "tesserae-dark", // i18n: none
+    "graphite-light" to "tesserae-light", // i18n: none
     "tokyo-night" to "tokyo-night-dark", // i18n: none
     "gruvbox-dark" to "gruvbox-dark-medium", // i18n: none
     "gruvbox-light" to "gruvbox-light-medium", // i18n: none

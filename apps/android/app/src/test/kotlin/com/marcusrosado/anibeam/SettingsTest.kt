@@ -66,14 +66,6 @@ class SettingsShots(private val held: Held) {
     }
 
     @Test
-    fun sections() {
-        for (s in Section.entries) {
-            at(s.key)
-            rule.shoot("settings-${s.key}-$name")
-        }
-    }
-
-    @Test
     fun light() {
         at(Section.Appearance.key, dark = false)
         rule.shoot("settings-look-light-$name")
@@ -97,6 +89,31 @@ class SettingsShots(private val held: Held) {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
         fun held() = Held.entries
+    }
+}
+
+/** Every section once in each posture: one test each, since a test sets its content once. */
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@Config(sdk = [36], application = android.app.Application::class)
+class SettingsSectionShots(private val held: Held, private val section: Section) {
+    @get:Rule val rule = createComposeRule()
+
+    @Test
+    fun shot() {
+        val nav = Nav().apply {
+            go(Tab.Library)
+            open(Route.Settings())
+            open(Route.Settings(section.key))
+        }
+        rule.show(settingsCore(), held, true) { nav }
+        if (section == Section.WhatsNew) rule.waitUntil(5_000) { rule.onAllNodes(hasText("Made new", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        rule.shoot("settings-${section.key}-${held.name.lowercase()}")
+    }
+
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1}")
+        fun pages() = Held.entries.flatMap { h -> Section.entries.map { arrayOf<Any>(h, it) } }
     }
 }
 
@@ -158,10 +175,10 @@ class SettingsTest {
 
     @Test
     fun `every theme reads, and the Slint app's names find theirs`() {
-        assertTrue(Themes.size >= 37)
+        assertTrue(Themes.size >= 35)
         assertEquals(Themes.size, Themes.map { it.id }.toSet().size)
         assertEquals("tokyo-night-dark", theme("tokyo-night", true).id)
-        assertEquals("graphite-dark", theme("graphite-dark", true).id)
+        assertEquals("tesserae-dark", theme("graphite-dark", true).id)
         assertEquals("anibeam-light", theme("nothing", false).id)
         // A dark choice is never a light theme
         assertTrue(theme("catppuccin-latte", true).dark)

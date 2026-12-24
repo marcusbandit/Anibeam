@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,6 +38,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
@@ -178,8 +181,8 @@ private fun Panes(
     val c = Look.colors
     Layout(
         contents = listOf<@Composable () -> Unit>(
-            { Box(Modifier.background(c.ground)) { list(listInsets) } },
-            { Box(Modifier.background(c.ground)) { detail(detailInsets) } },
+            { Box(Modifier.background(c.ground).hiddenIf(split == Split.One && detailShown)) { list(listInsets) } },
+            { Box(Modifier.background(c.ground).hiddenIf(split == Split.One && !detailShown)) { detail(detailInsets) } },
         ),
         modifier = Modifier.fillMaxSize(),
     ) { (listPane, detailPane), box ->
@@ -218,6 +221,9 @@ private fun Panes(
         }
     }
 }
+
+/** A pane slid out of sight is out of reach too, for touch and for TalkBack. */
+private fun Modifier.hiddenIf(hidden: Boolean) = if (hidden) clearAndSetSemantics {} else this
 
 /** The list of sections, each with the state it is in. */
 @Composable
