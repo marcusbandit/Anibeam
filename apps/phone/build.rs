@@ -1,13 +1,19 @@
 fn main() {
-    // scripts/build.sh works out the version the APK ships as (2.4.3-nightly.20261113.41 on a
-    // nightly) and its versionCode; the app shows both in More. A plain cargo run, the tests
-    // say, has neither and shows the crate's version. The flavor is `play` for the Play
-    // Store's bundle, which the store updates, and empty for the APK, which asks GitHub.
+    // The phone's version lives in one place, apps/android/rust/Cargo.toml: the Android app
+    // and this iPhone app ride one release train (`android-v3.0.0`) until #1174. The notes
+    // and About read it as ANIBEAM_TRAIN. CI may say what a build ships as instead
+    // (3.0.0-nightly.20270113.41) in ANIBEAM_PHONE_VERSION.
+    let manifest = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let train_file = manifest.join("../android/rust/Cargo.toml");
+    println!("cargo:rerun-if-changed={}", train_file.display());
+    let train = std::fs::read_to_string(&train_file)
+        .unwrap_or_else(|e| panic!("{}: {e}", train_file.display()))
+        .lines()
+        .find_map(|l| Some(l.strip_prefix("version = \"")?.strip_suffix('"')?.to_string()))
+        .expect("a version in apps/android/rust/Cargo.toml");
+    println!("cargo:rustc-env=ANIBEAM_TRAIN={train}");
     for (key, fallback) in [
-        (
-            "ANIBEAM_PHONE_VERSION",
-            std::env::var("CARGO_PKG_VERSION").unwrap(),
-        ),
+        ("ANIBEAM_PHONE_VERSION", train),
         ("ANIBEAM_VERSION_CODE", "0".to_string()),
         ("ANIBEAM_FLAVOR", String::new()),
     ] {
@@ -23,7 +29,6 @@ fn main() {
     // libmpv and the platform's GL are there; without it they stand in for a player that
     // never opens.
     println!("cargo::rustc-check-cfg=cfg(libmpv)");
-    let manifest = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
         Ok("android") => android_mpv(&manifest),
         Ok("ios") => ios_mpv(&manifest),

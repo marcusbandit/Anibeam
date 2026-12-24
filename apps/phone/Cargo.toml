@@ -1,7 +1,6 @@
 [package]
 name = "anibeam-android"
 description = "Anibeam for Android: what airs next and what the host has on disk"
-version = "2.6.0"
 edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-or-later"
