@@ -31,9 +31,6 @@ use super::controls::Control;
 use super::mpv::Mpv;
 use super::{NOTICE_FOR, Player, act, after, call, recover, state, word};
 
-/// How often a `RoomApply` that came before the file loaded looks again, and how many times.
-const RETRY: Duration = Duration::from_millis(250);
-const TRIES: u32 = 40;
 /// After the room moved a paused player, one tick past the core's correction gap lets it see
 /// where this player ended up.
 const CHECK: Duration = Duration::from_millis(1200);
@@ -56,6 +53,10 @@ static SEEN: Mutex<Seen> = Mutex::new(Seen {
     detaching: false,
 });
 
+/// The newest `RoomApply` that came before its session's file loaded, set once it has.
+/// Locked only under the player's lock.
+static PENDING: Mutex<Option<(u64, Apply)>> = Mutex::new(None);
+
 /// The core's room events, for the player. Heard from the first room ask on.
 struct Heard;
 
@@ -76,7 +77,6 @@ impl EventListener for Heard {
                     seek_to,
                     speed,
                 },
-                TRIES,
             ),
             _ => {}
         }
@@ -154,6 +154,7 @@ fn follow(p: &mut Player, m: &Mpv, turn: Turn) {
         // The room plays at one speed, and the core's corrections are on top of it
         p.speed = 1.0;
         m.set("speed", "1");
+        p.rules.roomed = true;
     }
     if turn.member {
         p.rules.disarm(&SkipKind::Intro);
@@ -161,6 +162,7 @@ fn follow(p: &mut Player, m: &Mpv, turn: Turn) {
     }
     if turn.freed {
         m.set("speed", &p.speed.to_string());
+        p.rules.roomed = false;
     }
     if turn.why {
         p.flash(word("player-room-host-controls", &[]), None, NOTICE_FOR);
@@ -223,31 +225,57 @@ fn aim(to: f64, duration: f64) -> f64 {
     to.max(0.0)
 }
 
-fn apply(session: u64, what: Apply, tries: u32) {
+fn apply(session: u64, what: Apply) {
     act(|p, m| {
         if p.session.session != session || p.closed {
             return;
         }
         if !p.rules.loaded {
-            if tries > 0 {
-                after(RETRY, move || apply(session, what, tries - 1));
-            }
+            // Only the newest counts: an older one landing after it would move the player back
+            *recover(&PENDING) = Some((session, what));
             return;
         }
-        if let Some(to) = what.seek_to {
-            let to = aim(to, p.rules.duration);
-            p.aim = Some(to);
-            m.command(&["seek", &to.to_string(), "absolute"]);
-        }
-        m.set("pause", if what.playing { "no" } else { "yes" });
-        m.set("speed", &what.speed.to_string());
-        after(CHECK, move || {
-            act(|p, _| {
-                if p.session.session == session && p.paused {
-                    p.tick();
-                }
-            })
-        });
+        set(p, m, what);
+    });
+}
+
+/// The player's file loaded: the room's newest word for it is set now. True while the room
+/// has the say over where it plays, so the resume point is not offered: its Start over
+/// would move the whole room.
+pub(super) fn loaded(p: &mut Player, m: &Mpv) -> bool {
+    let session = p.session.session;
+    let pending = recover(&PENDING)
+        .take()
+        .filter(|(s, _)| *s == session)
+        .map(|(_, what)| what);
+    let hush = quiet(session, recover(&SEEN).room.as_ref(), pending.is_some());
+    if let Some(what) = pending {
+        set(p, m, what);
+    }
+    hush
+}
+
+/// Whether the room has the say over `session`: it drives it, it has spoken for it, or the
+/// session goes to it as it opens.
+fn quiet(session: u64, room: Option<&RoomInfo>, pending: bool) -> bool {
+    pending || room.is_some_and(|r| r.session == Some(session)) || offers(room)
+}
+
+fn set(p: &mut Player, m: &Mpv, what: Apply) {
+    let session = p.session.session;
+    if let Some(to) = what.seek_to {
+        let to = aim(to, p.rules.duration);
+        p.aim = Some(to);
+        m.command(&["seek", &to.to_string(), "absolute"]);
+    }
+    m.set("pause", if what.playing { "no" } else { "yes" });
+    m.set("speed", &what.speed.to_string());
+    after(CHECK, move || {
+        act(|p, _| {
+            if p.session.session == session && p.paused {
+                p.tick();
+            }
+        })
     });
 }
 
@@ -1157,6 +1185,45 @@ mod tests {
         assert!(!offers(Some(&r)), "only the host picks the first episode");
         r.host = true;
         assert!(offers(Some(&r)));
+    }
+
+    #[test]
+    fn the_resume_point_is_not_offered_while_the_room_has_the_say() {
+        let mut r = room();
+        assert!(!quiet(9, None, false), "alone, Start over is offered");
+        assert!(quiet(9, None, true), "a RoomApply waits for the file");
+        assert!(quiet(9, Some(&r), false), "the room drives it");
+        r.session = None;
+        assert!(quiet(9, Some(&r), false), "it goes to the room as it opens");
+        r.host = false;
+        r.episode = None;
+        assert!(
+            !quiet(9, Some(&r), false),
+            "a member's own episode before the host picks"
+        );
+    }
+
+    #[test]
+    fn in_a_room_the_next_episode_counts_only_in_the_last_seconds() {
+        use super::super::rules::{Rules, Step};
+        use anibeam_core::{AutoSkip, SkipSource, SkipWindow};
+        let outro = SkipWindow {
+            kind: SkipKind::Outro,
+            start: 1300.0,
+            end: 1410.0,
+            source: SkipSource::Chapters,
+        };
+        let mut r = Rules::new(vec![outro], AutoSkip::default(), true);
+        r.loaded = true;
+        r.duration = 1420.0;
+        r.roomed = true;
+        r.moved(1405.0);
+        assert!(
+            r.moved(1410.5).is_empty(),
+            "past the outro the room plays on"
+        );
+        assert!(r.next_visible && !r.next_counting);
+        assert_eq!(r.moved(1417.2), vec![Step::StartCount]);
     }
 
     #[test]

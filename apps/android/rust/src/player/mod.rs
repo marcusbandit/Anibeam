@@ -1004,7 +1004,8 @@ impl Player {
                     });
                 });
         }
-        if let Some(at) = self.session.resume_from.filter(|r| *r > 5.0) {
+        let quiet = room::loaded(self, m);
+        if let Some(at) = self.session.resume_from.filter(|r| *r > 5.0 && !quiet) {
             self.flash(
                 word("phone-player-resumed-at", &[("time", clock(at))]),
                 Some(Undo::StartOver),

@@ -22,6 +22,9 @@ pub struct Rules {
     pub next_visible: bool,
     pub next_counting: bool,
     pub next_dismissed: bool,
+    /// A watch together room drives the player: nobody leaves the others in the outro, so
+    /// the count waits for the last seconds.
+    pub roomed: bool,
 }
 
 /// What a new position asks the player to do.
@@ -124,7 +127,7 @@ impl Rules {
         let outro = self.window(SkipKind::Outro).cloned();
         let count = outro
             .as_ref()
-            .is_some_and(|o| self.duration - o.end < 20.0 && t >= o.end)
+            .is_some_and(|o| !self.roomed && self.duration - o.end < 20.0 && t >= o.end)
             || remaining <= 3.0;
         let step = if count && !self.next_counting {
             self.next_counting = true;
