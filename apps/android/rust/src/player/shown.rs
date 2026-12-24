@@ -46,6 +46,9 @@ pub struct Shown {
     /// The tracks and the speed (`controls.rs`).
     #[serde(flatten)]
     pub controls: super::controls::Controls,
+    /// The cast and the device sheet (`cast.rs`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cast: Option<super::cast::CastShown>,
 }
 
 /// The pill that rises at the credits.

@@ -13,6 +13,7 @@
 //! episode a computer holds plays from there; the core's session names its address
 //! (`crates/host/src/libraries.rs`), and its calls find their way there by themselves.
 
+mod cast;
 mod controls;
 mod fonts;
 #[cfg(target_os = "android")]
@@ -86,6 +87,8 @@ pub enum Ask {
     Replay,
     /// The tracks and the speed (`controls.rs`).
     Control(controls::Control),
+    /// Casting to a Chromecast or a TV (`cast.rs`).
+    Cast(cast::CastAsk),
 }
 
 /// Where the page hears the player: [`Shown`] as JSON, and the position.
@@ -110,6 +113,7 @@ pub fn ask(core: &Core, ask: Ask) -> Result<(), CoreError> {
         }
         Ask::Next => neighbour(core, true),
         Ask::Prev => neighbour(core, false),
+        Ask::Cast(c) => cast::ask(core, c),
         Ask::Replay => {
             let file = state().player.as_ref().map(|p| (p.session.file, p.speed));
             match file {
@@ -120,8 +124,10 @@ pub fn ask(core: &Core, ask: Ask) -> Result<(), CoreError> {
         other => {
             act(|p, m| match other {
                 Ask::Toggle => {
-                    let paused = !p.paused;
-                    m.set("pause", if paused { "yes" } else { "no" });
+                    if !cast::toggle(p) {
+                        let paused = !p.paused;
+                        m.set("pause", if paused { "yes" } else { "no" });
+                    }
                 }
                 Ask::Seek { to } => p.seek(m, to),
                 Ask::Jump { by } => {
@@ -136,7 +142,7 @@ pub fn ask(core: &Core, ask: Ask) -> Result<(), CoreError> {
                 }
                 Ask::Undo => p.undo(m),
                 Ask::Stay => p.rules.stay(),
-                Ask::Control(c) => controls::ask(p, m, c),
+                Ask::Control(c) => cast::control(p, m, c),
                 _ => {}
             });
             Ok(())
@@ -345,6 +351,9 @@ fn take_over(file: u64, page: u64) -> bool {
             return false;
         }
         st.page = page;
+        if let Some(p) = st.player.as_mut() {
+            cast::returned(p);
+        }
         st.last.clear();
         publish(&mut st)
     };
@@ -488,7 +497,8 @@ fn closing(s: &PlaybackSession, position: f64, reason: CloseReason) -> Call {
 fn close_page(page: u64) {
     let out = {
         let mut st = state();
-        if page != st.page {
+        // A cast plays on without the page, its session open for the tile's way back
+        if page != st.page || cast::stays(&mut st) {
             return;
         }
         TICKET.fetch_add(1, Ordering::SeqCst);
@@ -519,7 +529,10 @@ fn neighbour(core: &Core, forward: bool) -> Result<(), CoreError> {
         } else {
             p.session.prev
         };
-        to.filter(|_| !p.session.is_extra).map(|f| (f, p.speed))
+        to.filter(|_| !p.session.is_extra).map(|f| {
+            cast::carry(p, f);
+            (f, p.speed)
+        })
     });
     match target {
         Some((file, speed)) => open(core, file, speed, None),
@@ -786,6 +799,8 @@ struct Player {
     framed: bool,
     speed: f64,
     held: controls::Held,
+    /// The cast this player is the remote for (`cast.rs`).
+    cast: Option<cast::Casting>,
 }
 
 impl Player {
@@ -816,6 +831,7 @@ impl Player {
             framed: false,
             speed,
             held: controls::Held::default(),
+            cast: None,
         }
     }
 
@@ -869,6 +885,7 @@ impl Player {
             chapters: self.chapters.clone(),
             notice: self.notice.as_ref().map(|(n, _)| n.clone()),
             controls: controls::shown(self),
+            cast: cast::shown(self),
         }
     }
 
@@ -893,6 +910,7 @@ impl Player {
             .map(|r| r.to_string())
             .unwrap_or_else(|| "none".into());
         m.set("start", &start);
+        cast::starting(self, m);
         if surface::attached() {
             self.load(m);
         }
@@ -1007,6 +1025,7 @@ impl Player {
                 RESUMED_FOR,
             );
         }
+        cast::loaded(self, m);
     }
 
     /// The core's track pick over the tracks there are now.
@@ -1160,6 +1179,9 @@ impl Player {
             to
         }
         .max(0.0);
+        if cast::seek(self, to) {
+            return;
+        }
         self.seek_asked = Some(Instant::now());
         self.aim = Some(to);
         m.command(&["seek", &to.to_string(), "absolute"]);
@@ -1219,6 +1241,7 @@ impl Player {
         }
         self.closed = true;
         self.count_gen += 1;
+        cast::closing(self, reason);
         call(closing(&self.session, self.rules.position, reason));
     }
 }
