@@ -153,7 +153,7 @@ class DiscoverModel(private val core: Core) : ViewModel() {
     private suspend fun <T> read(work: suspend () -> T): Load<T> = try {
         Load.Ready(work())
     } catch (e: CoreException) {
-        Load.Failed(e.message)
+        Load.Failed.of(e)
     }
 
     /** Now, then after each burst of changes that can move a page: a series, or one of [wakes]. */

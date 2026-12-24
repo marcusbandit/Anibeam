@@ -52,6 +52,7 @@ import com.marcusrosado.anibeam.ui.parts.Panes
 import com.marcusrosado.anibeam.ui.parts.Pill
 import com.marcusrosado.anibeam.ui.parts.Poster
 import com.marcusrosado.anibeam.ui.parts.QuietButton
+import com.marcusrosado.anibeam.ui.parts.Trouble
 import com.marcusrosado.anibeam.ui.parts.stacked
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.LocalPageInsets
@@ -105,7 +106,7 @@ class StatsModel(private val core: Core, first: Int) : ViewModel() {
                         try {
                             Load.Ready(core.view<StatsAsk, Year>("discover-stats", statsAsk(y)))
                         } catch (e: CoreException) {
-                            Load.Failed(e.message)
+                            Load.Failed.of(e)
                         },
                     )
                 }
@@ -152,7 +153,7 @@ fun StatsPage(first: Int) {
     val body: @Composable (Boolean) -> Unit = { side ->
         when (val l = load) {
             Load.Waiting -> Unit
-            is Load.Failed -> Empty(l.message) { QuietButton(tr("common-retry"), model::retry) }
+            is Load.Failed -> Trouble(l, model::retry)
             is Load.Ready -> {
                 val y = l.value
                 when {
