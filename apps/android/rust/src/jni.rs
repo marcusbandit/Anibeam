@@ -142,15 +142,17 @@ extern "system" fn Java_com_marcusrosado_anibeam_core_Native_word<'a>(
         held.push(s.unwrap_or_default());
     }
     let args: Vec<(&str, Arg)> = held
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .enumerate()
-        .map(|(i, pair)| {
+        .map(|(i, [name, value])| {
             let number = (numbers >> i) & 1 == 1;
-            let value = match pair[1].parse::<f64>() {
+            let value = match value.parse::<f64>() {
                 Ok(n) if number => Arg::Num(n),
-                _ => Arg::from(pair[1].as_str()),
+                _ => Arg::from(value.as_str()),
             };
-            (pair[0].as_str(), value)
+            (name.as_str(), value)
         })
         .collect();
     java(&env, &i18n::tr(&id, &args))

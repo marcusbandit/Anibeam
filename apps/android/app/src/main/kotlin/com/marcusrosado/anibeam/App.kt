@@ -1,6 +1,7 @@
 package com.marcusrosado.anibeam
 
 import android.app.Application
+import android.content.res.Configuration
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -9,7 +10,6 @@ import coil3.request.crossfade
 import com.marcusrosado.anibeam.core.Core
 import com.marcusrosado.anibeam.core.NativeCore
 import com.marcusrosado.anibeam.core.Words
-import java.util.Locale
 
 class App : Application(), SingletonImageLoader.Factory {
     /** Opens as the process starts, beside the first frame and not before it. */
@@ -18,8 +18,21 @@ class App : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
-        Words.speak(Locale.getDefault().toLanguageTag())
+        speak()
         core = NativeCore(filesDir.path)
+    }
+
+    // The activity is made again for a new language, and the process is not
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (newConfig.locales[0].toLanguageTag() != spoken) speak()
+    }
+
+    private var spoken = ""
+
+    private fun speak() {
+        spoken = resources.configuration.locales[0].toLanguageTag()
+        Words.speak(filesDir, spoken)
     }
 
     // Posters are files in the core's own cache, so a second disk cache would only copy them

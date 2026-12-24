@@ -353,13 +353,14 @@ jobs:
           fi
           echo "Workspace packages: $pkgs"
           sed -i "0,/^version = \"$SHIPPED\"$/s//version = \"$next\"/" Cargo.toml
-          for lock in Cargo.lock apps/phone/Cargo.lock relay/worker/Cargo.lock; do
+          for lock in Cargo.lock apps/phone/Cargo.lock apps/android/rust/Cargo.lock relay/worker/Cargo.lock; do
             sed -i -E "/^name = \"($pkgs)\"$/{n;s/^version = \"$SHIPPED\"$/version = \"$next\"/}" "$lock"
           done
           # The bot's push runs no checks, so a lock that missed a package would break main
           # silently until the next pull request; all workspaces must still resolve as written.
           cargo metadata --locked --format-version 1 > /dev/null
           (cd apps/phone && cargo metadata --locked --format-version 1 > /dev/null)
+          (cd apps/android/rust && cargo metadata --locked --format-version 1 > /dev/null)
           (cd relay/worker && cargo metadata --locked --format-version 1 > /dev/null)
           # A heading for the new version above the one that shipped; its notes are curated
           # before the next release.

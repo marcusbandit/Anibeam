@@ -4,14 +4,16 @@
 #   scripts/native.sh                    x86_64, the dev-phone profile (an emulator)
 #   scripts/native.sh --release          arm64-v8a, the release profile (a phone)
 #   scripts/native.sh --abi all          arm64-v8a and x86_64
+#   scripts/native.sh clippy             lint what only Android compiles, and build nothing
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/scope.sh
 scope 6000 "$@"
 
-profile=dev-phone abis=()
+profile=dev-phone abis=() lint=0
 while (( $# )); do
   case "$1" in
+    clippy) lint=1 ;;
     --release) profile=release ;;
     --abi) shift; case "${1:-}" in
              all) abis=(arm64-v8a x86_64) ;;
@@ -33,7 +35,7 @@ export ANDROID_NDK_ROOT="$NDK" ANDROID_NDK_HOME="$NDK" ANDROID_NDK="$NDK"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-6}"
 
 libs=app/src/main/jniLibs
-rm -rf "$libs"
+(( lint )) || rm -rf "$libs"
 for abi in "${abis[@]}"; do
   case "$abi" in x86_64) triple=x86_64-linux-android ;; arm64-v8a) triple=aarch64-linux-android ;; esac
   up=$(echo "$triple" | tr 'a-z-' 'A-Z_') low=${triple//-/_}
@@ -42,9 +44,13 @@ for abi in "${abis[@]}"; do
   # 16 KB pages, which new phones have
   export "CARGO_TARGET_${up}_RUSTFLAGS=-Clink-arg=-Wl,-z,max-page-size=16384"
   command -v rustup >/dev/null && (cd rust && rustup target add "$triple" >/dev/null 2>&1 || true)
+  if (( lint )); then
+    (cd rust && cargo clippy --locked --lib --target "$triple" -- -D warnings)
+    continue
+  fi
   echo "native.sh: $abi, $profile"
   (cd rust && cargo build --locked --lib --profile "$profile" --target "$triple")
   mkdir -p "$libs/$abi"
   cp "${CARGO_TARGET_DIR:-rust/target}/$triple/$profile/libanibeam.so" "$libs/$abi/"
 done
-ls -l "$libs"/*
+(( lint )) || ls -l "$libs"/*

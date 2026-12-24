@@ -7,8 +7,9 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.navigation3.runtime.NavBackStack
+import com.marcusrosado.anibeam.core.Said
 import com.marcusrosado.anibeam.ui.shell.Nav
 import com.marcusrosado.anibeam.ui.shell.Route
 import com.marcusrosado.anibeam.ui.shell.Tab
@@ -28,7 +29,7 @@ class ShellShots(private val held: Held) {
 
     @Test
     fun library() {
-        val nav = Nav(NavBackStack(Route.Home, Route.Library))
+        val nav = Nav().apply { go(Tab.Library) }
         rule.show(FakeCore(mapOf("library" to someLibrary())), held) { nav }
         rule.shoot("library-${held.name.lowercase()}")
     }
@@ -47,22 +48,24 @@ class ShellTest {
 
     @Test
     fun `back undoes one step and stops at home`() {
-        val nav = Nav(NavBackStack(Route.Home))
+        val nav = Nav()
         nav.go(Tab.Library)
         nav.open(Route.Show(7))
         nav.open(Route.Show(7))
-        assertEquals(listOf(Route.Home, Route.Library, Route.Show(7)), nav.stack.toList())
+        nav.go(Tab.Schedule)
+        nav.go(Tab.Library)
+        assertEquals(Route.Show(7), nav.here)
         nav.back()
-        assertEquals(Tab.Library, nav.tab)
+        assertEquals(Route.Library, nav.here)
         nav.back()
         nav.back()
-        assertEquals(listOf<Any>(Route.Home), nav.stack.toList())
+        assertEquals(Route.Home, nav.here)
     }
 
     @Test
     fun `a tab, a page over it, and the way back`() {
         val core = FakeCore(mapOf("library" to someLibrary(3)))
-        val nav = Nav(NavBackStack(Route.Home))
+        val nav = Nav()
         rule.show(core, Held.Slab, dark = false) { nav }
         rule.onNode(hasText("Library") and hasClickAction()).performClick()
         rule.onNode(hasText("Library") and hasClickAction()).assertIsSelected()
@@ -70,10 +73,35 @@ class ShellTest {
         rule.onAllNodesWithText("Hidden").assertCountEquals(0)
         rule.onNode(hasText("Lantern Harbour")).performClick()
         rule.waitForIdle()
-        assertEquals(Route.Show(1), nav.stack.last())
+        assertEquals(Route.Show(1), nav.here)
         rule.onNodeWithContentDescription("Back").performClick()
         rule.waitForIdle()
-        assertEquals(Route.Library, nav.stack.last())
+        assertEquals(Route.Library, nav.here)
         assertTrue(core.asked.first().startsWith("""library {"tab":"All""""))
+    }
+
+    @Test
+    fun `a tab left is found again as it was`() {
+        val core = FakeCore(mapOf("library" to someLibrary(3)))
+        val nav = Nav().apply { go(Tab.Library) }
+        rule.show(core, Held.Slab) { nav }
+        rule.onNodeWithText("Movies").performClick()
+        rule.onNodeWithText("Home").performClick()
+        rule.waitForIdle()
+        rule.onNode(hasText("Library") and hasClickAction()).performClick()
+        rule.onNodeWithText("Movies").assertIsSelected()
+    }
+
+    @Test
+    fun `a refused read is tried again when a series changes`() {
+        val views = mutableMapOf<String, String>()
+        val core = FakeCore(views)
+        val nav = Nav().apply { go(Tab.Library) }
+        rule.show(core, Held.Slab) { nav }
+        rule.onNodeWithText("no answer for library").assertExists()
+        rule.onAllNodesWithText("Hidden").assertCountEquals(0)
+        views["library"] = someLibrary(3)
+        core.says.tryEmit(Said.Series(setOf(1)))
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Nine Winters").fetchSemanticsNodes().isNotEmpty() }
     }
 }

@@ -13,5 +13,5 @@ scope() {
   fi
   export ANIBEAM_BUILD_SCOPED=1
   exec systemd-run --user --scope -q -p MemoryMax="${ANIBEAM_BUILD_MEM:-$mem}M" -p MemorySwapMax=0 \
-    -p CPUQuota=600% "$0" "$@"
+    -p CPUQuota=600% "$PWD/scripts/$(basename "$0")" "$@"
 }

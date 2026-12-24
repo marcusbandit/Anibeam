@@ -49,7 +49,7 @@ fun LibraryPage() {
                 Arrangement.spacedBy(8.dp),
                 Alignment.CenterVertically,
             ) {
-                LibraryTab.entries.filter { it.always || library?.counts?.of(it) != 0L }.forEach { tab ->
+                LibraryTab.entries.filter { it.always || (library?.counts?.of(it) ?: 0) > 0 || it == model.ask.tab }.forEach { tab ->
                     Pill(tr(tab.word), model.ask.tab == tab, { model.ask = model.ask.copy(tab = tab) })
                 }
                 Pill(
@@ -64,7 +64,12 @@ fun LibraryPage() {
         }
         when (val now = load) {
             is Load.Failed -> whole("failed") { Empty(now.message) }
-            is Load.Ready -> if (now.value.series.isEmpty()) whole("empty") { Empty(tr("library-empty-none")) }
+            is Load.Ready -> if (now.value.series.isEmpty()) whole("empty") {
+                Empty(
+                    if (model.ask.tab == LibraryTab.All) tr("library-empty-none")
+                    else tr("library-none-here", "what" to model.ask.tab.holds),
+                )
+            }
             Load.Waiting -> Unit
         }
     }

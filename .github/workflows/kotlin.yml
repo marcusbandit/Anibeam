@@ -2,10 +2,15 @@ name: Android (Compose)
 
 # The checks of apps/android: its Rust half's tests and lints on the host, which needs no NDK,
 # and the Kotlin app compiled, linted and drawn in every posture in the JVM, which needs no
-# emulator. ci.yml calls it when a file under apps/android/ changed. ANIBEAM_BUILD_SCOPED skips
+# emulator. ci.yml calls it when a file under apps/android/ changed, and nightly.yml after
+# the merge, where a core change that breaks it shows. ANIBEAM_BUILD_SCOPED skips
 # the scripts' systemd memory cap, which a runner has no user session for.
 on:
   workflow_call:
+    inputs:
+      ref:
+        type: string
+        default: ''
   workflow_dispatch:
 
 permissions:
@@ -26,6 +31,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Rust toolchain
         run: ../../scripts/ci/rust-toolchain.sh x86_64-linux-android
@@ -43,11 +50,19 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
         working-directory: apps/android/rust
 
+      # The JNI half only exists for this target.
+      - name: Clippy (Android)
+        run: |
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_LATEST_HOME"
+          scripts/native.sh clippy
+
   app:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: actions/setup-java@v4
         with:

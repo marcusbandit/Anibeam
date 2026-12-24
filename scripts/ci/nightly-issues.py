@@ -33,6 +33,7 @@ PLATFORMS = {
     "android": ("Android build", "android-apk.yml", "android.yml", "No new phone nightly goes out until it passes again."),
     "ios": ("iPhone build", "ios-ipa.yml", "ios.yml", "The phone's nightlies go out without an iPhone build, so iPhones stay on the last one that had it."),
     "phone-checks": ("phone check", "android.yml", "android.yml", "It holds no nightly back, but the next change to the phone app cannot merge."),
+    "kotlin-checks": ("Compose app check", "kotlin.yml", "kotlin.yml", "It holds no nightly back, but the next change to apps/android cannot merge."),
 }
 # A timed-out job counts as cancelled; a cancelled run never gets here (nightly.yml).
 FAILED = ("failure", "cancelled", "timed_out")
@@ -149,7 +150,7 @@ def run_again(platform, run, job):
         # A forced nightly may hold no change, and then only another forced one builds.
         return "gh workflow run nightly.yml" + (" -f force=true" if os.environ.get("FORCE") == "true" else "")
     # That nightly is out, so a new one would find nothing to build. No publish waits for these.
-    if platform in ("arch", "phone-checks") and job:
+    if platform in ("arch", "phone-checks", "kotlin-checks") and job:
         return f"gh run rerun --job {job['id']}"
     return None
 

@@ -10,7 +10,6 @@ import androidx.lifecycle.viewModelScope
 import com.marcusrosado.anibeam.core.Card
 import com.marcusrosado.anibeam.core.Core
 import com.marcusrosado.anibeam.core.Load
-import com.marcusrosado.anibeam.core.live
 import com.marcusrosado.anibeam.core.loads
 import com.marcusrosado.anibeam.core.view
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -22,13 +21,13 @@ import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
-/** The core's `Tab`, by its own names. */
-enum class LibraryTab(val word: String, val always: Boolean = true) {
-    All("library-tab-all"),
-    Series("library-tab-series"),
-    Movies("library-tab-movies"),
-    Watched("library-tab-watched", always = false),
-    Hidden("library-tab-hidden", always = false),
+/** The core's `Tab`, by its own names, with its word and what `library-none-here` calls it. */
+enum class LibraryTab(val word: String, val holds: String, val always: Boolean = true) {
+    All("library-tab-all", "shows"),
+    Series("library-tab-series", "series"),
+    Movies("library-tab-movies", "films"),
+    Watched("library-tab-watched", "watched", always = false),
+    Hidden("library-tab-hidden", "hidden", always = false),
 }
 
 enum class Direction { Asc, Desc }
@@ -83,6 +82,6 @@ class LibraryModel(core: Core) : ViewModel() {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val page: StateFlow<Load<Library>> = snapshotFlow { ask }
-        .flatMapLatest { ask -> core.live { core.view<_, Library>("library", ask) }.loads() }
+        .flatMapLatest { ask -> core.loads { core.view<_, Library>("library", ask) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Load.Waiting)
 }

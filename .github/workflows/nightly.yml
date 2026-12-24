@@ -307,11 +307,19 @@ jobs:
     with:
       ref: ${{ needs.gate.outputs.here_sha }}
 
+  # The same for the Compose app (#1919), which is checked and not shipped yet.
+  kotlin-checks:
+    needs: gate
+    if: needs.gate.outputs.phone == 'true'
+    uses: ./.github/workflows/kotlin.yml
+    with:
+      ref: ${{ needs.gate.outputs.here_sha }}
+
   # Pull requests are checked on Linux only (#1848), so this is where a break on another
   # platform shows: each one that failed gets an issue, or its open one updated, and one that
   # builds again has its issue closed.
   issues:
-    needs: [gate, macos, linux, windows, arch, android, ios, phone-checks]
+    needs: [gate, macos, linux, windows, arch, android, ios, phone-checks, kotlin-checks]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.gate.outputs.build == 'true' || needs.gate.outputs.phone == 'true') }}
     runs-on: ubuntu-latest
     # A push's run and a dispatched one can end together, and must not both open the issue. The

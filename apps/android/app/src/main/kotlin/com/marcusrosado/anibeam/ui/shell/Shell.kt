@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.marcusrosado.anibeam.core.tr
@@ -72,7 +73,7 @@ fun Shell(nav: Nav = rememberNav(), seam: Seam? = null) {
     BoxWithConstraints(Modifier.fillMaxSize().background(Look.colors.ground)) {
         val size = DpSize(maxWidth, maxHeight)
         // The player and the introduction take the whole screen
-        val framed = nav.stack.lastOrNull() !is Route.Player && nav.stack.lastOrNull() != Route.Onboarding
+        val framed = nav.here !is Route.Player && nav.here != Route.Onboarding
         val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
         val left = bars.calculateLeftPadding(LayoutDirection.Ltr)
         val rail = framed && Posture(size).rail
@@ -109,17 +110,22 @@ fun Shell(nav: Nav = rememberNav(), seam: Seam? = null) {
 
 @Composable
 private fun Pages(nav: Nav) {
+    // Every tab's pages stay remembered, and only the shown tab's are drawn, over Home's first
+    val tabs = Tab.entries.map { tab ->
+        rememberDecoratedNavEntries(
+            nav.stacks[tab.ordinal],
+            listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
+            // The same show open in two tabs is two pages
+            entryProvider = { key -> NavEntry(key, contentKey = "$tab $key") { Page(it) } }, // i18n: none
+        )
+    }
+    val shown = tabs[nav.tab.ordinal]
     NavDisplay(
-        backStack = nav.stack,
+        entries = if (nav.tab == Tab.Home) shown else tabs[Tab.Home.ordinal].take(1) + shown,
         onBack = nav::back,
-        entryDecorators = listOf(
-            rememberSaveableStateHolderNavEntryDecorator(),
-            rememberViewModelStoreNavEntryDecorator(),
-        ),
         transitionSpec = { arrive },
         popTransitionSpec = { leave },
         predictivePopTransitionSpec = { leave },
-        entryProvider = { key -> NavEntry(key) { Page(it) } },
     )
 }
 
