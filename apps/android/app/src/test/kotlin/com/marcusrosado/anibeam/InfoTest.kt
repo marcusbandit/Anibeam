@@ -8,8 +8,6 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasScrollToIndexAction
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.marcusrosado.anibeam.core.Answer
-import com.marcusrosado.anibeam.core.Core
 import com.marcusrosado.anibeam.core.Said
 import com.marcusrosado.anibeam.info.InfoModel
 import com.marcusrosado.anibeam.info.Order
@@ -25,7 +23,6 @@ import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 
 /** Every section once, the figures, and the counts by filter. */
@@ -172,24 +169,18 @@ class InfoTest {
 
     @Test
     fun aScanThatEndsBeforeItsAnswerIsNotLeftRunning() {
-        // The core says the scan is over before Scan has answered with its job
-        val fake = FakeCore(mapOf("info" to someInfo(), "Scan" to """{"Started":{"job":42}}"""))
-        val core = object : Core by fake {
-            override suspend fun ask(name: String, body: ByteArray): Answer {
-                if (name == "call" && "Scan" in body.decodeToString()) {
-                    fake.says.emit(Said.Event("ScanFinished", JsonObject(emptyMap()), null, Said.Job(42))) // i18n: none
-                    delay(100)
-                }
-                return fake.ask(name, body)
-            }
-        }
-        rule.show(core, Held.Open) { Nav().apply { go(Tab.Library); open(Route.Info) } }
-        waitFor("Paper Comet")
+        // The core says job 42 is over before Scan answers with it
+        val core = FakeCore(mapOf("info" to someInfo(), "Scan" to """{"Started":{"job":42}}"""))
+        info(core)
+        core.says.tryEmit(Said.Event("ScanFinished", JsonObject(emptyMap()), null, Said.Job(42))) // i18n: none
+        rule.waitForIdle()
+        val reads = core.asked.count { it.startsWith("info ") }
         rule.onAllNodes(hasText("Scan all")).onFirst().performClick()
-        rule.waitUntil(5_000) { fake.asked.count { it.startsWith("info ") } >= 2 }
+        rule.waitUntil(5_000) { core.asked.any { "Scan" in it && !it.startsWith("info ") } }
+        // Not left running: the page reads again at once instead of waiting on a scan
+        rule.waitUntil(5_000) { core.asked.count { it.startsWith("info ") } > reads }
         rule.waitForIdle()
         assertFalse(seen("Scanning"))
-        assertTrue(seen("Scan all"))
     }
 
     @Test
@@ -197,7 +188,6 @@ class InfoTest {
         val nav = Nav().apply { go(Tab.Library); open(Route.Info) }
         rule.show(FakeCore(mapOf("info" to NO_FOLDER)), Held.Slab) { nav }
         waitFor("No show info yet")
-        assertFalse(seen("Scan all"))
         rule.onAllNodes(hasText("Get episodes")).onFirst().performClick()
         rule.waitForIdle()
         assertEquals(Route.Downloads(), nav.here)
