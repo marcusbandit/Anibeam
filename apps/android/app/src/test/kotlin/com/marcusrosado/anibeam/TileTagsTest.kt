@@ -19,21 +19,30 @@ class TileTagsTest {
         Words.changed()
     }
 
-    private fun face(cubes: String = "", here: Boolean = true, hosts: Int = 0, device: String? = null, have: Int = 0, total: Int? = 12, film: Boolean = false, watched: Int? = null) =
-        Face(1, "Paper Comet", null, cubes = cubes, here = here, hosts = hosts, device = device, have = have, total = total, film = film, watched = watched)
+    private fun face(
+        cubes: String = "", here: Boolean = true, hosts: Int = 0, device: String? = null, have: Int = 0,
+        total: Int? = 12, film: Boolean = false, watched: Int? = null, place: Int = 0,
+    ) = Face(1, "Paper Comet", null, cubes = cubes, here = here, hosts = hosts, device = device, have = have, total = total, film = film, watched = watched, place = place)
 
     @Test
-    fun `a show on this phone alone has no place tag`() {
+    fun `a show where most are has no place tag`() {
         assertNull(placeOf(face()))
+        assertNull(placeOf(face(here = false, hosts = 1, device = "Study")))
     }
 
     @Test
-    fun `a computer's show says which, and louder when only there`() {
-        assertEquals("On Study", placeOf(face(here = false, hosts = 1, device = "Study")))
-        assertEquals("Also on Study", placeOf(face(hosts = 1, device = "Study")))
-        assertEquals("On 2 computers", placeOf(face(here = false, hosts = 2, device = "Study")))
-        assertEquals("Also on 2 computers", placeOf(face(hosts = 2, device = "Study")))
-        assertNull(placeOf(face(hosts = 1)))
+    fun `a show on this phone when most are on a computer says so`() {
+        assertEquals("On this phone", placeOf(face(place = 1)))
+        assertEquals("Also on this phone", placeOf(face(hosts = 1, device = "Study", place = 2)))
+    }
+
+    @Test
+    fun `a show on other computers says which`() {
+        assertEquals("On Study", placeOf(face(here = false, hosts = 1, device = "Study", place = 3)))
+        assertEquals("Also on Study", placeOf(face(hosts = 1, device = "Study", place = 4)))
+        assertEquals("On 2 computers", placeOf(face(here = false, hosts = 2, device = "Study", place = 3)))
+        assertEquals("Also on 2 computers", placeOf(face(hosts = 2, device = "Study", place = 4)))
+        assertNull(placeOf(face(hosts = 1, place = 3)))
     }
 
     @Test

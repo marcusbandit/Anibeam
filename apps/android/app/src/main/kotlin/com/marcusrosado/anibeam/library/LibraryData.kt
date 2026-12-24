@@ -149,6 +149,8 @@ class Columns(
     val hosts: IntArray = IntArray(0),
     val on: IntArray = IntArray(0),
     val devices: List<String> = emptyList(),
+    /** What each place tag says (`views::library::place`): only where it differs from the usual. */
+    val place: IntArray = IntArray(0),
 ) {
     val size get() = id.size
 
@@ -179,6 +181,7 @@ class Columns(
         here = has(i, HERE),
         hosts = hosts.getOrElse(i) { 0 },
         device = on.getOrElse(i) { -1 }.let(devices::getOrNull),
+        place = place.getOrElse(i) { 0 },
     )
 
     companion object {

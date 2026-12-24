@@ -1915,6 +1915,10 @@ lib-select = Select shows
 lib-delete-from = Frees { $size } in { $folder }
 # { $what } is a count such as "3 episodes".
 lib-deleted = Deleted { $what }: { $title }
+# A poster's place tag, on a show held on this phone and on no computer.
+lib-place-here = On this phone
+# A poster's place tag, on a show held on the usual computer and on this phone too.
+lib-place-also-here = Also on this phone
 
 ## Show info in the Compose app (#1919)
 

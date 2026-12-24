@@ -69,6 +69,8 @@ data class Face(
     val here: Boolean = true,
     val hosts: Int = 0,
     val device: String? = null,
+    /** What its place tag says, from the library view: 0 where most shows are. */
+    val place: Int = 0,
 ) {
     val dropped get() = list == "Dropped"
     val onHold get() = list == "Paused"
@@ -236,20 +238,34 @@ private fun tagsOf(face: Face): List<Pair<String, Color>> {
         if (face.onHold) add(tr("status-on-hold") to OnPoster)
         if (face.dropped) add(tr("status-dropped") to OnPosterDim)
         if (face.hidden) add(tr("card-tag-hidden") to OnPosterDim)
-        // Only on a computer is the louder of the two
-        placeOf(face)?.let { add(it to if (face.here) OnPosterDim else OnPoster) }
+        // Rare now it says only what differs, so it reads at full strength
+        placeOf(face)?.let { add(it to OnPoster) }
     }
 }
 
 /**
- * Where a show lives (#1778), once a computer holds some of it: a show on this phone alone
- * reads as it always has.
+ * Where a show lives (#1778), said only where it differs from where most shows are: with
+ * everything on one computer, only what is on this phone says so.
  */
-internal fun placeOf(face: Face): String? = when {
-    face.hosts == 1 -> face.device?.let { tr(if (face.here) "lib-place-also-on-host" else "lib-place-on-host", "device" to it) }
-    face.hosts > 1 -> tr(if (face.here) "lib-place-also-on-hosts" else "lib-place-on-hosts", "count" to face.hosts)
+internal fun placeOf(face: Face): String? = when (face.place) {
+    PLACE_HERE -> tr("lib-place-here")
+    PLACE_ALSO_HERE -> tr("lib-place-also-here")
+    PLACE_HOSTS, PLACE_ALSO_HOSTS -> {
+        val also = face.place == PLACE_ALSO_HOSTS
+        when {
+            face.hosts == 1 -> face.device?.let { tr(if (also) "lib-place-also-on-host" else "lib-place-on-host", "device" to it) }
+            face.hosts > 1 -> tr(if (also) "lib-place-also-on-hosts" else "lib-place-on-hosts", "count" to face.hosts)
+            else -> null
+        }
+    }
     else -> null
 }
+
+// The library view's place codes (`views::library::place`)
+internal const val PLACE_HERE = 1
+internal const val PLACE_ALSO_HERE = 2
+internal const val PLACE_HOSTS = 3
+internal const val PLACE_ALSO_HOSTS = 4
 
 @Composable
 private fun Tags(tags: List<Pair<String, Color>>, pick: Pick, modifier: Modifier) {

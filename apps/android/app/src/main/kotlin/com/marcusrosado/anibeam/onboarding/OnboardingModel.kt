@@ -172,7 +172,8 @@ class OnboardingModel(private val core: Core) : ViewModel() {
         val cards = lib.cards
         counted.value = lib.counts.all.toInt()
         val posters = (0 until cards.size).map(cards::poster)
-        shelf.value = posters.filterNotNull().take(SHELF).ifEmpty { posters.take(SHELF) }
+        // Only shows with a poster: a shelf of blank boxes says nothing
+        shelf.value = posters.filterNotNull().take(SHELF)
     }
 
     private fun act(work: suspend () -> Unit) {

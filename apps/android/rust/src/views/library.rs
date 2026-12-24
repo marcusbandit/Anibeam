@@ -167,6 +167,84 @@ pub struct Columns {
     hosts: Vec<u8>,
     on: Vec<i32>,
     devices: Vec<String>,
+    /// What its place tag says, one of [`place`]: only where it differs from the usual.
+    place: Vec<u8>,
+    /// Where most of the tab's shows are, None when they are spread out.
+    #[serde(skip)]
+    usual: Option<Where>,
+}
+
+/// Where a show is: on this phone, and on which computers, by name.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+struct Where {
+    here: bool,
+    hosts: Vec<String>,
+}
+
+impl Where {
+    fn of(c: &SeriesCard) -> Self {
+        let mut hosts: Vec<String> = c
+            .places
+            .iter()
+            .filter(|p| p.holder == Holder::Host)
+            .map(|p| p.device.clone())
+            .collect();
+        hosts.sort();
+        hosts.dedup();
+        let here = c
+            .places
+            .iter()
+            .any(|p| p.holder == Holder::Here && p.episodes > 0)
+            || (hosts.is_empty() && c.episodes_on_disk > 0);
+        Self { here, hosts }
+    }
+}
+
+/// What a poster's place tag says (#1919). Most people keep a library in one place, so a
+/// show where most are has none and the rest say what differs.
+pub mod place {
+    pub const NONE: u8 = 0;
+    /// "On this phone": on no computer.
+    pub const HERE: u8 = 1;
+    /// "Also on this phone": on the usual computers, and here too.
+    pub const ALSO_HERE: u8 = 2;
+    /// "On Study", "On 2 computers", by `hosts` and `on`.
+    pub const HOSTS: u8 = 3;
+    /// "Also on Study", "Also on 2 computers": here and on computers.
+    pub const ALSO_HOSTS: u8 = 4;
+}
+
+/// The place most shows share, when more than half do; else the library is spread out and
+/// every show says where it is.
+fn usual(all: &[Where]) -> Option<Where> {
+    let mut counts: HashMap<&Where, usize> = HashMap::new();
+    for w in all {
+        *counts.entry(w).or_default() += 1;
+    }
+    let (most, n) = counts
+        .into_iter()
+        .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.hosts.cmp(&a.0.hosts)))?;
+    (n * 2 > all.len()).then(|| most.clone())
+}
+
+fn place_of(w: &Where, usual: Option<&Where>) -> u8 {
+    if !w.here && w.hosts.is_empty() {
+        return place::NONE;
+    }
+    match usual {
+        Some(u) if u == w => place::NONE,
+        _ if w.hosts.is_empty() => place::HERE,
+        // The usual computers, with this phone besides or without it
+        Some(u) if u.hosts == w.hosts => {
+            if w.here {
+                place::ALSO_HERE
+            } else {
+                place::HOSTS
+            }
+        }
+        _ if w.here => place::ALSO_HOSTS,
+        _ => place::HOSTS,
+    }
 }
 
 impl Columns {
@@ -177,17 +255,9 @@ impl Columns {
                 flags |= bit;
             }
         };
-        let hosts: Vec<&str> = c
-            .places
-            .iter()
-            .filter(|p| p.holder == Holder::Host)
-            .map(|p| p.device.as_str())
-            .collect();
-        let here = c
-            .places
-            .iter()
-            .any(|p| p.holder == Holder::Here && p.episodes > 0)
-            || (hosts.is_empty() && c.episodes_on_disk > 0);
+        let at = Where::of(c);
+        let here = at.here;
+        let hosts = &at.hosts;
         set(c.film, flag::FILM);
         set(here, flag::HERE);
         set(c.watched_state == WatchedState::Behind, flag::NEW);
@@ -242,13 +312,14 @@ impl Columns {
         self.on.push(match hosts.first() {
             Some(name) => {
                 let n = devices.len() as i32;
-                *devices.entry((*name).to_string()).or_insert_with(|| {
-                    self.devices.push((*name).to_string());
+                *devices.entry(name.clone()).or_insert_with(|| {
+                    self.devices.push(name.clone());
                     n
                 })
             }
             None => -1,
         });
+        self.place.push(place_of(&at, self.usual.as_ref()));
     }
 }
 
@@ -318,8 +389,11 @@ pub fn read(core: &Core, ask: Ask) -> Result<Library, CoreError> {
     };
 
     // The columns, in the order the sections first name each card
+    // The usual place is the whole tab's, whatever the genre
+    let wheres: Vec<Where> = series.iter().map(Where::of).collect();
     let mut cards = Columns {
         dir: poster_dir(&kept),
+        usual: usual(&wheres),
         ..Columns::default()
     };
     let mut devices = HashMap::new();
@@ -1043,5 +1117,62 @@ pub(crate) mod tests {
         .len();
         eprintln!("1000 series: rows {rows} bytes, columns {columns} bytes");
         assert!(columns * 10 < rows * 6, "{columns} against {rows}");
+    }
+
+    fn at(here: bool, hosts: &[&str]) -> Where {
+        Where {
+            here,
+            hosts: hosts.iter().map(|h| (*h).to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn with_one_computer_only_what_is_on_this_phone_is_tagged() {
+        let mut all = vec![at(false, &["Study"]); 24];
+        all.push(at(true, &["Study"]));
+        all.push(at(true, &[]));
+        let u = usual(&all);
+        assert_eq!(u, Some(at(false, &["Study"])));
+        let tags: Vec<u8> = all.iter().map(|w| place_of(w, u.as_ref())).collect();
+        assert_eq!(tags.iter().filter(|t| **t == place::NONE).count(), 24);
+        assert_eq!(tags[24], place::ALSO_HERE);
+        assert_eq!(tags[25], place::HERE);
+    }
+
+    #[test]
+    fn a_library_on_this_phone_tags_only_what_a_computer_holds() {
+        let mut all = vec![at(true, &[]); 10];
+        all.push(at(false, &["Study"]));
+        all.push(at(true, &["Study", "Den"]));
+        let u = usual(&all);
+        let tags: Vec<u8> = all.iter().map(|w| place_of(w, u.as_ref())).collect();
+        assert_eq!(tags[0], place::NONE);
+        assert_eq!(tags[10], place::HOSTS);
+        assert_eq!(tags[11], place::ALSO_HOSTS);
+        // A show nowhere, gone from every disk, says nothing of a place
+        assert_eq!(place_of(&at(false, &[]), u.as_ref()), place::NONE);
+    }
+
+    #[test]
+    fn a_spread_library_tags_every_show_by_its_computers() {
+        let all = vec![
+            at(false, &["Study"]),
+            at(false, &["Study"]),
+            at(false, &["Den"]),
+            at(false, &["Den"]),
+            at(true, &[]),
+        ];
+        assert_eq!(usual(&all), None);
+        let tags: Vec<u8> = all.iter().map(|w| place_of(w, None)).collect();
+        assert_eq!(
+            tags,
+            [
+                place::HOSTS,
+                place::HOSTS,
+                place::HOSTS,
+                place::HOSTS,
+                place::HERE
+            ]
+        );
     }
 }

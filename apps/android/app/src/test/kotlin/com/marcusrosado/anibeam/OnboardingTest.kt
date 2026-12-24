@@ -338,4 +338,14 @@ class OnboardingTest {
         while (Intro.due.value == null && System.currentTimeMillis() - start < 10_000) Thread.sleep(10)
         assertTrue(Intro.due.value!!)
     }
+
+    @Test
+    fun `shows without a poster make no shelf`() {
+        val model = com.marcusrosado.anibeam.onboarding.OnboardingModel(onboardingCore(library = someLibrary(1)))
+        rule.waitUntil(5_000) { model.count.value > 0 }
+        assertTrue(model.shows.value.isEmpty())
+        val posters = com.marcusrosado.anibeam.onboarding.OnboardingModel(onboardingCore(library = someLibrary(4, posters = true)))
+        rule.waitUntil(5_000) { posters.shows.value.isNotEmpty() }
+        assertTrue(posters.shows.value.all { it != null })
+    }
 }
