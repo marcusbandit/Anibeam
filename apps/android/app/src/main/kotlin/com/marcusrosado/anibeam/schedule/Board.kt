@@ -24,6 +24,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,7 +65,13 @@ internal fun WeekBoard(
     val s = shown.schedule
     val dates = shown.pick.period.dates
     val row = rememberLazyListState()
-    LaunchedEffect(shown.pick) { row.scrollToItem(dates.indexOf(day).coerceAtLeast(0)) }
+    // Opens on the day picked, and follows a day picked in the strip or by Today
+    var placed by remember { mutableStateOf(false) }
+    LaunchedEffect(shown.pick, day) {
+        val i = dates.indexOf(day).coerceAtLeast(0)
+        if (placed) row.animateScrollToItem(i) else row.scrollToItem(i)
+        placed = true
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val start = pad.calculateStartPadding(LayoutDirection.Ltr) + 16.dp
         val end = pad.calculateEndPadding(LayoutDirection.Ltr) + 16.dp

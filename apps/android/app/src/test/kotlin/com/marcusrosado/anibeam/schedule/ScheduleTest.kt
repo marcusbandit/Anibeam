@@ -1,6 +1,7 @@
 package com.marcusrosado.anibeam.schedule
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -34,7 +35,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** How the made-up core answers the schedule. */
-enum class Way { Full, Ready, Empty, Failed, Waiting, Gaps }
+enum class Way { Full, Ready, Empty, Failed, Waiting, Gaps, After }
 
 /** A core with a made-up week around whatever days are asked, and a file for every episode. */
 class ScheduleCore(var way: Way = Way.Full) : Core {
@@ -52,6 +53,7 @@ class ScheduleCore(var way: Way = Way.Full) : Core {
                 Way.Full -> Answer(week(days(text), text.contains("\"all\":true")).encodeToByteArray())
                 Way.Ready -> Answer(ready(days(text)).encodeToByteArray())
                 Way.Gaps -> Answer(gaps(days(text)).encodeToByteArray())
+                Way.After -> Answer(after(days(text)).encodeToByteArray())
             }
             "schedule-file" -> Answer("""{"file":41}""".encodeToByteArray())
             "call" -> Answer("\"Ok\"".encodeToByteArray())
@@ -110,6 +112,13 @@ fun ready(midnights: List<Long>): String {
 fun gaps(midnights: List<Long>): String {
     val days = midnights.dropLast(1).mapIndexed { d, _ -> if (d % 3 == 2) """[{"s":${d % 2},"e":${4 + d},"t":${20 * 3600},"k":"s"}]""" else "[]" }
     return """{"shows":[{"i":5,"n":"Paper Comet","m":true},{"i":6,"n":"Midnight Tram","m":true}],"days":[${days.joinToString(",")}]}"""
+}
+
+/** Nothing up to today, then something every day after it, so every quiet day points past today. */
+fun after(midnights: List<Long>): String {
+    val now = System.currentTimeMillis() / 1000
+    val days = midnights.dropLast(1).mapIndexed { d, m -> if (m > now) """[{"s":0,"e":${4 + d},"t":${20 * 3600},"k":"s"}]""" else "[]" }
+    return """{"shows":[{"i":5,"n":"Paper Comet","m":true}],"days":[${days.joinToString(",")}]}"""
 }
 
 @RunWith(ParameterizedRobolectricTestRunner::class)
@@ -228,8 +237,13 @@ class ScheduleTest {
 
     @Test
     fun `an empty day jumps to the next one with something`() {
-        val core = ScheduleCore(Way.Gaps)
+        val core = ScheduleCore(Way.After)
         rule.show(core, Held.Slab) { Nav().apply { go(Tab.Schedule) } }
+        rule.waitUntil(5_000) { synchronized(core.asked) { core.asked.any { it.startsWith("schedule ") } } }
+        val midnights = synchronized(core.asked) { core.asked.first { it.startsWith("schedule ") } }
+            .let { Json.parseToJsonElement(it.removePrefix("schedule ")).jsonObject.getValue("days").jsonArray.map { d -> d.jsonPrimitive.long } }
+        // On the week's last day nothing comes after today to jump to
+        org.junit.Assume.assumeTrue(midnights.dropLast(1).any { it > System.currentTimeMillis() / 1000 })
         rule.waitUntil(5_000) { rule.onAllNodes(hasText("Next airing", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         rule.onAllNodes(hasText("Next airing", substring = true) and hasClickAction())[0].performClick()
         rule.waitForIdle()
@@ -243,7 +257,11 @@ class ScheduleTest {
         rule.show(core, Held.Open) { Nav().apply { go(Tab.Schedule) } }
         rule.waitUntil(5_000) { rule.onAllNodes(hasText("Lantern Harbour")).fetchSemanticsNodes().isNotEmpty() }
         rule.onAllNodes(hasText("Board") and hasClickAction())[0].performClick()
-        rule.waitForIdle()
+        // Only the board heads a column with a day's count
+        val count = SemanticsMatcher("a day's count") { n ->
+            n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "Nothing" || Regex("""\d+ episodes?""").matches(it.text) }
+        }
+        rule.waitUntil(5_000) { rule.onAllNodes(count).fetchSemanticsNodes().isNotEmpty() }
         rule.onAllNodes(hasText("Days") and hasClickAction())[0].performClick()
         rule.waitForIdle()
         rule.onAllNodes(hasText("Board") and hasClickAction())[0].assertExists()

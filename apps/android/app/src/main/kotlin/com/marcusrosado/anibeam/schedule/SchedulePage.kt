@@ -114,14 +114,17 @@ fun SchedulePage() {
     // A day picked moves the list to it; the list scrolled by hand moves the pick
     fun jump(date: LocalDate) {
         model.goTo(date)
+        // The board follows the day by itself; the list, not on screen, catches up when Days comes back
+        if (model.board && model.pick.period.span == Span.Week) return
         val at = rows?.takeIf { date in it.pick.period }?.heads?.get(date) ?: return
         scope.launch {
             jumping = true
             try { list.animateScrollToItem(at) } finally { jumping = false }
         }
     }
-    LaunchedEffect(rows?.pick) {
+    LaunchedEffect(rows?.pick, model.board) {
         val r = rows ?: return@LaunchedEffect
+        if (model.board && r.pick.period.span == Span.Week) return@LaunchedEffect
         r.heads[model.day]?.let { list.scrollToItem(it) } ?: list.scrollToItem(0)
     }
     LaunchedEffect(rows) {
@@ -154,7 +157,7 @@ fun SchedulePage() {
             }
             Unit
         }
-        val week = shown?.takeIf { model.board && it.pick.period.span == Span.Week }
+        val week = shown?.takeIf { model.board && it.pick == model.pick && it.pick.period.span == Span.Week }
         if (week != null) WeekBoard(week, model.day, today, pad, clocks, clock, ::open, play)
         else DayList(load, rows, list, pad, clocks, clock, today, model.pick.all, open = ::open, play = play, retry = model::retry, jump = ::jump)
     }
@@ -452,7 +455,8 @@ private fun DayList(
                             style = Type.body, color = c.dim,
                         )
                         val next = line.next
-                        if (next != null && line.title != null) QuietButton(tr("cal-next-airing", "title" to line.title), { jump(next) })
+                        // "Next airing" only points ahead, never at an episode already out
+                        if (next != null && next >= today && line.title != null) QuietButton(tr("cal-next-airing", "title" to line.title), { jump(next) })
                     }
                 }
                 is Line.Episode -> item(line.key, "episode") { // i18n: none
