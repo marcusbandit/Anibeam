@@ -5,6 +5,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -131,7 +132,9 @@ class LibraryMenuTest {
         File(RuntimeEnvironment.getApplication().cacheDir, "home.json").delete()
         rule.show(core, Held.Slab) { Nav() }
         rule.waitUntil(5_000) { seen(NAMES[4]) }
-        // Recently aired starts with series 5
+        // Recently aired starts with series 5; the hero above it may push it below the fold
+        runCatching { rule.onAllNodes(hasText(NAMES[4])).onFirst().performScrollTo() }
+        rule.waitForIdle()
         rule.onAllNodes(hasText(NAMES[4])).onFirst().performTouchInput { longClick() }
         waitFor("Get episodes")
         waitFor("Delete episodes")
