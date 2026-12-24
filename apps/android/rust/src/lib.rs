@@ -12,6 +12,7 @@ pub mod hosts;
 #[cfg(target_os = "android")]
 mod jni;
 pub mod open;
+pub mod player;
 pub mod views;
 
 /// One line to logcat, or to stderr off the phone.
