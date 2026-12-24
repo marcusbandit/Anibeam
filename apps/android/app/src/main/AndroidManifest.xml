@@ -21,6 +21,7 @@
         android:theme="@style/Anibeam.Starting"
         android:usesCleartextTraffic="true"
         android:enableOnBackInvokedCallback="true"
+        android:localeConfig="@xml/locales_config"
         android:allowBackup="false">
         <activity
             android:name=".MainActivity"
@@ -38,6 +39,21 @@
                 <data android:scheme="anibeam" android:host="add-repo" />
             </intent-filter>
         </activity>
+
+        <!-- Today's schedule on the home screen (schedule/Widget.kt). -->
+        <receiver
+            android:name=".schedule.ScheduleWidgetReceiver"
+            android:label="Anibeam"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/schedule_widget" />
+        </receiver>
 
         <!-- The launcher icons, one alias each over the activity. Settings turns one on and the
              rest off. A phone remembers which by name, so the names stay as they are. -->

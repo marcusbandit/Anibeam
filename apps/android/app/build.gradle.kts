@@ -19,6 +19,10 @@ android {
         targetSdk = 36
         versionCode = versionCode_
         versionName = versionName_
+        // A release train's APK asks GitHub for its updates; a Play build and a local one never do
+        val play = providers.gradleProperty("anibeam.play").orNull == "true"
+        val trained = providers.gradleProperty("anibeam.versionCode").isPresent
+        buildConfigField("boolean", "ASKS_FOR_UPDATES", (!play && trained && versionCode_ % 10_000 != 0).toString())
     }
 
     signingConfigs {
@@ -97,6 +101,7 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
     implementation(libs.coil.compose)
+    implementation(libs.glance.appwidget)
 
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.junit)

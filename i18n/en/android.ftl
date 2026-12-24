@@ -88,6 +88,8 @@ onb-cap-off = Off. Anibeam downloads until the phone is full.
 onb-start = Start
 onb-continue = Continue
 onb-back = Back
+onb-computer-share = On your computer, open Anibeam, go to Settings, then Connections, and turn on Host your library for other devices. Then type its address here.
+onb-computer-add = Connect a computer
 
 ## Appearance
 
@@ -412,6 +414,9 @@ home-next-to-air = Next to air
 home-after-that = After that
 home-coming-up = Coming up
 home-nothing-week = Nothing in the next week.
+# A computer whose library Home shows did not answer. $device is its name.
+home-computer-away = { $device } is offline
+home-computers-away = { $count } computers are offline
 phone-home-empty-title = Nothing on this phone yet
 phone-home-empty-body = Shows you download here, and what airs for them, show up on Home. Find one in Downloads.
 
@@ -652,6 +657,13 @@ show-entry-get = Get episodes
 show-entry-open-anilist = Open on AniList
 # The sheet's second line: { $line } is "Sequel, TV, 2024", { $status } a list status.
 show-entry-line = { $line }, { $status }
+
+## The show page in Compose (#1919)
+
+# The head over one season's episodes in the list.
+show-season-n = Season { $n }
+# The action that takes a show whose folder is gone off the library, history and all.
+show-forget = Remove from Anibeam
 
 ## Fix a wrong match
 
@@ -1639,6 +1651,21 @@ phone-feed-new-episodes = { $count ->
 phone-feed-aired = aired { $ago }
 phone-feed-downloaded = downloaded { $ago }
 
+## Schedule (#1919)
+
+schedule-mine = My shows
+schedule-everything = Everything on air
+schedule-month = Month
+# The arrow to the next week or month. The one back is feed-earlier.
+schedule-later = Later
+# An episode that is out, with no file of it on this phone or any computer.
+schedule-not-on-computer = Not on a computer yet
+schedule-nothing-month = Nothing airs this month
+# The bell on the Schedule tab, read out by a screen reader.
+schedule-notify = Tell me when a new episode can be played
+# The name of the notifications in the phone's settings.
+schedule-notify-channel = New episodes
+
 ## Files and the file picker
 
 files-already-picking = A file is already being picked.
@@ -1842,3 +1869,23 @@ client-key-changed = { $host } answered with a different key than when you paire
 client-cannot-pair = { $host } runs Anibeam { $version }, which cannot pair yet. Update Anibeam there.
 client-pair-failed = Pairing could not finish: { $why }
 client-tailscale-only = To download to { $host }, connect to its Tailscale address.
+
+## Downloads in the Compose app (#1919)
+
+find-nothing-asked = Type what to search for.
+find-nothing-picked = Pick a release first.
+find-search-gone = That search is gone. Search again.
+
+## Settings in the Compose app (#1919)
+
+settings-computers = Your computers
+settings-watching = Watching
+settings-step-less = Fewer
+settings-step-more = More
+settings-computer-online = Online
+settings-computer-offline = Offline
+settings-computer-forget = Forget this computer
+settings-downloads-to-computer = Get episodes on my computer first
+settings-about-save-log = Save the activity log
+settings-log-saved = Saved
+settings-computer-pair = Needs pairing
