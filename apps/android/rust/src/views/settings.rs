@@ -16,6 +16,10 @@ use anibeam_core::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+pub mod lists;
+mod look;
+pub mod search;
+
 /// The phone's own patch notes, built in, as the Slint app shows them.
 const NOTES: &str = include_str!("../../../../phone/CHANGELOG.md");
 
@@ -147,6 +151,8 @@ pub struct Read {
     audio: Vec<String>,
     subs_scale: f64,
     styled: AssOverride,
+    #[serde(flatten)]
+    look: look::Shown,
     skip_intro: bool,
     skip_outro: bool,
     quality: Quality,
@@ -234,6 +240,7 @@ pub fn read(core: &Core, ask: Ask) -> Result<Read, CoreError> {
     let (phone, news) = notes(&dir, &ask.version)?;
     let TrackerState { main, anilist, mal } = trackers;
     let subs = settings.subtitle_defaults;
+    let look = look::shown(&subs);
     Ok(Read {
         main,
         anilist: (&anilist).into(),
@@ -244,6 +251,7 @@ pub fn read(core: &Core, ask: Ask) -> Result<Read, CoreError> {
         airing_time: prefs.track_show_airing_time,
         subs: subs.subtitle_languages,
         audio: subs.audio_languages,
+        look,
         subs_scale: subs.scale,
         styled: subs.ass_override,
         skip_intro: settings.auto_skip.intro,
@@ -331,6 +339,15 @@ pub struct Change {
     audio: Option<Vec<String>>,
     subs_scale: Option<f64>,
     styled: Option<AssOverride>,
+    subs_font: Option<String>,
+    subs_bold: Option<bool>,
+    subs_colour: Option<String>,
+    subs_line: Option<String>,
+    subs_outline: Option<f64>,
+    subs_shadow: Option<f64>,
+    subs_box: Option<f64>,
+    subs_spot: Option<look::Spot>,
+    subs_reset: Option<bool>,
     skip_intro: Option<bool>,
     skip_outro: Option<bool>,
     quality: Option<Quality>,
@@ -371,11 +388,23 @@ pub fn change(core: &Core, c: Change) -> Result<(), CoreError> {
         core.call(Call::SetPreferences { preferences: p })?;
     }
 
-    if c.subs.is_some() || c.audio.is_some() || c.subs_scale.is_some() || c.styled.is_some() {
+    let restyle = look::Restyle {
+        subs_scale: c.subs_scale,
+        subs_font: c.subs_font,
+        subs_bold: c.subs_bold,
+        subs_colour: c.subs_colour,
+        subs_line: c.subs_line,
+        subs_outline: c.subs_outline,
+        subs_shadow: c.subs_shadow,
+        subs_box: c.subs_box,
+        subs_spot: c.subs_spot,
+        subs_reset: c.subs_reset,
+    };
+    if c.subs.is_some() || c.audio.is_some() || c.styled.is_some() || restyle.any() {
         let mut d = core_settings(core)?.subtitle_defaults;
         set(&mut d.subtitle_languages, c.subs);
         set(&mut d.audio_languages, c.audio);
-        set(&mut d.scale, c.subs_scale.map(|s| s.clamp(0.5, 3.0)));
+        restyle.apply(&mut d);
         set(&mut d.ass_override, c.styled);
         core.call(Call::SetSubtitleDefaults { defaults: d })?;
     }
@@ -523,7 +552,7 @@ mod tests {
         assert_eq!(r.languages.len(), 13);
         assert!(r.language.is_empty());
         let json = serde_json::to_string(&r).unwrap();
-        assert!(json.len() < 1200, "{} bytes: {json}", json.len());
+        assert!(json.len() < 1400, "{} bytes: {json}", json.len());
     }
 
     #[test]

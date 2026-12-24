@@ -1,6 +1,7 @@
 package com.marcusrosado.anibeam
 
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -8,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import com.marcusrosado.anibeam.settings.Section
 import com.marcusrosado.anibeam.ui.shell.Nav
 import com.marcusrosado.anibeam.ui.shell.Route
@@ -27,7 +29,9 @@ import org.robolectric.annotation.Config
 /** Made-up choices: a person signed in to one tracker, with a few changes from the defaults. */
 const val SOME_CHOICES = """{"main":"Anilist","anilist":{"on":true,"name":"alex_example","synced":1766000000,"can":true},
 "mal":{"can":true},"on_hold":true,"on_hold_days":60,"mark_after":true,"airing_time":true,"subs":["en"],"audio":["ja"],
-"subs_scale":1.1,"styled":"ScaleOnly","skip_intro":true,"quality":"Auto","episodes_out":true,"wifi_only":true,"cap_on":true,
+"subs_scale":1.1,"styled":"ScaleOnly",
+"subs_font":"","subs_bold":false,"subs_colour":"#ffe14d","subs_line":"#000000","subs_outline":1.65,"subs_shadow":0.0,"subs_box":0.35,
+"subs_spot":"Bottom","subs_restyled":true,"skip_intro":true,"quality":"Auto","episodes_out":true,"wifi_only":true,"cap_on":true,
 "cap_gb":18.0,"rolling":{"big":true,"ahead":12,"over":24,"delete_watched":true,"keep_watched":1},"images":812,
 "image_bytes":96000000,"episodes":12400000000,"usage":true,"language":"",
 "languages":[{"code":"en","name":"English"},{"code":"da","name":"Dansk"},{"code":"ja","name":"日本語"}],"nightly":false,"news":true}"""
@@ -162,6 +166,55 @@ class SettingsTest {
         rule.onNodeWithText("Skip outros").performScrollTo().performClick()
         rule.waitUntil(5_000) { synchronized(core.asked) { core.asked.any { it.startsWith("settings-set") } } }
         assertEquals("""settings-set {"skip_outro":true}""", synchronized(core.asked) { core.asked.first { it.startsWith("settings-set") } })
+    }
+
+    @Test
+    fun `the list kept here is offered to a tracker and moves only on Move`() {
+        val moves = """{"lists":[{"tracker":"Anilist","title":"Move your list to AniList","lead":"Two shows have a status or a score only on this phone.",
+"go":"Move 2 shows","rows":[{"series":7,"title":"Example Show","here":"On this phone: On hold, score 8.3","there":"On AniList now: Not on your list"},
+{"series":8,"title":"Another Example","here":"On this phone: score 6.0","there":"On AniList now: Planning"}]}]}"""
+        val core = settingsCore(mapOf("settings-moves" to moves, "settings-move" to """{"line":"Moving 2 shows to AniList"}"""))
+        val nav = Nav().apply { open(Route.Settings(Section.Trackers.key)) }
+        rule.show(core, Held.Slab) { nav }
+        rule.onNodeWithText("Move your list to AniList").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Another Example").assertExists()
+        assertTrue(synchronized(core.asked) { core.asked.none { it.startsWith("settings-move ") } })
+        rule.shoot("settings-move-slab")
+        // The sheet's own row, not the one under it that opened the sheet
+        rule.onNode(hasText("Move 2 shows") and !hasText("Move your list to AniList")).performClick()
+        rule.waitUntil(5_000) { synchronized(core.asked) { core.asked.any { it.startsWith("settings-move ") } } }
+        assertEquals("""settings-move {"tracker":"Anilist","series":[7,8]}""", synchronized(core.asked) { core.asked.first { it.startsWith("settings-move ") } })
+    }
+
+    @Test
+    fun `a search lists what it finds and a hit opens its section`() {
+        val core = settingsCore(mapOf("settings-find" to """{"hits":[{"section":"downloads","label":"Mobile data"},{"section":"computers","label":"Computers"}]}"""))
+        val nav = Nav().apply {
+            go(Tab.Library)
+            open(Route.Settings())
+        }
+        rule.show(core, Held.Slab) { nav }
+        rule.onNode(hasSetTextAction()).performTextInput("wifi")
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Mobile data").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(synchronized(core.asked) { core.asked.contains("""settings-find {"query":"wifi"}""") })
+        rule.shoot("settings-search-slab")
+        rule.onNodeWithText("Mobile data").performClick()
+        rule.waitForIdle()
+        assertEquals(Route.Settings("downloads"), nav.here)
+    }
+
+    @Test
+    fun `a subtitle colour is picked from the swatches and Reset is offered`() {
+        val core = settingsCore()
+        val nav = Nav().apply { open(Route.Settings(Section.Watching.key)) }
+        rule.show(core, Held.Slab) { nav }
+        rule.onNodeWithText("Reset subtitle style").performScrollTo()
+        rule.onNodeWithText("Let's head back.", useUnmergedTree = true).performScrollTo()
+        rule.shoot("settings-subtitle-look-slab")
+        rule.onNodeWithContentDescription("#8fe0ff").performScrollTo().performClick()
+        rule.waitUntil(5_000) { synchronized(core.asked) { core.asked.any { it.startsWith("settings-set") } } }
+        assertEquals("""settings-set {"subs_colour":"#8fe0ff"}""", synchronized(core.asked) { core.asked.first { it.startsWith("settings-set") } })
     }
 
     @Test
