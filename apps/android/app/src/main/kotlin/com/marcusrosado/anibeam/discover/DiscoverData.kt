@@ -132,3 +132,110 @@ data class SearchAsk(val query: String)
 @Immutable
 @Serializable
 data class Found(val shows: List<Tile> = emptyList())
+
+// Your lists
+
+@Serializable
+class ListsAsk
+
+/** The parts the desktop cuts the lists into, in its order, each under its title. */
+@Serializable
+enum class Part(val word: String) {
+    @SerialName("airing") Airing("watching-airing"), // i18n: none
+    @SerialName("waiting") Waiting("watching-episodes-waiting"), // i18n: none
+    @SerialName("done") Done("watching-up-to-date"), // i18n: none
+    @SerialName("away") Away("watching-not-in-library"), // i18n: none
+    @SerialName("planning") Planning("status-planning"), // i18n: none
+}
+
+@Immutable
+@Serializable
+data class Entry(
+    val anilist: Long,
+    val series: Long = 0,
+    val title: String,
+    val poster: String? = null,
+    val progress: Int = 0,
+    val total: Int? = null,
+    val next: Next? = null,
+    val url: String? = null,
+    /** The latin title Get episodes searches by, when the page shows another. */
+    val search: String? = null,
+)
+
+@Immutable
+@Serializable
+data class Shelf(val part: Part, val shows: List<Entry> = emptyList())
+
+@Immutable
+@Serializable
+data class Lists(
+    val connected: Boolean = false,
+    val shelves: List<Shelf> = emptyList(),
+    val failed: Boolean = false,
+    @SerialName("planning_failed") val planningFailed: Boolean = false,
+    val read: Long = 0,
+    val reading: Boolean = false,
+)
+
+@Serializable
+data class NextAsk(val series: Long)
+
+@Serializable
+data class NextFile(val file: Long? = null)
+
+// Stats
+
+@Serializable
+data class StatsAsk(
+    val year: Int,
+    @SerialName("utc_offset") val utcOffset: Int,
+    @SerialName("month_starts") val monthStarts: List<Long>,
+)
+
+@Immutable
+@Serializable
+data class StatMonth(
+    val month: Int,
+    val episodes: Int = 0,
+    val minutes: Long = 0,
+)
+
+@Immutable
+@Serializable
+data class StatCount(val name: String, val episodes: Int = 0, val series: Int = 0)
+
+@Immutable
+@Serializable
+data class StatSeries(
+    val series: Long,
+    val title: String,
+    val poster: String? = null,
+    val episodes: Int = 0,
+    val minutes: Long = 0,
+)
+
+@Immutable
+@Serializable
+data class StatScore(val score: Int, val series: Int)
+
+@Immutable
+@Serializable
+data class Year(
+    val year: Int,
+    val years: List<Int> = emptyList(),
+    val minutes: Long = 0,
+    val episodes: Int = 0,
+    @SerialName("series_completed") val seriesCompleted: Int = 0,
+    val months: List<StatMonth> = emptyList(),
+    val genres: List<StatCount> = emptyList(),
+    val studios: List<StatCount> = emptyList(),
+    val seasons: List<StatCount> = emptyList(),
+    @SerialName("top_series") val topSeries: List<StatSeries> = emptyList(),
+    val scores: List<StatScore> = emptyList(),
+    @SerialName("average_score") val averageScore: Double? = null,
+    /** The years to pick from, newest first. */
+    val choices: List<Int> = emptyList(),
+    /** The month with the most minutes, 0 for January. */
+    val busiest: Int? = null,
+)

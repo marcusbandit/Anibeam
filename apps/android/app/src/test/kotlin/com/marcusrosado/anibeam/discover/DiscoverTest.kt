@@ -53,6 +53,8 @@ class DiscoverCore(var way: Way = Way.Full) : Core {
                 when (name) {
                     "discover-airing" -> """{"season":"Now","label":"Airing now","later":"Next","read":1766000000}"""
                     "discover-recommended" -> """{"scope":"All","state":"NoScores"}"""
+                    "discover-lists" -> """{"connected":false,"read":0,"reading":false}"""
+                    "discover-stats" -> """{"year":2026,"years":[],"choices":[2026]}"""
                     else -> """{"shows":[]}"""
                 }.encodeToByteArray(),
             )
@@ -61,6 +63,9 @@ class DiscoverCore(var way: Way = Way.Full) : Core {
                     "discover-airing" -> season(text.contains("\"filter\":\"lists\""))
                     "discover-recommended" -> picks()
                     "discover-search" -> """{"shows":[{"anilist":301,"title":"Velvet Orbit","year":2025},{"anilist":302,"series":9,"title":"Velvet Orbit: Second Lap","year":2026}]}"""
+                    "discover-lists" -> lists()
+                    "discover-stats" -> year()
+                    "discover-next" -> """{"file":77}"""
                     else -> throw CoreException("no answer for $name")
                 }.encodeToByteArray(),
             )
@@ -88,6 +93,30 @@ private fun season(lists: Boolean): String {
 private fun picks(): String {
     val shows = TITLES.reversed().take(8).mapIndexed { i, t -> """{"anilist":${400 + i},"title":"$t","forecast":${92 - i * 6},"year":${2019 + i % 6}}""" }
     return """{"scope":"All","state":"Ready","counts":{"all":8,"lists":2,"library":1},"shows":[${shows.joinToString(",")}],"ranked":1766000000}"""
+}
+
+private fun lists(): String {
+    val now = System.currentTimeMillis() / 1000
+    fun entry(i: Int, extra: String) = """{"anilist":${500 + i},"title":"${TITLES[i]}","url":"https://anilist.co/anime/${500 + i}"$extra}"""
+    val airing = (0 until 3).joinToString(",") { i -> entry(i, ""","series":${10 + i},"progress":${2 + i},"total":12,"next":{"episode":${3 + i},"at":${now + 3600L * (i + 2) * 9}}""") }
+    val waiting = (3 until 5).joinToString(",") { i -> entry(i, ""","series":${10 + i},"progress":${4 + i},"total":13""") }
+    val done = entry(5, ""","series":15,"progress":12,"total":12""")
+    val away = entry(6, ""","progress":1,"total":24""")
+    val planning = listOf(entry(7, ""","series":17,"total":10"""), entry(8, ""","total":26"""), entry(9, "")).joinToString(",")
+    return """{"connected":true,"shelves":[{"part":"airing","shows":[$airing]},{"part":"waiting","shows":[$waiting]},{"part":"done","shows":[$done]},{"part":"away","shows":[$away]},{"part":"planning","shows":[$planning]}],"read":${now - 120},"reading":false}"""
+}
+
+private fun year(): String {
+    val months = (1..12).joinToString(",") { m -> """{"month":$m,"episodes":${(m * 7) % 23},"minutes":${((m * 7) % 23) * 24},"series_completed":${m % 3}}""" }
+    val genres = listOf("Drama" to 61, "Comedy" to 44, "Mystery" to 30, "Slice of Life" to 22, "Sports" to 9)
+        .joinToString(",") { (n, e) -> """{"name":"$n","episodes":$e,"series":${e / 12 + 1}}""" }
+    val studios = listOf("Studio Lantern" to 40, "Paper Crane Works" to 28, "Northlight" to 12)
+        .joinToString(",") { (n, e) -> """{"name":"$n","episodes":$e,"series":${e / 12 + 1}}""" }
+    val seasons = listOf("Fall 2026" to 38, "Summer 2026" to 26, "Winter 2025" to 11)
+        .joinToString(",") { (n, e) -> """{"name":"$n","episodes":$e,"series":${e / 12 + 1}}""" }
+    val top = (0 until 6).joinToString(",") { i -> """{"series":${10 + i},"title":"${TITLES[i]}","episodes":${24 - i * 3},"minutes":${(24 - i * 3) * 24}}""" }
+    val scores = listOf(6 to 2, 7 to 5, 8 to 7, 9 to 3, 10 to 1).joinToString(",") { (s, n) -> """{"score":$s,"series":$n}""" }
+    return """{"year":2026,"years":[2026,2025,2024],"minutes":5784,"episodes":241,"series_completed":19,"months":[$months],"genres":[$genres],"studios":[$studios],"seasons":[$seasons],"top_series":[$top],"scores":[$scores],"average_score":7.8,"choices":[2026,2025,2024],"busiest":5}"""
 }
 
 @RunWith(ParameterizedRobolectricTestRunner::class)
@@ -155,6 +184,58 @@ class DiscoverShots(private val held: Held) {
         rule.onAllNodes(hasText("Seven Lanterns") and hasClickAction())[0].performTouchHold()
         rule.waitForIdle()
         rule.shoot("discover-show-sheet-light-$name")
+    }
+
+    @Test fun lists() {
+        open(Way.Full)
+        rule.onNodeWithText("Your lists").performClick()
+        rule.seen("Harbour Lights")
+        rule.shoot("discover-lists-$name")
+    }
+
+    @Test fun listsLight() {
+        open(Way.Full, dark = false)
+        rule.onNodeWithText("Your lists").performClick()
+        rule.seen("Harbour Lights")
+        rule.shoot("discover-lists-light-$name")
+    }
+
+    @Test fun entrySheet() {
+        open(Way.Full)
+        rule.onNodeWithText("Your lists").performClick()
+        rule.seen("Harbour Lights")
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Paper Wings") and hasClickAction())
+        rule.onAllNodes(hasText("Paper Wings") and hasClickAction())[0].performTouchHold()
+        rule.waitForIdle()
+        rule.shoot("discover-entry-sheet-$name")
+    }
+
+    @Test fun notConnected() {
+        open(Way.Empty, dark = false)
+        rule.onNodeWithText("Your lists").performClick()
+        rule.waitForIdle()
+        rule.shoot("discover-lists-connect-light-$name")
+    }
+
+    @Test fun stats() {
+        val core = DiscoverCore(Way.Full)
+        rule.show(core, held, true) { Nav().apply { go(Tab.Discover); open(Route.Stats()) } }
+        rule.seen("hours watched")
+        rule.shoot("stats-$name")
+    }
+
+    @Test fun statsLight() {
+        val core = DiscoverCore(Way.Full)
+        rule.show(core, held, false) { Nav().apply { go(Tab.Discover); open(Route.Stats()) } }
+        rule.seen("hours watched")
+        rule.shoot("stats-light-$name")
+    }
+
+    @Test fun statsEmpty() {
+        val core = DiscoverCore(Way.Empty)
+        rule.show(core, held, true) { Nav().apply { go(Tab.Discover); open(Route.Stats()) } }
+        rule.seen("Nothing watched yet")
+        rule.shoot("stats-empty-$name")
     }
 
     @Test fun empty() {
@@ -250,6 +331,50 @@ class DiscoverTest {
         rule.waitForIdle()
         rule.waitUntil(5_000) { rule.onAllNodes(hasText("Velvet Orbit")).fetchSemanticsNodes().isEmpty() }
         rule.onNodeWithText("Out now").assertExists()
+    }
+
+    @Test
+    fun `the lists open a show, play the next episode, and step in to Stats`() {
+        val core = DiscoverCore()
+        val nav = Nav().apply { go(Tab.Discover) }
+        rule.show(core, Held.Slab) { nav }
+        rule.onNodeWithText("Your lists").performClick()
+        rule.seen("Episodes waiting")
+        assertTrue(core.asked.any { it.contains("RefreshWatching") })
+        rule.onAllNodes(hasText("Harbour Lights") and hasClickAction()).onFirst().performClick()
+        rule.waitForIdle()
+        assertEquals(Route.Show(10), nav.here)
+        nav.back()
+        rule.waitForIdle()
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Paper Wings") and hasClickAction())
+        rule.onAllNodes(hasText("Paper Wings") and hasClickAction())[0].performTouchHold()
+        rule.waitForIdle()
+        rule.onNodeWithText("Play next").performClick()
+        rule.waitUntil(5_000) { core.asked.any { it == """discover-next {"series":14}""" } }
+        rule.waitUntil(5_000) { nav.here == Route.Player(77) }
+        nav.back()
+        rule.waitForIdle()
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Stats") and hasClickAction())
+        rule.onAllNodes(hasText("Stats") and hasClickAction())[0].performClick()
+        rule.waitForIdle()
+        assertEquals(Route.Stats(), nav.here)
+    }
+
+    @Test
+    fun `Stats asks for the year by its own months, and another year when picked`() {
+        val core = DiscoverCore()
+        rule.show(core, Held.Slab) { Nav().apply { go(Tab.Discover); open(Route.Stats()) } }
+        rule.seen("hours watched")
+        val year = java.time.LocalDate.now().year
+        assertTrue(core.asked.any { it.startsWith("discover-stats ") && it.contains("\"year\":$year") })
+        val ask = statsAsk(2024, java.time.ZoneId.of("Europe/Copenhagen"))
+        assertEquals(13, ask.monthStarts.size)
+        assertEquals(1704063600L, ask.monthStarts[0])
+        assertEquals(3600, ask.utcOffset)
+        rule.onNodeWithText("2024").performClick()
+        rule.waitForIdle()
+        assertTrue(core.asked.last { it.startsWith("discover-stats ") }.contains("\"year\":2024"))
+        rule.onNodeWithText("Drama").assertExists()
     }
 
     @Test
