@@ -18,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -59,5 +60,31 @@ class TroubleTest {
         rule.onAllNodes(hasText("Open settings")).onFirst().performClick()
         rule.waitForIdle()
         assertEquals(Route.Settings("trackers"), nav.here)
+    }
+}
+
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@Config(sdk = [36], application = android.app.Application::class)
+class TroubleShots(private val held: Held) {
+    @get:Rule val rule = createComposeRule()
+
+    private fun shot(dark: Boolean, details: Boolean, name: String) {
+        rule.show(WordedRefusals(), held, dark) { Nav().apply { go(Tab.Discover); open(Route.Stats()) } }
+        rule.seen("Check the connection, then try again.")
+        if (details) rule.onAllNodes(hasText("Details")).onFirst().performClick()
+        rule.waitForIdle()
+        rule.shoot("$name-${held.name.lowercase()}")
+    }
+
+    @Test fun worded() = shot(dark = true, details = false, "trouble")
+
+    @Test fun details() = shot(dark = true, details = true, "trouble-details")
+
+    @Test fun light() = shot(dark = false, details = true, "trouble-light")
+
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun held() = Held.entries
     }
 }
