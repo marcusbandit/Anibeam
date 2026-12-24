@@ -163,6 +163,7 @@ impl EventBus {
                 | EventBody::DiscordAskGone { .. }
                 | EventBody::DiscordJoin { .. }
                 | EventBody::TailnetDevicesChanged { .. }
+                | EventBody::HostsRead
                 // Nor a pairing coming and going: the dialog listens to it.
                 | EventBody::PairRequested { .. }
                 | EventBody::PairRequestEnded { .. }
