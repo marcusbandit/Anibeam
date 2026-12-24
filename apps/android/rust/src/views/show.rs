@@ -1489,7 +1489,14 @@ pub(crate) mod tests {
         stray.file = 60;
         d.unmatched_files.push(stray);
         let show = shape(d, true, false, true, 0);
-        assert_eq!(show.rows.iter().filter(|r| r.k == 'x').count(), 1);
+        // The stray file is an extra row too; the special is one row for both its files
+        assert_eq!(
+            show.rows
+                .iter()
+                .filter(|r| r.k == 'x' && r.n == "SP01")
+                .count(),
+            1
+        );
         assert!(show.files.contains(&60));
     }
 
