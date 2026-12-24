@@ -1866,3 +1866,7 @@ settings-downloads-to-computer = Get episodes on my computer first
 settings-about-save-log = Save the activity log
 settings-log-saved = Saved
 settings-computer-pair = Needs pairing
+
+## Onboarding in the Compose app (#1919)
+onb-computer-share = On your computer, open Anibeam, go to Settings, then Connections, and turn on Host your library for other devices. Then type its address here.
+onb-computer-add = Connect a computer

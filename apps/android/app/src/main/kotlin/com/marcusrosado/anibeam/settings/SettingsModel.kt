@@ -122,7 +122,10 @@ data class Computer(
     val series: Int = 0,
     val episodes: Int = 0,
     val error: String? = null,
-)
+) {
+    /** Its name, or its address before it has told one. */
+    val title get() = name.ifEmpty { address }
+}
 
 /** A newer build for this phone, from GitHub. */
 @Immutable

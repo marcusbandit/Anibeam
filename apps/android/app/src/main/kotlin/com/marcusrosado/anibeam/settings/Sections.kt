@@ -54,6 +54,8 @@ import com.marcusrosado.anibeam.core.view
 import com.marcusrosado.anibeam.ui.parts.Pill
 import com.marcusrosado.anibeam.ui.parts.Sheet
 import com.marcusrosado.anibeam.ui.parts.SheetRow
+import com.marcusrosado.anibeam.onboarding.Intro
+import com.marcusrosado.anibeam.onboarding.Step
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.Route
 import com.marcusrosado.anibeam.ui.theme.LookChoice
@@ -102,8 +104,6 @@ private fun lookStatus(l: LookChoice) = when (l.mode) {
     else -> tr("more-look-status-phone")
 }
 
-private val Computer.title get() = name.ifEmpty { address }
-
 private fun stateWord(state: String) = when (state) {
     "online" -> tr("settings-computer-online") // i18n: none
     "unread" -> tr("common-checking") // i18n: none
@@ -128,6 +128,7 @@ internal fun ComputersSection(model: SettingsModel) {
     val hosts by model.hosts.collectAsStateWithLifecycle()
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
     val computers = hosts.ready?.computers.orEmpty()
+    val nav = LocalNav.current
     Group {
         if (computers.isEmpty()) FactRow(tr("more-computer-status-none"))
         computers.forEach { pc ->
@@ -138,6 +139,7 @@ internal fun ComputersSection(model: SettingsModel) {
             )
             LinkRow(pc.title, { picked = pc.address }, value = facts.joinToString(" · "), icon = R.drawable.ic_monitor) // i18n: none
         }
+        LinkRow(tr("onb-computer-add"), { Intro.open(nav, Step.Computer) }, icon = R.drawable.ic_plus)
     }
     computers.firstOrNull { it.address == picked }?.let { pc ->
         Sheet({ picked = null }, pc.title) {
@@ -501,6 +503,7 @@ internal fun AboutSection(model: SettingsModel, c: Choices, said: String?, go: (
     Group {
         FactRow(tr("settings-about-version"), com.marcusrosado.anibeam.BuildConfig.VERSION_NAME)
         LinkRow(tr("settings-about-whats-new"), { nav.open(Route.Settings(Section.WhatsNew.key)) }, dot = c.news)
+        LinkRow(tr("settings-about-run-setup"), { nav.open(Route.Onboarding) })
     }
     if (Device.asksForUpdates) {
         Group {
