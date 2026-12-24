@@ -24,12 +24,13 @@ object Words {
 
     /**
      * Speaks the language picked in the app, kept in `language.json` since the Slint app, or
-     * the [phone]'s own, an Android tag. The library loads on a thread of its own, and a line
+     * the [phone]'s own, an Android tag. With [ownPick] off, from Android 13, the app's language
+     * is Android's and already in [phone]. The library loads on a thread of its own, and a line
      * read before it is there waits for it.
      */
-    fun speak(files: File, phone: String) {
+    fun speak(files: File, phone: String, ownPick: Boolean = true) {
         thread(name = "words") {
-            val picked = runCatching { json.decodeFromString<Pick>(File(files, "language.json").readText()).pick }
+            val picked = if (!ownPick) Result.success("") else runCatching { json.decodeFromString<Pick>(File(files, "language.json").readText()).pick }
             Native.speak(picked.getOrDefault("").ifEmpty { phone })
             changed()
         }

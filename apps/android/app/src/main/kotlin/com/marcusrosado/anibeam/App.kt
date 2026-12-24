@@ -10,7 +10,9 @@ import coil3.request.crossfade
 import com.marcusrosado.anibeam.core.Core
 import com.marcusrosado.anibeam.core.NativeCore
 import com.marcusrosado.anibeam.core.Words
+import com.marcusrosado.anibeam.settings.Device
 import com.marcusrosado.anibeam.ui.theme.LookStore
+import kotlin.concurrent.thread
 
 class App : Application(), SingletonImageLoader.Factory {
     /** Opens as the process starts, beside the first frame and not before it. */
@@ -20,6 +22,8 @@ class App : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         LookStore.load(filesDir)
+        // Once: a Slint pick becomes Android's app language, which then calls back with it
+        thread(name = "language") { Device.adoptOldPick(this, filesDir) }
         speak()
         core = NativeCore(filesDir.path)
     }
@@ -34,7 +38,8 @@ class App : Application(), SingletonImageLoader.Factory {
 
     private fun speak() {
         spoken = resources.configuration.locales[0].toLanguageTag()
-        Words.speak(filesDir, spoken)
+        // From Android 13 the language is Android's, which then calls back with the new one
+        Words.speak(filesDir, spoken, ownPick = !Device.perAppLanguage)
     }
 
     // Posters are files in the core's own cache, so a second disk cache would only copy them
