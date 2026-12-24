@@ -68,6 +68,14 @@ pub struct Show {
     /// The show's logo, where the person has not asked for its name in text.
     #[serde(skip_serializing_if = "Option::is_none")]
     logo: Option<String>,
+    /// The show has a logo at all, shown or not: the choice between it and the title.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    logos: bool,
+    /// Where the list's progress stands for the marks to move from, when every mark
+    /// counts in the one season that progress counts; a mark further than one away
+    /// says so, with a way back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    before: Option<u32>,
     #[serde(skip_serializing_if = "no")]
     film: bool,
     /// The ledger line: format, season, studio, episodes, runtime, whether it airs.
@@ -421,6 +429,10 @@ fn rev_of(rows: &[Row]) -> u64 {
             r.mark,
         )
             .hash(&mut h);
+        (r.guess, r.warn, &r.about).hash(&mut h);
+        for v in &r.versions {
+            (v.file, &v.label).hash(&mut h);
+        }
     }
     h.finish().max(1)
 }
@@ -512,14 +524,19 @@ pub(crate) fn shape(detail: SeriesDetail, anilist: bool, mal: bool, logos: bool,
         .filter(|e| !e.path.is_empty())
         .map(|e| e.file)
         .chain(detail.extras.iter().map(|x| x.file))
+        .chain(detail.unmatched_files.iter().map(|f| f.file))
         .collect();
     let first: Vec<Row> = rows.iter().take(WINDOW).cloned().collect();
+    let seasons: std::collections::HashSet<u32> = rows.iter().filter_map(|r| r.mark).map(|m| m.1).collect();
+    let before = track.watched.filter(|_| seasons.len() <= 1);
     Show {
         id: card.id,
         title: card.title.clone(),
         also,
         poster: card.poster.clone(),
         backdrop: detail.backdrop.clone().or_else(|| detail.banner.clone()),
+        logos: detail.logo.is_some(),
+        before,
         logo,
         film: card.film,
         facts,
@@ -926,6 +943,14 @@ fn list(detail: &SeriesDetail) -> Listed {
         parts
     });
     let headed = parts.len() > 1 || !detail.extras.is_empty() || !detail.unmatched_files.is_empty();
+    // Rows with no season sort with season 1; the part takes its name from one that has one
+    let mut named: HashMap<u32, Option<u32>> = HashMap::new();
+    for ((key, _), season, _) in &keyed {
+        let slot = named.entry(*key).or_insert(None);
+        if slot.is_none() {
+            *slot = *season;
+        }
+    }
     let mut rows = Vec::with_capacity(keyed.len() + parts.len() + detail.extras.len() + 1);
     let mut jumps = Vec::new();
     let mut part = None;
@@ -933,7 +958,7 @@ fn list(detail: &SeriesDetail) -> Listed {
     for ((key, _), season, row) in keyed {
         if headed && part != Some(key) {
             part = Some(key);
-            let label = match season {
+            let label = match named.get(&key).copied().flatten().or(season) {
                 Some(0) => tr("series-extras-specials", &[]),
                 Some(s) => tr("show-season-n", &[("n", s.into())]),
                 None => tr("series-episodes", &[]),
@@ -956,7 +981,13 @@ fn list(detail: &SeriesDetail) -> Listed {
             row: rows.len(),
         });
         rows.push(head(label));
-        let mut extras: Vec<_> = detail.extras.iter().collect();
+        // Two releases of one extra come as two extras with the same versions: one row
+        let mut seen = std::collections::HashSet::new();
+        let mut extras: Vec<_> = detail
+            .extras
+            .iter()
+            .filter(|x| seen.insert(x.versions.first().map_or(x.file, |v| v.file)))
+            .collect();
         extras.sort_by_key(|x| (extra_order(x.kind), x.index.unwrap_or(0)));
         for x in extras {
             rows.push(Row {
@@ -1361,22 +1392,24 @@ pub(crate) mod tests {
         .unwrap()
     }
 
-    fn rows_of(id: u64, from: usize) -> Vec<Row> {
-        let (_, rows) = held(id).unwrap();
+    /// A window as `rows` cuts it, from the list itself: the cache is shared between tests.
+    fn rows_of(detail: &SeriesDetail, from: usize) -> Vec<Row> {
+        let rows = list(detail).rows;
         rows[from..(from + WINDOW).min(rows.len())].to_vec()
     }
 
     #[test]
     fn the_head_brings_the_first_window_and_the_rest_waits() {
-        let show = shape(invented(11, 1000, 400), true, false, true, 0);
+        let d = invented(11, 1000, 400);
+        let show = shape(d.clone(), true, false, true, 0);
         assert_eq!(show.count, 1000);
         assert_eq!(show.rows.len(), WINDOW);
         assert_eq!(show.at, Some(400));
         let play = show.play.unwrap();
         assert_eq!(play.file, 1401);
         assert_eq!(play.label, "Continue episode 401");
-        assert_eq!(rows_of(11, 960).len(), WINDOW);
-        assert_eq!(rows_of(11, 990).len(), 10);
+        assert_eq!(rows_of(&d, 960).len(), WINDOW);
+        assert_eq!(rows_of(&d, 990).len(), 10);
         assert!(show.jumps.is_empty());
     }
 
@@ -1422,6 +1455,43 @@ pub(crate) mod tests {
         assert_eq!(show.rows.len(), 9);
     }
 
+    #[test]
+    fn an_extra_in_two_releases_is_one_row_and_stray_files_are_deleted_too() {
+        let mut d = invented(17, 2, 0);
+        let versions = vec![
+            anibeam_core::EpisodeVersion {
+                file: 50,
+                label: "one".into(),
+            },
+            anibeam_core::EpisodeVersion {
+                file: 51,
+                label: "two".into(),
+            },
+        ];
+        for file in [50, 51] {
+            d.extras.push(anibeam_core::Extra {
+                file,
+                kind: ExtraKind::Sp,
+                code: "SP01".into(),
+                label: "Special".into(),
+                path: format!("x/{file}.mkv"),
+                sidecars: Vec::new(),
+                resume: None,
+                index: Some(1),
+                fixed: false,
+                versions: versions.clone(),
+                size: 0,
+                torrent: None,
+            });
+        }
+        let mut stray = d.episodes[0].clone();
+        stray.file = 60;
+        d.unmatched_files.push(stray);
+        let show = shape(d, true, false, true, 0);
+        assert_eq!(show.rows.iter().filter(|r| r.k == 'x').count(), 1);
+        assert!(show.files.contains(&60));
+    }
+
     /// The numbers the PR quotes: a thousand episodes, what the core says and what crosses.
     #[test]
     fn a_thousand_episodes_cross_in_windows() {
@@ -1431,10 +1501,10 @@ pub(crate) mod tests {
         })
         .unwrap()
         .len();
+        let window = serde_json::to_vec(&rows_of(&d, 400)).unwrap().len();
         let first = serde_json::to_vec(&shape(d, true, false, true, 0))
             .unwrap()
             .len();
-        let window = serde_json::to_vec(&rows_of(16, 400)).unwrap().len();
         eprintln!("GetSeriesPage {whole} bytes; show {first} bytes; a window {window} bytes");
         assert!(first * 8 < whole, "{first} of {whole}");
     }
