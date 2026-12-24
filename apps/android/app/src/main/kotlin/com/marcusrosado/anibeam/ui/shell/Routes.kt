@@ -19,6 +19,9 @@ sealed interface Route : NavKey {
     /** A show the library does not hold, by its AniList id. */
     @Serializable data class Listing(val anilist: Long) : Route
 
+    /** Show info: every series cut into what needs doing. */
+    @Serializable data object Info : Route
+
     /** What is downloading, and getting more; [query] searches at once. */
     @Serializable data class Downloads(val query: String = "") : Route
 
@@ -30,6 +33,9 @@ sealed interface Route : NavKey {
 
     /** A year of watching added up; 0 is this year. */
     @Serializable data class Stats(val year: Int = 0) : Route
+
+    /** What Anibeam did, newest first. */
+    @Serializable data object Activity : Route
 
     /** The player, over everything. */
     @Serializable data class Player(val file: Long) : Route

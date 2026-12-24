@@ -69,6 +69,7 @@ import com.marcusrosado.anibeam.ui.parts.SectionHead
 import com.marcusrosado.anibeam.ui.parts.SheetRow
 import com.marcusrosado.anibeam.ui.parts.TabHead
 import com.marcusrosado.anibeam.ui.parts.TileGrid
+import com.marcusrosado.anibeam.ui.parts.Trouble
 import com.marcusrosado.anibeam.ui.parts.stacked
 import com.marcusrosado.anibeam.ui.parts.whole
 import com.marcusrosado.anibeam.ui.shell.LocalNav
@@ -351,7 +352,7 @@ private fun LazyGridScope.searchHits(found: Load<Shown<String, Found>>?, retry: 
     when (found) {
         null, Load.Waiting -> whole("wait") { Quiet(tr("find-suggesting")) }
         is Load.Failed -> whole("failed") {
-            Empty(tr("find-suggest-failed", "error" to found.message), Modifier.padding(top = 32.dp)) { QuietButton(tr("common-retry"), retry) }
+            Trouble(found, retry, Modifier.padding(top = 32.dp))
         }
         is Load.Ready -> {
             val shows = found.value.read.shows
@@ -371,7 +372,7 @@ private fun LazyGridScope.airingShows(
     val read = when (load) {
         Load.Waiting -> return whole("wait") { Quiet(tr("airing-reading-title")) }
         is Load.Failed -> return whole("failed") {
-            Empty(load.message, Modifier.padding(top = 32.dp)) { QuietButton(tr("common-retry"), model::retry) }
+            Trouble(load, model::retry, Modifier.padding(top = 32.dp))
         }
         is Load.Ready -> load.value.read
     }
@@ -406,7 +407,7 @@ private fun LazyGridScope.recommendedShows(model: DiscoverModel, load: Load<Reco
     val read = when (load) {
         Load.Waiting -> return whole("wait") { Quiet(tr("recommended-ranking")) }
         is Load.Failed -> return whole("failed") {
-            Empty(load.message, Modifier.padding(top = 32.dp)) { QuietButton(tr("common-retry"), model::retry) }
+            Trouble(load, model::retry, Modifier.padding(top = 32.dp))
         }
         is Load.Ready -> load.value
     }
@@ -438,7 +439,7 @@ private fun LazyGridScope.shelves(
     val read = when (load) {
         Load.Waiting -> return whole("wait") { Quiet(tr("watching-refreshing")) }
         is Load.Failed -> return whole("failed") {
-            Empty(load.message, Modifier.padding(top = 32.dp)) { QuietButton(tr("common-retry"), model::retry) }
+            Trouble(load, model::retry, Modifier.padding(top = 32.dp))
         }
         is Load.Ready -> load.value
     }

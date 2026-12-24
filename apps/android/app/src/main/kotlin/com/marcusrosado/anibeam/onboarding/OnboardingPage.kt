@@ -79,11 +79,11 @@ import com.marcusrosado.anibeam.ui.theme.Space
 import com.marcusrosado.anibeam.ui.theme.Type
 
 /** The steps, one idea each. Every one after the first can be skipped. */
-enum class Step { Welcome, Language, Computer, Lists, Downloads, Notifications }
+enum class Step { Welcome, Language, Computer, Lists, Downloads, Sources, Notifications }
 
 /**
  * The introduction: what Anibeam gives, then the language, a computer, a list, how to
- * download and notifications. Shown at
+ * download, a search source and notifications. Shown at
  * the first start and from Settings again, with a way out from its first page.
  */
 @Composable
@@ -92,6 +92,7 @@ fun OnboardingPage() {
     val context = LocalContext.current.applicationContext
     val model = viewModel { OnboardingModel(core) }
     val settings = viewModel { SettingsModel(core, context, BuildConfig.VERSION_NAME) }
+    val sources = viewModel { SourcesModel(core) }
     val nav = LocalNav.current
     // Opened at a later step, Back from there returns to where it was opened
     val start = rememberSaveable { Intro.takeStart() }
@@ -108,11 +109,13 @@ fun OnboardingPage() {
     val last = step == Step.entries.lastIndex
     val link by model.link.collectAsStateWithLifecycle()
     val choices by settings.choices.collectAsStateWithLifecycle()
+    val ready by sources.ready.collectAsStateWithLifecycle()
     // A step not done yet offers only to skip it; done, it goes on
     val done = when (Step.entries[step]) {
         Step.Welcome, Step.Language, Step.Downloads, Step.Notifications -> true
         Step.Computer -> link is Link.Linked
         Step.Lists -> choices.ready?.let { it.anilist.on || it.mal.on } == true
+        Step.Sources -> ready > 0
     }
     Frame(
         top = {
@@ -148,6 +151,7 @@ fun OnboardingPage() {
                     }
                     Said(settings)
                 }
+                Step.Sources -> SourcesStep(sources)
             }
         },
         foot = {
@@ -160,7 +164,7 @@ fun OnboardingPage() {
                         Modifier.weight(1f),
                     )
                 } else {
-                    QuietButton(tr("onboarding-skip-step"), { step++ }, Modifier.weight(1f))
+                    QuietButton(tr("onboarding-skip-step"), { if (last) close() else step++ }, Modifier.weight(1f))
                 }
             }
         },
@@ -265,7 +269,7 @@ private fun Steps(at: Int, modifier: Modifier) {
 }
 
 @Composable
-private fun Title(text: String) {
+internal fun Title(text: String) {
     Text(text, Modifier.padding(top = 8.dp).semantics { heading() }, style = Type.page, color = Look.colors.text)
 }
 
@@ -306,24 +310,7 @@ private fun ComputerStep(model: OnboardingModel) {
         is Link.Typing, Link.Asking -> {
             Text(tr("onb-computer-share"), style = Type.body, color = c.dim)
             val asking = now == Link.Asking
-            BasicTextField(
-                typed,
-                { typed = it },
-                Modifier.fillMaxWidth().clip(Corner.row).background(c.surface).border(1.dp, c.lineStrong, Corner.row)
-                    .heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 15.dp),
-                enabled = !asking,
-                singleLine = true,
-                textStyle = Type.body.copy(color = c.text),
-                cursorBrush = SolidColor(c.accent),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
-                keyboardActions = KeyboardActions(onGo = { model.connect(typed) }),
-                decorationBox = { field ->
-                    Box {
-                        if (typed.isEmpty()) Text(tr("more-computer-placeholder"), style = Type.body, color = c.faint)
-                        field()
-                    }
-                },
-            )
+            AddressField(typed, { typed = it }, tr("more-computer-placeholder"), !asking, { model.connect(typed) })
             (now as? Link.Typing)?.error?.let { Text(it, style = Type.body, color = c.red) }
             if (asking) Text(tr("pair-asking"), style = Type.body, color = c.dim)
             else QuietButton(tr("pair-start"), { model.connect(typed) }, icon = R.drawable.ic_monitor)
@@ -366,4 +353,34 @@ private fun Shelf(shows: List<String?>) {
             }
         }
     }
+}
+
+/** An address typed on one line, Go on the keyboard doing what the step's button does. */
+@Composable
+internal fun AddressField(
+    value: String,
+    onChange: (String) -> Unit,
+    placeholder: String,
+    enabled: Boolean,
+    onGo: () -> Unit,
+) {
+    val c = Look.colors
+    BasicTextField(
+        value,
+        onChange,
+        Modifier.fillMaxWidth().clip(Corner.row).background(c.surface).border(1.dp, c.lineStrong, Corner.row)
+            .heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 15.dp),
+        enabled = enabled,
+        singleLine = true,
+        textStyle = Type.body.copy(color = c.text),
+        cursorBrush = SolidColor(c.accent),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
+        keyboardActions = KeyboardActions(onGo = { onGo() }),
+        decorationBox = { field ->
+            Box {
+                if (value.isEmpty()) Text(placeholder, style = Type.body, color = c.faint)
+                field()
+            }
+        },
+    )
 }

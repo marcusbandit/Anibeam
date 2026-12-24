@@ -42,11 +42,21 @@ interface Core {
 /** JSON bytes with a head to skip, so an answer is decoded where it landed. */
 class Answer(val bytes: ByteArray, val from: Int = 0)
 
-/** What the core refused, in words to show, and its own error for a page that branches on it. */
-class CoreException(override val message: String, val error: JsonElement? = null) : Exception(message)
+/**
+ * What the core refused: what happened in a person's words, what to do about it ([next]),
+ * the one [fix] a button offers (`retry`, `settings:<section>` or empty), the core's own
+ * text for Details, and its error for a page that branches on it.
+ */
+class CoreException(
+    override val message: String,
+    val error: JsonElement? = null,
+    val next: String = "",
+    val fix: String = "",
+    val detail: String = "",
+) : Exception(message)
 
 @Serializable
-private class Refused(val message: String, val error: JsonElement? = null)
+private class Refused(val message: String, val error: JsonElement? = null, val next: String = "", val fix: String = "", val detail: String = "")
 
 /** One line from the core (`rust/src/events.rs`). */
 sealed interface Said {
@@ -159,7 +169,7 @@ class NativeCore(private val dir: String) : Core {
         val bytes = withContext(lanes) { Native.ask(name, body) }
         if (bytes.isNotEmpty() && bytes[0] == 1.toByte()) return Answer(bytes, 1)
         val refused = Answer(bytes, 1).read<Refused>()
-        throw CoreException(refused.message, refused.error)
+        throw CoreException(refused.message, refused.error, refused.next, refused.fix, refused.detail)
     }
 }
 

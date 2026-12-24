@@ -37,6 +37,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -47,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,6 +71,8 @@ import com.marcusrosado.anibeam.ui.parts.Empty
 import com.marcusrosado.anibeam.ui.parts.Glyph
 import com.marcusrosado.anibeam.ui.parts.MainButton
 import com.marcusrosado.anibeam.ui.parts.Pill
+import com.marcusrosado.anibeam.ui.parts.Poster
+import com.marcusrosado.anibeam.schedule.span
 import com.marcusrosado.anibeam.ui.parts.QuietButton
 import com.marcusrosado.anibeam.ui.parts.SectionHead
 import com.marcusrosado.anibeam.ui.parts.Sheet
@@ -86,6 +90,7 @@ import com.marcusrosado.anibeam.ui.theme.Type
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** The Recommended row's three scopes, the core's names and their words. */
@@ -256,19 +261,33 @@ private fun LazyListScope.rows(home: Home, now: Long, nav: Nav, model: HomeModel
         head("aired", tr("home-recently-aired"))
         shelf("aired", home.aired.mapNotNull { d -> home.card(d.id)?.let { Triple(it.id, Face.of(it), aired(d, now)) } }, now, nav, hold)
     }
-    if (home.soon.isNotEmpty()) {
-        head("soon", tr("home-coming-up-title"))
-        shelf("soon", home.soon.mapNotNull { d -> home.card(d.id)?.let { Triple(it.id, Face.of(it), soon(d, now)) } }, now, nav, hold)
+    // The next episode to air stands on its own, its countdown live; the rest of the week follows it.
+    // A guessed time is no countdown, so only a drop the provider dated takes the card
+    val next = home.soon.firstOrNull { it.at > now && it.state == "future" && !it.guess }?.takeIf { home.card(it.id) != null }
+    if (next != null) item("next", contentType = "next") { NextUp(home, next, nav, hold, Modifier.padding(start = MARGIN.dp, end = MARGIN.dp, top = 20.dp)) }
+    val later = home.soon.filter { it !== next }
+    if (later.isNotEmpty()) {
+        // Overdue drops lead the row, and they are not after the next one
+        val after = next != null && later.none { it.state == "overdue" }
+        head("soon", tr(if (after) "home-after-that" else "home-coming-up-title"))
+        shelf("soon", later.mapNotNull { d -> home.card(d.id)?.let { Triple(it.id, Face.of(it), soon(d, now)) } }, now, nav, hold)
     }
     if (home.added.isNotEmpty()) {
         head("added", tr("home-added"))
         shelf("added", home.added.mapNotNull { id -> home.card(id)?.let { Triple(id, Face.of(it), null) } }, now, nav, hold)
     }
-    if (home.recommended.isNotEmpty()) {
+    val scope = model.scope ?: home.scope
+    if (home.recommended.isNotEmpty() || (home.recs && scope != "All")) {
         head("recommended", tr("home-recommended")) {
-            Pill(tr(SCOPES.first { it.first == (model.scope ?: home.scope) }.second), false, onScope, icon = R.drawable.ic_chevron_down)
+            Pill(tr(SCOPES.first { it.first == scope }.second), false, onScope, icon = R.drawable.ic_chevron_down)
         }
-        item("recommended", contentType = "shelf") {
+        // The scope has nothing left: say so, with the way back to All
+        if (home.recommended.isEmpty()) item("recommended none", contentType = "none") { // i18n: none
+            Row(Modifier.padding(horizontal = MARGIN.dp, vertical = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Text(tr("recommended-nothing-left-title"), style = Type.body, color = Look.colors.dim)
+                QuietButton(tr("home-recommended-all"), { model.pickScope("All") })
+            }
+        } else item("recommended", contentType = "shelf") {
             LazyRow(contentPadding = PaddingValues(horizontal = MARGIN.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(home.recommended, { it.anilist }, contentType = { "tile" }) { r ->
                     Tile(
@@ -287,6 +306,68 @@ private fun LazyListScope.rows(home: Home, now: Long, nav: Nav, model: HomeModel
     if (home.hold.isNotEmpty()) {
         head("hold", tr("home-on-hold"))
         shelf("hold", home.hold.mapNotNull { id -> home.card(id)?.let { Triple(id, Face.of(it), null) } }, now, nav, hold)
+    }
+    feed(home, now, nav, model, hold)
+}
+
+/** The feed's two sorts, the core's names and their words. */
+private val SORTS = listOf("Recent" to "feed-recently-released", "Upcoming" to "feed-coming-soon") // i18n: none
+
+/** The desktop's Feed: the sort, kept where the desktop reads it, and its two parts. */
+private fun LazyListScope.feed(home: Home, now: Long, nav: Nav, model: HomeModel, hold: (Long, String) -> Unit) {
+    val feed = home.feed ?: return
+    head("feed", tr("phone-feed-title"))
+    item("feed sorts", contentType = "sorts") { // i18n: none
+        Row(Modifier.padding(horizontal = MARGIN.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val on = model.feed ?: feed.sort
+            SORTS.forEach { (name, word) -> Pill(tr(word), on == name, { model.pickFeed(name) }) }
+        }
+    }
+    feed.shelves.forEach { s ->
+        head("feed ${s.part}", tr(s.part)) // i18n: none
+        shelf("feed ${s.part} row", s.items.mapNotNull { i -> home.card(i.id)?.let { Triple(i.id, Face.of(it), fed(i, now)) } }, now, nav, hold) // i18n: none
+    }
+}
+
+/** A feed card's line: what aired or landed and when, or what airs next and how soon. */
+private fun fed(i: Home.FeedItem, now: Long): String? {
+    val code = i.episode?.let { Said.episode(it.toDouble(), i.season) }
+    return when (i.kind) {
+        "aired" -> tr("phone-feed-aired", "ago" to Said.ago(now - i.at)).let { a -> code?.let { tr("common-join-comma", "a" to it, "b" to a) } ?: a } // i18n: none
+        "downloaded" -> tr("phone-feed-downloaded", "ago" to Said.ago(now - i.at)) // i18n: none
+        "scheduled" -> if (i.at > now && code != null) tr("common-join-comma", "a" to code, "b" to span(i.at - now)) else code // i18n: none
+        else -> null
+    }
+}
+
+/**
+ * The next episode to air, set like the head of a show page: the poster, the title, the
+ * episode, and the countdown in the poster's own ink, ticking.
+ */
+@Composable
+private fun NextUp(home: Home, d: Home.Drop, nav: Nav, hold: (Long, String) -> Unit, modifier: Modifier) {
+    val c = Look.colors
+    val card = home.card(d.id) ?: return
+    val tone by posterTone(card.poster)
+    val ink = tone?.let { lerp(it, c.text, 0.45f) } ?: c.accentInk
+    val tick by produceState(System.currentTimeMillis() / 1000) {
+        while (true) {
+            delay(1_000)
+            value = System.currentTimeMillis() / 1000
+        }
+    }
+    Row(
+        modifier.fillMaxWidth().clip(Corner.pane).background(c.surface).combinedClickable(onLongClick = { hold(d.id, card.title) }, onClick = { nav.open(Route.Show(d.id)) }).padding(12.dp),
+        Arrangement.spacedBy(16.dp),
+        Alignment.CenterVertically,
+    ) {
+        Poster(card.poster, Modifier.width(96.dp))
+        Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
+            Text(tr("home-next-to-air"), style = Type.ledger, color = c.dim)
+            Text(card.title, style = Type.titleLarge, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(episodes(d), style = Type.figure, color = c.dim)
+            Text(span(d.at - tick), style = Type.titleLarge, color = ink)
+        }
     }
 }
 

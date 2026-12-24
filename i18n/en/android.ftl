@@ -350,6 +350,9 @@ more-check-failed = { $failed } of { $total } checks failed. A screenshot of thi
 # A step of the connection check and how long it took.
 more-check-row = { $step }  { $ms } ms
 more-check-copied = Copied. Paste it in a message.
+# What a screen reader says of one step of the connection check.
+more-check-pass = Passed
+more-check-fail = Failed
 more-version = Anibeam for Android { $version } (build { $build })
 dl-note-waiting = Waiting for Wi-Fi. Downloads go on by themselves when the phone is on Wi-Fi.
 dl-note-nothing = Nothing downloading.
@@ -1023,6 +1026,23 @@ player-hold-speed = 2× speed
 player-replay = Replay
 player-unlock = Unlock
 player-lock = Lock
+player-chrome-chapters = Chapters
+player-fill = Fill screen
+player-sub-size = Subtitle size
+player-more-sub-delay = Subtitle delay
+player-more-audio-delay = Audio delay
+player-sub-size-smaller = Smaller subtitles
+player-sub-size-bigger = Larger subtitles
+# { $value } is a percentage like 120%.
+player-sub-size-now = Subtitle size { $value }
+player-sleep = Sleep timer
+# { $minutes } is a number of minutes, such as 30.
+player-sleep-minutes = { $minutes } min
+player-sleep-end = End of episode
+# { $value } is the chosen sleep timer option, such as "30 min" or "End of episode".
+player-sleep-now = Sleep timer: { $value }
+player-sleep-off-now = Sleep timer off
+player-sleep-done = Paused by sleep timer
 # Button on the auto-next tile: stay on this episode.
 player-next-stay = Stay
 # Button on the auto-next tile: go to the next episode.
@@ -1662,6 +1682,8 @@ schedule-later = Later
 # An episode that is out, with no file of it on this phone or any computer.
 schedule-not-on-computer = Not on a computer yet
 schedule-nothing-month = Nothing airs this month
+# The week laid out as a column a day, beside Days, its list.
+schedule-board = Board
 # The bell on the Schedule tab, read out by a screen reader.
 schedule-notify = Tell me when a new episode can be played
 # The name of the notifications in the phone's settings.
@@ -1893,6 +1915,11 @@ lib-select = Select shows
 lib-delete-from = Frees { $size } in { $folder }
 # { $what } is a count such as "3 episodes".
 lib-deleted = Deleted { $what }: { $title }
+
+## Show info in the Compose app (#1919)
+
+# While every folder is scanned, beside its progress and Cancel.
+info-scanning = Scanning
 
 ## Settings in the Compose app (#1919)
 

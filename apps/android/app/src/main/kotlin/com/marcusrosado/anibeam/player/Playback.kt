@@ -47,6 +47,11 @@ data class Shown(
     @SerialName("subtitle_delay") val subtitleDelay: Double = 0.0,
     @SerialName("audio_delay") val audioDelay: Double = 0.0,
     @SerialName("can_mark") val canMark: Boolean = false,
+    @SerialName("chapter_titles") val chapterTitles: List<String> = emptyList(),
+    @SerialName("sub_size") val subSize: Double = 1.0,
+    val fill: Boolean = false,
+    @SerialName("sleep_minutes") val sleepMinutes: Int = 0,
+    @SerialName("sleep_end") val sleepEnd: Boolean = false,
 )
 
 @Immutable
