@@ -77,6 +77,20 @@ import com.marcusrosado.anibeam.ui.theme.Look
 import com.marcusrosado.anibeam.ui.theme.Space
 import com.marcusrosado.anibeam.ui.theme.Type
 import kotlinx.coroutines.delay
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import android.os.StatFs
+import com.marcusrosado.anibeam.core.view
+import com.marcusrosado.anibeam.downloads.Storage
+import com.marcusrosado.anibeam.downloads.bytes
+import com.marcusrosado.anibeam.ui.parts.ShowMenu
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
 
 /** Which sheet is open over the page. */
 private enum class Open { None, View, Genres, Rate, Lists }
@@ -95,9 +109,12 @@ fun LibraryPage() {
     val library = load.ready
     var open by rememberSaveable { mutableStateOf(Open.None) }
     var stack by remember { mutableStateOf<String?>(null) }
+    var held by remember { mutableStateOf<Pair<Long, String>?>(null) }
+    val scope = rememberCoroutineScope()
     val now by clock()
     val posture = LocalPosture.current
     val tent = posture.seam?.upright == false
+    val book = posture.seam?.takeIf { it.upright }
     val snacks = remember { SnackbarHostState() }
     val grid = rememberLazyGridState()
 
@@ -127,16 +144,30 @@ fun LibraryPage() {
     Box(Modifier.fillMaxSize()) {
         val insets = LocalPageInsets.current
         val seam = posture.seam?.takeIf { tent }
-        // Half folded flat: the grid above the seam, the controls below it
-        val gridModifier = if (seam != null) Modifier.height(seam.from) else Modifier.fillMaxSize()
-        val gridInsets = if (seam != null) {
-            PaddingValues(
+        // Half folded flat: the grid above the seam, the controls below it. As a book: the grid
+        // the left page and the glance the right, the grid sliding between the two
+        val gridWidth by animateDpAsState(book?.from ?: posture.page, tween(320), label = "grid") // i18n: none
+        val gridModifier = when {
+            seam != null -> Modifier.height(seam.from)
+            // Out of a book too, until the grid has slid back to the page's width
+            book != null || gridWidth < posture.page -> Modifier.fillMaxHeight().width(gridWidth)
+            else -> Modifier.fillMaxSize()
+        }
+        val gridInsets = when {
+            seam != null -> PaddingValues(
                 start = insets.calculateStartPadding(LayoutDirection.Ltr), top = insets.calculateTopPadding(),
                 end = insets.calculateEndPadding(LayoutDirection.Ltr),
             )
-        } else insets
+            book != null -> PaddingValues(
+                start = insets.calculateStartPadding(LayoutDirection.Ltr), top = insets.calculateTopPadding(),
+                bottom = insets.calculateBottomPadding(),
+            )
+            else -> insets
+        }
         Box(gridModifier) {
-            CompositionLocalProvider(LocalPageInsets provides gridInsets) {
+            // As a book the grid lays out on its own page, with no seam through it
+            val gridPosture = remember(posture, book) { if (book != null) posture.copy(seam = null, page = book.from) else posture }
+            CompositionLocalProvider(LocalPageInsets provides gridInsets, LocalPosture provides gridPosture) {
                 TileGrid(Modifier.fillMaxSize(), grid) {
                     if (seam == null) item("controls", { GridItemSpan(maxLineSpan) }, "controls") { controls(false) }
                     items(
@@ -153,7 +184,7 @@ fun LibraryPage() {
                                 Tile(
                                     face, now,
                                     onOpen = { if (model.picking) model.toggle(listOf(face.id)) else nav.open(Route.Show(face.id)) },
-                                    onHold = { model.toggle(listOf(face.id)) },
+                                    onHold = { if (model.picking) model.toggle(listOf(face.id)) else held = face.id to face.title },
                                     pick = pickOf(model, listOf(face.id)),
                                 )
                             }
@@ -179,6 +210,14 @@ fun LibraryPage() {
                 }
             }
             FastScroll(grid, stops, Modifier.align(Alignment.CenterEnd).padding(gridInsets).padding(top = 8.dp))
+        }
+        if (book != null) {
+            Glance(
+                library,
+                Modifier.offset(x = book.to).width(posture.page - book.to).fillMaxHeight()
+                    .padding(top = insets.calculateTopPadding(), bottom = insets.calculateBottomPadding())
+                    .padding(end = insets.calculateEndPadding(LayoutDirection.Ltr)),
+            )
         }
         if (seam != null) {
             Column(
@@ -216,6 +255,11 @@ fun LibraryPage() {
                     })
                 }
             }
+        }
+    }
+    held?.let { (id, title) ->
+        ShowMenu(id, title, { held = null }, scope, onSaid = { said -> scope.launch { snacks.showSnackbar(said) } }) { close ->
+            SheetRow(tr("lib-select"), { close(); model.toggle(listOf(id)) }, icon = R.drawable.ic_check)
         }
     }
     // Found again in every read by its id, as its members' places change with each one
@@ -276,6 +320,12 @@ private fun Controls(model: LibraryModel, library: Library?, roomy: Boolean, onV
                     tr("library-sort"), onView,
                 )
             }
+        }
+        // Not here, or not only: the same words in Downloads, which looks for the show itself
+        val typed = model.typed.trim()
+        if (typed.isNotEmpty()) {
+            val nav = LocalNav.current
+            QuietButton(tr("lib-find-in-downloads", "query" to typed), { nav.open(Route.Downloads(typed)) }, icon = R.drawable.ic_download)
         }
         val tab = model.ask.tab ?: library?.tab ?: LibraryTab.All
         Row(
@@ -527,6 +577,38 @@ internal fun stopsOf(l: Library, cells: List<Cell>, first: Int): List<Stop> {
     // A stop for never seen has nothing to say, so it is left out
     return l.marks.filter { it.time != 0L }.map { m ->
         Stop(offset + m.at, m.text ?: m.time?.let { Said.at(it, "schedule-month-format") }.orEmpty())
+    }
+}
+
+/** The right page of a book with no show open: how many shows, what they take, what is free, and how to reach a show's menu. */
+@Composable
+private fun Glance(library: Library?, modifier: Modifier) {
+    val core = LocalCore.current
+    val context = LocalContext.current
+    val c = Look.colors
+    var used by remember { mutableStateOf<Long?>(null) }
+    var free by remember { mutableStateOf<Long?>(null) }
+    // Again with each read, so a delete or a finished download shows
+    LaunchedEffect(library) {
+        used = runCatching { core.view<JsonObject, Storage>("downloads.storage", JsonObject(emptyMap())).bytes }.getOrNull() // i18n: none
+        free = withContext(Dispatchers.IO) { runCatching { StatFs(context.filesDir.path).availableBytes }.getOrNull() }
+    }
+    Column(modifier.padding(horizontal = 32.dp), Arrangement.spacedBy(24.dp, Alignment.CenterVertically)) {
+        val shows = library?.counts?.all ?: 0L
+        Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+            Figure("$shows", tr("lib-shows-caption", "count" to shows)) // i18n: none
+            used?.let { Figure(bytes(it), tr("lib-on-phone")) }
+            free?.let { Figure(bytes(it), tr("lib-free")) }
+        }
+        Text(tr("lib-hold-poster"), style = Type.body, color = c.dim)
+    }
+}
+
+@Composable
+private fun Figure(value: String, caption: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(value, style = Type.section, color = Look.colors.text, maxLines = 1)
+        Text(caption, style = Type.ledger, color = Look.colors.dim, maxLines = 1)
     }
 }
 

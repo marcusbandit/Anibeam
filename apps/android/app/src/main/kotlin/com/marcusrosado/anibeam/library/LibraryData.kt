@@ -176,6 +176,9 @@ class Columns(
         downloading = has(i, DOWNLOADING),
         hidden = has(i, HIDDEN),
         matched = has(i, MATCHED),
+        here = has(i, HERE),
+        hosts = hosts.getOrElse(i) { 0 },
+        device = on.getOrElse(i) { -1 }.let(devices::getOrNull),
     )
 
     companion object {

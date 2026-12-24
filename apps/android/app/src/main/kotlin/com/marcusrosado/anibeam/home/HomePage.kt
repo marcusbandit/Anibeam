@@ -9,10 +9,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,12 +29,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,6 +73,7 @@ import com.marcusrosado.anibeam.ui.parts.QuietButton
 import com.marcusrosado.anibeam.ui.parts.SectionHead
 import com.marcusrosado.anibeam.ui.parts.Sheet
 import com.marcusrosado.anibeam.ui.parts.SheetRow
+import com.marcusrosado.anibeam.ui.parts.ShowMenu
 import com.marcusrosado.anibeam.ui.parts.TabHead
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.LocalPageInsets
@@ -81,6 +86,7 @@ import com.marcusrosado.anibeam.ui.theme.Type
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.launch
 
 /** The Recommended row's three scopes, the core's names and their words. */
 private val SCOPES = listOf(
@@ -109,6 +115,10 @@ fun HomePage() {
     val nav = LocalNav.current
     val now by clock()
     var scoping by rememberSaveable { mutableStateOf(false) }
+    var held by remember { mutableStateOf<Pair<Long, String>?>(null) }
+    val hold: (Long, String) -> Unit = { id, title -> held = id to title }
+    val snacks = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     PullToRefreshBox(model.refreshing, model::refresh, Modifier.fillMaxSize()) {
         if (!posture.wide && posture.seam == null) {
@@ -119,12 +129,18 @@ fun HomePage() {
                         // Held sideways the picture goes beside the words, so Play stays on screen
                         Hero(home, now, nav, Modifier.padding(horizontal = MARGIN.dp), flat = posture.size.height < 560.dp)
                     }
-                    rows(home, now, nav, model) { scoping = true }
+                    rows(home, now, nav, model, hold) { scoping = true }
                 }
             }
         } else {
-            Panes(home, now, nav, model, load) { scoping = true }
+            Panes(home, now, nav, model, load, hold) { scoping = true }
         }
+        SnackbarHost(snacks, Modifier.align(Alignment.BottomCenter).padding(insets).padding(bottom = 16.dp)) {
+            Snackbar(it, containerColor = Look.colors.raised, contentColor = Look.colors.text, actionColor = Look.colors.accentInk)
+        }
+    }
+    held?.let { (id, title) ->
+        ShowMenu(id, title, { held = null }, scope, onSaid = { said -> scope.launch { snacks.showSnackbar(said) } })
     }
     if (scoping) {
         Sheet({ scoping = false }, tr("home-recommended-scope")) {
@@ -141,7 +157,7 @@ fun HomePage() {
  * a fold moves the panes and never builds them again.
  */
 @Composable
-private fun Panes(home: Home?, now: Long, nav: Nav, model: HomeModel, load: Load<Home>, onScope: () -> Unit) {
+private fun Panes(home: Home?, now: Long, nav: Nav, model: HomeModel, load: Load<Home>, hold: (Long, String) -> Unit, onScope: () -> Unit) {
     val posture = LocalPosture.current
     val insets = LocalPageInsets.current
     val seam = posture.seam
@@ -162,7 +178,7 @@ private fun Panes(home: Home?, now: Long, nav: Nav, model: HomeModel, load: Load
         ) {
             // With nothing to continue, the head and what the page says go in the lead pane
             if (hero) top(home, load, model, nav)
-            if (home != null) rows(home, now, nav, model, onScope)
+            if (home != null) rows(home, now, nav, model, hold, onScope)
         }
         LazyColumn(
             Modifier.offset(y = leadY).width(leadW).height(if (tent) height - leadY else height),
@@ -227,7 +243,7 @@ private fun Connect(nav: Nav, modifier: Modifier) {
 }
 
 /** Every row under what you are watching. */
-private fun LazyListScope.rows(home: Home, now: Long, nav: Nav, model: HomeModel, onScope: () -> Unit) {
+private fun LazyListScope.rows(home: Home, now: Long, nav: Nav, model: HomeModel, hold: (Long, String) -> Unit, onScope: () -> Unit) {
     if (home.go.size > 1) {
         head("continue", tr("home-continue"))
         item("continue", contentType = "continue") {
@@ -238,15 +254,15 @@ private fun LazyListScope.rows(home: Home, now: Long, nav: Nav, model: HomeModel
     }
     if (home.aired.isNotEmpty()) {
         head("aired", tr("home-recently-aired"))
-        shelf("aired", home.aired.mapNotNull { d -> home.card(d.id)?.let { Triple(it.id, Face.of(it), aired(d, now)) } }, now, nav)
+        shelf("aired", home.aired.mapNotNull { d -> home.card(d.id)?.let { Triple(it.id, Face.of(it), aired(d, now)) } }, now, nav, hold)
     }
     if (home.soon.isNotEmpty()) {
         head("soon", tr("home-coming-up-title"))
-        shelf("soon", home.soon.mapNotNull { d -> home.card(d.id)?.let { Triple(it.id, Face.of(it), soon(d, now)) } }, now, nav)
+        shelf("soon", home.soon.mapNotNull { d -> home.card(d.id)?.let { Triple(it.id, Face.of(it), soon(d, now)) } }, now, nav, hold)
     }
     if (home.added.isNotEmpty()) {
         head("added", tr("home-added"))
-        shelf("added", home.added.mapNotNull { id -> home.card(id)?.let { Triple(id, Face.of(it), null) } }, now, nav)
+        shelf("added", home.added.mapNotNull { id -> home.card(id)?.let { Triple(id, Face.of(it), null) } }, now, nav, hold)
     }
     if (home.recommended.isNotEmpty()) {
         head("recommended", tr("home-recommended")) {
@@ -266,11 +282,11 @@ private fun LazyListScope.rows(home: Home, now: Long, nav: Nav, model: HomeModel
     }
     if (home.fresh.isNotEmpty()) {
         head("fresh", tr("home-fresh"))
-        shelf("fresh", home.fresh.mapNotNull { id -> home.card(id)?.let { Triple(id, Face.of(it), null) } }, now, nav)
+        shelf("fresh", home.fresh.mapNotNull { id -> home.card(id)?.let { Triple(id, Face.of(it), null) } }, now, nav, hold)
     }
     if (home.hold.isNotEmpty()) {
         head("hold", tr("home-on-hold"))
-        shelf("hold", home.hold.mapNotNull { id -> home.card(id)?.let { Triple(id, Face.of(it), null) } }, now, nav)
+        shelf("hold", home.hold.mapNotNull { id -> home.card(id)?.let { Triple(id, Face.of(it), null) } }, now, nav, hold)
     }
 }
 
@@ -279,13 +295,13 @@ private fun LazyListScope.head(key: String, title: String, actions: @Composable 
         SectionHead(title, Modifier.padding(start = MARGIN.dp, end = MARGIN.dp, top = 20.dp, bottom = 4.dp), actions)
     }
 
-private fun LazyListScope.shelf(key: String, tiles: List<Triple<Long, Face, String?>>, now: Long, nav: Nav) =
+private fun LazyListScope.shelf(key: String, tiles: List<Triple<Long, Face, String?>>, now: Long, nav: Nav, hold: (Long, String) -> Unit) =
     item(key, contentType = "shelf") {
         LazyRow(contentPadding = PaddingValues(horizontal = MARGIN.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             // A series can air twice in a week, so a card is its place in the row as well
             items(tiles.size, { "${tiles[it].first} $it" }, contentType = { "tile" }) { at -> // i18n: none
                 val (id, face, meta) = tiles[at]
-                Tile(face, now, { nav.open(Route.Show(id)) }, Modifier.width(TILE), meta = meta)
+                Tile(face, now, { nav.open(Route.Show(id)) }, Modifier.width(TILE), onHold = { hold(id, face.title) }, meta = meta)
             }
         }
     }

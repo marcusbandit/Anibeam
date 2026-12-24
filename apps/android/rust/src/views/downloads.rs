@@ -446,7 +446,8 @@ fn sent_to(phone: &serde_json::Map<String, serde_json::Value>, computers: &[Send
         .clone()
 }
 
-pub fn more(core: &Core) -> Result<More, CoreError> {
+/// What the episodes on this phone take up, for Downloads and Library's glance.
+pub fn storage(core: &Core) -> Result<Storage, CoreError> {
     let mut storage = Storage::default();
     for c in library(core, Tab::All)? {
         if c.bytes_on_disk == 0 {
@@ -457,6 +458,11 @@ pub fn more(core: &Core) -> Result<More, CoreError> {
         storage.episodes += c.episodes_on_disk;
         storage.finished += u64::from(c.finished_watched);
     }
+    Ok(storage)
+}
+
+pub fn more(core: &Core) -> Result<More, CoreError> {
+    let storage = storage(core)?;
     let following = match core.call(Call::PhoneRules)? {
         Reply::PhoneRules { rules } => rules
             .into_iter()

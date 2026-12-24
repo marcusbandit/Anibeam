@@ -12,6 +12,8 @@ import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.downloads.Links
 import com.marcusrosado.anibeam.onboarding.Intro
 import com.marcusrosado.anibeam.schedule.openFrom
+import com.marcusrosado.anibeam.settings.Section
+import com.marcusrosado.anibeam.settings.takeNews
 import com.marcusrosado.anibeam.ui.shell.Route
 import com.marcusrosado.anibeam.ui.shell.Shell
 import com.marcusrosado.anibeam.ui.shell.rememberNav
@@ -23,6 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -46,7 +49,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             val nav = rememberNav()
             // The first start opens on the introduction; the splash waited until that was known
-            LaunchedEffect(Unit) { if (Intro.due.value == true) nav.open(Route.Onboarding) }
+            // A plain start from the launcher after an update opens What's new once, over Home;
+            // a notification, the widget or a link goes where it points instead
+            val plain = savedInstanceState == null && intent?.action == Intent.ACTION_MAIN && intent?.data == null
+            LaunchedEffect(Unit) {
+                if (Intro.due.filterNotNull().first()) {
+                    nav.open(Route.Onboarding)
+                } else if (plain && takeNews(core)) {
+                    nav.open(Route.Settings(Section.WhatsNew.key))
+                }
+            }
             LaunchedEffect(nav) {
                 opened.filterNotNull().collect {
                     openFrom(nav, it)

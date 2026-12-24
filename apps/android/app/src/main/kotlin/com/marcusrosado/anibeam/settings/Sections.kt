@@ -51,16 +51,16 @@ import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.ready
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.core.view
+import com.marcusrosado.anibeam.onboarding.Intro
+import com.marcusrosado.anibeam.onboarding.Step
 import com.marcusrosado.anibeam.ui.parts.Pill
 import com.marcusrosado.anibeam.ui.parts.Sheet
 import com.marcusrosado.anibeam.ui.parts.SheetRow
-import com.marcusrosado.anibeam.onboarding.Intro
-import com.marcusrosado.anibeam.onboarding.Step
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.Route
+import com.marcusrosado.anibeam.ui.theme.Look
 import com.marcusrosado.anibeam.ui.theme.LookChoice
 import com.marcusrosado.anibeam.ui.theme.LookStore
-import com.marcusrosado.anibeam.ui.theme.Look
 import com.marcusrosado.anibeam.ui.theme.Palette
 import com.marcusrosado.anibeam.ui.theme.Themes
 import com.marcusrosado.anibeam.ui.theme.Type
@@ -68,6 +68,10 @@ import com.marcusrosado.anibeam.ui.theme.hues
 import com.marcusrosado.anibeam.ui.theme.theme
 import java.util.Locale
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 
 private fun size(context: Context, bytes: Long) = Formatter.formatShortFileSize(context, bytes)
 
@@ -307,7 +311,7 @@ internal fun LookSection(model: SettingsModel, c: Choices) {
 }
 
 @Composable
-private fun LanguageRow(model: SettingsModel, c: Choices) {
+internal fun LanguageRow(model: SettingsModel, c: Choices) {
     val context = LocalContext.current
     val codes = c.languages.map { it.code }
     val picked = (if (Device.perAppLanguage) Device.appLanguage(context, codes) else "").ifEmpty { c.language }
@@ -401,22 +405,8 @@ internal fun NotificationsSection() {
 
 @Composable
 internal fun DownloadsSection(model: SettingsModel, c: Choices) {
-    val free by model.free.collectAsStateWithLifecycle()
-    Group {
-        ChoiceRow(
-            tr("more-network"), listOf(true, false), c.wifiOnly,
-            { if (it) tr("more-network-wifi") else tr("more-network-mobile") },
-            { model.set("wifi_only" to it) },
-        )
-    }
-    Group {
-        SwitchRow(tr("more-set-storage-cap"), c.capOn, { model.set("cap_on" to it) })
-        if (c.capOn) {
-            // Up to all the phone could hold: what is free and what the episodes take now
-            val most = (((free ?: 0L) + c.episodes) / 1e9).coerceIn(minOf(c.capGb.coerceAtLeast(20.0), 4000.0), 4000.0).toFloat()
-            SliderRow("", c.capGb.toFloat(), 1f..most, { model.set("cap_gb" to it.toDouble()) }, { gb(snapCap(it)) })
-        }
-    }
+    NetworkRow(model, c)
+    CapRows(model, c)
     Group {
         SwitchRow(tr("settings-downloads-to-computer"), c.toComputer, { model.set("to_computer" to it) })
     }
@@ -431,6 +421,42 @@ internal fun DownloadsSection(model: SettingsModel, c: Choices) {
             { model.set("rolling" to r.copy(deleteWatched = it)) },
         )
         if (r.deleteWatched) StepRow(tr("more-roll-behind"), r.keepWatched, 0..12, { model.set("rolling" to r.copy(keepWatched = it)) })
+    }
+}
+
+/** Wi-Fi only, or mobile data too: leaving Wi-Fi only asks first, as an episode is big. */
+@Composable
+internal fun NetworkRow(model: SettingsModel, c: Choices) {
+    var asking by remember { mutableStateOf(false) }
+    Group {
+        ChoiceRow(
+            tr("more-network"), listOf(true, false), c.wifiOnly,
+            { if (it) tr("more-network-wifi") else tr("more-network-mobile") },
+            { if (it) model.set("wifi_only" to true) else if (c.wifiOnly) asking = true },
+        )
+    }
+    if (asking) {
+        Sheet({ asking = false }, tr("app-mobile-title")) {
+            SheetRow(tr("app-mobile-keep"), { asking = false })
+            SheetRow(tr("app-mobile-use"), {
+                asking = false
+                model.set("wifi_only" to false)
+            })
+        }
+    }
+}
+
+/** The storage cap, and how far it goes: up to all the phone could hold. */
+@Composable
+internal fun CapRows(model: SettingsModel, c: Choices) {
+    val free by model.free.collectAsStateWithLifecycle()
+    Group {
+        SwitchRow(tr("more-set-storage-cap"), c.capOn, { model.set("cap_on" to it) })
+        if (c.capOn) {
+            // What is free and what the episodes take now
+            val most = (((free ?: 0L) + c.episodes) / 1e9).coerceIn(minOf(c.capGb.coerceAtLeast(20.0), 4000.0), 4000.0).toFloat()
+            SliderRow("", c.capGb.toFloat(), 1f..most, { model.set("cap_gb" to it.toDouble()) }, { gb(snapCap(it)) })
+        }
     }
 }
 
@@ -559,6 +585,20 @@ private data class Notes(val line: String = "", val above: Int = 0, val versions
 @Serializable
 private class NotesAsk(val version: String)
 
+@Serializable
+private class News(val news: Boolean = false)
+
+/**
+ * This version's notes are not read yet: the app opens What's new once at its start. They
+ * count as read from here, so a page left before they load does not open again.
+ */
+suspend fun takeNews(core: com.marcusrosado.anibeam.core.Core): Boolean {
+    val version = com.marcusrosado.anibeam.BuildConfig.VERSION_NAME
+    val news = runCatching { core.view<NotesAsk, News>("news", NotesAsk(version)).news }.getOrDefault(false)
+    if (news) runCatching { core.view<JsonObject, JsonElement>("settings-set", buildJsonObject { put("read_notes", JsonPrimitive(version)) }) }
+    return news
+}
+
 @Composable
 internal fun WhatsNewSection(model: SettingsModel) {
     val core = LocalCore.current
@@ -597,6 +637,11 @@ internal fun WhatsNewSection(model: SettingsModel) {
         }
         if (i + 1 == notes?.above && !notes?.line.isNullOrEmpty()) {
             Text(notes!!.line, Modifier.padding(bottom = 24.dp), style = Type.strong, color = c.accentInk)
+        }
+    }
+    if (notes != null) {
+        Group {
+            LinkRow(tr("notes-github"), { model.open(Device.CHANGELOG) }, icon = R.drawable.ic_external_link, chevron = false)
         }
     }
 }
