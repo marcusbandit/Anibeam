@@ -364,6 +364,15 @@ sealed interface Line {
     data class Episode(val show: Schedule.Show, val item: Schedule.Item) : Line {
         override val key get() = "${item.show} ${item.episode} ${item.at}" // i18n: none
     }
+
+    /** The heading over the shows on air with no date. */
+    data object Undated : Line {
+        override val key get() = "undated" // i18n: none
+    }
+
+    data class Later(val show: Schedule.Show) : Line {
+        override val key get() = "later ${show.id} ${show.anilist}" // i18n: none
+    }
 }
 
 /** A week shows every day; a month only its own days that hold something, and today. */
@@ -387,7 +396,11 @@ private fun lay(shown: Shown, today: LocalDate): Rows {
         }
         day.forEach { item -> s.shows.getOrNull(item.show)?.let { lines += Line.Episode(it, item) } }
     }
-    return Rows(shown.pick, lines, heads)
+    val later = s.later.mapNotNull { s.shows.getOrNull(it) }.map { Line.Later(it) }
+    val undated = if (later.isEmpty()) emptyList() else listOf(Line.Undated) + later
+    // With nothing airing only the shows with no date are listed, so no day has a place to scroll to
+    if (lines.none { it is Line.Episode }) return Rows(shown.pick, undated, emptyMap())
+    return Rows(shown.pick, lines + undated, heads)
 }
 
 @Composable
@@ -428,7 +441,6 @@ private fun DayList(
             item("nothing", "empty") { // i18n: none
                 Empty(tr(if (week) "cal-note-none" else "schedule-nothing-month"))
             }
-            return@LazyColumn
         }
         val lines = rows?.lines.orEmpty()
         lines.forEach { line ->
@@ -463,6 +475,24 @@ private fun DayList(
                 }
                 is Line.Episode -> item(line.key, "episode") { // i18n: none
                     EpisodeRow(line, all, clocks, clock, open, get, play)
+                }
+                Line.Undated -> item(line.key, "head") { // i18n: none
+                    Text(
+                        tr("home-no-date-yet"),
+                        Modifier.fillMaxWidth().heightIn(min = Space.touch).padding(top = 20.dp, bottom = 4.dp).semantics { heading() },
+                        style = Type.strong,
+                        color = c.text,
+                    )
+                }
+                is Line.Later -> item(line.key, "later") { // i18n: none
+                    Row(
+                        Modifier.fillMaxWidth().clip(Corner.row).clickable { open(line.show) }.heightIn(min = 64.dp).padding(vertical = 6.dp),
+                        Arrangement.spacedBy(12.dp),
+                        Alignment.CenterVertically,
+                    ) {
+                        Poster(line.show.poster, Modifier.width(36.dp))
+                        Text(line.show.title, Modifier.weight(1f), style = Type.title, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
@@ -542,7 +572,9 @@ private fun EpisodeRow(
         when (item.state) {
             Schedule.State.Ready -> Box(
                 Modifier.size(Space.touch).clip(CircleShape).background(c.accent)
-                    .clickable(onClickLabel = tr("common-play"), role = Role.Button) { play(show, item) },
+                    .clickable(onClickLabel = tr("common-play"), role = Role.Button) { play(show, item) }
+                    // A glyph alone, so the button says what it does
+                    .semantics { contentDescription = tr("common-play") },
                 Alignment.Center,
             ) { Glyph(R.drawable.ic_play, tint = c.onAccent) }
             Schedule.State.Watched -> Box(Modifier.size(Space.touch), Alignment.Center) {

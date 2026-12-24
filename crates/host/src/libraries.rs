@@ -245,17 +245,44 @@ impl Libraries {
 
     /// How the last read of each named computer went, in the shell's order.
     pub fn seen(&self) -> Vec<Seen> {
-        let seen = recover(&self.seen);
-        self.computers()
-            .iter()
-            .map(|c| {
-                seen.get(&c.base()).cloned().unwrap_or_else(|| Seen {
-                    address: c.address.clone(),
-                    paired: !c.key.is_empty(),
-                    ..Seen::default()
+        let mut all: Vec<Seen> = {
+            let seen = recover(&self.seen);
+            self.computers()
+                .iter()
+                .map(|c| {
+                    seen.get(&c.base()).cloned().unwrap_or_else(|| Seen {
+                        address: c.address.clone(),
+                        paired: !c.key.is_empty(),
+                        ..Seen::default()
+                    })
                 })
-            })
-            .collect()
+                .collect()
+        };
+        // One away since this start still goes by the name its kept read has
+        for (one, c) in all.iter_mut().zip(self.computers()) {
+            if one.name.is_empty()
+                && let Some(kept) = self.kept_of(&c.base()).filter(|k| k.id == c.id())
+            {
+                one.name = kept.name;
+            }
+        }
+        all
+    }
+
+    /// Notes that a followed computer answered, or stopped to. True when that is news.
+    fn answers(&self, base: &str, online: bool) -> bool {
+        let now = anibeam_foundation::time::now_secs();
+        let mut seen = recover(&self.seen);
+        let Some(one) = seen.get_mut(base) else {
+            return false;
+        };
+        one.checked_at = now;
+        if online {
+            one.answered_at = now;
+            one.pair_first = false;
+            one.error = None;
+        }
+        std::mem::replace(&mut one.online, online) != online
     }
 
     /// The shell's client, for the host this core numbered `index` when it is a named one.
@@ -389,6 +416,15 @@ pub(crate) async fn read_again(host: &Arc<Host>) {
     refresh(host, fixed).await;
 }
 
+/// Tells the shells that how a named computer answers was read again.
+fn told(host: &Arc<Host>) {
+    host.services.bus.debug(
+        Stage::Library,
+        "the named computers were read",
+        EventBody::HostsRead,
+    );
+}
+
 /// Whether the tailnet still says the owner's device with this id is at `base`: an address
 /// can pass to another device after the last read. True for a host read by its address.
 pub(crate) async fn still_own(host: &Arc<Host>, id: &str, base: &str) -> bool {
@@ -473,7 +509,7 @@ async fn refresh(host: &Arc<Host>, fixed: Option<Vec<String>>) {
         }
     }
     found.sort_by_key(|(order, _)| *order);
-    let told = !host.libraries.computers().is_empty();
+    let named = !host.libraries.computers().is_empty();
     let mut read = Vec::new();
     let mut wanted = Vec::new();
     for (_, (library, want)) in found {
@@ -497,12 +533,8 @@ async fn refresh(host: &Arc<Host>, fixed: Option<Vec<String>>) {
         // The cards are a store read: off the runtime's own threads
         let _ = tokio::task::spawn_blocking(move || announce(&host)).await;
     }
-    if told {
-        host.services.bus.debug(
-            Stage::Library,
-            "the named computers were read",
-            EventBody::HostsRead,
-        );
+    if named {
+        told(host);
     }
     for (index, want) in wanted {
         fetch_posters(host, index, want);
@@ -709,10 +741,24 @@ async fn follow_one(host: &Arc<Host>, base: &str, turn: u64) -> bool {
         let Some(library) = library else {
             let wait = FOLLOW_BACKOFF[failed.min(FOLLOW_BACKOFF.len() - 1)];
             failed += 1;
+            // One lost answer is a network changing; the second in a row is a computer away
+            if failed == 2 && libs.answers(base, false) {
+                told(host);
+            }
             tokio::time::sleep(wait).await;
             continue;
         };
         failed = 0;
+        // A loop turned off while its answer was held says nothing of the computer now: a
+        // read since may have found it away
+        let still = libs.following.load(Ordering::SeqCst)
+            && libs.follow_turn.load(Ordering::SeqCst) == turn;
+        if !still {
+            return false;
+        }
+        if libs.answers(base, true) {
+            told(host);
+        }
         // A whole read may have kept a newer one while this answer was held: from that.
         let moved = libs.kept_of(base).is_none_or(|now| now.rev != kept.rev);
         if library.rev == kept.rev || moved {

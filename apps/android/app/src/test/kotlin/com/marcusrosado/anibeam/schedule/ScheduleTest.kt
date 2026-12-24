@@ -7,6 +7,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.marcusrosado.anibeam.Held
@@ -36,7 +37,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** How the made-up core answers the schedule. */
-enum class Way { Full, Ready, Get, Kept, Late, Empty, Failed, Waiting, Gaps, After }
+enum class Way { Full, Ready, Get, Kept, Late, Undated, Empty, Failed, Waiting, Gaps, After }
 
 /** A core with a made-up week around whatever days are asked, and a file for every episode. */
 class ScheduleCore(var way: Way = Way.Full) : Core {
@@ -57,6 +58,7 @@ class ScheduleCore(var way: Way = Way.Full) : Core {
                 Way.After -> Answer(after(days(text)).encodeToByteArray())
                 Way.Get -> Answer(nowhere(days(text)).encodeToByteArray())
                 Way.Kept -> Answer(kept(days(text)).encodeToByteArray())
+                Way.Undated -> Answer(undated(days(text)).encodeToByteArray())
                 Way.Late -> Answer(late(days(text)).encodeToByteArray())
             }
             "schedule-file" -> Answer("""{"file":41}""".encodeToByteArray())
@@ -137,6 +139,12 @@ fun kept(midnights: List<Long>): String {
     return """{"shows":[{"i":5,"n":"Paper Comet","m":true},{"i":9,"n":"Kitefighters","m":true,"f":true}],"days":[$days]}"""
 }
 
+/** Nothing airs; two shows on air have no date at all. */
+fun undated(midnights: List<Long>): String {
+    val days = midnights.dropLast(1).joinToString(",") { "[]" }
+    return """{"shows":[{"i":6,"n":"Midnight Tram","m":true},{"i":7,"n":"Orchard of Glass","m":true}],"days":[$days],"later":[0,1]}"""
+}
+
 /** Every day: a guessed episode past its time and not out, one downloading, one on no device. */
 fun late(midnights: List<Long>): String {
     val days = midnights.dropLast(1).joinToString(",") {
@@ -174,6 +182,18 @@ class ScheduleShots(private val held: Held) {
         }
         rule.waitForIdle()
         rule.shoot("schedule-board-$name")
+    }
+
+    @Test fun undated() {
+        open(Way.Undated)
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Orchard of Glass")).fetchSemanticsNodes().isNotEmpty() }
+        rule.shoot("schedule-undated-$name")
+        val pill = rule.onAllNodes(hasText("Board") and hasClickAction()).fetchSemanticsNodes()
+        if (pill.isNotEmpty()) {
+            rule.onAllNodes(hasText("Board") and hasClickAction())[0].performClick()
+            rule.waitForIdle()
+            rule.shoot("schedule-undated-board-$name")
+        }
     }
 
     @Test fun states() {
@@ -349,6 +369,16 @@ class ScheduleTest {
 
     @Test
     fun `an episode downloading or a computer's has no Get`() = noGet(Way.Kept)
+
+    @Test
+    fun `a show with no date waits under the week and opens`() {
+        val nav = Nav().apply { go(Tab.Schedule) }
+        rule.show(ScheduleCore(Way.Undated), Held.Slab) { nav }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("No date yet")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodes(hasText("Midnight Tram")).onFirst().performClick()
+        rule.waitUntil(5_000) { nav.here is Route.Show }
+        assertEquals(Route.Show(6), nav.here)
+    }
 
     @Test
     fun `a late guess says it is not out and a download says so, neither offers Get`() {

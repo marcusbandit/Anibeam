@@ -153,6 +153,7 @@ pub fn library(n: usize) -> Vec<wire::Series> {
                 latest_activity_at: watched_at.unwrap_or(added),
                 resume: None,
                 last_watched_at: watched_at,
+                downloaded_at: Some(added),
                 genres: (0..2 + d.below(3))
                     .map(|_| GENRES[d.below(GENRES.len())].to_string())
                     .collect(),

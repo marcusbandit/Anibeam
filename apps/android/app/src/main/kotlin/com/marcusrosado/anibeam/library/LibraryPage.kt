@@ -131,7 +131,8 @@ fun LibraryPage() {
     val cut = library?.let { listOf(it.tab, it.sort, it.direction, it.arrange, it.group, it.watched, it.genre) }
     var shown by remember { mutableStateOf<List<Any>?>(null) }
     LaunchedEffect(cut) {
-        if (cut != null && shown != null && cut != shown) grid.scrollToItem(0)
+        // See all scrolls to its own section, so a cut it made does not go to the top
+        if (cut != null && shown != null && cut != shown && nav.reveal == null) grid.scrollToItem(0)
         if (cut != null) shown = cut
     }
 
@@ -139,6 +140,27 @@ fun LibraryPage() {
         Controls(model, library, roomy, onView = { open = Open.View }, onGenres = { open = Open.Genres })
     }
     val cells = remember(library) { library?.let(::cellsOf).orEmpty() }
+    // Home's See all opens on one watch state: arranged by it first, then at its section
+    val reveal = nav.reveal
+    var arranged by remember { mutableStateOf(false) }
+    LaunchedEffect(reveal, library) {
+        val box = reveal ?: return@LaunchedEffect
+        val lib = library ?: return@LaunchedEffect
+        // A tab, search or genre left from before could hide the section, so all are reset
+        val plain = lib.arrange == Arrange.WatchState && lib.tab == LibraryTab.All &&
+            model.ask.query.isEmpty() && model.ask.genre.isEmpty()
+        if (!plain && !arranged) {
+            arranged = true
+            return@LaunchedEffect model.byWatchState()
+        }
+        arranged = false
+        val at = cells.indexOfFirst { it is Cell.Head && lib.sections[it.section].key == box }
+        // The cut's own scroll to the top runs first; this one lands after it
+        shown = listOf(lib.tab, lib.sort, lib.direction, lib.arrange, lib.group, lib.watched, lib.genre)
+        nav.reveal = null
+        // The controls lead the grid unless they sit under the seam
+        if (at >= 0) grid.scrollToItem(at + if (tent) 0 else 1)
+    }
     val stops = remember(library, cells, tent) { library?.let { stopsOf(it, cells, first = if (tent) 0 else 1) }.orEmpty() }
 
     Box(Modifier.fillMaxSize()) {

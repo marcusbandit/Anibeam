@@ -752,6 +752,10 @@ pub struct Series {
     /// When an episode of it last played on the host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_watched_at: Option<i64>,
+    /// When its newest file arrived (#1919): a client's feed says "downloaded" by it. Absent
+    /// with no file, and from an older host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub downloaded_at: Option<i64>,
     /// Its genres, as the match names them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub genres: Vec<String>,

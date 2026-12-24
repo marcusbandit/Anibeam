@@ -15,6 +15,7 @@ use std::time::SystemTime;
 
 use anibeam_contract::*;
 use anibeam_foundation::time;
+use anibeam_foundation::watch::MARK_FRACTION;
 use anibeam_host_api as wire;
 
 use crate::cards::{self, CubeFacts};
@@ -232,6 +233,52 @@ pub fn overlay_places<'a>(
 }
 
 /// A card for a series only a host holds, or None when its id is out of the range.
+/// A host series's week as a local card's (`week_airings`): every episode from three days back
+/// to eight ahead, from the dates of the episodes it holds and of the ones scheduled, soonest
+/// first, with whether the host holds it. Episodes out at one moment are one drop.
+fn week(s: &wire::Series, on_disk: &BTreeSet<u32>, now: i64) -> Vec<WeekDrop> {
+    const DAY: i64 = 86_400;
+    let (from, to) = (now - 3 * DAY, now + 8 * DAY);
+    let mut at: std::collections::BTreeMap<(Option<u32>, u32), i64> = Default::default();
+    let held = s
+        .episodes
+        .iter()
+        .filter(|e| e.number >= 1.0 && e.number.fract() == 0.0)
+        .filter_map(|e| Some(((e.season, e.number as u32), e.aired_at?)));
+    let scheduled = s
+        .upcoming
+        .iter()
+        .chain(&s.next_airing)
+        .map(|a| ((a.season, a.episode), a.at));
+    for (k, t) in held.chain(scheduled) {
+        if (from..to).contains(&t) {
+            at.entry(k).or_insert(t);
+        }
+    }
+    let mut drops: Vec<((Option<u32>, u32), i64)> = at.into_iter().collect();
+    drops.sort_by_key(|&((season, n), t)| (t, season, n));
+    let mut out: Vec<WeekDrop> = Vec::new();
+    for ((season, n), t) in drops {
+        let here = on_disk.contains(&n);
+        if let Some(last) = out.last_mut()
+            && time::to_secs(last.at) == t
+            && last.season == season
+            && last.here == here
+        {
+            last.through = Some(n);
+            continue;
+        }
+        out.push(WeekDrop {
+            episode: n,
+            through: None,
+            season,
+            at: time::from_secs(t),
+            here,
+        });
+    }
+    out
+}
+
 pub fn host_card(host: &HostLibrary, s: &wire::Series, now: SystemTime) -> Option<SeriesCard> {
     let id = remote(host.index, s.id)?;
     let film = s.kind == wire::Kind::Movie || s.format.as_deref() == Some("MOVIE");
@@ -364,13 +411,13 @@ pub fn host_card(host: &HostLibrary, s: &wire::Series, now: SystemTime) -> Optio
             predicted: false,
             through: None,
         }),
-        week_airings: Vec::new(),
+        week_airings: week(s, &on_disk, now_secs),
         last_viewed_at: s.last_watched_at.map(time::from_secs),
         rewatching: false,
         previous_season_finished_at: None,
         latest_activity_at: time::from_secs(s.latest_activity_at),
         added_at: time::from_secs(s.added_at),
-        downloaded_at: None,
+        downloaded_at: s.downloaded_at.map(time::from_secs),
         downloading: Vec::new(),
         franchise: None,
         year: s.year,
@@ -386,7 +433,7 @@ pub fn host_card(host: &HostLibrary, s: &wire::Series, now: SystemTime) -> Optio
 }
 
 /// One of a host's episodes as a row of a series page.
-fn host_episode(host: &HostLibrary, e: &wire::Episode) -> Episode {
+fn host_episode(host: &HostLibrary, s: &wire::Series, e: &wire::Episode) -> Episode {
     Episode {
         file: file_id(host, e.file),
         number: e.number,
@@ -399,7 +446,11 @@ fn host_episode(host: &HostLibrary, e: &wire::Episode) -> Episode {
         resume: e
             .resume
             .map(|[position, duration]| ResumePoint { position, duration }),
-        stopped_short: false,
+        // The line this device's own rows stop short of (`detail::stopped_short`); an outro
+        // does not cross, so it is the mark's fraction here.
+        stopped_short: e.resume.is_some_and(|[position, duration]| {
+            duration > 0.0 && (s.kind == wire::Kind::Movie || position < duration * MARK_FRACTION)
+        }),
         watched: e.watched,
         next_up: false,
         downloading: None,
@@ -482,7 +533,7 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary]) {
                 }
                 continue;
             }
-            let mut row = host_episode(host, e);
+            let mut row = host_episode(host, s, e);
             // The local record knows what is watched as well as the host does.
             let n = e.number;
             row.watched |= detail
@@ -538,7 +589,11 @@ pub fn host_detail(id: u64, hosts: &[HostLibrary], now: SystemTime) -> Option<Se
     let host = hosts.iter().find(|h| h.index == index)?;
     let s = host.series(sid)?;
     let card = host_card(host, s, now)?;
-    let mut episodes: Vec<Episode> = s.episodes.iter().map(|e| host_episode(host, e)).collect();
+    let mut episodes: Vec<Episode> = s
+        .episodes
+        .iter()
+        .map(|e| host_episode(host, s, e))
+        .collect();
     // Two releases of one episode are one row, as on a local page: the first stands for
     // both and lists the other among its versions.
     let mut seen = HashSet::new();
@@ -673,6 +728,27 @@ mod tests {
         c
     }
 
+    /// A host card carries its week and its newest file as a local card does, so Home's feed
+    /// and its week take in a computer's series.
+    #[test]
+    fn a_host_card_has_its_week_and_its_newest_file() {
+        let now = 1_000_000_i64;
+        let mut s = wire_series(5, "Paper Comet", None, &[3.0, 4.0]);
+        s.episodes[0].aired_at = Some(now - 10 * 86_400);
+        s.episodes[1].aired_at = Some(now - 3600);
+        s.upcoming = vec![wire::Airing {
+            episode: 5,
+            at: now + 6 * 86_400,
+            ..Default::default()
+        }];
+        s.downloaded_at = Some(now - 1800);
+        let h = host(1, "Den", vec![s]);
+        let c = host_card(&h, &h.snapshot.series[0], time::from_secs(now)).unwrap();
+        assert_eq!(c.downloaded_at, Some(time::from_secs(now - 1800)));
+        let week: Vec<(u32, bool)> = c.week_airings.iter().map(|w| (w.episode, w.here)).collect();
+        assert_eq!(week, [(4, true), (5, false)]);
+    }
+
     #[test]
     fn a_remote_id_comes_back_apart_and_never_meets_a_local_one() {
         let id = remote(3, 77).unwrap();
@@ -791,6 +867,25 @@ mod tests {
         assert!(detail.absent.is_empty(), "episode 2 is on the host now");
         // Nothing watched yet: this device's own episode 1 stays next.
         assert_eq!(detail.next_up, None);
+    }
+
+    #[test]
+    fn an_episode_left_partway_on_the_host_is_stopped_short_here() {
+        let mut show = wire_series(10, "Show", Some(5), &[1.0, 2.0, 3.0]);
+        show.episodes[0].resume = Some([1300.0, 1440.0]);
+        show.episodes[1].resume = Some([600.0, 1440.0]);
+        let read = |show: &wire::Series| -> Vec<bool> {
+            let hosts = [host(1, "desk", vec![show.clone()])];
+            host_detail(remote(1, 10).unwrap(), &hosts, SystemTime::UNIX_EPOCH)
+                .unwrap()
+                .episodes
+                .iter()
+                .map(|e| e.stopped_short)
+                .collect()
+        };
+        assert_eq!(read(&show), [false, true, false], "past the mark is not");
+        show.kind = wire::Kind::Movie;
+        assert_eq!(read(&show), [true, true, false], "a film's point always is");
     }
 
     #[test]

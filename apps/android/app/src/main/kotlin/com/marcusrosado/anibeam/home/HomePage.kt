@@ -274,8 +274,12 @@ private fun LazyListScope.rows(home: Home, now: Long, nav: Nav, model: HomeModel
         head("soon", tr(if (after) "home-after-that" else "home-coming-up-title"))
         shelf("soon", later.mapNotNull { d -> home.card(d.id)?.let { Triple(it.id, Face.of(it), soon(d, now)) } }, now, nav, hold)
     }
+    if (home.later.isNotEmpty()) {
+        head("later", tr("home-no-date-yet"))
+        shelf("later", home.later.mapNotNull { id -> home.card(id)?.let { Triple(id, Face.of(it), null) } }, now, nav, hold)
+    }
     if (home.added.isNotEmpty()) {
-        head("added", tr("home-added"))
+        head("added", tr("home-added")) { QuietButton(tr("action-see-all"), { nav.library() }) }
         shelf("added", home.added.mapNotNull { id -> home.card(id)?.let { Triple(id, Face.of(it), null) } }, now, nav, hold)
     }
     val scope = model.scope ?: home.scope
@@ -302,11 +306,11 @@ private fun LazyListScope.rows(home: Home, now: Long, nav: Nav, model: HomeModel
         }
     }
     if (home.fresh.isNotEmpty()) {
-        head("fresh", tr("home-fresh"))
+        head("fresh", tr("home-fresh")) { QuietButton(tr("action-see-all"), { nav.library("Not started") }) } // i18n: none
         shelf("fresh", home.fresh.mapNotNull { id -> home.card(id)?.let { Triple(id, Face.of(it), null) } }, now, nav, hold)
     }
     if (home.hold.isNotEmpty()) {
-        head("hold", tr("home-on-hold"))
+        head("hold", tr("home-on-hold")) { QuietButton(tr("action-see-all"), { nav.library("On hold") }) } // i18n: none
         shelf("hold", home.hold.mapNotNull { id -> home.card(id)?.let { Triple(id, Face.of(it), null) } }, now, nav, hold)
     }
     feed(home, now, nav, model, hold)

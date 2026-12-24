@@ -7,6 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::SystemTime;
 
+use anibeam_core::library::overlay::REMOTE;
 use anibeam_core::{
     Call, Core, CoreError, Direction, Episode, FeedCard, FeedReason, FeedSort, Holder, ListStatus,
     Preferences, RecommendedScope, Reply, SeriesCard, Sort, Tab, WatchedState,
@@ -50,6 +51,9 @@ pub struct Home {
     /// Episodes due this week, soonest first; one past its guessed time first of all.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     soon: Vec<Drop>,
+    /// Series on air with no date known for what comes next, as the desktop's No date yet.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    later: Vec<u64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     added: Vec<u64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -231,6 +235,90 @@ fn item(c: &FeedCard) -> FeedItem {
     }
 }
 
+/// When a feed card's reason happened, or happens: what its part sorts on.
+fn instant(c: &FeedCard) -> i64 {
+    match &c.reason {
+        FeedReason::Aired { at, .. }
+        | FeedReason::Downloaded { at }
+        | FeedReason::Scheduled { at, .. } => secs(*at),
+        FeedReason::None => 0,
+    }
+}
+
+/// A computer's series on the feed, by the core's rules for the phone's own (`releases::feed`)
+/// read off its card: the latest episode out this week that it holds, else its newest file,
+/// with nothing held no place at all. Coming soon puts a dated next episode first.
+fn remote_entry(c: &SeriesCard, sort: FeedSort, now: i64) -> Option<FeedCard> {
+    if c.hidden || c.missing || c.episodes_on_disk == 0 {
+        return None;
+    }
+    let downloaded = c.downloaded_at.map(|at| FeedReason::Downloaded { at });
+    let aired = (!c.film)
+        .then(|| {
+            c.week_airings
+                .iter()
+                .filter(|w| w.here && secs(w.at) <= now)
+                .max_by_key(|w| secs(w.at))
+        })
+        .flatten()
+        .map(|w| FeedReason::Aired {
+            episode: w.through.unwrap_or(w.episode),
+            at: w.at,
+        });
+    let recent = aired.or(downloaded)?;
+    let reason = match (sort, &c.next_airing) {
+        (FeedSort::Upcoming, Some(n)) if secs(n.at) > now => FeedReason::Scheduled {
+            episode: n.episode,
+            at: n.at,
+            season: n.season,
+        },
+        _ => recent,
+    };
+    Some(FeedCard {
+        series: c.clone(),
+        reason,
+        highest_on_disk: c.episodes_here.last().map(|e| f64::from(*e)),
+    })
+}
+
+/// The phone's feed and the computers' series as one, in the feed's order: newest first, or
+/// the scheduled soonest first and the rest newest first. A show the phone holds itself is
+/// listed once, as the phone's.
+fn collective(
+    local: Vec<FeedCard>,
+    series: &[SeriesCard],
+    sort: FeedSort,
+    now: i64,
+) -> Vec<FeedCard> {
+    let held: HashSet<u64> = local
+        .iter()
+        .filter_map(|c| c.series.match_info.as_ref().and_then(|m| m.anilist_id))
+        .collect();
+    let mut cards = local;
+    cards.extend(
+        series
+            .iter()
+            .filter(|c| c.id >= REMOTE)
+            .filter(|c| {
+                c.match_info
+                    .as_ref()
+                    .and_then(|m| m.anilist_id)
+                    .is_none_or(|a| !held.contains(&a))
+            })
+            .filter_map(|c| remote_entry(c, sort, now)),
+    );
+    let scheduled = |c: &FeedCard| matches!(c.reason, FeedReason::Scheduled { .. });
+    cards.sort_by(|a, b| {
+        match sort {
+            FeedSort::Upcoming if scheduled(a) && scheduled(b) => instant(a).cmp(&instant(b)),
+            FeedSort::Upcoming if scheduled(a) != scheduled(b) => scheduled(b).cmp(&scheduled(a)),
+            _ => instant(b).cmp(&instant(a)),
+        }
+        .then_with(|| a.series.id.cmp(&b.series.id))
+    });
+    cards
+}
+
 /// The feed's cards cut into its two parts, each cut to a row's length; an empty part goes.
 fn cut(cards: &[FeedCard], sort: FeedSort, now: i64) -> Vec<Shelf> {
     let items: Vec<FeedItem> = cards.iter().map(item).collect();
@@ -331,6 +419,7 @@ pub fn read(core: &Core, ask: Ask) -> Result<Home, CoreError> {
     let (aired, soon) = week(&airing, now);
     home.aired = aired;
     home.soon = soon;
+    home.later = dateless(&airing);
 
     let live = |c: &&SeriesCard| {
         !going.contains(&c.id)
@@ -397,9 +486,15 @@ pub fn read(core: &Core, ask: Ask) -> Result<Home, CoreError> {
     }
     home.scope = prefs.home_recommended;
     let mut fed: Vec<SeriesCard> = Vec::new();
-    if let Ok(Reply::Feed { cards }) = core.call(Call::ListFeed {
+    // The core's feed reads this phone's series; the computers' join it on the same reasons
+    let local = match core.call(Call::ListFeed {
         sort: prefs.feed_sort,
     }) {
+        Ok(Reply::Feed { cards }) => cards,
+        _ => Vec::new(),
+    };
+    {
+        let cards = collective(local, &series, prefs.feed_sort, now);
         let shelves = cut(&cards, prefs.feed_sort, now);
         let named: HashSet<u64> = shelves
             .iter()
@@ -440,7 +535,13 @@ pub fn read(core: &Core, ask: Ask) -> Result<Home, CoreError> {
     // Every card a row names, once, from wherever it was found
     let mut wanted: Vec<u64> = home.go.iter().map(|g| g.id).collect();
     wanted.extend(home.aired.iter().chain(&home.soon).map(|d| d.id));
-    wanted.extend(home.added.iter().chain(&home.fresh).chain(&home.hold));
+    wanted.extend(
+        home.added
+            .iter()
+            .chain(&home.fresh)
+            .chain(&home.hold)
+            .chain(&home.later),
+    );
     if let Some(feed) = &home.feed {
         wanted.extend(
             feed.shelves
@@ -575,6 +676,16 @@ struct Week {
     at: i64,
     guess: bool,
     here: bool,
+}
+
+/// The airing series with neither an episode this week nor a next one dated, in their order.
+fn dateless(airing: &[SeriesCard]) -> Vec<u64> {
+    airing
+        .iter()
+        .filter(|c| c.week_airings.is_empty() && c.next_airing.is_none())
+        .map(|c| c.id)
+        .take(ROW)
+        .collect()
 }
 
 /// Recently aired and the week ahead, as the desktop's Coming up cuts them.
@@ -758,6 +869,69 @@ mod tests {
         assert_eq!(ids, [11, 9, 3, 2, 4]);
     }
 
+    /// A phone that holds nothing still has a feed: the computers' series, on the reasons the
+    /// core gives its own, and a show both hold listed once.
+    #[test]
+    fn the_feed_takes_in_the_computers() {
+        let now = 1_000_000;
+        let r = REMOTE;
+        let series = [
+            card(r + 1, json!({ "downloaded_at": at(now - 3 * 86400) })),
+            card(
+                r + 2,
+                json!({ "downloaded_at": at(now - 9 * 86400), "week_airings": [
+                    { "episode": 4, "at": at(now - 3600), "here": true },
+                    { "episode": 5, "at": at(now + 3600), "here": false }
+                ], "next_airing": { "episode": 5, "at": at(now + 3600) } }),
+            ),
+            // Nothing held on the computer
+            card(
+                r + 3,
+                json!({ "episodes_on_disk": 0, "downloaded_at": at(now - 60) }),
+            ),
+            // The phone's own show, also on a computer
+            card(
+                r + 4,
+                json!({ "downloaded_at": at(now - 30), "match_info": { "provider": "Anilist", "anilist_id": 77, "confirmed": true } }),
+            ),
+            // The phone's own, read through the core's feed
+            card(9, json!({})),
+        ];
+        let local = vec![FeedCard {
+            series: card(
+                9,
+                json!({ "match_info": { "provider": "Anilist", "anilist_id": 77, "confirmed": true } }),
+            ),
+            reason: FeedReason::Downloaded {
+                at: when(now as i64 - 7200),
+            },
+            highest_on_disk: None,
+        }];
+        let recent = collective(local.clone(), &series, FeedSort::Recent, now as i64);
+        let got: Vec<(u64, FeedKind)> =
+            recent.iter().map(|c| (c.series.id, item(c).kind)).collect();
+        assert_eq!(
+            got,
+            [
+                (r + 2, FeedKind::Aired),
+                (9, FeedKind::Downloaded),
+                (r + 1, FeedKind::Downloaded),
+            ]
+        );
+        assert!(collective(Vec::new(), &[], FeedSort::Recent, now as i64).is_empty());
+
+        let soon = collective(local, &series, FeedSort::Upcoming, now as i64);
+        let got: Vec<(u64, FeedKind)> = soon.iter().map(|c| (c.series.id, item(c).kind)).collect();
+        assert_eq!(
+            got,
+            [
+                (r + 2, FeedKind::Scheduled),
+                (9, FeedKind::Downloaded),
+                (r + 1, FeedKind::Downloaded),
+            ]
+        );
+    }
+
     #[test]
     fn the_week_splits_into_aired_and_ahead() {
         let now = 1_000_000;
@@ -796,6 +970,22 @@ mod tests {
         assert_eq!((aired[0].id, aired[0].to_watch), (1, Some(2)));
         let ahead: Vec<(u64, DropState)> = soon.iter().map(|d| (d.id, d.state)).collect();
         assert_eq!(ahead, [(4, DropState::Overdue), (3, DropState::Future)]);
+        // Every one of these has a date, this week or next
+        assert!(dateless(&airing).is_empty());
+    }
+
+    #[test]
+    fn a_series_with_no_date_waits_apart() {
+        let airing = [
+            card(1, json!({})),
+            card(2, json!({ "next_airing": { "episode": 3, "at": at(500) } })),
+            card(
+                3,
+                json!({ "week_airings": [{ "episode": 4, "at": at(400), "here": false }] }),
+            ),
+            card(4, json!({})),
+        ];
+        assert_eq!(dateless(&airing), [1, 4]);
     }
 
     fn fed(id: u64, reason: FeedReason) -> FeedCard {

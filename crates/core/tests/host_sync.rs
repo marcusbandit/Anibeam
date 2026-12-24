@@ -329,6 +329,16 @@ fn a_named_computer_is_read_by_change_and_followed() {
     );
     assert!(took < Duration::from_secs(4), "{took:?}");
     a.set_host_following(false);
+
+    // Away at one read, it is back as soon as it answers the follow again, with no read asked.
+    stand.down.store(true, Ordering::SeqCst);
+    read(&a, &a_c);
+    assert!(!a.host_computers()[0].online);
+    stand.down.store(false, Ordering::SeqCst);
+    a.set_host_following(true);
+    // The first answer may be held for the whole long poll (FOLLOW_WAIT, 15 s)
+    until(Duration::from_secs(45), || a.host_computers()[0].online).expect("still away");
+    a.set_host_following(false);
 }
 
 #[test]
@@ -374,6 +384,11 @@ fn the_last_read_shows_at_once_offline_and_a_finish_waits_for_its_computer() {
         cards
             .iter()
             .all(|c| c.places.iter().any(|p| p.holder == Holder::Host))
+    );
+    let named = &c.host_computers()[0].name;
+    assert_eq!(
+        named, "desk",
+        "away, it goes by its name and not its address"
     );
 
     // A play finished while the computer is away reaches it once it answers.
