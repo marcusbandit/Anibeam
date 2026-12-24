@@ -283,6 +283,8 @@ impl Core {
         crate::host::libraries::load_queue(&self.host);
         crate::host::libraries::save_queue(&self.host);
         crate::host::libraries::lay_kept(&self.host);
+        // This device's own finishes go to the computers holding the show (#1919)
+        crate::host::libraries::listen(&self.host);
         // Before the start, whose own read has them
         if self.started.load(Ordering::SeqCst) {
             crate::host::libraries::read(&self.host, true);
@@ -1007,7 +1009,15 @@ impl Core {
             Call::HandOverTracker { .. } => self.hand_over(crate::profiles::OWNER, call),
             Call::SetMainTracker { tracker } => accounts::set_main(&self.services, tracker),
             Call::MarkEpisode { series, episode } => {
-                writes::mark(&self.trackers, series, episode).map(started)
+                let marked = writes::mark(&self.trackers, series, episode);
+                // With no tracker here, the owner's computers holding the show mark it on
+                // theirs (#1919). One that wrote here is the same account, written once.
+                if let Err(CoreError::NotConnected { .. }) = &marked
+                    && crate::host::libraries::marked_here(&self.host, series, episode) > 0
+                {
+                    return Ok(Reply::Ok);
+                }
+                marked.map(started)
             }
             Call::SetProgress {
                 series,

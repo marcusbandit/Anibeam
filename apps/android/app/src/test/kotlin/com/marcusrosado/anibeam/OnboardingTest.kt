@@ -30,7 +30,7 @@ private fun computer(state: String) =
     """{"computers":[{"address":"den-pc:8790","name":"Den PC","state":"$state","series":24,"episodes":310}]}"""
 
 /** A fresh phone: no computer, signed in nowhere. */
-private val FRESH = """{"anilist":{"can":true},"mal":{"can":true}}"""
+private val FRESH = """{"anilist":{"can":true},"mal":{"can":true},"languages":[{"code":"en","name":"English"},{"code":"da","name":"Dansk"}]}"""
 
 fun onboardingCore(state: String = "pair", library: String = emptyTab()) = FakeCore(
     mapOf(
@@ -57,7 +57,7 @@ class SlowCore(private val inner: FakeCore, private val slow: Set<String>) : Cor
 }
 
 /** Every page as a fresh phone first sees it, and each stage of a computer being connected. */
-enum class Page { Welcome, Computer, Code, Waiting, Linked, Lists, Notifications, Light }
+enum class Page { Welcome, Language, Computer, Code, Waiting, Linked, Lists, Downloads, Notifications, Light }
 
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
@@ -76,6 +76,8 @@ class OnboardingShots(private val held: Held, private val page: Page) {
             Page.Welcome, Page.Light -> Step.Welcome
             Page.Computer, Page.Code, Page.Waiting, Page.Linked -> Step.Computer
             Page.Lists -> Step.Lists
+            Page.Language -> Step.Language
+            Page.Downloads -> Step.Downloads
             Page.Notifications -> Step.Notifications
         }
         val nav = Nav()
@@ -124,6 +126,28 @@ class OnboardingTest {
         assertEquals("""settings-set {"onboarded":true}""", synchronized(core.asked) { core.asked.first { it.startsWith("settings-set") } })
         assertEquals(Route.Home, nav.here)
         assertEquals(false, Intro.due.value)
+    }
+
+    @Test
+    fun `leaving Wi-Fi only asks first, and Back steps back a page`() {
+        val core = onboardingCore()
+        open(core, Step.Lists)
+        rule.onNodeWithText("Skip for now").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Wi-Fi only").performClick()
+        rule.onNodeWithText("Wi-Fi and mobile data").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Download over mobile data?").assertExists()
+        rule.onNodeWithText("Keep Wi-Fi only").performClick()
+        rule.waitForIdle()
+        assertFalse(synchronized(core.asked) { core.asked.any { it.contains("wifi_only") } })
+        rule.onNodeWithText("Wi-Fi only").performClick()
+        rule.onNodeWithText("Wi-Fi and mobile data").performClick()
+        rule.onNodeWithText("Use mobile data too").performClick()
+        rule.waitUntil(5_000) { synchronized(core.asked) { core.asked.any { it == """settings-set {"wifi_only":false}""" } } }
+        rule.onNodeWithText("Back").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Connect your anime list").assertExists()
     }
 
     @Test

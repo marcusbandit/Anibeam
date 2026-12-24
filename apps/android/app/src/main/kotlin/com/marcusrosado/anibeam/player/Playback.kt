@@ -39,6 +39,14 @@ data class Shown(
     val bands: List<List<Double>> = emptyList(),
     val chapters: List<Double> = emptyList(),
     val notice: Notice? = null,
+    val audio: List<TrackRow> = emptyList(),
+    val subtitles: List<TrackRow> = emptyList(),
+    @SerialName("subtitles_off") val subtitlesOff: Boolean = false,
+    val speed: Double = 1.0,
+    val holding: Boolean = false,
+    @SerialName("subtitle_delay") val subtitleDelay: Double = 0.0,
+    @SerialName("audio_delay") val audioDelay: Double = 0.0,
+    @SerialName("can_mark") val canMark: Boolean = false,
 )
 
 @Immutable

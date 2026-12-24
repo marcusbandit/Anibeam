@@ -20,7 +20,7 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use super::Front;
 use super::convert::{self, Converter, Key, Source};
 use super::server::{Served, error};
-use anibeam_contract::{Call, CoreError, Sidecar, call_name};
+use anibeam_contract::{Call, CoreError, Reply, Sidecar, call_name};
 use anibeam_foundation::range::{Range, byte_range};
 use anibeam_foundation::services::Services;
 use anibeam_foundation::sync::recover;
@@ -371,7 +371,7 @@ pub(crate) fn run_to_end(
     call: Call,
     wait: std::time::Duration,
 ) -> Result<anibeam_contract::Reply, CoreError> {
-    use anibeam_contract::{Event, EventBody, EventListener, JobPhase, Reply};
+    use anibeam_contract::{Event, EventBody, EventListener, JobPhase};
     struct Relay(std::sync::mpsc::Sender<Event>);
     impl EventListener for Relay {
         fn on_event(&self, event: Event) {
@@ -411,6 +411,7 @@ pub async fn call(
     State(st): State<Arc<Served>>,
     axum::Extension(super::server::Profile(profile)): axum::Extension<super::server::Profile>,
     away: Option<axum::Extension<super::server::OffTailnet>>,
+    uri: Uri,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -462,12 +463,28 @@ pub async fn call(
     if !hiding && !download && !tracker && !team.streaming() {
         return error(StatusCode::FORBIDDEN, super::server::STREAMING_OFF);
     }
+    // A call to count once (#1919): the same id again answers Ok and does nothing. An open
+    // with it opens nothing, as the close it comes before was taken already, and only the
+    // call after it is kept.
+    let once = uri
+        .query()
+        .and_then(|q| wire::query_value(q, wire::ONCE))
+        .filter(|id| wire::is_once(id));
+    let opening = matches!(call, Call::OpenPlayback { .. });
     let reply = tokio::task::spawn_blocking(move || {
-        if download {
-            run_to_end(&team.services, &*front, profile, call, DOWNLOAD_WAIT)
-        } else {
-            front.answer(profile, call)
-        }
+        team.onces.run(
+            profile,
+            once.as_deref(),
+            || Reply::Ok,
+            || {
+                if download {
+                    run_to_end(&team.services, &*front, profile, call, DOWNLOAD_WAIT)
+                } else {
+                    front.answer(profile, call)
+                }
+            },
+            |_| !opening,
+        )
     })
     .await;
     match reply {

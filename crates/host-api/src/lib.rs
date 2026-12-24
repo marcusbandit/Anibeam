@@ -118,6 +118,27 @@ pub const APP: &str = "anibeam";
 /// The answer is the core's `Reply` JSON, or `{"error": ...}` with a status
 /// that is not 200.
 pub const CALL: &str = "/api/v1/call";
+/// The [`CALL`] query key that names a call to count once (#1919): [`call_once_path`].
+pub const ONCE: &str = "once";
+/// In [`Hello::features`] when the host counts a call once by its [`ONCE`] id. A client
+/// sends a call that only timed out again only to such a host: one from before takes it
+/// again.
+pub const FEATURE_ONCE: &str = "once";
+
+/// [`CALL`] for a call that must count once however often it is sent: a close or a mark a
+/// client may send again after an answer that never came. A host that took a call with
+/// this id answers the next one with the core's `Ok` and does nothing, an open included, so
+/// a close sent later as an open and a close counts once. A host from before reads past
+/// the query and takes every call; a call without one is taken every time.
+pub fn call_once_path(once: &str) -> String {
+    format!("{CALL}?{ONCE}={once}")
+}
+
+/// Whether `once` is an id a host keeps ([`call_once_path`]): 8 to 64 letters, digits and
+/// dashes.
+pub fn is_once(once: &str) -> bool {
+    (8..=64).contains(&once.len()) && once.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
 /// In [`Hello::features`] when the host serves its files and playback calls.
 pub const FEATURE_STREAM: &str = "stream";
 /// In [`Hello::features`] when the host can also convert ([`hls_path`]).
@@ -899,6 +920,28 @@ pub struct Torrent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_once_id_rides_in_the_query_and_only_a_plain_one_is_kept() {
+        let path = call_once_path("0123456789abcdef");
+        assert_eq!(path, "/api/v1/call?once=0123456789abcdef");
+        let query = path.split_once('?').unwrap().1;
+        assert_eq!(
+            query_value(query, ONCE).as_deref(),
+            Some("0123456789abcdef")
+        );
+        assert!(is_once("0123456789abcdef"));
+        assert!(is_once("a1b2c3d4-e5f6"));
+        for bad in [
+            "",
+            "short",
+            "has space here",
+            "semi;colon00",
+            &"a".repeat(65),
+        ] {
+            assert!(!is_once(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn a_length_that_is_not_a_sane_one_lists_nothing() {
