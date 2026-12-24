@@ -412,6 +412,9 @@ home-next-to-air = Next to air
 home-after-that = After that
 home-coming-up = Coming up
 home-nothing-week = Nothing in the next week.
+# A computer whose library Home shows did not answer. $device is its name.
+home-computer-away = { $device } is offline
+home-computers-away = { $count } computers are offline
 phone-home-empty-title = Nothing on this phone yet
 phone-home-empty-body = Shows you download here, and what airs for them, show up on Home. Find one in Downloads.
 
