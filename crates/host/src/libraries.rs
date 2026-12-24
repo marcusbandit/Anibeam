@@ -128,6 +128,9 @@ pub struct Libraries {
     followers: Mutex<HashSet<String>>,
     /// Calls for named computers that could not be reached, to send once they answer.
     queue: Mutex<Vec<Queued>>,
+    /// Each named computer's last watch log for Stats, by base URL, and when it came
+    /// (`watch_log`).
+    pub(crate) watch_logs: Mutex<HashMap<String, (Instant, wire::WatchLog)>>,
     /// Whether the queue's file was read, which happens once a process.
     queue_read: AtomicBool,
     /// Held across a save of the queue, so the file ends with the newest one.
@@ -218,6 +221,7 @@ impl Libraries {
         }
         drop(seen);
         recover(&self.kept).retain(|base, _| bases.contains(base));
+        recover(&self.watch_logs).retain(|base, _| bases.contains(base));
         let ids: HashSet<String> = computers.iter().map(Computer::id).collect();
         recover(&self.queue).retain(|q| ids.contains(&q.host));
         *recover(&self.computers) = computers;
@@ -264,7 +268,7 @@ impl Libraries {
     }
 
     /// The shell's client, for a base URL that is one of the computers it named.
-    fn reach_for(&self, base: &str) -> Option<Arc<dyn Reach>> {
+    pub(crate) fn reach_for(&self, base: &str) -> Option<Arc<dyn Reach>> {
         let named = recover(&self.computers).iter().any(|c| c.base() == base);
         if !named {
             return None;
@@ -272,7 +276,7 @@ impl Libraries {
         recover(&self.reach).clone()
     }
 
-    fn number(&self, base: &str) -> Option<u16> {
+    pub(crate) fn number(&self, base: &str) -> Option<u16> {
         let mut numbers = recover(&self.numbers);
         if let Some(i) = numbers.iter().position(|b| b == base) {
             return u16::try_from(i).ok();
@@ -1631,7 +1635,7 @@ fn readable(hello: &wire::Hello) -> bool {
 
 impl Libraries {
     /// The read kept for a named computer, from memory or else from disk.
-    fn kept_of(&self, base: &str) -> Option<Kept> {
+    pub(crate) fn kept_of(&self, base: &str) -> Option<Kept> {
         recover(&self.kept).get(base).cloned()
     }
 

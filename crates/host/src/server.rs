@@ -124,6 +124,7 @@ pub fn router(team: Weak<Host>) -> Router {
         .route(wire::LIBRARY, get(library_changes))
         .route(wire::PEERS, get(peer_list))
         .route(wire::HISTORY, get(history_document))
+        .route(wire::WATCH_LOG, get(watch_log))
         .route(wire::PAIR_START, post(super::pair_routes::start))
         .route(wire::PAIR_REVEAL, post(super::pair_routes::reveal))
         .route(wire::PAIR_ANSWER, post(super::pair_routes::answer))
@@ -1020,6 +1021,7 @@ fn features(streaming: bool, keyed: bool, owner: bool, away: bool, receives: boo
         wire::FEATURE_HISTORY.to_string(),
         wire::FEATURE_LIBRARY.to_string(),
         wire::FEATURE_ONCE.to_string(),
+        wire::FEATURE_WATCH_LOG.to_string(),
     ];
     if !away {
         out.push(wire::FEATURE_TRACKERS.to_string());
@@ -1330,6 +1332,41 @@ async fn history_document(
             Ok(body) => json(Bytes::from(body)),
             Err(e) => failed(&e.into()),
         },
+        Ok(Err(e)) => failed(&e),
+        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+/// What the asking device's person watched here (#1919), for its Stats: gzipped as the
+/// library by change is, once it is more than a few hundred bytes.
+async fn watch_log(
+    State(st): State<Arc<Served>>,
+    axum::Extension(Profile(profile)): axum::Extension<Profile>,
+) -> Response {
+    let Some(team) = st.live() else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "core is shutting down");
+    };
+    let host = st.host.clone();
+    let built = tokio::task::spawn_blocking(move || {
+        crate::watch_log::log_of(&team.services, profile, &host).and_then(|log| changes::pack(&log))
+    })
+    .await;
+    match built {
+        Ok(Ok(answer)) => {
+            let kind = if answer.gzip {
+                wire::LIBRARY_GZIP
+            } else {
+                "application/json"
+            };
+            (
+                [
+                    (header::CONTENT_TYPE, kind),
+                    (header::CACHE_CONTROL, "no-cache"),
+                ],
+                Body::from(answer.body),
+            )
+                .into_response()
+        }
         Ok(Err(e)) => failed(&e),
         Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }

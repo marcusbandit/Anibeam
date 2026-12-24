@@ -737,7 +737,8 @@ pub struct Year {
     pub busiest: Option<usize>,
 }
 
-/// A year of watching added up, off the history on this phone.
+/// A year of watching added up, off the history on this phone and on the computers it reads
+/// that answer (#1919).
 pub fn stats(core: &Core, ask: StatsAsk) -> Result<Year, CoreError> {
     let stats = match core.call(Call::GetStats {
         year: ask.year,

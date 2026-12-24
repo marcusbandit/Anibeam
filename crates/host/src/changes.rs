@@ -302,7 +302,12 @@ fn trimmed(mut s: wire::Series) -> wire::Series {
 
 /// JSON, gzipped past [`PLAIN_UNDER`].
 fn encode(library: &wire::Library) -> Result<Answer, CoreError> {
-    let json = serde_json::to_vec(library)?;
+    pack(library)
+}
+
+/// Any answer as JSON, gzipped past [`PLAIN_UNDER`], as [`wire::LIBRARY`] sends it.
+pub(crate) fn pack<T: serde::Serialize>(value: &T) -> Result<Answer, CoreError> {
+    let json = serde_json::to_vec(value)?;
     if json.len() < PLAIN_UNDER {
         return Ok(Answer {
             body: json,
@@ -321,6 +326,12 @@ fn encode(library: &wire::Library) -> Result<Answer, CoreError> {
 
 /// A change list's body as JSON, unpacked if it came gzipped; None when it is neither.
 pub fn decode(body: &[u8], max: usize) -> Option<wire::Library> {
+    unpack(body, max)
+}
+
+/// A body [`pack`] made, read back; None when it is neither JSON of `T` nor gzipped JSON
+/// of `T` of up to `max` bytes.
+pub(crate) fn unpack<T: serde::de::DeserializeOwned>(body: &[u8], max: usize) -> Option<T> {
     if !wire::is_gzip(body) {
         return serde_json::from_slice(body).ok();
     }

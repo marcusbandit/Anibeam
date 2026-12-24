@@ -855,7 +855,7 @@ impl Core {
                 year,
                 utc_offset,
                 month_starts,
-            } => stats::get_call(&self.services, year, utc_offset, &month_starts),
+            } => stats::get_call(&self.services, &self.host, year, utc_offset, &month_starts),
             Call::ScheduleAgent => agent::available_call(),
             Call::AskScheduleAgent { series } => agent::start(self, series).map(started),
             Call::CheckPhoneUpdate { current, nightly } => {

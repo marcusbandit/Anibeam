@@ -42,6 +42,10 @@ pub mod targets;
 pub mod tickets;
 pub mod transfer;
 pub mod trust;
+pub mod watch_log;
+
+/// The wire records, for a crate above that reads what a computer answered.
+pub use anibeam_host_api as wire;
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};

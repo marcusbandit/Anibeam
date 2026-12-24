@@ -82,6 +82,10 @@
 //! something changes. [`poster_path`] with `?w=` ([`poster_sized_path`]) answers the poster
 //! scaled to that width; a host from before ignores the query.
 //!
+//! A host that lists [`FEATURE_WATCH_LOG`] answers [`WATCH_LOG`] (#1919): the finishes the
+//! player reached on the host for the asking device's person, with what Stats adds up for
+//! each series, so a phone's Stats counts what was watched on the computers it reads.
+//!
 //! Times are Unix seconds. Every optional field may be absent or `null`, and a
 //! client must ignore fields it does not know: [`API_VERSION`] only moves for a
 //! change an old client would misread.
@@ -93,6 +97,8 @@ pub const API_VERSION: u32 = 1;
 
 mod library;
 pub use library::*;
+mod watch_log;
+pub use watch_log::*;
 
 #[cfg(feature = "proof")]
 pub mod pair;

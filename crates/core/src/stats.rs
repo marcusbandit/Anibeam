@@ -6,6 +6,12 @@
 //! Pure over one snapshot and the log: no request, no write. An episode's minutes are its
 //! record's length, or a plain default when the record names none, so a
 //! number is always there; the page says hours, rounded.
+//!
+//! On a phone the year also holds what was watched on the computers it reads (#1919),
+//! when they answer (`host::watch_log`): each one's own finishes, laid on the show here
+//! that has the same AniList, MyAnimeList or TVmaze id, or counted as a show of their own.
+//! A finish is one show's episode at one moment, wherever it is kept, so one that two
+//! devices both hold counts once.
 
 use std::collections::{HashMap, HashSet};
 
@@ -13,6 +19,7 @@ use rusqlite::Connection;
 
 use crate::contract::*;
 use crate::foundation::titles;
+use crate::host::wire;
 use crate::library::history::How;
 use crate::library::snapshot::{SeriesRow, Snapshot};
 
@@ -44,18 +51,28 @@ fn finished(snap: &Snapshot, row: &SeriesRow, done: &[(String, i64)]) -> bool {
     let Some(media) = row.media.as_ref() else {
         return false;
     };
-    if media
-        .status
-        .as_deref()
-        .and_then(AiringStatus::from_provider)
-        != Some(AiringStatus::Finished)
-    {
+    finished_by_history(
+        row.kind == SeriesKind::Movie,
+        media.status.as_deref(),
+        media.episodes,
+        done,
+    )
+}
+
+/// The history's half of [`finished`], over a record's status and episode count.
+fn finished_by_history(
+    movie: bool,
+    status: Option<&str>,
+    episodes: Option<u32>,
+    done: &[(String, i64)],
+) -> bool {
+    if status.and_then(AiringStatus::from_provider) != Some(AiringStatus::Finished) {
         return false;
     }
-    if row.kind == SeriesKind::Movie {
+    if movie {
         return !done.is_empty();
     }
-    let Some(total) = media.episodes.filter(|n| *n > 0) else {
+    let Some(total) = episodes.filter(|n| *n > 0) else {
         return false;
     };
     let keys: HashSet<u32> = done
@@ -148,13 +165,134 @@ fn top(map: HashMap<String, Tally>) -> Vec<StatCount> {
     out
 }
 
+/// A series watched on a computer this phone reads (#1919), as that computer answered
+/// it, with the id the page opens it by and the local copy of its poster.
+pub struct Away {
+    pub card: u64,
+    pub poster: Option<String>,
+    pub watched: wire::Watched,
+}
+
+/// One show as Stats counts it: a series of this library, a computer's series alone, or
+/// both, with every finish counted for it once.
+struct Unit<'a> {
+    row: Option<&'a SeriesRow>,
+    /// The first computer's series laid on it: what a show watched only there is counted
+    /// by.
+    away: Option<&'a wire::Watched>,
+    show: (u8, u64),
+    /// What its tallies and the page know it by.
+    id: u64,
+    /// Every finish counted for it, this library's first.
+    finishes: Vec<(String, i64)>,
+    /// The computers' finishes among them.
+    theirs: Vec<(String, i64)>,
+}
+
+/// The ids a series may share with one on another device, in the order they are matched
+/// by.
+fn ids(anilist: Option<u64>, mal: Option<u64>, tvmaze: Option<u64>) -> Vec<(u8, u64)> {
+    [(0, anilist), (1, mal), (2, tvmaze)]
+        .into_iter()
+        .filter_map(|(kind, id)| Some((kind, id?)))
+        .collect()
+}
+
+/// Every show with what is counted for it: this library's series with their finishes, and
+/// each computer's series laid on the first one here with the same id, or on a show of its
+/// own. A computer's finish that this library or another computer holds already, the same
+/// episode of the same show at the same moment, is left out.
+fn gather<'a>(snap: &'a Snapshot, log: &Finishes, away: &'a [Away]) -> Vec<Unit<'a>> {
+    let mut units: Vec<Unit> = snap
+        .series
+        .iter()
+        .map(|row| Unit {
+            row: Some(row),
+            away: None,
+            show: show_of(snap, row),
+            id: row.id,
+            finishes: log.get(&row.id).cloned().unwrap_or_default(),
+            theirs: Vec::new(),
+        })
+        .collect();
+    if away.is_empty() {
+        return units;
+    }
+    let mut by_id: HashMap<(u8, u64), usize> = HashMap::new();
+    for (i, row) in snap.series.iter().enumerate() {
+        for id in ids(row.anilist_id, row.mal_id, row.tvmaze_id) {
+            by_id.entry(id).or_insert(i);
+        }
+    }
+    let mut seen: HashSet<((u8, u64), String, i64)> = units
+        .iter()
+        .flat_map(|u| {
+            u.finishes
+                .iter()
+                .map(|(key, at)| (u.show, key.clone(), *at))
+        })
+        .collect();
+    for a in away {
+        let w = &a.watched;
+        let theirs = ids(w.anilist_id, w.mal_id, w.tvmaze_id);
+        let at = match theirs.iter().find_map(|id| by_id.get(id).copied()) {
+            Some(at) => at,
+            None => {
+                // Apart from every show here, and from every other computer's but one
+                // with the same id
+                let show = theirs
+                    .first()
+                    .map_or((7, a.card), |(kind, id)| (4 + kind, *id));
+                units.push(Unit {
+                    row: None,
+                    away: None,
+                    show,
+                    id: a.card,
+                    finishes: Vec::new(),
+                    theirs: Vec::new(),
+                });
+                units.len() - 1
+            }
+        };
+        for id in theirs {
+            by_id.entry(id).or_insert(at);
+        }
+        let unit = &mut units[at];
+        unit.away.get_or_insert(w);
+        for (key, when) in &w.finishes {
+            if seen.insert((unit.show, key.clone(), *when)) {
+                unit.finishes.push((key.clone(), *when));
+                unit.theirs.push((key.clone(), *when));
+            }
+        }
+    }
+    units
+}
+
+/// The episodes a show counts as watched, for [`finished`]: this library's, and the
+/// computers' too.
+fn done_of(snap: &Snapshot, unit: &Unit) -> Vec<(String, i64)> {
+    let mut done = unit
+        .row
+        .and_then(|row| snap.completed.get(&row.id).cloned())
+        .unwrap_or_default();
+    for (key, at) in &unit.theirs {
+        if !done.iter().any(|(k, _)| k == key) {
+            done.push((key.clone(), *at));
+        }
+    }
+    done
+}
+
 /// The year's stats. `year` None is the year `now` falls in. `month_starts`,
 /// when the shell sends the thirteen local midnights that open each month of
 /// `year` and the next, places the year's moments in their months across a
-/// daylight saving change; anything else is placed by `offset`.
+/// daylight saving change; anything else is placed by `offset`. `away` is what the
+/// computers this phone reads answered, empty on a desktop.
 pub fn compute(
     snap: &Snapshot,
     log: &Finishes,
+    away: &[Away],
     year: Option<i32>,
     offset: i64,
     month_starts: &[i64],
@@ -187,13 +325,20 @@ pub fn compute(
     // most watched: count the score once and add the folders' episodes up.
     let mut scored_shows: HashSet<(u8, u64)> = HashSet::new();
     let mut series_of_show: HashMap<(u8, u64), usize> = HashMap::new();
-    for row in &snap.series {
-        let done = snap.completed.get(&row.id).map_or(&[][..], Vec::as_slice);
-        let finishes = log.get(&row.id).map_or(&[][..], Vec::as_slice);
+    for unit in gather(snap, log, away) {
+        let finishes = unit.finishes.as_slice();
         if finishes.is_empty() {
             continue;
         }
-        let minutes = minutes_of(row);
+        let (row, w) = (unit.row, unit.away);
+        let minutes = match (row, w) {
+            (Some(row), _) => minutes_of(row),
+            (None, Some(w)) => w.minutes.filter(|m| *m > 0).unwrap_or(match w.kind {
+                wire::Kind::Movie => FILM_MINUTES,
+                wire::Kind::Show => SHOW_MINUTES,
+            }),
+            (None, None) => SHOW_MINUTES,
+        };
         let mut episodes = 0u32;
         for (_, at) in finishes {
             let (y, m) = place(*at);
@@ -211,9 +356,18 @@ pub fn compute(
         // Finished by the library's own rule (the provider says Finished and
         // every episode of its count is watched), in the month the last of
         // its episodes was first watched.
-        if finished(snap, row, done)
-            && let Some(last) = finished_at(done, finishes)
-        {
+        let done = done_of(snap, &unit);
+        let is_finished = match (row, w) {
+            (Some(row), _) => finished(snap, row, &done),
+            (None, Some(w)) => finished_by_history(
+                w.kind == wire::Kind::Movie,
+                w.status.as_deref(),
+                w.total_episodes,
+                &done,
+            ),
+            (None, None) => false,
+        };
+        if is_finished && let Some(last) = finished_at(&done, finishes) {
             let (y, m) = place(last);
             if y == year {
                 months[(m - 1) as usize].series_completed += 1;
@@ -222,37 +376,39 @@ pub fn compute(
         if episodes == 0 {
             continue;
         }
-        let show = show_of(snap, row);
-        if let Some(score) = snap.list_of(row).1.and_then(bucket_of)
+        let show = unit.show;
+        let score = row
+            .and_then(|row| snap.list_of(row).1)
+            .or(w.and_then(|w| w.my_score));
+        if let Some(score) = score.and_then(bucket_of)
             && scored_shows.insert(show)
         {
             scores[(score.1 - 1) as usize].series += 1;
             score_sum += score.0;
             scored += 1;
         }
-        let media = row.media.as_ref();
-        for g in media.map(|m| m.genres.clone()).unwrap_or_default() {
+        let media = row.and_then(|row| row.media.as_ref());
+        let (genre_list, studio, season, season_year) = match (media, w) {
+            (Some(m), _) => (m.genres.clone(), m.studio.clone(), m.season.clone(), m.year),
+            (None, Some(w)) => (w.genres.clone(), w.studio.clone(), w.season.clone(), w.year),
+            (None, None) => (Vec::new(), None, None, None),
+        };
+        for g in genre_list {
             let t: &mut Tally = genres.entry(g).or_default();
             t.episodes += episodes;
-            t.series.insert(row.id);
+            t.series.insert(unit.id);
         }
-        if let Some(studio) = media
-            .and_then(|m| m.studio.clone())
-            .filter(|s| !s.is_empty())
-        {
+        if let Some(studio) = studio.filter(|s| !s.is_empty()) {
             let t: &mut Tally = studios.entry(studio).or_default();
             t.episodes += episodes;
-            t.series.insert(row.id);
+            t.series.insert(unit.id);
         }
-        if let (Some(season), Some(y)) = (
-            media.and_then(|m| m.season.clone()),
-            media.and_then(|m| m.year),
-        ) {
+        if let (Some(season), Some(y)) = (season, season_year) {
             let t: &mut Tally = seasons
                 .entry(format!("{} {y}", title_case(&season)))
                 .or_default();
             t.episodes += episodes;
-            t.series.insert(row.id);
+            t.series.insert(unit.id);
         }
         if let Some(&at) = series_of_show.get(&show) {
             let same: &mut StatSeries = &mut per_series[at];
@@ -261,16 +417,35 @@ pub fn compute(
             continue;
         }
         series_of_show.insert(show, per_series.len());
-        per_series.push(StatSeries {
-            series: row.id,
-            title: titles::resolve(
-                snap.lang,
-                media.and_then(|m| m.title_romaji.as_deref()),
-                media.and_then(|m| m.title_english.as_deref()),
-                media.and_then(|m| m.title_native.as_deref()),
-                &row.folder_name,
+        let (title, poster) = match (row, w) {
+            (Some(row), _) => (
+                titles::resolve(
+                    snap.lang,
+                    media.and_then(|m| m.title_romaji.as_deref()),
+                    media.and_then(|m| m.title_english.as_deref()),
+                    media.and_then(|m| m.title_native.as_deref()),
+                    &row.folder_name,
+                ),
+                row.poster_path.clone(),
             ),
-            poster: row.poster_path.clone(),
+            (None, Some(w)) => (
+                titles::resolve(
+                    snap.lang,
+                    w.titles.romaji.as_deref(),
+                    w.titles.english.as_deref(),
+                    w.titles.native.as_deref(),
+                    &w.title,
+                ),
+                away.iter()
+                    .find(|a| a.card == unit.id)
+                    .and_then(|a| a.poster.clone()),
+            ),
+            (None, None) => (String::new(), None),
+        };
+        per_series.push(StatSeries {
+            series: unit.id,
+            title,
+            poster,
             episodes,
             minutes: u64::from(episodes) * u64::from(minutes),
         });
@@ -327,13 +502,16 @@ fn title_case(season: &str) -> String {
     }
 }
 
-/// `GetStats`: the year read off one snapshot and the watch log.
+/// `GetStats`: the year read off one snapshot and the watch log, and on a phone what the
+/// computers it reads answered.
 pub(crate) fn get_call(
     services: &crate::foundation::services::Services,
+    host: &std::sync::Arc<crate::host::Host>,
     year: Option<i32>,
     utc_offset: i32,
     month_starts: &[i64],
 ) -> Result<Reply, CoreError> {
+    let away = from_computers(host);
     let images_dir = services.paths.images_dir();
     let now = crate::time::now();
     let stats = services.store.read(|c| {
@@ -342,6 +520,7 @@ pub(crate) fn get_call(
         Ok(compute(
             &snap,
             &log,
+            &away,
             year,
             i64::from(utc_offset),
             month_starts,
@@ -349,4 +528,23 @@ pub(crate) fn get_call(
         ))
     })?;
     Ok(Reply::Stats { stats })
+}
+
+/// What the computers this phone reads answered, each series by the id its card goes by
+/// here.
+fn from_computers(host: &std::sync::Arc<crate::host::Host>) -> Vec<Away> {
+    let mut out = Vec::new();
+    for read in crate::host::watch_log::from_computers(host) {
+        for watched in read.log.series {
+            let Some(card) = crate::library::overlay::remote(read.index, watched.id) else {
+                continue;
+            };
+            out.push(Away {
+                card,
+                poster: read.posters.get(&watched.id).cloned(),
+                watched,
+            });
+        }
+    }
+    out
 }
