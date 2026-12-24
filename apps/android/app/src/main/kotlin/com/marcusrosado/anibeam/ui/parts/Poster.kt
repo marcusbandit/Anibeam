@@ -18,13 +18,17 @@ import coil3.compose.AsyncImage
 import com.marcusrosado.anibeam.ui.theme.Corner
 import com.marcusrosado.anibeam.ui.theme.Look
 
-/** A 2:3 poster out of the core's cache, decoded at the size it is drawn. */
+/**
+ * A 2:3 poster out of the core's cache, decoded at the size it is drawn. A [shared] series'
+ * poster moves with it from page to page.
+ */
 @Composable
-fun Poster(path: String?, modifier: Modifier = Modifier, over: @Composable BoxScope.() -> Unit = {}) {
+fun Poster(path: String?, modifier: Modifier = Modifier, shared: Long? = null, over: @Composable BoxScope.() -> Unit = {}) {
     val c = Look.colors
     Box(
         modifier
             .aspectRatio(2f / 3f)
+            .sharedPoster(shared)
             .clip(Corner.row)
             .background(c.raised)
             .drawWithContent {

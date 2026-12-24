@@ -20,7 +20,7 @@ import com.marcusrosado.anibeam.ui.theme.Type
 @Composable
 fun PosterTile(card: Card, onOpen: () -> Unit, modifier: Modifier = Modifier, onHold: (() -> Unit)? = null) {
     Column(modifier.clip(Corner.row).combinedClickable(onClick = onOpen, onLongClick = onHold)) {
-        Poster(card.poster)
+        Poster(card.poster, shared = card.id)
         Spacer(Modifier.height(6.dp))
         Cubes(card.cubes)
         Spacer(Modifier.height(6.dp))

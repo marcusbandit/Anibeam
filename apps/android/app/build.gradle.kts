@@ -101,6 +101,7 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
     implementation(libs.coil.compose)
+    implementation(libs.glance.appwidget)
 
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.junit)

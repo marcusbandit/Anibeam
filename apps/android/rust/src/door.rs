@@ -36,6 +36,8 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
     match name {
         "call" => answer(&core.call(read::<Call>(name, body)?)?),
         "home" => answer(&views::home::read(core, read(name, body)?)?),
+        "schedule" => answer(&views::schedule::read(core, read(name, body)?)?),
+        "schedule-file" => answer(&views::schedule::file(core, read(name, body)?)?),
         "library" => answer(&views::library::read(core, read(name, body)?)?),
         "show" => answer(&views::show::read(core, read(name, body)?)?),
         "show-rows" => answer(&views::show::rows(core, read(name, body)?)?),
@@ -47,6 +49,13 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
         "hosts.try" => answer(&views::hosts::try_now(core)),
         "hosts.pair" => answer(&views::hosts::pair(core, read(name, body)?)?),
         "hosts.trust" => answer(&views::hosts::trust(core, read(name, body)?)?),
+        "downloads" => answer(&views::downloads::queue(core)?),
+        "downloads.more" => answer(&views::downloads::more(core)?),
+        "downloads.do" => answer(&views::downloads::act(core, read(name, body)?)?),
+        "find" => answer(&views::find::search(core, read(name, body)?)?),
+        "find.narrow" => answer(&views::find::narrow(core, read(name, body)?)?),
+        "find.get" => answer(&views::find::get(core, read(name, body)?)?),
+        "find.names" => answer(&views::find::names(core, read(name, body)?)?),
         "settings" => answer(&views::settings::read(core, read(name, body)?)?),
         "settings-set" => answer(&views::settings::change(core, read(name, body)?)?),
         "whats-new" => answer(&views::settings::whats_new(core, read(name, body)?)?),
@@ -111,6 +120,17 @@ mod tests {
             let v: serde_json::Value = serde_json::from_slice(&said[1..]).unwrap();
             assert!(!v["message"].as_str().unwrap().is_empty());
         }
+    }
+
+    #[test]
+    fn an_empty_schedule_reads() {
+        let (core, _dir) = core();
+        let said = ask(&core, "schedule", br#"{"days":[0,86400,172800]}"#);
+        assert_eq!(said[0], OK, "{}", String::from_utf8_lossy(&said));
+        let v: serde_json::Value = serde_json::from_slice(&said[1..]).unwrap();
+        assert_eq!(v["days"].as_array().unwrap().len(), 2);
+        let said = ask(&core, "schedule", br#"{"days":[5,5]}"#);
+        assert_eq!(said[0], REFUSED);
     }
 
     #[test]

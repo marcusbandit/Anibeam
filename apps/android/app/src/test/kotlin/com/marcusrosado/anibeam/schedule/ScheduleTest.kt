@@ -1,0 +1,230 @@
+package com.marcusrosado.anibeam.schedule
+
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.marcusrosado.anibeam.Held
+import com.marcusrosado.anibeam.core.Answer
+import com.marcusrosado.anibeam.core.Core
+import com.marcusrosado.anibeam.core.CoreException
+import com.marcusrosado.anibeam.core.Said
+import com.marcusrosado.anibeam.shoot
+import com.marcusrosado.anibeam.show
+import com.marcusrosado.anibeam.ui.shell.Nav
+import com.marcusrosado.anibeam.ui.shell.Route
+import com.marcusrosado.anibeam.ui.shell.Tab
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** How the made-up core answers the schedule. */
+enum class Way { Full, Ready, Empty, Failed, Waiting }
+
+/** A core with a made-up week around whatever days are asked, and a file for every episode. */
+class ScheduleCore(var way: Way = Way.Full) : Core {
+    override val says = MutableSharedFlow<Said>(extraBufferCapacity = 8)
+    val asked = mutableListOf<String>()
+
+    override suspend fun ask(name: String, body: ByteArray): Answer {
+        val text = body.decodeToString()
+        synchronized(asked) { asked += "$name $text" }
+        return when (name) {
+            "schedule" -> when (way) {
+                Way.Waiting -> awaitCancellation()
+                Way.Failed -> throw CoreException("The library could not be read")
+                Way.Empty -> Answer("""{"days":[${days(text).dropLast(1).joinToString(",") { "[]" }}]}""".encodeToByteArray())
+                Way.Full -> Answer(week(days(text), text.contains("\"all\":true")).encodeToByteArray())
+                Way.Ready -> Answer(ready(days(text)).encodeToByteArray())
+            }
+            "schedule-file" -> Answer("""{"file":41}""".encodeToByteArray())
+            "call" -> Answer("\"Ok\"".encodeToByteArray())
+            else -> throw CoreException("no answer for $name")
+        }
+    }
+
+    private fun days(ask: String) =
+        Json.parseToJsonElement(ask).jsonObject.getValue("days").jsonArray.map { it.jsonPrimitive.long }
+}
+
+private val SHOWS = listOf(
+    "Lantern Harbour", "Nine Winters", "The Clockmaker's Apprentice", "Salt and Circuits", "Paper Comet",
+    "Orchard of Glass", "Midnight Tram", "Kitefighters", "Low Tide Radio", "A Short History of Rain",
+)
+
+/** Three or four episodes a day at set hours: out ones ready, missing or watched, the rest to come. */
+fun week(midnights: List<Long>, all: Boolean): String {
+    val now = System.currentTimeMillis() / 1000
+    val shows = SHOWS.mapIndexed { i, t ->
+        val mine = all.not() || i % 3 != 0
+        """{"i":${if (i == 7) 0 else i + 1},"a":${100 + i},"n":"$t"${if (mine) ""","m":true""" else ""}}"""
+    }
+    val hours = listOf(13 * 3600 + 1800, 17 * 3600, 22 * 3600 + 900, 23 * 3600 + 1800)
+    var next: String? = null
+    val days = midnights.dropLast(1).mapIndexed { d, start ->
+        val many = if (all) 4 else 2 + d % 2
+        (0 until many).joinToString(",", "[", "]") { k ->
+            val show = (d * 3 + k) % SHOWS.size
+            val at = start + hours[k]
+            val episode = 3 + d / 7
+            val state = when {
+                at > now -> "s"
+                show == 7 -> "o"
+                (d + k) % 4 == 0 -> "m"
+                (d + k) % 4 == 1 -> "w"
+                else -> "r"
+            }
+            val guess = if (d % 5 == 4 && k == 1) ""","g":true""" else ""
+            val through = if (d % 6 == 2 && k == 0) ""","u":${episode + 2}""" else ""
+            val item = """"s":$show,"e":$episode$through$guess,"k":"$state""""
+            if (next == null && at > now) next = """{$item,"at":$at}"""
+            """{$item,"t":${hours[k]}}"""
+        }
+    }
+    return """{"shows":[${shows.joinToString(",")}],"days":[${days.joinToString(",")}]${next?.let { ""","next":$it""" } ?: ""}}"""
+}
+
+/** One episode a day a minute after midnight, every one of them ready to play. */
+fun ready(midnights: List<Long>): String {
+    val days = midnights.dropLast(1).joinToString(",") { """[{"s":0,"e":2,"t":60,"k":"r"}]""" }
+    return """{"shows":[{"i":5,"n":"Paper Comet","m":true},{"a":108,"n":"Kitefighters"}],"days":[$days]}"""
+}
+
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@Config(sdk = [36], application = android.app.Application::class)
+class ScheduleShots(private val held: Held) {
+    @get:Rule val rule = createComposeRule()
+
+    private fun open(way: Way, dark: Boolean = true): ScheduleCore {
+        val core = ScheduleCore(way)
+        rule.show(core, held, dark) { Nav().apply { go(Tab.Schedule) } }
+        return core
+    }
+
+    private val name get() = held.name.lowercase()
+
+    @Test fun week() {
+        open(Way.Full)
+        rule.shoot("schedule-week-$name")
+    }
+
+    @Test fun weekLight() {
+        open(Way.Full, dark = false)
+        rule.shoot("schedule-week-light-$name")
+    }
+
+    @Test fun everything() {
+        open(Way.Full)
+        rule.onNodeWithText("Everything on air").performClick()
+        rule.waitForIdle()
+        rule.shoot("schedule-everything-$name")
+    }
+
+    @Test fun month() {
+        open(Way.Full)
+        rule.onNodeWithText("Month").performClick()
+        rule.waitForIdle()
+        rule.shoot("schedule-month-$name")
+    }
+
+    @Test fun monthLight() {
+        open(Way.Full, dark = false)
+        rule.onNodeWithText("Month").performClick()
+        rule.waitForIdle()
+        rule.shoot("schedule-month-light-$name")
+    }
+
+    @Test fun empty() {
+        open(Way.Empty)
+        rule.shoot("schedule-empty-$name")
+    }
+
+    @Test fun emptyLight() {
+        open(Way.Empty, dark = false)
+        rule.shoot("schedule-empty-light-$name")
+    }
+
+    @Test fun failed() {
+        open(Way.Failed)
+        rule.shoot("schedule-failed-$name")
+    }
+
+    @Test fun failedLight() {
+        open(Way.Failed, dark = false)
+        rule.shoot("schedule-failed-light-$name")
+    }
+
+    @Test fun waiting() {
+        open(Way.Waiting)
+        rule.shoot("schedule-waiting-$name")
+    }
+
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun held() = Held.entries
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], application = android.app.Application::class)
+class ScheduleTest {
+    @get:Rule val rule = createComposeRule()
+
+    @Test
+    fun `a week is asked for in the phone's midnights, then everything`() {
+        val core = ScheduleCore()
+        rule.show(core, Held.Slab) { Nav().apply { go(Tab.Schedule) } }
+        val first = core.asked.first { it.startsWith("schedule ") }
+        assertTrue(first, first.contains("\"all\":false"))
+        val days = Json.parseToJsonElement(first.removePrefix("schedule ")).jsonObject.getValue("days").jsonArray
+        assertEquals(8, days.size)
+        rule.onNodeWithText("Everything on air").performClick()
+        rule.waitForIdle()
+        assertTrue(core.asked.last { it.startsWith("schedule ") }.contains("\"all\":true"))
+        assertTrue(core.asked.any { it.contains("RefreshAiringNow") })
+    }
+
+    @Test
+    fun `an episode out plays in one tap, and a show opens`() {
+        val core = ScheduleCore(Way.Ready)
+        val nav = Nav().apply { go(Tab.Schedule) }
+        rule.show(core, Held.Slab) { nav }
+        rule.onAllNodes(SemanticsMatcher("plays") { SemanticsActions.OnClick in it.config && it.config[SemanticsActions.OnClick].label == "Play" })[0]
+            .performClick()
+        rule.waitUntil(5_000) { nav.here is Route.Player }
+        assertEquals(Route.Player(41), nav.here)
+        assertTrue(core.asked.any { it == """schedule-file {"series":5,"episode":2}""" })
+        nav.back()
+        rule.waitForIdle()
+        rule.onAllNodes(hasText("Paper Comet") and hasClickAction())[0].performClick()
+        rule.waitForIdle()
+        assertEquals(Route.Show(5), nav.here)
+    }
+
+    @Test
+    fun `a refused read says why and tries again`() {
+        val core = ScheduleCore(Way.Failed)
+        rule.show(core, Held.Slab) { Nav().apply { go(Tab.Schedule) } }
+        rule.onNodeWithText("The library could not be read").assertExists()
+        core.way = Way.Full
+        rule.onNodeWithText("Try again").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("The library could not be read")).fetchSemanticsNodes().isEmpty() }
+        assertEquals(2, core.asked.count { it.startsWith("schedule ") })
+    }
+}
