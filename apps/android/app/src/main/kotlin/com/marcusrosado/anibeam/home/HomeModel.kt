@@ -14,6 +14,7 @@ import com.marcusrosado.anibeam.core.Load
 import com.marcusrosado.anibeam.core.Said
 import com.marcusrosado.anibeam.core.call
 import com.marcusrosado.anibeam.core.json
+import com.marcusrosado.anibeam.core.onCpu
 import com.marcusrosado.anibeam.core.read
 import com.marcusrosado.anibeam.core.Answer
 import kotlinx.coroutines.Dispatchers
@@ -165,7 +166,7 @@ class HomeModel(private val core: Core, private val kept: File?) : ViewModel() {
     private suspend fun fetch(): Load<Home> {
         val body = json.encodeToString(HomeAsk(scope)).encodeToByteArray()
         val answer = core.ask("home", body)
-        val home = withContext(Dispatchers.Default) { answer.read<Home>() }
+        val home = onCpu { answer.read<Home>() }
         kept?.let { file ->
             withContext(Dispatchers.IO) {
                 runCatching {

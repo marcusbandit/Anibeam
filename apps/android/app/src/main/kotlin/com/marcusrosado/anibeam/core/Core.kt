@@ -1,6 +1,7 @@
 package com.marcusrosado.anibeam.core
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -85,8 +86,11 @@ suspend inline fun <reified A, reified R> Core.view(name: String, ask: A): R =
 internal suspend inline fun <reified A, reified R> Core.viewNow(name: String, ask: A): R =
     ask(name, json.encodeToString(ask).encodeToByteArray()).read()
 
+/** Where answers are decoded. The page tests decode in place, since an idle Compose rule waits for no other thread. */
+internal var decoder: CoroutineDispatcher = Dispatchers.Default
+
 @PublishedApi
-internal suspend fun <T> onCpu(work: suspend () -> T): T = withContext(Dispatchers.Default) { work() }
+internal suspend fun <T> onCpu(work: suspend () -> T): T = withContext(decoder) { work() }
 
 /**
  * One of the core's own calls (`crates/contract/src/calls.rs`) and what its reply holds:

@@ -9,12 +9,14 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.marcusrosado.anibeam.core.Core
 import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.Words
+import com.marcusrosado.anibeam.core.decoder
 import com.marcusrosado.anibeam.ui.shell.Nav
 import com.marcusrosado.anibeam.ui.shell.Seam
 import com.marcusrosado.anibeam.ui.shell.Shell
 import com.marcusrosado.anibeam.ui.theme.AnibeamDark
 import com.marcusrosado.anibeam.ui.theme.AnibeamLight
 import com.marcusrosado.anibeam.ui.theme.AnibeamTheme
+import kotlinx.coroutines.Dispatchers
 import org.robolectric.RuntimeEnvironment
 import java.io.File
 
@@ -31,6 +33,7 @@ private val catalog by lazy { Catalog(File(System.getProperty("anibeam.i18n")!!,
 
 /** The whole app over [core], held as [held], from [nav]'s place. */
 fun ComposeContentTestRule.show(core: Core, held: Held, dark: Boolean = true, nav: @Composable () -> Nav) {
+    decoder = Dispatchers.Unconfined
     Words.source = catalog::word
     Words.changed()
     RuntimeEnvironment.setQualifiers(held.qualifiers)
