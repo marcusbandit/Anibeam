@@ -39,6 +39,19 @@
             </intent-filter>
         </activity>
 
+        <!-- Today's schedule on the home screen (schedule/Widget.kt). -->
+        <receiver
+            android:name=".schedule.ScheduleWidgetReceiver"
+            android:label="Anibeam"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/schedule_widget" />
+        </receiver>
+
         <!-- The launcher icons, one alias each over the activity. Settings turns one on and the
              rest off. A phone remembers which by name, so the names stay as they are. -->
         <activity-alias

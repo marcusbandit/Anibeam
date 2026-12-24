@@ -10,6 +10,7 @@ import coil3.request.crossfade
 import com.marcusrosado.anibeam.core.Core
 import com.marcusrosado.anibeam.core.NativeCore
 import com.marcusrosado.anibeam.core.Words
+import com.marcusrosado.anibeam.schedule.ScheduleNotify
 
 class App : Application(), SingletonImageLoader.Factory {
     /** Opens as the process starts, beside the first frame and not before it. */
@@ -20,6 +21,7 @@ class App : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         speak()
         core = NativeCore(filesDir.path)
+        ScheduleNotify.watch(this, core)
     }
 
     // The activity is made again for a new language, and the process is not

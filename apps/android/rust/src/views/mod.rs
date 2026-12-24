@@ -5,3 +5,4 @@
 pub mod card;
 pub mod hosts;
 pub mod library;
+pub mod schedule;

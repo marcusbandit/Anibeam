@@ -42,6 +42,8 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
         "hosts.try" => answer(&views::hosts::try_now(core)),
         "hosts.pair" => answer(&views::hosts::pair(core, read(name, body)?)?),
         "hosts.trust" => answer(&views::hosts::trust(core, read(name, body)?)?),
+        "schedule" => answer(&views::schedule::read(core, read(name, body)?)?),
+        "schedule-file" => answer(&views::schedule::file(core, read(name, body)?)?),
         _ => Err(CoreError::internal(format!("no ask named {name}"))),
     }
 }
@@ -102,6 +104,17 @@ mod tests {
             let v: serde_json::Value = serde_json::from_slice(&said[1..]).unwrap();
             assert!(!v["message"].as_str().unwrap().is_empty());
         }
+    }
+
+    #[test]
+    fn an_empty_schedule_reads() {
+        let (core, _dir) = core();
+        let said = ask(&core, "schedule", br#"{"days":[0,86400,172800]}"#);
+        assert_eq!(said[0], OK, "{}", String::from_utf8_lossy(&said));
+        let v: serde_json::Value = serde_json::from_slice(&said[1..]).unwrap();
+        assert_eq!(v["days"].as_array().unwrap().len(), 2);
+        let said = ask(&core, "schedule", br#"{"days":[5,5]}"#);
+        assert_eq!(said[0], REFUSED);
     }
 
     #[test]
