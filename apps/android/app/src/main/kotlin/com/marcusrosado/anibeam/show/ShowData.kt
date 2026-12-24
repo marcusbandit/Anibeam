@@ -1,0 +1,195 @@
+package com.marcusrosado.anibeam.show
+
+import androidx.compose.runtime.Immutable
+import com.marcusrosado.anibeam.core.Card
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+
+/** What the Show page asks for (`rust/src/views/show.rs`). */
+@Serializable
+data class ShowAsk(val series: Long)
+
+@Serializable
+data class RowsAsk(val series: Long, val from: Int, val count: Int)
+
+@Serializable
+data class ListingAsk(val anilist: Long)
+
+/** A series of the library, as the Show page draws it: the head, and the first window of rows. */
+@Immutable
+@Serializable
+data class Show(
+    val id: Long,
+    val title: String,
+    val also: List<String> = emptyList(),
+    val poster: String? = null,
+    val backdrop: String? = null,
+    val logo: String? = null,
+    val film: Boolean = false,
+    val facts: List<String> = emptyList(),
+    val scores: List<String> = emptyList(),
+    val genres: List<String> = emptyList(),
+    val tags: List<String> = emptyList(),
+    val synopsis: String = "",
+    val next: Card.Next? = null,
+    val track: Track,
+    val play: Play? = null,
+    val cubes: String = "",
+    val jumps: List<Jump> = emptyList(),
+    val count: Int = 0,
+    val rows: List<Row> = emptyList(),
+    val rev: Long = 0,
+    val at: Int? = null,
+    val people: List<Person> = emptyList(),
+    val recs: List<Pick> = emptyList(),
+    val family: Boolean = false,
+    val fix: Fix? = null,
+    val matched: Boolean = false,
+    val hidden: Boolean = false,
+    val missing: Boolean = false,
+    val far: Boolean = false,
+    val files: List<Long> = emptyList(),
+    val anilist: Long? = null,
+    val site: String? = null,
+    @kotlinx.serialization.SerialName("count_line") val countLine: String? = null,
+    @kotlinx.serialization.SerialName("count_set") val countSet: Int? = null,
+    val query: String = "",
+)
+
+@Immutable
+@Serializable
+data class Track(
+    val status: Status? = null,
+    val score: Double? = null,
+    val progress: String = "",
+    val watched: Int? = null,
+    val total: Int? = null,
+    val rewatching: Boolean = false,
+    val notes: String = "",
+    val home: String = "",
+    val sites: String = "",
+)
+
+/** The core's `ListStatus`, by its own names, with its word on the show page. */
+enum class Status(val word: String) {
+    Watching("show-status-watching"),
+    Repeating("show-status-repeating"),
+    Planning("show-status-planning"),
+    Completed("show-status-completed"),
+    Paused("show-status-paused"),
+    Dropped("show-status-dropped"),
+}
+
+@Immutable
+@Serializable
+data class Play(
+    val file: Long = 0,
+    val series: Long? = null,
+    val label: String,
+    val at: Float = 0f,
+    val waits: Boolean = false,
+)
+
+@Immutable
+@Serializable
+data class Jump(val label: String, val row: Int)
+
+/** One line of the episode list. [k] is `e` an episode with a file, `a` aired with none, `u` to come, `x` an extra, `h` a head. */
+@Immutable
+@Serializable
+data class Row(
+    val k: String,
+    val file: Long = 0,
+    val n: String = "",
+    val mark: List<Int>? = null,
+    val title: String = "",
+    val at: Long = 0,
+    val guess: Boolean = false,
+    val cube: String? = null,
+    val seen: Boolean = false,
+    val resume: Float = 0f,
+    val still: String? = null,
+    val next: Boolean = false,
+    val note: String = "",
+    val warn: Boolean = false,
+    val on: String = "",
+    val far: Boolean = false,
+    val versions: List<Version> = emptyList(),
+    val about: String? = null,
+) {
+    val head get() = k == "h"
+    val playable get() = file > 0
+}
+
+@Immutable
+@Serializable
+data class Version(val file: Long, val label: String)
+
+@Immutable
+@Serializable
+data class Rows(val rev: Long, val rows: List<Row>)
+
+@Immutable
+@Serializable
+data class Person(val name: String, val role: String, val image: String? = null, val actor: String? = null)
+
+/** A show beside this one, related or recommended. */
+@Immutable
+@Serializable
+data class Pick(
+    val anilist: Long,
+    val title: String,
+    val poster: String? = null,
+    val owned: Long? = null,
+    val line: String = "",
+    val status: Status? = null,
+)
+
+@Immutable
+@Serializable
+data class Family(val picks: List<Pick> = emptyList(), val filling: Boolean = false)
+
+/** A misreading of the files, and the fixes that undo it, handed back as they came. */
+@Immutable
+@Serializable
+data class Fix(val text: String, val fixes: JsonElement)
+
+/** A show the library does not hold (`rust/src/views/listing.rs`). */
+@Immutable
+@Serializable
+data class Listing(
+    val anilist: Long,
+    val title: String,
+    val also: List<String> = emptyList(),
+    val poster: String? = null,
+    val backdrop: String? = null,
+    val logo: String? = null,
+    val film: Boolean = false,
+    val facts: List<String> = emptyList(),
+    val scores: List<String> = emptyList(),
+    val genres: List<String> = emptyList(),
+    val tags: List<String> = emptyList(),
+    val synopsis: String = "",
+    val status: Status? = null,
+    val score: Double? = null,
+    val related: List<Pick> = emptyList(),
+    val recs: List<Pick> = emptyList(),
+    val owned: Long? = null,
+    val reading: Boolean = false,
+    val site: String? = null,
+    val trailer: String? = null,
+    val query: String = "",
+)
+
+/** A hit of a match search (`SearchResult`). */
+@Immutable
+@Serializable
+data class Hit(
+    val provider: String,
+    val id: Long,
+    val title: String,
+    @kotlinx.serialization.SerialName("alt_title") val alt: String? = null,
+    val format: String? = null,
+    val year: Int? = null,
+    val episodes: Int? = null,
+)

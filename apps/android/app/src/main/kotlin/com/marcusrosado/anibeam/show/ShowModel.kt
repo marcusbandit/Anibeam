@@ -1,0 +1,341 @@
+package com.marcusrosado.anibeam.show
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.marcusrosado.anibeam.core.Core
+import com.marcusrosado.anibeam.core.CoreException
+import com.marcusrosado.anibeam.core.Load
+import com.marcusrosado.anibeam.core.Said
+import com.marcusrosado.anibeam.core.call
+import com.marcusrosado.anibeam.core.json
+import com.marcusrosado.anibeam.core.tr
+import com.marcusrosado.anibeam.core.view
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transform
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+
+/** The rows a window holds, as `show.rs` cuts them. */
+const val WINDOW = 40
+
+/** The core's own events after which a show's page reads again. */
+private val CHANGES = setOf(
+    "ProgressSet", "Scored", "Marked", "ListStatusSet", "NotesSet", "MatchApplied", "AiringRefreshed",
+    "PreferencesChanged", "ResumePointChanged", "Viewed",
+)
+
+/** [read] now, and again whenever [wakes] says so; the newest read only. */
+internal fun <T> reading(wakes: Flow<Unit>, read: suspend () -> T): Flow<Load<T>> =
+    wakes.onStart { emit(Unit) }.conflate().transform {
+        emit(
+            try {
+                Load.Ready(read())
+            } catch (e: CoreException) {
+                Load.Failed(e.message)
+            },
+        )
+    }
+
+/** A line at the foot of the page, for a moment: what a write did, and how to take it back. */
+@Immutable
+data class Note(val text: String, val undo: (() -> Unit)? = null, val at: Long = System.nanoTime())
+
+/** A call answered `Started` with a job, which says how the line reads. */
+private fun JsonElement.started() = (this as? JsonObject)?.containsKey("job") == true
+
+@Stable
+class ShowModel(private val core: Core, val series: Long) : ViewModel() {
+    private val wakes: Flow<Unit> = core.says
+        .filter { said ->
+            when (said) {
+                is Said.Series -> series in said.ids
+                is Said.Event -> said.kind in CHANGES && (said.body["series"] as? JsonPrimitive)?.longOrNull.let { it == null || it == series }
+            }
+        }
+        .map { }
+
+    val page: StateFlow<Load<Show>> = reading(wakes) { core.view<ShowAsk, Show>("show", ShowAsk(series)) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Load.Waiting)
+
+    val windows = Windows(viewModelScope) { from -> core.view<RowsAsk, Rows>("show-rows", RowsAsk(series, from, WINDOW)) }
+
+    var note by mutableStateOf<Note?>(null)
+        private set
+
+    private var noteJob: Job? = null
+
+    fun say(text: String, undo: (() -> Unit)? = null) {
+        note = Note(text, undo)
+        noteJob?.cancel()
+        noteJob = viewModelScope.launch {
+            delay(8_000)
+            note = null
+        }
+    }
+
+    fun unsay() {
+        note = null
+    }
+
+    init {
+        // The schedule is asked again when the page opens, as the desktop's does
+        viewModelScope.launch {
+            try {
+                core.call<JsonElement>("RefreshAiring") { put("series", series) }
+            } catch (_: CoreException) {
+                // A schedule that cannot be asked leaves the page as it was read
+            }
+        }
+    }
+
+    /** Runs a call off the page; a refusal is the line at the foot. */
+    private fun act(name: String, done: (JsonElement) -> Unit = {}, args: JsonObjectBuilder.() -> Unit) {
+        viewModelScope.launch {
+            try {
+                done(core.call<JsonElement>(name) { put("series", series); args() })
+            } catch (e: CoreException) {
+                say(e.message)
+            }
+        }
+    }
+
+    /**
+     * The desktop's cube: a watched episode marks it and every one after it unwatched, any
+     * other marks it and every one before it watched. A move of more than one says so, with
+     * a way back.
+     */
+    fun mark(row: Row, before: Int?) {
+        val (number, season) = row.mark ?: return
+        val target = if (row.seen) number - 1 else number
+        progress(target, season, before)
+    }
+
+    private fun progress(target: Int, season: Int, before: Int?): Unit = act("SetProgress", { _ ->
+        if (before != null && kotlin.math.abs(target - before) > 1) {
+            val text = if (target > before) tr("mark-watched-up-to", "episode" to target)
+            else tr("mark-unwatched-from", "episode" to target + 1)
+            say(text) { progress(before, season, null) }
+        }
+    }) {
+        put("progress", target)
+        put("season", season)
+    }
+
+    fun status(status: Status) = act("SetListStatus", { reply ->
+        val word = tr(status.word)
+        say(if (reply.started()) tr("phone-show-moving-to", "label" to word) else tr("phone-show-moved-to", "label" to word))
+    }) { put("status", status.name) }
+
+    fun score(score: Double?) = act("SetScore", {
+        say(tr(if (score == null) "show-score-cleared" else "show-score-saved"))
+    }) { if (score == null) put("score", JsonNull) else put("score", score) }
+
+    fun notes(text: String) = act("SetSeriesNotes", {
+        say(tr(if (text.isBlank()) "show-notes-clearing" else "show-notes-saving"))
+    }) { put("notes", text) }
+
+    fun stopRewatch() = act("StopRewatch", {
+        say(tr("phone-show-moved-to", "label" to tr(Status.Completed.word)))
+    }) {}
+
+    fun hide(hidden: Boolean, title: String): Unit = act("SetHidden", {
+        say(tr(if (hidden) "series-hidden-toast" else "series-unhidden-toast", "title" to title)) { hide(!hidden, title) }
+    }) { put("hidden", hidden) }
+
+    fun logo(logo: Boolean?) = act("SetSeriesLogo") { if (logo == null) put("logo", JsonNull) else put("logo", logo) }
+
+    fun refresh() = act("RefreshSeries") {}
+
+    fun rescan() = act("RescanSeries", { say(tr("show-rescan-started")) }) {}
+
+    fun forget(done: () -> Unit) = act("ForgetSeries", { done() }) {}
+
+    fun fix(fix: Fix) = act("FixFiles", { say(tr("show-rescan-started")) }) { put("fixes", fix.fixes) }
+
+    fun count(count: Int?) = act("SetEpisodeCount") { if (count == null) put("count", JsonNull) else put("count", count) }
+
+    fun delete(files: List<Long>) = act("DeleteEpisodes") { put("files", JsonArray(files.map(::JsonPrimitive))) }
+
+    fun clearMatch() = act("ClearMatch", { say(tr("match-cleared")) }) {}
+
+    fun applyMatch(hit: Hit) = act("ApplyMatch", { say(tr("match-applied")) }) {
+        put(
+            "target",
+            buildJsonObject {
+                put(
+                    hit.provider,
+                    buildJsonObject {
+                        put("id", hit.id)
+                        if (hit.provider == "Anilist") put("season", JsonNull)
+                        if (hit.provider == "Tmdb") put("kind", if (hit.format == "MOVIE") "Movie" else "Tv")
+                    },
+                )
+            },
+        )
+    }
+
+    /** The hits of the last search, as they land. */
+    val hits = MutableStateFlow<Load<List<Hit>>?>(null)
+    private var searching: Long? = null
+
+    init {
+        viewModelScope.launch {
+            core.says.collect { said ->
+                if (said is Said.Event && said.kind == "SearchFinished" && said.job?.id == searching) {
+                    val found = said.body["results"]?.jsonArray.orEmpty().mapNotNull {
+                        runCatching { json.decodeFromJsonElement<Hit>(it) }.getOrNull()
+                    }
+                    hits.value = Load.Ready(found)
+                }
+            }
+        }
+    }
+
+    fun search(provider: String, query: String) {
+        if (query.trim().length < 2) return
+        hits.value = Load.Waiting
+        viewModelScope.launch {
+            try {
+                val reply = core.call<JsonObject>("SearchProvider") {
+                    put("provider", provider)
+                    put("query", query.trim())
+                    put("limit", 12)
+                }
+                searching = (reply["job"] as? JsonPrimitive)?.longOrNull
+            } catch (e: CoreException) {
+                hits.value = Load.Failed(e.message)
+            }
+        }
+    }
+
+    /** The franchise, read once the shelf comes into view and again while the crawl walks it. */
+    val family = MutableStateFlow<Family?>(null)
+    private var familyJob: Job? = null
+
+    fun wantFamily() {
+        if (familyJob != null) return
+        familyJob = viewModelScope.launch {
+            val graph = core.says.filter { it is Said.Event && (it.kind == "GraphChanged" || it.kind == "CrawlFinished") }.map { }
+            launch {
+                while (true) {
+                    val read = runCatching { core.view<ShowAsk, Family>("show-family", ShowAsk(series)) }.getOrNull()
+                    if (read != null) family.value = read
+                    if (read?.filling == false) break
+                    delay(4_000)
+                }
+            }
+            graph.collect { runCatching { core.view<ShowAsk, Family>("show-family", ShowAsk(series)) }.getOrNull()?.let { family.value = it } }
+        }
+    }
+}
+
+/**
+ * The rows of a long list, a window at a time. The page says which rows it is about to draw
+ * ([need]); a window read for an older list is shown until the new one lands, so nothing
+ * blinks when the list changes under it.
+ */
+@Stable
+class Windows(private val scope: CoroutineScope, private val load: suspend (from: Int) -> Rows) {
+    private class Held(val rev: Long, val rows: List<Row>)
+
+    private val held = mutableStateMapOf<Int, Held>()
+    private val asking = HashSet<Int>()
+    private var rev by mutableLongStateOf(0L)
+
+    /** How many windows have been read past the one that came with the head, for the numbers. */
+    var reads = 0
+        private set
+
+    /** The list as the head last said it, its first window included. */
+    fun reset(show: Show) {
+        if (show.rev != rev) {
+            rev = show.rev
+            reads = 0
+        }
+        held[0] = Held(show.rev, show.rows)
+    }
+
+    fun row(i: Int): Row? = held[i / WINDOW]?.rows?.getOrNull(i % WINDOW)
+
+    /** Reads the windows of rows [first] to [last] that are missing or older than the list. */
+    fun need(first: Int, last: Int) {
+        if (last < first) return
+        for (w in first / WINDOW..last / WINDOW) {
+            val have = held[w]
+            if (have != null && have.rev == rev) continue
+            if (!asking.add(w)) continue
+            scope.launch {
+                try {
+                    val got = load(w * WINDOW)
+                    reads++
+                    held[w] = Held(got.rev, got.rows)
+                } catch (_: CoreException) {
+                } finally {
+                    asking.remove(w)
+                }
+            }
+        }
+    }
+}
+
+@Stable
+class ListingModel(private val core: Core, val anilist: Long) : ViewModel() {
+    private val wakes: Flow<Unit> = core.says
+        .filter { it is Said.Event && (it.kind == "ShowPageRead" || it.kind == "RecommendedRefreshed" || it.kind == "ListStatusSet" || it.kind == "Scored") }
+        .map { }
+
+    val page: StateFlow<Load<Listing>> = reading(wakes) { core.view<ListingAsk, Listing>("listing", ListingAsk(anilist)) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Load.Waiting)
+
+    var note by mutableStateOf<Note?>(null)
+        private set
+
+    private fun act(name: String, line: String, args: JsonObjectBuilder.() -> Unit) {
+        viewModelScope.launch {
+            note = try {
+                core.call<JsonElement>(name) { put("anilist_id", anilist); args() }
+                Note(line)
+            } catch (e: CoreException) {
+                Note(e.message)
+            }
+            delay(8_000)
+            note = null
+        }
+    }
+
+    fun status(status: Status) = act("SetShowListStatus", tr("phone-show-moving-to", "label" to tr(status.word))) {
+        put("status", status.name)
+    }
+
+    fun score(score: Double?) = act("SetShowScore", tr(if (score == null) "show-score-cleared" else "show-score-saved")) {
+        put("score", score ?: 0.0)
+    }
+}
