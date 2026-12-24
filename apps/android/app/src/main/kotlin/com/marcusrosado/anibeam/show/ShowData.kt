@@ -49,6 +49,11 @@ data class Show(
     val family: Boolean = false,
     val fix: Fix? = null,
     val matched: Boolean = false,
+    /** What this build matches on, in the match sheet's order: `Anilist`, `Tvmaze`, `Tmdb`. */
+    val providers: List<String> = emptyList(),
+    /** The provider of the match there is. */
+    val provider: String? = null,
+    @kotlinx.serialization.SerialName("matched_on") val matchedOn: String = "",
     val hidden: Boolean = false,
     val missing: Boolean = false,
     val far: Boolean = false,
@@ -135,7 +140,7 @@ data class Rows(val rev: Long, val rows: List<Row>)
 
 @Immutable
 @Serializable
-data class Person(val name: String, val role: String, val image: String? = null, val actor: String? = null)
+data class Person(val name: String, val role: String, val anilist: Long? = null, val image: String? = null, val actor: String? = null)
 
 /** A show beside this one, related or recommended. */
 @Immutable
@@ -153,10 +158,14 @@ data class Pick(
 @Serializable
 data class Family(val picks: List<Pick> = emptyList(), val filling: Boolean = false)
 
-/** A misreading of the files, and the fixes that undo it, handed back as they came. */
+/** A misreading of the files, each file's reading now and after, and the fixes handed back as they came. */
 @Immutable
 @Serializable
-data class Fix(val text: String, val fixes: JsonElement)
+data class Fix(val text: String, val lines: List<FixLine> = emptyList(), val fixes: JsonElement)
+
+@Immutable
+@Serializable
+data class FixLine(val name: String, val now: String, val then: String)
 
 /** A show the library does not hold (`rust/src/views/listing.rs`). */
 @Immutable

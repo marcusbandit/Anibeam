@@ -13,6 +13,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,10 +57,11 @@ internal fun ShowSheets(show: Show, state: ShowState) {
         null -> Unit
         Over.Status -> StatusSheet(show.track.status, show.track.home, close) { model.status(it) }
         Over.Score -> ScoreSheet(show.track.score, show.track.home, close, model::score)
-        Over.Notes -> NotesSheet(show.track.notes, close, model::notes)
+        Over.Notes -> NotesSheet(show.track.notes, show.track.sites, close, model::notes)
         Over.More -> MoreSheet(show, state, close)
         Over.Match -> MatchSheet(show, model, close)
         Over.Count -> CountSheet(show.countSet, close, model::count)
+        Over.Fix -> show.fix?.let { FixSheet(it, close) { model.fix(it) } }
         is Over.Episode -> EpisodeSheet(show, state, over.row, close)
     }
 }
@@ -102,7 +104,7 @@ internal fun ScoreSheet(now: Double?, home: String, onClose: () -> Unit, onSave:
 }
 
 @Composable
-private fun NotesSheet(now: String, onClose: () -> Unit, onSave: (String) -> Unit) {
+private fun NotesSheet(now: String, sites: String, onClose: () -> Unit, onSave: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf(now) }
     val over = text.length - NOTE_LIMIT
     Sheet(onClose, tr("show-notes-title")) {
@@ -110,7 +112,15 @@ private fun NotesSheet(now: String, onClose: () -> Unit, onSave: (String) -> Uni
             text, { text = it }, PAD.fillMaxWidth().heightIn(min = 160.dp),
             textStyle = Type.body,
         )
-        if (over > 0) Text(tr("show-notes-over", "count" to over), PAD.padding(top = 8.dp), style = Type.ledger, color = Look.colors.red)
+        // Where the words go: the tracker the show is on, not this phone
+        Text(
+            when {
+                over > 0 -> tr("show-notes-over", "count" to over)
+                sites.isNotEmpty() -> tr("show-notes-saved-to", "sites" to sites)
+                else -> tr("show-notes-saved-to-tracker")
+            },
+            PAD.padding(top = 8.dp), style = Type.ledger, color = if (over > 0) Look.colors.red else Look.colors.dim,
+        )
         Row(PAD.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(12.dp, Alignment.End)) {
             QuietButton(tr("common-cancel"), onClose)
             if (over <= 0 && text != now) MainButton(tr("common-save"), { onSave(text.trim()); onClose() })
@@ -154,43 +164,102 @@ private fun MoreSheet(show: Show, state: ShowState, onClose: () -> Unit) {
     }
 }
 
-/** Which show on AniList or TVmaze this folder is. */
+/** Which show this folder is: a search, a pasted link, or the automatic match run again. */
 @Composable
 private fun MatchSheet(show: Show, model: ShowModel, onClose: () -> Unit) {
     val c = Look.colors
-    var provider by rememberSaveable { mutableStateOf("Anilist") } // i18n: none
+    val providers = show.providers.ifEmpty { listOf("Anilist", "Tvmaze") } // i18n: none
+    var provider by rememberSaveable { mutableStateOf(show.provider?.takeIf { it in providers } ?: providers.first()) }
     var query by rememberSaveable { mutableStateOf(show.query) }
+    var url by rememberSaveable { mutableStateOf("") }
     var clearing by remember { mutableStateOf(false) }
     val hits by model.hits.collectAsStateWithLifecycle()
+    val link by model.link.collectAsStateWithLifecycle()
+    // It searches at once on open, from the show's name or its folder's
+    LaunchedEffect(Unit) {
+        model.forgetLookups()
+        model.search(provider, query)
+    }
     Sheet(onClose, tr("phone-match-title")) {
-        Row(PAD, Arrangement.spacedBy(8.dp)) {
-            Pill(tr("tracker-anilist"), provider == "Anilist", { provider = "Anilist"; model.search(provider, query) }) // i18n: none
-            Pill(tr("match-tvmaze"), provider == "Tvmaze", { provider = "Tvmaze"; model.search(provider, query) }) // i18n: none
+        if (show.matchedOn.isNotEmpty()) Text(show.matchedOn, PAD.padding(bottom = 8.dp), style = Type.ledger, color = c.dim)
+        if (providers.size > 1) {
+            Row(PAD, Arrangement.spacedBy(8.dp)) {
+                providers.forEach { p ->
+                    Pill(providerWord(p), provider == p, {
+                        if (provider != p) {
+                            provider = p
+                            model.search(p, query)
+                        }
+                    })
+                }
+            }
         }
         OutlinedTextField(
             query, { query = it }, PAD.fillMaxWidth().padding(top = 12.dp),
             singleLine = true, textStyle = Type.body,
-            placeholder = { Text(tr(if (provider == "Anilist") "match-search-anilist" else "match-search-tvmaze"), style = Type.body) }, // i18n: none
+            placeholder = { Text(tr(
+                    when (provider) {
+                        "Tvmaze" -> "match-search-tvmaze" // i18n: none
+                        "Tmdb" -> "match-search-tmdb" // i18n: none
+                        else -> "match-search-anilist" // i18n: none
+                    },
+                ), style = Type.body) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { model.search(provider, query) }),
         )
+        val name = providerWord(provider)
         when (val now = hits) {
-            null -> Unit
-            Load.Waiting -> Text(tr("match-looking-up"), PAD.padding(vertical = 16.dp), style = Type.body, color = c.dim)
-            is Load.Failed -> Empty(now.message)
+            null -> if (query.trim().length < 2) Text(tr("phone-match-type-more", "name" to name), PAD.padding(vertical = 16.dp), style = Type.body, color = c.dim)
+            Load.Waiting -> Text(tr("phone-match-searching", "name" to name), PAD.padding(vertical = 16.dp), style = Type.body, color = c.dim)
+            is Load.Failed -> Row(PAD.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Text(now.message, Modifier.weight(1f), style = Type.body, color = c.text)
+                QuietButton(tr("common-retry"), { model.search(provider, query) })
+            }
             is Load.Ready -> {
-                if (now.value.isEmpty()) {
-                    Text(tr("match-none", "name" to tr(if (provider == "Anilist") "tracker-anilist" else "match-tvmaze")), PAD.padding(vertical = 16.dp), style = Type.body, color = c.dim) // i18n: none
-                }
+                if (now.value.isEmpty()) Text(tr("match-none", "name" to name), PAD.padding(vertical = 16.dp), style = Type.body, color = c.dim)
                 now.value.forEach { hit ->
-                    val line = listOfNotNull(hit.format?.let { formatWord(it) }, hit.year?.toString(), hit.episodes?.let { tr("count-episodes", "count" to it) })
-                    SheetRow(listOf(hit.title, line.joinToString(", ")).filter { it.isNotEmpty() }.joinToString("\n"), {
+                    val line = listOfNotNull(
+                        hit.alt?.takeIf { it.isNotBlank() && it != hit.title },
+                        listOfNotNull(hit.year?.toString(), hit.format?.let { formatWord(it) }, hit.episodes?.let { tr("common-episodes", "count" to it) })
+                            .joinToString(", ").takeIf { it.isNotEmpty() },
+                    )
+                    SheetRow((listOf(hit.title) + line).joinToString("\n"), {
                         model.applyMatch(hit)
                         onClose()
                     })
                 }
             }
         }
+        // A link from any of the sites, looked up, then applied
+        Row(PAD.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            OutlinedTextField(
+                url, { url = it }, Modifier.weight(1f),
+                singleLine = true, textStyle = Type.body,
+                placeholder = { Text(tr(
+                        when (provider) {
+                            "Tvmaze" -> "match-paste-tvmaze" // i18n: none
+                            "Tmdb" -> "match-paste-tmdb" // i18n: none
+                            else -> "match-paste-anilist" // i18n: none
+                        },
+                    ), style = Type.body) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { model.resolve(url) }),
+            )
+            QuietButton(tr("phone-match-look-up"), { model.resolve(url) })
+        }
+        when (val now = link) {
+            null -> Unit
+            Load.Waiting -> Text(tr("match-looking-up"), PAD.padding(vertical = 12.dp), style = Type.body, color = c.dim)
+            is Load.Failed -> Row(PAD.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Text(now.message, Modifier.weight(1f), style = Type.body, color = c.text)
+                QuietButton(tr("common-retry"), { model.resolve(url) })
+            }
+            is Load.Ready -> Row(PAD.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Text(now.value.text, Modifier.weight(1f), style = Type.body, color = c.text)
+                MainButton(tr("match-apply"), { model.applyTarget(now.value.target); onClose() })
+            }
+        }
+        SheetRow(tr("match-look-up-all"), { model.autoMatch(); onClose() })
         if (show.matched) {
             SheetRow(tr(if (clearing) "match-clear-it" else "phone-match-clear"), {
                 if (clearing) {
@@ -214,6 +283,32 @@ private fun formatWord(format: String) = when (format) {
     "MOVIE" -> tr("show-format-film") // i18n: none
     "MUSIC" -> tr("match-format-music") // i18n: none
     else -> format.lowercase().replaceFirstChar { it.uppercase() }.replace('_', ' ')
+}
+
+/** A quick fix looked over before it applies: each file, what it reads as now, and what it will. */
+@Composable
+private fun FixSheet(fix: Fix, onClose: () -> Unit, onApply: () -> Unit) {
+    val c = Look.colors
+    Sheet(onClose, tr("series-quick-fix")) {
+        Text(fix.text, PAD.padding(bottom = 8.dp), style = Type.body, color = c.text)
+        fix.lines.forEach { line ->
+            Column(PAD.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(2.dp)) {
+                Text(line.name, style = Type.strong, color = c.text, maxLines = 2)
+                Row(Arrangement.spacedBy(8.dp)) {
+                    Text(tr("fix-column-reads-as"), style = Type.ledger, color = c.dim)
+                    Text(line.now, style = Type.ledger, color = c.text)
+                }
+                Row(Arrangement.spacedBy(8.dp)) {
+                    Text(tr("fix-column-should-be"), style = Type.ledger, color = c.dim)
+                    Text(line.then, style = Type.ledger, color = c.accentInk)
+                }
+            }
+        }
+        Row(PAD.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(12.dp, Alignment.End)) {
+            QuietButton(tr("common-cancel"), onClose)
+            MainButton(tr("fix-apply-count", "count" to fix.lines.size), { onApply(); onClose() })
+        }
+    }
 }
 
 /** The episode count, set by hand when the record has none or the wrong one. */

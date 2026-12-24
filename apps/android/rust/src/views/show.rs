@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex};
 
 use anibeam_core::i18n::{Arg, tr};
 use anibeam_core::{
-    AiringStatus, Call, Core, CoreError, Episode, ExtraKind, Holder, ListStatus, Place, Reply,
-    SeriesDetail, SeriesKind, SuggestedFix, Tracker,
+    AiringStatus, Call, Core, CoreError, Episode, ExtraKind, FileFix, FileReading, Holder,
+    ListStatus, MatchInfo, Place, Provider, Reply, SeriesDetail, SeriesKind, SuggestedFix, Tracker,
 };
 use serde::{Deserialize, Serialize};
 
@@ -114,11 +114,21 @@ pub struct Show {
     /// Whether the franchise can be read (`family`).
     #[serde(skip_serializing_if = "no")]
     family: bool,
-    /// A misreading of the files the core can see, in one sentence, and its fixes.
+    /// A misreading of the files the core can see, in one sentence, its fixes, and what
+    /// each file reads as now and after, for the person to look over before it applies.
     #[serde(skip_serializing_if = "Option::is_none")]
-    fix: Option<SuggestedFix>,
+    fix: Option<Fix>,
     #[serde(skip_serializing_if = "no")]
     matched: bool,
+    /// The providers this build matches on, in the match sheet's order (`GetMatchProviders`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    providers: Vec<Provider>,
+    /// The provider of the match there is, which the match sheet opens on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provider: Option<Provider>,
+    /// "Matched on AniList and MyAnimeList".
+    #[serde(skip_serializing_if = "String::is_empty")]
+    matched_on: String,
     #[serde(skip_serializing_if = "no")]
     hidden: bool,
     /// The folder is gone, and Forget is what is left to do.
@@ -255,6 +265,9 @@ pub struct Version {
 pub struct Person {
     name: String,
     role: String,
+    /// The character's AniList id, for its page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    anilist: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     image: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -340,7 +353,12 @@ pub fn read(core: &Core, ask: Ask) -> Result<Show, CoreError> {
         Ok(Reply::Preferences { preferences }) => preferences.series_logos,
         _ => true,
     };
-    Ok(shape(detail, anilist, mal, logos, now()))
+    let mut show = shape(detail, anilist, mal, logos, now());
+    show.providers = match core.call(Call::GetMatchProviders) {
+        Ok(Reply::MatchProviders { providers }) => providers,
+        _ => vec![Provider::Anilist, Provider::Tvmaze],
+    };
+    Ok(show)
 }
 
 /// A window of the list. The series' rows are read again when this side has none of it.
@@ -560,6 +578,7 @@ pub(crate) fn shape(detail: SeriesDetail, anilist: bool, mal: bool, logos: bool,
             .map(|p| Person {
                 name: p.name.clone(),
                 role: role_label(&p.role),
+                anilist: p.anilist_id,
                 image: p.image.clone(),
                 actor: p.actor.clone(),
             })
@@ -577,8 +596,11 @@ pub(crate) fn shape(detail: SeriesDetail, anilist: bool, mal: bool, logos: bool,
             })
             .collect(),
         family: detail.has_graph,
-        fix: detail.suggested_fix.clone(),
+        fix: detail.suggested_fix.as_ref().map(|f| fix_of(&detail, f)),
         matched,
+        providers: Vec::new(),
+        provider: card.match_info.as_ref().map(|m| m.provider),
+        matched_on: card.match_info.as_ref().map(matched_on).unwrap_or_default(),
         hidden: card.hidden,
         missing: card.missing,
         far,
@@ -587,12 +609,168 @@ pub(crate) fn shape(detail: SeriesDetail, anilist: bool, mal: bool, logos: bool,
         site: detail.site_url.clone(),
         count_line: count_line(&detail),
         count_set: card.episodes_set,
-        query: card
-            .titles
-            .romaji
-            .clone()
-            .unwrap_or_else(|| card.title.clone()),
+        // A matched show searches by its name, any other by its folder's, brackets left out
+        query: if matched {
+            card.titles
+                .romaji
+                .clone()
+                .unwrap_or_else(|| card.title.clone())
+        } else {
+            folder_title(&card.titles.folder)
+        },
     }
+}
+
+/// A suggested fix as the review sheet shows it.
+#[derive(Debug, Serialize)]
+pub struct Fix {
+    text: String,
+    /// One line a file: its name, what it reads as now and what it will.
+    lines: Vec<FixLine>,
+    /// The fixes as the core gave them, for `FixFiles`.
+    fixes: Vec<FileFix>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FixLine {
+    name: String,
+    now: String,
+    then: String,
+}
+
+fn fix_of(detail: &SeriesDetail, fix: &SuggestedFix) -> Fix {
+    let name = |path: &str| path.rsplit(['/', '\\']).next().unwrap_or(path).to_string();
+    let lines = fix
+        .fixes
+        .iter()
+        .map(|f| {
+            let episode = detail
+                .episodes
+                .iter()
+                .chain(&detail.unmatched_files)
+                .find(|e| e.file == f.file);
+            let extra = detail.extras.iter().find(|x| x.file == f.file);
+            let (file, now) = match (episode, extra) {
+                (Some(e), _) if detail.unmatched_files.iter().any(|u| u.file == e.file) => {
+                    (name(&e.path), tr("fix-leave-as-read", &[]))
+                }
+                (Some(e), _) => (
+                    name(&e.path),
+                    reading(&FileReading::Episode {
+                        number: e.number,
+                        season: e.season,
+                    }),
+                ),
+                (None, Some(x)) => (
+                    name(&x.path),
+                    reading(&FileReading::Extra {
+                        kind: x.kind,
+                        index: x.index,
+                    }),
+                ),
+                (None, None) => (String::new(), String::new()),
+            };
+            FixLine {
+                name: file,
+                now,
+                then: f
+                    .reading
+                    .as_ref()
+                    .map(reading)
+                    .unwrap_or_else(|| tr("fix-read-by-name", &[])),
+            }
+        })
+        .collect();
+    Fix {
+        text: fix.text.clone(),
+        lines,
+        fixes: fix.fixes.clone(),
+    }
+}
+
+/// How a file reads, the desktop fix sheet's words: "Season 2 episode 5", "Opening 1".
+fn reading(r: &FileReading) -> String {
+    match r {
+        FileReading::Episode { number, season } => {
+            let n = number_word(*number);
+            match season {
+                Some(s) => tr(
+                    "fix-reads-season-episode",
+                    &[("season", (*s).into()), ("number", n.into())],
+                ),
+                None => format!("{} {n}", tr("fix-kind-episode", &[])),
+            }
+        }
+        FileReading::Extra { kind, index } => {
+            let kind = tr(
+                match kind {
+                    ExtraKind::Op => "fix-kind-opening",
+                    ExtraKind::Ed => "fix-kind-ending",
+                    ExtraKind::Pv => "fix-kind-preview",
+                    ExtraKind::Sp => "fix-kind-special",
+                    ExtraKind::Other => "fix-kind-other",
+                },
+                &[],
+            );
+            match index {
+                Some(i) => tr(
+                    "fix-reads-extra",
+                    &[("kind", kind.into()), ("index", (*i).into())],
+                ),
+                None => kind,
+            }
+        }
+    }
+}
+
+/// 5 for 5.0, 5.5 for 5.5.
+fn number_word(n: f64) -> String {
+    if n.fract() == 0.0 {
+        format!("{}", n as i64)
+    } else {
+        format!("{n}")
+    }
+}
+
+/// "Matched on AniList and MyAnimeList", the sites the match links.
+fn matched_on(info: &MatchInfo) -> String {
+    let mut sites = Vec::new();
+    if info.anilist_id.is_some() {
+        sites.push(tr("tracker-anilist", &[]));
+    }
+    if info.mal_id.is_some() {
+        sites.push(tr("tracker-mal", &[]));
+    }
+    if info.tvmaze_id.is_some() {
+        sites.push(tr("match-tvmaze", &[]));
+    }
+    if info.tmdb_id.is_some() {
+        sites.push(tr("match-tmdb", &[]));
+    }
+    let mut sites = sites.into_iter();
+    let Some(first) = sites.next() else {
+        return String::new();
+    };
+    let all = sites.fold(first, |all, next| {
+        tr("common-join-and", &[("a", all.into()), ("b", next.into())])
+    });
+    tr("phone-match-matched-on", &[("sites", all.into())])
+}
+
+/// A folder's name as a search: brackets and what is in them gone, dots and underscores spaces.
+fn folder_title(folder: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0u32;
+    for c in folder.chars() {
+        match c {
+            '[' | '(' => depth += 1,
+            ']' | ')' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => out.push(c),
+            _ => {}
+        }
+    }
+    let out = out.replace(['_', '.'], " ");
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Whether any copy of it is on this phone. An episode that names no place is this
@@ -1515,5 +1693,40 @@ pub(crate) mod tests {
             .len();
         eprintln!("GetSeriesPage {whole} bytes; show {first} bytes; a window {window} bytes");
         assert!(first * 8 < whole, "{first} of {whole}");
+    }
+
+    #[test]
+    fn a_folder_searches_without_its_brackets() {
+        assert_eq!(
+            folder_title("[Group] Invented_Show.S02 (1080p) [ABCD1234]"),
+            "Invented Show S02"
+        );
+        assert_eq!(folder_title("Plain Name"), "Plain Name");
+    }
+
+    #[test]
+    fn a_fix_says_what_each_file_reads_as_now_and_after() {
+        let mut detail = invented(7, 2, 0);
+        let file = detail.episodes[1].file;
+        let fix = SuggestedFix {
+            text: "Two files share a number.".into(),
+            fixes: vec![FileFix {
+                file,
+                reading: Some(FileReading::Extra {
+                    kind: ExtraKind::Op,
+                    index: Some(1),
+                }),
+            }],
+        };
+        detail.suggested_fix = Some(fix.clone());
+        let shaped = fix_of(&detail, &fix);
+        assert_eq!(shaped.lines.len(), 1);
+        assert!(!shaped.lines[0].name.is_empty());
+        assert!(shaped.lines[0].now.contains('2'), "{}", shaped.lines[0].now);
+        assert!(
+            shaped.lines[0].then.contains('1'),
+            "{}",
+            shaped.lines[0].then
+        );
     }
 }
