@@ -123,7 +123,7 @@ fun Tile(
             )
             Box(Modifier.fillMaxSize().scrim())
         } else {
-            Initials(face.title, Modifier.align(Alignment.TopStart).padding(10.dp))
+            Initials(face.title, Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 36.dp))
         }
         val ink = if (poster != null) OnPoster else c.text
         val dim = if (poster != null) OnPosterDim else c.dim

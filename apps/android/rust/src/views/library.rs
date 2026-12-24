@@ -78,13 +78,23 @@ pub struct Section {
 #[serde(tag = "k", rename_all = "lowercase")]
 pub enum Fact {
     /// The soonest next episode, at Unix seconds.
-    Next { at: i64 },
-    Going { n: usize },
-    Fresh { n: usize },
+    Next {
+        at: i64,
+    },
+    Going {
+        n: usize,
+    },
+    Fresh {
+        n: usize,
+    },
     Seen,
-    Files { n: u64 },
+    Files {
+        n: u64,
+    },
     /// Dropped: the files still on disk.
-    Kept { n: u64 },
+    Kept {
+        n: u64,
+    },
 }
 
 #[derive(Debug, Serialize)]
@@ -204,9 +214,8 @@ impl Columns {
                 .unwrap_or(-1),
         );
         let held = c.places.iter().map(|p| u64::from(p.episodes)).max();
-        self.have.push(
-            u32::try_from(held.unwrap_or(0).max(c.distinct_episodes)).unwrap_or(u32::MAX),
-        );
+        self.have
+            .push(u32::try_from(held.unwrap_or(0).max(c.distinct_episodes)).unwrap_or(u32::MAX));
         self.score.push(
             c.my_score
                 .or(c.community_score)
@@ -243,7 +252,11 @@ impl Columns {
 pub fn read(core: &Core, ask: Ask) -> Result<Library, CoreError> {
     let prefs = match core.call(Call::GetPreferences)? {
         Reply::Preferences { preferences } => preferences,
-        _ => return Err(CoreError::internal("GetPreferences answered something else")),
+        _ => {
+            return Err(CoreError::internal(
+                "GetPreferences answered something else",
+            ));
+        }
     };
     let tab = ask.tab.unwrap_or(prefs.library_tab);
     let sort = ask.sort.unwrap_or(prefs.library_sort);
@@ -285,7 +298,7 @@ pub fn read(core: &Core, ask: Ask) -> Result<Library, CoreError> {
 
     let kept: Vec<&SeriesCard> = series
         .iter()
-        .filter(|c| ask.genre.is_empty() || c.genres.iter().any(|g| *g == ask.genre))
+        .filter(|c| ask.genre.is_empty() || c.genres.contains(&ask.genre))
         .collect();
     let airing: HashSet<u64> = airing.iter().map(|c| c.id).collect();
     let cut = Cut {
@@ -506,18 +519,13 @@ impl Cut {
                         continue;
                     };
                     // A lone airing series of this season already sits under Airing
-                    if matches!(e, Entry::Series(_)) && s == self.season && airing.contains(&c.id)
-                    {
+                    if matches!(e, Entry::Series(_)) && s == self.season && airing.contains(&c.id) {
                         continue;
                     }
                     s
                 }
                 Arrange::Type => type_of(c).to_string(),
-                Arrange::Genre => c
-                    .genres
-                    .first()
-                    .cloned()
-                    .unwrap_or_else(|| NO_GENRE.into()),
+                Arrange::Genre => c.genres.first().cloned().unwrap_or_else(|| NO_GENRE.into()),
                 _ => state_of_entry(&e, &stacks).to_string(),
             };
             if !boxes.contains_key(&key) {
@@ -611,13 +619,15 @@ impl Cut {
         let mut out = Vec::with_capacity(list.len());
         for &c in list {
             let f = c.franchise.as_ref().filter(|_| !dropped(c));
+            // A later member of a stack already placed goes with it
+            if f.is_some_and(|f| seen.contains(f.id.as_str())) {
+                continue;
+            }
             let Some(f) = f.filter(|f| by.get(f.id.as_str()).is_some_and(|m| m.len() > 1)) else {
                 out.push(Entry::Series(c));
                 continue;
             };
-            if !seen.insert(f.id.as_str()) {
-                continue;
-            }
+            seen.insert(f.id.as_str());
             let mut members = by.remove(f.id.as_str()).unwrap_or_default();
             if members.iter().all(|m| m.year.is_some()) {
                 members.sort_by_key(|m| (m.year, season_rank(m)));
@@ -858,7 +868,6 @@ pub(crate) mod tests {
         serde_json::from_value(base).unwrap()
     }
 
-
     fn cut(arrange: Arrange) -> Cut {
         Cut {
             arrange,
@@ -878,7 +887,10 @@ pub(crate) mod tests {
             card(1, json!({ "season": "Spring 2024", "year": 2024 })),
             card(2, json!({ "season": "Fall 2025", "year": 2025 })),
             card(3, json!({ "season": "Fall 2026", "year": 2026 })),
-            card(4, json!({ "list_status": "Dropped", "episodes_on_disk": 3 })),
+            card(
+                4,
+                json!({ "list_status": "Dropped", "episodes_on_disk": 3 }),
+            ),
             card(5, json!({})),
         ];
         let list: Vec<&SeriesCard> = cards.iter().collect();
@@ -894,14 +906,15 @@ pub(crate) mod tests {
     fn a_franchise_of_two_is_one_stack_in_its_lead_section() {
         let f = json!({ "id": "7", "title": "Saga", "size": 2 });
         let cards = [
-            card(1, json!({ "franchise": f, "year": 2020, "watched": 3, "watched_state": "Behind" })),
+            card(
+                1,
+                json!({ "franchise": f, "year": 2020, "watched": 3, "watched_state": "Behind" }),
+            ),
             card(2, json!({ "franchise": f, "year": 2017, "watched": 12 })),
             card(3, json!({ "watched": 1, "watched_state": "Behind" })),
         ];
         let list: Vec<&SeriesCard> = cards.iter().collect();
         let (s, stacks) = cut(Arrange::WatchState).sections(&list, &HashSet::new());
-        for x in &s { eprintln!("DBG {} {:?}", x.key, x.entries.iter().map(|e| match e { Entry::Series(c) => format!("c{}:{}", c.id, state_of(c)), Entry::Stack(n) => format!("s{n}") }).collect::<Vec<_>>()); }
-        eprintln!("DBG stacks {:?}", stacks.iter().map(|f| f.members.iter().map(|c| c.id).collect::<Vec<_>>()).collect::<Vec<_>>());
         assert_eq!(keys(&s), ["In progress"]);
         assert_eq!((s[0].entries.len(), s[0].count), (2, 3));
         let ids: Vec<u64> = stacks[0].members.iter().map(|c| c.id).collect();
@@ -922,7 +935,12 @@ pub(crate) mod tests {
         let said: Vec<(u32, String)> = m.into_iter().map(|m| (m.at, m.text.unwrap())).collect();
         assert_eq!(
             said,
-            [(0, "A".into()), (15, "B".into()), (30, "C".into()), (45, "#".into())]
+            [
+                (0, "A".into()),
+                (15, "B".into()),
+                (30, "C".into()),
+                (45, "#".into())
+            ]
         );
     }
 

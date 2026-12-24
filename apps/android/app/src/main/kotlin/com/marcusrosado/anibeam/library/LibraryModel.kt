@@ -142,8 +142,8 @@ class LibraryModel(private val core: Core) : ViewModel() {
 
     fun findMatch(said: String) = act(picked.toList(), JsonPrimitive("FindMatch")) { Toast(said) }
 
-    /** One call for every pick. A refusal says why; the picks go either way. */
-    private fun act(ids: List<Long>, action: JsonElement, done: () -> Toast) {
+    /** One call for every pick. A refusal says why; the picks go either way. [done] is what it says when it worked, if anything. */
+    private fun act(ids: List<Long>, action: JsonElement, done: () -> Toast? = { null }) {
         picked = emptySet()
         viewModelScope.launch {
             val toast = try {
@@ -155,7 +155,7 @@ class LibraryModel(private val core: Core) : ViewModel() {
             } catch (e: CoreException) {
                 Toast(e.message)
             }
-            said.emit(toast)
+            if (toast != null) said.emit(toast)
         }
     }
 }

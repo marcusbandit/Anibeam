@@ -6,6 +6,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.marcusrosado.anibeam.core.Answer
@@ -61,8 +62,8 @@ class LibraryShots(private val held: Held) {
     @Test
     fun libraryPicking() {
         library(FakeCore(mapOf("library" to someLibrary(posters = true))))
-        rule.onNode(hasText(NAMES[0])).performTouchInput { longClick() }
-        rule.onNode(hasText(NAMES[2])).performClick()
+        rule.onAllNodes(hasText(NAMES[0])).onFirst().performTouchInput { longClick() }
+        rule.onAllNodes(hasText(NAMES[2])).onFirst().performClick()
         settle()
         rule.shoot("library-picking-$name")
     }

@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -351,35 +353,47 @@ private fun PickBar(model: LibraryModel, library: Library, modifier: Modifier, o
     }
     val tracked = library.tracked && faces.any { it }
     val unmatched = faces.any { !it }
-    Column(
-        modifier.fillMaxWidth().clearOfSeam().background(c.surface).padding(LocalPageInsets.current.let {
-            PaddingValues(start = it.calculateStartPadding(LayoutDirection.Ltr), end = it.calculateEndPadding(LayoutDirection.Ltr))
-        }).padding(horizontal = 12.dp, vertical = 8.dp),
-        Arrangement.spacedBy(4.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTap(R.drawable.ic_x, tr("common-close"), model::unpick)
-            Text(
-                tr("library-picked", "count" to model.picked.size), Modifier.weight(1f),
-                style = Type.strong, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Pill(tr("library-pick-all"), false, model::pickAll)
+    val head: @Composable () -> Unit = {
+        IconTap(R.drawable.ic_x, tr("common-close"), model::unpick)
+        Text(
+            tr("library-picked", "count" to model.picked.size),
+            style = Type.strong, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        Pill(tr("library-pick-all"), false, model::pickAll)
+    }
+    val actions: @Composable () -> Unit = {
+        QuietButton(tr(if (hidden) "library-unhide" else "library-hide"), {
+            val n = model.picked.size
+            model.hide(!hidden) { if (hidden) tr("library-unhidden", "count" to n) else tr("library-hidden", "count" to n) }
+        })
+        if (tracked) {
+            QuietButton(tr("library-rate"), onRate)
+            QuietButton(tr("library-move-to-list"), onList)
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-            QuietButton(tr(if (hidden) "library-unhide" else "library-hide"), {
-                val n = model.picked.size
-                model.hide(!hidden) { if (hidden) tr("library-unhidden", "count" to n) else tr("library-hidden", "count" to n) }
+        QuietButton(tr("library-rescan"), { model.rescan(tr("library-rescanning", "count" to model.picked.size)) })
+        if (unmatched) {
+            QuietButton(tr("library-find-match"), {
+                model.findMatch(tr("library-finding-matches", "count" to faces.count { !it }))
             })
-            if (tracked) {
-                QuietButton(tr("library-rate"), onRate)
-                QuietButton(tr("library-move-to-list"), onList)
+        }
+    }
+    val insets = LocalPageInsets.current
+    val bar = modifier.fillMaxWidth().clearOfSeam().background(c.surface)
+        .padding(start = insets.calculateStartPadding(LayoutDirection.Ltr), end = insets.calculateEndPadding(LayoutDirection.Ltr))
+        .padding(horizontal = 12.dp, vertical = 8.dp)
+    // With room, one row keeps the grid in sight; narrow, the actions go under the count
+    if (LocalPosture.current.page >= 600.dp) {
+        Row(bar.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            head()
+            Box(Modifier.width(8.dp))
+            actions()
+        }
+    } else {
+        Column(bar, Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                head()
             }
-            QuietButton(tr("library-rescan"), { model.rescan(tr("library-rescanning", "count" to model.picked.size)) })
-            if (unmatched) {
-                QuietButton(tr("library-find-match"), {
-                    model.findMatch(tr("library-finding-matches", "count" to faces.count { !it }))
-                })
-            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { actions() }
         }
     }
 }
