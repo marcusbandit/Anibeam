@@ -1,5 +1,4 @@
 wait 12
-shot onboarding
 prefs
 seed
 launch
@@ -9,21 +8,35 @@ tap 201 792
 wait 3
 shot home
 describe home
-tap 120 815
-wait 6
-shot calendar
-tap 201 815
+tap 38 88
+wait 2
+shot menu
+describe menu
+tap 120 354
+wait 5
+shot downloads
+tap 157 815
+wait 5
+shot schedule
+tap 331 815
+wait 10
+shot discover
+tap 244 815
 wait 3
 shot library
-tap 70 250
+tap 70 350
 wait 6
 shot series
-tap 281 815
-wait 6
-shot downloads
-tap 362 815
+tap 60 100
 wait 3
-shot more
-tap 40 815
+shot library-again
+tap 38 88
+wait 2
+tap 120 404
+wait 4
+shot stats
+tap 38 88
+wait 2
+tap 120 808
 wait 3
-shot home-again
+shot settings
