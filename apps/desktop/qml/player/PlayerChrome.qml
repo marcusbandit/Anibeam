@@ -247,8 +247,9 @@ Item {
           active: () => false, run: anchor => page.openAudioPicker(anchor) },
         { name: "player-subs", glyph: () => "captions", tip: () => page.sid >= 0 ? words.t("player-chrome-subtitles") : words.t("player-chrome-subtitles-off"), shown: () => page.subTracks.length > 0,
           active: () => page.sid >= 0, run: anchor => page.openSubPicker(anchor) },
-        { name: "player-cast", glyph: () => "cast", tip: () => page.casting ? words.t("player-chrome-casting-to", { device: page.castDevice.name }) : words.t("player-chrome-cast"), label: () => page.casting ? words.t("player-chrome-casting-to", { device: page.castDevice.name }) : words.t("player-chrome-cast"),
-          shown: () => !page.fromHost && (page.casting || page.castSeen), active: () => page.casting, run: anchor => page.openCastPicker(anchor) },
+        // The TV takes the episode over from here (#1977); one on another computer too
+        { name: "player-cast", glyph: () => "cast", tip: () => words.t("player-chrome-cast"), label: () => words.t("player-chrome-cast"),
+          shown: () => frame.cast.seen, active: () => false, run: anchor => page.openCastPicker(anchor) },
         { name: "player-mark", glyph: () => page.marked ? "check-check" : "check", tip: () => words.t("player-chrome-mark-watched"), shown: () => page.canMark,
           active: () => false, ticks: true, run: () => page.markWatched() },
         { name: "player-fullscreen", glyph: () => root.fullscreen ? "minimize" : "maximize", tip: () => words.t("player-chrome-fullscreen"),
@@ -479,28 +480,6 @@ Item {
         anchors.bottom: controls.top; anchors.bottomMargin: theme.grout
         msg: "player-room-resync"; icon: "refresh-cw"
         onClicked: frame.room.resync()
-    }
-
-    // ---- Casting (#756): the picture is on the TV, so the middle says where it went
-    Tile {
-        id: castTile
-        objectName: "player-cast-tile"
-        visible: page.casting
-        raised: true
-        color: theme.glassVideo; borderColor: theme.glassVideoEdge
-        padding: theme.space(5)
-        anchors.centerIn: parent
-        width: castCol.implicitWidth + padding * 2; height: castCol.implicitHeight + padding * 2
-        MouseArea { anchors.fill: parent; anchors.margins: -castTile.padding }
-        Column {
-            id: castCol
-            anchors.centerIn: parent
-            spacing: theme.space(2)
-            Icon { anchors.horizontalCenter: parent.horizontalCenter; glyph: "cast"; size: theme.space(10) }
-            Label { anchors.horizontalCenter: parent.horizontalCenter; objectName: "player-cast-device"; role: "title"; font.pointSize: theme.typeNormal
-                text: page.casting ? words.t("player-chrome-playing-on", { device: page.castDevice.name }) : "" }
-            Label { anchors.horizontalCenter: parent.horizontalCenter; objectName: "player-cast-line"; role: "ui"; color: theme.textDim; text: page.castLine }
-        }
     }
 
     // ---- Replay: the last frame is still on screen because keep-open holds it, so this sits

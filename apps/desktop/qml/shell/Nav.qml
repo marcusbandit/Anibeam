@@ -25,10 +25,13 @@ QtObject {
     // Whether the last move wants its page as it was left (Back, Forward, the rail), rather
     // than as its props describe it
     property bool asLeft: false
+    // Asked first by every open and replace: true when it took the move itself, as the cast
+    // link does with an episode while a TV is linked (#1977)
+    property var redirect: null
 
     // Each page's name by message ID; a page given its own label (a series title) keeps it
     readonly property var labels: ({ home: "nav-home", library: "nav-library", airing: "nav-airing", feed: "nav-feed", watching: "nav-watching", stats: "nav-stats", metadata: "nav-metadata", downloads: "nav-downloads",
-                                     settings: "nav-settings", series: "nav-series", player: "nav-player", show: "nav-show", recommended: "nav-recommended" })
+                                     settings: "nav-settings", series: "nav-series", player: "nav-player", show: "nav-show", recommended: "nav-recommended", cast: "nav-cast" })
     readonly property var railPages: ["home", "library", "airing", "feed", "watching", "metadata", "downloads", "settings", "stats"]
     readonly property string backLabel: trail.length ? trail[trail.length - 1].label : words.t("nav-home")
     readonly property int railIndex: {
@@ -71,6 +74,7 @@ QtObject {
     }
     // Descend: the page we leave joins the trail with its scroll, de-duplicated and capped.
     function open(page, props, label, leavingScroll) {
+        if (redirect && redirect(page, props || {}, label)) return
         leaving()
         asLeft = false
         remember(leavingScroll)
@@ -96,6 +100,7 @@ QtObject {
     }
     // Sideways: the trail stays, so Back leaves the level rather than the episode.
     function replace(page, props, label) {
+        if (redirect && redirect(page, props || {}, label)) return
         leaving()
         asLeft = false
         current = entry(page, props, label)

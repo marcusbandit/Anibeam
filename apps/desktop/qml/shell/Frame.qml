@@ -29,7 +29,7 @@ FocusScope {
     readonly property string patreonUrl: "https://www.patreon.com/marcusbandit" // i18n: none
     readonly property string windowTitle: words.t("frame-window-title", { page: page.item && page.item.title ? page.item.title : nav.current.label })
 
-    Nav { id: nav }
+    Nav { id: nav; redirect: function(name, props, label) { return frame.castRedirect(name, props, label) } }
     QtObject {
         id: escapeStack
         // Openers push on open and pop on close, so entries is in opening order and the
@@ -99,7 +99,7 @@ FocusScope {
         feed: "../pages/FeedPage.qml", watching: "../pages/WatchingPage.qml", stats: "../pages/StatsPage.qml",
         metadata: "../pages/MetadataPage.qml", downloads: "../downloads/DownloadsPage.qml",
         settings: "../settings/SettingsPage.qml", series: "../series/SeriesPage.qml",
-        player: "../player/PlayerPage.qml", show: "../series/ShowPage.qml",
+        player: "../player/PlayerPage.qml", show: "../series/ShowPage.qml", cast: "../player/CastPage.qml",
         recommended: "../pages/RecommendedPage.qml"
     })
 
@@ -272,6 +272,10 @@ FocusScope {
         inRoom: roomState.inRoom
         roomOpen: roomSheet.item !== null && roomSheet.item.open
         onRoomClicked: frame.toggleRoom()
+        castShown: castLink.seen || castLink.linked
+        castOn: castLink.linked || frame.menuTag === "cast"
+        castTip: castLink.linked ? words.t("player-chrome-casting-to", { device: castLink.device.name }) : words.t("player-chrome-cast")
+        onCastClicked: function(anchor) { frame.openCastMenu(anchor) }
         supportOpen: frame.menuTag === "support"
         onSupportClicked: function(anchor) {
             // Every click toggles, whether or not the menu is still animating in or out
@@ -299,7 +303,7 @@ FocusScope {
             x: 0
             width: content.width
             anchors.top: parent.top
-            anchors.bottom: frame.fullWindow ? parent.bottom : strip.top
+            anchors.bottom: frame.fullWindow ? parent.bottom : castBar.shown ? castBar.top : strip.top
             focus: true
             // The kept pages, the one used last at the end, and the one on screen
             property var slots: []
@@ -382,6 +386,16 @@ FocusScope {
         // The keyboard's way to the same menu: Shift+F10 or the Menu key, at the focused item
         Shortcut { sequences: ["Shift+F10", "Menu"]; enabled: !frame.fullWindow; onActivated: frame.openContextMenuAtFocus() }
 
+        // The episode on a linked TV, along the foot of every page but its own panel (#1977).
+        // The page ends on its top, so it covers nothing, and it sits on the strip.
+        CastBar {
+            id: castBar
+            link: castLink
+            shown: !frame.fullWindow && castLink.item !== null && nav.current.page !== "cast"
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.bottom: strip.top
+            onOpened: frame.openCast()
+        }
         // The drawer is a floating panel over the page: it lives outside content, above it
         // in z, and rises from the strip's top edge, so the strip that opens it closes it.
         // Seen only while there is something to say (#1012): a job running, an error not yet
@@ -785,6 +799,49 @@ FocusScope {
     }
     readonly property Item tourPanel: tourLoader.item
     function startTour(force) { if (tourLoader.item) tourLoader.item.open(force === true) }
+
+    // ---- A linked TV (#1977): the frame keeps the link, so it outlives every page. While
+    // linked, an episode played anywhere goes to the TV and its control panel opens, from
+    // this one place rather than from each page: a room plays here all the same, and so does
+    // the player's own next episode and anything opened with `here`.
+    CastLink { id: castLink }
+    readonly property alias cast: castLink
+    function castRedirect(name, props, label) {
+        if (name !== "player" || !castLink.linked || props.here || nav.current.page === "player" || !props.file) return false
+        castLink.play(props.file, props.from)
+        if (nav.current.page !== "cast") nav.open("cast", {}, label, leavingScroll())
+        return true
+    }
+    function openCast() {
+        if (nav.current.page === "cast") return
+        var l = castLink.item ? castLink.item.series_title : ""
+        go("cast", {}, l)
+    }
+    // The devices, the linked one lit; picking it opens its panel, picking another links to it
+    function castMenuItems() {
+        var rows = [], devs = castLink.devices
+        if (!devs.length) rows.push({ text: words.t("player-cast-looking"), icon: "loader-circle", enabled: false })
+        devs.forEach(function(d) {
+            var on = castLink.linked && castLink.device.id === d.id
+            rows.push({ text: words.t("player-cast-device", { device: d.name, kind: castLink.kindOf(d) }), icon: on ? "cast" : "tv", iconColor: on ? theme.accent : undefined,
+                        enabled: castLink.connecting === "",
+                        action: function() { castLink.connect(d, function() { frame.openCast() }) } })
+        })
+        if (castLink.linked) rows.push({ text: words.t("player-cast-stop", { device: castLink.device.name }), icon: "x", gapBefore: true, action: function() { castLink.stop() } })
+        return rows
+    }
+    function openCastMenu(anchor) {
+        if (frame.menuTag === "cast") { menu.close(); return }
+        castLink.look()
+        var p = anchor.mapToItem(frame, anchor.width + rail.pad + theme.space(2), anchor.height / 2)
+        frame.openMenu(p.x, p.y, castMenuItems(), { centred: true, popover: true, tag: "cast", opener: anchor, from: anchor })
+    }
+    // What turns up while the menu is open joins it
+    Connections {
+        target: castLink
+        function onDevicesChanged() { if (frame.menuTag === "cast") menu.items = frame.castMenuItems() }
+        function onLinkedChanged() { if (frame.menuTag === "cast") menu.items = frame.castMenuItems() }
+    }
 
     // Watch together (#846): the room outlives the player, so the frame keeps it. The player
     // opens its own panel from its chrome; anywhere else Ctrl+J and the rail open this one.
@@ -1527,8 +1584,6 @@ FocusScope {
         frame.toast(r.reply && r.reply.job !== undefined ? words.t("frame-moving-to", { list: label }) : words.t("frame-moved-to", { list: label }))
         return true
     }
-    // The TV a cast carries from one episode's player page to the next's, taken once (#756)
-    property var castCarry: null
     // Plan to watch (#734): Planning on every connected tracker, from a search hit or a Get
     // view. A show already on a list keeps its place there (the core never moves an entry).
     // True when the call went through, whether it started a write or found the show listed.
