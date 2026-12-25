@@ -364,6 +364,13 @@ fn a_show_held_here_too_borrows_the_picture_of_a_hosts_episode() {
     let d = page_until(&t.a, &t.a_c, card.id, |p| copy_of(p, 2.0).is_some());
     assert_eq!(copy_of(&d, 2.0).unwrap(), b"\xFF\xD8\xFFtwo");
     assert_eq!(d.card.id, card.id);
+
+    // Another device that reads this page is not lent it.
+    let read = Call::GetSeriesPage { series: card.id };
+    let Reply::SeriesDetail { detail } = t.a.call_as(profiles::OWNER, read).unwrap() else {
+        panic!()
+    };
+    assert!(copy_of(&detail, 2.0).is_none());
 }
 
 #[test]

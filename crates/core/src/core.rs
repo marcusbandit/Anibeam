@@ -647,8 +647,9 @@ impl Core {
                 crate::i18n::tr("core-target-not-forwarded", &[]),
             ));
         }
+        // Nor is it lent what this device reads from them (#2008): `answer` leaves that out.
         if profile == crate::profiles::OWNER {
-            return self.call(call);
+            return self.answer(call, false);
         }
         if self.closed.load(Ordering::SeqCst) {
             return Err(CoreError::Internal {
@@ -761,7 +762,7 @@ impl Core {
             }
             _ => {}
         }
-        self.call(call)
+        self.answer(call, false)
     }
 
     /// [`Call::HandOverTracker`] for `profile`: the token checked with the
@@ -807,6 +808,11 @@ impl Core {
     /// a page open is counted as a page, not as a call, and a clear is not counted at
     /// all, so a cleared log stays empty.
     pub fn call(&self, call: Call) -> Result<Reply, CoreError> {
+        self.answer(call, true)
+    }
+
+    /// [`Core::call`], from this device's own shell (`here`) or another device.
+    fn answer(&self, call: Call, here: bool) -> Result<Reply, CoreError> {
         if self.closed.load(Ordering::SeqCst) {
             return Err(CoreError::Internal {
                 message: "core is shut down".to_string(),
@@ -814,7 +820,7 @@ impl Core {
         }
         let name =
             (!matches!(call, Call::NoteUsage { .. } | Call::ClearUsage)).then(|| call.name());
-        let reply = self.route(call);
+        let reply = self.route(call, here);
         if name.is_some_and(writes) {
             self.services.bus.touch();
         }
@@ -841,16 +847,17 @@ fn writes(name: &str) -> bool {
 }
 
 impl Core {
-    /// A series page, with what a host knows of the episodes only it has (#2008).
-    fn series_with_lent(&self, series: u64, reach: frames::Reach) -> Result<Reply, CoreError> {
+    /// A series page; read `here`, with what a host knows of the episodes only it has
+    /// (#2008).
+    fn series(&self, series: u64, reach: frames::Reach, here: bool) -> Result<Reply, CoreError> {
         let mut reply = reads::get_series(&self.library, series, reach)?;
-        if let Reply::SeriesDetail { detail } = &mut reply {
+        if here && let Reply::SeriesDetail { detail } = &mut reply {
             crate::host::edits::lend(&self.host, detail, reach == frames::Reach::Page);
         }
         Ok(reply)
     }
 
-    fn route(&self, call: Call) -> Result<Reply, CoreError> {
+    fn route(&self, call: Call, here: bool) -> Result<Reply, CoreError> {
         // A playback call that names what a host holds goes to that host (#1778)
         if let Some(reply) = crate::host::libraries::route(&self.host, &call) {
             return reply;
@@ -938,8 +945,8 @@ impl Core {
                 reveal_hidden: _,
             } => reads::list_library(&self.library, tab, &query, sort, direction),
             Call::ListFeed { sort } => feed::list_call(&self.services, sort),
-            Call::GetSeries { series } => self.series_with_lent(series, frames::Reach::Continue),
-            Call::GetSeriesPage { series } => self.series_with_lent(series, frames::Reach::Page),
+            Call::GetSeries { series } => self.series(series, frames::Reach::Continue, here),
+            Call::GetSeriesPage { series } => self.series(series, frames::Reach::Page, here),
             Call::SetHidden { series, hidden } => reads::set_hidden(&self.services, series, hidden),
             Call::SetSeriesLogo { series, logo } => {
                 reads::set_series_logo(&self.services, series, logo)

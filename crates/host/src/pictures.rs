@@ -40,12 +40,48 @@ const MAX_FILES: usize = 4_000;
 /// What is on its way, and what did not come.
 #[derive(Default)]
 pub struct Pictures {
-    /// The shows whose pictures are being fetched, and whether more were asked for
-    /// meanwhile.
-    fetching: Mutex<HashMap<u64, bool>>,
+    /// The shows whose pictures are being fetched, and the ones asked for meanwhile.
+    fetching: Mutex<HashMap<u64, HashSet<String>>>,
     failed: Mutex<HashMap<String, Instant>>,
     /// One gate a host, by its number, so one that is away holds up no other.
     gates: Mutex<HashMap<u16, Arc<Semaphore>>>,
+}
+
+impl Pictures {
+    /// Without the ones that failed a moment ago.
+    fn worth_asking(&self, names: impl IntoIterator<Item = String>) -> Vec<String> {
+        let mut failed = recover(&self.failed);
+        failed.retain(|_, at| at.elapsed() < AGAIN_AFTER);
+        names
+            .into_iter()
+            .filter(|n| !failed.contains_key(n))
+            .collect()
+    }
+
+    /// Whether the caller is to fetch `names` itself. With a fetch of the show on its way
+    /// they are left for that one.
+    fn begin(&self, series: u64, names: &[String]) -> bool {
+        let mut fetching = recover(&self.fetching);
+        if let Some(meanwhile) = fetching.get_mut(&series) {
+            meanwhile.extend(names.iter().cloned());
+            return false;
+        }
+        fetching.insert(series, HashSet::new());
+        true
+    }
+
+    /// What was asked for since the last batch, or nothing, which ends the fetch.
+    fn next(&self, series: u64) -> Option<Vec<String>> {
+        let mut fetching = recover(&self.fetching);
+        let meanwhile = fetching.get_mut(&series).map(std::mem::take);
+        match meanwhile {
+            Some(names) if !names.is_empty() => Some(names.into_iter().collect()),
+            _ => {
+                fetching.remove(&series);
+                None
+            }
+        }
+    }
 }
 
 /// Finds the copies here of the pictures a host names, and notes the ones not here yet.
@@ -102,37 +138,28 @@ pub(crate) fn on_home(detail: &SeriesDetail) -> HashSet<String> {
 
 /// Fetches pictures of `series` from the host that holds it, on a worker, then says the
 /// show changed. Nothing from a host that hands none out.
-pub(crate) fn fetch(host: &Arc<Host>, library: &HostLibrary, series: u64, mut names: Vec<String>) {
+pub(crate) fn fetch(host: &Arc<Host>, library: &HostLibrary, series: u64, names: Vec<String>) {
     if !library.own || !library.features.iter().any(|f| f == wire::FEATURE_PICTURES) {
         return;
     }
     let pictures = &host.libraries.pictures;
-    {
-        let mut failed = recover(&pictures.failed);
-        failed.retain(|_, at| at.elapsed() < AGAIN_AFTER);
-        names.retain(|n| !failed.contains_key(n));
-    }
-    if names.is_empty() {
+    let names = pictures.worth_asking(names);
+    if names.is_empty() || !pictures.begin(series, &names) {
         return;
-    }
-    {
-        let mut fetching = recover(&pictures.fetching);
-        if let Some(more) = fetching.get_mut(&series) {
-            *more = true;
-            return;
-        }
-        fetching.insert(series, false);
     }
     let (owner, index) = (host.clone(), library.index);
     host.services.handle.spawn(async move {
-        let got = fetch_all(&owner, index, names).await;
-        let more = recover(&owner.libraries.pictures.fetching)
-            .remove(&series)
-            .unwrap_or(false);
-        // The page reads itself again, and what it asked for meanwhile is asked for then.
-        if got || more {
-            let _ =
-                tokio::task::spawn_blocking(move || crate::edits::announce(&owner, series)).await;
+        let pictures = &owner.libraries.pictures;
+        let mut batch = Some(names);
+        while let Some(names) = batch {
+            if fetch_all(&owner, index, names).await {
+                let owner = owner.clone();
+                let _ = tokio::task::spawn_blocking(move || crate::edits::announce(&owner, series))
+                    .await;
+            }
+            batch = pictures
+                .next(series)
+                .map(|names| pictures.worth_asking(names));
         }
     });
 }
@@ -163,6 +190,10 @@ async fn fetch_all(host: &Arc<Host>, index: u16, names: Vec<String>) -> bool {
             };
             if away.load(Ordering::Relaxed) {
                 return false;
+            }
+            // Asked for twice, or by another show meanwhile.
+            if dir.join(&name).is_file() {
+                return true;
             }
             let began = Instant::now();
             match one(&way, &base, &dir, &name).await {
@@ -201,4 +232,24 @@ async fn one(way: &Way, base: &str, dir: &Path, name: &str) -> Result<(), CoreEr
     atomic_file::write_async(&dir.join(name), bytes)
         .await
         .map_err(|e| CoreError::internal(format!("picture: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_asked_for_during_a_fetch_is_fetched_after_it() {
+        let pictures = Pictures::default();
+        let names = |n: &[&str]| n.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        assert!(pictures.begin(1, &names(&["page.jpg"])));
+        assert!(!pictures.begin(1, &names(&["graph.jpg"])));
+        assert!(
+            pictures.begin(2, &names(&["other.jpg"])),
+            "a show of its own"
+        );
+        assert_eq!(pictures.next(1), Some(names(&["graph.jpg"])));
+        assert_eq!(pictures.next(1), None);
+        assert!(pictures.begin(1, &names(&["page.jpg"])), "it ended");
+    }
 }
