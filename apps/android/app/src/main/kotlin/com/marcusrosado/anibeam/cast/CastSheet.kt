@@ -20,7 +20,6 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -149,7 +148,6 @@ fun CastSheet(casting: Casting, panel: CastPanel, onClose: () -> Unit, onLinked:
         delay(LOOK_FOR_MS)
         looking = false
     }
-    DisposableEffect(Unit) { onDispose { Multicast.release() } }
     val devices = panel.devices
     val title = when {
         devices.isNotEmpty() || access is Access.Refused -> tr("phone-player-cast-to")

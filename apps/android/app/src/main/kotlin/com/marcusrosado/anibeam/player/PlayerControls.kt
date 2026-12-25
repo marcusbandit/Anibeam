@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.marcusrosado.anibeam.cast.CastSheet
 import com.marcusrosado.anibeam.cast.rememberCasting
+import com.marcusrosado.anibeam.cast.toPanel
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.Route
 import androidx.compose.ui.Alignment
@@ -138,7 +139,8 @@ private fun TvSheet(close: () -> Unit) {
     val nav = LocalNav.current
     CastSheet(casting, panel, onClose = close) {
         close()
-        nav.swap(Route.Cast)
+        // The answer can come after a Back: the player gives way to the panel only while on top
+        if (nav.here is Route.Player) nav.swap(Route.Cast) else toPanel(nav)
     }
 }
 

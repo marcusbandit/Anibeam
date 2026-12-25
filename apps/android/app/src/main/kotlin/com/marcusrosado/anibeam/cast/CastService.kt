@@ -52,6 +52,8 @@ class CastService : Service() {
     private lateinit var wifi: WifiManager.WifiLock
     private var described = ""
     private var told: Told? = null
+    private var stuckSince: Long? = null
+    private val unstuck = Runnable { runCatching { wifi.release() } }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -112,6 +114,7 @@ class CastService : Service() {
 
     override fun onDestroy() {
         running = null
+        main.removeCallbacks(unstuck)
         awake.release()
         wifi.release()
         session.isActive = false
@@ -137,10 +140,21 @@ class CastService : Service() {
 
     /** Brings the session, the holds and the notification in step with [p]. */
     private fun apply(p: CastPanel) {
-        val sending = p.playing || p.busy
-        if (sending) {
+        // A TV stuck opening, switched off at the wall say, holds the phone for a while only
+        val clock = SystemClock.elapsedRealtime()
+        stuckSince = if (p.busy && !p.playing) stuckSince ?: clock else null
+        val stuckLeft = stuckSince?.let { HOLD_BUSY - (clock - it) }
+        main.removeCallbacks(unstuck)
+        if (p.playing) {
             awake.acquire()
             wifi.acquire()
+        } else if (stuckLeft != null && stuckLeft > 0) {
+            awake.acquire(stuckLeft)
+            wifi.acquire()
+            main.postDelayed(unstuck, stuckLeft)
+        } else if (stuckLeft != null) {
+            awake.release()
+            wifi.release()
         } else {
             // A paused TV may be left for the night; the link does not hold the phone awake for it
             awake.acquire(HOLD_PAUSED)
@@ -271,6 +285,8 @@ class CastService : Service() {
         private const val ID = 3
         private const val STEPS = 20
         private const val HOLD_PAUSED = 10 * 60 * 1000L
+        /** How long a TV that keeps opening or buffering holds the phone awake. */
+        private const val HOLD_BUSY = 2 * 60 * 1000L
         private const val FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
 
         /** The intent a tap on the notification opens the app with: the panel. */
@@ -281,6 +297,17 @@ class CastService : Service() {
         private const val PREV = "prev" // i18n: none
 
         private val main = Handler(Looper.getMainLooper())
+
+        /** A poster read at no more than [ART] across: the notification goes over binder whole. */
+        private fun small(path: String): Bitmap? {
+            val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, size)
+            var step = 1
+            while (maxOf(size.outWidth, size.outHeight) / step > ART) step *= 2
+            return BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = step })
+        }
+
+        private const val ART = 512
 
         /** What the link shows, and its poster. Read and written on the main thread. */
         private var shown = CastPanel()
@@ -294,7 +321,7 @@ class CastService : Service() {
             // The poster is read off the main thread, once per file
             scope.launch {
                 casting.panel.map { it.poster }.distinctUntilChanged().collect { path ->
-                    val read = path?.let { runCatching { BitmapFactory.decodeFile(it) }.getOrNull() }
+                    val read = path?.let { runCatching { small(it) }.getOrNull() }
                     main.post {
                         poster = read
                         running?.redraw()

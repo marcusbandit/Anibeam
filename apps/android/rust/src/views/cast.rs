@@ -18,9 +18,9 @@ use serde::{Deserialize, Serialize};
 
 /// The TVs the last look found, kept from `CastDevicesChanged` as the event goes by.
 static DEVICES: Mutex<Vec<CastDevice>> = Mutex::new(Vec::new());
-/// Where the last seek from here aimed, and when: the TV's own word on it trails, and quick
-/// taps on ten seconds add up from the aim.
-static AIM: Mutex<Option<(f64, Instant)>> = Mutex::new(None);
+/// Where the last seek from here aimed, in which file, and when: the TV's own word on it
+/// trails, and quick taps on ten seconds add up from the aim.
+static AIM: Mutex<Option<(u64, f64, Instant)>> = Mutex::new(None);
 /// How long a seek's aim counts over what the TV says.
 const AIM_FOR: Duration = Duration::from_millis(1500);
 /// A window ends this close to the position is not worth a Skip.
@@ -139,7 +139,7 @@ fn link(core: &Core) -> Result<Option<CastLink>, CoreError> {
 pub fn read(core: &Core) -> Result<Panel, CoreError> {
     let link = link(core)?;
     let devices = recover(&DEVICES).clone();
-    Ok(panel(link.as_ref(), &devices, aim()))
+    Ok(panel(link.as_ref(), &devices, aim(link.as_ref())))
 }
 
 /// Looks around the network for TVs; what turns up comes as `CastDevicesChanged`.
@@ -150,11 +150,12 @@ pub fn look(core: &Core) -> Result<Panel, CoreError> {
     read(core)
 }
 
-/// The seek aim while it still counts.
-fn aim() -> Option<f64> {
+/// The seek aim while it still counts, and only in the file it was aimed in.
+fn aim(link: Option<&CastLink>) -> Option<f64> {
+    let file = link?.item.as_ref()?.file;
     recover(&AIM)
-        .filter(|(_, at)| at.elapsed() < AIM_FOR)
-        .map(|(to, _)| to)
+        .filter(|(f, _, at)| *f == file && at.elapsed() < AIM_FOR)
+        .map(|(_, to, _)| to)
 }
 
 fn panel(link: Option<&CastLink>, devices: &[CastDevice], aim: Option<f64>) -> Panel {
@@ -346,11 +347,16 @@ pub fn order(core: &Core, order: Order) -> Result<Done, CoreError> {
     let Some(link) = link(core)? else {
         return Ok(Done::default());
     };
-    if let Some(call) = call_for(&link, order, aim()) {
-        if let Call::CastSeek { to } = call {
-            *recover(&AIM) = Some((to, Instant::now()));
-        }
+    if let Some(call) = call_for(&link, order, aim(Some(&link))) {
+        let seek = match call {
+            Call::CastSeek { to } => link.item.as_ref().map(|i| (i.file, to)),
+            _ => None,
+        };
         core.call(call)?;
+        // Set once the TV took it; any other order leaves the aim to its own file
+        if let Some((file, to)) = seek {
+            *recover(&AIM) = Some((file, to, Instant::now()));
+        }
     }
     Ok(Done::default())
 }
@@ -426,7 +432,15 @@ fn connect(core: &Core, device: String) -> Result<Done, CoreError> {
     let here = crate::player::hand_over(core);
     let handed = here.is_some();
     if let Some((file, from)) = here.or(there) {
-        core.call(Call::CastEpisode { file, from })?;
+        // The TV is linked whatever this answers: a file that cannot open fails later on the
+        // link, where the panel shows why with Try again. Refused now only when the link
+        // dropped in between, and the player here is already gone, so the panel still
+        // opens and says so.
+        if let Err(e) = core.call(Call::CastEpisode { file, from })
+            && !handed
+        {
+            return Err(e);
+        }
     }
     Ok(Done { handed })
 }

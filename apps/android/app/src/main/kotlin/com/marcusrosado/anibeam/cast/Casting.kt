@@ -23,12 +23,15 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /** What the cast pages draw (`rust/src/views/cast.rs`). Every rule behind it is the core's. */
 @Immutable
@@ -106,6 +109,11 @@ class Casting(private val core: Core, private val scope: CoroutineScope = Corout
     private val now = MutableStateFlow(CastPanel())
     val panel: StateFlow<CastPanel> = now.asStateFlow()
 
+    private val busy = MutableStateFlow(false)
+
+    /** Whether a TV is being linked now: the link may be down between two TVs meanwhile. */
+    val linking: StateFlow<Boolean> = busy.asStateFlow()
+
     private val refused = MutableSharedFlow<String>(extraBufferCapacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /** Why an order did not go through, in a person's words. */
@@ -119,12 +127,21 @@ class Casting(private val core: Core, private val scope: CoroutineScope = Corout
         scope.launch {
             core.says
                 .filter { it is Said.Event && it.kind in CHANGES }
+                .onEach { lost(it as Said.Event) }
                 .transform { emit(Unit) }
                 .onStart { emit(Unit) }
                 .conflate()
                 .collect { read("cast") } // i18n: none
         }
         scope.launch { work() }
+    }
+
+    /** A link that ended with an error says why: the panel it leaves cannot. */
+    private fun lost(e: Said.Event) {
+        if (e.kind != "CastLinkChanged") return // i18n: none
+        val link = e.body["link"] // i18n: none
+        if (link != null && link !is JsonNull) return
+        (e.body["error"] as? JsonPrimitive)?.contentOrNull?.let { refused.tryEmit(it) } // i18n: none
     }
 
     /** Asks the network for TVs; what turns up comes in [panel]. */
@@ -157,10 +174,16 @@ class Casting(private val core: Core, private val scope: CoroutineScope = Corout
                     if (after.order is Order.Volume) continue
                 }
             }
+            val connect = sent.order is Order.Connect
+            // A switch from one TV to another ends the first link before the second answers
+            val switching = connect && now.value.linked
+            if (connect) busy.value = true
             val done = runCatching { onCpu { core.ask("cast.do", sent.order.json.encodeToByteArray()).read<Done>() } } // i18n: none
+            if (connect) busy.value = false
             done.exceptionOrNull()?.let { e ->
                 if (e is CancellationException) throw e
-                if (sent.then == null) refused.tryEmit(e.message.orEmpty())
+                // The panel a failed switch leaves takes its sheet with it, so the refusal goes out here
+                if (sent.then == null || switching) refused.tryEmit(e.message.orEmpty())
             }
             sent.then?.invoke(done)
         }

@@ -102,9 +102,10 @@ fun CastPage() {
     val panel by casting.panel.collectAsStateWithLifecycle()
     val nav = LocalNav.current
     // A link that ends while the panel shows takes the panel with it; one just made may still be on its way
+    val linking by casting.linking.collectAsStateWithLifecycle()
     var seen by remember { mutableStateOf(false) }
-    LaunchedEffect(panel.linked) {
-        if (panel.linked) {
+    LaunchedEffect(panel.linked, linking) {
+        if (panel.linked || linking) {
             seen = true
             return@LaunchedEffect
         }
