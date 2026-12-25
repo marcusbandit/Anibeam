@@ -1,0 +1,79 @@
+name: iOS shots
+
+# Throwaway: screenshots of the iPhone app in the simulator. Never merged.
+on:
+  push:
+    branches: [feat/1992-ios-native-tabs]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  shots:
+    runs-on: macos-26
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: apps/phone
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Reuse an earlier build?
+        id: reuse
+        run: |
+          f=../../.github/ios-shots-app-run
+          if [ -s "$f" ]; then echo "run=$(cat $f)" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/download-artifact@v4
+        if: steps.reuse.outputs.run != ''
+        with:
+          name: anibeam-sim-app
+          path: apps/phone/build/ios/Build/Products/Debug-iphonesimulator/Anibeam.app
+          run-id: ${{ steps.reuse.outputs.run }}
+          github-token: ${{ github.token }}
+
+      - name: Rust toolchain
+        if: steps.reuse.outputs.run == ''
+        run: ../../scripts/ci/rust-toolchain.sh aarch64-apple-ios-sim
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.reuse.outputs.run == ''
+        with:
+          workspaces: apps/phone
+          key: ios
+          save-if: false
+
+      - name: Xcode and xcodegen
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.6.app
+          brew install xcodegen
+
+      - name: Restore libmpv for iOS
+        if: steps.reuse.outputs.run == ''
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            apps/phone/vendor/mpv-ios
+            !apps/phone/vendor/mpv-ios/zips
+          key: mpv-ios-${{ hashFiles('apps/phone/scripts/fetch-mpv-ios.sh') }}
+
+      - name: Build (simulator)
+        if: steps.reuse.outputs.run == ''
+        run: scripts/build-ios.sh
+
+      - uses: actions/upload-artifact@v4
+        if: steps.reuse.outputs.run == ''
+        with:
+          name: anibeam-sim-app
+          path: apps/phone/build/ios/Build/Products/Debug-iphonesimulator/Anibeam.app
+          retention-days: 3
+
+      - name: Shoot
+        run: bash ../../.github/ios-shots.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: apps/phone/shots
