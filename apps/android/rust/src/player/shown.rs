@@ -43,6 +43,12 @@ pub struct Shown {
     pub chapters: Vec<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notice: Option<Notice>,
+    /// The rewatch question (#1915) while it is up: `true` once pressed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rewatch: Option<bool>,
+    /// The rating prompt once the last episode is marked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rate: Option<RateAsk>,
     /// The tracks and the speed (`controls.rs`).
     #[serde(flatten)]
     pub controls: super::controls::Controls,
@@ -55,6 +61,14 @@ pub struct NextUp {
     /// The countdown runs: the next episode starts in [`COUNT_SECS`](super::COUNT) seconds.
     #[serde(skip_serializing_if = "no")]
     pub counting: bool,
+}
+
+/// The show the rating prompt asks about: its title only when another show is on by now.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct RateAsk {
+    pub series: u64,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub title: String,
 }
 
 /// A line that comes and goes, with a way to take back what it says happened.

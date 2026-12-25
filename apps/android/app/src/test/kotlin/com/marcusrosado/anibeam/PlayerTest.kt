@@ -41,6 +41,7 @@ import com.marcusrosado.anibeam.player.LocalPlayback
 import com.marcusrosado.anibeam.player.NextUp
 import com.marcusrosado.anibeam.player.Notice
 import com.marcusrosado.anibeam.player.Playback
+import com.marcusrosado.anibeam.player.RateAsk
 import com.marcusrosado.anibeam.player.Shown
 import com.marcusrosado.anibeam.player.TrackRow
 import com.marcusrosado.anibeam.ui.shell.Nav
@@ -162,6 +163,8 @@ private val states: Map<String, Pair<Shown, At>> = mapOf(
     "tracks" to (tracked.copy(paused = true, speed = 1.5) to At(498.0, 640.0)),
     "holding" to (tracked.copy(speed = 1.25, holding = true) to At(498.0, 640.0)),
     "marking" to (tracked.copy(paused = true, canMark = true, notice = Notice("Marked watched")) to At(1300.0, 1420.0)),
+    "rewatch" to (playing.copy(rewatch = false) to At(12.0, 120.0)),
+    "rating" to (playing.copy(rate = RateAsk(3), nextUp = NextUp("Next season", counting = false)) to At(1400.0, 1420.0)),
 )
 
 @RunWith(ParameterizedRobolectricTestRunner::class)
@@ -356,6 +359,21 @@ class PlayerTest {
         bar.performTouchInput { down(center); moveBy(Offset(width / 8f, 0f)); moveBy(Offset(width / 8f, 0f)); up() }
         rule.waitForIdle()
         assertTrue(playback.asked.any { it.contains("seek") })
+    }
+
+    @Test
+    fun `the rewatch question and the rating prompt ask for what they say`() {
+        val playback = FakePlayback(playing.copy(rewatch = false))
+        rule.showPlayer(playback, Held.Slab)
+        rule.onNodeWithText("Rewatching show?").performClick()
+        playback.shown.value = playing.copy(rate = RateAsk(3))
+        rule.waitForIdle()
+        rule.onNodeWithText("Not now").performClick()
+        rule.onNodeWithText("Rate").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Save").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("\"rewatch\"", "\"not_now\"", """{"rate":{"series":3,"score":8.0}}"""), playback.asked.filter { it.contains("rewatch") || it.contains("rate") || it.contains("not_now") })
     }
 
     @Test

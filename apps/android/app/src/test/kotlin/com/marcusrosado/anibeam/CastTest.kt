@@ -80,6 +80,18 @@ class CastShots(private val held: Held) {
     }
 
     @Test
+    fun ratingPrompt() {
+        panel(castPanel(extra = ""","rate":{"series":5,"title":"Paper Comet"}"""))
+        rule.shoot("cast-rate-$name")
+    }
+
+    @Test
+    fun ratingPromptLight() {
+        panel(castPanel(extra = ""","rate":{"series":5,"title":"Paper Comet"}"""), dark = false)
+        rule.shoot("cast-rate-light-$name")
+    }
+
+    @Test
     fun sheet() {
         panel(castPanel(), dark = false)
         rule.onNodeWithContentDescription("Casting to Living room TV").performClick()
@@ -133,6 +145,26 @@ class CastTest {
         rule.onNodeWithText("Stop casting").performClick()
         rule.waitUntil(5_000) { orders(core).size == 4 }
         assertEquals(listOf("\"toggle\"", """{"jump":{"by":10.0}}""", "\"next\"", "\"stop\""), orders(core))
+    }
+
+    @Test
+    fun `the rewatch question and the rating prompt are orders`() {
+        val core = FakeCore(mapOf("cast" to castPanel(extra = ""","rewatch":false"""), "cast.do" to "{}", "library" to someLibrary()))
+        rule.show(core, Held.Slab) { Nav().apply { go(Tab.Library); open(Route.Cast) } }
+        rule.onNodeWithText("Rewatching show?").performClick()
+        rule.waitUntil(5_000) { orders(core) == listOf("\"rewatch\"") }
+    }
+
+    @Test
+    fun `the rating prompt rates or is put off`() {
+        val core = FakeCore(mapOf("cast" to castPanel(extra = ""","rate":{"series":3}"""), "cast.do" to "{}", "library" to someLibrary()))
+        rule.show(core, Held.Slab) { Nav().apply { go(Tab.Library); open(Route.Cast) } }
+        rule.onNodeWithText("Not now").performClick()
+        rule.onNodeWithText("Rate").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Save").performClick()
+        rule.waitUntil(5_000) { orders(core).size == 2 }
+        assertEquals(listOf("\"not_now\"", """{"rate":{"series":3,"score":8.0}}"""), orders(core))
     }
 
     @Test

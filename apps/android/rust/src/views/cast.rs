@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use anibeam_core::i18n::{Arg, tr};
 use anibeam_core::{
     Call, CastDevice, CastItem, CastKind, CastLink, CastPlayState, Core, CoreError, EventBody,
-    Reply, SkipKind,
+    Reply, SkipKind, TrackerOutcome,
 };
 use serde::{Deserialize, Serialize};
 
@@ -30,11 +30,266 @@ fn recover<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// What the core says about the TVs, before the app hears it, so the read that follows the
-/// event has them.
+/// What the core says about the TVs and the marks and scores of the show on one, before the
+/// app hears it, so the read that follows the event has them.
 pub fn heard(body: &EventBody) {
-    if let EventBody::CastDevicesChanged { devices } = body {
-        *recover(&DEVICES) = devices.clone();
+    match body {
+        EventBody::CastDevicesChanged { devices } => *recover(&DEVICES) = devices.clone(),
+        EventBody::Marked {
+            series,
+            episode,
+            outcomes,
+        } => marked(*series, *episode, outcomes),
+        EventBody::Scored {
+            series,
+            score,
+            outcomes,
+        } => scored(*series, *score, outcomes),
+        _ => {}
+    }
+}
+
+// The two questions about the show on the TV (#1997), as the desktop's cast page asks them:
+// whether an episode of a show already finished is a rewatch (#1915), and a score once the
+// last episode is marked.
+
+/// A pressed rewatch shows its check this long.
+const CHECK_FOR: Duration = Duration::from_millis(900);
+
+struct Asks {
+    /// The file whose series was read last, and its number there.
+    read: u64,
+    number: Option<f64>,
+    rewatch: Option<Rewatch>,
+    /// The series the rewatch question was asked for, while its episodes follow on.
+    run: Option<u64>,
+    /// The last episode of a show that counted as watched on the TV, until its mark lands,
+    /// which can be once the next season is on: its series, title and number.
+    last: Option<(u64, String, u32)>,
+    /// A show whose last episode was marked, until it is rated or put off.
+    rate: Option<(u64, String)>,
+    /// The series a score went out for from here, until its trackers answer.
+    scoring: Option<u64>,
+    /// How that score went, for the app to say once.
+    said: Option<String>,
+}
+
+/// What the rewatch question would start, and when it was pressed.
+struct Rewatch {
+    series: u64,
+    number: f64,
+    season: Option<u32>,
+    pressed: Option<Instant>,
+}
+
+static ASKS: Mutex<Asks> = Mutex::new(Asks {
+    read: 0,
+    number: None,
+    rewatch: None,
+    run: None,
+    last: None,
+    rate: None,
+    scoring: None,
+    said: None,
+});
+
+fn asks() -> std::sync::MutexGuard<'static, Asks> {
+    recover(&ASKS)
+}
+
+/// The episode counts as watched from its ending or 85 percent on: a rewatch started after
+/// that would be one behind.
+fn counts(item: &CastItem, position: f64, duration: f64) -> bool {
+    if duration <= 0.0 {
+        return false;
+    }
+    let from = item
+        .skip_windows
+        .iter()
+        .filter(|w| w.kind == SkipKind::Outro)
+        .fold(duration * 0.85, |from, w| from.min(w.start));
+    position >= from
+}
+
+/// Brings the questions up to what the TV shows, reading the series of a new episode, and
+/// puts them on `panel`.
+fn ask(core: &Core, link: Option<&CastLink>, panel: &mut Panel) {
+    let item = link.and_then(|l| l.item.as_ref());
+    if link.is_none() {
+        // A link that ended takes its questions along: the next one starts clean
+        let mut a = asks();
+        a.read = 0;
+        a.rewatch = None;
+        a.run = None;
+        a.last = None;
+        a.rate = None;
+    }
+    if let Some(item) = item {
+        let new = {
+            let mut a = asks();
+            let new = a.read != item.file;
+            if new {
+                a.read = item.file;
+                a.number = None;
+                a.rewatch = a.rewatch.take().filter(|r| r.pressed.is_some());
+            }
+            new
+        };
+        if new {
+            read_series(core, item);
+        }
+        let mut a = asks();
+        let counted = counts(item, panel.position, panel.duration);
+        let pressed = a.rewatch.as_ref().and_then(|r| r.pressed);
+        if pressed.map_or(counted, |at| at.elapsed() >= CHECK_FOR) {
+            a.rewatch = None;
+        }
+        // Watched to its ending, the last episode waits for its mark to ask for a score
+        if let (true, true, Some(n)) = (counted, item.is_last_episode, a.number) {
+            a.last = Some((item.series, item.series_title.clone(), n.floor() as u32));
+        }
+    }
+    ask_shown(panel, item.map(|i| i.series));
+}
+
+/// The questions as the panel shows them, with `on` the series on the TV.
+fn ask_shown(panel: &mut Panel, on: Option<u64>) {
+    let mut a = asks();
+    panel.rewatch = a.rewatch.as_ref().map(|r| r.pressed.is_some());
+    panel.rate = a.rate.as_ref().map(|(series, title)| Rate {
+        series: *series,
+        title: if on == Some(*series) {
+            String::new()
+        } else {
+            title.clone()
+        },
+    });
+    if panel.rate.is_some() {
+        panel.rewatch = None;
+    }
+    panel.said = a.said.take();
+}
+
+/// The episode's number in its series, whether it is the last one, and whether it asks about
+/// a rewatch, which comes once for a run of episodes.
+fn read_series(core: &Core, item: &CastItem) {
+    let Ok(Reply::SeriesDetail { detail }) = core.call(Call::GetSeries {
+        series: item.series,
+    }) else {
+        return;
+    };
+    let ep = detail.episodes.iter().find(|e| e.file == item.file);
+    let mut a = asks();
+    if a.read != item.file {
+        return;
+    }
+    a.number = ep.map(|e| e.number);
+    let Some(ep) = ep.filter(|_| detail.asks_rewatch.contains(&item.file)) else {
+        a.run = None;
+        return;
+    };
+    if a.run != Some(item.series) {
+        a.rewatch = Some(Rewatch {
+            series: item.series,
+            number: ep.number,
+            season: ep.season,
+            pressed: None,
+        });
+    }
+    a.run = Some(item.series);
+}
+
+fn marked(series: u64, episode: u32, outcomes: &[TrackerOutcome]) {
+    if !outcomes.iter().any(|o| o.ok) {
+        return;
+    }
+    let mut a = asks();
+    if !a
+        .last
+        .as_ref()
+        .is_some_and(|(s, _, n)| *s == series && *n == episode)
+    {
+        return;
+    }
+    if let Some((series, title, _)) = a.last.take() {
+        a.rewatch = None;
+        a.rate = Some((series, title));
+    }
+}
+
+fn scored(series: u64, score: Option<f64>, outcomes: &[TrackerOutcome]) {
+    let ok = outcomes.iter().all(|o| o.ok);
+    let mut a = asks();
+    if a.scoring == Some(series) {
+        a.scoring = None;
+        a.said = Some(if ok {
+            rated(score)
+        } else {
+            tr("player-score-failed", &[])
+        });
+    }
+    // Rated from anywhere
+    if ok && a.rate.as_ref().is_some_and(|(s, _)| *s == series) {
+        a.rate = None;
+    }
+}
+
+fn rated(score: Option<f64>) -> String {
+    match score {
+        Some(s) => tr(
+            "player-rated",
+            &[("score", Arg::from(super::show::score(s).as_str()))],
+        ),
+        None => tr("show-score-cleared", &[]),
+    }
+}
+
+/// The rewatch question pressed: the rewatch starts from the episode on the TV.
+fn start_rewatch(core: &Core) -> Result<Done, CoreError> {
+    let asked = {
+        let mut a = asks();
+        a.rewatch.as_mut().filter(|r| r.pressed.is_none()).map(|r| {
+            r.pressed = Some(Instant::now());
+            (r.series, r.number, r.season)
+        })
+    };
+    let Some((series, episode, season)) = asked else {
+        return Ok(Done::default());
+    };
+    core.call(Call::StartRewatch {
+        series,
+        episode,
+        season,
+    })
+    .inspect_err(|_| asks().rewatch = None)?;
+    Ok(Done::default())
+}
+
+/// A score for `series` from the sheet the rating prompt opened, or none to take one away.
+/// The prompt may have gone while the sheet was open; the score goes all the same.
+fn rate(core: &Core, series: u64, score: Option<f64>) -> Result<Done, CoreError> {
+    {
+        let mut a = asks();
+        if a.rate.as_ref().is_some_and(|(s, _)| *s == series) {
+            a.rate = None;
+        }
+        a.scoring = Some(series);
+    }
+    match core.call(Call::SetScore { series, score }) {
+        // A tracker answers later, in `Scored`
+        Ok(Reply::Started { .. }) => Ok(Done::default()),
+        // Kept on this phone, with nothing to report back (#213)
+        Ok(_) => {
+            asks().scoring = None;
+            Ok(Done {
+                said: Some(rated(score)),
+                ..Done::default()
+            })
+        }
+        Err(e) => {
+            asks().scoring = None;
+            Err(e)
+        }
     }
 }
 
@@ -95,6 +350,23 @@ pub struct Panel {
     muted: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     devices: Vec<Device>,
+    /// The rewatch question while it is up: `true` once pressed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rewatch: Option<bool>,
+    /// The rating prompt.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rate: Option<Rate>,
+    /// How a score went, said once.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    said: Option<String>,
+}
+
+/// The show the rating prompt asks about: its title only when another show is on by now.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Rate {
+    series: u64,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    title: String,
 }
 
 /// A track the TV can be switched to.
@@ -139,7 +411,9 @@ fn link(core: &Core) -> Result<Option<CastLink>, CoreError> {
 pub fn read(core: &Core) -> Result<Panel, CoreError> {
     let link = link(core)?;
     let devices = recover(&DEVICES).clone();
-    Ok(panel(link.as_ref(), &devices, aim(link.as_ref())))
+    let mut panel = panel(link.as_ref(), &devices, aim(link.as_ref()));
+    ask(core, link.as_ref(), &mut panel);
+    Ok(panel)
 }
 
 /// Looks around the network for TVs; what turns up comes as `CastDevicesChanged`.
@@ -214,6 +488,7 @@ fn panel(link: Option<&CastLink>, devices: &[CastDevice], aim: Option<f64>) -> P
         volume: link.volume,
         muted: link.muted,
         devices,
+        ..Panel::default()
     }
 }
 
@@ -330,19 +605,38 @@ pub enum Order {
         muted: Option<bool>,
     },
     Stop,
+    /// The rewatch question's button.
+    Rewatch,
+    /// A score for a show from the rating prompt, or none to take one away.
+    Rate {
+        series: u64,
+        score: Option<f64>,
+    },
+    /// The rating prompt's Not now.
+    NotNow,
 }
 
-/// What an order did, for the app: whether the player here handed its episode to the TV.
+/// What an order did, for the app: whether the player here handed its episode to the TV, and
+/// a line to say.
 #[derive(Debug, Default, Serialize)]
 pub struct Done {
     #[serde(skip_serializing_if = "no")]
     handed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    said: Option<String>,
 }
 
 /// Gives one order. Blocks while the core answers, so never on the UI thread.
 pub fn order(core: &Core, order: Order) -> Result<Done, CoreError> {
-    if let Order::Connect { device } = order {
-        return connect(core, device);
+    match order {
+        Order::Connect { device } => return connect(core, device),
+        Order::Rewatch => return start_rewatch(core),
+        Order::Rate { series, score } => return rate(core, series, score),
+        Order::NotNow => {
+            asks().rate = None;
+            return Ok(Done::default());
+        }
+        _ => {}
     }
     let Some(link) = link(core)? else {
         return Ok(Done::default());
@@ -374,7 +668,9 @@ fn call_for(link: &CastLink, order: Order, aim: Option<f64>) -> Option<Call> {
     };
     let episode = |file: Option<u64>| file.map(|file| Call::CastEpisode { file, from: None });
     Some(match order {
-        Order::Connect { .. } => return None,
+        Order::Connect { .. } | Order::Rewatch | Order::Rate { .. } | Order::NotNow => {
+            return None;
+        }
         Order::Episode { file } => Call::CastEpisode { file, from: None },
         Order::Play | Order::Retry => go_on(link),
         Order::Pause => Call::CastPause,
@@ -442,7 +738,10 @@ fn connect(core: &Core, device: String) -> Result<Done, CoreError> {
             return Err(e);
         }
     }
-    Ok(Done { handed })
+    Ok(Done {
+        handed,
+        ..Done::default()
+    })
 }
 
 #[cfg(test)]
@@ -641,6 +940,54 @@ mod tests {
                 device: "cast:1".into()
             }
         );
+    }
+
+    fn outcome(ok: bool) -> TrackerOutcome {
+        TrackerOutcome {
+            tracker: anibeam_core::Tracker::Anilist,
+            ok,
+            progress: None,
+            reason: None,
+            message: None,
+        }
+    }
+
+    #[test]
+    fn an_episode_counts_from_its_ending_or_85_percent() {
+        let mut item = link().item.unwrap();
+        item.skip_windows.clear();
+        assert!(!counts(&item, 1100.0, 1400.0));
+        assert!(counts(&item, 1190.0, 1400.0));
+        assert!(!counts(&item, 50.0, 0.0));
+    }
+
+    /// One test, since the questions are the process's: the mark of the last episode asks
+    /// for a score, which the trackers' answer settles and says.
+    #[test]
+    fn the_last_episode_marked_asks_for_a_score() {
+        asks().last = Some((2, "Sample Show".into(), 12));
+        marked(2, 11, &[outcome(true)]);
+        assert!(asks().rate.is_none());
+        marked(2, 12, &[outcome(false)]);
+        assert!(asks().rate.is_none());
+        marked(2, 12, &[outcome(true)]);
+        assert_eq!(asks().rate, Some((2, "Sample Show".to_string())));
+        assert!(asks().last.is_none());
+
+        let mut panel = Panel::default();
+        let title = |p: &Panel| p.rate.as_ref().map(|r| r.title.clone());
+        ask_shown(&mut panel, Some(2));
+        assert_eq!(title(&panel).as_deref(), Some(""));
+        ask_shown(&mut panel, Some(3));
+        assert_eq!(title(&panel).as_deref(), Some("Sample Show"));
+
+        asks().scoring = Some(2);
+        scored(2, Some(8.5), &[outcome(true)]);
+        assert!(asks().rate.is_none());
+        ask_shown(&mut panel, Some(2));
+        assert_eq!(panel.said.as_deref(), Some("Rated 8.5"));
+        ask_shown(&mut panel, Some(2));
+        assert_eq!(panel.said, None);
     }
 
     #[test]
