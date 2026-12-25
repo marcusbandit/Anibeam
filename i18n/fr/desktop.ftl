@@ -1107,6 +1107,22 @@ series-delete-done =
            *[other] { $count } fichiers mis à la corbeille
         }
     }
+# $device is the other computer's name
+series-delete-done-on =
+    { $kind ->
+        [film] { $count ->
+            [one] { $count } film mis à la corbeille sur { $device }
+           *[other] { $count } films mis à la corbeille sur { $device }
+        }
+        [episode] { $count ->
+            [one] { $count } épisode mis à la corbeille sur { $device }
+           *[other] { $count } épisodes mis à la corbeille sur { $device }
+        }
+       *[file] { $count ->
+            [one] { $count } fichier mis à la corbeille sur { $device }
+           *[other] { $count } fichiers mis à la corbeille sur { $device }
+        }
+    }
 series-delete-picked =
     { $kind ->
         [film] { $count ->
@@ -1137,8 +1153,24 @@ series-delete-move-picked =
            *[other] Mettre { $count } fichiers à la corbeille
         }
     }
+series-delete-move-picked-on =
+    { $kind ->
+        [film] { $count ->
+            [one] Mettre { $count } film à la corbeille sur { $device }
+           *[other] Mettre { $count } films à la corbeille sur { $device }
+        }
+        [episode] { $count ->
+            [one] Mettre { $count } épisode à la corbeille sur { $device }
+           *[other] Mettre { $count } épisodes à la corbeille sur { $device }
+        }
+       *[file] { $count ->
+            [one] Mettre { $count } fichier à la corbeille sur { $device }
+           *[other] Mettre { $count } fichiers à la corbeille sur { $device }
+        }
+    }
 series-delete-click = Cliquez sur les fichiers à supprimer.
 series-delete-move = Mettre à la corbeille
+series-delete-move-on = Mettre à la corbeille sur { $device }
 series-pick-none = Tout désélectionner
 series-pick-all = Tout sélectionner
 series-rescan-started = Nouvelle analyse lancée

@@ -75,7 +75,12 @@ export global Fold {
 
     // The navigation: a bar along the bottom when folded, a rail otherwise.
     out property <bool> rail: self.posture != 0;
-    out property <length> bar-height: 72px;
+    // The iPhone sets it to its native tab bar's height (#1992).
+    in-out property <length> bar-height: 72px;
+    // On the iPhone, the row the menu button keeps above a place's own page, and the bar
+    // gone while a show is open, as on Android (#1992).
+    in-out property <length> head;
+    in-out property <bool> bar-away;
     // The strip that names the linked TV, over the bar or along the foot of the body beside
     // the rail. The window sets it, 0 while nothing is linked.
     in-out property <length> strip;
@@ -83,9 +88,9 @@ export global Fold {
 
     // The body, in window coordinates.
     out property <length> body-x: self.inset-left + (self.rail ? self.rail-width : 0);
-    out property <length> body-y: self.inset-top;
+    out property <length> body-y: self.inset-top + self.head;
     out property <length> body-width: self.width - self.body-x - self.inset-right;
-    out property <length> body-height: self.height - self.body-y - self.inset-bottom - (self.rail ? 0 : self.bar-height) - self.strip;
+    out property <length> body-height: self.height - self.body-y - self.inset-bottom - (self.rail || self.bar-away ? 0 : self.bar-height) - self.strip;
 
     // The crease's middle in window coordinates: where the phone says, or the window's middle.
     out property <length> crease-mid-x: self.crease-known && !self.crease-across ? (self.crease-start + self.crease-end) / 2 : self.width / 2;

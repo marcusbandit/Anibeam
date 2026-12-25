@@ -311,6 +311,15 @@ pub struct Place {
     pub device: String,
     /// How many different episodes it holds: one on an episode, the count on a card.
     pub episodes: u32,
+    /// Whether a change made here to what it holds is carried out there (#1979): this
+    /// device, and one of the owner's own that takes them.
+    #[serde(default)]
+    pub edits: bool,
+    /// Whether a tracker write (progress, score, list status) is carried out there: this
+    /// device, and one of the owner's own that takes them. A host reached off the tailnet
+    /// takes edits and not these.
+    #[serde(default)]
+    pub tracks: bool,
 }
 
 /// A device a download or a sent episode goes to (#1779): this device, or a host. Where a
@@ -1406,6 +1415,7 @@ pub struct CastItem {
     pub episode_title: Option<String>,
     pub code: String,
     pub is_film: bool,
+    pub is_last_episode: bool,
     pub artwork: Option<String>,
     pub prev: Option<u64>,
     pub next: Option<u64>,

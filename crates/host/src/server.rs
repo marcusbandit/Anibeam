@@ -1014,7 +1014,8 @@ fn ticket_file(query: Option<&str>) -> Option<u64> {
 /// converting too when ffmpeg and an encoder work here, which the first
 /// hello starts finding out rather than waits for, so hello stays quick.
 /// Downloads and trackers are left out off the tailnet (`away`), where the call
-/// route refuses them.
+/// route refuses them. A show's edits go to the owner's devices, paired ones off the
+/// tailnet too, since they carry no keys (#1979).
 fn features(streaming: bool, keyed: bool, owner: bool, away: bool, receives: bool) -> Vec<String> {
     let mut out = vec![
         wire::FEATURE_PEERS.to_string(),
@@ -1025,9 +1026,13 @@ fn features(streaming: bool, keyed: bool, owner: bool, away: bool, receives: boo
     if !away {
         out.push(wire::FEATURE_TRACKERS.to_string());
     }
+    if owner {
+        out.push(wire::FEATURE_EDITS.to_string());
+    }
     if owner && !away {
         out.push(wire::FEATURE_DOWNLOADS.to_string());
         out.push(wire::FEATURE_FILMS.to_string());
+        out.push(wire::FEATURE_TORRENTS.to_string());
     }
     if receives {
         out.push(wire::FEATURE_RECEIVE.to_string());

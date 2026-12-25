@@ -1107,6 +1107,22 @@ series-delete-done =
            *[other] { $count } archivos movidos a la papelera
         }
     }
+# $device is the other computer's name
+series-delete-done-on =
+    { $kind ->
+        [film] { $count ->
+            [one] { $count } película movida a la papelera en { $device }
+           *[other] { $count } películas movidas a la papelera en { $device }
+        }
+        [episode] { $count ->
+            [one] { $count } episodio movido a la papelera en { $device }
+           *[other] { $count } episodios movidos a la papelera en { $device }
+        }
+       *[file] { $count ->
+            [one] { $count } archivo movido a la papelera en { $device }
+           *[other] { $count } archivos movidos a la papelera en { $device }
+        }
+    }
 series-delete-picked =
     { $kind ->
         [film] { $count ->
@@ -1137,8 +1153,24 @@ series-delete-move-picked =
            *[other] Mover { $count } archivos a la papelera
         }
     }
+series-delete-move-picked-on =
+    { $kind ->
+        [film] { $count ->
+            [one] Mover { $count } película a la papelera en { $device }
+           *[other] Mover { $count } películas a la papelera en { $device }
+        }
+        [episode] { $count ->
+            [one] Mover { $count } episodio a la papelera en { $device }
+           *[other] Mover { $count } episodios a la papelera en { $device }
+        }
+       *[file] { $count ->
+            [one] Mover { $count } archivo a la papelera en { $device }
+           *[other] Mover { $count } archivos a la papelera en { $device }
+        }
+    }
 series-delete-click = Haz clic en los archivos que quieras eliminar.
 series-delete-move = Mover a la papelera
+series-delete-move-on = Mover a la papelera en { $device }
 series-pick-none = Ninguno
 series-pick-all = Todos
 series-rescan-started = Relectura iniciada

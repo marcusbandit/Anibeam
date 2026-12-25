@@ -311,6 +311,8 @@ core-jobs-schedule-agent = Spørger din kodeagent om en sendeplan
     .stopped = Spørgsmålet til din kodeagent om en sendeplan stoppede med et problem.
 core-jobs-send-to-host = Sender et afsnit
     .stopped = Afsendelse af et afsnit stoppede med et problem.
+core-jobs-on-host = Opdaterer en serie på en anden enhed
+    .stopped = Opdatering af en serie på en anden enhed stoppede med et problem.
 
 ## metadata/src/airing_now.rs
 
@@ -481,6 +483,9 @@ core-host-no-tailscale = Tailscale er ikke forbundet
 core-host-cannot-listen = Kunne ikke lytte
 core-host-library-unreachable = Kunne ikke nå computeren med dette afsnit: { $error }
 core-target-away = { $device } svarer ikke lige nu.
+# $device is the other computer's name
+core-edit-not-yours = { $device } tilhører en anden, så denne serie kan ikke ændres herfra.
+core-edit-not-taken = { $device } tager ikke imod ændringer fra denne enhed endnu. Opdater Anibeam der.
 core-target-no-downloads = { $device } tager ikke imod downloads fra denne enhed.
 core-target-no-films = { $device } skal bruge en nyere Anibeam for at downloade film.
 core-target-downloads-sent =

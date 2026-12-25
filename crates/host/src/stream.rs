@@ -359,6 +359,10 @@ fn json(status: StatusCode, body: Vec<u8>) -> Response {
 pub const DOWNLOADS_OWNER_ONLY: &str =
     "Only the devices of the person this computer belongs to can download to it.";
 
+/// What a device of someone else is told when it sends a show's edit (#1979).
+pub const EDITS_OWNER_ONLY: &str =
+    "Only the devices of the person this computer belongs to can change its shows.";
+
 /// What a device off the tailnet is told when it sends a download or a tracker call.
 pub const TAILNET_ONLY: &str = "That computer takes this over Tailscale only.";
 
@@ -367,6 +371,11 @@ pub const TAILNET_ONLY: &str = "That computer takes this over Tailscale only.";
 /// starting can take longer. Past this the reply is the job's id, and the torrents show
 /// up in the next snapshot.
 const DOWNLOAD_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// How long a show's edit waits for the job it starts (#1979): a refresh, a rescan, a
+/// tracker write. The device that sent it waits as long. Past this the reply is the job's
+/// id, and the change shows in the next read.
+const EDIT_WAIT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
 /// A call that starts a job, run to the job's end: the device that sent it hears whether
 /// the torrents went in, not only that a job started. The listener is up before the call,
@@ -405,7 +414,7 @@ pub(crate) fn run_to_end(
         match event.body {
             EventBody::JobFailed { error } => break Err(error),
             EventBody::JobCancelled => {
-                break Err(CoreError::internal("the download was cancelled there"));
+                break Err(CoreError::internal("the job was cancelled there"));
             }
             _ if r.phase == JobPhase::Finished => break Ok(Reply::Ok),
             _ => {}
@@ -442,11 +451,17 @@ pub async fn call(
     let name = call_name(&call);
     let download = wire::DOWNLOAD_CALLS.contains(&name.as_str());
     let tracker = wire::TRACKER_CALLS.contains(&name.as_str());
-    if !download && !tracker && !wire::PLAYER_CALLS.contains(&name.as_str()) {
+    let edit = wire::EDIT_CALLS.contains(&name.as_str());
+    if !download && !tracker && !edit && !wire::PLAYER_CALLS.contains(&name.as_str()) {
         return error(
             StatusCode::FORBIDDEN,
-            "only playback, tracker and download calls are taken here",
+            "only playback, tracker, download and show calls are taken here",
         );
+    }
+    // A show's edits change what everyone using this computer sees, and a delete moves its
+    // files to the trash: the owner's devices only (#1979).
+    if edit && profile != anibeam_foundation::trust::OWNER {
+        return error(StatusCode::FORBIDDEN, EDITS_OWNER_ONLY);
     }
     // A release's link can hold a tracker's passkey, and the tracker calls carry
     // tokens. Off the tailnet anyone on the network could read them (#1811).
@@ -464,10 +479,27 @@ pub async fn call(
     else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "core is shutting down");
     };
+    // What the torrent client is doing, read here and answered whole: the device that asks
+    // hears none of this core's events (#1978). A task of its own, as this core goes by the
+    // read too: an asker that hangs up must not cut it short.
+    if matches!(call, Call::ListTorrents) {
+        let read =
+            tokio::spawn(
+                async move { anibeam_downloads::read_torrents(&team.downloads, false).await },
+            );
+        return match read.await {
+            Ok(Ok(now)) => match serde_json::to_vec(&Reply::Torrents { now }) {
+                Ok(body) => json(StatusCode::OK, body),
+                Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+            },
+            Ok(Err(e)) => refused(&e),
+            Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        };
+    }
     // A person's own tracker accounts and lists are theirs whether or not
     // this computer streams.
     let hiding = matches!(name.as_str(), "SetNotInterested" | "ListNotInterested");
-    if !hiding && !download && !tracker && !team.streaming() {
+    if !hiding && !download && !tracker && !edit && !team.streaming() {
         return error(StatusCode::FORBIDDEN, super::server::STREAMING_OFF);
     }
     // A call to count once (#1919): the same id again answers Ok and does nothing. An open
@@ -477,6 +509,14 @@ pub async fn call(
         .query()
         .and_then(|q| wire::query_value(q, wire::ONCE))
         .filter(|id| wire::is_once(id));
+    // A tracker call answers with its job's id, as a phone from before expects, unless the
+    // sender asks for its end (#1979).
+    let to_end = edit
+        || (tracker
+            && uri
+                .query()
+                .and_then(|q| wire::query_value(q, wire::END))
+                .is_some_and(|v| v == "1"));
     let opening = matches!(call, Call::OpenPlayback { .. });
     let reply = tokio::task::spawn_blocking(move || {
         team.onces.run(
@@ -486,6 +526,9 @@ pub async fn call(
             || {
                 if download {
                     run_to_end(&team.services, &*front, profile, call, DOWNLOAD_WAIT)
+                } else if to_end {
+                    // The sender hears how it went there, not only that a job started.
+                    run_to_end(&team.services, &*front, profile, call, EDIT_WAIT)
                 } else {
                     front.answer(profile, call)
                 }
@@ -499,11 +542,16 @@ pub async fn call(
             Ok(body) => json(StatusCode::OK, body),
             Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
         },
-        Ok(Err(e)) => match serde_json::to_vec(&CallError::from(&e)) {
-            Ok(body) => json(StatusCode::UNPROCESSABLE_ENTITY, body),
-            Err(_) => error(StatusCode::UNPROCESSABLE_ENTITY, &e.to_string()),
-        },
+        Ok(Err(e)) => refused(&e),
         Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+/// The answer to a call the core refused.
+fn refused(e: &CoreError) -> Response {
+    match serde_json::to_vec(&CallError::from(e)) {
+        Ok(body) => json(StatusCode::UNPROCESSABLE_ENTITY, body),
+        Err(_) => error(StatusCode::UNPROCESSABLE_ENTITY, &e.to_string()),
     }
 }
 

@@ -23,6 +23,7 @@ pub mod build;
 mod cast;
 pub mod changes;
 pub mod convert;
+pub mod edits;
 pub mod history;
 pub mod kept;
 pub mod keys;

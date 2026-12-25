@@ -328,6 +328,8 @@ core-jobs-schedule-agent = Запрос расписания у ИИ-агент�
     .stopped = Запрос расписания у ИИ-агента остановился из-за проблемы.
 core-jobs-send-to-host = Отправка серии
     .stopped = Отправка серии остановилась из-за проблемы.
+core-jobs-on-host = Обновление сериала на другом устройстве
+    .stopped = Обновление сериала на другом устройстве остановилось из-за проблемы.
 
 ## metadata/src/airing_now.rs
 
@@ -518,6 +520,9 @@ core-host-no-tailscale = Tailscale не подключён
 core-host-cannot-listen = Не удалось открыть порт
 core-host-library-unreachable = Не удалось связаться с компьютером, на котором эта серия: { $error }
 core-target-away = { $device } сейчас не отвечает.
+# $device is the other computer's name
+core-edit-not-yours = { $device } принадлежит другому пользователю, поэтому этот сериал нельзя изменить отсюда.
+core-edit-not-taken = { $device } пока не принимает изменения с этого устройства. Обновите Anibeam на { $device }.
 core-target-no-downloads = { $device } не принимает загрузки с этого устройства.
 core-target-no-films = На { $device } нужна более новая версия Anibeam, чтобы скачивать фильмы.
 core-target-downloads-sent =

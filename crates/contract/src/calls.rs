@@ -443,6 +443,12 @@ pub enum Call {
         anilist: Option<u64>,
         names: Vec<String>,
     },
+    // What a host's torrent client is doing, asked of the host now (#1978). Replies `Ok` at
+    // once and always ends in one `TargetTorrentsRead`. Not a job: the page polls it while
+    // that host is the one downloads go to.
+    ListTargetTorrents {
+        to: Target,
+    },
     // Sends one episode of this device to a host (#1779): its history and resume point
     // merge into the host's, and with `copy` the file goes too, straight from this
     // device to the host over the tailnet, never through a relay. Nothing here is
@@ -1211,6 +1217,7 @@ impl Call {
             Call::LookAtHosts => "LookAtHosts",
             Call::ListTargets => "ListTargets",
             Call::TargetHas { .. } => "TargetHas",
+            Call::ListTargetTorrents { .. } => "ListTargetTorrents",
             Call::SendToHost { .. } => "SendToHost",
             Call::ListTailnetDevices => "ListTailnetDevices",
             Call::SetTailnetDeviceTrust { .. } => "SetTailnetDeviceTrust",
@@ -1398,6 +1405,10 @@ pub enum Reply {
         read: bool,
         series: Option<u64>,
         episodes: Vec<u32>,
+    },
+    /// `ListTorrents` answered to another of the owner's devices, which hears no events.
+    Torrents {
+        now: TorrentsNow,
     },
     /// What `ReadMagnet` read.
     Magnet {

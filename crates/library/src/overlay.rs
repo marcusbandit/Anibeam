@@ -72,6 +72,8 @@ impl HostLibrary {
             id: self.id.clone(),
             device: self.name.clone(),
             episodes,
+            edits: self.own && self.features.iter().any(|f| f == wire::FEATURE_EDITS),
+            tracks: self.own && self.features.iter().any(|f| f == wire::FEATURE_TRACKERS),
         }
     }
 
@@ -154,6 +156,8 @@ fn here(episodes: u64) -> Place {
         id: String::new(),
         device: String::new(),
         episodes: episodes.min(u64::from(u32::MAX)) as u32,
+        edits: true,
+        tracks: true,
     }
 }
 
@@ -610,6 +614,197 @@ pub fn host_detail(id: u64, hosts: &[HostLibrary], now: SystemTime) -> Option<Se
         logo_choice: None,
         card,
     })
+}
+
+/// A host's own series page, read from it (#1979), in this core's ids: every series and
+/// file id the host names becomes its [`remote`] id here, so a call made from the page
+/// goes back to the host. What the host holds only because it reads yet another device
+/// is left out, as is every picture on its disk: the poster is the copy this core keeps,
+/// and the rest are files only that machine has. None when the host no longer lists the
+/// series.
+pub fn from_host_detail(
+    detail: SeriesDetail,
+    id: u64,
+    hosts: &[HostLibrary],
+    now: SystemTime,
+) -> Option<SeriesDetail> {
+    let (index, sid) = split(id)?;
+    let host = hosts.iter().find(|h| h.index == index)?;
+    let thin = host_card(host, host.series(sid)?, now)?;
+    let ours = |id: u64| remote(index, id);
+    let file = |id: u64| ours(id).filter(|_| split(id).is_none());
+    // Listed in full, so a field added later is a decision here and not a leak.
+    let SeriesDetail {
+        mut card,
+        banner,
+        synopsis,
+        year,
+        season,
+        studio,
+        episode_minutes,
+        genres,
+        tags,
+        rewatch_count,
+        rewatch_under_way,
+        asks_rewatch,
+        notes,
+        site_url,
+        progress,
+        next_up,
+        next_season,
+        episodes,
+        absent,
+        upcoming,
+        schedule_notes,
+        extras,
+        unmatched_files,
+        characters,
+        recommendations,
+        has_graph,
+        relations_known,
+        suggested_fix,
+        logo,
+        artwork: _,
+        backdrop,
+        logo_choice,
+    } = detail;
+    card.id = thin.id;
+    card.poster = thin.poster;
+    card.places = thin.places;
+    // The host's folders are not on this machine: no folder, and files by name alone.
+    card.path = thin.path;
+    let row = |mut e: Episode| -> Option<Episode> {
+        e.file = file(e.file)?;
+        e.versions = e
+            .versions
+            .into_iter()
+            .filter_map(|mut v| {
+                v.file = file(v.file)?;
+                Some(v)
+            })
+            .collect();
+        e.path = name(&e.path);
+        e.sidecars = Vec::new();
+        e.still = web(e.still);
+        e.frame = None;
+        e.places = vec![host.place(1)];
+        Some(e)
+    };
+    let extras = extras
+        .into_iter()
+        .filter_map(|mut x| {
+            x.file = file(x.file)?;
+            x.versions = x
+                .versions
+                .into_iter()
+                .filter_map(|mut v| {
+                    v.file = file(v.file)?;
+                    Some(v)
+                })
+                .collect();
+            x.path = name(&x.path);
+            x.sidecars = Vec::new();
+            Some(x)
+        })
+        .collect();
+    let suggested_fix = suggested_fix.and_then(|mut f| {
+        f.fixes = f
+            .fixes
+            .into_iter()
+            .map(|mut x| {
+                x.file = file(x.file)?;
+                Some(x)
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(f)
+    });
+    Some(SeriesDetail {
+        card,
+        banner: web(banner),
+        synopsis,
+        year,
+        season,
+        studio,
+        episode_minutes,
+        genres,
+        tags,
+        rewatch_count,
+        rewatch_under_way,
+        asks_rewatch: asks_rewatch.into_iter().filter_map(file).collect(),
+        notes,
+        site_url,
+        progress,
+        next_up: next_up.and_then(file),
+        next_season: next_season.and_then(file),
+        episodes: episodes.into_iter().filter_map(row).collect(),
+        absent: absent
+            .into_iter()
+            .map(|mut a| {
+                a.still = web(a.still);
+                a
+            })
+            .collect(),
+        upcoming: upcoming
+            .into_iter()
+            .map(|mut u| {
+                u.still = web(u.still);
+                u
+            })
+            .collect(),
+        schedule_notes,
+        extras,
+        unmatched_files: unmatched_files.into_iter().filter_map(row).collect(),
+        characters: characters
+            .into_iter()
+            .map(|mut p| {
+                p.image = web(p.image);
+                p
+            })
+            .collect(),
+        recommendations: recommendations
+            .into_iter()
+            .map(|mut r| {
+                r.poster = web(r.poster);
+                r.owned = r.owned.and_then(file);
+                r
+            })
+            .collect(),
+        has_graph,
+        relations_known,
+        suggested_fix,
+        logo: web(logo),
+        artwork: Vec::new(),
+        backdrop: web(backdrop),
+        logo_choice,
+    })
+}
+
+/// A picture a host names, kept only when it is on the web: a file on its disk is not
+/// here.
+/// A file's name without the folders it is in, on either kind of system.
+fn name(path: &str) -> String {
+    path.rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn web(picture: Option<String>) -> Option<String> {
+    picture.filter(|p| p.starts_with("https://") || p.starts_with("http://"))
+}
+
+/// A host's franchise graph for one of its series (#1979), in this core's ids, without the
+/// pictures on its disk.
+pub fn from_host_graph(mut layout: FranchiseLayout, index: u16) -> FranchiseLayout {
+    for node in &mut layout.nodes {
+        node.poster = web(node.poster.take());
+        node.banner = web(node.banner.take());
+        node.owned = node
+            .owned
+            .filter(|id| split(*id).is_none())
+            .and_then(|id| remote(index, id));
+    }
+    layout
 }
 
 #[cfg(test)]
