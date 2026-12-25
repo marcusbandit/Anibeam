@@ -1,6 +1,7 @@
 package com.marcusrosado.anibeam.onboarding
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -24,12 +25,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,7 +80,11 @@ import com.marcusrosado.anibeam.ui.shell.Posture
 import com.marcusrosado.anibeam.ui.theme.marks
 
 /** The steps, one idea each. Every one after the first can be skipped. */
-enum class Step { Welcome, Language, Computer, Lists, Downloads, Sources, Notifications }
+enum class Step(@param:DrawableRes val icon: Int) {
+    Welcome(R.drawable.ic_glyph_mono), Language(R.drawable.ic_captions), Computer(R.drawable.ic_monitor),
+    Lists(R.drawable.ic_user_check), Downloads(R.drawable.ic_download), Sources(R.drawable.ic_rss),
+    Notifications(R.drawable.ic_bell),
+}
 
 /** The one main thing the foot of a step offers. */
 private class Main(val word: String, val enabled: Boolean = true, val onTap: () -> Unit)
@@ -147,6 +154,7 @@ fun OnboardingPage() {
                 IconTap(R.drawable.ic_x, tr("common-close"), close)
             }
         },
+        hero = { Hero(now) },
         shown = {
             when (now) {
                 Step.Welcome -> Welcome(model)
@@ -223,6 +231,7 @@ private val MOST = 560.dp
 @Composable
 private fun Frame(
     top: @Composable () -> Unit,
+    hero: @Composable () -> Unit,
     shown: @Composable ColumnScope.() -> Unit,
     asked: @Composable ColumnScope.() -> Unit,
     foot: @Composable () -> Unit,
@@ -268,11 +277,13 @@ private fun Frame(
                         Modifier.fillMaxSize().padding(showPad).padding(PaddingValues(top = topBar)).padding(horizontal = 24.dp),
                     ) {
                         top()
-                        Column(
-                            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 16.dp),
-                            Arrangement.spacedBy(16.dp),
-                            content = shown,
-                        )
+                        Under(hero, Modifier.weight(1f).fillMaxWidth()) {
+                            Column(
+                                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 16.dp),
+                                Arrangement.spacedBy(16.dp),
+                                content = shown,
+                            )
+                        }
                     }
                 },
                 {
@@ -331,6 +342,44 @@ private fun Frame(
     }
 }
 
+/** [words] with [hero] in the room above them; without enough of it, the words alone from the top. */
+@Composable
+private fun Under(hero: @Composable () -> Unit, modifier: Modifier, words: @Composable () -> Unit) {
+    Layout(listOf(hero, words), modifier) { (heroM, wordsM), box ->
+        val w = box.maxWidth
+        val h = box.maxHeight
+        val text = wordsM.first().measure(Constraints(w, w, 0, h))
+        val room = h - text.height
+        if (room < 136.dp.roundToPx()) return@Layout layout(w, h) { text.place(0, 0) }
+        val side = minOf(room - 32.dp.roundToPx(), (w * 0.7f).toInt(), 256.dp.roundToPx())
+        val picture = heroM.first().measure(Constraints.fixed(side, side))
+        layout(w, h) {
+            picture.place((w - side) / 2, (room - side) / 2)
+            text.place(0, room)
+        }
+    }
+}
+
+/** The step's sign on a Material shape. */
+@Composable
+private fun Hero(step: Step) {
+    val c = MaterialTheme.colorScheme
+    val shape = when (step) {
+        Step.Welcome -> MaterialShapes.Cookie9Sided
+        Step.Language -> MaterialShapes.Clover4Leaf
+        Step.Computer -> MaterialShapes.Square
+        Step.Lists -> MaterialShapes.Cookie6Sided
+        Step.Downloads -> MaterialShapes.Arch
+        Step.Sources -> MaterialShapes.Sunny
+        Step.Notifications -> MaterialShapes.Cookie12Sided
+    }
+    Surface(Modifier.fillMaxSize(), shape.toShape(), c.secondaryContainer, c.primary) {
+        Box(Modifier.fillMaxSize(), Alignment.Center) {
+            Icon(painterResource(step.icon), null, Modifier.fillMaxSize(0.42f))
+        }
+    }
+}
+
 /** A step's headline, big and in Archivo's display cut; smaller on a phone on its side. */
 @Composable
 internal fun Title(text: String) {
@@ -346,9 +395,6 @@ internal fun Title(text: String) {
 private fun Welcome(model: OnboardingModel) {
     val shows by model.shows.collectAsStateWithLifecycle()
     val c = MaterialTheme.colorScheme
-    if (shows.isEmpty() && !LocalPosture.current.short) {
-        Icon(painterResource(R.drawable.ic_glyph_mono), null, Modifier.padding(top = 16.dp).size(88.dp), c.primary)
-    }
     Title(tr("onboarding-title-welcome"))
     if (shows.isNotEmpty()) Shelf(shows)
     val payoffs = listOf(

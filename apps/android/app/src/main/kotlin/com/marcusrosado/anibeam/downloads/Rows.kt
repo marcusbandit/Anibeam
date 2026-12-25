@@ -89,7 +89,14 @@ fun DownloadRow(row: Row, shapes: ListItemShapes, onOpen: () -> Unit, onToggle: 
         trailingContent = onToggle?.let { toggle ->
             {
                 val paused = row.state == State.Paused || row.state == State.Error
-                FilledTonalIconToggleButton(!paused, { toggle() }, Modifier.size(48.dp), shape = IconButtonDefaults.filledShape) {
+                val c = MaterialTheme.colorScheme
+                FilledTonalIconToggleButton(
+                    !paused, { toggle() }, Modifier.size(48.dp),
+                    shape = IconButtonDefaults.filledShape,
+                    colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
+                        checkedContainerColor = c.primaryContainer, checkedContentColor = c.onPrimaryContainer,
+                    ),
+                ) {
                     Icon(
                         painterResource(if (paused) R.drawable.ic_play else R.drawable.ic_pause),
                         tr(if (row.state == State.Error) "common-retry" else if (paused) "dl-resume" else "dl-pause"),

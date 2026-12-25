@@ -11,14 +11,15 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.MaterialTheme
@@ -388,8 +389,16 @@ private fun ThemePicker(title: String, dark: Boolean, picked: String, onPick: (S
     Group(title) {
         row("themes") { shapes -> // i18n: none
             SegmentedListItem(shapes = shapes, colors = rowColors()) {
-                FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Arrangement.spacedBy(12.dp)) {
-                    Themes.filter { it.dark == dark }.forEach { p -> ThemeTile(p, p.id == now) { onPick(p.id) } }
+                BoxWithConstraints {
+                    val across = ((maxWidth + 10.dp) / 106.dp).toInt().coerceAtLeast(2)
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Themes.filter { it.dark == dark }.chunked(across).forEach { line ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                line.forEach { p -> ThemeTile(p, p.id == now, Modifier.weight(1f)) { onPick(p.id) } }
+                                repeat(across - line.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -398,9 +407,9 @@ private fun ThemePicker(title: String, dark: Boolean, picked: String, onPick: (S
 
 /** A theme as it looks: its ground, its text, its accent. Its colours are the theme's own, shown. */
 @Composable
-private fun ThemeTile(p: Palette, on: Boolean, onTap: () -> Unit) {
+private fun ThemeTile(p: Palette, on: Boolean, modifier: Modifier, onTap: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    Column(Modifier.width(96.dp), Arrangement.spacedBy(6.dp)) {
+    Column(modifier, Arrangement.spacedBy(6.dp)) {
         Surface(
             selected = on,
             onClick = onTap,
