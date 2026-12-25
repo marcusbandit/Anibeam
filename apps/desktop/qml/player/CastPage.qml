@@ -26,7 +26,7 @@ FocusScope {
     readonly property bool picks: item !== null && (remote || mode === "failed")
     readonly property var skipNow: remote ? link.windowNow() : null
 
-    Component.onCompleted: forceActiveFocus()
+    Component.onCompleted: { forceActiveFocus(); link.read() }
     // The keys of the player: Space, the arrows, M, N and P
     Keys.onPressed: function(e) {
         if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
@@ -43,18 +43,7 @@ FocusScope {
         else e.accepted = false
     }
 
-    // ---- The episodes of the series, read once per series
-    property var episodes: []
-    property real readSeries: -1
-    onItemChanged: if (item && item.series !== readSeries) read()
-    function read() {
-        readSeries = item.series
-        var asked = readSeries
-        frame.callAsync("GetSeries", { series: asked }, function(r) {
-            if (r.error || asked !== page.readSeries) return
-            page.episodes = (r.reply.detail.episodes || []).filter(function(e) { return e.downloading === undefined || e.downloading === null })
-        }, page)
-    }
+    readonly property var episodes: link.episodes
 
     // ---- The band's colour, as on the series page: the poster's tone over a dark base, so
     // white ink holds in both modes
@@ -208,6 +197,31 @@ FocusScope {
                         onClicked: if (page.skipNow) page.link.seek(page.skipNow.end)
                     }
                 }
+                // ---- The rewatch question (#1915). Pressed, it turns to a check first.
+                Button {
+                    objectName: "cast-rewatching"
+                    visible: page.remote && page.link.rewatchOf !== null
+                    ghost: page.onBand; flat: !page.onBand; onArt: page.onBand
+                    icon: page.link.rewatchStarted ? "check" : "rotate-ccw"
+                    msg: "player-rewatching"
+                    onClicked: page.link.startRewatch()
+                }
+                // ---- The rating, once the last episode of a series is marked. The next
+                // season may be on by then, so it names the show it asks about.
+                Flow {
+                    objectName: "cast-rating"
+                    visible: page.link.toRate !== null
+                    width: parent.width
+                    spacing: theme.space(2)
+                    Label { height: theme.controlHeight; verticalAlignment: Text.AlignVCenter; role: "title"; color: page.ink; elide: Text.ElideRight
+                        visible: text !== ""; width: Math.min(implicitWidth, parent.width)
+                        text: page.link.toRate && (!page.item || page.item.series !== page.link.toRate.series) ? page.link.toRate.title : "" }
+                    Label { height: theme.controlHeight; verticalAlignment: Text.AlignVCenter; role: "ui"; color: page.ink; msg: "player-rate-prompt"
+                        wrapMode: Text.WordWrap; width: Math.min(implicitWidth, parent.width) }
+                    Button { id: rateBtn; objectName: "cast-rate"; msg: "player-rate"; primary: true; tint: page.inkAccent
+                        onClicked: { ratingPicker.series = page.link.toRate.series; ratingPicker.openAt(rateBtn, -1) } }
+                    Button { objectName: "cast-rate-later"; ghost: page.onBand; flat: !page.onBand; onArt: page.onBand; msg: "player-not-now"; onClicked: page.link.toRate = null }
+                }
                 // ---- Failed: why, and again
                 Label {
                     objectName: "cast-error"
@@ -326,5 +340,12 @@ FocusScope {
                 }
             }
         }
+    }
+
+    ScorePicker {
+        id: ratingPicker
+        parent: frame.overlay
+        property real series: -1
+        onSaved: function(v) { page.link.saveScore(series, v) }
     }
 }
