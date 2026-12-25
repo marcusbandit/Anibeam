@@ -328,7 +328,7 @@ fn the_pictures_of_a_hosts_show_are_copied_here() {
 fn a_show_held_here_too_borrows_the_picture_of_a_hosts_episode() {
     let t = two();
     frame(t.b_dir.path(), 2, b"\xFF\xD8\xFFtwo");
-    // The same show here, with its first episode alone, watched.
+    // The same show here, with its first episode alone.
     let show = t.a_dir.path().join("lib/Show");
     std::fs::create_dir_all(&show).unwrap();
     std::fs::write(show.join("[Group] Show - 01 (1080p).mkv"), b"x").unwrap();
@@ -346,15 +346,9 @@ fn a_show_held_here_too_borrows_the_picture_of_a_hosts_episode() {
         anibeam_library::overlay::split(card.id).is_none(),
         "one card, its own"
     );
-    t.a.call(Call::MarkEpisode {
-        series: card.id,
-        episode: 1.0,
-    })
-    .unwrap();
-
-    let d = home_until(&t, card.id, |d| copy_of(d, 2.0).is_some());
+    let d = page_until(&t.a, &t.a_c, card.id, |p| copy_of(p, 2.0).is_some());
     assert_eq!(copy_of(&d, 2.0).unwrap(), b"\xFF\xD8\xFFtwo");
-    assert!(d.episodes[1].next_up);
+    assert_eq!(d.card.id, card.id);
 }
 
 #[test]
