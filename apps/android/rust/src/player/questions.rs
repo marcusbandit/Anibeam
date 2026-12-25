@@ -8,7 +8,7 @@ use anibeam_core::{Call, Core, Reply, SkipKind, TrackerOutcome};
 
 use super::{NOTICE_FOR, Player, State, after, change, neighbour, word};
 
-/// The rewatch question goes by itself after this, unpressed.
+/// The rewatch question goes by itself this long after the episode shows, unpressed.
 const REWATCH_FOR: Duration = Duration::from_secs(8);
 /// A pressed rewatch shows its check this long.
 const CHECK_FOR: Duration = Duration::from_millis(900);
@@ -20,6 +20,8 @@ pub(super) struct Rewatch {
     number: f64,
     season: Option<u32>,
     started: bool,
+    /// Its time to go runs: the episode shows.
+    armed: bool,
 }
 
 /// A show whose last episode was marked, until it is rated or put off.
@@ -49,7 +51,7 @@ fn counted(p: &Player) -> bool {
 pub(super) fn rewatch_shown(p: &Player) -> Option<bool> {
     p.rewatch
         .as_ref()
-        .filter(|r| r.started || !counted(p))
+        .filter(|r| p.rules.loaded && (r.started || !counted(p)))
         .map(|r| r.started)
 }
 
@@ -93,19 +95,34 @@ pub(super) fn read(core: &Core, session: u64, series: u64, file: u64) {
                 number,
                 season,
                 started: false,
+                armed: false,
             });
-            after(REWATCH_FOR, move || {
-                change(|st| {
-                    if let Some(p) = st.player.as_mut()
-                        && p.session.session == session
-                        && p.rewatch.as_ref().is_some_and(|r| !r.started)
-                    {
-                        p.rewatch = None;
-                    }
-                })
-            });
+            arm(p);
         }
         st.run = Some(series);
+    });
+}
+
+/// Starts the rewatch question's time to go once the episode shows, as the desktop's card
+/// counts from the picture, not from the open.
+pub(super) fn arm(p: &mut Player) {
+    let Some(r) = p.rewatch.as_mut().filter(|r| !r.armed) else {
+        return;
+    };
+    if !p.rules.loaded {
+        return;
+    }
+    r.armed = true;
+    let session = p.session.session;
+    after(REWATCH_FOR, move || {
+        change(|st| {
+            if let Some(p) = st.player.as_mut()
+                && p.session.session == session
+                && p.rewatch.as_ref().is_some_and(|r| !r.started)
+            {
+                p.rewatch = None;
+            }
+        })
     });
 }
 

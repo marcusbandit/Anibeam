@@ -1124,6 +1124,7 @@ impl Player {
             return;
         }
         self.rules.loaded = true;
+        questions::arm(self);
         let mended = self.mend.take();
         if let Some(mend) = &mended {
             self.buffering = false;
