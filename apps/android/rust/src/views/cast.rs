@@ -473,6 +473,7 @@ mod tests {
                 episode_title: Some("The start".into()),
                 code: "S01E04".into(),
                 is_film: false,
+                is_last_episode: false,
                 artwork: Some("/posters/2.jpg".into()),
                 prev: Some(3),
                 next: None,
