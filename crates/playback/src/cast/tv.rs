@@ -37,6 +37,10 @@ pub struct Inner {
     /// comes converted from the start.
     refused: Mutex<HashMap<String, HashSet<String>>>,
     pub(super) link: Mutex<Option<super::link::Linked>>,
+    /// Held while the link puts an episode on the TV or takes one off, one at a time.
+    pub(super) showing: Mutex<()>,
+    /// A DLNA TV being told to stop, which the next episode waits for.
+    stopping: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
 /// The TV this machine is linked to.
@@ -128,7 +132,7 @@ struct Session {
     /// The conversion to go on with when the TV cannot play the original, and the codecs
     /// that would then be the reason.
     instead: Option<(String, String)>,
-    /// It was asked for paused.
+    /// Whether it is to stand still, by what it was asked for, the last order and the TV.
     paused: bool,
 }
 
@@ -289,6 +293,12 @@ fn update(playback: &Arc<Playback>, id: u64, f: impl FnOnce(&mut Session)) {
         let before = session.state.clone();
         f(session);
         let after = session.state.clone();
+        match after.state {
+            _ if after.state == before.state => {}
+            CastPlayState::Playing => session.paused = false,
+            CastPlayState::Paused => session.paused = true,
+            _ => {}
+        }
         (after != before).then(|| {
             let moved_only = after.state == before.state
                 && after.error == before.error
@@ -519,15 +529,17 @@ pub fn stop(playback: &Playback) {
     }
 }
 
-/// The number of what plays now.
-pub fn showing(playback: &Playback) -> Option<u64> {
-    recover(&inner(playback).session).as_ref().map(|s| s.id)
+/// Whether what is on stands still, or will once it has loaded.
+pub fn is_paused(playback: &Playback) -> bool {
+    recover(&inner(playback).session)
+        .as_ref()
+        .is_some_and(|s| s.paused)
 }
 
-/// Takes `showing` off the TV, if it is still on, and stays linked.
-pub fn clear(playback: &Playback, showing: u64) {
+/// Takes what is on off the TV, and stays linked.
+pub fn clear(playback: &Playback) {
     let inner = inner(playback);
-    let session = recover(&inner.session).take_if(|s| s.id == showing);
+    let session = recover(&inner.session).take();
     let Some(session) = session else { return };
     let dlna = match recover(&inner.tv).as_ref().filter(|t| t.no == session.tv) {
         Some(Tv {
@@ -543,9 +555,10 @@ pub fn clear(playback: &Playback, showing: u64) {
     };
     retire(playback, session);
     if let Some(client) = dlna {
-        playback.services.handle.spawn(async move {
+        let stopping = playback.services.handle.spawn(async move {
             let _ = client.stop().await;
         });
+        recover(&inner.stopping).replace(stopping);
     }
 }
 
@@ -589,8 +602,11 @@ pub fn act(playback: &Arc<Playback>, act: Move) -> Result<(), CoreError> {
                 tr("core-cast-still-starting", &[]),
             ));
         }
-        if let Move::Subtitle(which) = act {
-            s.subtitle = which;
+        match act {
+            Move::Subtitle(which) => s.subtitle = which,
+            Move::Play => s.paused = false,
+            Move::Pause => s.paused = true,
+            Move::Seek(_) => {}
         }
         let stream = (
             s.base.clone(),
@@ -675,6 +691,10 @@ async fn begin(
     ask: Ask,
 ) -> Result<(), String> {
     let inner = inner(playback);
+    let stopping = recover(&inner.stopping).take();
+    if let Some(stopping) = stopping {
+        let _ = stopping.await;
+    }
     let base = base(&inner, &found, &token).await?;
     let poster = picture(ask.about.poster.as_deref()).await;
     let about = castv2::About {
@@ -1035,10 +1055,7 @@ impl Start<'_> {
         let (playback, id) = (self.playback.clone(), self.id);
         let paused = self.paused;
         spawn(self.playback, self.id, async move {
-            if paused {
-                let _ = client.pause().await;
-            }
-            poll_dlna(playback, id, client).await
+            poll_dlna(playback, id, client, paused).await
         });
     }
 
@@ -1266,6 +1283,7 @@ async fn poll_dlna(
     playback: Arc<Playback>,
     id: u64,
     client: Arc<dlna::Client>,
+    mut hold: bool,
 ) -> Result<(), String> {
     let mut seen_playing = false;
     let mut misses = 0;
@@ -1282,6 +1300,13 @@ async fn poll_dlna(
             }
         };
         misses = 0;
+        // One that is to stand still plays first, since a TV takes no pause before that.
+        hold = hold && is_paused(&playback);
+        if hold && state == "PLAYING" {
+            hold = client.pause().await.is_err();
+            seen_playing = true;
+            continue;
+        }
         let mut finished = false;
         update(&playback, id, |s| {
             let offset = match s.mode {

@@ -27,7 +27,14 @@ const IDLE: Duration = Duration::from_secs(5 * 60);
 
 /// The episodes TVs play now, the one used last at the end.
 #[derive(Clone, Default)]
-pub struct Casts(Arc<Mutex<Vec<Open>>>);
+pub struct Casts(Arc<Mutex<List>>);
+
+#[derive(Default)]
+struct List {
+    open: Vec<Open>,
+    /// `tidy` is on it.
+    tidied: bool,
+}
 
 /// Filled by the first who asks, while the others wait for it alone.
 type Slot = Arc<OnceLock<Result<Arc<Prepared>, String>>>;
@@ -73,13 +80,16 @@ impl Casts {
             .get_or_init(|| Prepared::by_place(path, audio, subs, query).map(Arc::new))
             .clone();
         if episode.is_err() {
-            recover(&self.0).retain(|o| !Arc::ptr_eq(&o.slot, &slot));
+            recover(&self.0)
+                .open
+                .retain(|o| !Arc::ptr_eq(&o.slot, &slot));
         }
         episode
     }
 
     fn slot(&self, path: &FilePath, stamp: (u64, Option<SystemTime>), query: &str) -> Slot {
-        let mut open = recover(&self.0);
+        let mut list = recover(&self.0);
+        let open = &mut list.open;
         let known = open
             .iter()
             .position(|o| o.path == path && o.stamp == stamp && o.query == query);
@@ -99,10 +109,10 @@ impl Casts {
             open.remove(0);
         }
         open.push(o);
-        if open.len() == 1
-            && known.is_none()
+        if !list.tidied
             && let Ok(rt) = tokio::runtime::Handle::try_current()
         {
+            list.tidied = true;
             rt.spawn(tidy(Arc::downgrade(&self.0)));
         }
         slot
@@ -110,13 +120,14 @@ impl Casts {
 }
 
 /// Lets go of the episodes nobody plays any more, until none is left.
-async fn tidy(open: std::sync::Weak<Mutex<Vec<Open>>>) {
+async fn tidy(list: std::sync::Weak<Mutex<List>>) {
     loop {
         tokio::time::sleep(IDLE / 5).await;
-        let Some(open) = open.upgrade() else { return };
-        let mut open = recover(&open);
-        open.retain(|o| o.used.elapsed() < IDLE);
-        if open.is_empty() {
+        let Some(list) = list.upgrade() else { return };
+        let mut list = recover(&list);
+        list.open.retain(|o| o.used.elapsed() < IDLE);
+        if list.open.is_empty() {
+            list.tidied = false;
             return;
         }
     }

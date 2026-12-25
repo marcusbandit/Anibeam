@@ -513,6 +513,7 @@ impl<'a> Link<'a> {
                             self.stopping = Some(Instant::now());
                         }
                         Some(Command::Leave) => return None,
+                        Some(Command::Clear) => self.unwanted(),
                         Some(_) => {}
                     }
                 }
@@ -551,6 +552,7 @@ impl<'a> Link<'a> {
                 if self.stopping.is_some() {
                     return self.stop(wire, &app).await;
                 }
+                self.clear(wire, &app).await?;
                 if let Some(cmd) = self.waiting.take() {
                     self.load(wire, &app, cmd).await?;
                 }
@@ -658,12 +660,8 @@ impl<'a> Link<'a> {
             return self.subtitles(wire).await;
         }
         if let Command::Clear = cmd {
-            self.waiting = None;
-            if let Some(l) = &mut self.loaded {
-                l.tag = None;
-                l.unwanted = true;
-            }
-            return self.clear(wire).await;
+            self.unwanted();
+            return Ok(());
         }
         let volume = match cmd {
             Command::Volume(level) => Some(json!({"level": level.clamp(0.0, 1.0)})),
@@ -692,10 +690,18 @@ impl<'a> Link<'a> {
         Ok(())
     }
 
+    fn unwanted(&mut self) {
+        self.waiting = None;
+        if let Some(l) = &mut self.loaded {
+            l.tag = None;
+            l.unwanted = true;
+        }
+    }
+
     /// Ends the media nobody wants any more, once the TV has a number for it.
-    async fn clear(&mut self, wire: &mut Wire) -> io::Result<()> {
+    async fn clear(&mut self, wire: &mut Wire, app: &App) -> io::Result<()> {
         let unwanted = self.loaded.as_ref().filter(|l| l.unwanted);
-        let (Some(app), Some(ms)) = (&self.app, unwanted.and_then(|l| l.media)) else {
+        let Some(ms) = unwanted.and_then(|l| l.media) else {
             return Ok(());
         };
         let stop = json!({"type": "STOP", "mediaSessionId": ms});
@@ -842,7 +848,7 @@ impl<'a> Link<'a> {
             None => return Ok(()),
         }
         if l.unwanted {
-            return self.clear(wire).await;
+            return Ok(());
         }
         if let Some(tracks) = s["media"]["tracks"].as_array() {
             l.texts = tracks

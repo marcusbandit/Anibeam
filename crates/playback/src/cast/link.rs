@@ -391,8 +391,9 @@ pub fn episode(playback: &Arc<Playback>, file: u64, from: Option<f64>) -> Result
                 reason: CloseReason::Switched,
             });
         }
-        let before = tv::showing(&arc);
         if let Err(e) = open(&arc, turn, file, from) {
+            let inner = tv::inner(&arc);
+            let _one = recover(&inner.showing);
             let failed = change(&arc, |l| {
                 (l.turn == turn).then(|| {
                     l.opening = false;
@@ -403,9 +404,7 @@ pub fn episode(playback: &Arc<Playback>, file: u64, from: Option<f64>) -> Result
             // Nobody keeps the place of the one still on the TV, so it goes with it.
             if let Some(Some(on)) = failed {
                 close(&arc, on, CloseReason::Switched);
-                if let Some(before) = before {
-                    tv::clear(&arc, before);
-                }
+                tv::clear(&arc);
             }
         }
     });
@@ -473,6 +472,9 @@ fn open(
         auto_skip,
         skipped: Vec::new(),
     };
+    // Held until the TV has it, so one that fails meanwhile finds this one there to clear.
+    let inner = tv::inner(playback);
+    let one = recover(&inner.showing);
     let taken = change(playback, |l| {
         if l.turn != turn {
             return false;
@@ -482,10 +484,12 @@ fn open(
         true
     });
     if taken != Some(true) {
+        drop(one);
         abandon(start);
         return Ok(());
     }
     show(playback, start, false)?;
+    drop(one);
     let _ = front.call(chapters);
     Ok(())
 }
@@ -798,18 +802,21 @@ fn choose(playback: &Arc<Playback>, audio: bool, id: Option<i64>) -> Result<Repl
             Some(Some(i)) => Some(Some(i)),
             None => Some(None),
         };
-        let paused = on.state.state == CastPlayState::Paused;
-        Some((same, kept, on_tv, on.state.position, paused))
+        Some((same, kept, on_tv, on.state.position))
     })
     .flatten();
-    let (same, kept, on_tv, position, paused) = done.ok_or_else(nothing_linked)?;
+    let (same, kept, on_tv, position) = done.ok_or_else(nothing_linked)?;
     if same {
         return Ok(reply(playback));
     }
     later(playback, kept);
     match on_tv {
         Some(place) if tv::has_words(playback) => tv::act(playback, Move::Subtitle(place))?,
-        _ => show(playback, position, paused)?,
+        _ => {
+            let inner = tv::inner(playback);
+            let _one = recover(&inner.showing);
+            show(playback, position, tv::is_paused(playback))?;
+        }
     }
     Ok(reply(playback))
 }
