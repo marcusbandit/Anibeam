@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -61,6 +62,12 @@ data class CastPanel(
     val volume: Double? = null,
     val muted: Boolean = false,
     val devices: List<CastDevice> = emptyList(),
+    /** The rewatch question while it is up: true once pressed. */
+    val rewatch: Boolean? = null,
+    /** The rating prompt: the show's title when another one is on by now, empty for this one. */
+    val rate: String? = null,
+    /** How a score went, said once. */
+    val said: String? = null,
 ) {
     /** An episode is on the TV, or one was asked for. */
     val holds get() = file != 0L
@@ -77,6 +84,9 @@ data class CastDevice(val id: String, val name: String, val kind: String, val on
 
 /** An order for the TV; the JSON is what `views::cast::Order` reads. */
 sealed class Order(val json: String) {
+    /** The order answers one of the questions about the show, which the panel shows. */
+    val asks get() = this is Rewatch || this is Rate || this is NotNow
+
     class Connect(device: String) : Order("""{"connect":{"device":${JsonPrimitive(device)}}}""")
     class Episode(file: Long) : Order("""{"episode":{"file":$file}}""")
     class Seek(to: Double) : Order("""{"seek":{"to":$to}}""")
@@ -93,11 +103,15 @@ sealed class Order(val json: String) {
     data object Prev : Order("\"prev\"")
     data object Skip : Order("\"skip\"")
     data object Stop : Order("\"stop\"")
+    data object Rewatch : Order("\"rewatch\"")
+    /** A score from the rating prompt; null takes one away. */
+    class Rate(score: Double?) : Order("""{"rate":{"score":$score}}""")
+    data object NotNow : Order("\"not_now\"")
 }
 
-/** What an order did: whether the player here gave its episode to the TV. */
+/** What an order did: whether the player here gave its episode to the TV, and a line to say. */
 @Serializable
-class Done(val handed: Boolean = false)
+class Done(val handed: Boolean = false, val said: String? = null)
 
 /**
  * The link as the app sees it, for the process: the panel, read again whenever the core says
@@ -116,7 +130,7 @@ class Casting(private val core: Core, private val scope: CoroutineScope = Corout
 
     private val refused = MutableSharedFlow<String>(extraBufferCapacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
-    /** Why an order did not go through, in a person's words. */
+    /** Why an order did not go through, or how a score went, in a person's words. */
     val said: SharedFlow<String> = refused.asSharedFlow()
 
     private class Sent(val order: Order, val then: ((Result<Done>) -> Unit)?)
@@ -185,13 +199,27 @@ class Casting(private val core: Core, private val scope: CoroutineScope = Corout
                 // The panel a failed switch leaves takes its sheet with it, so the refusal goes out here
                 if (sent.then == null || switching) refused.tryEmit(e.message.orEmpty())
             }
+            done.getOrNull()?.said?.let { refused.tryEmit(it) }
             sent.then?.invoke(done)
+            // What the questions show changes with no word from the TV; a rewatch's check goes
+            // a moment after it shows
+            if (sent.order.asks) {
+                read("cast") // i18n: none
+                if (sent.order is Order.Rewatch) {
+                    scope.launch {
+                        delay(CHECK_MS)
+                        read("cast") // i18n: none
+                    }
+                }
+            }
         }
     }
 
     private suspend fun read(name: String) {
         try {
-            now.value = core.view<Unit, CastPanel>(name, Unit)
+            val panel = core.view<Unit, CastPanel>(name, Unit)
+            now.value = panel
+            panel.said?.let { refused.tryEmit(it) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: CoreException) {
@@ -201,7 +229,10 @@ class Casting(private val core: Core, private val scope: CoroutineScope = Corout
 
     companion object {
         /** The core's events after which the panel reads again. */
-        private val CHANGES = setOf("CastLinkChanged", "CastDevicesChanged") // i18n: none
+        private val CHANGES = setOf("CastLinkChanged", "CastDevicesChanged", "Marked", "Scored") // i18n: none
+
+        /** A pressed rewatch shows its check this long, and a little (`views::cast::CHECK_FOR`). */
+        private const val CHECK_MS = 1_000L
 
         @Volatile private var made: Casting? = null
 

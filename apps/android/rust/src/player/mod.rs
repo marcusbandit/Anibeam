@@ -18,6 +18,7 @@ mod fonts;
 #[cfg(target_os = "android")]
 mod jni;
 pub mod mpv;
+mod questions;
 mod rules;
 mod shown;
 mod stream;
@@ -85,6 +86,14 @@ pub enum Ask {
     /// The next pill's Stay.
     Stay,
     Replay,
+    /// The rewatch question's button (#1915).
+    Rewatch,
+    /// A score from the rating prompt, or none to take one away.
+    Rate {
+        score: Option<f64>,
+    },
+    /// The rating prompt's Not now.
+    NotNow,
     /// The tracks and the speed (`controls.rs`).
     Control(controls::Control),
 }
@@ -118,6 +127,11 @@ pub fn ask(core: &Core, ask: Ask) -> Result<(), CoreError> {
                 None => Ok(()),
             }
         }
+        // A list or a score may be a round trip to a computer: the asks after these do not
+        // wait on it
+        Ask::Rewatch => beside(core, questions::start_rewatch),
+        Ask::Rate { score } => beside(core, move |core| questions::rate(core, score)),
+        Ask::NotNow => beside(core, questions::not_now),
         other => {
             act(|p, m| match other {
                 // While a broken stream waits, the wish waits with it
@@ -152,6 +166,19 @@ pub fn ask(core: &Core, ask: Ask) -> Result<(), CoreError> {
     }
 }
 
+/// Runs `f` on a thread of its own with the app's core, or here with a test's.
+fn beside(core: &Core, f: impl FnOnce(&Core) + Send + 'static) -> Result<(), CoreError> {
+    match crate::open::opened() {
+        Some(core) => {
+            let _ = std::thread::Builder::new()
+                .name("player-ask".into())
+                .spawn(move || f(core));
+        }
+        None => f(core),
+    }
+    Ok(())
+}
+
 /// The page listens from now on, and hears at once what there is to show.
 pub fn listen(sink: Arc<dyn Sink>) {
     *recover(&SINK) = Some(sink);
@@ -175,6 +202,14 @@ struct State {
     page: u64,
     /// The last [`Shown`] sent, so the same is not sent twice.
     last: Vec<u8>,
+    /// The series the rewatch question was asked for, while its episodes follow on.
+    run: Option<u64>,
+    /// The rating prompt, up until it is answered, over whatever episode is on by then.
+    rate: Option<questions::Rate>,
+    /// The session whose next episode waits behind the rating prompt.
+    held: Option<u64>,
+    /// The series a score went out for from here, until its trackers answer.
+    scoring: Option<u64>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -183,6 +218,10 @@ static STATE: Mutex<State> = Mutex::new(State {
     failed: None,
     page: 0,
     last: Vec::new(),
+    run: None,
+    rate: None,
+    held: None,
+    scoring: None,
 });
 static SINK: Mutex<Option<Arc<dyn Sink>>> = Mutex::new(None);
 /// The process's mpv once one started. A start that failed is tried again at the next open.
@@ -248,12 +287,32 @@ fn publish(st: &mut State) -> Vec<Out> {
         (Some(p), _, _) => p.shown(),
         (None, None, None) => Shown::default(),
     };
+    let mut shown = shown;
+    shown.rate = questions::rate_shown(st);
+    if shown.rate.is_some() {
+        // The rating comes first: the rewatch waits, and so does the next episode
+        shown.rewatch = None;
+        if let Some(n) = shown.next_up.as_mut() {
+            n.counting = false;
+        }
+    }
     let bytes = serde_json::to_vec(&shown).unwrap_or_default();
     if bytes == st.last {
         return Vec::new();
     }
     st.last = bytes.clone();
     vec![Out::Shown(bytes)]
+}
+
+/// Runs `f` on the state, then tells the page what changed.
+fn change<T>(f: impl FnOnce(&mut State) -> T) -> T {
+    let (out, sent) = {
+        let mut st = state();
+        let out = f(&mut st);
+        (out, publish(&mut st))
+    };
+    send(sent);
+    out
 }
 
 /// Runs `f` on the open episode and its mpv, then tells the page what changed.
@@ -321,6 +380,16 @@ impl EventListener for Heard {
                     controls::cropped(p, m, crop);
                 }
             }),
+            EventBody::Marked {
+                series,
+                episode,
+                outcomes,
+            } => questions::marked(series, episode, &outcomes),
+            EventBody::Scored {
+                series,
+                score,
+                outcomes,
+            } => questions::scored(series, score, &outcomes),
             _ => {}
         }
     }
@@ -384,6 +453,8 @@ fn open(core: &Core, file: u64, speed: f64, page: Option<u64>) -> Result<(), Cor
         }
         if let Some(page) = page {
             st.page = page;
+            // An episode a page opened starts a new run for the rewatch question
+            st.run = None;
         }
         st.opening = Some(file);
         st.failed = None;
@@ -449,9 +520,17 @@ fn opening(
         st.opening = None;
         let p = st.player.insert(Player::new(session, auto, speed, asked));
         p.start(&mpv);
-        publish(&mut st)
+        let read = (p.session.session, p.session.series, p.session.file);
+        let extra = p.session.is_extra;
+        (publish(&mut st), read, extra)
     };
+    let (out, (session, series, file), extra) = out;
     send(out);
+    if !extra {
+        let _ = beside(core, move |core| {
+            questions::read(core, session, series, file)
+        });
+    }
     // With no Surface yet the file waits a moment for one, then plays on sound
     after(PICTURE_WAIT, move || {
         act(|p, m| {
@@ -511,6 +590,10 @@ fn close_page(page: u64) {
         controls::closed();
         st.opening = None;
         st.failed = None;
+        st.run = None;
+        st.rate = None;
+        st.held = None;
+        st.scoring = None;
         publish(&mut st)
     };
     if let Some(m) = the_mpv() {
@@ -561,6 +644,25 @@ pub fn hand_over(core: &Core) -> Option<(u64, Option<f64>)> {
         crate::log(&format!("player: the close before a cast was refused: {e}"));
     }
     along
+}
+
+/// The countdown ran out in `session`: the next episode opens, unless the rating prompt is up,
+/// which holds it until it is answered.
+fn go_next(session: u64, still: impl FnOnce(&Player) -> bool) {
+    let go = {
+        let mut st = state();
+        let on = st
+            .player
+            .as_ref()
+            .is_some_and(|p| p.session.session == session && still(p));
+        if on && st.rate.is_some() {
+            st.held = Some(session);
+        }
+        on && st.rate.is_none()
+    };
+    if go && let Some(core) = crate::open::opened() {
+        let _ = neighbour(core, true);
+    }
 }
 
 /// The next or the previous episode, at the speed this one plays at.
@@ -842,6 +944,10 @@ struct Player {
     /// at one place has its end there.
     mend: Option<stream::Mend>,
     broke_at: Option<(f64, u32)>,
+    /// The episode's number in its series, once the series was read.
+    number: Option<f64>,
+    /// The rewatch question while it is up.
+    rewatch: Option<questions::Rewatch>,
 }
 
 impl Player {
@@ -874,6 +980,8 @@ impl Player {
             held: controls::Held::default(),
             mend: None,
             broke_at: None,
+            number: None,
+            rewatch: None,
         }
     }
 
@@ -926,6 +1034,8 @@ impl Player {
                 .collect(),
             chapters: self.chapters.clone(),
             notice: self.notice.as_ref().map(|(n, _)| n.clone()),
+            rewatch: questions::rewatch_shown(self),
+            rate: None,
             controls: controls::shown(self),
         }
     }
@@ -1202,15 +1312,7 @@ impl Player {
                 if self.rules.next_counting {
                     self.count_gen += 1;
                     let session = self.session.session;
-                    after(Duration::ZERO, move || {
-                        let still = state()
-                            .player
-                            .as_ref()
-                            .is_some_and(|p| p.session.session == session);
-                        if still && let Some(core) = crate::open::opened() {
-                            let _ = neighbour(core, true);
-                        }
-                    });
+                    after(Duration::ZERO, move || go_next(session, |_| true));
                 }
             }
             ("track-list", Value::Text(j)) => self.tracks = parse_tracks(&j),
@@ -1325,17 +1427,9 @@ impl Player {
                 self.count_gen += 1;
                 let (count, session) = (self.count_gen, self.session.session);
                 after(COUNT, move || {
-                    let go = {
-                        let st = state();
-                        st.player.as_ref().is_some_and(|p| {
-                            p.session.session == session
-                                && p.count_gen == count
-                                && p.rules.next_counting
-                        })
-                    };
-                    if go && let Some(core) = crate::open::opened() {
-                        let _ = neighbour(core, true);
-                    }
+                    go_next(session, move |p| {
+                        p.count_gen == count && p.rules.next_counting
+                    })
                 });
             }
             Step::StopCount => self.count_gen += 1,

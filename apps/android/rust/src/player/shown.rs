@@ -43,6 +43,13 @@ pub struct Shown {
     pub chapters: Vec<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notice: Option<Notice>,
+    /// The rewatch question (#1915) while it is up: `true` once pressed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rewatch: Option<bool>,
+    /// The rating prompt once the last episode is marked: the show's title when another
+    /// show is on by now, empty for the one playing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rate: Option<String>,
     /// The tracks and the speed (`controls.rs`).
     #[serde(flatten)]
     pub controls: super::controls::Controls,

@@ -1,5 +1,6 @@
 package com.marcusrosado.anibeam.cast
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -71,7 +72,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.marcusrosado.anibeam.R
 import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.tr
+import com.marcusrosado.anibeam.player.RatePrompt
+import com.marcusrosado.anibeam.player.RewatchButton
 import com.marcusrosado.anibeam.player.clock
+import com.marcusrosado.anibeam.show.ScoreSheet
 import com.marcusrosado.anibeam.library.Initials
 import com.marcusrosado.anibeam.ui.parts.IconTap
 import com.marcusrosado.anibeam.ui.parts.MainButton
@@ -144,11 +148,13 @@ fun CastPanelPage(panel: CastPanel, order: (Order) -> Unit, casting: Casting? = 
             SheetRow(tr("common-off"), { order(Order.Subtitles(null)); picker = null }, on = panel.subtitlesOff)
             panel.subtitles.forEach { t -> SheetRow(t.label, { order(Order.Subtitles(t.id)); picker = null }, on = t.on) }
         }
+        RATE -> ScoreSheet(null, "", { picker = null }) { score -> order(Order.Rate(score)) }
     }
 }
 
 private const val AUDIO = "audio" // i18n: none
 private const val SUBTITLES = "subtitles" // i18n: none
+private const val RATE = "rate" // i18n: none
 
 /** The poster and what it is of: beside the words where the pane is wider than tall, over them otherwise. */
 @Composable
@@ -216,6 +222,13 @@ private fun Controls(panel: CastPanel, order: (Order) -> Unit, open: (String) ->
                     )
                 }
                 if (panel.failed) MainButton(tr("common-retry"), { order(Order.Retry) }, icon = R.drawable.ic_refresh_cw)
+                panel.rate?.let { title ->
+                    RatePrompt(
+                        title, rate = { open(RATE) }, later = { order(Order.NotNow) },
+                        Modifier.clip(MaterialTheme.shapes.large).background(c.surfaceContainerHigh),
+                    )
+                }
+                panel.rewatch?.let { started -> RewatchButton(started, { order(Order.Rewatch) }) }
                 if (panel.holds && panel.duration > 0) Bar(panel, order)
                 Buttons(panel, order)
                 panel.skip?.let { words -> QuietButton(words, { order(Order.Skip) }, icon = R.drawable.ic_skip_forward) }
