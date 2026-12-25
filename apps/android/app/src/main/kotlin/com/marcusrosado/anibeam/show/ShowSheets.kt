@@ -2,17 +2,28 @@ package com.marcusrosado.anibeam.show
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,19 +34,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.marcusrosado.anibeam.R
 import com.marcusrosado.anibeam.core.Load
 import com.marcusrosado.anibeam.core.tr
-import com.marcusrosado.anibeam.ui.parts.Empty
-import com.marcusrosado.anibeam.ui.parts.IconTap
 import com.marcusrosado.anibeam.ui.parts.MainButton
-import com.marcusrosado.anibeam.ui.parts.Pill
 import com.marcusrosado.anibeam.ui.parts.QuietButton
+import com.marcusrosado.anibeam.ui.parts.SearchField
 import com.marcusrosado.anibeam.ui.parts.Sheet
 import com.marcusrosado.anibeam.ui.parts.SheetRow
 import com.marcusrosado.anibeam.ui.shell.LocalNav
@@ -70,6 +85,14 @@ internal fun ShowSheets(show: Show, state: ShowState) {
     }
 }
 
+/** The buttons along a sheet's foot, at its end. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SheetButtons(content: @Composable () -> Unit) =
+    FlowRow(
+        PAD.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(8.dp, Alignment.End), Arrangement.spacedBy(8.dp),
+    ) { content() }
+
 /** The list a show is on, one of six, where it goes said under them. */
 @Composable
 internal fun StatusSheet(now: Status?, home: String, onClose: () -> Unit, onPick: (Status) -> Unit) {
@@ -77,7 +100,7 @@ internal fun StatusSheet(now: Status?, home: String, onClose: () -> Unit, onPick
         Status.entries.forEach { s ->
             SheetRow(tr(s.word), { if (s != now) onPick(s); onClose() }, on = s == now)
         }
-        if (home.isNotEmpty()) Text(home, PAD.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (home.isNotEmpty()) Text(home, PAD.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -87,20 +110,18 @@ internal fun ScoreSheet(now: Double?, home: String, onClose: () -> Unit, onSave:
     val c = MaterialTheme.colorScheme
     var tenths by remember { mutableDoubleStateOf(((now ?: 8.0) * 10).roundToInt().toDouble()) }
     Sheet(onClose, tr("show-rate")) {
-        Row(PAD.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            IconTap(R.drawable.ic_chevron_down, "-0.1", { tenths = (tenths - 1).coerceAtLeast(0.0) })
-            Text(
-                score(tenths / 10), Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge, color = c.onSurface,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
-            IconTap(R.drawable.ic_chevron_right, "+0.1", { tenths = (tenths + 1).coerceAtMost(100.0) })
+        Row(PAD.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            FilledTonalIconButton({ tenths = (tenths - 1).coerceAtLeast(0.0) }, IconButtonDefaults.shapes(), Modifier.size(56.dp)) {
+                Icon(painterResource(R.drawable.ic_minus), "-0.1", Modifier.size(24.dp)) // i18n: none
+            }
+            Text(score(tenths / 10), Modifier.weight(1f), style = MaterialTheme.typography.displayMedium, color = c.onSurface, textAlign = TextAlign.Center)
+            FilledTonalIconButton({ tenths = (tenths + 1).coerceAtMost(100.0) }, IconButtonDefaults.shapes(), Modifier.size(56.dp)) {
+                Icon(painterResource(R.drawable.ic_plus), "+0.1", Modifier.size(24.dp)) // i18n: none
+            }
         }
-        Slider(
-            tenths.toFloat(), { tenths = it.roundToInt().toDouble() }, PAD.fillMaxWidth(), valueRange = 0f..100f,
-            colors = SliderDefaults.colors(thumbColor = c.primary, activeTrackColor = c.primary, inactiveTrackColor = c.surfaceContainerHighest),
-        )
-        if (home.isNotEmpty()) Text(home, PAD, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-        Row(PAD.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(12.dp, Alignment.End)) {
+        Slider(tenths.toFloat(), { tenths = it.roundToInt().toDouble() }, PAD.fillMaxWidth(), valueRange = 0f..100f)
+        if (home.isNotEmpty()) Text(home, PAD, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+        SheetButtons {
             if (now != null) QuietButton(tr("action-clear"), { onSave(null); onClose() })
             MainButton(tr("common-save"), { onSave(tenths / 10); onClose() })
         }
@@ -114,18 +135,20 @@ private fun NotesSheet(now: String, sites: String, onClose: () -> Unit, onSave: 
     Sheet(onClose, tr("show-notes-title")) {
         OutlinedTextField(
             text, { text = it }, PAD.fillMaxWidth().heightIn(min = 160.dp),
-            textStyle = MaterialTheme.typography.bodyMedium,
-        )
-        // Where the words go: the tracker the show is on, not this phone
-        Text(
-            when {
-                over > 0 -> tr("show-notes-over", "count" to over)
-                sites.isNotEmpty() -> tr("show-notes-saved-to", "sites" to sites)
-                else -> tr("show-notes-saved-to-tracker")
+            isError = over > 0,
+            shape = MaterialTheme.shapes.large,
+            // Where the words go: the tracker the show is on, not this phone
+            supportingText = {
+                Text(
+                    when {
+                        over > 0 -> tr("show-notes-over", "count" to over)
+                        sites.isNotEmpty() -> tr("show-notes-saved-to", "sites" to sites)
+                        else -> tr("show-notes-saved-to-tracker")
+                    },
+                )
             },
-            PAD.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = if (over > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(PAD.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(12.dp, Alignment.End)) {
+        SheetButtons {
             QuietButton(tr("common-cancel"), onClose)
             if (over <= 0 && text != now) MainButton(tr("common-save"), { onSave(text.trim()); onClose() })
         }
@@ -140,20 +163,20 @@ private fun MoreSheet(show: Show, state: ShowState, onClose: () -> Unit) {
     val model = state.model
     var forgetting by remember { mutableStateOf(false) }
     Sheet(onClose) {
-        if (!show.far && !show.film) SheetRow(tr("series-get-episodes"), { onClose(); nav.open(Route.Downloads(show.query)) })
-        show.anilist?.let { id -> SheetRow(tr("series-open-anilist"), { onClose(); uri.openUri("https://anilist.co/anime/$id") }) } // i18n: none
+        if (!show.far && !show.film) SheetRow(tr("series-get-episodes"), { onClose(); nav.open(Route.Downloads(show.query)) }, R.drawable.ic_download)
+        show.anilist?.let { id -> SheetRow(tr("series-open-anilist"), { onClose(); uri.openUri("https://anilist.co/anime/$id") }, R.drawable.ic_external_link) } // i18n: none
         if (!show.far) {
-            if (!show.film) SheetRow(tr("series-fix-schedule"), { state.over = Over.Dates })
-            SheetRow(tr(if (show.matched) "series-fix-match" else "series-find-match"), { state.over = Over.Match })
-            if (show.matched) SheetRow(tr("match-refresh"), { onClose(); model.refresh() })
-            SheetRow(tr("series-fix-rescan-folder"), { onClose(); model.rescan() })
+            if (!show.film) SheetRow(tr("series-fix-schedule"), { state.over = Over.Dates }, R.drawable.ic_calendar)
+            SheetRow(tr(if (show.matched) "series-fix-match" else "series-find-match"), { state.over = Over.Match }, R.drawable.ic_search)
+            if (show.matched) SheetRow(tr("match-refresh"), { onClose(); model.refresh() }, R.drawable.ic_refresh_cw)
+            SheetRow(tr("series-fix-rescan-folder"), { onClose(); model.rescan() }, R.drawable.ic_scan)
         }
         if (show.logos) {
-            SheetRow(tr(if (show.logo != null) "series-show-title-text" else "series-show-logo"), { onClose(); model.logo(show.logo == null) })
+            SheetRow(tr(if (show.logo != null) "series-show-title-text" else "series-show-logo"), { onClose(); model.logo(show.logo == null) }, R.drawable.ic_pencil)
         }
-        if (!show.far) SheetRow(tr(if (show.hidden) "series-unhide" else "series-hide"), { onClose(); model.hide(!show.hidden, show.title) })
+        if (!show.far) SheetRow(tr(if (show.hidden) "series-unhide" else "series-hide"), { onClose(); model.hide(!show.hidden, show.title) }, R.drawable.ic_archive)
         if (!show.far && show.files.isNotEmpty()) {
-            SheetRow(tr("series-delete-episodes"), { onClose(); state.picking = true }, danger = true)
+            SheetRow(tr("series-delete-episodes"), { onClose(); state.picking = true }, R.drawable.ic_trash_2, danger = true)
         }
         if (show.missing) {
             SheetRow(tr(if (forgetting) "metadata-forget-armed" else "show-forget"), {
@@ -163,7 +186,7 @@ private fun MoreSheet(show: Show, state: ShowState, onClose: () -> Unit) {
                 } else {
                     forgetting = true
                 }
-            }, danger = true)
+            }, R.drawable.ic_trash, danger = true)
         }
     }
 }
@@ -173,6 +196,7 @@ private fun MoreSheet(show: Show, state: ShowState, onClose: () -> Unit) {
  * walk through several ([walk] says where, "2 of 5"), a match made calls [onDone] and Skip
  * [onSkip], so the next one opens; closing ends the walk, and [onLookUpAll] ends it quietly.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MatchSheet(
     show: Show,
@@ -197,99 +221,126 @@ internal fun MatchSheet(
         model.search(provider, query)
     }
     Sheet(onClose, walk?.let { tr("match-title-walk", "walk" to it) } ?: tr("phone-match-title")) {
-        if (show.matchedOn.isNotEmpty()) Text(show.matchedOn, PAD.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        if (show.matchedOn.isNotEmpty()) Text(show.matchedOn, PAD.padding(bottom = 8.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
         if (providers.size > 1) {
-            Row(PAD, Arrangement.spacedBy(8.dp)) {
-                providers.forEach { p ->
-                    Pill(providerWord(p), provider == p, {
-                        if (provider != p) {
-                            provider = p
-                            model.search(p, query)
-                        }
-                    })
+            Row(PAD.fillMaxWidth().padding(bottom = 12.dp), Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+                providers.forEachIndexed { i, p ->
+                    ToggleButton(
+                        provider == p,
+                        {
+                            if (provider != p) {
+                                provider = p
+                                model.search(p, query)
+                            }
+                        },
+                        Modifier.weight(1f).semantics { role = Role.RadioButton },
+                        shapes = when (i) {
+                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                            providers.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                        },
+                    ) { Text(providerWord(p), maxLines = 1) }
                 }
             }
         }
-        OutlinedTextField(
-            query, { query = it }, PAD.fillMaxWidth().padding(top = 12.dp),
-            singleLine = true, textStyle = MaterialTheme.typography.bodyMedium,
-            placeholder = { Text(tr(
-                    when (provider) {
-                        "Tvmaze" -> "match-search-tvmaze" // i18n: none
-                        "Tmdb" -> "match-search-tmdb" // i18n: none
-                        else -> "match-search-anilist" // i18n: none
-                    },
-                ), style = MaterialTheme.typography.bodyMedium) },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { model.search(provider, query) }),
+        val hint = tr(
+            when (provider) {
+                "Tvmaze" -> "match-search-tvmaze" // i18n: none
+                "Tmdb" -> "match-search-tmdb" // i18n: none
+                else -> "match-search-anilist" // i18n: none
+            },
         )
+        SearchField(query, { query = it }, hint, PAD.fillMaxWidth(), onGo = { model.search(provider, query) })
         val name = providerWord(provider)
         when (val now = hits) {
             null -> Unit
-            Load.Waiting -> Text(tr("phone-match-searching", "name" to name), PAD.padding(vertical = 16.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-            is Load.Failed -> Row(PAD.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                Text(now.message, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
-                QuietButton(tr("common-retry"), { model.search(provider, query) })
-            }
+            Load.Waiting -> Said(tr("phone-match-searching", "name" to name))
+            is Load.Failed -> Refused(now.message) { model.search(provider, query) }
             is Load.Ready -> {
-                if (now.value.isEmpty()) Text(tr("match-none", "name" to name), PAD.padding(vertical = 16.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-                now.value.forEach { hit ->
-                    val line = listOfNotNull(
-                        hit.alt?.takeIf { it.isNotBlank() && it != hit.title },
-                        listOfNotNull(hit.year?.toString(), hit.format?.let { formatWord(it) }, hit.episodes?.let { tr("common-episodes", "count" to it) })
-                            .joinToString(", ").takeIf { it.isNotEmpty() },
-                    )
-                    SheetRow((listOf(hit.title) + line).joinToString("\n"), {
-                        model.applyMatch(hit)
-                        onDone()
-                    })
+                if (now.value.isEmpty()) Said(tr("match-none", "name" to name))
+                // The hits as one group, a tap takes one
+                Column(PAD.padding(top = 12.dp), Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                    now.value.forEachIndexed { i, hit ->
+                        val line = listOfNotNull(
+                            hit.alt?.takeIf { it.isNotBlank() && it != hit.title },
+                            listOfNotNull(hit.year?.toString(), hit.format?.let { formatWord(it) }, hit.episodes?.let { tr("common-episodes", "count" to it) })
+                                .joinToString(", ").takeIf { it.isNotEmpty() },
+                        )
+                        SegmentedListItem(
+                            onClick = {
+                                model.applyMatch(hit)
+                                onDone()
+                            },
+                            shapes = ListItemDefaults.segmentedShapes(i, now.value.size),
+                            colors = grouped(inSheet = true),
+                            supportingContent = if (line.isEmpty()) null else ({ Text(line.joinToString("\n")) }),
+                        ) { Text(hit.title) }
+                    }
                 }
             }
         }
         // A link from any of the sites, looked up, then applied
-        Row(PAD.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            OutlinedTextField(
-                url, { url = it }, Modifier.weight(1f),
-                singleLine = true, textStyle = MaterialTheme.typography.bodyMedium,
-                placeholder = { Text(tr(
+        OutlinedTextField(
+            url, { url = it }, PAD.fillMaxWidth().padding(top = 16.dp),
+            singleLine = true,
+            shape = MaterialTheme.shapes.large,
+            placeholder = {
+                Text(
+                    tr(
                         when (provider) {
                             "Tvmaze" -> "match-paste-tvmaze" // i18n: none
                             "Tmdb" -> "match-paste-tmdb" // i18n: none
                             else -> "match-paste-anilist" // i18n: none
                         },
-                    ), style = MaterialTheme.typography.bodyMedium) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { model.resolve(url) }),
-            )
-            QuietButton(tr("phone-match-look-up"), { model.resolve(url) })
-        }
+                    ),
+                    maxLines = 1,
+                )
+            },
+            trailingIcon = if (url.isNotBlank()) ({ TextButton({ model.resolve(url) }) { Text(tr("phone-match-look-up")) } }) else null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { model.resolve(url) }),
+        )
         when (val now = link) {
             null -> Unit
-            Load.Waiting -> Text(tr("match-looking-up"), PAD.padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-            is Load.Failed -> Row(PAD.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                Text(now.message, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
-                QuietButton(tr("common-retry"), { model.resolve(url) })
-            }
-            is Load.Ready -> Row(PAD.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                Text(now.value.text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
-                MainButton(tr("match-apply"), { model.applyTarget(now.value.target); onDone() })
-            }
+            Load.Waiting -> Said(tr("match-looking-up"))
+            is Load.Failed -> Refused(now.message) { model.resolve(url) }
+            is Load.Ready -> ListItem(
+                headlineContent = { Text(now.value.text) },
+                modifier = Modifier.padding(horizontal = 8.dp),
+                trailingContent = { MainButton(tr("match-apply"), { model.applyTarget(now.value.target); onDone() }) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
         }
-        onSkip?.let { SheetRow(tr("match-skip"), it) }
-        SheetRow(tr("match-look-up-all"), { model.autoMatch(); onLookUpAll() })
-        if (show.matched) {
-            SheetRow(tr(if (clearing) "match-clear-it" else "phone-match-clear"), {
-                if (clearing) {
-                    model.clearMatch()
-                    onClose()
-                } else {
-                    clearing = true
-                }
-            }, danger = true)
-            if (clearing) Text(tr("match-clear-warning"), PAD, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        SheetButtons {
+            if (show.matched) {
+                QuietButton(tr(if (clearing) "match-clear-it" else "phone-match-clear"), {
+                    if (clearing) {
+                        model.clearMatch()
+                        onClose()
+                    } else {
+                        clearing = true
+                    }
+                }, icon = R.drawable.ic_x)
+            }
+            QuietButton(tr("match-look-up-all"), { model.autoMatch(); onLookUpAll() }, icon = R.drawable.ic_search)
+            onSkip?.let { MainButton(tr("match-skip"), it, icon = R.drawable.ic_skip_forward) }
         }
+        if (clearing) Text(tr("match-clear-warning"), PAD.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = c.error)
     }
 }
+
+/** A line of the sheet in passing: searching, nothing found. */
+@Composable
+private fun Said(text: String) =
+    Text(text, PAD.padding(vertical = 16.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** A read that was refused, and the way to ask again. */
+@Composable
+private fun Refused(message: String, retry: () -> Unit) =
+    Row(PAD.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Text(message, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        QuietButton(tr("common-retry"), retry)
+    }
 
 private fun formatWord(format: String) = when (format) {
     "TV" -> tr("show-format-tv") // i18n: none
@@ -307,23 +358,22 @@ private fun formatWord(format: String) = when (format) {
 private fun FixSheet(fix: Fix, onClose: () -> Unit, onApply: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Sheet(onClose, tr("series-quick-fix")) {
-        Text(fix.text, PAD.padding(bottom = 8.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
-        fix.lines.forEach { line ->
-            Column(PAD.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(2.dp)) {
-                Text(line.name, style = MaterialTheme.typography.titleSmall, color = c.onSurface, maxLines = 2)
-                if (line.now.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(tr("fix-column-reads-as"), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-                        Text(line.now, style = MaterialTheme.typography.bodySmall, color = c.onSurface)
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(tr("fix-column-should-be"), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-                    Text(line.then, style = MaterialTheme.typography.bodySmall, color = c.primary)
-                }
+        Text(fix.text, PAD.padding(bottom = 8.dp), style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
+        Column(PAD, Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+            fix.lines.forEachIndexed { i, line ->
+                SegmentedListItem(
+                    shapes = ListItemDefaults.segmentedShapes(i, fix.lines.size),
+                    colors = grouped(inSheet = true),
+                    supportingContent = {
+                        Column {
+                            if (line.now.isNotEmpty()) Text("${tr("fix-column-reads-as")}  ${line.now}") // i18n: none
+                            Text("${tr("fix-column-should-be")}  ${line.then}", color = c.primary) // i18n: none
+                        }
+                    },
+                ) { Text(line.name, maxLines = 2) }
             }
         }
-        Row(PAD.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(12.dp, Alignment.End)) {
+        SheetButtons {
             QuietButton(tr("common-cancel"), onClose)
             MainButton(tr("fix-apply-count", "count" to fix.lines.size), { onApply(); onClose() })
         }
@@ -337,10 +387,10 @@ private fun EpisodeSheet(show: Show, state: ShowState, row: Row, onClose: () -> 
     val c = MaterialTheme.colorScheme
     Sheet(onClose, row.title) {
         val line = listOfNotNull(row.n.takeIf { it.isNotEmpty() }, row.at.takeIf { it > 0 }?.let { day(it, row.k == "u", row.guess) }, row.on.takeIf { it.isNotEmpty() })
-        if (line.isNotEmpty()) Text(line.joinToString("  "), PAD, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-        row.about?.let { Text(it, PAD.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurface) }
+        if (line.isNotEmpty()) Text(line.joinToString("  "), PAD, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+        row.about?.let { Text(it, PAD.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyLarge, color = c.onSurface) }
         if (row.versions.size > 1) {
-            Text(tr("series-versions", "count" to row.versions.size), PAD.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall, color = c.onSurface)
+            Text(tr("series-versions", "count" to row.versions.size), PAD.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall, color = c.primary)
             row.versions.forEach { v -> SheetRow(v.label, { onClose(); nav.open(Route.Player(v.file)) }, R.drawable.ic_play, on = v.file == row.file) }
         } else if (row.playable) {
             SheetRow(tr("action-play"), { onClose(); nav.open(Route.Player(row.file)) }, R.drawable.ic_play)
@@ -351,9 +401,9 @@ private fun EpisodeSheet(show: Show, state: ShowState, row: Row, onClose: () -> 
                 state.model.mark(row, show.before)
             }, R.drawable.ic_check)
         }
-        if (row.k == "a" && !show.far) SheetRow(tr("episode-row-get"), { onClose(); nav.open(Route.Downloads(show.query)) })
+        if (row.k == "a" && !show.far) SheetRow(tr("episode-row-get"), { onClose(); nav.open(Route.Downloads(show.query)) }, R.drawable.ic_download)
         if (row.playable && !row.far && !show.far) {
-            SheetRow(tr("action-delete"), { onClose(); state.model.delete(listOf(row.file)) }, danger = true)
+            SheetRow(tr("action-delete"), { onClose(); state.model.delete(listOf(row.file)) }, R.drawable.ic_trash_2, danger = true)
         }
     }
 }
