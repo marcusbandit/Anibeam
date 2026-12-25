@@ -61,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -84,6 +85,7 @@ import androidx.navigation3.ui.NavDisplay
 import com.marcusrosado.anibeam.activity.ActivityPage
 import com.marcusrosado.anibeam.cast.CastPage
 import com.marcusrosado.anibeam.cast.CastStrip
+import com.marcusrosado.anibeam.cast.castStrip
 import com.marcusrosado.anibeam.cast.rememberCasting
 import com.marcusrosado.anibeam.cast.toPanel
 import com.marcusrosado.anibeam.core.LocalCore
@@ -211,18 +213,22 @@ fun Shell(nav: Nav = rememberNav(), seam: Seam? = null) {
                             val stripped = cast.linked && framed && nav.here != Route.Cast && !WindowInsets.isImeVisible
                             // What the system's bar takes of the foot, and the tab bar while it is up
                             val foot = bars.calculateBottomPadding().let { if (docked) dock(it) else it }
-                            Pages(nav, insets, tabbed = !rail, strip = if (stripped) STRIP else 0.dp)
+                            val strip = if (stripped) castStrip(docked) else 0.dp
+                            Pages(nav, insets, tabbed = !rail, strip = strip)
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = stripped,
                                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                                 enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } + fadeIn(),
                                 exit = slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it } + fadeOut(),
                             ) {
-                                // Over the tabs where they are along the foot, and beside an upright seam on its right half
+                                // On the tabs' own ground, and beside an upright seam on its right half
                                 val past = posture.seam?.takeIf { it.upright }?.to ?: 0.dp
-                                Box(Modifier.fillMaxWidth().padding(start = insets.calculateStartPadding(LayoutDirection.Ltr) + past, end = insets.calculateEndPadding(LayoutDirection.Ltr), bottom = foot), Alignment.Center) {
-                                    CastStrip(cast, casting::send, onOpen = { toPanel(nav) }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                                }
+                                CastStrip(
+                                    cast, casting::send, onOpen = { toPanel(nav) },
+                                    Modifier.padding(start = past).background(c.surface).pointerInput(Unit) {}
+                                        .padding(start = insets.calculateStartPadding(LayoutDirection.Ltr), end = insets.calculateEndPadding(LayoutDirection.Ltr))
+                                        .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = foot + if (docked) 0.dp else 8.dp),
+                                )
                             }
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = docked,
@@ -230,7 +236,7 @@ fun Shell(nav: Nav = rememberNav(), seam: Seam? = null) {
                                 enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } + fadeIn(),
                                 exit = slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it } + fadeOut(),
                             ) { Dock(nav, tabs, bars.calculateBottomPadding()) }
-                            SnackbarHost(snacks, Modifier.align(Alignment.BottomCenter).padding(bottom = foot + if (stripped) STRIP else 0.dp))
+                            SnackbarHost(snacks, Modifier.align(Alignment.BottomCenter).padding(bottom = foot + strip))
                         }
                     }
                 }
@@ -261,9 +267,6 @@ fun Shell(nav: Nav = rememberNav(), seam: Seam? = null) {
         if (editing) CompositionLocalProvider(LocalPosture provides Posture(size, seam)) { EditTabs { editing = false } }
     }
 }
-
-/** What the cast strip takes at a page's foot, its margin included. */
-private val STRIP = 80.dp
 
 @Composable
 private fun Pages(nav: Nav, insets: PaddingValues, tabbed: Boolean, strip: Dp) {
