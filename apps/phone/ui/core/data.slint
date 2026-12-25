@@ -253,6 +253,9 @@ export global Nav {
     in-out property <int> link-page;
     in-out property <int> link-section: -1;
     in-out property <int> link-step;
+    // The iPhone's tab bar is UIKit's (ios/Native/Tabs.swift, #1992): the window then draws
+    // no bar of its own, only the rail on a folding iPhone opened out.
+    in property <bool> native;
 }
 
 export global AppData {

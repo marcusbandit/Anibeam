@@ -75,7 +75,8 @@ export global Fold {
 
     // The navigation: a bar along the bottom when folded, a rail otherwise.
     out property <bool> rail: self.posture != 0;
-    out property <length> bar-height: 72px;
+    // The iPhone sets it to its native tab bar's height (#1992).
+    in-out property <length> bar-height: 72px;
     // The strip that names the linked TV, over the bar or along the foot of the body beside
     // the rail. The window sets it, 0 while nothing is linked.
     in-out property <length> strip;

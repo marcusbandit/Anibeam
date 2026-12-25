@@ -12,8 +12,12 @@
 //! so the player asks for them through winit's window. So are the orientations: an iPhone
 //! that does not fold stays upright outside the player, and the player turns to landscape
 //! (#937).
+//!
+//! The tab bar is UIKit's, in Swift (ios/Native/Tabs.swift, #1992): the window sends it what
+//! to show through `native-nav`, and a tap comes back as the window's `go`.
 
 use std::cell::{Cell, RefCell};
+use std::ffi::{CString, c_char};
 use std::path::Path;
 use std::ptr::NonNull;
 use std::sync::mpsc::Sender;
@@ -119,6 +123,7 @@ fn observe(commands: Sender<Command>) -> Vec<Retained<ProtocolObject<dyn NSObjec
     let background = RcBlock::new(|_: NonNull<NSNotification>| crate::player::background());
     let active = RcBlock::new(|_: NonNull<NSNotification>| {
         turnable();
+        tabs_up();
         crate::video::hold(false);
         crate::player::foreground();
     });
@@ -272,9 +277,68 @@ thread_local! {
     static APP_WINDOW: RefCell<Option<slint::Weak<crate::AppWindow>>> = const { RefCell::new(None) };
 }
 
-/// The app's window is made: kept, so the player can reach winit's window under it.
+/// The app's window is made: kept, so the player can reach winit's window under it. Its own
+/// tab bar gives way to UIKit's.
 pub fn window_up(window: &crate::AppWindow) {
     APP_WINDOW.set(Some(window.as_weak()));
+    window.global::<crate::Nav>().set_native(true);
+    // SAFETY: both callbacks are plain C functions that live for the whole run.
+    unsafe { anibeam_tabs_callbacks(tab_tapped, tab_height) };
+    window.on_native_nav(|page, shown, dot, dark, titles| {
+        let titles: Vec<CString> = titles
+            .iter()
+            .map(|t| CString::new(t.as_str()).unwrap_or_default())
+            .collect();
+        let pointers: Vec<*const c_char> = titles.iter().map(|t| t.as_ptr()).collect();
+        // SAFETY: on the main thread, which UIKit wants; the titles outlive the call, which
+        // copies them.
+        unsafe {
+            anibeam_tabs_update(
+                page,
+                shown,
+                dot,
+                dark,
+                pointers.as_ptr(),
+                pointers.len() as i32,
+            )
+        };
+    });
+}
+
+// ios/Native/Tabs.swift, which build.rs compiles and links.
+unsafe extern "C" {
+    fn anibeam_tabs_callbacks(tapped: extern "C" fn(i32), height: extern "C" fn(f64));
+    fn anibeam_tabs_update(
+        page: i32,
+        shown: bool,
+        dot: bool,
+        dark: bool,
+        titles: *const *const c_char,
+        count: i32,
+    );
+}
+
+/// A tab was tapped: the window goes there as its own bar's tab would.
+extern "C" fn tab_tapped(page: i32) {
+    if let Some(window) = APP_WINDOW.with_borrow(|w| w.clone()) {
+        let _ = window.upgrade_in_event_loop(move |w| w.invoke_go(page));
+    }
+}
+
+/// The native bar's height above the safe area: the pages keep clear of it.
+extern "C" fn tab_height(points: f64) {
+    if let Some(window) = APP_WINDOW.with_borrow(|w| w.clone()) {
+        let _ = window.upgrade_in_event_loop(move |w| {
+            w.global::<crate::Fold>().set_bar_height(points as f32)
+        });
+    }
+}
+
+/// Sends the tab bar its state again: the first time UIKit has the window to lay it over.
+fn tabs_up() {
+    if let Some(window) = APP_WINDOW.with_borrow(|w| w.as_ref().and_then(|w| w.upgrade())) {
+        window.invoke_tell_nav();
+    }
 }
 
 /// Runs `f` on winit's window, once the app's window has one; false before.

@@ -180,6 +180,32 @@ export component AppWindow inherits Window {
         { icon: @image-url("icons/ellipsis.svg"), label: Tr.t("nav-more"), page: 3, dot: AppData.update-unseen },
     ];
 
+    // The native tab bar on the iPhone (Nav.native): what it shows, sent whenever any of it
+    // changes. It steps aside for whatever Back would close first (the player, a sheet, a
+    // menu), for onboarding, and for the rail.
+    callback native-nav(page: int, shown: bool, dot: bool, dark: bool, titles: [string]);
+    property <bool> nav-shown: !AppData.onboarding && !Fold.rail && (root.over() == 0 || root.over() == 22);
+    property <bool> nav-dot: AppData.update-unseen;
+    property <bool> nav-dark: Theme.dark;
+    property <string> nav-titles: root.destinations[0].label + root.destinations[1].label + root.destinations[2].label + root.destinations[3].label + root.destinations[4].label;
+    changed page => { root.tell-nav(); }
+    changed nav-shown => { root.tell-nav(); }
+    changed nav-dot => { root.tell-nav(); }
+    changed nav-dark => { root.tell-nav(); }
+    changed nav-titles => { root.tell-nav(); }
+    // Public for platform/ios.rs, which sends the first state once UIKit has the window.
+    public function tell-nav() {
+        if (Nav.native) {
+            root.native-nav(root.page, root.nav-shown, root.nav-dot, root.nav-dark, [
+                root.destinations[0].label,
+                root.destinations[1].label,
+                root.destinations[2].label,
+                root.destinations[3].label,
+                root.destinations[4].label,
+            ]);
+        }
+    }
+
     // The system bars draw over the window; keep touch targets out from under them.
     property <length> inset-top: self.safe-area-insets.top;
     property <length> inset-bottom: self.safe-area-insets.bottom;
@@ -516,6 +542,7 @@ export component AppWindow inherits Window {
         // Navigation: along the bottom folded, down the left otherwise. The rail narrows as
         // the phone bends, and the body slides with it.
         nav := Rectangle {
+            visible: !Nav.native || Fold.rail;
             x: 0;
             y: Fold.rail ? 0 : root.height - Fold.bar-height - root.inset-bottom;
             width: Fold.rail ? root.inset-left + Fold.rail-width : root.width;
