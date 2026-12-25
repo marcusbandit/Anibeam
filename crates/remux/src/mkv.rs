@@ -290,6 +290,14 @@ fn aac_config(rate: u32, channels: u32) -> Vec<u8> {
 }
 
 impl VideoTrack {
+    fn clock(&self, origin: u64) -> Clock {
+        Clock {
+            scale: VIDEO_SCALE,
+            frame: self.frame_ms.unwrap_or(1001.0 / 24.0) * f64::from(VIDEO_SCALE) / 1000.0,
+            origin,
+        }
+    }
+
     fn payload(&self, probe: &Probe, data: Vec<u8>) -> Vec<u8> {
         payload(
             data,
@@ -479,7 +487,94 @@ pub fn reorder(pts: &[u64]) -> u64 {
         .unwrap_or(0)
 }
 
-/// One sample for the MP4 writer, times in ms.
+/// Where each track's frames are counted from, in ms: its first one.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Origin {
+    pub video: u64,
+    pub audio: u64,
+}
+
+/// Ticks a second the video's times are written in. Every usual frame rate comes out to within
+/// a hundredth of a millisecond.
+pub const VIDEO_SCALE: u32 = 90_000;
+
+impl AudioTrack {
+    /// Ticks a second its times are written in: its samples, so a frame is a whole number.
+    pub fn scale(&self) -> u32 {
+        match self.codec {
+            // Opus counts in 48 kHz whatever it was made from.
+            AudioCodec::Opus => 48_000,
+            _ => self.rate.max(1),
+        }
+    }
+
+    /// How many samples one frame holds.
+    fn samples(&self) -> u32 {
+        match self.codec {
+            AudioCodec::Aac | AudioCodec::Other(_) => 1024,
+            AudioCodec::Ac3 | AudioCodec::Eac3 => 1536,
+            AudioCodec::Mp3 => 1152,
+            AudioCodec::Opus => 960,
+            AudioCodec::Flac => 4096,
+        }
+    }
+}
+
+/// Puts times back where they were before the file rounded them to a millisecond. At 60 frames
+/// a second the rounding makes every third step shorter than the rest.
+struct Clock {
+    /// Ticks a second.
+    scale: u32,
+    /// How many ticks a frame lasts.
+    frame: f64,
+    /// ms, where the track's frames are counted from. The same for every stretch of a file, so
+    /// one ends where the next begins.
+    origin: u64,
+}
+
+impl Clock {
+    fn plain(&self, ms: u64) -> u64 {
+        (ms as u128 * u128::from(self.scale) / 1000) as u64
+    }
+
+    /// The whole frame nearest to `ms`, None when that is further off than rounding explains.
+    fn exact(&self, ms: u64) -> Option<u64> {
+        let at = (ms as f64 - self.origin as f64) * f64::from(self.scale) / 1000.0;
+        let frame = (at / self.frame).round() * self.frame;
+        // Rounded at the origin and here, half a millisecond each.
+        let near = (frame - at).abs() <= f64::from(self.scale) / 1000.0 + 0.5;
+        let exact = self.plain(self.origin) as f64 + frame;
+        (near && exact >= 0.0).then_some(exact.round() as u64)
+    }
+
+    /// `times` in ticks. A stretch that does not keep to the track's frame rate, like one of a
+    /// file with a changing rate, stays as the file has it.
+    fn ticks(&self, times: &[u64]) -> Vec<u64> {
+        let plain = || times.iter().map(|t| self.plain(*t)).collect();
+        // Frames this short would fit any time.
+        if self.frame * 1000.0 < f64::from(self.scale) * 4.0 {
+            return plain();
+        }
+        let exact: Vec<Option<u64>> = times.iter().map(|t| self.exact(*t)).collect();
+        let fit = exact.iter().flatten().count();
+        if fit * 10 < times.len() * 9 {
+            return plain();
+        }
+        let out: Vec<u64> = exact
+            .iter()
+            .zip(times)
+            .map(|(e, t)| e.unwrap_or_else(|| self.plain(*t)))
+            .collect();
+        let mut sorted = out.clone();
+        sorted.sort_unstable();
+        if sorted.windows(2).any(|w| w[0] == w[1]) {
+            return plain();
+        }
+        out
+    }
+}
+
+/// One sample for the MP4 writer, times in ticks of its track.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sample {
     pub pts: u64,
@@ -501,9 +596,9 @@ pub struct Stretch {
 /// and one audio track.
 ///
 /// Decode times are the stretch's display times in sorted order, so they carry on from one
-/// stretch to the next. A picture shown before the ones it is built from then has a decode
-/// time past its display time, which fragmented MP4 allows. `shift` moves every display time
-/// forward instead, for a reader that does not take that.
+/// stretch to the next, and [`LEAD`] frames sooner, so every picture is decoded before it is
+/// to be shown. `shift` moves every display time that many ms forward instead, for a stream
+/// whose decode times have to start with it.
 pub fn stretch(
     mkv: &mut Mkv,
     probe: &Probe,
@@ -511,6 +606,7 @@ pub fn stretch(
     from: Place,
     to: Option<u64>,
     shift: u64,
+    origin: Origin,
 ) -> Result<Stretch, String> {
     let video = probe.video.as_ref().ok_or("no video track")?;
     mkv.go_to(from.cluster);
@@ -574,8 +670,8 @@ pub fn stretch(
                 continue;
             }
             a.push(Sample {
-                pts: ms + shift,
-                dts: ms + shift,
+                pts: ms,
+                dts: ms,
                 duration: 0,
                 key: true,
                 data: payload(
@@ -594,18 +690,49 @@ pub fn stretch(
             break;
         }
     }
-    let frame_ms = video.frame_ms.unwrap_or(1000.0 / 23.976).round().max(1.0) as u32;
-    let mut sorted: Vec<u64> = v.iter().map(|s| s.pts).collect();
-    sorted.sort_unstable();
-    for (s, d) in v.iter_mut().zip(sorted) {
-        s.dts = d;
-        s.pts += shift;
+    let clock = video.clock(origin.video);
+    let times: Vec<u64> = v.iter().map(|s| s.pts).collect();
+    let end = to.map(|to| clock.ticks(&[to])[0]);
+    decode_order(v, &clock.ticks(&times), end, &clock, shift);
+    if let Some(track) = audio {
+        let typical = track.samples();
+        spread(a, (typical * 1000 / track.scale()).max(1));
+        let clock = Clock {
+            scale: track.scale(),
+            frame: f64::from(typical),
+            origin: origin.audio,
+        };
+        let times: Vec<u64> = a.iter().map(|s| s.dts).collect();
+        for (s, t) in a.iter_mut().zip(clock.ticks(&times)) {
+            s.dts = t + clock.plain(shift);
+            s.pts = s.dts;
+        }
+        durations(a, None, typical);
     }
-    durations(v, to, frame_ms);
-    let audio_ms = audio.map(frame_length_ms).unwrap_or(21);
-    spread(a, audio_ms);
-    durations(a, None, audio_ms);
     Ok(out)
+}
+
+/// How many frames before its display time a picture is decoded. B-frames built on B-frames
+/// need two or three.
+const LEAD: f64 = 4.0;
+
+/// Gives the frames, in decode order, the display times `shown` and decode times to go with
+/// them, up to `end`.
+fn decode_order(v: &mut [Sample], shown: &[u64], end: Option<u64>, clock: &Clock, shift: u64) {
+    let mut sorted = shown.to_vec();
+    sorted.sort_unstable();
+    let lead = match shift {
+        0 => ((clock.frame * LEAD) as u64).max(reorder(shown)),
+        _ => 0,
+    };
+    // At the very start there is no time to be early in, so decoding starts in a hurry.
+    let hurry = u64::from(clock.scale / 1000);
+    for (i, (s, (at, d))) in v.iter_mut().zip(shown.iter().zip(sorted)).enumerate() {
+        s.pts = at + clock.plain(shift);
+        s.dts = d.saturating_sub(lead).max(i as u64 * hurry);
+    }
+    let end = end.map(|e| e.saturating_sub(lead));
+    durations(v, end, clock.frame.round() as u32);
 }
 
 /// The frames of one block all carry the block's time. Gives each its own, evenly up to the
@@ -631,7 +758,7 @@ fn spread(samples: &mut [Sample], typical: u32) {
 }
 
 /// Each sample lasts until the next one's decode time. The last lasts one typical frame, and
-/// never past `end`.
+/// never past `end`. All in ticks.
 fn durations(samples: &mut [Sample], end: Option<u64>, typical: u32) {
     for i in 0..samples.len() {
         samples[i].duration = match samples.get(i + 1) {
@@ -644,27 +771,14 @@ fn durations(samples: &mut [Sample], end: Option<u64>, typical: u32) {
     }
 }
 
-/// A typical audio frame's length in ms, for the last frame of a stretch.
-fn frame_length_ms(t: &AudioTrack) -> u32 {
-    let samples = match t.codec {
-        AudioCodec::Aac => 1024,
-        AudioCodec::Ac3 | AudioCodec::Eac3 => 1536,
-        AudioCodec::Mp3 => 1152,
-        AudioCodec::Opus => 960,
-        AudioCodec::Flac => 4096,
-        AudioCodec::Other(_) => 1024,
-    };
-    ((samples * 1000) / t.rate.max(1)).max(1)
-}
-
-/// Peeks the first frame of an audio track from the cluster at `first`, which AC-3 and E-AC-3
-/// need for their config.
+/// Peeks the first frame of an audio track from the cluster at `first`: its time in ms, and its
+/// data, which AC-3 and E-AC-3 need for their config.
 pub fn first_frame(
     mkv: &mut Mkv,
     probe: &Probe,
     first: u64,
     track: &AudioTrack,
-) -> Option<Vec<u8>> {
+) -> Option<(u64, Vec<u8>)> {
     mkv.go_to(first);
     let mut frame = Frame::default();
     for _ in 0..2000 {
@@ -672,11 +786,12 @@ pub fn first_frame(
             return None;
         }
         if frame.track == track.number {
-            return Some(payload(
+            let data = payload(
                 std::mem::take(&mut frame.data),
                 track.strip.as_deref(),
                 probe.zlib.contains(&track.number),
-            ));
+            );
+            return Some((probe.to_ms(frame.timestamp), data));
         }
     }
     None
@@ -702,6 +817,54 @@ mod tests {
             duration: 0,
             key: false,
             data: Vec::new(),
+        }
+    }
+
+    /// The clock of a track with `rate` frames a second, counted from `origin` ms.
+    fn clock(rate: f64, origin: u64) -> Clock {
+        Clock {
+            scale: VIDEO_SCALE,
+            frame: f64::from(VIDEO_SCALE) / rate,
+            origin,
+        }
+    }
+
+    #[test]
+    fn sixty_frames_a_second_are_even_again_after_the_files_rounding() {
+        // An hour in and from an odd start, as a segment far into a file is cut.
+        for origin in [0, 7] {
+            let ms = |i: u64| origin + (i as f64 * 1000.0 / 60.0).round() as u64;
+            let times: Vec<u64> = (216_000..216_360).map(ms).collect();
+            let got = clock(60.0, origin).ticks(&times);
+            assert!(got.windows(2).all(|w| w[1] - w[0] == 1500));
+        }
+    }
+
+    #[test]
+    fn a_stretch_off_the_tracks_frame_rate_keeps_the_files_times() {
+        let times = [0, 23, 61, 90, 131, 158];
+        let kept = times.map(|t| t * 90);
+        assert_eq!(clock(24.0, 0).ticks(&times), kept);
+    }
+
+    #[test]
+    fn every_picture_is_decoded_before_it_is_shown_and_stretches_join() {
+        // Decode order of B-frames built on B-frames: 0 4 2 1 3, then 8 6 5 7.
+        let order = [0, 4, 2, 1, 3, 8, 6, 5, 7];
+        let clock = clock(60.0, 0);
+        let cut = |from: u64| {
+            let shown: Vec<u64> = order.iter().map(|n| (from + n) * 1500).collect();
+            let mut v: Vec<Sample> = shown.iter().map(|t| sample(*t)).collect();
+            decode_order(&mut v, &shown, Some((from + 9) * 1500), &clock, 0);
+            v
+        };
+        let (first, next, after) = (cut(0), cut(9), cut(18));
+        for v in [&first, &next, &after] {
+            assert!(v.iter().all(|s| s.dts <= s.pts && s.duration > 0));
+        }
+        for (a, b) in [(&first, &next), (&next, &after)] {
+            let last = a.last().unwrap();
+            assert_eq!(last.dts + u64::from(last.duration), b[0].dts);
         }
     }
 
