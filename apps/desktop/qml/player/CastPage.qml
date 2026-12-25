@@ -126,6 +126,7 @@ FocusScope {
                         text: page.mode === "over" ? words.t("player-cast-stopped")
                             : page.mode === "idle" ? page.link.stateLine()
                             : page.mode === "failed" ? page.link.device.name
+                            : page.link.state === "Ended" ? words.join([page.link.device.name, page.link.stateLine()])
                             : words.join([words.t("player-chrome-playing-on", { device: page.link.device.name }), page.link.playing ? "" : page.link.stateLine()])
                     }
                 }
