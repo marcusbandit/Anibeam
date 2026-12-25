@@ -196,7 +196,11 @@ fn later(playback: &Arc<Playback>, call: Call) {
 
 /// Closes the session of the episode that was on.
 fn close(playback: &Arc<Playback>, on: Option<On>, reason: CloseReason) {
-    if let Some(on) = on.filter(|on| !on.closed) {
+    if let Some(mut on) = on.filter(|on| !on.closed) {
+        // Picked, and left before the TV came to play it.
+        if let Some(kept) = picked(&mut on) {
+            later(playback, kept);
+        }
         later(
             playback,
             Call::ClosePlayback {
@@ -416,6 +420,7 @@ pub fn episode(playback: &Arc<Playback>, file: u64, from: Option<f64>) -> Result
                 on.session.session,
                 on.state.position,
                 std::mem::replace(&mut on.closed, true),
+                picked(on),
             )
         });
         (l.turn, old)
@@ -423,13 +428,19 @@ pub fn episode(playback: &Arc<Playback>, file: u64, from: Option<f64>) -> Result
     .ok_or_else(nothing_linked)?;
     let arc = playback.clone();
     playback.services.handle.spawn_blocking(move || {
-        // Closed first: the resume point of an episode started over is then right.
-        if let (Some(front), Some((session, position, false))) = (arc.front.get(), old) {
-            let _ = front.call(Call::ClosePlayback {
-                session,
-                position,
-                reason: CloseReason::Switched,
-            });
+        // Closed first: the resume point of an episode started over is then right, and the
+        // tracks picked for the last one are the next one's.
+        if let (Some(front), Some((session, position, closed, kept))) = (arc.front.get(), old) {
+            if let Some(kept) = kept {
+                let _ = front.call(kept);
+            }
+            if !closed {
+                let _ = front.call(Call::ClosePlayback {
+                    session,
+                    position,
+                    reason: CloseReason::Switched,
+                });
+            }
         }
         if let Err(e) = open(&arc, turn, file, from) {
             let inner = tv::inner(&arc);
@@ -909,6 +920,16 @@ fn settle(playback: &Arc<Playback>, on: &mut On) {
         }
         _ => return,
     }
+    if let Some(kept) = picked(on) {
+        later(playback, kept);
+    }
+}
+
+/// The tracks picked that are not kept for the series yet, kept from here on.
+fn picked(on: &mut On) -> Option<Call> {
+    if on.on_tv == on.played {
+        return None;
+    }
     let of = |id: i64| {
         let t = on.file.tracks.iter().find(|t| t.id == id)?;
         Some(tracks::track_ref(&on.file.tracks, t))
@@ -929,7 +950,7 @@ fn settle(playback: &Arc<Playback>, on: &mut On) {
         subtitle: choice.subtitle.clone(),
     };
     on.played = on.on_tv;
-    later(playback, kept);
+    Some(kept)
 }
 
 /// The link's own calls.

@@ -200,7 +200,7 @@ FocusScope {
                 // ---- The rewatch question (#1915). Pressed, it turns to a check first.
                 Button {
                     objectName: "cast-rewatching"
-                    visible: page.remote && page.link.asksRewatch
+                    visible: page.remote && page.link.rewatchOf !== null
                     ghost: page.onBand; flat: !page.onBand; onArt: page.onBand
                     icon: page.link.rewatchStarted ? "check" : "rotate-ccw"
                     msg: "player-rewatching"

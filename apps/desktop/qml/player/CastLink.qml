@@ -63,7 +63,6 @@ Item {
     function read() {
         if (!item) return
         var file = item.file, series = item.series
-        var last = item.is_last_episode ? { series: series, title: item.series_title } : null
         if (file !== readFile) { episodeNumber = -1; rewatchOf = null }
         if (series !== readSeries) episodes = []
         readFile = file
@@ -75,9 +74,9 @@ Item {
             var ep = root.episodes.find(function(e) { return e.file === file })
             var stray = ep ? null : (d.unmatched_files || []).find(function(e) { return e.file === file })
             root.episodeNumber = ep ? ep.number : stray ? stray.number : -1
-            if (last && root.episodeNumber >= 0) { last.number = Math.floor(root.episodeNumber); root.lastEpisode = last }
+            Qt.callLater(root.counted)
             if (!ep || (d.asks_rewatch || []).indexOf(file) < 0) { root.rewatchAsked = -1; if (!root.rewatchStarted) root.rewatchOf = null; return }
-            if (root.rewatchAsked !== series) root.rewatchOf = { series: series, number: ep.number, season: ep.season || null }
+            if (root.rewatchAsked !== series && !root.counts) root.rewatchOf = { series: series, number: ep.number, season: ep.season || null }
             root.rewatchAsked = series
         }, root)
     }
@@ -86,9 +85,16 @@ Item {
     property var rewatchOf: null
     property bool rewatchStarted: false
     property real rewatchAsked: -1
-    // Once the episode counts as watched, at its ending or 85 percent, a rewatch started
-    // would be one behind
-    readonly property bool asksRewatch: rewatchOf !== null && !(duration > 0 && position >= countsFrom)
+    // The episode counts as watched from its ending or 85 percent on, once: a rewatch started
+    // after that would be one behind, and the mark of a last episode is on its way
+    readonly property bool counts: item !== null && duration > 0 && position >= countsFrom
+    // Later, since an episode just changed has the place of the last one for a moment
+    onCountsChanged: Qt.callLater(counted)
+    function counted() {
+        if (!counts || episodeNumber < 0) return
+        if (!rewatchStarted) rewatchOf = null
+        if (item.is_last_episode) lastEpisode = { series: item.series, title: item.series_title, number: Math.floor(episodeNumber) }
+    }
     readonly property real countsFrom: {
         var ws = item ? item.skip_windows || [] : [], from = duration * 0.85
         for (var i = 0; i < ws.length; i++) if (ws[i].kind === "Outro") from = Math.min(from, ws[i].start)
@@ -104,16 +110,16 @@ Item {
     // A series whose last episode was marked watched on the TV, { series, title }, until it is
     // rated or put off. The next season may be on by then.
     property var toRate: null
-    // The last episode of a series that was on, { series, title, number }: its mark can land
-    // once the next season is on
+    // The last episode of a series that counts as watched, { series, title, number }, until
+    // its mark lands, which can be once the next season is on
     property var lastEpisode: null
     // The series a score was sent for from here, until its trackers answer
     property real scoring: -1
     function saveScore(series, v) {
-        toRate = null
+        if (toRate && toRate.series === series) toRate = null
         scoring = series
         var again = function() { root.saveScore(series, v) }
-        var t = frame.callAsync("SetScore", { series: series, score: v }, function(r) {
+        var t = frame.callAsync("SetScore", { series: series, score: v < 0 ? null : v }, function(r) {
             if (!r.error && r.reply && r.reply.job !== undefined) return
             root.scoring = -1
             // A score kept on this device has no job to report back (#213)
