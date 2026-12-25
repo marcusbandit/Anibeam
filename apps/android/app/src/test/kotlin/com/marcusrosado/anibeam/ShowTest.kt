@@ -109,7 +109,8 @@ fun someShow(count: Int = 24, watched: Int = 9, seasons: Int = 1, tracked: Boole
         jumps = if (seasons > 1) List(seasons) { Jump("Season ${it + 1}", it * (per + 1)) } else emptyList(), // i18n: none
         count = count + heads,
         rows = someRows(count, watched, 0, WINDOW, seasons),
-        rev = 7,
+        // As large as the core sends: a hash over 64 bits, too big for a Long
+        rev = 12_464_341_529_235_112_088u,
         at = watched + if (seasons > 1) watched / per + 1 else 0,
         people = listOf(
             Person("Mira Holt", "Main", actor = "Ana Example"), // i18n: none

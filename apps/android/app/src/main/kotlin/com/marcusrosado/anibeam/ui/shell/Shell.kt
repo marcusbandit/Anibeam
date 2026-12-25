@@ -48,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -233,6 +234,10 @@ private fun Pages(nav: Nav, insets: PaddingValues, dock: Boolean) {
         insets.calculateStartPadding(LayoutDirection.Ltr), insets.calculateTopPadding(),
         insets.calculateEndPadding(LayoutDirection.Ltr), insets.calculateBottomPadding() + DOCK,
     )
+    // A remembered page keeps the lambda it was made with, so it reads these as they are now: the
+    // bars differ between a foldable's two screens
+    val first by rememberUpdatedState(if (dock) over else insets)
+    val opened by rememberUpdatedState(insets)
     // Every tab's pages stay remembered, and only the shown tab's are drawn, over Home's first
     val tabs = Tab.entries.map { tab ->
         rememberDecoratedNavEntries(
@@ -242,7 +247,7 @@ private fun Pages(nav: Nav, insets: PaddingValues, dock: Boolean) {
             entryProvider = { key ->
                 val root = key == tab.route
                 NavEntry(key, contentKey = "$tab $key", metadata = mapOf(ROOT to root)) { // i18n: none
-                    CompositionLocalProvider(LocalAtRoot provides root, LocalPageInsets provides if (root && dock) over else insets) {
+                    CompositionLocalProvider(LocalAtRoot provides root, LocalPageInsets provides if (root) first else opened) {
                         // A page covers the one it slides over
                         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { Page(it) }
                     }

@@ -455,10 +455,11 @@ private fun ComputerAsked(model: OnboardingModel, typed: String, onType: (String
 /** The first of the library's shows, three or four to a row. */
 @Composable
 private fun Shelf(shows: List<String?>) {
-    if (shows.isEmpty()) return
+    val posters = shows.filterNotNull()
+    if (posters.isEmpty()) return
     val across = if (LocalPosture.current.wide) 4 else 3
     Column(Modifier.fillMaxWidth().widthIn(max = MOST), Arrangement.spacedBy(8.dp)) {
-        shows.take(across * 2).chunked(across).forEach { row ->
+        posters.take(across * 2).chunked(across).forEach { row ->
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 row.forEach { poster -> Poster(poster, Modifier.weight(1f)) }
                 repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
