@@ -49,8 +49,9 @@ whole line.
 | `rust/src/events.rs` | What the core says. Changed series go over as one line of ids per beat. |
 | `core/Core.kt` | The Kotlin side: `core.view("library", ask)`, `core.call<R>("GetTrackers")`, `core.live { }` for a read that follows changes. |
 | `core/Words.kt` | `tr("home-continue")`, from the catalog in `i18n/` every shell shares. |
-| `ui/shell` | Tabs, routes, Back, and how the phone is held (`LocalPosture`, `LocalPageInsets`). |
-| `ui/theme`, `ui/parts` | The desktop's colours and type, and the controls every page is built from. |
+| `ui/shell` | The side menu, the floating tab bar (a rail when wide), Edit tabs, routes, Back, and how the phone is held (`LocalPosture`, `LocalPageInsets`). Every place in `Tab` keeps its own stack; `TabStore` remembers which four are in the bar. |
+| `ui/theme` | The app's themes and accents as a Material `ColorScheme`, plus `MaterialTheme.marks` for the few colours that mean something (watched, airing, rating). |
+| `ui/parts` | What pages share, on Material 3: `PageFrame` and its top bar, `Panes` for two halves, buttons, chips, sheets, `SearchField`, `Empty`, `Busy`. |
 | `home`, `schedule`, `library`, ... | One folder a page: the page, its model, its data. |
 | `player`, `rust/src/player` | libmpv drawing straight into a SurfaceView. The Rust half keeps the session and every rule; the page draws its `Shown` and asks through `player`. `scripts/fetch-mpv.sh` brings libmpv, pinned by hash. |
 
@@ -62,6 +63,8 @@ whole line.
   passed through and trimmed in Kotlin.
 - Nothing on the main thread that can wait: no core call, no file, no decode.
 - Lists have keys and content types. Data classes in state are `@Immutable`.
+- Material 3 for every control. Colour, type and shape come from `MaterialTheme`; a page draws its own
+  only where Material has nothing, such as a chart.
 - A page draws under the system bars and pads by `LocalPageInsets`. Nothing to read or tap sits
   on `LocalPosture.current.seam`.
 - Back undoes one step, and a posture change moves things without swapping the tree.

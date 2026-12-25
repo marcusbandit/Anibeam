@@ -17,14 +17,13 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.AndroidExternalSurface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,8 +33,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -53,9 +61,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -76,10 +84,7 @@ import com.marcusrosado.anibeam.ui.shell.LocalPosture
 import com.marcusrosado.anibeam.ui.shell.Seam
 import com.marcusrosado.anibeam.ui.theme.AnibeamDark
 import com.marcusrosado.anibeam.ui.theme.AnibeamTheme
-import com.marcusrosado.anibeam.ui.theme.Corner
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Space
-import com.marcusrosado.anibeam.ui.theme.Type
+import com.marcusrosado.anibeam.ui.theme.LocalPalette
 import java.util.Locale
 
 /** What draws the picture in place of mpv's Surface: a screenshot test's still. */
@@ -92,20 +97,21 @@ private val glide = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 private val Glass = Color.Black.copy(alpha = 0.55f)
 private val GlassEdge = Color.White.copy(alpha = 0.08f)
 
-internal fun Modifier.glass(shape: Shape = Corner.pane) =
+internal fun Modifier.glass(shape: Shape = RoundedCornerShape(16.dp)) =
     clip(shape).background(Glass).border(1.dp, GlassEdge, shape)
 
 /** The player, over everything: it opens [file] with the page and closes it when the page goes. */
 @Composable
 fun PlayerPage(file: Long) {
     val core = LocalCore.current
-    val playback = LocalPlayback.current ?: remember(core) { NativePlayback.of(core) }
+    val context = LocalContext.current
+    val playback = LocalPlayback.current ?: remember(core) { NativePlayback.of(core, context) }
     val model = viewModel { PlayerModel(playback, file) }
     val shown by model.shown.collectAsStateWithLifecycle()
     val at = model.at.collectAsStateWithLifecycle()
     val nav = LocalNav.current
     val still = LocalPicture.current
-    val palette = Look.colors
+    val palette = LocalPalette.current
     // A dark room either way, as on the desktop
     AnibeamTheme(if (palette.dark) palette else AnibeamDark) {
         PlayerScreen(
@@ -215,18 +221,18 @@ fun PlayerScreen(
         Box(there.padding(horizontal = 32.dp), if (swipe.level == Level.Brightness) Alignment.CenterStart else Alignment.CenterEnd) {
             LevelBar(swipe)
         }
-        Box(Modifier.offset(ctl.x, ctl.y).size(ctl.w, ctl.h).padding(insets).padding(Space.grout)) {
+        Box(Modifier.offset(ctl.x, ctl.y).size(ctl.w, ctl.h).padding(insets).padding(12.dp)) {
             AnimatedVisibility(shows, Modifier.align(Alignment.TopStart).fillMaxWidth(), enter = fadeIn(), exit = fadeOut()) {
                 // The tools go under the title where both do not fit on one line
-                FlowRow(horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(Space.gap)) {
-                    Header(shown, back, Modifier.padding(end = Space.gap))
+                FlowRow(horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Header(shown, back, Modifier.padding(end = 8.dp))
                     Tools(shown, open = { picker = it }, ask = ask, lock = { locked = true })
                 }
             }
             if (shown.holding) HoldPill(Modifier.align(Alignment.TopCenter))
             Column(
                 Modifier.align(Alignment.BottomCenter).widthIn(max = 720.dp).fillMaxWidth(),
-                Arrangement.spacedBy(Space.gap),
+                Arrangement.spacedBy(8.dp),
                 Alignment.End,
             ) {
                 if (!locked) Pills(shown, ask)
@@ -242,7 +248,7 @@ fun PlayerScreen(
         }
         if (locked) LockCover(unlock = { locked = false })
     }
-    picker?.let { PickerSheet(it, shown, ask, close = { picker = null }) }
+    picker?.let { PickerSheet(it, shown, position = { at.value.position }, ask = ask, open = { picker = it }, close = { picker = null }) }
 }
 
 /** The system bars go while the player shows, and the screen stays on while it plays. */
@@ -271,15 +277,15 @@ private tailrec fun Context.activity(): Activity? = when (this) {
 /** What sits on the middle of the picture: the wait, the way back from a refusal, Replay. */
 @Composable
 private fun Middle(shown: Shown, ask: (Do) -> Unit, back: () -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     when {
         shown.error != null -> Column(
-            Modifier.widthIn(max = 420.dp).padding(Space.grout * 2).glass().padding(20.dp),
+            Modifier.widthIn(max = 420.dp).padding(12.dp * 2).glass().padding(20.dp),
             Arrangement.spacedBy(16.dp),
             Alignment.CenterHorizontally,
         ) {
-            Text(shown.error, style = Type.body, color = c.text, textAlign = TextAlign.Center)
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.gap)) {
+            Text(shown.error, style = MaterialTheme.typography.bodyMedium, color = c.onSurface, textAlign = TextAlign.Center)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 QuietButton(tr("common-back"), back)
                 MainButton(tr("common-retry"), { ask(Do.Open(shown.file)) })
             }
@@ -288,16 +294,14 @@ private fun Middle(shown: Shown, ask: (Do) -> Unit, back: () -> Unit) {
             R.drawable.ic_rotate_ccw, tr("player-replay"), onTap = { ask(Do.Replay) },
             modifier = Modifier.glass(CircleShape), size = 72.dp, glyph = 32.dp,
         )
-        shown.waiting || shown.buffering -> CircularProgressIndicator(
-            Modifier.size(44.dp), color = c.accent, strokeWidth = 3.dp, trackColor = Color.White.copy(alpha = 0.12f),
-        )
+        shown.waiting || shown.buffering -> LoadingIndicator(Modifier.size(64.dp))
     }
 }
 
 /** Back, the series and the episode, in a tile as small as its words. */
 @Composable
 private fun Header(shown: Shown, back: () -> Unit, modifier: Modifier = Modifier) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Row(
         modifier.widthIn(max = 520.dp).glass().padding(end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -305,10 +309,10 @@ private fun Header(shown: Shown, back: () -> Unit, modifier: Modifier = Modifier
         ChromeButton(R.drawable.ic_arrow_left, tr("player-chrome-back"), onTap = back)
         Column(Modifier.padding(vertical = 8.dp)) {
             if (shown.title.isNotEmpty()) {
-                Text(shown.title, style = Type.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(shown.title, style = MaterialTheme.typography.titleMedium, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (shown.episode.isNotEmpty()) {
-                Text(shown.episode, style = Type.ledger, color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(shown.episode, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -317,60 +321,42 @@ private fun Header(shown: Shown, back: () -> Unit, modifier: Modifier = Modifier
 /** What floats above the controls: a notice, the Skip chip, the next episode. */
 @Composable
 private fun ColumnScope.Pills(shown: Shown, ask: (Do) -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     shown.notice?.let { n ->
-        Row(
-            Modifier.align(Alignment.Start).glass(CircleShape).heightIn(min = Space.touch).padding(start = 18.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(n.line, style = Type.body, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false).padding(end = 12.dp))
-            n.undo?.let { u ->
-                Box(
-                    Modifier.clip(CircleShape).clickable(role = Role.Button) { ask(Do.Undo) }
-                        .heightIn(min = Space.touch).padding(horizontal = 12.dp),
-                    Alignment.Center,
-                ) { Text(u, style = Type.strong, color = c.accentInk) }
-            }
-        }
+        Snackbar(
+            Modifier.align(Alignment.Start).widthIn(max = 480.dp),
+            action = n.undo?.let { u -> { TextButton({ ask(Do.Undo) }) { Text(u) } } },
+        ) { Text(n.line, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
-    shown.skip?.let { words ->
-        Box(
-            Modifier.glass(CircleShape).clickable(role = Role.Button) { ask(Do.Skip) }
-                .heightIn(min = Space.touch).padding(horizontal = 20.dp),
-            Alignment.Center,
-        ) { Text(words, style = Type.strong, color = c.text) }
-    }
+    shown.skip?.let { words -> QuietButton(words, { ask(Do.Skip) }, icon = R.drawable.ic_skip_forward) }
     shown.nextUp?.let { up -> NextPill(up, ask) }
 }
 
 /** The next episode at the credits, filling up while it counts down. */
 @Composable
 private fun NextPill(up: NextUp, ask: (Do) -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val filled = remember { Animatable(0f) }
     LaunchedEffect(up.counting) {
         if (up.counting) filled.animateTo(1f, tween(COUNT_MS, easing = LinearEasing)) else filled.snapTo(0f)
     }
-    val fill = c.accent.copy(alpha = 0.28f)
-    Row(Modifier.glass(CircleShape), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.clip(CircleShape)
-                .drawBehind { drawRect(fill, size = size.copy(width = size.width * filled.value)) }
-                .clickable(role = Role.Button) { ask(Do.Next) }
-                .heightIn(min = Space.touch).padding(horizontal = 20.dp),
-            Alignment.Center,
+    val fill = c.onPrimary.copy(alpha = 0.22f)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        QuietButton(tr("player-next-stay"), { ask(Do.Stay) })
+        Button(
+            { ask(Do.Next) },
+            Modifier.heightIn(min = 48.dp).clip(CircleShape),
+            contentPadding = PaddingValues(0.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(R.drawable.ic_skip_forward), null, Modifier.size(18.dp), c.text)
-                Text(up.label, style = Type.strong, color = c.text)
+            Row(
+                Modifier.drawBehind { drawRect(fill, size = size.copy(width = size.width * filled.value)) }.heightIn(min = 48.dp).padding(horizontal = 20.dp),
+                Arrangement.spacedBy(8.dp),
+                Alignment.CenterVertically,
+            ) {
+                Icon(painterResource(R.drawable.ic_skip_forward), null, Modifier.size(18.dp))
+                Text(up.label)
             }
         }
-        Box(
-            Modifier.clip(CircleShape).clickable(role = Role.Button) { ask(Do.Stay) }
-                .heightIn(min = Space.touch).padding(horizontal = 16.dp),
-            Alignment.Center,
-        ) { Text(tr("player-next-stay"), style = Type.strong, color = c.text) }
     }
 }
 
@@ -380,8 +366,8 @@ private const val COUNT_MS = 5_000
 /** The seek bar and the buttons, one island at the foot. */
 @Composable
 private fun Island(shown: Shown, at: State<At>, scrub: Double?, onScrub: (Double?) -> Unit, ask: (Do) -> Unit) {
-    val c = Look.colors
-    Column(Modifier.fillMaxWidth().glass().padding(horizontal = 16.dp, vertical = 4.dp)) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().glass().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Elapsed(at, scrub)
             SeekBar(
@@ -390,16 +376,17 @@ private fun Island(shown: Shown, at: State<At>, scrub: Double?, onScrub: (Double
                 onSeek = { ask(Do.Seek(it)) },
                 modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
             )
-            Text(clock(shown.duration), style = Type.figure, color = c.dim)
+            Text(clock(shown.duration), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
         }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
             ChromeButton(R.drawable.ic_skip_back, tr("player-chrome-previous"), enabled = shown.prev, onTap = { ask(Do.Prev) })
             ChromeButton(R.drawable.ic_rotate_ccw, tr("player-jump-back"), onTap = { ask(Do.Jump(-10.0)) })
-            ChromeButton(
-                if (shown.paused) R.drawable.ic_play else R.drawable.ic_pause,
-                tr(if (shown.paused) "player-chrome-play" else "player-chrome-pause"),
-                onTap = { ask(Do.Toggle) }, size = 64.dp, glyph = 32.dp,
-            )
+            FilledIconButton({ ask(Do.Toggle) }, IconButtonDefaults.shapes(), Modifier.size(84.dp, 56.dp)) {
+                Icon(
+                    painterResource(if (shown.paused) R.drawable.ic_play else R.drawable.ic_pause),
+                    tr(if (shown.paused) "player-chrome-play" else "player-chrome-pause"), Modifier.size(28.dp),
+                )
+            }
             ChromeButton(R.drawable.ic_rotate_cw, tr("player-jump-forward"), onTap = { ask(Do.Jump(10.0)) })
             ChromeButton(R.drawable.ic_skip_forward, tr("player-chrome-next"), enabled = shown.next, onTap = { ask(Do.Next) })
         }
@@ -410,7 +397,7 @@ private fun Island(shown: Shown, at: State<At>, scrub: Double?, onScrub: (Double
 @Composable
 private fun Elapsed(at: State<At>, scrub: Double?) {
     val shown = scrub ?: at.value.position
-    Text(clock(shown), style = Type.figure, color = if (scrub != null) Look.colors.accentInk else Look.colors.text)
+    Text(clock(shown), style = MaterialTheme.typography.labelMedium, color = if (scrub != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
 }
 
 @Composable
@@ -420,17 +407,17 @@ internal fun ChromeButton(
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    size: Dp = Space.touch,
+    size: Dp = 48.dp,
     glyph: Dp = 24.dp,
     faint: Boolean = false,
 ) {
-    Box(
-        modifier.size(size).clip(CircleShape)
-            .clickable(enabled = enabled, onClickLabel = name, role = Role.Button, onClick = onTap),
-        Alignment.Center,
-    ) {
-        Icon(painterResource(icon), name, Modifier.size(glyph), Look.colors.text.copy(alpha = if (!enabled) 0.32f else if (faint) 0.6f else 1f))
-    }
+    val ink = MaterialTheme.colorScheme.onSurface
+    IconButton(
+        onTap, IconButtonDefaults.shapes(), modifier.size(size), enabled,
+        colors = IconButtonDefaults.iconButtonColors(
+            contentColor = if (faint) ink.copy(alpha = 0.6f) else ink, disabledContentColor = ink.copy(alpha = 0.32f),
+        ),
+    ) { Icon(painterResource(icon), name, Modifier.size(glyph)) }
 }
 
 /** `1:02:03`, `4:05`, as `player::clock` writes it. */

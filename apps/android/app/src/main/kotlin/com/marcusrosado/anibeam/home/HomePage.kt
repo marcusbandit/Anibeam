@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,63 +30,68 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.marcusrosado.anibeam.R
 import com.marcusrosado.anibeam.core.Load
-import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.ready
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.library.Face
 import com.marcusrosado.anibeam.library.Said
 import com.marcusrosado.anibeam.library.Tile
 import com.marcusrosado.anibeam.library.clock
+import com.marcusrosado.anibeam.schedule.span
 import com.marcusrosado.anibeam.ui.parts.Empty
 import com.marcusrosado.anibeam.ui.parts.Glyph
 import com.marcusrosado.anibeam.ui.parts.MainButton
 import com.marcusrosado.anibeam.ui.parts.Pill
+import com.marcusrosado.anibeam.ui.parts.Poster
 import com.marcusrosado.anibeam.ui.parts.QuietButton
 import com.marcusrosado.anibeam.ui.parts.SectionHead
 import com.marcusrosado.anibeam.ui.parts.Sheet
 import com.marcusrosado.anibeam.ui.parts.SheetRow
 import com.marcusrosado.anibeam.ui.parts.ShowMenu
-import com.marcusrosado.anibeam.ui.parts.TabHead
+import com.marcusrosado.anibeam.ui.parts.PageFrame
+import com.marcusrosado.anibeam.ui.parts.Progress
+import com.marcusrosado.anibeam.ui.parts.Busy
+import com.marcusrosado.anibeam.onboarding.Intro
+import com.marcusrosado.anibeam.onboarding.Step
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.LocalPageInsets
 import com.marcusrosado.anibeam.ui.shell.LocalPosture
 import com.marcusrosado.anibeam.ui.shell.Nav
 import com.marcusrosado.anibeam.ui.shell.Route
-import com.marcusrosado.anibeam.ui.theme.Corner
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Type
-import java.io.File
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** The Recommended row's three scopes, the core's names and their words. */
@@ -105,13 +111,9 @@ private const val MARGIN = 16
  */
 @Composable
 fun HomePage() {
-    val core = LocalCore.current
-    val context = LocalContext.current
-    val model = viewModel { HomeModel(core, File(context.cacheDir, "home.json")) }
+    val model = LocalHome.current
     val load by model.page.collectAsStateWithLifecycle()
     val home = load.ready
-    val posture = LocalPosture.current
-    val insets = LocalPageInsets.current
     val nav = LocalNav.current
     val now by clock()
     var scoping by rememberSaveable { mutableStateOf(false) }
@@ -120,23 +122,29 @@ fun HomePage() {
     val snacks = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    PullToRefreshBox(model.refreshing, model::refresh, Modifier.fillMaxSize()) {
-        if (!posture.wide && posture.seam == null) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = insets.withBottom(24.dp)) {
-                top(home, load, model, nav)
-                if (home != null) {
-                    if (home.go.isNotEmpty()) item("hero", contentType = "hero") {
-                        // Held sideways the picture goes beside the words, so Play stays on screen
-                        Hero(home, now, nav, Modifier.padding(horizontal = MARGIN.dp), flat = posture.size.height < 560.dp)
+    PageFrame(tr("home-title"), snacks = snacks) {
+        // The posture and the insets of the room under the bar
+        val posture = LocalPosture.current
+        val insets = LocalPageInsets.current
+        val pull = rememberPullToRefreshState()
+        PullToRefreshBox(
+            model.refreshing, model::refresh, Modifier.fillMaxSize(), pull,
+            indicator = { PullToRefreshDefaults.LoadingIndicator(pull, model.refreshing, Modifier.align(Alignment.TopCenter)) },
+        ) {
+            if (!posture.wide && posture.seam == null) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = insets.withBottom(24.dp)) {
+                    top(home, load, model, nav)
+                    if (home != null) {
+                        if (home.go.isNotEmpty()) item("hero", contentType = "hero") {
+                            // Held sideways the picture goes beside the words, so Play stays on screen
+                            Hero(home, nav, Modifier.padding(horizontal = MARGIN.dp), flat = posture.size.height < 560.dp)
+                        }
+                        rows(home, now, nav, model, hold) { scoping = true }
                     }
-                    rows(home, now, nav, model, hold) { scoping = true }
                 }
+            } else {
+                Panes(home, now, nav, model, load, hold) { scoping = true }
             }
-        } else {
-            Panes(home, now, nav, model, load, hold) { scoping = true }
-        }
-        SnackbarHost(snacks, Modifier.align(Alignment.BottomCenter).padding(insets).padding(bottom = 16.dp)) {
-            Snackbar(it, containerColor = Look.colors.raised, contentColor = Look.colors.text, actionColor = Look.colors.accentInk)
         }
     }
     held?.let { (id, title) ->
@@ -163,12 +171,13 @@ private fun Panes(home: Home?, now: Long, nav: Nav, model: HomeModel, load: Load
     val seam = posture.seam
     val tent = seam != null && !seam.upright
     val page = posture.page
-    val height = posture.size.height
+    val height = posture.tall
     // Side by side the lead takes the seam's left or about two fifths; bent, the lower half
-    val leadW by animateDpAsState(if (tent) page else seam?.from ?: (page * 0.42f).coerceIn(320.dp, 460.dp))
-    val leadY by animateDpAsState(if (tent) seam!!.to else 0.dp)
-    val restX by animateDpAsState(if (tent) 0.dp else seam?.to ?: leadW)
-    val restH by animateDpAsState(if (tent) seam!!.from else height)
+    val move = MaterialTheme.motionScheme.slowSpatialSpec<Dp>()
+    val leadW by animateDpAsState(if (tent) page else seam?.from ?: (page * 0.42f).coerceIn(320.dp, 460.dp), move)
+    val leadY by animateDpAsState(if (tent) seam!!.to else 0.dp, move)
+    val restX by animateDpAsState(if (tent) 0.dp else seam?.to ?: leadW, move)
+    val restH by animateDpAsState(if (tent) seam!!.from else height, move)
     val hero = home != null && home.go.isNotEmpty()
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -176,20 +185,20 @@ private fun Panes(home: Home?, now: Long, nav: Nav, model: HomeModel, load: Load
             contentPadding = if (tent) PaddingValues(top = insets.calculateTopPadding(), bottom = 16.dp)
             else insets.withBottom(24.dp).withStart(0.dp),
         ) {
-            // With nothing to continue, the head and what the page says go in the lead pane
+            // With nothing to continue, what the page says goes in the lead pane
             if (hero) top(home, load, model, nav)
-            if (home != null) rows(home, now, nav, model, hold, onScope)
+            if (home != null) rows(home, now, nav, model, hold, first = 0.dp, onScope)
         }
         LazyColumn(
             Modifier.offset(y = leadY).width(leadW).height(if (tent) height - leadY else height),
             contentPadding = PaddingValues(
                 start = insets.calculateStartPadding(LayoutDirection.Ltr) + MARGIN.dp, end = MARGIN.dp,
-                top = if (tent) 12.dp else insets.calculateTopPadding() + if (hero) 64.dp else 0.dp,
+                top = if (tent) 12.dp else 4.dp,
                 bottom = insets.calculateBottomPadding() + 12.dp,
             ),
             userScrollEnabled = !hero,
         ) {
-            if (hero) item("hero", contentType = "hero") { Hero(home!!, now, nav, Modifier.fillMaxWidth(), flat = tent) }
+            if (hero) item("hero", contentType = "hero") { Hero(home!!, nav, Modifier.fillMaxWidth(), flat = tent) }
             else top(home, load, model, nav, inset = 0)
         }
     }
@@ -204,16 +213,16 @@ private fun PaddingValues.withStart(start: Dp) = PaddingValues(
     start = start, top = calculateTopPadding(), end = calculateEndPadding(LayoutDirection.Ltr), bottom = calculateBottomPadding(),
 )
 
-/** The head, a computer that is away, connecting one when there is none, and what an empty or failed Home says. */
+/** A computer that is away, connecting one when there is none, and what an empty or failed Home says. */
 private fun LazyListScope.top(home: Home?, load: Load<Home>, model: HomeModel, nav: Nav, inset: Int = MARGIN) {
-    item("head", contentType = "head") { TabHead(tr("home-title"), Modifier.padding(horizontal = inset.dp)) }
+    if (load == Load.Waiting) item("busy", contentType = "busy") { Busy() }
     val away = home?.computers?.away.orEmpty()
     if (away.isNotEmpty()) {
         item("away", contentType = "line") {
             Text(
                 if (away.size == 1) tr("home-computer-away", "device" to away[0]) else tr("home-computers-away", "count" to away.size),
                 Modifier.padding(horizontal = inset.dp, vertical = 4.dp),
-                style = Type.ledger, color = Look.colors.dim,
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -229,23 +238,21 @@ private fun LazyListScope.top(home: Home?, load: Load<Home>, model: HomeModel, n
 /** No computer yet: the one thing to do. */
 @Composable
 private fun Connect(nav: Nav, modifier: Modifier) {
-    val c = Look.colors
-    Column(
-        modifier.widthIn(max = 560.dp).fillMaxWidth().padding(vertical = 8.dp).clip(Corner.pane).background(c.surface).padding(20.dp),
-        Arrangement.spacedBy(16.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Glyph(R.drawable.ic_monitor, tint = c.accentInk)
-            Text(tr("more-computer"), style = Type.titleLarge, color = c.text)
+    Card(modifier.widthIn(max = 560.dp).fillMaxWidth().padding(vertical = 8.dp), MaterialTheme.shapes.extraLarge) {
+        Column(Modifier.padding(20.dp), Arrangement.spacedBy(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Glyph(R.drawable.ic_monitor, tint = MaterialTheme.colorScheme.primary)
+                Text(tr("more-computer"), style = MaterialTheme.typography.headlineSmall)
+            }
+            MainButton(tr("action-connect"), { Intro.open(nav, Step.Computer) }, Modifier.fillMaxWidth())
         }
-        MainButton(tr("action-connect"), { com.marcusrosado.anibeam.onboarding.Intro.open(nav, com.marcusrosado.anibeam.onboarding.Step.Computer) }, Modifier.fillMaxWidth())
     }
 }
 
 /** Every row under what you are watching. */
-private fun LazyListScope.rows(home: Home, now: Long, nav: Nav, model: HomeModel, hold: (Long, String) -> Unit, onScope: () -> Unit) {
+private fun LazyListScope.rows(home: Home, now: Long, nav: Nav, model: HomeModel, hold: (Long, String) -> Unit, first: Dp = 20.dp, onScope: () -> Unit) {
     if (home.go.size > 1) {
-        head("continue", tr("home-continue"))
+        head("continue", tr("home-continue"), top = first)
         item("continue", contentType = "continue") {
             LazyRow(contentPadding = PaddingValues(horizontal = MARGIN.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(home.go, { it.id }, contentType = { "go" }) { g -> GoCard(home, g, nav) }
@@ -256,19 +263,33 @@ private fun LazyListScope.rows(home: Home, now: Long, nav: Nav, model: HomeModel
         head("aired", tr("home-recently-aired"))
         shelf("aired", home.aired.mapNotNull { d -> home.card(d.id)?.let { Triple(it.id, Face.of(it), aired(d, now)) } }, now, nav, hold)
     }
-    if (home.soon.isNotEmpty()) {
-        head("soon", tr("home-coming-up-title"))
-        shelf("soon", home.soon.mapNotNull { d -> home.card(d.id)?.let { Triple(it.id, Face.of(it), soon(d, now)) } }, now, nav, hold)
+    // The next episode to air stands on its own, its countdown live; the rest of the week follows it.
+    // A guessed time is no countdown, so only a drop the provider dated takes the card
+    val next = home.soon.firstOrNull { it.at > now && it.state == "future" && !it.guess }?.takeIf { home.card(it.id) != null }
+    if (next != null) item("next", contentType = "next") { NextUp(home, next, nav, hold, Modifier.padding(start = MARGIN.dp, end = MARGIN.dp, top = 20.dp)) }
+    val later = home.soon.filter { it !== next }
+    if (later.isNotEmpty()) {
+        // Overdue drops lead the row, and they are not after the next one
+        val after = next != null && later.none { it.state == "overdue" }
+        head("soon", tr(if (after) "home-after-that" else "home-coming-up-title"))
+        shelf("soon", later.mapNotNull { d -> home.card(d.id)?.let { Triple(it.id, Face.of(it), soon(d, now)) } }, now, nav, hold)
     }
     if (home.added.isNotEmpty()) {
         head("added", tr("home-added"))
         shelf("added", home.added.mapNotNull { id -> home.card(id)?.let { Triple(id, Face.of(it), null) } }, now, nav, hold)
     }
-    if (home.recommended.isNotEmpty()) {
+    val scope = model.scope ?: home.scope
+    if (home.recommended.isNotEmpty() || (home.recs && scope != "All")) {
         head("recommended", tr("home-recommended")) {
-            Pill(tr(SCOPES.first { it.first == (model.scope ?: home.scope) }.second), false, onScope, icon = R.drawable.ic_chevron_down)
+            Pill(tr(SCOPES.first { it.first == scope }.second), false, onScope, icon = R.drawable.ic_chevron_down)
         }
-        item("recommended", contentType = "shelf") {
+        // The scope has nothing left: say so, with the way back to All
+        if (home.recommended.isEmpty()) item("recommended none", contentType = "none") { // i18n: none
+            Row(Modifier.padding(horizontal = MARGIN.dp, vertical = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Text(tr("recommended-nothing-left-title"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                QuietButton(tr("home-recommended-all"), { model.pickScope("All") })
+            }
+        } else item("recommended", contentType = "shelf") {
             LazyRow(contentPadding = PaddingValues(horizontal = MARGIN.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(home.recommended, { it.anilist }, contentType = { "tile" }) { r ->
                     Tile(
@@ -288,11 +309,73 @@ private fun LazyListScope.rows(home: Home, now: Long, nav: Nav, model: HomeModel
         head("hold", tr("home-on-hold"))
         shelf("hold", home.hold.mapNotNull { id -> home.card(id)?.let { Triple(id, Face.of(it), null) } }, now, nav, hold)
     }
+    feed(home, now, nav, model, hold)
 }
 
-private fun LazyListScope.head(key: String, title: String, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {}) =
+/** The feed's two sorts, the core's names and their words. */
+private val SORTS = listOf("Recent" to "feed-recently-released", "Upcoming" to "feed-coming-soon") // i18n: none
+
+/** The desktop's Feed: the sort, kept where the desktop reads it, and its two parts. */
+private fun LazyListScope.feed(home: Home, now: Long, nav: Nav, model: HomeModel, hold: (Long, String) -> Unit) {
+    val feed = home.feed ?: return
+    head("feed", tr("phone-feed-title"))
+    item("feed sorts", contentType = "sorts") { // i18n: none
+        Row(Modifier.padding(horizontal = MARGIN.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val on = model.feed ?: feed.sort
+            SORTS.forEach { (name, word) -> Pill(tr(word), on == name, { model.pickFeed(name) }) }
+        }
+    }
+    feed.shelves.forEach { s ->
+        head("feed ${s.part}", tr(s.part)) // i18n: none
+        shelf("feed ${s.part} row", s.items.mapNotNull { i -> home.card(i.id)?.let { Triple(i.id, Face.of(it), fed(i, now)) } }, now, nav, hold) // i18n: none
+    }
+}
+
+/** A feed card's line: what aired or landed and when, or what airs next and how soon. */
+private fun fed(i: Home.FeedItem, now: Long): String? {
+    val code = i.episode?.let { Said.episode(it.toDouble(), i.season) }
+    return when (i.kind) {
+        "aired" -> tr("phone-feed-aired", "ago" to Said.ago(now - i.at)).let { a -> code?.let { tr("common-join-comma", "a" to it, "b" to a) } ?: a } // i18n: none
+        "downloaded" -> tr("phone-feed-downloaded", "ago" to Said.ago(now - i.at)) // i18n: none
+        "scheduled" -> if (i.at > now && code != null) tr("common-join-comma", "a" to code, "b" to span(i.at - now)) else code // i18n: none
+        else -> null
+    }
+}
+
+/**
+ * The next episode to air, set like the head of a show page: the poster, the title, the
+ * episode, and the countdown in the poster's own ink, ticking.
+ */
+@Composable
+private fun NextUp(home: Home, d: Home.Drop, nav: Nav, hold: (Long, String) -> Unit, modifier: Modifier) {
+    val c = MaterialTheme.colorScheme
+    val card = home.card(d.id) ?: return
+    val tone by posterTone(card.poster)
+    val ink = tone?.let { lerp(it, c.onSurface, 0.45f) } ?: c.primary
+    val tick by produceState(System.currentTimeMillis() / 1000) {
+        while (true) {
+            delay(1_000)
+            value = System.currentTimeMillis() / 1000
+        }
+    }
+    Row(
+        modifier.fillMaxWidth().clip(MaterialTheme.shapes.extraLarge).background(c.surfaceContainer).combinedClickable(onLongClick = { hold(d.id, card.title) }, onClick = { nav.open(Route.Show(d.id)) }).padding(12.dp),
+        Arrangement.spacedBy(16.dp),
+        Alignment.CenterVertically,
+    ) {
+        Poster(card.poster, Modifier.width(96.dp))
+        Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
+            Text(tr("home-next-to-air"), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            Text(card.title, style = MaterialTheme.typography.headlineSmall, color = c.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(episodes(d), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+            Text(span(d.at - tick), style = MaterialTheme.typography.headlineSmall, color = ink)
+        }
+    }
+}
+
+private fun LazyListScope.head(key: String, title: String, top: Dp = 20.dp, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {}) =
     item("h $key", contentType = "head") { // i18n: none
-        SectionHead(title, Modifier.padding(start = MARGIN.dp, end = MARGIN.dp, top = 20.dp, bottom = 4.dp), actions)
+        SectionHead(title, Modifier.padding(start = MARGIN.dp, end = MARGIN.dp, top = top, bottom = 4.dp), actions)
     }
 
 private fun LazyListScope.shelf(key: String, tiles: List<Triple<Long, Face, String?>>, now: Long, nav: Nav, hold: (Long, String) -> Unit) =
@@ -312,8 +395,13 @@ private fun episodes(d: Home.Drop): String =
 
 private fun aired(d: Home.Drop, now: Long): String {
     val n = d.toWatch ?: 0
-    return if (n > 0) tr("home-recently-aired-meta", "episode" to episodes(d), "count" to n)
-    else tr("common-join-comma", "a" to episodes(d), "b" to Said.ago(now - d.at))
+    return when {
+        // Out but not here yet: on its way, or still to get
+        d.state == "downloading" -> tr("common-join-comma", "a" to episodes(d), "b" to tr("home-tile-downloading"))
+        d.state == "late" -> tr("common-join-comma", "a" to episodes(d), "b" to tr("home-out-not-downloaded"))
+        n > 0 -> tr("home-recently-aired-meta", "episode" to episodes(d), "count" to n)
+        else -> tr("common-join-comma", "a" to episodes(d), "b" to Said.ago(now - d.at))
+    }
 }
 
 private fun soon(d: Home.Drop, now: Long): String {
@@ -330,7 +418,7 @@ private fun soon(d: Home.Drop, now: Long): String {
 }
 
 /** The episode a Continue entry plays, in words: "EP 5, The Long Night". */
-private fun said(g: Home.Go): String {
+internal fun said(g: Home.Go): String {
     val code = Said.episode(g.number, g.season)
     return g.title?.let { tr("home-card-episode-titled", "episode" to code, "title" to it) } ?: code
 }
@@ -340,7 +428,7 @@ private fun said(g: Home.Go): String {
  * how far in, and Play. [flat] lays it out on its side, for the lower half of a bent phone.
  */
 @Composable
-private fun Hero(home: Home, now: Long, nav: Nav, modifier: Modifier, flat: Boolean = false) {
+private fun Hero(home: Home, nav: Nav, modifier: Modifier, flat: Boolean = false) {
     val pager = rememberPagerState { home.go.size }
     Column(modifier, Arrangement.spacedBy(10.dp)) {
         HorizontalPager(pager, pageSpacing = 12.dp, key = { home.go[it].id }) { at ->
@@ -353,68 +441,87 @@ private fun Hero(home: Home, now: Long, nav: Nav, modifier: Modifier, flat: Bool
 
 @Composable
 private fun HeroPage(home: Home, g: Home.Go, nav: Nav, flat: Boolean) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val card = home.card(g.id)
     val title = card?.title.orEmpty()
     val picture = g.art ?: g.still ?: card?.poster
     val play = { nav.open(Route.Player(g.file)) }
     val words: @Composable (Modifier) -> Unit = { m ->
         Column(m, Arrangement.spacedBy(8.dp)) {
-            Text(title, style = Type.titleLarge, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(said(g), style = Type.body, color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Name(g.logo, title, steady = home.go.any { it.logo != null })
+            Text(said(g), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Two lines kept on every page once one has a synopsis, so a swipe moves nothing below
+            if (home.go.any { it.synopsis != null }) {
+                Text(g.synopsis.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
             if (g.at != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Bar(g.at, Modifier.weight(1f))
-                    g.left?.let { Text(tr("home-hero-min-left", "count" to it), style = Type.figure, color = c.dim) }
+                    Progress(g.at, Modifier.weight(1f))
+                    g.left?.let { Text(tr("home-hero-min-left", "count" to it), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant) }
                 }
             }
-            g.from?.let { Text(tr("lib-place-on-host", "device" to it), style = Type.ledger, color = c.dim) }
+            g.from?.let { Text(tr("lib-place-on-host", "device" to it), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant) }
             MainButton(
                 tr(if (g.at != null) "dl-resume" else "common-play"), play, Modifier.fillMaxWidth(), icon = R.drawable.ic_play,
             )
         }
     }
-    if (flat) {
-        Row(
-            Modifier.fillMaxWidth().clip(Corner.pane).background(c.surface).padding(12.dp),
-            Arrangement.spacedBy(16.dp),
-            Alignment.CenterVertically,
-        ) {
-            Art(picture, Modifier.weight(1f).aspectRatio(16f / 9f).clip(Corner.row)) { nav.open(Route.Show(g.id)) }
-            words(Modifier.weight(1f))
-        }
-    } else {
-        Column(Modifier.fillMaxWidth().clip(Corner.pane).background(c.surface)) {
+    Card(Modifier.fillMaxWidth(), MaterialTheme.shapes.extraLarge) {
+        if (flat) {
+            Row(Modifier.padding(12.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                Art(picture, Modifier.weight(1f).aspectRatio(16f / 9f).clip(MaterialTheme.shapes.large)) { nav.open(Route.Show(g.id)) }
+                words(Modifier.weight(1f))
+            }
+        } else {
             Art(picture, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) { nav.open(Route.Show(g.id)) }
             words(Modifier.padding(16.dp))
         }
     }
 }
 
+/**
+ * The show's logo where it has one and it loads, else its title. [steady] keeps the room a
+ * logo takes on every page, so a swipe between shows does not move what is below.
+ */
 @Composable
-private fun Art(path: String?, modifier: Modifier, onTap: () -> Unit) {
-    Box(modifier.background(Look.colors.raised).combinedClickable(onClick = onTap)) {
-        if (path != null) AsyncImage(path, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+private fun Name(logo: String?, title: String, steady: Boolean) {
+    var failed by remember(logo) { mutableStateOf(false) }
+    var loaded by remember(logo) { mutableStateOf(false) }
+    val room = if (steady) Modifier.height(64.dp) else Modifier
+    Box(room.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+        // The title stands in while the logo loads, and stays if it never does
+        if (logo == null || failed || !loaded) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (logo != null && !failed) {
+            AsyncImage(
+                logo, title,
+                Modifier.height(64.dp).widthIn(max = 240.dp).alpha(if (loaded) 1f else 0f),
+                alignment = Alignment.CenterStart,
+                contentScale = ContentScale.Fit,
+                onSuccess = { loaded = true },
+                onError = { failed = true },
+            )
+        }
     }
 }
 
-/** How far into the episode. */
 @Composable
-private fun Bar(at: Float, modifier: Modifier) {
-    val c = Look.colors
-    Box(modifier.height(4.dp).clip(CircleShape).background(c.lineStrong)) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(at.coerceIn(0.02f, 1f)).clip(CircleShape).background(c.accent))
+private fun Art(path: String?, modifier: Modifier, onTap: () -> Unit) {
+    Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest).combinedClickable(onClick = onTap)) {
+        if (path != null) AsyncImage(path, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
 }
 
 @Composable
 private fun Dots(n: Int, at: Int, modifier: Modifier) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Row(modifier, Arrangement.spacedBy(6.dp)) {
         // At most twelve, a window that follows the page past them
         val from = (at - 6).coerceIn(0, maxOf(0, n - 12))
         (from until minOf(n, from + 12)).forEach { i ->
-            Box(Modifier.size(if (i == at) 16.dp else 6.dp, 6.dp).clip(CircleShape).background(if (i == at) c.accent else c.lineStrong))
+            val wide by animateDpAsState(if (i == at) 18.dp else 6.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "dot") // i18n: none
+            Box(Modifier.size(wide, 6.dp).clip(CircleShape).background(if (i == at) c.primary else c.outlineVariant))
         }
     }
 }
@@ -422,19 +529,19 @@ private fun Dots(n: Int, at: Int, modifier: Modifier) {
 /** A Continue entry: the episode's picture and how far in, its show and its number. A tap plays it; a hold opens the show. */
 @Composable
 private fun GoCard(home: Home, g: Home.Go, nav: Nav) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val card = home.card(g.id)
     Column(
-        Modifier.width(232.dp).clip(Corner.row)
+        Modifier.width(232.dp).clip(MaterialTheme.shapes.large)
             .combinedClickable(onClick = { nav.open(Route.Player(g.file)) }, onLongClick = { nav.open(Route.Show(g.id)) }),
         Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(Corner.row).background(c.raised)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(MaterialTheme.shapes.large).background(c.surfaceContainerHighest)) {
             val picture = g.still ?: g.art ?: card?.poster
             if (picture != null) AsyncImage(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            if (g.at != null) Bar(g.at, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp))
+            if (g.at != null) Progress(g.at, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp))
         }
-        Text(card?.title.orEmpty(), style = Type.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(said(g), style = Type.ledger, color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(card?.title.orEmpty(), Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.titleMedium, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(said(g), Modifier.padding(start = 4.dp, end = 4.dp, bottom = 6.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

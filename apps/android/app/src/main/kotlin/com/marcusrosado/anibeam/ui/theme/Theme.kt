@@ -1,7 +1,10 @@
 package com.marcusrosado.anibeam.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -12,18 +15,98 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.shape.RoundedCornerShape
 import com.marcusrosado.anibeam.R
 
-/** A cut of Archivo at a width and a weight: the desktop's one face, by the same axes. */
+/**
+ * The app in one theme: Material 3's colour roles, type scale, shapes and motion, filled from
+ * [palette]. Pages read `MaterialTheme` and nothing else; the few colours Material has no role
+ * for are [marks].
+ */
+@Composable
+fun AnibeamTheme(palette: Palette = if (isSystemInDarkTheme()) AnibeamDark else AnibeamLight, content: @Composable () -> Unit) {
+    val scheme = remember(palette) { scheme(palette) }
+    val marks = remember(palette) { marks(palette) }
+    CompositionLocalProvider(LocalMarks provides marks, LocalPalette provides palette) {
+        MaterialExpressiveTheme(scheme, MotionScheme.expressive(), Shapes(), typography, content)
+    }
+}
+
+/**
+ * What a colour says about an episode or a job, where Material has no role: the same six on a
+ * mark, a bar and a tag. The error is Material's own.
+ */
+@Immutable
+class Marks(
+    val green: Color,
+    val orange: Color,
+    val yellow: Color,
+    val blue: Color,
+    val purple: Color,
+    val dark: Boolean,
+)
+
+private val LocalMarks = staticCompositionLocalOf { marks(AnibeamDark) }
+
+/** The theme the roles were filled from, for a part of the app that is themed again. */
+val LocalPalette = staticCompositionLocalOf { AnibeamDark }
+
+/** `MaterialTheme.marks.green`, beside Material's own roles. */
+val MaterialTheme.marks: Marks
+    @Composable @ReadOnlyComposable get() = LocalMarks.current
+
+private fun marks(p: Palette) = Marks(p.green, p.orange, p.yellow, p.blue, p.purple, p.dark)
+
+/**
+ * A theme's few colours as Material's roles. The accent where it reads as words is the
+ * primary; at full strength, whatever it is, it is the primary container, so the one main
+ * thing on a page is always the theme's own colour. The surfaces step evenly between the
+ * theme's three.
+ */
+internal fun scheme(p: Palette): ColorScheme {
+    val soft = mix(p.surface, p.accent, if (p.dark) 0.2f else 0.24f)
+    val third = mix(p.surface, p.purple, if (p.dark) 0.24f else 0.2f)
+    val bad = mix(p.surface, p.red, if (p.dark) 0.26f else 0.18f)
+    return (if (p.dark) darkColorScheme() else lightColorScheme()).copy(
+        primary = p.accentInk, onPrimary = p.over(p.accentInk),
+        primaryContainer = p.accent, onPrimaryContainer = p.onAccent,
+        secondary = mix(p.dim, p.accentInk, 0.4f), onSecondary = p.ground,
+        secondaryContainer = soft, onSecondaryContainer = p.over(soft),
+        tertiary = p.purple, onTertiary = p.over(p.purple),
+        tertiaryContainer = third, onTertiaryContainer = p.over(third),
+        error = p.red, onError = p.over(p.red),
+        errorContainer = bad, onErrorContainer = p.over(bad),
+        background = p.ground, onBackground = p.text,
+        surface = p.ground, onSurface = p.text,
+        surfaceVariant = p.raised, onSurfaceVariant = p.dim,
+        surfaceTint = p.accentInk,
+        surfaceDim = if (p.dark) p.ground else p.raised,
+        surfaceBright = if (p.dark) mix(p.raised, p.text, 0.08f) else p.ground,
+        surfaceContainerLowest = mix(p.ground, if (p.dark) Color.Black else Color.White, if (p.dark) 0.3f else 0.6f),
+        surfaceContainerLow = mix(p.ground, p.surface, 0.6f),
+        surfaceContainer = p.surface,
+        surfaceContainerHigh = mix(p.surface, p.raised, 0.6f),
+        surfaceContainerHighest = p.raised,
+        outline = p.faint, outlineVariant = mix(p.ground, p.text, if (p.dark) 0.16f else 0.2f),
+        inverseSurface = p.text, inverseOnSurface = p.ground, inversePrimary = p.accentOn(p.text),
+    )
+}
+
+/** The accent as words on [fill], taken toward the ground only as far as they need to read. */
+private fun Palette.accentOn(fill: Color) =
+    (0..10).map { mix(accent, ground, it / 10f) }.firstOrNull { contrast(fill, it) >= 4.5f } ?: ground
+
+/** The words on [fill]: whichever of the theme's text and ground reads best there. */
+private fun Palette.over(fill: Color) = listOf(text, ground, raised).maxBy { contrast(fill, it) }
+
+/** A cut of Archivo at a width and a weight: Anibeam's one face, by the same axes everywhere. */
 @OptIn(ExperimentalTextApi::class)
 private fun archivo(file: Int, width: Float, weight: Int) = FontFamily(
     Font(
@@ -33,103 +116,30 @@ private fun archivo(file: Int, width: Float, weight: Int) = FontFamily(
     ),
 )
 
-/** The type, one style per role, as in the desktop's `Tokens.qml`. */
-@Immutable
-object Type {
-    private val display = archivo(R.font.archivo, 68f, 330)
-    private val named = archivo(R.font.archivo_strong, 86f, 600)
-    private val ledger_ = archivo(R.font.archivo, 88f, 500)
-    private val ui = archivo(R.font.archivo, 100f, 450)
-    private val strong_ = archivo(R.font.archivo_strong, 100f, 600)
-    private val figures = FontFamily(Font(R.font.b612))
-
-    private fun style(face: FontFamily, weight: Int, size: Int, line: Int) =
-        TextStyle(fontFamily = face, fontWeight = FontWeight(weight), fontSize = size.sp, lineHeight = line.sp)
-
-    /** A page's title. */
-    val page = style(display, 330, 40, 42)
-
-    /** A section's title. */
-    val section = style(display, 330, 28, 32)
-
-    /** The name of a show. */
-    val title = style(named, 600, 16, 20)
-    val titleLarge = style(named, 600, 24, 28)
-    val body = style(ui, 450, 15, 21)
-
-    /** A button's label, a row's name. */
-    val strong = style(strong_, 600, 15, 20)
-
-    /** A small fact. */
-    val ledger = style(ledger_, 500, 12, 16)
-
-    /** Counts, times and sizes. */
-    val figure = style(figures, 400, 12, 16)
+/** Material's type scale, its sizes and jobs, in Archivo: narrow and light where it is large. */
+private val typography = run {
+    val display = archivo(R.font.archivo, 68f, 330)
+    val named = archivo(R.font.archivo_strong, 90f, 600)
+    val strong = archivo(R.font.archivo_strong, 100f, 600)
+    val text = archivo(R.font.archivo, 100f, 450)
+    fun style(face: FontFamily, weight: Int, size: Int, line: Int) =
+        // Figures one width each, so a countdown or a speed stands still as it changes
+        TextStyle(fontFamily = face, fontWeight = FontWeight(weight), fontSize = size.sp, lineHeight = line.sp, fontFeatureSettings = "tnum")
+    Typography(
+        displayLarge = style(display, 330, 57, 60),
+        displayMedium = style(display, 330, 48, 52),
+        displaySmall = style(display, 330, 40, 44),
+        headlineLarge = style(display, 330, 34, 40),
+        headlineMedium = style(display, 330, 30, 36),
+        headlineSmall = style(display, 330, 26, 32),
+        titleLarge = style(named, 600, 22, 28),
+        titleMedium = style(named, 600, 16, 22),
+        titleSmall = style(strong, 600, 14, 20),
+        bodyLarge = style(text, 450, 16, 24),
+        bodyMedium = style(text, 450, 14, 20),
+        bodySmall = style(text, 450, 12, 16),
+        labelLarge = style(strong, 600, 14, 20),
+        labelMedium = style(strong, 600, 12, 16),
+        labelSmall = style(strong, 600, 11, 16),
+    )
 }
-
-/** Space comes in steps of 4, and the grout is the gap between tiles and the page's margin. */
-object Space {
-    val grout = 12.dp
-    val gap = 8.dp
-    val section = 28.dp
-
-    /** The least a finger is given, however small the drawing. */
-    val touch = 48.dp
-
-    /** The narrowest a poster tile gets; the grid adds columns as the width allows. */
-    val tile = 104.dp
-
-    /** The widest a page of words and rows runs. */
-    val content = 1080.dp
-}
-
-/** A pane's corners 18, a row's or a poster's 10. Controls are pills. */
-object Corner {
-    val pane = RoundedCornerShape(18.dp)
-    val row = RoundedCornerShape(10.dp)
-    val tag = RoundedCornerShape(6.dp)
-}
-
-private val LocalPalette = staticCompositionLocalOf { AnibeamDark }
-
-/** `Look.colors.accent`, wherever a page draws. */
-object Look {
-    val colors: Palette
-        @Composable @ReadOnlyComposable get() = LocalPalette.current
-}
-
-@Composable
-fun AnibeamTheme(palette: Palette = if (isSystemInDarkTheme()) AnibeamDark else AnibeamLight, content: @Composable () -> Unit) {
-    val scheme = remember(palette) { material(palette) }
-    CompositionLocalProvider(LocalPalette provides palette) {
-        MaterialTheme(colorScheme = scheme, typography = typography, shapes = shapes, content = content)
-    }
-}
-
-/** Material's own controls, sheets and menus in the theme's colours. */
-private fun material(p: Palette) = (if (p.dark) darkColorScheme() else lightColorScheme()).copy(
-    primary = p.accent, onPrimary = p.onAccent,
-    primaryContainer = mix(p.surface, p.accent, 0.18f), onPrimaryContainer = p.text,
-    secondary = p.text, onSecondary = p.ground,
-    secondaryContainer = mix(p.surface, p.accent, 0.18f), onSecondaryContainer = p.text,
-    tertiary = p.cyan, onTertiary = p.ground,
-    background = p.ground, onBackground = p.text,
-    surface = p.ground, onSurface = p.text, onSurfaceVariant = p.dim,
-    surfaceContainerLowest = p.ground, surfaceContainerLow = p.surface, surfaceContainer = p.surface,
-    surfaceContainerHigh = p.raised, surfaceContainerHighest = p.raised, surfaceVariant = p.raised,
-    surfaceTint = p.surface,
-    outline = p.faint, outlineVariant = p.lineStrong,
-    error = p.red, onError = p.ground,
-    inverseSurface = p.text, inverseOnSurface = p.ground, inversePrimary = p.accent,
-)
-
-private val typography = Typography(
-    displaySmall = Type.page, headlineLarge = Type.page, headlineMedium = Type.section, headlineSmall = Type.section,
-    titleLarge = Type.titleLarge, titleMedium = Type.title, titleSmall = Type.strong,
-    bodyLarge = Type.body, bodyMedium = Type.body, bodySmall = Type.ledger,
-    labelLarge = Type.strong, labelMedium = Type.ledger, labelSmall = Type.ledger,
-)
-
-private val shapes = Shapes(
-    extraSmall = Corner.tag, small = Corner.row, medium = Corner.pane, large = Corner.pane, extraLarge = Corner.pane,
-)

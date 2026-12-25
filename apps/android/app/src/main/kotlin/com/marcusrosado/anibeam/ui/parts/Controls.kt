@@ -1,89 +1,102 @@
 package com.marcusrosado.anibeam.ui.parts
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Space
-import com.marcusrosado.anibeam.ui.theme.Type
 
 @Composable
-fun Glyph(@DrawableRes icon: Int, modifier: Modifier = Modifier, tint: Color = Look.colors.text) =
+fun Glyph(@DrawableRes icon: Int, modifier: Modifier = Modifier, tint: Color = LocalContentColor.current) =
     Icon(painterResource(icon), null, modifier.size(20.dp), tint)
 
 /** A round button that is only a glyph; [name] is what a screen reader says. */
 @Composable
-fun IconTap(@DrawableRes icon: Int, name: String, onTap: () -> Unit, modifier: Modifier = Modifier, tint: Color = Look.colors.text) {
-    Box(
-        modifier.size(Space.touch).clip(CircleShape).clickable(onClickLabel = name, role = Role.Button, onClick = onTap),
-        Alignment.Center,
-    ) { Icon(painterResource(icon), name, Modifier.size(22.dp), tint) }
+fun IconTap(
+    @DrawableRes icon: Int,
+    name: String,
+    onTap: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = LocalContentColor.current,
+    enabled: Boolean = true,
+) {
+    IconButton(
+        onTap, IconButtonDefaults.shapes(), modifier.size(48.dp), enabled,
+        colors = IconButtonDefaults.iconButtonColors(contentColor = tint),
+    ) { Icon(painterResource(icon), name, Modifier.size(22.dp)) }
 }
 
 /** One main thing to do: the accent, filled. */
 @Composable
-fun MainButton(text: String, onTap: () -> Unit, modifier: Modifier = Modifier, @DrawableRes icon: Int? = null) =
-    Button(text, onTap, modifier, icon, Look.colors.accent, Look.colors.onAccent)
+fun MainButton(text: String, onTap: () -> Unit, modifier: Modifier = Modifier, @DrawableRes icon: Int? = null, enabled: Boolean = true) =
+    Button(
+        onTap, ButtonDefaults.shapes(), modifier.heightIn(min = 48.dp), enabled,
+        // The theme's own colour at full strength, in light as in dark
+        colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer),
+    ) { Said(text, icon) }
 
-/** Anything else to do: a quiet pill. */
+/** Anything else to do: a quiet, tonal button. */
 @Composable
-fun QuietButton(text: String, onTap: () -> Unit, modifier: Modifier = Modifier, @DrawableRes icon: Int? = null) =
-    Button(text, onTap, modifier, icon, Look.colors.raised, Look.colors.text)
+fun QuietButton(text: String, onTap: () -> Unit, modifier: Modifier = Modifier, @DrawableRes icon: Int? = null, enabled: Boolean = true) =
+    FilledTonalButton(onTap, ButtonDefaults.shapes(), modifier.heightIn(min = 48.dp), enabled) { Said(text, icon) }
 
 @Composable
-private fun Button(text: String, onTap: () -> Unit, modifier: Modifier, @DrawableRes icon: Int?, fill: Color, ink: Color) {
-    Row(
-        modifier.clip(CircleShape).background(fill).clickable(role = Role.Button, onClick = onTap)
-            .heightIn(min = Space.touch).padding(horizontal = 20.dp),
-        Arrangement.spacedBy(Space.gap, Alignment.CenterHorizontally),
-        Alignment.CenterVertically,
-    ) {
-        if (icon != null) Glyph(icon, tint = ink)
-        Text(text, style = Type.strong, color = ink, textAlign = TextAlign.Center)
+private fun RowScope.Said(text: String, @DrawableRes icon: Int?) {
+    if (icon != null) {
+        Icon(painterResource(icon), null, Modifier.size(ButtonDefaults.IconSize))
+        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
     }
+    Text(text, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
 }
 
 /** One of a few, or a filter that is on or off. */
 @Composable
-fun Pill(text: String, on: Boolean, onTap: () -> Unit, modifier: Modifier = Modifier, @DrawableRes icon: Int? = null) {
-    val c = Look.colors
-    Row(
-        modifier.minimumInteractiveComponentSize().clip(CircleShape)
-            .background(if (on) c.accentSoft else Color.Transparent)
-            .border(1.dp, if (on) Color.Transparent else c.lineStrong, CircleShape)
-            .selectable(on, role = Role.Tab, onClick = onTap)
-            .heightIn(min = 36.dp).padding(horizontal = 14.dp),
-        Arrangement.spacedBy(6.dp),
-        Alignment.CenterVertically,
-    ) {
-        val ink = if (on) c.accentInk else c.dim
-        if (icon != null) Icon(painterResource(icon), null, Modifier.size(16.dp), ink)
-        Text(text, style = Type.strong, color = ink, maxLines = 1)
-    }
-}
+fun Pill(text: String, on: Boolean, onTap: () -> Unit, modifier: Modifier = Modifier, @DrawableRes icon: Int? = null) =
+    FilterChip(
+        selected = on,
+        onClick = onTap,
+        label = { Text(text, maxLines = 1) },
+        modifier = modifier,
+        leadingIcon = icon?.let { { Icon(painterResource(it), null, Modifier.size(FilterChipDefaults.IconSize)) } },
+        shape = MaterialTheme.shapes.large,
+    )
+
+/** How far along something is, 0 to 1. */
+@Composable
+fun Progress(at: Float, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) =
+    LinearProgressIndicator({ at.coerceIn(0f, 1f) }, modifier, color, gapSize = 2.dp, drawStopIndicator = {})
+
+/** A page whose read has not come back. */
+@Composable
+fun Busy(modifier: Modifier = Modifier) =
+    Box(modifier.fillMaxWidth().padding(48.dp), Alignment.Center) { LoadingIndicator(Modifier.size(56.dp)) }
 
 /** A page with nothing on it: what is so, and what to do about it. */
 @Composable
@@ -93,7 +106,7 @@ fun Empty(text: String, modifier: Modifier = Modifier, action: @Composable () ->
         Arrangement.spacedBy(20.dp),
         Alignment.CenterHorizontally,
     ) {
-        Text(text, style = Type.section, color = Look.colors.text, textAlign = TextAlign.Center)
+        Text(text, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
         action()
     }
 }

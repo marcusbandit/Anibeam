@@ -113,6 +113,15 @@ nav-discover = 둘러보기
 phone-nav-library = 라이브러리
 phone-nav-downloads = 다운로드
 nav-more = 더보기
+nav-menu = 메뉴
+nav-edit-tabs = 탭 편집
+nav-in-bar = 탭 바
+nav-in-menu = 메뉴에만 표시
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = 탭 바에 { $tab } 추가
+nav-bar-remove = 탭 바에서 { $tab } 제거
+nav-bar-up = 위로 이동
+nav-bar-down = 아래로 이동
 app-mobile-title = 모바일 데이터로 다운로드할까요?
 app-mobile-note = 에피소드 하나가 1~2 GB인 경우가 많아요. 데이터 한도가 있는 요금제라면 하루 저녁에 한 달 데이터를 다 쓸 수 있어요.
 app-mobile-keep = Wi-Fi만 사용

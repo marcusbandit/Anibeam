@@ -15,6 +15,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -100,6 +102,7 @@ private val catalog by lazy { Catalog(File(System.getProperty("anibeam.i18n")!!,
 /** The app at the player over [playback], held as [held]. */
 fun ComposeContentTestRule.showPlayer(playback: Playback, held: Held, dark: Boolean = true, nav: Nav = playerNav()) {
     inPlace()
+    warmGraphics()
     Words.source = catalog::word
     Words.changed()
     RuntimeEnvironment.setQualifiers(held.qualifiers)
@@ -136,6 +139,7 @@ private val playing = Shown(
 private val tracked = playing.copy(
     audio = listOf(TrackRow(1, "Japanese", on = true), TrackRow(2, "English")),
     subtitles = listOf(TrackRow(1, "Full Dialogue · English"), TrackRow(2, "Signs · English", on = true), TrackRow(3, "Spanish (file)")),
+    chapterTitles = listOf("Opening", "Part A", "Part B", "Ending"),
 )
 
 /** Every state the page has, by name. */
@@ -174,13 +178,18 @@ class PlayerShots(private val held: Held, private val dark: Boolean) {
         rule.onNodeWithContentDescription("Subtitles").performClick()
         rule.waitForIdle()
         rule.shoot("player-subtitles-sheet-${held.name.lowercase()}-${if (dark) "dark" else "light"}")
-        playback.shown.value = tracked.copy(paused = true, subtitleDelay = -0.25)
+        playback.shown.value = tracked.copy(paused = true, subtitleDelay = -0.25, subSize = 1.2, fill = true, sleepMinutes = 30)
         rule.onNodeWithText("Signs · English").performClick()
         rule.waitForIdle()
-        rule.onNodeWithContentDescription("Subtitle and audio delay").performClick()
+        rule.onNodeWithContentDescription("More").performClick()
         rule.waitForIdle()
-        rule.shoot("player-delay-sheet-${held.name.lowercase()}-${if (dark) "dark" else "light"}")
+        rule.shoot("player-more-sheet-${held.name.lowercase()}-${if (dark) "dark" else "light"}")
         rule.onNodeWithContentDescription("Audio 0.1 s later").performClick()
+        Espresso.pressBack()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Chapters").performClick()
+        rule.waitForIdle()
+        rule.shoot("player-chapters-sheet-${held.name.lowercase()}-${if (dark) "dark" else "light"}")
         Espresso.pressBack()
         rule.waitForIdle()
         rule.onNodeWithContentDescription("Lock").performClick()
@@ -274,7 +283,7 @@ class PlayerTest {
         val nav = playerNav()
         rule.showPlayer(playback, Held.Side, nav = nav)
         rule.onNodeWithContentDescription("Mark watched").performClick()
-        rule.onNodeWithContentDescription("Subtitle and audio delay").performClick()
+        rule.onNodeWithContentDescription("More").performClick()
         rule.onNodeWithContentDescription("Subtitles 0.1 s earlier").performClick()
         rule.onNodeWithContentDescription("Audio 0.1 s later").performClick()
         rule.onAllNodesWithContentDescription("Reset to 0 until the next file")[0].performClick()
@@ -298,6 +307,49 @@ class PlayerTest {
         rule.onNodeWithText("Unlock").performClick()
         rule.waitForIdle()
         rule.onNodeWithContentDescription("Back").assertExists()
+    }
+
+    @Test
+    fun `the rest asks for a subtitle size, Fill and a sleep timer, and a chapter jumps there`() {
+        val playback = FakePlayback(tracked.copy(subSize = 2.0))
+        rule.showPlayer(playback, Held.Side)
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.onNodeWithContentDescription("Larger subtitles").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Smaller subtitles").performClick()
+        rule.onNodeWithText("Fill screen").performClick()
+        rule.onNodeWithText("Sleep timer").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("30 min").performClick()
+        rule.waitForIdle()
+        // The timer closes back to More, and Back closes that
+        rule.onNodeWithText("Fill screen").assertExists()
+        Espresso.pressBack()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Chapters").performClick()
+        rule.onNodeWithText("Part B").performClick()
+        rule.waitForIdle()
+        assertEquals(
+            listOf(
+                """{"control":{"sub_size":{"by":-0.1}}}""",
+                """{"control":{"fill":{"on":true}}}""",
+                """{"control":{"sleep":{"minutes":30}}}""",
+            ),
+            playback.asked.filter { it.contains("control") },
+        )
+        assertTrue(playback.asked.contains("""{"seek":{"to":760.0}}"""))
+    }
+
+    @Test
+    fun `a scrub let go of seeks, and one the system takes away does not`() {
+        val playback = FakePlayback(tracked.copy(paused = true), At(498.0, 640.0))
+        rule.showPlayer(playback, Held.Slab)
+        val bar = rule.onNode(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.SetProgress))
+        bar.performTouchInput { down(center); moveBy(Offset(width / 8f, 0f)); moveBy(Offset(width / 8f, 0f)); cancel() }
+        rule.waitForIdle()
+        assertTrue(playback.asked.none { it.contains("seek") })
+        bar.performTouchInput { down(center); moveBy(Offset(width / 8f, 0f)); moveBy(Offset(width / 8f, 0f)); up() }
+        rule.waitForIdle()
+        assertTrue(playback.asked.any { it.contains("seek") })
     }
 
     @Test

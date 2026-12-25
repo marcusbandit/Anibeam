@@ -19,6 +19,9 @@ sealed interface Route : NavKey {
     /** A show the library does not hold, by its AniList id. */
     @Serializable data class Listing(val anilist: Long) : Route
 
+    /** Show info: every series cut into what needs doing. */
+    @Serializable data object Info : Route
+
     /** What is downloading, and getting more; [query] searches at once. */
     @Serializable data class Downloads(val query: String = "") : Route
 
@@ -31,16 +34,23 @@ sealed interface Route : NavKey {
     /** A year of watching added up; 0 is this year. */
     @Serializable data class Stats(val year: Int = 0) : Route
 
+    /** What Anibeam did, newest first. */
+    @Serializable data object Activity : Route
+
     /** The player, over everything. */
     @Serializable data class Player(val file: Long) : Route
 
     @Serializable data object Onboarding : Route
 }
 
-/** The four places in the bar, watching first. */
-enum class Tab(val route: Route, val word: String, @param:DrawableRes val icon: Int, @param:DrawableRes val on: Int) {
+/** Every place the side menu opens, each with its own pages. The tab bar holds the few picked. */
+enum class Tab(val route: Route, val word: String, @param:DrawableRes val icon: Int, @param:DrawableRes val on: Int = icon) {
     Home(Route.Home, "nav-home", R.drawable.ic_house, R.drawable.ic_house_filled),
     Schedule(Route.Schedule, "nav-schedule", R.drawable.ic_calendar, R.drawable.ic_calendar_clock),
     Library(Route.Library, "nav-library", R.drawable.ic_library_big, R.drawable.ic_library_big_filled),
     Discover(Route.Discover, "nav-discover", R.drawable.ic_radio, R.drawable.ic_radio_filled),
+    Downloads(Route.Downloads(), "nav-downloads", R.drawable.ic_download),
+    Info(Route.Info, "nav-metadata", R.drawable.ic_info),
+    Stats(Route.Stats(), "nav-stats", R.drawable.ic_chart_column),
+    Activity(Route.Activity, "more-activity", R.drawable.ic_logs),
 }

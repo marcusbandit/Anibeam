@@ -116,6 +116,15 @@ nav-discover = Entdecken
 phone-nav-library = Bibliothek
 phone-nav-downloads = Downloads
 nav-more = Mehr
+nav-menu = Menü
+nav-edit-tabs = Tabs bearbeiten
+nav-in-bar = Tableiste
+nav-in-menu = Nur im Menü
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = { $tab } zur Tableiste hinzufügen
+nav-bar-remove = { $tab } aus der Tableiste entfernen
+nav-bar-up = Nach oben verschieben
+nav-bar-down = Nach unten verschieben
 app-mobile-title = Über mobile Daten laden?
 app-mobile-note = Eine Folge hat oft 1 bis 2 GB. Mit Datenlimit kann das an einem Abend ein ganzes Monatsvolumen verbrauchen.
 app-mobile-keep = Nur WLAN behalten

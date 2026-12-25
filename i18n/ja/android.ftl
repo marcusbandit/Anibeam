@@ -113,6 +113,15 @@ nav-discover = 見つける
 phone-nav-library = ライブラリ
 phone-nav-downloads = ダウンロード
 nav-more = その他
+nav-menu = メニュー
+nav-edit-tabs = タブを編集
+nav-in-bar = タブバー
+nav-in-menu = メニューのみ
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = { $tab }をタブバーに追加
+nav-bar-remove = { $tab }をタブバーから削除
+nav-bar-up = 上に移動
+nav-bar-down = 下に移動
 app-mobile-title = モバイルデータでダウンロードしますか?
 app-mobile-note = 1話で1〜2 GBになることもあります。データ容量に上限があるプランでは、1晩で1か月分を使い切る場合があります。
 app-mobile-keep = Wi-Fiのみにする

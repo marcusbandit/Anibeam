@@ -201,7 +201,7 @@ class OnboardingTest {
         rule.onNodeWithText("Wi-Fi and mobile data").performClick()
         rule.onNodeWithText("Use mobile data too").performClick()
         rule.waitUntil(5_000) { synchronized(core.asked) { core.asked.any { it == """settings-set {"wifi_only":false}""" } } }
-        rule.onNodeWithText("Back").performClick()
+        rule.onNodeWithContentDescription("Back").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Connect your anime list").assertExists()
     }
@@ -319,7 +319,7 @@ class OnboardingTest {
         rule.onNodeWithText("Skip for now").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("Notifications").fetchSemanticsNodes().isNotEmpty() }
         assertTrue(synchronized(core.asked) { core.asked.none { "AddCustomEndpoint" in it || "AttachEndpointRepo" in it } })
-        rule.onNodeWithText("Back").performClick()
+        rule.onNodeWithContentDescription("Back").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("Download sources").fetchSemanticsNodes().isNotEmpty() }
     }
 

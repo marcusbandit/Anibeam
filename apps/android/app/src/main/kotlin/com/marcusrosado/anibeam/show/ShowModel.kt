@@ -3,7 +3,7 @@ package com.marcusrosado.anibeam.show
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -101,7 +102,44 @@ internal fun providerWord(provider: String) = when (provider) {
 
 /** A line at the foot of the page, for a moment: what a write did, and how to take it back. */
 @Immutable
-data class Note(val text: String, val undo: (() -> Unit)? = null, val at: Long = System.nanoTime())
+data class Note(val text: String, val undo: (() -> Unit)? = null, val at: Long = System.nanoTime(), val settings: Boolean = false)
+
+/** The events that say what each tracker made of a write. */
+private val OUTCOMES = setOf("Marked", "ProgressSet", "Scored", "ListStatusSet", "NotesSet")
+
+/**
+ * A mark drawn before the core has it: watched up to [target] of [season], [file] pinned to
+ * [watched]. It stands until the episode numbered [anchor] reads [watched] in the list itself.
+ */
+@Immutable
+class Pending(val target: Int, val season: Int, val file: Long, val watched: Boolean, val anchor: Int)
+
+/**
+ * The desktop's line for a write a tracker turned down, and whether it offers Open settings:
+ * a list that did not answer is a connection to check, a refusal says why on its own.
+ */
+internal fun refusals(outcomes: List<JsonObject>): Pair<String, Boolean>? {
+    val bad = outcomes.filter { (it["ok"] as? JsonPrimitive)?.booleanOrNull == false }
+    if (bad.isEmpty()) return null
+    val line = bad.joinToString("; ") { o ->
+        val tracker = tr(if ((o["tracker"] as? JsonPrimitive)?.contentOrNull == "Mal") "tracker-mal" else "tracker-anilist") // i18n: none
+        when ((o["reason"] as? JsonPrimitive)?.contentOrNull) {
+            null -> tr("series-tracker-refused", "tracker" to tracker)
+            "Hidden" -> tr("series-tracker-refused-why", "tracker" to tracker, "why" to tr("refusal-hidden"))
+            "NoMatch" -> tr("series-tracker-refused-why", "tracker" to tracker, "why" to tr("refusal-no-match"))
+            "NotNewer" -> tr("series-tracker-refused-why", "tracker" to tracker, "why" to tr("refusal-not-newer"))
+            "Extra" -> tr("series-tracker-refused-why", "tracker" to tracker, "why" to tr("refusal-extra"))
+            "Unmatched" -> tr("series-tracker-refused-why", "tracker" to tracker, "why" to tr("refusal-unmatched"))
+            "OnDisk" -> tr("series-tracker-refused-why", "tracker" to tracker, "why" to tr("refusal-on-disk"))
+            else -> tr("series-tracker-refused", "tracker" to tracker)
+        }
+    }
+    // A list that did not answer gives its own words, and the way to its settings
+    val unanswered = bad.filter { it["reason"] == null || it["reason"] is JsonNull }
+    if (unanswered.isEmpty()) return line to false
+    val said = unanswered.mapNotNull { (it["message"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }.joinToString(" ")
+    return (if (said.isEmpty()) line else tr("find-join-sentences", "a" to "$line.", "b" to said)) to true
+}
 
 /** A call answered `Started` with a job, which says how the line reads. */
 private fun JsonElement.started() = (this as? JsonObject)?.containsKey("job") == true
@@ -123,7 +161,7 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
     val page: StateFlow<Load<Show>> = reading(merge(wakes, stale)) { core.view<ShowAsk, Show>("show", ShowAsk(series)) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Load.Waiting)
 
-    val windows = Windows(viewModelScope, { stale.tryEmit(Unit) }) { from ->
+    val windows = Windows(viewModelScope, { stale.tryEmit(Unit) }, { settle() }) { from ->
         core.view<RowsAsk, Rows>("show-rows", RowsAsk(series, from, WINDOW))
     }
 
@@ -132,8 +170,8 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
 
     private var noteJob: Job? = null
 
-    fun say(text: String, undo: (() -> Unit)? = null) {
-        note = Note(text, undo)
+    fun say(text: String, settings: Boolean = false, undo: (() -> Unit)? = null) {
+        note = Note(text, undo, settings = settings)
         noteJob?.cancel()
         noteJob = viewModelScope.launch {
             delay(8_000)
@@ -157,15 +195,26 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
     }
 
     /** Runs a call off the page; a refusal is the line at the foot. */
+    /** Writes sent and not yet answered, so a walk through several shows can wait on them. */
+    var working by mutableIntStateOf(0)
+        private set
+
     private fun act(name: String, done: (JsonElement) -> Unit = {}, args: JsonObjectBuilder.() -> Unit) {
+        working++
         viewModelScope.launch {
             try {
                 done(core.call<JsonElement>(name) { put("series", series); args() })
             } catch (e: CoreException) {
                 say(e.message)
+            } finally {
+                working--
             }
         }
     }
+
+    /** The mark the page draws before the core has it; it stands until the list carries it. */
+    var pending by mutableStateOf<Pending?>(null)
+        private set
 
     /**
      * The desktop's cube: a watched episode marks it and every one after it unwatched, any
@@ -175,18 +224,55 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
     fun mark(row: Row, before: Int?) {
         val (number, season) = row.mark ?: return
         val target = if (row.seen) number - 1 else number
-        progress(target, season, before)
+        // Drawn at once; a failed call or a tracker's refusal takes it back
+        val mine = Pending(target, season, row.file, !row.seen, number)
+        pending = mine
+        progress(mine, before)
     }
 
-    private fun progress(target: Int, season: Int, before: Int?): Unit = act("SetProgress", { _ ->
-        if (before != null && kotlin.math.abs(target - before) > 1) {
-            val text = if (target > before) tr("mark-watched-up-to", "episode" to target)
-            else tr("mark-unwatched-from", "episode" to target + 1)
-            say(text) { progress(before, season, null) }
+    /** Row [i] as the page draws it: with a mark not yet read back, as that mark leaves it. */
+    fun shown(i: Int): Row? {
+        val row = windows.row(i) ?: return null
+        val p = pending ?: return row
+        val (number, season) = row.mark ?: return row
+        if (season != p.season) return row
+        val seen = if (p.file > 0 && row.file == p.file) p.watched else number <= p.target
+        return if (seen == row.seen) row else row.copy(seen = seen, cube = null)
+    }
+
+    /** The list read back carries the mark: the page draws the list as it is again. */
+    private fun settle() {
+        val p = pending ?: return
+        val anchor = windows.find { r -> r.mark?.let { m -> m[0] == p.anchor && m[1] == p.season } == true } ?: return
+        if (anchor.seen == p.watched) pending = null
+    }
+
+    private fun progress(mine: Pending, before: Int?) {
+        val target = mine.target
+        val season = mine.season
+        viewModelScope.launch {
+            try {
+                core.call<JsonElement>("SetProgress") {
+                    put("series", series)
+                    put("progress", target)
+                    put("season", season)
+                }
+                if (before != null && kotlin.math.abs(target - before) > 1) {
+                    val text = if (target > before) tr("mark-watched-up-to", "episode" to target)
+                    else tr("mark-unwatched-from", "episode" to target + 1)
+                    say(text) {
+                        // Back up keeps the last one watched, back down the first one after
+                        val back = if (before > target) Pending(before, season, 0, true, before) else Pending(before, season, 0, false, before + 1)
+                        pending = back
+                        progress(back, null)
+                    }
+                }
+            } catch (e: CoreException) {
+                // Only this mark's own drawing goes, never a later one
+                if (pending === mine) pending = null
+                say(e.message)
+            }
         }
-    }) {
-        put("progress", target)
-        put("season", season)
     }
 
     fun status(status: Status) = act("SetListStatus", { reply ->
@@ -194,8 +280,9 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
         say(if (reply.started()) tr("phone-show-moving-to", "label" to word) else tr("phone-show-moved-to", "label" to word))
     }) { put("status", status.name) }
 
-    fun score(score: Double?) = act("SetScore", {
-        say(tr(if (score == null) "show-score-cleared" else "show-score-saved"))
+    // A score kept on this phone says so at once; one a tracker takes is said when it answers
+    fun score(score: Double?) = act("SetScore", { reply ->
+        if (!reply.started()) say(tr(if (score == null) "show-score-cleared" else "show-score-saved"))
     }) { if (score == null) put("score", JsonNull) else put("score", score) }
 
     fun notes(text: String) = act("SetSeriesNotes", {
@@ -279,12 +366,15 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
 
     /** Every folder the library does not know yet, looked up again on its own. */
     fun autoMatch() {
+        working++
         viewModelScope.launch {
             try {
                 core.call<JsonElement>("AutoMatch")
                 say(tr("match-auto-looking"))
             } catch (e: CoreException) {
                 say(e.message)
+            } finally {
+                working--
             }
         }
     }
@@ -345,6 +435,20 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
     init {
         viewModelScope.launch {
             core.says.collect { said ->
+                // What each tracker made of a write, said out loud when one turned it down
+                if (said is Said.Event && said.kind in OUTCOMES && (said.body["series"] as? JsonPrimitive)?.longOrNull == series) {
+                    val outcomes = (said.body["outcomes"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+                    val refused = refusals(outcomes)
+                    if (refused != null) {
+                        // A mark a tracker turned down is not drawn as taken
+                        if (said.kind == "ProgressSet" || said.kind == "Marked") pending = null
+                        say(refused.first, settings = refused.second)
+                    } else if (said.kind == "Scored") {
+                        // The score the tracker took, said once it has
+                        say(tr(if (said.body["score"] == null || said.body["score"] is JsonNull) "show-score-cleared" else "show-score-saved"))
+                    }
+                    return@collect
+                }
                 if (said !is Said.Event || said.kind !in JOB_ENDS) return@collect
                 val job = said.job?.id ?: return@collect
                 if (job == searching || job == resolving) {
@@ -430,13 +534,15 @@ class ShowModel(private val core: Core, val series: Long) : ViewModel() {
 class Windows(
     private val scope: CoroutineScope,
     private val onNewer: () -> Unit = {},
+    private val onRows: () -> Unit = {},
     private val load: suspend (from: Int) -> Rows,
 ) {
-    private class Held(val rev: Long, val rows: List<Row>)
+    private class Held(val rev: ULong, val rows: List<Row>)
 
     private val held = mutableStateMapOf<Int, Held>()
     private val asking = HashSet<Int>()
-    private var rev by mutableLongStateOf(0L)
+    private var rev by mutableStateOf(0UL)
+
 
     /** How many windows have been read past the one that came with the head, for the numbers. */
     var reads = 0
@@ -449,7 +555,11 @@ class Windows(
             reads = 0
         }
         held[0] = Held(show.rev, show.rows)
+        onRows()
     }
+
+    /** The first row held that [match] picks, from any window read. */
+    fun find(match: (Row) -> Boolean): Row? = held.values.firstNotNullOfOrNull { it.rows.firstOrNull(match) }
 
     fun row(i: Int): Row? = held[i / WINDOW]?.rows?.getOrNull(i % WINDOW)
 
@@ -470,6 +580,7 @@ class Windows(
                         reads++
                     } while (got.rev != rev && rev != asked)
                     held[w] = Held(got.rev, got.rows)
+                    onRows()
                     if (got.rev != rev) onNewer()
                 } catch (_: CoreException) {
                 } catch (_: kotlinx.serialization.SerializationException) {

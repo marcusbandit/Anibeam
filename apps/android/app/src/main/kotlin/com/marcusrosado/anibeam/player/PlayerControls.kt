@@ -1,19 +1,18 @@
 package com.marcusrosado.anibeam.player
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -21,12 +20,9 @@ import com.marcusrosado.anibeam.R
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.ui.parts.Sheet
 import com.marcusrosado.anibeam.ui.parts.SheetRow
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Space
-import com.marcusrosado.anibeam.ui.theme.Type
-import kotlinx.serialization.Serializable
 import java.util.Locale
 import kotlin.math.abs
+import kotlinx.serialization.Serializable
 
 /** One track in a picker (`rust/src/player/controls.rs`). */
 @Immutable
@@ -55,9 +51,9 @@ internal fun speedText(speed: Double): String {
 }
 
 /** The pickers the controls open. */
-enum class Picker { Audio, Subtitles, Speed, Delay }
+enum class Picker { Audio, Subtitles, Speed, Chapters, More, Sleep }
 
-/** Audio, subtitles, speed, the delays, Mark watched and the lock, in a tile beside the header. */
+/** Audio, subtitles, speed, chapters, Mark watched, the rest and the lock, in a tile beside the header. */
 @Composable
 internal fun Tools(shown: Shown, open: (Picker) -> Unit, ask: (Do) -> Unit, lock: () -> Unit, modifier: Modifier = Modifier) {
     if (shown.waiting || shown.error != null) return
@@ -74,8 +70,9 @@ internal fun Tools(shown: Shown, open: (Picker) -> Unit, ask: (Do) -> Unit, lock
             )
         }
         SpeedButton(shown.speed) { open(Picker.Speed) }
-        ChromeButton(R.drawable.ic_clock, tr("player-chrome-delays"), onTap = { open(Picker.Delay) })
+        if (shown.chapters.size > 1) ChromeButton(R.drawable.ic_list_video, tr("player-chrome-chapters"), onTap = { open(Picker.Chapters) })
         if (shown.canMark) ChromeButton(R.drawable.ic_check, tr("player-chrome-mark-watched"), onTap = { ask(Mark) })
+        ChromeButton(R.drawable.ic_ellipsis, tr("player-chrome-more"), onTap = { open(Picker.More) })
         ChromeButton(R.drawable.ic_lock, tr("player-lock"), onTap = lock)
     }
 }
@@ -83,27 +80,25 @@ internal fun Tools(shown: Shown, open: (Picker) -> Unit, ask: (Do) -> Unit, lock
 /** The speed as a word, in the accent while it is not 1×. */
 @Composable
 private fun SpeedButton(speed: Double, onTap: () -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val name = tr("phone-player-speed")
-    Box(
-        Modifier.heightIn(min = Space.touch).widthIn(min = Space.touch).clip(CircleShape)
-            .clickable(onClickLabel = name, role = Role.Button, onClick = onTap)
-            .semantics { contentDescription = name }
-            .padding(horizontal = 12.dp),
-        Alignment.Center,
-    ) {
-        Text(speedText(speed), style = Type.strong, color = if (speed != 1.0) c.accentInk else c.text)
-    }
+    TextButton(
+        onTap, Modifier.heightIn(min = 48.dp).semantics { contentDescription = name },
+        colors = ButtonDefaults.textButtonColors(contentColor = if (speed != 1.0) c.primary else c.onSurface),
+    ) { Text(speedText(speed)) }
 }
 
 /** One picker, as a sheet: a tap picks and closes it. */
 @Composable
-internal fun PickerSheet(picker: Picker, shown: Shown, ask: (Do) -> Unit, close: () -> Unit) {
+internal fun PickerSheet(picker: Picker, shown: Shown, position: () -> Double, ask: (Do) -> Unit, open: (Picker) -> Unit, close: () -> Unit) {
     val title = when (picker) {
         Picker.Audio -> tr("player-audio")
         Picker.Subtitles -> tr("player-subtitles")
         Picker.Speed -> tr("phone-player-speed")
-        Picker.Delay -> return DelaySheet(shown, ask, close)
+        Picker.Chapters -> return ChaptersSheet(shown, position, ask, close)
+        Picker.More -> return MoreSheet(shown, ask, open, close)
+        // Back from the timer goes back to More, where it was opened
+        Picker.Sleep -> return SleepSheet(shown, ask, close = { open(Picker.More) })
     }
     val pick = { what: Do ->
         ask(what)
@@ -119,7 +114,7 @@ internal fun PickerSheet(picker: Picker, shown: Shown, ask: (Do) -> Unit, close:
             Picker.Speed -> SPEEDS.forEach { s ->
                 SheetRow(speedText(s), { pick(SetSpeed(s)) }, on = abs(s - shown.speed) < 0.01)
             }
-            Picker.Delay -> Unit
+            Picker.Chapters, Picker.More, Picker.Sleep -> Unit
         }
     }
 }
@@ -128,6 +123,6 @@ internal fun PickerSheet(picker: Picker, shown: Shown, ask: (Do) -> Unit, close:
 @Composable
 internal fun HoldPill(modifier: Modifier = Modifier) {
     Box(modifier.glass(CircleShape).heightIn(min = 36.dp).padding(horizontal = 16.dp), Alignment.Center) {
-        Text(tr("player-hold-speed"), style = Type.strong, color = Look.colors.text)
+        Text(tr("player-hold-speed"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
     }
 }

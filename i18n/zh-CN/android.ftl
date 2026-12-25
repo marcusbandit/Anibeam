@@ -113,6 +113,15 @@ nav-discover = 发现
 phone-nav-library = 媒体库
 phone-nav-downloads = 下载
 nav-more = 更多
+nav-menu = 菜单
+nav-edit-tabs = 编辑标签页
+nav-in-bar = 标签栏
+nav-in-menu = 仅在菜单中
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = 将{ $tab }添加到标签栏
+nav-bar-remove = 从标签栏移除{ $tab }
+nav-bar-up = 上移
+nav-bar-down = 下移
 app-mobile-title = 使用移动数据下载？
 app-mobile-note = 一集通常有 1 到 2 GB。流量有限时，一晚上就可能用完一个月的流量。
 app-mobile-keep = 仅限 Wi-Fi

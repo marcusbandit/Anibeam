@@ -11,11 +11,18 @@ pub const OK: u8 = 1;
 /// The first byte of an answer that holds a [`Refused`].
 pub const REFUSED: u8 = 0;
 
-/// Why an ask got no answer: the words to show, and the core's own error for a page that
-/// branches on it.
+/// Why an ask got no answer: what happened in a person's words, what to do about it, the
+/// one fix a button offers, the core's own text for Details, and the core's error for a
+/// page that branches on it.
 #[derive(Debug, Serialize)]
 pub struct Refused {
     pub message: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub next: String,
+    /// `retry`, `settings:<section>`, or empty.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub fix: String,
+    pub detail: String,
     pub error: CoreError,
 }
 
@@ -37,6 +44,7 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
         "call" => answer(&core.call(read::<Call>(name, body)?)?),
         "player" => answer(&player::ask(core, read(name, body)?)?),
         "home" => answer(&views::home::read(core, read(name, body)?)?),
+        "activity" => answer(&views::activity::read(core, read(name, body)?)?),
         "schedule" => answer(&views::schedule::read(core, read(name, body)?)?),
         "schedule-file" => answer(&views::schedule::file(core, read(name, body)?)?),
         "discover-airing" => answer(&views::discover::airing(core, read(name, body)?)?),
@@ -46,6 +54,7 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
         "discover-next" => answer(&views::discover::next(core, read(name, body)?)?),
         "discover-stats" => answer(&views::discover::stats(core, read(name, body)?)?),
         "library" => answer(&views::library::read(core, read(name, body)?)?),
+        "info" => answer(&views::info::read(core, read(name, body)?)?),
         "show" => answer(&views::show::read(core, read(name, body)?)?),
         "show-rows" => answer(&views::show::rows(core, read(name, body)?)?),
         "show-family" => answer(&views::show::family(core, read(name, body)?)?),
@@ -78,14 +87,52 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
 }
 
 pub fn refuse(e: CoreError) -> Vec<u8> {
+    let p = crate::problem::plain(&e);
     let refused = Refused {
-        message: e.to_string(),
+        message: p.said,
+        next: if names_a_desktop_place(&e) {
+            String::new()
+        } else {
+            p.next
+        },
+        fix: section(&p.fix.key()),
+        detail: e.to_string(),
         error: e,
     };
     let mut out = vec![REFUSED];
     // Strings and numbers alone, which always serialize
     let _ = serde_json::to_writer(&mut out, &refused);
     out
+}
+
+/// Whether the desktop's next step for `e` names a place only the desktop has (Settings >
+/// Accounts, Settings > Library, the desktop's keyring). On the phone the fix button opens
+/// the right section, so the line is left out rather than sending a person somewhere else.
+fn names_a_desktop_place(e: &CoreError) -> bool {
+    match e {
+        CoreError::NotConnected { .. }
+        | CoreError::Unavailable { .. }
+        | CoreError::Keyring { .. } => true,
+        CoreError::Provider {
+            provider, status, ..
+        } => {
+            matches!(status, Some(401) | Some(403))
+                && matches!(
+                    provider,
+                    anibeam_core::Provider::Anilist | anibeam_core::Provider::Mal
+                )
+        }
+        _ => false,
+    }
+}
+
+/// The desktop's settings tab as the Android Settings section that holds the same thing.
+fn section(fix: &str) -> String {
+    match fix.strip_prefix("settings:") {
+        Some("accounts") => "settings:trackers".into(),
+        Some("library") => "settings:storage".into(),
+        _ => fix.into(),
+    }
 }
 
 fn read<T: DeserializeOwned>(name: &str, body: &[u8]) -> Result<T, CoreError> {
@@ -132,7 +179,55 @@ mod tests {
             assert_eq!(said[0], REFUSED);
             let v: serde_json::Value = serde_json::from_slice(&said[1..]).unwrap();
             assert!(!v["message"].as_str().unwrap().is_empty());
+            assert!(!v["detail"].as_str().unwrap().is_empty());
         }
+    }
+
+    #[test]
+    fn a_refusal_is_worded_for_a_person_and_keeps_the_core_text_as_detail() {
+        let (core, _dir) = core();
+        let said = ask(&core, "call", br#"{"GetSeries":{"series":99}}"#);
+        let v: serde_json::Value = serde_json::from_slice(&said[1..]).unwrap();
+        let message = v["message"].as_str().unwrap();
+        let detail = v["detail"].as_str().unwrap();
+        assert_ne!(message, detail);
+        assert!(message.ends_with('.'), "{message}");
+        assert_eq!(v["fix"], "retry");
+        assert!(!v["next"].as_str().unwrap().is_empty());
+        assert!(v["error"].is_object());
+    }
+
+    #[test]
+    fn no_next_step_sends_a_phone_to_a_desktop_place() {
+        use anibeam_core::{Provider, Tracker};
+        let errors = [
+            CoreError::NotConnected {
+                tracker: Tracker::Anilist,
+            },
+            CoreError::Unavailable { path: "/m".into() },
+            CoreError::Keyring {
+                message: "no such object".into(),
+            },
+            CoreError::Provider {
+                provider: Provider::Anilist,
+                status: Some(401),
+                retry_after: None,
+                message: "unauthorized".into(),
+            },
+        ];
+        for e in errors {
+            let v: serde_json::Value = serde_json::from_slice(&refuse(e)[1..]).unwrap();
+            assert!(v.get("next").is_none(), "{v}");
+            assert!(!v["message"].as_str().unwrap().contains("desktop"), "{v}");
+        }
+    }
+
+    #[test]
+    fn a_settings_fix_names_the_android_section() {
+        assert_eq!(section("settings:accounts"), "settings:trackers");
+        assert_eq!(section("settings:library"), "settings:storage");
+        assert_eq!(section("settings:downloads"), "settings:downloads");
+        assert_eq!(section("retry"), "retry");
     }
 
     #[test]

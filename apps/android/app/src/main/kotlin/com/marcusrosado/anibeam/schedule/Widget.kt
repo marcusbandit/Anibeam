@@ -161,15 +161,15 @@ private fun Today(schedule: Schedule?, clocks: Clocks, open: Intent) {
                     val show = schedule!!.shows[item.show]
                     Row(GlanceModifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            clocks.time(item.at).let { if (item.guess) tr("schedule-tile-guess", "date" to it) else it },
+                            airs(item, clocks, System.currentTimeMillis() / 1000),
                             GlanceModifier.width(64.dp),
                             TextStyle(if (item.state == Schedule.State.Soon) text else dim, 13.sp),
                         )
                         Column(GlanceModifier.defaultWeight()) {
                             Text(show.title, style = TextStyle(text, 14.sp, FontWeight.Medium), maxLines = 1)
                             Text(
-                                if (item.state == Schedule.State.Missing) tr("schedule-not-on-computer") else episodes(item),
-                                style = TextStyle(if (item.state == Schedule.State.Missing) warn else dim, 12.sp),
+                                if (item.lacking) tr("schedule-not-on-computer") else episodeLine(item),
+                                style = TextStyle(if (item.lacking) warn else if (item.loading) accent else dim, 12.sp),
                                 maxLines = 1,
                             )
                         }

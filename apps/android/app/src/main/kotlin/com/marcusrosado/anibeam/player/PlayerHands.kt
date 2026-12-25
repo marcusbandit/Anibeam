@@ -9,10 +9,7 @@ import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.ui.draw.alpha
-import kotlin.coroutines.cancellation.CancellationException
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +25,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import com.marcusrosado.anibeam.ui.parts.QuietButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -41,26 +42,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.anibeam.R
 import com.marcusrosado.anibeam.core.tr
-import com.marcusrosado.anibeam.ui.parts.Sheet
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Space
-import com.marcusrosado.anibeam.ui.theme.Type
-import kotlinx.coroutines.delay
 import java.util.Locale
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /** One delay moves by [by] seconds, or back to 0 with none (`controls::Control::Delay`). */
 class Nudge(of: String, by: Double?) :
@@ -80,28 +78,20 @@ internal fun seconds(v: Double): String {
     return tr("phone-player-delay-seconds", "value" to value)
 }
 
-/** The delays, a row each: a step earlier, the value, a step later, and back to 0. */
+/** One delay: a step earlier, the value, a step later, and back to 0. */
 @Composable
-internal fun DelaySheet(shown: Shown, ask: (Do) -> Unit, close: () -> Unit) {
-    Sheet(close, tr("player-delays-title")) {
-        DelayRow(tr("player-delays-subtitles"), shown.subtitleDelay, "subtitles", "player-delays-subtitles-earlier", "player-delays-subtitles-later", ask)
-        DelayRow(tr("player-delays-audio"), shown.audioDelay, "audio", "player-delays-audio-earlier", "player-delays-audio-later", ask)
-    }
-}
-
-@Composable
-private fun DelayRow(name: String, value: Double, of: String, earlier: String, later: String, ask: (Do) -> Unit) {
-    val c = Look.colors
+internal fun DelayRow(name: String, value: Double, of: String, earlier: String, later: String, ask: (Do) -> Unit) {
+    val c = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp),
         Arrangement.spacedBy(4.dp),
         Alignment.CenterVertically,
     ) {
-        Text(name, Modifier.weight(1f).padding(start = 8.dp), style = Type.body, color = c.text)
+        Text(name, Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
         StepButton("−", tr(earlier)) { ask(Nudge(of, -0.1)) } // i18n: none
         Text(
-            seconds(value), Modifier.width(80.dp), style = Type.figure,
-            color = if (value != 0.0) c.accentInk else c.dim, textAlign = TextAlign.Center,
+            seconds(value), Modifier.width(80.dp), style = MaterialTheme.typography.labelMedium,
+            color = if (value != 0.0) c.primary else c.onSurfaceVariant, textAlign = TextAlign.Center,
         )
         StepButton("+", tr(later)) { ask(Nudge(of, 0.1)) } // i18n: none
         ChromeButton(R.drawable.ic_rotate_ccw, tr("player-delays-reset"), onTap = { ask(Nudge(of, null)) }, enabled = value != 0.0)
@@ -109,13 +99,10 @@ private fun DelayRow(name: String, value: Double, of: String, earlier: String, l
 }
 
 @Composable
-private fun StepButton(sign: String, name: String, onTap: () -> Unit) {
-    Box(
-        Modifier.size(Space.touch).clip(CircleShape).background(Look.colors.raised)
-            .clickable(onClickLabel = name, role = Role.Button, onClick = onTap)
-            .semantics { contentDescription = name },
-        Alignment.Center,
-    ) { Text(sign, style = Type.title, color = Look.colors.text) }
+internal fun StepButton(sign: String, name: String, enabled: Boolean = true, onTap: () -> Unit) {
+    FilledTonalIconButton(onTap, IconButtonDefaults.shapes(), Modifier.size(48.dp).semantics { contentDescription = name }, enabled) {
+        Text(sign, style = MaterialTheme.typography.titleLarge)
+    }
 }
 
 /**
@@ -144,15 +131,7 @@ internal fun LockCover(unlock: () -> Unit) {
         Alignment.BottomCenter,
     ) {
         val strength by animateFloatAsState(if (hint > 0) 1f else 0.35f, label = "unlock") // i18n: none
-        Row(
-            Modifier.alpha(strength).glass(CircleShape).clickable(role = Role.Button, onClick = unlock)
-                .heightIn(min = Space.touch).padding(horizontal = 20.dp),
-            Arrangement.spacedBy(10.dp),
-            Alignment.CenterVertically,
-        ) {
-            Icon(painterResource(R.drawable.ic_lock_open), null, Modifier.size(20.dp), Look.colors.text)
-            Text(tr("player-unlock"), style = Type.strong, color = Look.colors.text)
-        }
+        QuietButton(tr("player-unlock"), unlock, Modifier.alpha(strength), icon = R.drawable.ic_lock_open)
     }
 }
 
@@ -246,18 +225,18 @@ internal fun Modifier.swipeLevels(levels: Levels, swipe: Swipe): Modifier = poin
 @Composable
 internal fun LevelBar(swipe: Swipe, modifier: Modifier = Modifier) {
     val level = swipe.level ?: return
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Column(
         modifier.glass(CircleShape).padding(vertical = 14.dp, horizontal = 10.dp),
         Arrangement.spacedBy(10.dp),
         Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.width(6.dp).height(120.dp).clip(CircleShape).background(c.text.copy(alpha = 0.18f)), Alignment.BottomCenter) {
-            Box(Modifier.fillMaxWidth().height(120.dp * swipe.at).background(c.accent))
+        Box(Modifier.width(6.dp).height(120.dp).clip(CircleShape).background(c.onSurface.copy(alpha = 0.18f)), Alignment.BottomCenter) {
+            Box(Modifier.fillMaxWidth().height(120.dp * swipe.at).background(c.primary))
         }
         Icon(
             painterResource(if (level == Level.Brightness) R.drawable.ic_sun else R.drawable.ic_volume_2),
-            null, Modifier.size(20.dp), c.text,
+            null, Modifier.size(20.dp), c.onSurface,
         )
     }
 }
