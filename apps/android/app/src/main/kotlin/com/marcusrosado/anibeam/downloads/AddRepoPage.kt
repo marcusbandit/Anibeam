@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -29,7 +30,7 @@ import com.marcusrosado.anibeam.core.call
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.ui.parts.Empty
 import com.marcusrosado.anibeam.ui.parts.MainButton
-import com.marcusrosado.anibeam.ui.parts.PageBar
+import com.marcusrosado.anibeam.ui.parts.PageFrame
 import com.marcusrosado.anibeam.ui.parts.QuietButton
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.LocalPageInsets
@@ -80,12 +81,10 @@ fun AddRepoPage(url: String, refused: String) {
     LaunchedEffect(url) {
         if (step == Step.Reading) step = preview(core, url)
     }
-    Column(
-        Modifier.fillMaxSize().padding(LocalPageInsets.current).verticalScroll(rememberScrollState()).padding(horizontal = 4.dp),
-    ) {
-        PageBar(tr("repos-trust-title"))
+    PageFrame(tr("repos-trust-title")) {
         Column(
-            Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).align(Alignment.CenterHorizontally),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(LocalPageInsets.current)
+                .padding(horizontal = 24.dp, vertical = 16.dp).widthIn(max = 640.dp),
             Arrangement.spacedBy(16.dp),
         ) {
             when (val now = step) {
@@ -133,9 +132,11 @@ internal fun RepoShown(preview: RepoPreview, onTrust: () -> Unit, onCancel: () -
     if (preview.endpoints.isNotEmpty()) {
         Text(preview.endpoints.joinToString("  ") { it.name }, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
     }
-    Column(Modifier.padding(top = 8.dp), Arrangement.spacedBy(4.dp)) {
-        Text(tr("repos-fingerprint"), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-        Text(preview.fingerprint, style = MaterialTheme.typography.labelMedium, color = c.onSurface)
+    Surface(Modifier.fillMaxWidth(), MaterialTheme.shapes.large, c.surfaceContainer) {
+        Column(Modifier.padding(16.dp), Arrangement.spacedBy(4.dp)) {
+            Text(tr("repos-fingerprint"), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+            Text(preview.fingerprint, style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+        }
     }
     Text(tr("repos-trust-warning"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.marks.orange)
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(8.dp, Alignment.End)) {

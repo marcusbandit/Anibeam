@@ -1,54 +1,28 @@
 package com.marcusrosado.anibeam.settings
 
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Badge
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -60,12 +34,13 @@ import com.marcusrosado.anibeam.core.ready
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.ui.parts.Empty
 import com.marcusrosado.anibeam.ui.parts.Glyph
-import com.marcusrosado.anibeam.ui.parts.PageBar
+import com.marcusrosado.anibeam.ui.parts.PageFrame
+import com.marcusrosado.anibeam.ui.parts.Panes
 import com.marcusrosado.anibeam.ui.parts.SectionHead
+import com.marcusrosado.anibeam.ui.parts.stacked
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.LocalPageInsets
 import com.marcusrosado.anibeam.ui.shell.LocalPosture
-import com.marcusrosado.anibeam.ui.shell.Posture
 import com.marcusrosado.anibeam.ui.shell.Route
 import com.marcusrosado.anibeam.ui.theme.LookStore
 
@@ -87,30 +62,10 @@ enum class Section(val key: String, val word: String, @param:DrawableRes val ico
     }
 }
 
-/** How the two panes share the page. */
-@Immutable
-private sealed interface Split {
-    /** One pane at a time, the phone held flat. */
-    data object One : Split
-
-    /** Side by side: the list ends at [listEnd] and the section starts at [detailStart]. */
-    data class Side(val listEnd: Dp, val detailStart: Dp) : Split
-
-    /** Bent like a laptop: the list above the seam, the section below it. */
-    data class Stack(val listEnd: Dp, val detailStart: Dp) : Split
-}
-
-private fun split(p: Posture): Split {
-    val seam = p.seam
-    return when {
-        seam != null && seam.upright -> Split.Side(seam.from, seam.to)
-        seam != null -> Split.Stack(seam.from, seam.to)
-        p.wide || p.page >= 720.dp -> Split.Side(minOf(380.dp, p.page * 0.42f), minOf(380.dp, p.page * 0.42f))
-        else -> Split.One
-    }
-}
-
-/** Settings: the sections on one side and the one open on the other, or one at a time on a flat phone. */
+/**
+ * Settings: the sections as one list, and the one open beside it, either side of a seam that
+ * is there. A phone held upright shows one at a time, a section opening over the list.
+ */
 @Composable
 fun SettingsPage(section: String) {
     val core = LocalCore.current
@@ -120,150 +75,75 @@ fun SettingsPage(section: String) {
     val uri = LocalUriHandler.current
     LaunchedEffect(model) { model.opens.collect { runCatching { uri.openUri(it) } } }
 
-    val posture = LocalPosture.current
-    val split = split(posture)
     val open = Section.of(section)
-    // On a flat phone the last section stays while it slides away; side by side the first is open from the start
-    var last by remember { mutableStateOf(open) }
-    SideEffect { if (open != null) last = open }
-    val shown = open ?: if (split == Split.One) last else Section.Computers
-    val go = { to: Section ->
-        val here = nav.here
-        if (split != Split.One && here is Route.Settings && here.section.isNotEmpty()) nav.swap(Route.Settings(to.key))
-        else nav.open(Route.Settings(to.key))
-    }
-
-    Panes(
-        split,
-        detailShown = open != null,
-        list = { insets ->
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(insets).padding(horizontal = 12.dp)) {
-                PageBar(tr("settings-title"))
-                Sections(model, shown.takeIf { split != Split.One }, go)
-            }
-        },
-        detail = { insets ->
-            if (shown != null) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(insets).padding(horizontal = 16.dp)) {
-                    if (split == Split.One || shown == Section.WhatsNew) PageBar(tr(shown.word))
-                    else SectionHead(tr(shown.word), Modifier.padding(top = 8.dp, bottom = 8.dp))
-                    Column(Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally)) {
-                        SectionBody(model, shown, go)
-                    }
-                    Spacer(Modifier.height(24.dp))
-                }
-            }
-        },
-    )
-}
-
-/** The list and the open section, laid out by [split]. Both are always there, so holding the phone otherwise only moves them. */
-@Composable
-private fun Panes(
-    split: Split,
-    detailShown: Boolean,
-    list: @Composable (PaddingValues) -> Unit,
-    detail: @Composable (PaddingValues) -> Unit,
-) {
-    val insets = LocalPageInsets.current
-    val ltr = LayoutDirection.Ltr
-    val start = insets.calculateStartPadding(ltr)
-    val end = insets.calculateEndPadding(ltr)
-    val top = insets.calculateTopPadding()
-    val bottom = insets.calculateBottomPadding()
-    // A flat phone slides the section in over the list
-    val over by animateFloatAsState(if (detailShown) 1f else 0f, tween(320, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)), label = "over")
-    val listInsets = when (split) {
-        Split.One -> insets
-        is Split.Side -> PaddingValues(start = start, top = top, bottom = bottom)
-        is Split.Stack -> PaddingValues(start = start, end = end, top = top)
-    }
-    val detailInsets = when (split) {
-        Split.One -> insets
-        is Split.Side -> PaddingValues(end = end, top = top, bottom = bottom)
-        is Split.Stack -> PaddingValues(start = start, end = end, bottom = bottom, top = 8.dp)
-    }
-    val c = MaterialTheme.colorScheme
-    Layout(
-        contents = listOf<@Composable () -> Unit>(
-            { Box(Modifier.background(c.surface).hiddenIf(split == Split.One && detailShown)) { list(listInsets) } },
-            { Box(Modifier.background(c.surface).hiddenIf(split == Split.One && !detailShown)) { detail(detailInsets) } },
-        ),
-        modifier = Modifier.fillMaxSize(),
-    ) { (listPane, detailPane), box ->
-        val w = box.maxWidth
-        val h = box.maxHeight
-        fun fixed(width: Int, height: Int) = Constraints.fixed(width.coerceAtLeast(0), height.coerceAtLeast(0))
-        when (split) {
-            Split.One -> {
-                val l = listPane.first().measure(fixed(w, h))
-                val d = detailPane.first().measure(fixed(w, h))
-                layout(w, h) {
-                    l.place((-w * 0.25f * over).toInt(), 0)
-                    d.place((w * (1 - over)).toInt(), 0)
-                }
-            }
-            is Split.Side -> {
-                val at = split.listEnd.roundToPx()
-                val from = split.detailStart.roundToPx()
-                val l = listPane.first().measure(fixed(at, h))
-                val d = detailPane.first().measure(fixed(w - from, h))
-                layout(w, h) {
-                    l.place(0, 0)
-                    d.place(from, 0)
-                }
-            }
-            is Split.Stack -> {
-                val at = split.listEnd.roundToPx()
-                val from = split.detailStart.roundToPx()
-                val l = listPane.first().measure(fixed(w, at))
-                val d = detailPane.first().measure(fixed(w, h - from))
-                layout(w, h) {
-                    l.place(0, 0)
-                    d.place(0, from)
-                }
-            }
+    // The bar names the section a phone held upright shows alone
+    val alone = stacked(LocalPosture.current)
+    PageFrame(tr(if (alone && open != null) open.word else "settings-title")) {
+        val posture = LocalPosture.current
+        val one = stacked(posture)
+        // Side by side, the first section is open from the start
+        val shown = open ?: Section.Computers.takeUnless { one }
+        val go = { to: Section ->
+            val here = nav.here
+            if (!one && here is Route.Settings && here.section.isNotEmpty()) nav.swap(Route.Settings(to.key))
+            else nav.open(Route.Settings(to.key))
         }
+        Panes(
+            posture, LocalPageInsets.current, Modifier.fillMaxSize(),
+            // Each pane is always there, empty or not, as Panes lays out two
+            side = { pad ->
+                // Upright, the list is a page of its own and gives way to the section opened over it
+                Box {
+                    if (!one || open == null) {
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad).padding(16.dp, 8.dp, 16.dp, 24.dp)) {
+                            Sections(model, shown.takeUnless { one }, go)
+                        }
+                    }
+                }
+            },
+            main = { pad ->
+                Box {
+                    if (shown != null) {
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad).padding(16.dp, 8.dp, 16.dp, 24.dp)) {
+                            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().align(Alignment.CenterHorizontally)) {
+                                if (!one) SectionHead(tr(shown.word), Modifier.padding(start = 16.dp, bottom = 8.dp))
+                                SectionBody(model, shown, go)
+                            }
+                        }
+                    }
+                }
+            },
+        )
     }
 }
 
-/** A pane slid out of sight is out of reach too, for touch and for TalkBack. */
-private fun Modifier.hiddenIf(hidden: Boolean) = if (hidden) clearAndSetSemantics {} else this
-
-/** The list of sections, each with the state it is in. */
+/** The list of sections, each with the state it is in; the open one marked beside it. */
 @Composable
-private fun ColumnScope.Sections(model: SettingsModel, shown: Section?, go: (Section) -> Unit) {
+private fun Sections(model: SettingsModel, shown: Section?, go: (Section) -> Unit) {
     val load by model.choices.collectAsStateWithLifecycle()
     val hosts by model.hosts.collectAsStateWithLifecycle()
     val update by model.update.collectAsStateWithLifecycle()
     val look by LookStore.choice.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val choices = load.ready
-    if (load is Load.Failed) Empty((load as Load.Failed).message)
-    Section.entries.filter { it.listed }.forEach { s ->
-        val state = choices?.let { status(s, it, hosts.ready, look, LocalContext.current) }
-        val dot = s == Section.About && choices != null && (choices.news || update?.ready != null)
-        SectionRow(s, state, s == shown, dot) { go(s) }
-    }
-}
-
-@Composable
-private fun SectionRow(s: Section, state: String?, on: Boolean, dot: Boolean, onTap: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
-            .background(if (on) c.secondaryContainer else c.surface)
-            .semantics { selected = on }
-            .clickable(role = Role.Tab, onClick = onTap)
-            .heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-        Arrangement.spacedBy(16.dp),
-        Alignment.CenterVertically,
-    ) {
-        Glyph(s.icon, tint = if (on) c.primary else c.onSurfaceVariant)
-        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            Text(tr(s.word), style = MaterialTheme.typography.titleSmall, color = c.onSurface)
-            if (!state.isNullOrEmpty()) Text(state, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1)
+    (load as? Load.Failed)?.let { Empty(it.message) }
+    val listed = Section.entries.filter { it.listed }
+    // What's new opens from About, which stays marked
+    val marked = if (shown == Section.WhatsNew) Section.About else shown
+    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        listed.forEachIndexed { i, s ->
+            val state = choices?.let { status(s, it, hosts.ready, look, context) }
+            val dot = s == Section.About && choices != null && (choices.news || update?.ready != null)
+            SegmentedListItem(
+                selected = s == marked,
+                onClick = { go(s) },
+                shapes = ListItemDefaults.segmentedShapes(i, listed.size),
+                leadingContent = { Glyph(s.icon) },
+                supportingContent = state?.takeIf { it.isNotEmpty() }?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                trailingContent = if (dot) ({ Badge() }) else null,
+                colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            ) { Text(tr(s.word)) }
         }
-        if (dot) Box(Modifier.size(8.dp).clip(CircleShape).background(c.primary))
     }
 }
 

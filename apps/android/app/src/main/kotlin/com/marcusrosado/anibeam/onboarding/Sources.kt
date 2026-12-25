@@ -1,13 +1,13 @@
 package com.marcusrosado.anibeam.onboarding
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -21,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -33,8 +35,6 @@ import com.marcusrosado.anibeam.core.call
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.downloads.RepoPreview
 import com.marcusrosado.anibeam.downloads.RepoShown
-import com.marcusrosado.anibeam.ui.parts.MainButton
-import com.marcusrosado.anibeam.ui.parts.Pill
 import com.marcusrosado.anibeam.ui.parts.QuietButton
 import com.marcusrosado.anibeam.ui.theme.marks
 import kotlinx.coroutines.CancellationException
@@ -201,36 +201,50 @@ class SourcesModel(private val core: Core) : ViewModel() {
     }
 }
 
+/** The sources step's headline, how many a search asks now, and the terms the sources are under. */
+@Composable
+internal fun SourcesShown(model: SourcesModel) {
+    val ready by model.ready.collectAsStateWithLifecycle()
+    val uri = LocalUriHandler.current
+    Title(tr("onboarding-search-title"))
+    if (ready > 0) Text(tr("onboarding-search-ready", "count" to ready), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+    // Anibeam ships no source, which the terms say
+    TextButton({ runCatching { uri.openUri(TERMS) } }, Modifier.heightIn(min = 48.dp)) {
+        Text(tr("onboarding-search-terms-note"), style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.Underline))
+    }
+}
+
 /**
  * A search source: an RSS feed's address, or a source list checked by its key before it is
- * trusted. Anibeam ships none, which the terms line says.
+ * trusted.
  */
 @Composable
-internal fun SourcesStep(model: SourcesModel) {
+internal fun SourcesAsked(model: SourcesModel) {
     val adding by model.adding.collectAsStateWithLifecycle()
-    val ready by model.ready.collectAsStateWithLifecycle()
     // 0 an RSS feed, 1 a source list, as the desktop's switch
     var kind by rememberSaveable { mutableIntStateOf(0) }
     var typed by rememberSaveable { mutableStateOf("") }
     val uri = LocalUriHandler.current
     val c = MaterialTheme.colorScheme
     LaunchedEffect(adding) { if ((adding as? Adding.Typing)?.added != null) typed = "" }
-    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
-        Title(tr("onboarding-search-title"))
-        if (ready > 0) Text(tr("onboarding-search-ready", "count" to ready), style = MaterialTheme.typography.bodyMedium, color = c.primary)
-    }
     when (val step = adding) {
         is Adding.Shown -> RepoShown(step.preview, onTrust = model::trust, onCancel = model::again)
         is Adding.Typing, Adding.Asking -> {
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                listOf("onboarding-search-tab-rss", "onboarding-search-tab-list").forEachIndexed { i, word ->
-                    Pill(tr(word), kind == i, {
-                        if (kind != i) {
-                            kind = i
-                            typed = ""
-                            model.again()
-                        }
-                    })
+            val words = listOf("onboarding-search-tab-rss", "onboarding-search-tab-list")
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+                words.forEachIndexed { i, word ->
+                    ToggleButton(
+                        kind == i,
+                        {
+                            if (kind != i) {
+                                kind = i
+                                typed = ""
+                                model.again()
+                            }
+                        },
+                        Modifier.weight(1f).semantics { role = Role.RadioButton },
+                        shapes = if (i == 0) ButtonGroupDefaults.connectedLeadingButtonShapes() else ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                    ) { Text(tr(word), maxLines = 1) }
                 }
             }
             val asking = step == Adding.Asking
@@ -245,22 +259,15 @@ internal fun SourcesStep(model: SourcesModel) {
             (step as? Adding.Typing)?.error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.error) }
             (step as? Adding.Typing)?.added?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.marks.green) }
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                MainButton(
+                QuietButton(
                     tr(if (asking) "endpoint-repos-panel-checking" else "endpoint-repos-panel-add"),
                     { if (!asking && typed.isNotBlank()) add() },
                     icon = R.drawable.ic_plus,
                 )
-                if (kind == 1) QuietButton(tr("source-attach-what"), { runCatching { uri.openUri(WIKI) } }, icon = R.drawable.ic_external_link)
+                if (kind == 1) TextButton({ runCatching { uri.openUri(WIKI) } }, Modifier.heightIn(min = 48.dp)) { Text(tr("source-attach-what")) }
             }
         }
     }
-    Text(
-        tr("onboarding-search-terms-note"),
-        Modifier.heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically)
-            .clickable(role = Role.Button) { runCatching { uri.openUri(TERMS) } },
-        style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.Underline),
-        color = c.onSurfaceVariant,
-    )
 }
 
 private const val TERMS = "https://anibeam.app/terms/" // i18n: none

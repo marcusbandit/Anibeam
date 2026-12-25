@@ -1,28 +1,29 @@
 package com.marcusrosado.anibeam.settings
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Badge
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ListItemColors
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,68 +31,68 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.anibeam.R
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.ui.parts.Glyph
-import com.marcusrosado.anibeam.ui.parts.IconTap
 import com.marcusrosado.anibeam.ui.parts.Sheet
 import com.marcusrosado.anibeam.ui.parts.SheetRow
 
-/** A few rows that belong together, on one pane, under an optional name. */
+/**
+ * The rows of one [Group], collected before any is drawn, so each knows its place and rounds
+ * its corners for it, whichever rows a condition left out.
+ */
+class GroupScope internal constructor() {
+    internal val rows = mutableListOf<Pair<Any?, @Composable (ListItemShapes) -> Unit>>()
+
+    /** A row of its own making, handed the shape its place gives it. */
+    fun row(key: Any? = null, content: @Composable (ListItemShapes) -> Unit) {
+        rows += key to content
+    }
+}
+
+/** A few rows that belong together, joined into one rounded block under an optional name. */
 @Composable
-fun Group(title: String? = null, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val c = MaterialTheme.colorScheme
-    Column(modifier.fillMaxWidth().padding(bottom = 20.dp)) {
+fun Group(title: String? = null, modifier: Modifier = Modifier, content: GroupScope.() -> Unit) {
+    val rows = GroupScope().apply(content).rows
+    if (rows.isEmpty()) return
+    Column(modifier.fillMaxWidth().padding(bottom = 24.dp)) {
         if (title != null) {
             Text(
                 title,
                 Modifier.padding(start = 16.dp, bottom = 8.dp).semantics { heading() },
-                style = MaterialTheme.typography.titleSmall, color = c.onSurfaceVariant,
+                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
             )
         }
-        Column(
-            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(c.outlineVariant),
-            Arrangement.spacedBy(1.dp),
-        ) { content() }
+        Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+            rows.forEachIndexed { i, (k, row) ->
+                key(k ?: i) { row(ListItemDefaults.segmentedShapes(i, rows.size)) }
+            }
+        }
     }
 }
 
-/** A row's frame: a touch target at least, the surface, the name and what sits at its end. */
+/** A row raised off the page, which is the same colour as Material's own segmented rows. */
 @Composable
-private fun Line(
-    modifier: Modifier,
-    title: String,
-    value: String?,
-    ink: Color = MaterialTheme.colorScheme.onSurface,
-    @DrawableRes icon: Int? = null,
-    end: @Composable () -> Unit = {},
-) {
+internal fun rowColors(danger: Boolean = false): ListItemColors {
     val c = MaterialTheme.colorScheme
-    Row(
-        modifier.fillMaxWidth().background(c.surfaceContainer).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
-        Arrangement.spacedBy(14.dp),
-        Alignment.CenterVertically,
-    ) {
-        if (icon != null) Glyph(icon, tint = if (ink == c.onSurface) c.onSurfaceVariant else ink)
-        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = ink)
-            if (!value.isNullOrEmpty()) Text(value, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-        }
-        end()
+    return if (danger) {
+        ListItemDefaults.segmentedColors(containerColor = c.surfaceContainer, contentColor = c.error, leadingContentColor = c.error)
+    } else {
+        ListItemDefaults.segmentedColors(containerColor = c.surfaceContainer)
     }
 }
 
 /** A row that opens something, or does it. [value] is the state it is in now. */
-@Composable
-fun LinkRow(
+fun GroupScope.LinkRow(
     title: String,
     onTap: () -> Unit,
     value: String? = null,
@@ -99,89 +100,112 @@ fun LinkRow(
     danger: Boolean = false,
     dot: Boolean = false,
     chevron: Boolean = true,
-) {
-    val c = MaterialTheme.colorScheme
-    Line(Modifier.clickable(role = Role.Button, onClick = onTap), title, value, if (danger) c.error else c.onSurface, icon) {
-        if (dot) Box(Modifier.size(8.dp).clip(CircleShape).background(c.primary))
-        if (chevron) Glyph(R.drawable.ic_chevron_right, tint = c.outline)
-    }
+) = row(title) { shapes ->
+    SegmentedListItem(
+        onClick = onTap,
+        shapes = shapes,
+        leadingContent = icon?.let { { Glyph(it) } },
+        supportingContent = value?.takeIf { it.isNotEmpty() }?.let { { Text(it) } },
+        trailingContent = if (dot || chevron) ({
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (dot) Badge()
+                if (chevron) Glyph(R.drawable.ic_chevron_right)
+            }
+        }) else null,
+        colors = rowColors(danger),
+    ) { Text(title) }
 }
 
 /** A row that is only words: a fact, or what the person needs to know and can find nowhere else. */
-@Composable
-fun FactRow(title: String, value: String? = null) = Line(Modifier, title, value)
+fun GroupScope.FactRow(title: String, value: String? = null) = row(title) { shapes ->
+    SegmentedListItem(
+        shapes = shapes,
+        supportingContent = value?.takeIf { it.isNotEmpty() }?.let { { Text(it) } },
+        colors = rowColors(),
+    ) { Text(title) }
+}
 
-@Composable
-fun SwitchRow(title: String, on: Boolean, onChange: (Boolean) -> Unit, value: String? = null, enabled: Boolean = true) {
-    val c = MaterialTheme.colorScheme
-    Line(
-        Modifier.toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onChange),
-        title, value, if (enabled) c.onSurface else c.outline,
-    ) {
-        Switch(
-            on, null, enabled = enabled,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = c.onPrimary, checkedTrackColor = c.primary, checkedBorderColor = c.primary,
-                uncheckedThumbColor = c.onSurfaceVariant, uncheckedTrackColor = c.surfaceContainerHighest, uncheckedBorderColor = c.outlineVariant,
-            ),
-        )
-    }
+fun GroupScope.SwitchRow(title: String, on: Boolean, onChange: (Boolean) -> Unit, value: String? = null, enabled: Boolean = true) = row(title) { shapes ->
+    SegmentedListItem(
+        onClick = { onChange(!on) },
+        shapes = shapes,
+        modifier = Modifier.semantics {
+            role = Role.Switch
+            toggleableState = ToggleableState(on)
+        },
+        enabled = enabled,
+        supportingContent = value?.takeIf { it.isNotEmpty() }?.let { { Text(it) } },
+        trailingContent = { Switch(on, null, enabled = enabled) },
+        colors = rowColors(),
+    ) { Text(title) }
 }
 
 /** One of a few: the row says which, and a sheet picks another. */
-@Composable
-fun <T> ChoiceRow(title: String, options: List<T>, picked: T, word: (T) -> String, onPick: (T) -> Unit, @DrawableRes icon: Int? = null) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    LinkRow(title, { open = true }, value = word(picked), icon = icon)
-    if (open) {
-        Sheet({ open = false }, title) {
-            options.forEach { o ->
-                SheetRow(word(o), {
-                    open = false
-                    onPick(o)
-                }, on = o == picked)
+fun <T> GroupScope.ChoiceRow(title: String, options: List<T>, picked: T, word: (T) -> String, onPick: (T) -> Unit, @DrawableRes icon: Int? = null) =
+    row(title) { shapes ->
+        var open by rememberSaveable { mutableStateOf(false) }
+        SegmentedListItem(
+            onClick = { open = true },
+            shapes = shapes,
+            leadingContent = icon?.let { { Glyph(it) } },
+            supportingContent = { Text(word(picked)) },
+            colors = rowColors(),
+        ) { Text(title) }
+        if (open) {
+            Sheet({ open = false }, title) {
+                options.forEach { o ->
+                    SheetRow(word(o), {
+                        open = false
+                        onPick(o)
+                    }, on = o == picked)
+                }
             }
         }
     }
-}
 
 /** A whole number stepped down and up within [range]. */
-@Composable
-fun StepRow(title: String, value: Int, range: IntRange, onChange: (Int) -> Unit, shown: (Int) -> String = { "$it" }) {
-    val c = MaterialTheme.colorScheme
-    Line(Modifier, title, null) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTap(R.drawable.ic_chevron_down, tr("settings-step-less"), { onChange((value - 1).coerceIn(range)) }, tint = if (value > range.first) c.onSurface else c.outline)
-            Text(shown(value), Modifier.widthIn(min = 40.dp), style = MaterialTheme.typography.labelMedium, color = c.onSurface, textAlign = TextAlign.Center)
-            IconTap(R.drawable.ic_chevron_down, tr("settings-step-more"), { onChange((value + 1).coerceIn(range)) }, Modifier.rotate(180f), tint = if (value < range.last) c.onSurface else c.outline)
-        }
+fun GroupScope.StepRow(title: String, value: Int, range: IntRange, onChange: (Int) -> Unit, shown: (Int) -> String = { "$it" }) =
+    row(title) { shapes ->
+        SegmentedListItem(
+            shapes = shapes,
+            trailingContent = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Step(R.drawable.ic_minus, tr("settings-step-less"), value > range.first) { onChange((value - 1).coerceIn(range)) }
+                    Text(shown(value), Modifier.widthIn(min = 40.dp), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                    Step(R.drawable.ic_plus, tr("settings-step-more"), value < range.last) { onChange((value + 1).coerceIn(range)) }
+                }
+            },
+            colors = rowColors(),
+        ) { Text(title) }
     }
-}
+
+@Composable
+private fun Step(@DrawableRes icon: Int, name: String, enabled: Boolean, onTap: () -> Unit) =
+    FilledTonalIconButton(onTap, IconButtonDefaults.shapes(), Modifier.size(48.dp), enabled) {
+        Icon(painterResource(icon), name, Modifier.size(20.dp))
+    }
 
 /** A value slid along [range]; [onDone] hears where it stopped, [shown] says it as it moves. */
-@Composable
-fun SliderRow(title: String, value: Float, range: ClosedFloatingPointRange<Float>, onDone: (Float) -> Unit, shown: (Float) -> String, steps: Int = 0) {
-    val c = MaterialTheme.colorScheme
-    var at by remember(value) { mutableFloatStateOf(value) }
-    Column(Modifier.fillMaxWidth().background(c.surfaceContainer).padding(16.dp, 12.dp, 16.dp, 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
-            Text(shown(at), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+fun GroupScope.SliderRow(title: String, value: Float, range: ClosedFloatingPointRange<Float>, onDone: (Float) -> Unit, shown: (Float) -> String, steps: Int = 0) =
+    row(title.ifEmpty { "slider" }) { shapes -> // i18n: none
+        var at by remember(value) { mutableFloatStateOf(value) }
+        SegmentedListItem(shapes = shapes, colors = rowColors()) {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, Modifier.weight(1f))
+                    Text(shown(at), style = MaterialTheme.typography.titleMedium)
+                }
+                Slider(
+                    at, { at = it }, Modifier.heightIn(min = 48.dp),
+                    valueRange = range, steps = steps, onValueChangeFinished = { onDone(at) },
+                )
+            }
         }
-        Slider(
-            at, { at = it }, Modifier.heightIn(min = 48.dp),
-            valueRange = range, steps = steps, onValueChangeFinished = { onDone(at) },
-            colors = SliderDefaults.colors(
-                thumbColor = c.primary, activeTrackColor = c.primary, inactiveTrackColor = c.surfaceContainerHighest,
-                activeTickColor = c.onPrimary, inactiveTickColor = c.outlineVariant,
-            ),
-        )
     }
-}
 
 /** Under a group: what just happened there. */
 @Composable
 fun Notice(line: String?) {
     if (line.isNullOrEmpty()) return
-    Text(line, Modifier.fillMaxWidth().padding(16.dp, 0.dp, 16.dp, 20.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(line, Modifier.fillMaxWidth().padding(16.dp, 0.dp, 16.dp, 24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

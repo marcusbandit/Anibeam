@@ -4,24 +4,16 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -131,22 +123,15 @@ internal fun NetCheckGroup() {
     Notice(now.said)
 }
 
-@Composable
-private fun CheckLine(row: NetRow) {
+private fun GroupScope.CheckLine(row: NetRow) = row(row.name) { shapes ->
     val c = MaterialTheme.colorScheme
     val state = if (row.ok) tr("more-check-pass") else tr("more-check-fail")
-    Row(
-        Modifier.fillMaxWidth().background(c.surfaceContainer).heightIn(min = 56.dp)
-            .semantics(mergeDescendants = true) { stateDescription = state }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        Arrangement.spacedBy(14.dp),
-        Alignment.Top,
-    ) {
+    SegmentedListItem(
+        shapes = shapes,
+        modifier = Modifier.semantics(mergeDescendants = true) { stateDescription = state },
         // A tick or a cross as well as the colour, for eyes that do not tell them apart
-        Glyph(if (row.ok) R.drawable.ic_check else R.drawable.ic_x, tint = if (row.ok) MaterialTheme.marks.green else c.error)
-        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            Text(row.name, style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
-            if (row.detail.isNotEmpty()) Text(row.detail, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-        }
-    }
+        leadingContent = { Glyph(if (row.ok) R.drawable.ic_check else R.drawable.ic_x, tint = if (row.ok) MaterialTheme.marks.green else c.error) },
+        supportingContent = row.detail.takeIf { it.isNotEmpty() }?.let { { Text(it) } },
+        colors = rowColors(),
+    ) { Text(row.name) }
 }
