@@ -184,7 +184,7 @@ class ScheduleShots(private val held: Held) {
         val pill = rule.onAllNodes(hasText("Board") and hasClickAction()).fetchSemanticsNodes()
         if (pill.isNotEmpty()) {
             rule.onAllNodes(hasText("Board") and hasClickAction())[0].performClick()
-            rule.waitUntil(5_000) { anyShow() }
+            rule.waitUntil(5_000) { rule.anyShow() }
         }
         rule.waitForIdle()
         rule.shoot("schedule-board-$name")
@@ -305,7 +305,7 @@ class ScheduleTest {
     fun `unfolded, the week turns into a board and back`() {
         val core = ScheduleCore(Way.Full)
         rule.show(core, Held.Open) { Nav().apply { go(Tab.Schedule) } }
-        rule.waitUntil(5_000) { anyShow() }
+        rule.waitUntil(5_000) { rule.anyShow() }
         rule.onAllNodes(hasText("Board") and hasClickAction())[0].performClick()
         // Only the board heads a column with a day's count
         val count = SemanticsMatcher("a day's count") { n ->

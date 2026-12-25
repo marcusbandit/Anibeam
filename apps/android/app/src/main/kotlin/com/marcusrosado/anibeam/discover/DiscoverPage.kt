@@ -285,8 +285,9 @@ private fun AiringControls(model: DiscoverModel, read: Airing?, sort: () -> Unit
         )
         val earlier = read.earlier
         val later = read.later
-        if (earlier != null) IconTap(R.drawable.ic_chevron_left, tr("feed-earlier"), { model.season(earlier) })
-        if (later != null) IconTap(R.drawable.ic_chevron_right, tr("schedule-later"), { model.season(later) })
+        // Nothing over the page sets a content colour, so the glyphs take the text's
+        if (earlier != null) IconTap(R.drawable.ic_chevron_left, tr("feed-earlier"), { model.season(earlier) }, tint = c.onSurface)
+        if (later != null) IconTap(R.drawable.ic_chevron_right, tr("schedule-later"), { model.season(later) }, tint = c.onSurface)
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (ask.season != NOW) Pill(tr("airing-this-season"), false, { model.season(NOW) })
@@ -468,7 +469,7 @@ private fun EntryTile(part: Part, e: Entry, now: Long, onOpen: () -> Unit, onHol
         Poster(e.poster)
         Spacer(Modifier.height(6.dp))
         Text(
-            e.title, Modifier.fillMaxWidth(),
+            e.title, Modifier.fillMaxWidth().padding(horizontal = 2.dp),
             style = MaterialTheme.typography.titleSmall,
             color = c.onSurface, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
@@ -484,7 +485,7 @@ private fun EntryTile(part: Part, e: Entry, now: Long, onOpen: () -> Unit, onHol
             Part.Done -> (e.total ?: e.progress).let { tr("count-episodes", "count" to it) } to false
             else -> tr("common-episode-n", "n" to e.progress + 1) to false
         }
-        Text(line, style = MaterialTheme.typography.bodySmall, color = if (held) c.primary else c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(line, Modifier.padding(horizontal = 2.dp), style = MaterialTheme.typography.bodySmall, color = if (held) c.primary else c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -509,7 +510,7 @@ private fun ShowTile(t: Tile, now: Long?, onOpen: () -> Unit, onHold: () -> Unit
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            t.title, Modifier.fillMaxWidth(),
+            t.title, Modifier.fillMaxWidth().padding(horizontal = 2.dp),
             style = MaterialTheme.typography.titleSmall,
             color = c.onSurface, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
@@ -521,7 +522,7 @@ private fun ShowTile(t: Tile, now: Long?, onOpen: () -> Unit, onHold: () -> Unit
             t.year != null -> t.year.toString() to false
             else -> null to false
         }
-        if (line != null) Text(line, style = MaterialTheme.typography.bodySmall, color = if (held) c.primary else c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (line != null) Text(line, Modifier.padding(horizontal = 2.dp), style = MaterialTheme.typography.bodySmall, color = if (held) c.primary else c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -536,9 +537,10 @@ private fun OutNow(out: List<Out>, now: Long, open: (Out) -> Unit) {
                 Column(Modifier.width(112.dp).clip(MaterialTheme.shapes.medium).combinedClickable(onClick = { open(o) })) {
                     Poster(o.poster)
                     Spacer(Modifier.height(4.dp))
-                    Text(o.title, style = MaterialTheme.typography.titleSmall, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(o.title, Modifier.padding(horizontal = 2.dp), style = MaterialTheme.typography.titleSmall, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         tr("airing-episode-out", "episode" to tr("common-episode-n", "n" to o.episode), "ago" to ago(now - o.at)),
+                        Modifier.padding(horizontal = 2.dp),
                         style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                 }

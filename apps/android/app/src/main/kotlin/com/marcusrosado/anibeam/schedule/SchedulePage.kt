@@ -231,8 +231,9 @@ private fun Controls(model: ScheduleModel, clocks: Clocks, today: LocalDate, boa
         if (today !in pick.period || model.day != today) {
             TextButton({ jump(today) }, Modifier.heightIn(min = 48.dp)) { Text(tr("cal-today"), maxLines = 1) }
         }
-        IconTap(R.drawable.ic_chevron_left, tr("feed-earlier"), { model.move(-1) })
-        IconTap(R.drawable.ic_chevron_right, tr("schedule-later"), { model.move(1) })
+        // Nothing over the page sets a content colour, so the glyphs take the text's
+        IconTap(R.drawable.ic_chevron_left, tr("feed-earlier"), { model.move(-1) }, tint = MaterialTheme.colorScheme.onSurface)
+        IconTap(R.drawable.ic_chevron_right, tr("schedule-later"), { model.move(1) }, tint = MaterialTheme.colorScheme.onSurface)
     }
 }
 

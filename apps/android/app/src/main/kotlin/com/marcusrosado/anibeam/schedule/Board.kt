@@ -130,12 +130,11 @@ private fun BoardCard(show: Schedule.Show, item: Schedule.Item, clocks: Clocks, 
     val ready = item.state == Schedule.State.Ready
     Card({ if (ready) play() else open() }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
         Column(Modifier.padding(10.dp), Arrangement.spacedBy(8.dp)) {
+            // The title has the card's width to itself, so a narrow column never breaks a word
+            Text(show.title, style = MaterialTheme.typography.titleSmall, color = c.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Poster(show.poster, Modifier.width(36.dp))
-                Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-                    Text(show.title, style = MaterialTheme.typography.titleSmall, color = c.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    Text(episodeLine(item), style = MaterialTheme.typography.bodySmall, color = if (item.loading) c.primary else c.onSurfaceVariant, maxLines = 2)
-                }
+                Poster(show.poster, Modifier.width(32.dp))
+                Text(episodeLine(item), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = if (item.loading) c.primary else c.onSurfaceVariant, maxLines = 3)
             }
             val (line, tone) = when (item.state) {
                 Schedule.State.Ready -> tr("common-play") to c.primary

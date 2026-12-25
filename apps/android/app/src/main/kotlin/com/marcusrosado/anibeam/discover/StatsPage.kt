@@ -318,8 +318,8 @@ private fun Rankings(y: Year) {
                     Column(Modifier.width(104.dp).clip(MaterialTheme.shapes.medium).clickable { nav.open(Route.Show(s.series)) }) {
                         Poster(s.poster)
                         Spacer(Modifier.height(6.dp))
-                        Text(s.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(tr("stats-ranked-episodes", "count" to s.episodes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        Text(s.title, Modifier.padding(horizontal = 2.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(tr("stats-ranked-episodes", "count" to s.episodes), Modifier.padding(horizontal = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
                 }
             }
