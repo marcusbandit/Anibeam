@@ -1014,8 +1014,6 @@ player-cast-searching = Поиск Chromecast и ТВ
 phone-player-cast-to = Вывести на
 phone-player-cast-tv = ТВ
 phone-player-cast-loading = Загрузка
-phone-player-cast-playing = Играет
-phone-player-cast-paused = Пауза
 phone-player-cast-finished = Завершено
 phone-player-cast-stopped = Остановлено
 

@@ -934,8 +934,6 @@ player-cast-searching = Chromecasts en tv's zoeken
 phone-player-cast-to = Casten naar
 phone-player-cast-tv = Tv
 phone-player-cast-loading = Laden
-phone-player-cast-playing = Speelt af
-phone-player-cast-paused = Gepauzeerd
 phone-player-cast-finished = Afgelopen
 phone-player-cast-stopped = Gestopt
 

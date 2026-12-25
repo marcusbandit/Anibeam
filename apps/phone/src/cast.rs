@@ -58,12 +58,13 @@ pub fn install(window: &AppWindow) {
     d.on_close_sheet(|| data(|d| d.set_sheet(0)));
     d.on_pick(pick);
     d.on_toggle_pause(|| {
-        let playing = item_state().is_some_and(|s| s != CastPlayState::Paused);
-        send(if playing {
-            Call::CastPause
-        } else {
-            Call::CastPlay
-        });
+        let going = |l: &CastLink| {
+            use CastPlayState::{Buffering, Connecting, Playing};
+            matches!(l.state, Connecting | Buffering | Playing)
+        };
+        if let Some(call) = with_link(|l| if going(l) { Call::CastPause } else { go_on(l) }) {
+            send(call);
+        }
     });
     d.on_seek(|to| seek(to as f64));
     d.on_seek_by(|by| seek_by(by as f64));
@@ -107,10 +108,6 @@ fn with_link<T>(f: impl FnOnce(&CastLink) -> T) -> Option<T> {
     STATE.with(|s| s.borrow().link.as_ref().map(f))
 }
 
-fn item_state() -> Option<CastPlayState> {
-    with_link(|l| l.item.as_ref().map(|_| l.state)).flatten()
-}
-
 /// Whether a TV is linked, so what is picked plays there.
 pub fn linked() -> bool {
     STATE.with(|s| s.borrow().link.is_some())
@@ -148,6 +145,23 @@ fn send(call: Call) {
 pub fn play(file: u64) {
     data(|d| d.set_open(true));
     send(Call::CastEpisode { file, from: None });
+}
+
+/// Play, pressed on what stands still: a paused episode goes on, one that ended starts over
+/// and one that failed or was stopped is tried again.
+fn go_on(link: &CastLink) -> Call {
+    let from = match link.state {
+        CastPlayState::Ended => Some(0.0),
+        CastPlayState::Failed | CastPlayState::Stopped => None,
+        _ => return Call::CastPlay,
+    };
+    match &link.item {
+        Some(item) => Call::CastEpisode {
+            file: item.file,
+            from,
+        },
+        None => Call::CastPlay,
+    }
 }
 
 fn seek(to: f64) {
@@ -393,7 +407,7 @@ fn say(line: &str) {
     });
 }
 
-/// What the TV is doing, in a word.
+/// What the TV is doing, where the buttons and the bar do not show it.
 fn line(link: &CastLink) -> String {
     if let Some(e) = &link.error {
         return e.clone();
@@ -401,8 +415,7 @@ fn line(link: &CastLink) -> String {
     match link.state {
         CastPlayState::Connecting => tr!("player-connecting"),
         CastPlayState::Buffering => tr!("phone-player-cast-loading"),
-        CastPlayState::Playing => tr!("phone-player-cast-playing"),
-        CastPlayState::Paused => tr!("phone-player-cast-paused"),
+        CastPlayState::Playing | CastPlayState::Paused => String::new(),
         CastPlayState::Ended => tr!("phone-player-cast-finished"),
         CastPlayState::Failed | CastPlayState::Stopped if link.item.is_some() => {
             tr!("phone-player-cast-stopped")
@@ -415,6 +428,7 @@ fn line(link: &CastLink) -> String {
 fn place(link: &CastLink) -> String {
     let device = link.device.name.as_str();
     match link.item {
+        Some(_) if link.error.is_some() => device.into(),
         Some(_) => tr!("player-cast-playing-on", device = device),
         None => tr!("phone-cast-linked", device = device),
     }
@@ -664,7 +678,7 @@ fn order(link: &CastLink, what: &str, value: i64) -> Option<Call> {
     let item = link.item.as_ref();
     let to = |file: Option<u64>| file.map(|file| Call::CastEpisode { file, from: None });
     match what {
-        "play" => Some(Call::CastPlay),
+        "play" => Some(go_on(link)),
         "pause" => Some(Call::CastPause),
         "next" => to(item?.next),
         "prev" => to(item?.prev),
@@ -740,6 +754,28 @@ mod tests {
         // Paused, it stands still.
         let paused = at(60.0, CastPlayState::Paused);
         assert!(at(60.0, CastPlayState::Paused).follows(&paused, ten));
+    }
+
+    #[test]
+    fn play_starts_over_what_ended_and_tries_again_what_failed() {
+        let at = |state: CastPlayState| go_on(&CastLink { state, ..link() });
+        assert!(matches!(at(CastPlayState::Paused), Call::CastPlay));
+        let ended = at(CastPlayState::Ended);
+        assert!(matches!(
+            ended,
+            Call::CastEpisode {
+                file: 4,
+                from: Some(0.0)
+            }
+        ));
+        let failed = at(CastPlayState::Failed);
+        assert!(matches!(
+            failed,
+            Call::CastEpisode {
+                file: 4,
+                from: None
+            }
+        ));
     }
 
     #[test]

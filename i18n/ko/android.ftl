@@ -863,8 +863,6 @@ player-cast-searching = Chromecast와 TV 찾는 중
 phone-player-cast-to = 캐스트 대상
 phone-player-cast-tv = TV
 phone-player-cast-loading = 로드 중
-phone-player-cast-playing = 재생 중
-phone-player-cast-paused = 일시정지
 phone-player-cast-finished = 종료
 phone-player-cast-stopped = 중지됨
 

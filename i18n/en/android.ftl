@@ -1106,8 +1106,6 @@ phone-player-cast-to = Cast to
 phone-player-cast-tv = TV
 # What the TV is doing, on the cast screen.
 phone-player-cast-loading = Loading
-phone-player-cast-playing = Playing
-phone-player-cast-paused = Paused
 phone-player-cast-finished = Finished
 phone-player-cast-stopped = Stopped
 

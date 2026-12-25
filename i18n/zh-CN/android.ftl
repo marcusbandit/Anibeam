@@ -823,8 +823,6 @@ player-cast-searching = 正在查找 Chromecast 和电视
 phone-player-cast-to = 投放到
 phone-player-cast-tv = 电视
 phone-player-cast-loading = 加载中
-phone-player-cast-playing = 播放中
-phone-player-cast-paused = 已暂停
 phone-player-cast-finished = 已结束
 phone-player-cast-stopped = 已停止
 

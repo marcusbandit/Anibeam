@@ -824,8 +824,6 @@ player-cast-searching = ChromecastとTVを探しています
 phone-player-cast-to = キャスト先
 phone-player-cast-tv = TV
 phone-player-cast-loading = 読み込み中
-phone-player-cast-playing = 再生中
-phone-player-cast-paused = 一時停止中
 phone-player-cast-finished = 終了
 phone-player-cast-stopped = 停止
 

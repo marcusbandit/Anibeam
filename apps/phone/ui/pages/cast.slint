@@ -6,66 +6,52 @@ import { Button, ClampedText, Poster, Slider } from "../core/widgets.slint";
 import { Tr } from "../core/tr.slint";
 
 // The phone as the TV's remote: what plays, with its poster, and everything that steers it.
-// There is no picture here, so it is not a player. Upright the two parts stack; with the
-// screen wide they stand side by side, and bent they keep to a half each, off the crease.
+// There is no picture here, so it is not a player. Upright the parts stack; with the screen
+// wide they stand side by side, and bent they keep to a half each, off the crease.
 
-// The poster beside what plays and where.
-component Now inherits Rectangle {
-    in property <length> poster-width;
-    HorizontalLayout {
-        y: Math.max(0px, (parent.height - self.height) / 2);
-        height: Math.max(cover.height, about.preferred-height);
-        spacing: 5 * Theme.unit;
-        VerticalLayout {
-            alignment: center;
-            width: root.poster-width;
-            cover := Poster {
-                width: root.poster-width;
-                height: self.width * Theme.poster-ratio;
-                border-radius: Theme.radius;
-                source: CastData.poster;
-                has-image: CastData.has-poster;
+// What plays and where, beside the poster.
+component About inherits Rectangle {
+    out property <length> needs: words.preferred-height;
+    words := VerticalLayout {
+        width: parent.width;
+        height: self.preferred-height;
+        y: 0;
+        spacing: 2 * Theme.unit;
+        HorizontalLayout {
+            spacing: 2 * Theme.unit;
+            if CastData.has-item: Image {
+                y: (parent.height - self.height) / 2;
+                width: 4.5 * Theme.unit;
+                height: self.width;
+                source: @image-url("../icons/cast.svg");
+                colorize: Theme.dim;
+            }
+            Text {
+                text: CastData.place;
+                color: CastData.has-item ? Theme.dim : Theme.text;
+                font-size: CastData.has-item ? Theme.small + 1px : Theme.normal;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
             }
         }
-        about := VerticalLayout {
-            alignment: center;
-            spacing: 2 * Theme.unit;
-            HorizontalLayout {
-                spacing: 2 * Theme.unit;
-                Image {
-                    y: (parent.height - self.height) / 2;
-                    width: 4.5 * Theme.unit;
-                    height: self.width;
-                    source: @image-url("../icons/cast.svg");
-                    colorize: Theme.dim;
-                }
-                Text {
-                    text: CastData.place;
-                    color: Theme.dim;
-                    font-size: Theme.small + 1px;
-                    wrap: word-wrap;
-                    horizontal-stretch: 1;
-                }
-            }
-            if CastData.has-item: ClampedText {
-                text: CastData.title;
-                font-size: Theme.section;
-                face: Theme.display-face;
-                lines: 4;
-                leading: 1.05;
-            }
-            if CastData.episode != "" && CastData.has-item: Text {
-                text: CastData.episode;
-                color: Theme.text;
-                font-size: Theme.normal;
-                wrap: word-wrap;
-            }
-            if CastData.line != "": Text {
-                text: CastData.line;
-                color: CastData.failed ? Theme.bad : Theme.dim;
-                font-size: Theme.small + 1px;
-                wrap: word-wrap;
-            }
+        if CastData.has-item: ClampedText {
+            text: CastData.title;
+            font-size: Theme.section;
+            face: Theme.display-face;
+            lines: 4;
+            leading: 1.05;
+        }
+        if CastData.episode != "" && CastData.has-item: Text {
+            text: CastData.episode;
+            color: Theme.text;
+            font-size: Theme.normal;
+            wrap: word-wrap;
+        }
+        if CastData.line != "": Text {
+            text: CastData.line;
+            color: CastData.failed ? Theme.bad : Theme.dim;
+            font-size: Theme.small + 1px;
+            wrap: word-wrap;
         }
     }
 }
@@ -78,7 +64,7 @@ component Desk inherits Rectangle {
         height: self.preferred-height;
         y: Math.max(0px, (parent.height - self.height) / 2);
         spacing: 2 * Theme.unit;
-        if CastData.has-item: VerticalLayout {
+        if CastData.has-item && !CastData.failed: VerticalLayout {
             opacity: CastData.duration > 0 ? 1 : 0.35;
             seek := SeekBar {
                 position: CastData.position;
@@ -122,6 +108,7 @@ component Desk inherits Rectangle {
                 glyph: 6 * Theme.unit;
                 icon: @image-url("../icons/rotate-ccw.svg");
                 label: Tr.t("player-jump-back");
+                interactive: !CastData.failed;
                 clicked => { CastData.seek-by(-10); }
             }
             Rectangle {
@@ -130,13 +117,15 @@ component Desk inherits Rectangle {
                 border-radius: self.width / 2;
                 background: play.pressed ? Theme.accent-pressed : Theme.accent;
                 accessible-role: button;
-                accessible-label: CastData.paused ? Tr.t("common-play") : Tr.t("phone-cast-pause");
+                accessible-label: CastData.failed ? Tr.t("common-retry")
+                    : CastData.paused ? Tr.t("common-play") : Tr.t("phone-cast-pause");
                 accessible-action-default => { CastData.toggle-pause(); }
-                // Waiting on the TV, the ring turns; the button still takes the tap.
+                // Waiting on the TV, the ring turns; the button still takes the tap. It
+                // stands still over an episode that failed, for another try.
                 Image {
                     width: 8 * Theme.unit;
                     height: self.width;
-                    source: CastData.busy ? @image-url("../icons/refresh-cw.svg")
+                    source: CastData.busy || CastData.failed ? @image-url("../icons/refresh-cw.svg")
                         : CastData.paused ? @image-url("../icons/play.svg") : @image-url("../icons/pause.svg");
                     colorize: Theme.on-accent;
                     transform-rotation: CastData.busy ? (animation-tick() / 1000ms) * 360deg : 0deg;
@@ -149,6 +138,7 @@ component Desk inherits Rectangle {
                 glyph: 6 * Theme.unit;
                 icon: @image-url("../icons/rotate-cw.svg");
                 label: Tr.t("player-jump-forward");
+                interactive: !CastData.failed;
                 clicked => { CastData.seek-by(10); }
             }
             RoundButton {
@@ -225,19 +215,54 @@ export component CastPage inherits Rectangle {
     property <length> seam: Fold.stood ? Fold.crease-mid-y - Fold.gutter / 2
         : root.height - root.bottom - desk.needs - 4 * Theme.unit;
 
-    now := Now {
-        x: root.left;
-        y: root.top + root.head;
-        width: (root.beside ? root.middle - root.gap / 2 : root.width - root.right) - self.x;
-        height: (root.beside ? root.height - root.bottom : root.seam) - self.y;
-        poster-width: Math.max(16 * Theme.unit, Math.min(self.width * 0.42, self.height / Theme.poster-ratio, 260px));
-        animate y, width, height { duration: Fold.glide; easing: ease-in-out; }
+    // Where the poster goes. With room beside it for all the rest it has its side to itself;
+    // else what plays stands next to it.
+    property <length> side-width: (root.beside ? root.middle - root.gap / 2 : root.width - root.right) - root.left;
+    property <length> side-top: root.top + root.head;
+    property <length> side-height: (root.beside ? root.height - root.bottom : root.seam) - root.side-top;
+    property <bool> alone: root.beside && root.side-height >= 110 * Theme.unit;
+    property <length> cover-width: root.alone
+        ? Math.min(root.side-width, root.side-height / Theme.poster-ratio, 420px)
+        : Math.max(16 * Theme.unit, Math.min(root.side-width * 0.42, root.side-height / Theme.poster-ratio, 260px));
+    property <length> desk-x: root.beside ? root.middle + root.gap / 2 : root.left;
+    // The words and the desk under them, as one block in the middle of their side.
+    property <length> block: about.needs + 8 * Theme.unit + desk.needs;
+    property <length> block-top: root.side-top + Math.max(0px, (root.side-height - root.block) / 2);
+
+    cover := Rectangle {
+        x: root.left + (root.alone ? (root.side-width - self.width) / 2 : 0px);
+        y: root.side-top + Math.max(0px, (root.side-height - self.height) / 2);
+        width: root.cover-width;
+        height: self.width * Theme.poster-ratio;
+        animate x, y, width { duration: Fold.glide; easing: ease-in-out; }
+        if CastData.has-item: Poster {
+            width: parent.width;
+            height: parent.height;
+            border-radius: Theme.radius;
+            source: CastData.poster;
+            has-image: CastData.has-poster;
+        }
+        if !CastData.has-item: Image {
+            width: Math.min(parent.width, 32 * Theme.unit);
+            height: self.width;
+            source: @image-url("../icons/cast.svg");
+            colorize: Theme.faint;
+        }
+    }
+    about := About {
+        x: root.alone ? root.desk-x : root.left + root.cover-width + 5 * Theme.unit;
+        y: root.alone ? root.block-top : root.side-top + Math.max(0px, (root.side-height - self.needs) / 2);
+        width: (root.alone ? root.width - root.right : root.left + root.side-width) - self.x;
+        height: self.needs;
+        animate x, y { duration: Fold.glide; easing: ease-in-out; }
     }
     desk := Desk {
-        x: root.beside ? root.middle + root.gap / 2 : root.left;
-        y: root.beside ? root.top + root.head : Fold.stood ? Fold.crease-mid-y + Fold.gutter / 2 : root.seam + 4 * Theme.unit;
+        x: root.desk-x;
+        y: root.alone ? root.block-top + about.needs + 8 * Theme.unit
+            : root.beside ? root.side-top
+            : Fold.stood ? Fold.crease-mid-y + Fold.gutter / 2 : root.seam + 4 * Theme.unit;
         width: root.width - root.right - self.x;
-        height: root.height - root.bottom - self.y;
+        height: root.alone ? self.needs : root.height - root.bottom - self.y;
         animate x, y, width, height { duration: Fold.glide; easing: ease-in-out; }
     }
 
