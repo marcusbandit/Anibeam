@@ -1674,6 +1674,160 @@ mod tests {
         assert_eq!(named(&w), None);
     }
 
+    /// Opens a section of More, or its index at -1. Nothing draws here, so the window is walked
+    /// after each step for the page to be taken down and built as a frame would.
+    fn section(w: &AppWindow, to: i32) {
+        w.global::<Settings>().set_section(to);
+        for _ in 0..5 {
+            say("tree");
+            elapse(20);
+        }
+    }
+
+    /// #1774: Back from a section returns the settings index to where it was scrolled; the
+    /// More tab, tapped on More, takes it to the top.
+    #[test]
+    fn the_settings_index_keeps_its_place_across_a_section() {
+        let w = window();
+        let settings = w.global::<Settings>();
+        assert!(say("go more").starts_with("page more"));
+        let said = say("scroll down 400");
+        elapse(1000);
+        let kept = settings.get_index_y();
+        assert!(kept < -100.0, "the index did not scroll: {said}, at {kept}");
+
+        section(&w, 5);
+        section(&w, -1);
+        assert_eq!(settings.get_index_y(), kept, "Back lost the index's place");
+        // The index itself stands there, not just the kept number: a scroll back up moves
+        // from it, and stops short of the top.
+        say("scroll up 100");
+        elapse(1000);
+        let moved = settings.get_index_y();
+        assert!(moved > kept && moved < 0.0, "{kept} then {moved}");
+
+        w.invoke_tab(3);
+        elapse(100);
+        assert_eq!(settings.get_index_y(), 0.0);
+        section(&w, 5);
+        section(&w, -1);
+        assert_eq!(settings.get_index_y(), 0.0);
+    }
+
+    /// #1774: the More tab, tapped while the index still glides from a flick, takes it to the
+    /// top and it stays there.
+    #[test]
+    fn the_more_tab_stops_a_glide_at_the_top() {
+        let w = window();
+        let settings = w.global::<Settings>();
+        say("go more");
+        say("swipe 200 500 200 420 100");
+        let let_go = settings.get_index_y();
+        elapse(50);
+        let gliding = settings.get_index_y();
+        assert!(gliding < let_go, "no glide: {let_go} then {gliding}");
+
+        w.invoke_tab(3);
+        for _ in 0..20 {
+            elapse(50);
+        }
+        assert_eq!(settings.get_index_y(), 0.0);
+    }
+
+    /// #1774: a link that lands on More goes to its section without the tab's tap, so Back
+    /// from it still finds the index where it was.
+    #[test]
+    fn going_to_more_from_more_keeps_the_index_place() {
+        let w = window();
+        let settings = w.global::<Settings>();
+        say("go more");
+        say("scroll down 400");
+        elapse(1000);
+        let kept = settings.get_index_y();
+        assert!(kept < -100.0, "the index did not scroll: {kept}");
+
+        w.invoke_go(3);
+        elapse(100);
+        assert_eq!(settings.get_index_y(), kept, "with the index up");
+        section(&w, 3);
+        section(&w, -1);
+        assert_eq!(settings.get_index_y(), kept, "back from the section");
+    }
+
+    /// #1774: a kept place the index can no longer reach, the phone turned upright in a
+    /// section, settles at the index's end and is let go of.
+    #[test]
+    fn a_place_too_deep_for_the_index_settles_at_its_end() {
+        let w = window();
+        let settings = w.global::<Settings>();
+        let size = |h| w.window().set_size(slint::LogicalSize::new(400.0, h));
+        size(500.0);
+        say("go more");
+        say("scroll down 5000");
+        elapse(1000);
+        let kept = settings.get_index_y();
+
+        section(&w, 5);
+        size(700.0);
+        // The section takes the new height before Back does.
+        section(&w, 5);
+        elapse(1000);
+        section(&w, -1);
+        for _ in 0..10 {
+            elapse(50);
+        }
+        let end = settings.get_index_y();
+        assert!(end > kept && end < 0.0, "{kept} then {end}");
+
+        // Shorter again, as with the keyboard up: the index stays where it is.
+        size(500.0);
+        for _ in 0..10 {
+            elapse(50);
+        }
+        say("scroll up 50");
+        elapse(1000);
+        let moved = settings.get_index_y();
+        assert!(moved > end, "pulled from {end} to {moved}");
+    }
+
+    /// #1774: a place out of reach only while the panes glide to a new size is kept for the
+    /// size they end at.
+    #[test]
+    fn a_place_waits_for_the_index_to_stop_changing_size() {
+        let w = window();
+        let settings = w.global::<Settings>();
+        let size = |h| w.window().set_size(slint::LogicalSize::new(400.0, h));
+        size(500.0);
+        say("go more");
+        say("scroll down 5000");
+        elapse(1000);
+        let kept = settings.get_index_y();
+
+        section(&w, 5);
+        size(800.0);
+        section(&w, 5);
+        elapse(1000);
+        section(&w, -1);
+        // 100 ms for the section above, then well past the wait in steps shorter than it.
+        for step in 1..=6 {
+            size(800.0 - 50.0 * step as f32);
+            for _ in 0..3 {
+                say("tree");
+                elapse(20);
+            }
+        }
+        for _ in 0..10 {
+            say("tree");
+            elapse(50);
+        }
+        assert_eq!(settings.get_index_y(), kept);
+        // The index stands there too, not just the kept number.
+        say("scroll up 50");
+        elapse(1000);
+        let moved = settings.get_index_y();
+        assert!((moved - kept - 50.0).abs() < 1.0, "{kept} then {moved}");
+    }
+
     #[test]
     fn go_series_never_guesses_between_shows() {
         let all = vec![

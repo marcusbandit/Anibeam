@@ -287,12 +287,21 @@ export component AppWindow inherits Window {
         if (to == 2 && !FindData.shown) {
             FindData.open("");
         }
-        // More's tab, tapped on More, goes back to its index.
+        // Going to More from More, as a link does, closes its section and keeps its place.
         if (to == 3 && root.page == 3) {
             Settings.section = -1;
         }
         Nav.page = to;
         keys.focus();
+    }
+
+    // A tap on a tab of the bar or the rail: More's, tapped on More, goes back to the top of
+    // its index. Public for control's tests.
+    public function tab(to: int) {
+        if (to == 3 && root.page == 3) {
+            Settings.index-top();
+        }
+        root.go(to);
     }
 
     // Takes the focus back from a field, which puts the on-screen keyboard away, as Back does
@@ -521,7 +530,7 @@ export component AppWindow inherits Window {
                 label: destination.label;
                 active: root.page == destination.page;
                 dot: destination.dot;
-                clicked => { root.go(destination.page); }
+                clicked => { root.tab(destination.page); }
             }
         }
 

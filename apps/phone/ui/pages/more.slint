@@ -61,11 +61,23 @@ export global Settings {
     in property <[SettingHit]> hits;
     // The label of the setting the search landed on; it glows when its section opens.
     in-out property <string> lit;
+    // How far the index is scrolled, kept while a section is open so Back returns to the
+    // same place (#1774).
+    in-out property <length> index-y;
+    // One more each time the index is sent back to its top, for an index that is up.
+    in-out property <int> index-tops;
     callback find(string);
 
     public function open(to: int, label: string) {
         Settings.lit = label;
         Settings.section = to;
+    }
+
+    // The index, at its top: the More tab, tapped on More.
+    public function index-top() {
+        Settings.section = -1;
+        Settings.index-y = 0;
+        Settings.index-tops += 1;
     }
 }
 
@@ -579,7 +591,50 @@ component SectionPage inherits Rectangle {
 
 // The index: the search, then the sections, or what the search found while it has words.
 component IndexPage inherits Rectangle {
-    Flickable {
+    // Counted rather than read off the kept place, which a glide still writes to.
+    property <int> tops: Settings.index-tops;
+    changed tops => {
+        root.placed = true;
+        flick.content-y = 0;
+        Settings.index-y = 0;
+    }
+    // Back from a section lands where the index was left. The content grows over the first
+    // layout passes, so the place is put again on each until it is reached; until then the
+    // kept place is not overwritten, unless a finger moves the index first.
+    property <bool> placed;
+    function place() {
+        if (root.placed || flick.height <= 0 || flick.content-height <= 0) {
+            return;
+        }
+        let want = Math.min(0px, Settings.index-y);
+        flick.content-y = Math.max(Math.min(0px, flick.height - flick.content-height), want);
+        root.placed = flick.content-y == want;
+        settle.restart();
+    }
+    init => { root.place(); }
+    // A place the index is now too short to reach, after a turn of the phone, settles at its
+    // end once its size has held still, so nothing later pulls the index back to it. Each new
+    // size starts the wait again: the panes take longer than it to glide to a new posture.
+    settle := Timer {
+        interval: 150ms;
+        running: !root.placed && flick.height > 0 && flick.content-height > 0;
+        triggered => {
+            root.placed = true;
+            Settings.index-y = flick.content-y;
+        }
+    }
+    flick := Flickable {
+        // Nothing to see: an animated property is what lets a new place stop a glide, which
+        // would otherwise carry on from it.
+        animate content-y { duration: 0ms; }
+        changed height => { root.place(); }
+        changed content-height => { root.place(); }
+        flicked => { root.placed = true; }
+        changed content-y => {
+            if (root.placed) {
+                Settings.index-y = self.content-y;
+            }
+        }
         VerticalLayout {
             alignment: start;
             padding-left: Theme.grout + Theme.unit;
