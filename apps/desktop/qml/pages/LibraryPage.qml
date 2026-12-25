@@ -39,7 +39,8 @@ Item {
 
     // ---- Picking several (#208): the picks by series id, and the one a Shift range runs from
     property var picked: ({})
-    property int anchorId: -1
+    // A real: the id of a show another device holds is past what an int keeps (#2008)
+    property real anchorId: -1
     readonly property int pickedCount: Object.keys(picked).length
     readonly property bool selecting: pickedCount > 0
     // Every direct series card in the order the page shows them, each once (stacks open

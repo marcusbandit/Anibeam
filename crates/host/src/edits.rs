@@ -27,6 +27,7 @@ use anibeam_library::overlay::{self, HostLibrary};
 
 use crate::Host;
 use crate::libraries;
+use crate::pictures::{self, Finder};
 use crate::targets::from_host;
 
 /// How long a call waits for the job it starts there: the host waits ten minutes for it.
@@ -38,6 +39,10 @@ const PAGE_FOR: Duration = Duration::from_secs(10);
 /// A page is read from the host again only once its last read is this old, unless
 /// something was changed on it.
 const PAGE_AGAIN_AFTER: Duration = Duration::from_secs(2);
+/// The same for a page read only for what it lends a show held here too ([`lend`]). Longer,
+/// as two devices that both hold a show lend to each other, and neither may answer a read
+/// with a read of its own for ever.
+const LENT_AGAIN_AFTER: Duration = Duration::from_secs(60);
 
 /// The host pages last read, by this core's series id.
 #[derive(Default)]
@@ -46,6 +51,9 @@ pub struct Pages {
     /// The pages whose read is on its way, and whether one was changed meanwhile and is
     /// read once more after it. One lock, so a change is never missed between the two.
     reading: std::sync::Mutex<HashMap<u64, bool>>,
+    /// The show here that a host's page last lent to ([`lend`]), by the page's series id: a
+    /// change to the page is a change to that show.
+    lent: std::sync::Mutex<HashMap<u64, u64>>,
 }
 
 /// One host page as the host sent it, in its own ids, and its franchise graph.
@@ -196,8 +204,11 @@ fn run(
         .cloned()
         .ok_or_else(|| not_found(series))?;
     match way {
-        Way::Page => return page(host, &hosts, &library, series),
-        Way::Graph => return Ok(graph(host, index, series)),
+        Way::Page => {
+            let whole = matches!(call, Call::GetSeriesPage { .. });
+            return page(host, &hosts, &library, series, whole);
+        }
+        Way::Graph => return Ok(graph(host, &library, series)),
         _ => {}
     }
     let device = library.name.clone();
@@ -284,14 +295,17 @@ fn run(
 }
 
 /// The page of a host's series: as last read from the host, else as its library shows it,
-/// and read from the host again on the way.
+/// and read from the host again on the way. The pictures it names that are not here yet are
+/// fetched: all of them for the `whole` page, else what Home draws.
 fn page(
     host: &Arc<Host>,
     hosts: &[HostLibrary],
     library: &HostLibrary,
     series: u64,
+    whole: bool,
 ) -> Result<Reply, CoreError> {
     let now = time::now();
+    recover(&host.libraries.pages.lent).remove(&series);
     let kept = recover(&host.libraries.pages.read)
         .get(&series)
         .map(|p| p.detail.clone());
@@ -299,7 +313,13 @@ fn page(
         read_page(host, library.index, series, false);
     }
     let detail = kept
-        .and_then(|d| overlay::from_host_detail(d, series, hosts, now))
+        .and_then(|d| {
+            let only = (!whole).then(|| pictures::on_home(&d));
+            let finder = Finder::new(host);
+            let ours = overlay::from_host_detail(d, series, hosts, now, &|p| finder.find(p));
+            pictures::fetch(host, library, series, finder.missing(only.as_ref()));
+            ours
+        })
         .or_else(|| overlay::host_detail(series, hosts, now))
         .ok_or_else(|| not_found(series))?;
     Ok(Reply::SeriesDetail {
@@ -308,12 +328,74 @@ fn page(
 }
 
 /// The franchise graph read with the page, if any.
-fn graph(host: &Host, index: u16, series: u64) -> Reply {
+fn graph(host: &Arc<Host>, library: &HostLibrary, series: u64) -> Reply {
+    let finder = Finder::new(host);
     let layout = recover(&host.libraries.pages.read)
         .get(&series)
         .and_then(|p| p.graph.clone())
-        .map(|g| overlay::from_host_graph(g, index));
+        .map(|g| overlay::from_host_graph(g, library.index, &|p| finder.find(p)));
+    pictures::fetch(host, library, series, finder.missing(None));
     Reply::Graph { layout }
+}
+
+/// Lays over a show held here what a host's own page knows of the episodes only that host
+/// has (#2008): the still or frame, the title and the synopsis, which this device fetches
+/// for its own files alone.
+pub fn lend(host: &Arc<Host>, detail: &mut SeriesDetail, whole: bool) {
+    let hosts = host.libraries.libraries();
+    for library in hosts
+        .iter()
+        .filter(|l| l.own && l.features.iter().any(|f| f == wire::FEATURE_PICTURES))
+    {
+        let theirs = |file: u64| match overlay::split(file) {
+            Some((index, theirs)) if index == library.index => Some(theirs),
+            _ => None,
+        };
+        let holder = detail
+            .episodes
+            .iter()
+            .find_map(|e| theirs(e.file))
+            .and_then(|file| {
+                library
+                    .snapshot
+                    .series
+                    .iter()
+                    .find(|s| s.episodes.iter().any(|e| e.file == Some(file)))
+            });
+        let Some(series) = holder.and_then(|s| overlay::remote(library.index, s.id)) else {
+            continue;
+        };
+        let pages = &host.libraries.pages;
+        recover(&pages.lent).insert(series, detail.card.id);
+        let kept = recover(&pages.read).get(&series).cloned();
+        let finder = Finder::new(host);
+        let mut complete = kept.is_some();
+        for row in &mut detail.episodes {
+            let Some(file) = theirs(row.file) else {
+                continue;
+            };
+            let known = kept
+                .as_ref()
+                .and_then(|p| p.detail.episodes.iter().find(|e| e.file == file));
+            let Some(known) = known else {
+                complete = false;
+                continue;
+            };
+            complete &= known.still.is_some() || known.frame.is_some();
+            row.title = row.title.take().or_else(|| known.title.clone());
+            row.synopsis = row.synopsis.take().or_else(|| known.synopsis.clone());
+            // What Home does not draw is left for the show's page to ask for.
+            if whole || row.next_up || row.stopped_short {
+                let copy = |p: &Option<String>| p.as_deref().and_then(|p| finder.find(p));
+                row.still = row.still.take().or_else(|| copy(&known.still));
+                row.frame = row.frame.take().or_else(|| copy(&known.frame));
+            }
+        }
+        if !complete && kept.is_none_or(|p| p.at.elapsed() >= LENT_AGAIN_AFTER) {
+            read_page(host, library.index, series, false);
+        }
+        pictures::fetch(host, library, series, finder.missing(None));
+    }
 }
 
 /// Something on a host's series was changed from here: its page and the library are read
@@ -425,21 +507,37 @@ async fn fetch(host: &Arc<Host>, index: u16, series: u64) -> Result<Page, CoreEr
     })
 }
 
-/// Tells the pages and the cards that a host's series changed, with its card as now read.
-fn announce(host: &Arc<Host>, series: u64) {
+/// Tells the pages and the cards that a host's series changed, with its card as now read:
+/// the show here it lends to, where there is one.
+pub(crate) fn announce(host: &Arc<Host>, series: u64) {
+    let lent = recover(&host.libraries.pages.lent).get(&series).copied();
+    if let Some(here) = lent {
+        let cards = anibeam_library::reads::all_cards(&host.library).unwrap_or_else(|e| {
+            tracing::debug!("edits: the cards could not be read: {e}");
+            Vec::new()
+        });
+        if let Some(card) = cards.into_iter().find(|c| c.id == here) {
+            say(host, card);
+        }
+        return;
+    }
     let hosts = host.libraries.libraries();
     let Some(page) = recover(&host.libraries.pages.read).get(&series).cloned() else {
         return;
     };
-    let Some(detail) = overlay::from_host_detail(page.detail, series, &hosts, time::now()) else {
+    let copy = |_: &str| None;
+    let Some(detail) = overlay::from_host_detail(page.detail, series, &hosts, time::now(), &copy)
+    else {
         return;
     };
+    say(host, detail.card);
+}
+
+fn say(host: &Arc<Host>, card: SeriesCard) {
     host.services.bus.debug(
         Stage::Library,
         "a host's series was read again",
-        EventBody::SeriesChanged {
-            series: vec![detail.card],
-        },
+        EventBody::SeriesChanged { series: vec![card] },
     );
 }
 

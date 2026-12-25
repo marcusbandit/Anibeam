@@ -67,7 +67,7 @@ fn host_show(b: &Core, ours: u64) -> SeriesCard {
 
 struct Two {
     _rt: tokio::runtime::Runtime,
-    _a_dir: common::Dir,
+    a_dir: common::Dir,
     b_dir: common::Dir,
     a: Arc<Core>,
     a_c: Arc<Collector>,
@@ -83,7 +83,7 @@ fn two() -> Two {
     a.read_host_libraries(vec![base]);
     Two {
         _rt: rt,
-        _a_dir: a_dir,
+        a_dir,
         b_dir,
         a,
         a_c,
@@ -254,4 +254,121 @@ fn a_call_from_another_device_is_never_handed_on() {
         }
     }
     assert!(!host_show(&t.b, card.id).hidden);
+}
+
+/// Puts a frame of the show's episode `n` in the cache of the core in `dir`, as its worker
+/// would have, and returns the file's name.
+fn frame(dir: &std::path::Path, n: u32, bytes: &[u8]) -> String {
+    let file = dir.join(format!("lib/Show/[Group] Show - {n:02} (1080p).mkv"));
+    let meta = std::fs::metadata(&file).unwrap();
+    let at = meta.modified().unwrap();
+    let at = at.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let frames = dir.join("cache/frames");
+    std::fs::create_dir_all(&frames).unwrap();
+    let out = anibeam_library::frames::file_for(
+        &frames,
+        &file.to_string_lossy(),
+        meta.len(),
+        i64::try_from(at).unwrap(),
+    );
+    std::fs::write(&out, bytes).unwrap();
+    out.file_name().unwrap().to_string_lossy().into_owned()
+}
+
+/// The episode's frame, read from the copy this device keeps.
+fn copy_of(detail: &SeriesDetail, number: f64) -> Option<Vec<u8>> {
+    let e = detail.episodes.iter().find(|e| e.number == number)?;
+    let path = e.frame.as_deref()?;
+    assert!(path.contains("host-pictures"), "{path}");
+    Some(std::fs::read(path).unwrap())
+}
+
+fn home(core: &Core, series: u64) -> SeriesDetail {
+    match core.call(Call::GetSeries { series }).unwrap() {
+        Reply::SeriesDetail { detail } => *detail,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Reads as Home does until `done`, as the page and its pictures come in.
+fn home_until(t: &Two, series: u64, done: impl Fn(&SeriesDetail) -> bool) -> SeriesDetail {
+    let until = std::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        let d = home(&t.a, series);
+        if done(&d) {
+            return d;
+        }
+        assert!(std::time::Instant::now() < until, "never shown: {d:#?}");
+        let seen = t.a_c.events().len();
+        t.a_c
+            .wait_for(|events| events.len() > seen, Duration::from_millis(500));
+    }
+}
+
+#[test]
+fn the_pictures_of_a_hosts_show_are_copied_here() {
+    let t = two();
+    frame(t.b_dir.path(), 1, b"\xFF\xD8\xFFone");
+    let second = frame(t.b_dir.path(), 2, b"\xFF\xD8\xFFtwo");
+    let card = host_card(&t.a);
+
+    // Home fetches the picture of the episode it shows, and no other.
+    let d = home_until(&t, card.id, |d| copy_of(d, 1.0).is_some());
+    assert_eq!(copy_of(&d, 1.0).unwrap(), b"\xFF\xD8\xFFone");
+    assert_eq!(copy_of(&d, 2.0), None);
+    let copies = t.a_dir.path().join("cache/host-pictures");
+    assert!(!copies.join(&second).exists());
+
+    // The show's page fetches the rest.
+    let full = page_until(&t.a, &t.a_c, card.id, |p| copy_of(p, 2.0).is_some());
+    assert_eq!(copy_of(&full, 2.0).unwrap(), b"\xFF\xD8\xFFtwo");
+}
+
+#[test]
+fn a_show_held_here_too_borrows_the_picture_of_a_hosts_episode() {
+    let t = two();
+    frame(t.b_dir.path(), 2, b"\xFF\xD8\xFFtwo");
+    // The same show here, with its first episode alone, watched.
+    let show = t.a_dir.path().join("lib/Show");
+    std::fs::create_dir_all(&show).unwrap();
+    std::fs::write(show.join("[Group] Show - 01 (1080p).mkv"), b"x").unwrap();
+    t.a.call(Call::AddSource {
+        path: t.a_dir.path().join("lib").to_string_lossy().into_owned(),
+    })
+    .unwrap();
+    common::wait_for(
+        &t.a_c,
+        |e| matches!(e.body, EventBody::ScanFinished { .. }),
+        Duration::from_secs(10),
+    );
+    let card = host_card(&t.a);
+    assert!(
+        anibeam_library::overlay::split(card.id).is_none(),
+        "one card, its own"
+    );
+    t.a.call(Call::MarkEpisode {
+        series: card.id,
+        episode: 1.0,
+    })
+    .unwrap();
+
+    let d = home_until(&t, card.id, |d| copy_of(d, 2.0).is_some());
+    assert_eq!(copy_of(&d, 2.0).unwrap(), b"\xFF\xD8\xFFtwo");
+    assert!(d.episodes[1].next_up);
+}
+
+#[test]
+fn a_picture_is_served_by_name_to_the_owner_alone() {
+    let t = two();
+    let name = frame(t.b_dir.path(), 1, b"\xFF\xD8\xFFone");
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let base = common::serve_host(&rt, &t.b, "127.0.0.1", false);
+    let status = |path: &str| {
+        let url = format!("{base}{path}");
+        rt.block_on(async { reqwest::get(url).await.unwrap().status().as_u16() })
+    };
+    assert_eq!(status(&format!("/api/v1/pictures/{name}")), 200);
+    for bad in ["..%2Fanibeam.db", "anibeam.db", "0000000000000000.jpg"] {
+        assert_eq!(status(&format!("/api/v1/pictures/{bad}")), 404, "{bad}");
+    }
 }

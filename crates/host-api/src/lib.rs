@@ -48,6 +48,9 @@
 //! how it went. A call that names a show the host itself only reads from another device is
 //! refused: nothing is handed on twice.
 //!
+//! A host that lists [`FEATURE_PICTURES`] also answers [`picture_path`], to the owner's own
+//! devices only (#2008): the pictures that page names, by the names of their files.
+//!
 //! A host that lists [`FEATURE_TRACKERS`] also takes [`TRACKER_CALLS`] on
 //! [`CALL`], from every device, each for the person it belongs to
 //! ([`Hello::profile`]): a device hands over a tracker sign-in it made itself
@@ -321,6 +324,35 @@ pub fn poster_path(series_id: u64) -> String {
 /// is; one older than this sends every poster as it is.
 pub fn poster_sized_path(series_id: u64, width: u32) -> String {
     format!("/api/v1/posters/{series_id}?w={width}")
+}
+
+/// In [`Hello::features`] when the host answers [`picture_path`], said only to the owner's
+/// devices, the only ones it answers.
+pub const FEATURE_PICTURES: &str = "pictures";
+
+/// `GET` this for a picture a show's page names, by its [`picture_name`].
+pub fn picture_path(name: &str) -> String {
+    format!("/api/v1/pictures/{name}")
+}
+
+/// The name of the picture at `path` on a host, on either kind of system: the hash of the
+/// url an image came from, or of the video a frame was taken from. None for any other file,
+/// so the name is safe to use as one.
+pub fn picture_name(path: &str) -> Option<&str> {
+    let name = path.rsplit(['/', '\\']).next()?;
+    let (hash, ext) = name.split_once('.')?;
+    let hex = hash
+        .bytes()
+        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    let known = match hash.len() {
+        64 => matches!(
+            ext,
+            "jpg" | "jpeg" | "png" | "gif" | "webp" | "avif" | "trim.png"
+        ),
+        16 => ext == "jpg",
+        _ => false,
+    };
+    (hex && known).then_some(name)
 }
 
 /// `GET` the episode file with this [`Episode::file`], ranges honoured.
@@ -1121,6 +1153,32 @@ mod tests {
             format!("{}{}", ticket_base("abc"), file_path(7)),
             "/t/abc/api/v1/files/7"
         );
+    }
+
+    #[test]
+    fn a_picture_is_named_for_its_file_and_nothing_else_is_one() {
+        let image = "a1".repeat(32);
+        let frame = "0f".repeat(8);
+        for (path, name) in [
+            (format!("/c/images/a1/{image}.jpg"), format!("{image}.jpg")),
+            (format!("{image}.trim.png"), format!("{image}.trim.png")),
+            (format!(r"C:\c\frames\{frame}.jpg"), format!("{frame}.jpg")),
+        ] {
+            assert_eq!(picture_name(&path), Some(name.as_str()), "{path}");
+        }
+        for path in [
+            String::new(),
+            "/c/images/..".into(),
+            "/data/secrets.json".into(),
+            format!("{frame}.miss"),
+            format!("{frame}.png"),
+            format!("{image}.jpg.tmp"),
+            format!("{}.jpg", "A1".repeat(32)),
+            format!("{}.jpg", "é".repeat(32)),
+            image,
+        ] {
+            assert_eq!(picture_name(&path), None, "{path}");
+        }
     }
 
     #[test]

@@ -34,6 +34,7 @@ mod once;
 mod pair_routes;
 pub mod pairing;
 pub mod peers;
+pub mod pictures;
 mod place;
 pub mod reach;
 pub mod send;

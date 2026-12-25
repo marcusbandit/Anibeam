@@ -60,6 +60,11 @@ pub trait Reach: Send + Sync {
     /// A series' poster, which may be several megabytes; scaled to `width` pixels across
     /// ([`wire::poster_sized_path`]) where it is not 0 and the computer can.
     fn poster(&self, base: &str, series: u64, width: u32) -> Result<Vec<u8>, CoreError>;
+    /// A picture a show's page names, by its [`wire::picture_name`], which may be several
+    /// megabytes.
+    fn picture(&self, base: &str, name: &str) -> Result<Vec<u8>, CoreError> {
+        self.get(base, &wire::picture_path(name))
+    }
     /// The whole snapshot, which may be many megabytes.
     fn snapshot(&self, base: &str) -> Result<wire::Snapshot, CoreError>;
     /// A `POST` of JSON, and the status and body that came back, whatever the status.

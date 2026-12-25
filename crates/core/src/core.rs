@@ -841,6 +841,15 @@ fn writes(name: &str) -> bool {
 }
 
 impl Core {
+    /// A series page, with what a host knows of the episodes only it has (#2008).
+    fn series_with_lent(&self, series: u64, reach: frames::Reach) -> Result<Reply, CoreError> {
+        let mut reply = reads::get_series(&self.library, series, reach)?;
+        if let Reply::SeriesDetail { detail } = &mut reply {
+            crate::host::edits::lend(&self.host, detail, reach == frames::Reach::Page);
+        }
+        Ok(reply)
+    }
+
     fn route(&self, call: Call) -> Result<Reply, CoreError> {
         // A playback call that names what a host holds goes to that host (#1778)
         if let Some(reply) = crate::host::libraries::route(&self.host, &call) {
@@ -929,12 +938,8 @@ impl Core {
                 reveal_hidden: _,
             } => reads::list_library(&self.library, tab, &query, sort, direction),
             Call::ListFeed { sort } => feed::list_call(&self.services, sort),
-            Call::GetSeries { series } => {
-                reads::get_series(&self.library, series, frames::Reach::Continue)
-            }
-            Call::GetSeriesPage { series } => {
-                reads::get_series(&self.library, series, frames::Reach::Page)
-            }
+            Call::GetSeries { series } => self.series_with_lent(series, frames::Reach::Continue),
+            Call::GetSeriesPage { series } => self.series_with_lent(series, frames::Reach::Page),
             Call::SetHidden { series, hidden } => reads::set_hidden(&self.services, series, hidden),
             Call::SetSeriesLogo { series, logo } => {
                 reads::set_series_logo(&self.services, series, logo)

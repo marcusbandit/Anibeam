@@ -301,6 +301,10 @@ impl Reach for Companion {
         client.poster(series).map_err(error)
     }
 
+    fn picture(&self, base: &str, name: &str) -> Result<Vec<u8>, CoreError> {
+        self.client(base)?.picture(name).map_err(error)
+    }
+
     fn snapshot(&self, base: &str) -> Result<wire::Snapshot, CoreError> {
         self.client(base)?.snapshot().map_err(error)
     }
