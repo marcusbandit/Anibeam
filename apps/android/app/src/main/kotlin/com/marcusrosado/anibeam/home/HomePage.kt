@@ -80,6 +80,7 @@ import com.marcusrosado.anibeam.ui.parts.Sheet
 import com.marcusrosado.anibeam.ui.parts.SheetRow
 import com.marcusrosado.anibeam.ui.parts.ShowMenu
 import com.marcusrosado.anibeam.ui.parts.PageFrame
+import com.marcusrosado.anibeam.cast.CastButton
 import com.marcusrosado.anibeam.ui.parts.Progress
 import com.marcusrosado.anibeam.ui.parts.Busy
 import com.marcusrosado.anibeam.onboarding.Intro
@@ -122,7 +123,7 @@ fun HomePage() {
     val snacks = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    PageFrame(tr("home-title"), snacks = snacks) {
+    PageFrame(tr("home-title"), snacks = snacks, actions = { CastButton() }) {
         // The posture and the insets of the room under the bar
         val posture = LocalPosture.current
         val insets = LocalPageInsets.current

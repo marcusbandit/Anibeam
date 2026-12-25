@@ -1032,6 +1032,7 @@ fn features(streaming: bool, keyed: bool, owner: bool, away: bool, receives: boo
     if owner && !away {
         out.push(wire::FEATURE_DOWNLOADS.to_string());
         out.push(wire::FEATURE_FILMS.to_string());
+        out.push(wire::FEATURE_TORRENTS.to_string());
     }
     if receives {
         out.push(wire::FEATURE_RECEIVE.to_string());

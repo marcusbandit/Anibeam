@@ -332,7 +332,7 @@ export component SeriesPage inherits Rectangle {
             padding-bottom: Theme.pad * 2 + (AppData.mark-line != "" ? 20 * Theme.unit : 0);
             spacing: Theme.unit * 4;
             PageTitle {
-                back: Nav.page == 0 ? Tr.t("series-back-home") : Nav.page == 1 ? Tr.t("series-back-library") : Nav.page == 2 ? Tr.t("series-back-downloads") : Nav.page == 4 ? Tr.t("series-back-calendar") : Tr.t("common-back");
+                back: Nav.page == 0 ? Tr.t("series-back-home") : Nav.page == 1 ? Tr.t("series-back-library") : Nav.page == 2 ? Tr.t("series-back-downloads") : Nav.page == 4 ? Tr.t("nav-schedule") : Nav.page == 5 ? Tr.t("nav-discover") : Tr.t("common-back");
                 title: "";
                 go-back => { AppData.close-series(); }
             }

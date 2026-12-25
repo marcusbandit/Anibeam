@@ -468,6 +468,15 @@ pub struct TransferRate {
     pub dht_nodes: u64,
 }
 
+/// One read of a torrent client: every torrent, the transfer totals, and the library
+/// series the torrents' `series_id`s name, once each.
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize, uniffi::Record)]
+pub struct TorrentsNow {
+    pub torrents: Vec<Torrent>,
+    pub transfer: TransferRate,
+    pub shows: Vec<ShowLink>,
+}
+
 /// What to do to a set of torrents.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Enum)]
 pub enum TorrentAction {

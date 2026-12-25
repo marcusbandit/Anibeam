@@ -645,9 +645,8 @@ impl App {
         update(&self.library, tiles);
         if devices != self.devices {
             data.set_devices(ModelRc::new(VecModel::from(devices.clone())));
-            let mut views = devices.clone();
-            views.push(tr!("cal-view-airing").into());
-            data.set_cal_views(ModelRc::new(VecModel::from(views)));
+            // Airing now is Discover's own tab (#1992), so the Schedule picks a device only
+            data.set_cal_views(ModelRc::new(VecModel::from(devices.clone())));
             self.devices = devices;
         }
         data.set_device(device as i32);

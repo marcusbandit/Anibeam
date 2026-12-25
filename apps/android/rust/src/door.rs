@@ -43,6 +43,9 @@ fn route(core: &Core, name: &str, body: &[u8]) -> Result<Vec<u8>, CoreError> {
     match name {
         "call" => answer(&core.call(read::<Call>(name, body)?)?),
         "player" => answer(&player::ask(core, read(name, body)?)?),
+        "cast" => answer(&views::cast::read(core)?),
+        "cast.look" => answer(&views::cast::look(core)?),
+        "cast.do" => answer(&views::cast::order(core, read(name, body)?)?),
         "home" => answer(&views::home::read(core, read(name, body)?)?),
         "activity" => answer(&views::activity::read(core, read(name, body)?)?),
         "schedule" => answer(&views::schedule::read(core, read(name, body)?)?),

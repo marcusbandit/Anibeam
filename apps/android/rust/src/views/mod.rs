@@ -4,6 +4,7 @@
 
 pub mod activity;
 pub mod card;
+pub mod cast;
 pub mod discover;
 pub mod downloads;
 pub mod find;

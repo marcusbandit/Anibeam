@@ -1415,6 +1415,7 @@ pub struct CastItem {
     pub episode_title: Option<String>,
     pub code: String,
     pub is_film: bool,
+    pub is_last_episode: bool,
     pub artwork: Option<String>,
     pub prev: Option<u64>,
     pub next: Option<u64>,

@@ -1317,6 +1317,8 @@ impl qobject::Door {
             | EventBody::PairRequested { .. }
             | EventBody::PairRequestEnded { .. }
             | EventBody::HostsRead
+            // The Downloads page reads it off the envelope (#1978).
+            | EventBody::TargetTorrentsRead { .. }
             | EventBody::PairedDevicesChanged { .. }
             | EventBody::ShowPageRead { .. }
             | EventBody::LanguagesScanned { .. } => {}

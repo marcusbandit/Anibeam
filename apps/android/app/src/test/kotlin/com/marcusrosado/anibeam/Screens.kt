@@ -7,6 +7,8 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.marcusrosado.anibeam.cast.Casting
+import com.marcusrosado.anibeam.cast.LocalCasting
 import com.marcusrosado.anibeam.core.Core
 import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.Words
@@ -20,6 +22,7 @@ import com.marcusrosado.anibeam.ui.shell.Shell
 import com.marcusrosado.anibeam.ui.theme.AnibeamDark
 import com.marcusrosado.anibeam.ui.theme.AnibeamLight
 import com.marcusrosado.anibeam.ui.theme.AnibeamTheme
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.robolectric.RuntimeEnvironment
 import java.io.File
@@ -65,8 +68,10 @@ fun ComposeContentTestRule.show(core: Core, held: Held, dark: Boolean = true, na
     RuntimeEnvironment.setQualifiers(held.qualifiers)
     // The app's own player loads libmpv, which the JVM has not
     val silent = FakePlayback(Shown())
+    // Its own link over the test's core, read in place, never the process's
+    val casting = Casting(core, CoroutineScope(Dispatchers.Unconfined))
     setContent {
-        CompositionLocalProvider(LocalCore provides core, LocalPlayback provides silent) {
+        CompositionLocalProvider(LocalCore provides core, LocalPlayback provides silent, LocalCasting provides casting) {
             AnibeamTheme(if (dark) AnibeamDark else AnibeamLight) { Shell(nav(), held.seam) }
         }
     }

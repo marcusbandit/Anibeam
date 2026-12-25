@@ -327,7 +327,7 @@ class ScheduleTest {
         val plays = hasContentDescription("Play") and hasClickAction()
         // The read lands off the main thread
         rule.waitUntil(5_000) { rule.onAllNodes(plays).fetchSemanticsNodes().isNotEmpty() }
-        rule.onAllNodes(plays)[0].performClick()
+        rule.shown(plays).performClick()
         rule.waitUntil(5_000) { nav.here is Route.Player }
         assertEquals(Route.Player(41), nav.here)
         assertTrue(core.asked.any { it == """schedule-file {"series":5,"episode":2}""" })

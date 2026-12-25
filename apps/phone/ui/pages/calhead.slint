@@ -1,6 +1,6 @@
-// The Calendar tab's head: its name and how it stands, and one switch for what it shows:
-// this phone's schedule, the computer's once it has answered, or Airing now. Unfolded, a
-// second switch picks the week as a board or as days.
+// The Schedule tab's head: its name and how it stands, and which schedule it shows once a
+// computer has answered: this phone's or the computer's. Unfolded, a second switch picks
+// the week as a board or as days. Airing now is Discover's, a tab of its own (#1992).
 
 import { Theme } from "../core/theme.slint";
 import { AppData } from "../core/data.slint";
@@ -11,24 +11,16 @@ import { Tr } from "../core/tr.slint";
 export component CalendarHead inherits VerticalLayout {
     spacing: Theme.unit * 4;
     PageTitle {
-        title: Tr.t("cal-title");
-        note: AppData.airing-view ? "" : AppData.cal-note;
+        title: Tr.t("nav-schedule");
+        note: AppData.cal-note;
     }
-    property <int> airing-index: AppData.devices.length;
-    Segmented {
+    if AppData.cal-views.length > 1: Segmented {
         options: AppData.cal-views;
-        picked: AppData.airing-view ? root.airing-index : AppData.cal-device;
-        pick(i) => {
-            if (i == root.airing-index) {
-                AppData.open-airing();
-            } else {
-                AppData.airing-view = false;
-                AppData.pick-cal-device(i);
-            }
-        }
+        picked: AppData.cal-device;
+        pick(i) => { AppData.pick-cal-device(i); }
     }
     // Unfolded, the week as a board or as days; half folded it is always days.
-    if Fold.posture == 1 && !AppData.airing-view && !AppData.series-open: Segmented {
+    if Fold.posture == 1 && !AppData.series-open: Segmented {
         options: [Tr.t("cal-week"), Tr.t("cal-days")];
         picked: AppData.cal-days ? 1 : 0;
         pick(i) => { AppData.set-cal-days(i == 1); }
