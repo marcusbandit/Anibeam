@@ -80,6 +80,7 @@ import com.marcusrosado.anibeam.ui.parts.Sheet
 import com.marcusrosado.anibeam.ui.parts.SheetRow
 import com.marcusrosado.anibeam.ui.parts.ShowMenu
 import com.marcusrosado.anibeam.ui.parts.PageFrame
+import com.marcusrosado.anibeam.cast.CastButton
 import com.marcusrosado.anibeam.ui.parts.SearchField
 import com.marcusrosado.anibeam.ui.parts.TileGrid
 import com.marcusrosado.anibeam.ui.shell.LocalNav
@@ -144,7 +145,10 @@ fun LibraryPage() {
 
     PageFrame(
         tr("library-title"),
-        actions = { if (posture.seam == null) IconTap(sortIcon(model.ask.direction ?: library?.direction), tr("library-sort"), { open = Open.View }) },
+        actions = {
+            CastButton()
+            if (posture.seam == null) IconTap(sortIcon(model.ask.direction ?: library?.direction), tr("library-sort"), { open = Open.View })
+        },
     ) {
         Box(Modifier.fillMaxSize()) {
             val insets = LocalPageInsets.current

@@ -1109,6 +1109,12 @@ phone-cast-mute = Mute
 # Sheet title while no device has answered yet.
 player-cast-searching = Looking for Chromecasts and TVs
 phone-player-cast-to = Cast to
+# Sheet title once the search ends with no Chromecast or TV.
+player-cast-none = No Chromecasts or TVs found
+# Row in the Cast to sheet that searches the network again.
+player-cast-look-again = Look again
+# Row in the Cast to sheet after the Nearby devices permission was refused.
+player-cast-allow = Allow nearby devices
 # Kind of device in a Cast to row, for a TV that is not a Chromecast.
 phone-player-cast-tv = TV
 # What the TV is doing, on the cast screen.

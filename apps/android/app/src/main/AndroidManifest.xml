@@ -13,6 +13,11 @@
     <!-- Casting: finding Chromecasts and TVs on the Wi-Fi with mDNS and SSDP. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Android 17 asks before an app reaches the local network; the cast sheet asks for it. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- A linked TV: the phone keeps sending it the episode with the screen off, as a
+         connectedDevice foreground service with the notification that steers it. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
 
     <!-- Cleartext: a computer on the Wi-Fi or the tailnet answers over plain HTTP, and every
          request to one is signed (crates/host-api). -->
@@ -47,6 +52,12 @@
             android:name=".downloads.DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- A linked TV in the shade and on the lock screen, sending with the screen off (cast/CastService.kt). -->
+        <service
+            android:name=".cast.CastService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
 
         <!-- Today's schedule on the home screen (schedule/Widget.kt). -->
         <receiver

@@ -11,6 +11,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.marcusrosado.anibeam.cast.CastSheet
+import com.marcusrosado.anibeam.cast.rememberCasting
+import com.marcusrosado.anibeam.ui.shell.LocalNav
+import com.marcusrosado.anibeam.ui.shell.Route
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -51,7 +57,7 @@ internal fun speedText(speed: Double): String {
 }
 
 /** The pickers the controls open. */
-enum class Picker { Audio, Subtitles, Speed, Chapters, More, Sleep }
+enum class Picker { Audio, Subtitles, Speed, Chapters, More, Sleep, Cast }
 
 /** Audio, subtitles, speed, chapters, Mark watched, the rest and the lock, in a tile beside the header. */
 @Composable
@@ -72,6 +78,7 @@ internal fun Tools(shown: Shown, open: (Picker) -> Unit, ask: (Do) -> Unit, lock
         SpeedButton(shown.speed) { open(Picker.Speed) }
         if (shown.chapters.size > 1) ChromeButton(R.drawable.ic_list_video, tr("player-chrome-chapters"), onTap = { open(Picker.Chapters) })
         if (shown.canMark) ChromeButton(R.drawable.ic_check, tr("player-chrome-mark-watched"), onTap = { ask(Mark) })
+        ChromeButton(R.drawable.ic_cast, tr("player-chrome-cast"), onTap = { open(Picker.Cast) })
         ChromeButton(R.drawable.ic_ellipsis, tr("player-chrome-more"), onTap = { open(Picker.More) })
         ChromeButton(R.drawable.ic_lock, tr("player-lock"), onTap = lock)
     }
@@ -99,6 +106,7 @@ internal fun PickerSheet(picker: Picker, shown: Shown, position: () -> Double, a
         Picker.More -> return MoreSheet(shown, ask, open, close)
         // Back from the timer goes back to More, where it was opened
         Picker.Sleep -> return SleepSheet(shown, ask, close = { open(Picker.More) })
+        Picker.Cast -> return TvSheet(close)
     }
     val pick = { what: Do ->
         ask(what)
@@ -114,8 +122,23 @@ internal fun PickerSheet(picker: Picker, shown: Shown, position: () -> Double, a
             Picker.Speed -> SPEEDS.forEach { s ->
                 SheetRow(speedText(s), { pick(SetSpeed(s)) }, on = abs(s - shown.speed) < 0.01)
             }
-            Picker.Chapters, Picker.More, Picker.Sleep -> Unit
+            Picker.Chapters, Picker.More, Picker.Sleep, Picker.Cast -> Unit
         }
+    }
+}
+
+/**
+ * The TVs to cast to. Once one answered the player has stopped and given the TV its episode
+ * from where it was, and the panel takes the player's place.
+ */
+@Composable
+private fun TvSheet(close: () -> Unit) {
+    val casting = rememberCasting()
+    val panel by casting.panel.collectAsStateWithLifecycle()
+    val nav = LocalNav.current
+    CastSheet(casting, panel, onClose = close) {
+        close()
+        nav.swap(Route.Cast)
     }
 }
 

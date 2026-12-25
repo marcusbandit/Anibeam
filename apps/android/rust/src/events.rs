@@ -77,6 +77,8 @@ impl Teller {
 
 impl EventListener for Teller {
     fn on_event(&self, event: Event) {
+        // Kept before the app hears of it, so the read the event sets off has the TVs
+        crate::views::cast::heard(&event.body);
         let heard = match event.body {
             EventBody::SeriesChanged { series } => {
                 Heard::Series(series.into_iter().map(|s| s.id).collect())
