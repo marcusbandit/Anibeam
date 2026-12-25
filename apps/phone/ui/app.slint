@@ -25,7 +25,7 @@ import { ActivityData, LogRow } from "more/activity.slint";
 import { MoveData, MoveLine, MoveSheet } from "more/listmove.slint";
 import { LookData, LookTheme } from "more/look.slint";
 import { CalendarPage } from "pages/calendar.slint";
-import { AiringPick, AiringSheet, SeasonSheet } from "pages/airing.slint";
+import { AiringPage, AiringPick, AiringSheet, SeasonSheet } from "pages/airing.slint";
 import { Area, Fold } from "core/fold.slint";
 import { NotifyQuestion } from "more/notify.slint";
 import { Sheet, SheetTitle } from "core/sheet.slint";
@@ -170,41 +170,80 @@ export component AppWindow inherits Window {
 
     property <int> page: Nav.page;
 
-    // Each tab, in the order the bar shows them, with the page it opens and whether
-    // something new waits behind it.
+    // Each tab, in the order the bar and the rail show them, with the page it opens and
+    // whether something new waits behind it: Android's four (#1992).
     property <[{icon: image, label: string, page: int, dot: bool}]> destinations: [
         { icon: @image-url("icons/house.svg"), label: Tr.t("phone-nav-home"), page: 0, dot: false },
-        { icon: @image-url("icons/calendar-days.svg"), label: Tr.t("nav-calendar"), page: 4, dot: false },
+        { icon: @image-url("icons/calendar-days.svg"), label: Tr.t("nav-schedule"), page: 4, dot: false },
         { icon: @image-url("icons/layers.svg"), label: Tr.t("phone-nav-library"), page: 1, dot: false },
-        { icon: @image-url("icons/download.svg"), label: Tr.t("phone-nav-downloads"), page: 2, dot: false },
-        { icon: @image-url("icons/ellipsis.svg"), label: Tr.t("nav-more"), page: 3, dot: AppData.update-unseen },
+        { icon: @image-url("icons/sparkles.svg"), label: Tr.t("nav-discover"), page: 5, dot: false },
     ];
 
-    // The native tab bar on the iPhone (Nav.native): what it shows, sent whenever any of it
-    // changes. It steps aside for whatever Back would close first (the player, a sheet, a
-    // menu), for onboarding, and for the rail.
-    callback native-nav(page: int, shown: bool, dot: bool, dark: bool, titles: [string]);
-    property <bool> nav-shown: !AppData.onboarding && !Fold.rail && (root.over() == 0 || root.over() == 22);
+    // Where the person is, in the side menu's numbering, which src/platform/ios.rs and
+    // ios/Native share: 0 Home, 1 Schedule, 2 Library, 3 Discover, 4 Downloads, 5 Stats,
+    // 6 Activity, 7 Settings.
+    property <int> place: root.page == 0 ? 0 : root.page == 4 ? 1 : root.page == 1 ? 2 : root.page == 5 ? 3 : root.page == 2 ? 4
+        : Settings.alone && Settings.section == 8 ? 5 : Settings.alone && Settings.section == 10 ? 6 : 7;
+
+    // To a place picked in the side menu. Public for platform/ios.rs.
+    public function go-place(to: int) {
+        if (to == 5 || to == 6) {
+            root.go(3);
+            Settings.query = "";
+            Settings.alone = true;
+            Settings.section = to == 5 ? 8 : 10;
+        } else if (to == 7) {
+            root.go(3);
+            Settings.alone = false;
+            Settings.section = -1;
+        } else {
+            root.go([0, 4, 1, 5, 2][to]);
+        }
+    }
+
+    // A place's own page, with nothing opened over it: the menu button shows above it.
+    property <bool> at-root: !AppData.onboarding && !AppData.series-open
+        && !(root.page == 3 && Settings.section >= 0 && !Settings.alone)
+        && !(root.page == 2 && FindData.shown && FindData.view > 0);
+
+    // The native navigation on the iPhone (Nav.native): what it shows, sent whenever any of
+    // it changes. The bar steps aside for whatever Back would close first (the player, a
+    // sheet, a menu), for onboarding, for a show, and for the rail; the menu button keeps to
+    // a place's own page, or the top of the rail.
+    callback native-nav(place: int, bar: bool, menu: bool, menu-x: length, menu-y: length, dot: bool, dark: bool, titles: [string]);
+    property <bool> clear: !AppData.onboarding && (root.over() == 0 || root.over() == 22);
+    property <bool> nav-shown: root.clear && !Fold.rail && !AppData.series-open;
+    property <bool> menu-shown: root.clear && (Fold.rail || root.at-root);
+    property <length> menu-x: root.inset-left + (Fold.rail ? (Fold.rail-width - 44px) / 2 : 16px);
+    property <length> menu-y: root.inset-top + (Fold.rail ? 6 * Theme.unit : 4px);
     property <bool> nav-dot: AppData.update-unseen;
     property <bool> nav-dark: Theme.dark;
-    property <string> nav-titles: root.destinations[0].label + root.destinations[1].label + root.destinations[2].label + root.destinations[3].label + root.destinations[4].label;
-    changed page => { root.tell-nav(); }
+    property <[string]> nav-titles: [
+        Tr.t("phone-nav-home"), Tr.t("nav-schedule"), Tr.t("phone-nav-library"), Tr.t("nav-discover"),
+        Tr.t("phone-nav-downloads"), Tr.t("nav-stats"), Tr.t("more-activity"), Tr.t("nav-settings"),
+        Tr.t("app-title"), Tr.t("nav-menu"),
+    ];
+    property <string> nav-words: root.nav-titles[0] + root.nav-titles[1] + root.nav-titles[2] + root.nav-titles[3] + root.nav-titles[4]
+        + root.nav-titles[5] + root.nav-titles[6] + root.nav-titles[7] + root.nav-titles[8] + root.nav-titles[9];
+    changed place => { root.tell-nav(); }
     changed nav-shown => { root.tell-nav(); }
+    changed menu-shown => { root.tell-nav(); }
+    changed menu-x => { root.tell-nav(); }
+    changed menu-y => { root.tell-nav(); }
     changed nav-dot => { root.tell-nav(); }
     changed nav-dark => { root.tell-nav(); }
-    changed nav-titles => { root.tell-nav(); }
+    changed nav-words => { root.tell-nav(); }
     // Public for platform/ios.rs, which sends the first state once UIKit has the window.
     public function tell-nav() {
         if (Nav.native) {
-            root.native-nav(root.page, root.nav-shown, root.nav-dot, root.nav-dark, [
-                root.destinations[0].label,
-                root.destinations[1].label,
-                root.destinations[2].label,
-                root.destinations[3].label,
-                root.destinations[4].label,
-            ]);
+            root.native-nav(root.place, root.nav-shown, root.menu-shown, root.menu-x, root.menu-y, root.nav-dot, root.nav-dark, root.nav-titles);
         }
     }
+    // The row the menu button keeps clear above a place's page, and no bar under a show.
+    property <length> head: Nav.native && !Fold.rail && root.at-root ? 52px : 0;
+    changed head => { Fold.head = self.head; }
+    property <bool> bar-away: Nav.native && AppData.series-open;
+    changed bar-away => { Fold.bar-away = self.bar-away; }
 
     // The system bars draw over the window; keep touch targets out from under them.
     property <length> inset-top: self.safe-area-insets.top;
@@ -226,7 +265,10 @@ export component AppWindow inherits Window {
         Fold.inset-left = self.inset-left;
         Fold.inset-right = self.inset-right;
     }
-    init => { self.measure(); }
+    init => {
+        self.measure();
+        Fold.head = self.head;
+    }
     property <length> strip: !AppData.onboarding && (CastData.linked || CastData.notice != "") ? 16 * Theme.unit : 0;
     changed strip => { Fold.strip = self.strip; }
     // A change of posture sets Fold.moving for as long as things take to settle.
@@ -262,7 +304,7 @@ export component AppWindow inherits Window {
 
     // Where a series page opens in the fold layouts: over the pane that shows, sized for
     // the page it opened from.
-    property <float> series-share: root.page == 1 ? 0.56 : root.page == 4 ? (AppData.airing-view ? 0.38 : 0.5) : root.page == 0 ? 0.6 : 0.46;
+    property <float> series-share: root.page == 1 ? 0.56 : root.page == 5 ? 0.38 : root.page == 4 ? 0.5 : root.page == 0 ? 0.6 : 0.46;
 
     // How far the series page is in, 0 gone to 1 in place. Leaving the tab takes it away at
     // once rather than sliding it over the next one.
@@ -323,6 +365,18 @@ export component AppWindow inherits Window {
         // More's tab, tapped on More, goes back to its index.
         if (to == 3 && root.page == 3) {
             Settings.section = -1;
+        }
+        // Stats or Activity left as a place of its own: Settings opens on its index again.
+        if (to != 3 && Settings.alone) {
+            Settings.alone = false;
+            Settings.section = -1;
+        }
+        // Discover reads Airing now while it is up.
+        if (to == 5 && root.page != 5) {
+            AppData.open-airing();
+        }
+        if (to != 5) {
+            AppData.airing-view = false;
         }
         Nav.page = to;
         keys.focus();
@@ -461,7 +515,7 @@ export component AppWindow inherits Window {
                 return accept;
             }
             // In More, Back leaves a section for the index, then clears the search.
-            if (root.page == 3 && Settings.section >= 0) {
+            if (root.page == 3 && Settings.section >= 0 && !Settings.alone) {
                 Settings.section = -1;
                 return accept;
             }
@@ -471,7 +525,7 @@ export component AppWindow inherits Window {
                 return accept;
             }
             if (root.page != 0) {
-                Nav.page = 0;
+                root.go(0);
                 return accept;
             }
             reject
@@ -498,6 +552,7 @@ export component AppWindow inherits Window {
                 visible: root.page == 3;
             }
             if root.page == 4: CalendarPage { }
+            if root.page == 5: AiringPage { }
             // Folded, the series page covers the body; otherwise it opens over the pane that
             // shows, and the page beside it stays in reach. It slides in from the right when
             // nothing was open, quicker in than out; another series picked while one is open
@@ -563,7 +618,7 @@ export component AppWindow inherits Window {
             property <length> item-height: Fold.rail ? 19 * Theme.unit : Fold.bar-height;
             // The rail's tabs sit high, where a thumb holding the side reaches them, and
             // clear of the top inset.
-            property <length> rail-top: root.inset-top + 6 * Theme.unit;
+            property <length> rail-top: root.inset-top + 6 * Theme.unit + (Nav.native ? 56px : 0);
             for destination[i] in root.destinations: NavItem {
                 x: Fold.rail ? root.inset-left : parent.bar-x + i * parent.item-width;
                 y: Fold.rail ? parent.rail-top + i * parent.item-height : 0;

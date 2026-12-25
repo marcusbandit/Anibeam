@@ -8,7 +8,6 @@ import { FindData } from "find.slint";
 import { Fold } from "../core/fold.slint";
 import { Leaf, Scroll } from "../core/panes.slint";
 import { CalendarHead } from "calhead.slint";
-import { AiringPage } from "airing.slint";
 import { Button, ClampedText, EmptyNote, PageTitle, Poster, SectionHead, Segmented } from "../core/widgets.slint";
 import { Tr } from "../core/tr.slint";
 
@@ -501,8 +500,7 @@ component Schedule inherits Rectangle {
     }
 }
 
-// The tab: the schedule, or Airing now.
+// The Schedule tab.
 export component CalendarPage inherits Rectangle {
-    if AppData.airing-view: AiringPage { }
-    if !AppData.airing-view: Schedule { }
+    Schedule { }
 }

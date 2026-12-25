@@ -1,0 +1,29 @@
+wait 12
+shot onboarding
+prefs
+seed
+launch
+wait 45
+shot whatsnew
+tap 201 792
+wait 3
+shot home
+describe home
+tap 120 815
+wait 6
+shot calendar
+tap 201 815
+wait 3
+shot library
+tap 70 250
+wait 6
+shot series
+tap 281 815
+wait 6
+shot downloads
+tap 362 815
+wait 3
+shot more
+tap 40 815
+wait 3
+shot home-again
