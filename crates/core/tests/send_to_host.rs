@@ -1505,3 +1505,72 @@ fn what_a_host_is_downloading_is_read_from_here() {
     // One that is not there is said to be, so a page never waits for it.
     assert_eq!(progress(&a, &a_c, Target::host("gone", "gone")), None);
 }
+
+/// A torrent client that takes a moment to list its torrents.
+struct SlowList(Arc<anibeam_core::net::FakeHttp>);
+
+impl anibeam_core::net::Http for SlowList {
+    fn send(
+        &self,
+        req: anibeam_core::net::HttpRequest,
+    ) -> anibeam_core::net::BoxFuture<
+        '_,
+        Result<anibeam_core::net::HttpResponse, anibeam_core::net::HttpError>,
+    > {
+        Box::pin(async move {
+            if req.url.contains("torrents/info") {
+                tokio::time::sleep(Duration::from_millis(600)).await;
+            }
+            self.0.send(req).await
+        })
+    }
+}
+
+/// The read also moves rolling downloads and replacements on, so an asker that hangs up
+/// halfway does not cut it short (#1978).
+#[test]
+fn a_read_of_the_torrents_ends_though_the_asker_hung_up() {
+    use std::io::Write;
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let client = anibeam_core::net::FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(Arc::new(SlowList(client.clone())));
+    core.call(Call::SetDownloadSettings {
+        settings: DownloadSettings {
+            torrent_client: TorrentClient::Qbittorrent,
+            torrent_mode: TorrentMode::Existing,
+            torrent_url: "http://localhost:9090".into(),
+            torrent_username: "me".into(),
+            has_torrent_password: false,
+            saved_clients: Vec::new(),
+            active_client: String::new(),
+            prune_finished_feeds: true,
+            rolling: Default::default(),
+        },
+        torrent_password: Some("pw".into()),
+    })
+    .unwrap();
+    client.push_for("torrents/info", 200, "[]");
+    client.push_for("transfer/info", 200, "{}");
+    let read = |e: &Event| matches!(e.body, EventBody::TorrentsRead { .. });
+
+    let at = serve(&rt, &core);
+    let at = at.trim_start_matches("http://");
+    let body = r#""ListTorrents""#;
+    let mut asker = std::net::TcpStream::connect(at).unwrap();
+    write!(
+        asker,
+        "POST {} HTTP/1.1\r\nHost: {at}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        anibeam_host_api::CALL,
+        body.len()
+    )
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(250));
+    assert!(!c.events().iter().any(read), "still at it");
+    drop(asker);
+
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    while !c.events().iter().any(read) {
+        assert!(std::time::Instant::now() < until, "the read was cut short");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
