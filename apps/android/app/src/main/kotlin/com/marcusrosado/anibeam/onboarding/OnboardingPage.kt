@@ -375,7 +375,8 @@ private fun Hero(step: Step) {
     }
     Surface(Modifier.fillMaxSize(), shape.toShape(), c.secondaryContainer, c.primary) {
         Box(Modifier.fillMaxSize(), Alignment.Center) {
-            Icon(painterResource(step.icon), null, Modifier.fillMaxSize(0.42f))
+            // The app's own sign has the room of a launcher icon around it
+            Icon(painterResource(step.icon), null, Modifier.fillMaxSize(if (step == Step.Welcome) 0.9f else 0.42f))
         }
     }
 }
