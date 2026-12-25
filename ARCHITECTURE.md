@@ -50,9 +50,9 @@ The Rust workspace is split into focused crates arranged in strict dependency la
                              │              │               │              │       │          │
                              └──────────────┴───────────────┴──────────────┴───► library ◄────┘
                                                                                    │
-  Platform            net (rate-limited APIs, DoH, image cache) ──────────► foundation (SQLite, bus, jobs, secrets, prefs)
+  Platform            net (rate-limited APIs, DoH, image cache) ──────────► foundation (SQLite, bus, jobs, secrets, prefs) ◄── remux
                                                                                    │
-  Pure Leaves         contract (Calls, Replies, Events, Errors, i18n) · host-api · room · recs · remux
+  Pure Leaves         contract (Calls, Replies, Events, Errors, i18n) · host-api · room · recs
 ```
 
 | Crate | Package | Responsibility |
