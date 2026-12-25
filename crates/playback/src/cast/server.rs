@@ -8,118 +8,66 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use anibeam_remux::media::{PLAYLIST, segment_named};
+use anibeam_remux::{Answer, Prepared};
 use axum::Router;
 use axum::body::Body;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query, RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use axum::serve::ListenerExt;
+use bytes::Bytes;
+use futures_util::Stream;
+use futures_util::stream::unfold;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
-use super::media::Prepared;
+use super::relay::Relay;
 use anibeam_foundation::range::{Range, byte_range};
 use anibeam_foundation::sync::recover;
 
 /// What one token serves.
 pub struct Served {
-    pub path: PathBuf,
-    pub mime: String,
-    pub prepared: Option<Arc<Prepared>>,
-    /// Set for a stream another machine serves, passed on from here.
-    pub relay: Option<Relay>,
+    source: Source,
+    /// Pictures for the receiver, by name.
+    pictures: Mutex<HashMap<String, Answer>>,
+}
+
+enum Source {
+    /// A file on this machine, and once prepared, its fragments.
+    File {
+        path: PathBuf,
+        mime: String,
+        prepared: Option<Arc<Prepared>>,
+    },
+    /// What another machine serves, passed on.
+    Relay { relay: Arc<Relay> },
 }
 
 impl Served {
-    /// A file on this machine, and once prepared, its fragments.
-    pub fn file(path: PathBuf, mime: &str, prepared: Option<Arc<Prepared>>) -> Served {
-        Served {
+    fn new(source: Source) -> Arc<Served> {
+        Arc::new(Served {
+            source,
+            pictures: Mutex::default(),
+        })
+    }
+
+    pub fn file(path: PathBuf, mime: &str, prepared: Option<Arc<Prepared>>) -> Arc<Served> {
+        Served::new(Source::File {
             path,
             mime: mime.to_string(),
             prepared,
-            relay: None,
-        }
-    }
-
-    /// What another machine serves from `dir`, passed on.
-    pub fn relayed(mime: &str, dir: String, pieces: Arc<Vec<Piece>>) -> Served {
-        Served {
-            path: PathBuf::new(),
-            mime: mime.to_string(),
-            prepared: None,
-            relay: Some(Relay { dir, pieces }),
-        }
-    }
-}
-
-/// A stream another machine serves.
-pub struct Relay {
-    /// The address of its playlist's directory: every name under the token is fetched
-    /// from there.
-    pub dir: String,
-    /// Its pieces in order, for a TV that takes them as one progressive stream. Empty for
-    /// a receiver that reads the playlist itself.
-    pub pieces: Arc<Vec<Piece>>,
-}
-
-/// One piece of a media playlist: its name under the playlist's directory, query
-/// included, and the second of the episode it starts at.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Piece {
-    pub name: String,
-    pub start: f64,
-}
-
-/// The pieces a media playlist lists, in order. A name that is not a plain relative name
-/// with an optional plain query is left out, so a playlist never points this machine
-/// anywhere but under its own directory.
-pub fn read_pieces(playlist: &str) -> Vec<Piece> {
-    let mut out = Vec::new();
-    let mut at = 0.0;
-    let mut length: Option<f64> = None;
-    for line in playlist.lines().map(str::trim) {
-        if let Some(rest) = line.strip_prefix("#EXTINF:") {
-            length = rest.split(',').next().and_then(|v| v.trim().parse().ok());
-        } else if !line.is_empty() && !line.starts_with('#') {
-            let Some(len) = length.take() else { continue };
-            if relative(line) {
-                out.push(Piece {
-                    name: line.to_string(),
-                    start: at,
-                });
-            }
-            at += len;
-        }
-    }
-    out
-}
-
-/// The piece holding second `secs`: the last one starting at or before it.
-pub fn piece_at(pieces: &[Piece], secs: f64) -> usize {
-    pieces
-        .iter()
-        .rposition(|p| p.start <= secs + 1e-6)
-        .unwrap_or(0)
-}
-
-/// A name plain enough to pass on: letters, digits, dots, dashes and underscores, and
-/// never `.` or `..`, which would climb out of the directory it is joined to.
-fn plain(name: &str) -> bool {
-    !name.is_empty()
-        && name != "."
-        && name != ".."
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')
-}
-
-/// A plain name, maybe with a query of plain keys and values.
-fn relative(entry: &str) -> bool {
-    let (name, query) = entry.split_once('?').unwrap_or((entry, ""));
-    plain(name)
-        && query.split('&').filter(|p| !p.is_empty()).all(|pair| {
-            let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
-            plain(k) && (v.is_empty() || plain(v))
         })
+    }
+
+    pub fn relayed(relay: Arc<Relay>) -> Arc<Served> {
+        Served::new(Source::Relay { relay })
+    }
+
+    /// Serves a picture under `name` beside the episode.
+    pub fn picture(&self, name: &str, picture: Answer) {
+        recover(&self.pictures).insert(name.to_string(), picture);
+    }
 }
 
 #[derive(Default)]
@@ -128,12 +76,19 @@ pub struct Registry {
 }
 
 impl Registry {
-    pub fn add(&self, token: String, served: Served) {
-        recover(&self.entries).insert(token, Arc::new(served));
+    pub fn add(&self, token: String, served: Arc<Served>) {
+        let old = recover(&self.entries).insert(token, served);
+        ended(old);
     }
 
     pub fn remove(&self, token: &str) {
-        recover(&self.entries).remove(token);
+        let old = recover(&self.entries).remove(token);
+        ended(old);
+    }
+
+    /// The picture `name` under `token`.
+    pub fn picture(&self, token: &str, name: &str) -> Option<Answer> {
+        recover(&self.get(token)?.pictures).get(name).cloned()
     }
 
     fn get(&self, token: &str) -> Option<Arc<Served>> {
@@ -141,13 +96,23 @@ impl Registry {
     }
 }
 
+/// What nobody asks for any more stops being fetched.
+fn ended(served: Option<Arc<Served>>) {
+    if let Some(Source::Relay { relay }) = served.as_deref().map(|s| &s.source) {
+        relay.close();
+    }
+}
+
 /// Binds on every interface, on `port` or any free one, and serves until the runtime ends.
 pub async fn serve(registry: Arc<Registry>, port: u16) -> std::io::Result<SocketAddr> {
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     let at = listener.local_addr()?;
+    // Small answers, the playlists above all, go out at once.
+    let listener = listener.tap_io(|tcp| {
+        let _ = tcp.set_nodelay(true);
+    });
     let app = Router::new()
         .route("/c/{token}/{name}", get(file).options(preflight))
-        .route("/c/{token}/seg/{name}", get(segment).options(preflight))
         .with_state(registry);
     tokio::spawn(async move {
         if let Err(e) = axum::serve(listener, app).await {
@@ -182,235 +147,149 @@ async fn preflight() -> Response {
     cors(StatusCode::NO_CONTENT.into_response())
 }
 
-fn body(status: StatusCode, mime: &str, bytes: Vec<u8>) -> Response {
-    cors((status, [(header::CONTENT_TYPE, mime.to_string())], bytes).into_response())
-}
-
-fn playlist(text: String) -> Response {
-    body(
-        StatusCode::OK,
-        "application/vnd.apple.mpegurl",
-        text.into_bytes(),
-    )
+fn answered(a: Answer) -> Response {
+    cors(([(header::CONTENT_TYPE, a.mime)], a.body).into_response())
 }
 
 fn missing() -> Response {
     cors(StatusCode::NOT_FOUND.into_response())
 }
 
-/// A body with no length, read from `rx` as its chunks come.
-fn streamed(
-    headers: impl axum::response::IntoResponseParts,
-    rx: tokio::sync::mpsc::Receiver<Result<Vec<u8>, std::io::Error>>,
-) -> Response {
-    cors((headers, Body::from_stream(Chunks(rx))).into_response())
+fn refused(status: StatusCode) -> Response {
+    cors(status.into_response())
 }
 
-async fn segment(
-    State(reg): State<Arc<Registry>>,
-    Path((token, name)): Path<(String, String)>,
+/// A body with no length, sent as it comes.
+fn streamed(
+    mime: &'static str,
+    bytes: impl Stream<Item = std::io::Result<Bytes>> + Send + 'static,
 ) -> Response {
-    let (Some(served), Some(i)) = (
-        reg.get(&token),
-        name.strip_suffix(".m4s")
-            .and_then(|n| n.parse::<usize>().ok()),
-    ) else {
-        return missing();
-    };
-    let Some(p) = served.prepared.clone() else {
-        return missing();
-    };
-    match tokio::task::spawn_blocking(move || p.segment(i)).await {
-        Ok(Ok(bytes)) => body(StatusCode::OK, "video/mp4", bytes),
-        Ok(Err(e)) => {
-            tracing::warn!("cast segment {i}: {e}");
-            cors(StatusCode::INTERNAL_SERVER_ERROR.into_response())
-        }
-        Err(_) => missing(),
-    }
+    let headers = [
+        (header::CONTENT_TYPE, mime),
+        (
+            header::HeaderName::from_static("transfermode.dlna.org"),
+            "Streaming",
+        ),
+    ];
+    cors((headers, Body::from_stream(bytes)).into_response())
 }
 
 async fn file(
     State(reg): State<Arc<Registry>>,
     Path((token, name)): Path<(String, String)>,
     Query(q): Query<HashMap<String, String>>,
+    RawQuery(query): RawQuery,
     method: Method,
     headers: HeaderMap,
 ) -> Response {
     let Some(served) = reg.get(&token) else {
         return missing();
     };
-    if let Some(r) = &served.relay {
-        if name == "stream.ts" && !r.pieces.is_empty() {
-            let from: f64 = q.get("t").and_then(|t| t.parse().ok()).unwrap_or(0.0);
-            return relayed_stream(r, from);
-        }
-        return relay(&r.dir, &name, &q).await;
+    if let Some(picture) = recover(&served.pictures).get(&name) {
+        return answered(picture.clone());
     }
-    let p = served.prepared.clone();
-    match (name.as_str(), p) {
-        ("master.m3u8", Some(p)) => playlist(p.master()),
-        ("media.m3u8", Some(p)) => playlist(p.media_playlist()),
-        ("subs.m3u8", Some(p)) => playlist(p.subs_playlist()),
-        ("init.mp4", Some(p)) => body(StatusCode::OK, "video/mp4", p.init.clone()),
-        ("subs.vtt", Some(p)) => body(
-            StatusCode::OK,
-            "text/vtt; charset=utf-8",
-            p.vtt().into_bytes(),
-        ),
-        ("subs.srt", Some(p)) => body(
-            StatusCode::OK,
-            "text/srt; charset=utf-8",
-            p.srt().into_bytes(),
-        ),
-        ("stream.mp4", Some(p)) => {
-            let from: f64 = q.get("t").and_then(|t| t.parse().ok()).unwrap_or(0.0);
-            progressive(p, from)
+    let from = || q.get("t").and_then(|t| t.parse().ok()).unwrap_or(0.0);
+    let whole = name.starts_with("file");
+    match &served.source {
+        Source::Relay { relay } if name == "stream.ts" => {
+            streamed("video/mp2t", relay.joined(from()))
         }
-        (n, _) if n.starts_with("file") => ranged(&served, &method, &headers).await,
+        Source::Relay { relay } => {
+            let entry = match query {
+                Some(q) if !q.is_empty() => format!("{name}?{q}"),
+                _ => name,
+            };
+            passed(relay, &entry).await
+        }
+        Source::File { path, mime, .. } if whole => ranged(path, mime, &method, &headers).await,
+        Source::File {
+            prepared: Some(p), ..
+        } => match name.as_str() {
+            "stream.mp4" => progressive(p.clone(), from()),
+            _ => cut(p.clone(), name).await,
+        },
+        Source::File { prepared: None, .. } => missing(),
+    }
+}
+
+/// A playlist, a segment or the subtitles of an episode on this machine.
+async fn cut(p: Arc<Prepared>, name: String) -> Response {
+    let work = p.clone();
+    let asked = name.clone();
+    let answer = tokio::task::spawn_blocking(move || match asked.as_str() {
+        "subs.srt" => work.srt().map(Ok),
+        _ => work.answer(&asked),
+    });
+    match answer.await {
+        Ok(Some(Ok(answer))) => {
+            if let Some(i) = segment_named(&name) {
+                // The next is cut while this one is on its way.
+                tokio::task::spawn_blocking(move || p.segment(i + 1).is_ok());
+            }
+            answered(answer)
+        }
+        Ok(Some(Err(e))) => {
+            tracing::warn!("cast {name}: {e}");
+            refused(StatusCode::INTERNAL_SERVER_ERROR)
+        }
         _ => missing(),
     }
 }
 
-/// One playlist or piece of a stream another machine serves, fetched from it whole. Its
-/// pieces are a few seconds each, so holding one costs little, and a fetch may wait as long
-/// as the other machine takes to convert it.
-async fn relay(dir: &str, name: &str, q: &HashMap<String, String>) -> Response {
-    let client = relay_client();
-    // Only the names a playlist lists pass: no part of the request becomes a path elsewhere.
-    if !plain(name) {
+/// A playlist or a piece another machine serves, sent on as it arrives.
+async fn passed(relay: &Arc<Relay>, entry: &str) -> Response {
+    let list = entry
+        .split('?')
+        .next()
+        .is_some_and(|n| n.ends_with(".m3u8"));
+    if list {
+        return match relay.playlist(entry).await {
+            Ok(body) => answered(Answer {
+                mime: PLAYLIST,
+                body,
+            }),
+            Err(_) => refused(StatusCode::BAD_GATEWAY),
+        };
+    }
+    let Some(flight) = relay.get(entry) else {
         return missing();
-    }
-    let mut url = format!("{dir}{name}");
-    let mut sep = '?';
-    let mut keys: Vec<_> = q.iter().collect();
-    keys.sort();
-    for (k, v) in keys {
-        url.push(sep);
-        url.push_str(&format!(
-            "{}={}",
-            anibeam_foundation::percent::encode(k),
-            anibeam_foundation::percent::encode(v)
-        ));
-        sep = '&';
-    }
-    let answer = match client.get(&url).send().await {
-        Ok(r) if r.status().is_success() => r,
-        Ok(r) => {
-            tracing::warn!("cast relay: {url} answered {}", r.status());
-            return cors(StatusCode::BAD_GATEWAY.into_response());
-        }
-        Err(e) => {
-            tracing::warn!("cast relay: {url}: {e}");
-            return cors(StatusCode::BAD_GATEWAY.into_response());
-        }
     };
-    let kind = answer
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or(if name.ends_with(".m3u8") {
-            "application/vnd.apple.mpegurl"
-        } else {
-            "video/mp2t"
-        })
-        .to_string();
-    match answer.bytes().await {
-        Ok(bytes) => body(StatusCode::OK, &kind, bytes.to_vec()),
-        Err(_) => cors(StatusCode::BAD_GATEWAY.into_response()),
+    relay.at(entry, &flight);
+    let Ok(head) = flight.head().await else {
+        return refused(StatusCode::BAD_GATEWAY);
+    };
+    let mut h = HeaderMap::new();
+    let mime = head.mime.and_then(|m| HeaderValue::from_str(&m).ok());
+    h.insert(
+        header::CONTENT_TYPE,
+        mime.unwrap_or(HeaderValue::from_static("video/mp2t")),
+    );
+    if let Some(length) = head.length {
+        h.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
     }
-}
-
-/// The client every fetch from another machine goes through. It follows no redirect, so
-/// what a playlist names is all that machine can make this one fetch.
-pub(crate) fn relay_client() -> &'static reqwest::Client {
-    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    CLIENT.get_or_init(|| {
-        anibeam_net::lan_client(std::time::Duration::from_secs(60)).unwrap_or_default()
-    })
-}
-
-/// Every piece of a relayed stream from the one holding `from`, fetched from the other
-/// machine one after another, as one MPEG-TS stream with no length. TS pieces join end to
-/// end, and each carries the episode's own times, so a TV reads them as one file. It
-/// seeks by asking again from another point.
-fn relayed_stream(r: &Relay, from: f64) -> Response {
-    let pieces = r.pieces.clone();
-    let dir = r.dir.clone();
-    let first = piece_at(&pieces, from);
-    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Vec<u8>, std::io::Error>>(2);
-    tokio::spawn(async move {
-        for p in &pieces[first..] {
-            let url = format!("{dir}{}", p.name);
-            let got = match relay_client().get(&url).send().await {
-                Ok(a) if a.status().is_success() => a.bytes().await.map(|b| b.to_vec()),
-                Ok(a) => {
-                    tracing::warn!("cast relay: {url} answered {}", a.status());
-                    let _ = tx
-                        .send(Err(std::io::Error::other(
-                            "the other machine refused a piece",
-                        )))
-                        .await;
-                    return;
-                }
-                Err(e) => Err(e),
-            };
-            let chunk = got.map_err(std::io::Error::other);
-            let stop = chunk.is_err();
-            if tx.send(chunk).await.is_err() || stop {
-                return;
-            }
-        }
-    });
-    streamed(
-        [
-            (header::CONTENT_TYPE, "video/mp2t"),
-            (
-                header::HeaderName::from_static("transfermode.dlna.org"),
-                "Streaming",
-            ),
-        ],
-        rx,
-    )
+    cors((h, Body::from_stream(flight.bytes())).into_response())
 }
 
 /// The init segment, then every segment from the one holding `from`, as one MP4 stream with
 /// no length: a TV seeks it by asking again from another point.
 fn progressive(p: Arc<Prepared>, from: f64) -> Response {
-    let first = p.segment_at((from * 1000.0) as u64);
-    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Vec<u8>, std::io::Error>>(2);
-    let init = p.init.clone();
+    let (tx, rx) = tokio::sync::mpsc::channel(2);
     std::thread::spawn(move || {
-        if tx.blocking_send(Ok(init)).is_err() {
-            return;
-        }
-        for i in first..p.segments.len() {
-            let chunk = p.segment(i).map_err(std::io::Error::other);
+        for chunk in p.stream(from) {
             let stop = chunk.is_err();
+            let chunk = chunk.map_err(std::io::Error::other);
             if tx.blocking_send(chunk).is_err() || stop {
                 return;
             }
         }
     });
-    streamed([(header::CONTENT_TYPE, "video/mp4")], rx)
-}
-
-/// The segments' channel as the stream a body reads.
-struct Chunks(tokio::sync::mpsc::Receiver<Result<Vec<u8>, std::io::Error>>);
-
-impl futures_core::Stream for Chunks {
-    type Item = Result<Vec<u8>, std::io::Error>;
-    fn poll_next(
-        mut self: std::pin::Pin<&mut Self>,
-        cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Option<Self::Item>> {
-        self.0.poll_recv(cx)
-    }
+    let chunks = unfold(rx, |mut rx| async move { Some((rx.recv().await?, rx)) });
+    streamed("video/mp4", chunks)
 }
 
 /// The file as it is, honouring one Range, which is how receivers seek it.
-async fn ranged(served: &Served, method: &Method, headers: &HeaderMap) -> Response {
-    let Ok(mut f) = tokio::fs::File::open(&served.path).await else {
+async fn ranged(path: &PathBuf, mime: &str, method: &Method, headers: &HeaderMap) -> Response {
+    let Ok(mut f) = tokio::fs::File::open(path).await else {
         return missing();
     };
     let len = f.metadata().await.map(|m| m.len()).unwrap_or(0);
@@ -419,7 +298,7 @@ async fn ranged(served: &Served, method: &Method, headers: &HeaderMap) -> Respon
     let mut h = HeaderMap::new();
     h.insert(
         header::CONTENT_TYPE,
-        HeaderValue::from_str(&served.mime).unwrap_or(HeaderValue::from_static("video/mp4")),
+        HeaderValue::from_str(mime).unwrap_or(HeaderValue::from_static("video/mp4")),
     );
     h.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
     // DLNA renderers look for these before they seek by byte.
@@ -459,63 +338,4 @@ async fn ranged(served: &Served, method: &Method, headers: &HeaderMap) -> Respon
     }
     let stream = tokio_util::io::ReaderStream::with_capacity(f.take(count), 256 * 1024);
     cors((status, h, Body::from_stream(stream)).into_response())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_converted_playlist_reads_as_pieces_with_their_starts() {
-        let list = anibeam_host_api::hls_playlist(15.0, "?audio=1&burn=0").unwrap();
-        let pieces = read_pieces(&list);
-        assert_eq!(
-            pieces,
-            vec![
-                Piece {
-                    name: "seg0.ts?audio=1&burn=0".into(),
-                    start: 0.0
-                },
-                Piece {
-                    name: "seg1.ts?audio=1&burn=0".into(),
-                    start: 6.0
-                },
-                Piece {
-                    name: "seg2.ts?audio=1&burn=0".into(),
-                    start: 12.0
-                },
-            ]
-        );
-        assert_eq!(piece_at(&pieces, 0.0), 0);
-        assert_eq!(piece_at(&pieces, 5.9), 0);
-        assert_eq!(piece_at(&pieces, 6.0), 1);
-        assert_eq!(piece_at(&pieces, 13.0), 2);
-        assert_eq!(piece_at(&pieces, 99.0), 2);
-        assert_eq!(piece_at(&[], 3.0), 0);
-    }
-
-    #[test]
-    fn a_name_passed_on_never_climbs_out_of_its_directory() {
-        assert!(plain("seg0.ts") && plain("index.m3u8"));
-        for name in ["", ".", "..", "a/b", "../x", "%2e%2e", "seg0.ts?x=1"] {
-            assert!(!plain(name), "{name}");
-        }
-    }
-
-    #[test]
-    fn a_playlist_cannot_point_this_machine_anywhere_else() {
-        let list = "#EXTM3U\n#EXTINF:6.0,\nhttp://elsewhere/seg0.ts\n#EXTINF:6.0,\n../seg1.ts\n\
-                    #EXTINF:6.0,\na/seg2.ts\n#EXTINF:6.0,\nseg3.ts?x=../y\n#EXTINF:6.0,\n..\n\
-                    #EXTINF:6.0,\nseg5.ts?burn=0\n#EXT-X-ENDLIST\n";
-        let pieces = read_pieces(list);
-        // The refused entries still count toward the time, so what is left starts where
-        // the playlist says.
-        assert_eq!(
-            pieces,
-            vec![Piece {
-                name: "seg5.ts?burn=0".into(),
-                start: 30.0
-            }]
-        );
-    }
 }

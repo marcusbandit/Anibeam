@@ -1,15 +1,20 @@
 //! Google Cast's sender protocol, the part a remote needs: TLS to port 8009, length-prefixed
 //! protobuf frames carrying JSON, the Default Media Receiver launched on the device, then
-//! LOAD, PLAY, PAUSE, SEEK and the media status read back once a second. One thread owns
-//! the connection, so there is never a reply raced for by two readers.
+//! LOAD, PLAY, PAUSE, SEEK and the media status read back once a second. One task owns the
+//! connection, so there is never a reply raced for by two readers. The link outlives what
+//! plays on it: the next episode loads on the same connection, and one that breaks is made
+//! again while the TV plays on.
 
-use std::io::{self, Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::io;
+use std::net::SocketAddr;
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
+use anibeam_contract::i18n::tr;
 use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf};
+use tokio::net::TcpStream;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 const NS_CONNECTION: &str = "urn:x-cast:com.google.cast.tp.connection";
 const NS_HEARTBEAT: &str = "urn:x-cast:com.google.cast.tp.heartbeat";
@@ -154,9 +159,12 @@ impl rustls::client::danger::ServerCertVerifier for AnyCert {
     }
 }
 
-type Tls = rustls::StreamOwned<rustls::ClientConnection, TcpStream>;
+type Tls = tokio_rustls::client::TlsStream<TcpStream>;
 
-fn connect(addr: SocketAddr) -> io::Result<Tls> {
+/// How long the device gets to answer a connection.
+const CONNECT: Duration = Duration::from_secs(5);
+
+async fn connect(addr: SocketAddr) -> io::Result<Tls> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let config = rustls::ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
@@ -165,28 +173,52 @@ fn connect(addr: SocketAddr) -> io::Result<Tls> {
         .with_custom_certificate_verifier(Arc::new(AnyCert(provider)))
         .with_no_client_auth();
     let name = rustls::pki_types::ServerName::IpAddress(addr.ip().into());
-    let conn = rustls::ClientConnection::new(Arc::new(config), name).map_err(io::Error::other)?;
-    let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(5))?;
-    tcp.set_nodelay(true)?;
-    Ok(rustls::StreamOwned::new(conn, tcp))
+    let secured = async {
+        let tcp = TcpStream::connect(addr).await?;
+        tcp.set_nodelay(true)?;
+        tokio_rustls::TlsConnector::from(Arc::new(config))
+            .connect(name, tcp)
+            .await
+    };
+    tokio::time::timeout(CONNECT, secured)
+        .await
+        .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))?
+}
+
+/// What the TV says about what it plays: its own overlay shows these when someone pauses or
+/// seeks with its remote.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct About {
+    pub title: String,
+    /// The show of an episode. None for a film, or when only a title is known.
+    pub series: Option<String>,
+    pub season: Option<u32>,
+    pub episode: Option<u32>,
+    /// The address of a picture.
+    pub picture: Option<String>,
 }
 
 /// What to play: the media URL, its type and where to start. HLS carries its subtitles in
 /// the playlist.
 #[derive(Clone, Debug)]
 pub struct Load {
+    /// Handed back with every status of this media, so one that was replaced is told apart.
+    pub tag: u64,
     pub url: String,
     pub content_type: String,
     pub hls_fmp4: bool,
     pub start: f64,
     pub duration: f64,
-    pub title: String,
+    pub about: About,
+    /// Which of the playlist's subtitles to show, by their order in it.
+    pub subtitle: Option<usize>,
+    pub paused: bool,
 }
 
 /// The receiver's state, as its media status said.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Status {
-    /// PLAYING, PAUSED, BUFFERING, IDLE, or LOADING before the first status.
+    /// PLAYING, PAUSED, BUFFERING, LOADING or IDLE.
     pub player: String,
     pub position: f64,
     pub duration: Option<f64>,
@@ -195,32 +227,53 @@ pub struct Status {
     pub error: Option<String>,
 }
 
-impl Status {
-    /// The receiver gone idle for `reason`, with nothing more known.
-    fn idle(reason: &str, error: Option<String>) -> Status {
-        Status {
-            player: "IDLE".into(),
-            position: 0.0,
-            duration: None,
-            idle_reason: Some(reason.into()),
-            error,
-        }
-    }
+/// The TV's own volume.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Volume {
+    /// 0 to 1.
+    pub level: f64,
+    pub muted: bool,
+    /// The device leaves its volume to whatever it is plugged into.
+    pub fixed: bool,
 }
 
+/// What the device says.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Heard {
+    /// The media receiver is up, and nothing plays on it yet.
+    Ready,
+    /// The media loaded with `tag` is now like this.
+    Media {
+        tag: u64,
+        status: Status,
+    },
+    Volume(Volume),
+    /// The link is over: someone else took the TV, it was switched off, or `error`.
+    Gone {
+        error: Option<String>,
+    },
+}
+
+#[derive(Debug)]
 pub enum Command {
+    Load(Box<Load>),
+    /// A picture on the whole screen, until the next load.
+    Show(String),
     Play,
     Pause,
     Seek(f64),
+    /// The subtitles to show, by their order in the playlist.
+    Subtitle(Option<usize>),
+    Volume(f64),
+    Mute(bool),
     Stop,
-    /// Let go of the device and leave its media receiver playing: another cast took it.
+    /// Let go of the device and leave its media receiver playing.
     Leave,
 }
 
+/// The remote's end of a link. Dropping it takes the media receiver off the TV.
 pub struct Controller {
-    tx: Sender<Command>,
-    /// Let go with `leave`, so dropping it sends no stop.
-    left: bool,
+    tx: UnboundedSender<Command>,
 }
 
 impl Controller {
@@ -229,68 +282,78 @@ impl Controller {
     }
 
     /// Lets go of the device without stopping what it plays.
-    pub fn leave(mut self) {
-        self.left = true;
-        let _ = self.tx.send(Command::Leave);
+    pub fn leave(self) {
+        self.send(Command::Leave);
     }
 }
 
-impl Drop for Controller {
-    fn drop(&mut self) {
-        if !self.left {
-            let _ = self.tx.send(Command::Stop);
-        }
-    }
-}
-
-/// Connects, launches the media receiver, loads, and reports every status to `on_status`
-/// until the session ends. The thread stops when the controller is dropped.
+/// Connects and launches the media receiver, then does what it is told and reports what the
+/// device says to `heard`, until the controller is dropped or the device ends the link.
 pub fn start(
+    handle: &tokio::runtime::Handle,
     addr: SocketAddr,
-    load: Load,
-    on_status: impl Fn(Status) + Send + 'static,
+    heard: impl Fn(Heard) + Send + Sync + 'static,
 ) -> Controller {
-    let (tx, rx) = mpsc::channel();
-    std::thread::Builder::new()
-        .name("cast-chromecast".into())
-        .spawn(move || {
-            if let Err(e) = run(addr, &load, &rx, &on_status) {
-                on_status(Status::idle("ERROR", Some(e)));
-            }
-        })
-        .expect("a thread for the Chromecast");
-    Controller { tx, left: false }
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    handle.spawn(async move {
+        let mut link = Link::new(addr, rx, &heard);
+        if let Some(error) = link.run().await {
+            heard(Heard::Gone { error });
+        }
+    });
+    Controller { tx }
 }
 
-struct Link {
-    tls: Tls,
+/// The frames in and out of one connection.
+struct Wire {
+    read: ReadHalf<Tls>,
+    write: WriteHalf<Tls>,
     buf: Vec<u8>,
     request: u64,
 }
 
-impl Link {
-    fn send(&mut self, destination: &str, namespace: &str, payload: Value) -> io::Result<()> {
+/// No Cast frame comes near this.
+const FRAME_MOST: usize = 1 << 20;
+
+impl Wire {
+    async fn open(addr: SocketAddr) -> io::Result<Wire> {
+        let (read, write) = tokio::io::split(connect(addr).await?);
+        let mut wire = Wire {
+            read,
+            write,
+            buf: Vec::new(),
+            request: 0,
+        };
+        wire.send("receiver-0", NS_CONNECTION, json!({"type": "CONNECT"}))
+            .await?;
+        Ok(wire)
+    }
+
+    async fn send(&mut self, to: &str, namespace: &str, payload: Value) -> io::Result<()> {
         let m = Message {
             source: SENDER.into(),
-            destination: destination.into(),
+            destination: to.into(),
             namespace: namespace.into(),
             payload: payload.to_string(),
         };
-        self.tls.write_all(&encode(&m))?;
-        self.tls.flush()
+        self.write.write_all(&encode(&m)).await?;
+        self.write.flush().await
     }
 
-    fn next_id(&mut self) -> u64 {
+    /// Sends a request under an id of its own, which is what it returns.
+    async fn ask(&mut self, to: &str, namespace: &str, mut payload: Value) -> io::Result<u64> {
         self.request += 1;
-        self.request
+        payload["requestId"] = json!(self.request);
+        self.send(to, namespace, payload).await?;
+        Ok(self.request)
     }
 
-    /// The next whole frame, or None when nothing came within the socket's timeout.
-    fn read(&mut self) -> io::Result<Option<Message>> {
+    /// The next whole frame. Dropped while it waits, it loses nothing.
+    async fn next(&mut self) -> io::Result<Message> {
         loop {
-            if self.buf.len() >= 4 {
-                let len = u32::from_be_bytes(self.buf[..4].try_into().unwrap()) as usize;
-                if len > 1 << 20 {
+            if let Some(head) = self.buf.first_chunk::<4>() {
+                let len = u32::from_be_bytes(*head) as usize;
+                if len > FRAME_MOST {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidData,
                         "a frame too large to be Cast",
@@ -298,39 +361,515 @@ impl Link {
                 }
                 if self.buf.len() >= 4 + len {
                     let body: Vec<u8> = self.buf.drain(..4 + len).skip(4).collect();
-                    return Ok(decode(&body));
+                    match decode(&body) {
+                        Some(m) => return Ok(m),
+                        None => continue,
+                    }
                 }
             }
-            let mut chunk = [0u8; 16 * 1024];
-            match self.tls.read(&mut chunk) {
-                Ok(0) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::UnexpectedEof,
-                        "the device closed the connection",
-                    ));
-                }
-                Ok(n) => self.buf.extend_from_slice(&chunk[..n]),
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                    ) =>
-                {
-                    return Ok(None);
-                }
-                Err(e) => return Err(e),
+            if self.read.read_buf(&mut self.buf).await? == 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
             }
         }
     }
 }
 
+/// How long the device may take to open the media receiver.
+const LAUNCH: Duration = Duration::from_secs(20);
+/// How long a stop waits for the device to say which session its LAUNCH opened.
+const LAUNCH_WAIT: Duration = Duration::from_secs(10);
+const PING: Duration = Duration::from_secs(5);
+/// A device this quiet, pings unanswered, is not there.
+const QUIET: Duration = Duration::from_secs(16);
+/// How long a connection that broke is tried again. The TV plays on meanwhile.
+const REJOIN: Duration = Duration::from_secs(40);
+
+/// The media receiver as the device opened it.
+#[derive(Clone, Debug)]
+struct App {
+    transport: String,
+    session: String,
+}
+
+/// What was last loaded, and the device's number for it once it says.
+struct Loaded {
+    /// None for a picture.
+    tag: Option<u64>,
+    request: u64,
+    media: Option<i64>,
+    /// The TV's ids of the playlist's subtitles, in order.
+    texts: Vec<i64>,
+    /// The subtitles wanted, and those the TV was last told to show.
+    subtitle: Option<usize>,
+    told: Option<usize>,
+}
+
+struct Link<'a> {
+    addr: SocketAddr,
+    rx: UnboundedReceiver<Command>,
+    heard: &'a (dyn Fn(Heard) + Send + Sync),
+    app: Option<App>,
+    /// A load or a picture that waits for the media receiver to come up. The last one wins.
+    waiting: Option<Command>,
+    loaded: Option<Loaded>,
+    volume: Option<Volume>,
+    /// Told to stop before the device said what to stop.
+    stopping: Option<Instant>,
+}
+
+/// Why a connection was left.
+enum End {
+    /// Done with the device, or it with us.
+    Over {
+        error: Option<String>,
+    },
+    /// Told to end, so nobody waits to hear.
+    Asked,
+    Broke(io::Error),
+}
+
+impl From<io::Error> for End {
+    fn from(e: io::Error) -> End {
+        End::Broke(e)
+    }
+}
+
+impl<'a> Link<'a> {
+    fn new(
+        addr: SocketAddr,
+        rx: UnboundedReceiver<Command>,
+        heard: &'a (dyn Fn(Heard) + Send + Sync),
+    ) -> Link<'a> {
+        Link {
+            addr,
+            rx,
+            heard,
+            app: None,
+            waiting: None,
+            loaded: None,
+            volume: None,
+            stopping: None,
+        }
+    }
+
+    /// Runs the link to its end: what to report, or None when it was told to end.
+    async fn run(&mut self) -> Option<Option<String>> {
+        let mut broke: Option<(Instant, io::Error)> = None;
+        loop {
+            let end = match Wire::open(self.addr).await {
+                Ok(mut wire) => {
+                    let since = Instant::now();
+                    let end = self.connected(&mut wire).await;
+                    if since.elapsed() > QUIET {
+                        broke = None;
+                    }
+                    end
+                }
+                Err(e) => End::Broke(e),
+            };
+            let error = match end {
+                End::Asked => return None,
+                End::Over { error } => return Some(error),
+                End::Broke(e) => e,
+            };
+            // Before the media receiver was ever up there is nothing to go back to.
+            if self.app.is_none() {
+                return Some(Some(tr(
+                    "core-cast-chromecast-unreachable",
+                    &[("error", error.to_string().into())],
+                )));
+            }
+            tracing::info!("cast: the connection broke ({error}), joining again");
+            let (since, first) = broke.get_or_insert((Instant::now(), error));
+            if self.stopping.is_some_and(|s| s.elapsed() > LAUNCH_WAIT) {
+                return None;
+            }
+            if since.elapsed() > REJOIN {
+                return Some(Some(tr(
+                    "core-cast-chromecast-broke",
+                    &[("error", first.to_string().into())],
+                )));
+            }
+            let wait = tokio::time::sleep(Duration::from_secs(1));
+            tokio::pin!(wait);
+            loop {
+                tokio::select! {
+                    () = &mut wait => break,
+                    cmd = self.rx.recv() => match cmd {
+                        Some(cmd @ (Command::Load(_) | Command::Show(_))) => {
+                            self.waiting = Some(cmd);
+                        }
+                        None | Some(Command::Stop) => {
+                            self.stopping = Some(Instant::now());
+                        }
+                        Some(Command::Leave) => return None,
+                        Some(_) => {}
+                    }
+                }
+                if self.stopping.is_some() {
+                    break;
+                }
+            }
+        }
+    }
+
+    async fn connected(&mut self, wire: &mut Wire) -> End {
+        match self.converse(wire).await {
+            Ok(()) => End::Asked,
+            Err(end) => end,
+        }
+    }
+
+    /// Everything said on one connection.
+    async fn converse(&mut self, wire: &mut Wire) -> Result<(), End> {
+        // Joining what is there already, or opening it.
+        let rejoining = self.app.is_some();
+        let ask = if rejoining {
+            json!({"type": "GET_STATUS"})
+        } else {
+            json!({"type": "LAUNCH", "appId": DEFAULT_MEDIA_RECEIVER})
+        };
+        wire.ask("receiver-0", NS_RECEIVER, ask).await?;
+        let opened = Instant::now();
+        let mut joined = false;
+        let mut last = Instant::now();
+        let mut ping = tokio::time::interval(PING);
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            if joined && let Some(app) = self.app.clone() {
+                if self.stopping.is_some() {
+                    return self.stop(wire, &app).await;
+                }
+                if let Some(cmd) = self.waiting.take() {
+                    self.load(wire, &app, cmd).await?;
+                }
+            }
+            tokio::select! {
+                cmd = self.rx.recv(), if self.stopping.is_none() => match cmd {
+                    Some(Command::Leave) => {
+                        let _ = wire.send("receiver-0", NS_CONNECTION, json!({"type": "CLOSE"})).await;
+                        return Ok(());
+                    }
+                    None | Some(Command::Stop) => self.stopping = Some(Instant::now()),
+                    Some(cmd @ (Command::Load(_) | Command::Show(_))) => self.waiting = Some(cmd),
+                    Some(cmd) => self.tell(wire, cmd).await?,
+                },
+                m = wire.next() => {
+                    last = Instant::now();
+                    self.hear(wire, m?, &mut joined).await?;
+                }
+                _ = ping.tick() => {
+                    if last.elapsed() > QUIET {
+                        return Err(io::Error::from(io::ErrorKind::TimedOut).into());
+                    }
+                    wire.send("receiver-0", NS_HEARTBEAT, json!({"type": "PING"})).await?;
+                }
+                _ = tick.tick() => {
+                    if !joined && opened.elapsed() > LAUNCH {
+                        let error = Some(tr("core-cast-chromecast-no-player", &[]));
+                        return Err(End::Over { error });
+                    }
+                    if self.stopping.is_some_and(|s| s.elapsed() > LAUNCH_WAIT) {
+                        return Ok(());
+                    }
+                    if let (Some(app), Some(ms)) = (&self.app, self.media()) {
+                        wire.ask(
+                            &app.transport,
+                            NS_MEDIA,
+                            json!({"type": "GET_STATUS", "mediaSessionId": ms}),
+                        )
+                        .await?;
+                    }
+                }
+            }
+        }
+    }
+
+    fn media(&self) -> Option<i64> {
+        self.loaded.as_ref().and_then(|l| l.media)
+    }
+
+    /// Takes the media receiver off the TV so it goes back to its own screen.
+    async fn stop(&mut self, wire: &mut Wire, app: &App) -> Result<(), End> {
+        wire.ask(
+            "receiver-0",
+            NS_RECEIVER,
+            json!({"type": "STOP", "sessionId": app.session}),
+        )
+        .await?;
+        let _ = wire
+            .send("receiver-0", NS_CONNECTION, json!({"type": "CLOSE"}))
+            .await;
+        let _ = wire.write.shutdown().await;
+        Ok(())
+    }
+
+    async fn load(&mut self, wire: &mut Wire, app: &App, cmd: Command) -> io::Result<()> {
+        let (media, start, paused, tag, subtitle) = match &cmd {
+            Command::Load(l) => (media_info(l), l.start, l.paused, Some(l.tag), l.subtitle),
+            Command::Show(url) => {
+                let media =
+                    json!({"contentId": url, "contentType": "image/jpeg", "streamType": "NONE"});
+                (media, 0.0, false, None, None)
+            }
+            _ => return Ok(()),
+        };
+        let request = wire
+            .ask(
+                &app.transport,
+                NS_MEDIA,
+                json!({
+                    "type": "LOAD", "sessionId": app.session, "media": media,
+                    "autoplay": !paused, "currentTime": start,
+                }),
+            )
+            .await?;
+        self.loaded = Some(Loaded {
+            tag,
+            request,
+            media: None,
+            texts: Vec::new(),
+            subtitle,
+            told: None,
+        });
+        Ok(())
+    }
+
+    /// A command for what plays now. One that comes before anything does is dropped: the
+    /// load that follows says where it starts.
+    async fn tell(&mut self, wire: &mut Wire, cmd: Command) -> io::Result<()> {
+        if let Command::Subtitle(which) = cmd {
+            if let Some(l) = &mut self.loaded {
+                l.subtitle = which;
+            }
+            return self.subtitles(wire).await;
+        }
+        let volume = match cmd {
+            Command::Volume(level) => Some(json!({"level": level.clamp(0.0, 1.0)})),
+            Command::Mute(muted) => Some(json!({"muted": muted})),
+            _ => None,
+        };
+        if let Some(volume) = volume {
+            wire.ask(
+                "receiver-0",
+                NS_RECEIVER,
+                json!({"type": "SET_VOLUME", "volume": volume}),
+            )
+            .await?;
+            return Ok(());
+        }
+        let (Some(app), Some(ms)) = (&self.app, self.media()) else {
+            return Ok(());
+        };
+        let msg = match cmd {
+            Command::Play => json!({"type": "PLAY", "mediaSessionId": ms}),
+            Command::Pause => json!({"type": "PAUSE", "mediaSessionId": ms}),
+            Command::Seek(to) => json!({"type": "SEEK", "mediaSessionId": ms, "currentTime": to}),
+            _ => return Ok(()),
+        };
+        wire.ask(&app.transport, NS_MEDIA, msg).await?;
+        Ok(())
+    }
+
+    /// Tells the TV which subtitles to show, once it has listed them.
+    async fn subtitles(&mut self, wire: &mut Wire) -> io::Result<()> {
+        let (Some(app), Some(l)) = (&self.app, &mut self.loaded) else {
+            return Ok(());
+        };
+        let Some(ms) = l
+            .media
+            .filter(|_| !l.texts.is_empty() && l.told != l.subtitle)
+        else {
+            return Ok(());
+        };
+        let id = l.subtitle.and_then(|i| l.texts.get(i));
+        wire.ask(
+            &app.transport,
+            NS_MEDIA,
+            json!({
+                "type": "EDIT_TRACKS_INFO", "mediaSessionId": ms,
+                "activeTrackIds": id.into_iter().collect::<Vec<_>>(),
+            }),
+        )
+        .await?;
+        l.told = l.subtitle;
+        Ok(())
+    }
+
+    async fn hear(&mut self, wire: &mut Wire, m: Message, joined: &mut bool) -> Result<(), End> {
+        let Ok(p) = serde_json::from_str::<Value>(&m.payload) else {
+            return Ok(());
+        };
+        let kind = p["type"].as_str().unwrap_or_default();
+        match (m.namespace.as_str(), kind) {
+            (NS_HEARTBEAT, "PING") => {
+                wire.send(&m.source, NS_HEARTBEAT, json!({"type": "PONG"}))
+                    .await?;
+            }
+            (NS_RECEIVER, "RECEIVER_STATUS") => {
+                self.volume_heard(&p["status"]["volume"]);
+                let app = running(&p);
+                match (app, *joined) {
+                    // After a break, only what this link opened is its own.
+                    (Some(app), false)
+                        if self.app.as_ref().is_none_or(|a| a.session == app.session) =>
+                    {
+                        wire.send(&app.transport, NS_CONNECTION, json!({"type": "CONNECT"}))
+                            .await?;
+                        let asked = wire
+                            .ask(&app.transport, NS_MEDIA, json!({"type": "GET_STATUS"}))
+                            .await?;
+                        // The answer to a load that the break swallowed is this one's.
+                        if let Some(l) = self.loaded.as_mut().filter(|l| l.media.is_none()) {
+                            l.request = asked;
+                        }
+                        *joined = true;
+                        if self.app.replace(app).is_none() {
+                            (self.heard)(Heard::Ready);
+                        }
+                    }
+                    // Someone else took the TV, or it was switched off.
+                    (None, _) if self.app.is_some() => return Err(End::Over { error: None }),
+                    (Some(_), false) => return Err(End::Over { error: None }),
+                    _ => {}
+                }
+            }
+            (NS_RECEIVER, "LAUNCH_ERROR") => {
+                let reason = match p["reason"].as_str() {
+                    Some(reason) => reason.to_string(),
+                    None => tr("core-cast-no-reason", &[]),
+                };
+                return Err(End::Over {
+                    error: Some(tr(
+                        "core-cast-chromecast-refused-player",
+                        &[("reason", reason.into())],
+                    )),
+                });
+            }
+            (NS_MEDIA, "LOAD_FAILED" | "INVALID_REQUEST" | "LOAD_CANCELLED") => {
+                tracing::warn!("cast: {}", m.payload);
+                // Only what is loaded now: one that another load pushed out fails too.
+                let failed = self
+                    .loaded
+                    .as_ref()
+                    .filter(|l| p["requestId"].as_u64() == Some(l.request))
+                    .and_then(|l| l.tag);
+                if let Some(tag) = failed {
+                    let error = tr("core-cast-chromecast-cannot-play", &[("kind", kind.into())]);
+                    self.loaded = None;
+                    (self.heard)(Heard::Media {
+                        tag,
+                        status: Status::failed(error),
+                    });
+                }
+            }
+            (NS_MEDIA, "MEDIA_STATUS") => {
+                for s in p["status"].as_array().into_iter().flatten() {
+                    self.media_heard(wire, s, p["requestId"].as_u64()).await?;
+                }
+            }
+            (NS_CONNECTION, "CLOSE")
+                if self.app.as_ref().is_some_and(|a| a.transport == m.source) =>
+            {
+                return Err(End::Over { error: None });
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn volume_heard(&mut self, v: &Value) {
+        let Some(level) = v["level"].as_f64() else {
+            return;
+        };
+        let now = Volume {
+            level,
+            muted: v["muted"].as_bool().unwrap_or(false),
+            fixed: v["controlType"] == "fixed",
+        };
+        if self.volume.replace(now) != Some(now) {
+            (self.heard)(Heard::Volume(now));
+        }
+    }
+
+    async fn media_heard(
+        &mut self,
+        wire: &mut Wire,
+        s: &Value,
+        request: Option<u64>,
+    ) -> io::Result<()> {
+        let (Some(l), Some(ms)) = (&mut self.loaded, s["mediaSessionId"].as_i64()) else {
+            return Ok(());
+        };
+        match l.media {
+            Some(known) if known == ms => {}
+            // What was replaced still says how it ended.
+            Some(_) => return Ok(()),
+            None if request == Some(l.request) => l.media = Some(ms),
+            None => return Ok(()),
+        }
+        if let Some(tracks) = s["media"]["tracks"].as_array() {
+            l.texts = tracks
+                .iter()
+                .filter(|t| t["type"] == "TEXT")
+                .filter_map(|t| t["trackId"].as_i64())
+                .collect();
+        }
+        let status = parse_status(s);
+        if let Some(tag) = l.tag {
+            if status.player == "IDLE" && status.idle_reason.is_some() {
+                self.loaded = None;
+            }
+            (self.heard)(Heard::Media { tag, status });
+        }
+        self.subtitles(wire).await
+    }
+}
+
+/// The media receiver among what the device says it runs.
+fn running(p: &Value) -> Option<App> {
+    let app = p["status"]["applications"]
+        .as_array()?
+        .iter()
+        .find(|x| x["appId"] == DEFAULT_MEDIA_RECEIVER)?;
+    Some(App {
+        transport: app["transportId"].as_str()?.to_string(),
+        session: app["sessionId"].as_str()?.to_string(),
+    })
+}
+
 fn media_info(load: &Load) -> Value {
+    let about = &load.about;
+    let mut meta = json!({"title": about.title});
+    match &about.series {
+        Some(series) => {
+            meta["metadataType"] = json!(2);
+            meta["seriesTitle"] = json!(series);
+            if let Some(n) = about.season {
+                meta["season"] = json!(n);
+            }
+            if let Some(n) = about.episode {
+                meta["episode"] = json!(n);
+            }
+        }
+        None => meta["metadataType"] = json!(1),
+    }
+    if let Some(url) = &about.picture {
+        meta["images"] = json!([{"url": url}]);
+    }
     let mut media = json!({
         "contentId": load.url,
         "contentUrl": load.url,
         "contentType": load.content_type,
         "streamType": "BUFFERED",
-        "metadata": { "metadataType": 0, "title": load.title },
+        "metadata": meta,
+        // White with a black edge and no box, as subtitles look in the player.
+        "textTrackStyle": {
+            "foregroundColor": "#FFFFFFFF", "backgroundColor": "#00000000",
+            "edgeType": "OUTLINE", "edgeColor": "#000000FF",
+            "windowType": "NONE", "fontGenericFamily": "SANS_SERIF", "fontScale": 1.0,
+        },
     });
     if load.duration > 0.0 {
         media["duration"] = json!(load.duration);
@@ -342,212 +881,14 @@ fn media_info(load: &Load) -> Value {
     media
 }
 
-fn run(
-    addr: SocketAddr,
-    load: &Load,
-    rx: &Receiver<Command>,
-    on_status: &impl Fn(Status),
-) -> Result<(), String> {
-    let tls = connect(addr).map_err(|e| {
-        anibeam_contract::i18n::tr(
-            "core-cast-chromecast-unreachable",
-            &[("error", e.to_string().into())],
-        )
-    })?;
-    tls.sock
-        .set_read_timeout(Some(Duration::from_millis(200)))
-        .map_err(|e| e.to_string())?;
-    let mut link = Link {
-        tls,
-        buf: Vec::new(),
-        request: 0,
-    };
-    let io = |e: io::Error| {
-        anibeam_contract::i18n::tr(
-            "core-cast-chromecast-broke",
-            &[("error", e.to_string().into())],
-        )
-    };
-    link.send("receiver-0", NS_CONNECTION, json!({"type": "CONNECT"}))
-        .map_err(io)?;
-    let id = link.next_id();
-    link.send(
-        "receiver-0",
-        NS_RECEIVER,
-        json!({"type": "LAUNCH", "appId": DEFAULT_MEDIA_RECEIVER, "requestId": id}),
-    )
-    .map_err(io)?;
-
-    let mut transport: Option<String> = None;
-    let mut session_id: Option<String> = None;
-    let mut media_session: Option<i64> = None;
-    let mut loaded = false;
-    let mut text_tracks_set = false;
-    let mut last_poll = Instant::now();
-    let mut last_ping = Instant::now();
-    let launched_at = Instant::now();
-    let mut ended = false;
-
-    loop {
-        // Commands first, so a pause never waits behind a status read.
-        loop {
-            match rx.recv_timeout(Duration::ZERO) {
-                Ok(cmd) => {
-                    if matches!(cmd, Command::Leave) {
-                        let _ = link.send("receiver-0", NS_CONNECTION, json!({"type": "CLOSE"}));
-                        return Ok(());
-                    }
-                    let (Some(t), Some(ms)) = (transport.clone(), media_session) else {
-                        if matches!(cmd, Command::Stop) {
-                            stop_launched(&mut link, session_id);
-                            return Ok(());
-                        }
-                        continue;
-                    };
-                    let id = link.next_id();
-                    let msg = match cmd {
-                        Command::Play => {
-                            json!({"type": "PLAY", "mediaSessionId": ms, "requestId": id})
-                        }
-                        Command::Pause => {
-                            json!({"type": "PAUSE", "mediaSessionId": ms, "requestId": id})
-                        }
-                        Command::Seek(to) => {
-                            json!({"type": "SEEK", "mediaSessionId": ms, "currentTime": to, "requestId": id})
-                        }
-                        Command::Stop => {
-                            stop(&mut link, session_id.as_deref());
-                            return Ok(());
-                        }
-                        Command::Leave => unreachable!("handled above"),
-                    };
-                    link.send(&t, NS_MEDIA, msg).map_err(io)?;
-                }
-                Err(RecvTimeoutError::Timeout) => break,
-                Err(RecvTimeoutError::Disconnected) => {
-                    stop_launched(&mut link, session_id);
-                    return Ok(());
-                }
-            }
-        }
-
-        if last_ping.elapsed() > Duration::from_secs(5) {
-            link.send("receiver-0", NS_HEARTBEAT, json!({"type": "PING"}))
-                .map_err(io)?;
-            last_ping = Instant::now();
-        }
-        if let (Some(t), Some(ms)) = (&transport, media_session)
-            && last_poll.elapsed() > Duration::from_secs(1)
-            && !ended
-        {
-            let t = t.clone();
-            let id = link.next_id();
-            link.send(
-                &t,
-                NS_MEDIA,
-                json!({"type": "GET_STATUS", "mediaSessionId": ms, "requestId": id}),
-            )
-            .map_err(io)?;
-            last_poll = Instant::now();
-        }
-        if transport.is_none() && launched_at.elapsed() > Duration::from_secs(20) {
-            return Err(anibeam_contract::i18n::tr(
-                "core-cast-chromecast-no-player",
-                &[],
-            ));
-        }
-
-        let Some(m) = link.read().map_err(io)? else {
-            continue;
-        };
-        let Ok(p) = serde_json::from_str::<Value>(&m.payload) else {
-            continue;
-        };
-        let kind = p["type"].as_str().unwrap_or_default();
-        match (m.namespace.as_str(), kind) {
-            (NS_HEARTBEAT, "PING") => {
-                link.send(&m.source, NS_HEARTBEAT, json!({"type": "PONG"}))
-                    .map_err(io)?;
-            }
-            (NS_RECEIVER, "RECEIVER_STATUS") => {
-                let app = p["status"]["applications"]
-                    .as_array()
-                    .and_then(|a| a.iter().find(|x| x["appId"] == DEFAULT_MEDIA_RECEIVER));
-                match app {
-                    Some(app) if transport.is_none() => {
-                        let t = app["transportId"].as_str().unwrap_or_default().to_string();
-                        session_id = app["sessionId"].as_str().map(str::to_string);
-                        link.send(&t, NS_CONNECTION, json!({"type": "CONNECT"}))
-                            .map_err(io)?;
-                        let id = link.next_id();
-                        let req = json!({
-                            "type": "LOAD", "requestId": id, "sessionId": session_id,
-                            "media": media_info(load), "autoplay": true, "currentTime": load.start,
-                        });
-                        link.send(&t, NS_MEDIA, req).map_err(io)?;
-                        transport = Some(t);
-                        loaded = true;
-                    }
-                    // Someone else took the TV over: the media receiver is gone.
-                    None if loaded => {
-                        on_status(Status::idle("CANCELLED", None));
-                        return Ok(());
-                    }
-                    _ => {}
-                }
-            }
-            (NS_RECEIVER, "LAUNCH_ERROR") => {
-                let reason = match p["reason"].as_str() {
-                    Some(reason) => reason.to_string(),
-                    None => anibeam_contract::i18n::tr("core-cast-no-reason", &[]),
-                };
-                return Err(anibeam_contract::i18n::tr(
-                    "core-cast-chromecast-refused-player",
-                    &[("reason", reason.into())],
-                ));
-            }
-            (NS_MEDIA, "LOAD_FAILED")
-            | (NS_MEDIA, "INVALID_REQUEST")
-            | (NS_MEDIA, "LOAD_CANCELLED") => {
-                return Err(anibeam_contract::i18n::tr(
-                    "core-cast-chromecast-cannot-play",
-                    &[("kind", kind.into())],
-                ));
-            }
-            (NS_MEDIA, "MEDIA_STATUS") => {
-                let Some(s) = p["status"].as_array().and_then(|a| a.first()) else {
-                    continue;
-                };
-                if let Some(ms) = s["mediaSessionId"].as_i64() {
-                    media_session = Some(ms);
-                }
-                // An HLS stream's text track comes from its playlist; turn the first on.
-                if !text_tracks_set
-                    && let (Some(t), Some(ms)) = (&transport, media_session)
-                    && let Some(id) = s["media"]["tracks"]
-                        .as_array()
-                        .and_then(|tr| tr.iter().find(|x| x["type"] == "TEXT"))
-                        .and_then(|x| x["trackId"].as_i64())
-                {
-                    let t = t.clone();
-                    let rid = link.next_id();
-                    link.send(&t, NS_MEDIA, json!({"type": "EDIT_TRACKS_INFO", "mediaSessionId": ms, "activeTrackIds": [id], "requestId": rid}))
-                        .map_err(io)?;
-                    text_tracks_set = true;
-                }
-                let status = parse_status(s);
-                ended = status.player == "IDLE" && status.idle_reason.is_some();
-                let finished = ended;
-                on_status(status);
-                if finished {
-                    return Ok(());
-                }
-            }
-            (NS_CONNECTION, "CLOSE") if Some(&m.source) == transport.as_ref() => {
-                on_status(Status::idle("CANCELLED", None));
-                return Ok(());
-            }
-            _ => {}
+impl Status {
+    fn failed(error: String) -> Status {
+        Status {
+            player: "IDLE".into(),
+            position: 0.0,
+            duration: None,
+            idle_reason: Some("ERROR".into()),
+            error: Some(error),
         }
     }
 }
@@ -559,8 +900,8 @@ pub fn parse_status(s: &Value) -> Status {
     } else {
         None
     };
-    let error = (idle_reason.as_deref() == Some("ERROR"))
-        .then(|| anibeam_contract::i18n::tr("core-cast-chromecast-error", &[]));
+    let error =
+        (idle_reason.as_deref() == Some("ERROR")).then(|| tr("core-cast-chromecast-error", &[]));
     Status {
         position: s["currentTime"].as_f64().unwrap_or(0.0),
         duration: s["media"]["duration"].as_f64(),
@@ -568,46 +909,6 @@ pub fn parse_status(s: &Value) -> Status {
         idle_reason,
         error,
     }
-}
-
-/// How long a stop waits for the device to say which session its LAUNCH opened.
-const LAUNCH_WAIT: Duration = Duration::from_secs(10);
-
-/// `stop`, once the session is known. LAUNCH goes out as soon as the device answers,
-/// so a stop that comes before the device says which session it opened waits for that
-/// word: closing at once would leave the media receiver up on the TV.
-fn stop_launched(link: &mut Link, session_id: Option<String>) {
-    let session_id = session_id.or_else(|| {
-        let until = Instant::now() + LAUNCH_WAIT;
-        while Instant::now() < until {
-            let m = link.read().ok()?;
-            let Some(p) = m.and_then(|m| serde_json::from_str::<Value>(&m.payload).ok()) else {
-                continue;
-            };
-            let opened = p["status"]["applications"]
-                .as_array()
-                .and_then(|a| a.iter().find(|x| x["appId"] == DEFAULT_MEDIA_RECEIVER))
-                .and_then(|app| app["sessionId"].as_str().map(str::to_string));
-            if opened.is_some() {
-                return opened;
-            }
-        }
-        None
-    });
-    stop(link, session_id.as_deref());
-}
-
-/// Stops the media receiver on the TV so it goes back to its own screen.
-fn stop(link: &mut Link, session_id: Option<&str>) {
-    if let Some(s) = session_id {
-        let id = link.next_id();
-        let _ = link.send(
-            "receiver-0",
-            NS_RECEIVER,
-            json!({"type": "STOP", "sessionId": s, "requestId": id}),
-        );
-    }
-    let _ = link.send("receiver-0", NS_CONNECTION, json!({"type": "CLOSE"}));
 }
 
 #[cfg(test)]
@@ -631,18 +932,45 @@ mod tests {
         assert_eq!(parse_status(&done).idle_reason.as_deref(), Some("FINISHED"));
     }
 
-    #[test]
-    fn a_load_for_hls_names_the_fmp4_segments_and_no_side_track() {
-        let l = Load {
-            url: "http://198.51.100.2:8000/c/x/master.m3u8".into(),
+    fn load(about: About) -> Load {
+        Load {
+            tag: 1,
+            url: "http://198.51.100.2:8000/c/x/index.m3u8".into(),
             content_type: "application/x-mpegurl".into(),
             hls_fmp4: true,
             start: 0.0,
             duration: 1420.0,
-            title: "EP 1".into(),
-        };
-        let m = media_info(&l);
+            about,
+            subtitle: None,
+            paused: false,
+        }
+    }
+
+    #[test]
+    fn the_tv_is_told_the_show_and_the_episode_or_the_film() {
+        let m = media_info(&load(About {
+            title: "The Beginning".into(),
+            series: Some("Sample Show".into()),
+            season: Some(1),
+            episode: Some(2),
+            picture: Some("http://198.51.100.2:8000/c/x/poster.jpg".into()),
+        }));
         assert_eq!(m["hlsSegmentFormat"], "fmp4");
-        assert!(m.get("tracks").is_none());
+        assert_eq!(
+            m["metadata"],
+            json!({
+                "metadataType": 2, "title": "The Beginning", "seriesTitle": "Sample Show",
+                "season": 1, "episode": 2,
+                "images": [{"url": "http://198.51.100.2:8000/c/x/poster.jpg"}],
+            })
+        );
+        let film = media_info(&load(About {
+            title: "Sample Film".into(),
+            ..About::default()
+        }));
+        assert_eq!(
+            film["metadata"],
+            json!({"metadataType": 1, "title": "Sample Film"})
+        );
     }
 }

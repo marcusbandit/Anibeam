@@ -95,6 +95,7 @@ fn with_streaming_off_only_the_library_answers() {
         wire::probe_path(1),
         wire::subtitle_path(1, 0),
         wire::hls_path(1, 720, None, None),
+        wire::cast_path(1, None, None),
         wire::skip_path(1),
     ] {
         let (status, body) = get(&rt, &format!("{base}{route}"));

@@ -1,6 +1,6 @@
-//! What a Matroska file holds, read for casting: the tracks a receiver needs to know about,
-//! one pass over the file for the keyframes and the subtitles, and the frames of one stretch
-//! of time for a segment. Nothing is decoded; frames are copied as they are.
+//! What a Matroska file holds, read for a TV: the tracks a receiver needs to know about, where
+//! it can be cut, and the frames of one stretch of time with the subtitles among them. Nothing
+//! is decoded; frames are copied as they are.
 
 use std::io::Read;
 use std::path::Path;
@@ -10,7 +10,7 @@ use matroska_demuxer::{
     ContentCompAlgo, ContentEncodingValue, Frame, MatroskaFile, TrackEntry, TrackType,
 };
 
-use super::vtt::Cue;
+use super::vtt::Line;
 use anibeam_foundation::sync::recover;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -47,6 +47,25 @@ pub enum SubCodec {
     Other(String),
 }
 
+/// What a file calls a track, and what for.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tag {
+    pub name: Option<String>,
+    pub language: Option<String>,
+    pub default: bool,
+    pub forced: bool,
+}
+
+fn tag(t: &TrackEntry) -> Tag {
+    let said = |s: Option<&str>| s.map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+    Tag {
+        name: said(t.name()),
+        language: said(t.language_bcp47().or(t.language())).filter(|l| l != "und"),
+        default: t.flag_default(),
+        forced: t.flag_forced(),
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct VideoTrack {
     pub number: u64,
@@ -68,6 +87,7 @@ pub struct AudioTrack {
     pub rate: u32,
     /// AudioSpecificConfig for AAC, OpusHead, the fLaC header and blocks.
     pub config: Vec<u8>,
+    pub tag: Tag,
     pub strip: Option<Vec<u8>>,
 }
 
@@ -75,6 +95,7 @@ pub struct AudioTrack {
 pub struct SubTrack {
     pub number: u64,
     pub codec: SubCodec,
+    pub tag: Tag,
     pub strip: Option<Vec<u8>>,
     pub zlib: bool,
 }
@@ -106,34 +127,26 @@ impl Probe {
     fn to_ms(&self, ts: u64) -> u64 {
         ((ts as u128 * self.scale_ns as u128) / 1_000_000) as u64
     }
-
-    fn units(&self, ms: u64) -> u64 {
-        ((ms as u128 * 1_000_000) / self.scale_ns.max(1) as u128) as u64
-    }
 }
 
-/// The demuxer over a reader that can be sent to any cluster, with the cluster index.
+/// The demuxer over a reader that can be sent to any cluster.
 pub struct Mkv {
-    pub file: MatroskaFile<super::ebml::Jump>,
+    file: MatroskaFile<super::ebml::Jump>,
     jump: Arc<Mutex<Option<u64>>>,
-    clusters: Vec<(u64, u64)>,
 }
 
 impl Mkv {
-    /// Puts the reader at the last cluster starting at or before `ms`; frames before `ms`
-    /// still come out first and are the caller's to skip.
-    pub fn seek_ms(&mut self, probe: &Probe, ms: u64) -> Result<(), String> {
-        let at = super::ebml::cluster_before(&self.clusters, probe.units(ms))
-            .ok_or("the file has no clusters")?;
-        *recover(&self.jump) = Some(at);
-        Ok(())
+    /// Puts the reader at the cluster starting at `offset`. Frames of the cluster that come
+    /// before the one wanted still come out first and are the caller's to skip.
+    fn go_to(&mut self, offset: u64) {
+        *recover(&self.jump) = Some(offset);
     }
 
     pub fn tracks(&self) -> &[TrackEntry] {
         self.file.tracks()
     }
 
-    pub fn next_frame(&mut self, frame: &mut Frame) -> Result<bool, matroska_demuxer::DemuxError> {
+    fn next_frame(&mut self, frame: &mut Frame) -> Result<bool, matroska_demuxer::DemuxError> {
         self.file.next_frame(frame)
     }
 }
@@ -142,13 +155,7 @@ pub fn open(path: &Path) -> Result<Mkv, String> {
     let (reader, jump) =
         super::ebml::Jump::open(path).map_err(|e| format!("could not open the file: {e}"))?;
     let file = MatroskaFile::open(reader).map_err(|e| format!("not a Matroska file: {e}"))?;
-    let clusters =
-        super::ebml::clusters(path).map_err(|e| format!("could not index the file: {e}"))?;
-    Ok(Mkv {
-        file,
-        jump,
-        clusters,
-    })
+    Ok(Mkv { file, jump })
 }
 
 /// What each track needs undone before its frames are copied.
@@ -238,6 +245,7 @@ pub fn probe(mkv: &Mkv) -> Probe {
                     channels,
                     rate,
                     config,
+                    tag: tag(t),
                     strip,
                 });
             }
@@ -250,6 +258,7 @@ pub fn probe(mkv: &Mkv) -> Probe {
                 probe.subs.push(SubTrack {
                     number,
                     codec,
+                    tag: tag(t),
                     strip,
                     zlib,
                 });
@@ -268,6 +277,16 @@ fn aac_config(rate: u32, channels: u32) -> Vec<u8> {
     let idx = RATES.iter().position(|r| *r == rate).unwrap_or(3) as u8;
     let ch = channels.min(7) as u8;
     vec![(2 << 3) | (idx >> 1), ((idx & 1) << 7) | (ch << 3)]
+}
+
+impl VideoTrack {
+    fn payload(&self, probe: &Probe, data: Vec<u8>) -> Vec<u8> {
+        payload(
+            data,
+            self.strip.as_deref(),
+            probe.zlib.contains(&self.number),
+        )
+    }
 }
 
 /// A frame's payload with the track's compression undone.
@@ -320,98 +339,121 @@ pub fn is_keyframe(codec: &VideoCodec, config: &[u8], data: &[u8], flagged: Opti
     false
 }
 
-/// What one pass over the file found: where a segment can start, how far the decoder
-/// reorders pictures, and every text subtitle.
-#[derive(Clone, Debug, Default)]
-pub struct Scan {
-    /// Keyframe times in ms, ascending.
-    pub keyframes: Vec<u64>,
-    /// How far, in ms, decode order runs ahead of display order at most.
-    pub reorder_ms: u64,
-    /// Subtitle cues by track number.
-    pub subs: Vec<(u64, Vec<Cue>)>,
-    pub end_ms: u64,
+/// The file's chapters: each one's title and start in seconds.
+pub fn chapters(mkv: &Mkv) -> Vec<(String, f64)> {
+    let Some(edition) = mkv.file.chapters().and_then(<[_]>::first) else {
+        return Vec::new();
+    };
+    edition
+        .chapter_atoms()
+        .iter()
+        .map(|c| {
+            let title = c.displays().first().map_or("", |d| d.string());
+            (title.to_string(), c.time_start() as f64 / 1e9)
+        })
+        .collect()
 }
 
-/// Reads the whole file once. Subtitles in Matroska sit in among the frames, so finding
-/// them all means reading it all; the keyframes come with that for free.
-pub fn scan(mkv: &mut Mkv, probe: &Probe) -> Result<Scan, String> {
-    let mut scan = Scan::default();
-    let video = probe.video.clone();
-    let mut subs: Vec<(u64, Vec<Cue>)> = probe
-        .subs
+/// A keyframe a segment can start at, and the cluster it is read from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub ms: u64,
+    pub cluster: u64,
+}
+
+/// Where the file can be cut, ascending, from its own index. A file without one is read
+/// through instead, which is slow and the only way left.
+pub fn places(path: &Path, mkv: &mut Mkv, probe: &Probe) -> Result<Vec<Place>, String> {
+    let video = probe.video.as_ref().ok_or("no video track")?;
+    let cues = super::ebml::cues(path).unwrap_or_else(|e| {
+        tracing::warn!("the index of {} did not read: {e}", path.display());
+        Vec::new()
+    });
+    let mut out: Vec<Place> = cues
         .iter()
-        .filter(|s| !matches!(s.codec, SubCodec::Other(_)))
-        .map(|s| (s.number, Vec::new()))
+        .filter(|c| c.track == video.number)
+        .map(|c| Place {
+            ms: probe.to_ms(c.time),
+            cluster: c.cluster,
+        })
         .collect();
-    let mut gop: Vec<u64> = Vec::new();
-    let mut frame = Frame::default();
-    loop {
-        match mkv.next_frame(&mut frame) {
-            Ok(true) => {}
-            Ok(false) => break,
-            Err(e) => {
-                // A damaged tail still leaves everything before it usable.
-                if scan.keyframes.is_empty() {
-                    return Err(format!("could not read the file: {e}"));
-                }
-                break;
-            }
-        }
-        let ms = probe.to_ms(frame.timestamp);
-        scan.end_ms = scan.end_ms.max(ms);
-        if let Some(v) = &video
-            && frame.track == v.number
-        {
-            let data = payload(
-                std::mem::take(&mut frame.data),
-                v.strip.as_deref(),
-                probe.zlib.contains(&v.number),
-            );
-            if is_keyframe(&v.codec, &v.config, &data, frame.is_keyframe) {
-                scan.reorder_ms = scan.reorder_ms.max(reorder(&gop));
-                gop.clear();
-                if scan.keyframes.last().is_none_or(|k| ms > *k) {
-                    scan.keyframes.push(ms);
-                }
-            }
-            gop.push(ms);
-            continue;
-        }
-        if let Some((_, cues)) = subs.iter_mut().find(|(n, _)| *n == frame.track) {
-            let track = probe.subs.iter().find(|s| s.number == frame.track).unwrap();
-            let data = payload(
-                std::mem::take(&mut frame.data),
-                track.strip.as_deref(),
-                track.zlib,
-            );
-            let text = String::from_utf8_lossy(&data);
-            let end = frame
-                .duration
-                .map(|d| ms + probe.to_ms(d))
-                .unwrap_or(ms + 3000);
-            let text = match track.codec {
-                SubCodec::Ass => super::vtt::ass_text(&text),
-                _ => Some(text.trim().to_string()),
-            };
-            if let Some(text) = text.filter(|t| !t.is_empty()) {
-                cues.push(Cue {
-                    start: ms,
-                    end,
-                    text,
-                });
-            }
-        }
+    if out.is_empty() {
+        out = walked(path, mkv, probe, video)?;
     }
-    scan.reorder_ms = scan.reorder_ms.max(reorder(&gop));
-    for (_, cues) in subs.iter_mut() {
-        cues.sort_by_key(|c| c.start);
-    }
-    scan.subs = subs;
-    if scan.keyframes.is_empty() {
+    out.sort_by_key(|p| p.ms);
+    out.dedup_by_key(|p| p.ms);
+    if out.is_empty() {
         return Err("the video has no keyframes this can start from".into());
     }
-    Ok(scan)
+    Ok(out)
+}
+
+/// Every keyframe, found by reading the file through.
+fn walked(
+    path: &Path,
+    mkv: &mut Mkv,
+    probe: &Probe,
+    video: &VideoTrack,
+) -> Result<Vec<Place>, String> {
+    let clusters =
+        super::ebml::clusters(path).map_err(|e| format!("could not index the file: {e}"))?;
+    mkv.go_to(clusters.first().ok_or("the file has no clusters")?.0);
+    let mut out = Vec::new();
+    let mut frame = Frame::default();
+    // A damaged tail still leaves everything before it usable.
+    while let Ok(true) = mkv.next_frame(&mut frame) {
+        if frame.track != video.number {
+            continue;
+        }
+        let ts = frame.timestamp;
+        let data = video.payload(probe, std::mem::take(&mut frame.data));
+        if is_keyframe(&video.codec, &video.config, &data, frame.is_keyframe)
+            && let Some(cluster) = super::ebml::cluster_before(&clusters, ts)
+        {
+            out.push(Place {
+                ms: probe.to_ms(ts),
+                cluster,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// The words of one subtitle block, None for a drawing or an empty one.
+fn line(track: &SubTrack, ms: u64, end: u64, block: Vec<u8>) -> Option<Line> {
+    let data = payload(block, track.strip.as_deref(), track.zlib);
+    let text = String::from_utf8_lossy(&data);
+    let (order, words) = match track.codec {
+        SubCodec::Ass => super::vtt::ass_line(&text)?,
+        SubCodec::Srt => (0, super::vtt::plain(&text)),
+        SubCodec::Other(_) => return None,
+    };
+    (!words.is_empty()).then_some(Line {
+        start: ms,
+        order,
+        end,
+        text: words,
+    })
+}
+
+/// Every line of the text tracks, read out of the whole file: they sit in among the frames.
+/// For a TV that wants its subtitles as one file.
+pub fn all_lines(mkv: &mut Mkv, probe: &Probe, first: u64, track: u64) -> Vec<Line> {
+    let Some(track) = probe.subs.iter().find(|s| s.number == track) else {
+        return Vec::new();
+    };
+    mkv.go_to(first);
+    let mut out = Vec::new();
+    let mut frame = Frame::default();
+    while let Ok(true) = mkv.next_frame(&mut frame) {
+        if frame.track == track.number {
+            let ms = probe.to_ms(frame.timestamp);
+            let end = ms + frame.duration.map_or(3000, |d| probe.to_ms(d));
+            out.extend(line(track, ms, end, std::mem::take(&mut frame.data)));
+        }
+    }
+    out.sort();
+    out
 }
 
 /// How far behind its sorted place the most delayed picture of a group sits: the shift
@@ -437,24 +479,34 @@ pub struct Sample {
     pub data: Vec<u8>,
 }
 
-/// The frames of `[from, to)` ms for the video and one audio track. Video starts at the
-/// keyframe at `from`. Decode times are the stretch's display times in sorted order, and
-/// every display time moves forward by the file's reorder depth, so no decode time passes
-/// its display time and none goes below zero.
-pub fn segment(
+/// One stretch of the file: its frames, and the subtitle lines found among them by track.
+#[derive(Debug, Default)]
+pub struct Stretch {
+    pub video: Vec<Sample>,
+    pub audio: Vec<Sample>,
+    pub lines: Vec<(u64, Line)>,
+}
+
+/// The frames from the keyframe at `from` up to `to` ms, or to the file's end, for the video
+/// and one audio track.
+///
+/// Decode times are the stretch's display times in sorted order, so they carry on from one
+/// stretch to the next. A picture shown before the ones it is built from then has a decode
+/// time past its display time, which fragmented MP4 allows. `shift` moves every display time
+/// forward instead, for a reader that does not take that.
+pub fn stretch(
     mkv: &mut Mkv,
     probe: &Probe,
-    scan: &Scan,
     audio: Option<&AudioTrack>,
-    from: u64,
+    from: Place,
     to: Option<u64>,
-) -> Result<(Vec<Sample>, Vec<Sample>), String> {
+    shift: u64,
+) -> Result<Stretch, String> {
     let video = probe.video.as_ref().ok_or("no video track")?;
-    mkv.seek_ms(probe, from)?;
-    let mut v: Vec<Sample> = Vec::new();
-    let mut a: Vec<Sample> = Vec::new();
+    mkv.go_to(from.cluster);
+    let mut out = Stretch::default();
+    let (v, a) = (&mut out.video, &mut out.audio);
     let mut frame = Frame::default();
-    let mut started = false;
     let end = to.unwrap_or(u64::MAX);
     // Audio runs a little past the last video frame's time in the file; read until both
     // are past the end, with a bound so a file with no more video still stops.
@@ -472,22 +524,20 @@ pub fn segment(
         }
         let ms = probe.to_ms(frame.timestamp);
         if frame.track == video.number {
-            let data = payload(
-                std::mem::take(&mut frame.data),
-                video.strip.as_deref(),
-                probe.zlib.contains(&video.number),
-            );
-            let key = is_keyframe(&video.codec, &video.config, &data, frame.is_keyframe);
-            if !started {
-                if !(key && ms >= from) {
-                    continue;
-                }
-                started = true;
-            } else if key && ms >= end {
-                video_done = true;
-            }
             if video_done {
-                if a.last().is_some_and(|s| s.pts >= end) || audio.is_none() {
+                continue;
+            }
+            let data = video.payload(probe, std::mem::take(&mut frame.data));
+            // The index says a stretch starts at this very frame, whatever its flag says.
+            let key = ms == from.ms
+                || ms == end
+                || is_keyframe(&video.codec, &video.config, &data, frame.is_keyframe);
+            if v.is_empty() && !(key && ms >= from.ms) {
+                continue;
+            }
+            if key && ms >= end {
+                video_done = true;
+                if audio.is_none() || a.last().is_some_and(|s| s.pts >= end) {
                     break;
                 }
                 continue;
@@ -502,7 +552,7 @@ pub fn segment(
         } else if let Some(at) = audio
             && frame.track == at.number
         {
-            if ms < from {
+            if ms < from.ms {
                 continue;
             }
             if ms >= end {
@@ -511,18 +561,21 @@ pub fn segment(
                 }
                 continue;
             }
-            let data = payload(
-                std::mem::take(&mut frame.data),
-                at.strip.as_deref(),
-                probe.zlib.contains(&at.number),
-            );
             a.push(Sample {
-                pts: ms,
-                dts: ms,
+                pts: ms + shift,
+                dts: ms + shift,
                 duration: 0,
                 key: true,
-                data,
+                data: payload(
+                    std::mem::take(&mut frame.data),
+                    at.strip.as_deref(),
+                    probe.zlib.contains(&at.number),
+                ),
             });
+        } else if let Some(track) = probe.subs.iter().find(|s| s.number == frame.track) {
+            let until = ms + frame.duration.map_or(3000, |d| probe.to_ms(d));
+            let found = line(track, ms, until, std::mem::take(&mut frame.data));
+            out.lines.extend(found.map(|l| (track.number, l)));
         }
         // Past the end with no audio frames left to take: a minute of slack is plenty.
         if video_done && ms > end.saturating_add(60_000) {
@@ -532,34 +585,25 @@ pub fn segment(
     let frame_ms = video.frame_ms.unwrap_or(1000.0 / 23.976).round().max(1.0) as u32;
     let mut sorted: Vec<u64> = v.iter().map(|s| s.pts).collect();
     sorted.sort_unstable();
-    let shift = scan.reorder_ms;
     for (s, d) in v.iter_mut().zip(sorted) {
         s.dts = d;
         s.pts += shift;
     }
-    for s in a.iter_mut() {
-        s.pts += shift;
-        s.dts += shift;
-    }
-    // The next stretch's first decode time is its keyframe's display time.
-    durations(&mut v, to, frame_ms);
-    let audio_ms = audio.map(frame_length_ms).unwrap_or(21);
-    durations(&mut a, to.map(|t| t + shift), audio_ms);
-    Ok((v, a))
+    durations(v, to, frame_ms);
+    durations(a, None, audio.map(frame_length_ms).unwrap_or(21));
+    Ok(out)
 }
 
-/// Each sample lasts until the next one's decode time; the last until `end`, or one
-/// typical frame when the stretch runs to the file's end.
+/// Each sample lasts until the next one's decode time. The last lasts one typical frame, and
+/// never past `end`.
 fn durations(samples: &mut [Sample], end: Option<u64>, typical: u32) {
     for i in 0..samples.len() {
-        let next = samples.get(i + 1).map(|n| n.dts).or(end);
-        let d = next
-            .map(|n| n.saturating_sub(samples[i].dts) as u32)
-            .unwrap_or(typical);
-        samples[i].duration = if d == 0 || d > typical * 8 {
-            typical
-        } else {
-            d
+        samples[i].duration = match samples.get(i + 1) {
+            Some(next) => (next.dts - samples[i].dts) as u32,
+            None => end
+                .map(|e| e.saturating_sub(samples[i].dts) as u32)
+                .filter(|d| *d > 0)
+                .map_or(typical, |d| d.min(typical)),
         };
     }
 }
@@ -577,20 +621,25 @@ fn frame_length_ms(t: &AudioTrack) -> u32 {
     ((samples * 1000) / t.rate.max(1)).max(1)
 }
 
-/// Peeks the first frame of an audio track, which AC-3 and E-AC-3 need for their config.
-pub fn first_frame(mkv: &mut Mkv, probe: &Probe, track: u64) -> Option<Vec<u8>> {
-    mkv.seek_ms(probe, 0).ok()?;
+/// Peeks the first frame of an audio track from the cluster at `first`, which AC-3 and E-AC-3
+/// need for their config.
+pub fn first_frame(
+    mkv: &mut Mkv,
+    probe: &Probe,
+    first: u64,
+    track: &AudioTrack,
+) -> Option<Vec<u8>> {
+    mkv.go_to(first);
     let mut frame = Frame::default();
     for _ in 0..2000 {
         if !mkv.next_frame(&mut frame).ok()? {
             return None;
         }
-        if frame.track == track {
-            let t = probe.audio.iter().find(|a| a.number == track)?;
+        if frame.track == track.number {
             return Some(payload(
                 std::mem::take(&mut frame.data),
-                t.strip.as_deref(),
-                probe.zlib.contains(&track),
+                track.strip.as_deref(),
+                probe.zlib.contains(&track.number),
             ));
         }
     }
@@ -608,6 +657,27 @@ mod tests {
         assert_eq!(reorder(&[0, 120, 40, 80]), 40);
         assert_eq!(reorder(&[0, 40, 80]), 0);
         assert_eq!(reorder(&[]), 0);
+    }
+
+    fn sample(pts: u64) -> Sample {
+        Sample {
+            pts,
+            dts: pts,
+            duration: 0,
+            key: false,
+            data: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_frame_held_long_keeps_its_length_and_the_last_one_is_a_typical_frame() {
+        let mut s = [0, 42, 5000].map(sample);
+        durations(&mut s, Some(9000), 42);
+        assert_eq!(s.map(|s| s.duration), [42, 4958, 42]);
+        // The next stretch starts sooner than a whole frame later.
+        let mut s = [0, 42].map(sample);
+        durations(&mut s, Some(60), 42);
+        assert_eq!(s.map(|s| s.duration), [42, 18]);
     }
 
     #[test]

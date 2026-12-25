@@ -238,6 +238,9 @@ impl Core {
         core.host
             .front
             .set(Arc::downgrade(&core) as Weak<dyn host::Front>);
+        core.playback
+            .front
+            .set(Arc::downgrade(&core) as Weak<dyn crate::playback::Front>);
         // Here rather than in `launch`: a job that moves the schedule can
         // finish in a core that was never started, as the CLI's are.
         crate::calendar::listen(&core.metadata);
@@ -1369,7 +1372,14 @@ impl Core {
             | Call::CastPause
             | Call::CastSeek { .. }
             | Call::CastStop
-            | Call::CastStatus) => cast::call(&self.playback, c),
+            | Call::CastStatus
+            | Call::CastConnect { .. }
+            | Call::CastEpisode { .. }
+            | Call::CastAudio { .. }
+            | Call::CastSubtitles { .. }
+            | Call::CastVolume { .. }
+            | Call::CastMute { .. }
+            | Call::GetCastLink) => cast::call(&self.playback, c),
             c @ (Call::RoomCreate { .. }
             | Call::RoomJoin { .. }
             | Call::RoomAttach { .. }
@@ -1437,6 +1447,8 @@ impl Core {
         // Discord drops the activity when the socket closes anyway; this
         // clears it first and ends the worker.
         crate::presence::shutdown(&self.playback);
+        // The TV goes back to its own screen: nothing would feed it any more.
+        cast::shutdown(&self.playback);
         // A room says goodbye, so the others see this member leave at once.
         crate::room::shutdown(&self.rooms);
         self.services.jobs.cancel_all();
@@ -1465,6 +1477,14 @@ impl host::Front for Core {
 
     fn is_open(&self, profile: u64, file: u64) -> bool {
         self.playback.sessions.has_open(profile, file)
+    }
+}
+
+/// What a cast asks of the front door: the player's calls for the episode it plays, which may
+/// be one another computer holds.
+impl crate::playback::Front for Core {
+    fn call(&self, call: Call) -> Result<Reply, CoreError> {
+        Core::call(self, call)
     }
 }
 

@@ -650,6 +650,27 @@ pub async fn subtitle(path: &Path, index: usize) -> Option<Vec<u8>> {
     (out.status.success() && !out.stdout.is_empty()).then_some(out.stdout)
 }
 
+/// The picture at `at` seconds as a JPEG, no wider than a TV draws it.
+pub async fn still(path: &Path, at: f64) -> Option<Vec<u8>> {
+    let out = command("ffmpeg")
+        .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-ss"])
+        .arg(format!("{at:.3}"))
+        .arg("-i")
+        .arg(path)
+        .args(["-map", "0:v:0", "-frames:v", "1"])
+        .args(["-vf", "scale='min(1920,iw)':-2", "-q:v", "3"])
+        .args(["-f", "mjpeg", "-"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    let out = tokio::time::timeout(Duration::from_secs(10), out)
+        .await
+        .ok()?
+        .ok()?;
+    (out.status.success() && !out.stdout.is_empty()).then_some(out.stdout)
+}
+
 /// Bitmap subtitles are laid over the picture; text ones are drawn by libass.
 pub fn is_bitmap(codec: &str) -> bool {
     matches!(

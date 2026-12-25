@@ -140,14 +140,15 @@ pub async fn describe(locations: Vec<String>, found: &impl Fn(Found)) {
 }
 
 /// A test hook, like the library's seed file: `key=value` lines that point casting at what
-/// discovery cannot see, an emulator being behind NAT. `renderer=<description URL>` adds a
-/// DLNA renderer, `port=` fixes the server's port and `advertise=host:port` is the address
+/// discovery cannot see, an emulator being behind NAT. `chromecast=<ip:port>` adds a
+/// Chromecast, `renderer=<description URL>` a DLNA renderer, `port=` fixes the server's port and `advertise=host:port` is the address
 /// the receiver is told to fetch from (an `adb forward` on the host, say). Read from
 /// `/data/local/tmp/anibeam-cast-dev` on Android, where `adb push` puts it, and the file
 /// `ANIBEAM_CAST_DEV` names elsewhere, the iPhone included (a simulator run passes it as
 /// `SIMCTL_CHILD_ANIBEAM_CAST_DEV`); absent in normal use.
 #[derive(Clone, Debug, Default)]
 pub struct Dev {
+    pub chromecasts: Vec<Found>,
     pub renderers: Vec<String>,
     pub port: Option<u16>,
     pub advertise: Option<String>,
@@ -165,6 +166,20 @@ pub fn dev() -> Dev {
     let mut d = Dev::default();
     for line in text.lines() {
         match line.trim().split_once('=') {
+            Some(("chromecast", v)) => {
+                d.chromecasts
+                    .extend(v.trim().parse().ok().map(|addr: SocketAddr| Found {
+                        device: CastDevice {
+                            id: format!("cast:{addr}"),
+                            name: "Living room TV".into(),
+                            kind: CastKind::Chromecast,
+                            model: None,
+                            address: addr.to_string(),
+                        },
+                        addr,
+                        control: None,
+                    }))
+            }
             Some(("renderer", v)) => d.renderers.push(v.trim().to_string()),
             Some(("port", v)) => d.port = v.trim().parse().ok(),
             Some(("advertise", v)) => d.advertise = Some(v.trim().to_string()),

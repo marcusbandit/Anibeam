@@ -994,8 +994,40 @@ pub enum Call {
     CastSeek {
         to: f64,
     },
+    /// Ends the cast and the link with it: the TV goes back to its own screen.
     CastStop,
     CastStatus,
+    // A linked TV (#1977). Once linked, this machine is the TV's remote until `CastStop` or
+    // the TV ends it, whatever plays and whichever page is open. The core plays the episode
+    // as a player would: it opens the session, keeps the place, skips and goes on to the
+    // next. Every change arrives as `CastLinkChanged`.
+    /// Links to a device, and answers `CastLink`. What plays on another one stops.
+    CastConnect {
+        device: String,
+    },
+    /// Plays an episode on the linked TV, from its resume point when `from` is None. The
+    /// file may be one another computer holds.
+    CastEpisode {
+        file: u64,
+        from: Option<f64>,
+    },
+    /// Changes the audio on the TV, by a `CastItem::audio` id, and keeps it for the series.
+    CastAudio {
+        track: u64,
+    },
+    /// Changes the subtitles on the TV, by a `CastItem::subtitles` id, off when None, and
+    /// keeps it for the series.
+    CastSubtitles {
+        track: Option<u64>,
+    },
+    /// The TV's own volume, 0 to 1.
+    CastVolume {
+        level: f64,
+    },
+    CastMute {
+        muted: bool,
+    },
+    GetCastLink,
     // Watch together (#846). One room at a time; every room call answers `Room`.
     /// Makes a room on the relay for the episode `session` plays, and joins it as the
     /// host with that session attached. With no session the room starts with nothing
@@ -1278,6 +1310,13 @@ impl Call {
             Call::CastSeek { .. } => "CastSeek",
             Call::CastStop => "CastStop",
             Call::CastStatus => "CastStatus",
+            Call::CastConnect { .. } => "CastConnect",
+            Call::CastEpisode { .. } => "CastEpisode",
+            Call::CastAudio { .. } => "CastAudio",
+            Call::CastSubtitles { .. } => "CastSubtitles",
+            Call::CastVolume { .. } => "CastVolume",
+            Call::CastMute { .. } => "CastMute",
+            Call::GetCastLink => "GetCastLink",
             Call::RoomCreate { .. } => "RoomCreate",
             Call::RoomJoin { .. } => "RoomJoin",
             Call::RoomAttach { .. } => "RoomAttach",
@@ -1551,6 +1590,9 @@ pub enum Reply {
     },
     CastState {
         state: Option<CastState>,
+    },
+    CastLink {
+        link: Option<CastLink>,
     },
     FixReport {
         report: FixReport,

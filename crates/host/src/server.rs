@@ -111,6 +111,7 @@ pub fn router(team: Weak<Host>) -> Router {
             get(stream::subtitle),
         )
         .route("/api/v1/files/{id}/hls/{height}/{name}", get(stream::hls))
+        .route("/api/v1/files/{id}/cast/{name}", get(super::cast::piece))
         .route(wire::CALL, post(stream::call))
         .route("/api/v1/sessions/{id}/skip", get(stream::skip))
         .layer(axum::middleware::from_fn_with_state(

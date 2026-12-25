@@ -67,13 +67,5 @@ anibeam-host-api = { workspace = true, features = ["proof"] }
 librqbit = { version = "9", default-features = false, features = ["rust-tls"] }
 
 [[example]]
-name = "cast_hls"
-required-features = ["cast"]
-
-[[example]]
-name = "cast_serve"
-required-features = ["cast"]
-
-[[example]]
 name = "cast_drive"
 required-features = ["cast"]

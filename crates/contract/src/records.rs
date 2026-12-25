@@ -1375,6 +1375,52 @@ pub struct CastState {
     pub error: Option<String>,
 }
 
+/// The TV this machine is linked to, and what is on it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct CastLink {
+    pub device: CastDevice,
+    /// The TV answered and takes an episode at once.
+    pub connected: bool,
+    /// None while nothing plays; the link stays.
+    pub item: Option<CastItem>,
+    pub state: CastPlayState,
+    /// Seconds into the episode.
+    pub position: f64,
+    pub duration: f64,
+    /// 0 to 1. None on a TV whose volume cannot be set from here.
+    pub volume: Option<f64>,
+    pub muted: bool,
+    /// Why the episode does not play, when `state` is `Failed`.
+    pub error: Option<String>,
+}
+
+/// The episode on a linked TV.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct CastItem {
+    pub file: u64,
+    pub session: u64,
+    pub series: u64,
+    pub series_title: String,
+    pub episode_title: Option<String>,
+    pub code: String,
+    pub is_film: bool,
+    pub artwork: Option<String>,
+    pub prev: Option<u64>,
+    pub next: Option<u64>,
+    pub audio: Vec<CastTrack>,
+    pub subtitles: Vec<CastTrack>,
+    pub audio_on: Option<u64>,
+    pub subtitle_on: Option<u64>,
+    pub skip_windows: Vec<SkipWindow>,
+}
+
+/// An audio or subtitle track the TV can be switched to.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct CastTrack {
+    pub id: u64,
+    pub label: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct PlaybackSession {
     pub session: u64,
@@ -1385,6 +1431,8 @@ pub struct PlaybackSession {
     pub episode_title: Option<String>,
     pub code: String,
     pub is_extra: bool,
+    #[serde(default)]
+    pub is_film: bool,
     pub is_last_episode: bool,
     pub resume_from: Option<f64>,
     pub prev: Option<u64>,
