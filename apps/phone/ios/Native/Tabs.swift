@@ -86,8 +86,17 @@ final class Tabs: NSObject, UITabBarDelegate {
     func update(page: Int32, shown: Bool, dot: Bool, dark: Bool, titles: [String]) {
         guard install() else { return }
         bar.overrideUserInterfaceStyle = dark ? .dark : .light
+        var retitled = false
         for (item, title) in zip(bar.items ?? [], titles) where item.title != title {
             item.title = title
+            retitled = true
+        }
+        // A tab keeps the label width it was laid out with until it is next selected, so new
+        // titles cut short beside the selected one. Handing the bar its items again lays
+        // every tab out afresh.
+        if retitled, let items = bar.items {
+            bar.setItems(nil, animated: false)
+            bar.setItems(items, animated: false)
         }
         bar.selectedItem = bar.items?.first { $0.tag == Int(page) }
         bar.items?[Self.dotted].badgeValue = dot ? "" : nil
