@@ -219,7 +219,16 @@ pub const PLAYER_CALLS: &[&str] = &[
 pub const FEATURE_DOWNLOADS: &str = "downloads";
 /// The `Call` variants [`CALL`] also takes with [`FEATURE_DOWNLOADS`], from the
 /// owner's devices: the desktop's own download and subscribe.
-pub const DOWNLOAD_CALLS: &[&str] = &["DownloadReleasesWith", "DownloadMovie", "Subscribe"];
+pub const DOWNLOAD_CALLS: &[&str] = &[
+    "DownloadReleasesWith",
+    "DownloadMovie",
+    "Subscribe",
+    "ListTorrents",
+];
+/// In [`Hello::features`] beside [`FEATURE_DOWNLOADS`] when `ListTorrents` is among the
+/// [`DOWNLOAD_CALLS`] the host takes (#1978): what its torrent client is doing, so a device
+/// that sent it a download can show how far it is. The answer is the list itself.
+pub const FEATURE_TORRENTS: &str = "download-progress";
 /// In [`Hello::features`] beside [`FEATURE_DOWNLOADS`] when `DownloadMovie` is among the
 /// [`DOWNLOAD_CALLS`] the host takes (#1779). A host from before it takes the other two
 /// alone and refuses a film.

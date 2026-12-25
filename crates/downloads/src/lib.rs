@@ -2320,127 +2320,136 @@ pub fn list_rules(downloads: &Arc<Downloads>) -> Result<Reply, CoreError> {
 pub fn list_torrents(downloads: &Arc<Downloads>) -> Result<Reply, CoreError> {
     let owner = downloads.clone();
     downloads.services.handle.spawn(async move {
-        let began = std::time::Instant::now();
-        let outcome = async {
-            let client = qbt_client(&owner).await?;
-            let mut torrents = client.torrents().await?;
-            // Which torrent each library file came from (#241); a failure
-            // only leaves them for the next read
-            if let Err(e) = origins::record_from(&owner.services, Some(&client), &torrents).await {
-                tracing::debug!("origins not recorded: {e}");
-            }
-            // The files of each unfinished torrent, so a batch shows each
-            // episode's progress; a single file adds nothing to the torrent's
-            for t in torrents.iter_mut().filter(|t| t.progress < 1.0) {
-                match client.files(&t.hash).await {
-                    Ok(files) if files.len() > 1 => t.files = files,
-                    Ok(_) => {}
-                    Err(e) => tracing::debug!("files of {} not read: {e}", t.name),
-                }
-            }
-            let transfer = client.transfer().await?;
-            if owner.unattended_allowed() {
-                replace::tick(&owner.services, &client, &torrents).await;
-                rolling::tick(&owner, client.as_ref(), &torrents).await;
-            }
-            Ok::<_, CoreError>((torrents, transfer))
-        }
-        .await;
-        match outcome {
-            Ok((mut torrents, transfer)) => {
-                let mut shows = link_torrents(&owner.services, &mut torrents);
-                replace::annotate(&owner.services, &mut torrents);
-                rolling::annotate(&owner.services, &mut torrents);
-                let films: std::collections::HashSet<u64> = shows
-                    .iter()
-                    .filter(|s| s.kind == SeriesKind::Movie)
-                    .map(|s| s.series_id)
-                    .collect();
-                let downloading = downloading_of(&torrents, &films);
-                let moved: Vec<u64> = {
-                    let mut st = owner.state();
-                    st.torrent.connected = true;
-                    st.torrent.message.clear();
-                    st.torrents_at = Some(std::time::Instant::now());
-                    let due = due_for_announcing(
-                        &mut st.announced,
-                        &downloading,
-                        std::time::Instant::now(),
-                    );
-                    st.downloading = downloading;
-                    st.films = films;
-                    st.writing = writing_of(&torrents);
-                    // A file said whole after this read began is whole, whatever the read
-                    // found; one said whole before it is the read's to tell
-                    st.written.retain(|_, at| *at > began);
-                    let State {
-                        writing, written, ..
-                    } = &mut *st;
-                    writing.retain(|f| !written.contains_key(f));
-                    due
-                };
-                schedule_reread(&owner);
-                for show in shows.iter_mut() {
-                    overlay_cubes(&owner, show.series_id, &mut show.cubes, None);
-                }
-                // A series whose downloading episodes (or, every so often,
-                // their progress) changed reads anew on every page that shows it
-                if !moved.is_empty() {
-                    let images = owner.services.paths.images_dir();
-                    if let Ok(mut cards) = owner.services.store.read(|c| {
-                        let snap = anibeam_library::snapshot::Snapshot::load(
-                            c,
-                            &images,
-                            anibeam_foundation::time::now(),
-                            Some(&moved),
-                        )?;
-                        Ok(moved
-                            .iter()
-                            .filter_map(|id| snap.card(*id))
-                            .collect::<Vec<SeriesCard>>())
-                    }) {
-                        overlay(&owner, &mut cards);
-                        owner.services.bus.debug(
-                            Stage::Downloads,
-                            format!(
-                                "{} downloading changed",
-                                plural(cards.len() as u64, "series", "series")
-                            ),
-                            EventBody::SeriesChanged { series: cards },
-                        );
-                    }
-                }
-                owner.services.bus.debug(
-                    Stage::Downloads,
-                    format!(
-                        "{} read",
-                        plural(torrents.len() as u64, "torrent", "torrents")
-                    ),
-                    EventBody::TorrentsRead {
-                        torrents,
-                        transfer,
-                        shows,
-                    },
-                )
-            }
-            Err(error) => {
-                {
-                    let mut st = owner.state();
-                    st.torrent.connected = false;
-                    st.torrent.message = plain(&error);
-                }
-                owner.services.bus.debug(
-                    Stage::Downloads,
-                    format!("torrents not read: {}", plain(&error)),
-                    EventBody::DownloadsUnavailable {
-                        what: "torrents".to_string(),
-                        error,
-                    },
-                )
-            }
-        };
+        let _ = read_torrents(&owner).await;
     });
     Ok(Reply::Ok)
+}
+
+/// Reads the torrent client once: says it as `TorrentsRead` or `DownloadsUnavailable`, and
+/// returns it for a caller that hears no events (a device asking over the host API).
+pub async fn read_torrents(owner: &Arc<Downloads>) -> Result<TorrentsNow, CoreError> {
+    let began = std::time::Instant::now();
+    let outcome = async {
+        let client = qbt_client(owner).await?;
+        let mut torrents = client.torrents().await?;
+        // Which torrent each library file came from (#241); a failure
+        // only leaves them for the next read
+        if let Err(e) = origins::record_from(&owner.services, Some(&client), &torrents).await {
+            tracing::debug!("origins not recorded: {e}");
+        }
+        // The files of each unfinished torrent, so a batch shows each
+        // episode's progress; a single file adds nothing to the torrent's
+        for t in torrents.iter_mut().filter(|t| t.progress < 1.0) {
+            match client.files(&t.hash).await {
+                Ok(files) if files.len() > 1 => t.files = files,
+                Ok(_) => {}
+                Err(e) => tracing::debug!("files of {} not read: {e}", t.name),
+            }
+        }
+        let transfer = client.transfer().await?;
+        if owner.unattended_allowed() {
+            replace::tick(&owner.services, &client, &torrents).await;
+            rolling::tick(owner, client.as_ref(), &torrents).await;
+        }
+        Ok::<_, CoreError>((torrents, transfer))
+    }
+    .await;
+    match outcome {
+        Ok((mut torrents, transfer)) => {
+            let mut shows = link_torrents(&owner.services, &mut torrents);
+            replace::annotate(&owner.services, &mut torrents);
+            rolling::annotate(&owner.services, &mut torrents);
+            let films: std::collections::HashSet<u64> = shows
+                .iter()
+                .filter(|s| s.kind == SeriesKind::Movie)
+                .map(|s| s.series_id)
+                .collect();
+            let downloading = downloading_of(&torrents, &films);
+            let moved: Vec<u64> = {
+                let mut st = owner.state();
+                st.torrent.connected = true;
+                st.torrent.message.clear();
+                st.torrents_at = Some(std::time::Instant::now());
+                let due =
+                    due_for_announcing(&mut st.announced, &downloading, std::time::Instant::now());
+                st.downloading = downloading;
+                st.films = films;
+                st.writing = writing_of(&torrents);
+                // A file said whole after this read began is whole, whatever the read
+                // found; one said whole before it is the read's to tell
+                st.written.retain(|_, at| *at > began);
+                let State {
+                    writing, written, ..
+                } = &mut *st;
+                writing.retain(|f| !written.contains_key(f));
+                due
+            };
+            schedule_reread(owner);
+            for show in shows.iter_mut() {
+                overlay_cubes(owner, show.series_id, &mut show.cubes, None);
+            }
+            // A series whose downloading episodes (or, every so often,
+            // their progress) changed reads anew on every page that shows it
+            if !moved.is_empty() {
+                let images = owner.services.paths.images_dir();
+                if let Ok(mut cards) = owner.services.store.read(|c| {
+                    let snap = anibeam_library::snapshot::Snapshot::load(
+                        c,
+                        &images,
+                        anibeam_foundation::time::now(),
+                        Some(&moved),
+                    )?;
+                    Ok(moved
+                        .iter()
+                        .filter_map(|id| snap.card(*id))
+                        .collect::<Vec<SeriesCard>>())
+                }) {
+                    overlay(owner, &mut cards);
+                    owner.services.bus.debug(
+                        Stage::Downloads,
+                        format!(
+                            "{} downloading changed",
+                            plural(cards.len() as u64, "series", "series")
+                        ),
+                        EventBody::SeriesChanged { series: cards },
+                    );
+                }
+            }
+            owner.services.bus.debug(
+                Stage::Downloads,
+                format!(
+                    "{} read",
+                    plural(torrents.len() as u64, "torrent", "torrents")
+                ),
+                EventBody::TorrentsRead {
+                    torrents: torrents.clone(),
+                    transfer: transfer.clone(),
+                    shows: shows.clone(),
+                },
+            );
+            Ok(TorrentsNow {
+                torrents,
+                transfer,
+                shows,
+            })
+        }
+        Err(error) => {
+            {
+                let mut st = owner.state();
+                st.torrent.connected = false;
+                st.torrent.message = plain(&error);
+            }
+            owner.services.bus.debug(
+                Stage::Downloads,
+                format!("torrents not read: {}", plain(&error)),
+                EventBody::DownloadsUnavailable {
+                    what: "torrents".to_string(),
+                    error: error.clone(),
+                },
+            );
+            Err(error)
+        }
+    }
 }
 
 /// The episodes of one series that a torrent is still writing, by number,

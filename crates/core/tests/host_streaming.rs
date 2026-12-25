@@ -81,6 +81,7 @@ fn with_streaming_off_only_the_library_answers() {
             wire::FEATURE_TRACKERS,
             wire::FEATURE_DOWNLOADS,
             wire::FEATURE_FILMS,
+            wire::FEATURE_TORRENTS,
             wire::FEATURE_RECEIVE,
             wire::FEATURE_PROOF,
             wire::FEATURE_PAIR

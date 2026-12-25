@@ -1427,3 +1427,81 @@ fn what_the_host_holds_of_a_show_is_told_by_its_own_library() {
     assert_eq!(ask(None, &["Paper Lanterns"]), (true, false, vec![]));
     let _ = &p.b_c;
 }
+
+/// What `core` says when it asks `to` for its torrents, with nothing said before counted.
+fn progress(core: &Core, c: &anibeam_core::events::Collector, to: Target) -> Option<TorrentsNow> {
+    let read = |e: &Event| matches!(e.body, EventBody::TargetTorrentsRead { .. });
+    let before = c.events().iter().filter(|e| read(e)).count();
+    let id = to.id.clone();
+    assert_eq!(
+        core.call(Call::ListTargetTorrents { to }).unwrap(),
+        Reply::Ok
+    );
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let told = c.events().into_iter().filter(|e| read(e)).nth(before);
+        if let Some(EventBody::TargetTorrentsRead { target, now }) = told.map(|e| e.body) {
+            assert_eq!(target, id);
+            return now;
+        }
+        assert!(std::time::Instant::now() < until, "nothing was said");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The device that sent a download sees how far the host is with it (#1978).
+#[test]
+fn what_a_host_is_downloading_is_read_from_here() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let client = anibeam_core::net::FakeHttp::new();
+    let (_a_dir, a, a_c) = common::open_core_with_http(anibeam_core::net::FakeHttp::new());
+    let (b_dir, b, b_c) = common::open_core_with_http(client.clone());
+    shows(b_dir.path(), &b, &b_c, &["Moon Garden"]);
+    let settings = DownloadSettings {
+        torrent_client: TorrentClient::Qbittorrent,
+        torrent_mode: TorrentMode::Existing,
+        torrent_url: "http://localhost:9090".into(),
+        torrent_username: "me".into(),
+        has_torrent_password: false,
+        saved_clients: Vec::new(),
+        active_client: String::new(),
+        prune_finished_feeds: true,
+        rolling: Default::default(),
+    };
+    b.call(Call::SetDownloadSettings {
+        settings,
+        torrent_password: Some("pw".into()),
+    })
+    .unwrap();
+    a.read_host_libraries(vec![serve(&rt, &b)]);
+    let host = the_host(&a);
+
+    let folder = b_dir.path().join("lib/Moon Garden");
+    let folder = folder.to_string_lossy();
+    client.push_for(
+        "torrents/info",
+        200,
+        serde_json::json!([{
+            "hash": "aa", "name": "[Group] Moon Garden - 03", "state": "downloading",
+            "progress": 0.25, "size": 400, "dlspeed": 10, "save_path": folder,
+            "content_path": format!("{folder}/[Group] Moon Garden - 03.mkv"),
+        }])
+        .to_string(),
+    );
+    client.push_for("torrents/files", 200, "[]");
+    client.push_for("transfer/info", 200, r#"{"dl_info_speed": 10}"#);
+    let now = progress(&a, &a_c, aimed(&host)).expect("the host answers");
+    assert_eq!(now.torrents.len(), 1);
+    assert_eq!(now.torrents[0].progress, 0.25);
+    assert_eq!(now.transfer.dl_speed, 10);
+    // Its show goes by this device's name for it, which opens here.
+    let series = now.torrents[0].series_id.expect("linked to its show");
+    assert_eq!(now.shows[0].series_id, series);
+    let Reply::SeriesDetail { detail } = a.call(Call::GetSeries { series }).unwrap() else {
+        panic!()
+    };
+    assert_eq!(detail.card.title, "Moon Garden");
+
+    // One that is not there is said to be, so a page never waits for it.
+    assert_eq!(progress(&a, &a_c, Target::host("gone", "gone")), None);
+}

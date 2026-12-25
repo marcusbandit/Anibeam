@@ -133,8 +133,37 @@ Item {
         }
         if (JSON.stringify(next) !== JSON.stringify(page.held)) page.held = next
     }
-    onTargetChanged: readHeld()
+    onTargetChanged: { readHeld(); hostNow = null; hostTold = false; hostAsked = ""; pollHost() }
     onGetShowChanged: readHeld()
+    // What the picked host is downloading (#1978), for Activity: { torrents, transfer, shows
+    // by series id }, or null while it has not said
+    property var hostNow: null
+    // Whether it answered at all since it was picked: until then nothing is said of it
+    property bool hostTold: false
+    // The host a read is out to, so a slow one is not asked twice over
+    property string hostAsked: ""
+    function pollHost() {
+        if (!page.target || page.hostAsked === page.target.id) return
+        var id = page.target.id
+        page.hostAsked = id
+        if (Door.call("ListTargetTorrents", { to: page.taker().to[0] }).error) page.hostAsked = ""
+    }
+    function hostRead(told) {
+        if (!page.target || told.target !== page.target.id) return
+        page.hostAsked = ""
+        page.hostTold = true
+        if (!told.now) { page.hostNow = null; return }
+        var m = {}
+        told.now.shows.forEach(function(s) { m[s.series_id] = s })
+        page.hostNow = { torrents: told.now.torrents, transfer: told.now.transfer, shows: m }
+    }
+    readonly property bool hostMoving: hostNow !== null && hostNow.torrents.some(function(t) { return activity.moving(t) && !activity.isBroken(t) })
+    Timer { interval: page.hostMoving ? 2000 : 5000; repeat: true; running: page.visible && Door.ready && page.target !== null; onTriggered: page.pollHost() }
+    Connections {
+        target: Door
+        function onEvent(envelope) { if (envelope.kind === "TargetTorrentsRead") page.hostRead(envelope.body) }
+        function onReadyChanged() { page.hostAsked = "" }
+    }
     readonly property string activeClientName: {
         var s = status ? status.settings : null
         if (!s || savedClients.length === 0) return clientName
@@ -359,7 +388,7 @@ Item {
         // Only for a client that keeps its files on this machine: another's paths are its own
         var line = activity.visible ? activity.hoverTorrent : null
         if (line) {
-            var here = !!page.status && !!page.status.save_folder && page.status.save_folder.here
+            var here = page.target === null && !!page.status && !!page.status.save_folder && page.status.save_folder.here
             var folder = here ? activity.saveFolderOf(line) : ""
             return folder === "" ? [] : [{ text: words.t("frame-open-folder"), icon: "folder-open", action: function() { frame.openLink(Fmt.fileUrl(folder)) } }]
         }
@@ -657,7 +686,8 @@ Item {
     }
     // An Activity row: the show it fills, or one made from the torrent's name and folder
     function openFromTorrent(t) {
-        if (t.series_id !== null && t.series_id !== undefined && page.shows[t.series_id]) page.openGet(page.showFromLink(page.shows[t.series_id]))
+        var shows = activity.shows
+        if (t.series_id !== null && t.series_id !== undefined && shows[t.series_id]) page.openGet(page.showFromLink(shows[t.series_id]))
         else page.openGet(page.showFromTorrent(t))
     }
     // `searchAtOnce` (a list entry's click, #734) asks the first source that is on for the
@@ -2183,7 +2213,7 @@ Item {
     readonly property bool activityShown: page.width >= theme.space(250)
     property bool activityOpen: false
     onActivityShownChanged: if (activityShown) activityOpen = false
-    readonly property int movingCount: page.torrents.filter(function(t) { return activity.moving(t) }).length
+    readonly property int movingCount: activity.torrents.filter(function(t) { return activity.moving(t) }).length
     Item {
         id: activityStrip
         objectName: "activity-strip"
@@ -2238,18 +2268,20 @@ Item {
     ActivityColumn {
         id: activity
         onReconnect: page.connect()
-        told: page.clientDown && page.home
+        told: page.target !== null ? !page.hostTold : page.clientDown && page.home
+        // With a host picked, what that host is doing: seen from here, stopped there
+        afar: page.target !== null
         visible: page.activityShown || page.activityOpen
         z: 5
         anchors.right: page.activityShown ? parent.right : activityStrip.left
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         width: visible ? theme.space(88) : 0
-        torrents: page.torrents
-        transfer: page.transfer
-        shows: page.shows
-        connected: page.torrentOn
-        clientName: page.clientName
+        torrents: !afar ? page.torrents : page.hostNow ? page.hostNow.torrents : []
+        transfer: !afar ? page.transfer : page.hostNow ? page.hostNow.transfer : null
+        shows: !afar ? page.shows : page.hostNow ? page.hostNow.shows : ({})
+        connected: afar ? page.hostNow !== null : page.torrentOn
+        clientName: afar ? page.target.device : page.clientName
         busyOf: function(hash) { return page.busyOf(hash) }
         firstEpisode: function(t) { return page.firstEpisode(t) }
         onCancelTorrent: function(anchor, t) { page.askCancelTorrent(anchor, t) }

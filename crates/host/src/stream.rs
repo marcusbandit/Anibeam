@@ -457,6 +457,17 @@ pub async fn call(
     else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "core is shutting down");
     };
+    // What the torrent client is doing, read here and answered whole: the device that asks
+    // hears none of this core's events (#1978).
+    if matches!(call, Call::ListTorrents) {
+        return match anibeam_downloads::read_torrents(&team.downloads).await {
+            Ok(now) => match serde_json::to_vec(&Reply::Torrents { now }) {
+                Ok(body) => json(StatusCode::OK, body),
+                Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+            },
+            Err(e) => refused(&e),
+        };
+    }
     // A person's own tracker accounts and lists are theirs whether or not
     // this computer streams.
     let hiding = matches!(name.as_str(), "SetNotInterested" | "ListNotInterested");
@@ -492,11 +503,16 @@ pub async fn call(
             Ok(body) => json(StatusCode::OK, body),
             Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
         },
-        Ok(Err(e)) => match serde_json::to_vec(&CallError::from(&e)) {
-            Ok(body) => json(StatusCode::UNPROCESSABLE_ENTITY, body),
-            Err(_) => error(StatusCode::UNPROCESSABLE_ENTITY, &e.to_string()),
-        },
+        Ok(Err(e)) => refused(&e),
         Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+/// The answer to a call the core refused.
+fn refused(e: &CoreError) -> Response {
+    match serde_json::to_vec(&CallError::from(e)) {
+        Ok(body) => json(StatusCode::UNPROCESSABLE_ENTITY, body),
+        Err(_) => error(StatusCode::UNPROCESSABLE_ENTITY, &e.to_string()),
     }
 }
 

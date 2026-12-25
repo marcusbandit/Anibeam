@@ -333,6 +333,14 @@ pub enum EventBody {
         /// The library series the torrents' `series_id`s name, once each.
         shows: Vec<ShowLink>,
     },
+    /// What a host this device sends downloads to is downloading (`ListTargetTorrents`):
+    /// `target` is its id. None when it did not say: it is away, its torrent client is
+    /// down, or it is from before it could be asked. The series ids are this device's
+    /// names for the host's.
+    TargetTorrentsRead {
+        target: String,
+        now: Option<super::TorrentsNow>,
+    },
     /// What the endpoint's own feed says about a search's releases (the
     /// date each was posted, the counts a feed carries that the search drops),
     /// read after the search answered. Joined to the releases by link,

@@ -26,6 +26,8 @@ use crate::libraries;
 /// How long a forwarded download may take: the host waits up to 15 seconds for its own
 /// job before it answers that it is still going.
 const FORWARD_FOR: Duration = Duration::from_secs(25);
+/// How long a host may take to say what its torrent client is doing.
+const TORRENTS_FOR: Duration = Duration::from_secs(10);
 /// How long the .torrent files only this device can reach may take to fetch.
 const FETCH_FOR: Duration = Duration::from_secs(20);
 /// How long an indexer here may take to say where such a link leads.
@@ -267,6 +269,59 @@ pub fn holds(
         series,
         episodes,
     }
+}
+
+/// Asks a host what its torrent client is doing, and says it in one `TargetTorrentsRead`
+/// (#1978). A host the last read did not find, or that could not be asked then, is looked
+/// for again, for the next time.
+pub fn torrents(host: &Arc<Host>, to: Target) -> Reply {
+    let owner = host.clone();
+    host.services.handle.spawn(async move {
+        let now = torrents_there(&owner, &to).await;
+        owner.services.bus.debug(
+            Stage::Downloads,
+            format!(
+                "a host's torrents {}",
+                if now.is_some() { "read" } else { "not read" }
+            ),
+            EventBody::TargetTorrentsRead { target: to.id, now },
+        );
+    });
+    Reply::Ok
+}
+
+async fn torrents_there(host: &Arc<Host>, to: &Target) -> Option<TorrentsNow> {
+    let library = host
+        .libraries
+        .own(&to.id)
+        .map(|(library, _)| library)
+        .filter(|l| l.features.iter().any(|f| f == wire::FEATURE_TORRENTS));
+    let Some(library) = library else {
+        libraries::look_again(host);
+        return None;
+    };
+    match libraries::post(host, library.index, &Call::ListTorrents, TORRENTS_FOR).await {
+        Ok(Reply::Torrents { now }) => Some(named_here(&library, now)),
+        Ok(_) => None,
+        Err(e) => {
+            tracing::debug!("{}'s torrents not read: {e}", library.name);
+            None
+        }
+    }
+}
+
+/// A host's torrents with its series under this device's ids for them, and the posters
+/// this device keeps: the host's own paths name nothing here.
+fn named_here(library: &HostLibrary, mut now: TorrentsNow) -> TorrentsNow {
+    let here = |id: u64| overlay::remote(library.index, id);
+    for torrent in &mut now.torrents {
+        torrent.series_id = torrent.series_id.and_then(here);
+    }
+    now.shows.retain_mut(|show| {
+        show.poster = library.posters.get(&show.series_id).cloned();
+        here(show.series_id).map(|id| show.series_id = id).is_some()
+    });
+    now
 }
 
 fn named(s: &wire::Series, anilist: Option<u64>, names: &[String]) -> bool {
@@ -604,7 +659,10 @@ pub fn aims_at_a_host(call: &Call) -> bool {
     match call {
         Call::DownloadReleasesWith { options, .. } => first_host(&options.to).is_some(),
         Call::Subscribe { to, .. } | Call::DownloadMovie { to, .. } => first_host(to).is_some(),
-        Call::SendToHost { .. } | Call::ListTargets | Call::TargetHas { .. } => true,
+        Call::SendToHost { .. }
+        | Call::ListTargets
+        | Call::TargetHas { .. }
+        | Call::ListTargetTorrents { .. } => true,
         _ => false,
     }
 }
