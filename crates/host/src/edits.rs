@@ -586,14 +586,19 @@ async fn fetch(host: &Arc<Host>, index: u16, series: u64) -> Result<Page, CoreEr
 pub(crate) fn announce(host: &Arc<Host>, series: u64) {
     let lent = recover(&host.libraries.pages.lent).get(&series).copied();
     if let Some(here) = lent {
-        let cards = anibeam_library::reads::all_cards(&host.library).unwrap_or_else(|e| {
-            tracing::debug!("edits: the cards could not be read: {e}");
-            Vec::new()
-        });
+        let cards = match anibeam_library::reads::all_cards(&host.library) {
+            Ok(cards) => cards,
+            Err(e) => {
+                tracing::debug!("edits: the cards could not be read: {e}");
+                return;
+            }
+        };
         if let Some(card) = cards.into_iter().find(|c| c.id == here) {
             say(host, card);
+            return;
         }
-        return;
+        // The show here is gone, and the host's has a card of its own again.
+        recover(&host.libraries.pages.lent).remove(&series);
     }
     let hosts = host.libraries.libraries();
     let Some(page) = recover(&host.libraries.pages.read).get(&series).cloned() else {

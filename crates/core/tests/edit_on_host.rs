@@ -371,6 +371,22 @@ fn a_show_held_here_too_borrows_the_picture_of_a_hosts_episode() {
         panic!()
     };
     assert!(copy_of(&detail, 2.0).is_none());
+
+    // With the show here gone, a change to the host's is said of the host's own card.
+    let Reply::Sources { sources } = t.a.call(Call::ListSources).unwrap() else {
+        panic!()
+    };
+    let source = sources[0].id;
+    t.a.call(Call::RemoveSource { source }).unwrap();
+    let theirs = host_card(&t.a).id;
+    assert!(anibeam_library::overlay::split(theirs).is_some());
+    let seen = t.a_c.events().len();
+    t.a.call(Call::SetHidden {
+        series: theirs,
+        hidden: true,
+    })
+    .unwrap();
+    assert!(page_after(&t.a, &t.a_c, seen, theirs).card.hidden);
 }
 
 #[test]
