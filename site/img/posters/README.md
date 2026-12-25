@@ -2,8 +2,8 @@
 
 Every poster here stands in for a show named after the artwork it carries. The art itself is a Creative Commons work by a
 real artist, cropped to a 2:3 portrait at 640 x 960 with no text on it. `credits.json` names the
-artist, the work, its license and its source page for each file, and the site puts the artist's name
-on the poster, linked to the source. A poster with no entry would show "AI" instead.
+artist, the work, its license and its source page for each file. The art page shows every
+one with its credit and a link to the source, and the footer of every page leads there.
 
 ```json
 { "artists": { "rain-city": { "by": "Artist", "work": "Title of the work", "license": "CC BY 4.0", "url": "https://example.com/the-work" } } }

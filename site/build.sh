@@ -11,7 +11,7 @@ out="${1:-$root/target/site}"
 case "$(realpath -m "$out")/" in
   "$root/site/"*) echo "build.sh: the output can't be inside site/" >&2; exit 1 ;;
 esac
-if [ -e "$out" ] && ! { [ -f "$out/index.html" ] && [ -f "$out/app.js" ]; }; then
+if [ -e "$out" ] && ! { [ -f "$out/index.html" ] && [ -f "$out/common.js" ]; }; then
   echo "build.sh: $out exists and isn't an earlier site build; pick a new folder" >&2
   exit 1
 fi
@@ -26,7 +26,10 @@ cp "$root/assets/logo/logo.png" "$out/img/icon.png"
 cp "$root/assets/logo/favicon.ico" "$out/favicon.ico"
 cp "$root/assets/logo/logo-nightly.png" "$out/img/icon-nightly.png"
 cp "$root/assets/logo/logo-dev.png" "$out/img/icon-dev.png"
-# Every language in site/i18n/ gets the home page and the download page, and every page a menu.
+# The head, the bar, the footer and the icons every page shares, from site/parts/.
+PYTHONDONTWRITEBYTECODE=1 python3 "$root/site/tools/parts.py" "$out"
+rm -rf "$out/parts"
+# Every language in site/i18n/ gets the pages i18n.py lists, and every page a menu.
 PYTHONDONTWRITEBYTECODE=1 python3 "$root/site/tools/i18n.py" build "$out"
 rm -rf "$out/i18n"
 # The release links the download buttons, the download page, install.sh and What's new read.

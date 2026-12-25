@@ -31,97 +31,89 @@ GROUPS = [
     ("help", "Help"),
 ]
 
-# slug, group, title, lede (shown under h1, "" for none), summary (cards & meta description), icon (Lucide SVG paths), quick topics
+# slug, group, title, summary (search and the meta description), icon (Lucide SVG paths), the card's
+# picture in site/img/ and which part of it shows, and the sections the card links
 PAGES = [
     (
         "getting-started",
         "start",
         "Getting started",
-        "",
         "Install Anibeam, add your first show and watch it.",
         '<path d="M6 3l14 9-14 9z"/>',
+        ("app/home.webp", ""),
         [("install", "Install"), ("add", "Add a show"), ("watch", "Watch")],
     ),
     (
         "library",
         "start",
         "Your library",
-        "Point Anibeam at your anime folders, name files so they match cleanly, and fix anything Anibeam misreads.",
         "Add your anime folders, name files so Anibeam recognizes them, and fix mismatches.",
         '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+        ("app/library.webp", ""),
         [("add", "Add folders"), ("naming", "Folder naming"), ("match", "Fix matches")],
     ),
     (
         "playback",
         "start",
         "Watching and casting",
-        "Get the most out of the built-in player: keyboard shortcuts, automatic intro skipping, subtitle styling, TV casting, and Discord.",
         "Use the built-in player, customize subtitles, skip intros, and cast to your TV.",
         '<rect width="20" height="15" x="2" y="4" rx="2"/><path d="M8 21h8"/><path d="M12 19v2"/><path d="m10 9 5 3-5 3z"/>',
+        ("film.jpg", "50% 30%"),
         [("shortcuts", "Shortcuts"), ("skip", "Skip intros"), ("cast", "Cast to TV")],
     ),
     (
         "tracking",
         "core",
         "AniList and MyAnimeList",
-        "Sign in once in your browser so every episode you finish updates your anime list automatically, with no manual logging.",
         "Connect AniList or MyAnimeList to sync watched episodes, ratings, lists, and notes.",
         '<path d="M20 6L9 17l-5-5"/>',
+        ("app/show.webp", ""),
         [("anilist", "AniList"), ("myanimelist", "MyAnimeList"), ("both", "Use both")],
     ),
     (
         "sources",
         "core",
         "Download sources",
-        "Anibeam starts empty with no download sites built in. Add a community source list or plug in your own RSS or Torznab feed directly.",
         "Add a source list or your own RSS/Torznab feed directly, and see what format Anibeam expects.",
         '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+        ("app/airing.webp", ""),
         [("lists", "Source lists"), ("by-hand", "Add directly"), ("updates", "Updates")],
     ),
     (
         "downloads",
         "core",
         "Downloads",
-        "Download episodes with Anibeam's built-in torrent client or your own qBittorrent, paste magnet links, follow airing shows, and save disk space.",
         "Get episodes, paste magnet links, follow airing shows, and manage disk space.",
         '<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/>',
+        ("posters/powerful.webp", "50% 18%"),
         [("magnets", "Magnet links"), ("follow", "Follow shows"), ("long", "Rolling")],
     ),
     (
         "watch-together",
         "more",
         "Watch together",
-        "Watch anime in sync with up to 10 friends at full quality, share a room with a code or link, and fetch missing episodes right from the room.",
         "Start a synced room, invite friends with a code, QR code, or Discord, and stay in step.",
         '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+        ("posters/rain-city.webp", "50% 30%"),
         [("start", "Start a room"), ("join", "Join a room"), ("get-media", "Missing episodes"), ("offset", "Sync offset")],
     ),
     (
         "phone",
         "more",
         "Phone app and streaming",
-        "Install Anibeam on Android or iPhone to watch on the go, or connect to your computer over Tailscale to stream your desktop library from anywhere.",
         "Use Anibeam on Android or iPhone, or stream your computer's library over Tailscale.",
         '<rect width="12" height="20" x="6" y="2" rx="2"/><path d="M12 18h.01"/>',
+        ("app/library-tall.webp", "50% 55%"),
         [("install", "Android & iPhone"), ("tailscale", "Tailscale"), ("streaming", "Streaming"), ("phone-downloads", "Phone downloads")],
     ),
     (
         "troubleshooting",
         "help",
         "Troubleshooting",
-        "Plain-English fixes for the most common snags: first-launch warnings, missing shows, downloads, sign-in, casting, rooms, and backups.",
         "Stuck on something? Jump straight to a plain-English fix for install warnings, missing shows, downloads, casting, or Tailscale.",
         '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z"/>',
-        [
-            ("install-warnings", "Install warnings"),
-            ("library-empty", "Empty library"),
-            ("not-recognised", "Wrong show match"),
-            ("no-sources", "No sources"),
-            ("not-arriving", "Downloads stuck"),
-            ("playback-issues", "Playback & casting"),
-            ("tailscale-issues", "Tailscale issues"),
-            ("data", "Backups & data"),
-        ],
+        ("app/stats.webp", ""),
+        [("install-warnings", "Install warnings"), ("library-empty", "Empty library"), ("not-recognised", "Wrong show match"), ("no-sources", "No sources"), ("not-arriving", "Downloads stuck"), ("playback-issues", "Playback & casting"), ("tailscale-issues", "Tailscale issues"), ("data", "Backups & data")],
     ),
 ]
 
@@ -140,7 +132,8 @@ NAV = re.sub(
 WIKI_LINK = '<a class="nav-wiki" href="../wiki/">'
 if WIKI_LINK not in NAV:
     sys.exit("wiki: the download page's nav has no Wiki link to mark as current")
-NAV = NAV.replace(WIKI_LINK, '<a class="nav-wiki" href="../wiki/" aria-current="page">', 1)
+NAV = NAV.replace(WIKI_LINK, '<a class="nav-wiki" href="../wiki/" aria-current="page">')
+HEAD = (root / "site/parts/head.html").read_text().strip()
 
 H2_RE = re.compile(r'<h2\b([^>]*)>(.*?)</h2>', re.S)
 TAG_RE = re.compile(r'<[^>]+>')
@@ -156,7 +149,7 @@ def icon(paths):
     return f'<svg viewBox="0 0 24 24" aria-hidden="true">{paths}</svg>'
 
 
-def page(title, prefix, body, canonical, description, main_class="wiki"):
+def page(title, prefix, body, canonical, description, main_class="wrap page wiki"):
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -165,29 +158,17 @@ def page(title, prefix, body, canonical, description, main_class="wiki"):
 <title>{html.escape(title)}</title>
 <meta name="description" content="{html.escape(description)}">
 <link rel="canonical" href="https://anibeam.app/{canonical}">
-<meta name="theme-color" content="#07080a">
-<meta name="color-scheme" content="dark">
-<link rel="icon" href="/favicon.ico" sizes="48x48">
-<link rel="icon" href="{prefix}img/logo.svg" type="image/svg+xml">
-<meta property="og:site_name" content="Anibeam">
 <meta property="og:type" content="article">
 <meta property="og:title" content="{html.escape(title)}">
 <meta property="og:description" content="{html.escape(description)}">
 <meta property="og:url" content="https://anibeam.app/{canonical}">
-<meta property="og:image" content="https://anibeam.app/img/og.jpg">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="{prefix}style.css">
-<link rel="stylesheet" href="{prefix}redesign.css">
-<script src="{prefix}common.js" defer></script>
+{HEAD.replace("{{root}}", prefix)}
 <script src="{prefix}lang.js" defer></script>
-<script src="{prefix}redesign.js" defer></script>
 <script src="{prefix}wiki.js" defer></script>
 </head>
-<body class="rd">
+<body>
 {chrome(NAV, prefix).replace(f'href="{prefix}wiki/" hreflang="en"', f'href="{prefix}{canonical}" hreflang="en"', 1)}
-<main class="{main_class}">
+<main class="{main_class}" id="main">
 {body}
 </main>
 {chrome(FOOT, prefix)}
@@ -227,7 +208,7 @@ def fill_icons(slug, text):
     def one(m):
         kind, name = m.groups()
         if kind == "page":
-            found = next((icon(p[5]) for p in PAGES if p[0] == name), None)
+            found = next((icon(p[4]) for p in PAGES if p[0] == name), None)
         else:
             card = re.search(rf'data-os="{name}".*?<span class="dl-glyph">(<svg.*?</svg>)', _dl, re.S)
             found = card and card.group(1)
@@ -242,10 +223,10 @@ fragments = {}
 sections_by_slug = {}
 group_labels = dict(GROUPS)
 
-for slug, group, title, lede, summary, _, topics in PAGES:
+for slug, group, title, summary, _, _, topics in PAGES:
     if group not in group_labels:
         sys.exit(f"wiki: unknown group {group!r} for {slug}")
-    for field in (title, lede, summary, *(label for _, label in topics)):
+    for field in (title, summary, *(label for _, label in topics)):
         if re.search("[\u2013\u2014]", field):
             sys.exit(f"wiki: metadata for {slug} has an en or em dash")
     text = fill_icons(slug, (SRC / f"{slug}.html").read_text())
@@ -267,74 +248,20 @@ shutil.rmtree(out / "wiki", ignore_errors=True)
 
 
 def render_sidebar(current_slug):
-    blocks = []
-    for gkey, glabel in GROUPS:
-        links = []
-        for s, g, t, _, _, paths, _ in PAGES:
-            if g != gkey:
-                continue
-            cur = ' aria-current="page"' if s == current_slug else ""
-            links.append(
-                f'<a href="../{s}/" data-wiki-slug="{s}"{cur}>{icon(paths)}<span>{html.escape(t)}</span></a>'
-            )
-        blocks.append(
-            f'<div class="wiki-nav-group">'
-            f'<span class="wiki-nav-label">{html.escape(glabel)}</span>'
-            f'{"".join(links)}'
-            f"</div>"
-        )
-    return "".join(blocks)
+    return "".join(
+        f'<a href="../{p[0]}/" data-wiki-slug="{p[0]}"{" aria-current=\"page\"" if p[0] == current_slug else ""}>{html.escape(p[2])}</a>'
+        for p in PAGES
+    )
 
 
 # ---- Wiki index (/wiki/)
-index_groups = []
-for gkey, glabel in GROUPS:
-    group_pages = [p for p in PAGES if p[1] == gkey]
-    if gkey == "help" and len(group_pages) == 1:
-        slug, _, title, _, summary, paths, topics = group_pages[0]
-        topic_links = "".join(
-            f'<a href="{slug}/#{tid}">{html.escape(tlabel)}</a>' for tid, tlabel in topics
-        )
-        index_groups.append(
-            f'<section class="wiki-group" aria-labelledby="wg-{gkey}">\n'
-            f'  <h2 class="wiki-group-title" id="wg-{gkey}">Need a fix?</h2>\n'
-            f'  <article class="wiki-help-card">\n'
-            f'    <div class="wiki-help-head">\n'
-            f'      <a class="wiki-card-link wiki-help-main" href="{slug}/">\n'
-            f'        <span class="wiki-card-ic">{icon(paths)}</span>\n'
-            f'        <div><h3>{html.escape(title)}</h3><p>{html.escape(summary)}</p></div>\n'
-            f'      </a>\n'
-            f'      <a class="wiki-help-cta" href="{slug}/">All fixes <span aria-hidden="true">&#8594;</span></a>\n'
-            f'    </div>\n'
-            f'    <div class="wiki-card-topics">{topic_links}</div>\n'
-            f'  </article>\n'
-            f"</section>"
-        )
-        continue
-
-    cards = []
-    for idx, (slug, _, title, _, summary, paths, topics) in enumerate(group_pages, start=1):
-        step_badge = f'<span class="wiki-card-step">0{idx}</span>' if gkey == "start" else ""
-        topic_links = "".join(
-            f'<a href="{slug}/#{tid}">{html.escape(tlabel)}</a>' for tid, tlabel in topics
-        )
-        cards.append(
-            f'    <article class="wiki-card">\n'
-            f'      <a class="wiki-card-link" href="{slug}/">\n'
-            f'        <div class="wiki-card-top">'
-            f'<div class="wiki-card-badges"><span class="wiki-card-ic">{icon(paths)}</span>{step_badge}</div>'
-            f'<span class="wiki-card-arrow" aria-hidden="true">&#8594;</span></div>\n'
-            f'        <h3>{html.escape(title)}</h3>\n'
-            f'        <p>{html.escape(summary)}</p>\n'
-            f'      </a>\n'
-            f'      <div class="wiki-card-topics">{topic_links}</div>\n'
-            f'    </article>'
-        )
-    grid_cls = "wiki-cards wiki-cards-2" if len(group_pages) == 2 else "wiki-cards"
-    index_groups.append(
-        f'<section class="wiki-group" aria-labelledby="wg-{gkey}">\n'
-        f'  <h2 class="wiki-group-title" id="wg-{gkey}">{html.escape(glabel)}</h2>\n'
-        f'  <div class="{grid_cls}">\n' + "\n".join(cards) + "\n  </div>\n</section>"
+cards = []
+for slug, _, title, _, _, (img, at), topics in PAGES:
+    links = "".join(f'<li><a href="{slug}/#{tid}">{html.escape(label)}</a></li>' for tid, label in topics[:4])
+    spot = f' style="--p: {at}"' if at else ""
+    cards.append(
+        f'  <li><a href="{slug}/" tabindex="-1" aria-hidden="true"><img src="../img/{img}" alt="" loading="lazy"{spot}></a>'
+        f'<h2><a href="{slug}/">{html.escape(title)}</a></h2><ul>{links}</ul></li>'
     )
 
 search_data = [
@@ -345,25 +272,21 @@ search_data = [
         "summary": summary,
         "sections": [{"id": sid, "title": stitle} for sid, stitle in sections_by_slug[slug]],
     }
-    for slug, group, title, _, summary, _, _ in PAGES
+    for slug, group, title, summary, _, _, _ in PAGES
 ]
 search_json = json.dumps(search_data, ensure_ascii=False).replace("</", "<\\/")
 
-index_body = f"""<section class="wiki-index-hero">
-  <div class="wiki-index-head">
-    <h1>Anibeam Wiki</h1>
-    <p class="wiki-lede">Plain-English guides for setting up your library, watching, syncing anime lists, downloading episodes, and watching with friends.</p>
+index_body = f"""<div class="head"><h1>Anibeam wiki</h1>
+  <div class="find" role="search">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input type="search" id="wiki-search-input" placeholder="Search the Anibeam wiki" aria-label="Search the Anibeam wiki" autocomplete="off">
+    <button type="button" id="wiki-search-clear" hidden>Clear</button>
   </div>
-  <div class="wiki-search" role="search">
-    <svg class="wiki-search-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-    <input type="search" id="wiki-search-input" placeholder="Search guides, settings, or fixes..." aria-label="Search the Anibeam wiki" autocomplete="off">
-    <button type="button" id="wiki-search-clear" class="wiki-search-clear" hidden aria-label="Clear search">Clear</button>
-  </div>
-  <div id="wiki-search-results" class="wiki-search-results" hidden aria-live="polite"></div>
-</section>
-<div id="wiki-groups" class="wiki-groups">
-{chr(10).join(index_groups)}
 </div>
+<div id="wiki-search-results" class="wiki-search-results" hidden aria-live="polite"></div>
+<ul id="wiki-groups" class="guides">
+{chr(10).join(cards)}
+</ul>
 <script id="wiki-index-data" type="application/json">{search_json}</script>"""
 
 (out / "wiki/index.html").write_text(
@@ -373,12 +296,12 @@ index_body = f"""<section class="wiki-index-hero">
         index_body,
         "wiki/",
         "Plain-English guides for setting up and using Anibeam: library, player, AniList and MyAnimeList, sources, downloads, Watch together, phone app, and troubleshooting.",
-        main_class="wiki wiki-index",
+        main_class="wrap page wiki wiki-index",
     )
 )
 
 # ---- Individual guide pages (/wiki/<slug>/)
-for i, (slug, group, title, lede, summary, _, _) in enumerate(PAGES):
+for i, (slug, group, title, summary, _, _, _) in enumerate(PAGES):
     sidebar_html = render_sidebar(slug)
     headings = sections_by_slug[slug]
     onpage_links = "".join(
@@ -397,7 +320,6 @@ for i, (slug, group, title, lede, summary, _, _) in enumerate(PAGES):
     )
     onpage_desktop = (
         f'<aside class="wiki-onpage" aria-label="On this page"{"" if headings else " hidden"}>'
-        f'<span class="wiki-onpage-title">On this page</span>'
         f'<nav>{onpage_links}</nav>'
         f"</aside>"
     )
@@ -423,23 +345,19 @@ for i, (slug, group, title, lede, summary, _, _) in enumerate(PAGES):
     body = f"""<div class="wiki-shell" data-wiki-slug="{slug}" data-wiki-title="{html.escape(title, quote=True)}">
   <aside class="wiki-sidebar">
     <nav class="wiki-nav" aria-label="Wiki guides">
-      <a class="wiki-nav-home" href="../" data-wiki-home="1">&#8592; All guides</a>
+      <a class="wiki-nav-home" href="../" data-wiki-home="1">All guides</a>
       {sidebar_html}
     </nav>
     <details class="wiki-mobile-nav">
       <summary><span>All guides: <b>{html.escape(title)}</b></span></summary>
       <nav aria-label="Wiki guides">
-        <a class="wiki-nav-home" href="../" data-wiki-home="1">&#8592; Wiki home</a>
+        <a class="wiki-nav-home" href="../" data-wiki-home="1">Wiki home</a>
         {sidebar_html}
       </nav>
     </details>
   </aside>
   <div class="wiki-main">
-    <header class="wiki-article-head">
-      <div class="wiki-crumb"><a href="../">Wiki</a><span aria-hidden="true">/</span><span>{html.escape(group_labels[group])}</span></div>
-      <h1>{html.escape(title)}</h1>
-      {f'<p class="wiki-lede">{html.escape(lede)}</p>' if lede else ""}
-    </header>
+    <h1>{html.escape(title)}</h1>
     {onpage_mobile}
     <article class="wiki-text">
 {fragments[slug].strip()}

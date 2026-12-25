@@ -1,14 +1,14 @@
 <section>
   <h2 id="install">Install Anibeam</h2>
-  <div class="dl-console wiki-tabs" data-pick="os">
-    <div class="dl-tabs" role="tablist" aria-labelledby="install">
-      <button type="button" role="tab" id="tab-linux" data-tab="linux" aria-controls="on-linux" aria-selected="true"><span class="dl-tab-icons">{{os:linux}}{{os:mac}}</span>Linux / Mac</button>
+  <div class="wiki-tabs" data-pick="os">
+    <div class="tabs" role="tablist" aria-labelledby="install">
+      <button type="button" role="tab" id="tab-linux" data-tab="linux" aria-controls="on-linux" aria-selected="true"><span class="tab-icons">{{os:linux}}{{os:mac}}</span>Linux / Mac</button>
       <button type="button" role="tab" id="tab-windows" data-tab="windows" aria-controls="on-windows" aria-selected="false" tabindex="-1">{{os:windows}}Windows</button>
       <button type="button" role="tab" id="tab-mac" data-tab="mac" aria-controls="on-mac" aria-selected="false" tabindex="-1">{{os:mac}}Mac</button>
       <button type="button" role="tab" id="tab-android" data-tab="android" data-device="phone" aria-controls="on-android" aria-selected="false" tabindex="-1">{{os:android}}Android</button>
       <button type="button" role="tab" id="tab-ios" data-tab="ios" data-device="phone" aria-controls="on-ios" aria-selected="false" tabindex="-1">{{os:ios}}iPhone</button>
     </div>
-    <div class="dl-panel" role="tabpanel" id="on-linux" aria-labelledby="tab-linux">
+    <div role="tabpanel" id="on-linux" aria-labelledby="tab-linux">
       <ol class="steps">
         <li>Run this in a terminal.
           <div class="term"><span class="prompt">$</span><code><span class="sh-cmd">curl</span> <span class="sh-flag">-fsSL</span> <span class="sh-url">https://anibeam.app/install.sh</span> <span class="sh-op">|</span> <span class="sh-cmd">sh</span></code><button type="button" class="copy" data-copy="curl -fsSL https://anibeam.app/install.sh | sh">Copy</button></div></li>
@@ -16,7 +16,7 @@
       </ol>
       <p>Or use <a href="../../download/#terminal">packages for Arch, Debian, Ubuntu and Fedora</a>.</p>
     </div>
-    <div class="dl-panel" role="tabpanel" id="on-windows" aria-labelledby="tab-windows" hidden>
+    <div role="tabpanel" id="on-windows" aria-labelledby="tab-windows" hidden>
       <ol class="steps">
         <li>Run this in PowerShell.
           <div class="term"><span class="prompt">&gt;</span><code><span class="sh-cmd">irm</span> <span class="sh-url">https://anibeam.app/install.ps1</span> <span class="sh-op">|</span> <span class="sh-cmd">iex</span></code><button type="button" class="copy" data-copy="irm https://anibeam.app/install.ps1 | iex">Copy</button></div></li>
@@ -24,7 +24,7 @@
       </ol>
       <p>Or <a href="../../download/#get-scoop">use Scoop</a>, or <a href="../../download/">download the installer</a>. If Windows warns you about it, click <b class="ui">More info</b>, then <b class="ui">Run anyway</b>.</p>
     </div>
-    <div class="dl-panel" role="tabpanel" id="on-mac" aria-labelledby="tab-mac" hidden>
+    <div role="tabpanel" id="on-mac" aria-labelledby="tab-mac" hidden>
       <ol class="steps">
         <li>Run this in a terminal.
           <div class="term term-lines"><code><span class="prompt">$</span> <span class="sh-cmd">brew</span> tap marcusbandit/anibeam <span class="sh-url">https://github.com/marcusbandit/Anibeam</span>
@@ -34,14 +34,14 @@
       </ol>
       <p>Or <a href="../../download/">download the <code>.dmg</code></a> and drag <b>Anibeam</b> into <b>Applications</b>.</p>
     </div>
-    <div class="dl-panel" role="tabpanel" id="on-android" aria-labelledby="tab-android" hidden>
+    <div role="tabpanel" id="on-android" aria-labelledby="tab-android" hidden>
       <ol class="steps">
         <li><a href="../../download/">Download the <code>.apk</code></a> and tap it.</li>
         <li>If Android asks, allow your browser to install apps.</li>
         <li>Open <b>Anibeam</b>.</li>
       </ol>
     </div>
-    <div class="dl-panel" role="tabpanel" id="on-ios" aria-labelledby="tab-ios" hidden>
+    <div role="tabpanel" id="on-ios" aria-labelledby="tab-ios" hidden>
       <ol class="steps">
         <li>Install <b>AltStore</b>, <b>SideStore</b> or <b>LiveContainer</b>.</li>
         <li>On the <a href="../../download/">download page</a>, tap that app to add Anibeam.</li>
@@ -53,14 +53,14 @@
 
 <section>
   <h2 id="add">Add your first show</h2>
-  <div class="dl-console wiki-tabs">
-    <div class="dl-tabs" role="tablist" aria-labelledby="add">
+  <div class="wiki-tabs">
+    <div class="tabs" role="tablist" aria-labelledby="add">
       <button type="button" role="tab" id="tab-files" data-on="computer" aria-controls="add-files" aria-selected="true">Use my own files</button>
       <button type="button" role="tab" id="tab-get" data-on="computer" aria-controls="add-get" aria-selected="false" tabindex="-1">Download episodes</button>
       <button type="button" role="tab" id="tab-phone-get" data-on="phone" aria-controls="add-phone-get" aria-selected="false" tabindex="-1">Download episodes</button>
       <button type="button" role="tab" id="tab-stream" data-on="phone" aria-controls="add-stream" aria-selected="false" tabindex="-1">Stream from my computer</button>
     </div>
-    <div class="dl-panel" role="tabpanel" id="add-files" aria-labelledby="tab-files">
+    <div role="tabpanel" id="add-files" aria-labelledby="tab-files">
       <ol class="steps">
         <li>Give each show its own folder.
           <ul class="files" aria-label="Example folder layout">
@@ -86,9 +86,10 @@
         <li>Open <b class="ui">Library</b> and click <b class="ui">Add a folder</b>.</li>
         <li>Pick the folder holding your shows, like <b class="f-name">Anime</b> above.</li>
       </ol>
+      <img class="shot" src="../../img/app/library.webp" alt="The Library with every show as a poster" width="2160" height="1215" loading="lazy">
       <p>Wrong poster on a show? <a href="../library/#match">Fix the match</a>.</p>
     </div>
-    <div class="dl-panel" role="tabpanel" id="add-get" aria-labelledby="tab-get" hidden>
+    <div role="tabpanel" id="add-get" aria-labelledby="tab-get" hidden>
       <ol class="steps">
         <li>Open <b class="ui">Library</b> and click <b class="ui">Add a folder</b>. An empty folder works; episodes are saved there.</li>
         <li>Open <span class="where"><b>Settings</b><b>Downloads</b></span>, paste a source list address and click <b class="ui">Add</b>. Anibeam includes none. <a href="../sources/">What is a source list?</a></li>
@@ -96,14 +97,14 @@
         <li>Choose your episodes and click <b class="ui">Get</b>.</li>
       </ol>
     </div>
-    <div class="dl-panel" role="tabpanel" id="add-phone-get" aria-labelledby="tab-phone-get" hidden>
+    <div role="tabpanel" id="add-phone-get" aria-labelledby="tab-phone-get" hidden>
       <ol class="steps">
         <li>Open <b class="ui">More</b>, find <b>Add a source list</b> and paste a list address. Anibeam includes none. <a href="../sources/">What is a source list?</a></li>
         <li>Open <b class="ui">Downloads</b>, search for a show and tap it.</li>
         <li>Choose your episodes and tap <b class="ui">Get</b>.</li>
       </ol>
     </div>
-    <div class="dl-panel" role="tabpanel" id="add-stream" aria-labelledby="tab-stream" hidden>
+    <div role="tabpanel" id="add-stream" aria-labelledby="tab-stream" hidden>
       <ol class="steps">
         <li>Install <a href="https://tailscale.com/download">Tailscale</a> on your phone and computer, then sign in to the same account on both.</li>
         <li>On your computer, open <span class="where"><b>Settings</b><b>Connections</b></span> and turn on <b class="ui">Host your library for other devices</b> under <b>Host</b>.</li>
@@ -119,6 +120,7 @@
     <li>Open <b class="ui">Library</b> and pick your show.</li>
     <li>Press play. Anibeam picks up where you left off.</li>
   </ol>
+  <img class="shot" src="../../img/app/show.webp" alt="A show's page with its episodes" width="2160" height="1215" loading="lazy">
 </section>
 
 <section>
