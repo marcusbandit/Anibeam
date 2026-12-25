@@ -303,7 +303,7 @@ FocusScope {
             x: 0
             width: content.width
             anchors.top: parent.top
-            anchors.bottom: frame.fullWindow ? parent.bottom : castBar.shown ? castBar.top : strip.top
+            anchors.bottom: frame.fullWindow ? parent.bottom : strip.top
             focus: true
             // The kept pages, the one used last at the end, and the one on screen
             property var slots: []
@@ -387,13 +387,13 @@ FocusScope {
         Shortcut { sequences: ["Shift+F10", "Menu"]; enabled: !frame.fullWindow; onActivated: frame.openContextMenuAtFocus() }
 
         // The episode on a linked TV, along the foot of every page but its own panel (#1977).
-        // The page ends on its top, so it covers nothing, and it sits on the strip.
+        // The strip and the page end on its top, so it covers nothing.
         CastBar {
             id: castBar
             link: castLink
             shown: !frame.fullWindow && castLink.item !== null && nav.current.page !== "cast"
             anchors.left: parent.left; anchors.right: parent.right
-            anchors.bottom: strip.top
+            anchors.bottom: parent.bottom
             onOpened: frame.openCast()
         }
         // The drawer is a floating panel over the page: it lives outside content, above it
@@ -417,7 +417,7 @@ FocusScope {
             openWidth: drawer.width - 1
             maxWidth: content.width
             anchors.left: parent.left
-            anchors.bottom: parent.bottom
+            anchors.bottom: castBar.top
             readonly property var job: Door.runningJobs.length ? Door.runningJobs[0] : null
             // A person reads the plain line; with developer options on, the technical one
             readonly property var line: frame.devOn ? Door.latestLine : Door.latestPlain
@@ -450,7 +450,7 @@ FocusScope {
         recorder: devRecorder
         // Bottom right, over the page's foot: the top right is where pages put search
         anchors.right: content.right; anchors.rightMargin: theme.space(4)
-        anchors.bottom: content.bottom; anchors.bottomMargin: strip.height + theme.space(2)
+        anchors.bottom: content.bottom; anchors.bottomMargin: strip.height + castBar.height + theme.space(2)
         z: 450
     }
     Loader {
@@ -466,7 +466,7 @@ FocusScope {
         // The log stays up beside a page in use
         enabled: drawer.open && !drawer.logging && !frame.fullWindow; visible: enabled
         anchors.left: content.left; anchors.right: content.right; anchors.top: content.top
-        anchors.bottom: content.bottom; anchors.bottomMargin: strip.height
+        anchors.bottom: content.bottom; anchors.bottomMargin: strip.height + castBar.height
         z: 499
         hoverEnabled: true
         cursorShape: Qt.ArrowCursor
@@ -479,7 +479,7 @@ FocusScope {
         // Over the rail's hairline, so the two are one surface
         x: content.x - 1
         width: logging ? content.width + 1 : Math.min(content.width, theme.space(116))
-        anchors.bottom: content.bottom; anchors.bottomMargin: strip.height
+        anchors.bottom: content.bottom; anchors.bottomMargin: strip.height + castBar.height
         maxHeight: Math.round(page.height * 0.66)
         z: 500
         onClosed: frame.focusPage(drawer)

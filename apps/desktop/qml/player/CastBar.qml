@@ -1,7 +1,7 @@
 // The episode on a linked TV (#1977), along the foot of every page but its control panel: the
 // poster small, the show, where it plays, play and pause, and how far it is as a thin line
-// along the top. A click anywhere else on it opens the panel. The frame ends the page on its
-// top edge and sets it on the status strip, so it covers neither.
+// along the top. A click anywhere else on it opens the panel. The frame ends the page
+// and the status strip on its top edge, so it covers neither.
 import QtQuick
 import com.marcusrosado.Anibeam
 
