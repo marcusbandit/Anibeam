@@ -1,41 +1,38 @@
 fn main() {
-    // scripts/build.sh works out the version the APK ships as (2.4.3-nightly.20261113.41 on a
-    // nightly) and its versionCode; the app shows both in More. A plain cargo run, the tests
-    // say, has neither and shows the crate's version. The flavor is `play` for the Play
-    // Store's bundle, which the store updates, and empty for the APK, which asks GitHub.
+    // The phone's version lives in one place, apps/android/rust/Cargo.toml: the Android app
+    // and this iPhone app ride one release train (`android-v3.0.0`) until #1174. The notes
+    // and About read it as ANIBEAM_TRAIN. CI may say what a build ships as instead
+    // (3.0.0-nightly.20270113.41) in ANIBEAM_PHONE_VERSION.
+    let manifest = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let train_file = manifest.join("../android/rust/Cargo.toml");
+    println!("cargo:rerun-if-changed={}", train_file.display());
+    let train = std::fs::read_to_string(&train_file)
+        .unwrap_or_else(|e| panic!("{}: {e}", train_file.display()))
+        .lines()
+        .find_map(|l| {
+            Some(
+                l.strip_prefix("version = \"")?
+                    .strip_suffix('"')?
+                    .to_string(),
+            )
+        })
+        .expect("a version in apps/android/rust/Cargo.toml");
+    println!("cargo:rustc-env=ANIBEAM_TRAIN={train}");
     for (key, fallback) in [
-        (
-            "ANIBEAM_PHONE_VERSION",
-            std::env::var("CARGO_PKG_VERSION").unwrap(),
-        ),
+        ("ANIBEAM_PHONE_VERSION", train),
         ("ANIBEAM_VERSION_CODE", "0".to_string()),
-        ("ANIBEAM_FLAVOR", String::new()),
     ] {
         println!("cargo:rerun-if-env-changed={key}");
         let value = std::env::var(key).unwrap_or(fallback);
         println!("cargo:rustc-env={key}={value}");
     }
-    // The player links libmpv. On Android it comes out of vendor/mpv/<abi>, which
-    // scripts/fetch-mpv.sh fills; its ffmpeg libraries load by name from the APK beside it,
-    // and libavcodec is linked too because the app hands it the Java VM before mpv starts. On
-    // the iPhone it is static, out of vendor/mpv-ios/{device,sim}, which
-    // scripts/fetch-mpv-ios.sh fills. `cfg(libmpv)` tells mpv.rs, video.rs and thumbs.rs that
-    // libmpv and the platform's GL are there; without it they stand in for a player that
-    // never opens.
+    // The player links libmpv, static on the iPhone, out of vendor/mpv-ios/{device,sim},
+    // which scripts/fetch-mpv-ios.sh fills. `cfg(libmpv)` tells mpv.rs, video.rs and
+    // thumbs.rs that libmpv and the platform's GL are there; without it they stand in for a
+    // player that never opens.
     println!("cargo::rustc-check-cfg=cfg(libmpv)");
-    let manifest = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
-    match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
-        Ok("android") => android_mpv(&manifest),
-        Ok("ios") => ios_mpv(&manifest),
-        _ => {}
-    }
-    // Control over adb (#1207, src/control/): in every build but the Play flavor, which
-    // build.sh --bundle makes, and the iPhone, which has no adb.
-    println!("cargo::rustc-check-cfg=cfg(control)");
-    println!("cargo:rerun-if-env-changed=ANIBEAM_FLAVOR");
-    let play = std::env::var("ANIBEAM_FLAVOR").as_deref() == Ok("play");
-    if !play && std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("ios") {
-        println!("cargo::rustc-cfg=control");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
+        ios_mpv(&manifest);
     }
     // A debug build, the tests' among them, keeps each element's name, which lets a test find
     // the elements of a page laid out headless and measure them (#874).
@@ -44,27 +41,6 @@ fn main() {
         config = config.with_debug_info(true);
     }
     slint_build::compile_with_config("ui/app.slint", config).unwrap();
-}
-
-fn android_mpv(manifest: &std::path::Path) {
-    println!("cargo::rustc-cfg=libmpv");
-    let abi = match std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
-        Ok("aarch64") => "arm64-v8a",
-        Ok("x86_64") => "x86_64",
-        other => panic!("no libmpv for {other:?}"),
-    };
-    let dir = manifest.join("vendor/mpv").join(abi);
-    assert!(
-        dir.join("libmpv.so").is_file(),
-        "{} has no libmpv.so: run scripts/fetch-mpv.sh",
-        dir.display()
-    );
-    println!("cargo:rustc-link-search=native={}", dir.display());
-    println!("cargo:rustc-link-lib=dylib=mpv");
-    println!("cargo:rustc-link-lib=dylib=avcodec");
-    println!("cargo:rustc-link-lib=dylib=EGL");
-    println!("cargo:rustc-link-lib=dylib=GLESv2");
-    println!("cargo:rerun-if-changed={}", dir.join(".tag").display());
 }
 
 /// MPVKit's static archives, every one in the slice's folder, then the system frameworks

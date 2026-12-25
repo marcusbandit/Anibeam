@@ -19,6 +19,9 @@ android {
         targetSdk = 36
         versionCode = versionCode_
         versionName = versionName_
+        // The architectures the Rust half builds for, and the ones the Slint app shipped. A
+        // library's 32-bit copies would otherwise let a phone the core cannot run on install it.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         // A release train's APK asks GitHub for its updates; a Play build and a local one never do
         val play = providers.gradleProperty("anibeam.play").orNull == "true"
         val trained = providers.gradleProperty("anibeam.versionCode").isPresent
@@ -28,7 +31,9 @@ android {
     signingConfigs {
         // The project's key: the debug one of the box that hands builds out, or CI's.
         getByName("debug") {
-            val env = { name: String -> providers.environmentVariable(name).orNull }
+            // CI passes a secret it does not have as an empty string: that means unset, and the
+            // keystore is a debug one (password android, alias androiddebugkey)
+            val env = { name: String -> providers.environmentVariable(name).orNull?.takeIf { it.isNotEmpty() } }
             env("ANIBEAM_KEYSTORE")?.let { storeFile = file(it) }
             env("ANIBEAM_KEYSTORE_PASS")?.let { storePassword = it; keyPassword = it }
             env("ANIBEAM_KEY_ALIAS")?.let { keyAlias = it }

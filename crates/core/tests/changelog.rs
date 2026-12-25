@@ -29,17 +29,18 @@ fn the_desktop_notes_are_whole_and_name_its_version() {
 
 #[test]
 fn the_phone_notes_are_whole_and_name_its_version() {
-    let cargo = read("apps/phone/Cargo.toml");
+    // The phone's one version, which the Android app and the iPhone app share (#1919)
+    let cargo = read("apps/android/rust/Cargo.toml");
     let version = cargo
         .lines()
         .find_map(|l| l.strip_prefix("version = \"")?.strip_suffix('"'))
-        .expect("a version in apps/phone/Cargo.toml");
-    // The APK takes its version from Cargo.toml alone (build.sh); the manifest names none,
-    // so nothing can drift from it.
-    let manifest = read("apps/phone/android/AndroidManifest.xml");
+        .expect("a version in apps/android/rust/Cargo.toml");
+    // The APK takes its version from Cargo.toml alone (scripts/version.sh); the manifest
+    // names none, so nothing can drift from it.
+    let manifest = read("apps/android/app/src/main/AndroidManifest.xml");
     assert!(
         !manifest.contains("android:versionName") && !manifest.contains("android:versionCode"),
-        "the manifest names a version; build.sh writes it from Cargo.toml"
+        "the manifest names a version; scripts/version.sh writes it from Cargo.toml"
     );
-    check("apps/phone", version);
+    check("apps/android", version);
 }
