@@ -14,6 +14,7 @@ import com.marcusrosado.anibeam.downloads.Downloads
 import com.marcusrosado.anibeam.onboarding.Intro
 import com.marcusrosado.anibeam.schedule.ScheduleNotify
 import com.marcusrosado.anibeam.settings.Device
+import com.marcusrosado.anibeam.ui.shell.TabStore
 import com.marcusrosado.anibeam.ui.theme.LookStore
 
 class App : Application(), SingletonImageLoader.Factory {
@@ -24,6 +25,7 @@ class App : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         LookStore.load(filesDir)
+        TabStore.load(filesDir)
         Intro.load(filesDir)
         // Once: a Slint pick becomes Android's app language, spoken now before Android calls back with it
         speak(Device.adoptOldPick(this, filesDir))

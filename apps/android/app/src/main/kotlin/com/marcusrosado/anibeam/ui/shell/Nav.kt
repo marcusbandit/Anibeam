@@ -31,14 +31,19 @@ class Nav(
     /** The page on top. */
     val here: Route get() = stack.last() as Route
 
+    /** Whether the page on top is its tab's own first page. */
+    val atRoot get() = stack.size == 1
+
     /** To a tab as it was left, or to its first page when it is already the one shown. */
     fun go(to: Tab) {
         if (to == tab) while (stack.size > 1) stack.removeAt(stack.lastIndex)
         tab = to
     }
 
+    /** To [route]: a page already open here is gone back to, so no page is in a stack twice. */
     fun open(route: Route) {
-        if (here != route) stack.add(route)
+        val at = stack.indexOf(route)
+        if (at < 0) stack.add(route) else while (stack.lastIndex > at) stack.removeAt(stack.lastIndex)
     }
 
     /** This page's place taken by [route], as the player moves on to the next episode. */

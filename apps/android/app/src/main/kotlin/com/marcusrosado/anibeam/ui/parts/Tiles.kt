@@ -20,7 +20,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.anibeam.ui.shell.LocalPageInsets
 import com.marcusrosado.anibeam.ui.shell.LocalPosture
-import com.marcusrosado.anibeam.ui.theme.Space
 
 /** How many tiles go in a row, and what is left over at its end. */
 internal data class Fit(val columns: Int, val spare: Dp)
@@ -48,7 +47,7 @@ internal fun fit(width: Dp, least: Dp, gap: Dp, seam: Dp?): Fit {
 fun TileGrid(
     modifier: Modifier = Modifier,
     state: LazyGridState = rememberLazyGridState(),
-    least: Dp = Space.tile,
+    least: Dp = 104.dp,
     content: LazyGridScope.() -> Unit,
 ) {
     val insets = LocalPageInsets.current
@@ -57,11 +56,11 @@ fun TileGrid(
     val start = margins.calculateStartPadding(LayoutDirection.Ltr)
     val width = posture.page - start - margins.calculateEndPadding(LayoutDirection.Ltr)
     val seam = posture.seam?.takeIf { it.upright }?.let { (it.from + it.to) / 2 - start }
-    val fit = remember(width, least, seam) { fit(width, least, Space.grout, seam) }
+    val fit = remember(width, least, seam) { fit(width, least, 12.dp, seam) }
     LazyVerticalGrid(
         GridCells.Fixed(fit.columns), modifier, state, margins + PaddingValues(end = fit.spare),
         verticalArrangement = Arrangement.spacedBy(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(Space.grout),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         content = content,
     )
 }

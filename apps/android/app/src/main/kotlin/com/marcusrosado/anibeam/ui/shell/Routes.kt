@@ -43,10 +43,14 @@ sealed interface Route : NavKey {
     @Serializable data object Onboarding : Route
 }
 
-/** The four places in the bar, watching first. */
-enum class Tab(val route: Route, val word: String, @param:DrawableRes val icon: Int, @param:DrawableRes val on: Int) {
+/** Every place the side menu opens, each with its own pages. The tab bar holds the few picked. */
+enum class Tab(val route: Route, val word: String, @param:DrawableRes val icon: Int, @param:DrawableRes val on: Int = icon) {
     Home(Route.Home, "nav-home", R.drawable.ic_house, R.drawable.ic_house_filled),
     Schedule(Route.Schedule, "nav-schedule", R.drawable.ic_calendar, R.drawable.ic_calendar_clock),
     Library(Route.Library, "nav-library", R.drawable.ic_library_big, R.drawable.ic_library_big_filled),
     Discover(Route.Discover, "nav-discover", R.drawable.ic_radio, R.drawable.ic_radio_filled),
+    Downloads(Route.Downloads(), "nav-downloads", R.drawable.ic_download),
+    Info(Route.Info, "nav-metadata", R.drawable.ic_info),
+    Stats(Route.Stats(), "nav-stats", R.drawable.ic_chart_column),
+    Activity(Route.Activity, "more-activity", R.drawable.ic_logs),
 }

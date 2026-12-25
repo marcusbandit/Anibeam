@@ -162,8 +162,11 @@ class InfoTest {
         val nav = Nav().apply { go(Tab.Library) }
         rule.show(FakeCore(mapOf("library" to someLibrary(), "info" to someInfo())), Held.Slab) { nav }
         waitFor(NAMES[0])
-        rule.onNode(androidx.compose.ui.test.hasContentDescription("Show info")).performClick()
+        // Show info is a place of its own now, in the side menu
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("Menu")).performClick()
+        rule.onAllNodes(hasText("Show info")).onFirst().performClick()
         rule.waitForIdle()
+        assertEquals(Tab.Info, nav.tab)
         assertEquals(Route.Info, nav.here)
     }
 

@@ -43,7 +43,8 @@ data class Show(
     val jumps: List<Jump> = emptyList(),
     val count: Int = 0,
     val rows: List<Row> = emptyList(),
-    val rev: Long = 0,
+    /** A hash of the rows, so it takes the whole of 64 bits. */
+    val rev: ULong = 0u,
     val at: Int? = null,
     val people: List<Person> = emptyList(),
     val recs: List<Pick> = emptyList(),
@@ -136,7 +137,7 @@ data class Version(val file: Long, val label: String)
 
 @Immutable
 @Serializable
-data class Rows(val rev: Long, val rows: List<Row>)
+data class Rows(val rev: ULong, val rows: List<Row>)
 
 @Immutable
 @Serializable

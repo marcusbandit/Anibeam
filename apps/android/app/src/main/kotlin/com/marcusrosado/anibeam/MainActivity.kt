@@ -16,6 +16,7 @@ import com.marcusrosado.anibeam.settings.Section
 import com.marcusrosado.anibeam.settings.takeNews
 import com.marcusrosado.anibeam.ui.shell.Route
 import com.marcusrosado.anibeam.ui.shell.Shell
+import com.marcusrosado.anibeam.ui.shell.TabStore
 import com.marcusrosado.anibeam.ui.shell.rememberNav
 import com.marcusrosado.anibeam.ui.shell.rememberSeam
 import com.marcusrosado.anibeam.ui.theme.AnibeamLook
@@ -39,8 +40,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // The look is a small file read beside the core's start; the splash waits for it
-        installSplashScreen().setKeepOnScreenCondition { LookStore.choice.value == null || Intro.due.value == null }
+        // The look and the tabs are small files read beside the core's start; the splash waits for them
+        installSplashScreen().setKeepOnScreenCondition { LookStore.choice.value == null || TabStore.names.value == null || Intro.due.value == null }
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val core = (application as App).core

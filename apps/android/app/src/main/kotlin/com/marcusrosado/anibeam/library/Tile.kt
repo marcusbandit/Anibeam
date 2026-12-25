@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -33,16 +34,13 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.marcusrosado.anibeam.R
 import com.marcusrosado.anibeam.core.Card
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.ui.parts.Cubes
-import com.marcusrosado.anibeam.ui.theme.Corner
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Type
+import com.marcusrosado.anibeam.ui.theme.marks
 
 /** What a tile draws of a series, from the Library's columns or Home's cards. */
 @Immutable
@@ -107,13 +105,13 @@ fun Tile(
     pick: Pick = Pick.None,
     meta: String? = null,
 ) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val context = LocalContext.current
     Box(
         modifier
             .aspectRatio(2f / 3f)
-            .clip(Corner.row)
-            .background(c.raised)
+            .clip(MaterialTheme.shapes.medium)
+            .background(c.surfaceContainerHighest)
             .semantics { if (pick != Pick.None) selected = pick == Pick.In }
             .combinedClickable(role = Role.Button, onClick = onOpen, onLongClick = onHold),
     ) {
@@ -129,9 +127,10 @@ fun Tile(
         } else {
             Initials(face.title, Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 36.dp))
         }
-        val ink = if (poster != null) OnPoster else c.text
-        val dim = if (poster != null) OnPosterDim else c.dim
-        val hot = if (poster != null) c.accent else c.accentInk
+        val ink = if (poster != null) OnPoster else c.onSurface
+        val dim = if (poster != null) OnPosterDim else c.onSurfaceVariant
+        // Over a picture the accent at full strength, which reads on dark in both themes
+        val hot = if (poster != null) c.primaryContainer else c.primary
         val tags = tagsOf(face)
         // The top is the count's while no tag wants it; under the pick's check it waits
         val count = countOf(face, meta).takeIf { tags.isEmpty() }
@@ -139,8 +138,8 @@ fun Tile(
         if (count != null && pick == Pick.None) Tag(count, OnPoster, Modifier.align(Alignment.TopStart).padding(6.dp))
         Tags(tags, pick, Modifier.align(Alignment.TopEnd).padding(6.dp))
         if (pick != Pick.None) Check(pick == Pick.In, Modifier.align(Alignment.TopStart).padding(6.dp))
-        if (pick == Pick.In) Box(Modifier.fillMaxSize().border(2.dp, c.accent, Corner.row))
-        else Box(Modifier.fillMaxSize().border(1.dp, c.line, Corner.row))
+        if (pick == Pick.In) Box(Modifier.fillMaxSize().border(2.dp, c.primary, MaterialTheme.shapes.medium))
+        else Box(Modifier.fillMaxSize().border(1.dp, c.outlineVariant, MaterialTheme.shapes.medium))
     }
 }
 
@@ -158,7 +157,7 @@ private fun Initials(title: String, modifier: Modifier) {
         title.split(' ', '-', ':').filter { it.firstOrNull()?.isLetterOrDigit() == true }.take(2)
             .joinToString("") { it.first().uppercase() }
     }
-    Text(letters, modifier, style = Type.page.copy(fontSize = 34.sp, lineHeight = 36.sp), color = Look.colors.faint)
+    Text(letters, modifier, style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.outline)
 }
 
 /** Whether a tile draws its episode cubes: a show under way, or one with an episode missing. */
@@ -200,26 +199,26 @@ private fun Words(face: Face, now: Long, meta: String?, ink: Color, dim: Color, 
     }
     Column(modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 7.dp), Arrangement.spacedBy(2.dp)) {
         Text(
-            face.title, style = Type.title.copy(fontSize = 13.sp, lineHeight = 16.sp), color = ink,
+            face.title, style = MaterialTheme.typography.labelLarge, color = ink,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 if (airs) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(Said.episode(face.next!!.toDouble(), null), style = Type.ledger, color = dim, maxLines = 1)
+                        Text(Said.episode(face.next!!.toDouble(), null), style = MaterialTheme.typography.bodySmall, color = dim, maxLines = 1)
                         Text(
                             Said.countdown(face.nextAt - now).let { if (face.guess) tr("card-predicted", "time" to it) else it },
-                            style = Type.ledger, color = hot,
+                            style = MaterialTheme.typography.bodySmall, color = hot,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
                 } else if (line != null) {
-                    Text(line, style = Type.ledger, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(line, style = MaterialTheme.typography.bodySmall, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (face.score != null && meta == null) {
-                Text("\u2605 " + "%.1f".format(face.score), style = Type.ledger, color = dim, maxLines = 1) // i18n: none
+                Text("\u2605 " + "%.1f".format(face.score), style = MaterialTheme.typography.bodySmall, color = dim, maxLines = 1) // i18n: none
             }
         }
         if (strip) Cubes(face.cubes, Modifier.padding(top = 3.dp), height = 4.dp)
@@ -229,10 +228,10 @@ private fun Words(face: Face, now: Long, meta: String?, ink: Color, dim: Color, 
 /** The tags along the top: new, downloading, on hold, dropped, hidden, and where it lives. */
 @Composable
 private fun tagsOf(face: Face): List<Pair<String, Color>> {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     return buildList {
-        if (face.new && !face.dropped && !face.onHold) add(tr("card-tag-new") to c.accent)
-        if (face.downloading) add(tr("card-tag-downloading") to c.purple)
+        if (face.new && !face.dropped && !face.onHold) add(tr("card-tag-new") to c.primaryContainer)
+        if (face.downloading) add(tr("card-tag-downloading") to MaterialTheme.marks.purple)
         if (face.onHold) add(tr("status-on-hold") to OnPoster)
         if (face.dropped) add(tr("status-dropped") to OnPosterDim)
         if (face.hidden) add(tr("card-tag-hidden") to OnPosterDim)
@@ -264,19 +263,19 @@ private fun Tags(tags: List<Pair<String, Color>>, pick: Pick, modifier: Modifier
 @Composable
 private fun Tag(text: String, ink: Color, modifier: Modifier = Modifier) = Text(
     text,
-    modifier.clip(Corner.tag).background(TagFill).padding(horizontal = 6.dp, vertical = 2.dp),
-    style = Type.ledger.copy(fontSize = 11.sp), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    modifier.clip(MaterialTheme.shapes.extraSmall).background(TagFill).padding(horizontal = 6.dp, vertical = 2.dp),
+    style = MaterialTheme.typography.labelSmall, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
 )
 
 @Composable
 private fun Check(on: Boolean, modifier: Modifier) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Box(
         modifier.size(24.dp).clip(CircleShape)
-            .background(if (on) c.accent else TagFill)
+            .background(if (on) c.primary else TagFill)
             .border(1.dp, if (on) TagFill else OnPosterDim, CircleShape),
         Alignment.Center,
     ) {
-        if (on) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(16.dp), c.onAccent)
+        if (on) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(16.dp), c.onPrimary)
     }
 }

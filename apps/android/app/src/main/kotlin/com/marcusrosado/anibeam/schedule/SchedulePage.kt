@@ -5,9 +5,8 @@ import android.os.Build
 import android.text.format.DateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,10 +26,20 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Badge
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,42 +53,38 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.marcusrosado.anibeam.R
 import com.marcusrosado.anibeam.core.Load
 import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.tr
+import com.marcusrosado.anibeam.ui.parts.Busy
 import com.marcusrosado.anibeam.ui.parts.Empty
 import com.marcusrosado.anibeam.ui.parts.Glyph
-import com.marcusrosado.anibeam.ui.parts.Panes
 import com.marcusrosado.anibeam.ui.parts.IconTap
-import com.marcusrosado.anibeam.ui.parts.Pill
+import com.marcusrosado.anibeam.ui.parts.PageFrame
+import com.marcusrosado.anibeam.ui.parts.Panes
 import com.marcusrosado.anibeam.ui.parts.Poster
 import com.marcusrosado.anibeam.ui.parts.QuietButton
-import com.marcusrosado.anibeam.ui.parts.TabHead
+import com.marcusrosado.anibeam.ui.parts.Trouble
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.LocalPageInsets
 import com.marcusrosado.anibeam.ui.shell.LocalPosture
 import com.marcusrosado.anibeam.ui.shell.Route
-import com.marcusrosado.anibeam.ui.theme.Corner
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Space
-import com.marcusrosado.anibeam.ui.theme.Type
+import com.marcusrosado.anibeam.ui.theme.marks
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.delay
@@ -134,33 +139,35 @@ fun SchedulePage() {
         }
     }
 
-    val posture = LocalPosture.current
-    Panes(posture, LocalPageInsets.current, Modifier.fillMaxSize(), side = { pad ->
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(pad).padding(horizontal = 16.dp),
-        ) {
-            TabHead(tr("nav-schedule")) { Bell() }
-            // The board is offered unfolded; once on, it stays whatever the phone does, so a fold never swaps the page
-            Controls(model, clocks, today, posture.wide || model.board, ::jump)
-            val counts = remember(shown, model.pick) { shown?.takeIf { it.pick == model.pick }?.let { counts(it) } }
-            if (model.pick.period.span == Span.Week) WeekStrip(model.pick.period, model.day, today, counts, clocks, ::jump)
-            else MonthGrid(model.pick.period, model.day, today, counts, clocks, ::jump)
-            val next = shown?.schedule?.let { s -> s.next?.let { n -> s.shows.getOrNull(n.show)?.let { Line.Next(it, n) } } }
-            if (next != null && next.item.at > clock.now) NextUp(next, clocks, clock) { show -> open(show) }
-            Spacer(Modifier.height(8.dp))
-        }
-    }) { pad ->
-        val get = { show: Schedule.Show -> nav.open(Route.Downloads(show.query ?: show.title)) }
-        val play = { show: Schedule.Show, item: Schedule.Item ->
-            scope.launch {
-                val file = model.file(show.id, item)
-                if (file != null) nav.open(Route.Player(file)) else nav.open(Route.Show(show.id))
+    PageFrame(tr("nav-schedule"), actions = { Bell() }) {
+        val posture = LocalPosture.current
+        Panes(posture, LocalPageInsets.current, Modifier.fillMaxSize(), side = { pad ->
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(pad).padding(horizontal = 16.dp),
+                Arrangement.spacedBy(8.dp),
+            ) {
+                // The board is offered unfolded; once on, it stays whatever the phone does, so a fold never swaps the page
+                Controls(model, clocks, today, posture.wide || model.board, ::jump)
+                val counts = remember(shown, model.pick) { shown?.takeIf { it.pick == model.pick }?.let { counts(it) } }
+                if (model.pick.period.span == Span.Week) WeekStrip(model.pick.period, model.day, today, counts, clocks, ::jump)
+                else MonthGrid(model.pick.period, model.day, today, counts, clocks, ::jump)
+                val next = shown?.schedule?.let { s -> s.next?.let { n -> s.shows.getOrNull(n.show)?.let { Line.Next(it, n) } } }
+                if (next != null && next.item.at > clock.now) NextUp(next, clocks, clock) { show -> open(show) }
+                Spacer(Modifier.height(8.dp))
             }
-            Unit
+        }) { pad ->
+            val get = { show: Schedule.Show -> nav.open(Route.Downloads(show.query ?: show.title)) }
+            val play = { show: Schedule.Show, item: Schedule.Item ->
+                scope.launch {
+                    val file = model.file(show.id, item)
+                    if (file != null) nav.open(Route.Player(file)) else nav.open(Route.Show(show.id))
+                }
+                Unit
+            }
+            val week = shown?.takeIf { model.board && it.pick == model.pick && it.pick.period.span == Span.Week }
+            if (week != null) WeekBoard(week, model.day, today, pad, clocks, clock, ::open, play)
+            else DayList(load, rows, list, pad, clocks, clock, today, model.pick.all, open = ::open, get = get, play = play, retry = model::retry, jump = ::jump)
         }
-        val week = shown?.takeIf { model.board && it.pick == model.pick && it.pick.period.span == Span.Week }
-        if (week != null) WeekBoard(week, model.day, today, pad, clocks, clock, ::open, play)
-        else DayList(load, rows, list, pad, clocks, clock, today, model.pick.all, open = ::open, get = get, play = play, retry = model::retry, jump = ::jump)
     }
 }
 
@@ -173,18 +180,16 @@ private fun Bell() {
         on = granted
         ScheduleNotify.set(context, granted)
     }
-    val tint = if (on) Look.colors.accentInk else Look.colors.text
-    Box(
-        Modifier.size(Space.touch).clip(CircleShape).toggleable(on, role = Role.Switch) { want ->
-            if (want && !ScheduleNotify.allowed(context) && Build.VERSION.SDK_INT >= 33) {
-                ask.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } else {
-                on = want
-                ScheduleNotify.set(context, want)
-            }
-        }.semantics { contentDescription = tr("schedule-notify") },
-        Alignment.Center,
-    ) { Glyph(if (on) R.drawable.ic_bell else R.drawable.ic_bell_off, tint = tint) }
+    IconToggleButton(on, { want ->
+        if (want && !ScheduleNotify.allowed(context) && Build.VERSION.SDK_INT >= 33) {
+            ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            on = want
+            ScheduleNotify.set(context, want)
+        }
+    }, Modifier.size(48.dp)) {
+        Icon(painterResource(if (on) R.drawable.ic_bell else R.drawable.ic_bell_off), tr("schedule-notify"), Modifier.size(22.dp))
+    }
 }
 
 /** Unix seconds now, ticking each second inside the last hour of a countdown and each half minute otherwise. */
@@ -210,29 +215,25 @@ private fun rememberTick(load: Load<Shown>): Tick {
 @Composable
 private fun Controls(model: ScheduleModel, clocks: Clocks, today: LocalDate, boardable: Boolean, jump: (LocalDate) -> Unit) {
     val pick = model.pick
-    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        Pill(tr("schedule-mine"), !pick.all, { model.everything(false) })
-        Pill(tr("schedule-everything"), pick.all, { model.everything(true) })
-    }
-    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        Pill(tr("cal-week"), pick.period.span == Span.Week, { model.span(Span.Week) })
-        Pill(tr("schedule-month"), pick.period.span == Span.Month, { model.span(Span.Month) })
-        if (today !in pick.period || model.day != today) Pill(tr("cal-today"), false, { jump(today) })
-    }
-    if (boardable && pick.period.span == Span.Week) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            Pill(tr("cal-days"), !model.board, { model.board = false })
-            Pill(tr("schedule-board"), model.board, { model.board = true })
+    Choices(listOf(false to tr("schedule-mine"), true to tr("schedule-everything")), pick.all, model::everything, Modifier.fillMaxWidth())
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+        Choices(listOf(Span.Week to tr("cal-week"), Span.Month to tr("schedule-month")), pick.period.span, model::span, Modifier.weight(1f))
+        if (boardable && pick.period.span == Span.Week) {
+            Choices(listOf(false to tr("cal-days"), true to tr("schedule-board")), model.board, { model.board = it }, Modifier.weight(1f))
         }
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = Space.touch), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             clocks.month(if (pick.period.span == Span.Month) pick.period.month.atDay(1) else model.day),
-            Modifier.weight(1f).semantics { heading() },
-            style = Type.titleLarge, color = Look.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
+            style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        IconTap(R.drawable.ic_chevron_left, tr("feed-earlier"), { model.move(-1) })
-        IconTap(R.drawable.ic_chevron_right, tr("schedule-later"), { model.move(1) })
+        if (today !in pick.period || model.day != today) {
+            TextButton({ jump(today) }, Modifier.heightIn(min = 48.dp)) { Text(tr("cal-today"), maxLines = 1) }
+        }
+        // Nothing over the page sets a content colour, so the glyphs take the text's
+        IconTap(R.drawable.ic_chevron_left, tr("feed-earlier"), { model.move(-1) }, tint = MaterialTheme.colorScheme.onSurface)
+        IconTap(R.drawable.ic_chevron_right, tr("schedule-later"), { model.move(1) }, tint = MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -248,13 +249,59 @@ private fun counts(shown: Shown): Map<LocalDate, Count> {
     }
 }
 
+/** A day with episodes: a dot, in the accent when one of them is the person's own. */
 @Composable
-private fun Dots(count: Count?, modifier: Modifier = Modifier) {
-    val c = Look.colors
-    Row(modifier.height(6.dp), Arrangement.spacedBy(3.dp)) {
-        val n = minOf(count?.all ?: 0, 3)
-        repeat(n) { i ->
-            Box(Modifier.size(5.dp).background(if (i < (count?.mine ?: 0)) c.accentInk else c.faint, CircleShape))
+private fun Mark(count: Count?, on: Boolean) {
+    val c = MaterialTheme.colorScheme
+    if (count == null || count.all == 0) {
+        Spacer(Modifier.size(6.dp))
+        return
+    }
+    val mine = count.mine > 0
+    Badge(containerColor = if (on) c.onPrimary.copy(alpha = if (mine) 1f else 0.6f) else if (mine) c.primary else c.outline)
+}
+
+/**
+ * One day of the calendar, a surface to pick. The picked day is filled with the accent and
+ * today is ringed by it.
+ */
+@Composable
+private fun DayCell(
+    date: LocalDate,
+    on: Boolean,
+    today: LocalDate,
+    inside: Boolean,
+    count: Count?,
+    label: String,
+    height: Dp,
+    pick: (LocalDate) -> Unit,
+    modifier: Modifier = Modifier,
+    weekday: String? = null,
+) {
+    val c = MaterialTheme.colorScheme
+    val here = date == today
+    Surface(
+        selected = on,
+        onClick = { pick(date) },
+        modifier = modifier.height(height).semantics { contentDescription = label },
+        shape = CircleShape,
+        color = if (on) c.primary else Color.Transparent,
+        contentColor = when {
+            on -> c.onPrimary
+            here -> c.primary
+            !inside -> c.outline
+            date < today -> c.onSurfaceVariant
+            else -> c.onSurface
+        },
+        border = if (here && !on) BorderStroke(1.dp, c.primary) else null,
+    ) {
+        Column(Modifier.fillMaxSize(), Arrangement.spacedBy(3.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+            if (weekday != null) Text(weekday, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            Text(
+                "${date.dayOfMonth}", // i18n: none
+                style = if (here || on) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+            )
+            Mark(count, on)
         }
     }
 }
@@ -263,29 +310,12 @@ private fun Dots(count: Count?, modifier: Modifier = Modifier) {
 private fun WeekStrip(
     period: Period, day: LocalDate, today: LocalDate, counts: Map<LocalDate, Count>?, clocks: Clocks, pick: (LocalDate) -> Unit,
 ) {
-    val c = Look.colors
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
         period.dates.forEach { date ->
-            val on = date == day
-            Column(
-                Modifier.weight(1f).clip(Corner.row)
-                    .background(if (on) c.accentSoft else Color.Transparent)
-                    .clickable(role = Role.Tab, onClickLabel = clocks.day(date, today)) { pick(date) }
-                    .semantics { selected = on }
-                    .heightIn(min = 68.dp).padding(vertical = 8.dp),
-                Arrangement.spacedBy(4.dp),
-                Alignment.CenterHorizontally,
-            ) {
-                val ink = when {
-                    on -> c.accentInk
-                    date == today -> c.accentInk
-                    date < today -> c.dim
-                    else -> c.text
-                }
-                Text(clocks.weekdayShort(date), style = Type.ledger, color = if (on) c.accentInk else c.dim, maxLines = 1)
-                Text("${date.dayOfMonth}", style = Type.strong, color = ink) // i18n: none
-                Dots(counts?.get(date))
-            }
+            DayCell(
+                date, date == day, today, true, counts?.get(date), clocks.day(date, today), 76.dp, pick,
+                Modifier.weight(1f), weekday = clocks.weekdayShort(date),
+            )
         }
     }
 }
@@ -294,40 +324,21 @@ private fun WeekStrip(
 private fun MonthGrid(
     period: Period, day: LocalDate, today: LocalDate, counts: Map<LocalDate, Count>?, clocks: Clocks, pick: (LocalDate) -> Unit,
 ) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val month = period.month.month
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(2.dp)) {
-        Row(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(2.dp)) {
             period.dates.take(7).forEach {
-                Text(clocks.weekdayShort(it), Modifier.weight(1f), style = Type.ledger, color = c.dim, textAlign = TextAlign.Center, maxLines = 1)
+                Text(
+                    clocks.weekdayShort(it), Modifier.weight(1f).padding(vertical = 4.dp),
+                    style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1,
+                )
             }
         }
         period.dates.chunked(7).forEach { week ->
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(2.dp)) {
                 week.forEach { date ->
-                    val on = date == day
-                    val inside = date.month == month
-                    Column(
-                        Modifier.weight(1f).clip(Corner.row)
-                            .background(if (on) c.accentSoft else Color.Transparent)
-                            .clickable(role = Role.Tab, onClickLabel = clocks.day(date, today)) { pick(date) }
-                            .semantics { selected = on }
-                            .heightIn(min = Space.touch).padding(vertical = 6.dp),
-                        Arrangement.spacedBy(3.dp),
-                        Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            "${date.dayOfMonth}", // i18n: none
-                            style = if (date == today) Type.strong else Type.body,
-                            color = when {
-                                on || date == today -> c.accentInk
-                                !inside -> c.faint
-                                date < today -> c.dim
-                                else -> c.text
-                            },
-                        )
-                        Dots(counts?.get(date))
-                    }
+                    DayCell(date, date == day, today, date.month == month, counts?.get(date), clocks.day(date, today), 48.dp, pick, Modifier.weight(1f))
                 }
             }
         }
@@ -361,7 +372,8 @@ sealed interface Line {
         override val key get() = "q${date.toEpochDay()}" // i18n: none
     }
 
-    data class Episode(val show: Schedule.Show, val item: Schedule.Item) : Line {
+    /** An episode, the [at]th of the [of] its day holds, so the day's rows group as one. */
+    data class Episode(val show: Schedule.Show, val item: Schedule.Item, val at: Int = 0, val of: Int = 1) : Line {
         override val key get() = "${item.show} ${item.episode} ${item.at}" // i18n: none
     }
 }
@@ -385,7 +397,8 @@ private fun lay(shown: Shown, today: LocalDate): Rows {
             val first = at?.let { s.days[it].first() }?.let { s.shows.getOrNull(it.show) }
             lines += Line.Quiet(date, at?.let { dates[it] }, first?.title)
         }
-        day.forEach { item -> s.shows.getOrNull(item.show)?.let { lines += Line.Episode(it, item) } }
+        val known = day.mapNotNull { item -> s.shows.getOrNull(item.show)?.let { it to item } }
+        known.forEachIndexed { k, (show, item) -> lines += Line.Episode(show, item, k, known.size) }
     }
     return Rows(shown.pick, lines, heads)
 }
@@ -406,11 +419,9 @@ private fun DayList(
     retry: () -> Unit,
     jump: (LocalDate) -> Unit,
 ) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     if (load is Load.Failed) {
-        Box(Modifier.fillMaxSize().padding(pad)) {
-            Empty(load.message) { QuietButton(tr("common-retry"), retry) }
-        }
+        Box(Modifier.fillMaxSize().padding(pad)) { Trouble(load, retry) }
         return
     }
     LazyColumn(
@@ -423,6 +434,10 @@ private fun DayList(
             bottom = pad.calculateBottomPadding() + 24.dp,
         ),
     ) {
+        if (load is Load.Waiting) {
+            item("wait", "wait") { Busy() } // i18n: none
+            return@LazyColumn
+        }
         if (rows != null && rows.lines.none { it is Line.Episode }) {
             val week = rows.pick.period.span == Span.Week
             item("nothing", "empty") { // i18n: none
@@ -437,14 +452,13 @@ private fun DayList(
                 is Line.Head -> stickyHeader(line.key, "head") { // i18n: none
                     Text(
                         clocks.day(line.date, today),
-                        Modifier.fillMaxWidth().background(c.ground).heightIn(min = Space.touch)
-                            .padding(top = 12.dp, bottom = 4.dp).semantics { heading() },
-                        style = Type.strong,
-                        color = if (line.date == today) c.accentInk else c.text,
+                        Modifier.fillMaxWidth().background(c.surface).padding(start = 8.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (line.date == today) c.primary else c.onSurfaceVariant,
                     )
                 }
                 is Line.Quiet -> item(line.key, "quiet") { // i18n: none
-                    Column(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.padding(start = 8.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
                         Text(
                             tr(
                                 when (line.date.toEpochDay() - today.toEpochDay()) {
@@ -454,7 +468,7 @@ private fun DayList(
                                     else -> if (line.date < today) "cal-nothing-aired-that-day" else "cal-nothing-that-day"
                                 },
                             ),
-                            style = Type.body, color = c.dim,
+                            style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant,
                         )
                         val next = line.next
                         // "Next airing" only points ahead, never at an episode already out
@@ -471,34 +485,29 @@ private fun DayList(
 
 @Composable
 private fun NextUp(line: Line.Next, clocks: Clocks, clock: Tick, open: (Schedule.Show) -> Unit) {
-    val c = Look.colors
-    Row(
-        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp).clip(Corner.pane).background(c.surface)
-            .clickable { open(line.show) }.padding(12.dp),
-        Arrangement.spacedBy(14.dp),
-        Alignment.CenterVertically,
-    ) {
-        Poster(line.show.poster, Modifier.width(52.dp))
-        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            Text(tr("cal-next"), style = Type.ledger, color = c.accentInk)
-            Text(line.show.title, style = Type.title, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(episodes(line.item), style = Type.ledger, color = c.dim, maxLines = 1)
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            Countdown(line.item.at - clock.now)
-            Text(airs(line.item, clocks, clock.now), style = Type.figure, color = c.dim, modifier = Modifier.padding(top = 4.dp))
+    val c = MaterialTheme.colorScheme
+    Card({ open(line.show) }, Modifier.fillMaxWidth().padding(top = 8.dp), shape = MaterialTheme.shapes.extraLarge) {
+        Row(Modifier.padding(12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+            Poster(line.show.poster, Modifier.width(52.dp))
+            Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+                Text(tr("cal-next"), style = MaterialTheme.typography.labelMedium, color = c.primary)
+                Text(line.show.title, style = MaterialTheme.typography.titleMedium, color = c.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(episodes(line.item), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1)
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Countdown(line.item.at - clock.now)
+                Text(airs(line.item, clocks, clock.now), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+            }
         }
     }
 }
 
 /** The time to an episode, as the desktop draws it everywhere: a small pill in the accent. */
 @Composable
-private fun Countdown(seconds: Long) {
-    val c = Look.colors
-    Text(
-        span(seconds), style = Type.figure, color = c.onAccent, maxLines = 1,
-        modifier = Modifier.clip(CircleShape).background(c.accent).padding(horizontal = 8.dp, vertical = 2.dp),
-    )
+internal fun Countdown(seconds: Long) {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+        Text(span(seconds), Modifier.padding(horizontal = 10.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+    }
 }
 
 @Composable
@@ -511,50 +520,51 @@ private fun EpisodeRow(
     get: (Schedule.Show) -> Unit,
     play: (Schedule.Show, Schedule.Item) -> Unit,
 ) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val (show, item) = line
     val out = item.state != Schedule.State.Soon
-    Row(
-        Modifier.fillMaxWidth().clip(Corner.row).clickable { open(show) }.heightIn(min = 76.dp).padding(vertical = 6.dp),
-        Arrangement.spacedBy(12.dp),
-        Alignment.CenterVertically,
+    SegmentedListItem(
+        onClick = { open(show) },
+        shapes = ListItemDefaults.segmentedShapes(line.at, line.of),
+        // A shade up from the page, so a day's rows read as one group
+        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = Modifier.padding(bottom = if (line.at < line.of - 1) ListItemDefaults.SegmentedGap else 0.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        leadingContent = {
+            Box(Modifier.width(44.dp)) {
+                Poster(show.poster)
+                if (all && show.mine) Badge(Modifier.align(Alignment.TopEnd).padding(4.dp), containerColor = c.primary)
+            }
+        },
+        overlineContent = {
+            Text(
+                airs(item, clocks, clock.now),
+                color = if (out) c.onSurfaceVariant else c.primary,
+                // A late one's weekday and time may not fit on one line
+                maxLines = if (item.overdue) 2 else 1,
+                softWrap = item.overdue,
+            )
+        },
+        supportingContent = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(episodeLine(item), color = if (item.loading) c.primary else c.onSurfaceVariant, maxLines = 1)
+                if (item.lacking) Text(tr("schedule-not-on-computer"), color = MaterialTheme.marks.yellow, maxLines = 1)
+            }
+        },
+        trailingContent = {
+            when (item.state) {
+                Schedule.State.Ready -> FilledIconButton({ play(show, item) }, IconButtonDefaults.shapes(), Modifier.size(48.dp)) {
+                    Icon(painterResource(R.drawable.ic_play), tr("common-play"), Modifier.size(22.dp))
+                }
+                Schedule.State.Watched -> Box(Modifier.size(48.dp), Alignment.Center) { Glyph(R.drawable.ic_check) }
+                Schedule.State.Soon -> if (item.at - clock.now in 1..86_400) Countdown(item.at - clock.now)
+                // Out, on no device and not on its way: off to Downloads, searching for the show
+                Schedule.State.Missing, Schedule.State.Out -> if (!show.far && !item.loading && !item.overdue) {
+                    QuietButton(tr("cal-get"), { get(show) })
+                }
+            }
+        },
     ) {
-        Text(
-            airs(item, clocks, clock.now),
-            Modifier.width(88.dp),
-            style = Type.figure.copy(fontSize = 13.sp),
-            color = if (out) c.dim else c.text,
-            // A late one's weekday and time may not fit on one line
-            maxLines = if (item.overdue) 2 else 1,
-            softWrap = item.overdue,
-        )
-        Box {
-            Poster(show.poster, Modifier.width(44.dp))
-            if (all && show.mine) Box(Modifier.align(Alignment.TopEnd).padding(3.dp).size(7.dp).background(c.accent, CircleShape))
-        }
-        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            Text(show.title, style = Type.title, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(episodeLine(item), style = Type.ledger, color = if (item.loading) c.accentInk else c.dim, maxLines = 1)
-            if (item.lacking) {
-                Text(tr("schedule-not-on-computer"), style = Type.ledger, color = c.yellow, maxLines = 1)
-            }
-        }
-        when (item.state) {
-            Schedule.State.Ready -> Box(
-                Modifier.size(Space.touch).clip(CircleShape).background(c.accent)
-                    .clickable(onClickLabel = tr("common-play"), role = Role.Button) { play(show, item) },
-                Alignment.Center,
-            ) { Glyph(R.drawable.ic_play, tint = c.onAccent) }
-            Schedule.State.Watched -> Box(Modifier.size(Space.touch), Alignment.Center) {
-                Glyph(R.drawable.ic_check, tint = c.dim)
-            }
-            Schedule.State.Soon -> if (item.at - clock.now in 1..86_400) {
-                Countdown(item.at - clock.now)
-            }
-            // Out, on no device and not on its way: off to Downloads, searching for the show
-            Schedule.State.Missing, Schedule.State.Out -> if (!show.far && !item.loading && !item.overdue) {
-                QuietButton(tr("cal-get"), { get(show) })
-            }
-        }
+        Text(show.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

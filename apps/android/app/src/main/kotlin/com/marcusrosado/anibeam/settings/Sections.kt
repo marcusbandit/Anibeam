@@ -9,19 +9,23 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
+import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -39,7 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -53,18 +57,17 @@ import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.core.view
 import com.marcusrosado.anibeam.onboarding.Intro
 import com.marcusrosado.anibeam.onboarding.Step
-import com.marcusrosado.anibeam.ui.parts.Pill
 import com.marcusrosado.anibeam.ui.parts.Sheet
 import com.marcusrosado.anibeam.ui.parts.SheetRow
+import com.marcusrosado.anibeam.ui.shell.EditTabs
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.Route
-import com.marcusrosado.anibeam.ui.theme.Look
 import com.marcusrosado.anibeam.ui.theme.LookChoice
 import com.marcusrosado.anibeam.ui.theme.LookStore
 import com.marcusrosado.anibeam.ui.theme.Palette
 import com.marcusrosado.anibeam.ui.theme.Themes
-import com.marcusrosado.anibeam.ui.theme.Type
 import com.marcusrosado.anibeam.ui.theme.hues
+import com.marcusrosado.anibeam.ui.theme.marks
 import com.marcusrosado.anibeam.ui.theme.theme
 import java.util.Locale
 import kotlinx.serialization.Serializable
@@ -273,31 +276,50 @@ internal fun TrackersSection(model: SettingsModel, c: Choices, said: String?, ac
 internal fun LookSection(model: SettingsModel, c: Choices) {
     val context = LocalContext.current
     val look = LookStore.choice.collectAsStateWithLifecycle().value ?: LookChoice()
+    var editing by rememberSaveable { mutableStateOf(false) }
     Group(tr("settings-appearance-mode")) {
-        Row(Modifier.fillMaxWidth().background(Look.colors.surface).padding(12.dp), Arrangement.spacedBy(8.dp)) {
-            listOf("look-dark", "look-light", "look-system").forEachIndexed { i, word ->
-                Pill(tr(word), look.mode == i, { LookStore.pick { it.copy(mode = i) } })
+        row("mode") { shapes -> // i18n: none
+            SegmentedListItem(shapes = shapes, colors = rowColors()) {
+                val words = listOf("look-dark", "look-light", "look-system")
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+                    words.forEachIndexed { i, word ->
+                        ToggleButton(
+                            look.mode == i,
+                            { LookStore.pick { it.copy(mode = i) } },
+                            Modifier.weight(1f).semantics { role = Role.RadioButton },
+                            shapes = when (i) {
+                                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                words.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                            },
+                        ) { Text(tr(word), maxLines = 1) }
+                    }
+                }
             }
         }
     }
     if (look.mode != 1) ThemePicker(tr("look-dark-theme"), true, look.dark) { id -> LookStore.pick { it.copy(dark = id) } }
     if (look.mode != 0) ThemePicker(tr("look-light-theme"), false, look.light) { id -> LookStore.pick { it.copy(light = id) } }
+    val dark = MaterialTheme.marks.dark
     Group(tr("look-accent")) {
-        val base = theme(if (Look.colors.dark) look.dark else look.light, Look.colors.dark)
-        FlowRow(
-            Modifier.fillMaxWidth().background(Look.colors.surface).padding(12.dp),
-            Arrangement.spacedBy(10.dp),
-            Arrangement.spacedBy(10.dp),
-        ) {
-            (listOf(base.accent) + base.hues).forEachIndexed { i, colour ->
-                Swatch(colour, look.accent == i - 1, tr("look-accent")) { LookStore.pick { it.copy(accent = i - 1) } }
+        row("accent") { shapes -> // i18n: none
+            SegmentedListItem(shapes = shapes, colors = rowColors()) {
+                val base = theme(if (dark) look.dark else look.light, dark)
+                FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+                    (listOf(base.accent) + base.hues).forEachIndexed { i, colour ->
+                        Swatch(colour, look.accent == i - 1, tr("look-accent")) { LookStore.pick { it.copy(accent = i - 1) } }
+                    }
+                }
             }
+        }
+    }
+    Group(tr("look-text-size")) {
+        row("size") { shapes -> // i18n: none
+            SegmentedListItem(shapes = shapes, colors = rowColors()) { TextSizes(look.size) { i -> LookStore.pick { it.copy(size = i) } } }
         }
     }
     var icon by remember { mutableStateOf(Device.icon(context)) }
     Group {
-        val sizes = listOf("look-size-smaller", "look-size-normal", "look-size-large", "look-size-larger", "look-size-largest")
-        ChoiceRow(tr("look-text-size"), sizes.indices.toList(), look.size, { tr(sizes[it]) }, { i -> LookStore.pick { it.copy(size = i) } })
         LanguageRow(model, c)
         ChoiceRow(
             tr("settings-appearance-app-icon"), Device.ICONS.map { it.first }, icon,
@@ -307,69 +329,124 @@ internal fun LookSection(model: SettingsModel, c: Choices) {
                 icon = it
             },
         )
+        LinkRow(tr("nav-edit-tabs"), { editing = true }, icon = R.drawable.ic_pencil)
+    }
+    if (editing) EditTabs { editing = false }
+}
+
+/** The five text sizes, each saying itself in a size of its own. */
+@Composable
+private fun TextSizes(picked: Int, onPick: (Int) -> Unit) {
+    val t = MaterialTheme.typography
+    val c = MaterialTheme.colorScheme
+    val faces = listOf(t.bodySmall, t.bodyLarge, t.titleLarge, t.headlineSmall, t.headlineMedium)
+    val words = listOf("look-size-smaller", "look-size-normal", "look-size-large", "look-size-larger", "look-size-largest")
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+        faces.forEachIndexed { i, face ->
+            val on = i == picked
+            val word = tr(words[i])
+            Surface(
+                selected = on,
+                onClick = { onPick(i) },
+                modifier = Modifier.weight(1f).height(64.dp).semantics { contentDescription = word; role = Role.RadioButton },
+                shape = MaterialTheme.shapes.large,
+                color = if (on) c.secondaryContainer else c.surfaceContainerHighest,
+                border = if (on) BorderStroke(2.dp, c.primary) else null,
+            ) {
+                Box(contentAlignment = Alignment.Center) { Text("Aa", style = face, maxLines = 1) } // i18n: none
+            }
+        }
     }
 }
 
-@Composable
-internal fun LanguageRow(model: SettingsModel, c: Choices) {
+internal fun GroupScope.LanguageRow(model: SettingsModel, c: Choices) = row("language") { shapes -> // i18n: none
     val context = LocalContext.current
     val codes = c.languages.map { it.code }
     val picked = (if (Device.perAppLanguage) Device.appLanguage(context, codes) else "").ifEmpty { c.language }
-    ChoiceRow(
-        tr("settings-appearance-language"), listOf("") + codes, picked,
-        { code -> if (code.isEmpty()) tr("lang-follow-phone") else c.languages.firstOrNull { it.code == code }?.name ?: code },
-        { code -> model.speak(context, code) },
-    )
+    var open by rememberSaveable { mutableStateOf(false) }
+    val word = { code: String -> if (code.isEmpty()) tr("lang-follow-phone") else c.languages.firstOrNull { it.code == code }?.name ?: code }
+    SegmentedListItem(
+        onClick = { open = true },
+        shapes = shapes,
+        supportingContent = { Text(word(picked)) },
+        colors = rowColors(),
+    ) { Text(tr("settings-appearance-language")) }
+    if (open) {
+        Sheet({ open = false }, tr("settings-appearance-language")) {
+            (listOf("") + codes).forEach { code ->
+                SheetRow(word(code), {
+                    open = false
+                    model.speak(context, code)
+                }, on = code == picked)
+            }
+        }
+    }
 }
 
 @Composable
 private fun ThemePicker(title: String, dark: Boolean, picked: String, onPick: (String) -> Unit) {
     val now = theme(picked, dark).id
     Group(title) {
-        FlowRow(
-            Modifier.fillMaxWidth().background(Look.colors.surface).padding(12.dp),
-            Arrangement.spacedBy(10.dp),
-            Arrangement.spacedBy(10.dp),
-        ) {
-            Themes.filter { it.dark == dark }.forEach { p -> ThemeTile(p, p.id == now) { onPick(p.id) } }
-        }
-    }
-}
-
-/** A theme as it looks: its ground, its text, its accent. */
-@Composable
-private fun ThemeTile(p: Palette, on: Boolean, onTap: () -> Unit) {
-    val c = Look.colors
-    Column(
-        Modifier.width(100.dp).clip(RoundedTile).semantics { selected = on }
-            .clickable(role = Role.RadioButton, onClick = onTap).padding(4.dp),
-        Arrangement.spacedBy(6.dp),
-    ) {
-        Box(
-            Modifier.fillMaxWidth().height(60.dp).clip(RoundedTile).background(p.ground)
-                .border(if (on) BorderStroke(2.dp, c.accent) else BorderStroke(1.dp, c.lineStrong), RoundedTile)
-                .padding(10.dp),
-        ) {
-            Text("Aa", style = Type.title, color = p.text) // i18n: none
-            Row(Modifier.align(Alignment.BottomEnd), Arrangement.spacedBy(4.dp)) {
-                listOf(p.accent, p.green, p.red).forEach { Box(Modifier.size(10.dp).clip(CircleShape).background(it)) }
+        row("themes") { shapes -> // i18n: none
+            SegmentedListItem(shapes = shapes, colors = rowColors()) {
+                BoxWithConstraints {
+                    val across = ((maxWidth + 10.dp) / 106.dp).toInt().coerceAtLeast(2)
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Themes.filter { it.dark == dark }.chunked(across).forEach { line ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                line.forEach { p -> ThemeTile(p, p.id == now, Modifier.weight(1f)) { onPick(p.id) } }
+                                repeat(across - line.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                }
             }
         }
-        Text(p.name, style = Type.ledger.copy(fontWeight = if (on) FontWeight.SemiBold else null), color = if (on) c.text else c.dim, maxLines = 2)
     }
 }
 
-private val RoundedTile = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+/** A theme as it looks: its ground, its text, its accent. Its colours are the theme's own, shown. */
+@Composable
+private fun ThemeTile(p: Palette, on: Boolean, modifier: Modifier, onTap: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column(modifier, Arrangement.spacedBy(6.dp)) {
+        Surface(
+            selected = on,
+            onClick = onTap,
+            modifier = Modifier.fillMaxWidth().height(60.dp).semantics { role = Role.RadioButton },
+            shape = MaterialTheme.shapes.medium,
+            color = p.ground,
+            contentColor = p.text,
+            border = if (on) BorderStroke(3.dp, c.primary) else BorderStroke(1.dp, c.outlineVariant),
+        ) {
+            Box(Modifier.padding(10.dp)) {
+                Text("Aa", style = MaterialTheme.typography.titleMedium) // i18n: none
+                Row(Modifier.align(Alignment.BottomEnd), Arrangement.spacedBy(4.dp)) {
+                    listOf(p.accent, p.green, p.red).forEach { Surface(Modifier.size(10.dp), CircleShape, it) {} }
+                }
+            }
+        }
+        Text(
+            p.name,
+            style = if (on) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodySmall,
+            color = if (on) c.onSurface else c.onSurfaceVariant, maxLines = 2,
+        )
+    }
+}
 
 @Composable
 private fun Swatch(colour: Color, on: Boolean, name: String, onTap: () -> Unit) {
-    val c = Look.colors
-    Box(
-        Modifier.size(48.dp).clip(CircleShape).semantics { selected = on; contentDescription = name }
-            .clickable(role = Role.RadioButton, onClick = onTap)
-            .border(2.dp, if (on) c.text else Color.Transparent, CircleShape).padding(6.dp)
-            .clip(CircleShape).background(colour),
-    )
+    val c = MaterialTheme.colorScheme
+    Surface(
+        selected = on,
+        onClick = onTap,
+        modifier = Modifier.size(48.dp).semantics { contentDescription = name; role = Role.RadioButton },
+        shape = CircleShape,
+        color = c.surfaceContainer,
+        border = if (on) BorderStroke(2.dp, c.onSurface) else null,
+    ) {
+        Box(Modifier.padding(6.dp)) { Surface(Modifier.matchParentSize(), CircleShape, colour) {} }
+    }
 }
 
 // ── Notifications ──
@@ -546,8 +623,8 @@ internal fun AboutSection(model: SettingsModel, c: Choices, said: String?, go: (
             )
             when (val u = update) {
                 is Load.Ready -> u.value?.let { offer ->
-                    LinkRow(tr("more-update-out", "version" to offer.version), { model.open(offer.url) }, value = tr("more-update-download"), icon = R.drawable.ic_download, dot = true)
-                } ?: LinkRow(tr("update-notice-up-to-date"), { model.checkUpdate(c.nightly) }, value = tr("settings-about-check-now"), icon = R.drawable.ic_refresh_cw, chevron = false)
+                    LinkRow(tr("more-update-out", "version" to offer.version), { model.open(offer.url) }, icon = R.drawable.ic_download, dot = true)
+                } ?: LinkRow(tr("update-notice-up-to-date"), { model.checkUpdate(c.nightly) }, icon = R.drawable.ic_refresh_cw, chevron = false)
                 is Load.Failed -> LinkRow(tr("settings-about-check-now"), { model.checkUpdate(c.nightly) }, value = u.message, icon = R.drawable.ic_refresh_cw, chevron = false)
                 Load.Waiting, null -> FactRow(tr("common-checking"))
             }
@@ -608,18 +685,18 @@ internal fun WhatsNewSection(model: SettingsModel) {
         value = runCatching { core.view<NotesAsk, Notes>("whats-new", NotesAsk(com.marcusrosado.anibeam.BuildConfig.VERSION_NAME)) }.getOrNull()
         model.readNotes()
     }
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     notes?.versions?.forEachIndexed { i, v ->
-        val ink = if (v.lit) c.text else c.dim
+        val ink = if (v.lit) c.onSurface else c.onSurfaceVariant
         Column(Modifier.padding(bottom = 24.dp), Arrangement.spacedBy(10.dp)) {
-            Text(listOf(v.version, v.title).filter { it.isNotEmpty() }.joinToString(" · "), style = Type.titleLarge, color = ink) // i18n: none
-            if (v.day.isNotEmpty()) Text(v.day, style = Type.figure, color = c.dim)
+            Text(listOf(v.version, v.title).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.headlineSmall, color = ink) // i18n: none
+            if (v.day.isNotEmpty()) Text(v.day, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
             v.blocks.forEach { b ->
                 when (b.kind) {
-                    "heading" -> Text(b.text, style = Type.strong, color = ink) // i18n: none
+                    "heading" -> Text(b.text, style = MaterialTheme.typography.titleSmall, color = ink) // i18n: none
                     "list" -> b.items.forEach { item -> // i18n: none
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Box(Modifier.padding(top = 8.dp).size(5.dp).clip(CircleShape).background(c.accent))
+                            Box(Modifier.padding(top = 8.dp).size(5.dp).clip(CircleShape).background(c.primary))
                             Text(
                                 androidx.compose.ui.text.buildAnnotatedString {
                                     if (item.lead.isNotEmpty()) {
@@ -629,16 +706,16 @@ internal fun WhatsNewSection(model: SettingsModel) {
                                     }
                                     append(item.body)
                                 },
-                                style = Type.body, color = ink,
+                                style = MaterialTheme.typography.bodyMedium, color = ink,
                             )
                         }
                     }
-                    else -> Text(b.text, style = Type.body, color = ink)
+                    else -> Text(b.text, style = MaterialTheme.typography.bodyMedium, color = ink)
                 }
             }
         }
         if (i + 1 == notes?.above && !notes?.line.isNullOrEmpty()) {
-            Text(notes!!.line, Modifier.padding(bottom = 24.dp), style = Type.strong, color = c.accentInk)
+            Text(notes!!.line, Modifier.padding(bottom = 24.dp), style = MaterialTheme.typography.titleSmall, color = c.primary)
         }
     }
     if (notes != null) {

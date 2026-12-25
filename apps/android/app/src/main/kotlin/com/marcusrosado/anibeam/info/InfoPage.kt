@@ -1,21 +1,30 @@
 package com.marcusrosado.anibeam.info
 
 import android.content.Context
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarHost
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,9 +37,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -40,29 +51,30 @@ import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.ready
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.library.Said
-import com.marcusrosado.anibeam.library.SearchField
 import com.marcusrosado.anibeam.library.clock
+import com.marcusrosado.anibeam.ui.parts.Busy
 import com.marcusrosado.anibeam.ui.parts.Empty
 import com.marcusrosado.anibeam.ui.parts.MainButton
-import com.marcusrosado.anibeam.ui.parts.PageHead
+import com.marcusrosado.anibeam.ui.parts.PageFrame
+import com.marcusrosado.anibeam.ui.parts.Panes
 import com.marcusrosado.anibeam.ui.parts.Pill
 import com.marcusrosado.anibeam.ui.parts.Poster
 import com.marcusrosado.anibeam.ui.parts.QuietButton
+import com.marcusrosado.anibeam.ui.parts.SearchField
 import com.marcusrosado.anibeam.ui.parts.Sheet
 import com.marcusrosado.anibeam.ui.parts.SheetRow
-import com.marcusrosado.anibeam.ui.parts.TileGrid
+import com.marcusrosado.anibeam.ui.parts.stacked
 import com.marcusrosado.anibeam.ui.shell.LocalNav
+import com.marcusrosado.anibeam.ui.shell.LocalPageInsets
+import com.marcusrosado.anibeam.ui.shell.LocalPosture
 import com.marcusrosado.anibeam.ui.shell.Route
-import com.marcusrosado.anibeam.ui.theme.Corner
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Space
-import com.marcusrosado.anibeam.ui.theme.Type
 import kotlinx.coroutines.launch
 
 /**
  * Show info: every series cut into the sections a librarian works in order, with the
- * library's figures over them, as the desktop's page has it. A tile opens the show, where
- * its match can be fixed; a folder that is gone can be forgotten.
+ * library's figures over them, as the desktop's page has it. A row opens the show, where
+ * its match can be fixed; a folder that is gone can be forgotten. With room, the search and
+ * the figures take one pane and the sections the other.
  */
 @Composable
 fun InfoPage() {
@@ -81,36 +93,43 @@ fun InfoPage() {
 
     LaunchedEffect(model) { model.toasts.collect { snacks.showSnackbar(it) } }
 
-    Box(Modifier.fillMaxSize()) {
-        TileGrid(Modifier.fillMaxSize()) {
-            item("head", { GridItemSpan(maxLineSpan) }, "head") { // i18n: none
-                Head(model, info)
-            }
-            if (info != null && info.counts.all > 0) {
-                item("figures", { GridItemSpan(maxLineSpan) }, "figures") { Figures(info.figures) } // i18n: none
-            }
-            info?.sections?.forEach { s ->
-                item("h ${s.key}", { GridItemSpan(maxLineSpan) }, "section") { // i18n: none
-                    SectionHead(s, model) { walk = s.rows.map { it.id } }
+    PageFrame(tr("metadata-title"), snacks = snacks) {
+        val posture = LocalPosture.current
+        val insets = LocalPageInsets.current
+        val one = stacked(posture)
+        val l = LayoutDirection.Ltr
+        Panes(
+            posture, insets, Modifier.fillMaxSize(),
+            side = { pad ->
+                // Held upright the tools scroll in with the sections, and this pane folds away
+                Box {
+                    if (!one) {
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad).padding(16.dp, 8.dp, 8.dp, 24.dp)) {
+                            Tools(model, info)
+                        }
+                    }
                 }
-                items(s.rows.size, key = { "${s.key} ${s.rows[it].id}" }, contentType = { "tile" }) { at -> // i18n: none
-                    val row = s.rows[at]
-                    Tile(row, s.key, now) { if (s.key == Key.Missing) gone = row else nav.open(Route.Show(row.id)) }
+            },
+            main = { pad ->
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = pad.calculateStartPadding(l) + 16.dp, end = pad.calculateEndPadding(l) + 16.dp,
+                        top = pad.calculateTopPadding() + 8.dp, bottom = pad.calculateBottomPadding() + 24.dp,
+                    ),
+                ) {
+                    if (one) item("tools", "tools") { Tools(model, info) } // i18n: none
+                    info?.sections?.forEach { s -> section(s, model, now, { walk = s.rows.map { it.id } }) { row -> if (s.key == Key.Missing) gone = row else nav.open(Route.Show(row.id)) } }
+                    when (val state = load) {
+                        is Load.Failed -> item("failed", "empty") { // i18n: none
+                            Empty(tr("metadata-load-failed-title")) { MainButton(tr("action-try-again"), model::retry, icon = R.drawable.ic_refresh_cw) }
+                        }
+                        is Load.Ready -> if (state.value.sections.isEmpty()) item("empty", "empty") { Nothing(model, state.value) } // i18n: none
+                        Load.Waiting -> item("wait", "empty") { Busy() } // i18n: none
+                    }
                 }
-            }
-            when (val state = load) {
-                is Load.Failed -> item("failed", { GridItemSpan(maxLineSpan) }) { // i18n: none
-                    Empty(tr("metadata-load-failed-title")) { MainButton(tr("action-try-again"), model::retry, icon = R.drawable.ic_refresh_cw) }
-                }
-                is Load.Ready -> if (state.value.sections.isEmpty()) {
-                    item("empty", { GridItemSpan(maxLineSpan) }) { Nothing(model, state.value) } // i18n: none
-                }
-                Load.Waiting -> Unit
-            }
-        }
-        SnackbarHost(snacks, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp)) {
-            Snackbar(it, containerColor = Look.colors.raised, contentColor = Look.colors.text, actionColor = Look.colors.accentInk)
-        }
+            },
+        )
     }
 
     walk?.let { ids ->
@@ -130,18 +149,17 @@ fun InfoPage() {
     gone?.let { row ->
         // Forgetting takes the show and its watch history out of Anibeam: it asks first
         Sheet({ gone = null }, row.title) {
-            Text(tr("metadata-forget-tip"), Modifier.padding(horizontal = 24.dp), style = Type.body, color = Look.colors.dim)
+            Text(tr("metadata-forget-tip"), Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             SheetRow(tr("metadata-forget-armed"), { model.forget(row.id, row.title); gone = null }, icon = R.drawable.ic_trash_2, danger = true)
             SheetRow(tr("common-cancel"), { gone = null })
         }
     }
 }
 
-/** The title and its way back, the search, the filter with its counts, and the library-wide actions. */
+/** The search, the filter with its counts, the library-wide actions, and the figures. */
 @Composable
-private fun Head(model: InfoModel, info: Info?) {
-    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-        PageHead(tr("metadata-title"))
+private fun Tools(model: InfoModel, info: Info?) {
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
         SearchField(model.typed, model::type, tr("metadata-search-placeholder"), Modifier.fillMaxWidth())
         Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Filter.entries.forEach { f ->
@@ -158,16 +176,17 @@ private fun Head(model: InfoModel, info: Info?) {
             QuietButton(tr("metadata-find-rest"), model::findRest, icon = R.drawable.ic_search)
             QuietButton(tr("metadata-refresh-all"), model::refreshAll, icon = R.drawable.ic_refresh_cw)
         }
+        if (info != null && info.counts.all > 0) Figures(info.figures)
     }
 }
 
 /** A scan under way: how far, and Cancel. */
 @Composable
 private fun Scan(scan: Scanning, onCancel: () -> Unit) {
-    Row(Modifier.heightIn(min = Space.touch), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Text(tr("info-scanning"), style = Type.strong, color = Look.colors.dim)
+    Row(Modifier.heightIn(min = 48.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Text(tr("info-scanning"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         scan.total?.takeIf { it > 0 }?.let { total ->
-            Text(tr("metadata-crawl-progress", "done" to scan.done, "total" to total), style = Type.figure, color = Look.colors.dim)
+            Text(tr("metadata-crawl-progress", "done" to scan.done, "total" to total), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         QuietButton(tr("common-cancel"), onCancel, icon = R.drawable.ic_x)
     }
@@ -177,9 +196,9 @@ private fun Scan(scan: Scanning, onCancel: () -> Unit) {
 @Composable
 private fun Figures(f: Info.Figures) {
     FlowRow(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        Arrangement.spacedBy(24.dp),
-        Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxWidth().padding(top = 4.dp),
+        Arrangement.spacedBy(8.dp),
+        Arrangement.spacedBy(8.dp),
     ) {
         Key.entries.forEach { k -> Figure("${f.of(k)}", tr(k.word)) } // i18n: none
         Figure(tr("metadata-files-of", "have" to f.have, "expected" to f.expected), tr("metadata-files-on-disk"))
@@ -188,26 +207,52 @@ private fun Figures(f: Info.Figures) {
 
 @Composable
 private fun Figure(value: String, caption: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(value, style = Type.titleLarge, color = Look.colors.text, maxLines = 1)
-        Text(caption, style = Type.ledger, color = Look.colors.dim, maxLines = 1)
+    Card(Modifier.widthIn(min = 104.dp), MaterialTheme.shapes.large, CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(2.dp)) {
+            Text(value, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+            Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
     }
 }
 
-/** A section's title with its count; Complete has its own sort beside it. */
+/** A section: its head, then its series as one rounded group. */
+private fun LazyListScope.section(s: Info.Section, model: InfoModel, now: Long, onWalk: () -> Unit, onTap: (Info.Row) -> Unit) {
+    item("h ${s.key}", "section") { SectionHead(s, model, onWalk) } // i18n: none
+    items(s.rows.size, key = { "${s.key} ${s.rows[it].id}" }, contentType = { "row" }) { at -> // i18n: none
+        val row = s.rows[at]
+        val c = MaterialTheme.colorScheme
+        SegmentedListItem(
+            onClick = { onTap(row) },
+            shapes = ListItemDefaults.segmentedShapes(at, s.rows.size),
+            modifier = Modifier.padding(bottom = ListItemDefaults.SegmentedGap),
+            leadingContent = { Poster(row.poster, Modifier.width(44.dp)) },
+            supportingContent = {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    stateOf(row, s.key)?.let { Text(it, maxLines = 1) }
+                    noteOf(row, now)?.let { Text(it, color = c.outline, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+            },
+            verticalAlignment = Alignment.CenterVertically,
+            // Material's rows sit on a raised page; on the plain one they take a step up
+            colors = ListItemDefaults.segmentedColors(containerColor = c.surfaceContainer),
+        ) { Text(row.title, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
+/** A section's title with its count; Unmatched has its walk and Complete its own sort. */
 @Composable
 private fun SectionHead(s: Info.Section, model: InfoModel, onWalk: () -> Unit) {
-    val c = Look.colors
-    Column(Modifier.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp), Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.semantics(mergeDescendants = true) { heading() }, Arrangement.spacedBy(10.dp), Alignment.Bottom) {
             Text(
-                tr(s.key.word), style = Type.titleLarge, color = if (s.key == Key.Airing) c.accentInk else c.text,
+                tr(s.key.word), style = MaterialTheme.typography.headlineSmall, color = if (s.key == Key.Airing) c.primary else c.onSurface,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Text("${s.rows.size}", Modifier.padding(bottom = 3.dp), style = Type.figure, color = c.dim) // i18n: none
+            Text("${s.rows.size}", Modifier.padding(bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant) // i18n: none
         }
         if (s.key == Key.Unmatched) {
-            QuietButton(tr("scan-summary-match", "count" to s.rows.size), onWalk, icon = R.drawable.ic_search)
+            MainButton(tr("scan-summary-match", "count" to s.rows.size), onWalk, icon = R.drawable.ic_search)
         }
         if (s.key == Key.Complete) {
             Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
@@ -217,22 +262,7 @@ private fun SectionHead(s: Info.Section, model: InfoModel, onWalk: () -> Unit) {
     }
 }
 
-/** A series: its poster, its title, the section's fact for it, and its season or next episode. */
-@Composable
-private fun Tile(row: Info.Row, key: Key, now: Long, onTap: () -> Unit) {
-    val c = Look.colors
-    Column(Modifier.clip(Corner.row).clickable(onClick = onTap), Arrangement.spacedBy(2.dp)) {
-        Poster(row.poster, Modifier.fillMaxWidth())
-        Text(
-            row.title, Modifier.padding(top = 4.dp), style = Type.title.copy(fontSize = Type.ledger.fontSize * 1.1f),
-            color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-        stateOf(row, key)?.let { Text(it, style = Type.ledger, color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        noteOf(row, now)?.let { Text(it, style = Type.ledger, color = c.faint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-    }
-}
-
-/** The section's fact for one series, short enough for a tile: "9 of 12", "5 of 7 aired", "12 of 12 +2". */
+/** The section's fact for one series, short enough for a row: "9 of 12", "5 of 7 aired", "12 of 12 +2". */
 internal fun stateOf(row: Info.Row, key: Key): String? = when (key) {
     Key.Missing -> null
     Key.Unmatched -> tr("metadata-no-info")

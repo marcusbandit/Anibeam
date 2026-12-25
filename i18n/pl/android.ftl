@@ -118,6 +118,15 @@ nav-discover = Odkrywaj
 phone-nav-library = Biblioteka
 phone-nav-downloads = Pobrane
 nav-more = Więcej
+nav-menu = Menu
+nav-edit-tabs = Edytuj karty
+nav-in-bar = Pasek kart
+nav-in-menu = Tylko w menu
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = Dodaj kartę { $tab } do paska kart
+nav-bar-remove = Usuń kartę { $tab } z paska kart
+nav-bar-up = Przenieś w górę
+nav-bar-down = Przenieś w dół
 app-mobile-title = Pobierać przez dane komórkowe?
 app-mobile-note = Jeden odcinek to często 1 do 2 GB. W planie z limitem może to zużyć miesięczny pakiet danych w jeden wieczór.
 app-mobile-keep = Tylko Wi-Fi
