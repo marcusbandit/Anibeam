@@ -512,9 +512,14 @@ fn ask(on: &On, start: f64) -> Ask {
             ..About::default()
         }
     } else {
+        // Without a title of its own the TV still says which episode it is, under the show's.
+        let (title, series) = match &s.episode_title {
+            Some(title) => (title.clone(), Some(s.series_title.clone())),
+            None => (s.series_title.clone(), None),
+        };
         About {
-            title: s.episode_title.clone().unwrap_or_else(|| s.code.clone()),
-            series: Some(s.series_title.clone()),
+            title,
+            series,
             season,
             episode,
             poster: s.artwork.clone(),

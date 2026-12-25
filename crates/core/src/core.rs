@@ -41,6 +41,9 @@ use crate::transfer;
 use crate::update;
 use crate::usage;
 
+/// See [`Core::set_cast_elsewhere`].
+pub type Elsewhere = Arc<dyn Fn(&Call) -> Option<Result<Reply, CoreError>> + Send + Sync>;
+
 /// The core is one object. A shell opens it once, starts it once, subscribes
 /// once, and from then on sends calls and receives events.
 ///
@@ -65,6 +68,8 @@ pub struct Core {
     /// The tailnet host: the read-only API the phone app reads, served on
     /// this machine's Tailscale addresses while the preference is on.
     pub(crate) host: Arc<Host>,
+    /// Answers a cast's calls for the episodes a shell reaches in its own way.
+    elsewhere: std::sync::OnceLock<Elsewhere>,
     /// The usage log (#1532): every routed call and every page the shell opened, counted
     /// per day on this machine.
     pub(crate) usage: Arc<usage::Log>,
@@ -229,6 +234,7 @@ impl Core {
             playback,
             rooms,
             host,
+            elsewhere: std::sync::OnceLock::new(),
             usage,
             launch: Arc::new(launch::Slot::default()),
             runtime: Mutex::new(Some(runtime)),
@@ -327,6 +333,13 @@ impl Core {
     pub fn read_host_libraries(&self, bases: Vec<String>) {
         self.host.libraries.set_bases(Some(bases));
         crate::host::libraries::read_now(&self.host);
+    }
+
+    /// A shell that reaches some episodes in its own way answers the calls a cast makes for
+    /// them: an open, the ticks, the close, the chapters and the tracks chosen. It answers None
+    /// for what is this core's. The first one given stays.
+    pub fn set_cast_elsewhere(&self, answer: Elsewhere) {
+        let _ = self.elsewhere.set(answer);
     }
 
     /// The tailnet host's router over this core's host team, for a test that
@@ -1484,7 +1497,8 @@ impl host::Front for Core {
 /// be one another computer holds.
 impl crate::playback::Front for Core {
     fn call(&self, call: Call) -> Result<Reply, CoreError> {
-        Core::call(self, call)
+        let elsewhere = self.elsewhere.get().and_then(|answer| answer(&call));
+        elsewhere.unwrap_or_else(|| Core::call(self, call))
     }
 }
 

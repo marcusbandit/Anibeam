@@ -13,7 +13,7 @@ anibeam/
 │   ├── phone/               #   Mobile app: Slint (Android & iOS) + companion crate
 │   ├── android/             #   The Android app being built to replace it there: Kotlin + Compose (#1919)
 │   └── cli/                 #   Terminal CLI over anibeam-core
-├── crates/                  # 15 layered Rust crates (listed below)
+├── crates/                  # 16 layered Rust crates (listed below)
 ├── relay/                   # Watch Together relays and the dev Worker
 │   ├── server/              #   Self-hosted native Rust relay (anibeam-relay)
 │   ├── worker/              #   Cloudflare Worker WASM relay (rooms.anibeam.app)
@@ -52,7 +52,7 @@ The Rust workspace is split into focused crates arranged in strict dependency la
                                                                                    │
   Platform            net (rate-limited APIs, DoH, image cache) ──────────► foundation (SQLite, bus, jobs, secrets, prefs)
                                                                                    │
-  Pure Leaves         contract (Calls, Replies, Events, Errors, i18n) · host-api · room · recs
+  Pure Leaves         contract (Calls, Replies, Events, Errors, i18n) · host-api · room · recs · remux
 ```
 
 | Crate | Package | Responsibility |
@@ -61,6 +61,7 @@ The Rust workspace is split into focused crates arranged in strict dependency la
 | `crates/host-api/` | `anibeam-host-api` | Wire records and Ed25519 request-proof auth for Tailscale host and phone communication. |
 | `crates/room/` | `anibeam-room` | Pure, I/O-free Watch Together room protocol, state machine, rate limits, and join HTML page. Shared by desktop, phone, native relay, and Cloudflare Worker. |
 | `crates/recs/` | `anibeam-recs` | Pure recommendation scoring and ranking algorithm. |
+| `crates/remux/` | `anibeam-remux` | Matroska read and cut into HLS pieces for a TV with nothing re-encoded: the file's Cues, fragmented MP4 and WebVTT. Used by the cast on the machine that has the file and by the host for one that does not. |
 | `crates/foundation/` | `anibeam-foundation` | Shared infrastructure: SQLite store and migrations (`src/store/sql/`), event bus, job tracker, paths, prefs, profiles, OS keyring and file secrets, secret redaction, and `Services`. |
 | `crates/net/` | `anibeam-net` | Rate-limited HTTP clients (`src/limiter.rs`) for AniList, MAL, Jikan, TVmaze, TMDB, AniSkip, ani.zip, fanart.tv, TheTVDB's site, IMDb, and Wikidata, plus DoH, domain fronting, and image caching. |
 | `crates/library/` | `anibeam-library` | Sources, folder walk, filesystem watcher, episode filename classifier, quick fixes, history, delete and trash, and library read models (cards, details, snapshot). |
@@ -68,7 +69,7 @@ The Rust workspace is split into focused crates arranged in strict dependency la
 | `crates/metadata/` | `anibeam-metadata` | Auto-matching, metadata fetching, franchise crawl and closure (`src/franchise/`), Airing now, calendar feed, and Recommendations wiring (`src/recommended/`). |
 | `crates/trackers/` | `anibeam-trackers` | AniList and MyAnimeList OAuth, list cache, two-way writes, local lists, Watching, move-up, On hold, and Planning lists. |
 | `crates/downloads/` | `anibeam-downloads` | Built-in native downloads engine, qBittorrent client, rolling downloads, episode watch, pruning, the kept `.torrent` of each library file (`src/kept.rs`), the contained seed a room host gives a member (`src/seed.rs`), and phone torrent engine (`src/phone/` behind `phone` feature). |
-| `crates/playback/` | `anibeam-playback` | Session rules (30s view, 85% mark, completion), track memory, skip windows, mpv options, Discord Rich Presence (`src/presence/`), Chromecast/DLNA casting (`src/cast/`, `cast` feature), and Watch Together room client (`src/room/`). |
+| `crates/playback/` | `anibeam-playback` | Session rules (30s view, 85% mark, completion), track memory, skip windows, mpv options, Discord Rich Presence (`src/presence/`), Chromecast/DLNA casting (`src/cast/`, `cast` feature; `link.rs` is the link a shell shows and sends calls to), and Watch Together room client (`src/room/`). |
 | `crates/host/` | `anibeam-host` | Tailscale library host server, peer trust, ffmpeg transcoding, streaming, and JSON library export/import (`src/transfer/`). |
 | `crates/service/` | `anibeam-service` | The headless host service `anibeam serve` and `anibeam-cli serve` both run: the single-instance lock, the service socket (`status`, `yield`, and the CLI's forwarded calls), and the serve loop that hands the library to and from a window. No Qt. |
 | `crates/core/` | `anibeam-core` | Top-level facade assembling all crates into `Core` and its call router, plus launch, auto-updater, changelog parser, schedule agent, watching stats, UniFFI exports, and end-to-end integration tests (`crates/core/tests/`). |
@@ -103,6 +104,7 @@ Four directories intentionally define their own `[workspace]` and `Cargo.lock` s
 | Release parsing, feeds, or endpoint repos | `crates/releases/src/` |
 | Torrent client, rolling downloads, or phone torrents | `crates/downloads/src/` |
 | Playback rules, skip windows, Cast, Discord, or Rooms | `crates/playback/src/` |
+| What a TV is given of a file (HLS pieces, codecs, subtitles as text) | `crates/remux/src/` |
 | Tailscale host server or backup export/import | `crates/host/src/` |
 | Headless host service, its lock and socket | `crates/service/src/` |
 | Watch Together relay servers | `relay/server/` (self-hosted) and `relay/worker/` (Cloudflare Worker) |

@@ -554,10 +554,8 @@ pub fn act(playback: &Arc<Playback>, act: Move) -> Result<(), CoreError> {
                 tr("core-cast-still-starting", &[]),
             ));
         }
-        match act {
-            Move::Seek(to) => s.state.position = to,
-            Move::Subtitle(which) => s.subtitle = which,
-            _ => {}
+        if let Move::Subtitle(which) = act {
+            s.subtitle = which;
         }
         let stream = (
             s.base.clone(),
@@ -567,6 +565,10 @@ pub fn act(playback: &Arc<Playback>, act: Move) -> Result<(), CoreError> {
         );
         (s.id, s.tv, s.mode, stream)
     };
+    // Said now: a paused TV answers with the place it was sent to, which is then no news.
+    if let Move::Seek(to) = act {
+        update(playback, id, |s| s.state.position = to);
+    }
     let client = match recover(&inner.tv).as_ref().filter(|t| t.no == no) {
         Some(Tv {
             to: To::Cast(c), ..
@@ -745,6 +747,22 @@ fn variant(master: &str) -> Option<(String, String)> {
     Some((lines.next()?.trim().to_string(), codecs))
 }
 
+/// The playlist [`named`] makes, under the session's token.
+const NAMED: &str = "converted.m3u8";
+
+/// A playlist that says what is in the converted one at `entry`. A receiver not told reads
+/// the first piece to find out, and the encoder would start at the episode's beginning for it.
+fn named(entry: &str) -> Answer {
+    let list = format!(
+        "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=8000000,CODECS=\"avc1.640028,mp4a.40.2\",\
+         CLOSED-CAPTIONS=NONE\n{entry}\n"
+    );
+    Answer {
+        mime: PLAYLIST,
+        body: list.into(),
+    }
+}
+
 /// The start of one session.
 struct Start<'a> {
     playback: &'a Arc<Playback>,
@@ -763,7 +781,7 @@ struct Start<'a> {
 impl Start<'_> {
     fn serve(&self, served: Arc<Served>) -> Arc<Served> {
         if let Some(poster) = &self.poster {
-            served.picture("poster", poster.clone());
+            served.add("poster", poster.clone());
         }
         self.inner
             .registry
@@ -888,7 +906,7 @@ impl Start<'_> {
                 .error_for_status()
                 .ok()?;
             let body = answer.bytes().await.ok()?;
-            served.picture(
+            served.add(
                 "still",
                 Answer {
                     mime: "image/jpeg",
@@ -956,7 +974,12 @@ impl Start<'_> {
             .lines()
             .filter(|l| l.starts_with("#EXT-X-MEDIA:TYPE=SUBTITLES"))
             .position(|l| l.contains(",DEFAULT=YES"));
-        self.load(&entry, PLAYLIST, fmp4, subtitle);
+        if fmp4 {
+            self.load(&entry, PLAYLIST, true, subtitle);
+        } else {
+            served.add(NAMED, named(&entry));
+            self.load(NAMED, PLAYLIST, false, None);
+        }
         Ok(true)
     }
 
@@ -1174,7 +1197,7 @@ fn take_converted(playback: &Arc<Playback>, id: u64) -> bool {
         .entry(found.device.id.clone())
         .or_default()
         .insert(codecs);
-    let poster = inner.registry.picture(&token, "poster");
+    let poster = inner.registry.added(&token, "poster");
     let arc = playback.clone();
     spawn(playback, id, async move {
         let inner = self::inner(&arc);

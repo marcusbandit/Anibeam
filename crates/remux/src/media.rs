@@ -460,7 +460,7 @@ impl Prepared {
             ",SUBTITLES=\"subs\""
         };
         out.push_str(&format!(
-            "#EXT-X-STREAM-INF:BANDWIDTH={},RESOLUTION={w}x{h},CODECS=\"{}\"{subs}\nmedia.m3u8{}\n",
+            "#EXT-X-STREAM-INF:BANDWIDTH={},RESOLUTION={w}x{h},CODECS=\"{}\",CLOSED-CAPTIONS=NONE{subs}\nmedia.m3u8{}\n",
             self.bandwidth(),
             codecs.join(","),
             self.want.query

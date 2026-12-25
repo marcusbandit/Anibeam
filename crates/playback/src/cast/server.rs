@@ -29,8 +29,8 @@ use anibeam_foundation::sync::recover;
 /// What one token serves.
 pub struct Served {
     source: Source,
-    /// Pictures for the receiver, by name.
-    pictures: Mutex<HashMap<String, Answer>>,
+    /// What this machine adds of its own, by name: the pictures, and a playlist.
+    added: Mutex<HashMap<String, Answer>>,
 }
 
 enum Source {
@@ -48,7 +48,7 @@ impl Served {
     fn new(source: Source) -> Arc<Served> {
         Arc::new(Served {
             source,
-            pictures: Mutex::default(),
+            added: Mutex::default(),
         })
     }
 
@@ -64,9 +64,9 @@ impl Served {
         Served::new(Source::Relay { relay })
     }
 
-    /// Serves a picture under `name` beside the episode.
-    pub fn picture(&self, name: &str, picture: Answer) {
-        recover(&self.pictures).insert(name.to_string(), picture);
+    /// Serves `answer` under `name` beside the episode.
+    pub fn add(&self, name: &str, answer: Answer) {
+        recover(&self.added).insert(name.to_string(), answer);
     }
 }
 
@@ -86,9 +86,9 @@ impl Registry {
         ended(old);
     }
 
-    /// The picture `name` under `token`.
-    pub fn picture(&self, token: &str, name: &str) -> Option<Answer> {
-        recover(&self.get(token)?.pictures).get(name).cloned()
+    /// What was added as `name` under `token`.
+    pub fn added(&self, token: &str, name: &str) -> Option<Answer> {
+        recover(&self.get(token)?.added).get(name).cloned()
     }
 
     fn get(&self, token: &str) -> Option<Arc<Served>> {
@@ -185,8 +185,8 @@ async fn file(
     let Some(served) = reg.get(&token) else {
         return missing();
     };
-    if let Some(picture) = recover(&served.pictures).get(&name) {
-        return answered(picture.clone());
+    if let Some(added) = recover(&served.added).get(&name) {
+        return answered(added.clone());
     }
     let from = || q.get("t").and_then(|t| t.parse().ok()).unwrap_or(0.0);
     let whole = name.starts_with("file");

@@ -842,18 +842,19 @@ fn running(p: &Value) -> Option<App> {
 fn media_info(load: &Load) -> Value {
     let about = &load.about;
     let mut meta = json!({"title": about.title});
-    match &about.series {
-        Some(series) => {
-            meta["metadataType"] = json!(2);
+    if about.series.is_some() || about.episode.is_some() {
+        meta["metadataType"] = json!(2);
+        if let Some(series) = &about.series {
             meta["seriesTitle"] = json!(series);
-            if let Some(n) = about.season {
-                meta["season"] = json!(n);
-            }
-            if let Some(n) = about.episode {
-                meta["episode"] = json!(n);
-            }
         }
-        None => meta["metadataType"] = json!(1),
+        if let Some(n) = about.season {
+            meta["season"] = json!(n);
+        }
+        if let Some(n) = about.episode {
+            meta["episode"] = json!(n);
+        }
+    } else {
+        meta["metadataType"] = json!(1);
     }
     if let Some(url) = &about.picture {
         meta["images"] = json!([{"url": url}]);

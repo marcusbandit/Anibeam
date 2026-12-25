@@ -1,0 +1,220 @@
+//! A link to a TV (#1977) keeps the episode the way a player does: it opens the session, the
+//! place moves with the TV, the end marks it watched and the next one goes on, and leaving
+//! keeps the resume point. The TV here is a DLNA renderer made of a few SOAP answers.
+
+mod common;
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use anibeam_core::*;
+use axum::Router;
+use axum::extract::State;
+use axum::http::HeaderMap;
+use axum::routing::{get, post};
+
+#[derive(Default)]
+struct Tv {
+    state: String,
+    at: u32,
+    /// The address of each episode it was given.
+    given: Vec<String>,
+    asked: Vec<String>,
+}
+
+type Shared = Arc<Mutex<Tv>>;
+
+async fn control(State(tv): State<Shared>, headers: HeaderMap, body: String) -> String {
+    let action = headers["soapaction"].to_str().unwrap().to_string();
+    let action = action.trim_matches('"').rsplit('#').next().unwrap();
+    let mut tv = tv.lock().unwrap();
+    let hms = |t: u32| format!("0:{:02}:{:02}", t / 60, t % 60);
+    match action {
+        "SetAVTransportURI" => {
+            let url = body.split("<CurrentURI>").nth(1).unwrap();
+            tv.given.push(url.split('<').next().unwrap().to_string());
+            tv.state = "STOPPED".into();
+            tv.at = 0;
+        }
+        "Play" => tv.state = "PLAYING".into(),
+        "Pause" => tv.state = "PAUSED_PLAYBACK".into(),
+        "Stop" => tv.state = "STOPPED".into(),
+        "Seek" => {
+            let to = body.split("<Target>").nth(1).unwrap();
+            let to: Vec<u32> = to
+                .split('<')
+                .next()
+                .unwrap()
+                .split(':')
+                .map(|p| p.parse().unwrap())
+                .collect();
+            tv.at = to[0] * 3600 + to[1] * 60 + to[2];
+        }
+        _ => {}
+    }
+    if !action.starts_with("Get") {
+        tv.asked.push(action.to_string());
+    }
+    format!(
+        "<r><CurrentTransportState>{}</CurrentTransportState><RelTime>{}</RelTime>\
+         <TrackDuration>0:24:00</TrackDuration></r>",
+        tv.state,
+        hms(tv.at)
+    )
+}
+
+fn television(rt: &tokio::runtime::Runtime, tv: Shared) -> String {
+    let about = "<root><device><friendlyName>Den TV</friendlyName><serviceList><service>\
+        <serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>\
+        <controlURL>/control</controlURL></service></serviceList></device></root>";
+    let app = Router::new()
+        .route("/about.xml", get(move || async move { about }))
+        .route("/control", post(control))
+        .with_state(tv);
+    rt.block_on(async {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = l.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(l, app).await });
+        format!("http://{at}/about.xml")
+    })
+}
+
+fn link(core: &Core) -> Option<CastLink> {
+    match core.call(Call::GetCastLink).unwrap() {
+        Reply::CastLink { link } => link,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The link once `is` holds of it.
+fn when(core: &Core, what: &str, is: impl Fn(&CastLink) -> bool) -> CastLink {
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        let now = link(core);
+        if let Some(l) = now.as_ref().filter(|l| is(l)) {
+            return l.clone();
+        }
+        assert!(std::time::Instant::now() < until, "never {what}: {now:?}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn series(core: &Core) -> SeriesDetail {
+    match core.call(Call::GetSeries { series: 1 }).unwrap() {
+        Reply::SeriesDetail { detail } => *detail,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_linked_tv_is_watched_like_the_player() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (dir, core, c) = common::open_core();
+    let tv = Shared::default();
+    let dev = dir.path().join("cast-dev");
+    std::fs::write(&dev, format!("renderer={}", television(&rt, tv.clone()))).unwrap();
+    // Set before any thread of this test reads it, and this file holds the one test.
+    unsafe { std::env::set_var("ANIBEAM_CAST_DEV", &dev) };
+
+    let show = dir.path().join("lib").join("Sample Show");
+    std::fs::create_dir_all(&show).unwrap();
+    for n in 1..=2 {
+        std::fs::write(show.join(format!("Sample Show - {n:02}.mp4")), b"x").unwrap();
+    }
+    core.call(Call::AddSource {
+        path: dir.path().join("lib").to_string_lossy().into_owned(),
+    })
+    .unwrap();
+    common::wait_for(
+        &c,
+        |e| matches!(e.body, EventBody::ScanFinished { .. }),
+        Duration::from_secs(10),
+    );
+    let files: Vec<u64> = series(&core).episodes.iter().map(|e| e.file).collect();
+
+    assert!(
+        core.call(Call::CastEpisode {
+            file: files[0],
+            from: None
+        })
+        .is_err(),
+        "no TV, no cast"
+    );
+    core.call(Call::CastDevices).unwrap();
+    let found = common::wait_for(
+        &c,
+        |e| match &e.body {
+            EventBody::CastDevicesChanged { devices } => devices.iter().any(|d| d.name == "Den TV"),
+            _ => false,
+        },
+        Duration::from_secs(10),
+    );
+    let EventBody::CastDevicesChanged { devices } = found.body else {
+        unreachable!()
+    };
+    let device = devices.iter().find(|d| d.name == "Den TV").unwrap();
+    core.call(Call::CastConnect {
+        device: device.id.clone(),
+    })
+    .unwrap();
+    assert_eq!(link(&core).unwrap().item, None, "linked, with nothing on");
+
+    // The session is the core's, and the calls of a remote reach the TV.
+    core.call(Call::CastEpisode {
+        file: files[0],
+        from: Some(600.0),
+    })
+    .unwrap();
+    let on = when(&core, "playing", |l| {
+        l.state == CastPlayState::Playing && l.position >= 600.0
+    });
+    let item = on.item.unwrap();
+    assert_eq!((item.file, item.next), (files[0], Some(files[1])));
+    assert_eq!(item.series_title, "Sample Show");
+    core.call(Call::CastPause).unwrap();
+    when(&core, "paused", |l| l.state == CastPlayState::Paused);
+    core.call(Call::CastSeek { to: 1430.0 }).unwrap();
+    core.call(Call::CastPlay).unwrap();
+    when(&core, "near the end", |l| {
+        l.state == CastPlayState::Playing && l.position >= 1430.0
+    });
+
+    // The end of one is the start of the next, on the same link.
+    tv.lock().unwrap().state = "STOPPED".into();
+    when(&core, "on the next one", |l| {
+        l.item.as_ref().is_some_and(|i| i.file == files[1]) && l.state == CastPlayState::Playing
+    });
+    assert_eq!(tv.lock().unwrap().given.len(), 2);
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    while !series(&core).episodes[0].watched {
+        assert!(
+            std::time::Instant::now() < until,
+            "the end marks it watched"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    // Leaving keeps the place.
+    core.call(Call::CastSeek { to: 300.0 }).unwrap();
+    when(&core, "at five minutes", |l| l.position == 300.0);
+    std::thread::sleep(Duration::from_millis(1200));
+    core.call(Call::CastStop).unwrap();
+    assert_eq!(link(&core), None);
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let Reply::Playback { session } = core.call(Call::OpenPlayback { file: files[1] }).unwrap()
+        else {
+            panic!()
+        };
+        if session.resume_from == Some(300.0) {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "resumes at {:?}",
+            session.resume_from
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(tv.lock().unwrap().asked.last().unwrap(), "Stop");
+}
