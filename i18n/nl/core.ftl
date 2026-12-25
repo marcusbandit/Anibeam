@@ -312,6 +312,8 @@ core-jobs-schedule-agent = Je codeeragent om een schema vragen
     .stopped = Je codeeragent om een schema vragen stopte door een probleem.
 core-jobs-send-to-host = Een aflevering versturen
     .stopped = Een aflevering versturen stopte door een probleem.
+core-jobs-on-host = Een serie bijwerken op een ander apparaat
+    .stopped = Een serie bijwerken op een ander apparaat stopte door een probleem.
 
 ## metadata/src/airing_now.rs
 
@@ -482,6 +484,9 @@ core-host-no-tailscale = Tailscale is niet verbonden
 core-host-cannot-listen = Kon niet luisteren
 core-host-library-unreachable = Kon de computer met deze aflevering niet bereiken: { $error }
 core-target-away = { $device } reageert nu niet.
+# $device is the other computer's name
+core-edit-not-yours = { $device } is van iemand anders, dus deze serie kan hiervandaan niet worden gewijzigd.
+core-edit-not-taken = { $device } accepteert nog geen wijzigingen van dit apparaat. Werk Anibeam op { $device } bij.
 core-target-no-downloads = { $device } accepteert geen downloads van dit apparaat.
 core-target-no-films = { $device } heeft een nieuwere Anibeam nodig om films te downloaden.
 core-target-downloads-sent =

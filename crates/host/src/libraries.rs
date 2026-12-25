@@ -137,6 +137,8 @@ pub struct Libraries {
     sessions: Mutex<HashMap<(u16, u64), u64>>,
     /// Whether this device's own finishes are heard, to write back ([`listen`]).
     listening: AtomicBool,
+    /// The host series pages last read, for a show changed from here (#1979).
+    pub(crate) pages: crate::edits::Pages,
 }
 
 /// A call kept for a computer that could not be reached (#1919).
@@ -2012,6 +2014,7 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
             Some(Ok(Reply::Ok))
         }
         Call::MarkEpisode { series, episode } => {
+            let ours = *series;
             let (index, series) = remote(*series)?;
             let call = Call::MarkEpisode {
                 series,
@@ -2038,16 +2041,21 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
                     );
                     Ok(Reply::Ok)
                 }
-                other => other.map(|_| Reply::Ok),
+                other => other.map(|_| {
+                    // Its page shows the mark at once (#1979).
+                    crate::edits::marked(host, index, ours);
+                    Reply::Ok
+                }),
             })
         }
-        _ => None,
+        // A show's page and its edits (#1979)
+        _ => crate::edits::route(host, call),
     }
 }
 
 /// Whether a call names something a host holds, so this core would hand it on. A call
 /// that came in over the host API never is: a guest on this device must not reach
-/// through it to a host it reads.
+/// through it to a host it reads, and a host is never asked to hand a call on again.
 pub fn names_a_host(call: &Call) -> bool {
     let id = match call {
         Call::OpenPlayback { file } => *file,
@@ -2055,7 +2063,7 @@ pub fn names_a_host(call: &Call) -> bool {
         | Call::ClosePlayback { session, .. }
         | Call::ReportChapters { session, .. } => *session,
         Call::SetTrackChoice { series, .. } | Call::MarkEpisode { series, .. } => *series,
-        _ => return false,
+        _ => return crate::edits::names_a_host(call),
     };
     overlay::split(id).is_some()
 }
@@ -2129,8 +2137,18 @@ async fn post_once(
     once: Option<&str>,
     wait: Duration,
 ) -> Result<Reply, CoreError> {
+    post_path(host, index, call, wire::call_path(once, false), wait).await
+}
+
+/// [`post`] to the call route at `path` ([`wire::call_path`]).
+pub(crate) async fn post_path(
+    host: &Host,
+    index: u16,
+    call: &Call,
+    path: String,
+    wait: Duration,
+) -> Result<Reply, CoreError> {
     let base = host.libraries.base(index).ok_or_else(|| gone(index))?;
-    let path = once.map_or_else(|| wire::CALL.to_string(), wire::call_once_path);
     if let Some(reach) = host.libraries.reach_for(&base) {
         return post_through(reach, index, base, path, call, wait).await;
     }

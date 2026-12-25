@@ -890,6 +890,13 @@ series-delete-done =
         [episode] { $count }話をゴミ箱に移動しました
        *[file] ファイル{ $count }個をゴミ箱に移動しました
     }
+# $device is the other computer's name
+series-delete-done-on =
+    { $kind ->
+        [film] { $device }で映画{ $count }本をゴミ箱に移動しました
+        [episode] { $device }で{ $count }話をゴミ箱に移動しました
+       *[file] { $device }でファイル{ $count }個をゴミ箱に移動しました
+    }
 series-delete-picked =
     { $kind ->
         [film] 映画{ $count }本を選択中。
@@ -902,8 +909,15 @@ series-delete-move-picked =
         [episode] { $count }話をゴミ箱へ移動
        *[file] ファイル{ $count }個をゴミ箱へ移動
     }
+series-delete-move-picked-on =
+    { $kind ->
+        [film] { $device }で映画{ $count }本をゴミ箱へ移動
+        [episode] { $device }で{ $count }話をゴミ箱へ移動
+       *[file] { $device }でファイル{ $count }個をゴミ箱へ移動
+    }
 series-delete-click = 削除するファイルをクリックしてください。
 series-delete-move = ゴミ箱に移動
+series-delete-move-on = { $device }でゴミ箱に移動
 series-pick-none = 選択解除
 series-pick-all = すべて選択
 series-rescan-started = 再スキャンを開始しました

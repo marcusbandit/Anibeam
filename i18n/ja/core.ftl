@@ -316,6 +316,8 @@ core-jobs-schedule-agent = コーディングエージェントにスケジュ�
     .stopped = コーディングエージェントへのスケジュールの問い合わせが問題で停止しました。
 core-jobs-send-to-host = エピソードを送信中
     .stopped = エピソードの送信が問題で停止しました。
+core-jobs-on-host = 別のデバイスで作品を更新中
+    .stopped = 別のデバイスでの作品の更新が問題で停止しました。
 
 ## metadata/src/airing_now.rs
 
@@ -500,6 +502,9 @@ core-host-no-tailscale = Tailscaleが接続されていません
 core-host-cannot-listen = 待ち受けできませんでした
 core-host-library-unreachable = このエピソードがあるパソコンに接続できませんでした: { $error }
 core-target-away = { $device }は今応答していません。
+# $device is the other computer's name
+core-edit-not-yours = { $device }は他の人のものなので、この作品はここからは変更できません。
+core-edit-not-taken = { $device }はこのデバイスからの変更にまだ対応していません。{ $device }のAnibeamを更新してください。
 core-target-no-downloads = { $device }はこのデバイスからのダウンロードを受け付けていません。
 core-target-no-films = { $device }で映画をダウンロードするには新しいAnibeamが必要です。
 core-target-downloads-sent =

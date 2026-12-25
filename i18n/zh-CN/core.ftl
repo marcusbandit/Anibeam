@@ -301,6 +301,8 @@ core-jobs-schedule-agent = 正在向编程助手询问播出时间
     .stopped = 向编程助手询问播出时间时出现问题，已停止。
 core-jobs-send-to-host = 正在发送剧集
     .stopped = 发送剧集时出现问题，已停止。
+core-jobs-on-host = 正在另一台设备上更新番剧
+    .stopped = 在另一台设备上更新番剧时出现问题，已停止。
 
 ## metadata/src/airing_now.rs
 
@@ -467,6 +469,9 @@ core-host-no-tailscale = 未连接 Tailscale
 core-host-cannot-listen = 无法监听
 core-host-library-unreachable = 无法连接存有这一集的电脑：{ $error }
 core-target-away = { $device } 目前没有响应。
+# $device is the other computer's name
+core-edit-not-yours = { $device } 属于其他人，所以无法从这里更改这部番剧。
+core-edit-not-taken = { $device } 暂不接受来自这台设备的更改。请在 { $device } 上更新 Anibeam。
 core-target-no-downloads = { $device } 不接受来自这台设备的下载。
 core-target-no-films = { $device } 需要更新版本的 Anibeam 才能下载电影。
 core-target-downloads-sent =
