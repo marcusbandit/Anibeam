@@ -1105,6 +1105,22 @@ series-delete-done =
            *[other] { $count } bestanden naar de prullenbak verplaatst
         }
     }
+# $device is the other computer's name
+series-delete-done-on =
+    { $kind ->
+        [film] { $count ->
+            [one] { $count } film naar de prullenbak op { $device } verplaatst
+           *[other] { $count } films naar de prullenbak op { $device } verplaatst
+        }
+        [episode] { $count ->
+            [one] { $count } aflevering naar de prullenbak op { $device } verplaatst
+           *[other] { $count } afleveringen naar de prullenbak op { $device } verplaatst
+        }
+       *[file] { $count ->
+            [one] { $count } bestand naar de prullenbak op { $device } verplaatst
+           *[other] { $count } bestanden naar de prullenbak op { $device } verplaatst
+        }
+    }
 series-delete-picked =
     { $kind ->
         [film] { $count ->
@@ -1135,8 +1151,24 @@ series-delete-move-picked =
            *[other] { $count } bestanden naar de prullenbak
         }
     }
+series-delete-move-picked-on =
+    { $kind ->
+        [film] { $count ->
+            [one] { $count } film naar de prullenbak op { $device }
+           *[other] { $count } films naar de prullenbak op { $device }
+        }
+        [episode] { $count ->
+            [one] { $count } aflevering naar de prullenbak op { $device }
+           *[other] { $count } afleveringen naar de prullenbak op { $device }
+        }
+       *[file] { $count ->
+            [one] { $count } bestand naar de prullenbak op { $device }
+           *[other] { $count } bestanden naar de prullenbak op { $device }
+        }
+    }
 series-delete-click = Klik op de bestanden om te wissen.
 series-delete-move = Naar de prullenbak
+series-delete-move-on = Naar de prullenbak op { $device }
 series-pick-none = Niets selecteren
 series-pick-all = Alles selecteren
 series-rescan-started = Opnieuw scannen gestart

@@ -857,6 +857,13 @@ series-delete-done =
         [episode] { $count } 集已移到回收站
        *[file] { $count } 个文件已移到回收站
     }
+# $device is the other computer's name
+series-delete-done-on =
+    { $kind ->
+        [film] 已将 { $device } 上的 { $count } 部剧场版移到回收站
+        [episode] 已将 { $device } 上的 { $count } 集移到回收站
+       *[file] 已将 { $device } 上的 { $count } 个文件移到回收站
+    }
 series-delete-picked =
     { $kind ->
         [film] 已选 { $count } 部剧场版。
@@ -869,8 +876,15 @@ series-delete-move-picked =
         [episode] 把 { $count } 集移到回收站
        *[file] 把 { $count } 个文件移到回收站
     }
+series-delete-move-picked-on =
+    { $kind ->
+        [film] 把 { $device } 上的 { $count } 部剧场版移到回收站
+        [episode] 把 { $device } 上的 { $count } 集移到回收站
+       *[file] 把 { $device } 上的 { $count } 个文件移到回收站
+    }
 series-delete-click = 点击要删除的文件。
 series-delete-move = 移到回收站
+series-delete-move-on = 移到 { $device } 的回收站
 series-pick-none = 全不选
 series-pick-all = 全选
 series-rescan-started = 已开始重新扫描

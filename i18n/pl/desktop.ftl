@@ -1264,6 +1264,28 @@ series-delete-done =
            *[other] { $count } pliku przeniesiono do kosza
         }
     }
+# $device is the other computer's name
+series-delete-done-on =
+    { $kind ->
+        [film] { $count ->
+            [one] { $count } film przeniesiono do kosza na { $device }
+            [few] { $count } filmy przeniesiono do kosza na { $device }
+            [many] { $count } filmów przeniesiono do kosza na { $device }
+           *[other] { $count } filmu przeniesiono do kosza na { $device }
+        }
+        [episode] { $count ->
+            [one] { $count } odcinek przeniesiono do kosza na { $device }
+            [few] { $count } odcinki przeniesiono do kosza na { $device }
+            [many] { $count } odcinków przeniesiono do kosza na { $device }
+           *[other] { $count } odcinka przeniesiono do kosza na { $device }
+        }
+       *[file] { $count ->
+            [one] { $count } plik przeniesiono do kosza na { $device }
+            [few] { $count } pliki przeniesiono do kosza na { $device }
+            [many] { $count } plików przeniesiono do kosza na { $device }
+           *[other] { $count } pliku przeniesiono do kosza na { $device }
+        }
+    }
 series-delete-picked =
     { $kind ->
         [film] { $count ->
@@ -1306,8 +1328,30 @@ series-delete-move-picked =
            *[other] Przenieś { $count } pliku do kosza
         }
     }
+series-delete-move-picked-on =
+    { $kind ->
+        [film] { $count ->
+            [one] Przenieś { $count } film do kosza na { $device }
+            [few] Przenieś { $count } filmy do kosza na { $device }
+            [many] Przenieś { $count } filmów do kosza na { $device }
+           *[other] Przenieś { $count } filmu do kosza na { $device }
+        }
+        [episode] { $count ->
+            [one] Przenieś { $count } odcinek do kosza na { $device }
+            [few] Przenieś { $count } odcinki do kosza na { $device }
+            [many] Przenieś { $count } odcinków do kosza na { $device }
+           *[other] Przenieś { $count } odcinka do kosza na { $device }
+        }
+       *[file] { $count ->
+            [one] Przenieś { $count } plik do kosza na { $device }
+            [few] Przenieś { $count } pliki do kosza na { $device }
+            [many] Przenieś { $count } plików do kosza na { $device }
+           *[other] Przenieś { $count } pliku do kosza na { $device }
+        }
+    }
 series-delete-click = Kliknij pliki do usunięcia.
 series-delete-move = Przenieś do kosza
+series-delete-move-on = Przenieś do kosza na { $device }
 series-pick-none = Odznacz wszystko
 series-pick-all = Zaznacz wszystko
 series-rescan-started = Ponowne skanowanie ruszyło

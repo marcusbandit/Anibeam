@@ -988,6 +988,13 @@ series-delete-done =
         [episode] 에피소드 { $count }개를 휴지통으로 옮겼어요
        *[file] 파일 { $count }개를 휴지통으로 옮겼어요
     }
+# $device is the other computer's name
+series-delete-done-on =
+    { $kind ->
+        [film] { $device }에서 영화 { $count }개를 휴지통으로 옮겼어요
+        [episode] { $device }에서 에피소드 { $count }개를 휴지통으로 옮겼어요
+       *[file] { $device }에서 파일 { $count }개를 휴지통으로 옮겼어요
+    }
 series-delete-picked =
     { $kind ->
         [film] 영화 { $count }개 선택됨.
@@ -1000,8 +1007,15 @@ series-delete-move-picked =
         [episode] 에피소드 { $count }개를 휴지통으로 이동
        *[file] 파일 { $count }개를 휴지통으로 이동
     }
+series-delete-move-picked-on =
+    { $kind ->
+        [film] { $device }에서 영화 { $count }개를 휴지통으로 이동
+        [episode] { $device }에서 에피소드 { $count }개를 휴지통으로 이동
+       *[file] { $device }에서 파일 { $count }개를 휴지통으로 이동
+    }
 series-delete-click = 삭제할 파일을 클릭하세요.
 series-delete-move = 휴지통으로 이동
+series-delete-move-on = { $device }에서 휴지통으로 이동
 series-pick-none = 선택 해제
 series-pick-all = 모두 선택
 series-rescan-started = 다시 스캔 시작됨

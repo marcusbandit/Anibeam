@@ -659,13 +659,15 @@ pub enum JobKind {
     ScheduleAgent,
     /// One episode, its history and maybe its file, to a host (#1779).
     SendToHost,
+    /// A show's rescan or quick fix, carried out on the device that holds it (#1979).
+    OnHost,
 }
 
 impl JobKind {
     pub fn stage(self) -> Stage {
         use JobKind::*;
         match self {
-            Scan | Subscriptions | SendToHost => Stage::Library,
+            Scan | Subscriptions | SendToHost | OnHost => Stage::Library,
             AutoMatch | Search | ResolveLink | ApplyMatch | Refresh | RefreshAll
             | RefreshAiring | RefreshImdb | ClearImages | FillImages | RefreshAiringNow
             | RefreshRecommended | ReadShowPage | ScheduleAgent => Stage::Metadata,
@@ -733,6 +735,7 @@ impl JobKind {
             StartEndpoint => "core-jobs-start-endpoint",
             ScheduleAgent => "core-jobs-schedule-agent",
             SendToHost => "core-jobs-send-to-host",
+            OnHost => "core-jobs-on-host",
         }
     }
 
@@ -757,7 +760,7 @@ impl JobKind {
             | Notes | Export | Import | SearchReleases | RefineReleases | Subscribe | Download
             | RemoveSubscription | ControlTorrents | TestTorrentClient | RemoveShow
             | KeepSubscription | RepairSubscription | StartEndpoint | ScheduleAgent
-            | SendToHost => false,
+            | SendToHost | OnHost => false,
         }
     }
 
@@ -833,5 +836,6 @@ column_strings!(
         StartEndpoint => "StartEndpoint",
         ScheduleAgent => "ScheduleAgent",
         SendToHost => "SendToHost",
+        OnHost => "OnHost",
     }
 );

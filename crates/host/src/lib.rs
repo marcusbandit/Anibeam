@@ -22,6 +22,7 @@ pub mod addr;
 pub mod build;
 pub mod changes;
 pub mod convert;
+pub mod edits;
 pub mod history;
 pub mod kept;
 pub mod keys;

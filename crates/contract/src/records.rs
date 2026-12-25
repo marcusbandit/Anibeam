@@ -311,6 +311,10 @@ pub struct Place {
     pub device: String,
     /// How many different episodes it holds: one on an episode, the count on a card.
     pub episodes: u32,
+    /// Whether a change made here to what it holds is carried out there (#1979): this
+    /// device, and one of the owner's own that takes them.
+    #[serde(default)]
+    pub edits: bool,
 }
 
 /// A device a download or a sent episode goes to (#1779): this device, or a host. Where a

@@ -1246,6 +1246,28 @@ series-delete-done =
            *[other] { $count } файла перемещено в корзину
         }
     }
+# $device is the other computer's name
+series-delete-done-on =
+    { $kind ->
+        [film] { $count ->
+            [one] { $count } фильм перемещён в корзину на { $device }
+            [few] { $count } фильма перемещено в корзину на { $device }
+            [many] { $count } фильмов перемещено в корзину на { $device }
+           *[other] { $count } фильма перемещено в корзину на { $device }
+        }
+        [episode] { $count ->
+            [one] { $count } серия перемещена в корзину на { $device }
+            [few] { $count } серии перемещено в корзину на { $device }
+            [many] { $count } серий перемещено в корзину на { $device }
+           *[other] { $count } серии перемещено в корзину на { $device }
+        }
+       *[file] { $count ->
+            [one] { $count } файл перемещён в корзину на { $device }
+            [few] { $count } файла перемещено в корзину на { $device }
+            [many] { $count } файлов перемещено в корзину на { $device }
+           *[other] { $count } файла перемещено в корзину на { $device }
+        }
+    }
 series-delete-picked =
     { $kind ->
         [film] { $count ->
@@ -1288,8 +1310,30 @@ series-delete-move-picked =
            *[other] Переместить { $count } файла в корзину
         }
     }
+series-delete-move-picked-on =
+    { $kind ->
+        [film] { $count ->
+            [one] Переместить { $count } фильм в корзину на { $device }
+            [few] Переместить { $count } фильма в корзину на { $device }
+            [many] Переместить { $count } фильмов в корзину на { $device }
+           *[other] Переместить { $count } фильма в корзину на { $device }
+        }
+        [episode] { $count ->
+            [one] Переместить { $count } серию в корзину на { $device }
+            [few] Переместить { $count } серии в корзину на { $device }
+            [many] Переместить { $count } серий в корзину на { $device }
+           *[other] Переместить { $count } серии в корзину на { $device }
+        }
+       *[file] { $count ->
+            [one] Переместить { $count } файл в корзину на { $device }
+            [few] Переместить { $count } файла в корзину на { $device }
+            [many] Переместить { $count } файлов в корзину на { $device }
+           *[other] Переместить { $count } файла в корзину на { $device }
+        }
+    }
 series-delete-click = Нажмите на файлы, которые нужно удалить.
 series-delete-move = В корзину
+series-delete-move-on = В корзину на { $device }
 series-pick-none = Снять выбор
 series-pick-all = Выбрать все
 series-rescan-started = Пересканирование запущено

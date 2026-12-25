@@ -1196,6 +1196,22 @@ series-delete-done =
            *[other] { $count } files moved to the trash
         }
     }
+# $device is the other computer's name
+series-delete-done-on =
+    { $kind ->
+        [film] { $count ->
+            [one] { $count } movie moved to the trash on { $device }
+           *[other] { $count } movies moved to the trash on { $device }
+        }
+        [episode] { $count ->
+            [one] { $count } episode moved to the trash on { $device }
+           *[other] { $count } episodes moved to the trash on { $device }
+        }
+       *[file] { $count ->
+            [one] { $count } file moved to the trash on { $device }
+           *[other] { $count } files moved to the trash on { $device }
+        }
+    }
 series-delete-picked =
     { $kind ->
         [film] { $count ->
@@ -1226,8 +1242,24 @@ series-delete-move-picked =
            *[other] Move { $count } files to the trash
         }
     }
+series-delete-move-picked-on =
+    { $kind ->
+        [film] { $count ->
+            [one] Move { $count } movie to the trash on { $device }
+           *[other] Move { $count } movies to the trash on { $device }
+        }
+        [episode] { $count ->
+            [one] Move { $count } episode to the trash on { $device }
+           *[other] Move { $count } episodes to the trash on { $device }
+        }
+       *[file] { $count ->
+            [one] Move { $count } file to the trash on { $device }
+           *[other] Move { $count } files to the trash on { $device }
+        }
+    }
 series-delete-click = Click the files to delete.
 series-delete-move = Move to the trash
+series-delete-move-on = Move to the trash on { $device }
 series-pick-none = Select none
 series-pick-all = Select all
 series-rescan-started = Rescan started

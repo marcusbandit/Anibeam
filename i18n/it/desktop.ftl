@@ -1105,6 +1105,22 @@ series-delete-done =
            *[other] { $count } file spostati nel cestino
         }
     }
+# $device is the other computer's name
+series-delete-done-on =
+    { $kind ->
+        [film] { $count ->
+            [one] { $count } film spostato nel cestino su { $device }
+           *[other] { $count } film spostati nel cestino su { $device }
+        }
+        [episode] { $count ->
+            [one] { $count } episodio spostato nel cestino su { $device }
+           *[other] { $count } episodi spostati nel cestino su { $device }
+        }
+       *[file] { $count ->
+            [one] { $count } file spostato nel cestino su { $device }
+           *[other] { $count } file spostati nel cestino su { $device }
+        }
+    }
 series-delete-picked =
     { $kind ->
         [film] { $count ->
@@ -1135,8 +1151,24 @@ series-delete-move-picked =
            *[other] Sposta { $count } file nel cestino
         }
     }
+series-delete-move-picked-on =
+    { $kind ->
+        [film] { $count ->
+            [one] Sposta { $count } film nel cestino su { $device }
+           *[other] Sposta { $count } film nel cestino su { $device }
+        }
+        [episode] { $count ->
+            [one] Sposta { $count } episodio nel cestino su { $device }
+           *[other] Sposta { $count } episodi nel cestino su { $device }
+        }
+       *[file] { $count ->
+            [one] Sposta { $count } file nel cestino su { $device }
+           *[other] Sposta { $count } file nel cestino su { $device }
+        }
+    }
 series-delete-click = Clicca i file da eliminare.
 series-delete-move = Sposta nel cestino
+series-delete-move-on = Sposta nel cestino su { $device }
 series-pick-none = Deseleziona tutto
 series-pick-all = Seleziona tutto
 series-rescan-started = Scansione avviata
