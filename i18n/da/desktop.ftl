@@ -2059,7 +2059,6 @@ player-audio-delay = Lydforsinkelse { $value }
 player-subtitle-delay = Undertekstforsinkelse { $value }
 player-volume = Lydstyrke { $volume }
 player-speed = Hastighed { $speed }×
-player-not-while-casting = Ikke under cast
 player-hold-fast = 2× mens du holder
 player-no-chapters = Denne fil har ingen kapitler
 player-last-chapter = Dette er det sidste kapitel

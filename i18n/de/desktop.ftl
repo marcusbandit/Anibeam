@@ -2059,7 +2059,6 @@ player-audio-delay = Audioversatz { $value }
 player-subtitle-delay = Untertitelversatz { $value }
 player-volume = Lautstärke { $volume }
 player-speed = Tempo { $speed }×
-player-not-while-casting = Nicht beim Senden
 player-hold-fast = 2× beim Halten
 player-no-chapters = Diese Datei hat keine Kapitel
 player-last-chapter = Das ist das letzte Kapitel

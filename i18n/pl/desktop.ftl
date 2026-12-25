@@ -2358,7 +2358,6 @@ player-audio-delay = Opóźnienie dźwięku { $value }
 player-subtitle-delay = Opóźnienie napisów { $value }
 player-volume = Głośność { $volume }
 player-speed = Prędkość { $speed }×
-player-not-while-casting = Nie podczas przesyłania
 player-hold-fast = 2× po przytrzymaniu
 player-no-chapters = Ten plik nie ma rozdziałów
 player-last-chapter = To ostatni rozdział

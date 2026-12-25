@@ -2059,7 +2059,6 @@ player-audio-delay = Audiovertraging { $value }
 player-subtitle-delay = Ondertitelvertraging { $value }
 player-volume = Volume { $volume }
 player-speed = Snelheid { $speed }×
-player-not-while-casting = Niet tijdens casten
 player-hold-fast = 2× zolang ingedrukt
 player-no-chapters = Dit bestand heeft geen hoofdstukken
 player-last-chapter = Dit is het laatste hoofdstuk

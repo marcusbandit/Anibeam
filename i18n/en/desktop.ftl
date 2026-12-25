@@ -2296,7 +2296,6 @@ player-audio-delay = Audio delay { $value }
 player-subtitle-delay = Subtitle delay { $value }
 player-volume = Volume { $volume }
 player-speed = Speed { $speed }×
-player-not-while-casting = Not while casting
 player-room-speed = Speed stays with the room
 player-room-detach = Stop following the room
 player-room-resync = Re-sync

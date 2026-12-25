@@ -2317,7 +2317,6 @@ player-audio-delay = Задержка аудио { $value }
 player-subtitle-delay = Задержка субтитров { $value }
 player-volume = Громкость { $volume }
 player-speed = Скорость { $speed }×
-player-not-while-casting = Не во время трансляции
 player-hold-fast = 2×, пока удерживаете
 player-no-chapters = В этом файле нет глав
 player-last-chapter = Это последняя глава

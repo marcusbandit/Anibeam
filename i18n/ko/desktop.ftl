@@ -1867,7 +1867,6 @@ player-audio-delay = 오디오 지연 { $value }
 player-subtitle-delay = 자막 지연 { $value }
 player-volume = 볼륨 { $volume }
 player-speed = 속도 { $speed }×
-player-not-while-casting = 캐스트 중에는 불가
 player-hold-fast = 누르는 동안 2배속
 player-no-chapters = 이 파일에는 챕터가 없어요
 player-last-chapter = 마지막 챕터예요

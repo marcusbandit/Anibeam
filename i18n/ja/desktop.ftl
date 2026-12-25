@@ -1635,7 +1635,6 @@ player-audio-delay = 音声の遅延 { $value }
 player-subtitle-delay = 字幕の遅延 { $value }
 player-volume = 音量 { $volume }
 player-speed = 速度 { $speed }×
-player-not-while-casting = キャスト中はできません
 player-hold-fast = 押している間2倍速
 player-no-chapters = このファイルにはチャプターがありません
 player-last-chapter = これが最後のチャプターです

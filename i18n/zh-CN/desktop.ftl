@@ -1586,7 +1586,6 @@ player-audio-delay = 音频延迟 { $value }
 player-subtitle-delay = 字幕延迟 { $value }
 player-volume = 音量 { $volume }
 player-speed = 速度 { $speed }×
-player-not-while-casting = 投屏时不可用
 player-hold-fast = 按住时 2×
 player-no-chapters = 这个文件没有章节
 player-last-chapter = 这是最后一章

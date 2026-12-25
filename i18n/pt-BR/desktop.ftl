@@ -2061,7 +2061,6 @@ player-audio-delay = Atraso do áudio { $value }
 player-subtitle-delay = Atraso da legenda { $value }
 player-volume = Volume { $volume }
 player-speed = Velocidade { $speed }×
-player-not-while-casting = Não durante a transmissão
 player-hold-fast = 2× enquanto segura
 player-no-chapters = Este arquivo não tem capítulos
 player-last-chapter = Este é o último capítulo
