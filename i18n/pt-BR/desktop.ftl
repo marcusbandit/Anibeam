@@ -1108,6 +1108,22 @@ series-delete-done =
            *[other] { $count } arquivos movidos para a lixeira
         }
     }
+# $device is the other computer's name
+series-delete-done-on =
+    { $kind ->
+        [film] { $count ->
+            [one] { $count } filme movido para a lixeira em { $device }
+           *[other] { $count } filmes movidos para a lixeira em { $device }
+        }
+        [episode] { $count ->
+            [one] { $count } episódio movido para a lixeira em { $device }
+           *[other] { $count } episódios movidos para a lixeira em { $device }
+        }
+       *[file] { $count ->
+            [one] { $count } arquivo movido para a lixeira em { $device }
+           *[other] { $count } arquivos movidos para a lixeira em { $device }
+        }
+    }
 series-delete-picked =
     { $kind ->
         [film] { $count ->
@@ -1139,8 +1155,24 @@ series-delete-move-picked =
            *[other] Mover { $count } arquivos para a lixeira
         }
     }
+series-delete-move-picked-on =
+    { $kind ->
+        [film] { $count ->
+            [one] Mover { $count } filme para a lixeira em { $device }
+           *[other] Mover { $count } filmes para a lixeira em { $device }
+        }
+        [episode] { $count ->
+            [one] Mover { $count } episódio para a lixeira em { $device }
+           *[other] Mover { $count } episódios para a lixeira em { $device }
+        }
+       *[file] { $count ->
+            [one] Mover { $count } arquivo para a lixeira em { $device }
+           *[other] Mover { $count } arquivos para a lixeira em { $device }
+        }
+    }
 series-delete-click = Clique nos arquivos para excluir.
 series-delete-move = Mover para a lixeira
+series-delete-move-on = Mover para a lixeira em { $device }
 series-pick-none = Nenhum
 series-pick-all = Todos
 series-rescan-started = Verificação iniciada

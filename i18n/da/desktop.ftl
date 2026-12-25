@@ -1107,6 +1107,22 @@ series-delete-done =
            *[other] { $count } filer flyttet til papirkurven
         }
     }
+# $device is the other computer's name
+series-delete-done-on =
+    { $kind ->
+        [film] { $count ->
+            [one] { $count } film flyttet til papirkurven på { $device }
+           *[other] { $count } film flyttet til papirkurven på { $device }
+        }
+        [episode] { $count ->
+            [one] { $count } afsnit flyttet til papirkurven på { $device }
+           *[other] { $count } afsnit flyttet til papirkurven på { $device }
+        }
+       *[file] { $count ->
+            [one] { $count } fil flyttet til papirkurven på { $device }
+           *[other] { $count } filer flyttet til papirkurven på { $device }
+        }
+    }
 series-delete-picked =
     { $kind ->
         [film] { $count ->
@@ -1137,8 +1153,24 @@ series-delete-move-picked =
            *[other] Flyt { $count } filer til papirkurven
         }
     }
+series-delete-move-picked-on =
+    { $kind ->
+        [film] { $count ->
+            [one] Flyt { $count } film til papirkurven på { $device }
+           *[other] Flyt { $count } film til papirkurven på { $device }
+        }
+        [episode] { $count ->
+            [one] Flyt { $count } afsnit til papirkurven på { $device }
+           *[other] Flyt { $count } afsnit til papirkurven på { $device }
+        }
+       *[file] { $count ->
+            [one] Flyt { $count } fil til papirkurven på { $device }
+           *[other] Flyt { $count } filer til papirkurven på { $device }
+        }
+    }
 series-delete-click = Klik på de filer, der skal slettes.
 series-delete-move = Flyt til papirkurven
+series-delete-move-on = Flyt til papirkurven på { $device }
 series-pick-none = Vælg ingen
 series-pick-all = Vælg alle
 series-rescan-started = Genscanning startet

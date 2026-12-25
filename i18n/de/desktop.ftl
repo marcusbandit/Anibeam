@@ -1107,6 +1107,22 @@ series-delete-done =
            *[other] { $count } Dateien in den Papierkorb verschoben
         }
     }
+# $device is the other computer's name
+series-delete-done-on =
+    { $kind ->
+        [film] { $count ->
+            [one] { $count } Film auf { $device } in den Papierkorb verschoben
+           *[other] { $count } Filme auf { $device } in den Papierkorb verschoben
+        }
+        [episode] { $count ->
+            [one] { $count } Folge auf { $device } in den Papierkorb verschoben
+           *[other] { $count } Folgen auf { $device } in den Papierkorb verschoben
+        }
+       *[file] { $count ->
+            [one] { $count } Datei auf { $device } in den Papierkorb verschoben
+           *[other] { $count } Dateien auf { $device } in den Papierkorb verschoben
+        }
+    }
 series-delete-picked =
     { $kind ->
         [film] { $count ->
@@ -1137,8 +1153,24 @@ series-delete-move-picked =
            *[other] { $count } Dateien in den Papierkorb
         }
     }
+series-delete-move-picked-on =
+    { $kind ->
+        [film] { $count ->
+            [one] { $count } Film auf { $device } in den Papierkorb
+           *[other] { $count } Filme auf { $device } in den Papierkorb
+        }
+        [episode] { $count ->
+            [one] { $count } Folge auf { $device } in den Papierkorb
+           *[other] { $count } Folgen auf { $device } in den Papierkorb
+        }
+       *[file] { $count ->
+            [one] { $count } Datei auf { $device } in den Papierkorb
+           *[other] { $count } Dateien auf { $device } in den Papierkorb
+        }
+    }
 series-delete-click = Klicke auf die Dateien, die gelöscht werden sollen.
 series-delete-move = In den Papierkorb
+series-delete-move-on = Auf { $device } in den Papierkorb
 series-pick-none = Keine auswählen
 series-pick-all = Alle auswählen
 series-rescan-started = Neuer Scan gestartet

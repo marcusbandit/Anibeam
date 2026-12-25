@@ -41,6 +41,13 @@
 //! put it there. The reply comes once the host's job is done, so it says
 //! whether the torrents went in.
 //!
+//! A host that lists [`FEATURE_EDITS`] also takes [`EDIT_CALLS`] on [`CALL`], from the
+//! owner's own devices only (#1979): a show's page, its match, quick fixes, notes, hiding,
+//! rewatch and deletes, in the host's own ids, as if its own window had made them. A call
+//! that would start a job answers once the job has ended, so the device that sent it hears
+//! how it went. A call that names a show the host itself only reads from another device is
+//! refused: nothing is handed on twice.
+//!
 //! A host that lists [`FEATURE_TRACKERS`] also takes [`TRACKER_CALLS`] on
 //! [`CALL`], from every device, each for the person it belongs to
 //! ([`Hello::profile`]): a device hands over a tracker sign-in it made itself
@@ -132,6 +139,28 @@ pub const FEATURE_ONCE: &str = "once";
 /// the query and takes every call; a call without one is taken every time.
 pub fn call_once_path(once: &str) -> String {
     format!("{CALL}?{ONCE}={once}")
+}
+
+/// The [`CALL`] query key that asks for a tracker call to be answered once its job has
+/// ended (#1979), as [`EDIT_CALLS`] always are: [`call_path`]. A host from before reads
+/// past it and answers with the job's id.
+pub const END: &str = "end";
+
+/// [`CALL`] with an id to count it once by ([`call_once_path`]), and asking with `end` for
+/// the reply once the job it starts has ended ([`END`]).
+pub fn call_path(once: Option<&str>, end: bool) -> String {
+    let mut query = Vec::new();
+    if let Some(once) = once {
+        query.push(format!("{ONCE}={once}"));
+    }
+    if end {
+        query.push(format!("{END}=1"));
+    }
+    if query.is_empty() {
+        CALL.to_string()
+    } else {
+        format!("{CALL}?{}", query.join("&"))
+    }
 }
 
 /// Whether `once` is an id a host keeps ([`call_once_path`]): 8 to 64 letters, digits and
@@ -240,6 +269,32 @@ pub const RECEIVE: &str = "/api/v1/receive";
 /// In [`Hello::features`] when the host takes episodes sent to it at [`RECEIVE`]. Like
 /// downloads, said only to the owner's devices, the only ones it takes them from.
 pub const FEATURE_RECEIVE: &str = "receive";
+/// In [`Hello::features`] when the host takes [`EDIT_CALLS`], said only to the owner's
+/// devices, the only ones it takes them from.
+pub const FEATURE_EDITS: &str = "edits";
+/// The `Call` variants [`CALL`] also takes with [`FEATURE_EDITS`]: a show's page and
+/// everything it changes, from the owner's devices (#1979). `SetProgress`, `SetScore` and
+/// `SetListStatus` are among the [`TRACKER_CALLS`].
+pub const EDIT_CALLS: &[&str] = &[
+    "GetSeries",
+    "GetSeriesPage",
+    "GetFranchiseGraph",
+    "ApplyMatch",
+    "ClearMatch",
+    "RefreshSeries",
+    "RefreshAiring",
+    "RescanSeries",
+    "SetHidden",
+    "SetSeriesLogo",
+    "SetEpisodeCount",
+    "SetScheduleNotes",
+    "SetSeriesNotes",
+    "StartRewatch",
+    "StopRewatch",
+    "FixFiles",
+    "ReportFix",
+    "DeleteEpisodes",
+];
 /// In [`Hello::features`] when the host takes [`TRACKER_CALLS`].
 pub const FEATURE_TRACKERS: &str = "trackers";
 /// The `Call` variants [`CALL`] also takes with [`FEATURE_TRACKERS`], from any

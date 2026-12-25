@@ -326,6 +326,8 @@ core-jobs-schedule-agent = Pytanie agenta kodującego o harmonogram
     .stopped = Pytanie agenta kodującego o harmonogram: wystąpił problem.
 core-jobs-send-to-host = Wysyłanie odcinka
     .stopped = Wysyłanie odcinka: wystąpił problem.
+core-jobs-on-host = Aktualizowanie serialu na innym urządzeniu
+    .stopped = Aktualizowanie serialu na innym urządzeniu: wystąpił problem.
 
 ## metadata/src/airing_now.rs
 
@@ -516,6 +518,9 @@ core-host-no-tailscale = Tailscale nie jest połączony
 core-host-cannot-listen = Nie można nasłuchiwać
 core-host-library-unreachable = Nie udało się połączyć z komputerem, który ma ten odcinek: { $error }
 core-target-away = { $device } teraz nie odpowiada.
+# $device is the other computer's name
+core-edit-not-yours = { $device } należy do kogoś innego, więc tego serialu nie można zmieniać stąd.
+core-edit-not-taken = { $device } nie przyjmuje jeszcze zmian z tego urządzenia. Zaktualizuj Anibeam na { $device }.
 core-target-no-downloads = { $device } nie przyjmuje pobrań z tego urządzenia.
 core-target-no-films = { $device } wymaga nowszego Anibeam, aby pobierać filmy.
 core-target-downloads-sent =
