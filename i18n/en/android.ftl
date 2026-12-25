@@ -126,8 +126,8 @@ phone-nav-downloads = Downloads
 nav-more = More
 nav-menu = Menu
 nav-edit-tabs = Edit tabs
-nav-in-bar = In the tab bar
-nav-in-menu = In the side menu
+nav-in-bar = Tab bar
+nav-in-menu = Menu only
 # Screen reader names of the buttons in Edit tabs
 nav-bar-add = Add { $tab } to the tab bar
 nav-bar-remove = Remove { $tab } from the tab bar
