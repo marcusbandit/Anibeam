@@ -95,6 +95,10 @@ pub enum Ask {
     },
     /// The rating prompt's Not now.
     NotNow,
+    /// The score sheet opened from the rating prompt, or closed: the prompt waits for it.
+    Rating {
+        open: bool,
+    },
     /// The tracks and the speed (`controls.rs`).
     Control(controls::Control),
 }
@@ -145,6 +149,10 @@ pub fn ask(core: &Core, ask: Ask) -> Result<(), CoreError> {
             Ok(())
         }
         Ask::NotNow => beside(core, questions::not_now),
+        Ask::Rating { open } => {
+            questions::picking(open);
+            Ok(())
+        }
         other => {
             act(|p, m| match other {
                 // While a broken stream waits, the wish waits with it
@@ -225,6 +233,13 @@ struct State {
     /// The series of the episode before the one opening, so the rating prompt still knows
     /// which show is on while the next one opens.
     was: Option<u64>,
+    /// The last episode of a series played here, until its mark lands, which can be once the
+    /// next season is on: its series, title and number.
+    finale: Option<(u64, String, u32)>,
+    /// The score sheet is open over the rating prompt.
+    picking: bool,
+    /// Moves on with each start of the prompt's time to go.
+    rate_gen: u64,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -238,6 +253,9 @@ static STATE: Mutex<State> = Mutex::new(State {
     held: None,
     scoring: None,
     was: None,
+    finale: None,
+    picking: false,
+    rate_gen: 0,
 });
 static SINK: Mutex<Option<Arc<dyn Sink>>> = Mutex::new(None);
 /// The process's mpv once one started. A start that failed is tried again at the next open.
@@ -611,6 +629,8 @@ fn close_page(page: u64) {
         st.rate = None;
         st.held = None;
         st.scoring = None;
+        st.finale = None;
+        st.picking = false;
         publish(&mut st)
     };
     if let Some(m) = the_mpv() {

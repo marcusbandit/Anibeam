@@ -238,7 +238,12 @@ fun PlayerScreen(
                 Arrangement.spacedBy(8.dp),
                 Alignment.End,
             ) {
-                if (!locked) Pills(shown, ask, rate = { rating = it })
+                if (!locked) {
+                    Pills(shown, ask) { series ->
+                        rating = series
+                        ask(Do.Rating(true))
+                    }
+                }
                 AnimatedVisibility(
                     // While it waits there is nothing yet to move through
                     shows && shown.error == null && !shown.waiting,
@@ -252,7 +257,9 @@ fun PlayerScreen(
         if (locked) LockCover(unlock = { locked = false })
     }
     picker?.let { PickerSheet(it, shown, position = { at.value.position }, ask = ask, open = { picker = it }, close = { picker = null }) }
-    rating?.let { series -> ScoreSheet(null, "", { rating = null }) { score -> ask(Do.Rate(series, score)) } }
+    rating?.let { series ->
+        ScoreSheet(null, "", { rating = null; ask(Do.Rating(false)) }) { score -> ask(Do.Rate(series, score)) }
+    }
 }
 
 /** The system bars go while the player shows, and the screen stays on while it plays. */

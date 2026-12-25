@@ -11,6 +11,9 @@ use super::{NOTICE_FOR, Player, State, after, change, neighbour, word};
 
 /// The rewatch question goes by itself this long after the episode shows, unpressed.
 const REWATCH_FOR: Duration = Duration::from_secs(8);
+/// The rating prompt goes by itself this long after it came, unless the score sheet is open,
+/// as the desktop's does; the next episode it held back goes then.
+const RATE_FOR: Duration = Duration::from_secs(15);
 /// A pressed rewatch shows its check this long.
 const CHECK_FOR: Duration = Duration::from_millis(900);
 
@@ -93,6 +96,13 @@ pub(super) fn read(core: &Core, session: u64, series: u64, file: u64) {
             return;
         };
         p.number = number;
+        let finale = number
+            .filter(|_| p.session.is_last_episode)
+            .map(|n| (series, p.session.series_title.clone(), n.floor() as u32));
+        if finale.is_some() {
+            st.finale = finale;
+        }
+        let Some(p) = st.player.as_mut() else { return };
         if !asks {
             st.run = None;
             return;
@@ -180,17 +190,50 @@ pub(super) fn marked(series: u64, episode: u32, outcomes: &[TrackerOutcome]) {
         return;
     }
     change(|st| {
-        let Some(p) = st.player.as_mut() else { return };
-        let s = &p.session;
-        let this = p.number.map(|n| n.floor() as u32) == Some(episode);
-        if s.series != series || !s.is_last_episode || !this {
+        // The finale played here, which may have given way to the next season by now
+        let this = st
+            .finale
+            .as_ref()
+            .is_some_and(|(s, _, n)| *s == series && *n == episode);
+        let Some((series, title, _)) = st.finale.take().filter(|_| this) else {
             return;
+        };
+        if let Some(p) = st.player.as_mut()
+            && p.session.series == series
+        {
+            p.rewatch = None;
         }
-        p.rewatch = None;
-        st.rate = Some(Rate {
-            series,
-            title: s.series_title.clone(),
+        st.rate = Some(Rate { series, title });
+        expire(st);
+    });
+}
+
+/// Starts the rating prompt's time to go again.
+fn expire(st: &mut State) {
+    st.rate_gen += 1;
+    let gen_ = st.rate_gen;
+    after(RATE_FOR, move || {
+        let gone = change(|st| {
+            let due = st.rate_gen == gen_ && !st.picking && st.rate.is_some();
+            if due {
+                st.rate = None;
+            }
+            due
         });
+        if gone && let Some(core) = crate::open::opened() {
+            go_on(core);
+        }
+    });
+}
+
+/// The score sheet opened or closed over the prompt: open, the prompt waits; closed without a
+/// score, its time to go starts over.
+pub(super) fn picking(open: bool) {
+    change(|st| {
+        st.picking = open;
+        if !open && st.rate.is_some() {
+            expire(st);
+        }
     });
 }
 
@@ -293,6 +336,9 @@ mod tests {
             held: None,
             scoring: None,
             was: None,
+            finale: None,
+            picking: false,
+            rate_gen: 0,
         };
         assert_eq!(rate_shown(&st), None);
         st.rate = Some(Rate {

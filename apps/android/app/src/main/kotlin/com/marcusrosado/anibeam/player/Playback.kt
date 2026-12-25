@@ -99,6 +99,8 @@ sealed class Do(val json: String) {
     /** A score for [series] from the rating prompt; null takes one away. */
     class Rate(series: Long, score: Double?) : Do("""{"rate":{"series":$series,"score":$score}}""")
     data object NotNow : Do("\"not_now\"")
+    /** The score sheet opened from the rating prompt, or closed: the prompt waits for it. */
+    class Rating(open: Boolean) : Do("""{"rating":{"open":$open}}""")
 }
 
 /** The player as a page sees it: what to show, where it is, and a Surface to draw on. */
