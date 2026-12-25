@@ -23,6 +23,7 @@ import com.marcusrosado.anibeam.ui.theme.AnibeamTheme
 import kotlinx.coroutines.Dispatchers
 import org.robolectric.RuntimeEnvironment
 import java.io.File
+import java.nio.ByteBuffer
 import java.util.Base64
 
 /** The ways the phone is held that every page is drawn in. */
@@ -45,12 +46,20 @@ fun inPlace() {
 /** A one pixel PNG. */
 private const val DOT = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 
+/**
+ * Robolectric's graphics must come up on the test's own thread. Its native side looks up the
+ * buffer classes once, at the first picture handed over in a buffer, and aborts the whole
+ * process when a background thread gets there first.
+ */
+fun warmGraphics() {
+    val dot = Base64.getDecoder().decode(DOT).let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+    dot.copyPixelsToBuffer(ByteBuffer.allocateDirect(dot.byteCount))
+}
+
 /** The whole app over [core], held as [held], from [nav]'s place. */
 fun ComposeContentTestRule.show(core: Core, held: Held, dark: Boolean = true, nav: @Composable () -> Nav) {
     inPlace()
-    // Robolectric's graphics must come up here: a process whose first picture decodes on a
-    // background thread aborts
-    Base64.getDecoder().decode(DOT).let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+    warmGraphics()
     Words.source = catalog::word
     Words.changed()
     RuntimeEnvironment.setQualifiers(held.qualifiers)
