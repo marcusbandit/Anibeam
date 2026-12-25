@@ -16,6 +16,8 @@ Item {
     // The page beside it already says the client is down, with the button that fixes it
     property bool told: false
     property string clientName: "qBittorrent"
+    // Another device's client: its lines have no buttons, and it is not ours to reconnect
+    property bool afar: false
     signal openShow(var torrent)
     signal cancelTorrent(Item anchor, var torrent)
     signal control(string hash, string action)
@@ -196,7 +198,7 @@ Item {
                 }
             }
             Label { visible: !root.connected && !root.told; width: parent.width; text: words.t("activity-column-not-connected", { client: root.clientName }); role: "ui"; color: theme.textDim; wrapMode: Text.Wrap }
-            Button { objectName: "activity-reconnect"; visible: !root.connected && !root.told; msg: "activity-column-connect-again"; icon: "refresh-cw"; small: true; onClicked: root.reconnect() }
+            Button { objectName: "activity-reconnect"; visible: !root.connected && !root.told && !root.afar; msg: "activity-column-connect-again"; icon: "refresh-cw"; small: true; onClicked: root.reconnect() }
 
             NeedsHand { objectName: "activity-broken"; title: words.t("downloads-group-broken"); lines: root.missingEntries }
             NeedsHand { objectName: "activity-failed"; title: words.t("torrent-row-state-error"); lines: root.failedEntries }
@@ -337,7 +339,7 @@ Item {
         }
         Column {
             id: actions
-            visible: !line.done || line.broken
+            visible: !root.afar && (!line.done || line.broken)
             anchors.right: parent.right
             anchors.rightMargin: theme.space(1)
             anchors.top: parent.top
@@ -448,7 +450,7 @@ Item {
             RollControls {
                 width: parent.width
                 // A group shows the roll of whichever member belongs to one
-                roll: (line.t.grouped ? (line.t.members.filter(function(m) { return !!m.roll })[0] || {}).roll : line.t.roll) || null
+                roll: root.afar ? null : (line.t.grouped ? (line.t.members.filter(function(m) { return !!m.roll })[0] || {}).roll : line.t.roll) || null
             }
             EpisodeCubes {
                 visible: !line.done && line.eps.length <= 1

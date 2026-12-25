@@ -15,9 +15,11 @@ use anibeam_downloads::kept::is_private;
 use anibeam_foundation::jobs::Finished;
 use anibeam_foundation::names::title_key;
 use anibeam_foundation::services::Services;
+use anibeam_foundation::sync::recover;
 use anibeam_foundation::{magnet, percent};
 use anibeam_host_api as wire;
 use anibeam_library::overlay::{self, HostLibrary};
+use anibeam_library::snapshot::Snapshot;
 use anibeam_releases::stats;
 
 use crate::Host;
@@ -26,6 +28,8 @@ use crate::libraries;
 /// How long a forwarded download may take: the host waits up to 15 seconds for its own
 /// job before it answers that it is still going.
 const FORWARD_FOR: Duration = Duration::from_secs(25);
+/// How long a host may take to say what its torrent client is doing.
+const TORRENTS_FOR: Duration = Duration::from_secs(10);
 /// How long the .torrent files only this device can reach may take to fetch.
 const FETCH_FOR: Duration = Duration::from_secs(20);
 /// How long an indexer here may take to say where such a link leads.
@@ -267,6 +271,111 @@ pub fn holds(
         series,
         episodes,
     }
+}
+
+/// Asks a host what its torrent client is doing, and says it in one `TargetTorrentsRead`
+/// (#1978). A host the last read did not find, or that could not be asked then, is looked
+/// for again, for the next time.
+pub fn torrents(host: &Arc<Host>, to: Target) -> Reply {
+    let owner = host.clone();
+    host.services.handle.spawn(async move {
+        let now = torrents_there(&owner, &to).await;
+        owner.services.bus.debug(
+            Stage::Downloads,
+            format!(
+                "a host's torrents {}",
+                if now.is_some() { "read" } else { "not read" }
+            ),
+            EventBody::TargetTorrentsRead { target: to.id, now },
+        );
+    });
+    Reply::Ok
+}
+
+async fn torrents_there(host: &Arc<Host>, to: &Target) -> Option<TorrentsNow> {
+    let library = host
+        .libraries
+        .own(&to.id)
+        .map(|(library, _)| library)
+        .filter(|l| l.features.iter().any(|f| f == wire::FEATURE_TORRENTS));
+    let Some(library) = library else {
+        libraries::look_again(host);
+        return None;
+    };
+    match libraries::post(host, library.index, &Call::ListTorrents, TORRENTS_FOR).await {
+        Ok(Reply::Torrents { now }) => {
+            let owner = host.clone();
+            tokio::task::spawn_blocking(move || named_here(&owner, &library, now))
+                .await
+                .ok()
+        }
+        Ok(_) => None,
+        Err(e) => {
+            tracing::debug!("{}'s torrents not read: {e}", library.name);
+            None
+        }
+    }
+}
+
+/// A host's torrents with its series under the ids of the cards they are here, and the
+/// posters this device keeps: the host's own paths name nothing here. A show the last read
+/// of the host did not have yet is no card, so its torrents stand by their own names.
+fn named_here(host: &Host, library: &HostLibrary, mut now: TorrentsNow) -> TorrentsNow {
+    let ids: Vec<u64> = now.shows.iter().map(|s| s.series_id).collect();
+    let here = cards_here(host, library, &ids);
+    for torrent in &mut now.torrents {
+        torrent.series_id = torrent.series_id.and_then(|id| here.get(&id).copied());
+    }
+    now.shows.retain_mut(|show| {
+        show.poster = library.posters.get(&show.series_id).cloned();
+        here.get(&show.series_id)
+            .map(|id| show.series_id = *id)
+            .is_some()
+    });
+    now
+}
+
+/// The card here each of a host's series is, by the host's id for it: the one this device
+/// shows it as, its own when it holds the show too (`overlay::overlay_cards`). Kept until
+/// anything changes, since a page asks every other second while something downloads.
+fn cards_here(host: &Host, library: &HostLibrary, ids: &[u64]) -> HashMap<u64, u64> {
+    let generation = host.services.bus.generation();
+    let hosts = host.libraries.libraries();
+    let key = |id: u64| (library.index, id);
+    let mut kept = recover(&host.libraries.cards);
+    if kept.generation != generation || !Arc::ptr_eq(&kept.hosts, &hosts) {
+        *kept = libraries::CardsHere {
+            generation,
+            hosts: hosts.clone(),
+            ids: HashMap::new(),
+        };
+    }
+    if ids.iter().any(|id| !kept.ids.contains_key(&key(*id))) {
+        let images = host.services.paths.images_dir();
+        let now = std::time::SystemTime::now();
+        let mut cards = host
+            .services
+            .store
+            .read(|c| Ok(Snapshot::load(c, &images, now, None)?.cards()))
+            .unwrap_or_else(|e| {
+                tracing::debug!("cards not read: {e}");
+                Vec::new()
+            });
+        overlay::overlay_cards(&mut cards, &hosts, now);
+        for id in ids {
+            let card = library.series(*id).and_then(|s| {
+                cards
+                    .iter()
+                    .find(|c| !c.missing && overlay::same_series(c, s))
+                    .map(|c| c.id)
+                    .or_else(|| overlay::remote(library.index, *id))
+            });
+            kept.ids.insert(key(*id), card);
+        }
+    }
+    ids.iter()
+        .filter_map(|id| Some((*id, (*kept.ids.get(&key(*id))?)?)))
+        .collect()
 }
 
 fn named(s: &wire::Series, anilist: Option<u64>, names: &[String]) -> bool {
@@ -604,7 +713,10 @@ pub fn aims_at_a_host(call: &Call) -> bool {
     match call {
         Call::DownloadReleasesWith { options, .. } => first_host(&options.to).is_some(),
         Call::Subscribe { to, .. } | Call::DownloadMovie { to, .. } => first_host(to).is_some(),
-        Call::SendToHost { .. } | Call::ListTargets | Call::TargetHas { .. } => true,
+        Call::SendToHost { .. }
+        | Call::ListTargets
+        | Call::TargetHas { .. }
+        | Call::ListTargetTorrents { .. } => true,
         _ => false,
     }
 }

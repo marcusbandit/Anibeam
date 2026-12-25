@@ -1323,6 +1323,7 @@ impl Core {
             } => Ok(host::targets::holds(
                 &self.host, &to, series, anilist, &names,
             )),
+            Call::ListTargetTorrents { to } => Ok(host::targets::torrents(&self.host, to)),
             Call::SendToHost { file, to, copy } => {
                 host::send::start(&self.host, file, to, copy).map(started)
             }
