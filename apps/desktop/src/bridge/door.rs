@@ -1318,7 +1318,9 @@ impl qobject::Door {
             | EventBody::HostsRead
             | EventBody::PairedDevicesChanged { .. }
             | EventBody::ShowPageRead { .. }
-            | EventBody::LanguagesScanned { .. } => {}
+            | EventBody::LanguagesScanned { .. }
+            // The desktop's page is a browser tab, which is the person's to close.
+            | EventBody::AuthAnswered { .. } => {}
             EventBody::RoomChanged { room } => {
                 let room = match room {
                     Some(_) => obj("room"),

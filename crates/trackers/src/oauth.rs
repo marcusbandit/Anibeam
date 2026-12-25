@@ -165,6 +165,13 @@ async fn run(
         .await
         .map_err(|_| accounts::tracker_error(t, tr("core-trackers-oauth-timed-out", &[])))??;
     let mut tab = HeldTab(Some(stream), t);
+    // A shell that shows the page itself stops taking its closing for the
+    // person giving up.
+    ctx.emit(
+        Level::Debug,
+        format!("{} sign-in: the browser came back", site_name(t)),
+        EventBody::AuthAnswered { tracker: t },
+    );
 
     // The browser's request is held while this runs, so the page it gets
     // says what actually happened: a provider refusal reaches the tab as the

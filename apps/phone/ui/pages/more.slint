@@ -7,7 +7,7 @@
 import { Theme } from "../core/theme.slint";
 import { AppData, EpisodeVersionLine, Nav } from "../core/data.slint";
 import { PlayerData } from "player.slint";
-import { Button, Field, Figure, ListGroup, ListRow, Lit, PageTitle, SearchField, SectionHead, Segmented, Slider } from "../core/widgets.slint";
+import { Button, ButtonRow, Field, Figure, ListGroup, ListRow, Lit, PageTitle, SearchField, SectionHead, Segmented, Slider } from "../core/widgets.slint";
 import { RepoData, RepoPanes } from "../more/repos.slint";
 import { Area, Fold } from "../core/fold.slint";
 import { Leaf } from "../core/panes.slint";
@@ -731,6 +731,25 @@ component IndexPage inherits Rectangle {
     }
 }
 
+// Signs out of a tracker in two taps: the first arms it, and it disarms by itself.
+component SignOut inherits Button {
+    in property <int> which;
+    in property <string> tracker;
+    in-out property <int> armed;
+    text: root.armed == root.which ? Tr.t("acct-sign-out-confirm") : Tr.s("acct-sign-out", "tracker", root.tracker);
+    small: true;
+    danger: root.armed == root.which;
+    clicked => {
+        if (root.armed != root.which) {
+            root.armed = root.which;
+        } else {
+            root.armed = -1;
+            AppData.disconnect-tracker(root.which);
+            MoveData.read();
+        }
+    }
+}
+
 // Folded, the index and a section take turns. Open or half folded, the index stays on the
 // left and the section picked, Accounts to begin with, fills the right.
 export component MorePage inherits Rectangle {
@@ -744,7 +763,12 @@ export component MorePage inherits Rectangle {
         area: Fold.split ? Fold.show(0.42) : { x: 0, y: 0, width: root.width, height: root.height };
 
     if root.shown == 0: accounts := SectionPage {
-        init => { MoveData.read(); }
+        // The tracker whose Sign out was tapped once, or -1.
+        property <int> armed: -1;
+        init => {
+            AppData.sign-out-error = "";
+            MoveData.read();
+        }
         title: Tr.t("more-accounts");
         note: Status.accounts;
         ListGroup {
@@ -771,6 +795,29 @@ export component MorePage inherits Rectangle {
                     clicked => { AppData.connect-tracker(1); }
                 }
             }
+        }
+        if AppData.anilist-connected || AppData.mal-connected: ButtonRow {
+            if AppData.anilist-connected: SignOut {
+                which: 0;
+                tracker: Tr.t("tracker-anilist");
+                armed <=> accounts.armed;
+            }
+            if AppData.mal-connected: SignOut {
+                which: 1;
+                tracker: Tr.t("tracker-mal");
+                armed <=> accounts.armed;
+            }
+        }
+        Timer {
+            interval: 5s;
+            running: accounts.armed != -1;
+            triggered => { accounts.armed = -1; }
+        }
+        if accounts.armed != -1 || AppData.sign-out-error != "": Text {
+            text: accounts.armed != -1 ? Tr.s("acct-sign-out-warning", "tracker", accounts.armed == 0 ? Tr.t("tracker-anilist") : Tr.t("tracker-mal")) : AppData.sign-out-error;
+            color: Theme.bad;
+            font-size: Theme.small;
+            wrap: word-wrap;
         }
         Text {
             text: Tr.t("more-accounts-note");
