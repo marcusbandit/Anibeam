@@ -22,6 +22,7 @@ The rules in full: CONTRIBUTING.md, under Patch notes.
 
 We're happy to bring a whole new Anibeam to Android, built from the ground up to feel at home on your phone and to put everything your computers hold one tap away.
 
+- **A new look.** Material 3 on every page, a side menu that reaches all of them, and a tab bar with the ones you pick.
 - **Everything you can watch.** Home and Library show your whole collection, from the phone and from every computer you've paired, in one place.
 - **The desktop's Library.** The same tabs, sorts and arrangements as Anibeam on your computer.
 - **Show pages.** Every episode, season and detail, laid out in two panes on a foldable.
