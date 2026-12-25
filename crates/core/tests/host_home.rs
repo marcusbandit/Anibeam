@@ -324,6 +324,7 @@ fn a_phone_pairs_over_the_home_network_and_its_signed_hello_is_the_full_one() {
     for feature in [
         wire::FEATURE_DOWNLOADS,
         wire::FEATURE_FILMS,
+        wire::FEATURE_TORRENTS,
         wire::FEATURE_TRACKERS,
     ] {
         assert!(!hello.features.iter().any(|f| f == feature), "{feature}");
@@ -1028,6 +1029,7 @@ fn downloads_and_trackers_are_taken_over_the_tailnet_only() {
     for feature in [
         wire::FEATURE_DOWNLOADS,
         wire::FEATURE_FILMS,
+        wire::FEATURE_TORRENTS,
         wire::FEATURE_TRACKERS,
     ] {
         assert!(hello.features.iter().any(|f| f == feature), "{feature}");

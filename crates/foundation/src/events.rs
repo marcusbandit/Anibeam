@@ -158,6 +158,7 @@ impl EventBus {
             EventBody::JobProgress { .. }
                 | EventBody::JobStarted { .. }
                 | EventBody::TorrentsRead { .. }
+                | EventBody::TargetTorrentsRead { .. }
                 | EventBody::PresenceChanged { .. }
                 | EventBody::DiscordJoinAsk { .. }
                 | EventBody::DiscordAskGone { .. }
