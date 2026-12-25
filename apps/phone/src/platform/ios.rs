@@ -31,7 +31,7 @@ use objc2_foundation::{
     NSCurrentLocaleDidChangeNotification, NSError, NSLocale, NSNotification, NSNotificationCenter,
     NSNotificationName, NSNumber, NSOperationQueue, NSString, NSURL, NSURLIsExcludedFromBackupKey,
 };
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 use slint::winit_030::WinitWindowAccessor;
 use slint::winit_030::winit::platform::ios::{ValidOrientations, WindowExtIOS};
 use slint::winit_030::winit::window::Window as WinitWindow;
