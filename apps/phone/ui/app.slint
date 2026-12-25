@@ -296,7 +296,8 @@ export component AppWindow inherits Window {
     }
 
     // Takes the focus back from a field, which puts the on-screen keyboard away, as Back does
-    // on a phone while it shows. For control over adb's `back` (src/control/).
+    // on a phone while it shows. For a tap outside the field on the
+    // iPhone (src/tap_away.rs) and control over adb's `back` (src/control/).
     public function drop-keyboard() {
         keys.focus();
     }

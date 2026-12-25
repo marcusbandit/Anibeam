@@ -794,6 +794,15 @@ component EditKey inherits Rectangle {
     }
 }
 
+// A field's whole box, laid under its text, icons and keys: first in the box, so it is behind
+// them. A tap on it is a tap on the field, so typing goes on; one anywhere else takes the keys
+// back on the iPhone and the keyboard goes away (#1172). src/tap_away.rs finds it by its cursor.
+export component FieldArea inherits TouchArea {
+    width: 100%;
+    height: 100%;
+    mouse-cursor: text;
+}
+
 // The one line both fields type into (#911). A bare TextInput never scrolls, so it sits in a
 // clipped box and shifts to keep the cursor in view, the way Slint's LineEdit does. While it has
 // focus it carries its own Select all, Copy and Paste: the iPhone has no text menu. A secret
@@ -888,6 +897,7 @@ export component SearchField inherits Rectangle {
     background: Theme.surface;
     border-width: 1px;
     border-color: input.has-focus ? Theme.line-strong : Theme.line;
+    FieldArea { }
     Image {
         x: Theme.unit * 4.5;
         width: 5 * Theme.unit;
@@ -954,6 +964,7 @@ export component Field inherits Rectangle {
     background: Theme.field;
     border-width: 1px;
     border-color: input.has-focus ? Theme.line-strong : Theme.line;
+    FieldArea { }
     if root.text == "": Text {
         x: Theme.unit * 4;
         width: parent.width - 8 * Theme.unit - input.keys-width;

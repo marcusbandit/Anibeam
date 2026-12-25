@@ -53,6 +53,8 @@ mod show_match;
 mod stats;
 mod stream;
 mod subtitles;
+#[cfg(any(test, target_os = "ios"))]
+mod tap_away;
 mod thumbs;
 mod tr;
 mod versions;

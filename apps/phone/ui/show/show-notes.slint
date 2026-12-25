@@ -2,7 +2,7 @@
 // notes and MyAnimeList's comments, the desktop's notes sheet.
 
 import { Theme } from "../core/theme.slint";
-import { Button } from "../core/widgets.slint";
+import { Button, FieldArea } from "../core/widgets.slint";
 import { ShowData, ShowSheet } from "show.slint";
 import { Tr } from "../core/tr.slint";
 
@@ -19,6 +19,7 @@ export component NotesSheet inherits ShowSheet {
         background: Theme.field;
         border-width: 1px;
         border-color: input.has-focus ? Theme.line-strong : Theme.line;
+        FieldArea { }
         if input.text == "": Text {
             x: Theme.unit * 3;
             y: Theme.unit * 3;
