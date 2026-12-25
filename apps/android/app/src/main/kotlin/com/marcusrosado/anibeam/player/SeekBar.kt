@@ -1,6 +1,8 @@
 package com.marcusrosado.anibeam.player
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.Interaction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -67,7 +69,7 @@ fun SeekBar(
         }
     }
     val c = MaterialTheme.colorScheme
-    val touch = remember { MutableInteractionSource() }
+    val touch = remember { Touch() }
     Slider(
         state = slider,
         onValueChange = { to ->
@@ -79,7 +81,8 @@ fun SeekBar(
         modifier = modifier.height(48.dp),
         onValueChangeFinished = {
             held = false
-            if (scrub >= 0f) onSeek(scrub.toDouble())
+            // A drag the system took away, as for the back gesture, leaves playback where it was
+            if (touch.taken) scrub = -1f else if (scrub >= 0f) onSeek(scrub.toDouble())
             onScrub(null)
         },
         interactionSource = touch,
@@ -103,4 +106,24 @@ fun SeekBar(
             }
         },
     )
+}
+
+/** Knows whether the last drag was let go of or taken away; the slider ends both the same way. */
+private class Touch(private val inner: MutableInteractionSource = MutableInteractionSource()) : MutableInteractionSource by inner {
+    var taken = false
+        private set
+
+    override suspend fun emit(interaction: Interaction) {
+        note(interaction)
+        inner.emit(interaction)
+    }
+
+    override fun tryEmit(interaction: Interaction): Boolean {
+        note(interaction)
+        return inner.tryEmit(interaction)
+    }
+
+    private fun note(interaction: Interaction) {
+        taken = interaction is DragInteraction.Cancel
+    }
 }

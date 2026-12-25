@@ -84,6 +84,19 @@ class ShellTest {
     }
 
     @Test
+    fun `a page already open is gone back to, never stacked twice`() {
+        val nav = Nav().apply { go(Tab.Downloads); open(Route.Show(12)) }
+        nav.open(Route.Downloads())
+        assertTrue(nav.atRoot)
+        nav.open(Route.Show(12))
+        nav.open(Route.Settings())
+        nav.open(Route.Show(12))
+        assertEquals(Route.Show(12), nav.here)
+        nav.back()
+        assertEquals(Route.Downloads(), nav.here)
+    }
+
+    @Test
     fun `a tab, a page over it, and the way back`() {
         val core = FakeCore(mapOf("library" to someLibrary(3)))
         val nav = Nav()

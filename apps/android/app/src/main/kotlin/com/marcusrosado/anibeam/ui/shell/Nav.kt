@@ -40,8 +40,10 @@ class Nav(
         tab = to
     }
 
+    /** To [route]: a page already open here is gone back to, so no page is in a stack twice. */
     fun open(route: Route) {
-        if (here != route) stack.add(route)
+        val at = stack.indexOf(route)
+        if (at < 0) stack.add(route) else while (stack.lastIndex > at) stack.removeAt(stack.lastIndex)
     }
 
     /** This page's place taken by [route], as the player moves on to the next episode. */

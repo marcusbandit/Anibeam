@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -139,8 +142,8 @@ fun DownloadsPage(query: String) {
     ) {
         val posture = LocalPosture.current
         val one = stacked(posture)
-        // Upright, Back from getting more goes to what is coming, as a tab goes home
-        BackHandler(one && tab == 1 && !searching) { tab = 0 }
+        // Upright, Back from getting more goes to what is coming, unless the page was opened to get more
+        BackHandler(one && tab == 1 && !searching && query.isBlank()) { tab = 0 }
         val queuePane: @Composable (PaddingValues) -> Unit = { pad ->
             QueuePane(queueLoad, more, pad, model, queueList) { open = it }
         }
@@ -177,7 +180,8 @@ fun DownloadsPage(query: String) {
                 } else {
                     Column(Modifier.fillMaxSize()) {
                         Said(model, Modifier.padding(top = pad.calculateTopPadding()))
-                        findPane(pad)
+                        // The note above has already cleared the bar
+                        findPane(if (model.said == null) pad else pad.belowTop())
                     }
                 }
             },
@@ -207,6 +211,10 @@ fun DownloadsPage(query: String) {
         null -> Unit
     }
 }
+
+private fun PaddingValues.belowTop() = PaddingValues(
+    calculateStartPadding(LayoutDirection.Ltr), 0.dp, calculateEndPadding(LayoutDirection.Ltr), calculateBottomPadding(),
+)
 
 /** What the last thing done on the page said, a wrong one in the error's colour. */
 @Composable

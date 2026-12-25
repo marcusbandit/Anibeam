@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.marcusrosado.anibeam.R
@@ -73,6 +74,11 @@ fun ColumnScope.SideMenu(nav: Nav, home: Home?, posture: Posture, top: Dp, onEdi
                     style = MaterialTheme.typography.headlineMedium, color = c.onSurface, maxLines = 1,
                 )
                 IconTap(R.drawable.ic_pencil, tr("nav-edit-tabs"), { go(onEdit) }, tint = c.onSurfaceVariant)
+            }
+            // The count is read every second while the menu is out
+            LifecycleStartEffect(Unit) {
+                Downloads.look(true)
+                onStopOrDispose { Downloads.look(false) }
             }
             val queue by Downloads.queue.collectAsStateWithLifecycle()
             val coming = queue.ready?.moving?.size ?: 0

@@ -217,7 +217,8 @@ fun Shell(nav: Nav = rememberNav(), seam: Seam? = null) {
                             scope.launch { lean.animateTo(0f) }
                             throw e
                         }
-                        lean.animateTo(0f)
+                        // This handler goes with the menu, and the pages must still come back up straight
+                        scope.launch { lean.animateTo(0f) }
                     }
                 }
             }

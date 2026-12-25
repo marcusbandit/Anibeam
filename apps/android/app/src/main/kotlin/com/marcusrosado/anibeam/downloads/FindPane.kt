@@ -204,7 +204,7 @@ private fun GetBar(model: DownloadsModel, found: Found, more: More?, short: Bool
                     MainButton(label, { get(to) }, icon = R.drawable.ic_download)
                 }
             } else {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { pills() }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { pills() }
                 MainButton(label, { get(to) }, Modifier.fillMaxWidth(), icon = R.drawable.ic_download)
             }
         }
