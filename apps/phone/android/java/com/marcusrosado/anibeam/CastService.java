@@ -291,12 +291,12 @@ public final class CastService extends Service {
         if (s.optLong("duration") > 0) {
             int play = 0;
             if (s.optBoolean("prev")) {
-                b.addAction(button("prev", android.R.drawable.ic_media_previous));
+                b.addAction(button(s, "prev", android.R.drawable.ic_media_previous));
                 play = 1;
             }
-            b.addAction(playing ? button("pause", android.R.drawable.ic_media_pause)
-                    : button("play", android.R.drawable.ic_media_play));
-            if (s.optBoolean("next")) b.addAction(button("next", android.R.drawable.ic_media_next));
+            b.addAction(playing ? button(s, "pause", android.R.drawable.ic_media_pause)
+                    : button(s, "play", android.R.drawable.ic_media_play));
+            if (s.optBoolean("next")) b.addAction(button(s, "next", android.R.drawable.ic_media_next));
             style.setShowActionsInCompactView(play);
         }
         return b.setStyle(style).build();
@@ -305,9 +305,11 @@ public final class CastService extends Service {
     /** PendingIntent.FLAG_IMMUTABLE is 1 << 26, spelled out as in TorrentService. */
     private static final int FLAGS = PendingIntent.FLAG_UPDATE_CURRENT | (1 << 26);
 
-    private Notification.Action button(String what, int icon) {
+    private Notification.Action button(JSONObject s, String what, int icon) {
+        JSONObject words = s.optJSONObject("words");
+        String name = words != null ? words.optString(what) : "";
         Intent press = new Intent(this, CastService.class).setAction(what);
         PendingIntent sent = PendingIntent.getService(this, 0, press, FLAGS);
-        return new Notification.Action.Builder(Icon.createWithResource(this, icon), what, sent).build();
+        return new Notification.Action.Builder(Icon.createWithResource(this, icon), name, sent).build();
     }
 }

@@ -132,14 +132,24 @@ impl Probe {
 /// The demuxer over a reader that can be sent to any cluster.
 pub struct Mkv {
     file: MatroskaFile<super::ebml::Jump>,
-    jump: Arc<Mutex<Option<u64>>>,
+    jump: Arc<Mutex<super::ebml::To>>,
 }
 
 impl Mkv {
     /// Puts the reader at the cluster starting at `offset`. Frames of the cluster that come
     /// before the one wanted still come out first and are the caller's to skip.
     fn go_to(&mut self, offset: u64) {
-        *recover(&self.jump) = Some(offset);
+        // A block of several frames that was left halfway still has the rest of them queued,
+        // and they would be read from the new place. With nothing to read they only fall out;
+        // a block has at most 256.
+        *recover(&self.jump) = super::ebml::To::Nowhere;
+        let mut frame = Frame::default();
+        for _ in 0..=256 {
+            if let Ok(false) = self.file.next_frame(&mut frame) {
+                break;
+            }
+        }
+        *recover(&self.jump) = super::ebml::To::At(offset);
     }
 
     pub fn tracks(&self) -> &[TrackEntry] {
@@ -511,6 +521,7 @@ pub fn stretch(
     // Audio runs a little past the last video frame's time in the file; read until both
     // are past the end, with a bound so a file with no more video still stops.
     let mut video_done = false;
+    let mut audio_done = audio.is_none();
     loop {
         match mkv.next_frame(&mut frame) {
             Ok(true) => {}
@@ -537,7 +548,7 @@ pub fn stretch(
             }
             if key && ms >= end {
                 video_done = true;
-                if audio.is_none() || a.last().is_some_and(|s| s.pts >= end) {
+                if audio_done {
                     break;
                 }
                 continue;
@@ -556,6 +567,7 @@ pub fn stretch(
                 continue;
             }
             if ms >= end {
+                audio_done = true;
                 if video_done {
                     break;
                 }
@@ -590,8 +602,32 @@ pub fn stretch(
         s.pts += shift;
     }
     durations(v, to, frame_ms);
-    durations(a, None, audio.map(frame_length_ms).unwrap_or(21));
+    let audio_ms = audio.map(frame_length_ms).unwrap_or(21);
+    spread(a, audio_ms);
+    durations(a, None, audio_ms);
     Ok(out)
+}
+
+/// The frames of one block all carry the block's time. Gives each its own, evenly up to the
+/// next block; before a gap, and at the end, they last a typical frame.
+fn spread(samples: &mut [Sample], typical: u32) {
+    let mut from = 0;
+    while from < samples.len() {
+        let at = samples[from].dts;
+        let n = samples[from..].iter().take_while(|s| s.dts == at).count();
+        let usual = n as u64 * u64::from(typical);
+        let lasts = samples
+            .get(from + n)
+            .map(|next| next.dts.saturating_sub(at))
+            .filter(|d| *d <= usual * 3)
+            .unwrap_or(usual);
+        for (i, s) in samples[from..from + n].iter_mut().enumerate() {
+            let on = lasts * i as u64 / n as u64;
+            s.dts += on;
+            s.pts += on;
+        }
+        from += n;
+    }
 }
 
 /// Each sample lasts until the next one's decode time. The last lasts one typical frame, and
@@ -678,6 +714,20 @@ mod tests {
         let mut s = [0, 42].map(sample);
         durations(&mut s, Some(60), 42);
         assert_eq!(s.map(|s| s.duration), [42, 18]);
+    }
+
+    #[test]
+    fn the_frames_of_one_block_get_a_time_each() {
+        let times = |samples: &[Sample]| samples.iter().map(|s| s.dts).collect::<Vec<_>>();
+        let mut s = [0, 0, 0, 0, 84, 84].map(sample);
+        spread(&mut s, 21);
+        assert_eq!(times(&s), [0, 21, 42, 63, 84, 105]);
+        durations(&mut s, None, 21);
+        assert!(s.iter().all(|s| s.duration == 21));
+        // Silence after a block does not stretch its frames, and single frames stay put.
+        let mut s = [0, 0, 5000, 5021].map(sample);
+        spread(&mut s, 21);
+        assert_eq!(times(&s), [0, 21, 5000, 5021]);
     }
 
     #[test]

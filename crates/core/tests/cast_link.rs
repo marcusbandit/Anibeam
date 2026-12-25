@@ -99,6 +99,15 @@ fn when(core: &Core, what: &str, is: impl Fn(&CastLink) -> bool) -> CastLink {
     }
 }
 
+/// The TV hears it a moment after the call has answered.
+fn told_to_stop(tv: &Shared) {
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    while tv.lock().unwrap().asked.last().is_none_or(|a| a != "Stop") {
+        assert!(std::time::Instant::now() < until, "it plays on");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 fn series(core: &Core) -> SeriesDetail {
     match core.call(Call::GetSeries { series: 1 }).unwrap() {
         Reply::SeriesDetail { detail } => *detail,
@@ -121,6 +130,8 @@ fn a_linked_tv_is_watched_like_the_player() {
     for n in 1..=2 {
         std::fs::write(show.join(format!("Sample Show - {n:02}.mp4")), b"x").unwrap();
     }
+    // Not a Matroska file, whatever it is called.
+    std::fs::write(show.join("Sample Show - 03.mkv"), b"x").unwrap();
     core.call(Call::AddSource {
         path: dir.path().join("lib").to_string_lossy().into_owned(),
     })
@@ -194,6 +205,20 @@ fn a_linked_tv_is_watched_like_the_player() {
         std::thread::sleep(Duration::from_millis(50));
     }
 
+    // One that does not open takes the last one off the TV, with its place kept, and is the
+    // one asked for again.
+    core.call(Call::CastSeek { to: 200.0 }).unwrap();
+    when(&core, "at 200 s", |l| l.position == 200.0);
+    let cast = |file: u64| core.call(Call::CastEpisode { file, from: None }).unwrap();
+    cast(files[2]);
+    let failed = when(&core, "failed", |l| l.state == CastPlayState::Failed);
+    assert_eq!((failed.item, failed.asked), (None, Some(files[2])));
+    told_to_stop(&tv);
+    cast(files[1]);
+    when(&core, "back where it was", |l| {
+        l.state == CastPlayState::Playing && l.position >= 200.0
+    });
+
     // Leaving keeps the place.
     core.call(Call::CastSeek { to: 300.0 }).unwrap();
     when(&core, "at five minutes", |l| l.position == 300.0);
@@ -216,5 +241,5 @@ fn a_linked_tv_is_watched_like_the_player() {
         );
         std::thread::sleep(Duration::from_millis(100));
     }
-    assert_eq!(tv.lock().unwrap().asked.last().unwrap(), "Stop");
+    told_to_stop(&tv);
 }

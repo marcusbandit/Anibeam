@@ -131,6 +131,7 @@ fn answer(playback: &std::sync::Arc<Playback>, call: Call) -> Result<Reply, Core
                     },
                     start,
                     duration: 0.0,
+                    paused: false,
                 },
             )
         }
@@ -154,6 +155,7 @@ fn answer(playback: &std::sync::Arc<Playback>, call: Call) -> Result<Reply, Core
                 },
                 start,
                 duration,
+                paused: false,
             },
         ),
         Call::CastPlay => act(Move::Play),

@@ -266,6 +266,8 @@ pub enum Command {
     Subtitle(Option<usize>),
     Volume(f64),
     Mute(bool),
+    /// Take what is on the screen off it, and stay linked.
+    Clear,
     Stop,
     /// Let go of the device and leave its media receiver playing.
     Leave,
@@ -402,6 +404,8 @@ struct Loaded {
     /// The subtitles wanted, and those the TV was last told to show.
     subtitle: Option<usize>,
     told: Option<usize>,
+    /// Cleared before the device had a number for it: it goes once it has.
+    unwanted: bool,
 }
 
 struct Link<'a> {
@@ -579,7 +583,8 @@ impl<'a> Link<'a> {
                     if self.stopping.is_some_and(|s| s.elapsed() > LAUNCH_WAIT) {
                         return Ok(());
                     }
-                    if let (Some(app), Some(ms)) = (&self.app, self.media()) {
+                    // After a break the receiver is not spoken to until it is joined again.
+                    if joined && let (Some(app), Some(ms)) = (&self.app, self.media()) {
                         wire.ask(
                             &app.transport,
                             NS_MEDIA,
@@ -638,6 +643,7 @@ impl<'a> Link<'a> {
             texts: Vec::new(),
             subtitle,
             told: None,
+            unwanted: false,
         });
         Ok(())
     }
@@ -650,6 +656,14 @@ impl<'a> Link<'a> {
                 l.subtitle = which;
             }
             return self.subtitles(wire).await;
+        }
+        if let Command::Clear = cmd {
+            self.waiting = None;
+            if let Some(l) = &mut self.loaded {
+                l.tag = None;
+                l.unwanted = true;
+            }
+            return self.clear(wire).await;
         }
         let volume = match cmd {
             Command::Volume(level) => Some(json!({"level": level.clamp(0.0, 1.0)})),
@@ -675,6 +689,18 @@ impl<'a> Link<'a> {
             _ => return Ok(()),
         };
         wire.ask(&app.transport, NS_MEDIA, msg).await?;
+        Ok(())
+    }
+
+    /// Ends the media nobody wants any more, once the TV has a number for it.
+    async fn clear(&mut self, wire: &mut Wire) -> io::Result<()> {
+        let unwanted = self.loaded.as_ref().filter(|l| l.unwanted);
+        let (Some(app), Some(ms)) = (&self.app, unwanted.and_then(|l| l.media)) else {
+            return Ok(());
+        };
+        let stop = json!({"type": "STOP", "mediaSessionId": ms});
+        wire.ask(&app.transport, NS_MEDIA, stop).await?;
+        self.loaded = None;
         Ok(())
     }
 
@@ -814,6 +840,9 @@ impl<'a> Link<'a> {
             Some(_) => return Ok(()),
             None if request == Some(l.request) => l.media = Some(ms),
             None => return Ok(()),
+        }
+        if l.unwanted {
+            return self.clear(wire).await;
         }
         if let Some(tracks) = s["media"]["tracks"].as_array() {
             l.texts = tracks

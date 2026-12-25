@@ -1381,6 +1381,8 @@ pub struct CastLink {
     pub device: CastDevice,
     /// The TV answered and takes an episode at once.
     pub connected: bool,
+    /// The file last asked for. It is `item`'s once that one opened.
+    pub asked: Option<u64>,
     /// None while nothing plays; the link stays.
     pub item: Option<CastItem>,
     pub state: CastPlayState,

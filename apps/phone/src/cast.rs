@@ -155,11 +155,9 @@ fn go_on(link: &CastLink) -> Call {
         CastPlayState::Failed | CastPlayState::Stopped => None,
         _ => return Call::CastPlay,
     };
-    match &link.item {
-        Some(item) => Call::CastEpisode {
-            file: item.file,
-            from,
-        },
+    // The one asked for last, which is not the one shown when it did not open.
+    match link.asked.or(link.item.as_ref().map(|i| i.file)) {
+        Some(file) => Call::CastEpisode { file, from },
         None => Call::CastPlay,
     }
 }
@@ -495,11 +493,11 @@ fn show(link: Option<CastLink>, error: Option<String>) {
         d.set_muted(link.muted);
         d.set_skip_label(skip.unwrap_or_default().into());
         d.set_has_item(link.item.is_some());
+        d.set_has_prev(link.item.as_ref().is_some_and(|i| i.prev.is_some()));
+        d.set_has_next(link.item.as_ref().is_some_and(|i| i.next.is_some()));
         if let Some(item) = &link.item {
             d.set_title(item.series_title.clone().into());
             d.set_episode(episode(item).into());
-            d.set_has_prev(item.prev.is_some());
-            d.set_has_next(item.next.is_some());
             d.set_audio_choice(item.audio.len() > 1);
             d.set_subs_available(!item.subtitles.is_empty());
             d.set_subs_on(item.subtitle_on.is_some());
@@ -572,8 +570,9 @@ fn show_poster(path: Option<String>) {
 /// What the notification and the lock screen show of the link.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Remote {
-    /// The notification channel's name, in the app's language.
+    /// The notification channel's name and the buttons', in the app's language.
     channel: String,
+    words: Words,
     title: String,
     episode: String,
     place: String,
@@ -589,6 +588,14 @@ pub struct Remote {
     volume: i32,
 }
 
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+struct Words {
+    play: String,
+    pause: String,
+    prev: String,
+    next: String,
+}
+
 impl Remote {
     fn of(link: &CastLink) -> Remote {
         let item = link.item.as_ref();
@@ -596,6 +603,12 @@ impl Remote {
         let ms = |secs: f64| (secs * 1000.0) as i64;
         Remote {
             channel: tr!("phone-cast-channel"),
+            words: Words {
+                play: tr!("common-play"),
+                pause: tr!("phone-cast-pause"),
+                prev: tr!("phone-cast-previous"),
+                next: tr!("phone-cast-next"),
+            },
             title: item.map_or_else(|| place.clone(), |i| i.series_title.clone()),
             episode: item.map(episode).unwrap_or_default(),
             place,
@@ -710,6 +723,7 @@ mod tests {
                 address: "198.51.100.20".into(),
             },
             connected: true,
+            asked: Some(4),
             item: Some(CastItem {
                 file: 4,
                 session: 1,
@@ -776,6 +790,14 @@ mod tests {
                 from: None
             }
         ));
+        // The next one did not open, and it is that one Try again is for.
+        let next = go_on(&CastLink {
+            state: CastPlayState::Failed,
+            asked: Some(5),
+            item: None,
+            ..link()
+        });
+        assert!(matches!(next, Call::CastEpisode { file: 5, .. }));
     }
 
     #[test]

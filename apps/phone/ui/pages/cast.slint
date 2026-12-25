@@ -90,7 +90,7 @@ component Desk inherits Rectangle {
                 }
             }
         }
-        if CastData.has-item: HorizontalLayout {
+        if CastData.has-item || CastData.failed: HorizontalLayout {
             alignment: center;
             spacing: 2 * Theme.unit;
             RoundButton {
@@ -343,7 +343,7 @@ export component CastStrip inherits Rectangle {
                 overflow: elide;
             }
         }
-        if CastData.linked && CastData.has-item: RoundButton {
+        if CastData.linked && (CastData.has-item || CastData.failed): RoundButton {
             y: (parent.height - self.height) / 2;
             size: 12 * Theme.unit;
             icon: CastData.busy ? @image-url("../icons/refresh-cw.svg")

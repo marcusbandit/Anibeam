@@ -260,40 +260,62 @@ pub fn cluster_before(index: &[(u64, u64)], ts: u64) -> Option<u64> {
 /// cluster of our choosing on its next read.
 pub struct Jump {
     inner: BufReader<File>,
-    pending: Arc<Mutex<Option<u64>>>,
+    to: Arc<Mutex<To>>,
+}
+
+/// Where the next read of a [`Jump`] is.
+#[derive(Clone, Copy, Debug, Default)]
+pub enum To {
+    /// On from where it is.
+    #[default]
+    On,
+    At(u64),
+    /// Nothing is left to read, so what the demuxer still holds can be taken out of it.
+    Nowhere,
 }
 
 impl Jump {
-    pub fn open(path: &Path) -> io::Result<(Jump, Arc<Mutex<Option<u64>>>)> {
-        let pending = Arc::new(Mutex::new(None));
+    pub fn open(path: &Path) -> io::Result<(Jump, Arc<Mutex<To>>)> {
+        let to = Arc::new(Mutex::new(To::On));
         let inner = BufReader::with_capacity(1 << 20, File::open(path)?);
         Ok((
             Jump {
                 inner,
-                pending: pending.clone(),
+                to: to.clone(),
             },
-            pending,
+            to,
         ))
     }
 
-    fn apply(&mut self) -> io::Result<()> {
-        if let Some(at) = recover(&self.pending).take() {
-            self.inner.seek(SeekFrom::Start(at))?;
+    /// False when there is nowhere to read.
+    fn apply(&mut self) -> io::Result<bool> {
+        let mut to = recover(&self.to);
+        match *to {
+            To::On => {}
+            To::At(at) => {
+                *to = To::On;
+                self.inner.seek(SeekFrom::Start(at))?;
+            }
+            To::Nowhere => return Ok(false),
         }
-        Ok(())
+        Ok(true)
     }
 }
 
 impl Read for Jump {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.apply()?;
+        if !self.apply()? {
+            return Ok(0);
+        }
         self.inner.read(buf)
     }
 }
 
 impl Seek for Jump {
     fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
-        self.apply()?;
+        if !self.apply()? {
+            return Ok(0);
+        }
         self.inner.seek(pos)
     }
 }

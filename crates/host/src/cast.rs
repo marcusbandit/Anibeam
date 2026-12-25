@@ -4,7 +4,7 @@
 //! same episode converted, for the TV that cannot decode it.
 
 use std::path::{Path as FilePath, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use anibeam_host_api as wire;
@@ -29,12 +29,15 @@ const IDLE: Duration = Duration::from_secs(5 * 60);
 #[derive(Clone, Default)]
 pub struct Casts(Arc<Mutex<Vec<Open>>>);
 
+/// Filled by the first who asks, while the others wait for it alone.
+type Slot = Arc<OnceLock<Result<Arc<Prepared>, String>>>;
+
 struct Open {
     path: PathBuf,
     /// The file's size and time, so one replaced under the same name is opened anew.
     stamp: (u64, Option<SystemTime>),
     query: String,
-    episode: Arc<Prepared>,
+    slot: Slot,
     used: Instant,
 }
 
@@ -63,34 +66,46 @@ impl Casts {
         // The query goes into every name of the playlists, so each asks for the same.
         let path_of = wire::cast_path(0, audio, subs);
         let query = path_of.find('?').map_or("", |at| &path_of[at..]);
+        let slot = self.slot(path, stamp, query);
+        // Outside the list's lock: a file without an index is read from end to end here, and
+        // what other TVs play must go on meanwhile.
+        let episode = slot
+            .get_or_init(|| Prepared::by_place(path, audio, subs, query).map(Arc::new))
+            .clone();
+        if episode.is_err() {
+            recover(&self.0).retain(|o| !Arc::ptr_eq(&o.slot, &slot));
+        }
+        episode
+    }
+
+    fn slot(&self, path: &FilePath, stamp: (u64, Option<SystemTime>), query: &str) -> Slot {
         let mut open = recover(&self.0);
         let known = open
             .iter()
             .position(|o| o.path == path && o.stamp == stamp && o.query == query);
-        if let Some(i) = known {
-            let mut o = open.remove(i);
-            o.used = Instant::now();
-            let episode = o.episode.clone();
-            open.push(o);
-            return Ok(episode);
-        }
-        let episode = Arc::new(Prepared::by_place(path, audio, subs, query)?);
+        let mut o = match known {
+            Some(i) => open.remove(i),
+            None => Open {
+                path: path.to_path_buf(),
+                stamp,
+                query: query.to_string(),
+                slot: Slot::default(),
+                used: Instant::now(),
+            },
+        };
+        o.used = Instant::now();
+        let slot = o.slot.clone();
         if open.len() >= OPEN {
             open.remove(0);
         }
-        open.push(Open {
-            path: path.to_path_buf(),
-            stamp,
-            query: query.to_string(),
-            episode: episode.clone(),
-            used: Instant::now(),
-        });
+        open.push(o);
         if open.len() == 1
+            && known.is_none()
             && let Ok(rt) = tokio::runtime::Handle::try_current()
         {
             rt.spawn(tidy(Arc::downgrade(&self.0)));
         }
-        Ok(episode)
+        slot
     }
 }
 

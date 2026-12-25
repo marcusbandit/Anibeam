@@ -58,6 +58,8 @@ pub struct Ask {
     pub about: About,
     pub start: f64,
     pub duration: f64,
+    /// It shows its picture and waits.
+    pub paused: bool,
 }
 
 pub enum Source {
@@ -126,6 +128,8 @@ struct Session {
     /// The conversion to go on with when the TV cannot play the original, and the codecs
     /// that would then be the reason.
     instead: Option<(String, String)>,
+    /// It was asked for paused.
+    paused: bool,
 }
 
 pub fn inner(playback: &Playback) -> Arc<Inner> {
@@ -446,6 +450,7 @@ pub fn play(
         pieces: None,
         hevc_doubt: false,
         instead: None,
+        paused: ask.paused,
     });
     if let Some(old) = old {
         retire(playback, old);
@@ -511,6 +516,36 @@ pub fn stop(playback: &Playback) {
     let tv = recover(&inner.tv).take();
     if let Some(tv) = tv {
         let_go(playback, tv);
+    }
+}
+
+/// The number of what plays now.
+pub fn showing(playback: &Playback) -> Option<u64> {
+    recover(&inner(playback).session).as_ref().map(|s| s.id)
+}
+
+/// Takes `showing` off the TV, if it is still on, and stays linked.
+pub fn clear(playback: &Playback, showing: u64) {
+    let inner = inner(playback);
+    let session = recover(&inner.session).take_if(|s| s.id == showing);
+    let Some(session) = session else { return };
+    let dlna = match recover(&inner.tv).as_ref().filter(|t| t.no == session.tv) {
+        Some(Tv {
+            to: To::Cast(c), ..
+        }) => {
+            c.send(castv2::Command::Clear);
+            None
+        }
+        Some(Tv {
+            to: To::Dlna(c), ..
+        }) => Some(c.clone()),
+        None => None,
+    };
+    retire(playback, session);
+    if let Some(client) = dlna {
+        playback.services.handle.spawn(async move {
+            let _ = client.stop().await;
+        });
     }
 }
 
@@ -672,6 +707,7 @@ async fn begin(
         },
         start: ask.start,
         duration: ask.duration,
+        paused: ask.paused,
     };
     match (ask.source, found.device.kind) {
         (
@@ -776,6 +812,7 @@ struct Start<'a> {
     poster: Option<Answer>,
     start: f64,
     duration: f64,
+    paused: bool,
 }
 
 impl Start<'_> {
@@ -821,7 +858,7 @@ impl Start<'_> {
             duration,
             about: self.about.clone(),
             subtitle,
-            paused: false,
+            paused: self.paused,
         };
         order(self.inner, self.tv, castv2::Command::Load(Box::new(load)));
     }
@@ -955,13 +992,10 @@ impl Start<'_> {
         // not black for as long as they take. Without one, its own loading screen says more.
         if let Some(flight) = relay.get(&first) {
             relay.at(&first, &flight);
-            loop {
+            while shown != Some(false) {
                 tokio::select! {
                     _ = flight.end() => break,
                     got = &mut still, if shown.is_none() => shown = Some(got.is_some()),
-                }
-                if shown == Some(false) {
-                    break;
                 }
             }
         }
@@ -999,7 +1033,11 @@ impl Start<'_> {
             s.started = true;
         });
         let (playback, id) = (self.playback.clone(), self.id);
+        let paused = self.paused;
         spawn(self.playback, self.id, async move {
+            if paused {
+                let _ = client.pause().await;
+            }
             poll_dlna(playback, id, client).await
         });
     }
@@ -1187,9 +1225,10 @@ fn take_converted(playback: &Arc<Playback>, id: u64) -> bool {
                 s.token.clone(),
                 s.base.clone(),
                 s.about.clone(),
+                s.paused,
             ))
         });
-    let Some((url, codecs, tv, found, token, base, about)) = taken else {
+    let Some((url, codecs, tv, found, token, base, about, paused)) = taken else {
         return false;
     };
     tracing::info!("cast: this TV did not play {codecs}, going on with it converted");
@@ -1216,6 +1255,7 @@ fn take_converted(playback: &Arc<Playback>, id: u64) -> bool {
             poster,
             start,
             duration,
+            paused,
         };
         start.pass(&url, None).await.map(|_| ())
     });

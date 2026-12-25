@@ -37,7 +37,7 @@ Item {
     // The device a link is being made to, while CastConnect waits on it
     property string connecting: ""
     // The episode last asked for, which Try again asks for again
-    property real asked: -1
+    readonly property real asked: linked && link.asked ? Number(link.asked) : -1
     // The episode the TV had last, and where, kept once the link is over: Play here goes on
     // from it in this window
     property var lastItem: null
@@ -60,7 +60,6 @@ Item {
     function asArray(v) { return v ? Array.prototype.slice.call(v) : [] }
 
     function take(l) {
-        var was = link
         link = l || null
         if (!link) { position = 0; base = 0; heldTo = -1; return }
         var now = Date.now()
@@ -71,8 +70,6 @@ Item {
         base = p
         baseAt = now
         position = p
-        // Another episode on the TV: the one asked for is the one there now
-        if (link.item && (!was || !was.item || was.item.file !== link.item.file)) asked = link.item.file
         if (link.item) { lastItem = link.item; lastPosition = p }
     }
     function run() {
@@ -129,13 +126,14 @@ Item {
     // An episode on the TV, from its resume point when `from` is not given
     function play(file, from) {
         if (!linked || !file) return
-        asked = file
         call("CastEpisode", { file: file, from: from === undefined ? null : from }, function(r) { if (!r.error && r.reply) root.take(r.reply.link) })
     }
     function retry() { if (asked > 0) play(asked) }
     function togglePause() {
+        if (failed) { retry(); return }
         if (!item) return
-        if (state === "Ended" || state === "Stopped") { play(item.file, 0); return }
+        if (state === "Ended") { play(item.file, 0); return }
+        if (state === "Stopped") { play(item.file); return }
         call(playing ? "CastPause" : "CastPlay")
     }
     function seek(to) {

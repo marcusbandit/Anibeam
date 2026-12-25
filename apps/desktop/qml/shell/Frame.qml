@@ -392,7 +392,7 @@ FocusScope {
         CastBar {
             id: castBar
             link: castLink
-            shown: !frame.fullWindow && castLink.item !== null && nav.current.page !== "cast"
+            shown: !frame.fullWindow && (castLink.item !== null || castLink.failed) && nav.current.page !== "cast"
             anchors.left: parent.left; anchors.right: parent.right
             anchors.bottom: parent.bottom
             onOpened: frame.openCast()
