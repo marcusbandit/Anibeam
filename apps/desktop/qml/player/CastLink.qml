@@ -53,17 +53,21 @@ Item {
     property real heldTo: -1
     property real heldUntil: 0
 
-    // The series of what is on, read once per episode: the control panel lists its episodes,
-    // and the two questions below need its numbers
+    // The series of what is on, read once per episode and when the control panel opens: the
+    // panel lists its episodes, and the two questions below need its numbers
     property var episodes: []
+    property real readSeries: -1
     property real readFile: -1
     property real episodeNumber: -1
     onItemChanged: if (item && item.file !== readFile) read()
     function read() {
+        if (!item) return
         var file = item.file, series = item.series
+        var last = item.is_last_episode ? { series: series, title: item.series_title } : null
+        if (file !== readFile) { episodeNumber = -1; rewatchOf = null }
+        if (series !== readSeries) episodes = []
         readFile = file
-        episodeNumber = -1
-        rewatchOf = null
+        readSeries = series
         frame.callAsync("GetSeries", { series: series }, function(r) {
             if (r.error || file !== root.readFile) return
             var d = r.reply.detail
@@ -71,7 +75,8 @@ Item {
             var ep = root.episodes.find(function(e) { return e.file === file })
             var stray = ep ? null : (d.unmatched_files || []).find(function(e) { return e.file === file })
             root.episodeNumber = ep ? ep.number : stray ? stray.number : -1
-            if (!ep || (d.asks_rewatch || []).indexOf(file) < 0) { root.rewatchAsked = -1; return }
+            if (last && root.episodeNumber >= 0) { last.number = Math.floor(root.episodeNumber); root.lastEpisode = last }
+            if (!ep || (d.asks_rewatch || []).indexOf(file) < 0) { root.rewatchAsked = -1; if (!root.rewatchStarted) root.rewatchOf = null; return }
             if (root.rewatchAsked !== series) root.rewatchOf = { series: series, number: ep.number, season: ep.season || null }
             root.rewatchAsked = series
         }, root)
@@ -81,6 +86,14 @@ Item {
     property var rewatchOf: null
     property bool rewatchStarted: false
     property real rewatchAsked: -1
+    // Once the episode counts as watched, at its ending or 85 percent, a rewatch started
+    // would be one behind
+    readonly property bool asksRewatch: rewatchOf !== null && !(duration > 0 && position >= countsFrom)
+    readonly property real countsFrom: {
+        var ws = item ? item.skip_windows || [] : [], from = duration * 0.85
+        for (var i = 0; i < ws.length; i++) if (ws[i].kind === "Outro") from = Math.min(from, ws[i].start)
+        return from
+    }
     onRewatchOfChanged: rewatchStarted = false
     function startRewatch() {
         if (!rewatchOf || rewatchStarted) return
@@ -91,6 +104,9 @@ Item {
     // A series whose last episode was marked watched on the TV, { series, title }, until it is
     // rated or put off. The next season may be on by then.
     property var toRate: null
+    // The last episode of a series that was on, { series, title, number }: its mark can land
+    // once the next season is on
+    property var lastEpisode: null
     // The series a score was sent for from here, until its trackers answer
     property real scoring: -1
     function saveScore(series, v) {
@@ -109,15 +125,20 @@ Item {
     Connections {
         target: Door
         function onMarked(series, episode, outcomes) {
-            var on = root.item
+            var last = root.lastEpisode
             // The episode before can be marked once the last one is already on
-            if (!on || on.series !== series || !on.is_last_episode || episode !== Math.floor(root.episodeNumber)) return
-            if (root.asArray(outcomes).some(function(o) { return o.ok })) root.toRate = { series: series, title: on.series_title }
+            if (!last || last.series !== series || last.number !== episode) return
+            if (!root.asArray(outcomes).some(function(o) { return o.ok })) return
+            root.toRate = last
+            root.lastEpisode = null
         }
         function onScored(series, score, outcomes) {
+            var ok = root.asArray(outcomes).every(function(o) { return o.ok })
+            // Rated from anywhere else
+            if (ok && root.toRate && root.toRate.series === series) root.toRate = null
             if (series !== root.scoring) return
             root.scoring = -1
-            if (root.asArray(outcomes).every(function(o) { return o.ok })) frame.toast(words.t("player-rated", { score: words.score(score) }))
+            if (ok) frame.toast(words.t("player-rated", { score: words.score(score) }))
             else frame.toast(words.t("player-score-failed"), 8, words.t("action-try-again"), function() { root.saveScore(series, score) })
         }
     }

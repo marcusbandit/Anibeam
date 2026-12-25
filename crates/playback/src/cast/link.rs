@@ -48,11 +48,20 @@ struct On {
     measured: bool,
     state: CastState,
     file: File,
-    audio: Option<i64>,
-    subtitle: Option<i64>,
+    /// The tracks asked of the TV, and the ones it last played. See `settle`.
+    on_tv: Picks,
+    played: Picks,
+    /// Picks still on their way to the TV, which until then speaks of the tracks before.
+    moving: u32,
     auto_skip: AutoSkip,
     /// The start of each window skipped. Someone who seeks back into one wants to see it.
     skipped: Vec<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Picks {
+    audio: Option<i64>,
+    subtitle: Option<i64>,
 }
 
 /// What the file holds, however it was read.
@@ -115,8 +124,8 @@ fn view(l: &Linked) -> CastLink {
                 next: s.next,
                 audio: of("audio", &on.file),
                 subtitles: of("sub", &on.file),
-                audio_on: on.audio.map(|i| i as u64),
-                subtitle_on: on.subtitle.map(|i| i as u64),
+                audio_on: on.on_tv.audio.map(|i| i as u64),
+                subtitle_on: on.on_tv.subtitle.map(|i| i as u64),
                 skip_windows: s.skip_windows.clone(),
             }
         }),
@@ -318,6 +327,7 @@ pub fn moved(playback: &Arc<Playback>, showing: u64, state: &CastState) {
             return Then::Nothing;
         };
         on.state = state.clone();
+        settle(playback, on);
         if !on.measured && state.duration > 0.0 {
             on.measured = true;
             on.file.duration = state.duration;
@@ -471,6 +481,10 @@ fn open(
         }
     };
     let pick = pick(&read, &session);
+    let picks = Picks {
+        audio: pick.aid,
+        subtitle: pick.sid,
+    };
     let start = from.or(session.resume_from).unwrap_or(0.0);
     let auto_skip = playback
         .services
@@ -493,8 +507,9 @@ fn open(
         },
         session,
         file: read,
-        audio: pick.aid,
-        subtitle: pick.sid,
+        on_tv: picks,
+        played: picks,
+        moving: 0,
         auto_skip,
         skipped: Vec::new(),
     };
@@ -607,8 +622,8 @@ fn source(on: &On) -> Source {
         let beside = |id: i64| on.file.beside.iter().find(|(b, _)| *b == id);
         return Source::Here {
             path: s.path.clone().into(),
-            audio: on.audio.map(|a| a as u64),
-            subtitle: on.subtitle.map(|id| match beside(id) {
+            audio: on.on_tv.audio.map(|a| a as u64),
+            subtitle: on.on_tv.subtitle.map(|id| match beside(id) {
                 Some((_, path)) => Subs::File(path.into()),
                 None => Subs::Track(id as u64),
             }),
@@ -622,13 +637,19 @@ fn source(on: &On) -> Source {
             .filter(|t| t.kind == kind)
             .position(|t| Some(t.id) == id)
     };
-    let (audio, subtitle) = (place("audio", on.audio), place("sub", on.subtitle));
+    let (audio, subtitle) = (
+        place("audio", on.on_tv.audio),
+        place("sub", on.on_tv.subtitle),
+    );
     // The routes are named after a file; the file's own address is all but that.
     let at = |path: String| {
         let own = wire::file_path(0);
         format!("{}{}", s.path, &path[own.len()..])
     };
-    let picture = on.subtitle.is_some_and(|id| on.file.pictures.contains(&id));
+    let picture = on
+        .on_tv
+        .subtitle
+        .is_some_and(|id| on.file.pictures.contains(&id));
     Source::There {
         original: (!picture).then(|| at(wire::cast_path(0, audio, subtitle))),
         converted: at(wire::hls_path(0, 1080, audio, subtitle)),
@@ -798,45 +819,24 @@ fn pick(file: &File, session: &PlaybackSession) -> tracks::Pick {
     }
 }
 
-/// Changes a track on the TV and, once the TV took it, keeps the choice for the series.
+/// Changes a track on the TV. `settle` keeps it for the series once it plays there.
 fn choose(playback: &Arc<Playback>, audio: bool, id: Option<i64>) -> Result<Reply, CoreError> {
     let kind = if audio { "audio" } else { "sub" };
     let done = change(playback, |l| {
         let on = l.on.as_mut()?;
-        let track = match id {
-            Some(id) => Some(
-                on.file
-                    .tracks
-                    .iter()
-                    .find(|t| t.kind == kind && t.id == id)?
-                    .clone(),
-            ),
-            None => None,
-        };
-        let slot = if audio {
-            &mut on.audio
-        } else {
-            &mut on.subtitle
-        };
+        if let Some(id) = id {
+            let mut tracks = on.file.tracks.iter();
+            tracks.find(|t| t.kind == kind && t.id == id)?;
+        }
         let failed = on.state.state == CastPlayState::Failed;
+        let slot = if audio {
+            &mut on.on_tv.audio
+        } else {
+            &mut on.on_tv.subtitle
+        };
         // One that failed is worth asking for again.
         let same = *slot == id && !failed;
         let before = std::mem::replace(slot, id);
-        let of = |t: &Track| tracks::track_ref(&on.file.tracks, t);
-        let kept = Call::SetTrackChoice {
-            series: on.session.series,
-            audio: match audio {
-                true => track.as_ref().map(of),
-                false => on.session.track_choice.audio.clone(),
-            },
-            subtitle: match audio {
-                true => on.session.track_choice.subtitle.clone(),
-                false => Some(match &track {
-                    Some(t) => SubtitleChoice::Track { track: of(t) },
-                    None => SubtitleChoice::Off,
-                }),
-            },
-        };
         // Words the TV already has beside the video are switched there; anything else is
         // another stream.
         let words = |id: &i64| !on.file.pictures.contains(id) && *id < BESIDE;
@@ -847,77 +847,89 @@ fn choose(playback: &Arc<Playback>, audio: bool, id: Option<i64>) -> Result<Repl
                 .filter(|t| t.kind == "sub" && words(&t.id))
                 .position(|t| t.id == id)
         });
-        let on_tv = match place {
+        let beside = match place {
             _ if audio || failed => None,
             Some(None) => None,
             Some(Some(i)) => Some(Some(i)),
             None => Some(None),
         };
-        Some(Picked {
-            same,
-            before,
-            session: on.session.session,
-            kept,
-            on_tv,
-            position: on.state.position,
-        })
+        let session = on.session.session;
+        on.moving += u32::from(!same);
+        Some((same, before, session, beside, on.state.position))
     })
     .flatten();
-    let picked = done.ok_or_else(nothing_linked)?;
-    if picked.same {
+    let (same, before, session, beside, position) = done.ok_or_else(nothing_linked)?;
+    if same {
         return Ok(reply(playback));
     }
-    let moved = match picked.on_tv {
+    let moved = match beside {
         Some(place) if tv::has_words(playback) => tv::act(playback, Move::Subtitle(place)),
         _ => {
             let inner = tv::inner(playback);
             let _one = recover(&inner.showing);
-            show(playback, picked.position, tv::is_paused(playback))
+            show(playback, position, tv::is_paused(playback))
         }
     };
     change(playback, |l| {
         let on = l.on.as_mut();
-        let Some(on) = on.filter(|on| on.session.session == picked.session) else {
+        let Some(on) = on.filter(|on| on.session.session == session) else {
             return;
         };
+        on.moving -= 1;
         if moved.is_ok() {
-            if let Call::SetTrackChoice {
-                audio, subtitle, ..
-            } = &picked.kept
-            {
-                on.session.track_choice = TrackChoice {
-                    audio: audio.clone(),
-                    subtitle: subtitle.clone(),
-                };
-            }
+            settle(playback, on);
             return;
         }
-        // The TV still has the track it had, unless another was picked meanwhile.
+        // It never left this machine, so the TV has what it had, unless another was picked
+        // meanwhile.
         let slot = if audio {
-            &mut on.audio
+            &mut on.on_tv.audio
         } else {
-            &mut on.subtitle
+            &mut on.on_tv.subtitle
         };
         if *slot == id {
-            *slot = picked.before;
+            *slot = before;
         }
     });
     moved?;
-    later(playback, picked.kept);
     Ok(reply(playback))
 }
 
-/// A track picked, on its way to the TV.
-struct Picked {
-    /// The one on already.
-    same: bool,
-    before: Option<i64>,
-    session: u64,
-    kept: Call,
-    /// The subtitle's place among the ones the TV has beside the video, or None inside for
-    /// off. None when it takes another stream.
-    on_tv: Option<Option<usize>>,
-    position: f64,
+/// Once the TV plays the tracks asked of it, the ones picked are kept for the series. When it
+/// failed on them, the ones it played last are back.
+fn settle(playback: &Arc<Playback>, on: &mut On) {
+    if on.moving > 0 || on.on_tv == on.played {
+        return;
+    }
+    match on.state.state {
+        CastPlayState::Playing | CastPlayState::Paused => {}
+        CastPlayState::Failed => {
+            on.on_tv = on.played;
+            return;
+        }
+        _ => return,
+    }
+    let of = |id: i64| {
+        let t = on.file.tracks.iter().find(|t| t.id == id)?;
+        Some(tracks::track_ref(&on.file.tracks, t))
+    };
+    let choice = &mut on.session.track_choice;
+    if on.on_tv.audio != on.played.audio {
+        choice.audio = on.on_tv.audio.and_then(of);
+    }
+    if on.on_tv.subtitle != on.played.subtitle {
+        choice.subtitle = Some(match on.on_tv.subtitle.and_then(of) {
+            Some(track) => SubtitleChoice::Track { track },
+            None => SubtitleChoice::Off,
+        });
+    }
+    let kept = Call::SetTrackChoice {
+        series: on.session.series,
+        audio: choice.audio.clone(),
+        subtitle: choice.subtitle.clone(),
+    };
+    on.played = on.on_tv;
+    later(playback, kept);
 }
 
 /// The link's own calls.
@@ -1053,8 +1065,9 @@ mod tests {
                 error: None,
             },
             file,
-            audio,
-            subtitle,
+            on_tv: Picks { audio, subtitle },
+            played: Picks { audio, subtitle },
+            moving: 0,
             auto_skip: AutoSkip {
                 intro: true,
                 outro: false,

@@ -291,15 +291,30 @@ fn a_linked_tv_is_watched_like_the_player() {
     };
     for _ in 0..2 {
         let before = tries();
-        let Reply::CastLink { link: Some(l) } = core.call(Call::CastAudio { track: 2 }).unwrap()
+        core.call(Call::CastAudio { track: 2 }).unwrap();
+        let item = when(&core, "failed again", failed).item.unwrap();
+        assert_eq!(item.audio_on, Some(1), "back to the one before");
+        assert!(tries() > before, "it was put on the TV again");
+    }
+    let kept = || {
+        let Reply::Playback { session } = core.call(Call::OpenPlayback { file: files[3] }).unwrap()
         else {
             panic!()
         };
-        assert_eq!(l.item.unwrap().audio_on, Some(2));
-        when(&core, "failed again", failed);
-        assert!(tries() > before, "it was put on the TV again");
-    }
+        session.track_choice.audio.and_then(|a| a.language)
+    };
+    assert_eq!(kept(), None, "nothing kept for a track that never played");
+    // It is kept once the TV plays it.
     tv.lock().unwrap().refuses = false;
+    core.call(Call::CastAudio { track: 2 }).unwrap();
+    when(&core, "playing in English", |l| {
+        l.state == CastPlayState::Playing && l.item.as_ref().unwrap().audio_on == Some(2)
+    });
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    while kept().as_deref() != Some("eng") {
+        assert!(std::time::Instant::now() < until, "kept {:?}", kept());
+        std::thread::sleep(Duration::from_millis(50));
+    }
     cast(files[1]);
     when(&core, "back on the second", |l| {
         l.state == CastPlayState::Playing && l.position >= 200.0

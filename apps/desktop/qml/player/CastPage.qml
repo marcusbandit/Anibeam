@@ -26,7 +26,7 @@ FocusScope {
     readonly property bool picks: item !== null && (remote || mode === "failed")
     readonly property var skipNow: remote ? link.windowNow() : null
 
-    Component.onCompleted: forceActiveFocus()
+    Component.onCompleted: { forceActiveFocus(); link.read() }
     // The keys of the player: Space, the arrows, M, N and P
     Keys.onPressed: function(e) {
         if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
@@ -200,7 +200,7 @@ FocusScope {
                 // ---- The rewatch question (#1915). Pressed, it turns to a check first.
                 Button {
                     objectName: "cast-rewatching"
-                    visible: page.remote && page.link.rewatchOf !== null
+                    visible: page.remote && page.link.asksRewatch
                     ghost: page.onBand; flat: !page.onBand; onArt: page.onBand
                     icon: page.link.rewatchStarted ? "check" : "rotate-ccw"
                     msg: "player-rewatching"
