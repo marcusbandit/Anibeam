@@ -329,7 +329,8 @@ fn page(
     let detail = kept
         .and_then(|d| {
             let only = (!whole).then(|| pictures::on_home(&d));
-            if d.episodes.iter().any(|e| shown(e, whole) && bare(e)) {
+            let to_come = |e: &Episode| shown(e, whole) && bare(pictured(&d.episodes, e));
+            if d.episodes.iter().any(to_come) {
                 follow_frames(host, library, series);
             }
             let finder = Finder::new(host);
@@ -364,6 +365,18 @@ fn shown(e: &Episode, whole: bool) -> bool {
 /// Whether the host has no picture of an episode yet.
 fn bare(e: &Episode) -> bool {
     e.still.is_none() && e.frame.is_none() && e.downloading.is_none()
+}
+
+/// The file of `e`'s episode with the picture: a host takes a frame of one of the files it
+/// has of an episode, which need not be this one.
+fn pictured<'a>(all: &'a [Episode], e: &'a Episode) -> &'a Episode {
+    let has = |e: &Episode| e.still.is_some() || e.frame.is_some();
+    if has(e) || e.versions.is_empty() {
+        return e;
+    }
+    all.iter()
+        .find(|o| has(o) && e.versions.iter().any(|v| v.file == o.file))
+        .unwrap_or(e)
 }
 
 /// Reads a page again a few times on a worker, until its episodes have the frames the host
@@ -432,22 +445,21 @@ pub fn lend(host: &Arc<Host>, detail: &mut SeriesDetail, whole: bool) {
             let Some(file) = theirs(row.file) else {
                 continue;
             };
-            let known = kept
-                .as_ref()
-                .and_then(|p| p.detail.episodes.iter().find(|e| e.file == file));
-            let Some(known) = known else {
+            let page = kept.as_ref().map_or(&[][..], |p| &p.detail.episodes);
+            let Some(known) = page.iter().find(|e| e.file == file) else {
                 complete = false;
                 continue;
             };
-            complete &= !bare(known);
+            let picture = pictured(page, known);
+            complete &= !bare(picture);
             row.title = row.title.take().or_else(|| known.title.clone());
             row.synopsis = row.synopsis.take().or_else(|| known.synopsis.clone());
             // What Home does not draw is left for the show's page to ask for.
             if shown(row, whole) {
-                frames_to_come |= bare(known);
+                frames_to_come |= bare(picture);
                 let copy = |p: &Option<String>| overlay::picture(p.clone(), &|p| finder.find(p));
-                row.still = row.still.take().or_else(|| copy(&known.still));
-                row.frame = row.frame.take().or_else(|| copy(&known.frame));
+                row.still = row.still.take().or_else(|| copy(&picture.still));
+                row.frame = row.frame.take().or_else(|| copy(&picture.frame));
             }
         }
         // A picture it names that is not here may be gone there too, and is made again for a

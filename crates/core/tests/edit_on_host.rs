@@ -75,9 +75,15 @@ struct Two {
 }
 
 fn two() -> Two {
+    two_with(|_| {})
+}
+
+/// [`two`], with `before` run on the host's folder before its library is read.
+fn two_with(before: impl Fn(&std::path::Path)) -> Two {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let (a_dir, a, a_c) = common::open_core();
     let (b_dir, b, b_c) = common::open_core();
+    before(b_dir.path());
     common::library_show(b_dir.path(), &b, &b_c);
     let base = common::serve_host(&rt, &b, "127.0.0.1", false);
     a.read_host_libraries(vec![base]);
@@ -259,7 +265,12 @@ fn a_call_from_another_device_is_never_handed_on() {
 /// Puts a frame of the show's episode `n` in the cache of the core in `dir`, as its worker
 /// would have, and returns the file's name.
 fn frame(dir: &std::path::Path, n: u32, bytes: &[u8]) -> String {
-    let file = dir.join(format!("lib/Show/[Group] Show - {n:02} (1080p).mkv"));
+    frame_of(dir, &format!("[Group] Show - {n:02} (1080p).mkv"), bytes)
+}
+
+/// [`frame`], of the file `name` in the show's folder.
+fn frame_of(dir: &std::path::Path, name: &str, bytes: &[u8]) -> String {
+    let file = dir.join("lib/Show").join(name);
     let meta = std::fs::metadata(&file).unwrap();
     let at = meta.modified().unwrap();
     let at = at.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
@@ -387,6 +398,76 @@ fn a_show_held_here_too_borrows_the_picture_of_a_hosts_episode() {
     })
     .unwrap();
     assert!(page_after(&t.a, &t.a_c, seen, theirs).card.hidden);
+}
+
+/// The host takes a frame of one version of an episode, and the row here may name another.
+#[test]
+fn a_picture_of_another_version_of_the_episode_is_borrowed() {
+    let t = two_with(|dir| {
+        let show = dir.join("lib/Show");
+        std::fs::create_dir_all(&show).unwrap();
+        std::fs::write(show.join("[Other] Show - 02 (720p).mkv"), b"xy").unwrap();
+    });
+    let show = t.a_dir.path().join("lib/Show");
+    std::fs::create_dir_all(&show).unwrap();
+    std::fs::write(show.join("[Group] Show - 01 (1080p).mkv"), b"x").unwrap();
+    t.a.call(Call::AddSource {
+        path: t.a_dir.path().join("lib").to_string_lossy().into_owned(),
+    })
+    .unwrap();
+    common::wait_for(
+        &t.a_c,
+        |e| matches!(e.body, EventBody::ScanFinished { .. }),
+        Duration::from_secs(10),
+    );
+    let ours = host_card(&t.a).id;
+    let row = page(&t.a, ours)
+        .episodes
+        .into_iter()
+        .find(|e| e.number == 2.0)
+        .unwrap();
+    let (_, named) = anibeam_library::overlay::split(row.file).expect("a host's file");
+
+    // The host plays the version the row here does not name, so it takes a frame of that one.
+    let theirs = common::cards(&t.b, Tab::All, true)[0].id;
+    let other = page(&t.b, theirs)
+        .episodes
+        .into_iter()
+        .find(|e| e.number == 2.0 && e.file != named)
+        .expect("a second version");
+    let Reply::Playback { session } = t.b.call(Call::OpenPlayback { file: other.file }).unwrap()
+    else {
+        panic!()
+    };
+    let session = session.session;
+    t.b.call(Call::ReportChapters {
+        session,
+        chapters: Vec::new(),
+        duration: 1400.0,
+    })
+    .unwrap();
+    for second in 0..=60 {
+        t.b.call(Call::Tick {
+            session,
+            position: f64::from(second),
+            paused: false,
+        })
+        .unwrap();
+    }
+    t.b.call(Call::ClosePlayback {
+        session,
+        position: 60.0,
+        reason: CloseReason::Stopped,
+    })
+    .unwrap();
+    let name = std::path::Path::new(&other.path).file_name().unwrap();
+    frame_of(t.b_dir.path(), &name.to_string_lossy(), b"\xFF\xD8\xFFtwo");
+    let there = page(&t.b, theirs).episodes;
+    let framed = |file| there.iter().any(|e| e.file == file && e.frame.is_some());
+    assert!(framed(other.file) && !framed(named), "{there:#?}");
+
+    let d = page_until(&t.a, &t.a_c, ours, |p| copy_of(p, 2.0).is_some());
+    assert_eq!(copy_of(&d, 2.0).unwrap(), b"\xFF\xD8\xFFtwo");
 }
 
 #[test]
