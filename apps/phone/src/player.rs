@@ -15,9 +15,8 @@ use std::time::Duration;
 
 use anibeam_core::playback::{options, tracks};
 use anibeam_core::{
-    AutoSkip, Call, CastDevice, CastKind, CastPlayState, CastState, CastSubtitle, Chapter,
-    CloseReason, EventBody, PlaybackSession, Reply, SkipKind, SkipWindow, SubtitleChoice, Tracker,
-    TrackerOutcome,
+    AutoSkip, Call, Chapter, CloseReason, EventBody, PlaybackSession, Reply, SkipKind, SkipWindow,
+    SubtitleChoice, Tracker, TrackerOutcome,
 };
 use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 
@@ -268,15 +267,6 @@ pub fn chapters(json: &str) -> Vec<Chapter> {
         .unwrap_or_default()
 }
 
-/// A cast in progress from this page: the device has the picture, the page is the remote.
-struct Casting {
-    device: CastDevice,
-    state: CastPlayState,
-}
-
-/// How long the page holds Wi-Fi multicast open while it looks for devices.
-const LOOK_FOR: Duration = Duration::from_secs(10);
-
 /// What the notice's action does.
 enum Undo {
     Skip {
@@ -334,14 +324,6 @@ struct Player {
     next: Timer,
     notice: Timer,
     fallback: Timer,
-    /// The cast this page is the remote for.
-    cast: Option<Casting>,
-    /// A device to cast to as soon as the file's tracks are known: the next episode after
-    /// one that finished on the TV.
-    cast_on_load: Option<CastDevice>,
-    /// mpv's track list as it last came, for the track numbers a cast names.
-    track_json: String,
-    look: Timer,
     /// A swipe under way: brightness (1) or volume (2), where it started, and the level last
     /// applied.
     adjusting: Option<(i32, f32, f32)>,
@@ -357,10 +339,6 @@ thread_local! {
     static PLAYER: RefCell<Option<Player>> = const { RefCell::new(None) };
     /// Set by `open` before the player exists, read by the rendering notifier.
     static WINDOW: RefCell<Option<slint::Weak<AppWindow>>> = const { RefCell::new(None) };
-    /// The Chromecasts and TVs found on this network, kept across episodes.
-    static DEVICES: RefCell<Vec<CastDevice>> = const { RefCell::new(Vec::new()) };
-    /// Carried from one episode's page to the next's when the cast goes on.
-    static PENDING_CAST: RefCell<Option<CastDevice>> = const { RefCell::new(None) };
     /// The audio focus, held across episodes and given back when the page closes.
     static FOCUS: RefCell<Focus> = RefCell::new(Focus::default());
 }
@@ -380,7 +358,6 @@ fn with_player(f: impl FnOnce(&mut Player)) {
 pub fn relocalize() {
     with_player(|p| {
         p.show_skip();
-        p.show_cast();
         p.show_delay(true);
         p.show_delay(false);
         p.show_tracks();
@@ -427,7 +404,7 @@ pub fn install(window: &AppWindow) {
     d.on_mark(|| with_player(|p| p.mark()));
     d.on_notice_clicked(|| with_player(|p| p.notice_clicked()));
     d.on_touched(|| with_player(|p| p.show_chrome()));
-    d.on_cast(|| with_player(|p| p.open_picker(4)));
+    d.on_cast(crate::cast::pick_device);
     d.on_adjust_start(|kind| with_player(|p| p.adjust_start(kind)));
     d.on_adjust(|by| with_player(|p| p.adjust(by)));
     d.on_adjust_end(|| with_player(|p| p.adjust_end()));
@@ -476,6 +453,11 @@ pub fn open(file: u64) {
 
 /// `open` at `speed`: the next or previous episode goes on at the speed the last one played.
 fn open_at(file: u64, speed: f64) {
+    // While a TV is linked, what is picked plays there.
+    if crate::cast::linked() {
+        crate::cast::play(file);
+        return;
+    }
     OPENING.with(|o| o.set(o.get() + 1));
     let Some(window) = WINDOW.with(|w| w.borrow().clone()) else {
         return;
@@ -540,6 +522,10 @@ pub fn open_remote(file: u64) {
 
 /// `open_remote` at `speed`, as `open_at`.
 fn open_remote_at(file: u64, speed: f64) {
+    if crate::cast::linked() {
+        crate::cast::play(crate::away::id(file));
+        return;
+    }
     let Some(window) = WINDOW.with(|w| w.borrow().clone()) else {
         return;
     };
@@ -735,20 +721,14 @@ fn begin(
         next: Timer::default(),
         notice: Timer::default(),
         fallback: Timer::default(),
-        cast: None,
-        cast_on_load: PENDING_CAST.with(|c| c.borrow_mut().take()),
-        track_json: String::new(),
-        look: Timer::default(),
         adjusting: None,
         level_hide: Timer::default(),
         held_from: None,
         speed: 1.0,
     };
     player.start();
-    // The speed goes along to the next episode, as on the desktop. A cast carried with it
-    // plays on the TV meanwhile, and the episode plays on here at this speed once it stops.
+    // The speed goes along to the next episode, as on the desktop.
     player.set_speed(speed);
-    player.show_cast();
     if let Some(note) = note {
         player.flash(&note, None);
     }
@@ -865,7 +845,7 @@ pub fn close_page(reason: CloseReason) {
 /// Android is ending the activity with an episode open: the page closes the way Back closes
 /// it, so the closing tick's resume point is kept, the audio focus goes back, and the screen
 /// is handed back while the activity can still take it, since a relaunch keeps what the old
-/// instance asked of it. A cast plays on: the TV needs neither this activity nor its remote.
+/// instance asked of it.
 pub fn app_ending() {
     let mut open = false;
     with_player(|p| {
@@ -874,11 +854,24 @@ pub fn app_ending() {
             "player: the app is ending, closing session {} at {:.1} s",
             p.session.session, p.rules.position
         ));
-        p.cast = None;
     });
     if open {
         close_page(CloseReason::Stopped);
     }
+}
+
+/// What the page plays, as a cast knows it, and where it is.
+pub fn on_page() -> Option<(u64, f64)> {
+    let mut on = None;
+    with_player(|p| {
+        let file = p.session.file;
+        let file = match p.host {
+            Some(_) => crate::away::id(file),
+            None => file,
+        };
+        on = Some((file, p.rules.position));
+    });
+    on
 }
 
 /// Next or previous: the same neighbours, and the same rule, as the desktop's buttons. The
@@ -897,12 +890,6 @@ fn neighbour(forward: bool) {
             } else {
                 p.session.prev
             };
-        }
-        // A cast goes on with the next episode on the same device.
-        if target.is_some()
-            && let Some(c) = &p.cast
-        {
-            PENDING_CAST.with(|pc| *pc.borrow_mut() = Some(c.device.clone()));
         }
     });
     if let Some(file) = target {
@@ -943,8 +930,7 @@ pub fn foreground() {
 }
 
 /// Android moved the audio focus: a call pauses the episode and its end plays it again,
-/// another app taking over for good pauses it. A cast plays on the TV and gave the focus
-/// back as it started, so a change then leaves it alone. Called on the UI loop.
+/// another app taking over for good pauses it. Called on the UI loop.
 // The platform's focus listener calls it, through `crate::audio_focus`.
 pub fn audio_focus(code: i32) {
     let Some(change) = Change::from_code(code) else {
@@ -954,10 +940,7 @@ pub fn audio_focus(code: i32) {
     let mut open = false;
     with_player(|p| {
         open = true;
-        let act = FOCUS.with(|f| f.borrow_mut().changed(change, p.paused || p.cast.is_some()));
-        if p.cast.is_some() {
-            return;
-        }
+        let act = FOCUS.with(|f| f.borrow_mut().changed(change, p.paused));
         match act {
             Act::Pause => {
                 p.focus_paused = true;
@@ -972,7 +955,7 @@ pub fn audio_focus(code: i32) {
     }
 }
 
-/// Gives the audio focus back: the page closed, or a cast took the sound to the TV.
+/// Gives the audio focus back: the page closed.
 fn give_focus() {
     FOCUS.with(|f| *f.borrow_mut() = Focus::default());
     crate::platform::give_audio_focus();
@@ -984,23 +967,13 @@ pub fn core_event(body: &EventBody) {
     let body = match body {
         EventBody::SkipWindowsReady { .. }
         | EventBody::Marked { .. }
-        | EventBody::Scored { .. }
-        | EventBody::CastChanged { .. }
-        | EventBody::CastDevicesChanged { .. } => body.clone(),
+        | EventBody::Scored { .. } => body.clone(),
         _ => return,
     };
-    if let EventBody::CastDevicesChanged { devices } = &body {
-        let devices = devices.clone();
-        let _ = slint::invoke_from_event_loop(move || {
-            DEVICES.with(|d| *d.borrow_mut() = devices);
-            with_player(|p| p.show_tracks());
-        });
-        return;
-    }
     let _ = slint::invoke_from_event_loop(move || {
         with_player(|p| match body {
             // This phone's core speaks of its own sessions and series; one of the other
-            // device's has ids of that device's, so only the cast's word is for it.
+            // device's has ids of that device's, so none of them is for it.
             EventBody::SkipWindowsReady { .. }
             | EventBody::Marked { .. }
             | EventBody::Scored { .. }
@@ -1028,7 +1001,6 @@ pub fn core_event(body: &EventBody) {
                     None,
                 );
             }
-            EventBody::CastChanged { state } => p.on_cast(state),
             _ => {}
         });
     });
@@ -1056,10 +1028,6 @@ impl Player {
             .map(|r| r.to_string())
             .unwrap_or_else(|| "none".into());
         self.mpv.set("start", &start);
-        // The next episode of a cast plays on the TV, not here.
-        if self.cast_on_load.is_some() {
-            self.mpv.set("pause", "yes");
-        }
         // The file loads once the renderer is up: see `video_started`.
     }
 
@@ -1259,9 +1227,6 @@ impl Player {
         );
         self.aid = pick.aid.unwrap_or(-1);
         self.sid = pick.sid.unwrap_or(-1);
-        if let Some(j) = self.mpv.get("track-list") {
-            self.track_json = j;
-        }
         self.show_tracks();
         self.d(|d| {
             d.set_loaded(true);
@@ -1273,9 +1238,6 @@ impl Player {
                 &tr!("phone-player-resumed-at", time = crate::phone::clock(at)),
                 Some(Undo::StartOver),
             );
-        }
-        if let Some(dev) = self.cast_on_load.take() {
-            self.start_cast(dev, None);
         }
         self.show_bands();
         // Once a second while playing; the pause, seek and close send their own.
@@ -1290,7 +1252,7 @@ impl Player {
             });
         crate::platform::player_awake(true);
         // The file starts playing unpaused, so the pause watch never sees it begin.
-        if !self.paused && self.cast.is_none() {
+        if !self.paused {
             self.take_focus();
         }
     }
@@ -1317,7 +1279,7 @@ impl Player {
                 if was != p {
                     self.send_tick();
                     crate::platform::player_awake(!p && self.rules.loaded);
-                    if !p && self.cast.is_none() {
+                    if !p {
                         self.take_focus();
                     }
                     // Any pause but the focus's own is one the gain back must not undo.
@@ -1359,7 +1321,6 @@ impl Player {
             }
             ("track-list", Value::Text(j)) => {
                 self.tracks = parse_tracks(&j);
-                self.track_json = j;
                 self.show_tracks();
             }
             ("sub-delay", Value::Double(v)) | ("audio-delay", Value::Double(v)) => {
@@ -1423,15 +1384,6 @@ impl Player {
         }
         self.closed = true;
         self.tick.stop();
-        self.look.stop();
-        crate::platform::multicast(false);
-        let carried = PENDING_CAST.with(|c| c.borrow().is_some());
-        if self.cast.is_some()
-            && !(reason == CloseReason::Switched && carried)
-            && let Some(core) = crate::local::core()
-        {
-            let _ = core.call(Call::CastStop);
-        }
         send(
             &self.host,
             Call::ClosePlayback {
@@ -1445,16 +1397,6 @@ impl Player {
     }
 
     fn toggle_pause(&mut self) {
-        if let Some(c) = &self.cast {
-            let call = if c.state == CastPlayState::Playing {
-                Call::CastPause
-            } else {
-                Call::CastPlay
-            };
-            self.cast_call(call);
-            self.show_chrome();
-            return;
-        }
         self.mpv
             .set("pause", if self.paused { "no" } else { "yes" });
         self.show_chrome();
@@ -1487,9 +1429,6 @@ impl Player {
     /// The finger is on the bar at `t`: the bubble asks the preview core for that frame. The
     /// episode itself does not move until the release.
     fn scrub(&mut self, t: f64) {
-        if self.cast.is_some() {
-            return;
-        }
         let t = if self.rules.duration > 0.0 {
             t.clamp(0.0, self.rules.duration)
         } else {
@@ -1536,11 +1475,7 @@ impl Player {
         } else {
             t.max(0.0)
         };
-        if self.cast.is_some() {
-            self.cast_call(Call::CastSeek { to: t });
-        } else {
-            self.mpv.command(&["seek", &t.to_string(), "absolute"]);
-        }
+        self.mpv.command(&["seek", &t.to_string(), "absolute"]);
         // The next jump starts from here, not from a time-pos that has not caught up yet.
         self.rules.position = t;
         self.d(|d| d.set_position(t as f32));
@@ -1575,13 +1510,9 @@ impl Player {
                     p.show_chrome();
                     return;
                 }
-                // Paused, here or on the TV, the controls stay, and are looked at again in
-                // 2.5 s, so they hide once it plays on whichever way it was started.
-                let paused = match &p.cast {
-                    Some(c) => c.state != CastPlayState::Playing,
-                    None => p.paused,
-                };
-                if paused {
+                // Paused, the controls stay, and are looked at again in 2.5 s, so they hide
+                // once it plays on whichever way it was started.
+                if p.paused {
                     p.show_chrome();
                     return;
                 }
@@ -1745,36 +1676,6 @@ impl Player {
                 );
                 (tr!("player-subtitles"), rows)
             }
-            4 => {
-                let mut rows = Vec::new();
-                if let Some(c) = &self.cast {
-                    rows.push(PickRow {
-                        label: tr!("phone-player-cast-stop", device = c.device.name.as_str())
-                            .into(),
-                        active: false,
-                    });
-                }
-                let devices = DEVICES.with(|d| d.borrow().clone());
-                for dev in &devices {
-                    let kind = match dev.kind {
-                        CastKind::Chromecast => {
-                            dev.model.clone().unwrap_or_else(|| "Chromecast".into())
-                        }
-                        CastKind::Dlna => tr!("phone-player-cast-tv"),
-                    };
-                    let active = self.cast.as_ref().is_some_and(|c| c.device.id == dev.id);
-                    rows.push(PickRow {
-                        label: format!("{}   {kind}", dev.name).into(),
-                        active,
-                    });
-                }
-                let title = if devices.is_empty() {
-                    tr!("player-cast-searching")
-                } else {
-                    tr!("phone-player-cast-to")
-                };
-                (title, rows)
-            }
             _ => {
                 let speed = self.speed;
                 (
@@ -1809,9 +1710,6 @@ impl Player {
     }
 
     fn open_picker(&mut self, kind: i32) {
-        if kind == 4 {
-            self.look_for_devices();
-        }
         self.d(|d| d.set_picker_rows(ModelRc::default()));
         self.fill_picker(kind);
         self.d(|d| d.set_picker(kind));
@@ -1845,7 +1743,6 @@ impl Player {
                 self.session.track_choice.audio = Some(r.clone());
                 self.store_choice();
                 self.aid = t.id;
-                self.recast();
             }
             2 => {
                 if i == 0 {
@@ -1871,128 +1768,14 @@ impl Player {
                     self.sid = -1;
                 }
                 self.store_choice();
-                self.recast();
-            }
-            4 => {
-                let offset = usize::from(self.cast.is_some());
-                if self.cast.is_some() && i == 0 {
-                    self.cast_call(Call::CastStop);
-                } else if let Some(dev) = DEVICES.with(|d| d.borrow().get(i - offset).cloned()) {
-                    self.start_cast(dev, None);
-                }
             }
             3 => {
                 let Some(s) = SPEEDS.get(i) else { return };
-                // The TV plays at its own speed, as on the desktop.
-                if self.cast.is_some() {
-                    self.flash(
-                        &anibeam_core::i18n::tr("player-speed-not-while-casting", &[]),
-                        None,
-                    );
-                } else {
-                    self.set_speed(*s);
-                }
+                self.set_speed(*s);
             }
             _ => {}
         }
         self.close_picker();
-    }
-
-    /// Looks around the network while the Cast to sheet is up, holding Wi-Fi multicast open
-    /// for that long.
-    fn look_for_devices(&mut self) {
-        crate::platform::multicast(true);
-        if let Some(core) = crate::local::core()
-            && let Ok(Reply::CastDevices { devices }) = core.call(Call::CastDevices)
-        {
-            DEVICES.with(|d| *d.borrow_mut() = devices);
-        }
-        self.look.start(TimerMode::SingleShot, LOOK_FOR, || {
-            crate::platform::multicast(false)
-        });
-    }
-
-    /// The Matroska track numbers of the audio and subtitles playing here, from mpv's list:
-    /// an embedded track's number is its ffmpeg index plus one; a subtitle file beside the
-    /// episode goes by its path.
-    fn cast_tracks(&self) -> (Option<u64>, CastSubtitle) {
-        let list: serde_json::Value = serde_json::from_str(&self.track_json).unwrap_or_default();
-        let entry = |id: i64, kind: &str| {
-            list.as_array()
-                .and_then(|a| {
-                    a.iter()
-                        .find(|t| t["id"].as_i64() == Some(id) && t["type"] == kind)
-                })
-                .cloned()
-        };
-        let audio = entry(self.aid, "audio")
-            .and_then(|t| t["ff-index"].as_u64())
-            .map(|i| i + 1);
-        let subtitle = match entry(self.sid, "sub") {
-            Some(t) if t["external"].as_bool() == Some(true) => {
-                match t["external-filename"].as_str() {
-                    Some(path) => CastSubtitle::File {
-                        path: path.to_string(),
-                    },
-                    None => CastSubtitle::None,
-                }
-            }
-            Some(t) => t["ff-index"]
-                .as_u64()
-                .map(|i| CastSubtitle::Track { number: i + 1 })
-                .unwrap_or(CastSubtitle::None),
-            None => CastSubtitle::None,
-        };
-        (audio, subtitle)
-    }
-
-    /// Hands the episode to `device` from where it is now, with the tracks chosen here.
-    fn start_cast(&mut self, device: CastDevice, at: Option<f64>) {
-        let Some(core) = crate::local::core() else {
-            return;
-        };
-        let (audio_track, subtitle) = self.cast_tracks();
-        self.mpv.set("pause", "yes");
-        let start = at.unwrap_or(self.rules.position);
-        self.cast = Some(Casting {
-            device: device.clone(),
-            state: CastPlayState::Connecting,
-        });
-        // The TV makes the sound now, so music the episode paused can play on here.
-        give_focus();
-        self.show_cast();
-        let call = match &self.host {
-            // The other device converts it for the TV, subtitles drawn in, and the phone
-            // passes it on, since the TV has no way onto the tailnet.
-            Some(host) => {
-                let (audio, burn) = self.remote_picks();
-                Call::CastStartStream {
-                    device: device.id.clone(),
-                    url: host.url(&anibeam_companion::api::hls_path(
-                        self.session.file,
-                        1080,
-                        audio,
-                        burn,
-                    )),
-                    title: self.session.series_title.clone(),
-                    start,
-                    duration: self.rules.duration,
-                }
-            }
-            None => Call::CastStart {
-                device: device.id.clone(),
-                file: self.session.file,
-                start,
-                audio_track,
-                subtitle,
-            },
-        };
-        if let Err(e) = core.call(call) {
-            self.cast = None;
-            self.show_cast();
-            self.flash(&e.to_string(), None);
-        }
-        crate::local::touch();
     }
 
     /// A session on the other device finds its skip windows there, a few seconds after the
@@ -2023,142 +1806,6 @@ impl Player {
                 });
                 return;
             }
-        });
-    }
-
-    /// The audio and subtitle tracks picked here, as indexes into the other device's probe
-    /// of the file. The file's own tracks count from 1 in mpv; a converted stream's
-    /// subtitles are the file's tracks loaded one by one, in order.
-    fn remote_picks(&self) -> (Option<usize>, Option<usize>) {
-        let list: serde_json::Value = serde_json::from_str(&self.track_json).unwrap_or_default();
-        let entry = |id: i64, kind: &str| {
-            list.as_array()
-                .and_then(|a| {
-                    a.iter()
-                        .find(|t| t["id"].as_i64() == Some(id) && t["type"] == kind)
-                })
-                .cloned()
-        };
-        let converted = self.session.path.contains("/hls/");
-        // A conversion has the one audio track it was asked for, named in its address.
-        let asked = self
-            .session
-            .path
-            .split(['?', '&'])
-            .find_map(|p| p.strip_prefix("audio=")?.parse().ok());
-        let audio = match entry(self.aid, "audio") {
-            _ if converted => asked,
-            Some(t) if t["external"].as_bool() != Some(true) => usize::try_from(self.aid - 1).ok(),
-            _ => None,
-        };
-        let burn = entry(self.sid, "sub").and_then(|t| {
-            if t["external"].as_bool() == Some(true) {
-                let name = t["external-filename"].as_str()?;
-                name.rsplit_once("/subtitles/")
-                    .and_then(|(_, i)| i.parse().ok())
-            } else {
-                usize::try_from(self.sid - 1).ok()
-            }
-        });
-        (audio, burn)
-    }
-
-    /// A new audio or subtitle choice while casting starts the cast again with it.
-    fn recast(&mut self) {
-        if let Some(c) = &self.cast {
-            let dev = c.device.clone();
-            self.start_cast(dev, None);
-        }
-    }
-
-    fn cast_call(&mut self, call: Call) {
-        if let Some(core) = crate::local::core()
-            && let Err(e) = core.call(call)
-        {
-            self.flash(&e.to_string(), None);
-        }
-    }
-
-    /// What the device said: its position drives the page and the ticks the same as local
-    /// playback would; an end, a failure or a stop hands the episode back to the phone.
-    fn on_cast(&mut self, st: CastState) {
-        let Some(c) = self.cast.as_mut() else { return };
-        // A relayed stream is the other device's file, which this phone has no number for.
-        if st.file != self.session.file && !(self.host.is_some() && st.file == 0) {
-            return;
-        }
-        c.state = st.state;
-        match st.state {
-            CastPlayState::Playing | CastPlayState::Paused | CastPlayState::Buffering => {
-                if st.duration > 0.0 {
-                    self.rules.duration = st.duration;
-                    self.d(|d| d.set_duration(st.duration as f32));
-                }
-                let was = self.paused;
-                self.paused = st.state != CastPlayState::Playing;
-                let paused = self.paused;
-                self.d(|d| d.set_paused(paused));
-                if was != paused {
-                    self.send_tick();
-                }
-                self.d(|d| d.set_position(st.position as f32));
-                for step in self.rules.moved(st.position) {
-                    self.apply(step);
-                }
-                self.show_next();
-                self.show_skip();
-            }
-            CastPlayState::Ended => {
-                self.rules.position = st.position.max(self.rules.position);
-                if self.rules.has_next && !self.rules.next_dismissed {
-                    let dev = c.device.clone();
-                    PENDING_CAST.with(|pc| *pc.borrow_mut() = Some(dev));
-                    let _ = slint::invoke_from_event_loop(|| neighbour(true));
-                } else {
-                    self.close(CloseReason::Ended);
-                    self.d(|d| d.set_replay(true));
-                }
-            }
-            CastPlayState::Failed | CastPlayState::Stopped => {
-                if let Some(e) = &st.error {
-                    self.flash(e, None);
-                }
-                self.cast = None;
-                // The phone takes over where the TV was, paused.
-                let at = st.position.max(0.0);
-                if at > 0.0 {
-                    self.mpv.command(&["seek", &at.to_string(), "absolute"]);
-                    self.rules.position = at;
-                }
-                self.paused = true;
-                self.d(|d| d.set_paused(true));
-            }
-            CastPlayState::Connecting => {}
-        }
-        self.show_cast();
-    }
-
-    fn show_cast(&self) {
-        let (casting, device, line) = match &self.cast {
-            Some(c) => (
-                true,
-                c.device.name.clone(),
-                match c.state {
-                    CastPlayState::Connecting => tr!("player-connecting"),
-                    CastPlayState::Buffering => tr!("phone-player-cast-loading"),
-                    CastPlayState::Playing => tr!("phone-player-cast-playing"),
-                    CastPlayState::Paused => tr!("phone-player-cast-paused"),
-                    CastPlayState::Ended => tr!("phone-player-cast-finished"),
-                    CastPlayState::Failed => tr!("phone-player-cast-stopped"),
-                    CastPlayState::Stopped => tr!("phone-player-cast-stopped"),
-                },
-            ),
-            None => (false, String::new(), String::new()),
-        };
-        self.d(|d| {
-            d.set_casting(casting);
-            d.set_cast_device(device.into());
-            d.set_cast_line(line.into());
         });
     }
 

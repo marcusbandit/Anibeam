@@ -939,13 +939,19 @@ player-audio-delay-now = Audiovertraging { $value }
 ## Speler: casten
 
 player-cast-playing-on = Speelt af op { $device }
-phone-player-cast-stop = Stop met casten naar { $device }
+# The same place while the TV is linked and nothing plays on it yet.
+phone-cast-linked = Verbonden met { $device }
+# Button on the cast screen, disconnects from the TV.
+phone-cast-stop = Casten stoppen
+# Round buttons on the cast screen, named for a screen reader.
+phone-cast-previous = Vorige aflevering
+phone-cast-next = Volgende aflevering
+phone-cast-pause = Pauzeren
+phone-cast-mute = Dempen
 player-cast-searching = Chromecasts en tv's zoeken
 phone-player-cast-to = Casten naar
 phone-player-cast-tv = Tv
 phone-player-cast-loading = Laden
-phone-player-cast-playing = Speelt af
-phone-player-cast-paused = Gepauzeerd
 phone-player-cast-finished = Afgelopen
 phone-player-cast-stopped = Gestopt
 
@@ -1556,7 +1562,6 @@ series-not-tracked-on-phone =
 host-progress = Voortgang van { $name }
 
 ## Speler
-player-speed-not-while-casting = Niet tijdens casten
 
 ## Downloads
 downloads-other-release-on-disk = Andere release op schijf

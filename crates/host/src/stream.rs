@@ -31,10 +31,11 @@ pub struct Streams {
     converter: OnceLock<Converter>,
     probes: Mutex<HashMap<u64, Arc<wire::Probe>>>,
     subtitles: Mutex<HashMap<(u64, usize), Bytes>>,
+    pub(super) casts: super::cast::Casts,
 }
 
 /// The file and its sidecars, by row id.
-fn file_of(st: &Served, id: u64) -> Option<(PathBuf, Vec<Sidecar>)> {
+pub(super) fn file_of(st: &Served, id: u64) -> Option<(PathBuf, Vec<Sidecar>)> {
     let team = st.live()?;
     team.services
         .store
@@ -56,7 +57,7 @@ fn file_of(st: &Served, id: u64) -> Option<(PathBuf, Vec<Sidecar>)> {
         })
 }
 
-fn not_found() -> Response {
+pub(super) fn not_found() -> Response {
     error(StatusCode::NOT_FOUND, "not found")
 }
 
@@ -274,6 +275,12 @@ pub async fn hls(
     Path((id, height, name)): Path<(u64, u32, String)>,
     uri: Uri,
 ) -> Response {
+    if name == wire::CAST_STILL {
+        return match file_of(&st, id) {
+            Some((path, _)) => super::cast::still(&path, &uri).await,
+            None => not_found(),
+        };
+    }
     let Some((path, probe)) = probe_of(&st, id).await else {
         return not_found();
     };

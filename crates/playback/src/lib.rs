@@ -21,4 +21,4 @@ pub mod skip;
 mod team;
 pub mod tracks;
 
-pub use team::{Follower, Playback};
+pub use team::{Follower, Front, Playback};

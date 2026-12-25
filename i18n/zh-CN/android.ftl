@@ -828,13 +828,19 @@ player-audio-delay-now = 音频延迟 { $value }
 ## Player: cast
 
 player-cast-playing-on = 正在 { $device } 上播放
-phone-player-cast-stop = 停止投放到 { $device }
+# The same place while the TV is linked and nothing plays on it yet.
+phone-cast-linked = 已连接 { $device }
+# Button on the cast screen, disconnects from the TV.
+phone-cast-stop = 停止投屏
+# Round buttons on the cast screen, named for a screen reader.
+phone-cast-previous = 上一集
+phone-cast-next = 下一集
+phone-cast-pause = 暂停
+phone-cast-mute = 静音
 player-cast-searching = 正在查找 Chromecast 和电视
 phone-player-cast-to = 投放到
 phone-player-cast-tv = 电视
 phone-player-cast-loading = 加载中
-phone-player-cast-playing = 播放中
-phone-player-cast-paused = 已暂停
 phone-player-cast-finished = 已结束
 phone-player-cast-stopped = 已停止
 
@@ -1339,7 +1345,6 @@ host-progress = { $name } 的进度
 
 ## The player
 
-player-speed-not-while-casting = 投放时不可用
 
 ## Downloads
 

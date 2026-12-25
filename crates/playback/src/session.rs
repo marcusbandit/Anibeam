@@ -742,6 +742,7 @@ pub fn open_for(
         episode_title,
         code,
         is_extra: f.is_extra,
+        is_film,
         is_last_episode,
         resume_from,
         prev,

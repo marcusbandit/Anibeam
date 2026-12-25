@@ -282,6 +282,7 @@ pub async fn probe(path: &Path) -> Option<wire::Probe> {
             "error",
             "-show_format",
             "-show_streams",
+            "-show_chapters",
             "-of",
             "json",
         ])
@@ -314,6 +315,17 @@ fn read_probe(v: &serde_json::Value) -> wire::Probe {
         bitrate: num(&format["bit_rate"]).unwrap_or(0.0) as u64,
         ..Default::default()
     };
+    p.chapters = v["chapters"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| {
+            Some(wire::Chapter {
+                title: c["tags"]["title"].as_str().unwrap_or_default().to_string(),
+                start: num(&c["start_time"])?,
+            })
+        })
+        .collect();
     let streams = v["streams"].as_array().cloned().unwrap_or_default();
     for s in &streams {
         let codec = s["codec_name"].as_str().unwrap_or_default().to_string();
@@ -650,6 +662,27 @@ pub async fn subtitle(path: &Path, index: usize) -> Option<Vec<u8>> {
     (out.status.success() && !out.stdout.is_empty()).then_some(out.stdout)
 }
 
+/// The picture at `at` seconds as a JPEG, no wider than a TV draws it.
+pub async fn still(path: &Path, at: f64) -> Option<Vec<u8>> {
+    let out = command("ffmpeg")
+        .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-ss"])
+        .arg(format!("{at:.3}"))
+        .arg("-i")
+        .arg(path)
+        .args(["-map", "0:v:0", "-frames:v", "1"])
+        .args(["-vf", "scale='min(1920,iw)':-2", "-q:v", "3"])
+        .args(["-f", "mjpeg", "-"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    let out = tokio::time::timeout(Duration::from_secs(10), out)
+        .await
+        .ok()?
+        .ok()?;
+    (out.status.success() && !out.stdout.is_empty()).then_some(out.stdout)
+}
+
 /// Bitmap subtitles are laid over the picture; text ones are drawn by libass.
 pub fn is_bitmap(codec: &str) -> bool {
     matches!(
@@ -813,9 +846,16 @@ mod tests {
                  "disposition": {"default": 1}},
                 {"codec_type": "subtitle", "codec_name": "ass", "tags": {"language": "eng", "title": "Full"}},
                 {"codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}}
+            ],
+            "chapters": [
+                {"start_time": "0.000000"},
+                {"start_time": "90.500000", "tags": {"title": "Opening"}}
             ]
         });
         let p = read_probe(&v);
+        assert_eq!(p.chapters.len(), 2);
+        assert_eq!(p.chapters[1].title, "Opening");
+        assert_eq!(p.chapters[1].start, 90.5);
         assert_eq!(p.duration, 1420.5);
         assert_eq!(p.video_codec.as_deref(), Some("h264"));
         assert_eq!(p.video_profile.as_deref(), Some("high 10"));

@@ -66,12 +66,8 @@ anibeam-host-api = { workspace = true, features = ["proof"] }
 # A member's client in the room seed test (#1615): makes the torrent and downloads from the seed.
 librqbit = { version = "9", default-features = false, features = ["rust-tls"] }
 
-[[example]]
-name = "cast_hls"
-required-features = ["cast"]
-
-[[example]]
-name = "cast_serve"
+[[test]]
+name = "cast_link"
 required-features = ["cast"]
 
 [[example]]

@@ -41,6 +41,9 @@ use crate::transfer;
 use crate::update;
 use crate::usage;
 
+/// See [`Core::set_cast_elsewhere`].
+pub type Elsewhere = Arc<dyn Fn(&Call) -> Option<Result<Reply, CoreError>> + Send + Sync>;
+
 /// The core is one object. A shell opens it once, starts it once, subscribes
 /// once, and from then on sends calls and receives events.
 ///
@@ -65,6 +68,8 @@ pub struct Core {
     /// The tailnet host: the read-only API the phone app reads, served on
     /// this machine's Tailscale addresses while the preference is on.
     pub(crate) host: Arc<Host>,
+    /// Answers a cast's calls for the episodes a shell reaches in its own way.
+    elsewhere: std::sync::OnceLock<Elsewhere>,
     /// The usage log (#1532): every routed call and every page the shell opened, counted
     /// per day on this machine.
     pub(crate) usage: Arc<usage::Log>,
@@ -229,6 +234,7 @@ impl Core {
             playback,
             rooms,
             host,
+            elsewhere: std::sync::OnceLock::new(),
             usage,
             launch: Arc::new(launch::Slot::default()),
             runtime: Mutex::new(Some(runtime)),
@@ -238,6 +244,9 @@ impl Core {
         core.host
             .front
             .set(Arc::downgrade(&core) as Weak<dyn host::Front>);
+        core.playback
+            .front
+            .set(Arc::downgrade(&core) as Weak<dyn crate::playback::Front>);
         // Here rather than in `launch`: a job that moves the schedule can
         // finish in a core that was never started, as the CLI's are.
         crate::calendar::listen(&core.metadata);
@@ -324,6 +333,13 @@ impl Core {
     pub fn read_host_libraries(&self, bases: Vec<String>) {
         self.host.libraries.set_bases(Some(bases));
         crate::host::libraries::read_now(&self.host);
+    }
+
+    /// A shell that reaches some episodes in its own way answers the calls a cast makes for
+    /// them: an open, the ticks, the close, the chapters and the tracks chosen. It answers None
+    /// for what is this core's. The first one given stays.
+    pub fn set_cast_elsewhere(&self, answer: Elsewhere) {
+        let _ = self.elsewhere.set(answer);
     }
 
     /// The tailnet host's router over this core's host team, for a test that
@@ -1369,7 +1385,14 @@ impl Core {
             | Call::CastPause
             | Call::CastSeek { .. }
             | Call::CastStop
-            | Call::CastStatus) => cast::call(&self.playback, c),
+            | Call::CastStatus
+            | Call::CastConnect { .. }
+            | Call::CastEpisode { .. }
+            | Call::CastAudio { .. }
+            | Call::CastSubtitles { .. }
+            | Call::CastVolume { .. }
+            | Call::CastMute { .. }
+            | Call::GetCastLink) => cast::call(&self.playback, c),
             c @ (Call::RoomCreate { .. }
             | Call::RoomJoin { .. }
             | Call::RoomAttach { .. }
@@ -1437,6 +1460,8 @@ impl Core {
         // Discord drops the activity when the socket closes anyway; this
         // clears it first and ends the worker.
         crate::presence::shutdown(&self.playback);
+        // The TV goes back to its own screen: nothing would feed it any more.
+        cast::shutdown(&self.playback);
         // A room says goodbye, so the others see this member leave at once.
         crate::room::shutdown(&self.rooms);
         self.services.jobs.cancel_all();
@@ -1465,6 +1490,15 @@ impl host::Front for Core {
 
     fn is_open(&self, profile: u64, file: u64) -> bool {
         self.playback.sessions.has_open(profile, file)
+    }
+}
+
+/// What a cast asks of the front door: the player's calls for the episode it plays, which may
+/// be one another computer holds.
+impl crate::playback::Front for Core {
+    fn call(&self, call: Call) -> Result<Reply, CoreError> {
+        let elsewhere = self.elsewhere.get().and_then(|answer| answer(&call));
+        elsewhere.unwrap_or_else(|| Core::call(self, call))
     }
 }
 

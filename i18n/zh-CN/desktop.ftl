@@ -13,6 +13,8 @@ nav-downloads = 下载
 nav-settings = 设置
 nav-series = 番剧
 nav-player = 播放器
+# The control panel of a linked TV (#1977)
+nav-cast = 投屏
 nav-show = 番剧
 nav-recommended = 推荐
 
@@ -1565,6 +1567,15 @@ player-chrome-skip-outro = 跳过片尾
 player-chrome-playing-on = 正在 { $device } 上播放
 player-chrome-replay = 重播
 
+## CastPage.qml
+
+# Tip of the control panel's button that goes back 10 seconds on the TV
+cast-back-10 = 快退 10 秒
+# Tip of the control panel's button that goes forward 10 seconds on the TV
+cast-forward-10 = 快进 10 秒
+# Once casting stopped: goes on in this window from where the TV was
+cast-play-here = 在这里播放
+
 ## PlayerPage.qml
 
 player-title = 播放器
@@ -1586,7 +1597,6 @@ player-audio-delay = 音频延迟 { $value }
 player-subtitle-delay = 字幕延迟 { $value }
 player-volume = 音量 { $volume }
 player-speed = 速度 { $speed }×
-player-not-while-casting = 投屏时不可用
 player-hold-fast = 按住时 2×
 player-no-chapters = 这个文件没有章节
 player-last-chapter = 这是最后一章

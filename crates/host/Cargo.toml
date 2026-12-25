@@ -20,6 +20,8 @@ anibeam-releases.workspace = true
 anibeam-metadata.workspace = true
 anibeam-trackers.workspace = true
 anibeam-downloads.workspace = true
+# Cuts an episode for a TV without converting it (#1977).
+anibeam-remux.workspace = true
 anibeam-host-api = { workspace = true, features = ["proof"] }
 serde.workspace = true
 serde_json.workspace = true

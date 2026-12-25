@@ -57,11 +57,7 @@ FocusScope {
     // through, so the chrome hides 2.5 s after either ends instead of staying up until the next move.
     // The pointer resting on a tile holds it too: hiding under it would only bring it back.
     Timer { id: hideTimer; interval: 2500; onTriggered: { if (page.openMenus > 0 || chrome.scrubbing || chrome.pointerOn()) restart(); else page.chromeVisible = false } }
-    function showChrome() {
-        chromeVisible = true; hideTimer.restart()
-        // A TV switched on mid-episode turns up on the next look: one at most every 30 s.
-        if (!castSeen && Date.now() - lastLook > 30000) lookForDevices(true)
-    }
+    function showChrome() { chromeVisible = true; hideTimer.restart(); frame.cast.lookAgain() }
     // The pointer goes with the chrome, as an application override (see helpers.h)
     onChromeVisibleChanged: Shell.setCursorHidden(!chromeVisible)
 
@@ -85,12 +81,7 @@ FocusScope {
     Connections { target: frame.prefs; function onCropBlackBarsChanged() { page.applyCrop() } }
 
     // ---- Session
-    // The device a cast carried over from the episode before, taken once: history entries
-    // never hold it, so a Forward cannot start a cast nobody asked for (#756)
-    property var carriedCast: null
     Component.onCompleted: {
-        carriedCast = frame.castCarry
-        frame.castCarry = null
         forceActiveFocus()
         // Another computer's episode (#1778) opens over the network, so the window does
         // not wait on it
@@ -106,8 +97,6 @@ FocusScope {
         readSeries()
         frame.room.playerOpened(page)
         if (video.isReady) start()
-        // showChrome looks around the network up front, so the cast button only shows with a
-        // device to cast to. Quiet: a build without casting just never shows it.
         showChrome()
     }
     // The session carries the series and the file, not the episode number and not the
@@ -120,7 +109,7 @@ FocusScope {
     property bool tracked: false
     property real markJob: -1
     // An episode streamed from another computer (#1778): its session is that computer's,
-    // so Cast and Watch together, which need a session here, are not offered
+    // so Watch together, which needs a session here, is not offered
     readonly property bool fromHost: !!session && session.session >= hostIds
     readonly property bool marked: tracked || markJob >= 0
     property var seriesTitles: ({})
@@ -199,8 +188,6 @@ FocusScope {
         if (!session || closed) return
         closed = true
         tickTimer.stop()
-        // The TV plays on only into the next episode; any other way out stops it
-        if (castDevice && reason !== "Switched") castCall("CastStop", {})
         // The auto-next countdown is deliberately not stopped here: the end of the file
         // closes the session and the countdown is what carries us into the next episode.
         // Every other caller destroys the page, and the timer goes with it.
@@ -211,9 +198,8 @@ FocusScope {
     }
     function leave() { close("Stopped"); frame.nav.back() }
     // The speed goes along: someone watching at 1.5x wants the next episode at 1.5x too
-    // A cast goes on with the next episode on the same device (#756)
     // In a room the speed is the room's, so the next episode starts at 1x
-    function openNeighbour(file) { if (!file) return; frame.castCarry = castDevice; close("Switched"); frame.nav.replace("player", { file: file, speed: roomed ? 1 : heldSpeed > 0 ? heldSpeed : speed, rewatchAsked: asksRewatch ? session.series : props.rewatchAsked }, page.title) }
+    function openNeighbour(file) { if (!file) return; close("Switched"); frame.nav.replace("player", { file: file, speed: roomed ? 1 : heldSpeed > 0 ? heldSpeed : speed, rewatchAsked: asksRewatch ? session.series : props.rewatchAsked }, page.title) }
     // N and P: the same neighbours, and the same rule, as the island's two buttons. An extra
     // has no place in the episode order, so it has neither.
     readonly property bool hasNext: !!(session && session.next && !session.is_extra)
@@ -241,10 +227,10 @@ FocusScope {
         applyDefaults()
         video.setProperty("volume", page.volume)
         video.setProperty("mute", Player.mute)
-        video.setProperty("start", session.resume_from ? String(session.resume_from) : "none")
+        // `from`: where the TV was, for an episode taken back from it (#1977)
+        var from = props.from > 0 ? props.from : session.resume_from
+        video.setProperty("start", from ? String(from) : "none")
         if (props.speed && props.speed !== 1) setSpeed(props.speed)
-        // A cast that goes on with this episode plays on the TV, not here (#756)
-        if (carriedCast) video.setProperty("pause", true)
         // S saves the frame, subtitles and all, into the pictures folder
         video.setProperty("screenshot-directory", Fmt.localPath(String(StandardPaths.writableLocation(StandardPaths.PicturesLocation))) + "/Anibeam")
         video.setProperty("screenshot-template", "%F %wH.%wM.%wS") // i18n: none
@@ -432,10 +418,9 @@ FocusScope {
         video.setProperty("sid", p.sid >= 0 ? String(p.sid) : "no")
         pickedSid = p.sid
         if (p.sid >= 0) lastSid = p.sid
-        if (carriedCast) { var c = carriedCast; carriedCast = null; startCast(c, session.resume_from || 0, p.aid, p.sid, true); return }
         // Picked up where it was left: say so, with the way back to the start
         // Not in a room: where the room is wins, and Start over would move everyone
-        if (session.resume_from && session.resume_from > 5 && !roomed && !pendingApply) {
+        if (!(props.from > 0) && session.resume_from && session.resume_from > 5 && !roomed && !pendingApply) {
             noticeUndo = function() { seekTo(0) }
             notice.show(words.t("player-resumed-at", { time: Fmt.clock(session.resume_from) }), words.t("player-start-over"), 6)
         }
@@ -517,7 +502,6 @@ FocusScope {
         storeChoice(ref, subtitleArg())
         session.track_choice.audio = ref
         hud.flash(words.t("player-audio-track", { track: Player.trackLabel(t) }))
-        recast(id, sid)
         showChrome()
     }
     function pickSubtitle(id) {
@@ -528,7 +512,6 @@ FocusScope {
         storeChoice(audioArg(), choice)
         session.track_choice.subtitle = id < 0 ? "Off" : choice
         hud.flash(t ? words.t("player-subtitles-track", { track: Player.trackLabel(t) }) : words.t("player-subtitles-off"))
-        recast(aid, id)
         showChrome()
     }
     // C: off, then back to the track it was on. The choice is not stored, because a key
@@ -542,7 +525,6 @@ FocusScope {
         if (on >= 0) video.setProperty("sid", String(on))
         var t = subTracks.find(function(x) { return x.id === on })
         hud.flash(on < 0 ? words.t("player-subtitles-off") : t ? words.t("player-subtitles-track", { track: t.label }) : words.t("player-subtitles-on"))
-        recast(aid, on)
         showChrome()
     }
     // ---- Delays: sub-delay (z and Z) and audio-delay (a and A), stepped from the keys or the
@@ -581,8 +563,6 @@ FocusScope {
     // The resume the viewer asked for ends the step here rather than waiting on the pause
     // observation, which the step guard may still be swallowing.
     function togglePause() {
-        // The TV is the player while casting: the buttons are its remote
-        if (castDevice) { castCall(castState === "Playing" ? "CastPause" : "CastPlay", {}); showChrome(); return }
         if (paused) endStepping()
         video.setProperty("pause", !paused)
         // The observation has not landed yet, so `paused` is still the state being left
@@ -594,11 +574,8 @@ FocusScope {
     // all that same reason. The clamped target is what is announced, not what was asked for.
     function seekTo(secs) {
         var t = Math.max(0, Math.min(duration > 0 ? duration : secs, secs))
-        // The core takes the new position as its own the moment it is asked and says nothing
-        // more of it, so the page moves its own now
-        if (castDevice) { castCall("CastSeek", { to: t }); timePos = t }
-        else video.command(["seek", String(t), "absolute"])
-        if (roomed && !castDevice) roomMove("Seek", t)
+        video.command(["seek", String(t), "absolute"])
+        if (roomed) roomMove("Seek", t)
         Player.mprisSeeked(t)
         showChrome()
     }
@@ -619,7 +596,6 @@ FocusScope {
     property real speed: 1
     function speedLine(v) { return words.t("player-speed", { speed: String(Number(v.toFixed(2))) }) }
     function setSpeed(v) {
-        if (castDevice) { hud.flash(words.t("player-not-while-casting")); return }
         if (roomed) { if (v !== 1) hud.flash(words.t("player-room-speed")); return }
         v = Math.max(0.25, Math.min(3, Math.round(v * 4) / 4))
         speed = v
@@ -631,7 +607,7 @@ FocusScope {
     // setSpeed, which would bring the controls up over what is being skimmed.
     property real heldSpeed: 0
     function holdFast() {
-        if (!loaded || paused || heldSpeed > 0 || castDevice || roomed) return
+        if (!loaded || paused || heldSpeed > 0 || roomed) return
         clickPause.stop()
         heldSpeed = speed
         video.setProperty("speed", 2)
@@ -747,9 +723,8 @@ FocusScope {
     Timer {
         id: nextTimer
         interval: page.nextCountMs
-        // Moving on by itself is the episode seen, wherever in the outro it was. "Ended" stops
-        // a TV, which plays on into the next one.
-        onTriggered: { if (!page.castDevice) page.close("Ended"); page.openNeighbour(page.session.next) }
+        // Moving on by itself is the episode seen, wherever in the outro it was
+        onTriggered: { page.close("Ended"); page.openNeighbour(page.session.next) }
     }
     function nextDue() {
         if ((duration - timePos) / Math.max(speed, 0.1) <= nextCountMs / 1000) return true
@@ -896,7 +871,6 @@ FocusScope {
     // mpv does not notify this property, so there is nothing to observe after the first value.
     function readFrame() { frameNumber = Number(video.getProperty("estimated-frame-number") || 0) }
     function step(dir) {
-        if (castDevice) { hud.flash(words.t("player-not-while-casting")); return }
         if (!paused) { video.setProperty("pause", true); if (roomed) roomMove("Pause", timePos) }
         stepping = true
         stepGuard.restart()
@@ -970,7 +944,7 @@ FocusScope {
     // The track picker that is up, for the keys: null when neither is
     readonly property var openPicker: audioPicker.open ? audioPicker : subPicker.open ? subPicker : castPicker.open ? castPicker : null
     function openSubPicker(anchor) { subPicker.openAt(anchor) }
-    function openCastPicker(anchor) { if (fromHost) return; lookForDevices(); castPicker.openAt(anchor) }
+    function openCastPicker(anchor) { frame.cast.look(); castPicker.openAt(anchor) }
     function openDelays(anchor) { delays.openAt(anchor) }
     // The chrome closes these when its right-hand group folds or unfolds: each is anchored on
     // a button the change hides.
@@ -980,132 +954,21 @@ FocusScope {
     TrackPicker { id: audioPicker; title: words.t("player-audio-title"); tracks: page.audioTracks; selected: page.aid; onPicked: function(id) { page.pickAudio(id) } }
     TrackPicker { id: subPicker; title: words.t("player-subtitles-title"); tracks: page.subTracks; selected: page.sid; offRow: true; onPicked: function(id) { page.pickSubtitle(id) } }
     PlayerDelays { id: delays }
-    TrackPicker { id: castPicker; objectName: "cast-picker"; title: page.castDevices.length || page.casting ? words.t("player-cast-to") : words.t("player-cast-looking")
-        tracks: page.castRows; selected: page.castSelected; onPicked: function(id) { page.pickCast(id) } }
+    TrackPicker { id: castPicker; objectName: "cast-picker"; title: frame.cast.devices.length ? words.t("player-cast-to") : words.t("player-cast-looking")
+        tracks: frame.cast.devices.map(function(d, i) { return { id: i, label: words.t("player-cast-device", { device: d.name, kind: frame.cast.kindOf(d) }) } })
+        selected: -1; onPicked: function(id) { page.castTo(frame.cast.devices[id]) } }
 
-    // ---- Casting (#756): the episode goes to a Chromecast or a DLNA TV, and this page is its
-    // remote, with the phone's controls. The core serves the file and reads the TV back once a
-    // second as CastChanged; mpv is paused where it was, and the page's position, pause state,
-    // skip windows and ticks follow the TV, so the rules run as they do for local playback. A
-    // cast ends back here, paused where the TV was, or goes on with the next episode.
-    property var castDevices: []
-    // Once a device has turned up the cast button stays for the session, so one dropping
-    // out cannot pull the button from under its open picker or flip the controls' fold.
-    property bool castSeen: false
-    onCastDevicesChanged: if (castDevices.length > 0) castSeen = true
-    property real lastLook: 0
-    // The device the picture is on, or null; castState is the word the core last said for it:
-    // Connecting, Buffering, Playing, Paused, Ended, Failed or Stopped
-    property var castDevice: null
-    property string castState: ""
-    readonly property bool casting: castDevice !== null
-    // The core's calls that wait on a device run off the Qt thread
-    function castCall(name, args, done, quiet) {
-        var t = frame.callAsync(name, args, function(reply) {
-            if (reply.error && !quiet) page.castFailed(reply.error)
-            if (done) done(reply)
-        }, page)
-        if (t < 0 && !quiet) notice.show(words.t("player-cast-unreachable"))
-    }
-    Connections {
-        target: Door
-        function onEvent(envelope) {
-            if (envelope.kind === "CastDevicesChanged") page.castDevices = page.asArray(envelope.body.devices)
-            else if (envelope.kind === "CastChanged") page.onCast(envelope.body.state)
-        }
-    }
-    function castFailed(e) { notice.show(errorLine(e)) }
-    // Asking starts a look around the network; what turns up arrives as CastDevicesChanged
-    function lookForDevices(quiet) {
-        lastLook = Date.now()
-        castCall("CastDevices", {}, function(r) { if (r.reply && r.reply.devices) page.castDevices = page.asArray(r.reply.devices) }, quiet)
-    }
-    function castKind(d) { return d.kind === "Chromecast" ? (d.model || "Chromecast") : words.t("player-cast-tv") }
-    // The picker's rows: Stop casting first while a cast is on, then the devices, by index
-    readonly property var castRows: {
-        var rows = []
-        if (casting) rows.push({ id: -2, label: words.t("player-cast-stop", { device: castDevice.name }) })
-        for (var i = 0; i < castDevices.length; i++) rows.push({ id: i, label: words.t("player-cast-device", { device: castDevices[i].name, kind: castKind(castDevices[i]) }) })
-        return rows
-    }
-    readonly property int castSelected: {
-        if (!casting) return -1
-        for (var i = 0; i < castDevices.length; i++) if (castDevices[i].id === castDevice.id) return i
-        return -1
-    }
-    function pickCast(id) {
-        if (id === -2) { castCall("CastStop", {}); return }
-        var d = castDevices[id]
-        if (d) startCast(d, timePos, aid, sid, false)
-    }
-    // The Matroska track numbers of the audio and subtitles playing here, from mpv's list: an
-    // embedded track's number is its ffmpeg index plus one; a subtitle file beside the episode
-    // goes by its path
-    // The ids come from the caller: the page's own aid and sid follow mpv a moment after a pick
-    function castTracks(aidNow, sidNow) {
-        var a = trackList.find(function(t) { return t.type === "audio" && t.id === aidNow })
-        var s = trackList.find(function(t) { return t.type === "sub" && t.id === sidNow })
-        var audio = a && a["ff-index"] !== undefined && a["ff-index"] !== null && !a.external ? Number(a["ff-index"]) + 1 : null
-        var sub = "None"
-        if (s && s.external && s["external-filename"]) sub = { File: { path: String(s["external-filename"]) } }
-        else if (s && s["ff-index"] !== undefined && s["ff-index"] !== null) sub = { Track: { number: Number(s["ff-index"]) + 1 } }
-        return { audio: audio, subtitle: sub }
-    }
-    // Hands the episode to `device` from `at` seconds, with the given tracks. Starting a cast
-    // stops the one running, and that session's own Stopped arrives before the reply: it is not
-    // this cast ending, so terminal words are held back while the start is in flight.
-    property int castStarting: 0
-    function startCast(device, at, aidNow, sidNow, carried) {
-        if (!session) return
-        var tr = castTracks(aidNow, sidNow)
-        video.setProperty("pause", true)
-        castDevice = device
-        castState = "Connecting"
-        paused = true
-        castStarting++
-        castCall("CastStart", { device: device.id, file: session.file, start: at, audio_track: tr.audio, subtitle: tr.subtitle }, function(r) {
-            page.castStarting--
-            if (!r.error) return
-            // Refused (a file the TV cannot decode, a TV that went away): the page is local again,
-            // and a cast carried from the last episode is still playing that one, so it stops
-            if (page.castDevice && page.castDevice.id === device.id) page.castDevice = null
-            if (carried) page.castCall("CastStop", {}, null, true)
+    // ---- Casting (#1977): the TV becomes the player. The link is made, the episode goes to
+    // it from here, and this page gives way to the control panel; the link is the frame's.
+    function castTo(d) {
+        if (!d || !session) return
+        frame.cast.connect(d, function() {
+            if (!page.session) return
+            var file = page.session.file, at = page.timePos
+            page.close("Stopped")
+            frame.cast.play(file, at)
+            frame.nav.replace("cast", {}, page.title)
         })
-        showChrome()
-    }
-    // A new audio or subtitle choice while casting starts the cast again with it
-    function recast(aidNow, sidNow) { if (castDevice) startCast(castDevice, timePos, aidNow, sidNow, false) }
-    readonly property var castWords: ({ Connecting: "player-cast-connecting", Buffering: "player-cast-loading", Playing: "player-cast-playing", Paused: "player-cast-paused",
-                                       Ended: "player-cast-finished", Failed: "player-cast-stopped", Stopped: "player-cast-stopped" })
-    readonly property string castLine: castDevice && castWords[castState] ? words.t(castWords[castState]) : ""
-    // What the TV said: its position drives the page and the ticks as local playback would; an
-    // end, a failure or a stop hands the episode back to this window
-    // The TV reached the end: on to the next episode, after the rating prompt when one is up
-    property bool castHeld: false
-    function castEnded() {
-        if (hasNext && !nextDismissed) openNeighbour(session.next)
-        else { castDevice = null; close("Ended"); replayVisible = true }
-    }
-    function onCast(st) {
-        if (!castDevice || !session || st.file !== session.file || st.device !== castDevice.name) return
-        castState = st.state
-        if (st.state === "Playing" || st.state === "Paused" || st.state === "Buffering") {
-            if (st.duration > 0) duration = st.duration
-            var nowPaused = st.state !== "Playing"
-            if (nowPaused !== paused) { paused = nowPaused; tick() }
-            timePos = st.position
-        } else if (st.state === "Ended") {
-            timePos = Math.max(timePos, st.position)
-            if (rating.visible) castHeld = true
-            else castEnded()
-        } else if (st.state === "Failed" || st.state === "Stopped") {
-            if (castStarting > 0) return
-            if (st.error) notice.show(st.error)
-            castDevice = null
-            // This window takes over where the TV was, paused
-            if (st.position > 0) { video.command(["seek", String(st.position), "absolute"]); timePos = st.position }
-            paused = true
-        }
     }
 
     // ---- Watch together (#846). The room drives this player once its session is attached:
@@ -1221,8 +1084,7 @@ FocusScope {
         objectName: "player-rating"
         visible: false
         onVisibleChanged: {
-            if (!visible && page.castHeld) { page.castHeld = false; page.castEnded() }
-            else page.updateNext()
+            page.updateNext()
         }
         raised: true
         color: theme.glassVideo; borderColor: theme.glassVideoEdge

@@ -10,6 +10,7 @@
     {"page": "metadata", "shot": "ci-metadata"},
     {"page": "downloads", "shot": "ci-downloads"},
     {"page": "recommended", "shot": "ci-recommended"},
-    {"page": "settings", "shot": "ci-settings"}
+    {"page": "settings", "shot": "ci-settings"},
+    {"page": "cast", "shot": "ci-cast"}
   ]}
 ]

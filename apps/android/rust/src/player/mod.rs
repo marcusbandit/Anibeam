@@ -1419,6 +1419,7 @@ mod tests {
                 episode_title: None,
                 code: "3".into(),
                 is_extra: false,
+                is_film: false,
                 is_last_episode: false,
                 resume_from: Some(40.0),
                 prev: None,

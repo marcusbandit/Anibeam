@@ -26,6 +26,11 @@ Item {
     property bool inRoom: false
     property bool roomOpen: false
     signal roomClicked()
+    // A linked TV (#1977): shown once a device turned up or a link is on, lit while linked
+    property bool castShown: false
+    property bool castOn: false
+    property string castTip: ""
+    signal castClicked(var anchor)
     // The Support menu is up: the heart stays lit as if hovered
     property bool supportOpen: false
     signal supportClicked(var anchor)
@@ -97,7 +102,8 @@ Item {
     // each; lower: three round buttons over the bottom gap.
     readonly property real tileSize: {
         var brand = itemWidth - theme.space(2)
-        var free = height - (pad + theme.space(1)) - brand - pad * 6 - pad - (roundSize * 3 + pad * 3)
+        var rounds = castShown ? 4 : 3
+        var free = height - (pad + theme.space(1)) - brand - pad * 6 - pad - (roundSize * rounds + pad * rounds)
         return Math.max(theme.space(8), Math.min(itemWidth, Math.floor(free / 4)))
     }
 
@@ -236,6 +242,44 @@ Item {
                 onClicked: root.roomClicked()
             }
             Tooltip { group: footTips; side: "right"; text: root.inRoom ? words.t("rail-room-in") : words.t("rail-room") }
+        }
+
+        // A linked TV (#1977): the device picker, and the way to the control panel
+        Rectangle {
+            id: castEntry
+            objectName: "rail-cast"
+            visible: root.castShown
+            Accessible.role: Accessible.Button
+            Accessible.name: root.castTip
+            Accessible.onPressAction: root.castClicked(castEntry)
+            x: (root.itemWidth - width) / 2
+            width: root.roundSize; height: width
+            radius: width / 2
+            color: root.castOn ? theme.accentSoft : cm.containsMouse ? theme.raised : "transparent"
+            Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
+            scale: theme.reducedMotion ? 1 : (cm.pressed ? 0.95 : 1)
+            Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
+            activeFocusOnTab: visible
+            Keys.onReturnPressed: root.castClicked(castEntry)
+            Keys.onSpacePressed: root.castClicked(castEntry)
+            Keys.onEnterPressed: root.castClicked(castEntry)
+            RailGlyph {
+                outlineGlyph: "cast"
+                filledGlyph: "cast"
+                size: theme.space(5)
+                lit: root.castOn
+                color: root.castOn ? theme.accentInk : (cm.containsMouse ? theme.text : theme.textDim)
+            }
+            FocusRing {}
+            MouseArea {
+                id: cm
+                anchors.fill: parent
+                anchors.topMargin: -root.pad / 2; anchors.bottomMargin: -root.pad / 2
+                anchors.leftMargin: -root.pad; anchors.rightMargin: -root.pad
+                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onClicked: root.castClicked(castEntry)
+            }
+            Tooltip { group: footTips; side: "right"; text: root.castTip }
         }
 
         // Support Anibeam (#1028): opens a popover menu with GitHub Sponsors and Ko-fi
