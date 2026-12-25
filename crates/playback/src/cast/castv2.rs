@@ -513,16 +513,13 @@ impl<'a> Link<'a> {
             loop {
                 tokio::select! {
                     () = &mut wait => break,
-                    cmd = self.rx.recv() => match cmd {
+                    cmd = self.rx.recv(), if self.stopping.is_none() => match cmd {
                         None | Some(Command::Stop) => {
                             self.stopping = Some(Instant::now());
                         }
                         Some(Command::Leave) => return None,
                         Some(cmd) => self.take(cmd),
                     }
-                }
-                if self.stopping.is_some() {
-                    break;
                 }
             }
         }

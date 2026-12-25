@@ -736,6 +736,10 @@ fn from_probe(probe: &wire::Probe) -> File {
             if kind == "sub" && !text {
                 file.pictures.push(id);
             }
+            let heard = ["aac", "ac3", "eac3", "mp3", "opus", "flac"];
+            if kind == "audio" && !heard.contains(&t.codec.as_str()) {
+                file.unheard.push(id);
+            }
             file.tracks.push(Track {
                 id,
                 kind: kind.into(),
@@ -942,6 +946,19 @@ mod tests {
         assert_eq!(pick(&file, &empty()).aid, Some(3));
         file.tracks.pop();
         assert_eq!(pick(&file, &empty()).aid, Some(1));
+
+        // The same for an episode on another computer.
+        let there = |codec: &str, default: bool| wire::Track {
+            codec: codec.into(),
+            language: Some("jpn".into()),
+            default,
+            ..wire::Track::default()
+        };
+        let file = from_probe(&wire::Probe {
+            audio: vec![there("truehd", true), there("aac", false)],
+            ..wire::Probe::default()
+        });
+        assert_eq!(pick(&file, &empty()).aid, Some(2));
     }
 
     fn empty() -> PlaybackSession {
