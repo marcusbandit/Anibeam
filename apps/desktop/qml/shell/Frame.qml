@@ -251,7 +251,8 @@ FocusScope {
         id: rail
         visible: !frame.fullWindow
         anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
-        page: nav.railPages[nav.railIndex]
+        // The control panel belongs to the TV's own icon, whatever place it was opened from
+        page: nav.current.page === "cast" ? "" : nav.railPages[nav.railIndex]
         downloadsBadge: frame.downloadsAttention
         settingsBadge: updateNotice.pending
         settingsNote: updateNotice.pending ? updateNotice.headline : ""
@@ -273,7 +274,7 @@ FocusScope {
         roomOpen: roomSheet.item !== null && roomSheet.item.open
         onRoomClicked: frame.toggleRoom()
         castShown: castLink.seen || castLink.linked
-        castOn: castLink.linked || frame.menuTag === "cast"
+        castOn: castLink.linked || nav.current.page === "cast" || frame.menuTag === "cast"
         castTip: castLink.linked ? words.t("player-chrome-casting-to", { device: castLink.device.name }) : words.t("player-chrome-cast")
         onCastClicked: function(anchor) { frame.openCastMenu(anchor) }
         supportOpen: frame.menuTag === "support"

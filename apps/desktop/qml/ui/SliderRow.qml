@@ -4,6 +4,7 @@
 // `takesFocus: false` keeps the slider off the keyboard entirely: clicks and drags still
 // work, but the arrows go on to whoever owns them (the player's seek and volume keys).
 // `ground` is the colour the slider sits on, which the handle's ring is cut from.
+// `onArt` draws the track and the readout for a ground that is a picture's, dark in both themes.
 // `trackShown: false` leaves the readout alone, for a row that has run out of room;
 // `readoutWidth` is the readout's width, for a caller sizing the row.
 import QtQuick
@@ -22,6 +23,7 @@ Row {
     property real trackWidth: theme.space(40)
     property bool takesFocus: true
     property color ground: theme.bg
+    property bool onArt: false
     property bool trackShown: true
     readonly property real readoutWidth: readout.width
     signal moved(real v)
@@ -43,7 +45,7 @@ Row {
             y: s.topPadding + s.availableHeight / 2 - height / 2
             width: s.availableWidth
             height: theme.space(1)
-            Corner { anchors.fill: parent; color: theme.glassEdgeStrong }
+            Corner { anchors.fill: parent; color: root.onArt ? theme.artEdgeStrong : theme.glassEdgeStrong }
             Corner { width: s.visualPosition * parent.width; height: parent.height; color: theme.accent }
         }
         handle: Corner {
@@ -51,8 +53,8 @@ Row {
             y: s.topPadding + s.availableHeight / 2 - height / 2
             width: theme.space(1.5)
             height: theme.space(4.5)
-            color: s.pressed || s.hovered ? theme.text : theme.accent
-            borderColor: s.activeFocus ? theme.text : "transparent"
+            color: s.pressed || s.hovered ? (root.onArt ? theme.onArt : theme.text) : theme.accent
+            borderColor: s.activeFocus ? (root.onArt ? theme.onArt : theme.text) : "transparent"
             borderWidth: s.activeFocus ? 1 : 0
         }
     }
@@ -62,6 +64,6 @@ Row {
         width: root.unit !== "" ? implicitWidth : theme.space(9)
         role: "ledger"
         text: root.unit !== "" ? words.t("slider-row-readout", { value: Number(s.value).toFixed(root.decimals), unit: root.unit }) : Number(s.value).toFixed(root.decimals)
-        color: theme.textDim
+        color: root.onArt ? theme.onArtDim : theme.textDim
     }
 }

@@ -268,6 +268,7 @@ FocusScope {
                             value: page.link.muted ? 0 : Math.round(page.link.volume * 100)
                             trackWidth: theme.space(28)
                             ground: page.onBand ? page.bandBase : theme.bg
+                            onArt: page.onBand
                             onMoved: function(v) { volumeSend.level = v / 100; volumeSend.restart() }
                             Timer { id: volumeSend; property real level: 0; interval: 120; onTriggered: page.link.setVolume(level) }
                         }
