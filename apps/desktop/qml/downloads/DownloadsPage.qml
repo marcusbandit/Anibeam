@@ -133,7 +133,10 @@ Item {
         }
         if (JSON.stringify(next) !== JSON.stringify(page.held)) page.held = next
     }
-    onTargetChanged: { readHeld(); hostNow = null; hostTold = false; hostAsked = ""; pollHost() }
+    onTargetChanged: readHeld()
+    // By its id: each read of the hosts makes the same one anew, and what it said still holds
+    readonly property string targetId: target ? target.id : ""
+    onTargetIdChanged: { hostNow = null; hostTold = false; hostAsked = ""; pollHost() }
     onGetShowChanged: readHeld()
     // What the picked host is downloading (#1978), for Activity: { torrents, transfer, shows
     // by series id }, or null while it has not said

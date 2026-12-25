@@ -1454,7 +1454,7 @@ fn progress(core: &Core, c: &anibeam_core::events::Collector, to: Target) -> Opt
 fn what_a_host_is_downloading_is_read_from_here() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let client = anibeam_core::net::FakeHttp::new();
-    let (_a_dir, a, a_c) = common::open_core_with_http(anibeam_core::net::FakeHttp::new());
+    let (a_dir, a, a_c) = common::open_core_with_http(anibeam_core::net::FakeHttp::new());
     let (b_dir, b, b_c) = common::open_core_with_http(client.clone());
     shows(b_dir.path(), &b, &b_c, &["Moon Garden"]);
     let settings = DownloadSettings {
@@ -1478,16 +1478,13 @@ fn what_a_host_is_downloading_is_read_from_here() {
 
     let folder = b_dir.path().join("lib/Moon Garden");
     let folder = folder.to_string_lossy();
-    client.push_for(
-        "torrents/info",
-        200,
-        serde_json::json!([{
-            "hash": "aa", "name": "[Group] Moon Garden - 03", "state": "downloading",
-            "progress": 0.25, "size": 400, "dlspeed": 10, "save_path": folder,
-            "content_path": format!("{folder}/[Group] Moon Garden - 03.mkv"),
-        }])
-        .to_string(),
-    );
+    let listed = serde_json::json!([{
+        "hash": "aa", "name": "[Group] Moon Garden - 03", "state": "downloading",
+        "progress": 0.25, "size": 400, "dlspeed": 10, "save_path": folder,
+        "content_path": format!("{folder}/[Group] Moon Garden - 03.mkv"),
+    }])
+    .to_string();
+    client.push_for("torrents/info", 200, listed.clone());
     client.push_for("torrents/files", 200, "[]");
     client.push_for("transfer/info", 200, r#"{"dl_info_speed": 10}"#);
     let now = progress(&a, &a_c, aimed(&host)).expect("the host answers");
@@ -1501,6 +1498,21 @@ fn what_a_host_is_downloading_is_read_from_here() {
         panic!()
     };
     assert_eq!(detail.card.title, "Moon Garden");
+
+    // Once this device holds the show too, it is the one card both are.
+    shows(a_dir.path(), &a, &a_c, &["Moon Garden"]);
+    client.push_for("torrents/info", 200, listed);
+    client.push_for("torrents/files", 200, "[]");
+    client.push_for("transfer/info", 200, "{}");
+    let now = progress(&a, &a_c, aimed(&host)).expect("the host answers");
+    let ours = episodes(&a, "Moon Garden")[0].file;
+    let series = now.torrents[0].series_id.expect("linked to its show");
+    assert_eq!(now.shows[0].series_id, series);
+    assert!(series < anibeam_core::library::overlay::REMOTE, "{series}");
+    let Reply::SeriesDetail { detail } = a.call(Call::GetSeries { series }).unwrap() else {
+        panic!()
+    };
+    assert!(detail.episodes.iter().any(|e| e.file == ours));
 
     // One that is not there is said to be, so a page never waits for it.
     assert_eq!(progress(&a, &a_c, Target::host("gone", "gone")), None);

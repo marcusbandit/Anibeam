@@ -85,6 +85,15 @@ const SKIP_AFTER: [Duration; 5] = [
     Duration::from_secs(120),
 ];
 
+/// Which card here each series of a host is, by the host's number and its own id for it:
+/// true of one state generation and one read of the hosts.
+#[derive(Default)]
+pub(crate) struct CardsHere {
+    pub(crate) generation: u64,
+    pub(crate) hosts: Arc<Vec<HostLibrary>>,
+    pub(crate) ids: HashMap<(u16, u64), Option<u64>>,
+}
+
 /// What this core has read of the other Anibeams.
 #[derive(Default)]
 pub struct Libraries {
@@ -98,6 +107,8 @@ pub struct Libraries {
     numbers: Mutex<Vec<String>>,
     /// The ids of the cards the last read put a host's place on.
     shown: Mutex<HashSet<u64>>,
+    /// The card here each series of a host is (`targets::cards_here`).
+    pub(crate) cards: Mutex<CardsHere>,
     last: Mutex<Option<Instant>>,
     reading: AtomicBool,
     /// A read was asked for, without waiting, while one ran: the running one reads again

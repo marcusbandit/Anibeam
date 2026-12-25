@@ -465,11 +465,13 @@ pub async fn call(
         return error(StatusCode::SERVICE_UNAVAILABLE, "core is shutting down");
     };
     // What the torrent client is doing, read here and answered whole: the device that asks
-    // hears none of this core's events (#1978). A task of its own, as the read also moves
-    // rolling downloads and replacements on: an asker that hangs up must not cut one short.
+    // hears none of this core's events (#1978). A task of its own, as this core goes by the
+    // read too: an asker that hangs up must not cut it short.
     if matches!(call, Call::ListTorrents) {
         let read =
-            tokio::spawn(async move { anibeam_downloads::read_torrents(&team.downloads).await });
+            tokio::spawn(
+                async move { anibeam_downloads::read_torrents(&team.downloads, false).await },
+            );
         return match read.await {
             Ok(Ok(now)) => match serde_json::to_vec(&Reply::Torrents { now }) {
                 Ok(body) => json(StatusCode::OK, body),

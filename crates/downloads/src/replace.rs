@@ -1124,6 +1124,41 @@ mod tests {
         }
     }
 
+    /// A device that waits for the list gets it while a pass runs, instead of giving up on
+    /// a client that is fine (#1978).
+    #[test]
+    fn a_read_for_another_device_waits_for_no_pass() {
+        let dir = tempfile::tempdir().unwrap();
+        let http = anibeam_net::FakeHttp::new();
+        let teams = crate::testing::Teams::open(dir.path(), http.clone());
+        let settings = DownloadSettings {
+            torrent_client: TorrentClient::Qbittorrent,
+            torrent_mode: TorrentMode::Existing,
+            torrent_url: "http://localhost:9090".into(),
+            torrent_username: "me".into(),
+            has_torrent_password: false,
+            saved_clients: Vec::new(),
+            active_client: String::new(),
+            prune_finished_feeds: true,
+            rolling: Default::default(),
+        };
+        crate::set_settings(&teams.downloads, settings, Some("pw")).unwrap();
+        for _ in 0..2 {
+            http.push_for("torrents/info", 200, "[]");
+            http.push_for("transfer/info", 200, "{}");
+        }
+        teams.services.handle.block_on(async {
+            let _running = TICK.lock().await;
+            let soon = std::time::Duration::from_secs(1);
+            let read =
+                |tend| tokio::time::timeout(soon, crate::read_torrents(&teams.downloads, tend));
+            assert!(read(true).await.is_err(), "the page's own read tends");
+            let now = read(false).await.expect("no wait").expect("the list");
+            assert!(now.torrents.is_empty());
+        });
+        teams.shutdown();
+    }
+
     #[test]
     fn a_name_matches_its_title_through_extension_and_punctuation() {
         let title = "[Lumen] Kino no Tabi - 03 (1080p) [ABCD1234].mkv";

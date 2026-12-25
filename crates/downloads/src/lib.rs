@@ -2320,14 +2320,17 @@ pub fn list_rules(downloads: &Arc<Downloads>) -> Result<Reply, CoreError> {
 pub fn list_torrents(downloads: &Arc<Downloads>) -> Result<Reply, CoreError> {
     let owner = downloads.clone();
     downloads.services.handle.spawn(async move {
-        let _ = read_torrents(&owner).await;
+        let _ = read_torrents(&owner, true).await;
     });
     Ok(Reply::Ok)
 }
 
 /// Reads the torrent client once: says it as `TorrentsRead` or `DownloadsUnavailable`, and
-/// returns it for a caller that hears no events (a device asking over the host API).
-pub async fn read_torrents(owner: &Arc<Downloads>) -> Result<TorrentsNow, CoreError> {
+/// returns it for a caller that hears no events (a device asking over the host API). With
+/// `tend` it also moves rolling downloads and replacements on, which can wait behind a pass
+/// already running: a device that waits for the answer asks without, and the reads this core
+/// makes by itself while anything downloads tend to them.
+pub async fn read_torrents(owner: &Arc<Downloads>, tend: bool) -> Result<TorrentsNow, CoreError> {
     let began = std::time::Instant::now();
     let outcome = async {
         let client = qbt_client(owner).await?;
@@ -2347,7 +2350,7 @@ pub async fn read_torrents(owner: &Arc<Downloads>) -> Result<TorrentsNow, CoreEr
             }
         }
         let transfer = client.transfer().await?;
-        if owner.unattended_allowed() {
+        if tend && owner.unattended_allowed() {
             replace::tick(&owner.services, &client, &torrents).await;
             rolling::tick(owner, client.as_ref(), &torrents).await;
         }
