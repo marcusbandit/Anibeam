@@ -110,14 +110,6 @@ fun DownloadsPage(query: String) {
         onStopOrDispose { Downloads.look(false) }
     }
     val searching = model.found.isNotEmpty() || model.searching != null || model.field.isNotBlank()
-    // Back closes the search a step at a time before it leaves the page
-    PredictiveBackHandler(searching) { progress ->
-        try {
-            progress.collect { }
-            model.back()
-        } catch (_: CancellationException) {
-        }
-    }
 
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val get: (Sendable?) -> Unit = { to ->
@@ -142,6 +134,14 @@ fun DownloadsPage(query: String) {
     ) {
         val posture = LocalPosture.current
         val one = stacked(posture)
+        // Where the search shows, Back closes it a step at a time before it leaves the page
+        PredictiveBackHandler(searching && (!one || tab == 1)) { progress ->
+            try {
+                progress.collect { }
+                model.back()
+            } catch (_: CancellationException) {
+            }
+        }
         // Upright, Back from getting more goes to what is coming, unless the page was opened to get more
         BackHandler(one && tab == 1 && !searching && query.isBlank()) { tab = 0 }
         val queuePane: @Composable (PaddingValues) -> Unit = { pad ->

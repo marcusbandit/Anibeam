@@ -1,5 +1,7 @@
 package com.marcusrosado.anibeam
 
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -166,6 +168,22 @@ class DownloadsTest {
         rule.waitForIdle()
         rule.waitUntil(5_000) { rule.onAllNodes(hasText("Downloading")).fetchSemanticsNodes().isNotEmpty() }
         assertEquals(Route.Downloads("Paper Comet"), nav.here)
+    }
+
+    @Test
+    fun `back from Downloading leaves an unseen search alone`() {
+        val nav = Nav().apply { open(Route.Downloads("Paper Comet")) }
+        lateinit var back: OnBackPressedDispatcher
+        rule.show(FakeCore(views()), Held.Slab) {
+            back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            nav
+        }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Get all 4")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Downloading").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Lantern Harbour")).fetchSemanticsNodes().isNotEmpty() }
+        rule.runOnUiThread { back.onBackPressed() }
+        rule.waitForIdle()
+        assertEquals(Route.Home, nav.here)
     }
 
     @Test
