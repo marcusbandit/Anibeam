@@ -820,6 +820,17 @@ player-audio-delay-now = 音声の遅延 { $value }
 ## Player: cast
 
 player-cast-playing-on = { $device }で再生中
+# The same place while the TV is linked and nothing plays on it yet.
+phone-cast-linked = { $device }に接続中
+# Button on the cast screen, disconnects from the TV.
+phone-cast-stop = キャストを停止
+# Round buttons on the cast screen, named for a screen reader.
+phone-cast-previous = 前のエピソード
+phone-cast-next = 次のエピソード
+phone-cast-pause = 一時停止
+phone-cast-mute = ミュート
+# The kind of notification that shows what plays on the TV, in Android's settings.
+phone-cast-channel = キャスト
 player-cast-searching = ChromecastとTVを探しています
 phone-player-cast-to = キャスト先
 phone-player-cast-tv = TV

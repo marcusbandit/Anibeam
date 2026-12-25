@@ -13,6 +13,8 @@ nav-downloads = ダウンロード
 nav-settings = 設定
 nav-series = 作品
 nav-player = プレーヤー
+# The control panel of a linked TV (#1977)
+nav-cast = キャスト
 nav-show = 作品
 nav-recommended = おすすめ
 
@@ -1612,6 +1614,15 @@ player-chrome-skip-intro = OPをスキップ
 player-chrome-skip-outro = EDをスキップ
 player-chrome-playing-on = { $device }で再生中
 player-chrome-replay = もう一度再生
+
+## CastPage.qml
+
+# Tip of the control panel's button that goes back 10 seconds on the TV
+cast-back-10 = 10秒戻る
+# Tip of the control panel's button that goes forward 10 seconds on the TV
+cast-forward-10 = 10秒進む
+# Once casting stopped: goes on in this window from where the TV was
+cast-play-here = ここで再生
 
 ## PlayerPage.qml
 

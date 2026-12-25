@@ -930,6 +930,17 @@ player-audio-delay-now = Retardo de audio { $value }
 ## Player: cast
 
 player-cast-playing-on = Reproduciendo en { $device }
+# The same place while the TV is linked and nothing plays on it yet.
+phone-cast-linked = Conectado a { $device }
+# Button on the cast screen, disconnects from the TV.
+phone-cast-stop = Dejar de enviar
+# Round buttons on the cast screen, named for a screen reader.
+phone-cast-previous = Episodio anterior
+phone-cast-next = Siguiente episodio
+phone-cast-pause = Pausar
+phone-cast-mute = Silenciar
+# The kind of notification that shows what plays on the TV, in Android's settings.
+phone-cast-channel = Transmisión
 player-cast-searching = Buscando Chromecasts y TV
 phone-player-cast-to = Enviar a
 phone-player-cast-tv = TV

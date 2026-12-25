@@ -859,6 +859,17 @@ player-audio-delay-now = 오디오 지연 { $value }
 ## Player: cast
 
 player-cast-playing-on = { $device }에서 재생 중
+# The same place while the TV is linked and nothing plays on it yet.
+phone-cast-linked = { $device }에 연결됨
+# Button on the cast screen, disconnects from the TV.
+phone-cast-stop = 캐스트 중지
+# Round buttons on the cast screen, named for a screen reader.
+phone-cast-previous = 이전 에피소드
+phone-cast-next = 다음 에피소드
+phone-cast-pause = 일시정지
+phone-cast-mute = 음소거
+# The kind of notification that shows what plays on the TV, in Android's settings.
+phone-cast-channel = 캐스트
 player-cast-searching = Chromecast와 TV 찾는 중
 phone-player-cast-to = 캐스트 대상
 phone-player-cast-tv = TV

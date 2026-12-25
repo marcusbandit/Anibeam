@@ -930,6 +930,17 @@ player-audio-delay-now = Audiovertraging { $value }
 ## Speler: casten
 
 player-cast-playing-on = Speelt af op { $device }
+# The same place while the TV is linked and nothing plays on it yet.
+phone-cast-linked = Verbonden met { $device }
+# Button on the cast screen, disconnects from the TV.
+phone-cast-stop = Casten stoppen
+# Round buttons on the cast screen, named for a screen reader.
+phone-cast-previous = Vorige aflevering
+phone-cast-next = Volgende aflevering
+phone-cast-pause = Pauzeren
+phone-cast-mute = Dempen
+# The kind of notification that shows what plays on the TV, in Android's settings.
+phone-cast-channel = Casten
 player-cast-searching = Chromecasts en tv's zoeken
 phone-player-cast-to = Casten naar
 phone-player-cast-tv = Tv

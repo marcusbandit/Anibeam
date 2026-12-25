@@ -13,6 +13,8 @@ nav-downloads = 다운로드
 nav-settings = 설정
 nav-series = 작품
 nav-player = 플레이어
+# The control panel of a linked TV (#1977)
+nav-cast = 캐스트
 nav-show = 작품
 nav-recommended = 추천
 
@@ -1845,6 +1847,15 @@ player-chrome-skip-intro = 오프닝 스킵
 player-chrome-skip-outro = 엔딩 스킵
 player-chrome-playing-on = { $device }에서 재생 중
 player-chrome-replay = 다시 재생
+
+## CastPage.qml
+
+# Tip of the control panel's button that goes back 10 seconds on the TV
+cast-back-10 = 10초 뒤로
+# Tip of the control panel's button that goes forward 10 seconds on the TV
+cast-forward-10 = 10초 앞으로
+# Once casting stopped: goes on in this window from where the TV was
+cast-play-here = 여기서 재생
 
 ## PlayerPage.qml
 

@@ -13,6 +13,8 @@ nav-downloads = Downloads
 nav-settings = Einstellungen
 nav-series = Serie
 nav-player = Player
+# The control panel of a linked TV (#1977)
+nav-cast = Senden
 nav-show = Serie
 nav-recommended = Empfohlen
 
@@ -2037,6 +2039,15 @@ player-chrome-skip-intro = Intro überspringen
 player-chrome-skip-outro = Abspann überspringen
 player-chrome-playing-on = Läuft auf { $device }
 player-chrome-replay = Nochmal
+
+## CastPage.qml
+
+# Tip of the control panel's button that goes back 10 seconds on the TV
+cast-back-10 = 10 Sekunden zurück
+# Tip of the control panel's button that goes forward 10 seconds on the TV
+cast-forward-10 = 10 Sekunden vor
+# Once casting stopped: goes on in this window from where the TV was
+cast-play-here = Hier abspielen
 
 ## PlayerPage.qml
 
