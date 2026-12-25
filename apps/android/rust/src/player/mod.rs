@@ -90,6 +90,7 @@ pub enum Ask {
     Rewatch,
     /// A score from the rating prompt, or none to take one away.
     Rate {
+        series: u64,
         score: Option<f64>,
     },
     /// The rating prompt's Not now.
@@ -130,7 +131,19 @@ pub fn ask(core: &Core, ask: Ask) -> Result<(), CoreError> {
         // A list or a score may be a round trip to a computer: the asks after these do not
         // wait on it
         Ask::Rewatch => beside(core, questions::start_rewatch),
-        Ask::Rate { score } => beside(core, move |core| questions::rate(core, score)),
+        Ask::Rate { series, score } => {
+            beside(core, move |core| questions::rate(core, series, score))
+        }
+        // A next episode held behind the rating prompt stays held
+        Ask::Stay => {
+            change(|st| {
+                st.held = None;
+                if let Some(p) = st.player.as_mut() {
+                    p.rules.stay();
+                }
+            });
+            Ok(())
+        }
         Ask::NotNow => beside(core, questions::not_now),
         other => {
             act(|p, m| match other {
@@ -157,7 +170,6 @@ pub fn ask(core: &Core, ask: Ask) -> Result<(), CoreError> {
                     }
                 }
                 Ask::Undo => p.undo(m),
-                Ask::Stay => p.rules.stay(),
                 Ask::Control(c) => controls::ask(p, m, c),
                 _ => {}
             });
@@ -210,6 +222,9 @@ struct State {
     held: Option<u64>,
     /// The series a score went out for from here, until its trackers answer.
     scoring: Option<u64>,
+    /// The series of the episode before the one opening, so the rating prompt still knows
+    /// which show is on while the next one opens.
+    was: Option<u64>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -222,6 +237,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     rate: None,
     held: None,
     scoring: None,
+    was: None,
 });
 static SINK: Mutex<Option<Arc<dyn Sink>>> = Mutex::new(None);
 /// The process's mpv once one started. A start that failed is tried again at the next open.
@@ -440,6 +456,7 @@ fn open(core: &Core, file: u64, speed: f64, page: Option<u64>) -> Result<(), Cor
     let out = {
         let mut st = state();
         if let Some(mut p) = st.player.take() {
+            st.was = Some(p.session.series);
             let reason = if p.ended {
                 CloseReason::Ended
             } else {

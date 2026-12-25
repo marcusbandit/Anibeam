@@ -179,7 +179,8 @@ fun PlayerScreen(
     var scrub by remember { mutableStateOf<Double?>(null) }
     var picker by remember { mutableStateOf<Picker?>(null) }
     var locked by remember { mutableStateOf(false) }
-    var rating by remember { mutableStateOf(false) }
+    // The show the score sheet rates, kept from the prompt that opened it
+    var rating by remember { mutableStateOf<Long?>(null) }
     val swipe = remember { Swipe() }
     val levels = rememberLevels()
     val split = posture.seam != null
@@ -237,7 +238,7 @@ fun PlayerScreen(
                 Arrangement.spacedBy(8.dp),
                 Alignment.End,
             ) {
-                if (!locked) Pills(shown, ask, rate = { rating = true })
+                if (!locked) Pills(shown, ask, rate = { rating = it })
                 AnimatedVisibility(
                     // While it waits there is nothing yet to move through
                     shows && shown.error == null && !shown.waiting,
@@ -251,7 +252,7 @@ fun PlayerScreen(
         if (locked) LockCover(unlock = { locked = false })
     }
     picker?.let { PickerSheet(it, shown, position = { at.value.position }, ask = ask, open = { picker = it }, close = { picker = null }) }
-    if (rating) ScoreSheet(null, "", { rating = false }) { score -> ask(Do.Rate(score)) }
+    rating?.let { series -> ScoreSheet(null, "", { rating = null }) { score -> ask(Do.Rate(series, score)) } }
 }
 
 /** The system bars go while the player shows, and the screen stays on while it plays. */
@@ -323,9 +324,9 @@ private fun Header(shown: Shown, back: () -> Unit, modifier: Modifier = Modifier
 
 /** What floats above the controls: the two questions about the show, a notice, the Skip chip, the next episode. */
 @Composable
-private fun ColumnScope.Pills(shown: Shown, ask: (Do) -> Unit, rate: () -> Unit) {
+private fun ColumnScope.Pills(shown: Shown, ask: (Do) -> Unit, rate: (Long) -> Unit) {
     val c = MaterialTheme.colorScheme
-    shown.rate?.let { title -> RatePrompt(title, rate, later = { ask(Do.NotNow) }, Modifier.align(Alignment.Start).glass()) }
+    shown.rate?.let { r -> RatePrompt(r.title, { rate(r.series) }, later = { ask(Do.NotNow) }, Modifier.align(Alignment.Start).glass()) }
     shown.rewatch?.let { started -> RewatchButton(started, { ask(Do.Rewatch) }) }
     shown.notice?.let { n ->
         Snackbar(

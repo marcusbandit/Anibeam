@@ -129,6 +129,8 @@ fun CastPage() {
 @Composable
 fun CastPanelPage(panel: CastPanel, order: (Order) -> Unit, casting: Casting? = null) {
     var picker by rememberSaveable { mutableStateOf<String?>(null) }
+    // The show the score sheet rates, kept from the prompt that opened it
+    var rated by rememberSaveable { mutableStateOf<Long?>(null) }
     PageFrame(panel.device.ifEmpty { tr("nav-cast") }, actions = { if (casting != null) CastButton(casting) }) {
         val insets = LocalPageInsets.current
         val posture = LocalPosture.current
@@ -136,7 +138,16 @@ fun CastPanelPage(panel: CastPanel, order: (Order) -> Unit, casting: Casting? = 
             Panes(
                 posture, insets, Modifier.fillMaxSize(),
                 side = { pad -> Showing(panel, Modifier.padding(pad)) },
-                main = { pad -> Controls(panel, order, open = { picker = it }, Modifier.padding(pad)) },
+                main = { pad ->
+                    Controls(
+                        panel, order,
+                        open = {
+                            if (it == RATE) rated = panel.rate?.series
+                            picker = it
+                        },
+                        Modifier.padding(pad),
+                    )
+                },
             )
         }
     }
@@ -148,7 +159,7 @@ fun CastPanelPage(panel: CastPanel, order: (Order) -> Unit, casting: Casting? = 
             SheetRow(tr("common-off"), { order(Order.Subtitles(null)); picker = null }, on = panel.subtitlesOff)
             panel.subtitles.forEach { t -> SheetRow(t.label, { order(Order.Subtitles(t.id)); picker = null }, on = t.on) }
         }
-        RATE -> ScoreSheet(null, "", { picker = null }) { score -> order(Order.Rate(score)) }
+        RATE -> rated?.let { series -> ScoreSheet(null, "", { picker = null }) { score -> order(Order.Rate(series, score)) } }
     }
 }
 
@@ -222,9 +233,9 @@ private fun Controls(panel: CastPanel, order: (Order) -> Unit, open: (String) ->
                     )
                 }
                 if (panel.failed) MainButton(tr("common-retry"), { order(Order.Retry) }, icon = R.drawable.ic_refresh_cw)
-                panel.rate?.let { title ->
+                panel.rate?.let { r ->
                     RatePrompt(
-                        title, rate = { open(RATE) }, later = { order(Order.NotNow) },
+                        r.title, rate = { open(RATE) }, later = { order(Order.NotNow) },
                         Modifier.clip(MaterialTheme.shapes.large).background(c.surfaceContainerHigh),
                     )
                 }

@@ -9,6 +9,8 @@ import com.marcusrosado.anibeam.core.Said
 import com.marcusrosado.anibeam.core.onCpu
 import com.marcusrosado.anibeam.core.read
 import com.marcusrosado.anibeam.core.view
+import com.marcusrosado.anibeam.player.RateAsk
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,8 +66,8 @@ data class CastPanel(
     val devices: List<CastDevice> = emptyList(),
     /** The rewatch question while it is up: true once pressed. */
     val rewatch: Boolean? = null,
-    /** The rating prompt: the show's title when another one is on by now, empty for this one. */
-    val rate: String? = null,
+    /** The rating prompt once the last episode is marked. */
+    val rate: RateAsk? = null,
     /** How a score went, said once. */
     val said: String? = null,
 ) {
@@ -104,8 +106,8 @@ sealed class Order(val json: String) {
     data object Skip : Order("\"skip\"")
     data object Stop : Order("\"stop\"")
     data object Rewatch : Order("\"rewatch\"")
-    /** A score from the rating prompt; null takes one away. */
-    class Rate(score: Double?) : Order("""{"rate":{"score":$score}}""")
+    /** A score for [series] from the rating prompt; null takes one away. */
+    class Rate(series: Long, score: Double?) : Order("""{"rate":{"series":$series,"score":$score}}""")
     data object NotNow : Order("\"not_now\"")
 }
 
@@ -132,6 +134,9 @@ class Casting(private val core: Core, private val scope: CoroutineScope = Corout
 
     /** Why an order did not go through, or how a score went, in a person's words. */
     val said: SharedFlow<String> = refused.asSharedFlow()
+
+    private val started = AtomicLong()
+    private var shown = 0L
 
     private class Sent(val order: Order, val then: ((Result<Done>) -> Unit)?)
 
@@ -216,9 +221,17 @@ class Casting(private val core: Core, private val scope: CoroutineScope = Corout
     }
 
     private suspend fun read(name: String) {
+        // Reads go from the events, the worker and a timer at once: one started later wins
+        val n = started.incrementAndGet()
         try {
             val panel = core.view<Unit, CastPanel>(name, Unit)
-            now.value = panel
+            synchronized(started) {
+                if (n > shown) {
+                    shown = n
+                    now.value = panel
+                }
+            }
+            // Said once whichever read carries it
             panel.said?.let { refused.tryEmit(it) }
         } catch (e: CancellationException) {
             throw e

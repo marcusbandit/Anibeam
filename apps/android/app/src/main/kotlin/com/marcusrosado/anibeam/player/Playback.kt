@@ -59,9 +59,14 @@ data class Shown(
     @SerialName("sleep_end") val sleepEnd: Boolean = false,
     /** The rewatch question while it is up: true once pressed. */
     val rewatch: Boolean? = null,
-    /** The rating prompt: the show's title when another one is on by now, empty for this one. */
-    val rate: String? = null,
+    /** The rating prompt once the last episode is marked. */
+    val rate: RateAsk? = null,
 )
+
+/** The show the rating prompt asks about; [title] only when another show is on by now. */
+@Immutable
+@Serializable
+data class RateAsk(val series: Long, val title: String = "")
 
 @Immutable
 @Serializable
@@ -91,8 +96,8 @@ sealed class Do(val json: String) {
     data object Stay : Do("\"stay\"")
     data object Replay : Do("\"replay\"")
     data object Rewatch : Do("\"rewatch\"")
-    /** A score from the rating prompt; null takes one away. */
-    class Rate(score: Double?) : Do("""{"rate":{"score":$score}}""")
+    /** A score for [series] from the rating prompt; null takes one away. */
+    class Rate(series: Long, score: Double?) : Do("""{"rate":{"series":$series,"score":$score}}""")
     data object NotNow : Do("\"not_now\"")
 }
 

@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use anibeam_core::{Call, Core, Reply, SkipKind, TrackerOutcome};
 
+use super::shown::RateAsk;
 use super::{NOTICE_FOR, Player, State, after, change, neighbour, word};
 
 /// The rewatch question goes by itself this long after the episode shows, unpressed.
@@ -56,14 +57,21 @@ pub(super) fn rewatch_shown(p: &Player) -> Option<bool> {
 }
 
 /// The rating prompt as the page shows it: the show's title when another show is on by now,
-/// empty for the one playing.
-pub(super) fn rate_shown(st: &State) -> Option<String> {
+/// none for the one playing, or the one still on while the next opens.
+pub(super) fn rate_shown(st: &State) -> Option<RateAsk> {
     let r = st.rate.as_ref()?;
-    let here = st.player.as_ref().map(|p| p.session.series);
-    Some(if here == Some(r.series) {
-        String::new()
-    } else {
-        r.title.clone()
+    let here = match &st.player {
+        Some(p) => Some(p.session.series),
+        None if st.opening.is_some() => st.was,
+        None => None,
+    };
+    Some(RateAsk {
+        series: r.series,
+        title: if here == Some(r.series) {
+            String::new()
+        } else {
+            r.title.clone()
+        },
     })
 }
 
@@ -186,15 +194,15 @@ pub(super) fn marked(series: u64, episode: u32, outcomes: &[TrackerOutcome]) {
     });
 }
 
-/// The score picked on the rating prompt, or none for a score taken away.
-pub(super) fn rate(core: &Core, score: Option<f64>) {
-    let Some(series) = change(|st| {
-        let r = st.rate.take()?;
-        st.scoring = Some(r.series);
-        Some(r.series)
-    }) else {
-        return;
-    };
+/// The score picked for `series` on the sheet the rating prompt opened, or none for a score
+/// taken away. The prompt may have gone while the sheet was open; the score goes all the same.
+pub(super) fn rate(core: &Core, series: u64, score: Option<f64>) {
+    change(|st| {
+        if st.rate.as_ref().is_some_and(|r| r.series == series) {
+            st.rate = None;
+        }
+        st.scoring = Some(series);
+    });
     go_on(core);
     let line = match core.call(Call::SetScore { series, score }) {
         // A tracker answers later, in `Scored`
@@ -256,8 +264,7 @@ fn go_on(core: &Core) {
     let go = change(|st| {
         let held = st.held.take()?;
         let p = st.player.as_ref()?;
-        let waits = p.rules.next_counting || p.ended;
-        (p.session.session == held && st.rate.is_none() && waits).then_some(())
+        (p.session.session == held && st.rate.is_none() && p.rules.next_counting).then_some(())
     });
     if go.is_some() {
         let _ = neighbour(core, true);
@@ -285,12 +292,20 @@ mod tests {
             rate: None,
             held: None,
             scoring: None,
+            was: None,
         };
         assert_eq!(rate_shown(&st), None);
         st.rate = Some(Rate {
             series: 2,
             title: "Sample Show".into(),
         });
-        assert_eq!(rate_shown(&st).as_deref(), Some("Sample Show"));
+        let shown = |st: &State| rate_shown(st).map(|r| r.title);
+        assert_eq!(shown(&st).as_deref(), Some("Sample Show"));
+        // Replay: nothing plays while the same show opens again
+        st.opening = Some(41);
+        st.was = Some(2);
+        assert_eq!(shown(&st).as_deref(), Some(""));
+        st.was = Some(3);
+        assert_eq!(shown(&st).as_deref(), Some("Sample Show"));
     }
 }

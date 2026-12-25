@@ -81,13 +81,13 @@ class CastShots(private val held: Held) {
 
     @Test
     fun ratingPrompt() {
-        panel(castPanel(extra = ""","rate":"Paper Comet""""))
+        panel(castPanel(extra = ""","rate":{"series":5,"title":"Paper Comet"}"""))
         rule.shoot("cast-rate-$name")
     }
 
     @Test
     fun ratingPromptLight() {
-        panel(castPanel(extra = ""","rate":"Paper Comet""""), dark = false)
+        panel(castPanel(extra = ""","rate":{"series":5,"title":"Paper Comet"}"""), dark = false)
         rule.shoot("cast-rate-light-$name")
     }
 
@@ -157,14 +157,14 @@ class CastTest {
 
     @Test
     fun `the rating prompt rates or is put off`() {
-        val core = FakeCore(mapOf("cast" to castPanel(extra = ""","rate":"""""), "cast.do" to "{}", "library" to someLibrary()))
+        val core = FakeCore(mapOf("cast" to castPanel(extra = ""","rate":{"series":3}"""), "cast.do" to "{}", "library" to someLibrary()))
         rule.show(core, Held.Slab) { Nav().apply { go(Tab.Library); open(Route.Cast) } }
         rule.onNodeWithText("Not now").performClick()
         rule.onNodeWithText("Rate").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Save").performClick()
         rule.waitUntil(5_000) { orders(core).size == 2 }
-        assertEquals(listOf("\"not_now\"", """{"rate":{"score":8.0}}"""), orders(core))
+        assertEquals(listOf("\"not_now\"", """{"rate":{"series":3,"score":8.0}}"""), orders(core))
     }
 
     @Test
