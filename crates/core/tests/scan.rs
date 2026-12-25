@@ -807,3 +807,47 @@ fn a_paths_scan_after_files_are_deleted_drops_their_episodes() {
     assert_eq!(on_disk(&core, "Show B").unwrap_or(0), 0);
     core.shutdown();
 }
+
+/// A subtitle often lands beside a film long after the film did. The watcher takes it in
+/// by itself, and takes it off again when it is deleted.
+#[test]
+fn a_subtitle_put_beside_a_film_later_is_taken_in_by_the_watcher() {
+    let (dir, core, c) = common::open_core();
+    let film = dir.path().join("lib").join("Movies").join("Akira");
+    touch(&film.join("Akira.1988.mkv"));
+    core.start().unwrap();
+    core.call(Call::AddSource {
+        path: dir.path().join("lib").to_string_lossy().into_owned(),
+    })
+    .unwrap();
+    // The scan installs the watch, so nothing before its end counts as later.
+    common::wait_job(&c, first_scan(&c));
+    let sidecars = || -> String {
+        core.store()
+            .read(|c| Ok(c.query_row("SELECT sidecars FROM files", [], |r| r.get(0))?))
+            .unwrap()
+    };
+    assert_eq!(sidecars(), "[]");
+
+    let changes = |n: usize| {
+        let arrived = c.wait_for(
+            |events| {
+                let changed = |e: &&Event| {
+                    matches!(e.body, EventBody::ScanFinished { changed, .. } if changed > 0)
+                };
+                events.iter().filter(changed).count() >= n
+            },
+            std::time::Duration::from_secs(10),
+        );
+        assert!(arrived, "no scan saw the change: {:#?}", c.events());
+    };
+    let subtitle = film.join("Akira.1988.da.srt");
+    touch(&subtitle);
+    changes(1);
+    assert!(sidecars().contains("Akira.1988.da.srt"), "{}", sidecars());
+
+    fs::remove_file(&subtitle).unwrap();
+    changes(2);
+    assert_eq!(sidecars(), "[]");
+    core.shutdown();
+}
