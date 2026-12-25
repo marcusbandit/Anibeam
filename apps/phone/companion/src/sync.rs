@@ -44,7 +44,12 @@ impl Syncer {
     /// Hello and snapshot, stored before anything else, so the screens can show it while
     /// the posters are still coming. The list of other Anibeams is carried over from the
     /// last sync with this host; [`Syncer::fetch_peers`] brings it up to date afterwards.
-    pub fn fetch_snapshot(&self, address: &HostAddress, now: i64) -> Result<Cache, HostError> {
+    /// None, with nothing stored, when another computer was saved while this one answered.
+    pub fn fetch_snapshot(
+        &self,
+        address: &HostAddress,
+        now: i64,
+    ) -> Result<Option<Cache>, HostError> {
         let client = self.client(address);
         let hello = client.hello()?;
         let snapshot = client.snapshot()?;
@@ -60,10 +65,10 @@ impl Syncer {
             synced_at: now,
             snapshot,
         };
-        if let Err(e) = self.store.save_cache(&cache) {
-            return Err(HostError::Bad(tr!("sync-save-failed", why = e.to_string())));
+        match self.store.keep_cache(address, &cache) {
+            Ok(kept) => Ok(kept.then_some(cache)),
+            Err(e) => Err(HostError::Bad(tr!("sync-save-failed", why = e.to_string()))),
         }
-        Ok(cache)
     }
 
     /// Asks the host for the other Anibeams it sees and stores the answer. Returns the
@@ -75,11 +80,13 @@ impl Syncer {
             peers,
             ..cache.clone()
         };
-        self.store.save_cache(&cache).ok()?;
-        Some(cache)
+        self.store
+            .keep_cache(address, &cache)
+            .ok()?
+            .then_some(cache)
     }
 
-    /// Fetches every poster whose tag differs from the one on disk, calling `fetched` with
+    /// Fetches every poster whose tag or computer differs from the one on disk's, calling `fetched` with
     /// each series id as its image lands, and deletes posters of series that are gone.
     /// A poster that fails is left for the next sync.
     pub fn fetch_posters(
@@ -93,12 +100,18 @@ impl Syncer {
         for series in &cache.snapshot.series {
             let Some(tag) = &series.poster else { continue };
             keep.insert(series.id);
-            if self.store.poster_tag(series.id).as_deref() == Some(tag.as_str()) {
+            if self.store.poster_tag(series.id).as_deref() == Some(tag.as_str())
+                && self.store.poster_is_from(series.id, &cache.address, tag)
+            {
                 continue;
             }
             match client.poster(series.id) {
                 Ok(bytes) => {
-                    if self.store.save_poster(series.id, tag, &bytes).is_ok() {
+                    if self
+                        .store
+                        .save_poster(series.id, &cache.address, tag, &bytes)
+                        .is_ok()
+                    {
                         fetched(series.id);
                     }
                 }

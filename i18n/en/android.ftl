@@ -258,6 +258,8 @@ more-set-computer = Your computer's Anibeam
 # my-computer stands for a computer's name; translate it like a placeholder. The numbers are an address.
 more-computer-note = Its library shows in Library, and its episodes play here. A name like my-computer or an address like 100.64.0.1.
 more-computer-placeholder = my-computer:8790
+more-default-library = Use as default library
+more-default-library-note = Library, Home and Calendar open on this computer's library rather than this phone's.
 more-subs-note = What every episode on this phone starts with. One streamed from your computer starts with that computer's settings.
 more-icon-note = The icon on your home screen and in the app drawer.
 more-icon-line-note = Line art adopts your wallpaper colors, like other Material You icons.
@@ -295,6 +297,8 @@ acct-sign-in-not-started = Sign-in did not start: { $error }. Tap to try again.
 acct-still-starting = Anibeam is still starting. Try again in a moment.
 home-recently-watched = Recently watched
 home-recently-downloaded = Recently downloaded
+home-recently-active = Recently active
+home-recently-added = Recently added
 home-note-empty = On this phone
 home-note = { $count ->
     [one] On this phone, 1 show
@@ -393,6 +397,7 @@ more-words-add-site = custom endpoint feed rss torznab jackett prowlarr address
 more-words-feeds = feed rss source remove
 more-words-check = network dns test https secure reach internet
 more-words-computer = tailscale tailnet host address desktop library stream test save device pair pairing paired unpair code trust
+more-words-default-library = default library home calendar computer desktop start open
 more-words-whats-new = changelog patch notes changes update
 more-words-onboarding = onboarding first run start over
 more-words-updates = version build about stable nightly channel check

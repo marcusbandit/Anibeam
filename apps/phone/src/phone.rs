@@ -14,7 +14,7 @@ use crate::remote::Art;
 use crate::{CalDay, CalItem, EpisodeLine, EpisodeVersionLine, Hero, SeriesHead, Tile};
 
 /// How many tiles a Home shelf holds.
-const SHELF: usize = 12;
+pub const SHELF: usize = 12;
 
 pub fn secs(t: SystemTime) -> i64 {
     t.duration_since(UNIX_EPOCH)
@@ -130,7 +130,7 @@ pub struct HomeView {
 pub const CAL_BACK: usize = 2;
 pub const CAL_DAYS: usize = CAL_BACK + 8;
 /// How many of the next episodes Home lists.
-const COMING: usize = 4;
+pub const COMING: usize = 4;
 
 pub fn home(cards: &[SeriesCard], art: &Art, now: i64) -> HomeView {
     let upcoming: Vec<(&SeriesCard, i64)> = cards
@@ -329,7 +329,7 @@ pub fn days_of(timed: Vec<(i64, CalItem)>, now: i64) -> Vec<(CalDay, Vec<CalItem
 }
 
 /// "Today", "Tomorrow", "Yesterday", else the weekday: "Thursday".
-fn day_word(date: NaiveDate, today: NaiveDate) -> String {
+pub fn day_word(date: NaiveDate, today: NaiveDate) -> String {
     match (date - today).num_days() {
         0 => tr!("cal-today"),
         1 => tr!("cal-tomorrow"),

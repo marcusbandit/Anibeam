@@ -37,6 +37,9 @@ pub struct Prefs {
     pub desk_name: String,
     /// The newer version About last showed; the More tab's dot is for one not seen yet.
     pub update_seen: String,
+    /// Library, Home and Calendar open on the computer's library rather than this phone's
+    /// (#1773). Off until the user turns it on in Your computer.
+    pub default_desk: bool,
 }
 
 impl Default for Prefs {
@@ -54,6 +57,7 @@ impl Default for Prefs {
             download_to_desk: false,
             desk_name: String::new(),
             update_seen: String::new(),
+            default_desk: false,
         }
     }
 }
@@ -79,6 +83,15 @@ pub fn limit_label(gb: f64) -> String {
         format!("{gb:.0} GB")
     } else {
         format!("{gb:.1} GB")
+    }
+}
+
+impl Prefs {
+    /// Takes the settings Find writes to the file by itself from `saved`, so a copy held since
+    /// launch does not put old ones back.
+    pub fn keep_find(&mut self, saved: Prefs) {
+        self.download_to_desk = saved.download_to_desk;
+        self.desk_name = saved.desk_name;
     }
 }
 
@@ -116,6 +129,22 @@ mod tests {
     }
 
     #[test]
+    fn a_save_from_settings_keeps_where_find_downloads_to() {
+        let saved = Prefs {
+            download_to_desk: true,
+            desk_name: "desktop".into(),
+            ..Prefs::default()
+        };
+        let mut held = Prefs {
+            default_desk: true,
+            ..Prefs::default()
+        };
+        held.keep_find(saved);
+        assert!(held.default_desk && held.download_to_desk);
+        assert_eq!(held.desk_name, "desktop");
+    }
+
+    #[test]
     fn an_old_whole_number_limit_still_loads() {
         let p: Prefs = serde_json::from_str(r#"{"onboarded":true,"limit_gb":18}"#).unwrap();
         assert_eq!(p.limit_gb, 18.0);
@@ -123,6 +152,8 @@ mod tests {
         assert_eq!(p.notes, Seen::default());
         // Nor was it asked about notifications.
         assert!(!p.notify_asked && !p.notify_offered);
+        // Nor does it open on the computer's library.
+        assert!(!p.default_desk);
     }
 
     /// #575: the save is the core's atomic write, so it makes a missing data folder and

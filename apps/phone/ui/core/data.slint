@@ -299,6 +299,10 @@ export global AppData {
     in property <string> cal-note;
     in property <[Shelf]> home-shelves;
     in property <string> home-note;
+    // Home is built from the computer's snapshot, so its posters open the computer's pages.
+    in property <bool> home-remote;
+    // Library, Home and Calendar open on the computer's library (#1773).
+    in property <bool> default-desk;
     // How many shows the phone has.
     in property <int> phone-shows;
 
@@ -466,6 +470,7 @@ export global AppData {
     callback search(string);
     callback set-wifi-only(bool);
     callback set-cal-days(bool);
+    callback set-default-desk(bool);
     // On or off, and the amount in GB.
     callback set-limit(bool, float);
     callback connect-tracker(int);

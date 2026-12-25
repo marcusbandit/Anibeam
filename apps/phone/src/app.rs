@@ -275,6 +275,7 @@ const SETTINGS: &[(i32, &str, &str)] = &[
     (3, FEEDS, "more-words-feeds"),
     (4, "more-set-check", "more-words-check"),
     (5, "more-set-computer", "more-words-computer"),
+    (5, "more-default-library", "more-words-default-library"),
     (6, "more-set-whats-new", "more-words-whats-new"),
     (6, "more-set-onboarding", "more-words-onboarding"),
     (6, "about-ratings", "more-words-ratings"),
@@ -375,6 +376,37 @@ impl App {
         self.window.global::<AppData>()
     }
 
+    /// Library and Calendar on the computer, or back on this phone. Without a snapshot the
+    /// computer is not offered, so they stay on this phone, as when it is picked by hand.
+    fn open_on_desk(&mut self, on: bool) {
+        let device = desk_device(on, self.cache.is_some());
+        self.cal_device = device;
+        self.data().set_device(device as i32);
+    }
+
+    /// Turns to the saved computer's snapshot when it is no longer the one here: the copy on
+    /// disk when that is its own, else none, so no page keeps showing a computer that was
+    /// removed or swapped for another.
+    fn turn_to_saved_host(&mut self) {
+        if came_from(self.cache.as_ref(), &self.saved_host) {
+            return;
+        }
+        let stored = Store::open(&self.data_dir)
+            .ok()
+            .and_then(|s| s.cache())
+            .filter(|c| came_from(Some(c), &self.saved_host));
+        if self.cache.is_none() && stored.is_none() {
+            return;
+        }
+        crate::player::set_remote_numbers(stored.as_ref().map(remote_numbers).unwrap_or_default());
+        self.cache = stored;
+        // Series ids on two computers overlap: a poster kept would show on another's show.
+        self.remote_art = Art::default();
+        let _ = self.commands.send(Command::HostChanged);
+        self.open_on_desk(self.prefs.default_desk);
+        self.tick();
+    }
+
     /// The other device's name, once it has answered.
     fn host_name(&self) -> Option<String> {
         self.cache.as_ref().map(|c| {
@@ -397,11 +429,20 @@ impl App {
                     crate::find::synced();
                 }
             }
+            // A sync under way when its computer was removed or swapped still answers.
+            Event::Snapshot(cache) if !came_from(Some(&cache), &self.saved_host) => {}
             Event::Snapshot(cache) => {
                 crate::player::set_remote_numbers(remote_numbers(&cache));
+                // The first snapshot of a phone whose default library is the computer's
+                // turns Library and Calendar to it, as a launch with one already here does.
+                let first = self.cache.is_none();
                 self.cache = Some(*cache);
+                if first && self.prefs.default_desk {
+                    self.open_on_desk(true);
+                }
             }
-            Event::Poster(id, decoded) => {
+            Event::Poster(address, ..) if address != self.saved_host => {}
+            Event::Poster(_, id, decoded) => {
                 self.remote_art
                     .posters
                     .insert(id, Image::from_rgba8(decoded.buffer));
@@ -545,34 +586,78 @@ impl App {
         let window = self.window.clone_strong();
         let data = window.global::<AppData>();
 
-        // Home: this phone only.
-        let home = crate::phone::home(&self.cards, &self.art, now);
-        if data.get_hero() != home.hero {
-            data.set_hero(home.hero);
-        }
+        // Home: this phone, or the computer's snapshot when that is the default library
+        // and one is here (#1773).
+        let mut phone = crate::phone::home(&self.cards, &self.art, now);
+        let mut desk = if self.prefs.default_desk {
+            crate::remote::home(self.cache.as_ref(), &self.anilist, &self.remote_art, now)
+        } else {
+            None
+        };
+        let home_remote = desk.is_some();
         // The computer's calendar while it is picked and its snapshot is here.
         if self.cache.is_none() {
             self.cal_device = 0;
         }
         let calendar = if self.cal_device == 1 {
-            crate::remote::calendar(self.cache.as_ref(), &self.anilist, &self.remote_art, now)
+            match desk.as_mut() {
+                Some(d) => std::mem::take(&mut d.calendar),
+                None => crate::remote::calendar(
+                    self.cache.as_ref(),
+                    &self.anilist,
+                    &self.remote_art,
+                    now,
+                ),
+            }
         } else {
-            home.calendar
+            std::mem::take(&mut phone.calendar)
         };
+        let home = desk.unwrap_or(phone);
+        if data.get_hero() != home.hero {
+            data.set_hero(home.hero);
+        }
+        data.set_home_remote(home_remote);
         data.set_cal_device(self.cal_device as i32);
         self.show_calendar(calendar);
         update(&self.coming, home.coming);
         self.home_shelves.set(vec![
-            ("home-recently-watched", home.watched),
-            ("home-recently-downloaded", home.downloaded),
+            (
+                if home_remote {
+                    "home-recently-active"
+                } else {
+                    "home-recently-watched"
+                },
+                home.watched,
+            ),
+            (
+                if home_remote {
+                    "home-recently-added"
+                } else {
+                    "home-recently-downloaded"
+                },
+                home.downloaded,
+            ),
         ]);
         crate::feed::tick(&window, changed, &self.art, now);
         crate::disk::tick(&window, changed, &self.cards);
         data.set_phone_shows(self.cards.len() as i32);
+        let desk_note = self
+            .cache
+            .as_ref()
+            .filter(|_| home_remote)
+            .zip(self.host_name())
+            .map(|(c, device)| {
+                tr!(
+                    "lib-note-remote",
+                    device = device,
+                    when = format::ago(now - c.synced_at)
+                )
+            });
         data.set_home_note(
-            match self.cards.len() {
-                0 => tr!("home-note-empty"),
-                n => tr!("home-note", count = n),
+            match (desk_note, self.cards.len()) {
+                (Some(note), _) => note,
+                (None, 0) => tr!("home-note-empty"),
+                (None, n) => tr!("home-note", count = n),
             }
             .into(),
         );
@@ -1728,6 +1813,7 @@ impl App {
         data.set_stream_quality(quality as i32);
         data.set_limit_on(self.prefs.limit_on);
         data.set_cal_days(self.prefs.cal_days);
+        data.set_default_desk(self.prefs.default_desk);
         data.set_limit_gb(self.prefs.limit_gb as f32);
         data.set_limit_label(prefs::limit_label(self.prefs.limit_gb).into());
         self.show_app_icon();
@@ -1818,10 +1904,16 @@ impl App {
         self.save_prefs();
     }
 
-    fn save_prefs(&mut self) {
+    /// Writes the settings, with the ones Find saves by itself as the file has them.
+    fn write_prefs(&mut self) {
+        self.prefs.keep_find(prefs::load(&self.data_dir));
         if let Err(e) = prefs::save(&self.data_dir, &self.prefs) {
             crate::local::log(&format!("could not save the phone's settings: {e}"));
         }
+    }
+
+    fn save_prefs(&mut self) {
+        self.write_prefs();
         self.show_prefs();
         self.storage();
     }
@@ -2086,6 +2178,7 @@ impl App {
             self.close_pair();
             self.data().set_host_address("".into());
             self.saved_host.clear();
+            self.turn_to_saved_host();
             self.data().set_host_paired(false);
             self.data().set_host_tone(2);
             self.data().set_host_result(tr!("host-none").into());
@@ -2105,6 +2198,7 @@ impl App {
                     self.data().set_host_paired(false);
                 }
                 self.saved_host = address.display();
+                self.turn_to_saved_host();
                 self.data().set_host_address(address.display().into());
                 self.synced = None;
                 self.data().set_host_result(tr!("host-saved").into());
@@ -2425,6 +2519,17 @@ fn load_poster(id: u64, path: String) {
     });
 }
 
+/// Which device Library and Calendar open on: the computer (1) only when it is the default
+/// and its snapshot is here to show, else this phone (0).
+fn desk_device(default_desk: bool, has_snapshot: bool) -> usize {
+    usize::from(default_desk && has_snapshot)
+}
+
+/// Whether the snapshot is the saved computer's. With none saved, no snapshot is.
+fn came_from(cache: Option<&Cache>, saved_host: &str) -> bool {
+    !saved_host.is_empty() && cache.is_some_and(|c| c.address == saved_host)
+}
+
 /// Each streamable file of the other device's, with its episode number.
 fn remote_numbers(cache: &Cache) -> HashMap<u64, f64> {
     cache
@@ -2597,13 +2702,20 @@ pub fn run(
         })
     });
     data.on_search(|_| with_app(App::tick));
+    data.on_set_default_desk(|on| {
+        with_app(|app| {
+            app.prefs.default_desk = on;
+            app.write_prefs();
+            app.data().set_default_desk(on);
+            app.open_on_desk(on);
+            app.tick();
+        })
+    });
     // A view's choice: saved, and shown, without the storage figures save_prefs redoes.
     data.on_set_cal_days(|on| {
         with_app(|app| {
             app.prefs.cal_days = on;
-            if let Err(e) = prefs::save(&app.data_dir, &app.prefs) {
-                crate::local::log(&format!("could not save the phone's settings: {e}"));
-            }
+            app.write_prefs();
             app.data().set_cal_days(on);
         })
     });
@@ -2781,7 +2893,8 @@ pub fn run(
         signing_in: HashMap::new(),
         sign_in_error: None,
         cache: {
-            let cache = store.cache();
+            let saved = address.as_ref().map(|a| a.display()).unwrap_or_default();
+            let cache = store.cache().filter(|c| came_from(Some(c), &saved));
             if let Some(c) = &cache {
                 crate::player::set_remote_numbers(remote_numbers(c));
             }
@@ -2837,6 +2950,10 @@ pub fn run(
     };
     app.show_prefs();
     app.start_notes();
+    // A phone whose default library is the computer's opens Library and Calendar on it.
+    if app.prefs.default_desk {
+        app.open_on_desk(true);
+    }
     app.tick();
     APP.with(|cell| *cell.borrow_mut() = Some(app));
 
@@ -2934,7 +3051,32 @@ pub fn run(
 
 #[cfg(test)]
 mod tests {
-    use super::mark_line;
+    use super::{Cache, came_from, desk_device, mark_line};
+
+    /// #1773: Library and Calendar open on the computer only when it is the default and its
+    /// snapshot is here; without one they stay on this phone, as a hand pick would.
+    #[test]
+    fn the_default_library_opens_on_the_computer_only_with_a_snapshot() {
+        assert_eq!(desk_device(true, true), 1);
+        assert_eq!(desk_device(true, false), 0);
+        assert_eq!(desk_device(false, true), 0);
+        assert_eq!(desk_device(false, false), 0);
+    }
+
+    /// #1773: a computer that was removed or swapped leaves its snapshot on disk, and no page
+    /// opens on it.
+    #[test]
+    fn a_snapshot_counts_only_while_its_computer_is_the_saved_one() {
+        let cache = Cache {
+            address: "desktop:8790".into(),
+            ..Cache::default()
+        };
+        assert!(came_from(Some(&cache), "desktop:8790"));
+        assert!(!came_from(Some(&cache), "laptop:8790"));
+        assert!(!came_from(Some(&cache), ""));
+        assert!(!came_from(Some(&Cache::default()), ""));
+        assert!(!came_from(None, "desktop:8790"));
+    }
 
     #[test]
     fn a_mark_says_so_only_when_it_moves_more_than_one_episode() {

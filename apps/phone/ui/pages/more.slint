@@ -1093,6 +1093,21 @@ export component MorePage inherits Rectangle {
                 HostRow { }
             }
         }
+        Lit {
+            on: Settings.lit == Tr.t("more-default-library");
+            reveal(y) => { computer.reveal(y); }
+            corner: Theme.radius;
+            ListGroup {
+                ListRow {
+                    label: Tr.t("more-default-library");
+                    helper: Tr.t("more-default-library-note");
+                    switch: true;
+                    on: AppData.default-desk;
+                    last: true;
+                    toggled => { AppData.set-default-desk(!AppData.default-desk); }
+                }
+            }
+        }
     }
 
     if root.shown == 12: subtitles := SectionPage {

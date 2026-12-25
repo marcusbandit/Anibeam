@@ -341,6 +341,68 @@ fn version_lines(e: &library::DiskEpisode) -> slint::ModelRc<EpisodeVersionLine>
     crate::versions::model(crate::versions::offered(&list, |_| true))
 }
 
+/// The calendar's window around `now` on the computer, in air order.
+fn cal_entries(
+    cache: &Cache,
+    anilist: &AniListCache,
+    now: i64,
+) -> Vec<anibeam_companion::calendar::Entry> {
+    use anibeam_companion::calendar;
+    let today = calendar::today(now);
+    let from = calendar::midnight(today - chrono::Days::new(crate::phone::CAL_BACK as u64));
+    let to = calendar::midnight(
+        today + chrono::Days::new((crate::phone::CAL_DAYS - crate::phone::CAL_BACK) as u64),
+    );
+    calendar::entries(cache, anilist, from, to, now)
+}
+
+/// One calendar row for an entry. Home's list spans days, so `with_day` names the day.
+fn cal_item(
+    e: &anibeam_companion::calendar::Entry,
+    art: &Art,
+    now: i64,
+    next_at: Option<i64>,
+    with_day: bool,
+) -> CalItem {
+    use anibeam_companion::calendar::{self, State};
+    let (poster, has_poster) = art.poster(e.series_id);
+    let (state, when) = match e.state {
+        State::Upcoming => (0, format::countdown(e.at - now)),
+        State::OnDisk => (1, tr!("remote-on-computer")),
+        State::Missing => (2, tr!("remote-out", ago = format::ago(now - e.at))),
+    };
+    let episode = match e.season {
+        Some(s) if s > 1 => tr!(
+            "remote-season-episode",
+            season = s.to_string(),
+            n = e.episode.to_string()
+        ),
+        _ => tr!("common-episode-n", n = e.episode.to_string()),
+    };
+    CalItem {
+        id: id(e.series_id),
+        title: e.title.clone().into(),
+        poster,
+        has_poster,
+        initials: format::initials(&e.title).into(),
+        time: format::clock(e.at).into(),
+        episode: if with_day {
+            tr!(
+                "phone-episode-day",
+                episode = episode,
+                day = crate::phone::day_word(calendar::today(e.at), calendar::today(now))
+            )
+        } else {
+            episode
+        }
+        .into(),
+        when: when.into(),
+        state,
+        soonest: Some(e.at) == next_at,
+        remote: true,
+    }
+}
+
 /// The computer's calendar over the same days as this phone's, from its cached snapshot:
 /// what it has on disk, what aired and it lacks, and what is still to air.
 pub fn calendar(
@@ -349,56 +411,186 @@ pub fn calendar(
     art: &Art,
     now: i64,
 ) -> Vec<(CalDay, Vec<CalItem>)> {
-    use anibeam_companion::calendar::{self, State};
     let Some(cache) = cache else {
         return crate::phone::days_of(Vec::new(), now);
     };
-    let today = calendar::today(now);
-    let from = calendar::midnight(today - chrono::Days::new(crate::phone::CAL_BACK as u64));
-    let to = calendar::midnight(
-        today + chrono::Days::new((crate::phone::CAL_DAYS - crate::phone::CAL_BACK) as u64),
-    );
-    let entries = calendar::entries(cache, anilist, from, to, now);
+    let entries = cal_entries(cache, anilist, now);
     let next_at = entries.iter().map(|e| e.at).find(|at| *at > now);
     let timed = entries
         .iter()
-        .map(|e| {
-            let (poster, has_poster) = art.poster(e.series_id);
-            let (state, when) = match e.state {
-                State::Upcoming => (0, format::countdown(e.at - now)),
-                State::OnDisk => (1, tr!("remote-on-computer")),
-                State::Missing => (2, tr!("remote-out", ago = format::ago(now - e.at))),
-            };
-            let item = CalItem {
-                id: id(e.series_id),
-                title: e.title.clone().into(),
-                poster,
-                has_poster,
-                initials: format::initials(&e.title).into(),
-                time: format::clock(e.at).into(),
-                episode: match e.season {
-                    Some(s) if s > 1 => tr!(
-                        "remote-season-episode",
-                        season = s.to_string(),
-                        n = e.episode.to_string()
-                    ),
-                    _ => tr!("common-episode-n", n = e.episode.to_string()),
-                }
-                .into(),
-                when: when.into(),
-                state,
-                soonest: Some(e.at) == next_at,
-                remote: true,
-            };
-            (e.at, item)
-        })
+        .map(|e| (e.at, cal_item(e, art, now, next_at, false)))
         .collect();
     crate::phone::days_of(timed, now)
+}
+
+/// Home from the computer's snapshot, for a phone whose default library is the computer's
+/// (#1773): the next to air as the hero, the few after it, and two shelves, the
+/// started shows most recently active and the ones added most recently. The snapshot says
+/// when a show was last active (added, a new file or watched), not when it was last
+/// watched, so that shelf is titled "Recently active".
+/// None without a snapshot, so Home keeps to this phone.
+pub fn home(
+    cache: Option<&Cache>,
+    anilist: &AniListCache,
+    art: &Art,
+    now: i64,
+) -> Option<crate::phone::HomeView> {
+    let cache = cache?;
+    let tiles = library::tiles(cache, anilist, now);
+    let series: HashMap<u64, &anibeam_companion::api::Series> =
+        cache.snapshot.series.iter().map(|s| (s.id, s)).collect();
+
+    let next = tiles
+        .iter()
+        .filter_map(|t| t.next.as_ref().map(|a| (t, a)))
+        .filter(|(_, a)| a.at > now)
+        .min_by_key(|(t, a)| (a.at, t.id));
+    let hero = next
+        .map(|(t, a)| {
+            let tone = art.tone(t.id);
+            let (poster, has_poster) = art.poster(Some(t.id));
+            crate::Hero {
+                show: true,
+                id: id(Some(t.id)),
+                title: t.title.clone().into(),
+                poster,
+                has_poster,
+                initials: format::initials(&t.title).into(),
+                episode: format!("{}  {}", code(a), format::when(a.at, now)).into(),
+                countdown: format::countdown(a.at - now).into(),
+                band: posters::band(tone),
+                ink: posters::ink(tone),
+            }
+        })
+        .unwrap_or_default();
+    let hero_at = next.map(|(t, a)| (Some(t.id), a.at));
+
+    let entries = cal_entries(cache, anilist, now);
+    let next_at = entries.iter().map(|e| e.at).find(|at| *at > now);
+    let timed = entries
+        .iter()
+        .map(|e| (e.at, cal_item(e, art, now, next_at, false)))
+        .collect();
+    let calendar = crate::phone::days_of(timed, now);
+    // The hero is the next to air; the list leaves it out rather than say it twice. Shows
+    // that are only subscribed to stay on Calendar: they have no page to open, and one could
+    // air before the hero, which is always a show in the library.
+    let coming = entries
+        .iter()
+        .filter(|e| e.series_id.is_some())
+        .filter(|e| e.at > now && Some((e.series_id, e.at)) != hero_at)
+        .take(crate::phone::COMING)
+        .map(|e| cal_item(e, art, now, next_at, true))
+        .collect();
+
+    let shelf = |mut picked: Vec<(&LibraryTile, i64)>| -> Vec<crate::Tile> {
+        picked.sort_by_key(|(t, at)| (std::cmp::Reverse(*at), t.id));
+        picked
+            .into_iter()
+            .take(crate::phone::SHELF)
+            .map(|(t, at)| {
+                let mut out = tile(art, Some(t.id), &t.title);
+                out.ledger = format::ago(now - at).into();
+                out
+            })
+            .collect()
+    };
+    let watched = shelf(
+        tiles
+            .iter()
+            .filter(|t| t.watched > 0)
+            .filter_map(|t| series.get(&t.id).map(|s| (t, s.latest_activity_at)))
+            .collect(),
+    );
+    let added = shelf(
+        tiles
+            .iter()
+            .filter_map(|t| series.get(&t.id).map(|s| (t, s.added_at)))
+            .collect(),
+    );
+
+    Some(crate::phone::HomeView {
+        hero,
+        watched,
+        downloaded: added,
+        calendar,
+        coming,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn show(
+        id: u64,
+        next_in: Option<i64>,
+        progress: u32,
+        added_at: i64,
+        latest: i64,
+        now: i64,
+    ) -> anibeam_companion::api::Series {
+        anibeam_companion::api::Series {
+            id,
+            title: format!("Show {id}"),
+            progress: Some(progress),
+            episodes_on_disk: 1,
+            next_airing: next_in.map(|d| Airing {
+                episode: 3,
+                season: None,
+                at: now + d,
+            }),
+            added_at,
+            latest_activity_at: latest,
+            ..Default::default()
+        }
+    }
+
+    /// #1773: Home from the computer: the next to air leads, the list after it leaves it
+    /// out, the watched shelf is the shows with progress by last activity, the added shelf
+    /// every show by when it came.
+    #[test]
+    fn home_from_the_computer_leads_with_its_next_to_air() {
+        let now = 1_800_000_000;
+        let mut cache = Cache {
+            synced_at: now - 60,
+            ..Default::default()
+        };
+        cache.snapshot.series = vec![
+            show(1, Some(3_600), 2, 100, 500, now),
+            show(2, None, 0, 300, 300, now),
+            show(3, Some(7_200), 1, 200, 900, now),
+        ];
+        // Airs before the hero, with no show in the library to open: Calendar's alone.
+        let fixture: anibeam_companion::api::Snapshot = serde_json::from_str(include_str!(
+            "../../../crates/host-api/fixtures/snapshot.json"
+        ))
+        .unwrap();
+        let mut followed = fixture.subscriptions[0].clone();
+        followed.enabled = true;
+        followed.series_id = None;
+        followed.next_airing = Some(Airing {
+            episode: 1,
+            season: None,
+            at: now + 1_800,
+        });
+        cache.snapshot.subscriptions = vec![followed];
+        let home = home(Some(&cache), &AniListCache::default(), &Art::default(), now).unwrap();
+        assert!(home.hero.show);
+        assert_eq!(home.hero.id, 1);
+        let coming: Vec<i32> = home.coming.iter().map(|c| c.id).collect();
+        assert_eq!(coming, [3]);
+        assert!(home.coming.iter().all(|c| c.remote));
+        let ids = |tiles: &[crate::Tile]| tiles.iter().map(|t| t.id).collect::<Vec<_>>();
+        assert_eq!(ids(&home.watched), [3, 1]);
+        assert_eq!(ids(&home.downloaded), [2, 3, 1]);
+        assert_eq!(home.calendar.len(), crate::phone::CAL_DAYS);
+    }
+
+    #[test]
+    fn no_snapshot_leaves_home_to_the_phone() {
+        assert!(home(None, &AniListCache::default(), &Art::default(), 0).is_none());
+    }
 
     fn on_disk(season: Option<u32>, number: f64) -> library::DiskEpisode {
         library::DiskEpisode {
