@@ -336,6 +336,19 @@ fn the_pictures_of_a_hosts_show_are_copied_here() {
 }
 
 #[test]
+fn what_is_no_picture_is_not_kept() {
+    let t = two();
+    let bad = frame(t.b_dir.path(), 1, b"<html>gone</html>");
+    let good = frame(t.b_dir.path(), 2, b"\xFF\xD8\xFFtwo");
+    let card = host_card(&t.a);
+    page_until(&t.a, &t.a_c, card.id, |p| copy_of(p, 2.0).is_some());
+    let copies = t.a_dir.path().join("cache/host-pictures");
+    assert!(copies.join(good).is_file());
+    // Both are asked for in one batch, which is over once it is said.
+    assert!(!copies.join(bad).exists());
+}
+
+#[test]
 fn a_frame_the_host_takes_later_reaches_an_open_page() {
     let t = two();
     let card = host_card(&t.a);

@@ -50,6 +50,8 @@ const FRAMES_AFTER: [Duration; 3] = [
     Duration::from_secs(12),
     Duration::from_secs(40),
 ];
+/// How many reads in a row may bring no frame before a page is followed no more.
+const IDLE_READS: u32 = 3;
 /// The same page is followed like that again only after this long: a host without ffmpeg has
 /// no frames to give.
 const FOLLOW_AGAIN_AFTER: Duration = Duration::from_secs(5 * 60);
@@ -330,10 +332,9 @@ fn page(
     let detail = kept
         .and_then(|d| {
             let only = (!whole).then(|| pictures::on_home(&d));
-            let to_come = |e: &Episode| shown(e, whole) && bare(pictured(&d.episodes, e));
-            if d.episodes.iter().any(to_come) {
-                follow_frames(host, library, series, whole);
-            }
+            let to_come = |e: &&Episode| shown(e, whole) && bare(pictured(&d.episodes, e));
+            let to_come = d.episodes.iter().filter(to_come).map(|e| e.file).collect();
+            follow_frames(host, library, series, whole, to_come);
             let finder = Finder::new(host);
             let ours = overlay::from_host_detail(d, series, hosts, now, &|p| finder.find(p));
             pictures::fetch(host, library, series, finder.missing(only.as_ref()));
@@ -380,23 +381,32 @@ fn pictured<'a>(all: &'a [Episode], e: &'a Episode) -> &'a Episode {
         .unwrap_or(e)
 }
 
-/// How many of the episodes drawn have no picture yet, on the page as last read.
-fn still_bare(host: &Host, series: u64, whole: bool) -> usize {
+/// How many of `files`, the host's own, have no picture yet on the page as last read.
+fn still_bare(host: &Host, series: u64, files: &HashSet<u64>) -> usize {
     recover(&host.libraries.pages.read)
         .get(&series)
         .map_or(0, |p| {
             let all = &p.detail.episodes;
             all.iter()
-                .filter(|e| shown(e, whole) && bare(pictured(all, e)))
+                .filter(|e| files.contains(&e.file) && bare(pictured(all, e)))
                 .count()
         })
 }
 
-/// Reads a page again on a worker, until its episodes have the frames the host takes for
-/// them: a few times, then for as long as each read brought more. The host takes one at a
-/// time, and a long season's take minutes.
-fn follow_frames(host: &Arc<Host>, library: &HostLibrary, series: u64, whole: bool) {
-    if !library.own || !library.features.iter().any(|f| f == wire::FEATURE_PICTURES) {
+/// Reads a page again on a worker, until the host has taken frames of `files`, the ones
+/// drawn with no picture: a few times, then until [`IDLE_READS`] in a row brought none. The
+/// host takes one at a time, and a long season's take minutes.
+fn follow_frames(
+    host: &Arc<Host>,
+    library: &HostLibrary,
+    series: u64,
+    whole: bool,
+    files: HashSet<u64>,
+) {
+    if files.is_empty()
+        || !library.own
+        || !library.features.iter().any(|f| f == wire::FEATURE_PICTURES)
+    {
         return;
     }
     {
@@ -411,15 +421,17 @@ fn follow_frames(host: &Arc<Host>, library: &HostLibrary, series: u64, whole: bo
     }
     let (owner, index) = (host.clone(), library.index);
     host.services.handle.spawn(async move {
-        let mut before = still_bare(&owner, series, whole);
+        let mut before = still_bare(&owner, series, &files);
         for wait in FRAMES_AFTER {
             tokio::time::sleep(wait).await;
             read_page(&owner, index, series, false);
         }
+        let mut idle = 0;
         loop {
             tokio::time::sleep(FRAMES_AFTER[2]).await;
-            let now = still_bare(&owner, series, whole);
-            if now == 0 || now >= before {
+            let now = still_bare(&owner, series, &files);
+            idle = if now < before { 0 } else { idle + 1 };
+            if now == 0 || idle == IDLE_READS {
                 break;
             }
             before = now;
@@ -464,7 +476,7 @@ pub fn lend(host: &Arc<Host>, detail: &mut SeriesDetail, whole: bool) {
         let kept = recover(&pages.read).get(&series).cloned();
         let finder = Finder::new(host);
         let mut complete = kept.is_some();
-        let mut frames_to_come = false;
+        let mut to_come = HashSet::new();
         for row in &mut detail.episodes {
             let Some(file) = theirs(row.file) else {
                 continue;
@@ -480,7 +492,9 @@ pub fn lend(host: &Arc<Host>, detail: &mut SeriesDetail, whole: bool) {
             row.synopsis = row.synopsis.take().or_else(|| known.synopsis.clone());
             // What Home does not draw is left for the show's page to ask for.
             if shown(row, whole) {
-                frames_to_come |= bare(picture);
+                if bare(picture) {
+                    to_come.insert(file);
+                }
                 let copy = |p: &Option<String>| overlay::picture(p.clone(), &|p| finder.find(p));
                 row.still = row.still.take().or_else(|| copy(&picture.still));
                 row.frame = row.frame.take().or_else(|| copy(&picture.frame));
@@ -503,9 +517,7 @@ pub fn lend(host: &Arc<Host>, detail: &mut SeriesDetail, whole: bool) {
         if due {
             read_page(host, library.index, series, false);
         }
-        if frames_to_come {
-            follow_frames(host, library, series, whole);
-        }
+        follow_frames(host, library, series, whole, to_come);
         pictures::fetch(host, library, series, missing);
     }
 }

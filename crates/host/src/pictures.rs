@@ -246,9 +246,8 @@ fn sweep(pictures: &Pictures, dir: &Path, max_bytes: u64, max_files: usize) {
 
 async fn one(way: &Way, base: &str, dir: &Path, name: &str) -> Result<(), CoreError> {
     let bytes = way.picture(base, name, PICTURE_MAX).await?;
-    if !crate::server::content_type(Path::new(name), &bytes).starts_with("image/")
-        || bytes.is_empty()
-    {
+    // By its bytes alone: the name says a picture whatever came.
+    if !crate::server::content_type(Path::new(""), &bytes).starts_with("image/") {
         return Err(CoreError::internal("not a picture"));
     }
     atomic_file::write_async(&dir.join(name), bytes)

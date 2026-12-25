@@ -1348,6 +1348,7 @@ pub fn content_type(path: &FsPath, bytes: &[u8]) -> &'static str {
         _ if bytes.starts_with(&[0x89, b'P', b'N', b'G']) => "image/png",
         _ if bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" => "image/webp",
         _ if bytes.starts_with(b"GIF8") => "image/gif",
+        _ if bytes.len() > 12 && matches!(&bytes[4..12], b"ftypavif" | b"ftypavis") => "image/avif",
         _ => "application/octet-stream",
     }
 }
