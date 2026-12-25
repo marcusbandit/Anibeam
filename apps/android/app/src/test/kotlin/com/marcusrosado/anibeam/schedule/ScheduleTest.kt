@@ -73,6 +73,11 @@ class ScheduleCore(var way: Way = Way.Full) : Core {
         Json.parseToJsonElement(ask).jsonObject.getValue("days").jsonArray.map { it.jsonPrimitive.long }
 }
 
+/** Only the board heads a column with a day's count. */
+private val DAY_COUNT = SemanticsMatcher("a day's count") { n ->
+    n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "Nothing" || Regex("""\d+ episodes?""").matches(it.text) }
+}
+
 private val SHOWS = listOf(
     "Lantern Harbour", "Nine Winters", "The Clockmaker's Apprentice", "Salt and Circuits", "Paper Comet",
     "Orchard of Glass", "Midnight Tram", "Kitefighters", "Low Tide Radio", "A Short History of Rain",
@@ -184,7 +189,8 @@ class ScheduleShots(private val held: Held) {
         val pill = rule.onAllNodes(hasText("Board") and hasClickAction()).fetchSemanticsNodes()
         if (pill.isNotEmpty()) {
             rule.onAllNodes(hasText("Board") and hasClickAction())[0].performClick()
-            rule.waitUntil(5_000) { rule.anyShow() }
+            // Which shows are in view goes by the weekday, since the board opens on today
+            rule.waitUntil(5_000) { rule.onAllNodes(DAY_COUNT).fetchSemanticsNodes().isNotEmpty() }
         }
         rule.waitForIdle()
         rule.shoot("schedule-board-$name")
@@ -307,11 +313,7 @@ class ScheduleTest {
         rule.show(core, Held.Open) { Nav().apply { go(Tab.Schedule) } }
         rule.waitUntil(5_000) { rule.anyShow() }
         rule.onAllNodes(hasText("Board") and hasClickAction())[0].performClick()
-        // Only the board heads a column with a day's count
-        val count = SemanticsMatcher("a day's count") { n ->
-            n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "Nothing" || Regex("""\d+ episodes?""").matches(it.text) }
-        }
-        rule.waitUntil(5_000) { rule.onAllNodes(count).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodes(DAY_COUNT).fetchSemanticsNodes().isNotEmpty() }
         rule.onAllNodes(hasText("Days") and hasClickAction())[0].performClick()
         rule.waitForIdle()
         rule.onAllNodes(hasText("Board") and hasClickAction())[0].assertExists()
