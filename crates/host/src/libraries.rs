@@ -46,7 +46,7 @@ const AGAIN_AFTER: Duration = Duration::from_secs(60);
 /// last read began.
 const LOOK_AGAIN_AFTER: Duration = Duration::from_secs(5);
 /// How long one host's hello, snapshot and posters may take.
-const READ_FOR: Duration = Duration::from_secs(30);
+pub(crate) const READ_FOR: Duration = Duration::from_secs(30);
 /// How long a forwarded call the player waits on may take: opening an episode, closing it.
 const CALL_FOR: Duration = Duration::from_secs(8);
 /// How long a call sent on without waiting may take: a tick, chapters, a track choice.
@@ -137,6 +137,8 @@ pub struct Libraries {
     sessions: Mutex<HashMap<(u16, u64), u64>>,
     /// Whether this device's own finishes are heard, to write back ([`listen`]).
     listening: AtomicBool,
+    /// The series pages of the named computers' series (#1919).
+    pub(crate) pages: crate::pages::Pages,
 }
 
 /// A call kept for a computer that could not be reached (#1919).
@@ -324,6 +326,10 @@ impl Libraries {
 impl anibeam_library::Hosts for Host {
     fn libraries(&self) -> Arc<Vec<HostLibrary>> {
         self.libraries.libraries()
+    }
+
+    fn page(&self, id: u64) -> Option<overlay::HostPage> {
+        crate::pages::page(self, id)
     }
 }
 
@@ -1349,14 +1355,14 @@ async fn fetch(
 /// How a request reaches one host: as anyone on the tailnet, or through the shell's client
 /// for a computer it named.
 #[derive(Clone)]
-enum Way {
+pub(crate) enum Way {
     Plain(reqwest::Client),
     Shell(Arc<dyn Reach>),
 }
 
 impl Way {
     /// The shell's client for a named computer, else `plain`.
-    fn to(
+    pub(crate) fn to(
         host: &Libraries,
         base: &str,
         plain: impl FnOnce() -> Result<reqwest::Client, CoreError>,
@@ -1393,7 +1399,7 @@ impl Way {
     }
 
     /// A `GET` that answered 200, its body and what it says it is.
-    async fn get(
+    pub(crate) async fn get(
         &self,
         base: &str,
         path: &str,
@@ -1910,6 +1916,11 @@ async fn forget_old_posters(cache: &str, read: &[PathBuf]) {
 pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> {
     let remote = |id: u64| overlay::split(id);
     match call {
+        // The franchise of a computer's series, from the page kept of it (#1919)
+        Call::GetFranchiseGraph { series } => {
+            remote(*series)?;
+            Some(crate::pages::graph(host, *series))
+        }
         Call::OpenPlayback { file } => {
             let (index, file) = remote(*file)?;
             Some(open(host, index, file))

@@ -29,12 +29,14 @@ pub mod libraries;
 #[doc(hidden)]
 pub mod made_up;
 mod once;
+pub mod pages;
 mod pair_routes;
 pub mod pairing;
 pub mod peers;
 mod place;
 pub mod reach;
 pub mod send;
+pub mod series;
 pub mod server;
 pub mod sized;
 pub mod stream;

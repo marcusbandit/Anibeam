@@ -57,7 +57,7 @@ pub fn poster_tag(path: &str, size: u64, modified: SystemTime) -> String {
 }
 
 /// The tag of the file at `path`, or None when there is no such file.
-fn tag_of(path: &str) -> Option<String> {
+pub(crate) fn tag_of(path: &str) -> Option<String> {
     let meta = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
     Some(poster_tag(path, meta.len(), meta.modified().ok()?))
 }

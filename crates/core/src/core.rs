@@ -308,6 +308,19 @@ impl Core {
         self.host.libraries.set_poster_width(width);
     }
 
+    /// Asks the computer that holds a series only it has, by remote id, for its page, where
+    /// it serves one (#1919): a shell calls it as the page opens. A page that changed comes
+    /// as `SeriesChanged`; until then `GetSeries` answers with the one kept.
+    pub fn want_host_page(&self, series: u64) {
+        host::pages::want(&self.host, series);
+    }
+
+    /// Fetches the stills of a computer's episodes a shell shows, by the remote ids of
+    /// their files, where the kept page names them (#1919). They come as `SeriesChanged`.
+    pub fn want_host_stills(&self, series: u64, files: &[u64]) {
+        host::pages::want_stills(&self.host, series, files);
+    }
+
     /// How the last read of each named computer went, in the order they were named.
     pub fn host_computers(&self) -> Vec<host::reach::Seen> {
         self.host.libraries.seen()

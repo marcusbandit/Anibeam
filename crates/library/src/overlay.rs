@@ -612,6 +612,155 @@ pub fn host_detail(id: u64, hosts: &[HostLibrary], now: SystemTime) -> Option<Se
     })
 }
 
+/// A series page kept from the host that holds it (#1919), and the local copy of each of
+/// its images that came over, by image tag.
+#[derive(Clone, Debug, Default)]
+pub struct HostPage {
+    pub page: std::sync::Arc<wire::SeriesPage>,
+    pub images: HashMap<String, String>,
+}
+
+impl HostPage {
+    fn image(&self, tag: Option<&String>) -> Option<String> {
+        self.images.get(tag?).cloned()
+    }
+}
+
+/// The local id of a series the host holds, by the host's own id.
+fn owned_here(host: Option<&HostLibrary>, owned: Option<u64>) -> Option<u64> {
+    let host = host?;
+    let id = owned?;
+    host.series(id)?;
+    remote(host.index, id)
+}
+
+/// Fills the page of a series only a host holds (`id`, from [`host_detail`]) with what the
+/// host's own page says of it: the story, studio, genres and tags, the characters, each
+/// episode's words and still, the art, and the shows around it. An image not here yet
+/// stays empty until it comes.
+pub fn lay_page(detail: &mut SeriesDetail, hosts: &[HostLibrary], id: u64, kept: &HostPage) {
+    let host = split(id).and_then(|(index, _)| hosts.iter().find(|h| h.index == index));
+    let page = &kept.page;
+    detail.synopsis = page.synopsis.clone();
+    detail.season = page.season.clone();
+    detail.studio = page.studio.clone();
+    detail.episode_minutes = page.minutes;
+    detail.genres = page.genres.clone();
+    detail.tags = page
+        .tags
+        .iter()
+        .map(|t| Tag {
+            name: t.name.clone(),
+            rank: t.rank,
+            spoiler: t.spoiler,
+            adult: t.adult,
+        })
+        .collect();
+    detail.banner = kept.image(page.banner.as_ref());
+    detail.backdrop = kept.image(page.backdrop.as_ref());
+    detail.logo = kept.image(page.logo.as_ref());
+    detail.characters = page
+        .characters
+        .iter()
+        .map(|c| Person {
+            name: c.name.clone(),
+            image: kept.image(c.image.as_ref()),
+            role: c.role.clone(),
+            anilist_id: c.anilist_id,
+            actor: c.actor.clone(),
+        })
+        .collect();
+    let about: HashMap<(u32, u64), &wire::EpisodeAbout> = page
+        .episodes
+        .iter()
+        .map(|e| (slot(e.season, e.number), e))
+        .collect();
+    for e in &mut detail.episodes {
+        let Some(a) = about.get(&slot(e.season, e.number)) else {
+            continue;
+        };
+        if let Some(title) = a.title.clone() {
+            e.title = Some(title);
+        }
+        e.synopsis = a.synopsis.clone();
+        e.still = kept.image(a.still.as_ref());
+    }
+    for u in &mut detail.upcoming {
+        let Some(a) = about.get(&slot(u.season, f64::from(u.number))) else {
+            continue;
+        };
+        u.title = a.title.clone();
+        u.synopsis = a.synopsis.clone();
+        u.still = kept.image(a.still.as_ref());
+    }
+    detail.recommendations = page
+        .recommended
+        .iter()
+        .map(|r| Recommendation {
+            anilist_id: r.anilist_id,
+            title: r.title.clone(),
+            poster: kept.image(r.poster.as_ref()),
+            owned: owned_here(host, r.owned),
+            list_status: None,
+        })
+        .collect();
+    detail.has_graph = !page.related.is_empty();
+}
+
+/// The franchise of a series only a host holds, from the page kept of it: each show in
+/// it, the series itself among them, as the graph of a local series has them. No layout:
+/// a phone draws them as shelves.
+pub fn host_graph(hosts: &[HostLibrary], id: u64, kept: &HostPage) -> Option<FranchiseLayout> {
+    let page = &kept.page;
+    if page.related.is_empty() {
+        return None;
+    }
+    let host = split(id).and_then(|(index, _)| hosts.iter().find(|h| h.index == index));
+    let nodes: Vec<GraphNode> = page
+        .related
+        .iter()
+        .map(|r| GraphNode {
+            anilist_id: r.anilist_id,
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h: 0.0,
+            title: r.title.clone(),
+            poster: kept.image(r.poster.as_ref()),
+            owned: if r.current {
+                Some(id)
+            } else {
+                owned_here(host, r.owned)
+            },
+            released: r.released,
+            format: r.format.clone(),
+            year: r.year,
+            relation: r.relation.clone(),
+            list_status: None,
+            current: r.current,
+            root: false,
+            pending: false,
+            site_url: Some(format!("https://anilist.co/anime/{}", r.anilist_id)),
+            banner: None,
+            score: r.score,
+            chain: r.main_line.then_some(0),
+            chain_position: r.chain_position,
+            main_line: r.main_line,
+            anchor: r.anchor,
+        })
+        .collect();
+    let root = nodes
+        .iter()
+        .find(|n| n.current)
+        .map_or(nodes[0].anilist_id, |n| n.anilist_id);
+    Some(FranchiseLayout {
+        root,
+        nodes,
+        edges: Vec::new(),
+        complete: true,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

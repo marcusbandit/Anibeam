@@ -44,6 +44,11 @@ pub trait Incoming: Send + Sync {
 pub trait Hosts: Send + Sync {
     /// The host libraries as last read; empty while none is.
     fn libraries(&self) -> Arc<Vec<crate::overlay::HostLibrary>>;
+    /// The page kept of a series only a host holds, by its remote id (#1919): what fills
+    /// its page past what the snapshot carries. None when none is kept.
+    fn page(&self, _id: u64) -> Option<crate::overlay::HostPage> {
+        None
+    }
 }
 
 pub struct Library {

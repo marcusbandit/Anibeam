@@ -51,6 +51,16 @@ pub struct Served {
     /// The library by change (#1919), and the bus listener that wakes a held answer.
     changes: changes::Changes,
     bell: Option<u64>,
+    /// The files each series page's image tags stand for (#1919), filled as pages are
+    /// built: an image is served by a tag found here, never by a path.
+    images: std::sync::Mutex<PageImages>,
+}
+
+/// The image tags of the series pages built, by series, and when each was last built.
+#[derive(Default)]
+struct PageImages {
+    paths: HashMap<(u64, String), std::path::PathBuf>,
+    built: HashMap<u64, std::time::Instant>,
 }
 
 impl Drop for Served {
@@ -100,6 +110,7 @@ pub fn router(team: Weak<Host>) -> Router {
         inbox: send::Inbox::default(),
         changes,
         bell,
+        images: std::sync::Mutex::default(),
     });
     // The episodes themselves answer only while "Stream episodes" is on.
     let streaming = Router::new()
@@ -122,6 +133,8 @@ pub fn router(team: Weak<Host>) -> Router {
         .route(wire::TICKETS, post(ticket))
         .route(wire::SNAPSHOT, get(snapshot))
         .route(wire::LIBRARY, get(library_changes))
+        .route("/api/v1/series/{id}", get(series_page))
+        .route("/api/v1/series/{id}/images/{tag}", get(series_image))
         .route(wire::PEERS, get(peer_list))
         .route(wire::HISTORY, get(history_document))
         .route(wire::PAIR_START, post(super::pair_routes::start))
@@ -1019,6 +1032,7 @@ fn features(streaming: bool, keyed: bool, owner: bool, away: bool, receives: boo
         wire::FEATURE_PEERS.to_string(),
         wire::FEATURE_HISTORY.to_string(),
         wire::FEATURE_LIBRARY.to_string(),
+        wire::FEATURE_SERIES.to_string(),
         wire::FEATURE_ONCE.to_string(),
     ];
     if !away {
@@ -1179,6 +1193,205 @@ async fn library_changes(
         }
         Err(e) => failed(&e),
     }
+}
+
+/// The most image tags kept for the series pages built; past it the table starts again,
+/// and a page built anew fills it.
+const IMAGES_KEPT: usize = 20_000;
+
+/// How long an image tag missing from a page built is a miss, before the page is built
+/// again to look for it.
+const REBUILD_AFTER: Duration = Duration::from_secs(60);
+
+/// Whether the snapshot lists this series: a hidden or missing one has no page either.
+async fn listed(st: &Served, id: u64) -> Result<bool, CoreError> {
+    Ok(library(st).await?.series.iter().any(|s| s.id == id))
+}
+
+/// One series as its page shows it (#1919). The tag the client holds, in `If-None-Match`
+/// or as `?have=`, answers an unchanged page with no body: a 304 for the header, a 200 for
+/// a client that reads nothing else.
+async fn series_page(
+    State(st): State<Arc<Served>>,
+    axum::Extension(Profile(profile)): axum::Extension<Profile>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Response {
+    let Ok(id) = id.parse::<u64>() else {
+        return not_found().await;
+    };
+    match listed(&st, id).await {
+        Ok(true) => {}
+        Ok(false) => return not_found().await,
+        Err(e) => return failed(&e),
+    }
+    let built = match built_page(&st, profile, id).await {
+        Ok(Some(built)) => built,
+        Ok(None) => return not_found().await,
+        Err(e) => return failed(&e),
+    };
+    let tag = built.page.tag.clone();
+    let etag = format!("\"{tag}\"");
+    let cache = [
+        (header::ETAG, etag.clone()),
+        (header::CACHE_CONTROL, "no-cache".to_string()),
+    ];
+    let named = headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.split(',')
+                .any(|t| t.trim().trim_start_matches("W/") == etag)
+        });
+    if named {
+        return (StatusCode::NOT_MODIFIED, cache).into_response();
+    }
+    let have = uri.query().and_then(|q| wire::query_value(q, "have"));
+    if have.as_deref() == Some(tag.as_str()) {
+        return (cache, Body::empty()).into_response();
+    }
+    match super::series::encode(&built.page) {
+        Ok((body, gzip)) => {
+            let kind = if gzip {
+                wire::SERIES_GZIP
+            } else {
+                "application/json"
+            };
+            (
+                [
+                    (header::CONTENT_TYPE, kind.to_string()),
+                    (header::ETAG, etag),
+                    (header::CACHE_CONTROL, "no-cache".to_string()),
+                ],
+                Body::from(body),
+            )
+                .into_response()
+        }
+        Err(e) => failed(&e),
+    }
+}
+
+/// Builds one series' page off the async threads, and keeps what its image tags stand for.
+async fn built_page(
+    st: &Served,
+    profile: u64,
+    id: u64,
+) -> Result<Option<super::series::Built>, CoreError> {
+    let Some(front) = st.live().and_then(|team| team.front.get()) else {
+        return Err(CoreError::internal("core is shutting down"));
+    };
+    let built = tokio::task::spawn_blocking(move || super::series::build(&*front, profile, id))
+        .await
+        .map_err(|e| CoreError::internal(format!("series read: {e}")))??;
+    if let Some(built) = &built {
+        let mut images = recover(&st.images);
+        if images.paths.len() + built.images.len() > IMAGES_KEPT {
+            *images = PageImages::default();
+        }
+        images.paths.retain(|(series, _), _| *series != id);
+        images.paths.extend(
+            built
+                .images
+                .iter()
+                .map(|(tag, path)| ((id, tag.clone()), path.clone())),
+        );
+        images.built.insert(id, std::time::Instant::now());
+    }
+    Ok(built)
+}
+
+/// One image a series page names, by its tag, scaled to `?w=` as a poster is. Only a tag
+/// that series' own page names answers. One its last build did not name has the page built
+/// again, at most once a minute, which finds it or not.
+async fn series_image(
+    State(st): State<Arc<Served>>,
+    axum::Extension(Profile(profile)): axum::Extension<Profile>,
+    Path((id, tag)): Path<(String, String)>,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Response {
+    let (Ok(id), true) = (id.parse::<u64>(), wire::is_tag(&tag)) else {
+        return not_found().await;
+    };
+    match listed(&st, id).await {
+        Ok(true) => {}
+        Ok(false) => return not_found().await,
+        Err(e) => return failed(&e),
+    }
+    let (mut path, fresh) = {
+        let images = recover(&st.images);
+        let path = images.paths.get(&(id, tag.clone())).cloned();
+        let fresh = images
+            .built
+            .get(&id)
+            .is_some_and(|at| at.elapsed() < REBUILD_AFTER);
+        (path, fresh)
+    };
+    if path.is_none() && !fresh {
+        if let Ok(Some(built)) = built_page(&st, profile, id).await {
+            path = built.images.get(&tag).cloned();
+        }
+    }
+    let Some(path) = path else {
+        return not_found().await;
+    };
+    let cache_dir = st_cache(&st);
+    let width = uri
+        .query()
+        .and_then(|q| wire::query_value(q, "w"))
+        .and_then(|w| sized::width(&w))
+        .filter(|_| !cache_dir.is_empty());
+    let etag = match width {
+        Some(width) => format!("\"{tag}-{width}\""),
+        None => format!("\"{tag}\""),
+    };
+    let cache = [
+        (header::ETAG, etag.clone()),
+        (header::CACHE_CONTROL, POSTER_MAX_AGE.to_string()),
+    ];
+    let matches = headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.split(',')
+                .any(|t| t.trim().trim_start_matches("W/") == etag)
+        });
+    if matches {
+        return (StatusCode::NOT_MODIFIED, cache).into_response();
+    }
+    if let Some(width) = width {
+        let dir = std::path::PathBuf::from(cache_dir);
+        let (source, tag) = (path.clone(), tag.clone());
+        let scaled = tokio::task::spawn_blocking(move || sized::scaled(&dir, &source, &tag, width))
+            .await
+            .ok()
+            .flatten();
+        if let Some(bytes) = scaled {
+            return (
+                [
+                    (header::CONTENT_TYPE, "image/jpeg".to_string()),
+                    (header::ETAG, etag),
+                    (header::CACHE_CONTROL, POSTER_MAX_AGE.to_string()),
+                ],
+                Body::from(bytes),
+            )
+                .into_response();
+        }
+    }
+    let Ok(bytes) = tokio::fs::read(&path).await else {
+        return not_found().await;
+    };
+    let kind = content_type(&path, &bytes);
+    (
+        [
+            (header::CONTENT_TYPE, kind.to_string()),
+            (header::ETAG, etag),
+            (header::CACHE_CONTROL, POSTER_MAX_AGE.to_string()),
+        ],
+        Body::from(bytes),
+    )
+        .into_response()
 }
 
 /// The library half alone, for a poster request that comes before any
