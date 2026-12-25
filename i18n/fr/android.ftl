@@ -116,6 +116,15 @@ nav-discover = Découvrir
 phone-nav-library = Biblio.
 phone-nav-downloads = Téléch.
 nav-more = Plus
+nav-menu = Menu
+nav-edit-tabs = Modifier les onglets
+nav-in-bar = Barre d'onglets
+nav-in-menu = Menu uniquement
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = Ajouter { $tab } à la barre d'onglets
+nav-bar-remove = Retirer { $tab } de la barre d'onglets
+nav-bar-up = Déplacer vers le haut
+nav-bar-down = Déplacer vers le bas
 app-mobile-title = Télécharger en données mobiles ?
 app-mobile-note = Un épisode pèse souvent 1 à 2 Go. Avec un forfait limité, une soirée peut suffire à épuiser un mois de données.
 app-mobile-keep = Rester en Wi-Fi
@@ -939,8 +948,6 @@ phone-cast-previous = Épisode précédent
 phone-cast-next = Épisode suivant
 phone-cast-pause = Mettre en pause
 phone-cast-mute = Couper le son
-# The kind of notification that shows what plays on the TV, in Android's settings.
-phone-cast-channel = Diffusion
 player-cast-searching = Recherche de Chromecast et de TV
 phone-player-cast-to = Diffuser vers
 phone-player-cast-tv = TV

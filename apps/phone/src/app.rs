@@ -222,15 +222,6 @@ fn with_app(f: impl FnOnce(&mut App)) {
     });
 }
 
-/// The phone's own series, id and title, for control over adb's `go series`: Library's
-/// list can hold a computer's shows or be narrowed by its search.
-#[cfg(control)]
-pub(crate) fn phone_series() -> Vec<(u64, String)> {
-    let mut out = Vec::new();
-    with_app(|app| out = app.cards.iter().map(|c| (c.id, c.title.clone())).collect());
-    out
-}
-
 /// More's sections' names, by the index Settings.section uses.
 const SECTIONS: [&str; 14] = [
     "more-accounts",
@@ -248,14 +239,6 @@ const SECTIONS: [&str; 14] = [
     "more-subtitles",
     "more-language",
 ];
-
-/// More's section by its index, in English, for control over adb's `where`.
-#[cfg(control)]
-pub(crate) fn section_name(index: i32) -> Option<String> {
-    use anibeam_core::i18n::{Lang, tr_in};
-    let id = SECTIONS.get(usize::try_from(index).ok()?)?;
-    Some(tr_in(Lang::En, id, &[]))
-}
 
 /// Every setting More's search can land on: its section, its label's message ID (the label is
 /// the key its page lights), and the ID of the words a person might type for it. The search
@@ -279,7 +262,6 @@ const SETTINGS: &[(i32, &str, &str)] = &[
     (6, "more-set-onboarding", "more-words-onboarding"),
     (6, "about-ratings", "more-words-ratings"),
     (6, "about-tmdb", "more-words-tmdb"),
-    (6, UPDATES, "more-words-updates"),
     (8, "more-stats", "more-words-stats"),
     (9, "backup-export", "more-words-backup"),
     (9, "backup-restore", "more-words-restore"),
@@ -295,7 +277,6 @@ const SETTINGS: &[(i32, &str, &str)] = &[
 
 const FEEDS: &str = "more-set-feeds";
 const REPOS_CHECK: &str = "repos-check-repos";
-const UPDATES: &str = "more-updates";
 
 /// The settings a search names: each word in the label, the words or the section's name, the
 /// ones whose label holds the whole search first.
@@ -309,8 +290,6 @@ fn find_settings(query: &str, has_feeds: bool, has_repos: bool) -> Vec<SettingHi
         .iter()
         .filter(|(_, label, _)| has_feeds || *label != FEEDS)
         .filter(|(_, label, _)| has_repos || *label != REPOS_CHECK)
-        // A build that never asks for its updates has no Updates choice to land on
-        .filter(|(_, label, _)| crate::newer::offered() || *label != UPDATES)
         .filter_map(|&(section, label_id, words_id)| {
             let label = tr!(label_id);
             let place = tr!(SECTIONS[section as usize]);
@@ -822,7 +801,6 @@ impl App {
     /// the clock moves the count; a tick asked for by a tap or a reply redraws and no more.
     fn second(&mut self) {
         self.tick();
-        crate::newer::tick();
         self.ticks = self.ticks.wrapping_add(1);
     }
 
@@ -1797,27 +1775,6 @@ impl App {
         }
     }
 
-    /// About was open with a newer version on it: the More tab stops pointing at it.
-    fn mark_update_seen(&mut self) {
-        let data = self.data();
-        let view = crate::newer::View {
-            foreground: data.get_foreground(),
-            notes: data.get_notes_open(),
-            onboarding: data.get_onboarding(),
-            player: self.window.global::<crate::PlayerData>().get_open(),
-        };
-        if !view.shows_about() {
-            return;
-        }
-        let version = data.get_update_version().to_string();
-        if version.is_empty() || version == self.prefs.update_seen {
-            return;
-        }
-        self.data().set_update_seen(version.as_str().into());
-        self.prefs.update_seen = version;
-        self.save_prefs();
-    }
-
     fn save_prefs(&mut self) {
         if let Err(e) = prefs::save(&self.data_dir, &self.prefs) {
             crate::local::log(&format!("could not save the phone's settings: {e}"));
@@ -2486,8 +2443,6 @@ pub fn run(
 
     let window = AppWindow::new()?;
     crate::platform::window_up(&window);
-    #[cfg(control)]
-    crate::control::install(&window);
     // First, so everything below that words a line already speaks the picked language.
     crate::lang::install(&window, &data_dir);
     crate::player::install(&window);
@@ -2675,7 +2630,6 @@ pub fn run(
     data.on_open_notes_github(|| {
         crate::platform::open_url("https://github.com/marcusbandit/Anibeam/releases");
     });
-    data.on_mark_update_seen(|| with_app(App::mark_update_seen));
     data.on_restart_onboarding(|| {
         with_app(|app| {
             app.prefs.onboarded = false;
@@ -2748,7 +2702,6 @@ pub fn run(
     crate::activity::install(&window);
     crate::listmove::install(&window);
     crate::look::install(&window, &data_dir);
-    crate::newer::install(&window, &data_dir);
 
     let deliver = |event| {
         let _ = slint::invoke_from_event_loop(move || with_app(|app| app.handle(event)));

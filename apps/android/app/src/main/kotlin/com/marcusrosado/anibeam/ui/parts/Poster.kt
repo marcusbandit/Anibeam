@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -15,8 +16,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.marcusrosado.anibeam.ui.theme.Corner
-import com.marcusrosado.anibeam.ui.theme.Look
 
 /**
  * A 2:3 poster out of the core's cache, decoded at the size it is drawn. A [shared] series'
@@ -24,18 +23,18 @@ import com.marcusrosado.anibeam.ui.theme.Look
  */
 @Composable
 fun Poster(path: String?, modifier: Modifier = Modifier, shared: Long? = null, over: @Composable BoxScope.() -> Unit = {}) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Box(
         modifier
             .aspectRatio(2f / 3f)
             .sharedPoster(shared)
-            .clip(Corner.row)
-            .background(c.raised)
+            .clip(MaterialTheme.shapes.medium)
+            .background(c.surfaceContainerHighest)
             .drawWithContent {
                 drawContent()
                 val w = 1.dp.toPx()
                 drawRoundRect(
-                    c.line,
+                    c.outlineVariant,
                     topLeft = Offset(w / 2, w / 2),
                     size = Size(size.width - w, size.height - w),
                     cornerRadius = CornerRadius(10.dp.toPx() - w / 2),

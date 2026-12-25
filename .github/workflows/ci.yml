@@ -13,8 +13,8 @@ name: CI
 #                  (scripts/ci/affected-crates.py, #1075), the Qt shell aside
 #   desktop        the Qt shell, three jobs side by side: its tests, the app opening its pages,
 #                  and its clippy
-#   phone          only when apps/phone/ changes
-#   kotlin         only when apps/android/ changes
+#   phone          the iPhone app on Linux, only when apps/phone/ changes
+#   kotlin         the Android app, only when apps/android/ changes
 #   ios            only when a file just the iPhone reads changes
 #   site           only when the website or a patch note changes
 # `ci` at the end is the check main's ruleset requires, and the only one automerge.yml reads.
@@ -250,7 +250,7 @@ jobs:
   phone:
     needs: pick
     if: needs.pick.outputs.phone == 'true'
-    uses: ./.github/workflows/android.yml
+    uses: ./.github/workflows/phone.yml
 
   kotlin:
     needs: pick

@@ -124,6 +124,15 @@ nav-discover = Discover
 phone-nav-library = Library
 phone-nav-downloads = Downloads
 nav-more = More
+nav-menu = Menu
+nav-edit-tabs = Edit tabs
+nav-in-bar = Tab bar
+nav-in-menu = Menu only
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = Add { $tab } to the tab bar
+nav-bar-remove = Remove { $tab } from the tab bar
+nav-bar-up = Move up
+nav-bar-down = Move down
 app-mobile-title = Download over mobile data?
 app-mobile-note = One episode is often 1 to 2 GB. On a capped plan that can use up a month of data in an evening.
 app-mobile-keep = Keep Wi-Fi only
@@ -1097,8 +1106,6 @@ phone-cast-previous = Previous episode
 phone-cast-next = Next episode
 phone-cast-pause = Pause
 phone-cast-mute = Mute
-# The kind of notification that shows what plays on the TV, in Android's settings.
-phone-cast-channel = Casting
 # Sheet title while no device has answered yet.
 player-cast-searching = Looking for Chromecasts and TVs
 phone-player-cast-to = Cast to

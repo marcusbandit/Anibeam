@@ -4,7 +4,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -538,11 +537,11 @@ class Windows(
     private val onRows: () -> Unit = {},
     private val load: suspend (from: Int) -> Rows,
 ) {
-    private class Held(val rev: Long, val rows: List<Row>)
+    private class Held(val rev: ULong, val rows: List<Row>)
 
     private val held = mutableStateMapOf<Int, Held>()
     private val asking = HashSet<Int>()
-    private var rev by mutableLongStateOf(0L)
+    private var rev by mutableStateOf(0UL)
 
 
     /** How many windows have been read past the one that came with the head, for the numbers. */

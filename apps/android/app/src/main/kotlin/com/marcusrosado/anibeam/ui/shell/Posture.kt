@@ -29,10 +29,17 @@ data class Seam(val upright: Boolean, val from: Dp, val to: Dp)
  * How the phone is held. Pages read what they need from it and never which device it is:
  * [wide] for two panes, [short] for a phone on its side, [seam] for a crease nothing may cross.
  * [size] is the window's; [page] is how wide the page beside the rail is, and the seam is
- * measured from that page's own left edge.
+ * measured from that page's own left edge. [top] is what a bar over the page takes, and a
+ * seam across is measured from under it.
  */
 @Immutable
-data class Posture(val size: DpSize, val seam: Seam? = null, val page: Dp = size.width) {
+data class Posture(val size: DpSize, val seam: Seam? = null, val page: Dp = size.width, val top: Dp = 0.dp) {
+    /** How tall the page is. */
+    val tall get() = size.height - top
+
+    /** The room under a bar [bar] tall. */
+    fun below(bar: Dp) = copy(top = top + bar, seam = seam?.let { if (it.upright) it else it.copy(from = it.from - bar, to = it.to - bar) })
+
     /** Room for two panes side by side: an unfolded screen, either way round. */
     val wide get() = minOf(size.width, size.height) >= 600.dp
 

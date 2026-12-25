@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -334,7 +335,7 @@ class DiscoverTest {
     }
 
     @Test
-    fun `the lists open a show, play the next episode, and step in to Stats`() {
+    fun `the lists open a show, play the next episode, and Stats is in the menu`() {
         val core = DiscoverCore()
         val nav = Nav().apply { go(Tab.Discover) }
         rule.show(core, Held.Slab) { nav }
@@ -354,7 +355,8 @@ class DiscoverTest {
         rule.waitUntil(5_000) { nav.here == Route.Player(77) }
         nav.back()
         rule.waitForIdle()
-        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Stats") and hasClickAction())
+        // Stats is a place of its own now, a tap away in the side menu
+        rule.onNodeWithContentDescription("Menu").performClick()
         rule.onAllNodes(hasText("Stats") and hasClickAction())[0].performClick()
         rule.waitForIdle()
         assertEquals(Route.Stats(), nav.here)

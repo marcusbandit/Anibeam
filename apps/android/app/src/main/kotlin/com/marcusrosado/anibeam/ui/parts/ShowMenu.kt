@@ -2,6 +2,7 @@ package com.marcusrosado.anibeam.ui.parts
 
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -20,8 +21,6 @@ import com.marcusrosado.anibeam.core.view
 import com.marcusrosado.anibeam.downloads.bytes
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.Route
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Type
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -73,10 +72,10 @@ fun ShowMenu(
         val what = tr("frame-delete-files", "count" to p.episodes, "kind" to p.kind, "watched" to "no") // i18n: none
         // Back or a tap beside it goes back a step, to the menu, with nothing deleted
         Sheet({ asking = false }, tr("frame-delete-heading", "what" to what, "title" to p.title.ifEmpty { title })) {
-            Text(tr("series-delete-note"), Modifier.padding(horizontal = 24.dp), style = Type.body, color = Look.colors.dim)
+            Text(tr("series-delete-note"), Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
                 tr("lib-delete-from", "size" to bytes(p.bytes), "folder" to p.folder),
-                Modifier.padding(24.dp, 8.dp, 24.dp, 8.dp), style = Type.ledger, color = Look.colors.dim,
+                Modifier.padding(24.dp, 8.dp, 24.dp, 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             SheetRow(tr("series-delete-button", "count" to p.episodes), {
                 onClose()

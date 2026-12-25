@@ -1,4 +1,4 @@
-name: Android (Compose)
+name: Android
 
 # The checks of apps/android: its Rust half's tests and lints on the host, which needs no NDK,
 # and the Kotlin app compiled, linted and drawn in every posture in the JVM, which needs no

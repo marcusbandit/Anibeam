@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -101,6 +102,7 @@ private val catalog by lazy { Catalog(File(System.getProperty("anibeam.i18n")!!,
 /** The app at the player over [playback], held as [held]. */
 fun ComposeContentTestRule.showPlayer(playback: Playback, held: Held, dark: Boolean = true, nav: Nav = playerNav()) {
     inPlace()
+    warmGraphics()
     Words.source = catalog::word
     Words.changed()
     RuntimeEnvironment.setQualifiers(held.qualifiers)
@@ -335,6 +337,19 @@ class PlayerTest {
             playback.asked.filter { it.contains("control") },
         )
         assertTrue(playback.asked.contains("""{"seek":{"to":760.0}}"""))
+    }
+
+    @Test
+    fun `a scrub let go of seeks, and one the system takes away does not`() {
+        val playback = FakePlayback(tracked.copy(paused = true), At(498.0, 640.0))
+        rule.showPlayer(playback, Held.Slab)
+        val bar = rule.onNode(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.SetProgress))
+        bar.performTouchInput { down(center); moveBy(Offset(width / 8f, 0f)); moveBy(Offset(width / 8f, 0f)); cancel() }
+        rule.waitForIdle()
+        assertTrue(playback.asked.none { it.contains("seek") })
+        bar.performTouchInput { down(center); moveBy(Offset(width / 8f, 0f)); moveBy(Offset(width / 8f, 0f)); up() }
+        rule.waitForIdle()
+        assertTrue(playback.asked.any { it.contains("seek") })
     }
 
     @Test

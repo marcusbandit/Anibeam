@@ -113,6 +113,15 @@ nav-discover = 发现
 phone-nav-library = 媒体库
 phone-nav-downloads = 下载
 nav-more = 更多
+nav-menu = 菜单
+nav-edit-tabs = 编辑标签页
+nav-in-bar = 标签栏
+nav-in-menu = 仅在菜单中
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = 将{ $tab }添加到标签栏
+nav-bar-remove = 从标签栏移除{ $tab }
+nav-bar-up = 上移
+nav-bar-down = 下移
 app-mobile-title = 使用移动数据下载？
 app-mobile-note = 一集通常有 1 到 2 GB。流量有限时，一晚上就可能用完一个月的流量。
 app-mobile-keep = 仅限 Wi-Fi
@@ -828,8 +837,6 @@ phone-cast-previous = 上一集
 phone-cast-next = 下一集
 phone-cast-pause = 暂停
 phone-cast-mute = 静音
-# The kind of notification that shows what plays on the TV, in Android's settings.
-phone-cast-channel = 投屏
 player-cast-searching = 正在查找 Chromecast 和电视
 phone-player-cast-to = 投放到
 phone-player-cast-tv = 电视

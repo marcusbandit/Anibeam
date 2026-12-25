@@ -16,18 +16,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.marcusrosado.anibeam.core.Kept
 import java.io.File
-import kotlin.concurrent.thread
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 /**
  * How the app looks, as `look.json` has kept it since the Slint app: [mode] 0 dark, 1 light,
@@ -61,38 +53,14 @@ data class LookChoice(
     }
 }
 
-/**
- * The look as picked, read once as the process starts and written whole on each change.
- * Until the file is read the value is null, and the splash stays up the few milliseconds.
- */
-@OptIn(ExperimentalCoroutinesApi::class)
+/** The look as picked. */
 object LookStore {
-    private val held = MutableStateFlow<LookChoice?>(null)
-    val choice: StateFlow<LookChoice?> = held.asStateFlow()
+    private val kept = Kept("look.json", LookChoice.serializer(), LookChoice())
+    val choice: StateFlow<LookChoice?> = kept.value
 
-    private var file: File? = null
-    private val writes = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    fun load(files: File) = kept.load(files)
 
-    fun load(files: File) {
-        file = File(files, "look.json")
-        thread(name = "look") {
-            held.value = runCatching { json.decodeFromString<LookChoice>(file!!.readText()) }.getOrDefault(LookChoice())
-        }
-    }
-
-    fun pick(change: (LookChoice) -> LookChoice) {
-        val now = change(held.value ?: LookChoice())
-        held.value = now
-        val to = file ?: return
-        writes.launch {
-            runCatching {
-                val tmp = File(to.path + ".tmp")
-                tmp.writeText(json.encodeToString(now))
-                tmp.renameTo(to)
-            }
-        }
-    }
+    fun pick(change: (LookChoice) -> LookChoice) = kept.pick(change)
 }
 
 /** The app in the picked look: its colours, its text size, and the system bars to match. */

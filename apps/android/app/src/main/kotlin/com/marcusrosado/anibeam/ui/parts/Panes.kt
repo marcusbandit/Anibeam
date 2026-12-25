@@ -1,10 +1,10 @@
 package com.marcusrosado.anibeam.ui.parts
 
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -54,7 +54,7 @@ fun Panes(
         lay == Lay.Beside -> min(posture.page * 0.42f, 420.dp) to 0.dp
         else -> 0.dp to 0.dp
     }
-    val ends by animateDpAsState(cut, tween(320), label = "cut") // i18n: none
+    val ends by animateDpAsState(cut, MaterialTheme.motionScheme.slowSpatialSpec(), label = "cut") // i18n: none
     val l = LayoutDirection.Ltr
     val start = insets.calculateStartPadding(l)
     val end = insets.calculateEndPadding(l)

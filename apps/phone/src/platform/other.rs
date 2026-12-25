@@ -1,5 +1,6 @@
-//! Every target but Android: the same calls as `android.rs`, each doing the harmless thing,
-//! so the app and its tests build and run on the desktop. Nothing here reaches a phone.
+//! Every target but the iPhone, and the iPhone's stand-ins for what UIKit does not answer:
+//! each call does the harmless thing, so the app and its tests build and run on the
+//! desktop. Nothing here reaches a phone.
 
 use super::FocusAsk;
 
@@ -156,13 +157,6 @@ pub fn window_up(window: &crate::AppWindow) {
 pub fn player_screen(on: bool) {
     let _ = on;
 }
-
-/// The linked TV in a notification is Android's.
-pub fn cast_shown(shown: &crate::cast::Remote) {
-    let _ = shown;
-}
-
-pub fn cast_ended() {}
 
 /// No Wi-Fi multicast to hold.
 pub fn multicast(on: bool) {

@@ -15,7 +15,7 @@ on:
       - assets/logo/**
       - .github/workflows/site.yml
       - apps/desktop/CHANGELOG.md
-      - apps/phone/CHANGELOG.md
+      - apps/android/CHANGELOG.md
       - apps/desktop/packaging/linux/repos.sh
       - apps/desktop/packaging/linux/publish-repos.sh
   workflow_dispatch:

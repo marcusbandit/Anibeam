@@ -116,6 +116,15 @@ nav-discover = Opdag
 phone-nav-library = Bibliotek
 phone-nav-downloads = Downloads
 nav-more = Mere
+nav-menu = Menu
+nav-edit-tabs = Rediger faner
+nav-in-bar = Fanelinje
+nav-in-menu = Kun i menuen
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = Føj { $tab } til fanelinjen
+nav-bar-remove = Fjern { $tab } fra fanelinjen
+nav-bar-up = Flyt op
+nav-bar-down = Flyt ned
 app-mobile-title = Download over mobildata?
 app-mobile-note = Ét afsnit fylder ofte 1 til 2 GB. Med et begrænset abonnement kan det æde en måneds data på en aften.
 app-mobile-keep = Behold kun Wi-Fi
@@ -939,8 +948,6 @@ phone-cast-previous = Forrige afsnit
 phone-cast-next = Næste afsnit
 phone-cast-pause = Pause
 phone-cast-mute = Slå lyden fra
-# The kind of notification that shows what plays on the TV, in Android's settings.
-phone-cast-channel = Casting
 player-cast-searching = Leder efter Chromecasts og tv
 phone-player-cast-to = Cast til
 phone-player-cast-tv = TV

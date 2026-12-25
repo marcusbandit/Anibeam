@@ -14,9 +14,9 @@ build = "build.rs"
 [package.metadata.ci.test-reads]
 changelog = [
   "../../apps/desktop/CHANGELOG.md",
-  "../../apps/phone/CHANGELOG.md",
-  "../../apps/phone/Cargo.toml",
-  "../../apps/phone/android/AndroidManifest.xml",
+  "../../apps/android/CHANGELOG.md",
+  "../../apps/android/rust/Cargo.toml",
+  "../../apps/android/app/src/main/AndroidManifest.xml",
 ]
 
 [lib]

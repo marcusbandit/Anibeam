@@ -1,11 +1,10 @@
 //! The phone as the remote of a linked TV. The core keeps the link and runs the episode on
-//! it; here is what shows it: the sheet that picks a TV, the bar over the tabs, the control
-//! panel, and the notification that keeps the phone sending while its screen is off. While a
-//! link is up, an episode picked anywhere in the app plays on the TV.
+//! it; here is what shows it: the sheet that picks a TV, the bar over the tabs and the control
+//! panel. While a link is up, an episode picked anywhere in the app plays on the TV.
 
 use std::cell::RefCell;
+use std::sync::OnceLock;
 use std::sync::mpsc::Sender;
-use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use anibeam_core::{
@@ -355,9 +354,6 @@ fn connect(device: CastDevice) {
         (None, Some((false, there))) => there,
         (None, None) => None,
     };
-    if playing.is_some() {
-        crate::player::close_page(CloseReason::Stopped);
-    }
     data(|d| d.set_open(true));
     let connect = Call::CastConnect { device: device.id };
     crate::local::call_off_thread("cast-connect", connect, move |answer| match answer {
@@ -365,7 +361,12 @@ fn connect(device: CastDevice) {
             if let Reply::CastLink { link } = reply {
                 show(link, None);
             }
-            if let Some((file, at)) = along {
+            // It played on here until the TV answered.
+            let here = crate::player::on_page();
+            if here.is_some() {
+                crate::player::close_page(CloseReason::Stopped);
+            }
+            if let Some((file, at)) = here.or(along) {
                 send(Call::CastEpisode {
                     file,
                     from: Some(at),
@@ -383,7 +384,6 @@ fn connect(device: CastDevice) {
 pub fn core_event(body: &EventBody) {
     match body {
         EventBody::CastLinkChanged { link, error } => {
-            keep_sending(link.as_ref());
             let (link, error) = (link.clone(), error.clone());
             let _ = slint::invoke_from_event_loop(move || show(link, error));
         }
@@ -568,148 +568,6 @@ fn show_poster(path: Option<String>) {
     }
 }
 
-/// What the notification and the lock screen show of the link.
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
-pub struct Remote {
-    /// The notification channel's name and the buttons', in the app's language.
-    channel: String,
-    words: Words,
-    title: String,
-    episode: String,
-    place: String,
-    poster: Option<String>,
-    playing: bool,
-    busy: bool,
-    /// Milliseconds.
-    position: i64,
-    duration: i64,
-    prev: bool,
-    next: bool,
-    /// 0 to 100, or -1 on a TV whose volume is its own.
-    volume: i32,
-}
-
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
-struct Words {
-    play: String,
-    pause: String,
-    prev: String,
-    next: String,
-}
-
-impl Remote {
-    fn of(link: &CastLink) -> Remote {
-        let item = link.item.as_ref();
-        let place = place(link);
-        let ms = |secs: f64| (secs * 1000.0) as i64;
-        Remote {
-            channel: tr!("phone-cast-channel"),
-            words: Words {
-                play: tr!("common-play"),
-                pause: tr!("phone-cast-pause"),
-                prev: tr!("phone-cast-previous"),
-                next: tr!("phone-cast-next"),
-            },
-            title: item.map_or_else(|| place.clone(), |i| i.series_title.clone()),
-            episode: item.map(episode).unwrap_or_default(),
-            place,
-            poster: item.and_then(|i| i.artwork.clone()),
-            playing: link.state == CastPlayState::Playing,
-            busy: item.is_some()
-                && matches!(
-                    link.state,
-                    CastPlayState::Connecting | CastPlayState::Buffering
-                ),
-            position: ms(link.position),
-            duration: ms(link.duration),
-            prev: item.is_some_and(|i| i.prev.is_some()),
-            next: item.is_some_and(|i| i.next.is_some()),
-            volume: link.volume.map_or(-1, |v| (v * 100.0).round() as i32),
-        }
-    }
-
-    /// Whether Android, which counts the time on by itself while it plays, shows `self`
-    /// already from having been told `before` that long ago.
-    fn follows(&self, before: &Remote, since: Duration) -> bool {
-        let ran = if before.playing {
-            since.as_millis() as i64
-        } else {
-            0
-        };
-        let expected = before.position + ran;
-        let still = Remote {
-            position: before.position,
-            ..self.clone()
-        };
-        still == *before && (self.position - expected).abs() < 1500
-    }
-}
-
-/// Keeps the notification in step with the link. It holds a foreground service, without
-/// which Android would stop this phone from sending once its screen is off. It goes by the
-/// core and not by the window, which Android may take away while the TV plays on.
-fn keep_sending(link: Option<&CastLink>) {
-    static TOLD: Mutex<Option<(Remote, Instant)>> = Mutex::new(None);
-    let mut told = TOLD.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(link) = link else {
-        if told.take().is_some() {
-            crate::platform::cast_ended();
-        }
-        return;
-    };
-    let now = Remote::of(link);
-    if let Some((before, at)) = told.as_ref()
-        && now.follows(before, at.elapsed())
-    {
-        return;
-    }
-    crate::platform::cast_shown(&now);
-    *told = Some((now, Instant::now()));
-}
-
-/// A button of the notification, the lock screen, a headset or the volume keys. Off the UI
-/// thread, since there may be no window.
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
-pub fn pressed(what: &str, value: i64) {
-    let Some(core) = crate::local::core() else {
-        return;
-    };
-    let what = what.to_string();
-    std::thread::spawn(move || {
-        let Ok(Reply::CastLink { link: Some(link) }) = core.call(Call::GetCastLink) else {
-            return;
-        };
-        if let Some(call) = order(&link, &what, value)
-            && let Err(e) = core.call(call)
-        {
-            crate::local::log(&format!("cast: {what} from the notification: {e}"));
-        }
-    });
-}
-
-/// The call a button stands for.
-fn order(link: &CastLink, what: &str, value: i64) -> Option<Call> {
-    let item = link.item.as_ref();
-    let to = |file: Option<u64>| file.map(|file| Call::CastEpisode { file, from: None });
-    match what {
-        "play" => Some(go_on(link)),
-        "pause" => Some(Call::CastPause),
-        "next" => to(item?.next),
-        "prev" => to(item?.prev),
-        "seek" => Some(Call::CastSeek {
-            to: value as f64 / 1000.0,
-        }),
-        "by" => Some(Call::CastSeek {
-            to: (link.position + value as f64 / 1000.0).max(0.0),
-        }),
-        "volume" => Some(Call::CastVolume {
-            level: (value as f64 / 100.0).clamp(0.0, 1.0),
-        }),
-        "stop" => Some(Call::CastStop),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -752,26 +610,6 @@ mod tests {
     }
 
     #[test]
-    fn the_notification_is_told_only_what_it_does_not_show_already() {
-        let told = Remote::of(&link());
-        let at = |position: f64, state: CastPlayState| {
-            Remote::of(&CastLink {
-                position,
-                state,
-                ..link()
-            })
-        };
-        let ten = Duration::from_secs(10);
-        // It counts the seconds of a playing episode itself.
-        assert!(at(70.4, CastPlayState::Playing).follows(&told, ten));
-        assert!(!at(200.0, CastPlayState::Playing).follows(&told, ten));
-        assert!(!at(70.0, CastPlayState::Paused).follows(&told, ten));
-        // Paused, it stands still.
-        let paused = at(60.0, CastPlayState::Paused);
-        assert!(at(60.0, CastPlayState::Paused).follows(&paused, ten));
-    }
-
-    #[test]
     fn play_starts_over_what_ended_and_tries_again_what_failed() {
         let at = |state: CastPlayState| go_on(&CastLink { state, ..link() });
         assert!(matches!(at(CastPlayState::Paused), Call::CastPlay));
@@ -799,26 +637,6 @@ mod tests {
             ..link()
         });
         assert!(matches!(next, Call::CastEpisode { file: 5, .. }));
-    }
-
-    #[test]
-    fn a_button_is_an_order_for_the_episode_on_the_tv() {
-        let l = link();
-        assert_eq!(
-            order(&l, "prev", 0),
-            Some(Call::CastEpisode {
-                file: 3,
-                from: None
-            })
-        );
-        // Nothing comes after it.
-        assert_eq!(order(&l, "next", 0), None);
-        assert_eq!(order(&l, "by", -90_000), Some(Call::CastSeek { to: 0.0 }));
-        assert_eq!(
-            order(&l, "volume", 50),
-            Some(Call::CastVolume { level: 0.5 })
-        );
-        assert_eq!(order(&l, "unknown", 0), None);
     }
 
     #[test]

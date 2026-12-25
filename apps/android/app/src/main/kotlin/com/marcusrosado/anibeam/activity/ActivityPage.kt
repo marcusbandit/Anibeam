@@ -3,23 +3,26 @@ package com.marcusrosado.anibeam.activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
+import android.text.format.DateFormat
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,7 +35,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -46,17 +52,19 @@ import com.marcusrosado.anibeam.core.Said
 import com.marcusrosado.anibeam.core.call
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.core.view
+import com.marcusrosado.anibeam.schedule.Clocks
+import com.marcusrosado.anibeam.schedule.dateOf
+import com.marcusrosado.anibeam.ui.parts.Busy
 import com.marcusrosado.anibeam.ui.parts.Empty
-import com.marcusrosado.anibeam.ui.parts.PageHead
+import com.marcusrosado.anibeam.ui.parts.PageFrame
 import com.marcusrosado.anibeam.ui.parts.Panes
 import com.marcusrosado.anibeam.ui.parts.Pill
 import com.marcusrosado.anibeam.ui.parts.QuietButton
+import com.marcusrosado.anibeam.ui.parts.Trouble
 import com.marcusrosado.anibeam.ui.parts.stacked
 import com.marcusrosado.anibeam.ui.shell.LocalPageInsets
 import com.marcusrosado.anibeam.ui.shell.LocalPosture
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Space
-import com.marcusrosado.anibeam.ui.theme.Type
+import com.marcusrosado.anibeam.ui.theme.marks
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -202,18 +210,21 @@ private fun copy(context: Context, text: String) {
     context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(tr("more-activity"), text))
 }
 
+/** A line's time of day alone, under the heading that names its day. */
+private fun clockOf(at: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+    DateTimeFormatter.ofPattern(strf(tr("activity-time-today")), Locale.getDefault()).format(Instant.ofEpochSecond(at).atZone(zone))
+
 /**
  * What Anibeam did, newest first: the core's own log in plain words, Everything or only
- * Problems, runs of the same line folded into one row. A tap opens a run or copies a line;
- * Copy takes every row shown, and Clear asks a second tap before it empties the log.
+ * Problems, a day under each heading and runs of the same line folded into one row. A tap
+ * opens a run or copies a line; Copy takes every row shown, and Clear asks a second tap before
+ * it empties the log.
  */
 @Composable
 fun ActivityPage() {
     val core = LocalCore.current
     val model = viewModel { ActivityModel(core) }
     val load by model.page.collectAsStateWithLifecycle()
-    val posture = LocalPosture.current
-    val insets = LocalPageInsets.current
     val rows = (load as? Load.Ready)?.value?.rows.orEmpty()
     // Past midnight, the lines of the day before say their day
     val today by produceState(LocalDate.now()) {
@@ -222,37 +233,39 @@ fun ActivityPage() {
             value = LocalDate.now()
         }
     }
+    val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
+    val clocks = remember(locale) { Clocks(locale, DateFormat.is24HourFormat(context), ZoneId.systemDefault()) }
+    val days = remember(rows) { rows.groupBy { dateOf(it.at, clocks.zone) }.toList() }
 
-    val head: @Composable () -> Unit = {
-        PageHead(tr("more-activity")) { Actions(model, rows, today) }
-        Filters(model)
-    }
-    val list: LazyListScope.() -> Unit = {
-        when (val l = load) {
-            Load.Waiting -> Unit
-            is Load.Failed -> item { Empty(l.message) { QuietButton(tr("common-retry"), model::retry) } }
-            is Load.Ready -> {
-                if (l.value.rows.isEmpty()) {
-                    item { Empty(tr(if (model.problems && l.value.any) "activity-no-problems" else "activity-nothing-yet")) }
+    PageFrame(tr("more-activity"), actions = { Actions(model, rows, today) }) {
+        val posture = LocalPosture.current
+        val insets = LocalPageInsets.current
+        val list: LazyListScope.() -> Unit = {
+            when (val l = load) {
+                Load.Waiting -> item("wait", "wait") { Busy() } // i18n: none
+                is Load.Failed -> item("failed", "failed") { Trouble(l, model::retry) } // i18n: none
+                is Load.Ready -> {
+                    if (l.value.rows.isEmpty()) {
+                        item("empty", "empty") { Empty(tr(if (model.problems && l.value.any) "activity-no-problems" else "activity-nothing-yet")) } // i18n: none
+                    }
+                    days.forEach { (date, lines) ->
+                        stickyHeader("d${date.toEpochDay()}", "head") { DayHead(clocks.day(date, today)) } // i18n: none
+                        itemsIndexed(lines, { _, r -> r.key }, { _, _ -> "line" }) { i, r -> LogLine(r, i, lines.size, today, model) } // i18n: none
+                    }
                 }
-                items(l.value.rows, key = { it.key }) { r -> LogLine(r, today, model) }
             }
         }
-        item { Spacer(Modifier.height(24.dp)) }
-    }
-
-    if (stacked(posture)) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = insets) {
-            item { Column(Modifier.padding(horizontal = 16.dp)) { head() } }
-            list()
-        }
-    } else {
-        Panes(posture, insets, Modifier.fillMaxSize(), side = { pad ->
-            Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp)) { head() }
-        }) { pad ->
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
-                item { Spacer(Modifier.height(16.dp)) }
+        if (stacked(posture)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = insets.plus(PaddingValues(16.dp, 0.dp, 16.dp, 24.dp))) {
+                item("kinds", "kinds") { Filters(model) } // i18n: none
                 list()
+            }
+        } else {
+            Panes(posture, insets, Modifier.fillMaxSize(), side = { pad ->
+                Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp)) { Filters(model) }
+            }) { pad ->
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = pad.plus(PaddingValues(16.dp, 0.dp, 16.dp, 24.dp))) { list() }
             }
         }
     }
@@ -277,63 +290,69 @@ private fun Actions(model: ActivityModel, rows: List<LogRow>, today: LocalDate) 
         }
     }
     if (rows.isEmpty()) return
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.gap)) {
-        QuietButton(tr(if (copied > 0) "activity-copied" else "common-copy"), {
-            copy(context, rows.joinToString("\n") { line(it, today) })
-            copied++
-        })
-        QuietButton(tr(if (armed > 0) "activity-clear-every-line" else "common-clear"), {
+    TextButton({
+        copy(context, rows.joinToString("\n") { line(it, today) })
+        copied++
+    }, Modifier.heightIn(min = 48.dp)) { Text(tr(if (copied > 0) "activity-copied" else "common-copy"), maxLines = 1) }
+    TextButton(
+        {
             if (armed > 0) {
                 armed = 0
                 model.clear()
             } else {
                 armed++
             }
-        })
-    }
+        },
+        Modifier.heightIn(min = 48.dp).padding(end = 4.dp),
+        colors = if (armed > 0) ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error) else ButtonDefaults.textButtonColors(),
+    ) { Text(tr(if (armed > 0) "activity-clear-every-line" else "common-clear"), maxLines = 1) }
 }
 
 @Composable
 private fun Filters(model: ActivityModel) {
-    Row(Modifier.fillMaxWidth().padding(bottom = Space.gap), horizontalArrangement = Arrangement.spacedBy(Space.gap)) {
-        Pill(tr("activity-everything"), !model.problems, { model.problems = false })
-        Pill(tr("activity-problems"), model.problems, { model.problems = true })
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill(tr("activity-everything"), !model.problems, { model.problems = false })
+            Pill(tr("activity-problems"), model.problems, { model.problems = true })
+        }
+        model.failed?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
     }
-    model.failed?.let { Text(it, style = Type.body, color = Look.colors.red, modifier = Modifier.padding(bottom = Space.gap)) }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LogLine(r: LogRow, today: LocalDate, model: ActivityModel) {
-    val c = Look.colors
+private fun DayHead(text: String) {
+    Text(
+        text,
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(start = 8.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
+        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** One row of a day's group: its time, its words in the colour of how bad it was, and a run's count. */
+@Composable
+private fun LogLine(r: LogRow, at: Int, of: Int, today: LocalDate, model: ActivityModel) {
+    val c = MaterialTheme.colorScheme
     val context = LocalContext.current
     val run = r.count > 1
     val tint = when (r.level) {
-        2 -> c.red
-        1 -> c.yellow
-        else -> c.text
+        2 -> c.error
+        1 -> MaterialTheme.marks.yellow
+        else -> c.onSurface
     }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = Space.touch)
-            .combinedClickable(
-                onClick = { if (run) model.toggle(r.key) else copy(context, line(r, today)) },
-                onLongClick = { copy(context, line(r, today)) },
-            )
-            .padding(PaddingValues(horizontal = 16.dp, vertical = 6.dp)),
+    SegmentedListItem(
+        onClick = { if (run) model.toggle(r.key) else copy(context, line(r, today)) },
+        shapes = ListItemDefaults.segmentedShapes(at, of),
+        // A shade up from the page, so a day's rows read as one group
+        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = Modifier.padding(bottom = if (at < of - 1) ListItemDefaults.SegmentedGap else 0.dp),
+        onLongClick = { copy(context, line(r, today)) },
         verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(stamp(r.at, today = today), style = Type.ledger, color = c.dim)
-        Spacer(Modifier.width(Space.grout))
-        Text(r.msg, style = Type.body, color = tint, modifier = Modifier.weight(1f))
-        if (run) {
-            Spacer(Modifier.width(Space.gap))
-            Text("×${r.count}", style = Type.ledger, color = c.dim) // i18n: none
-        }
-        r.fold?.let { key ->
-            Spacer(Modifier.width(Space.gap))
-            QuietButton(tr("activity-fold"), { model.toggle(key) })
-        }
-    }
+        overlineContent = { Text(clockOf(r.at)) },
+        trailingContent = if (run || r.fold != null) ({
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (run) Text("×${r.count}", style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant) // i18n: none
+                r.fold?.let { key -> QuietButton(tr("activity-fold"), { model.toggle(key) }) }
+            }
+        }) else null,
+    ) { Text(r.msg, color = tint) }
 }

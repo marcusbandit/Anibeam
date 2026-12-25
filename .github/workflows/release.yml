@@ -18,9 +18,10 @@ name: Release
 # the Scoop bucket, winget and Chocolatey follow by hand: docs/releasing.md has the commands.
 #
 # The phone ships the same way with app set to phone: its newest nightly,
-# android-v2.4.3-nightly.20261113.41, ships as android-v2.4.3, an APK built from that commit.
-# It is never the Latest release, which stays the desktop's for the site and install.sh. Then
-# the phone moves to its next minor version (2.5.0) with a heading in apps/phone/CHANGELOG.md.
+# android-v3.0.0-nightly.20270113.41, ships as android-v3.0.0, the Android app's APK and Play
+# bundle and the iPhone's IPA built from that commit. It is never the Latest release, which
+# stays the desktop's for the site and install.sh. Then the phone moves to its next minor
+# version (3.1.0) in apps/android/rust/Cargo.toml, with a heading in apps/android/CHANGELOG.md.
 # docs/releasing.md has the whole line.
 on:
   workflow_dispatch:
@@ -68,7 +69,7 @@ jobs:
         run: |
           # The desktop's tags are v2.5.0 and v2.5.0-nightly.*, the phone's android-v2.4.3 and
           # android-v2.4.3-nightly.*, each with its own change notes.
-          if [ "$APP" = phone ]; then prefix=android-v notes=apps/phone; else prefix=v notes=apps/desktop; fi
+          if [ "$APP" = phone ]; then prefix=android-v notes=apps/android; else prefix=v notes=apps/desktop; fi
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             if [ "$GITHUB_REF" != refs/heads/main ]; then
               echo "::error::A stable version is promoted from main. A fix for a shipped version is a tag on its release branch; see docs/releasing.md."
@@ -371,26 +372,27 @@ jobs:
           git commit -am "chore(release): main is $next now that $SHIPPED shipped"
           git push origin HEAD:main
 
-      # The phone's version is its own, in apps/phone: Cargo.toml, the phone's package in its
-      # lock, and its CHANGELOG.md. The APK's versionCode follows from the version (build.sh).
+      # The phone's version is its own, in apps/android: rust/Cargo.toml, that package in its
+      # lock, and CHANGELOG.md. The iPhone app reads the same one. The APK's versionCode follows
+      # from the version (scripts/version.sh).
       - name: The phone moves to its next version
         if: needs.resolve.outputs.app == 'phone'
         env:
           SHIPPED: ${{ needs.resolve.outputs.version }}
           SHA: ${{ needs.resolve.outputs.sha }}
         run: |
-          current="$(sed -n 's/^version = "\(.*\)"$/\1/p' apps/phone/Cargo.toml | head -n1)"
+          current="$(sed -n 's/^version = "\(.*\)"$/\1/p' apps/android/rust/Cargo.toml | head -n1)"
           if [ "$current" != "$SHIPPED" ]; then
             echo "The phone is $current already, not $SHIPPED; nothing to move."
             exit 0
           fi
           IFS=. read -r major minor _ <<<"$SHIPPED"
           next="$major.$((minor + 1)).0"
-          sed -i "0,/^version = \"$SHIPPED\"$/s//version = \"$next\"/" apps/phone/Cargo.toml
-          sed -i "/^name = \"anibeam-android\"$/{n;s/^version = \"$SHIPPED\"$/version = \"$next\"/}" apps/phone/Cargo.lock
+          sed -i "0,/^version = \"$SHIPPED\"$/s//version = \"$next\"/" apps/android/rust/Cargo.toml
+          sed -i "/^name = \"anibeam-mobile\"$/{n;s/^version = \"$SHIPPED\"$/version = \"$next\"/}" apps/android/rust/Cargo.lock
           # The bot's push runs no checks, so the lock must still resolve as written.
-          (cd apps/phone && cargo metadata --locked --format-version 1 > /dev/null)
-          sed -i "0,/^## /s//## $next · $(date -u +%Y-%m-%d)\n\n## /" apps/phone/CHANGELOG.md
+          (cd apps/android/rust && cargo metadata --locked --format-version 1 > /dev/null)
+          sed -i "0,/^## /s//## $next · $(date -u +%Y-%m-%d)\n\n## /" apps/android/CHANGELOG.md
           git diff --stat
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

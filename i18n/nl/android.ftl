@@ -116,6 +116,15 @@ nav-discover = Ontdekken
 phone-nav-library = Bibliotheek
 phone-nav-downloads = Downloads
 nav-more = Meer
+nav-menu = Menu
+nav-edit-tabs = Tabs bewerken
+nav-in-bar = Tabbalk
+nav-in-menu = Alleen in het menu
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = { $tab } toevoegen aan de tabbalk
+nav-bar-remove = { $tab } verwijderen uit de tabbalk
+nav-bar-up = Omhoog verplaatsen
+nav-bar-down = Omlaag verplaatsen
 app-mobile-title = Downloaden via mobiele data?
 app-mobile-note = Eén aflevering is vaak 1 tot 2 GB. Met een beperkt abonnement kan dat in één avond een maand aan data kosten.
 app-mobile-keep = Alleen Wi-Fi houden
@@ -939,8 +948,6 @@ phone-cast-previous = Vorige aflevering
 phone-cast-next = Volgende aflevering
 phone-cast-pause = Pauzeren
 phone-cast-mute = Dempen
-# The kind of notification that shows what plays on the TV, in Android's settings.
-phone-cast-channel = Casten
 player-cast-searching = Chromecasts en tv's zoeken
 phone-player-cast-to = Casten naar
 phone-player-cast-tv = Tv

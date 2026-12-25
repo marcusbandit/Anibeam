@@ -116,6 +116,15 @@ nav-discover = Descubrir
 phone-nav-library = Biblioteca
 phone-nav-downloads = Descargas
 nav-more = Más
+nav-menu = Menú
+nav-edit-tabs = Editar pestañas
+nav-in-bar = Barra de pestañas
+nav-in-menu = Solo en el menú
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = Añadir { $tab } a la barra de pestañas
+nav-bar-remove = Quitar { $tab } de la barra de pestañas
+nav-bar-up = Mover hacia arriba
+nav-bar-down = Mover hacia abajo
 app-mobile-title = ¿Descargar con datos móviles?
 app-mobile-note = Un episodio suele pesar de 1 a 2 GB. Con una tarifa limitada, puede gastar los datos de un mes en una tarde.
 app-mobile-keep = Solo con Wi-Fi
@@ -939,8 +948,6 @@ phone-cast-previous = Episodio anterior
 phone-cast-next = Siguiente episodio
 phone-cast-pause = Pausar
 phone-cast-mute = Silenciar
-# The kind of notification that shows what plays on the TV, in Android's settings.
-phone-cast-channel = Transmisión
 player-cast-searching = Buscando Chromecasts y TV
 phone-player-cast-to = Enviar a
 phone-player-cast-tv = TV

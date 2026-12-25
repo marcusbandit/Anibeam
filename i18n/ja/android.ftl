@@ -113,6 +113,15 @@ nav-discover = 見つける
 phone-nav-library = ライブラリ
 phone-nav-downloads = ダウンロード
 nav-more = その他
+nav-menu = メニュー
+nav-edit-tabs = タブを編集
+nav-in-bar = タブバー
+nav-in-menu = メニューのみ
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = { $tab }をタブバーに追加
+nav-bar-remove = { $tab }をタブバーから削除
+nav-bar-up = 上に移動
+nav-bar-down = 下に移動
 app-mobile-title = モバイルデータでダウンロードしますか?
 app-mobile-note = 1話で1〜2 GBになることもあります。データ容量に上限があるプランでは、1晩で1か月分を使い切る場合があります。
 app-mobile-keep = Wi-Fiのみにする
@@ -829,8 +838,6 @@ phone-cast-previous = 前のエピソード
 phone-cast-next = 次のエピソード
 phone-cast-pause = 一時停止
 phone-cast-mute = ミュート
-# The kind of notification that shows what plays on the TV, in Android's settings.
-phone-cast-channel = キャスト
 player-cast-searching = ChromecastとTVを探しています
 phone-player-cast-to = キャスト先
 phone-player-cast-tv = TV
