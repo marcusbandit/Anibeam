@@ -65,7 +65,7 @@ Item {
                 text: !root.link || !root.link.linked ? ""
                     : root.link.playing || root.link.state === "Paused" ? words.t("player-chrome-playing-on", { device: root.link.device.name })
                     : root.link.failed && !root.item ? root.link.stateLine()
-                    : root.link.failed || root.link.state === "Ended" ? words.join([root.link.device.name, root.link.stateLine()])
+                    : root.link.failed || root.link.state === "Ended" || root.link.state === "Stopped" ? words.join([root.link.device.name, root.link.stateLine()])
                     : words.join([words.t("player-chrome-playing-on", { device: root.link.device.name }), root.link.stateLine()]) }
         }
     }

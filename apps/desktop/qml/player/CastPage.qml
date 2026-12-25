@@ -117,6 +117,8 @@ FocusScope {
 
                 // Where it plays, and how
                 Row {
+                    // With no episode to name, the title is the TV itself
+                    visible: page.mode !== "failed" || page.item !== null
                     spacing: theme.space(2)
                     Icon { glyph: "cast"; size: theme.space(4.5); color: page.link.linked ? page.inkAccent : page.inkDim; anchors.verticalCenter: parent.verticalCenter }
                     Label {
@@ -126,7 +128,7 @@ FocusScope {
                         text: page.mode === "over" ? words.t("player-cast-stopped")
                             : page.mode === "idle" ? page.link.stateLine()
                             : page.mode === "failed" ? page.link.device.name
-                            : page.link.state === "Ended" ? words.join([page.link.device.name, page.link.stateLine()])
+                            : page.link.state === "Ended" || page.link.state === "Stopped" ? words.join([page.link.device.name, page.link.stateLine()])
                             : words.join([words.t("player-chrome-playing-on", { device: page.link.device.name }), page.link.playing ? "" : page.link.stateLine()])
                     }
                 }

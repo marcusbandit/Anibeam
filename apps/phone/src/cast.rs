@@ -425,8 +425,9 @@ fn line(link: &CastLink) -> String {
 /// The line that names the TV.
 fn place(link: &CastLink) -> String {
     let device = link.device.name.as_str();
+    let over = matches!(link.state, CastPlayState::Ended | CastPlayState::Stopped);
     match link.item {
-        Some(_) if link.error.is_some() || link.state == CastPlayState::Ended => device.into(),
+        Some(_) if link.error.is_some() || over => device.into(),
         Some(_) => tr!("player-cast-playing-on", device = device),
         None => tr!("phone-cast-linked", device = device),
     }

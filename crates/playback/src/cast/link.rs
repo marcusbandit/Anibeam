@@ -626,7 +626,10 @@ fn read_file(playback: &Playback, session: &PlaybackSession) -> Result<File, Cor
     if !matroska {
         return Ok(File::default());
     }
-    let mkv = mkv::open(path).map_err(CoreError::internal)?;
+    let mkv = mkv::open(path).map_err(|message| CoreError::Io {
+        path: None,
+        message,
+    })?;
     let mut file = from_matroska(&mkv);
     for (i, side) in session.sidecars.iter().enumerate() {
         let text = Path::new(&side.path)
