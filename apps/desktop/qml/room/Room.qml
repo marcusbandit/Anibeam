@@ -240,8 +240,9 @@ QtObject {
         var title = episode.episode.series_title || ""
         // The player takes over from the frame's panel
         if (frame.roomSheetPanel && frame.roomSheetPanel.open) frame.roomSheetPanel.close()
-        if (p) frame.nav.replace("player", { file: episode.file }, title)
-        else frame.go("player", { file: episode.file }, title)
+        // A room plays here, a TV linked or not
+        if (p) frame.nav.replace("player", { file: episode.file, here: true }, title)
+        else frame.go("player", { file: episode.file, here: true }, title)
     }
 
     // Whether two episode refs name the same episode of the same show, as the core's
