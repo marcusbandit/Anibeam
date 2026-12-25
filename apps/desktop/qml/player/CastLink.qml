@@ -53,6 +53,75 @@ Item {
     property real heldTo: -1
     property real heldUntil: 0
 
+    // The series of what is on, read once per episode: the control panel lists its episodes,
+    // and the two questions below need its numbers
+    property var episodes: []
+    property real readFile: -1
+    property real episodeNumber: -1
+    onItemChanged: if (item && item.file !== readFile) read()
+    function read() {
+        var file = item.file, series = item.series
+        readFile = file
+        episodeNumber = -1
+        rewatchOf = null
+        frame.callAsync("GetSeries", { series: series }, function(r) {
+            if (r.error || file !== root.readFile) return
+            var d = r.reply.detail
+            root.episodes = (d.episodes || []).filter(function(e) { return e.downloading === undefined || e.downloading === null })
+            var ep = root.episodes.find(function(e) { return e.file === file })
+            var stray = ep ? null : (d.unmatched_files || []).find(function(e) { return e.file === file })
+            root.episodeNumber = ep ? ep.number : stray ? stray.number : -1
+            if (!ep || (d.asks_rewatch || []).indexOf(file) < 0) { root.rewatchAsked = -1; return }
+            if (root.rewatchAsked !== series) root.rewatchOf = { series: series, number: ep.number, season: ep.season || null }
+            root.rewatchAsked = series
+        }, root)
+    }
+    // An episode of a show already finished may be a rewatch (#1915): asked once for a run of
+    // episodes, while the first of them is on. Null with nothing to ask.
+    property var rewatchOf: null
+    property bool rewatchStarted: false
+    property real rewatchAsked: -1
+    onRewatchOfChanged: rewatchStarted = false
+    function startRewatch() {
+        if (!rewatchOf || rewatchStarted) return
+        rewatchStarted = true
+        call("StartRewatch", { series: rewatchOf.series, episode: rewatchOf.number, season: rewatchOf.season }, function(r) { if (r.error) root.rewatchOf = null })
+    }
+    Timer { interval: 900; running: root.rewatchStarted; onTriggered: root.rewatchOf = null }
+    // A series whose last episode was marked watched on the TV, { series, title }, until it is
+    // rated or put off. The next season may be on by then.
+    property var toRate: null
+    // The series a score was sent for from here, until its trackers answer
+    property real scoring: -1
+    function saveScore(series, v) {
+        toRate = null
+        scoring = series
+        var again = function() { root.saveScore(series, v) }
+        var t = frame.callAsync("SetScore", { series: series, score: v }, function(r) {
+            if (!r.error && r.reply && r.reply.job !== undefined) return
+            root.scoring = -1
+            // A score kept on this device has no job to report back (#213)
+            if (r.error) frame.fail(r.error, again)
+            else frame.toast(words.t("player-rated", { score: words.score(v) }))
+        }, root)
+        if (t < 0) scoring = -1
+    }
+    Connections {
+        target: Door
+        function onMarked(series, episode, outcomes) {
+            var on = root.item
+            // The episode before can be marked once the last one is already on
+            if (!on || on.series !== series || !on.is_last_episode || episode !== Math.floor(root.episodeNumber)) return
+            if (root.asArray(outcomes).some(function(o) { return o.ok })) root.toRate = { series: series, title: on.series_title }
+        }
+        function onScored(series, score, outcomes) {
+            if (series !== root.scoring) return
+            root.scoring = -1
+            if (root.asArray(outcomes).every(function(o) { return o.ok })) frame.toast(words.t("player-rated", { score: words.score(score) }))
+            else frame.toast(words.t("player-score-failed"), 8, words.t("action-try-again"), function() { root.saveScore(series, score) })
+        }
+    }
+
     // The words for each state, from the player's
     readonly property var stateWords: ({ Connecting: "player-cast-connecting", Buffering: "player-cast-loading", Playing: "player-cast-playing", Paused: "player-cast-paused",
                                          Ended: "player-cast-finished", Failed: "player-cast-stopped", Stopped: "player-cast-stopped" })
@@ -63,7 +132,7 @@ Item {
 
     function take(l) {
         link = l || null
-        if (!link) { position = 0; base = 0; heldTo = -1; return }
+        if (!link) { position = 0; base = 0; heldTo = -1; readFile = -1; rewatchOf = null; rewatchAsked = -1; return }
         var now = Date.now()
         var p = Number(link.position || 0)
         // A seek from here holds until the TV reports a place near it

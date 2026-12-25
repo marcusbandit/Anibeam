@@ -10,7 +10,7 @@ use std::time::Duration;
 use anibeam_core::*;
 use axum::Router;
 use axum::extract::State;
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 
 #[derive(Default)]
@@ -20,15 +20,24 @@ struct Tv {
     /// The address of each episode it was given.
     given: Vec<String>,
     asked: Vec<String>,
+    /// Takes no episode.
+    refuses: bool,
 }
 
 type Shared = Arc<Mutex<Tv>>;
 
-async fn control(State(tv): State<Shared>, headers: HeaderMap, body: String) -> String {
+async fn control(
+    State(tv): State<Shared>,
+    headers: HeaderMap,
+    body: String,
+) -> Result<String, StatusCode> {
     let action = headers["soapaction"].to_str().unwrap().to_string();
     let action = action.trim_matches('"').rsplit('#').next().unwrap();
     let mut tv = tv.lock().unwrap();
     let hms = |t: u32| format!("0:{:02}:{:02}", t / 60, t % 60);
+    if tv.refuses && action == "SetAVTransportURI" {
+        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    }
     match action {
         "SetAVTransportURI" => {
             let url = body.split("<CurrentURI>").nth(1).unwrap();
@@ -55,12 +64,12 @@ async fn control(State(tv): State<Shared>, headers: HeaderMap, body: String) -> 
     if !action.starts_with("Get") {
         tv.asked.push(action.to_string());
     }
-    format!(
+    Ok(format!(
         "<r><CurrentTransportState>{}</CurrentTransportState><RelTime>{}</RelTime>\
          <TrackDuration>0:24:00</TrackDuration></r>",
         tv.state,
         hms(tv.at)
-    )
+    ))
 }
 
 fn television(rt: &tokio::runtime::Runtime, tv: Shared) -> String {
@@ -115,6 +124,48 @@ fn series(core: &Core) -> SeriesDetail {
     }
 }
 
+/// A Matroska file with an audio track in each of these languages and nothing to play.
+fn matroska(languages: &[&str]) -> Vec<u8> {
+    let el = |id: &[u8], body: &[u8]| {
+        let len = 0x1000_0000 | body.len() as u32;
+        [id, &len.to_be_bytes()[..], body].concat()
+    };
+    let head = [
+        el(&[0x42, 0x82], b"matroska"),
+        el(&[0x42, 0x87], &[4]),
+        el(&[0x42, 0x85], &[2]),
+    ];
+    let info = [
+        el(&[0x4D, 0x80], b"x"),
+        el(&[0x57, 0x41], b"x"),
+        el(&[0x44, 0x89], &1_440_000f64.to_be_bytes()),
+    ];
+    let tracks = languages.iter().zip(1u8..).map(|(language, n)| {
+        let audio = [el(&[0xB5], &48_000f64.to_be_bytes()), el(&[0x9F], &[2])];
+        let track = [
+            el(&[0xD7], &[n]),
+            el(&[0x73, 0xC5], &[n]),
+            el(&[0x83], &[2]),
+            el(&[0x86], b"A_AAC"),
+            el(&[0x22, 0xB5, 0x9C], language.as_bytes()),
+            el(&[0xE1], &audio.concat()),
+        ];
+        el(&[0xAE], &track.concat())
+    });
+    let tracks: Vec<u8> = tracks.flatten().collect();
+    let cluster = el(&[0xE7], &[0]);
+    let segment = [
+        el(&[0x15, 0x49, 0xA9, 0x66], &info.concat()),
+        el(&[0x16, 0x54, 0xAE, 0x6B], &tracks),
+        el(&[0x1F, 0x43, 0xB6, 0x75], &cluster),
+    ];
+    [
+        el(&[0x1A, 0x45, 0xDF, 0xA3], &head.concat()),
+        el(&[0x18, 0x53, 0x80, 0x67], &segment.concat()),
+    ]
+    .concat()
+}
+
 #[test]
 fn a_linked_tv_is_watched_like_the_player() {
     let rt = tokio::runtime::Runtime::new().unwrap();
@@ -132,6 +183,7 @@ fn a_linked_tv_is_watched_like_the_player() {
     }
     // Not a Matroska file, whatever it is called.
     std::fs::write(show.join("Sample Show - 03.mkv"), b"x").unwrap();
+    std::fs::write(show.join("Sample Show - 04.mkv"), matroska(&["jpn", "eng"])).unwrap();
     core.call(Call::AddSource {
         path: dir.path().join("lib").to_string_lossy().into_owned(),
     })
@@ -182,6 +234,7 @@ fn a_linked_tv_is_watched_like_the_player() {
     let item = on.item.unwrap();
     assert_eq!((item.file, item.next), (files[0], Some(files[1])));
     assert_eq!(item.series_title, "Sample Show");
+    assert!(!item.is_last_episode);
     core.call(Call::CastPause).unwrap();
     when(&core, "paused", |l| l.state == CastPlayState::Paused);
     core.call(Call::CastSeek { to: 1430.0 }).unwrap();
@@ -215,6 +268,40 @@ fn a_linked_tv_is_watched_like_the_player() {
     told_to_stop(&tv);
     cast(files[1]);
     when(&core, "back where it was", |l| {
+        l.state == CastPlayState::Playing && l.position >= 200.0
+    });
+
+    // A track picked for an episode that failed goes to the TV each time it is picked.
+    tv.lock().unwrap().refuses = true;
+    cast(files[3]);
+    let failed = |l: &CastLink| l.state == CastPlayState::Failed && l.item.is_some();
+    let item = when(&core, "failed in view", failed).item.unwrap();
+    assert!(item.is_last_episode);
+    let tracks: Vec<u64> = item.audio.iter().map(|t| t.id).collect();
+    assert_eq!((tracks, item.audio_on), (vec![1, 2], Some(1)));
+    let tries = || {
+        let started = |e: &Event| match &e.body {
+            EventBody::CastLinkChanged { link: Some(l), .. } => {
+                l.state == CastPlayState::Connecting
+                    && l.item.as_ref().is_some_and(|i| i.file == files[3])
+            }
+            _ => false,
+        };
+        c.events().iter().filter(|e| started(e)).count()
+    };
+    for _ in 0..2 {
+        let before = tries();
+        let Reply::CastLink { link: Some(l) } = core.call(Call::CastAudio { track: 2 }).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(l.item.unwrap().audio_on, Some(2));
+        when(&core, "failed again", failed);
+        assert!(tries() > before, "it was put on the TV again");
+    }
+    tv.lock().unwrap().refuses = false;
+    cast(files[1]);
+    when(&core, "back on the second", |l| {
         l.state == CastPlayState::Playing && l.position >= 200.0
     });
 
