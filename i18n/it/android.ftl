@@ -931,13 +931,19 @@ player-audio-delay-now = Ritardo audio { $value }
 ## Player: cast
 
 player-cast-playing-on = Riproduce su { $device }
-phone-player-cast-stop = Interrompi il cast su { $device }
+# The same place while the TV is linked and nothing plays on it yet.
+phone-cast-linked = Collegato a { $device }
+# Button on the cast screen, disconnects from the TV.
+phone-cast-stop = Interrompi trasmissione
+# Round buttons on the cast screen, named for a screen reader.
+phone-cast-previous = Episodio precedente
+phone-cast-next = Episodio successivo
+phone-cast-pause = Metti in pausa
+phone-cast-mute = Disattiva audio
 player-cast-searching = Ricerca di Chromecast e TV
 phone-player-cast-to = Trasmetti a
 phone-player-cast-tv = TV
 phone-player-cast-loading = Caricamento
-phone-player-cast-playing = Riproduce
-phone-player-cast-paused = In pausa
 phone-player-cast-finished = Terminato
 phone-player-cast-stopped = Fermato
 
@@ -1552,7 +1558,6 @@ mark-not-connected = { $reason } Accedi in Altro > Account.
 
 ## The player
 
-player-speed-not-while-casting = Non durante il cast
 
 ## Downloads
 

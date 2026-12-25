@@ -1304,6 +1304,7 @@ impl qobject::Door {
             // the player page reads casts off it.
             EventBody::CastDevicesChanged { .. }
             | EventBody::CastChanged { .. }
+            | EventBody::CastLinkChanged { .. }
             | EventBody::Notice
             | EventBody::JobStarted { .. }
             | EventBody::ResumePointChanged { .. }

@@ -107,11 +107,17 @@ fn library_host(store: &Store) -> Result<HostAddress, String> {
     }
 }
 
+/// A call on its way to the host, and who waits for the answer, if anyone.
+type Queued = (
+    Call,
+    Option<std::sync::mpsc::Sender<Result<Reply, CoreError>>>,
+);
+
 /// The device a stream plays from.
 pub struct Host {
     client: Arc<HostClient>,
     /// The calls sent without waiting, in order, through one thread.
-    queue: std::sync::Mutex<Option<std::sync::mpsc::Sender<Call>>>,
+    queue: std::sync::Mutex<Option<std::sync::mpsc::Sender<Queued>>>,
     /// `http://100.x.y.z:8790`, the name already looked up, with a ticket for the one
     /// file this was connected for when the files need one.
     base: String,
@@ -167,20 +173,36 @@ impl Host {
     /// Sends a call without waiting for it. Every call sent this way reaches the host in
     /// the order it was sent, so a tick never lands after its session's close.
     pub fn send(&self, call: Call) {
+        self.queue(call, None);
+    }
+
+    /// One call in its turn after those sent before it. Blocking.
+    pub fn send_and_wait(&self, call: Call) -> Result<Reply, CoreError> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.queue(call, Some(tx));
+        rx.recv()
+            .unwrap_or_else(|_| Err(CoreError::internal("the call was dropped")))
+    }
+
+    fn queue(&self, call: Call, waits: Option<std::sync::mpsc::Sender<Result<Reply, CoreError>>>) {
         let mut queue = self.queue.lock().unwrap_or_else(|e| e.into_inner());
         let tx = queue.get_or_insert_with(|| {
-            let (tx, rx) = std::sync::mpsc::channel::<Call>();
+            let (tx, rx) = std::sync::mpsc::channel::<Queued>();
             let (client, name) = (self.client.clone(), self.name.clone());
             std::thread::spawn(move || {
-                for call in rx {
-                    if let Err(e) = call_on(&client, &name, &call) {
+                for (call, waits) in rx {
+                    let answer = call_on(&client, &name, &call);
+                    if let Err(e) = &answer {
                         crate::local::log(&format!("player: the other device refused a call: {e}"));
+                    }
+                    if let Some(waits) = waits {
+                        let _ = waits.send(answer);
                     }
                 }
             });
             tx
         });
-        let _ = tx.send(call);
+        let _ = tx.send((call, waits));
     }
 
     /// The skip windows the host has found for its session so far. Blocking.
@@ -215,6 +237,11 @@ pub(crate) fn call_on(client: &HostClient, name: &str, call: &Call) -> Result<Re
             status = u32::from(status)
         ))),
     }
+}
+
+/// The computer's poster of a series, kept here with its library.
+pub fn poster(series: u64) -> Option<PathBuf> {
+    Store::open(DATA_DIR.get()?).ok()?.poster_path(series)
 }
 
 /// The file's audio track the series was last watched with, by language and then title,

@@ -224,6 +224,7 @@ dependencies = [
  "anibeam-metadata",
  "anibeam-net",
  "anibeam-releases",
+ "anibeam-remux",
  "anibeam-trackers",
  "axum",
  "flate2",
@@ -328,16 +329,15 @@ dependencies = [
  "anibeam-metadata",
  "anibeam-net",
  "anibeam-releases",
+ "anibeam-remux",
  "anibeam-room",
  "anibeam-trackers",
  "axum",
  "base64 0.23.1",
+ "bytes",
  "chacha20poly1305",
- "flate2",
- "futures-core",
  "futures-util",
  "hkdf",
- "matroska-demuxer",
  "mdns-sd",
  "rand 0.10.2",
  "regex",
@@ -350,6 +350,7 @@ dependencies = [
  "sha2 0.11.0",
  "tempfile",
  "tokio",
+ "tokio-rustls",
  "tokio-tungstenite",
  "tokio-util",
  "tracing",
@@ -399,6 +400,19 @@ dependencies = [
  "sha2 0.11.0",
  "tempfile",
  "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "anibeam-remux"
+version = "2.7.0"
+dependencies = [
+ "anibeam-contract",
+ "anibeam-foundation",
+ "bytes",
+ "flate2",
+ "matroska-demuxer",
+ "tempfile",
  "tracing",
 ]
 

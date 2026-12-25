@@ -13,6 +13,8 @@ nav-downloads = Downloads
 nav-settings = Instellingen
 nav-series = Serie
 nav-player = Speler
+# The control panel of a linked TV (#1977)
+nav-cast = Casten
 nav-show = Serie
 nav-recommended = Aanbevolen
 
@@ -2038,6 +2040,15 @@ player-chrome-skip-outro = Outro overslaan
 player-chrome-playing-on = Speelt op { $device }
 player-chrome-replay = Opnieuw afspelen
 
+## CastPage.qml
+
+# Tip of the control panel's button that goes back 10 seconds on the TV
+cast-back-10 = 10 seconden terug
+# Tip of the control panel's button that goes forward 10 seconds on the TV
+cast-forward-10 = 10 seconden vooruit
+# Once casting stopped: goes on in this window from where the TV was
+cast-play-here = Hier afspelen
+
 ## PlayerPage.qml
 
 player-title = Speler
@@ -2059,7 +2070,6 @@ player-audio-delay = Audiovertraging { $value }
 player-subtitle-delay = Ondertitelvertraging { $value }
 player-volume = Volume { $volume }
 player-speed = Snelheid { $speed }×
-player-not-while-casting = Niet tijdens casten
 player-hold-fast = 2× zolang ingedrukt
 player-no-chapters = Dit bestand heeft geen hoofdstukken
 player-last-chapter = Dit is het laatste hoofdstuk

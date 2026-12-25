@@ -20,6 +20,7 @@
 
 pub mod addr;
 pub mod build;
+mod cast;
 pub mod changes;
 pub mod convert;
 pub mod history;

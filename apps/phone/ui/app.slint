@@ -14,7 +14,10 @@ import { Onboarding } from "pages/onboarding.slint";
 import { FindData, GridRow, GroupChip, ReleaseRow, SourceChip, Suggestion } from "pages/find.slint";
 import { DownloadsPage } from "pages/downloads.slint";
 import { AuthRow, EndpointRow, RepoData, RepoRow } from "more/repos.slint";
-import { Band, PickRow, PlayerData, PlayerPage } from "pages/player.slint";
+import { CastData } from "core/cast.slint";
+import { Band, PickRow } from "core/play.slint";
+import { CastPage, CastSheet, CastStrip } from "pages/cast.slint";
+import { PlayerData, PlayerPage } from "pages/player.slint";
 import { NotesPage } from "more/notes.slint";
 import { StatBar, StatRank, StatsData } from "more/stats.slint";
 import { BackupData } from "more/backup.slint";
@@ -33,7 +36,7 @@ import { ShowSheets } from "show/show-sheets.slint";
 
 export { Theme, Tr, LangChoice, LangData }
 export { ActivityData, LogRow, LookData, LookTheme, MoveData, MoveLine }
-export { Nav, DiskData, HiddenRow, FeedData, AiringPick, SubtitleData, AiringMenu, AppData, AuthRow, BackupData, Band, CalDay, CalItem, CheckRow, DateTile, Fold, SettingHit, Settings, DownloadRow, EpisodeLine, EpisodeVersionLine, FindData, GridRow, GroupChip, Hero, NoteLine, PickRow, PlayerData, ReleaseRow, EndpointRow, RepoData, RepoRow, ScheduleData, SeriesHead, MatchData, MatchRow, Shelf, ShowCard, ShowData, ShowPerson, SourceChip, SourceRow, StatBar, StatRank, StatsData, Suggestion, Tile }
+export { Nav, DiskData, HiddenRow, FeedData, AiringPick, SubtitleData, AiringMenu, AppData, AuthRow, BackupData, Band, CalDay, CalItem, CastData, CheckRow, DateTile, Fold, SettingHit, Settings, DownloadRow, EpisodeLine, EpisodeVersionLine, FindData, GridRow, GroupChip, Hero, NoteLine, PickRow, PlayerData, ReleaseRow, EndpointRow, RepoData, RepoRow, ScheduleData, SeriesHead, MatchData, MatchRow, Shelf, ShowCard, ShowData, ShowPerson, SourceChip, SourceRow, StatBar, StatRank, StatsData, Suggestion, Tile }
 
 // "Download over mobile data?": asked before Wi-Fi only goes off, from More or onboarding.
 // A sheet from the foot, the floating glass of the desktop's sheets.
@@ -198,6 +201,8 @@ export component AppWindow inherits Window {
         Fold.inset-right = self.inset-right;
     }
     init => { self.measure(); }
+    property <length> strip: !AppData.onboarding && (CastData.linked || CastData.notice != "") ? 16 * Theme.unit : 0;
+    changed strip => { Fold.strip = self.strip; }
     // A change of posture sets Fold.moving for as long as things take to settle.
     property <int> posture: Fold.posture;
     changed posture => { self.start-moving(); }
@@ -278,6 +283,8 @@ export component AppWindow inherits Window {
         }
     }
     changed player-shown => { keys.focus(); }
+    property <bool> cast-shown: CastData.open;
+    changed cast-shown => { keys.focus(); }
 
     // Public for control over adb's `go` (src/control/).
     public function go(to: int) {
@@ -305,6 +312,7 @@ export component AppWindow inherits Window {
     // src/control/ui.rs names each. It follows the handler below, so a question or sheet
     // added there gets the next number here and its name there. 0 is nothing.
     public pure function over() -> int {
+        if (CastData.sheet != 0) { return 24; }
         // Back closes the player's picker before the player, and does nothing while locked.
         if (PlayerData.open && PlayerData.picker != 0) { return 20; }
         if (PlayerData.open && PlayerData.locked) { return 21; }
@@ -320,6 +328,7 @@ export component AppWindow inherits Window {
         if (AiringPick.open) { return 17; }
         if (DiskData.sheet != 0) { return 18; }
         if (MoveData.open) { return 19; }
+        if (CastData.open) { return 23; }
         // Not drawn over the page, but Back takes it next: it returns to where the link found
         // the person
         if (Nav.link-back && root.on-link) { return 22; }
@@ -332,6 +341,10 @@ export component AppWindow inherits Window {
         key-pressed(event) => {
             if (event.text != Key.Back) {
                 return reject;
+            }
+            if (CastData.sheet != 0) {
+                CastData.close-sheet();
+                return accept;
             }
             if (PlayerData.open && PlayerData.picker != 0) {
                 PlayerData.close-picker();
@@ -386,6 +399,10 @@ export component AppWindow inherits Window {
             }
             if (MoveData.open) {
                 MoveData.later();
+                return accept;
+            }
+            if (CastData.open) {
+                CastData.open = false;
                 return accept;
             }
             // What an anibeam://add-repo link opened goes back to where the person was, and
@@ -485,6 +502,15 @@ export component AppWindow inherits Window {
                     }
                 }
             }
+        }
+
+        // The linked TV, on the bar folded and along the foot of the body otherwise; half
+        // folded it keeps to the right page, off the crease.
+        if Fold.strip > 0: CastStrip {
+            x: Fold.posture == 2 ? Fold.crease-mid-x + Fold.gutter / 2 : Fold.body-x;
+            y: Fold.body-y + Fold.body-height;
+            width: Fold.width - Fold.inset-right - self.x;
+            height: Fold.strip;
         }
 
         // Navigation: along the bottom folded, down the left otherwise. The rail narrows as
@@ -589,6 +615,12 @@ export component AppWindow inherits Window {
             inset-bottom: root.inset-bottom;
         }
 
+        // The control panel of the linked TV covers the pages and the bars.
+        if CastData.open: CastPage {
+            width: root.width;
+            height: root.height;
+        }
+
         // The player covers everything, the bars included: Android hides them while it plays.
         if PlayerData.open: PlayerPage {
             width: root.width;
@@ -597,6 +629,11 @@ export component AppWindow inherits Window {
             inset-right: root.inset-right;
             inset-top: root.inset-top;
             inset-bottom: root.inset-bottom;
+        }
+
+        if CastData.sheet != 0: CastSheet {
+            width: root.width;
+            height: root.height;
         }
     }
 }

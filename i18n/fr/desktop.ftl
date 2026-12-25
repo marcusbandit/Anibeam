@@ -13,6 +13,8 @@ nav-downloads = Téléchargements
 nav-settings = Réglages
 nav-series = Série
 nav-player = Lecteur
+# The control panel of a linked TV (#1977)
+nav-cast = Diffusion
 nav-show = Série
 nav-recommended = Recommandées
 
@@ -2038,6 +2040,15 @@ player-chrome-skip-outro = Passer l'outro
 player-chrome-playing-on = Lecture sur { $device }
 player-chrome-replay = Revoir
 
+## CastPage.qml
+
+# Tip of the control panel's button that goes back 10 seconds on the TV
+cast-back-10 = Reculer de 10 secondes
+# Tip of the control panel's button that goes forward 10 seconds on the TV
+cast-forward-10 = Avancer de 10 secondes
+# Once casting stopped: goes on in this window from where the TV was
+cast-play-here = Lire ici
+
 ## PlayerPage.qml
 
 player-title = Lecteur
@@ -2059,7 +2070,6 @@ player-audio-delay = Décalage audio { $value }
 player-subtitle-delay = Décalage des sous-titres { $value }
 player-volume = Volume { $volume }
 player-speed = Vitesse { $speed }×
-player-not-while-casting = Pas pendant la diffusion
 player-hold-fast = 2× en maintenant
 player-no-chapters = Ce fichier n'a pas de chapitres
 player-last-chapter = C'est le dernier chapitre

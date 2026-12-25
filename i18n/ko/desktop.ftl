@@ -13,6 +13,8 @@ nav-downloads = 다운로드
 nav-settings = 설정
 nav-series = 작품
 nav-player = 플레이어
+# The control panel of a linked TV (#1977)
+nav-cast = 캐스트
 nav-show = 작품
 nav-recommended = 추천
 
@@ -1846,6 +1848,15 @@ player-chrome-skip-outro = 엔딩 스킵
 player-chrome-playing-on = { $device }에서 재생 중
 player-chrome-replay = 다시 재생
 
+## CastPage.qml
+
+# Tip of the control panel's button that goes back 10 seconds on the TV
+cast-back-10 = 10초 뒤로
+# Tip of the control panel's button that goes forward 10 seconds on the TV
+cast-forward-10 = 10초 앞으로
+# Once casting stopped: goes on in this window from where the TV was
+cast-play-here = 여기서 재생
+
 ## PlayerPage.qml
 
 player-title = 플레이어
@@ -1867,7 +1878,6 @@ player-audio-delay = 오디오 지연 { $value }
 player-subtitle-delay = 자막 지연 { $value }
 player-volume = 볼륨 { $volume }
 player-speed = 속도 { $speed }×
-player-not-while-casting = 캐스트 중에는 불가
 player-hold-fast = 누르는 동안 2배속
 player-no-chapters = 이 파일에는 챕터가 없어요
 player-last-chapter = 마지막 챕터예요

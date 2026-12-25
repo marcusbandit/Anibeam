@@ -15,6 +15,8 @@ nav-downloads = Downloads
 nav-settings = Settings
 nav-series = Series
 nav-player = Player
+# The control panel of a linked TV (#1977)
+nav-cast = Casting
 nav-show = Show
 nav-recommended = Recommended
 
@@ -2167,6 +2169,15 @@ player-chrome-unmute = Unmute
 # Tip of the button that holds the right-hand controls on a narrow window
 player-chrome-more = More
 
+## CastPage.qml
+
+# Tip of the control panel's button that goes back 10 seconds on the TV
+cast-back-10 = Back 10 seconds
+# Tip of the control panel's button that goes forward 10 seconds on the TV
+cast-forward-10 = Forward 10 seconds
+# Once casting stopped: goes on in this window from where the TV was
+cast-play-here = Play here
+
 ## Room.qml
 
 room-name-empty = Type the name others in the room will see.
@@ -2285,7 +2296,6 @@ player-audio-delay = Audio delay { $value }
 player-subtitle-delay = Subtitle delay { $value }
 player-volume = Volume { $volume }
 player-speed = Speed { $speed }×
-player-not-while-casting = Not while casting
 player-room-speed = Speed stays with the room
 player-room-detach = Stop following the room
 player-room-resync = Re-sync

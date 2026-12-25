@@ -76,13 +76,16 @@ export global Fold {
     // The navigation: a bar along the bottom when folded, a rail otherwise.
     out property <bool> rail: self.posture != 0;
     out property <length> bar-height: 72px;
+    // The strip that names the linked TV, over the bar or along the foot of the body beside
+    // the rail. The window sets it, 0 while nothing is linked.
+    in-out property <length> strip;
     out property <length> rail-width: self.posture == 2 ? 84px : 104px;
 
     // The body, in window coordinates.
     out property <length> body-x: self.inset-left + (self.rail ? self.rail-width : 0);
     out property <length> body-y: self.inset-top;
     out property <length> body-width: self.width - self.body-x - self.inset-right;
-    out property <length> body-height: self.height - self.body-y - self.inset-bottom - (self.rail ? 0 : self.bar-height);
+    out property <length> body-height: self.height - self.body-y - self.inset-bottom - (self.rail ? 0 : self.bar-height) - self.strip;
 
     // The crease's middle in window coordinates: where the phone says, or the window's middle.
     out property <length> crease-mid-x: self.crease-known && !self.crease-across ? (self.crease-start + self.crease-end) / 2 : self.width / 2;

@@ -187,6 +187,12 @@ pub enum EventBody {
     CastChanged {
         state: CastState,
     },
+    /// The linked TV changed: what plays, how, its volume, or the position about once a
+    /// second. None once the link is over, with `error` when it did not end by itself.
+    CastLinkChanged {
+        link: Option<CastLink>,
+        error: Option<String>,
+    },
     /// The watch together room changed: someone joined or left, a ready state, the
     /// offset, the connection. None once this member is out of it (#846).
     RoomChanged {

@@ -8,6 +8,7 @@ use crate::cast::Cast;
 use crate::crop::Crops;
 use crate::presence::Presence;
 use crate::session::Sessions;
+use anibeam_contract::{Call, CoreError, Reply};
 use anibeam_downloads::Downloads;
 use anibeam_foundation::above::Above;
 use anibeam_foundation::services::Services;
@@ -24,6 +25,12 @@ pub trait Follower: Send + Sync {
     fn closed(&self, session: u64);
     /// The skip windows job found where `session`'s opening starts.
     fn opening_known(&self, session: u64, start: f64);
+}
+
+/// What a cast asks of the front door: the calls a player makes for the episode it plays,
+/// answered by whichever computer holds it.
+pub trait Front: Send + Sync {
+    fn call(&self, call: Call) -> Result<Reply, CoreError>;
 }
 
 pub struct Playback {
@@ -47,6 +54,8 @@ pub struct Playback {
     /// The watch together room, linked by `Core::open`; nothing to tell
     /// before that or once it is gone.
     pub follower: Above<dyn Follower>,
+    /// The core's own calls, linked by `Core::open`.
+    pub front: Above<dyn Front>,
 }
 
 impl Playback {
@@ -69,6 +78,7 @@ impl Playback {
             presence,
             cast: Cast::default(),
             follower: Above::default(),
+            front: Above::default(),
         }
     }
 }

@@ -1,20 +1,38 @@
 //! Subtitles for a receiver: WebVTT is the one text format every Cast receiver renders, so
-//! ASS and SRT, from the file or beside it, become plain cues. ASS styling does not survive;
+//! ASS and SRT, from the file or beside it, become plain lines. ASS styling does not survive;
 //! drawings and karaoke timing are dropped, the words stay.
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct Cue {
+use std::collections::HashMap;
+
+/// One subtitle line. Lines sort as they are shown: by start, then by the order the script
+/// gives them.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Line {
     /// ms
     pub start: u64,
+    /// Its place among lines that start together.
+    pub order: u64,
     pub end: u64,
     pub text: String,
 }
 
-/// The words of one ASS event as Matroska stores it: `ReadOrder,Layer,Style,Name,MarginL,
-/// MarginR,MarginV,Effect,Text`. None for a drawing, which has no words.
-pub fn ass_text(block: &str) -> Option<String> {
-    let text = block.splitn(9, ',').nth(8)?;
-    ass_clean(text)
+/// The order and the words of one ASS event as Matroska stores it: `ReadOrder,Layer,Style,
+/// Name,MarginL,MarginR,MarginV,Effect,Text`. None for a drawing, which has no words.
+pub fn ass_line(block: &str) -> Option<(u64, String)> {
+    let mut fields = block.splitn(9, ',');
+    let order = fields.next()?.trim().parse().unwrap_or(0);
+    Some((order, ass_clean(fields.nth(7)?)?))
+}
+
+/// SRT words: its tags gone.
+pub fn plain(text: &str) -> String {
+    let lines: Vec<String> = text.lines().map(strip_html).collect();
+    lines
+        .iter()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// One ASS text field as plain lines: override blocks gone, `\N` a line break, `\h` a space.
@@ -68,7 +86,7 @@ fn escape(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
-/// A cue's time, with `sep` before its milliseconds: a dot in WebVTT, a comma in SRT.
+/// A line's time, with `sep` before its milliseconds: a dot in WebVTT, a comma in SRT.
 fn stamp(ms: u64, sep: char) -> String {
     format!(
         "{:02}:{:02}:{:02}{sep}{:03}",
@@ -79,40 +97,51 @@ fn stamp(ms: u64, sep: char) -> String {
     )
 }
 
-/// A WebVTT file of `cues`. Events at the same time and the same words, which ASS uses for
-/// outlines and shadows, show once.
-pub fn render(cues: &[Cue]) -> String {
-    let mut out = String::from("WEBVTT\n\n");
-    let mut last: Option<&Cue> = None;
-    for c in cues {
-        if last.is_some_and(|l| l.start == c.start && l.end == c.end && l.text == c.text) {
+/// Lines ready to show. The same words at the same time, which ASS uses for outlines and
+/// shadows, show once, and words that go on from one line to the next, which is how a sign is
+/// animated, are one line.
+fn shown<'a>(lines: impl IntoIterator<Item = &'a Line>) -> Vec<Line> {
+    let mut out: Vec<Line> = Vec::new();
+    let mut last: HashMap<&str, usize> = HashMap::new();
+    for l in lines {
+        if l.end <= l.start {
             continue;
         }
-        if c.end <= c.start {
-            continue;
+        match last.get(l.text.as_str()).map(|i| &mut out[*i]) {
+            Some(before) if l.start <= before.end => before.end = before.end.max(l.end),
+            _ => {
+                last.insert(&l.text, out.len());
+                out.push(l.clone());
+            }
         }
-        out.push_str(&format!(
-            "{} --> {}\n{}\n\n",
-            stamp(c.start, '.'),
-            stamp(c.end, '.'),
-            escape(&c.text)
-        ));
-        last = Some(c);
     }
     out
 }
 
-/// The same cues as SRT. A DLNA renderer plays the file from its start time, so these keep
-/// the episode's own times.
-pub fn render_srt(cues: &[Cue]) -> String {
+/// A WebVTT file of `lines`.
+pub fn render<'a>(lines: impl IntoIterator<Item = &'a Line>) -> String {
+    let mut out = String::from("WEBVTT\n\n");
+    for l in shown(lines) {
+        out.push_str(&format!(
+            "{} --> {}\n{}\n\n",
+            stamp(l.start, '.'),
+            stamp(l.end, '.'),
+            escape(&l.text)
+        ));
+    }
+    out
+}
+
+/// The same lines as SRT.
+pub fn render_srt<'a>(lines: impl IntoIterator<Item = &'a Line>) -> String {
     let mut out = String::new();
-    for (i, c) in cues.iter().filter(|c| c.end > c.start).enumerate() {
+    for (i, l) in shown(lines).iter().enumerate() {
         out.push_str(&format!(
             "{}\n{} --> {}\n{}\n\n",
             i + 1,
-            stamp(c.start, ','),
-            stamp(c.end, ','),
-            c.text
+            stamp(l.start, ','),
+            stamp(l.end, ','),
+            l.text
         ));
     }
     out
@@ -136,8 +165,8 @@ fn parse_time(s: &str) -> Option<u64> {
     Some(((h * 60 + m) * 60 + sec) * 1000 + frac_ms)
 }
 
-/// Cues from a whole subtitle file beside the episode, ASS or SRT by its contents.
-pub fn parse_file(text: &str) -> Vec<Cue> {
+/// Lines from a whole subtitle file beside the episode, ASS or SRT by its contents.
+pub fn parse_file(text: &str) -> Vec<Line> {
     let text = text.trim_start_matches('\u{feff}');
     if text.contains("[Events]") {
         parse_ass(text)
@@ -146,9 +175,9 @@ pub fn parse_file(text: &str) -> Vec<Cue> {
     }
 }
 
-fn parse_ass(text: &str) -> Vec<Cue> {
+fn parse_ass(text: &str) -> Vec<Line> {
     let mut fields: Vec<String> = Vec::new();
-    let mut cues = Vec::new();
+    let mut out = Vec::new();
     let mut in_events = false;
     for line in text.lines() {
         let line = line.trim();
@@ -180,16 +209,21 @@ fn parse_ass(text: &str) -> Vec<Cue> {
                 continue;
             };
             if let Some(text) = ass_clean(t).filter(|t| !t.is_empty()) {
-                cues.push(Cue { start, end, text });
+                out.push(Line {
+                    start,
+                    order: out.len() as u64,
+                    end,
+                    text,
+                });
             }
         }
     }
-    cues.sort_by_key(|c| c.start);
-    cues
+    out.sort();
+    out
 }
 
-fn parse_srt(text: &str) -> Vec<Cue> {
-    let mut cues = Vec::new();
+fn parse_srt(text: &str) -> Vec<Line> {
+    let mut out = Vec::new();
     for block in text.replace("\r\n", "\n").split("\n\n") {
         let mut lines = block.lines().filter(|l| !l.trim().is_empty());
         let mut first = lines.next();
@@ -205,13 +239,17 @@ fn parse_srt(text: &str) -> Vec<Cue> {
         ) else {
             continue;
         };
-        let text: Vec<String> = lines.map(strip_html).collect();
-        let text = text.join("\n").trim().to_string();
+        let text = plain(&lines.collect::<Vec<_>>().join("\n"));
         if !text.is_empty() {
-            cues.push(Cue { start, end, text });
+            out.push(Line {
+                start,
+                order: out.len() as u64,
+                end,
+                text,
+            });
         }
     }
-    cues
+    out
 }
 
 fn strip_html(line: &str) -> String {
@@ -232,51 +270,48 @@ fn strip_html(line: &str) -> String {
 mod tests {
     use super::*;
 
-    #[test]
-    fn ass_events_lose_their_tags_and_keep_their_words() {
-        assert_eq!(
-            ass_text("12,0,Default,,0,0,0,,{\\an8\\fs40}Hello,\\Nworld\\hagain").as_deref(),
-            Some("Hello,\nworld again")
-        );
-        assert_eq!(ass_text("3,0,Sign,,0,0,0,,{\\p1}m 0 0 l 10 10{\\p0}"), None);
+    fn line(start: u64, order: u64, end: u64, text: &str) -> Line {
+        Line {
+            start,
+            order,
+            end,
+            text: text.into(),
+        }
     }
 
     #[test]
-    fn webvtt_escapes_and_drops_doubles() {
-        let c = Cue {
-            start: 1000,
-            end: 2500,
-            text: "a < b".into(),
-        };
-        let out = render(&[c.clone(), c]);
-        assert_eq!(out, "WEBVTT\n\n00:00:01.000 --> 00:00:02.500\na &lt; b\n\n");
+    fn ass_events_lose_their_tags_and_keep_their_words() {
+        assert_eq!(
+            ass_line("12,0,Default,,0,0,0,,{\\an8\\fs40}Hello,\\Nworld\\hagain"),
+            Some((12, "Hello,\nworld again".into()))
+        );
+        assert_eq!(ass_line("3,0,Sign,,0,0,0,,{\\p1}m 0 0 l 10 10{\\p0}"), None);
+    }
+
+    #[test]
+    fn webvtt_escapes_and_shows_layered_and_animated_words_once() {
+        let lines = [
+            line(1000, 0, 1040, "a < b"),
+            line(1000, 1, 1040, "a < b"),
+            line(1040, 2, 2500, "a < b"),
+            line(3000, 3, 4000, "a < b"),
+        ];
+        assert_eq!(
+            render(&lines),
+            "WEBVTT\n\n00:00:01.000 --> 00:00:02.500\na &lt; b\n\n00:00:03.000 --> 00:00:04.000\na &lt; b\n\n"
+        );
     }
 
     #[test]
     fn sidecar_ass_and_srt_parse() {
         let ass = "[Script Info]\nTitle: x\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.50,0:00:03.00,Default,,0,0,0,,Hi, there\n";
-        assert_eq!(
-            parse_file(ass),
-            vec![Cue {
-                start: 1500,
-                end: 3000,
-                text: "Hi, there".into()
-            }]
-        );
+        assert_eq!(parse_file(ass), [line(1500, 0, 3000, "Hi, there")]);
         let srt = "1\n00:00:01,000 --> 00:00:02,000\n<i>One</i>\n\n2\n00:01:00,250 --> 00:01:01,000\nTwo\nlines\n";
         assert_eq!(
             parse_file(srt),
-            vec![
-                Cue {
-                    start: 1000,
-                    end: 2000,
-                    text: "One".into()
-                },
-                Cue {
-                    start: 60250,
-                    end: 61000,
-                    text: "Two\nlines".into()
-                },
+            [
+                line(1000, 0, 2000, "One"),
+                line(60250, 1, 61000, "Two\nlines")
             ]
         );
     }

@@ -54,16 +54,21 @@ five seconds, and Replay sits on the last frame. A tap shows or hides the contro
 double tap on either side jumps ten seconds. mpv draws each frame through its render API
 into an IOSurface that Slint shows as a Metal texture (`src/video/metal.rs`).
 
-**Casting**: the cast button at the player's top right looks for Chromecasts (mDNS) and
-DLNA TVs (SSDP) on the Wi-Fi while its sheet is up, and hands the episode over from where it
-is, with the audio and subtitles playing here. The phone stays the remote: play, pause,
-seek, skip intro, the next episode, and the position comes back from the TV for progress and
-tracking. Nothing is re-encoded: a Chromecast gets HLS cut on keyframes from the Matroska
-file (fragmented MP4, so HEVC works where the device decodes it), a DLNA TV gets the file as
-it is, or the same fragments as one stream if it refuses. Subtitles go as text (WebVTT for
-Chromecast, SRT for TVs that read it), so ASS styling is lost. 10-bit H.264 (Hi10P) is refused
-with a reason until the transcode (#141) lands. The cast code is in `crates/playback/src/cast/`;
-`crates/core/examples/cast_drive.rs` drives a whole cast from the desktop. 
+**Casting** is a link to a TV, not a mode of the player. The cast button on Home, Library and
+the player looks for Chromecasts (mDNS) and DLNA TVs (SSDP) on the Wi-Fi while its sheet is
+up. Once linked, whatever is played anywhere in the app plays on the TV, the phone's own
+episodes and the other device's alike, and the control panel (`ui/pages/cast.slint`) steers
+it: the poster and what plays, the bar with the skip windows, previous and next, ten seconds
+either way, audio, subtitles and the TV's volume. A strip over the tabs leads back to it from
+every page. The core keeps the link and runs the episode (`crates/playback/src/cast/`), so the
+history, the trackers, auto-skip and the next episode work as they do in the player;
+`src/cast.rs` shows it, and `src/away.rs` answers the core for the other device's episodes.
+
+The video is never encoded again when the TV can play it: a Chromecast gets the file's own
+video cut on keyframes, with subtitles as text (WebVTT), so ASS styling is lost. A TV that
+refuses it, or Hi10P, gets a conversion from the other device where there is one.
+
+`crates/core/examples/cast_drive.rs` drives a whole cast from the desktop.
 
 Downloads run in the core's own torrent engine (`librqbit`, the core's `phone` feature),
 held while the phone is off Wi-Fi unless mobile data was allowed. A finished download stops:

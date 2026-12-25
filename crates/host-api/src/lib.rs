@@ -316,6 +316,28 @@ pub fn hls_path(file: u64, height: u32, audio: Option<usize>, burn: Option<usize
     path
 }
 
+/// `GET` the HLS playlist of the file as it is, for a TV: every frame of its video and of the
+/// audio track `audio` (an index into [`Probe::audio`], or the file's first when `None`)
+/// untouched, and its text subtitles beside them, the one at index `subtitles` of
+/// [`Probe::subtitles`] on. A host answers 415 for a file no TV plays as it is, and an older
+/// one 404; either way there is [`hls_path`].
+pub fn cast_path(file: u64, audio: Option<usize>, subtitles: Option<usize>) -> String {
+    let mut path = format!("/api/v1/files/{file}/cast/index.m3u8");
+    let mut sep = '?';
+    if let Some(a) = audio {
+        path.push_str(&format!("{sep}audio={a}"));
+        sep = '&';
+    }
+    if let Some(s) = subtitles {
+        path.push_str(&format!("{sep}subs={s}"));
+    }
+    path
+}
+
+/// Beside [`cast_path`]'s playlist, and beside [`hls_path`]'s: `GET` the picture at `?t=`
+/// seconds as a JPEG.
+pub const CAST_STILL: &str = "still.jpg";
+
 /// Seconds per piece of the playlist [`hls_path`] answers. Every piece starts
 /// on a keyframe the host forces at its start.
 pub const HLS_PIECE: f64 = 6.0;
@@ -659,6 +681,18 @@ pub struct Probe {
     pub audio: Vec<Track>,
     #[serde(default)]
     pub subtitles: Vec<Track>,
+    /// Empty from a host older than the field, too.
+    #[serde(default)]
+    pub chapters: Vec<Chapter>,
+}
+
+/// One chapter of a [`Probe`].
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Chapter {
+    #[serde(default)]
+    pub title: String,
+    /// Seconds.
+    pub start: f64,
 }
 
 /// One audio or subtitle track of a [`Probe`], in the file's order.

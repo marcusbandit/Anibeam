@@ -1019,13 +1019,19 @@ player-audio-delay-now = Задержка аудио { $value }
 ## Плеер: трансляция на устройство
 
 player-cast-playing-on = Играет на { $device }
-phone-player-cast-stop = Остановить трансляцию на { $device }
+# The same place while the TV is linked and nothing plays on it yet.
+phone-cast-linked = Подключено к { $device }
+# Button on the cast screen, disconnects from the TV.
+phone-cast-stop = Отключить
+# Round buttons on the cast screen, named for a screen reader.
+phone-cast-previous = Предыдущая серия
+phone-cast-next = Следующая серия
+phone-cast-pause = Пауза
+phone-cast-mute = Выключить звук
 player-cast-searching = Поиск Chromecast и ТВ
 phone-player-cast-to = Вывести на
 phone-player-cast-tv = ТВ
 phone-player-cast-loading = Загрузка
-phone-player-cast-playing = Играет
-phone-player-cast-paused = Пауза
 phone-player-cast-finished = Завершено
 phone-player-cast-stopped = Остановлено
 
@@ -1715,7 +1721,6 @@ mark-not-connected = { $reason } Войдите в «Ещё > Аккаунты»
 
 ## Плеер
 
-player-speed-not-while-casting = Нельзя при трансляции
 
 ## Загрузки
 
