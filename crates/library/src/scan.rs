@@ -173,6 +173,8 @@ struct OldRow {
         String,
     ),
     key: String,
+    /// As its column holds them.
+    sidecars: String,
 }
 
 #[derive(Default, Debug)]
@@ -430,7 +432,7 @@ pub fn reconcile_source(
         let mut old: HashMap<String, OldRow> = HashMap::new();
         {
             let mut stmt = tx.prepare_cached(
-                "SELECT id, path, mtime, kind, number, season, extra_kind, extra_index, label, episode_key FROM files WHERE series_id = ?1",
+                "SELECT id, path, mtime, kind, number, season, extra_kind, extra_index, label, episode_key, sidecars FROM files WHERE series_id = ?1",
             )?;
             let rows = stmt.query_map(params![id as i64], |r| {
                 Ok((
@@ -447,6 +449,7 @@ pub fn reconcile_source(
                             r.get(8)?,
                         ),
                         key: r.get(9)?,
+                        sidecars: r.get(10)?,
                     },
                 ))
             })?;
@@ -489,7 +492,11 @@ pub fn reconcile_source(
                         f.classified.extra_index,
                         f.label.clone(),
                     );
-                    if row.mtime != f.mtime || row.reading != reading || row.key != f.episode_key {
+                    if row.mtime != f.mtime
+                        || row.reading != reading
+                        || row.key != f.episode_key
+                        || row.sidecars != sidecars
+                    {
                         file_changed = true;
                     }
                     if row.key != f.episode_key {
