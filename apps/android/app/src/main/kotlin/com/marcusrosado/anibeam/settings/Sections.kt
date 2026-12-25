@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -58,13 +59,12 @@ import com.marcusrosado.anibeam.ui.parts.Sheet
 import com.marcusrosado.anibeam.ui.parts.SheetRow
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.Route
-import com.marcusrosado.anibeam.ui.theme.Look
 import com.marcusrosado.anibeam.ui.theme.LookChoice
 import com.marcusrosado.anibeam.ui.theme.LookStore
 import com.marcusrosado.anibeam.ui.theme.Palette
 import com.marcusrosado.anibeam.ui.theme.Themes
-import com.marcusrosado.anibeam.ui.theme.Type
 import com.marcusrosado.anibeam.ui.theme.hues
+import com.marcusrosado.anibeam.ui.theme.marks
 import com.marcusrosado.anibeam.ui.theme.theme
 import java.util.Locale
 import kotlinx.serialization.Serializable
@@ -274,7 +274,7 @@ internal fun LookSection(model: SettingsModel, c: Choices) {
     val context = LocalContext.current
     val look = LookStore.choice.collectAsStateWithLifecycle().value ?: LookChoice()
     Group(tr("settings-appearance-mode")) {
-        Row(Modifier.fillMaxWidth().background(Look.colors.surface).padding(12.dp), Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp), Arrangement.spacedBy(8.dp)) {
             listOf("look-dark", "look-light", "look-system").forEachIndexed { i, word ->
                 Pill(tr(word), look.mode == i, { LookStore.pick { it.copy(mode = i) } })
             }
@@ -283,9 +283,9 @@ internal fun LookSection(model: SettingsModel, c: Choices) {
     if (look.mode != 1) ThemePicker(tr("look-dark-theme"), true, look.dark) { id -> LookStore.pick { it.copy(dark = id) } }
     if (look.mode != 0) ThemePicker(tr("look-light-theme"), false, look.light) { id -> LookStore.pick { it.copy(light = id) } }
     Group(tr("look-accent")) {
-        val base = theme(if (Look.colors.dark) look.dark else look.light, Look.colors.dark)
+        val base = theme(if (MaterialTheme.marks.dark) look.dark else look.light, MaterialTheme.marks.dark)
         FlowRow(
-            Modifier.fillMaxWidth().background(Look.colors.surface).padding(12.dp),
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp),
             Arrangement.spacedBy(10.dp),
             Arrangement.spacedBy(10.dp),
         ) {
@@ -327,7 +327,7 @@ private fun ThemePicker(title: String, dark: Boolean, picked: String, onPick: (S
     val now = theme(picked, dark).id
     Group(title) {
         FlowRow(
-            Modifier.fillMaxWidth().background(Look.colors.surface).padding(12.dp),
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp),
             Arrangement.spacedBy(10.dp),
             Arrangement.spacedBy(10.dp),
         ) {
@@ -339,7 +339,7 @@ private fun ThemePicker(title: String, dark: Boolean, picked: String, onPick: (S
 /** A theme as it looks: its ground, its text, its accent. */
 @Composable
 private fun ThemeTile(p: Palette, on: Boolean, onTap: () -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Column(
         Modifier.width(100.dp).clip(RoundedTile).semantics { selected = on }
             .clickable(role = Role.RadioButton, onClick = onTap).padding(4.dp),
@@ -347,15 +347,15 @@ private fun ThemeTile(p: Palette, on: Boolean, onTap: () -> Unit) {
     ) {
         Box(
             Modifier.fillMaxWidth().height(60.dp).clip(RoundedTile).background(p.ground)
-                .border(if (on) BorderStroke(2.dp, c.accent) else BorderStroke(1.dp, c.lineStrong), RoundedTile)
+                .border(if (on) BorderStroke(2.dp, c.primary) else BorderStroke(1.dp, c.outlineVariant), RoundedTile)
                 .padding(10.dp),
         ) {
-            Text("Aa", style = Type.title, color = p.text) // i18n: none
+            Text("Aa", style = MaterialTheme.typography.titleMedium, color = p.text) // i18n: none
             Row(Modifier.align(Alignment.BottomEnd), Arrangement.spacedBy(4.dp)) {
                 listOf(p.accent, p.green, p.red).forEach { Box(Modifier.size(10.dp).clip(CircleShape).background(it)) }
             }
         }
-        Text(p.name, style = Type.ledger.copy(fontWeight = if (on) FontWeight.SemiBold else null), color = if (on) c.text else c.dim, maxLines = 2)
+        Text(p.name, style = MaterialTheme.typography.bodySmall.copy(fontWeight = if (on) FontWeight.SemiBold else null), color = if (on) c.onSurface else c.onSurfaceVariant, maxLines = 2)
     }
 }
 
@@ -363,11 +363,11 @@ private val RoundedTile = androidx.compose.foundation.shape.RoundedCornerShape(1
 
 @Composable
 private fun Swatch(colour: Color, on: Boolean, name: String, onTap: () -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Box(
         Modifier.size(48.dp).clip(CircleShape).semantics { selected = on; contentDescription = name }
             .clickable(role = Role.RadioButton, onClick = onTap)
-            .border(2.dp, if (on) c.text else Color.Transparent, CircleShape).padding(6.dp)
+            .border(2.dp, if (on) c.onSurface else Color.Transparent, CircleShape).padding(6.dp)
             .clip(CircleShape).background(colour),
     )
 }
@@ -608,18 +608,18 @@ internal fun WhatsNewSection(model: SettingsModel) {
         value = runCatching { core.view<NotesAsk, Notes>("whats-new", NotesAsk(com.marcusrosado.anibeam.BuildConfig.VERSION_NAME)) }.getOrNull()
         model.readNotes()
     }
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     notes?.versions?.forEachIndexed { i, v ->
-        val ink = if (v.lit) c.text else c.dim
+        val ink = if (v.lit) c.onSurface else c.onSurfaceVariant
         Column(Modifier.padding(bottom = 24.dp), Arrangement.spacedBy(10.dp)) {
-            Text(listOf(v.version, v.title).filter { it.isNotEmpty() }.joinToString(" · "), style = Type.titleLarge, color = ink) // i18n: none
-            if (v.day.isNotEmpty()) Text(v.day, style = Type.figure, color = c.dim)
+            Text(listOf(v.version, v.title).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.headlineSmall, color = ink) // i18n: none
+            if (v.day.isNotEmpty()) Text(v.day, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
             v.blocks.forEach { b ->
                 when (b.kind) {
-                    "heading" -> Text(b.text, style = Type.strong, color = ink) // i18n: none
+                    "heading" -> Text(b.text, style = MaterialTheme.typography.titleSmall, color = ink) // i18n: none
                     "list" -> b.items.forEach { item -> // i18n: none
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Box(Modifier.padding(top = 8.dp).size(5.dp).clip(CircleShape).background(c.accent))
+                            Box(Modifier.padding(top = 8.dp).size(5.dp).clip(CircleShape).background(c.primary))
                             Text(
                                 androidx.compose.ui.text.buildAnnotatedString {
                                     if (item.lead.isNotEmpty()) {
@@ -629,16 +629,16 @@ internal fun WhatsNewSection(model: SettingsModel) {
                                     }
                                     append(item.body)
                                 },
-                                style = Type.body, color = ink,
+                                style = MaterialTheme.typography.bodyMedium, color = ink,
                             )
                         }
                     }
-                    else -> Text(b.text, style = Type.body, color = ink)
+                    else -> Text(b.text, style = MaterialTheme.typography.bodyMedium, color = ink)
                 }
             }
         }
         if (i + 1 == notes?.above && !notes?.line.isNullOrEmpty()) {
-            Text(notes!!.line, Modifier.padding(bottom = 24.dp), style = Type.strong, color = c.accentInk)
+            Text(notes!!.line, Modifier.padding(bottom = 24.dp), style = MaterialTheme.typography.titleSmall, color = c.primary)
         }
     }
     if (notes != null) {

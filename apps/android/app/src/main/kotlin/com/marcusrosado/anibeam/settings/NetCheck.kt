@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -32,8 +33,7 @@ import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.core.view
 import com.marcusrosado.anibeam.ui.parts.Glyph
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Type
+import com.marcusrosado.anibeam.ui.theme.marks
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -133,20 +133,20 @@ internal fun NetCheckGroup() {
 
 @Composable
 private fun CheckLine(row: NetRow) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val state = if (row.ok) tr("more-check-pass") else tr("more-check-fail")
     Row(
-        Modifier.fillMaxWidth().background(c.surface).heightIn(min = 56.dp)
+        Modifier.fillMaxWidth().background(c.surfaceContainer).heightIn(min = 56.dp)
             .semantics(mergeDescendants = true) { stateDescription = state }
             .padding(horizontal = 16.dp, vertical = 10.dp),
         Arrangement.spacedBy(14.dp),
         Alignment.Top,
     ) {
         // A tick or a cross as well as the colour, for eyes that do not tell them apart
-        Glyph(if (row.ok) R.drawable.ic_check else R.drawable.ic_x, tint = if (row.ok) c.green else c.red)
+        Glyph(if (row.ok) R.drawable.ic_check else R.drawable.ic_x, tint = if (row.ok) MaterialTheme.marks.green else c.error)
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            Text(row.name, style = Type.body, color = c.text)
-            if (row.detail.isNotEmpty()) Text(row.detail, style = Type.ledger, color = c.dim)
+            Text(row.name, style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
+            if (row.detail.isNotEmpty()) Text(row.detail, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         }
     }
 }

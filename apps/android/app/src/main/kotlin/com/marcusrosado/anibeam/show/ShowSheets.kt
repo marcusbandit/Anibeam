@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -39,8 +40,6 @@ import com.marcusrosado.anibeam.ui.parts.Sheet
 import com.marcusrosado.anibeam.ui.parts.SheetRow
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.Route
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Type
 import kotlin.math.roundToInt
 
 /** The longest note a tracker takes, as the desktop holds it. */
@@ -78,29 +77,29 @@ internal fun StatusSheet(now: Status?, home: String, onClose: () -> Unit, onPick
         Status.entries.forEach { s ->
             SheetRow(tr(s.word), { if (s != now) onPick(s); onClose() }, on = s == now)
         }
-        if (home.isNotEmpty()) Text(home, PAD.padding(top = 8.dp), style = Type.ledger, color = Look.colors.dim)
+        if (home.isNotEmpty()) Text(home, PAD.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 /** A score out of ten, a tenth at a time. */
 @Composable
 internal fun ScoreSheet(now: Double?, home: String, onClose: () -> Unit, onSave: (Double?) -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     var tenths by remember { mutableDoubleStateOf(((now ?: 8.0) * 10).roundToInt().toDouble()) }
     Sheet(onClose, tr("show-rate")) {
         Row(PAD.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             IconTap(R.drawable.ic_chevron_down, "-0.1", { tenths = (tenths - 1).coerceAtLeast(0.0) })
             Text(
-                score(tenths / 10), Modifier.weight(1f), style = Type.page, color = c.text,
+                score(tenths / 10), Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge, color = c.onSurface,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
             IconTap(R.drawable.ic_chevron_right, "+0.1", { tenths = (tenths + 1).coerceAtMost(100.0) })
         }
         Slider(
             tenths.toFloat(), { tenths = it.roundToInt().toDouble() }, PAD.fillMaxWidth(), valueRange = 0f..100f,
-            colors = SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.raised),
+            colors = SliderDefaults.colors(thumbColor = c.primary, activeTrackColor = c.primary, inactiveTrackColor = c.surfaceContainerHighest),
         )
-        if (home.isNotEmpty()) Text(home, PAD, style = Type.ledger, color = c.dim)
+        if (home.isNotEmpty()) Text(home, PAD, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         Row(PAD.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(12.dp, Alignment.End)) {
             if (now != null) QuietButton(tr("action-clear"), { onSave(null); onClose() })
             MainButton(tr("common-save"), { onSave(tenths / 10); onClose() })
@@ -115,7 +114,7 @@ private fun NotesSheet(now: String, sites: String, onClose: () -> Unit, onSave: 
     Sheet(onClose, tr("show-notes-title")) {
         OutlinedTextField(
             text, { text = it }, PAD.fillMaxWidth().heightIn(min = 160.dp),
-            textStyle = Type.body,
+            textStyle = MaterialTheme.typography.bodyMedium,
         )
         // Where the words go: the tracker the show is on, not this phone
         Text(
@@ -124,7 +123,7 @@ private fun NotesSheet(now: String, sites: String, onClose: () -> Unit, onSave: 
                 sites.isNotEmpty() -> tr("show-notes-saved-to", "sites" to sites)
                 else -> tr("show-notes-saved-to-tracker")
             },
-            PAD.padding(top = 8.dp), style = Type.ledger, color = if (over > 0) Look.colors.red else Look.colors.dim,
+            PAD.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = if (over > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(PAD.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(12.dp, Alignment.End)) {
             QuietButton(tr("common-cancel"), onClose)
@@ -184,7 +183,7 @@ internal fun MatchSheet(
     onSkip: (() -> Unit)? = null,
     onLookUpAll: () -> Unit = onClose,
 ) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val providers = show.providers.ifEmpty { listOf("Anilist", "Tvmaze") } // i18n: none
     var provider by rememberSaveable { mutableStateOf(show.provider?.takeIf { it in providers } ?: providers.first()) }
     var query by rememberSaveable { mutableStateOf(show.query) }
@@ -198,7 +197,7 @@ internal fun MatchSheet(
         model.search(provider, query)
     }
     Sheet(onClose, walk?.let { tr("match-title-walk", "walk" to it) } ?: tr("phone-match-title")) {
-        if (show.matchedOn.isNotEmpty()) Text(show.matchedOn, PAD.padding(bottom = 8.dp), style = Type.ledger, color = c.dim)
+        if (show.matchedOn.isNotEmpty()) Text(show.matchedOn, PAD.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         if (providers.size > 1) {
             Row(PAD, Arrangement.spacedBy(8.dp)) {
                 providers.forEach { p ->
@@ -213,27 +212,27 @@ internal fun MatchSheet(
         }
         OutlinedTextField(
             query, { query = it }, PAD.fillMaxWidth().padding(top = 12.dp),
-            singleLine = true, textStyle = Type.body,
+            singleLine = true, textStyle = MaterialTheme.typography.bodyMedium,
             placeholder = { Text(tr(
                     when (provider) {
                         "Tvmaze" -> "match-search-tvmaze" // i18n: none
                         "Tmdb" -> "match-search-tmdb" // i18n: none
                         else -> "match-search-anilist" // i18n: none
                     },
-                ), style = Type.body) },
+                ), style = MaterialTheme.typography.bodyMedium) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { model.search(provider, query) }),
         )
         val name = providerWord(provider)
         when (val now = hits) {
             null -> Unit
-            Load.Waiting -> Text(tr("phone-match-searching", "name" to name), PAD.padding(vertical = 16.dp), style = Type.body, color = c.dim)
+            Load.Waiting -> Text(tr("phone-match-searching", "name" to name), PAD.padding(vertical = 16.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
             is Load.Failed -> Row(PAD.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                Text(now.message, Modifier.weight(1f), style = Type.body, color = c.text)
+                Text(now.message, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
                 QuietButton(tr("common-retry"), { model.search(provider, query) })
             }
             is Load.Ready -> {
-                if (now.value.isEmpty()) Text(tr("match-none", "name" to name), PAD.padding(vertical = 16.dp), style = Type.body, color = c.dim)
+                if (now.value.isEmpty()) Text(tr("match-none", "name" to name), PAD.padding(vertical = 16.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                 now.value.forEach { hit ->
                     val line = listOfNotNull(
                         hit.alt?.takeIf { it.isNotBlank() && it != hit.title },
@@ -251,14 +250,14 @@ internal fun MatchSheet(
         Row(PAD.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             OutlinedTextField(
                 url, { url = it }, Modifier.weight(1f),
-                singleLine = true, textStyle = Type.body,
+                singleLine = true, textStyle = MaterialTheme.typography.bodyMedium,
                 placeholder = { Text(tr(
                         when (provider) {
                             "Tvmaze" -> "match-paste-tvmaze" // i18n: none
                             "Tmdb" -> "match-paste-tmdb" // i18n: none
                             else -> "match-paste-anilist" // i18n: none
                         },
-                    ), style = Type.body) },
+                    ), style = MaterialTheme.typography.bodyMedium) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { model.resolve(url) }),
             )
@@ -266,13 +265,13 @@ internal fun MatchSheet(
         }
         when (val now = link) {
             null -> Unit
-            Load.Waiting -> Text(tr("match-looking-up"), PAD.padding(vertical = 12.dp), style = Type.body, color = c.dim)
+            Load.Waiting -> Text(tr("match-looking-up"), PAD.padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
             is Load.Failed -> Row(PAD.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                Text(now.message, Modifier.weight(1f), style = Type.body, color = c.text)
+                Text(now.message, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
                 QuietButton(tr("common-retry"), { model.resolve(url) })
             }
             is Load.Ready -> Row(PAD.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                Text(now.value.text, Modifier.weight(1f), style = Type.body, color = c.text)
+                Text(now.value.text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
                 MainButton(tr("match-apply"), { model.applyTarget(now.value.target); onDone() })
             }
         }
@@ -287,7 +286,7 @@ internal fun MatchSheet(
                     clearing = true
                 }
             }, danger = true)
-            if (clearing) Text(tr("match-clear-warning"), PAD, style = Type.ledger, color = c.dim)
+            if (clearing) Text(tr("match-clear-warning"), PAD, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         }
     }
 }
@@ -306,21 +305,21 @@ private fun formatWord(format: String) = when (format) {
 /** A quick fix looked over before it applies: each file, what it reads as now, and what it will. */
 @Composable
 private fun FixSheet(fix: Fix, onClose: () -> Unit, onApply: () -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Sheet(onClose, tr("series-quick-fix")) {
-        Text(fix.text, PAD.padding(bottom = 8.dp), style = Type.body, color = c.text)
+        Text(fix.text, PAD.padding(bottom = 8.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
         fix.lines.forEach { line ->
             Column(PAD.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(2.dp)) {
-                Text(line.name, style = Type.strong, color = c.text, maxLines = 2)
+                Text(line.name, style = MaterialTheme.typography.titleSmall, color = c.onSurface, maxLines = 2)
                 if (line.now.isNotEmpty()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(tr("fix-column-reads-as"), style = Type.ledger, color = c.dim)
-                        Text(line.now, style = Type.ledger, color = c.text)
+                        Text(tr("fix-column-reads-as"), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                        Text(line.now, style = MaterialTheme.typography.bodySmall, color = c.onSurface)
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(tr("fix-column-should-be"), style = Type.ledger, color = c.dim)
-                    Text(line.then, style = Type.ledger, color = c.accentInk)
+                    Text(tr("fix-column-should-be"), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                    Text(line.then, style = MaterialTheme.typography.bodySmall, color = c.primary)
                 }
             }
         }
@@ -335,13 +334,13 @@ private fun FixSheet(fix: Fix, onClose: () -> Unit, onApply: () -> Unit) {
 @Composable
 private fun EpisodeSheet(show: Show, state: ShowState, row: Row, onClose: () -> Unit) {
     val nav = LocalNav.current
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Sheet(onClose, row.title) {
         val line = listOfNotNull(row.n.takeIf { it.isNotEmpty() }, row.at.takeIf { it > 0 }?.let { day(it, row.k == "u", row.guess) }, row.on.takeIf { it.isNotEmpty() })
-        if (line.isNotEmpty()) Text(line.joinToString("  "), PAD, style = Type.ledger, color = c.dim)
-        row.about?.let { Text(it, PAD.padding(vertical = 8.dp), style = Type.body, color = c.text) }
+        if (line.isNotEmpty()) Text(line.joinToString("  "), PAD, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        row.about?.let { Text(it, PAD.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurface) }
         if (row.versions.size > 1) {
-            Text(tr("series-versions", "count" to row.versions.size), PAD.padding(top = 8.dp), style = Type.strong, color = c.text)
+            Text(tr("series-versions", "count" to row.versions.size), PAD.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall, color = c.onSurface)
             row.versions.forEach { v -> SheetRow(v.label, { onClose(); nav.open(Route.Player(v.file)) }, R.drawable.ic_play, on = v.file == row.file) }
         } else if (row.playable) {
             SheetRow(tr("action-play"), { onClose(); nav.open(Route.Player(row.file)) }, R.drawable.ic_play)

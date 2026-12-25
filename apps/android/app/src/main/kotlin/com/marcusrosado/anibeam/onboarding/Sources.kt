@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -35,8 +36,7 @@ import com.marcusrosado.anibeam.downloads.RepoShown
 import com.marcusrosado.anibeam.ui.parts.MainButton
 import com.marcusrosado.anibeam.ui.parts.Pill
 import com.marcusrosado.anibeam.ui.parts.QuietButton
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Type
+import com.marcusrosado.anibeam.ui.theme.marks
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -213,11 +213,11 @@ internal fun SourcesStep(model: SourcesModel) {
     var kind by rememberSaveable { mutableIntStateOf(0) }
     var typed by rememberSaveable { mutableStateOf("") }
     val uri = LocalUriHandler.current
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     LaunchedEffect(adding) { if ((adding as? Adding.Typing)?.added != null) typed = "" }
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
         Title(tr("onboarding-search-title"))
-        if (ready > 0) Text(tr("onboarding-search-ready", "count" to ready), style = Type.body, color = c.accentInk)
+        if (ready > 0) Text(tr("onboarding-search-ready", "count" to ready), style = MaterialTheme.typography.bodyMedium, color = c.primary)
     }
     when (val step = adding) {
         is Adding.Shown -> RepoShown(step.preview, onTrust = model::trust, onCancel = model::again)
@@ -242,8 +242,8 @@ internal fun SourcesStep(model: SourcesModel) {
                 !asking,
                 add,
             )
-            (step as? Adding.Typing)?.error?.let { Text(it, style = Type.body, color = c.red) }
-            (step as? Adding.Typing)?.added?.let { Text(it, style = Type.body, color = c.green) }
+            (step as? Adding.Typing)?.error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.error) }
+            (step as? Adding.Typing)?.added?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.marks.green) }
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 MainButton(
                     tr(if (asking) "endpoint-repos-panel-checking" else "endpoint-repos-panel-add"),
@@ -258,8 +258,8 @@ internal fun SourcesStep(model: SourcesModel) {
         tr("onboarding-search-terms-note"),
         Modifier.heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically)
             .clickable(role = Role.Button) { runCatching { uri.openUri(TERMS) } },
-        style = Type.body.copy(textDecoration = TextDecoration.Underline),
-        color = c.dim,
+        style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.Underline),
+        color = c.onSurfaceVariant,
     )
 }
 

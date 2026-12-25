@@ -124,6 +124,15 @@ nav-discover = Discover
 phone-nav-library = Library
 phone-nav-downloads = Downloads
 nav-more = More
+nav-menu = Menu
+nav-edit-tabs = Edit tabs
+nav-in-bar = In the tab bar
+nav-in-menu = In the side menu
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = Add { $tab } to the tab bar
+nav-bar-remove = Remove { $tab } from the tab bar
+nav-bar-up = Move up
+nav-bar-down = Move down
 app-mobile-title = Download over mobile data?
 app-mobile-note = One episode is often 1 to 2 GB. On a capped plan that can use up a month of data in an evening.
 app-mobile-keep = Keep Wi-Fi only

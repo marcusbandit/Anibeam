@@ -18,13 +18,14 @@ import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,9 +51,6 @@ import com.marcusrosado.anibeam.ui.parts.QuietButton
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.LocalPosture
 import com.marcusrosado.anibeam.ui.shell.Route
-import com.marcusrosado.anibeam.ui.theme.Corner
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Type
 
 /** Getting more: the field, shows by name as it is typed, then a search's releases and Get. */
 @Composable
@@ -69,7 +67,7 @@ fun FindPane(model: DownloadsModel, more: More?, padding: PaddingValues, lay: La
             val searching = model.searching
             when {
                 searching != null -> item("searching", "note") {
-                    Text(tr("find-searching-for", "text" to searching), Modifier.padding(12.dp), style = Type.body, color = Look.colors.dim)
+                    Text(tr("find-searching-for", "text" to searching), Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 found != null -> {
                     item("found", "found") { FoundHead(model, found) { id -> nav.open(Route.Show(id)) } }
@@ -93,55 +91,55 @@ fun FindPane(model: DownloadsModel, more: More?, padding: PaddingValues, lay: La
 
 @Composable
 private fun Field(model: DownloadsModel) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp).height(52.dp).clip(CircleShape).background(c.raised).padding(start = 16.dp),
+        Modifier.fillMaxWidth().padding(vertical = 8.dp).height(52.dp).clip(CircleShape).background(c.surfaceContainerHighest).padding(start = 16.dp),
         Arrangement.spacedBy(10.dp),
         Alignment.CenterVertically,
     ) {
-        Glyph(R.drawable.ic_search, tint = c.dim)
+        Glyph(R.drawable.ic_search, tint = c.onSurfaceVariant)
         Box(Modifier.weight(1f), Alignment.CenterStart) {
-            if (model.field.isEmpty()) Text(tr("dl-search-placeholder"), style = Type.body, color = c.faint, maxLines = 1)
+            if (model.field.isEmpty()) Text(tr("dl-search-placeholder"), style = MaterialTheme.typography.bodyMedium, color = c.outline, maxLines = 1)
             BasicTextField(
                 model.field,
                 { model.field = it },
                 Modifier.fillMaxWidth(),
-                textStyle = Type.body.copy(color = c.text),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.onSurface),
                 singleLine = true,
-                cursorBrush = SolidColor(c.accent),
+                cursorBrush = SolidColor(c.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { model.search(model.field) }),
             )
         }
-        if (model.field.isNotEmpty()) IconTap(R.drawable.ic_x, tr("common-clear"), model::close, tint = c.dim)
+        if (model.field.isNotEmpty()) IconTap(R.drawable.ic_x, tr("common-clear"), model::close, tint = c.onSurfaceVariant)
     }
 }
 
 @Composable
 private fun NameRow(named: Named, onTap: () -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().clip(Corner.row).clickable(onClick = onTap).heightIn(min = 64.dp).padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onTap).heightIn(min = 64.dp).padding(vertical = 6.dp),
         Arrangement.spacedBy(12.dp),
         Alignment.CenterVertically,
     ) {
         Poster(named.poster, Modifier.width(36.dp))
         Column(Modifier.weight(1f)) {
-            Text(named.title, style = Type.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(named.title, style = MaterialTheme.typography.titleMedium, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val facts = listOfNotNull(
                 named.year?.toString(),
                 named.episodes?.let { tr("common-episodes", "count" to it) },
                 if (named.series != null) tr("find-library-line") else null,
                 if (named.airing) tr("find-airing") else null,
             )
-            if (facts.isNotEmpty()) Text(facts.joinToString("  "), style = Type.ledger, color = c.dim, maxLines = 1)
+            if (facts.isNotEmpty()) Text(facts.joinToString("  "), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1)
         }
     }
 }
 
 @Composable
 private fun FoundHead(model: DownloadsModel, found: Found, onShow: (Long) -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     var word by rememberSaveable(found.id) { mutableStateOf("") }
     Column(Modifier.padding(bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -151,8 +149,8 @@ private fun FoundHead(model: DownloadsModel, found: Found, onShow: (Long) -> Uni
                 model::back,
             )
             Column(Modifier.weight(1f).padding(start = 4.dp)) {
-                Text(found.query, style = Type.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(tr("find-releases", "count" to found.rows.size), style = Type.figure, color = c.dim)
+                Text(found.query, style = MaterialTheme.typography.titleMedium, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr("find-releases", "count" to found.rows.size), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
             }
             found.show?.let { show -> QuietButton(tr("dl-open-show"), { onShow(show.series) }) }
         }
@@ -169,14 +167,14 @@ private fun FoundHead(model: DownloadsModel, found: Found, onShow: (Long) -> Uni
         }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Row(
-                Modifier.weight(1f).height(44.dp).clip(CircleShape).background(c.raised).padding(horizontal = 16.dp),
+                Modifier.weight(1f).height(44.dp).clip(CircleShape).background(c.surfaceContainerHighest).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.weight(1f), Alignment.CenterStart) {
-                    if (word.isEmpty()) Text(tr("find-narrow-placeholder"), style = Type.body, color = c.faint, maxLines = 1)
+                    if (word.isEmpty()) Text(tr("find-narrow-placeholder"), style = MaterialTheme.typography.bodyMedium, color = c.outline, maxLines = 1)
                     BasicTextField(
                         word, { word = it }, Modifier.fillMaxWidth(),
-                        textStyle = Type.body.copy(color = c.text), singleLine = true, cursorBrush = SolidColor(c.accent),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.onSurface), singleLine = true, cursorBrush = SolidColor(c.primary),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { model.narrow(word) }),
                     )
@@ -191,11 +189,11 @@ private fun FoundHead(model: DownloadsModel, found: Found, onShow: (Long) -> Uni
 @Composable
 private fun GetBar(model: DownloadsModel, found: Found, more: More?, short: Boolean, get: (Sendable?) -> Unit) {
     val computers = more?.computers.orEmpty()
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val to = model.target(more)
     val count = model.picks.size.takeIf { it > 0 } ?: found.rows.size
     Column(
-        Modifier.fillMaxWidth().background(c.surface).padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().background(c.surfaceContainer).padding(horizontal = 16.dp, vertical = 10.dp),
         Arrangement.spacedBy(8.dp),
     ) {
         val pills: @Composable () -> Unit = {

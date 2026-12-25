@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,7 +48,7 @@ import com.marcusrosado.anibeam.core.Said
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.core.view
 import com.marcusrosado.anibeam.ui.parts.Empty
-import com.marcusrosado.anibeam.ui.parts.PageHead
+import com.marcusrosado.anibeam.ui.parts.PageBar
 import com.marcusrosado.anibeam.ui.parts.Panes
 import com.marcusrosado.anibeam.ui.parts.Pill
 import com.marcusrosado.anibeam.ui.parts.Poster
@@ -59,18 +60,14 @@ import com.marcusrosado.anibeam.ui.shell.LocalPageInsets
 import com.marcusrosado.anibeam.ui.shell.LocalPosture
 import com.marcusrosado.anibeam.ui.shell.Route
 import com.marcusrosado.anibeam.ui.shell.Tab
-import com.marcusrosado.anibeam.ui.theme.Corner
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Space
-import com.marcusrosado.anibeam.ui.theme.Type
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.roundToInt
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
@@ -147,7 +144,7 @@ fun StatsPage(first: Int) {
     val read = (load as? Load.Ready)?.value
 
     val head: @Composable () -> Unit = {
-        PageHead(tr("stats-title"))
+        PageBar(tr("stats-title"))
         Years(read, model.year) { model.year = it; picked = it }
     }
     val body: @Composable (Boolean) -> Unit = { side ->
@@ -170,7 +167,7 @@ fun StatsPage(first: Int) {
             head()
             body(true)
             if (read?.years?.isNotEmpty() == true) {
-                Spacer(Modifier.height(Space.section))
+                Spacer(Modifier.height(28.dp))
                 body(false)
             }
             Spacer(Modifier.height(24.dp))
@@ -224,14 +221,14 @@ private fun Numbers(y: Year) {
         y.seriesCompleted.toString() to tr("stats-series-finished"),
         (y.busiest?.let { tr("stats-month-${MONTHS[it]}") } ?: tr("stats-none")) to tr("stats-busiest-month"),
     )
-    Column(verticalArrangement = Arrangement.spacedBy(Space.grout)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         cells.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.grout)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 row.forEach { (value, label) -> Figure(value, label, Modifier.weight(1f)) }
             }
         }
     }
-    Spacer(Modifier.height(Space.section))
+    Spacer(Modifier.height(28.dp))
     Heading(tr("stats-by-month"))
     Bars(
         y.months.map { it.minutes.toFloat() },
@@ -242,34 +239,34 @@ private fun Numbers(y: Year) {
         },
     )
     if (y.scores.any { it.series > 0 }) {
-        Spacer(Modifier.height(Space.section))
+        Spacer(Modifier.height(28.dp))
         Heading(tr("stats-score-distribution"))
         val counts = (1..10).map { s -> y.scores.firstOrNull { it.score == s }?.series ?: 0 }
         Bars(counts.map { it.toFloat() }, (1..10).map { it.toString() }, (1..10).map { s -> tr("common-join-comma", "a" to s, "b" to counts[s - 1]) })
         y.averageScore?.let {
-            Text(tr("stats-average-score", "score" to num(it)), Modifier.padding(top = 8.dp), style = Type.ledger, color = Look.colors.dim)
+            Text(tr("stats-average-score", "score" to num(it)), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
 private fun Figure(value: String, label: String, modifier: Modifier = Modifier) {
-    val c = Look.colors
-    Column(modifier.clip(Corner.pane).background(c.raised).padding(16.dp)) {
-        Text(value, style = Type.section, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(label, style = Type.ledger, color = c.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    val c = MaterialTheme.colorScheme
+    Column(modifier.clip(MaterialTheme.shapes.large).background(c.surfaceContainerHighest).padding(16.dp)) {
+        Text(value, style = MaterialTheme.typography.titleLarge, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
 private fun Heading(text: String) {
-    Text(text, Modifier.padding(bottom = 12.dp).semantics { heading() }, style = Type.title, color = Look.colors.text)
+    Text(text, Modifier.padding(bottom = 12.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
 }
 
 /** A bar for each value, its label under it; the tallest fills the height. */
 @Composable
 private fun Bars(values: List<Float>, labels: List<String>, said: List<String>) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val most = values.maxOrNull()?.takeIf { it > 0f } ?: 1f
     Row(Modifier.fillMaxWidth().height(120.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         values.forEachIndexed { i, v ->
@@ -281,11 +278,11 @@ private fun Bars(values: List<Float>, labels: List<String>, said: List<String>) 
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
                     val share = v / most
                     if (share > 0f) Box(
-                        Modifier.fillMaxWidth().fillMaxHeight(share.coerceAtLeast(0.03f)).clip(Corner.tag)
-                            .background(if (v == most) c.accent else c.lineStrong),
+                        Modifier.fillMaxWidth().fillMaxHeight(share.coerceAtLeast(0.03f)).clip(MaterialTheme.shapes.extraSmall)
+                            .background(if (v == most) c.primary else c.outlineVariant),
                     )
                 }
-                Text(labels[i], Modifier.padding(top = 4.dp), style = Type.figure, color = c.dim, maxLines = 1, textAlign = TextAlign.Center)
+                Text(labels[i], Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, maxLines = 1, textAlign = TextAlign.Center)
             }
         }
     }
@@ -297,17 +294,17 @@ private fun Rankings(y: Year) {
     val nav = LocalNav.current
     if (y.topSeries.isNotEmpty()) {
         Heading(tr("stats-most-watched"))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.grout)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(y.topSeries, { it.series }) { s ->
-                Column(Modifier.width(104.dp).clip(Corner.row).clickable { nav.open(Route.Show(s.series)) }) {
+                Column(Modifier.width(104.dp).clip(MaterialTheme.shapes.medium).clickable { nav.open(Route.Show(s.series)) }) {
                     Poster(s.poster)
                     Spacer(Modifier.height(4.dp))
-                    Text(s.title, style = Type.ledger.copy(color = Look.colors.text), maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(tr("stats-ranked-episodes", "count" to s.episodes), style = Type.ledger, color = Look.colors.dim, maxLines = 1)
+                    Text(s.title, style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurface), maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(tr("stats-ranked-episodes", "count" to s.episodes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
             }
         }
-        Spacer(Modifier.height(Space.section))
+        Spacer(Modifier.height(28.dp))
     }
     Ranked(tr("stats-top-genres"), y.genres) { it }
     Ranked(tr("stats-top-studios"), y.studios) { it }
@@ -318,22 +315,22 @@ private fun Rankings(y: Year) {
 @Composable
 private fun Ranked(title: String, rows: List<StatCount>, name: (String) -> String) {
     if (rows.isEmpty()) return
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val most = rows.maxOf { it.episodes }.coerceAtLeast(1)
     Heading(title)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         rows.take(5).forEach { r ->
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(name(r.name), Modifier.weight(1f), style = Type.body, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(tr("stats-ranked-episodes", "count" to r.episodes), style = Type.ledger, color = c.dim)
+                    Text(name(r.name), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(tr("stats-ranked-episodes", "count" to r.episodes), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 }
                 Spacer(Modifier.height(4.dp))
-                Box(Modifier.fillMaxWidth().height(4.dp).clip(Corner.tag).background(c.line)) {
-                    Box(Modifier.fillMaxWidth(r.episodes.toFloat() / most).fillMaxHeight().clip(Corner.tag).background(c.accent))
+                Box(Modifier.fillMaxWidth().height(4.dp).clip(MaterialTheme.shapes.extraSmall).background(c.outlineVariant)) {
+                    Box(Modifier.fillMaxWidth(r.episodes.toFloat() / most).fillMaxHeight().clip(MaterialTheme.shapes.extraSmall).background(c.primary))
                 }
             }
         }
     }
-    Spacer(Modifier.height(Space.section))
+    Spacer(Modifier.height(28.dp))
 }

@@ -30,6 +30,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -66,20 +67,17 @@ import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.ui.parts.Empty
 import com.marcusrosado.anibeam.ui.parts.Glyph
-import com.marcusrosado.anibeam.ui.parts.Panes
 import com.marcusrosado.anibeam.ui.parts.IconTap
+import com.marcusrosado.anibeam.ui.parts.Panes
 import com.marcusrosado.anibeam.ui.parts.Pill
 import com.marcusrosado.anibeam.ui.parts.Poster
 import com.marcusrosado.anibeam.ui.parts.QuietButton
-import com.marcusrosado.anibeam.ui.parts.TabHead
+import com.marcusrosado.anibeam.ui.parts.PageBar
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.LocalPageInsets
 import com.marcusrosado.anibeam.ui.shell.LocalPosture
 import com.marcusrosado.anibeam.ui.shell.Route
-import com.marcusrosado.anibeam.ui.theme.Corner
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Space
-import com.marcusrosado.anibeam.ui.theme.Type
+import com.marcusrosado.anibeam.ui.theme.marks
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.delay
@@ -139,7 +137,7 @@ fun SchedulePage() {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(pad).padding(horizontal = 16.dp),
         ) {
-            TabHead(tr("nav-schedule")) { Bell() }
+            PageBar(tr("nav-schedule")) { Bell() }
             // The board is offered unfolded; once on, it stays whatever the phone does, so a fold never swaps the page
             Controls(model, clocks, today, posture.wide || model.board, ::jump)
             val counts = remember(shown, model.pick) { shown?.takeIf { it.pick == model.pick }?.let { counts(it) } }
@@ -173,9 +171,9 @@ private fun Bell() {
         on = granted
         ScheduleNotify.set(context, granted)
     }
-    val tint = if (on) Look.colors.accentInk else Look.colors.text
+    val tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     Box(
-        Modifier.size(Space.touch).clip(CircleShape).toggleable(on, role = Role.Switch) { want ->
+        Modifier.size(48.dp).clip(CircleShape).toggleable(on, role = Role.Switch) { want ->
             if (want && !ScheduleNotify.allowed(context) && Build.VERSION.SDK_INT >= 33) {
                 ask.launch(Manifest.permission.POST_NOTIFICATIONS)
             } else {
@@ -225,11 +223,11 @@ private fun Controls(model: ScheduleModel, clocks: Clocks, today: LocalDate, boa
             Pill(tr("schedule-board"), model.board, { model.board = true })
         }
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = Space.touch), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             clocks.month(if (pick.period.span == Span.Month) pick.period.month.atDay(1) else model.day),
             Modifier.weight(1f).semantics { heading() },
-            style = Type.titleLarge, color = Look.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         IconTap(R.drawable.ic_chevron_left, tr("feed-earlier"), { model.move(-1) })
         IconTap(R.drawable.ic_chevron_right, tr("schedule-later"), { model.move(1) })
@@ -250,11 +248,11 @@ private fun counts(shown: Shown): Map<LocalDate, Count> {
 
 @Composable
 private fun Dots(count: Count?, modifier: Modifier = Modifier) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Row(modifier.height(6.dp), Arrangement.spacedBy(3.dp)) {
         val n = minOf(count?.all ?: 0, 3)
         repeat(n) { i ->
-            Box(Modifier.size(5.dp).background(if (i < (count?.mine ?: 0)) c.accentInk else c.faint, CircleShape))
+            Box(Modifier.size(5.dp).background(if (i < (count?.mine ?: 0)) c.primary else c.outline, CircleShape))
         }
     }
 }
@@ -263,13 +261,13 @@ private fun Dots(count: Count?, modifier: Modifier = Modifier) {
 private fun WeekStrip(
     period: Period, day: LocalDate, today: LocalDate, counts: Map<LocalDate, Count>?, clocks: Clocks, pick: (LocalDate) -> Unit,
 ) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
         period.dates.forEach { date ->
             val on = date == day
             Column(
-                Modifier.weight(1f).clip(Corner.row)
-                    .background(if (on) c.accentSoft else Color.Transparent)
+                Modifier.weight(1f).clip(MaterialTheme.shapes.medium)
+                    .background(if (on) c.secondaryContainer else Color.Transparent)
                     .clickable(role = Role.Tab, onClickLabel = clocks.day(date, today)) { pick(date) }
                     .semantics { selected = on }
                     .heightIn(min = 68.dp).padding(vertical = 8.dp),
@@ -277,13 +275,13 @@ private fun WeekStrip(
                 Alignment.CenterHorizontally,
             ) {
                 val ink = when {
-                    on -> c.accentInk
-                    date == today -> c.accentInk
-                    date < today -> c.dim
-                    else -> c.text
+                    on -> c.primary
+                    date == today -> c.primary
+                    date < today -> c.onSurfaceVariant
+                    else -> c.onSurface
                 }
-                Text(clocks.weekdayShort(date), style = Type.ledger, color = if (on) c.accentInk else c.dim, maxLines = 1)
-                Text("${date.dayOfMonth}", style = Type.strong, color = ink) // i18n: none
+                Text(clocks.weekdayShort(date), style = MaterialTheme.typography.bodySmall, color = if (on) c.primary else c.onSurfaceVariant, maxLines = 1)
+                Text("${date.dayOfMonth}", style = MaterialTheme.typography.titleSmall, color = ink) // i18n: none
                 Dots(counts?.get(date))
             }
         }
@@ -294,12 +292,12 @@ private fun WeekStrip(
 private fun MonthGrid(
     period: Period, day: LocalDate, today: LocalDate, counts: Map<LocalDate, Count>?, clocks: Clocks, pick: (LocalDate) -> Unit,
 ) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val month = period.month.month
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(2.dp)) {
         Row(Modifier.fillMaxWidth()) {
             period.dates.take(7).forEach {
-                Text(clocks.weekdayShort(it), Modifier.weight(1f), style = Type.ledger, color = c.dim, textAlign = TextAlign.Center, maxLines = 1)
+                Text(clocks.weekdayShort(it), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1)
             }
         }
         period.dates.chunked(7).forEach { week ->
@@ -308,22 +306,22 @@ private fun MonthGrid(
                     val on = date == day
                     val inside = date.month == month
                     Column(
-                        Modifier.weight(1f).clip(Corner.row)
-                            .background(if (on) c.accentSoft else Color.Transparent)
+                        Modifier.weight(1f).clip(MaterialTheme.shapes.medium)
+                            .background(if (on) c.secondaryContainer else Color.Transparent)
                             .clickable(role = Role.Tab, onClickLabel = clocks.day(date, today)) { pick(date) }
                             .semantics { selected = on }
-                            .heightIn(min = Space.touch).padding(vertical = 6.dp),
+                            .heightIn(min = 48.dp).padding(vertical = 6.dp),
                         Arrangement.spacedBy(3.dp),
                         Alignment.CenterHorizontally,
                     ) {
                         Text(
                             "${date.dayOfMonth}", // i18n: none
-                            style = if (date == today) Type.strong else Type.body,
+                            style = if (date == today) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
                             color = when {
-                                on || date == today -> c.accentInk
-                                !inside -> c.faint
-                                date < today -> c.dim
-                                else -> c.text
+                                on || date == today -> c.primary
+                                !inside -> c.outline
+                                date < today -> c.onSurfaceVariant
+                                else -> c.onSurface
                             },
                         )
                         Dots(counts?.get(date))
@@ -406,7 +404,7 @@ private fun DayList(
     retry: () -> Unit,
     jump: (LocalDate) -> Unit,
 ) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     if (load is Load.Failed) {
         Box(Modifier.fillMaxSize().padding(pad)) {
             Empty(load.message) { QuietButton(tr("common-retry"), retry) }
@@ -437,10 +435,10 @@ private fun DayList(
                 is Line.Head -> stickyHeader(line.key, "head") { // i18n: none
                     Text(
                         clocks.day(line.date, today),
-                        Modifier.fillMaxWidth().background(c.ground).heightIn(min = Space.touch)
+                        Modifier.fillMaxWidth().background(c.surface).heightIn(min = 48.dp)
                             .padding(top = 12.dp, bottom = 4.dp).semantics { heading() },
-                        style = Type.strong,
-                        color = if (line.date == today) c.accentInk else c.text,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (line.date == today) c.primary else c.onSurface,
                     )
                 }
                 is Line.Quiet -> item(line.key, "quiet") { // i18n: none
@@ -454,7 +452,7 @@ private fun DayList(
                                     else -> if (line.date < today) "cal-nothing-aired-that-day" else "cal-nothing-that-day"
                                 },
                             ),
-                            style = Type.body, color = c.dim,
+                            style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant,
                         )
                         val next = line.next
                         // "Next airing" only points ahead, never at an episode already out
@@ -471,22 +469,22 @@ private fun DayList(
 
 @Composable
 private fun NextUp(line: Line.Next, clocks: Clocks, clock: Tick, open: (Schedule.Show) -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp).clip(Corner.pane).background(c.surface)
+        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp).clip(MaterialTheme.shapes.large).background(c.surfaceContainer)
             .clickable { open(line.show) }.padding(12.dp),
         Arrangement.spacedBy(14.dp),
         Alignment.CenterVertically,
     ) {
         Poster(line.show.poster, Modifier.width(52.dp))
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            Text(tr("cal-next"), style = Type.ledger, color = c.accentInk)
-            Text(line.show.title, style = Type.title, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(episodes(line.item), style = Type.ledger, color = c.dim, maxLines = 1)
+            Text(tr("cal-next"), style = MaterialTheme.typography.bodySmall, color = c.primary)
+            Text(line.show.title, style = MaterialTheme.typography.titleMedium, color = c.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(episodes(line.item), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1)
         }
         Column(horizontalAlignment = Alignment.End) {
             Countdown(line.item.at - clock.now)
-            Text(airs(line.item, clocks, clock.now), style = Type.figure, color = c.dim, modifier = Modifier.padding(top = 4.dp))
+            Text(airs(line.item, clocks, clock.now), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
         }
     }
 }
@@ -494,10 +492,10 @@ private fun NextUp(line: Line.Next, clocks: Clocks, clock: Tick, open: (Schedule
 /** The time to an episode, as the desktop draws it everywhere: a small pill in the accent. */
 @Composable
 private fun Countdown(seconds: Long) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Text(
-        span(seconds), style = Type.figure, color = c.onAccent, maxLines = 1,
-        modifier = Modifier.clip(CircleShape).background(c.accent).padding(horizontal = 8.dp, vertical = 2.dp),
+        span(seconds), style = MaterialTheme.typography.labelMedium, color = c.onPrimary, maxLines = 1,
+        modifier = Modifier.clip(CircleShape).background(c.primary).padding(horizontal = 8.dp, vertical = 2.dp),
     )
 }
 
@@ -511,42 +509,42 @@ private fun EpisodeRow(
     get: (Schedule.Show) -> Unit,
     play: (Schedule.Show, Schedule.Item) -> Unit,
 ) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val (show, item) = line
     val out = item.state != Schedule.State.Soon
     Row(
-        Modifier.fillMaxWidth().clip(Corner.row).clickable { open(show) }.heightIn(min = 76.dp).padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { open(show) }.heightIn(min = 76.dp).padding(vertical = 6.dp),
         Arrangement.spacedBy(12.dp),
         Alignment.CenterVertically,
     ) {
         Text(
             airs(item, clocks, clock.now),
             Modifier.width(88.dp),
-            style = Type.figure.copy(fontSize = 13.sp),
-            color = if (out) c.dim else c.text,
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
+            color = if (out) c.onSurfaceVariant else c.onSurface,
             // A late one's weekday and time may not fit on one line
             maxLines = if (item.overdue) 2 else 1,
             softWrap = item.overdue,
         )
         Box {
             Poster(show.poster, Modifier.width(44.dp))
-            if (all && show.mine) Box(Modifier.align(Alignment.TopEnd).padding(3.dp).size(7.dp).background(c.accent, CircleShape))
+            if (all && show.mine) Box(Modifier.align(Alignment.TopEnd).padding(3.dp).size(7.dp).background(c.primary, CircleShape))
         }
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            Text(show.title, style = Type.title, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(episodeLine(item), style = Type.ledger, color = if (item.loading) c.accentInk else c.dim, maxLines = 1)
+            Text(show.title, style = MaterialTheme.typography.titleMedium, color = c.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(episodeLine(item), style = MaterialTheme.typography.bodySmall, color = if (item.loading) c.primary else c.onSurfaceVariant, maxLines = 1)
             if (item.lacking) {
-                Text(tr("schedule-not-on-computer"), style = Type.ledger, color = c.yellow, maxLines = 1)
+                Text(tr("schedule-not-on-computer"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.marks.yellow, maxLines = 1)
             }
         }
         when (item.state) {
             Schedule.State.Ready -> Box(
-                Modifier.size(Space.touch).clip(CircleShape).background(c.accent)
+                Modifier.size(48.dp).clip(CircleShape).background(c.primary)
                     .clickable(onClickLabel = tr("common-play"), role = Role.Button) { play(show, item) },
                 Alignment.Center,
-            ) { Glyph(R.drawable.ic_play, tint = c.onAccent) }
-            Schedule.State.Watched -> Box(Modifier.size(Space.touch), Alignment.Center) {
-                Glyph(R.drawable.ic_check, tint = c.dim)
+            ) { Glyph(R.drawable.ic_play, tint = c.onPrimary) }
+            Schedule.State.Watched -> Box(Modifier.size(48.dp), Alignment.Center) {
+                Glyph(R.drawable.ic_check, tint = c.onSurfaceVariant)
             }
             Schedule.State.Soon -> if (item.at - clock.now in 1..86_400) {
                 Countdown(item.at - clock.now)

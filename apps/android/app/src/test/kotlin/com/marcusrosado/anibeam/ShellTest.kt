@@ -1,18 +1,27 @@
 package com.marcusrosado.anibeam
 
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.marcusrosado.anibeam.core.Said
+import com.marcusrosado.anibeam.ui.shell.BAR_MOST
 import com.marcusrosado.anibeam.ui.shell.Nav
 import com.marcusrosado.anibeam.ui.shell.Route
 import com.marcusrosado.anibeam.ui.shell.Tab
+import com.marcusrosado.anibeam.ui.shell.TabStore
+import com.marcusrosado.anibeam.ui.shell.moved
+import com.marcusrosado.anibeam.ui.shell.with
+import com.marcusrosado.anibeam.ui.shell.without
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -32,6 +41,18 @@ class ShellShots(private val held: Held) {
         val nav = Nav().apply { go(Tab.Library) }
         rule.show(FakeCore(mapOf("library" to someLibrary())), held) { nav }
         rule.shoot("library-${held.name.lowercase()}")
+    }
+
+    @Test
+    fun menu() {
+        val core = FakeCore(mapOf("library" to someLibrary(), "home" to someHome()))
+        rule.show(core, held) { Nav().apply { go(Tab.Library) } }
+        rule.onNodeWithContentDescription("Menu").performClick()
+        rule.waitForIdle()
+        rule.shoot("menu-${held.name.lowercase()}")
+        rule.onNodeWithContentDescription("Edit tabs").performClick()
+        rule.waitForIdle()
+        captureScreenRoboImage("menu-edit-${held.name.lowercase()}.png")
     }
 
     companion object {
@@ -90,6 +111,57 @@ class ShellTest {
         rule.waitForIdle()
         rule.onNode(hasText("Library") and hasClickAction()).performClick()
         rule.onNodeWithText("Movies").assertIsSelected()
+    }
+
+    @Test
+    fun `the side menu goes anywhere, and back shuts it before it moves a page`() {
+        val core = FakeCore(mapOf("library" to someLibrary(3), "home" to someHome()))
+        val nav = Nav().apply { go(Tab.Library) }
+        lateinit var back: OnBackPressedDispatcher
+        rule.show(core, Held.Slab) {
+            back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            nav
+        }
+        rule.onNodeWithContentDescription("Menu").performClick()
+        rule.onNodeWithText("Show info").assertExists()
+        rule.runOnUiThread { back.onBackPressed() }
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Show info").assertCountEquals(0)
+        assertEquals(Route.Library, nav.here)
+
+        rule.onNodeWithContentDescription("Menu").performClick()
+        rule.onNodeWithText("Show info").performClick()
+        rule.waitForIdle()
+        assertEquals(Tab.Info, nav.tab)
+        rule.runOnUiThread { back.onBackPressed() }
+        rule.waitForIdle()
+        assertEquals(Route.Home, nav.here)
+    }
+
+    @Test
+    fun `a page opened over a tab has the way back, and the tab bar gives it the room`() {
+        val nav = Nav().apply { go(Tab.Library) }
+        rule.show(FakeCore(mapOf("library" to someLibrary(3))), Held.Slab) { nav }
+        rule.onNode(hasText("Discover") and hasClickAction()).assertExists()
+        rule.runOnIdle { nav.open(Route.Info) }
+        rule.waitForIdle()
+        rule.onAllNodes(hasText("Discover") and hasClickAction()).assertCountEquals(0)
+        rule.onAllNodesWithContentDescription("Menu").assertCountEquals(0)
+        rule.onNodeWithContentDescription("Back").assertExists()
+    }
+
+    @Test
+    fun `the bar holds what is put in it, up to four, and never nothing`() {
+        val first = TabStore.tabs(null)
+        assertEquals(listOf(Tab.Home, Tab.Schedule, Tab.Library, Tab.Discover), first)
+        assertEquals(listOf(Tab.Home, Tab.Schedule, Tab.Library, Tab.Downloads), first.with(Tab.Downloads))
+        assertEquals(first, first.with(Tab.Library))
+        assertEquals(listOf(Tab.Home, Tab.Library, Tab.Schedule, Tab.Discover), first.moved(2, 1))
+        assertEquals(listOf(Tab.Info), listOf(Tab.Info).without(Tab.Info))
+        // A file from another version: a name it does not know, one twice, and too many
+        assertEquals(listOf(Tab.Stats, Tab.Home), TabStore.tabs(listOf("Stats", "Gone", "Home", "Stats")))
+        assertEquals(BAR_MOST, TabStore.tabs(Tab.entries.map { it.name }).size)
+        assertEquals(first, TabStore.tabs(emptyList()))
     }
 
     @Test

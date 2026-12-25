@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -43,25 +44,21 @@ import com.marcusrosado.anibeam.ui.parts.Glyph
 import com.marcusrosado.anibeam.ui.parts.IconTap
 import com.marcusrosado.anibeam.ui.parts.Sheet
 import com.marcusrosado.anibeam.ui.parts.SheetRow
-import com.marcusrosado.anibeam.ui.theme.Corner
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Space
-import com.marcusrosado.anibeam.ui.theme.Type
 
 /** A few rows that belong together, on one pane, under an optional name. */
 @Composable
 fun Group(title: String? = null, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth().padding(bottom = 20.dp)) {
         if (title != null) {
             Text(
                 title,
                 Modifier.padding(start = 16.dp, bottom = 8.dp).semantics { heading() },
-                style = Type.strong, color = c.dim,
+                style = MaterialTheme.typography.titleSmall, color = c.onSurfaceVariant,
             )
         }
         Column(
-            Modifier.fillMaxWidth().clip(Corner.pane).background(c.line),
+            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(c.outlineVariant),
             Arrangement.spacedBy(1.dp),
         ) { content() }
     }
@@ -73,20 +70,20 @@ private fun Line(
     modifier: Modifier,
     title: String,
     value: String?,
-    ink: Color = Look.colors.text,
+    ink: Color = MaterialTheme.colorScheme.onSurface,
     @DrawableRes icon: Int? = null,
     end: @Composable () -> Unit = {},
 ) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Row(
-        modifier.fillMaxWidth().background(c.surface).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier.fillMaxWidth().background(c.surfaceContainer).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
         Arrangement.spacedBy(14.dp),
         Alignment.CenterVertically,
     ) {
-        if (icon != null) Glyph(icon, tint = if (ink == c.text) c.dim else ink)
+        if (icon != null) Glyph(icon, tint = if (ink == c.onSurface) c.onSurfaceVariant else ink)
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            Text(title, style = Type.body, color = ink)
-            if (!value.isNullOrEmpty()) Text(value, style = Type.ledger, color = c.dim)
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = ink)
+            if (!value.isNullOrEmpty()) Text(value, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         }
         end()
     }
@@ -103,10 +100,10 @@ fun LinkRow(
     dot: Boolean = false,
     chevron: Boolean = true,
 ) {
-    val c = Look.colors
-    Line(Modifier.clickable(role = Role.Button, onClick = onTap), title, value, if (danger) c.red else c.text, icon) {
-        if (dot) Box(Modifier.size(8.dp).clip(CircleShape).background(c.accent))
-        if (chevron) Glyph(R.drawable.ic_chevron_right, tint = c.faint)
+    val c = MaterialTheme.colorScheme
+    Line(Modifier.clickable(role = Role.Button, onClick = onTap), title, value, if (danger) c.error else c.onSurface, icon) {
+        if (dot) Box(Modifier.size(8.dp).clip(CircleShape).background(c.primary))
+        if (chevron) Glyph(R.drawable.ic_chevron_right, tint = c.outline)
     }
 }
 
@@ -116,16 +113,16 @@ fun FactRow(title: String, value: String? = null) = Line(Modifier, title, value)
 
 @Composable
 fun SwitchRow(title: String, on: Boolean, onChange: (Boolean) -> Unit, value: String? = null, enabled: Boolean = true) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Line(
         Modifier.toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onChange),
-        title, value, if (enabled) c.text else c.faint,
+        title, value, if (enabled) c.onSurface else c.outline,
     ) {
         Switch(
             on, null, enabled = enabled,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = c.onAccent, checkedTrackColor = c.accent, checkedBorderColor = c.accent,
-                uncheckedThumbColor = c.dim, uncheckedTrackColor = c.raised, uncheckedBorderColor = c.lineStrong,
+                checkedThumbColor = c.onPrimary, checkedTrackColor = c.primary, checkedBorderColor = c.primary,
+                uncheckedThumbColor = c.onSurfaceVariant, uncheckedTrackColor = c.surfaceContainerHighest, uncheckedBorderColor = c.outlineVariant,
             ),
         )
     }
@@ -151,12 +148,12 @@ fun <T> ChoiceRow(title: String, options: List<T>, picked: T, word: (T) -> Strin
 /** A whole number stepped down and up within [range]. */
 @Composable
 fun StepRow(title: String, value: Int, range: IntRange, onChange: (Int) -> Unit, shown: (Int) -> String = { "$it" }) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Line(Modifier, title, null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTap(R.drawable.ic_chevron_down, tr("settings-step-less"), { onChange((value - 1).coerceIn(range)) }, tint = if (value > range.first) c.text else c.faint)
-            Text(shown(value), Modifier.widthIn(min = 40.dp), style = Type.figure, color = c.text, textAlign = TextAlign.Center)
-            IconTap(R.drawable.ic_chevron_down, tr("settings-step-more"), { onChange((value + 1).coerceIn(range)) }, Modifier.rotate(180f), tint = if (value < range.last) c.text else c.faint)
+            IconTap(R.drawable.ic_chevron_down, tr("settings-step-less"), { onChange((value - 1).coerceIn(range)) }, tint = if (value > range.first) c.onSurface else c.outline)
+            Text(shown(value), Modifier.widthIn(min = 40.dp), style = MaterialTheme.typography.labelMedium, color = c.onSurface, textAlign = TextAlign.Center)
+            IconTap(R.drawable.ic_chevron_down, tr("settings-step-more"), { onChange((value + 1).coerceIn(range)) }, Modifier.rotate(180f), tint = if (value < range.last) c.onSurface else c.outline)
         }
     }
 }
@@ -164,19 +161,19 @@ fun StepRow(title: String, value: Int, range: IntRange, onChange: (Int) -> Unit,
 /** A value slid along [range]; [onDone] hears where it stopped, [shown] says it as it moves. */
 @Composable
 fun SliderRow(title: String, value: Float, range: ClosedFloatingPointRange<Float>, onDone: (Float) -> Unit, shown: (Float) -> String, steps: Int = 0) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     var at by remember(value) { mutableFloatStateOf(value) }
-    Column(Modifier.fillMaxWidth().background(c.surface).padding(16.dp, 12.dp, 16.dp, 4.dp)) {
+    Column(Modifier.fillMaxWidth().background(c.surfaceContainer).padding(16.dp, 12.dp, 16.dp, 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f), style = Type.body, color = c.text)
-            Text(shown(at), style = Type.figure, color = c.dim)
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
+            Text(shown(at), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
         }
         Slider(
-            at, { at = it }, Modifier.heightIn(min = Space.touch),
+            at, { at = it }, Modifier.heightIn(min = 48.dp),
             valueRange = range, steps = steps, onValueChangeFinished = { onDone(at) },
             colors = SliderDefaults.colors(
-                thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.raised,
-                activeTickColor = c.onAccent, inactiveTickColor = c.lineStrong,
+                thumbColor = c.primary, activeTrackColor = c.primary, inactiveTrackColor = c.surfaceContainerHighest,
+                activeTickColor = c.onPrimary, inactiveTickColor = c.outlineVariant,
             ),
         )
     }
@@ -186,5 +183,5 @@ fun SliderRow(title: String, value: Float, range: ClosedFloatingPointRange<Float
 @Composable
 fun Notice(line: String?) {
     if (line.isNullOrEmpty()) return
-    Text(line, Modifier.fillMaxWidth().padding(16.dp, 0.dp, 16.dp, 20.dp), style = Type.body, color = Look.colors.dim)
+    Text(line, Modifier.fillMaxWidth().padding(16.dp, 0.dp, 16.dp, 20.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

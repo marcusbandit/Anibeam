@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,10 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.ui.parts.Poster
-import com.marcusrosado.anibeam.ui.theme.Corner
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Space
-import com.marcusrosado.anibeam.ui.theme.Type
+import com.marcusrosado.anibeam.ui.theme.marks
 import java.time.LocalDate
 
 /**
@@ -61,7 +59,7 @@ internal fun WeekBoard(
     open: (Schedule.Show) -> Unit,
     play: (Schedule.Show, Schedule.Item) -> Unit,
 ) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val s = shown.schedule
     val dates = shown.pick.period.dates
     val row = rememberLazyListState()
@@ -75,7 +73,7 @@ internal fun WeekBoard(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val start = pad.calculateStartPadding(LayoutDirection.Ltr) + 16.dp
         val end = pad.calculateEndPadding(LayoutDirection.Ltr) + 16.dp
-        val gap = Space.grout
+        val gap = 12.dp
         val column = max(136.dp, (maxWidth - start - end - gap * 4) / 5)
         LazyRow(
             Modifier.fillMaxSize(),
@@ -87,22 +85,22 @@ internal fun WeekBoard(
                 val items = s.days.getOrNull(i).orEmpty()
                 val here = date == today
                 Column(
-                    Modifier.width(column).fillMaxHeight().clip(Corner.pane)
-                        .then(if (here) Modifier.background(c.surface).border(1.dp, c.lineStrong, Corner.pane) else Modifier)
+                    Modifier.width(column).fillMaxHeight().clip(MaterialTheme.shapes.large)
+                        .then(if (here) Modifier.background(c.surfaceContainer).border(1.dp, c.outlineVariant, MaterialTheme.shapes.large) else Modifier)
                         .padding(8.dp),
                     Arrangement.spacedBy(8.dp),
                 ) {
                     Row(Modifier.padding(start = 4.dp, top = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                        Text("${date.dayOfMonth}", style = Type.titleLarge, color = if (date < today) c.dim else c.text) // i18n: none
+                        Text("${date.dayOfMonth}", style = MaterialTheme.typography.headlineSmall, color = if (date < today) c.onSurfaceVariant else c.onSurface) // i18n: none
                         Column {
                             Text(
                                 clocks.weekdayShort(date), Modifier.semantics { heading() },
-                                style = Type.strong, color = if (here) c.accentInk else if (date < today) c.dim else c.text,
+                                style = MaterialTheme.typography.titleSmall, color = if (here) c.primary else if (date < today) c.onSurfaceVariant else c.onSurface,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 if (items.isEmpty()) tr("cal-nothing") else tr("common-episodes", "count" to items.size),
-                                style = Type.ledger, color = c.faint, maxLines = 1,
+                                style = MaterialTheme.typography.bodySmall, color = c.outline, maxLines = 1,
                             )
                         }
                     }
@@ -121,10 +119,10 @@ internal fun WeekBoard(
 /** One episode on the board: its poster and show, the episode, and its time or how it stands. */
 @Composable
 private fun BoardCard(show: Schedule.Show, item: Schedule.Item, clocks: Clocks, clock: Tick, open: () -> Unit, play: () -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val ready = item.state == Schedule.State.Ready
     Column(
-        Modifier.fillMaxWidth().heightIn(min = Space.touch).clip(Corner.row).background(c.raised)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium).background(c.surfaceContainerHighest)
             .clickable(onClickLabel = if (ready) tr("common-play") else null) { if (ready) play() else open() }
             .padding(8.dp),
         Arrangement.spacedBy(6.dp),
@@ -132,21 +130,21 @@ private fun BoardCard(show: Schedule.Show, item: Schedule.Item, clocks: Clocks, 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Poster(show.poster, Modifier.width(36.dp))
             Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-                Text(show.title, style = Type.ledger.copy(color = c.text), maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Text(episodeLine(item), style = Type.ledger, color = if (item.loading) c.accentInk else c.dim, maxLines = 2)
+                Text(show.title, style = MaterialTheme.typography.bodySmall.copy(color = c.onSurface), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(episodeLine(item), style = MaterialTheme.typography.bodySmall, color = if (item.loading) c.primary else c.onSurfaceVariant, maxLines = 2)
             }
         }
         val (line, tone) = when (item.state) {
-            Schedule.State.Ready -> tr("common-play") to c.accentInk
-            Schedule.State.Watched -> tr("phone-watched") to c.dim
+            Schedule.State.Ready -> tr("common-play") to c.primary
+            Schedule.State.Watched -> tr("phone-watched") to c.onSurfaceVariant
             Schedule.State.Missing -> when {
-                item.overdue -> airs(item, clocks, clock.now) to c.dim
-                item.loading -> clocks.time(item.at) to c.dim
-                else -> tr("schedule-not-on-computer") to c.yellow
+                item.overdue -> airs(item, clocks, clock.now) to c.onSurfaceVariant
+                item.loading -> clocks.time(item.at) to c.onSurfaceVariant
+                else -> tr("schedule-not-on-computer") to MaterialTheme.marks.yellow
             }
-            Schedule.State.Soon -> (if (item.at - clock.now in 1..86_400) span(item.at - clock.now) else clocks.time(item.at)) to c.text
-            Schedule.State.Out -> clocks.time(item.at) to c.dim
+            Schedule.State.Soon -> (if (item.at - clock.now in 1..86_400) span(item.at - clock.now) else clocks.time(item.at)) to c.onSurface
+            Schedule.State.Out -> clocks.time(item.at) to c.onSurfaceVariant
         }
-        Text(line, style = Type.figure, color = tone, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(line, style = MaterialTheme.typography.labelMedium, color = tone, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

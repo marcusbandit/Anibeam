@@ -1,32 +1,30 @@
 package com.marcusrosado.anibeam.show
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.layout.height
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.res.painterResource
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,6 +40,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -60,8 +61,6 @@ import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.LocalPageInsets
 import com.marcusrosado.anibeam.ui.shell.LocalPosture
 import com.marcusrosado.anibeam.ui.shell.Route
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Type
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** What is open over the page. */
@@ -105,7 +104,7 @@ fun ShowPage(series: Long) {
     LaunchedEffect(show) { show?.let(model.windows::reset) }
     BackHandler(state.picking) { state.stopPicking() }
 
-    Box(Modifier.fillMaxSize().background(Look.colors.ground)) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         when {
             show != null -> ShowBody(show, state)
             load is Load.Failed -> Failed((load as Load.Failed).message)
@@ -207,7 +206,7 @@ internal fun Panes(first: @Composable (top: Dp, bottom: Dp) -> Unit, second: @Co
         contents = listOf(
             { Box(Modifier.fillMaxSize()) { first(top, if (across) 0.dp else bottom) } },
             {
-                Box(Modifier.fillMaxSize().background(Look.colors.ground)) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
                     second(if (across) 0.dp else top, bottom)
                 }
             },
@@ -238,8 +237,8 @@ internal fun Panes(first: @Composable (top: Dp, bottom: Dp) -> Unit, second: @Co
 private fun TopButtons(self: Route, title: String?, onMore: (() -> Unit)?) {
     val nav = LocalNav.current
     val insets = LocalPageInsets.current
-    val c = Look.colors
-    val bar by animateColorAsState(if (title != null) c.ground else c.ground.copy(alpha = 0f), tween(200))
+    val c = MaterialTheme.colorScheme
+    val bar by animateColorAsState(if (title != null) c.surface else c.surface.copy(alpha = 0f), tween(200))
     Row(
         Modifier.fillMaxWidth().background(bar).padding(top = insets.calculateTopPadding())
             .padding(start = insets.calculateStartPadding(LayoutDirection.Ltr) + 8.dp, end = insets.calculateEndPadding(LayoutDirection.Ltr) + 8.dp)
@@ -248,10 +247,10 @@ private fun TopButtons(self: Route, title: String?, onMore: (() -> Unit)?) {
     ) {
         BackTo(self)
         Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-            if (title != null) Text(title, style = Type.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (title != null) Text(title, style = MaterialTheme.typography.titleMedium, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (onMore != null) {
-            IconTap(R.drawable.ic_ellipsis, tr("series-more"), onMore, Modifier.clip(CircleShape).background(c.ground.copy(alpha = 0.72f)))
+            IconTap(R.drawable.ic_ellipsis, tr("series-more"), onMore, Modifier.clip(CircleShape).background(c.surface.copy(alpha = 0.72f)))
         }
     }
 }
@@ -260,7 +259,7 @@ private fun TopButtons(self: Route, title: String?, onMore: (() -> Unit)?) {
 @Composable
 internal fun BackTo(self: Route) {
     val nav = LocalNav.current
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val stack = nav.stacks[nav.tab.ordinal]
     // The page below this one, not below the top: during a predictive back both pages show
     val at = stack.lastIndexOf(self).takeIf { it >= 0 } ?: stack.size - 1
@@ -271,7 +270,7 @@ internal fun BackTo(self: Route) {
         is Route.Downloads -> "series-back-downloads" // i18n: none
         else -> null
     }
-    val shape = Modifier.clip(CircleShape).background(c.ground.copy(alpha = 0.72f))
+    val shape = Modifier.clip(CircleShape).background(c.surface.copy(alpha = 0.72f))
     if (word == null) {
         IconTap(R.drawable.ic_arrow_left, tr("common-back"), nav::back, shape)
         return
@@ -282,15 +281,15 @@ internal fun BackTo(self: Route) {
         Arrangement.spacedBy(8.dp),
         Alignment.CenterVertically,
     ) {
-        androidx.compose.material3.Icon(painterResource(R.drawable.ic_arrow_left), tr("common-back"), Modifier.size(22.dp), c.text)
-        Text(tr(word), style = Type.strong, color = c.text, maxLines = 1)
+        androidx.compose.material3.Icon(painterResource(R.drawable.ic_arrow_left), tr("common-back"), Modifier.size(22.dp), c.onSurface)
+        Text(tr(word), style = MaterialTheme.typography.titleSmall, color = c.onSurface, maxLines = 1)
     }
 }
 
 @Composable
 internal fun Waiting() {
     // The page's shape before its read lands: the art's room and nothing that moves
-    Box(Modifier.fillMaxWidth().heightIn(min = 260.dp).background(Look.colors.surface))
+    Box(Modifier.fillMaxWidth().heightIn(min = 260.dp).background(MaterialTheme.colorScheme.surfaceContainer))
 }
 
 /** Why the page could not be read, with the way back, on one side of a seam. */
@@ -311,15 +310,15 @@ internal fun Failed(message: String) {
 /** What a write did, with its Undo, at the foot of the page. */
 @Composable
 internal fun NoteLine(note: Note, onClose: () -> Unit, modifier: Modifier = Modifier) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val insets = LocalPageInsets.current
     Row(
         modifier.padding(bottom = insets.calculateBottomPadding() + 16.dp, start = 16.dp, end = 16.dp)
-            .clip(CircleShape).background(c.raised).heightIn(min = 52.dp).padding(start = 20.dp, end = 6.dp),
+            .clip(CircleShape).background(c.surfaceContainerHighest).heightIn(min = 52.dp).padding(start = 20.dp, end = 6.dp),
         Arrangement.spacedBy(8.dp),
         Alignment.CenterVertically,
     ) {
-        Text(note.text, Modifier.weight(1f, fill = false), style = Type.body, color = c.text, maxLines = 2)
+        Text(note.text, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium, color = c.onSurface, maxLines = 2)
         val undo = note.undo
         val nav = LocalNav.current
         if (note.settings) {
@@ -335,17 +334,17 @@ internal fun NoteLine(note: Note, onClose: () -> Unit, modifier: Modifier = Modi
 /** While episodes are being picked to delete: how many, and the one button that does it. */
 @Composable
 private fun PickBar(show: Show, state: ShowState, modifier: Modifier) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val insets = LocalPageInsets.current
     Row(
-        modifier.fillMaxWidth().background(c.surface)
+        modifier.fillMaxWidth().background(c.surfaceContainer)
             .padding(bottom = insets.calculateBottomPadding()).padding(horizontal = 16.dp, vertical = 12.dp),
         Arrangement.spacedBy(12.dp),
         Alignment.CenterVertically,
     ) {
         Text(
             tr("phone-series-delete-picked", "count" to state.picked.size),
-            Modifier.weight(1f), style = Type.body, color = c.text,
+            Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = c.onSurface,
         )
         QuietButton(tr("common-cancel"), state::stopPicking)
         if (state.picked.isNotEmpty()) {

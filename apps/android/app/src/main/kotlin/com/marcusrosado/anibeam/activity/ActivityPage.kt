@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -47,16 +48,14 @@ import com.marcusrosado.anibeam.core.call
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.core.view
 import com.marcusrosado.anibeam.ui.parts.Empty
-import com.marcusrosado.anibeam.ui.parts.PageHead
+import com.marcusrosado.anibeam.ui.parts.PageBar
 import com.marcusrosado.anibeam.ui.parts.Panes
 import com.marcusrosado.anibeam.ui.parts.Pill
 import com.marcusrosado.anibeam.ui.parts.QuietButton
 import com.marcusrosado.anibeam.ui.parts.stacked
 import com.marcusrosado.anibeam.ui.shell.LocalPageInsets
 import com.marcusrosado.anibeam.ui.shell.LocalPosture
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Space
-import com.marcusrosado.anibeam.ui.theme.Type
+import com.marcusrosado.anibeam.ui.theme.marks
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -224,7 +223,7 @@ fun ActivityPage() {
     }
 
     val head: @Composable () -> Unit = {
-        PageHead(tr("more-activity")) { Actions(model, rows, today) }
+        PageBar(tr("more-activity")) { Actions(model, rows, today) }
         Filters(model)
     }
     val list: LazyListScope.() -> Unit = {
@@ -277,7 +276,7 @@ private fun Actions(model: ActivityModel, rows: List<LogRow>, today: LocalDate) 
         }
     }
     if (rows.isEmpty()) return
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.gap)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         QuietButton(tr(if (copied > 0) "activity-copied" else "common-copy"), {
             copy(context, rows.joinToString("\n") { line(it, today) })
             copied++
@@ -295,28 +294,28 @@ private fun Actions(model: ActivityModel, rows: List<LogRow>, today: LocalDate) 
 
 @Composable
 private fun Filters(model: ActivityModel) {
-    Row(Modifier.fillMaxWidth().padding(bottom = Space.gap), horizontalArrangement = Arrangement.spacedBy(Space.gap)) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Pill(tr("activity-everything"), !model.problems, { model.problems = false })
         Pill(tr("activity-problems"), model.problems, { model.problems = true })
     }
-    model.failed?.let { Text(it, style = Type.body, color = Look.colors.red, modifier = Modifier.padding(bottom = Space.gap)) }
+    model.failed?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(bottom = 8.dp)) }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LogLine(r: LogRow, today: LocalDate, model: ActivityModel) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val context = LocalContext.current
     val run = r.count > 1
     val tint = when (r.level) {
-        2 -> c.red
-        1 -> c.yellow
-        else -> c.text
+        2 -> c.error
+        1 -> MaterialTheme.marks.yellow
+        else -> c.onSurface
     }
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = Space.touch)
+            .heightIn(min = 48.dp)
             .combinedClickable(
                 onClick = { if (run) model.toggle(r.key) else copy(context, line(r, today)) },
                 onLongClick = { copy(context, line(r, today)) },
@@ -324,15 +323,15 @@ private fun LogLine(r: LogRow, today: LocalDate, model: ActivityModel) {
             .padding(PaddingValues(horizontal = 16.dp, vertical = 6.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(stamp(r.at, today = today), style = Type.ledger, color = c.dim)
-        Spacer(Modifier.width(Space.grout))
-        Text(r.msg, style = Type.body, color = tint, modifier = Modifier.weight(1f))
+        Text(stamp(r.at, today = today), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        Spacer(Modifier.width(12.dp))
+        Text(r.msg, style = MaterialTheme.typography.bodyMedium, color = tint, modifier = Modifier.weight(1f))
         if (run) {
-            Spacer(Modifier.width(Space.gap))
-            Text("×${r.count}", style = Type.ledger, color = c.dim) // i18n: none
+            Spacer(Modifier.width(8.dp))
+            Text("×${r.count}", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant) // i18n: none
         }
         r.fold?.let { key ->
-            Spacer(Modifier.width(Space.gap))
+            Spacer(Modifier.width(8.dp))
             QuietButton(tr("activity-fold"), { model.toggle(key) })
         }
     }

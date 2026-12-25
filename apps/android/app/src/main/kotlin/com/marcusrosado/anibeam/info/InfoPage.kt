@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -40,11 +41,11 @@ import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.ready
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.library.Said
-import com.marcusrosado.anibeam.library.SearchField
+import com.marcusrosado.anibeam.ui.parts.SearchField
 import com.marcusrosado.anibeam.library.clock
 import com.marcusrosado.anibeam.ui.parts.Empty
 import com.marcusrosado.anibeam.ui.parts.MainButton
-import com.marcusrosado.anibeam.ui.parts.PageHead
+import com.marcusrosado.anibeam.ui.parts.PageBar
 import com.marcusrosado.anibeam.ui.parts.Pill
 import com.marcusrosado.anibeam.ui.parts.Poster
 import com.marcusrosado.anibeam.ui.parts.QuietButton
@@ -53,10 +54,6 @@ import com.marcusrosado.anibeam.ui.parts.SheetRow
 import com.marcusrosado.anibeam.ui.parts.TileGrid
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.Route
-import com.marcusrosado.anibeam.ui.theme.Corner
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Space
-import com.marcusrosado.anibeam.ui.theme.Type
 import kotlinx.coroutines.launch
 
 /**
@@ -109,7 +106,7 @@ fun InfoPage() {
             }
         }
         SnackbarHost(snacks, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp)) {
-            Snackbar(it, containerColor = Look.colors.raised, contentColor = Look.colors.text, actionColor = Look.colors.accentInk)
+            Snackbar(it, containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface, actionColor = MaterialTheme.colorScheme.primary)
         }
     }
 
@@ -130,7 +127,7 @@ fun InfoPage() {
     gone?.let { row ->
         // Forgetting takes the show and its watch history out of Anibeam: it asks first
         Sheet({ gone = null }, row.title) {
-            Text(tr("metadata-forget-tip"), Modifier.padding(horizontal = 24.dp), style = Type.body, color = Look.colors.dim)
+            Text(tr("metadata-forget-tip"), Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             SheetRow(tr("metadata-forget-armed"), { model.forget(row.id, row.title); gone = null }, icon = R.drawable.ic_trash_2, danger = true)
             SheetRow(tr("common-cancel"), { gone = null })
         }
@@ -141,7 +138,7 @@ fun InfoPage() {
 @Composable
 private fun Head(model: InfoModel, info: Info?) {
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-        PageHead(tr("metadata-title"))
+        PageBar(tr("metadata-title"))
         SearchField(model.typed, model::type, tr("metadata-search-placeholder"), Modifier.fillMaxWidth())
         Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Filter.entries.forEach { f ->
@@ -164,10 +161,10 @@ private fun Head(model: InfoModel, info: Info?) {
 /** A scan under way: how far, and Cancel. */
 @Composable
 private fun Scan(scan: Scanning, onCancel: () -> Unit) {
-    Row(Modifier.heightIn(min = Space.touch), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Text(tr("info-scanning"), style = Type.strong, color = Look.colors.dim)
+    Row(Modifier.heightIn(min = 48.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Text(tr("info-scanning"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         scan.total?.takeIf { it > 0 }?.let { total ->
-            Text(tr("metadata-crawl-progress", "done" to scan.done, "total" to total), style = Type.figure, color = Look.colors.dim)
+            Text(tr("metadata-crawl-progress", "done" to scan.done, "total" to total), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         QuietButton(tr("common-cancel"), onCancel, icon = R.drawable.ic_x)
     }
@@ -189,22 +186,22 @@ private fun Figures(f: Info.Figures) {
 @Composable
 private fun Figure(value: String, caption: String) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(value, style = Type.titleLarge, color = Look.colors.text, maxLines = 1)
-        Text(caption, style = Type.ledger, color = Look.colors.dim, maxLines = 1)
+        Text(value, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+        Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
 }
 
 /** A section's title with its count; Complete has its own sort beside it. */
 @Composable
 private fun SectionHead(s: Info.Section, model: InfoModel, onWalk: () -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                tr(s.key.word), style = Type.titleLarge, color = if (s.key == Key.Airing) c.accentInk else c.text,
+                tr(s.key.word), style = MaterialTheme.typography.headlineSmall, color = if (s.key == Key.Airing) c.primary else c.onSurface,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Text("${s.rows.size}", Modifier.padding(bottom = 3.dp), style = Type.figure, color = c.dim) // i18n: none
+            Text("${s.rows.size}", Modifier.padding(bottom = 3.dp), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant) // i18n: none
         }
         if (s.key == Key.Unmatched) {
             QuietButton(tr("scan-summary-match", "count" to s.rows.size), onWalk, icon = R.drawable.ic_search)
@@ -220,15 +217,15 @@ private fun SectionHead(s: Info.Section, model: InfoModel, onWalk: () -> Unit) {
 /** A series: its poster, its title, the section's fact for it, and its season or next episode. */
 @Composable
 private fun Tile(row: Info.Row, key: Key, now: Long, onTap: () -> Unit) {
-    val c = Look.colors
-    Column(Modifier.clip(Corner.row).clickable(onClick = onTap), Arrangement.spacedBy(2.dp)) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onTap), Arrangement.spacedBy(2.dp)) {
         Poster(row.poster, Modifier.fillMaxWidth())
         Text(
-            row.title, Modifier.padding(top = 4.dp), style = Type.title.copy(fontSize = Type.ledger.fontSize * 1.1f),
-            color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            row.title, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleMedium.copy(fontSize = MaterialTheme.typography.bodySmall.fontSize * 1.1f),
+            color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        stateOf(row, key)?.let { Text(it, style = Type.ledger, color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        noteOf(row, now)?.let { Text(it, style = Type.ledger, color = c.faint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        stateOf(row, key)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        noteOf(row, now)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.outline, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
 

@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -56,7 +57,7 @@ import com.marcusrosado.anibeam.R
 import com.marcusrosado.anibeam.core.Load
 import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.tr
-import com.marcusrosado.anibeam.library.SearchField
+import com.marcusrosado.anibeam.ui.parts.SearchField
 import com.marcusrosado.anibeam.schedule.span
 import com.marcusrosado.anibeam.ui.parts.Empty
 import com.marcusrosado.anibeam.ui.parts.IconTap
@@ -64,10 +65,10 @@ import com.marcusrosado.anibeam.ui.parts.Panes
 import com.marcusrosado.anibeam.ui.parts.Pill
 import com.marcusrosado.anibeam.ui.parts.Poster
 import com.marcusrosado.anibeam.ui.parts.QuietButton
-import com.marcusrosado.anibeam.ui.parts.Sheet
 import com.marcusrosado.anibeam.ui.parts.SectionHead
+import com.marcusrosado.anibeam.ui.parts.Sheet
 import com.marcusrosado.anibeam.ui.parts.SheetRow
-import com.marcusrosado.anibeam.ui.parts.TabHead
+import com.marcusrosado.anibeam.ui.parts.PageBar
 import com.marcusrosado.anibeam.ui.parts.TileGrid
 import com.marcusrosado.anibeam.ui.parts.Trouble
 import com.marcusrosado.anibeam.ui.parts.stacked
@@ -76,10 +77,6 @@ import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.LocalPageInsets
 import com.marcusrosado.anibeam.ui.shell.LocalPosture
 import com.marcusrosado.anibeam.ui.shell.Route
-import com.marcusrosado.anibeam.ui.theme.Corner
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Space
-import com.marcusrosado.anibeam.ui.theme.Type
 import kotlinx.coroutines.delay
 
 /** Which sheet is open over the page. */
@@ -130,7 +127,7 @@ fun DiscoverPage() {
     val posture = LocalPosture.current
     val insets = LocalPageInsets.current
     val controls: @Composable () -> Unit = {
-        TabHead(tr("nav-discover")) {
+        PageBar(tr("nav-discover")) {
             IconTap(R.drawable.ic_refresh_cw, tr("action-refresh"), {
                 when (model.section) {
                     Section.Airing -> model.refresh(force = true)
@@ -283,13 +280,13 @@ private fun Controls(
 @Composable
 private fun AiringControls(model: DiscoverModel, read: Airing?, sort: () -> Unit, filter: () -> Unit) {
     val ask = model.airing
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     // The season by name, stepped a quarter at a time by its arrows, as the desktop steps it
-    if (read != null) Row(Modifier.fillMaxWidth().heightIn(min = Space.touch), verticalAlignment = Alignment.CenterVertically) {
+    if (read != null) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             read.label,
             Modifier.weight(1f).semantics { heading() },
-            style = Type.titleLarge, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.headlineSmall, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         val earlier = read.earlier
         val later = read.later
@@ -472,14 +469,14 @@ private fun LazyGridScope.shelves(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun EntryTile(part: Part, e: Entry, now: Long, onOpen: () -> Unit, onHold: () -> Unit) {
-    val c = Look.colors
-    Column(Modifier.clip(Corner.row).combinedClickable(onClick = onOpen, onLongClick = onHold)) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.clip(MaterialTheme.shapes.medium).combinedClickable(onClick = onOpen, onLongClick = onHold)) {
         Poster(e.poster)
         Spacer(Modifier.height(6.dp))
         Text(
             e.title, Modifier.fillMaxWidth(),
-            style = Type.title.copy(fontSize = Type.ledger.fontSize * 1.1f, lineHeight = Type.ledger.lineHeight),
-            color = c.text, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = MaterialTheme.typography.bodySmall.fontSize * 1.1f, lineHeight = MaterialTheme.typography.bodySmall.lineHeight),
+            color = c.onSurface, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
         val next = e.next
         val (line, held) = when (part) {
@@ -493,36 +490,36 @@ private fun EntryTile(part: Part, e: Entry, now: Long, onOpen: () -> Unit, onHol
             Part.Done -> (e.total ?: e.progress).let { tr("count-episodes", "count" to it) } to false
             else -> tr("common-episode-n", "n" to e.progress + 1) to false
         }
-        Text(line, style = Type.ledger, color = if (held) c.accentInk else c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(line, style = MaterialTheme.typography.bodySmall, color = if (held) c.primary else c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
 private fun Quiet(text: String) {
-    Text(text, Modifier.fillMaxWidth().padding(vertical = 24.dp), style = Type.body, color = Look.colors.dim)
+    Text(text, Modifier.fillMaxWidth().padding(vertical = 24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** One show: its poster, its name, and what is next for it or how well it fits. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ShowTile(t: Tile, now: Long?, onOpen: () -> Unit, onHold: () -> Unit) {
-    val c = Look.colors
-    Column(Modifier.clip(Corner.row).combinedClickable(onClick = onOpen, onLongClick = onHold)) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.clip(MaterialTheme.shapes.medium).combinedClickable(onClick = onOpen, onLongClick = onHold)) {
         Poster(t.poster) {
             val mark = t.forecast?.let { tr("recommended-card-forecast", "percent" to it) }
             if (mark != null) {
                 Text(
-                    mark, Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(c.accent)
+                    mark, Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(c.primary)
                         .padding(horizontal = 7.dp, vertical = 1.dp),
-                    style = Type.figure, color = c.onAccent,
+                    style = MaterialTheme.typography.labelMedium, color = c.onPrimary,
                 )
             }
         }
         Spacer(Modifier.height(6.dp))
         Text(
             t.title, Modifier.fillMaxWidth(),
-            style = Type.title.copy(fontSize = Type.ledger.fontSize * 1.1f, lineHeight = Type.ledger.lineHeight),
-            color = c.text, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = MaterialTheme.typography.bodySmall.fontSize * 1.1f, lineHeight = MaterialTheme.typography.bodySmall.lineHeight),
+            color = c.onSurface, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
         val next = t.next
         val (line, held) = when {
@@ -532,25 +529,25 @@ private fun ShowTile(t: Tile, now: Long?, onOpen: () -> Unit, onHold: () -> Unit
             t.year != null -> t.year.toString() to false
             else -> null to false
         }
-        if (line != null) Text(line, style = Type.ledger, color = if (held) c.accentInk else c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (line != null) Text(line, style = MaterialTheme.typography.bodySmall, color = if (held) c.primary else c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 /** What came out in the last day, newest first, along the top. */
 @Composable
 private fun OutNow(out: List<Out>, now: Long, open: (Out) -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-        Text(tr("airing-out-now"), Modifier.padding(bottom = 8.dp).semantics { heading() }, style = Type.title, color = c.text)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.grout)) {
+        Text(tr("airing-out-now"), Modifier.padding(bottom = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(out, { "${it.anilist}:${it.episode}" }) { o -> // i18n: none
-                Column(Modifier.width(112.dp).clip(Corner.row).combinedClickable(onClick = { open(o) })) {
+                Column(Modifier.width(112.dp).clip(MaterialTheme.shapes.medium).combinedClickable(onClick = { open(o) })) {
                     Poster(o.poster)
                     Spacer(Modifier.height(4.dp))
-                    Text(o.title, style = Type.ledger.copy(color = c.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(o.title, style = MaterialTheme.typography.bodySmall.copy(color = c.onSurface), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         tr("airing-episode-out", "episode" to tr("common-episode-n", "n" to o.episode), "ago" to ago(now - o.at)),
-                        style = Type.ledger, color = c.dim, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

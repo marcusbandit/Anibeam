@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,7 +36,7 @@ import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.ready
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.ui.parts.Empty
-import com.marcusrosado.anibeam.ui.parts.PageHead
+import com.marcusrosado.anibeam.ui.parts.PageBar
 import com.marcusrosado.anibeam.ui.parts.Pill
 import com.marcusrosado.anibeam.ui.parts.QuietButton
 import com.marcusrosado.anibeam.ui.parts.SectionHead
@@ -45,8 +46,7 @@ import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.LocalPageInsets
 import com.marcusrosado.anibeam.ui.shell.LocalPosture
 import com.marcusrosado.anibeam.ui.shell.Route
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Type
+import com.marcusrosado.anibeam.ui.theme.marks
 import kotlin.coroutines.cancellation.CancellationException
 
 /** What a sheet on the page is open on. */
@@ -151,7 +151,7 @@ private val FIELD = 72.dp
 @Composable
 private fun Head(model: DownloadsModel, padding: PaddingValues, onWifi: () -> Unit) {
     Column(Modifier.padding(padding).padding(horizontal = 4.dp)) {
-        PageHead(tr("dl-title")) {
+        PageBar(tr("dl-title")) {
             Pill(
                 tr(if (model.wifiOnly) "dl-wifi-only" else "dl-wifi-and-mobile"),
                 !model.wifiOnly,
@@ -164,8 +164,8 @@ private fun Head(model: DownloadsModel, padding: PaddingValues, onWifi: () -> Un
             Text(
                 note.text,
                 Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
-                style = Type.body,
-                color = if (note.wrong) Look.colors.red else Look.colors.dim,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (note.wrong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -191,7 +191,7 @@ private fun LazyListScope.queue(queue: Queue, more: More?, model: DownloadsModel
     val done = queue.here.filter { it.state == State.Done }
     if (queue.held && going.isNotEmpty()) {
         item("held", "note") {
-            Text(tr("dl-note-waiting"), Modifier.padding(vertical = 8.dp), style = Type.body, color = Look.colors.dim)
+            Text(tr("dl-note-waiting"), Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     if (going.isNotEmpty()) {
@@ -241,7 +241,7 @@ private fun LazyListScope.rest(more: More?, model: DownloadsModel, onOpen: (Open
 
 @Composable
 private fun StoragePart(storage: Storage, free: Long?, onDelete: () -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Column(Modifier.padding(top = 16.dp), Arrangement.spacedBy(8.dp)) {
         SectionHead(tr("disk-on-phone")) {
             QuietButton(tr("disk-delete-watched"), onDelete, icon = R.drawable.ic_trash)
@@ -249,12 +249,12 @@ private fun StoragePart(storage: Storage, free: Long?, onDelete: () -> Unit) {
         Text(
             if (free != null) tr("disk-storage-line-free", "used" to bytes(storage.bytes), "free" to bytes(free))
             else tr("disk-storage-line", "used" to bytes(storage.bytes)),
-            style = Type.figure, color = c.dim,
+            style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant,
         )
-        Bar((storage.watched * 1000 / storage.bytes.coerceAtLeast(1)).toInt(), c.green)
+        Bar((storage.watched * 1000 / storage.bytes.coerceAtLeast(1)).toInt(), MaterialTheme.marks.green)
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(tr("common-join-comma", "a" to tr("disk-watched"), "b" to bytes(storage.watched)), style = Type.ledger, color = c.green)
-            Text(tr("common-join-comma", "a" to tr("disk-not-watched"), "b" to bytes(storage.bytes - storage.watched)), style = Type.ledger, color = c.dim)
+            Text(tr("common-join-comma", "a" to tr("disk-watched"), "b" to bytes(storage.watched)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.marks.green)
+            Text(tr("common-join-comma", "a" to tr("disk-not-watched"), "b" to bytes(storage.bytes - storage.watched)), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         }
     }
 }
@@ -267,7 +267,7 @@ private fun DownloadSheet(row: Row, model: DownloadsModel, onClose: () -> Unit, 
         onClose()
     }
     Sheet(onClose, row.title) {
-        Text(row.line(), Modifier.padding(horizontal = 24.dp, vertical = 4.dp), style = Type.ledger, color = Look.colors.dim)
+        Text(row.line(), Modifier.padding(horizontal = 24.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         when (row.state) {
             State.Down, State.Peers, State.Check -> SheetRow(tr("dl-pause"), { then("pause", "hashes" to hashes) }, R.drawable.ic_pause)
             State.Paused -> SheetRow(tr("dl-resume"), { then("resume", "hashes" to hashes) }, R.drawable.ic_play)
@@ -285,7 +285,7 @@ private fun DownloadSheet(row: Row, model: DownloadsModel, onClose: () -> Unit, 
                 com.marcusrosado.anibeam.ui.parts.IconTap(R.drawable.ic_minus, tr("dl-roll-fewer"), {
                     model.act(act("ahead", "id" to roll.id, "ahead" to (roll.ahead - 1).coerceAtLeast(1)))
                 })
-                Text(tr("dl-roll-ahead", "count" to roll.ahead), Modifier.weight(1f), style = Type.strong, color = Look.colors.text)
+                Text(tr("dl-roll-ahead", "count" to roll.ahead), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                 com.marcusrosado.anibeam.ui.parts.IconTap(R.drawable.ic_plus, tr("dl-roll-more-ahead"), {
                     model.act(act("ahead", "id" to roll.id, "ahead" to roll.ahead + 1))
                 })

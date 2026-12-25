@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -28,13 +29,11 @@ import com.marcusrosado.anibeam.core.call
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.ui.parts.Empty
 import com.marcusrosado.anibeam.ui.parts.MainButton
-import com.marcusrosado.anibeam.ui.parts.PageHead
+import com.marcusrosado.anibeam.ui.parts.PageBar
 import com.marcusrosado.anibeam.ui.parts.QuietButton
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.LocalPageInsets
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Space
-import com.marcusrosado.anibeam.ui.theme.Type
+import com.marcusrosado.anibeam.ui.theme.marks
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.put
@@ -84,13 +83,13 @@ fun AddRepoPage(url: String, refused: String) {
     Column(
         Modifier.fillMaxSize().padding(LocalPageInsets.current).verticalScroll(rememberScrollState()).padding(horizontal = 4.dp),
     ) {
-        PageHead(tr("repos-trust-title"))
+        PageBar(tr("repos-trust-title"))
         Column(
             Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).align(Alignment.CenterHorizontally),
             Arrangement.spacedBy(16.dp),
         ) {
             when (val now = step) {
-                Step.Reading -> Text(tr("common-reading"), style = Type.body, color = Look.colors.dim)
+                Step.Reading -> Text(tr("common-reading"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 is Step.Refused -> Empty(now.message) { QuietButton(tr("common-close"), nav::back) }
                 is Step.Added -> Empty(tr("repos-link-added", "name" to now.name)) { MainButton(tr("common-done"), nav::back) }
                 is Step.Shown -> RepoShown(now.preview, onTrust = {
@@ -124,22 +123,22 @@ private suspend fun preview(core: Core, url: String): Step = try {
 /** What a source list is and whose key signs it, with Trust and Cancel. Onboarding shows it too. */
 @Composable
 internal fun RepoShown(preview: RepoPreview, onTrust: () -> Unit, onCancel: () -> Unit) {
-    val c = Look.colors
-    Text(preview.name, style = Type.titleLarge, color = c.text)
-    Text(preview.url, style = Type.figure, color = c.dim)
+    val c = MaterialTheme.colorScheme
+    Text(preview.name, style = MaterialTheme.typography.headlineSmall, color = c.onSurface)
+    Text(preview.url, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
     Text(
         tr(if (preview.trusted) "repos-preview-trusted" else "repos-preview-line", "count" to preview.endpoints.size),
-        style = Type.body, color = c.text,
+        style = MaterialTheme.typography.bodyMedium, color = c.onSurface,
     )
     if (preview.endpoints.isNotEmpty()) {
-        Text(preview.endpoints.joinToString("  ") { it.name }, style = Type.ledger, color = c.dim)
+        Text(preview.endpoints.joinToString("  ") { it.name }, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
     }
     Column(Modifier.padding(top = 8.dp), Arrangement.spacedBy(4.dp)) {
-        Text(tr("repos-fingerprint"), style = Type.ledger, color = c.dim)
-        Text(preview.fingerprint, style = Type.figure, color = c.text)
+        Text(tr("repos-fingerprint"), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        Text(preview.fingerprint, style = MaterialTheme.typography.labelMedium, color = c.onSurface)
     }
-    Text(tr("repos-trust-warning"), style = Type.body, color = c.orange)
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(Space.gap, Alignment.End)) {
+    Text(tr("repos-trust-warning"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.marks.orange)
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(8.dp, Alignment.End)) {
         QuietButton(tr("common-cancel"), onCancel)
         MainButton(tr("repos-trust"), onTrust)
     }

@@ -17,16 +17,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -65,9 +66,7 @@ import com.marcusrosado.anibeam.ui.parts.SectionHead
 import com.marcusrosado.anibeam.ui.parts.cube
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.Route
-import com.marcusrosado.anibeam.ui.theme.Corner
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Type
+import com.marcusrosado.anibeam.ui.theme.marks
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -82,15 +81,15 @@ private val ROW = 76.dp
 /** The art, the poster and the name: the same for a show the library holds and one it does not. */
 @Composable
 internal fun Art(title: String, also: List<String>, poster: String?, backdrop: String?, logo: String?, top: Dp, shared: Long? = null) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().height(top + 188.dp).background(c.surface)) {
+        Box(Modifier.fillMaxWidth().height(top + 188.dp).background(c.surfaceContainer)) {
             val wide = backdrop ?: poster
             if (wide != null) {
                 AsyncImage(wide, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = if (backdrop != null) 1f else 0.35f)
             }
             // The art fades into the page, so the name under it reads on any picture
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to c.ground)))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to c.surface)))
         }
         Row(
             Modifier.padding(start = SIDE, end = SIDE, top = top + 120.dp),
@@ -107,12 +106,12 @@ internal fun Art(title: String, also: List<String>, poster: String?, backdrop: S
                     )
                 } else {
                     Text(
-                        title, Modifier.semantics { heading() }, style = Type.titleLarge, color = c.text,
+                        title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, color = c.onSurface,
                         maxLines = 3, overflow = TextOverflow.Ellipsis,
                     )
                 }
                 also.firstOrNull()?.let {
-                    Text(it, style = Type.ledger, color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -121,33 +120,33 @@ internal fun Art(title: String, also: List<String>, poster: String?, backdrop: S
 
 /** A line of small facts, each kept whole. */
 @Composable
-internal fun Ledger(parts: List<String>, color: Color = Look.colors.dim) {
+internal fun Ledger(parts: List<String>, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     if (parts.isEmpty()) return
     FlowRow(Modifier.fillMaxWidth().padding(horizontal = SIDE), Arrangement.spacedBy(12.dp), Arrangement.spacedBy(2.dp)) {
-        parts.forEach { Text(it, style = Type.ledger, color = color) }
+        parts.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = color) }
     }
 }
 
 /** The synopsis, four lines until asked for the rest, and the genres and tags under it. */
 @Composable
 internal fun About(synopsis: String, genres: List<String>, tags: List<String>, also: List<String>, unfolded: Boolean, onFold: () -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(horizontal = SIDE, vertical = 8.dp), Arrangement.spacedBy(12.dp)) {
         if (synopsis.isNotBlank()) {
             Text(
-                synopsis, style = Type.body, color = c.text,
+                synopsis, style = MaterialTheme.typography.bodyMedium, color = c.onSurface,
                 maxLines = if (unfolded) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
             )
         }
         if (unfolded && also.size > 1) {
-            Text(tr("series-other-titles"), style = Type.strong, color = c.text)
-            also.forEach { Text(it, style = Type.body, color = c.dim) }
+            Text(tr("series-other-titles"), style = MaterialTheme.typography.titleSmall, color = c.onSurface)
+            also.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
         }
         if (synopsis.length > 220 || also.size > 1) {
             Text(
                 tr(if (unfolded) "series-less" else "series-more"),
                 Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onFold).heightIn(min = 48.dp).padding(vertical = 14.dp),
-                style = Type.strong, color = c.accentInk,
+                style = MaterialTheme.typography.titleSmall, color = c.primary,
             )
         }
         val chips = genres + tags.filter { it !in genres }
@@ -155,8 +154,8 @@ internal fun About(synopsis: String, genres: List<String>, tags: List<String>, a
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 chips.forEach {
                     Text(
-                        it, Modifier.clip(CircleShape).background(c.raised).padding(horizontal = 12.dp, vertical = 6.dp),
-                        style = Type.ledger, color = c.dim,
+                        it, Modifier.clip(CircleShape).background(c.surfaceContainerHighest).padding(horizontal = 12.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
                     )
                 }
             }
@@ -175,13 +174,13 @@ internal fun LazyListScope.head(show: Show, state: ShowState, top: Dp, openUri: 
             show.countLine?.let { told ->
                 // What the person told the season, with the way back to the sheet that set it
                 Row(Modifier.fillMaxWidth().padding(start = SIDE, end = SIDE - 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(told, Modifier.weight(1f), style = Type.ledger, color = Look.colors.text)
+                    Text(told, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
                     if (!show.far) {
                         Text(
                             tr("dates-change"),
-                            Modifier.clip(Corner.row).clickable(role = Role.Button) { state.over = Over.Dates }
+                            Modifier.clip(MaterialTheme.shapes.medium).clickable(role = Role.Button) { state.over = Over.Dates }
                                 .heightIn(min = 48.dp).padding(horizontal = 12.dp).wrapContentHeight(),
-                            style = Type.ledger, color = Look.colors.accentInk,
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
                         )
                     }
                 }
@@ -193,12 +192,12 @@ internal fun LazyListScope.head(show: Show, state: ShowState, top: Dp, openUri: 
     show.fix?.let { fix ->
         item("fix", "fix") {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = SIDE, vertical = 8.dp).clip(Corner.row)
-                    .background(Look.colors.yellow.copy(alpha = 0.14f)).padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                Modifier.fillMaxWidth().padding(horizontal = SIDE, vertical = 8.dp).clip(MaterialTheme.shapes.medium)
+                    .background(MaterialTheme.marks.yellow.copy(alpha = 0.14f)).padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                 Arrangement.spacedBy(8.dp),
                 Alignment.CenterVertically,
             ) {
-                Text(fix.text, Modifier.weight(1f), style = Type.body, color = Look.colors.text)
+                Text(fix.text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 // It opens for a look first: which files, and what each will read as
                 QuietButton(tr("series-quick-fix"), { state.over = Over.Fix })
             }
@@ -213,7 +212,7 @@ internal fun LazyListScope.head(show: Show, state: ShowState, top: Dp, openUri: 
 private fun PlayButton(show: Show) {
     val nav = LocalNav.current
     val play = show.play ?: return
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth().padding(horizontal = SIDE, vertical = 12.dp)) {
         MainButton(
             play.label,
@@ -232,8 +231,8 @@ private fun PlayButton(show: Show) {
             Box(
                 Modifier.align(Alignment.BottomStart).padding(horizontal = 28.dp).fillMaxWidth().height(3.dp)
                     .drawBehind {
-                        drawRect(c.onAccent.copy(alpha = 0.25f), size = size)
-                        drawRect(c.onAccent, size = Size(size.width * play.at, size.height))
+                        drawRect(c.onPrimary.copy(alpha = 0.25f), size = size)
+                        drawRect(c.onPrimary, size = Size(size.width * play.at, size.height))
                     },
             )
         }
@@ -244,7 +243,7 @@ private fun PlayButton(show: Show) {
 @Composable
 private fun TrackRow(show: Show, state: ShowState) {
     val t = show.track
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(horizontal = SIDE), Arrangement.spacedBy(10.dp)) {
         if (!show.hidden && !show.far) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -258,7 +257,7 @@ private fun TrackRow(show: Show, state: ShowState) {
             }
         }
         if (show.cubes.isNotEmpty()) Cubes(show.cubes, height = 6.dp)
-        Text(t.progress, style = Type.ledger, color = c.dim)
+        Text(t.progress, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
     }
 }
 
@@ -281,7 +280,7 @@ internal fun LazyListScope.episodes(show: Show, state: ShowState, list: LazyList
                 }
             }
             Row(
-                Modifier.fillMaxWidth().background(Look.colors.ground).padding(top = top)
+                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(top = top)
                     .horizontalScroll(rememberScrollState()).padding(horizontal = SIDE, vertical = 6.dp),
                 Arrangement.spacedBy(8.dp),
             ) {
@@ -299,7 +298,7 @@ internal fun LazyListScope.episodes(show: Show, state: ShowState, list: LazyList
     }
     if (show.count == 0) {
         item("none", "empty") {
-            Text(tr("series-no-episodes"), Modifier.padding(SIDE), style = Type.body, color = Look.colors.dim)
+            Text(tr("series-no-episodes"), Modifier.padding(SIDE), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     val heads = show.jumps.mapTo(HashSet()) { it.row }
@@ -311,13 +310,13 @@ internal fun LazyListScope.episodes(show: Show, state: ShowState, list: LazyList
 
 @Composable
 private fun EpisodeRow(row: Row?, show: Show, state: ShowState, index: Int) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val nav = LocalNav.current
     if (row == null) {
         // A row still on its way: its shape, at its height
         Row(Modifier.fillMaxWidth().height(ROW).padding(horizontal = SIDE, vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Box(Modifier.width(104.dp).fillMaxHeight().clip(Corner.tag).background(c.surface))
-            Box(Modifier.weight(1f).height(14.dp).clip(Corner.tag).background(c.surface))
+            Box(Modifier.width(104.dp).fillMaxHeight().clip(MaterialTheme.shapes.extraSmall).background(c.surfaceContainer))
+            Box(Modifier.weight(1f).height(14.dp).clip(MaterialTheme.shapes.extraSmall).background(c.surfaceContainer))
         }
         return
     }
@@ -325,7 +324,7 @@ private fun EpisodeRow(row: Row?, show: Show, state: ShowState, index: Int) {
         Text(
             row.title,
             Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = SIDE).padding(top = 16.dp, bottom = 4.dp).semantics { heading() },
-            style = Type.strong, color = c.dim,
+            style = MaterialTheme.typography.titleSmall, color = c.onSurfaceVariant,
         )
         return
     }
@@ -333,7 +332,7 @@ private fun EpisodeRow(row: Row?, show: Show, state: ShowState, index: Int) {
     val picked = picks && row.file in state.picked
     Row(
         Modifier.fillMaxWidth().height(ROW)
-            .background(if (picked) c.accentSoft else Color.Transparent)
+            .background(if (picked) c.secondaryContainer else Color.Transparent)
             .combinedClickable(
                 onClick = {
                     when {
@@ -351,8 +350,8 @@ private fun EpisodeRow(row: Row?, show: Show, state: ShowState, index: Int) {
         Still(row, Modifier.width(104.dp).fillMaxHeight())
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             Text(
-                row.title, style = Type.strong, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (row.k == "u") c.dim else c.text,
+                row.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (row.k == "u") c.onSurfaceVariant else c.onSurface,
             )
             val line = listOfNotNull(
                 row.note.takeIf { it.isNotEmpty() },
@@ -361,11 +360,11 @@ private fun EpisodeRow(row: Row?, show: Show, state: ShowState, index: Int) {
             ).joinToString("  ")
             if (line.isNotEmpty()) {
                 Text(
-                    line, style = Type.ledger, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    line, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = when {
-                        row.next -> c.accentInk
-                        row.warn -> c.yellow
-                        else -> c.dim
+                        row.next -> c.primary
+                        row.warn -> MaterialTheme.marks.yellow
+                        else -> c.onSurfaceVariant
                     },
                 )
             }
@@ -384,18 +383,18 @@ private fun EpisodeRow(row: Row?, show: Show, state: ShowState, index: Int) {
 /** The episode's still, or its number where it has none, with how far into it you are. */
 @Composable
 private fun Still(row: Row, modifier: Modifier) {
-    val c = Look.colors
-    Box(modifier.clip(Corner.tag).background(c.surface), Alignment.Center) {
+    val c = MaterialTheme.colorScheme
+    Box(modifier.clip(MaterialTheme.shapes.extraSmall).background(c.surfaceContainer), Alignment.Center) {
         if (row.still != null) {
             AsyncImage(row.still, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
-            Text(row.n, style = Type.figure.copy(fontSize = Type.figure.fontSize * 1.4f), color = if (row.k == "u") c.faint else c.dim)
+            Text(row.n, style = MaterialTheme.typography.labelMedium.copy(fontSize = MaterialTheme.typography.labelMedium.fontSize * 1.4f), color = if (row.k == "u") c.outline else c.onSurfaceVariant)
         }
         if (row.resume > 0f) {
             Box(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).drawBehind {
                     drawRect(Color.Black.copy(alpha = 0.4f), size = size)
-                    drawRect(c.accent, size = Size(size.width * row.resume, size.height))
+                    drawRect(c.primary, size = Size(size.width * row.resume, size.height))
                 },
             )
         }
@@ -405,9 +404,9 @@ private fun Still(row: Row, modifier: Modifier) {
 /** The episode's cube, which marks watched up to here, or unwatched from here. */
 @Composable
 private fun MarkBox(row: Row, onMark: () -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     // Filled once watched; any other state is an empty box, its colour on the cubes above
-    val (cubeFill, cubeLine) = c.cube(row.cube?.firstOrNull() ?: if (row.seen) 'w' else 'd')
+    val (cubeFill, cubeLine) = cube(row.cube?.firstOrNull() ?: if (row.seen) 'w' else 'd', c, MaterialTheme.marks)
     val fill = if (row.seen) cubeFill else null
     val line = if (row.seen) cubeLine else null
     val word = tr(if (row.seen) "frame-mark-unwatched" else "frame-mark-watched")
@@ -421,26 +420,26 @@ private fun MarkBox(row: Row, onMark: () -> Unit) {
             Modifier.size(22.dp).drawBehind {
                 val r = CornerRadius(6.dp.toPx())
                 if (fill != null) drawRoundRect(fill, cornerRadius = r)
-                val edge = line ?: c.lineStrong
+                val edge = line ?: c.outlineVariant
                 val w = 1.5.dp.toPx()
                 drawRoundRect(edge, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), r, style = androidx.compose.ui.graphics.drawscope.Stroke(w))
             },
             Alignment.Center,
         ) {
-            if (row.seen) Glyph(R.drawable.ic_check, Modifier.size(14.dp), tint = c.ground)
+            if (row.seen) Glyph(R.drawable.ic_check, Modifier.size(14.dp), tint = c.surface)
         }
     }
 }
 
 @Composable
 private fun Tick(on: Boolean) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Box(Modifier.size(48.dp), Alignment.Center) {
         Box(
-            Modifier.size(22.dp).clip(CircleShape).background(if (on) c.accent else Color.Transparent)
-                .border(1.5.dp, if (on) Color.Transparent else c.lineStrong, CircleShape),
+            Modifier.size(22.dp).clip(CircleShape).background(if (on) c.primary else Color.Transparent)
+                .border(1.5.dp, if (on) Color.Transparent else c.outlineVariant, CircleShape),
             Alignment.Center,
-        ) { if (on) Glyph(R.drawable.ic_check, Modifier.size(14.dp), tint = c.onAccent) }
+        ) { if (on) Glyph(R.drawable.ic_check, Modifier.size(14.dp), tint = c.onPrimary) }
     }
 }
 
@@ -475,16 +474,16 @@ internal fun countdown(secs: Long): String {
 /** A row of shows beside this one. */
 @Composable
 internal fun PickShelf(title: String, picks: List<Pick>, open: (Pick) -> Unit, more: @Composable () -> Unit = {}) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
         SectionHead(title, Modifier.padding(horizontal = SIDE))
         LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = SIDE), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(picks, { it.anilist }, contentType = { "pick" }) { p ->
-                Column(Modifier.width(112.dp).clip(Corner.row).clickable { open(p) }, Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.width(112.dp).clip(MaterialTheme.shapes.medium).clickable { open(p) }, Arrangement.spacedBy(6.dp)) {
                     Poster(p.poster)
-                    Text(p.title, style = Type.title.copy(fontSize = Type.ledger.fontSize * 1.1f, lineHeight = Type.ledger.lineHeight), color = c.text, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(p.title, style = MaterialTheme.typography.titleMedium.copy(fontSize = MaterialTheme.typography.bodySmall.fontSize * 1.1f, lineHeight = MaterialTheme.typography.bodySmall.lineHeight), color = c.onSurface, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val under = p.line.ifEmpty { if (p.owned != null) tr("show-card-owned") else "" }
-                    if (under.isNotEmpty()) Text(under, style = Type.ledger, color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (under.isNotEmpty()) Text(under, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -499,13 +498,13 @@ internal fun FamilyShelf(model: ShowModel, open: (Pick) -> Unit) {
     val f = family ?: return
     if (f.picks.isEmpty() && !f.filling) return
     PickShelf(tr("phone-show-related"), f.picks, open) {
-        if (f.filling) Text(tr("show-related-filling"), Modifier.padding(horizontal = SIDE, vertical = 8.dp), style = Type.ledger, color = Look.colors.dim)
+        if (f.filling) Text(tr("show-related-filling"), Modifier.padding(horizontal = SIDE, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
 internal fun PeopleShelf(people: List<Person>) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
         SectionHead(tr("show-characters"), Modifier.padding(horizontal = SIDE))
@@ -514,22 +513,22 @@ internal fun PeopleShelf(people: List<Person>) {
                 // A character with an AniList page opens it
                 val page = p.anilist?.let { "https://anilist.co/character/$it" } // i18n: none
                 Column(
-                    Modifier.width(88.dp).clip(Corner.row)
+                    Modifier.width(88.dp).clip(MaterialTheme.shapes.medium)
                         .then(if (page != null) Modifier.clickable(role = Role.Button) { uri.openUri(page) } else Modifier)
                         .semantics(mergeDescendants = true) {}
                         .padding(vertical = 4.dp),
                     Arrangement.spacedBy(6.dp),
                     Alignment.CenterHorizontally,
                 ) {
-                    Box(Modifier.size(72.dp).clip(CircleShape).background(c.raised), Alignment.Center) {
+                    Box(Modifier.size(72.dp).clip(CircleShape).background(c.surfaceContainerHighest), Alignment.Center) {
                         if (p.image != null) {
                             AsyncImage(p.image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         } else {
-                            Text(initials(p.name), style = Type.strong, color = c.dim)
+                            Text(initials(p.name), style = MaterialTheme.typography.titleSmall, color = c.onSurfaceVariant)
                         }
                     }
-                    Text(p.name, style = Type.ledger, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    Text(p.actor ?: p.role, style = Type.ledger, color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(p.name, style = MaterialTheme.typography.bodySmall, color = c.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Text(p.actor ?: p.role, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

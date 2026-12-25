@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -73,10 +74,7 @@ import com.marcusrosado.anibeam.ui.parts.QuietButton
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.LocalPageInsets
 import com.marcusrosado.anibeam.ui.shell.LocalPosture
-import com.marcusrosado.anibeam.ui.theme.Corner
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Space
-import com.marcusrosado.anibeam.ui.theme.Type
+import com.marcusrosado.anibeam.ui.theme.marks
 
 /** The steps, one idea each. Every one after the first can be skipped. */
 enum class Step { Welcome, Language, Computer, Lists, Downloads, Sources, Notifications }
@@ -190,7 +188,7 @@ private fun Frame(top: @Composable () -> Unit, body: @Composable ColumnScope.() 
     val ltr = LayoutDirection.Ltr
     val start by animateDpAsState(insets.calculateStartPadding(ltr), tween(320), label = "start")
     val end by animateDpAsState(insets.calculateEndPadding(ltr), tween(320), label = "end")
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Layout(
         contents = listOf<@Composable () -> Unit>(
             {
@@ -207,14 +205,14 @@ private fun Frame(top: @Composable () -> Unit, body: @Composable ColumnScope.() 
             },
             {
                 Column(
-                    Modifier.background(c.ground)
+                    Modifier.background(c.surface)
                         .padding(PaddingValues(start = if (seam?.upright == true) 0.dp else start, end = end, bottom = insets.calculateBottomPadding()))
                         .padding(20.dp, 12.dp, 20.dp, 16.dp),
                     Arrangement.spacedBy(8.dp),
                 ) { foot() }
             },
         ),
-        modifier = Modifier.fillMaxSize().background(c.ground),
+        modifier = Modifier.fillMaxSize().background(c.surface),
     ) { (bodyPane, footPane), box ->
         val w = box.maxWidth
         val h = box.maxHeight
@@ -260,39 +258,39 @@ private fun Frame(top: @Composable () -> Unit, body: @Composable ColumnScope.() 
 /** One segment a step, the ones reached in the accent. */
 @Composable
 private fun Steps(at: Int, modifier: Modifier) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Row(modifier.padding(end = 8.dp), Arrangement.spacedBy(6.dp)) {
         Step.entries.forEach { s ->
-            Box(Modifier.weight(1f).height(3.dp).clip(CircleShape).background(if (s.ordinal <= at) c.accent else c.raised))
+            Box(Modifier.weight(1f).height(3.dp).clip(CircleShape).background(if (s.ordinal <= at) c.primary else c.surfaceContainerHighest))
         }
     }
 }
 
 @Composable
 internal fun Title(text: String) {
-    Text(text, Modifier.padding(top = 8.dp).semantics { heading() }, style = Type.page, color = Look.colors.text)
+    Text(text, Modifier.padding(top = 8.dp).semantics { heading() }, style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onSurface)
 }
 
 /** What Anibeam gives: the library already here when there is one, or the three things it does. */
 @Composable
 private fun Welcome(model: OnboardingModel) {
     val shows by model.shows.collectAsStateWithLifecycle()
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     if (shows.isEmpty() && !LocalPosture.current.short) {
-        androidx.compose.material3.Icon(painterResource(R.drawable.ic_glyph_mono), null, Modifier.padding(top = 24.dp).size(88.dp), c.accent)
+        androidx.compose.material3.Icon(painterResource(R.drawable.ic_glyph_mono), null, Modifier.padding(top = 24.dp).size(88.dp), c.primary)
     }
     Title(tr("onboarding-title-welcome"))
     if (shows.isNotEmpty()) Shelf(shows)
-    Column(Modifier.fillMaxWidth().clip(Corner.pane).background(c.surface)) {
+    Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(c.surfaceContainer)) {
         listOf(
             R.drawable.ic_library_big to "onboarding-payoff-library",
             R.drawable.ic_play to "onboarding-payoff-plays",
             R.drawable.ic_user_check to "onboarding-payoff-list",
         ).forEachIndexed { i, (icon, word) ->
-            if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
+            if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(c.outlineVariant))
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                androidx.compose.material3.Icon(painterResource(icon), null, Modifier.size(22.dp), c.accent)
-                Text(tr(word), style = Type.strong, color = c.text)
+                androidx.compose.material3.Icon(painterResource(icon), null, Modifier.size(22.dp), c.primary)
+                Text(tr(word), style = MaterialTheme.typography.titleSmall, color = c.onSurface)
             }
         }
     }
@@ -304,24 +302,24 @@ private fun ComputerStep(model: OnboardingModel) {
     // Kept above the steps, so a refused code goes back to the address as typed
     var typed by rememberSaveable { mutableStateOf("") }
     val link by model.link.collectAsStateWithLifecycle()
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Title(tr("onb-computer-title"))
     when (val now = link) {
         is Link.Typing, Link.Asking -> {
-            Text(tr("onb-computer-share"), style = Type.body, color = c.dim)
+            Text(tr("onb-computer-share"), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
             val asking = now == Link.Asking
             AddressField(typed, { typed = it }, tr("more-computer-placeholder"), !asking, { model.connect(typed) })
-            (now as? Link.Typing)?.error?.let { Text(it, style = Type.body, color = c.red) }
-            if (asking) Text(tr("pair-asking"), style = Type.body, color = c.dim)
+            (now as? Link.Typing)?.error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.error) }
+            if (asking) Text(tr("pair-asking"), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
             else QuietButton(tr("pair-start"), { model.connect(typed) }, icon = R.drawable.ic_monitor)
         }
         is Link.Code -> {
-            Text(tr("pair-compare", "host" to now.host), style = Type.body, color = c.text)
+            Text(tr("pair-compare", "host" to now.host), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
             Text(
                 now.code,
-                Modifier.fillMaxWidth().clip(Corner.pane).background(c.surface).padding(vertical = 28.dp),
-                style = Type.page.copy(fontSize = 52.sp, lineHeight = 56.sp, letterSpacing = 4.sp),
-                color = c.text,
+                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(c.surfaceContainer).padding(vertical = 28.dp),
+                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 52.sp, lineHeight = 56.sp, letterSpacing = 4.sp),
+                color = c.onSurface,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
@@ -329,12 +327,12 @@ private fun ComputerStep(model: OnboardingModel) {
                 MainButton(tr("pair-trust"), { model.trust(true) }, Modifier.weight(1f))
             }
         }
-        is Link.Waiting -> Text(tr("pair-waiting", "host" to now.host), style = Type.body, color = c.dim)
+        is Link.Waiting -> Text(tr("pair-waiting", "host" to now.host), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
         is Link.Linked -> {
             val shows by model.shows.collectAsStateWithLifecycle()
             val count by model.count.collectAsStateWithLifecycle()
-            Text(tr("pair-done", "host" to now.host), style = Type.strong, color = c.green)
-            if (count > 0) Text(tr("onboarding-scan-found", "count" to count), style = Type.body, color = c.dim)
+            Text(tr("pair-done", "host" to now.host), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.marks.green)
+            if (count > 0) Text(tr("onboarding-scan-found", "count" to count), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
             Shelf(shows)
         }
     }
@@ -345,9 +343,9 @@ private fun ComputerStep(model: OnboardingModel) {
 private fun Shelf(shows: List<String?>) {
     if (shows.isEmpty()) return
     val across = if (LocalPosture.current.wide) 4 else 3
-    Column(Modifier.fillMaxWidth().widthIn(max = 560.dp), Arrangement.spacedBy(Space.gap)) {
+    Column(Modifier.fillMaxWidth().widthIn(max = 560.dp), Arrangement.spacedBy(8.dp)) {
         shows.take(across * 2).chunked(across).forEach { row ->
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Space.gap)) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 row.forEach { poster -> Poster(poster, Modifier.weight(1f)) }
                 repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
             }
@@ -364,21 +362,21 @@ internal fun AddressField(
     enabled: Boolean,
     onGo: () -> Unit,
 ) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     BasicTextField(
         value,
         onChange,
-        Modifier.fillMaxWidth().clip(Corner.row).background(c.surface).border(1.dp, c.lineStrong, Corner.row)
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(c.surfaceContainer).border(1.dp, c.outlineVariant, MaterialTheme.shapes.medium)
             .heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 15.dp),
         enabled = enabled,
         singleLine = true,
-        textStyle = Type.body.copy(color = c.text),
-        cursorBrush = SolidColor(c.accent),
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.onSurface),
+        cursorBrush = SolidColor(c.primary),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
         keyboardActions = KeyboardActions(onGo = { onGo() }),
         decorationBox = { field ->
             Box {
-                if (value.isEmpty()) Text(placeholder, style = Type.body, color = c.faint)
+                if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = c.outline)
                 field()
             }
         },

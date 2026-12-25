@@ -1,5 +1,6 @@
 package com.marcusrosado.anibeam
 
+import android.graphics.BitmapFactory
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -22,6 +23,7 @@ import com.marcusrosado.anibeam.ui.theme.AnibeamTheme
 import kotlinx.coroutines.Dispatchers
 import org.robolectric.RuntimeEnvironment
 import java.io.File
+import java.util.Base64
 
 /** The ways the phone is held that every page is drawn in. */
 enum class Held(val qualifiers: String, val seam: Seam? = null) {
@@ -40,9 +42,15 @@ fun inPlace() {
     disk = Dispatchers.Unconfined
 }
 
+/** A one pixel PNG. */
+private const val DOT = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+
 /** The whole app over [core], held as [held], from [nav]'s place. */
 fun ComposeContentTestRule.show(core: Core, held: Held, dark: Boolean = true, nav: @Composable () -> Nav) {
     inPlace()
+    // Robolectric's graphics must come up here: a process whose first picture decodes on a
+    // background thread aborts
+    Base64.getDecoder().decode(DOT).let { BitmapFactory.decodeByteArray(it, 0, it.size) }
     Words.source = catalog::word
     Words.changed()
     RuntimeEnvironment.setQualifiers(held.qualifiers)

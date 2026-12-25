@@ -11,10 +11,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,16 +25,17 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,7 +53,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.marcusrosado.anibeam.BuildConfig
-import com.marcusrosado.anibeam.ui.theme.LookStore
 import com.marcusrosado.anibeam.R
 import com.marcusrosado.anibeam.core.Load
 import com.marcusrosado.anibeam.core.LocalCore
@@ -60,16 +60,14 @@ import com.marcusrosado.anibeam.core.ready
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.ui.parts.Empty
 import com.marcusrosado.anibeam.ui.parts.Glyph
-import com.marcusrosado.anibeam.ui.parts.PageHead
+import com.marcusrosado.anibeam.ui.parts.PageBar
 import com.marcusrosado.anibeam.ui.parts.SectionHead
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.LocalPageInsets
 import com.marcusrosado.anibeam.ui.shell.LocalPosture
 import com.marcusrosado.anibeam.ui.shell.Posture
 import com.marcusrosado.anibeam.ui.shell.Route
-import com.marcusrosado.anibeam.ui.theme.Corner
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Type
+import com.marcusrosado.anibeam.ui.theme.LookStore
 
 /** Settings' sections, computers first, by the key `Route.Settings` names them with. */
 enum class Section(val key: String, val word: String, @param:DrawableRes val icon: Int, val listed: Boolean = true) {
@@ -140,14 +138,14 @@ fun SettingsPage(section: String) {
         detailShown = open != null,
         list = { insets ->
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(insets).padding(horizontal = 12.dp)) {
-                PageHead(tr("settings-title"))
+                PageBar(tr("settings-title"))
                 Sections(model, shown.takeIf { split != Split.One }, go)
             }
         },
         detail = { insets ->
             if (shown != null) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(insets).padding(horizontal = 16.dp)) {
-                    if (split == Split.One || shown == Section.WhatsNew) PageHead(tr(shown.word))
+                    if (split == Split.One || shown == Section.WhatsNew) PageBar(tr(shown.word))
                     else SectionHead(tr(shown.word), Modifier.padding(top = 8.dp, bottom = 8.dp))
                     Column(Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally)) {
                         SectionBody(model, shown, go)
@@ -185,11 +183,11 @@ private fun Panes(
         is Split.Side -> PaddingValues(end = end, top = top, bottom = bottom)
         is Split.Stack -> PaddingValues(start = start, end = end, bottom = bottom, top = 8.dp)
     }
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Layout(
         contents = listOf<@Composable () -> Unit>(
-            { Box(Modifier.background(c.ground).hiddenIf(split == Split.One && detailShown)) { list(listInsets) } },
-            { Box(Modifier.background(c.ground).hiddenIf(split == Split.One && !detailShown)) { detail(detailInsets) } },
+            { Box(Modifier.background(c.surface).hiddenIf(split == Split.One && detailShown)) { list(listInsets) } },
+            { Box(Modifier.background(c.surface).hiddenIf(split == Split.One && !detailShown)) { detail(detailInsets) } },
         ),
         modifier = Modifier.fillMaxSize(),
     ) { (listPane, detailPane), box ->
@@ -250,22 +248,22 @@ private fun ColumnScope.Sections(model: SettingsModel, shown: Section?, go: (Sec
 
 @Composable
 private fun SectionRow(s: Section, state: String?, on: Boolean, dot: Boolean, onTap: () -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().clip(Corner.row)
-            .background(if (on) c.accentSoft else c.ground)
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+            .background(if (on) c.secondaryContainer else c.surface)
             .semantics { selected = on }
             .clickable(role = Role.Tab, onClick = onTap)
             .heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 8.dp),
         Arrangement.spacedBy(16.dp),
         Alignment.CenterVertically,
     ) {
-        Glyph(s.icon, tint = if (on) c.accentInk else c.dim)
+        Glyph(s.icon, tint = if (on) c.primary else c.onSurfaceVariant)
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            Text(tr(s.word), style = Type.strong, color = c.text)
-            if (!state.isNullOrEmpty()) Text(state, style = Type.ledger, color = c.dim, maxLines = 1)
+            Text(tr(s.word), style = MaterialTheme.typography.titleSmall, color = c.onSurface)
+            if (!state.isNullOrEmpty()) Text(state, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1)
         }
-        if (dot) Box(Modifier.size(8.dp).clip(CircleShape).background(c.accent))
+        if (dot) Box(Modifier.size(8.dp).clip(CircleShape).background(c.primary))
     }
 }
 

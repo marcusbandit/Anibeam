@@ -1,7 +1,10 @@
 package com.marcusrosado.anibeam.library
 
+import android.os.StatFs
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,13 +25,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -35,20 +46,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.border
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -60,34 +69,25 @@ import com.marcusrosado.anibeam.core.Load
 import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.ready
 import com.marcusrosado.anibeam.core.tr
+import com.marcusrosado.anibeam.core.view
+import com.marcusrosado.anibeam.downloads.Storage
+import com.marcusrosado.anibeam.downloads.bytes
 import com.marcusrosado.anibeam.ui.parts.Empty
 import com.marcusrosado.anibeam.ui.parts.IconTap
 import com.marcusrosado.anibeam.ui.parts.Pill
 import com.marcusrosado.anibeam.ui.parts.QuietButton
 import com.marcusrosado.anibeam.ui.parts.Sheet
 import com.marcusrosado.anibeam.ui.parts.SheetRow
-import com.marcusrosado.anibeam.ui.parts.TabHead
+import com.marcusrosado.anibeam.ui.parts.ShowMenu
+import com.marcusrosado.anibeam.ui.parts.PageFrame
+import com.marcusrosado.anibeam.ui.parts.SearchField
 import com.marcusrosado.anibeam.ui.parts.TileGrid
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.LocalPageInsets
 import com.marcusrosado.anibeam.ui.shell.LocalPosture
 import com.marcusrosado.anibeam.ui.shell.Route
-import com.marcusrosado.anibeam.ui.theme.Corner
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Space
-import com.marcusrosado.anibeam.ui.theme.Type
-import kotlinx.coroutines.delay
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalContext
-import android.os.StatFs
-import com.marcusrosado.anibeam.core.view
-import com.marcusrosado.anibeam.downloads.Storage
-import com.marcusrosado.anibeam.downloads.bytes
-import com.marcusrosado.anibeam.ui.parts.ShowMenu
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -97,8 +97,8 @@ private enum class Open { None, View, Genres, Rate, Lists }
 
 /**
  * Every series there is to watch, on this phone and on the computers it knows, with the
- * desktop's tabs, sorts, directions and arrangements. Held half folded like a laptop, the
- * grid takes the upper half and every control the lower.
+ * desktop's tabs, sorts, directions and arrangements. Bent, the grid takes one half, the upper
+ * or the left, and every control the other.
  */
 @Composable
 fun LibraryPage() {
@@ -115,6 +115,7 @@ fun LibraryPage() {
     val posture = LocalPosture.current
     val tent = posture.seam?.upright == false
     val book = posture.seam?.takeIf { it.upright }
+    val bent = posture.seam != null
     val snacks = remember { SnackbarHostState() }
     val grid = rememberLazyGridState()
 
@@ -136,100 +137,105 @@ fun LibraryPage() {
     }
 
     val controls: @Composable (Boolean) -> Unit = { roomy ->
-        Controls(model, library, roomy, onView = { open = Open.View }, onGenres = { open = Open.Genres })
+        Controls(model, library, roomy, onGenres = { open = Open.Genres })
     }
     val cells = remember(library) { library?.let(::cellsOf).orEmpty() }
-    val stops = remember(library, cells, tent) { library?.let { stopsOf(it, cells, first = if (tent) 0 else 1) }.orEmpty() }
+    val stops = remember(library, cells, bent) { library?.let { stopsOf(it, cells, first = if (bent) 0 else 1) }.orEmpty() }
 
-    Box(Modifier.fillMaxSize()) {
-        val insets = LocalPageInsets.current
-        val seam = posture.seam?.takeIf { tent }
-        // Half folded flat: the grid above the seam, the controls below it. As a book: the grid
-        // the left page and the glance the right, the grid sliding between the two
-        val gridWidth by animateDpAsState(book?.from ?: posture.page, tween(320), label = "grid") // i18n: none
-        val gridModifier = when {
-            seam != null -> Modifier.height(seam.from)
-            // Out of a book too, until the grid has slid back to the page's width
-            book != null || gridWidth < posture.page -> Modifier.fillMaxHeight().width(gridWidth)
-            else -> Modifier.fillMaxSize()
-        }
-        val gridInsets = when {
-            seam != null -> PaddingValues(
-                start = insets.calculateStartPadding(LayoutDirection.Ltr), top = insets.calculateTopPadding(),
-                end = insets.calculateEndPadding(LayoutDirection.Ltr),
-            )
-            book != null -> PaddingValues(
-                start = insets.calculateStartPadding(LayoutDirection.Ltr), top = insets.calculateTopPadding(),
-                bottom = insets.calculateBottomPadding(),
-            )
-            else -> insets
-        }
-        Box(gridModifier) {
-            // As a book the grid lays out on its own page, with no seam through it
-            val gridPosture = remember(posture, book) { if (book != null) posture.copy(seam = null, page = book.from) else posture }
-            CompositionLocalProvider(LocalPageInsets provides gridInsets, LocalPosture provides gridPosture) {
-                TileGrid(Modifier.fillMaxSize(), grid) {
-                    if (seam == null) item("controls", { GridItemSpan(maxLineSpan) }, "controls") { controls(false) }
-                    items(
-                        cells.size,
-                        key = { cells[it].key },
-                        span = { if (cells[it] is Cell.Head) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
-                        contentType = { cells[it].type },
-                    ) { at ->
-                        val lib = library ?: return@items
-                        when (val cell = cells[at]) {
-                            is Cell.Head -> Head(lib.sections[cell.section], lib.arrange, now)
-                            is Cell.Card -> {
-                                val face = remember(lib, cell.index) { lib.cards.face(cell.index) }
-                                Tile(
-                                    face, now,
-                                    onOpen = { if (model.picking) model.toggle(listOf(face.id)) else nav.open(Route.Show(face.id)) },
-                                    onHold = { if (model.picking) model.toggle(listOf(face.id)) else held = face.id to face.title },
-                                    pick = pickOf(model, listOf(face.id)),
-                                )
-                            }
-                            is Cell.Stack -> {
-                                val s = lib.stacks[cell.stack]
-                                val ids = s.members.map { lib.cards.id[it] }
-                                StackTile(
-                                    lib.cards.face(s.members.first()), s.title, s.members.size, now,
-                                    onOpen = { if (model.picking) model.toggle(ids) else stack = s.id },
-                                    onHold = { model.toggle(ids) },
-                                    pick = pickOf(model, ids),
-                                )
+    PageFrame(
+        tr("library-title"),
+        actions = { if (posture.seam == null) IconTap(sortIcon(model.ask.direction ?: library?.direction), tr("library-sort"), { open = Open.View }) },
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            val insets = LocalPageInsets.current
+            // The seam as the room under the bar has it
+            val posture = LocalPosture.current
+            val seam = posture.seam?.takeIf { tent }
+            // Half folded flat: the grid above the seam, the controls below it. As a book: the grid
+            // the left page and the controls the right, the grid sliding between the two
+            val gridWidth by animateDpAsState(book?.from ?: posture.page, MaterialTheme.motionScheme.slowSpatialSpec(), label = "grid") // i18n: none
+            val gridModifier = when {
+                seam != null -> Modifier.height(seam.from)
+                // Out of a book too, until the grid has slid back to the page's width
+                book != null || gridWidth < posture.page -> Modifier.fillMaxHeight().width(gridWidth)
+                else -> Modifier.fillMaxSize()
+            }
+            val gridInsets = when {
+                seam != null -> PaddingValues(
+                    start = insets.calculateStartPadding(LayoutDirection.Ltr), top = insets.calculateTopPadding(),
+                    end = insets.calculateEndPadding(LayoutDirection.Ltr),
+                )
+                book != null -> PaddingValues(
+                    start = insets.calculateStartPadding(LayoutDirection.Ltr), top = insets.calculateTopPadding(),
+                    bottom = insets.calculateBottomPadding(),
+                )
+                else -> insets
+            }
+            Box(gridModifier) {
+                // As a book the grid lays out on its own page, with no seam through it
+                val gridPosture = remember(posture, book) { if (book != null) posture.copy(seam = null, page = book.from) else posture }
+                CompositionLocalProvider(LocalPageInsets provides gridInsets, LocalPosture provides gridPosture) {
+                    TileGrid(Modifier.fillMaxSize(), grid) {
+                        if (!bent) item("controls", { GridItemSpan(maxLineSpan) }, "controls") { controls(false) }
+                        items(
+                            cells.size,
+                            key = { cells[it].key },
+                            span = { if (cells[it] is Cell.Head) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
+                            contentType = { cells[it].type },
+                        ) { at ->
+                            val lib = library ?: return@items
+                            when (val cell = cells[at]) {
+                                is Cell.Head -> Head(lib.sections[cell.section], lib.arrange, now)
+                                is Cell.Card -> {
+                                    val face = remember(lib, cell.index) { lib.cards.face(cell.index) }
+                                    Tile(
+                                        face, now,
+                                        onOpen = { if (model.picking) model.toggle(listOf(face.id)) else nav.open(Route.Show(face.id)) },
+                                        onHold = { if (model.picking) model.toggle(listOf(face.id)) else held = face.id to face.title },
+                                        pick = pickOf(model, listOf(face.id)),
+                                    )
+                                }
+                                is Cell.Stack -> {
+                                    val s = lib.stacks[cell.stack]
+                                    val ids = s.members.map { lib.cards.id[it] }
+                                    StackTile(
+                                        lib.cards.face(s.members.first()), s.title, s.members.size, now,
+                                        onOpen = { if (model.picking) model.toggle(ids) else stack = s.id },
+                                        onHold = { model.toggle(ids) },
+                                        pick = pickOf(model, ids),
+                                    )
+                                }
                             }
                         }
-                    }
-                    when (val state = load) {
-                        is Load.Failed -> item("failed", { GridItemSpan(maxLineSpan) }) {
-                            Empty(state.message) { QuietButton(tr("action-try-again"), model::retry) }
+                        when (val state = load) {
+                            is Load.Failed -> item("failed", { GridItemSpan(maxLineSpan) }) {
+                                Empty(state.message) { QuietButton(tr("action-try-again"), model::retry) }
+                            }
+                            is Load.Ready -> if (state.value.empty) item("empty", { GridItemSpan(maxLineSpan) }) { Nothing(model, state.value) }
+                            Load.Waiting -> Unit
                         }
-                        is Load.Ready -> if (state.value.empty) item("empty", { GridItemSpan(maxLineSpan) }) { Nothing(model, state.value) }
-                        Load.Waiting -> Unit
                     }
                 }
+                FastScroll(grid, stops, Modifier.align(Alignment.CenterEnd).padding(gridInsets).padding(top = 8.dp))
             }
-            FastScroll(grid, stops, Modifier.align(Alignment.CenterEnd).padding(gridInsets).padding(top = 8.dp))
-        }
-        if (book != null) {
-            Glance(
-                library,
-                Modifier.offset(x = book.to).width(posture.page - book.to).fillMaxHeight()
-                    .padding(top = insets.calculateTopPadding(), bottom = insets.calculateBottomPadding())
-                    .padding(end = insets.calculateEndPadding(LayoutDirection.Ltr)),
-            )
-        }
-        if (seam != null) {
-            Column(
-                Modifier.fillMaxWidth().offset(y = seam.to).height(posture.size.height - seam.to)
-                    .padding(start = insets.calculateStartPadding(LayoutDirection.Ltr) + 16.dp, end = 16.dp)
-                    .padding(bottom = insets.calculateBottomPadding())
-                    .verticalScroll(rememberScrollState()),
-            ) { controls(true) }
-        }
-        if (model.picking && library != null) PickBar(model, library, Modifier.align(Alignment.BottomCenter), onRate = { open = Open.Rate }, onList = { open = Open.Lists })
-        SnackbarHost(snacks, Modifier.align(Alignment.BottomCenter).padding(bottom = if (model.picking) 132.dp else 16.dp)) {
-            Snackbar(it, containerColor = Look.colors.raised, contentColor = Look.colors.text, actionColor = Look.colors.accentInk)
+            // Bent, every control has the half the grid leaves
+            if (bent) {
+                val half = if (book != null) Modifier.offset(x = book.to).width(posture.page - book.to).fillMaxHeight()
+                else Modifier.offset(y = seam!!.to).fillMaxWidth().height(posture.tall - seam.to)
+                Column(
+                    half.verticalScroll(rememberScrollState())
+                        .padding(start = if (book != null) 16.dp else insets.calculateStartPadding(LayoutDirection.Ltr) + 16.dp)
+                        .padding(end = insets.calculateEndPadding(LayoutDirection.Ltr) + 16.dp, bottom = insets.calculateBottomPadding() + 16.dp)
+                        .padding(top = if (book != null) 0.dp else 12.dp),
+                ) {
+                    controls(true)
+                    if (book != null) Glance(library, Modifier.padding(start = 8.dp, top = 32.dp))
+                }
+            }
+            if (model.picking && library != null) PickBar(model, library, Modifier.align(Alignment.BottomCenter), onRate = { open = Open.Rate }, onList = { open = Open.Lists })
+            SnackbarHost(snacks, Modifier.align(Alignment.BottomCenter).padding(insets).padding(bottom = if (model.picking) 132.dp else 0.dp)) {
+                Snackbar(it)
+            }
         }
     }
 
@@ -269,12 +275,12 @@ fun LibraryPage() {
         Sheet({ stack = null }, s.title) {
             FlowRow(
                 Modifier.clearOfSeam().padding(horizontal = 16.dp),
-                Arrangement.spacedBy(Space.grout),
-                Arrangement.spacedBy(Space.grout),
+                Arrangement.spacedBy(12.dp),
+                Arrangement.spacedBy(12.dp),
             ) {
                 s.members.forEach { i ->
                     val face = lib.cards.face(i)
-                    Tile(face, now, { stack = null; nav.open(Route.Show(face.id)) }, Modifier.width(Space.tile))
+                    Tile(face, now, { stack = null; nav.open(Route.Show(face.id)) }, Modifier.width(104.dp))
                 }
             }
         }
@@ -306,22 +312,12 @@ internal fun clock(): androidx.compose.runtime.State<Long> {
     return now
 }
 
-/** The head, search, tabs and filters. [roomy] lays the choices out in full, as the lower half of a bent phone has room to. */
+/** The search, tabs and filters. [roomy] lays the choices out in full, as the lower half of a bent phone has room to. */
 @Composable
-private fun Controls(model: LibraryModel, library: Library?, roomy: Boolean, onView: () -> Unit, onGenres: () -> Unit) {
+private fun Controls(model: LibraryModel, library: Library?, roomy: Boolean, onGenres: () -> Unit) {
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         val nav = LocalNav.current
-        TabHead(tr("library-title")) { IconTap(R.drawable.ic_info, tr("metadata-title"), { nav.open(Route.Info) }) }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            SearchField(model.typed, model::type, tr("library-search-placeholder"), Modifier.weight(1f))
-            if (!roomy) {
-                IconTap(
-                    if ((model.ask.direction ?: library?.direction) == Direction.Asc) R.drawable.ic_arrow_up_narrow_wide
-                    else R.drawable.ic_arrow_down_wide_narrow,
-                    tr("library-sort"), onView,
-                )
-            }
-        }
+        SearchField(model.typed, model::type, tr("library-search-placeholder"), Modifier.fillMaxWidth())
         // Not here, or not only: the same words in Downloads, which looks for the show itself
         val typed = model.typed.trim()
         if (typed.isNotEmpty()) {
@@ -346,6 +342,8 @@ private fun Controls(model: LibraryModel, library: Library?, roomy: Boolean, onV
         if (roomy) ViewChoices(model, library)
     }
 }
+
+private fun sortIcon(d: Direction?) = if (d == Direction.Asc) R.drawable.ic_arrow_up_narrow_wide else R.drawable.ic_arrow_down_wide_narrow
 
 /** Sort, its direction, the arrangement and the two switches. */
 @Composable
@@ -377,7 +375,7 @@ private fun ViewChoices(model: LibraryModel, library: Library?) {
 
 @Composable
 private fun Label(text: String) =
-    Text(text, Modifier.padding(top = 8.dp), style = Type.ledger, color = Look.colors.dim)
+    Text(text, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 private fun RateChoices(model: LibraryModel, close: () -> Unit) {
@@ -402,7 +400,7 @@ private fun RateChoices(model: LibraryModel, close: () -> Unit) {
 /** What there is to do with every pick. Rate and a list need a tracker and a match, Find a match a pick without one. */
 @Composable
 private fun PickBar(model: LibraryModel, library: Library, modifier: Modifier, onRate: () -> Unit, onList: () -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val hidden = (model.ask.tab ?: library.tab) == LibraryTab.Hidden
     val faces = remember(library, model.picked) {
         (0 until library.cards.size).filter { library.cards.id[it] in model.picked }.map { library.cards.has(it, Columns.MATCHED) }
@@ -413,7 +411,7 @@ private fun PickBar(model: LibraryModel, library: Library, modifier: Modifier, o
         IconTap(R.drawable.ic_x, tr("common-close"), model::unpick)
         Text(
             tr("library-picked", "count" to model.picked.size),
-            style = Type.strong, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleSmall, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         Pill(tr("library-pick-all"), false, model::pickAll)
     }
@@ -434,43 +432,39 @@ private fun PickBar(model: LibraryModel, library: Library, modifier: Modifier, o
         }
     }
     val insets = LocalPageInsets.current
-    val bar = modifier.fillMaxWidth().clearOfSeam().background(c.surface)
-        .padding(start = insets.calculateStartPadding(LayoutDirection.Ltr), end = insets.calculateEndPadding(LayoutDirection.Ltr))
-        .padding(horizontal = 12.dp, vertical = 8.dp)
-    // With room, one row keeps the grid in sight; narrow, the actions go under the count
-    if (LocalPosture.current.page >= 600.dp) {
-        Row(bar.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            head()
-            Box(Modifier.width(8.dp))
-            actions()
-        }
-    } else {
-        Column(bar, Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val bar = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+    Surface(
+        modifier.clearOfSeam().padding(insets).padding(horizontal = 12.dp, vertical = 8.dp),
+        shape = MaterialTheme.shapes.extraLarge, color = c.surfaceContainerHigh, shadowElevation = 6.dp,
+    ) {
+        // With room, one row keeps the grid in sight; narrow, the actions go under the count
+        if (LocalPosture.current.page >= 600.dp) {
+            Row(bar.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 head()
+                Box(Modifier.width(8.dp))
+                actions()
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { actions() }
+        } else {
+            Column(bar, Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    head()
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { actions() }
+            }
         }
     }
 }
 
 /** A tab with how many it holds, the count quieter than the name. */
 @Composable
-private fun TabPill(text: String, count: Long?, on: Boolean, onTap: () -> Unit) {
-    val c = Look.colors
-    Row(
-        Modifier.minimumInteractiveComponentSize().clip(CircleShape)
-            .background(if (on) c.accentSoft else Color.Transparent)
-            .border(1.dp, if (on) Color.Transparent else c.lineStrong, CircleShape)
-            .selectable(on, role = Role.Tab, onClick = onTap)
-            .heightIn(min = 36.dp).padding(horizontal = 14.dp),
-        Arrangement.spacedBy(6.dp),
-        Alignment.CenterVertically,
-    ) {
-        Text(text, style = Type.strong, color = if (on) c.accentInk else c.dim, maxLines = 1)
-        if (count != null) Text("$count", style = Type.figure, color = if (on) c.accentInk else c.faint, maxLines = 1) // i18n: none
-    }
-}
+private fun TabPill(text: String, count: Long?, on: Boolean, onTap: () -> Unit) =
+    FilterChip(
+        selected = on,
+        onClick = onTap,
+        label = { Text(text, maxLines = 1) },
+        trailingIcon = count?.let { { Text("$it", style = MaterialTheme.typography.labelMedium, color = LocalContentColor.current.copy(alpha = 0.7f)) } }, // i18n: none
+        shape = MaterialTheme.shapes.large,
+    )
 
 /** What an empty tab says, and the way out of it. */
 @Composable
@@ -494,17 +488,17 @@ private fun Nothing(model: LibraryModel, library: Library) {
 /** A section's head: its name, how many, and its one fact. */
 @Composable
 private fun Head(s: Library.Section, arrange: Arrange, now: Long) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 12.dp),
         Arrangement.spacedBy(10.dp),
         Alignment.Bottom,
     ) {
-        Text(boxTitle(s.key, arrange), style = Type.titleLarge, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text("${s.count}", Modifier.padding(bottom = 3.dp), style = Type.figure, color = c.dim) // i18n: none
+        Text(boxTitle(s.key, arrange), style = MaterialTheme.typography.headlineSmall, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("${s.count}", Modifier.padding(bottom = 3.dp), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant) // i18n: none
         Box(Modifier.weight(1f))
         factOf(s.fact, now)?.let {
-            Text(it, Modifier.padding(bottom = 3.dp), style = Type.ledger, color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(it, Modifier.padding(bottom = 3.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -580,12 +574,11 @@ internal fun stopsOf(l: Library, cells: List<Cell>, first: Int): List<Stop> {
     }
 }
 
-/** The right page of a book with no show open: how many shows, what they take, what is free, and how to reach a show's menu. */
+/** How many shows, what they take and what is free, on the right page of a book. */
 @Composable
 private fun Glance(library: Library?, modifier: Modifier) {
     val core = LocalCore.current
     val context = LocalContext.current
-    val c = Look.colors
     var used by remember { mutableStateOf<Long?>(null) }
     var free by remember { mutableStateOf<Long?>(null) }
     // Again with each read, so a delete or a finished download shows
@@ -593,31 +586,28 @@ private fun Glance(library: Library?, modifier: Modifier) {
         used = runCatching { core.view<JsonObject, Storage>("downloads.storage", JsonObject(emptyMap())).bytes }.getOrNull() // i18n: none
         free = withContext(Dispatchers.IO) { runCatching { StatFs(context.filesDir.path).availableBytes }.getOrNull() }
     }
-    Column(modifier.padding(horizontal = 32.dp), Arrangement.spacedBy(24.dp, Alignment.CenterVertically)) {
-        val shows = library?.counts?.all ?: 0L
-        Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-            Figure("$shows", tr("lib-shows-caption", "count" to shows)) // i18n: none
-            used?.let { Figure(bytes(it), tr("lib-on-phone")) }
-            free?.let { Figure(bytes(it), tr("lib-free")) }
-        }
-        Text(tr("lib-hold-poster"), style = Type.body, color = c.dim)
+    val shows = library?.counts?.all ?: 0L
+    Row(modifier, Arrangement.spacedBy(32.dp)) {
+        Figure("$shows", tr("lib-shows-caption", "count" to shows)) // i18n: none
+        used?.let { Figure(bytes(it), tr("lib-on-phone")) }
+        free?.let { Figure(bytes(it), tr("lib-free")) }
     }
 }
 
 @Composable
 private fun Figure(value: String, caption: String) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(value, style = Type.section, color = Look.colors.text, maxLines = 1)
-        Text(caption, style = Type.ledger, color = Look.colors.dim, maxLines = 1)
+        Text(value, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+        Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
 }
 
 /** A franchise of several series as one tile: its lead's poster with the others behind it. */
 @Composable
 private fun StackTile(lead: Face, title: String, count: Int, now: Long, onOpen: () -> Unit, onHold: () -> Unit, pick: Pick) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Box(Modifier.padding(top = 6.dp)) {
-        Box(Modifier.matchParentSize().padding(horizontal = 8.dp).offset(y = (-6).dp).clip(Corner.row).background(c.lineStrong))
+        Box(Modifier.matchParentSize().padding(horizontal = 8.dp).offset(y = (-6).dp).clip(MaterialTheme.shapes.medium).background(c.outlineVariant))
         Tile(
             lead.copy(title = title, cubes = "", watched = null, score = null), now, onOpen,
             onHold = onHold, pick = pick, meta = tr("library-franchise-releases", "count" to count),

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -21,8 +22,6 @@ import com.marcusrosado.anibeam.core.Load
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.Route
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Type
 
 /**
  * A read the core refused, as the desktop shows it: what happened, what to do about it, the
@@ -32,7 +31,7 @@ import com.marcusrosado.anibeam.ui.theme.Type
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Trouble(failed: Load.Failed, retry: () -> Unit, modifier: Modifier = Modifier) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val nav = LocalNav.current
     // A new refusal opens with its Details shut
     var open by rememberSaveable(failed.message, failed.detail) { mutableStateOf(false) }
@@ -43,8 +42,8 @@ fun Trouble(failed: Load.Failed, retry: () -> Unit, modifier: Modifier = Modifie
         Arrangement.spacedBy(12.dp),
         Alignment.CenterHorizontally,
     ) {
-        Text(failed.message, style = Type.section, color = c.text, textAlign = TextAlign.Center)
-        if (failed.next.isNotBlank()) Text(failed.next, style = Type.body, color = c.dim, textAlign = TextAlign.Center)
+        Text(failed.message, style = MaterialTheme.typography.headlineSmall, color = c.onSurface, textAlign = TextAlign.Center)
+        if (failed.next.isNotBlank()) Text(failed.next, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, textAlign = TextAlign.Center)
         FlowRow(
             Modifier.padding(top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -61,7 +60,7 @@ fun Trouble(failed: Load.Failed, retry: () -> Unit, modifier: Modifier = Modifie
             }
         }
         if (open && detail != null) {
-            SelectionContainer { Text(detail, style = Type.ledger, color = c.dim, textAlign = TextAlign.Center) }
+            SelectionContainer { Text(detail, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, textAlign = TextAlign.Center) }
         }
     }
 }

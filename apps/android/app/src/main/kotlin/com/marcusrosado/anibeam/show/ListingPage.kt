@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,7 +37,6 @@ import com.marcusrosado.anibeam.ui.shell.LocalNav
 import com.marcusrosado.anibeam.ui.shell.LocalPageInsets
 import com.marcusrosado.anibeam.ui.shell.LocalPosture
 import com.marcusrosado.anibeam.ui.shell.Route
-import com.marcusrosado.anibeam.ui.theme.Look
 
 /** A show the library does not have: the same head as one it does, its lists, and what is near it. */
 @Composable
@@ -54,7 +54,7 @@ fun ListingPage(anilist: Long) {
     LaunchedEffect(page?.owned) { page?.owned?.let { nav.swap(Route.Show(it)) } }
     val open = remember(nav) { { p: Pick -> nav.open(p.owned?.let { Route.Show(it) } ?: Route.Listing(p.anilist)) } }
 
-    Box(Modifier.fillMaxSize().background(Look.colors.ground)) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         when {
             page != null -> {
                 val head: LazyListScope.(Dp) -> Unit = { top -> listingHead(page, top, unfolded, { unfolded = !unfolded }, { over = it }, nav, uri) }

@@ -1,6 +1,5 @@
 package com.marcusrosado.anibeam.player
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,9 +8,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -19,15 +21,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.ui.parts.Sheet
 import com.marcusrosado.anibeam.ui.parts.SheetRow
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Space
-import com.marcusrosado.anibeam.ui.theme.Type
 import kotlin.math.roundToInt
 
 /** The subtitle size moves by [by], a share of the plain size; the settings keep it. */
@@ -77,7 +75,7 @@ private const val LARGEST = 2.0
 /** The rest of the player: the subtitle size, the delays, Fill and the sleep timer. */
 @Composable
 internal fun MoreSheet(shown: Shown, ask: (Do) -> Unit, open: (Picker) -> Unit, close: () -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Sheet(close, tr("player-chrome-more")) {
         if (shown.subtitles.isNotEmpty()) {
             Stepped(
@@ -89,48 +87,37 @@ internal fun MoreSheet(shown: Shown, ask: (Do) -> Unit, open: (Picker) -> Unit, 
         }
         DelayRow(tr("player-more-sub-delay"), shown.subtitleDelay, "subtitles", "player-delays-subtitles-earlier", "player-delays-subtitles-later", ask)
         DelayRow(tr("player-more-audio-delay"), shown.audioDelay, "audio", "player-delays-audio-earlier", "player-delays-audio-later", ask)
-        Row(
-            Modifier.fillMaxWidth().toggleable(value = shown.fill, role = Role.Switch, onValueChange = { ask(Fill(it)) })
-                .heightIn(min = 56.dp).padding(horizontal = 24.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(tr("player-fill"), Modifier.weight(1f), style = Type.body, color = c.text)
-            Switch(
-                shown.fill, null,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = c.onAccent, checkedTrackColor = c.accent, checkedBorderColor = c.accent,
-                    uncheckedThumbColor = c.dim, uncheckedTrackColor = c.raised, uncheckedBorderColor = c.lineStrong,
-                ),
-            )
-        }
+        val plain = ListItemDefaults.colors(containerColor = Color.Transparent)
+        val room = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
+        ListItem(
+            checked = shown.fill, onCheckedChange = { ask(Fill(it)) }, colors = plain, contentPadding = room,
+            shapes = ListItemDefaults.shapes(), trailingContent = { Switch(shown.fill, null) },
+        ) { Text(tr("player-fill")) }
         val sleep = shown.sleepFor()
-        Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button) { open(Picker.Sleep) }
-                .heightIn(min = 56.dp).padding(horizontal = 24.dp),
-            Arrangement.spacedBy(16.dp),
-            Alignment.CenterVertically,
-        ) {
-            Text(tr("player-sleep"), Modifier.weight(1f), style = Type.body, color = c.text)
-            Text(sleepWord(sleep), style = Type.body, color = if (sleep != SleepFor.Off) c.accentInk else c.dim)
-        }
+        ListItem(
+            onClick = { open(Picker.Sleep) }, colors = plain, contentPadding = room,
+            trailingContent = {
+                Text(sleepWord(sleep), style = MaterialTheme.typography.bodyMedium, color = if (sleep != SleepFor.Off) c.primary else c.onSurfaceVariant)
+            },
+        ) { Text(tr("player-sleep")) }
     }
 }
 
 /** A value stepped down and up, as the delays are. */
 @Composable
 private fun Stepped(name: String, value: String, lit: Boolean, less: Pair<String, Boolean>, more: Pair<String, Boolean>, step: (Int) -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp),
         Arrangement.spacedBy(4.dp),
         Alignment.CenterVertically,
     ) {
-        Text(name, Modifier.weight(1f).padding(start = 8.dp), style = Type.body, color = c.text)
+        Text(name, Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
         StepButton("−", less.first, enabled = less.second) { step(-1) } // i18n: none
-        Text(value, Modifier.width(80.dp), style = Type.figure, color = if (lit) c.accentInk else c.dim, textAlign = TextAlign.Center)
+        Text(value, Modifier.width(80.dp), style = MaterialTheme.typography.labelMedium, color = if (lit) c.primary else c.onSurfaceVariant, textAlign = TextAlign.Center)
         StepButton("+", more.first, enabled = more.second) { step(1) } // i18n: none
         // Where the delays have their reset, so the values line up
-        Spacer(Modifier.size(Space.touch))
+        Spacer(Modifier.size(48.dp))
     }
 }
 
@@ -157,24 +144,22 @@ internal fun SleepSheet(shown: Shown, ask: (Do) -> Unit, close: () -> Unit) {
 /** The chapters by name, or by number where the file names none, each a jump to its start. */
 @Composable
 internal fun ChaptersSheet(shown: Shown, position: () -> Double, ask: (Do) -> Unit, close: () -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     // Only a new chapter draws the rows again, not every move of the position
     val here by remember(shown.chapters) { derivedStateOf { shown.chapters.indexOfLast { it <= position() + 0.5 } } }
     Sheet(close, tr("player-chrome-chapters")) {
         shown.chapters.forEachIndexed { i, start ->
             val title = shown.chapterTitles.getOrNull(i).orEmpty()
             val name = if (title.isEmpty()) tr("player-chapter", "number" to i + 1) else title
-            Row(
-                Modifier.fillMaxWidth().clickable {
+            ListItem(
+                onClick = {
                     ask(Do.Seek(start))
                     close()
-                }.heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp),
-                Arrangement.spacedBy(16.dp),
-                Alignment.CenterVertically,
-            ) {
-                Text(name, Modifier.weight(1f), style = Type.body, color = if (i == here) c.accentInk else c.text)
-                Text(clock(start), style = Type.figure, color = c.dim)
-            }
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent, contentColor = if (i == here) c.primary else c.onSurface),
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+                trailingContent = { Text(clock(start), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant) },
+            ) { Text(name) }
         }
     }
 }

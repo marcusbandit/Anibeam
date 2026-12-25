@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,9 +42,7 @@ import com.marcusrosado.anibeam.ui.parts.MainButton
 import com.marcusrosado.anibeam.ui.parts.Pill
 import com.marcusrosado.anibeam.ui.parts.QuietButton
 import com.marcusrosado.anibeam.ui.parts.Sheet
-import com.marcusrosado.anibeam.ui.theme.Corner
-import com.marcusrosado.anibeam.ui.theme.Look
-import com.marcusrosado.anibeam.ui.theme.Type
+import com.marcusrosado.anibeam.ui.theme.marks
 import kotlinx.coroutines.delay
 
 /**
@@ -52,7 +51,7 @@ import kotlinx.coroutines.delay
  */
 @Composable
 internal fun DatesSheet(model: ShowModel, onClose: () -> Unit, onSaved: () -> Unit = onClose) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val now by model.dates.collectAsStateWithLifecycle()
     val saving by model.savingDates.collectAsStateWithLifecycle()
     var typed by rememberSaveable { mutableStateOf("") }
@@ -73,7 +72,7 @@ internal fun DatesSheet(model: ShowModel, onClose: () -> Unit, onSaved: () -> Un
     }
     Sheet(onClose, tr("dates-title")) {
         val d = now ?: return@Sheet
-        if (d.line.isNotEmpty()) Text(d.line, PAD.padding(bottom = 8.dp), style = Type.ledger, color = c.dim)
+        if (d.line.isNotEmpty()) Text(d.line, PAD.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         Row(PAD.fillMaxWidth().padding(bottom = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Pill(tr("dates-run"), d.run, { model.dates("run") })
             Pill(tr(if (pasting) "dates-paste-done" else "dates-paste-open"), pasting, { pasting = !pasting })
@@ -81,25 +80,25 @@ internal fun DatesSheet(model: ShowModel, onClose: () -> Unit, onSaved: () -> Un
         if (pasting) {
             OutlinedTextField(
                 paste, { paste = it }, PAD.fillMaxWidth().heightIn(min = 120.dp).padding(bottom = 12.dp),
-                textStyle = Type.body,
+                textStyle = MaterialTheme.typography.bodyMedium,
             )
         }
         FlowRow(PAD.fillMaxWidth(), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
             d.tiles.forEach { tile -> DateTile(tile) { model.dates("tap", ep = tile.ep) } }
             if (d.more) {
                 Box(
-                    Modifier.size(TILE_W, TILE_H).clip(Corner.row).background(c.raised)
+                    Modifier.size(TILE_W, TILE_H).clip(MaterialTheme.shapes.medium).background(c.surfaceContainerHighest)
                         .clickable(onClickLabel = tr("series-more"), role = Role.Button) { model.dates("more") },
                     Alignment.Center,
-                ) { Icon(painterResource(R.drawable.ic_plus), tr("series-more"), Modifier.size(20.dp), c.dim) }
+                ) { Icon(painterResource(R.drawable.ic_plus), tr("series-more"), Modifier.size(20.dp), c.onSurfaceVariant) }
             }
         }
         if (d.picked > 0) {
-            Text(d.pickedWord, PAD.padding(top = 16.dp, bottom = 8.dp), style = Type.strong, color = c.text)
+            Text(d.pickedWord, PAD.padding(top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall, color = c.onSurface)
             OutlinedTextField(
                 typed, { typed = it }, PAD.fillMaxWidth(),
-                singleLine = true, textStyle = Type.body,
-                placeholder = { Text(tr("dates-field-hint"), style = Type.body) },
+                singleLine = true, textStyle = MaterialTheme.typography.bodyMedium,
+                placeholder = { Text(tr("dates-field-hint"), style = MaterialTheme.typography.bodyMedium) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (typed.isNotBlank()) model.dates("set", text = typed) }),
             )
@@ -111,8 +110,8 @@ internal fun DatesSheet(model: ShowModel, onClose: () -> Unit, onSaved: () -> Un
                 if (d.canClear) QuietButton(tr("dates-clear"), { model.dates("clear") })
             }
         }
-        if (d.summary.isNotEmpty()) Text(d.summary, PAD.padding(top = 16.dp), style = Type.ledger, color = c.dim)
-        d.error?.let { Text(it, PAD.padding(top = 8.dp), style = Type.body, color = c.red) }
+        if (d.summary.isNotEmpty()) Text(d.summary, PAD.padding(top = 16.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        d.error?.let { Text(it, PAD.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = c.error) }
         Row(PAD.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(12.dp, Alignment.End)) {
             QuietButton(tr("dates-cancel"), onClose)
             if (saving) QuietButton(tr("dates-saving"), {})
@@ -126,25 +125,25 @@ private val TILE_H = 52.dp
 
 @Composable
 private fun DateTile(tile: Tile, onTap: () -> Unit) {
-    val c = Look.colors
+    val c = MaterialTheme.colorScheme
     val fill = when (tile.kind) {
-        1 -> c.accent.copy(alpha = 0.22f)
-        2 -> c.blue.copy(alpha = 0.22f)
-        3 -> c.yellow.copy(alpha = 0.22f)
-        4 -> c.faint.copy(alpha = 0.22f)
-        else -> c.raised
+        1 -> c.primary.copy(alpha = 0.22f)
+        2 -> MaterialTheme.marks.blue.copy(alpha = 0.22f)
+        3 -> MaterialTheme.marks.yellow.copy(alpha = 0.22f)
+        4 -> c.outline.copy(alpha = 0.22f)
+        else -> c.surfaceContainerHighest
     }
     Column(
-        Modifier.size(TILE_W, TILE_H).alpha(if (tile.past) 0.4f else 1f).clip(Corner.row).background(fill)
-            .then(if (tile.picked) Modifier.border(BorderStroke(2.dp, c.accent), Corner.row) else Modifier)
+        Modifier.size(TILE_W, TILE_H).alpha(if (tile.past) 0.4f else 1f).clip(MaterialTheme.shapes.medium).background(fill)
+            .then(if (tile.picked) Modifier.border(BorderStroke(2.dp, c.primary), MaterialTheme.shapes.medium) else Modifier)
             .clickable(role = Role.Button, onClick = onTap)
             .semantics(mergeDescendants = true) { selected = tile.picked },
         Arrangement.Center,
         Alignment.CenterHorizontally,
     ) {
-        Text(tile.ep.toString(), style = Type.strong, color = if (tile.out) c.dim else c.text, maxLines = 1)
+        Text(tile.ep.toString(), style = MaterialTheme.typography.titleSmall, color = if (tile.out) c.onSurfaceVariant else c.onSurface, maxLines = 1)
         if (tile.date.isNotEmpty()) {
-            Text(tile.date, style = Type.ledger, color = if (tile.end) c.accentInk else c.dim, maxLines = 1)
+            Text(tile.date, style = MaterialTheme.typography.bodySmall, color = if (tile.end) c.primary else c.onSurfaceVariant, maxLines = 1)
         }
     }
 }

@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.marcusrosado.anibeam.core.Card
@@ -125,6 +126,9 @@ private class HomeAsk(val scope: String? = null, val feed: String? = null)
 
 /** What the core says that changes Home besides a series: a new fit of the recommender, a read of the computers. */
 private val WAKES = setOf("RecommendedRefreshed", "HostsRead")
+
+/** One for the whole app: Home draws it, and the side menu and the bar go on from it. */
+val LocalHome = staticCompositionLocalOf<HomeModel> { error("no home") } // i18n: none
 
 /**
  * Home, kept on disk as last read: a cold start draws it at once, before the core is open,
