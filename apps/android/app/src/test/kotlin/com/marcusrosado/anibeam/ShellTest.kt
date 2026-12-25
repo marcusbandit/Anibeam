@@ -200,6 +200,44 @@ class ShellTest {
     }
 
     @Test
+    fun `a slide moved off the bar opens nothing, and one moved back does`() {
+        val nav = Nav().apply { go(Tab.Library) }
+        rule.show(FakeCore(mapOf("library" to someLibrary(3))), Held.Slab) { nav }
+        val home = rule.onNodeWithContentDescription("Home")
+        home.performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(width / 10f, 0f)) }
+            repeat(4) { moveBy(Offset(0f, -height.toFloat())) }
+        }
+        rule.waitForIdle()
+        home.performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(Tab.Library, nav.tab)
+        home.performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(width / 10f, 0f)) }
+            repeat(4) { moveBy(Offset(0f, -height.toFloat())) }
+            repeat(4) { moveBy(Offset(0f, height.toFloat())) }
+            up()
+        }
+        rule.waitForIdle()
+        assertEquals(Tab.Schedule, nav.tab)
+    }
+
+    @Test
+    fun `a slow scroll that begins on the bar opens nothing`() {
+        val nav = Nav().apply { go(Tab.Library) }
+        rule.show(FakeCore(mapOf("library" to someLibrary(3))), Held.Slab) { nav }
+        rule.onNodeWithContentDescription("Home").performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(0f, -height / 5f), 100) }
+            up()
+        }
+        rule.waitForIdle()
+        assertEquals(Tab.Library, nav.tab)
+    }
+
+    @Test
     fun `a second finger on the bar taps nothing while the first slides`() {
         val nav = Nav().apply { go(Tab.Library) }
         rule.show(FakeCore(mapOf("library" to someLibrary(3))), Held.Slab) { nav }

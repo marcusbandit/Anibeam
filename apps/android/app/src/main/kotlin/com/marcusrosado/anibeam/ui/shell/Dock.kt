@@ -114,7 +114,8 @@ fun dock(below: Dp) = AIR + row + below.coerceAtLeast(AIR)
 
 /**
  * The tab bar, flat on the page's end. A tap opens a tab. A finger held or slid along the bar
- * carries a lens from tab to tab with the name over it, and the tab it lets go of opens.
+ * carries a lens from tab to tab with the name over it, and the tab it lets go of opens. Moved
+ * off the bar it opens none.
  */
 @Composable
 fun Dock(nav: Nav, tabs: List<Tab>, below: Dp, modifier: Modifier = Modifier) {
@@ -323,7 +324,11 @@ private fun Modifier.slid(lens: Lens, slot: Dp, rtl: Boolean, pick: (Int) -> Uni
                     val at = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
                     if (at == null || !at.pressed) return@withTimeoutOrNull false
                     x = at.position.x
-                    if (abs(x - down.position.x) > viewConfiguration.touchSlop) {
+                    val aside = abs(x - down.position.x)
+                    val upright = abs(at.position.y - down.position.y)
+                    // More up or down than along, it is a scroll that began here
+                    if (upright > viewConfiguration.touchSlop && upright > aside) return@withTimeoutOrNull false
+                    if (aside > viewConfiguration.touchSlop) {
                         at.consume()
                         return@withTimeoutOrNull true
                     }
@@ -333,6 +338,7 @@ private fun Modifier.slid(lens: Lens, slot: Dp, rtl: Boolean, pick: (Int) -> Uni
             if (!held) return@awaitEachGesture
             lens.take(raw(x))
             hand.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            var up = true
             try {
                 while (true) {
                     val all = awaitPointerEvent(PointerEventPass.Initial).changes
@@ -343,13 +349,18 @@ private fun Modifier.slid(lens: Lens, slot: Dp, rtl: Boolean, pick: (Int) -> Uni
                     all.forEach { it.consume() }
                     if (at == null) break
                     if (!at.pressed) {
-                        if (!lost) act(lens.over)
+                        if (up && !lost) act(lens.over)
                         break
                     }
-                    if (lens.move(raw(at.position.x))) hand.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    // Off the bar by its own height the lens goes, and with it the pick, until the finger is back
+                    val on = at.position.y > -size.height
+                    if (on != up) {
+                        up = on
+                        if (on) lens.take(raw(at.position.x)) else lens.drop()
+                    } else if (on && lens.move(raw(at.position.x))) hand.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 }
             } finally {
-                lens.drop()
+                if (up) lens.drop()
             }
             while (currentEvent.changes.any { it.pressed }) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
         }
