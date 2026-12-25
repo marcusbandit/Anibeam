@@ -52,7 +52,7 @@ Item {
             spacing: theme.space(2)
             Label { id: title; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight
                 width: Math.min(implicitWidth, parent.width - (code.visible ? code.width + parent.spacing : 0))
-                text: root.item ? root.item.series_title : root.link && root.link.linked ? root.link.device.name : "" }
+                text: root.item ? root.item.series_title : root.link && root.link.linked ? root.link.deviceName : "" }
             Label { id: code; visible: !!root.item && !root.item.is_film && text !== ""; role: "ledger"; color: theme.textDim; anchors.baseline: title.baseline
                 text: root.item ? root.item.code : "" }
         }
@@ -63,10 +63,10 @@ Item {
             Label { objectName: "cast-bar-line"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; elide: Text.ElideRight
                 width: parent.width - theme.space(5)
                 text: !root.link || !root.link.linked ? ""
-                    : root.link.playing || root.link.state === "Paused" ? words.t("player-chrome-playing-on", { device: root.link.device.name })
+                    : root.link.playing || root.link.state === "Paused" ? words.t("player-chrome-playing-on", { device: root.link.deviceName })
                     : root.link.failed && !root.item ? root.link.stateLine()
-                    : root.link.failed || root.link.state === "Ended" || root.link.state === "Stopped" ? words.join([root.link.device.name, root.link.stateLine()])
-                    : words.join([words.t("player-chrome-playing-on", { device: root.link.device.name }), root.link.stateLine()]) }
+                    : root.link.failed || root.link.state === "Ended" || root.link.state === "Stopped" ? words.join([root.link.deviceName, root.link.stateLine()])
+                    : words.join([words.t("player-chrome-playing-on", { device: root.link.deviceName }), root.link.stateLine()]) }
         }
     }
     Row {

@@ -566,11 +566,12 @@ pub fn is_linked(playback: &Playback) -> bool {
     recover(&inner(playback).tv).is_some()
 }
 
-/// Whether the TV was given the subtitles beside the video, so it can switch them itself.
+/// Whether the TV was given the subtitles beside a video it plays, so it can switch them
+/// itself.
 pub fn has_words(playback: &Playback) -> bool {
     recover(&inner(playback).session)
         .as_ref()
-        .is_some_and(|s| s.started && s.words)
+        .is_some_and(|s| s.started && s.words && s.state.state != CastPlayState::Failed)
 }
 
 pub fn state(playback: &Playback) -> Option<CastState> {

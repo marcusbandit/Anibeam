@@ -406,6 +406,9 @@ struct Loaded {
     told: Option<usize>,
     /// Cleared before the device had a number for it: it goes once it has.
     unwanted: bool,
+    /// Orders the TV has not had yet, the last of each.
+    seek: Option<f64>,
+    paused: Option<bool>,
 }
 
 struct Link<'a> {
@@ -417,6 +420,9 @@ struct Link<'a> {
     waiting: Option<Command>,
     loaded: Option<Loaded>,
     volume: Option<Volume>,
+    /// What the volume is to be, until the TV has been told.
+    level: Option<f64>,
+    muted: Option<bool>,
     /// Told to stop before the device said what to stop.
     stopping: Option<Instant>,
 }
@@ -458,6 +464,8 @@ impl<'a> Link<'a> {
             waiting: None,
             loaded: None,
             volume: None,
+            level: None,
+            muted: None,
             stopping: None,
         }
     }
@@ -506,15 +514,11 @@ impl<'a> Link<'a> {
                 tokio::select! {
                     () = &mut wait => break,
                     cmd = self.rx.recv() => match cmd {
-                        Some(cmd @ (Command::Load(_) | Command::Show(_))) => {
-                            self.waiting = Some(cmd);
-                        }
                         None | Some(Command::Stop) => {
                             self.stopping = Some(Instant::now());
                         }
                         Some(Command::Leave) => return None,
-                        Some(Command::Clear) => self.unwanted(),
-                        Some(_) => {}
+                        Some(cmd) => self.take(cmd),
                     }
                 }
                 if self.stopping.is_some() {
@@ -556,6 +560,7 @@ impl<'a> Link<'a> {
                 if let Some(cmd) = self.waiting.take() {
                     self.load(wire, &app, cmd).await?;
                 }
+                self.orders(wire, &app).await?;
             }
             tokio::select! {
                 cmd = self.rx.recv(), if self.stopping.is_none() => match cmd {
@@ -564,8 +569,7 @@ impl<'a> Link<'a> {
                         return Ok(());
                     }
                     None | Some(Command::Stop) => self.stopping = Some(Instant::now()),
-                    Some(cmd @ (Command::Load(_) | Command::Show(_))) => self.waiting = Some(cmd),
-                    Some(cmd) => self.tell(wire, cmd).await?,
+                    Some(cmd) => self.take(cmd),
                 },
                 m = wire.next() => {
                     last = Instant::now();
@@ -646,48 +650,69 @@ impl<'a> Link<'a> {
             subtitle,
             told: None,
             unwanted: false,
+            seek: None,
+            paused: None,
         });
         Ok(())
     }
 
-    /// A command for what plays now. One that comes before anything does is dropped: the
-    /// load that follows says where it starts.
-    async fn tell(&mut self, wire: &mut Wire, cmd: Command) -> io::Result<()> {
-        if let Command::Subtitle(which) = cmd {
-            if let Some(l) = &mut self.loaded {
-                l.subtitle = which;
+    /// Keeps an order until the TV can have it: [`Link::orders`] sends it. One for an episode
+    /// that is still to be loaded goes along with it.
+    fn take(&mut self, cmd: Command) {
+        match cmd {
+            Command::Load(_) | Command::Show(_) => return self.waiting = Some(cmd),
+            Command::Clear => return self.unwanted(),
+            Command::Volume(level) => return self.level = Some(level.clamp(0.0, 1.0)),
+            Command::Mute(muted) => return self.muted = Some(muted),
+            _ => {}
+        }
+        if let Some(Command::Load(next)) = &mut self.waiting {
+            match cmd {
+                Command::Play => next.paused = false,
+                Command::Pause => next.paused = true,
+                Command::Seek(to) => next.start = to,
+                Command::Subtitle(which) => next.subtitle = which,
+                _ => {}
             }
-            return self.subtitles(wire).await;
+        } else if let Some(l) = &mut self.loaded {
+            match cmd {
+                Command::Play => l.paused = Some(false),
+                Command::Pause => l.paused = Some(true),
+                Command::Seek(to) => l.seek = Some(to),
+                Command::Subtitle(which) => l.subtitle = which,
+                _ => {}
+            }
         }
-        if let Command::Clear = cmd {
-            self.unwanted();
-            return Ok(());
+    }
+
+    /// Sends what [`Link::take`] kept, as far as the TV can take it by now.
+    async fn orders(&mut self, wire: &mut Wire, app: &App) -> io::Result<()> {
+        if let Some(level) = self.level {
+            set_volume(wire, json!({"level": level})).await?;
+            self.level = None;
         }
-        let volume = match cmd {
-            Command::Volume(level) => Some(json!({"level": level.clamp(0.0, 1.0)})),
-            Command::Mute(muted) => Some(json!({"muted": muted})),
-            _ => None,
-        };
-        if let Some(volume) = volume {
-            wire.ask(
-                "receiver-0",
-                NS_RECEIVER,
-                json!({"type": "SET_VOLUME", "volume": volume}),
-            )
-            .await?;
-            return Ok(());
+        if let Some(muted) = self.muted {
+            set_volume(wire, json!({"muted": muted})).await?;
+            self.muted = None;
         }
-        let (Some(app), Some(ms)) = (&self.app, self.media()) else {
+        let Some(l) = self.loaded.as_mut().filter(|l| !l.unwanted) else {
             return Ok(());
         };
-        let msg = match cmd {
-            Command::Play => json!({"type": "PLAY", "mediaSessionId": ms}),
-            Command::Pause => json!({"type": "PAUSE", "mediaSessionId": ms}),
-            Command::Seek(to) => json!({"type": "SEEK", "mediaSessionId": ms, "currentTime": to}),
-            _ => return Ok(()),
+        let Some(ms) = l.media else {
+            return Ok(());
         };
-        wire.ask(&app.transport, NS_MEDIA, msg).await?;
-        Ok(())
+        if let Some(to) = l.seek {
+            let seek = json!({"type": "SEEK", "mediaSessionId": ms, "currentTime": to});
+            wire.ask(&app.transport, NS_MEDIA, seek).await?;
+            l.seek = None;
+        }
+        if let Some(paused) = l.paused {
+            let kind = if paused { "PAUSE" } else { "PLAY" };
+            let order = json!({"type": kind, "mediaSessionId": ms});
+            wire.ask(&app.transport, NS_MEDIA, order).await?;
+            l.paused = None;
+        }
+        self.subtitles(wire).await
     }
 
     fn unwanted(&mut self) {
@@ -868,6 +893,11 @@ impl<'a> Link<'a> {
     }
 }
 
+async fn set_volume(wire: &mut Wire, volume: Value) -> io::Result<u64> {
+    let order = json!({"type": "SET_VOLUME", "volume": volume});
+    wire.ask("receiver-0", NS_RECEIVER, order).await
+}
+
 /// The media receiver among what the device says it runs.
 fn running(p: &Value) -> Option<App> {
     let app = p["status"]["applications"]
@@ -1014,5 +1044,39 @@ mod tests {
             film["metadata"],
             json!({"metadataType": 1, "title": "Sample Film"})
         );
+    }
+
+    #[test]
+    fn an_order_before_the_tv_can_take_it_is_kept() {
+        let (_tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let heard = |_: Heard| {};
+        let mut link = Link::new("198.51.100.2:8009".parse().unwrap(), rx, &heard);
+        link.take(Command::Load(Box::new(load(About::default()))));
+        link.take(Command::Seek(90.0));
+        link.take(Command::Pause);
+        link.take(Command::Volume(0.4));
+        let Some(Command::Load(next)) = link.waiting.take() else {
+            panic!("nothing waits");
+        };
+        assert_eq!((next.start, next.paused), (90.0, true));
+        assert_eq!(link.level, Some(0.4));
+
+        // Handed over, but not numbered by the TV yet.
+        link.loaded = Some(Loaded {
+            tag: Some(1),
+            request: 1,
+            media: None,
+            texts: Vec::new(),
+            subtitle: None,
+            told: None,
+            unwanted: false,
+            seek: None,
+            paused: None,
+        });
+        link.take(Command::Pause);
+        link.take(Command::Play);
+        link.take(Command::Seek(120.0));
+        let l = link.loaded.as_ref().unwrap();
+        assert_eq!((l.seek, l.paused), (Some(120.0), Some(false)));
     }
 }

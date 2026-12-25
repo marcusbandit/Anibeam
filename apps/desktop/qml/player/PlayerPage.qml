@@ -57,7 +57,7 @@ FocusScope {
     // through, so the chrome hides 2.5 s after either ends instead of staying up until the next move.
     // The pointer resting on a tile holds it too: hiding under it would only bring it back.
     Timer { id: hideTimer; interval: 2500; onTriggered: { if (page.openMenus > 0 || chrome.scrubbing || chrome.pointerOn()) restart(); else page.chromeVisible = false } }
-    function showChrome() { chromeVisible = true; hideTimer.restart() }
+    function showChrome() { chromeVisible = true; hideTimer.restart(); frame.cast.lookAgain() }
     // The pointer goes with the chrome, as an application override (see helpers.h)
     onChromeVisibleChanged: Shell.setCursorHidden(!chromeVisible)
 

@@ -190,20 +190,19 @@ fn a_linked_tv_is_watched_like_the_player() {
         l.state == CastPlayState::Playing && l.position >= 1430.0
     });
 
+    // The TV alone knows how long this one is, and near its end it counts as watched.
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    while !series(&core).episodes[0].watched {
+        assert!(std::time::Instant::now() < until, "it is marked watched");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
     // The end of one is the start of the next, on the same link.
     tv.lock().unwrap().state = "STOPPED".into();
     when(&core, "on the next one", |l| {
         l.item.as_ref().is_some_and(|i| i.file == files[1]) && l.state == CastPlayState::Playing
     });
     assert_eq!(tv.lock().unwrap().given.len(), 2);
-    let until = std::time::Instant::now() + Duration::from_secs(5);
-    while !series(&core).episodes[0].watched {
-        assert!(
-            std::time::Instant::now() < until,
-            "the end marks it watched"
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
 
     // One that does not open takes the last one off the TV, with its place kept, and is the
     // one asked for again.

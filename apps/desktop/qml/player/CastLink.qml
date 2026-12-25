@@ -7,8 +7,9 @@
 // - The TV says where it is about once a second. Between two of those the place runs on by a
 //   clock while playing, so a bar moves smoothly; a seek asked for here holds its place until
 //   the TV has caught up with it.
-// - Devices are looked for quietly and never on a timer: once a little after start, and
-//   whenever the picker opens.
+// - Devices are looked for quietly and never on a timer: a little after start, whenever the
+//   picker opens, and until one was found also when the window is come back to or the player's
+//   controls show, at most every half minute.
 // - Every call that reaches the TV runs off the Qt thread.
 import QtQuick
 import com.marcusrosado.Anibeam
@@ -20,6 +21,7 @@ Item {
     property var link: null
     readonly property bool linked: link !== null
     readonly property var device: linked ? link.device : null
+    readonly property string deviceName: device ? device.name : ""
     readonly property var item: linked && link.item ? link.item : null
     // Connecting, Buffering, Playing, Paused, Ended, Failed or Stopped; empty with no link
     readonly property string state: linked ? String(link.state) : ""
@@ -106,10 +108,15 @@ Item {
     }
     // Asking starts a look around the network; what turns up arrives as CastDevicesChanged.
     // A build without casting just never finds anything.
+    property real lookedAt: 0
     function look() {
+        lookedAt = Date.now()
         call("CastDevices", {}, function(r) { if (r.reply && r.reply.devices) root.devices = root.asArray(r.reply.devices) }, true)
     }
+    // For a TV switched on since
+    function lookAgain() { if (!seen && !linked && lookedAt > 0 && Date.now() - lookedAt > 30000) look() }
     Timer { interval: 4000; running: true; onTriggered: root.look() }
+    Connections { target: Qt.application; function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive) root.lookAgain() } }
 
     // Links to `d`, then runs `then()` once the TV answered
     function connect(d, then) {

@@ -635,7 +635,7 @@ fn spread(samples: &mut [Sample], typical: u32) {
 fn durations(samples: &mut [Sample], end: Option<u64>, typical: u32) {
     for i in 0..samples.len() {
         samples[i].duration = match samples.get(i + 1) {
-            Some(next) => (next.dts - samples[i].dts) as u32,
+            Some(next) => next.dts.saturating_sub(samples[i].dts) as u32,
             None => end
                 .map(|e| e.saturating_sub(samples[i].dts) as u32)
                 .filter(|d| *d > 0)

@@ -22,6 +22,8 @@ FocusScope {
     // failed, or the link over
     readonly property string mode: !link.linked ? "over" : link.failed ? "failed" : link.item ? "on" : "idle"
     readonly property bool remote: mode === "on"
+    // Another track may be what a failed episode needs
+    readonly property bool picks: item !== null && (remote || mode === "failed")
     readonly property var skipNow: remote ? link.windowNow() : null
 
     Component.onCompleted: forceActiveFocus()
@@ -127,9 +129,9 @@ FocusScope {
                         role: "ui"; color: page.ink; font.weight: theme.roleWeight("title")
                         text: page.mode === "over" ? words.t("player-cast-stopped")
                             : page.mode === "idle" ? page.link.stateLine()
-                            : page.mode === "failed" ? page.link.device.name
-                            : page.link.state === "Ended" || page.link.state === "Stopped" ? words.join([page.link.device.name, page.link.stateLine()])
-                            : words.join([words.t("player-chrome-playing-on", { device: page.link.device.name }), page.link.playing ? "" : page.link.stateLine()])
+                            : page.mode === "failed" ? page.link.deviceName
+                            : page.link.state === "Ended" || page.link.state === "Stopped" ? words.join([page.link.deviceName, page.link.stateLine()])
+                            : words.join([words.t("player-chrome-playing-on", { device: page.link.deviceName }), page.link.playing ? "" : page.link.stateLine()])
                     }
                 }
                 Label {
@@ -140,7 +142,7 @@ FocusScope {
                     role: "display"; color: page.ink
                     wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
                     font.pointSize: band.narrow ? theme.typeHeading : theme.typeDisplay
-                    text: page.item ? page.item.series_title : page.link.linked ? page.link.device.name : ""
+                    text: page.item ? page.item.series_title : page.link.linked ? page.link.deviceName : ""
                 }
                 Row {
                     visible: !!page.item && !page.item.is_film
@@ -230,12 +232,12 @@ FocusScope {
                         icon: "library-big"; msg: "rail-library"; onClicked: frame.nav.openRail("library", frame.leavingScroll()) }
                 }
                 Flow {
-                    visible: page.remote || page.link.linked
+                    visible: page.link.linked
                     width: parent.width
                     spacing: theme.space(2)
                     Dropdown {
                         objectName: "cast-audio"
-                        visible: page.remote && !!page.item && page.item.audio.length > 1
+                        visible: page.picks && page.item.audio.length > 1
                         prefix: words.t("player-audio-title")
                         minWidth: theme.space(36)
                         readonly property var tracks: page.item ? page.item.audio : []
@@ -245,7 +247,7 @@ FocusScope {
                     }
                     Dropdown {
                         objectName: "cast-subtitles"
-                        visible: page.remote && !!page.item && page.item.subtitles.length > 0
+                        visible: page.picks && page.item.subtitles.length > 0
                         prefix: words.t("player-subtitles-title")
                         minWidth: theme.space(36)
                         readonly property var tracks: page.item ? page.item.subtitles : []
@@ -279,7 +281,7 @@ FocusScope {
                         objectName: "cast-stop"
                         visible: page.link.linked
                         ghost: page.onBand; flat: !page.onBand; onArt: page.onBand; icon: "x"
-                        text: page.link.linked ? words.t("player-cast-stop", { device: page.link.device.name }) : ""
+                        text: page.link.linked ? words.t("player-cast-stop", { device: page.link.deviceName }) : ""
                         onClicked: page.link.stop()
                     }
                 }

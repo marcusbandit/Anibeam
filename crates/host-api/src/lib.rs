@@ -672,6 +672,18 @@ pub struct Probe {
     pub audio: Vec<Track>,
     #[serde(default)]
     pub subtitles: Vec<Track>,
+    /// Empty from a host older than the field, too.
+    #[serde(default)]
+    pub chapters: Vec<Chapter>,
+}
+
+/// One chapter of a [`Probe`].
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Chapter {
+    #[serde(default)]
+    pub title: String,
+    /// Seconds.
+    pub start: f64,
 }
 
 /// One audio or subtitle track of a [`Probe`], in the file's order.

@@ -17,7 +17,7 @@ use anibeam_foundation::prefs;
 use anibeam_foundation::sync::recover;
 use anibeam_host_api as wire;
 use anibeam_remux::Subs;
-use anibeam_remux::mkv::{self, SubCodec};
+use anibeam_remux::mkv::{self, AudioCodec, SubCodec};
 
 pub struct Linked {
     device: CastDevice,
@@ -41,6 +41,9 @@ struct On {
     session: PlaybackSession,
     /// Closed already: the episode ended and nothing came after it.
     closed: bool,
+    /// The session knows how long the episode is. A file this machine does not read itself
+    /// leaves that to the TV.
+    measured: bool,
     state: CastState,
     file: File,
     audio: Option<i64>,
@@ -56,6 +59,8 @@ struct File {
     tracks: Vec<Track>,
     /// The subtitles that are pictures, which a TV shows only drawn into a conversion.
     pictures: Vec<i64>,
+    /// The audio tracks a TV is not given.
+    unheard: Vec<i64>,
     /// Beside the episode: a subtitle's id, and its path.
     beside: Vec<(i64, String)>,
     duration: f64,
@@ -303,6 +308,11 @@ pub fn moved(playback: &Arc<Playback>, showing: u64, state: &CastState) {
             return Then::Nothing;
         };
         on.state = state.clone();
+        if !on.measured && state.duration > 0.0 {
+            on.measured = true;
+            on.file.duration = state.duration;
+            later(playback, chapters(on));
+        }
         match state.state {
             CastPlayState::Playing | CastPlayState::Paused => {
                 let tick = Call::Tick {
@@ -340,6 +350,16 @@ pub fn moved(playback: &Arc<Playback>, showing: u64, state: &CastState) {
             }
         }
         Some(Then::Nothing) | None => {}
+    }
+}
+
+/// Tells the session how long its episode is, which its skip windows and its watched mark
+/// go by.
+fn chapters(on: &On) -> Call {
+    Call::ReportChapters {
+        session: on.session.session,
+        chapters: on.file.chapters.clone(),
+        duration: on.file.duration,
     }
 }
 
@@ -448,14 +468,10 @@ fn open(
         .read(prefs::load_settings)
         .map(|s| s.auto_skip)
         .unwrap_or_default();
-    let chapters = Call::ReportChapters {
-        session: id,
-        chapters: read.chapters.clone(),
-        duration: read.duration,
-    };
     let on = On {
         showing: 0,
         closed: false,
+        measured: read.duration > 0.0,
         state: CastState {
             device: String::new(),
             kind: CastKind::Chromecast,
@@ -472,6 +488,7 @@ fn open(
         auto_skip,
         skipped: Vec::new(),
     };
+    let chapters = on.measured.then(|| chapters(&on));
     // Held until the TV has it, so one that fails meanwhile finds this one there to clear.
     let inner = tv::inner(playback);
     let one = recover(&inner.showing);
@@ -490,7 +507,11 @@ fn open(
     }
     show(playback, start, false)?;
     drop(one);
-    let _ = front.call(chapters);
+    if let Some(call) = chapters
+        && let Err(e) = front.call(call)
+    {
+        tracing::warn!("cast: no skip windows for this episode: {e}");
+    }
     Ok(())
 }
 
@@ -640,7 +661,7 @@ fn read_file(playback: &Playback, session: &PlaybackSession) -> Result<File, Cor
             .extension()
             .and_then(|e| e.to_str())
             .is_some_and(|e| ["ass", "ssa", "srt"].contains(&e.to_ascii_lowercase().as_str()));
-        if text {
+        if text && std::fs::File::open(&side.path).is_ok() {
             let id = BESIDE + i as i64;
             file.tracks.push(Track {
                 id,
@@ -675,8 +696,15 @@ fn from_matroska(mkv: &mkv::Mkv) -> File {
         .iter()
         .filter(|s| !matches!(s.codec, SubCodec::Other(_)))
         .map(|s| track("sub", s.number, &s.tag));
+    let unheard = probe
+        .audio
+        .iter()
+        .filter(|a| matches!(a.codec, AudioCodec::Other(_)))
+        .map(|a| a.number as i64)
+        .collect();
     File {
         tracks: audio.chain(subs).collect(),
+        unheard,
         duration: probe.duration_ms as f64 / 1000.0,
         chapters: mkv::chapters(mkv)
             .into_iter()
@@ -689,6 +717,14 @@ fn from_matroska(mkv: &mkv::Mkv) -> File {
 fn from_probe(probe: &wire::Probe) -> File {
     let mut file = File {
         duration: probe.duration,
+        chapters: probe
+            .chapters
+            .iter()
+            .map(|c| Chapter {
+                title: c.title.clone(),
+                start: c.start,
+            })
+            .collect(),
         ..File::default()
     };
     let lists = [("audio", &probe.audio), ("sub", &probe.subtitles)];
@@ -714,29 +750,37 @@ fn from_probe(probe: &wire::Probe) -> File {
     file
 }
 
-/// The tracks a player would start with, with words over pictures where both speak the
-/// language: words leave the video as it is.
+/// The tracks a player would start with, but one the TV takes as it is where another speaks
+/// the same language: words over pictures, which leave the video alone, and audio it can be
+/// given over audio it cannot.
 fn pick(file: &File, session: &PlaybackSession) -> tracks::Pick {
     let choose =
         |list: &[Track]| tracks::pick(list, &session.track_choice, &session.subtitle_defaults);
     let first = choose(&file.tracks);
-    if first.sid.is_none_or(|id| !file.pictures.contains(&id)) {
-        return first;
-    }
-    let words: Vec<Track> = file
+    let plain: Vec<Track> = file
         .tracks
         .iter()
-        .filter(|t| !file.pictures.contains(&t.id))
+        .filter(|t| !file.pictures.contains(&t.id) && !file.unheard.contains(&t.id))
         .cloned()
         .collect();
+    let other = choose(&plain);
     let lang = |id: Option<i64>| {
         let t = file.tracks.iter().find(|t| Some(t.id) == id)?;
         t.lang.clone()
     };
-    let other = choose(&words);
-    match (lang(first.sid), lang(other.sid)) {
-        (Some(a), Some(b)) if tracks::same_lang(&a, &b) => other,
-        _ => first,
+    let better = |first: Option<i64>, other: Option<i64>, not: &[i64]| {
+        let same = match (lang(first), lang(other)) {
+            (Some(a), Some(b)) => tracks::same_lang(&a, &b),
+            _ => false,
+        };
+        match first {
+            Some(id) if same && not.contains(&id) => other,
+            _ => first,
+        }
+    };
+    tracks::Pick {
+        aid: better(first.aid, other.aid, &file.unheard),
+        sid: better(first.sid, other.sid, &file.pictures),
     }
 }
 
@@ -879,6 +923,27 @@ mod tests {
         assert_eq!(pick(&file, &session(&["da"])).sid, Some(3));
     }
 
+    #[test]
+    fn audio_the_tv_is_not_given_gives_way_in_the_same_language_only() {
+        let audio = |id: i64, language: &str| Track {
+            id,
+            kind: "audio".into(),
+            lang: Some(language.into()),
+            title: None,
+            default: id == 1,
+            forced: false,
+            external: false,
+        };
+        let mut file = File {
+            tracks: vec![audio(1, "jpn"), audio(2, "eng"), audio(3, "ja")],
+            unheard: vec![1],
+            ..File::default()
+        };
+        assert_eq!(pick(&file, &empty()).aid, Some(3));
+        file.tracks.pop();
+        assert_eq!(pick(&file, &empty()).aid, Some(1));
+    }
+
     fn empty() -> PlaybackSession {
         PlaybackSession {
             session: 1,
@@ -909,6 +974,7 @@ mod tests {
             showing: 1,
             session: empty(),
             closed: false,
+            measured: true,
             state: CastState {
                 device: "TV".into(),
                 kind: CastKind::Chromecast,

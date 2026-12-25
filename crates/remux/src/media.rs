@@ -199,15 +199,18 @@ impl Prepared {
             })
             .collect();
         if let Some(Subs::File(p)) = &want.subtitle {
-            let text = std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?;
-            subs.push(Rendition {
-                name: String::new(),
-                language: None,
-                source: Source::File(
-                    p.clone(),
-                    Arc::new(vtt::parse_file(&String::from_utf8_lossy(&text))),
-                ),
-            });
+            match std::fs::read(p) {
+                Ok(text) => subs.push(Rendition {
+                    name: String::new(),
+                    language: None,
+                    source: Source::File(
+                        p.clone(),
+                        Arc::new(vtt::parse_file(&String::from_utf8_lossy(&text))),
+                    ),
+                }),
+                // The episode is worth more than its subtitles.
+                Err(e) => tracing::warn!("cast: subtitles left out, {}: {e}", p.display()),
+            }
         }
         Ok(Prepared {
             path: path.to_path_buf(),
