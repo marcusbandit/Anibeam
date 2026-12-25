@@ -43,6 +43,16 @@ const PAGE_AGAIN_AFTER: Duration = Duration::from_secs(2);
 /// as two devices that both hold a show lend to each other, and neither may answer a read
 /// with a read of its own for ever.
 const LENT_AGAIN_AFTER: Duration = Duration::from_secs(60);
+/// When a page whose episodes lack a picture is read again by itself. The host takes a frame
+/// for each only once its page is read, and says nothing of it to this device.
+const FRAMES_AFTER: [Duration; 3] = [
+    Duration::from_secs(4),
+    Duration::from_secs(12),
+    Duration::from_secs(40),
+];
+/// The same page is followed like that again only after this long: a host without ffmpeg has
+/// no frames to give.
+const FOLLOW_AGAIN_AFTER: Duration = Duration::from_secs(5 * 60);
 
 /// The host pages last read, by this core's series id.
 #[derive(Default)]
@@ -54,6 +64,10 @@ pub struct Pages {
     /// The show here that a host's page last lent to ([`lend`]), by the page's series id: a
     /// change to the page is a change to that show.
     lent: std::sync::Mutex<HashMap<u64, u64>>,
+    /// When a page was last asked for by [`lend`], whether or not an answer came.
+    asked: std::sync::Mutex<HashMap<u64, Instant>>,
+    /// When a page was last followed for its frames ([`follow_frames`]).
+    followed: std::sync::Mutex<HashMap<u64, Instant>>,
 }
 
 /// One host page as the host sent it, in its own ids, and its franchise graph.
@@ -315,6 +329,9 @@ fn page(
     let detail = kept
         .and_then(|d| {
             let only = (!whole).then(|| pictures::on_home(&d));
+            if d.episodes.iter().any(|e| shown(e, whole) && bare(e)) {
+                follow_frames(host, library, series);
+            }
             let finder = Finder::new(host);
             let ours = overlay::from_host_detail(d, series, hosts, now, &|p| finder.find(p));
             pictures::fetch(host, library, series, finder.missing(only.as_ref()));
@@ -330,12 +347,48 @@ fn page(
 /// The franchise graph read with the page, if any.
 fn graph(host: &Arc<Host>, library: &HostLibrary, series: u64) -> Reply {
     let finder = Finder::new(host);
-    let layout = recover(&host.libraries.pages.read)
+    let read = recover(&host.libraries.pages.read)
         .get(&series)
-        .and_then(|p| p.graph.clone())
-        .map(|g| overlay::from_host_graph(g, library.index, &|p| finder.find(p)));
+        .and_then(|p| p.graph.clone());
+    let layout = read.map(|g| overlay::from_host_graph(g, library.index, &|p| finder.find(p)));
     pictures::fetch(host, library, series, finder.missing(None));
     Reply::Graph { layout }
+}
+
+/// Whether an episode's picture is drawn: every one on the `whole` page, and on Home the one
+/// Continue may stand on.
+fn shown(e: &Episode, whole: bool) -> bool {
+    whole || e.next_up || e.stopped_short
+}
+
+/// Whether the host has no picture of an episode yet.
+fn bare(e: &Episode) -> bool {
+    e.still.is_none() && e.frame.is_none() && e.downloading.is_none()
+}
+
+/// Reads a page again a few times on a worker, until its episodes have the frames the host
+/// takes for them.
+fn follow_frames(host: &Arc<Host>, library: &HostLibrary, series: u64) {
+    if !library.own || !library.features.iter().any(|f| f == wire::FEATURE_PICTURES) {
+        return;
+    }
+    {
+        let mut followed = recover(&host.libraries.pages.followed);
+        if followed
+            .get(&series)
+            .is_some_and(|at| at.elapsed() < FOLLOW_AGAIN_AFTER)
+        {
+            return;
+        }
+        followed.insert(series, Instant::now());
+    }
+    let (owner, index) = (host.clone(), library.index);
+    host.services.handle.spawn(async move {
+        for wait in FRAMES_AFTER {
+            tokio::time::sleep(wait).await;
+            read_page(&owner, index, series, false);
+        }
+    });
 }
 
 /// Lays over a show held here what a host's own page knows of the episodes only that host
@@ -370,6 +423,7 @@ pub fn lend(host: &Arc<Host>, detail: &mut SeriesDetail, whole: bool) {
         let kept = recover(&pages.read).get(&series).cloned();
         let finder = Finder::new(host);
         let mut complete = kept.is_some();
+        let mut frames_to_come = false;
         for row in &mut detail.episodes {
             let Some(file) = theirs(row.file) else {
                 continue;
@@ -381,20 +435,38 @@ pub fn lend(host: &Arc<Host>, detail: &mut SeriesDetail, whole: bool) {
                 complete = false;
                 continue;
             };
-            complete &= known.still.is_some() || known.frame.is_some();
+            complete &= !bare(known);
             row.title = row.title.take().or_else(|| known.title.clone());
             row.synopsis = row.synopsis.take().or_else(|| known.synopsis.clone());
             // What Home does not draw is left for the show's page to ask for.
-            if whole || row.next_up || row.stopped_short {
+            if shown(row, whole) {
+                frames_to_come |= bare(known);
                 let copy = |p: &Option<String>| p.as_deref().and_then(|p| finder.find(p));
                 row.still = row.still.take().or_else(|| copy(&known.still));
                 row.frame = row.frame.take().or_else(|| copy(&known.frame));
             }
         }
-        if !complete && kept.is_none_or(|p| p.at.elapsed() >= LENT_AGAIN_AFTER) {
+        // A picture it names that is not here may be gone there too, and is made again for a
+        // page that is read.
+        let missing = finder.missing(None);
+        complete &= missing.is_empty();
+        let due = !complete && {
+            let mut asked = recover(&pages.asked);
+            let due = asked
+                .get(&series)
+                .is_none_or(|at| at.elapsed() >= LENT_AGAIN_AFTER);
+            if due {
+                asked.insert(series, Instant::now());
+            }
+            due
+        };
+        if due {
             read_page(host, library.index, series, false);
         }
-        pictures::fetch(host, library, series, finder.missing(None));
+        if frames_to_come {
+            follow_frames(host, library, series);
+        }
+        pictures::fetch(host, library, series, missing);
     }
 }
 
@@ -451,7 +523,9 @@ fn read_page(host: &Arc<Host>, index: u16, series: u64, force: bool) {
                     });
                     recover(&pages.read).insert(series, page);
                     if differs || force {
-                        announce(&owner, series);
+                        // Off the runtime's own threads: it may read every card.
+                        let owner = owner.clone();
+                        let _ = tokio::task::spawn_blocking(move || announce(&owner, series)).await;
                     }
                 }
                 Err(e) => tracing::debug!("edits: the page of {series}: {e}"),

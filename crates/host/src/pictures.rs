@@ -9,6 +9,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -17,6 +18,7 @@ use anibeam_foundation::atomic_file;
 use anibeam_foundation::sync::recover;
 use anibeam_host_api as wire;
 use anibeam_library::overlay::HostLibrary;
+use tokio::sync::Semaphore;
 
 use crate::Host;
 use crate::libraries::Way;
@@ -25,31 +27,25 @@ use crate::libraries::Way;
 const PICTURE_FOR: Duration = Duration::from_secs(30);
 /// A picture bigger than this is not fetched.
 const PICTURE_MAX: usize = 8 * 1024 * 1024;
-/// Pictures fetched at a time, over every show.
+/// Pictures fetched from one host at a time, over every show.
 const AT_ONCE: usize = 4;
 /// A picture that could not be fetched is asked for again only after this long.
 const AGAIN_AFTER: Duration = Duration::from_secs(5 * 60);
+/// A picture that took this long to fail says its host is away: the rest are not tried.
+const AWAY_AFTER: Duration = Duration::from_secs(10);
 /// The most the folder holds; past it the least recently used go.
 const MAX_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_FILES: usize = 4_000;
 
 /// What is on its way, and what did not come.
+#[derive(Default)]
 pub struct Pictures {
     /// The shows whose pictures are being fetched, and whether more were asked for
     /// meanwhile.
     fetching: Mutex<HashMap<u64, bool>>,
     failed: Mutex<HashMap<String, Instant>>,
-    gate: tokio::sync::Semaphore,
-}
-
-impl Default for Pictures {
-    fn default() -> Self {
-        Self {
-            fetching: Mutex::default(),
-            failed: Mutex::default(),
-            gate: tokio::sync::Semaphore::new(AT_ONCE),
-        }
-    }
+    /// One gate a host, by its number, so one that is away holds up no other.
+    gates: Mutex<HashMap<u16, Arc<Semaphore>>>,
 }
 
 /// Finds the copies here of the pictures a host names, and notes the ones not here yet.
@@ -152,19 +148,31 @@ async fn fetch_all(host: &Arc<Host>, index: u16, names: Vec<String>) -> bool {
         return false;
     };
     let dir = host.services.paths.host_pictures_dir();
+    let gate = recover(&host.libraries.pictures.gates)
+        .entry(index)
+        .or_insert_with(|| Arc::new(Semaphore::new(AT_ONCE)))
+        .clone();
+    let away = Arc::new(AtomicBool::new(false));
     let mut set = tokio::task::JoinSet::new();
     for name in names {
         let (host, way, base, dir) = (host.clone(), way.clone(), base.clone(), dir.clone());
+        let (gate, away) = (gate.clone(), away.clone());
         set.spawn(async move {
-            let pictures = &host.libraries.pictures;
-            let Ok(_permit) = pictures.gate.acquire().await else {
+            let Ok(_permit) = gate.acquire().await else {
                 return false;
             };
+            if away.load(Ordering::Relaxed) {
+                return false;
+            }
+            let began = Instant::now();
             match one(&way, &base, &dir, &name).await {
                 Ok(()) => true,
                 Err(e) => {
                     tracing::debug!("a picture from {base}: {e}");
-                    recover(&pictures.failed).insert(name, Instant::now());
+                    if began.elapsed() >= AWAY_AFTER {
+                        away.store(true, Ordering::Relaxed);
+                    }
+                    recover(&host.libraries.pictures.failed).insert(name, Instant::now());
                     false
                 }
             }

@@ -325,6 +325,21 @@ fn the_pictures_of_a_hosts_show_are_copied_here() {
 }
 
 #[test]
+fn a_frame_the_host_takes_later_reaches_an_open_page() {
+    let t = two();
+    let card = host_card(&t.a);
+    let seen = t.a_c.events().len();
+    page(&t.a, card.id);
+    page_after(&t.a, &t.a_c, seen, card.id);
+    // Nothing more is asked here: the page hears of it by itself.
+    let seen = t.a_c.events().len();
+    frame(t.b_dir.path(), 1, b"\xFF\xD8\xFFone");
+    page_after(&t.a, &t.a_c, seen, card.id);
+    let d = page_until(&t.a, &t.a_c, card.id, |p| copy_of(p, 1.0).is_some());
+    assert_eq!(copy_of(&d, 1.0).unwrap(), b"\xFF\xD8\xFFone");
+}
+
+#[test]
 fn a_show_held_here_too_borrows_the_picture_of_a_hosts_episode() {
     let t = two();
     frame(t.b_dir.path(), 2, b"\xFF\xD8\xFFtwo");
