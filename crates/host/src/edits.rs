@@ -13,7 +13,7 @@
 //! never reaches here (`names_a_host`), so a guest cannot reach through this device, and
 //! a host is never asked to hand a call on again.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -29,10 +29,8 @@ use crate::Host;
 use crate::libraries;
 use crate::targets::from_host;
 
-/// How long a write that answers at once may take there.
-const QUICK_FOR: Duration = Duration::from_secs(8);
-/// How long a call waits for the job it starts there: the host waits a minute for it.
-const JOB_FOR: Duration = Duration::from_secs(70);
+/// How long a call waits for the job it starts there: the host waits ten minutes for it.
+const JOB_FOR: Duration = Duration::from_secs(10 * 60 + 10);
 /// How long a quick fix's issue may take there, a coding agent's triage included.
 const REPORT_FOR: Duration = Duration::from_secs(10 * 60);
 /// How long a page's read from the host may take.
@@ -45,10 +43,9 @@ const PAGE_AGAIN_AFTER: Duration = Duration::from_secs(2);
 #[derive(Default)]
 pub struct Pages {
     read: std::sync::Mutex<HashMap<u64, Page>>,
-    /// The pages whose read is on its way.
-    reading: std::sync::Mutex<HashSet<u64>>,
-    /// Pages changed while their read was on its way: read once more after it.
-    again: std::sync::Mutex<HashSet<u64>>,
+    /// The pages whose read is on its way, and whether one was changed meanwhile and is
+    /// read once more after it. One lock, so a change is never missed between the two.
+    reading: std::sync::Mutex<HashMap<u64, bool>>,
 }
 
 /// One host page as the host sent it, in its own ids, and its franchise graph.
@@ -70,14 +67,16 @@ enum Way {
     Wait(Duration),
     /// A job here that ends with the host's.
     Job(JobKind),
-    /// Sent on without waiting.
+    /// Sent on without waiting; the page alone is read again.
     Send,
 }
 
 /// The series id a call names here, and how it is carried out.
 fn named(call: &Call) -> Option<(u64, Way)> {
     use Way::*;
-    let quick = Wait(QUICK_FOR);
+    // A write the host answers at once still goes over the network: a job here, so the
+    // window never waits on it, and one that fails there says so.
+    let quick = Job(JobKind::OnHost);
     Some(match call {
         Call::GetSeries { series } | Call::GetSeriesPage { series } => (*series, Page),
         Call::GetFranchiseGraph { series } => (*series, Graph),
@@ -98,9 +97,9 @@ fn named(call: &Call) -> Option<(u64, Way)> {
         | Call::StartRewatch { series, .. }
         | Call::StopRewatch { series } => (*series, Job(JobKind::SetStatus)),
         Call::SetSeriesNotes { series, .. } => (*series, Job(JobKind::Notes)),
-        Call::RescanSeries { series } | Call::FixFiles { series, .. } => {
-            (*series, Job(JobKind::OnHost))
-        }
+        // The fix is written before the answer, so an issue drafted after it reads it.
+        Call::FixFiles { series, .. } => (*series, Wait(JOB_FOR)),
+        Call::RescanSeries { series } => (*series, Job(JobKind::OnHost)),
         _ => return None,
     })
 }
@@ -232,9 +231,10 @@ fn run(
                 services
                     .handle
                     .block_on(libraries::post_path(host, index, &theirs, path, wait))
-            })
-            .map_err(|e| from_host(e, &device))?;
+            });
+            // Even a refusal may have changed something there.
             changed(host, index, series);
+            let reply = reply.map_err(|e| from_host(e, &device))?;
             Ok(match reply {
                 // Past the host's wait: the job goes on there, and the next read shows it.
                 Reply::Started { .. } => Reply::Ok,
@@ -246,7 +246,7 @@ fn run(
             host.services.handle.spawn(async move {
                 let sent = libraries::post_path(&owner, index, &theirs, path, JOB_FOR).await;
                 match sent {
-                    Ok(_) => changed(&owner, index, series),
+                    Ok(_) => read_page(&owner, index, series, true),
                     Err(e) => tracing::debug!("edits: {} on {device}: {e}", theirs.name()),
                 }
             });
@@ -262,11 +262,19 @@ fn run(
                     let done = libraries::post_path(&owner, index, &theirs, path, JOB_FOR).await;
                     // Even a refusal may have changed something there.
                     changed(&owner, index, series);
-                    done.map_err(|e| from_host(e, &device))?;
+                    let reply = done.map_err(|e| from_host(e, &device))?;
+                    // Past the host's wait the job goes on there, and how it ends is not
+                    // heard here: never reported as done.
+                    let message = match reply {
+                        Reply::Started { .. } => {
+                            format!("{} still under way on {device}", theirs.name())
+                        }
+                        _ => format!("{} carried out on {device}", theirs.name()),
+                    };
                     Ok(Finished {
                         level: Level::Info,
                         plain: None,
-                        message: format!("{} carried out on {device}", theirs.name()),
+                        message,
                         body: EventBody::Notice,
                     })
                 });
@@ -315,6 +323,18 @@ pub(crate) fn changed(host: &Arc<Host>, index: u16, series: u64) {
     libraries::read(host, true);
 }
 
+/// An episode on a host's series was marked from here: read again only from a host whose
+/// pages this device reads, the owner's own that takes edits.
+pub(crate) fn marked(host: &Arc<Host>, index: u16, series: u64) {
+    let reads =
+        host.libraries.libraries().iter().any(|l| {
+            l.index == index && l.own && l.features.iter().any(|f| f == wire::FEATURE_EDITS)
+        });
+    if reads {
+        changed(host, index, series);
+    }
+}
+
 /// Reads a host's page, and its graph when it has one, on a worker. A read that changes
 /// what the page shows, or any read after a change (`force`), says so with
 /// `SeriesChanged`. Nothing while one is on its way, or (without `force`) when the last is
@@ -328,11 +348,13 @@ fn read_page(host: &Arc<Host>, index: u16, series: u64, force: bool) {
     {
         return;
     }
-    if !recover(&pages.reading).insert(series) {
-        if force {
-            recover(&pages.again).insert(series);
+    {
+        let mut reading = recover(&pages.reading);
+        if let Some(again) = reading.get_mut(&series) {
+            *again |= force;
+            return;
         }
-        return;
+        reading.insert(series, false);
     }
     let owner = host.clone();
     host.services.handle.spawn(async move {
@@ -353,11 +375,13 @@ fn read_page(host: &Arc<Host>, index: u16, series: u64, force: bool) {
                 Err(e) => tracing::debug!("edits: the page of {series}: {e}"),
             }
             // A change made while this read was on its way is read once more.
-            if recover(&pages.again).remove(&series) {
+            let mut reading = recover(&pages.reading);
+            if reading.get(&series).copied().unwrap_or(false) {
+                reading.insert(series, false);
                 force = true;
                 continue;
             }
-            recover(&pages.reading).remove(&series);
+            reading.remove(&series);
             break;
         }
     });

@@ -72,7 +72,6 @@ struct Two {
     a: Arc<Core>,
     a_c: Arc<Collector>,
     b: Arc<Core>,
-    b_c: Arc<Collector>,
 }
 
 fn two() -> Two {
@@ -89,7 +88,6 @@ fn two() -> Two {
         a,
         a_c,
         b,
-        b_c,
     }
 }
 
@@ -100,7 +98,7 @@ fn the_page_of_a_hosts_show_is_its_own_page_and_takes_changes() {
     assert!(
         card.places
             .iter()
-            .any(|p| p.holder == Holder::Host && p.edits),
+            .any(|p| p.holder == Holder::Host && p.edits && p.tracks),
         "the owner's host takes changes: {:?}",
         card.places
     );
@@ -113,37 +111,49 @@ fn the_page_of_a_hosts_show_is_its_own_page_and_takes_changes() {
     assert_eq!(full.card.id, card.id);
     assert_eq!(full.episodes.len(), 2);
     assert!(
-        full.episodes
-            .iter()
-            .all(|e| e.path.ends_with(".mkv") && anibeam_library::overlay::split(e.file).is_some()),
+        full.episodes.iter().all(|e| e.path.ends_with(".mkv")
+            && !e.path.contains('/')
+            && anibeam_library::overlay::split(e.file).is_some()),
         "{:#?}",
         full.episodes
     );
 
-    // A change that answers at once: carried out there, and the page here shows it.
-    let seen = t.a_c.events().len();
-    t.a.call(Call::SetEpisodeCount {
-        series: card.id,
-        count: Some(24),
-    })
-    .unwrap();
+    // A change the host answers at once is a job here, so the window never waits on the
+    // network: carried out there, and the page here shows it.
+    let job = common::started(
+        &t.a,
+        Call::SetEpisodeCount {
+            series: card.id,
+            count: Some(24),
+        },
+    );
+    common::wait_job(&t.a_c, job);
     assert_eq!(host_show(&t.b, card.id).episodes_set, Some(24));
-    let after = page_after(&t.a, &t.a_c, seen, card.id);
+    let after = page_until(&t.a, &t.a_c, card.id, |p| p.card.episodes_set == Some(24));
     assert_eq!(after.card.episodes_set, Some(24));
 
-    let seen = t.a_c.events().len();
-    t.a.call(Call::SetHidden {
-        series: card.id,
-        hidden: true,
-    })
-    .unwrap();
+    let job = common::started(
+        &t.a,
+        Call::SetHidden {
+            series: card.id,
+            hidden: true,
+        },
+    );
+    common::wait_job(&t.a_c, job);
     assert!(host_show(&t.b, card.id).hidden);
-    assert!(page_after(&t.a, &t.a_c, seen, card.id).card.hidden);
-    t.a.call(Call::SetHidden {
-        series: card.id,
-        hidden: false,
-    })
-    .unwrap();
+    assert!(
+        page_until(&t.a, &t.a_c, card.id, |p| p.card.hidden)
+            .card
+            .hidden
+    );
+    let job = common::started(
+        &t.a,
+        Call::SetHidden {
+            series: card.id,
+            hidden: false,
+        },
+    );
+    common::wait_job(&t.a_c, job);
 
     // A job there is a job here, which ends when the host's does.
     let job = common::started(&t.a, Call::RescanSeries { series: card.id });
@@ -156,7 +166,6 @@ fn the_page_of_a_hosts_show_is_its_own_page_and_takes_changes() {
 
     // A delete trashes the host's file, and the page here loses its row.
     let gone = full.episodes[1].file;
-    let seen = t.a_c.events().len();
     t.a.call(Call::DeleteEpisodes {
         series: card.id,
         files: vec![gone],
@@ -171,14 +180,13 @@ fn the_page_of_a_hosts_show_is_its_own_page_and_takes_changes() {
     assert!(!there.exists(), "the host's file is still there");
     let after = page_until(&t.a, &t.a_c, card.id, |p| p.episodes.len() == 1);
     assert!(after.episodes.iter().all(|e| e.file != gone));
-    let _ = seen;
-    let _ = &t.b_c;
 }
 
 #[test]
 fn an_error_there_reaches_this_device() {
     let t = two();
     let card = host_card(&t.a);
+    let file = page(&t.a, card.id).episodes[0].file;
     // The host no longer holds the show: its library folder is gone.
     let Reply::Sources { sources } = t.b.call(Call::ListSources).unwrap() else {
         panic!()
@@ -187,14 +195,31 @@ fn an_error_there_reaches_this_device() {
         t.b.call(Call::RemoveSource { source: s.id }).unwrap();
     }
 
-    // A call answered at once fails with the host's error, naming the device.
+    // A call waited on fails with the host's error, naming the device.
     let e =
-        t.a.call(Call::SetEpisodeCount {
+        t.a.call(Call::DeleteEpisodes {
             series: card.id,
-            count: Some(3),
+            files: vec![file],
+            stop_following: false,
+            stop_downloading: Vec::new(),
         })
         .unwrap_err();
     assert!(matches!(e, CoreError::Service { .. }), "{e:?}");
+
+    // A quick change fails as its job.
+    let job = common::started(
+        &t.a,
+        Call::SetEpisodeCount {
+            series: card.id,
+            count: Some(3),
+        },
+    );
+    let end = common::wait_job(&t.a_c, job);
+    assert!(
+        matches!(end.body, EventBody::JobFailed { .. }),
+        "{:?}",
+        end.body
+    );
 
     // A job fails here with it too.
     let job = common::started(&t.a, Call::RescanSeries { series: card.id });

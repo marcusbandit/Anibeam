@@ -368,7 +368,7 @@ const DOWNLOAD_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 /// How long a show's edit waits for the job it starts (#1979): a refresh, a rescan, a
 /// tracker write. The device that sent it waits as long. Past this the reply is the job's
 /// id, and the change shows in the next read.
-const EDIT_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+const EDIT_WAIT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
 /// A call that starts a job, run to the job's end: the device that sent it hears whether
 /// the torrents went in, not only that a job started. The listener is up before the call,

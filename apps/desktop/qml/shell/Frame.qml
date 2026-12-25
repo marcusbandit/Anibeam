@@ -1407,8 +1407,11 @@ FocusScope {
         var path = row.episode.path
         var out = []
         if (row.playable && !row.picking) out.push({ text: words.t("action-play"), icon: "play", action: function() { row.play() } })
-        out.push({ text: words.t("frame-open-folder"), icon: "folder-open", action: function() { frame.openLink(Fmt.fileUrl(path.replace(/[\\/][^\\/]*$/, ""))) } })
-        out.push({ text: words.t("frame-copy-path"), icon: "copy", action: function() { frame.copyText(path, words.t("frame-path-copied")) } })
+        // A file on another device comes by name alone: no folder to open here
+        if (/[\\/]/.test(path)) {
+            out.push({ text: words.t("frame-open-folder"), icon: "folder-open", action: function() { frame.openLink(Fmt.fileUrl(path.replace(/[\\/][^\\/]*$/, ""))) } })
+            out.push({ text: words.t("frame-copy-path"), icon: "copy", action: function() { frame.copyText(path, words.t("frame-path-copied")) } })
+        }
         if (row.trackable && !row.picking) out.push({ text: row.watched ? words.t("frame-mark-unwatched") : words.t("frame-mark-watched"), icon: "check-check", action: function() { row.marker() } })
         // Send to host (#1779): a whole episode on this device, to each host that takes one
         // A film's page lists its file as a row too: a film is not sent. Both cores go by

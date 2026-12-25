@@ -2043,7 +2043,7 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
                 }
                 other => other.map(|_| {
                     // Its page shows the mark at once (#1979).
-                    crate::edits::changed(host, index, ours);
+                    crate::edits::marked(host, index, ours);
                     Reply::Ok
                 }),
             })

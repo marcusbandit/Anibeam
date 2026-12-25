@@ -73,6 +73,7 @@ impl HostLibrary {
             device: self.name.clone(),
             episodes,
             edits: self.own && self.features.iter().any(|f| f == wire::FEATURE_EDITS),
+            tracks: self.own && self.features.iter().any(|f| f == wire::FEATURE_TRACKERS),
         }
     }
 
@@ -156,6 +157,7 @@ fn here(episodes: u64) -> Place {
         device: String::new(),
         episodes: episodes.min(u64::from(u32::MAX)) as u32,
         edits: true,
+        tracks: true,
     }
 }
 
@@ -669,6 +671,8 @@ pub fn from_host_detail(
     card.id = thin.id;
     card.poster = thin.poster;
     card.places = thin.places;
+    // The host's folders are not on this machine: no folder, and files by name alone.
+    card.path = thin.path;
     let row = |mut e: Episode| -> Option<Episode> {
         e.file = file(e.file)?;
         e.versions = e
@@ -679,6 +683,7 @@ pub fn from_host_detail(
                 Some(v)
             })
             .collect();
+        e.path = name(&e.path);
         e.sidecars = Vec::new();
         e.still = web(e.still);
         e.frame = None;
@@ -697,6 +702,7 @@ pub fn from_host_detail(
                     Some(v)
                 })
                 .collect();
+            x.path = name(&x.path);
             x.sidecars = Vec::new();
             Some(x)
         })
@@ -775,6 +781,14 @@ pub fn from_host_detail(
 
 /// A picture a host names, kept only when it is on the web: a file on its disk is not
 /// here.
+/// A file's name without the folders it is in, on either kind of system.
+fn name(path: &str) -> String {
+    path.rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
 fn web(picture: Option<String>) -> Option<String> {
     picture.filter(|p| p.starts_with("https://") || p.starts_with("http://"))
 }

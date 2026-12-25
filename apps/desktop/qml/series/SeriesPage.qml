@@ -30,6 +30,8 @@ Item {
     // the show there as it would here. Null for a show this device holds.
     readonly property var editsOn: hostOnly ? (card.places || []).filter(function(p) { return p.holder === "Host" && p.edits })[0] || null : null
     readonly property bool editable: !hostOnly || editsOn !== null
+    // Progress, score and list status: a host reached off the tailnet takes edits and not these
+    readonly property bool tracks: !hostOnly || (editsOn !== null && editsOn.tracks === true)
     property string title: card.title || frame.nav.current.label
     // Guarded, not a bare relabel call: title falls back to nav.current.label itself
     // before the first GetSeries reply lands, so an unguarded write here relabels the
@@ -807,7 +809,7 @@ Item {
                     Tooltip { text: words.t("episode-row-versions-tip", { count: page.filmVersions.length }) }
                 }
                 Button {
-                    visible: !!filmPanel.ep.path
+                    visible: /[\\/]/.test(String(filmPanel.ep.path || ""))
                     small: true
                     icon: "folder-open"
                     msg: "frame-open-folder"
@@ -1254,7 +1256,7 @@ Item {
                         id: statusButton
                         objectName: "series-status"
                         onArt: true
-                        readonly property bool settable: frame.canSetListStatus(card) && page.editable
+                        readonly property bool settable: frame.canSetListStatus(card) && page.tracks
                         visible: settable
                         ghost: true
                         icon: card.list_status ? frame.listIcon(card.list_status) : "bookmark"
@@ -1287,7 +1289,7 @@ Item {
                         objectName: "fact-mine"
                         onArt: true
                         // With no tracker behind the series the score stays on this device (#213)
-                        visible: !card.hidden && page.editable
+                        visible: !card.hidden && page.tracks
                         ghost: true
                         icon: "star"
                         text: page.hasScore ? words.t("series-your-score", { score: words.score(card.my_score) }) : words.t("series-rate")
