@@ -353,7 +353,9 @@ impl Prepared {
             .video
             .as_ref()
             .and_then(|v| v.frame_ms)
-            .unwrap_or(42.0);
+            .unwrap_or(mkv::FILM_MS)
+            // A file that changes its rate can name the fastest one.
+            .max(mkv::FILM_MS);
         let Ok(mut reader) = mkv::open(&self.path) else {
             return 0;
         };
@@ -366,7 +368,7 @@ impl Prepared {
                 let pts: Vec<u64> = got.ok()?.video.iter().map(|s| s.pts).collect();
                 Some((mkv::reorder(&pts) * 1000).div_ceil(u64::from(mkv::VIDEO_SCALE)))
             })
-            .chain([(frame * 2.0).ceil() as u64])
+            .chain([(frame * mkv::LEAD).ceil() as u64])
             .max()
             .unwrap_or(0)
     }

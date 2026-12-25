@@ -293,7 +293,7 @@ impl VideoTrack {
     fn clock(&self, origin: u64) -> Clock {
         Clock {
             scale: VIDEO_SCALE,
-            frame: self.frame_ms.unwrap_or(1001.0 / 24.0) * f64::from(VIDEO_SCALE) / 1000.0,
+            frame: f64::from(VIDEO_SCALE) / rate(self.frame_ms.unwrap_or(FILM_MS)),
             origin,
         }
     }
@@ -487,6 +487,21 @@ pub fn reorder(pts: &[u64]) -> u64 {
         .unwrap_or(0)
 }
 
+/// A frame of film in ms, for a file that does not say.
+pub const FILM_MS: f64 = 1001.0 / 24.0;
+
+/// Frames a second for a frame length in ms. A file made at 24000/1001 can say 23.976, and
+/// counted from the first frame that is a whole millisecond off within half an episode.
+fn rate(frame_ms: f64) -> f64 {
+    let said = 1000.0 / frame_ms;
+    let whole = said.round();
+    let film = (said * 1.001).round() / 1.001;
+    [whole, film]
+        .into_iter()
+        .find(|r| (said / r - 1.0).abs() < 2e-5)
+        .unwrap_or(said)
+}
+
 /// Where each track's frames are counted from, in ms: its first one.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Origin {
@@ -515,8 +530,18 @@ impl AudioTrack {
             AudioCodec::Ac3 | AudioCodec::Eac3 => 1536,
             AudioCodec::Mp3 => 1152,
             AudioCodec::Opus => 960,
-            AudioCodec::Flac => 4096,
+            AudioCodec::Flac => self.flac_block().unwrap_or(4096),
         }
+    }
+
+    /// The largest block a FLAC track's STREAMINFO names, which is every block but the last in
+    /// nearly every file.
+    fn flac_block(&self) -> Option<u32> {
+        let blocks = self.config.strip_prefix(b"fLaC").unwrap_or(&self.config);
+        // Four bytes of block header, then the smallest block and the largest.
+        let most = blocks.get(6..8)?;
+        let most = u32::from(u16::from_be_bytes([most[0], most[1]]));
+        (blocks[0] & 0x7f == 0 && most >= 16).then_some(most)
     }
 }
 
@@ -696,15 +721,14 @@ pub fn stretch(
     decode_order(v, &clock.ticks(&times), end, &clock, shift);
     if let Some(track) = audio {
         let typical = track.samples();
-        spread(a, (typical * 1000 / track.scale()).max(1));
         let clock = Clock {
             scale: track.scale(),
             frame: f64::from(typical),
             origin: origin.audio,
         };
-        let times: Vec<u64> = a.iter().map(|s| s.dts).collect();
-        for (s, t) in a.iter_mut().zip(clock.ticks(&times)) {
-            s.dts = t + clock.plain(shift);
+        on_the_clock(a, &clock, typical);
+        for s in a.iter_mut() {
+            s.dts += clock.plain(shift);
             s.pts = s.dts;
         }
         durations(a, None, typical);
@@ -713,8 +737,10 @@ pub fn stretch(
 }
 
 /// How many frames before its display time a picture is decoded. B-frames built on B-frames
-/// need two or three.
-const LEAD: f64 = 4.0;
+/// need two or three. The same for the whole file, or decode times would jump where one stretch
+/// ends and the next begins; a picture that needs more is decoded late, which fragmented MP4
+/// allows.
+pub const LEAD: f64 = 4.0;
 
 /// Gives the frames, in decode order, the display times `shown` and decode times to go with
 /// them, up to `end`.
@@ -722,7 +748,7 @@ fn decode_order(v: &mut [Sample], shown: &[u64], end: Option<u64>, clock: &Clock
     let mut sorted = shown.to_vec();
     sorted.sort_unstable();
     let lead = match shift {
-        0 => ((clock.frame * LEAD) as u64).max(reorder(shown)),
+        0 => (clock.frame * LEAD) as u64,
         _ => 0,
     };
     // At the very start there is no time to be early in, so decoding starts in a hurry.
@@ -733,6 +759,23 @@ fn decode_order(v: &mut [Sample], shown: &[u64], end: Option<u64>, clock: &Clock
     }
     let end = end.map(|e| e.saturating_sub(lead));
     durations(v, end, clock.frame.round() as u32);
+}
+
+/// Turns audio frames' times from ms into ticks, one for each frame. The blocks go on the clock
+/// before their frames are told apart, so those come out whole too.
+fn on_the_clock(samples: &mut [Sample], clock: &Clock, typical: u32) {
+    let mut blocks: Vec<u64> = samples.iter().map(|s| s.dts).collect();
+    blocks.dedup();
+    let ticks = clock.ticks(&blocks);
+    let mut block = 0;
+    for s in samples.iter_mut() {
+        if s.dts != blocks[block] {
+            block += 1;
+        }
+        s.dts = ticks[block];
+        s.pts = s.dts;
+    }
+    spread(samples, typical);
 }
 
 /// The frames of one block all carry the block's time. Gives each its own, evenly up to the
@@ -845,6 +888,66 @@ mod tests {
         let times = [0, 23, 61, 90, 131, 158];
         let kept = times.map(|t| t * 90);
         assert_eq!(clock(24.0, 0).ticks(&times), kept);
+    }
+
+    #[test]
+    fn a_frame_rate_written_short_does_not_drift() {
+        for (said, meant) in [
+            (1000.0 / 23.976, 24_000.0 / 1001.0),
+            (41.708333, 24_000.0 / 1001.0),
+            (16.683333, 60_000.0 / 1001.0),
+            (1000.0 / 24.0, 24.0),
+            (80.0, 12.5),
+        ] {
+            assert!((rate(said) - meant).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn the_frames_of_a_block_are_as_long_as_each_other() {
+        // Eight AAC frames a block at 44.1 kHz.
+        let block = |i: u64| (i as f64 * 8192.0 * 1000.0 / 44_100.0).round() as u64;
+        let mut s: Vec<Sample> = (0..160).map(|i| sample(block(i / 8))).collect();
+        let clock = Clock {
+            scale: 44_100,
+            frame: 1024.0,
+            origin: 0,
+        };
+        on_the_clock(&mut s, &clock, 1024);
+        assert!(s.windows(2).all(|w| w[1].dts - w[0].dts == 1024));
+    }
+
+    #[test]
+    fn a_flac_track_says_how_long_its_blocks_are() {
+        let mut track = AudioTrack {
+            number: 2,
+            codec: AudioCodec::Flac,
+            channels: 2,
+            rate: 48_000,
+            config: b"fLaC\x80\0\0\x22\x12\0\x12\0".to_vec(),
+            tag: Tag::default(),
+            strip: None,
+        };
+        assert_eq!(track.samples(), 4608);
+        track.config.clear();
+        assert_eq!(track.samples(), 4096);
+    }
+
+    #[test]
+    fn stretches_join_when_one_has_its_pictures_further_out_of_order() {
+        let clock = clock(120.0, 0);
+        // Film in a file that says 120 frames a second: pictures in order, then B-frames.
+        let cut = |from: u64, order: [u64; 5]| {
+            let shown = order.map(|n| (from + n) * 3750);
+            let mut v = shown.map(sample).to_vec();
+            decode_order(&mut v, &shown, Some((from + 5) * 3750), &clock, 0);
+            v
+        };
+        let first = cut(10, [0, 1, 2, 3, 4]);
+        let next = cut(15, [0, 4, 2, 1, 3]);
+        assert!(first.last().unwrap().dts < next[0].dts);
+        let gap = next[0].dts - first.last().unwrap().dts;
+        assert_eq!(gap, 3750);
     }
 
     #[test]
