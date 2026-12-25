@@ -791,7 +791,7 @@ fn name(path: &str) -> String {
 
 /// A picture a host names: as it is when it is on the web, else this device's copy of the
 /// file on the host's disk.
-fn picture(named: Option<String>, copy: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+pub fn picture(named: Option<String>, copy: &dyn Fn(&str) -> Option<String>) -> Option<String> {
     named.and_then(|p| {
         if p.starts_with("https://") || p.starts_with("http://") {
             Some(p)

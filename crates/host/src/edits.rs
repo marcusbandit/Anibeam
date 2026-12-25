@@ -13,7 +13,7 @@
 //! never reaches here (`names_a_host`), so a guest cannot reach through this device, and
 //! a host is never asked to hand a call on again.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -61,9 +61,9 @@ pub struct Pages {
     /// The pages whose read is on its way, and whether one was changed meanwhile and is
     /// read once more after it. One lock, so a change is never missed between the two.
     reading: std::sync::Mutex<HashMap<u64, bool>>,
-    /// The show here that a host's page last lent to ([`lend`]), by the page's series id: a
-    /// change to the page is a change to that show.
-    lent: std::sync::Mutex<HashMap<u64, u64>>,
+    /// The shows here that a host's page lent to ([`lend`]), by the page's series id: a
+    /// change to the page is a change to each of them.
+    lent: std::sync::Mutex<HashMap<u64, HashSet<u64>>>,
     /// When a page was last asked for by [`lend`], whether or not an answer came.
     asked: std::sync::Mutex<HashMap<u64, Instant>>,
     /// When a page was last followed for its frames ([`follow_frames`]).
@@ -404,6 +404,7 @@ pub fn lend(host: &Arc<Host>, detail: &mut SeriesDetail, whole: bool) {
             Some((index, theirs)) if index == library.index => Some(theirs),
             _ => None,
         };
+        // One show there holds all its rows: `overlay_detail` lays one of a host's over a page.
         let holder = detail
             .episodes
             .iter()
@@ -419,7 +420,10 @@ pub fn lend(host: &Arc<Host>, detail: &mut SeriesDetail, whole: bool) {
             continue;
         };
         let pages = &host.libraries.pages;
-        recover(&pages.lent).insert(series, detail.card.id);
+        recover(&pages.lent)
+            .entry(series)
+            .or_default()
+            .insert(detail.card.id);
         let kept = recover(&pages.read).get(&series).cloned();
         let finder = Finder::new(host);
         let mut complete = kept.is_some();
@@ -441,7 +445,7 @@ pub fn lend(host: &Arc<Host>, detail: &mut SeriesDetail, whole: bool) {
             // What Home does not draw is left for the show's page to ask for.
             if shown(row, whole) {
                 frames_to_come |= bare(known);
-                let copy = |p: &Option<String>| p.as_deref().and_then(|p| finder.find(p));
+                let copy = |p: &Option<String>| overlay::picture(p.clone(), &|p| finder.find(p));
                 row.still = row.still.take().or_else(|| copy(&known.still));
                 row.frame = row.frame.take().or_else(|| copy(&known.frame));
             }
@@ -582,9 +586,9 @@ async fn fetch(host: &Arc<Host>, index: u16, series: u64) -> Result<Page, CoreEr
 }
 
 /// Tells the pages and the cards that a host's series changed, with its card as now read:
-/// the show here it lends to, where there is one.
+/// the shows here it lends to, where there are any.
 pub(crate) fn announce(host: &Arc<Host>, series: u64) {
-    let lent = recover(&host.libraries.pages.lent).get(&series).copied();
+    let lent = recover(&host.libraries.pages.lent).get(&series).cloned();
     if let Some(here) = lent {
         let cards = match anibeam_library::reads::all_cards(&host.library) {
             Ok(cards) => cards,
@@ -593,11 +597,12 @@ pub(crate) fn announce(host: &Arc<Host>, series: u64) {
                 return;
             }
         };
-        if let Some(card) = cards.into_iter().find(|c| c.id == here) {
-            say(host, card);
+        let cards: Vec<_> = cards.into_iter().filter(|c| here.contains(&c.id)).collect();
+        if !cards.is_empty() {
+            say(host, cards);
             return;
         }
-        // The show here is gone, and the host's has a card of its own again.
+        // The shows here are gone, and the host's has a card of its own again.
         recover(&host.libraries.pages.lent).remove(&series);
     }
     let hosts = host.libraries.libraries();
@@ -609,14 +614,14 @@ pub(crate) fn announce(host: &Arc<Host>, series: u64) {
     else {
         return;
     };
-    say(host, detail.card);
+    say(host, vec![detail.card]);
 }
 
-fn say(host: &Arc<Host>, card: SeriesCard) {
+fn say(host: &Arc<Host>, series: Vec<SeriesCard>) {
     host.services.bus.debug(
         Stage::Library,
         "a host's series was read again",
-        EventBody::SeriesChanged { series: vec![card] },
+        EventBody::SeriesChanged { series },
     );
 }
 
