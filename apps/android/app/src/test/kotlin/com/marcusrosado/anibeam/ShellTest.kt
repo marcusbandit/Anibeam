@@ -200,6 +200,21 @@ class ShellTest {
     }
 
     @Test
+    fun `a second finger on the bar taps nothing while the first slides`() {
+        val nav = Nav().apply { go(Tab.Library) }
+        rule.show(FakeCore(mapOf("library" to someLibrary(3))), Held.Slab) { nav }
+        rule.onNodeWithContentDescription("Home").performTouchInput {
+            down(0, center)
+            repeat(10) { moveBy(0, Offset(width / 10f, 0f)) }
+            down(1, center + Offset(width * 3f, 0f))
+            up(0)
+            up(1)
+        }
+        rule.waitForIdle()
+        assertEquals(Tab.Schedule, nav.tab)
+    }
+
+    @Test
     fun `a finger held on a tab opens it when it lifts`() {
         val nav = Nav()
         rule.show(FakeCore(mapOf("library" to someLibrary(3), "home" to someHome())), Held.Slab) { nav }

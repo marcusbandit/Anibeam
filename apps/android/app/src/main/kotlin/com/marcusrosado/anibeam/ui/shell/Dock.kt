@@ -162,7 +162,8 @@ fun Dock(nav: Nav, tabs: List<Tab>, below: Dp, modifier: Modifier = Modifier) {
                 tr(tabs[lens.over].word),
                 Modifier.layout { it, room ->
                     val p = it.measure(Constraints())
-                    layout(0, 0) {
+                    // As wide as the bar, so it starts at the left edge whichever way the text runs
+                    layout(room.maxWidth, 0) {
                         val edge = 8.dp.roundToPx()
                         val x = (across().toPx() - p.width / 2f).roundToInt().coerceAtMost(room.maxWidth - p.width - edge).coerceAtLeast(edge)
                         p.placeWithLayer(x, (tall / 2 - 34.dp).roundToPx() - p.height) {
@@ -334,10 +335,13 @@ private fun Modifier.slid(lens: Lens, slot: Dp, rtl: Boolean, pick: (Int) -> Uni
             hand.performHapticFeedback(HapticFeedbackType.SegmentTick)
             try {
                 while (true) {
-                    val at = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                    val all = awaitPointerEvent(PointerEventPass.Initial).changes
+                    val at = all.firstOrNull { it.id == down.id }
                     // A gesture the system took away ends used up, and opens nothing
-                    val lost = at.isConsumed
-                    at.consume()
+                    val lost = at?.isConsumed != false
+                    // A second finger taps no tab meanwhile
+                    all.forEach { it.consume() }
+                    if (at == null) break
                     if (!at.pressed) {
                         if (!lost) act(lens.over)
                         break
@@ -347,6 +351,7 @@ private fun Modifier.slid(lens: Lens, slot: Dp, rtl: Boolean, pick: (Int) -> Uni
             } finally {
                 lens.drop()
             }
+            while (currentEvent.changes.any { it.pressed }) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
         }
     }
 }
