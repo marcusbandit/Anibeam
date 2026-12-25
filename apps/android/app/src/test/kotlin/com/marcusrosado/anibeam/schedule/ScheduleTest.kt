@@ -1,10 +1,14 @@
 package com.marcusrosado.anibeam.schedule
 
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -73,6 +77,16 @@ private val SHOWS = listOf(
     "Lantern Harbour", "Nine Winters", "The Clockmaker's Apprentice", "Salt and Circuits", "Paper Comet",
     "Orchard of Glass", "Midnight Tram", "Kitefighters", "Low Tide Radio", "A Short History of Rain",
 )
+
+/** Any of the shows on screen: the week's read has landed. */
+private fun ComposeContentTestRule.anyShow() = SHOWS.any { onAllNodes(hasText(it)).fetchSemanticsNodes().isNotEmpty() }
+
+/** The first node [m] matches that is on screen; a list keeps rows composed past its edges. */
+private fun ComposeContentTestRule.shown(m: SemanticsMatcher): SemanticsNodeInteraction {
+    val all = onAllNodes(m)
+    val n = all.fetchSemanticsNodes().size
+    return (0 until n).map { all[it] }.first { it.isDisplayed() }
+}
 
 /** Three or four episodes a day at set hours: out ones ready, missing or watched, the rest to come. */
 fun week(midnights: List<Long>, all: Boolean): String {
@@ -170,7 +184,7 @@ class ScheduleShots(private val held: Held) {
         val pill = rule.onAllNodes(hasText("Board") and hasClickAction()).fetchSemanticsNodes()
         if (pill.isNotEmpty()) {
             rule.onAllNodes(hasText("Board") and hasClickAction())[0].performClick()
-            rule.waitUntil(5_000) { rule.onAllNodes(hasText("Lantern Harbour")).fetchSemanticsNodes().isNotEmpty() }
+            rule.waitUntil(5_000) { rule.anyShow() }
         }
         rule.waitForIdle()
         rule.shoot("schedule-board-$name")
@@ -281,7 +295,7 @@ class ScheduleTest {
         // On the week's last day nothing comes after today to jump to
         org.junit.Assume.assumeTrue(midnights.dropLast(1).any { it > System.currentTimeMillis() / 1000 })
         rule.waitUntil(5_000) { rule.onAllNodes(hasText("Next airing", substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        rule.onAllNodes(hasText("Next airing", substring = true) and hasClickAction())[0].performClick()
+        rule.shown(hasText("Next airing", substring = true) and hasClickAction()).performClick()
         rule.waitForIdle()
         // The pick moved on: Today is offered to come back
         rule.onAllNodes(hasText("Today") and hasClickAction())[0].assertExists()
@@ -291,7 +305,7 @@ class ScheduleTest {
     fun `unfolded, the week turns into a board and back`() {
         val core = ScheduleCore(Way.Full)
         rule.show(core, Held.Open) { Nav().apply { go(Tab.Schedule) } }
-        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Lantern Harbour")).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.anyShow() }
         rule.onAllNodes(hasText("Board") and hasClickAction())[0].performClick()
         // Only the board heads a column with a day's count
         val count = SemanticsMatcher("a day's count") { n ->
@@ -308,7 +322,7 @@ class ScheduleTest {
         val core = ScheduleCore(Way.Ready)
         val nav = Nav().apply { go(Tab.Schedule) }
         rule.show(core, Held.Slab) { nav }
-        val plays = SemanticsMatcher("plays") { SemanticsActions.OnClick in it.config && it.config[SemanticsActions.OnClick].label == "Play" }
+        val plays = hasContentDescription("Play") and hasClickAction()
         // The read lands off the main thread
         rule.waitUntil(5_000) { rule.onAllNodes(plays).fetchSemanticsNodes().isNotEmpty() }
         rule.onAllNodes(plays)[0].performClick()
@@ -328,12 +342,13 @@ class ScheduleTest {
         rule.show(ScheduleCore(Way.Get), Held.Slab) { nav }
         val gets = hasText("Get") and hasClickAction()
         rule.waitUntil(5_000) { rule.onAllNodes(gets).fetchSemanticsNodes().size >= 2 }
-        rule.onAllNodes(gets)[0].performClick()
+        // Each show's own Get, on a row that is on screen
+        rule.shown(gets and hasAnyAncestor(hasText("Paper Comet"))).performClick()
         rule.waitUntil(5_000) { nav.here is Route.Downloads }
         assertEquals(Route.Downloads("Kami no Suisei"), nav.here)
         nav.back()
         rule.waitUntil(5_000) { rule.onAllNodes(gets).fetchSemanticsNodes().size >= 2 }
-        rule.onAllNodes(gets)[1].performClick()
+        rule.shown(gets and hasAnyAncestor(hasText("Kitefighters"))).performClick()
         rule.waitUntil(5_000) { nav.here is Route.Downloads }
         assertEquals(Route.Downloads("Kitefighters"), nav.here)
     }
