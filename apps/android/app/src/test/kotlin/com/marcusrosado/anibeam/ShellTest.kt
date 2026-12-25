@@ -2,16 +2,20 @@ package com.marcusrosado.anibeam
 
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.marcusrosado.anibeam.core.Said
 import com.marcusrosado.anibeam.ui.shell.BAR_MOST
@@ -29,6 +33,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(ParameterizedRobolectricTestRunner::class)
@@ -101,8 +106,8 @@ class ShellTest {
         val core = FakeCore(mapOf("library" to someLibrary(3)))
         val nav = Nav()
         rule.show(core, Held.Slab, dark = false) { nav }
-        rule.onNode(hasText("Library") and hasClickAction()).performClick()
-        rule.onNode(hasText("Library") and hasClickAction()).assertIsSelected()
+        rule.onNode(hasContentDescription("Library") and hasClickAction()).performClick()
+        rule.onNode(hasContentDescription("Library") and hasClickAction()).assertIsSelected()
         rule.shoot("library-light")
         rule.onAllNodesWithText("Hidden").assertCountEquals(0)
         rule.onNode(hasText("Lantern Harbour")).performClick()
@@ -120,9 +125,9 @@ class ShellTest {
         val nav = Nav().apply { go(Tab.Library) }
         rule.show(core, Held.Slab) { nav }
         rule.onNodeWithText("Movies").performClick()
-        rule.onNodeWithText("Home").performClick()
+        rule.onNodeWithContentDescription("Home").performClick()
         rule.waitForIdle()
-        rule.onNode(hasText("Library") and hasClickAction()).performClick()
+        rule.onNode(hasContentDescription("Library") and hasClickAction()).performClick()
         rule.onNodeWithText("Movies").assertIsSelected()
     }
 
@@ -155,12 +160,74 @@ class ShellTest {
     fun `a page opened over a tab has the way back, and the tab bar gives it the room`() {
         val nav = Nav().apply { go(Tab.Library) }
         rule.show(FakeCore(mapOf("library" to someLibrary(3))), Held.Slab) { nav }
-        rule.onNode(hasText("Discover") and hasClickAction()).assertExists()
+        rule.onNode(hasContentDescription("Discover") and hasClickAction()).assertExists()
         rule.runOnIdle { nav.open(Route.Info) }
         rule.waitForIdle()
-        rule.onAllNodes(hasText("Discover") and hasClickAction()).assertCountEquals(0)
+        rule.onAllNodes(hasContentDescription("Discover") and hasClickAction()).assertCountEquals(0)
         rule.onAllNodesWithContentDescription("Menu").assertCountEquals(0)
         rule.onNodeWithContentDescription("Back").assertExists()
+    }
+
+    @Test
+    fun `a finger slid along the bar opens the tab it lets go of`() {
+        val nav = Nav().apply { go(Tab.Library) }
+        rule.show(FakeCore(mapOf("library" to someLibrary())), Held.Slab) { nav }
+        val home = rule.onNodeWithContentDescription("Home")
+        // The next tab along is as far as this one is wide
+        home.performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(width / 10f, 0f)) }
+        }
+        rule.waitForIdle()
+        assertEquals(Tab.Library, nav.tab)
+        rule.shoot("bar-slid")
+        home.performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(Tab.Schedule, nav.tab)
+    }
+
+    @Test
+    fun `a slide the system takes away opens nothing`() {
+        val nav = Nav().apply { go(Tab.Library) }
+        rule.show(FakeCore(mapOf("library" to someLibrary(3))), Held.Slab) { nav }
+        rule.onNodeWithContentDescription("Home").performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(width / 10f, 0f)) }
+            cancel()
+        }
+        rule.waitForIdle()
+        assertEquals(Tab.Library, nav.tab)
+    }
+
+    @Test
+    fun `a finger held on a tab opens it when it lifts`() {
+        val nav = Nav()
+        rule.show(FakeCore(mapOf("library" to someLibrary(3), "home" to someHome())), Held.Slab) { nav }
+        rule.onNodeWithContentDescription("Discover").performTouchInput { longClick() }
+        rule.waitForIdle()
+        assertEquals(Tab.Discover, nav.tab)
+    }
+
+    @Test
+    fun `the rail opens tabs, the menu and settings`() {
+        val nav = Nav().apply { go(Tab.Library) }
+        rule.show(FakeCore(mapOf("library" to someLibrary(3))), Held.Open) { nav }
+        rule.onNodeWithContentDescription("Library").assertIsSelected()
+        rule.onNodeWithContentDescription("Settings").performClick()
+        rule.waitForIdle()
+        assertEquals(Route.Settings(), nav.here)
+        rule.onNodeWithContentDescription("Library").performClick()
+        rule.waitForIdle()
+        assertEquals(Route.Library, nav.here)
+        rule.onNodeWithContentDescription("Menu").performClick()
+        rule.onNodeWithText("Show info").assertExists()
+    }
+
+    @Test
+    fun `large text writes the tabs' names out`() {
+        RuntimeEnvironment.setFontScale(2f)
+        rule.show(FakeCore(mapOf("library" to someLibrary())), Held.Slab, dark = false) { Nav().apply { go(Tab.Library) } }
+        rule.shoot("bar-large-text")
     }
 
     @Test

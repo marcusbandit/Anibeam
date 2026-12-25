@@ -112,7 +112,7 @@ val LocalMenu = staticCompositionLocalOf<(() -> Unit)?> { null }
 private val LEAN = 40.dp
 
 /**
- * The app's frame: the side menu the page slides off, the tab bar floating over it or the
+ * The app's frame: the side menu the page slides off, the tab bar along its end or the
  * rail beside it, and the pages.
  */
 @Composable
@@ -188,15 +188,15 @@ fun Shell(nav: Nav = rememberNav(), seam: Seam? = null) {
                 ) {
                     // Under an open menu the page is only a way back to itself
                     Row(if (drawer.isOpen) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
-                        if (rail) Rail(nav, tabs, home.resume(), posture, WindowInsets(left = left, top = bars.calculateTopPadding(), bottom = bars.calculateBottomPadding()), open, { editing = true }, Modifier.width(beside))
+                        if (rail) Rail(nav, tabs, posture, bars, open, Modifier.width(beside))
                         Box(Modifier.weight(1f).fillMaxHeight()) {
-                            Pages(nav, insets, dock = !rail)
+                            Pages(nav, insets, docked = !rail)
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = framed && !rail && nav.atRoot && !WindowInsets.isImeVisible,
                                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                                 enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } + fadeIn(),
                                 exit = slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it } + fadeOut(),
-                            ) { Dock(nav, tabs, home.resume(), bars.calculateBottomPadding(), { editing = true }) }
+                            ) { Dock(nav, tabs, bars.calculateBottomPadding()) }
                         }
                     }
                 }
@@ -229,14 +229,14 @@ fun Shell(nav: Nav = rememberNav(), seam: Seam? = null) {
 }
 
 @Composable
-private fun Pages(nav: Nav, insets: PaddingValues, dock: Boolean) {
+private fun Pages(nav: Nav, insets: PaddingValues, docked: Boolean) {
     val over = PaddingValues(
         insets.calculateStartPadding(LayoutDirection.Ltr), insets.calculateTopPadding(),
-        insets.calculateEndPadding(LayoutDirection.Ltr), insets.calculateBottomPadding() + DOCK,
+        insets.calculateEndPadding(LayoutDirection.Ltr), dock(insets.calculateBottomPadding()),
     )
     // A remembered page keeps the lambda it was made with, so it reads these as they are now: the
     // bars differ between a foldable's two screens
-    val first by rememberUpdatedState(if (dock) over else insets)
+    val first by rememberUpdatedState(if (docked) over else insets)
     val opened by rememberUpdatedState(insets)
     // Every tab's pages stay remembered, and only the shown tab's are drawn, over Home's first
     val tabs = Tab.entries.map { tab ->
