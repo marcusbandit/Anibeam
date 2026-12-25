@@ -2,6 +2,7 @@ package com.marcusrosado.anibeam.cast
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -49,7 +51,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -59,8 +63,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.marcusrosado.anibeam.R
 import com.marcusrosado.anibeam.core.LocalCore
@@ -92,9 +98,9 @@ fun rememberCasting(): Casting {
 }
 
 /**
- * The control panel in place of the player while a TV is linked: the poster beside "Playing
- * on ...", the bar with the skip windows, the buttons, the tracks and the TV's volume. Beside
- * a seam or with room the poster takes one pane and the controls the other.
+ * The control panel in place of the player while a TV is linked: the poster and what it is of,
+ * the bar with the skip windows, the buttons, the tracks and the TV's volume. Beside a seam or
+ * with room the poster takes one pane and the controls the other.
  */
 @Composable
 fun CastPage() {
@@ -150,13 +156,19 @@ private fun Showing(panel: CastPanel, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), Alignment.Center) {
         val across = maxWidth > maxHeight * 1.2f && maxHeight != Dp.Infinity
-        // Upright the poster keeps a third of the height for the controls under it
+        // A pane of its own is the poster's to fill. Upright it keeps room for the controls under it
+        val own = constraints.hasFixedHeight
         val tall = if (maxHeight == Dp.Infinity) 300.dp else maxHeight
-        val posterW = if (across) min(tall * 2f / 3f, maxWidth * 0.4f) else min(min(maxWidth * 0.5f, 220.dp), tall * 0.6f)
+        val posterW = when {
+            across -> min(tall * 2f / 3f, maxWidth * 0.4f)
+            own -> min(maxWidth, 340.dp)
+            else -> min(min(maxWidth * 0.5f, 220.dp), tall * 0.6f)
+        }
         val words: @Composable (TextAlign, Alignment.Horizontal) -> Unit = { align, side ->
             Column(horizontalAlignment = side, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(panel.place, style = MaterialTheme.typography.labelLarge, color = c.primary, textAlign = align, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (panel.title.isNotEmpty()) {
+                if (panel.title.isEmpty()) {
+                    Text(panel.place, style = MaterialTheme.typography.titleMedium, color = c.onSurface, textAlign = align, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                } else {
                     Text(
                         panel.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, color = c.onSurface,
                         textAlign = align, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -176,7 +188,7 @@ private fun Showing(panel: CastPanel, modifier: Modifier = Modifier) {
             }
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Poster(panel.poster, Modifier.width(posterW), shared = panel.series.takeIf { it > 0 }) {
+                Poster(panel.poster, (if (own) Modifier.weight(1f, fill = false) else Modifier).widthIn(max = posterW), shared = panel.series.takeIf { it > 0 }) {
                     if (panel.poster.isNullOrEmpty()) Initials(panel.title, Modifier.align(Alignment.TopStart).padding(16.dp))
                 }
                 words(TextAlign.Center, Alignment.CenterHorizontally)
@@ -189,13 +201,14 @@ private fun Showing(panel: CastPanel, modifier: Modifier = Modifier) {
 @Composable
 private fun Controls(panel: CastPanel, order: (Order) -> Unit, open: (String) -> Unit, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
+    val apart = if (LocalPosture.current.short) 8.dp else 16.dp
     BoxWithConstraints(modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = if (maxHeight == Dp.Infinity) 0.dp else maxHeight).padding(horizontal = 24.dp, vertical = 12.dp),
-            Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+            Arrangement.Center,
             Alignment.CenterHorizontally,
         ) {
-            Column(Modifier.widthIn(max = 560.dp).fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
+            Column(Modifier.widthIn(max = 560.dp).fillMaxWidth(), Arrangement.spacedBy(apart), Alignment.CenterHorizontally) {
                 if (panel.line.isNotEmpty()) {
                     Text(
                         panel.line, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
@@ -251,7 +264,7 @@ private fun Bar(panel: CastPanel, order: (Order) -> Unit) {
             if (scrub < 0f) slider.value = p.coerceIn(0f, length)
         }
     }
-    val touch = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val touch = remember { MutableInteractionSource() }
     Column(Modifier.fillMaxWidth()) {
         Slider(
             state = slider,
@@ -266,18 +279,16 @@ private fun Bar(panel: CastPanel, order: (Order) -> Unit) {
                 if (scrub >= 0f) order(Order.Seek(scrub.toDouble()))
             },
             interactionSource = touch,
-            thumb = { SliderDefaults.Thumb(touch, thumbSize = DpSize(4.dp, 28.dp)) },
+            thumb = { Thumb(touch) },
             track = { state ->
-                Canvas(Modifier.fillMaxWidth().height(10.dp).clip(MaterialTheme.shapes.small)) {
-                    fun x(t: Float) = (t / length).coerceIn(0f, 1f) * size.width
-                    drawRect(c.surfaceContainerHighest)
+                Track({ state.value / length }) {
+                    fun x(t: Double) = (t.toFloat() / length).coerceIn(0f, 1f) * size.width
                     panel.bands.forEachIndexed { i, b ->
                         if (b.size < 2) return@forEachIndexed
-                        val from = x(b[0].toFloat())
-                        val w = (x(b[1].toFloat()) - from).coerceAtLeast(2.dp.toPx())
+                        val from = x(b[0])
+                        val w = (x(b[1]) - from).coerceAtLeast(2.dp.toPx())
                         drawRect(c.tertiary.copy(alpha = if (i == 0) 0.7f else 0.45f), Offset(from, 0f), Size(w, size.height))
                     }
-                    drawRect(c.primary, Offset.Zero, Size(x(state.value), size.height))
                 }
             },
         )
@@ -286,6 +297,20 @@ private fun Bar(panel: CastPanel, order: (Order) -> Unit) {
             Text(clock(at), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = if (scrub >= 0f) c.primary else c.onSurfaceVariant)
             Text(clock(panel.duration), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
         }
+    }
+}
+
+@Composable
+private fun Thumb(touch: MutableInteractionSource) = SliderDefaults.Thumb(touch, thumbSize = DpSize(4.dp, 28.dp))
+
+/** A slider's line, in the accent as far as [full], over what [marks] draws on it. */
+@Composable
+private fun Track(full: () -> Float, marks: DrawScope.() -> Unit = {}) {
+    val c = MaterialTheme.colorScheme
+    Canvas(Modifier.fillMaxWidth().height(10.dp).clip(MaterialTheme.shapes.small)) {
+        drawRect(c.surfaceContainerHighest)
+        marks()
+        drawRect(c.primary, Offset.Zero, Size(full().coerceIn(0f, 1f) * size.width, size.height))
     }
 }
 
@@ -337,7 +362,9 @@ private fun Volume(level: Double, muted: Boolean, order: (Order) -> Unit) {
         delay(1_500)
         dragged = -1.0
     }
-    val shown = if (dragged >= 0) dragged else level
+    val slider = remember { SliderState(level.toFloat(), trackRange = 0f..1f) }
+    LaunchedEffect(level, dragged) { slider.value = (if (dragged >= 0) dragged else level).toFloat() }
+    val touch = remember { MutableInteractionSource() }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         IconTap(
             if (muted) R.drawable.ic_volume_x else R.drawable.ic_volume_2,
@@ -345,39 +372,49 @@ private fun Volume(level: Double, muted: Boolean, order: (Order) -> Unit) {
             { order(Order.Mute(!muted)) },
         )
         Slider(
-            value = shown.toFloat(),
-            onValueChange = {
-                dragged = it.toDouble()
+            state = slider,
+            onValueChange = { to ->
+                slider.value = to
+                dragged = to.toDouble()
                 at = System.nanoTime()
-                order(Order.Volume(it.toDouble()))
+                order(Order.Volume(to.toDouble()))
             },
-            modifier = Modifier.weight(1f).padding(start = 8.dp),
+            modifier = Modifier.weight(1f).height(44.dp).padding(start = 8.dp),
+            interactionSource = touch,
+            thumb = { Thumb(touch) },
+            track = { state -> Track({ state.value }) },
         )
     }
 }
 
+/** How tall [CastStrip] is, for its two lines at the size the phone's text is. */
+private val stripRow @Composable get() = with(LocalDensity.current) { 36.sp.toDp() }.coerceAtLeast(40.dp) + 16.dp
+
+/** What the strip takes of a page's foot, the room round it included. The tab bar under it, [docked], brings its own. */
+@Composable
+fun castStrip(docked: Boolean) = stripRow + if (docked) 8.dp else 16.dp
+
 /**
- * Over the tabs on every other page while a TV is linked: the way back to the panel, with
- * play and pause at hand.
+ * On every other page while a TV is linked, flat on the page's foot like the tabs under it:
+ * the way back to the panel, with play and pause at hand.
  */
 @Composable
 fun CastStrip(panel: CastPanel, order: (Order) -> Unit, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     val title = panel.title.ifEmpty { panel.place }
     Surface(
-        modifier.widthIn(max = 560.dp).fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = c.secondaryContainer,
-        contentColor = c.onSecondaryContainer,
-        shadowElevation = 6.dp,
+        modifier.fillMaxWidth().height(stripRow),
+        shape = RoundedCornerShape(16.dp),
+        color = c.surfaceContainerHigh,
+        contentColor = c.onSurface,
     ) {
         Row(
-            Modifier.clickable(onClickLabel = panel.place, role = Role.Button, onClick = onOpen).padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+            Modifier.clickable(onClickLabel = panel.place, role = Role.Button, onClick = onOpen).padding(start = 8.dp, end = 4.dp),
             Arrangement.spacedBy(12.dp),
             Alignment.CenterVertically,
         ) {
             if (panel.poster != null) {
-                Poster(panel.poster, Modifier.height(48.dp))
+                Poster(panel.poster, Modifier.height(40.dp))
             } else {
                 Icon(painterResource(R.drawable.ic_cast), null, Modifier.padding(start = 8.dp).size(24.dp))
             }
@@ -387,7 +424,7 @@ fun CastStrip(panel: CastPanel, order: (Order) -> Unit, onOpen: () -> Unit, modi
                 if (under.isNotEmpty()) {
                     Text(
                         under, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        color = if (panel.failed) c.error else c.onSecondaryContainer.copy(alpha = 0.8f),
+                        color = if (panel.failed) c.error else c.onSurfaceVariant,
                     )
                 }
             }
