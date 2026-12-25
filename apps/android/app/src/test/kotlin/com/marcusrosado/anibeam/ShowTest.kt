@@ -48,6 +48,9 @@ import org.robolectric.annotation.Config
 
 private val fixtures = Json { encodeDefaults = false }
 
+/** As large as the core sends: a hash over 64 bits, too big for a Long. */
+private const val REV: ULong = 12_464_341_529_235_112_088u
+
 /** The rows of a made-up show of [count] episodes, [watched] of them seen, from [from]. */
 private fun someRows(count: Int, watched: Int, from: Int, size: Int, seasons: Int = 1): List<Row> {
     val per = (count + seasons - 1) / seasons
@@ -109,8 +112,7 @@ fun someShow(count: Int = 24, watched: Int = 9, seasons: Int = 1, tracked: Boole
         jumps = if (seasons > 1) List(seasons) { Jump("Season ${it + 1}", it * (per + 1)) } else emptyList(), // i18n: none
         count = count + heads,
         rows = someRows(count, watched, 0, WINDOW, seasons),
-        // As large as the core sends: a hash over 64 bits, too big for a Long
-        rev = 12_464_341_529_235_112_088u,
+        rev = REV,
         at = watched + if (seasons > 1) watched / per + 1 else 0,
         people = listOf(
             Person("Mira Holt", "Main", actor = "Ana Example"), // i18n: none
@@ -180,7 +182,7 @@ class ShowCore(
             }
             "show-rows" -> {
                 val ask = fixtures.decodeFromString<RowsAsk>(text)
-                fixtures.encodeToString(Rows(7, someRows(count, watched, ask.from, ask.count, seasons)))
+                fixtures.encodeToString(Rows(REV, someRows(count, watched, ask.from, ask.count, seasons)))
             }
             "show-family" -> fixtures.encodeToString(family)
             "listing" -> fixtures.encodeToString(listing)

@@ -95,9 +95,13 @@ internal fun scheme(p: Palette): ColorScheme {
         surfaceContainerHigh = mix(p.surface, p.raised, 0.6f),
         surfaceContainerHighest = p.raised,
         outline = p.faint, outlineVariant = mix(p.ground, p.text, if (p.dark) 0.16f else 0.2f),
-        inverseSurface = p.text, inverseOnSurface = p.ground, inversePrimary = p.accent,
+        inverseSurface = p.text, inverseOnSurface = p.ground, inversePrimary = p.accentOn(p.text),
     )
 }
+
+/** The accent as words on [fill], taken toward the ground only as far as they need to read. */
+private fun Palette.accentOn(fill: Color) =
+    (0..10).map { mix(accent, ground, it / 10f) }.firstOrNull { contrast(fill, it) >= 4.5f } ?: ground
 
 /** The words on [fill]: whichever of the theme's text and ground reads best there. */
 private fun Palette.over(fill: Color) = listOf(text, ground, raised).maxBy { contrast(fill, it) }
