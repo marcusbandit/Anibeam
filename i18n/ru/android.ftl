@@ -1010,7 +1010,6 @@ player-audio-delay-now = Задержка аудио { $value }
 ## Плеер: трансляция на устройство
 
 player-cast-playing-on = Играет на { $device }
-phone-player-cast-stop = Остановить трансляцию на { $device }
 player-cast-searching = Поиск Chromecast и ТВ
 phone-player-cast-to = Вывести на
 phone-player-cast-tv = ТВ
@@ -1706,7 +1705,6 @@ mark-not-connected = { $reason } Войдите в «Ещё > Аккаунты»
 
 ## Плеер
 
-player-speed-not-while-casting = Нельзя при трансляции
 
 ## Загрузки
 

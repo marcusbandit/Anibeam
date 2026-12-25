@@ -930,7 +930,6 @@ player-audio-delay-now = Lydforsinkelse { $value }
 ## Afspiller: cast
 
 player-cast-playing-on = Afspilles på { $device }
-phone-player-cast-stop = Stop cast til { $device }
 player-cast-searching = Leder efter Chromecasts og tv
 phone-player-cast-to = Cast til
 phone-player-cast-tv = TV
@@ -1550,7 +1549,6 @@ series-not-tracked-on-phone =
 host-progress = { $name }s fremgang
 
 ## Afspiller
-player-speed-not-while-casting = Ikke under cast
 
 ## Downloads
 downloads-other-release-on-disk = Anden udgivelse på disk

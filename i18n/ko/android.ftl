@@ -859,7 +859,6 @@ player-audio-delay-now = 오디오 지연 { $value }
 ## Player: cast
 
 player-cast-playing-on = { $device }에서 재생 중
-phone-player-cast-stop = { $device } 캐스트 중지
 player-cast-searching = Chromecast와 TV 찾는 중
 phone-player-cast-to = 캐스트 대상
 phone-player-cast-tv = TV
@@ -1413,7 +1412,6 @@ host-progress = { $name }의 진행 상황
 
 ## The player
 
-player-speed-not-while-casting = 캐스트 중 불가
 
 ## Downloads
 

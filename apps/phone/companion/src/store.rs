@@ -213,6 +213,12 @@ impl Store {
         fs::read_to_string(self.tag_file(series_id)).ok()
     }
 
+    /// Where a whole poster is on disk.
+    pub fn poster_path(&self, series_id: u64) -> Option<PathBuf> {
+        self.poster_tag(series_id)?;
+        Some(self.poster_file(series_id))
+    }
+
     pub fn poster(&self, series_id: u64) -> Option<Vec<u8>> {
         self.poster_tag(series_id)?;
         fs::read(self.poster_file(series_id)).ok()
@@ -339,9 +345,11 @@ mod tests {
         store.save_poster(3, "def", b"png bytes").unwrap();
         assert_eq!(store.poster_tag(12).as_deref(), Some("abc"));
         assert_eq!(store.poster(12).unwrap(), b"jpeg bytes");
+        assert_eq!(store.poster_path(12), Some(store.poster_file(12)));
         // An image without its tag is half a write: not a poster.
         fs::remove_file(store.tag_file(3)).unwrap();
         assert!(store.poster(3).is_none());
+        assert_eq!(store.poster_path(3), None);
         store.prune_posters(&HashSet::from([12]));
         assert!(store.poster_file(12).exists());
         assert!(!store.poster_file(3).exists());

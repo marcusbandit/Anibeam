@@ -18,7 +18,9 @@ mod lang;
 mod activity;
 mod airing;
 mod app;
+mod away;
 mod backup;
+mod cast;
 #[cfg(control)]
 mod control;
 mod crease;

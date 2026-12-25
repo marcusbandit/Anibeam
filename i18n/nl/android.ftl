@@ -930,7 +930,6 @@ player-audio-delay-now = Audiovertraging { $value }
 ## Speler: casten
 
 player-cast-playing-on = Speelt af op { $device }
-phone-player-cast-stop = Stop met casten naar { $device }
 player-cast-searching = Chromecasts en tv's zoeken
 phone-player-cast-to = Casten naar
 phone-player-cast-tv = Tv
@@ -1547,7 +1546,6 @@ series-not-tracked-on-phone =
 host-progress = Voortgang van { $name }
 
 ## Speler
-player-speed-not-while-casting = Niet tijdens casten
 
 ## Downloads
 downloads-other-release-on-disk = Andere release op schijf

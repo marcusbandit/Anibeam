@@ -930,7 +930,6 @@ player-audio-delay-now = Décalage audio { $value }
 ## Player: cast
 
 player-cast-playing-on = Lecture sur { $device }
-phone-player-cast-stop = Arrêter la diffusion vers { $device }
 player-cast-searching = Recherche de Chromecast et de TV
 phone-player-cast-to = Diffuser vers
 phone-player-cast-tv = TV
@@ -1551,7 +1550,6 @@ mark-not-connected = { $reason } Connectez-vous dans Plus > Comptes.
 
 ## The player
 
-player-speed-not-while-casting = Pas en diffusion
 
 ## Downloads
 

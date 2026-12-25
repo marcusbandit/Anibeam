@@ -428,6 +428,12 @@ enum End {
     Broke(io::Error),
 }
 
+/// What broke, without the page rustls sends its developers to.
+fn why(e: &io::Error) -> String {
+    let said = e.to_string();
+    said.split(": http").next().unwrap_or(&said).to_string()
+}
+
 impl From<io::Error> for End {
     fn from(e: io::Error) -> End {
         End::Broke(e)
@@ -476,7 +482,7 @@ impl<'a> Link<'a> {
             if self.app.is_none() {
                 return Some(Some(tr(
                     "core-cast-chromecast-unreachable",
-                    &[("error", error.to_string().into())],
+                    &[("error", why(&error).into())],
                 )));
             }
             tracing::info!("cast: the connection broke ({error}), joining again");
@@ -487,7 +493,7 @@ impl<'a> Link<'a> {
             if since.elapsed() > REJOIN {
                 return Some(Some(tr(
                     "core-cast-chromecast-broke",
-                    &[("error", first.to_string().into())],
+                    &[("error", why(first).into())],
                 )));
             }
             let wait = tokio::time::sleep(Duration::from_secs(1));

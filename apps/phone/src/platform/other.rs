@@ -157,6 +157,13 @@ pub fn player_screen(on: bool) {
     let _ = on;
 }
 
+/// The linked TV in a notification is Android's.
+pub fn cast_shown(shown: &crate::cast::Remote) {
+    let _ = shown;
+}
+
+pub fn cast_ended() {}
+
 /// No Wi-Fi multicast to hold.
 pub fn multicast(on: bool) {
     let _ = on;

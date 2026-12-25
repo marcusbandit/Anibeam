@@ -3,6 +3,7 @@ import { Ask } from "more.slint";
 import { FindData } from "find.slint";
 import { AppData, Nav } from "../core/data.slint";
 import { Button, EmptyNote, Figure, PageTitle, SearchField, Segmented, TileGrid } from "../core/widgets.slint";
+import { CastButton, CastData } from "../core/cast.slint";
 import { Area, Fold } from "../core/fold.slint";
 import { Leaf, Scroll } from "../core/panes.slint";
 import { Tr } from "../core/tr.slint";
@@ -10,9 +11,17 @@ import { Tr } from "../core/tr.slint";
 // The head, the device switch and the search.
 component LibraryControls inherits VerticalLayout {
     spacing: Theme.unit * 4;
-    PageTitle {
-        title: Tr.t("lib-title");
-        note: AppData.library-note;
+    HorizontalLayout {
+        spacing: 3 * Theme.unit;
+        PageTitle {
+            horizontal-stretch: 1;
+            title: Tr.t("lib-title");
+            note: AppData.library-note;
+        }
+        if !CastData.linked: VerticalLayout {
+            alignment: center;
+            CastButton { }
+        }
     }
     if AppData.devices.length > 1: Segmented {
         options: AppData.devices;

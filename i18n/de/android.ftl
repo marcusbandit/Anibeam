@@ -930,7 +930,6 @@ player-audio-delay-now = Audioversatz { $value }
 ## Player: cast
 
 player-cast-playing-on = Läuft auf { $device }
-phone-player-cast-stop = Wiedergabe auf { $device } beenden
 player-cast-searching = Suche nach Chromecasts und TVs
 phone-player-cast-to = Senden an
 phone-player-cast-tv = TV
@@ -1550,7 +1549,6 @@ series-not-tracked-on-phone =
 host-progress = Fortschritt von { $name }
 
 ## Player
-player-speed-not-while-casting = Nicht beim Casten
 
 ## Downloads
 downloads-other-release-on-disk = Anderes Release auf Platte

@@ -12,6 +12,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The linked TV's service: it sends the episode on with the screen off, so it holds
+         the processor and the Wi-Fi awake while something plays. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Casting: finding Chromecasts and TVs on the Wi-Fi with mDNS and SSDP. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
@@ -83,6 +87,12 @@
             android:name="com.marcusrosado.anibeam.TorrentService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <!-- The linked TV in the notification and on the lock screen, its buttons and the
+             volume keys, and the hold that keeps this phone sending to it. -->
+        <service
+            android:name="com.marcusrosado.anibeam.CastService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
         <!-- Android's file picker for More's backup and restore (PickActivity.java). -->
         <activity
             android:name="com.marcusrosado.anibeam.PickActivity"

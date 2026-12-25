@@ -31,7 +31,7 @@ use crate::{AppData, AppWindow, FindData, Fold, Nav, PlayerData, Settings};
 
 /// What is open over the page, by the number app.slint's `over()` gives, from 1: the
 /// questions and sheets Back closes first, in its order. ShowData.sheet's sheets run 8 to 15.
-const OVER: [&str; 22] = [
+const OVER: [&str; 24] = [
     "player",
     "what's new",
     "mobile data question",
@@ -54,6 +54,8 @@ const OVER: [&str; 22] = [
     "player's picker",
     "locked player",
     "source list a link opened",
+    "cast panel",
+    "cast sheet",
 ];
 /// `over()`'s number for the page an anibeam://add-repo link opened: Back leaves it for
 /// where the person was, but it covers nothing, so `go` still reaches the page.
@@ -1457,7 +1459,7 @@ mod tests {
 
     use super::*;
     use crate::tr::{Arg, Lang, tr_in};
-    use crate::{AiringPick, DiskData, MoveData, ShowData, Tr};
+    use crate::{AiringPick, CastData, DiskData, MoveData, ShowData, Tr};
 
     fn window() -> AppWindow {
         i_slint_backend_testing::init_no_event_loop();
@@ -1634,7 +1636,7 @@ mod tests {
             seen.push(name);
         }
         show.set_sheet(0);
-        let checks: [Check; 5] = [
+        let checks: [Check; 6] = [
             (
                 "player",
                 Box::new(|w, on| w.global::<PlayerData>().set_open(on)),
@@ -1652,6 +1654,10 @@ mod tests {
                 Box::new(|w, on| w.global::<AiringPick>().set_open(on)),
             ),
             (
+                "cast panel",
+                Box::new(|w, on| w.global::<CastData>().set_open(on)),
+            ),
+            (
                 "list move sheet",
                 Box::new(|w, on| w.global::<MoveData>().set_open(on)),
             ),
@@ -1664,6 +1670,10 @@ mod tests {
         w.global::<DiskData>().set_sheet(1);
         assert_eq!(named(&w).as_deref(), Some("disk sheet"));
         w.global::<DiskData>().set_sheet(0);
+        // The TVs, over the panel or the player.
+        w.global::<CastData>().set_sheet(1);
+        assert_eq!(named(&w).as_deref(), Some("cast sheet"));
+        w.global::<CastData>().set_sheet(0);
         assert_eq!(named(&w), None);
         // What a link opened, while Back would return from it, and not once they moved on
         w.invoke_go(3);

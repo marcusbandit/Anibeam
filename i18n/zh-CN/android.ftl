@@ -819,7 +819,6 @@ player-audio-delay-now = 音频延迟 { $value }
 ## Player: cast
 
 player-cast-playing-on = 正在 { $device } 上播放
-phone-player-cast-stop = 停止投放到 { $device }
 player-cast-searching = 正在查找 Chromecast 和电视
 phone-player-cast-to = 投放到
 phone-player-cast-tv = 电视
@@ -1330,7 +1329,6 @@ host-progress = { $name } 的进度
 
 ## The player
 
-player-speed-not-while-casting = 投放时不可用
 
 ## Downloads
 

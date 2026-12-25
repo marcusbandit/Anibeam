@@ -2450,6 +2450,7 @@ pub fn relocalize() {
         app.tick();
     });
     crate::player::relocalize();
+    crate::cast::relocalize();
     crate::find::relocalize();
     crate::show::relocalize();
     crate::show_match::relocalize();
@@ -2490,6 +2491,7 @@ pub fn run(
     // First, so everything below that words a line already speaks the picked language.
     crate::lang::install(&window, &data_dir);
     crate::player::install(&window);
+    crate::cast::install(&window);
     crate::subtitles::install(&window);
     crate::feed::install(&window);
     crate::disk::install(&window);

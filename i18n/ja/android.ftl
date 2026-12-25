@@ -820,7 +820,6 @@ player-audio-delay-now = 音声の遅延 { $value }
 ## Player: cast
 
 player-cast-playing-on = { $device }で再生中
-phone-player-cast-stop = { $device }へのキャストを停止
 player-cast-searching = ChromecastとTVを探しています
 phone-player-cast-to = キャスト先
 phone-player-cast-tv = TV
@@ -1334,7 +1333,6 @@ host-progress = { $name }の進捗
 
 ## The player
 
-player-speed-not-while-casting = キャスト中は変更不可
 
 ## Downloads
 

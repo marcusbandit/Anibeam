@@ -1,0 +1,67 @@
+// The link to a TV, as Rust last heard it from the core (src/cast.rs), and the button that
+// makes one from any page.
+
+import { Band, PickRow } from "play.slint";
+import { IconButton } from "widgets.slint";
+import { Tr } from "tr.slint";
+
+export global CastData {
+    in property <bool> linked;
+    // The control panel is up.
+    in-out property <bool> open;
+    // The sheet over it: 0 none, 1 TVs, 2 audio, 3 subtitles.
+    in property <int> sheet;
+    in property <string> sheet-title;
+    in property <[PickRow]> sheet-rows;
+    // "Playing on Living room".
+    in property <string> place;
+    // What it is doing, or why it is not.
+    in property <string> line;
+    in property <bool> failed;
+    // Why a link ended or an order was refused, for a few seconds.
+    in property <string> notice;
+
+    in property <bool> has-item;
+    in property <string> title;
+    in property <string> episode;
+    in property <image> poster;
+    in property <bool> has-poster;
+    in property <bool> busy;
+    in property <bool> paused;
+    // Seconds.
+    in property <float> position;
+    in property <float> duration;
+    in property <[Band]> bands;
+    in property <bool> has-prev;
+    in property <bool> has-next;
+    in property <string> skip-label;
+    in property <bool> audio-choice;
+    in property <bool> subs-available;
+    in property <bool> subs-on;
+    in property <bool> has-volume;
+    // 0 to 1.
+    in-out property <float> volume;
+    in property <bool> muted;
+
+    callback pick-device();
+    callback open-sheet(int);
+    callback close-sheet();
+    callback pick(int);
+    callback toggle-pause();
+    callback seek(float);
+    callback seek-by(float);
+    // The next episode, or with false the one before.
+    callback neighbour(bool);
+    callback skip();
+    callback set-volume(float);
+    callback toggle-mute();
+    // Ends the link.
+    callback stop();
+}
+
+// Beside a page's title. Linked, the strip at the foot is the way in, so it goes.
+export component CastButton inherits IconButton {
+    icon: @image-url("../icons/cast.svg");
+    label: Tr.t("phone-player-cast-to");
+    clicked => { CastData.pick-device(); }
+}

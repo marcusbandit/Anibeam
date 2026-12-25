@@ -1,0 +1,340 @@
+import { CastData } from "../core/cast.slint";
+import { Fold } from "../core/fold.slint";
+import { Picker, Fmt, RoundButton, SeekBar } from "../core/play.slint";
+import { Theme } from "../core/theme.slint";
+import { Button, ClampedText, Poster, Slider } from "../core/widgets.slint";
+import { Tr } from "../core/tr.slint";
+
+// The phone as the TV's remote: what plays, with its poster, and everything that steers it.
+// There is no picture here, so it is not a player. Upright the two parts stack; with the
+// screen wide they stand side by side, and bent they keep to a half each, off the crease.
+
+// The poster beside what plays and where.
+component Now inherits Rectangle {
+    in property <length> poster-width;
+    HorizontalLayout {
+        y: Math.max(0px, (parent.height - self.height) / 2);
+        height: Math.max(cover.height, about.preferred-height);
+        spacing: 5 * Theme.unit;
+        VerticalLayout {
+            alignment: center;
+            width: root.poster-width;
+            cover := Poster {
+                width: root.poster-width;
+                height: self.width * Theme.poster-ratio;
+                border-radius: Theme.radius;
+                source: CastData.poster;
+                has-image: CastData.has-poster;
+            }
+        }
+        about := VerticalLayout {
+            alignment: center;
+            spacing: 2 * Theme.unit;
+            HorizontalLayout {
+                spacing: 2 * Theme.unit;
+                Image {
+                    y: (parent.height - self.height) / 2;
+                    width: 4.5 * Theme.unit;
+                    height: self.width;
+                    source: @image-url("../icons/cast.svg");
+                    colorize: Theme.dim;
+                }
+                Text {
+                    text: CastData.place;
+                    color: Theme.dim;
+                    font-size: Theme.small + 1px;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+            }
+            if CastData.has-item: ClampedText {
+                text: CastData.title;
+                font-size: Theme.section;
+                face: Theme.display-face;
+                lines: 4;
+                leading: 1.05;
+            }
+            if CastData.episode != "" && CastData.has-item: Text {
+                text: CastData.episode;
+                color: Theme.text;
+                font-size: Theme.normal;
+                wrap: word-wrap;
+            }
+            if CastData.line != "": Text {
+                text: CastData.line;
+                color: CastData.failed ? Theme.bad : Theme.dim;
+                font-size: Theme.small + 1px;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+// The bar, the buttons, the tracks, the volume and the way out.
+component Desk inherits Rectangle {
+    out property <length> needs: column.preferred-height;
+    column := VerticalLayout {
+        width: parent.width;
+        height: self.preferred-height;
+        y: Math.max(0px, (parent.height - self.height) / 2);
+        spacing: 2 * Theme.unit;
+        if CastData.has-item: VerticalLayout {
+            opacity: CastData.duration > 0 ? 1 : 0.35;
+            seek := SeekBar {
+                position: CastData.position;
+                duration: CastData.duration;
+                bands: CastData.bands;
+                seek(to) => { CastData.seek(to); }
+            }
+            HorizontalLayout {
+                padding-left: 2 * Theme.unit;
+                padding-right: 2 * Theme.unit;
+                Text {
+                    text: Fmt.clock(seek.scrubbing ? seek.scrub-to : CastData.position);
+                    color: seek.scrubbing ? Theme.accent : Theme.text;
+                    font-family: Theme.figure;
+                    font-size: Theme.small;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: Fmt.clock(CastData.duration);
+                    color: Theme.dim;
+                    font-family: Theme.figure;
+                    font-size: Theme.small;
+                }
+            }
+        }
+        if CastData.has-item: HorizontalLayout {
+            alignment: center;
+            spacing: 2 * Theme.unit;
+            RoundButton {
+                y: (parent.height - self.height) / 2;
+                size: 13 * Theme.unit;
+                glyph: 6 * Theme.unit;
+                icon: @image-url("../icons/skip-back.svg");
+                label: Tr.t("phone-cast-previous");
+                interactive: CastData.has-prev;
+                clicked => { CastData.neighbour(false); }
+            }
+            RoundButton {
+                y: (parent.height - self.height) / 2;
+                size: 13 * Theme.unit;
+                glyph: 6 * Theme.unit;
+                icon: @image-url("../icons/rotate-ccw.svg");
+                label: Tr.t("player-jump-back");
+                clicked => { CastData.seek-by(-10); }
+            }
+            Rectangle {
+                width: 19 * Theme.unit;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: play.pressed ? Theme.accent-pressed : Theme.accent;
+                accessible-role: button;
+                accessible-label: CastData.paused ? Tr.t("common-play") : Tr.t("phone-cast-pause");
+                accessible-action-default => { CastData.toggle-pause(); }
+                // Waiting on the TV, the ring turns; the button still takes the tap.
+                Image {
+                    width: 8 * Theme.unit;
+                    height: self.width;
+                    source: CastData.busy ? @image-url("../icons/refresh-cw.svg")
+                        : CastData.paused ? @image-url("../icons/play.svg") : @image-url("../icons/pause.svg");
+                    colorize: Theme.on-accent;
+                    transform-rotation: CastData.busy ? (animation-tick() / 1000ms) * 360deg : 0deg;
+                }
+                play := TouchArea { clicked => { CastData.toggle-pause(); } }
+            }
+            RoundButton {
+                y: (parent.height - self.height) / 2;
+                size: 13 * Theme.unit;
+                glyph: 6 * Theme.unit;
+                icon: @image-url("../icons/rotate-cw.svg");
+                label: Tr.t("player-jump-forward");
+                clicked => { CastData.seek-by(10); }
+            }
+            RoundButton {
+                y: (parent.height - self.height) / 2;
+                size: 13 * Theme.unit;
+                glyph: 6 * Theme.unit;
+                icon: @image-url("../icons/skip-forward.svg");
+                label: Tr.t("phone-cast-next");
+                interactive: CastData.has-next;
+                clicked => { CastData.neighbour(true); }
+            }
+        }
+        if CastData.has-volume: HorizontalLayout {
+            spacing: Theme.unit;
+            RoundButton {
+                icon: CastData.muted ? @image-url("../icons/volume-x.svg") : @image-url("../icons/volume-2.svg");
+                label: Tr.t("phone-cast-mute");
+                active: CastData.muted;
+                clicked => { CastData.toggle-mute(); }
+            }
+            Slider {
+                horizontal-stretch: 1;
+                maximum: 1;
+                value: CastData.volume;
+                opacity: CastData.muted ? 0.35 : 1;
+                moved(to) => {
+                    CastData.volume = to;
+                    CastData.set-volume(to);
+                }
+            }
+        }
+        if CastData.has-item && (CastData.audio-choice || CastData.subs-available || CastData.skip-label != ""): HorizontalLayout {
+            alignment: center;
+            spacing: 2 * Theme.unit;
+            if CastData.audio-choice: Button {
+                text: Tr.t("player-audio");
+                icon: @image-url("../icons/audio-lines.svg");
+                has-icon: true;
+                clicked => { CastData.open-sheet(2); }
+            }
+            if CastData.subs-available: Button {
+                text: Tr.t("player-subtitles");
+                icon: @image-url("../icons/captions.svg");
+                has-icon: true;
+                clicked => { CastData.open-sheet(3); }
+            }
+            if CastData.skip-label != "": Button {
+                text: CastData.skip-label;
+                icon: @image-url("../icons/chevrons-right.svg");
+                has-icon: true;
+                primary: true;
+                clicked => { CastData.skip(); }
+            }
+        }
+    }
+}
+
+export component CastPage inherits Rectangle {
+    background: Theme.ground;
+    // Nothing under it takes a touch.
+    TouchArea { }
+
+    property <length> left: Math.max(Fold.inset-left, Theme.grout) + 2 * Theme.unit;
+    property <length> right: Math.max(Fold.inset-right, Theme.grout) + 2 * Theme.unit;
+    property <length> top: Fold.inset-top + 2 * Theme.unit;
+    property <length> bottom: Fold.inset-bottom + Theme.grout;
+    property <length> head: 14 * Theme.unit;
+    // Side by side, unless it stands on the table or is held upright.
+    property <bool> beside: Fold.split && !Fold.stood;
+    property <length> gap: Fold.posture == 2 ? Fold.gutter : 8 * Theme.unit;
+    property <length> middle: Fold.posture == 2 ? Fold.crease-mid-x : root.width / 2;
+    // Stacked, the desk takes what it needs and the poster the rest; stood up, the crease
+    // parts them.
+    property <length> seam: Fold.stood ? Fold.crease-mid-y - Fold.gutter / 2
+        : root.height - root.bottom - desk.needs - 4 * Theme.unit;
+
+    now := Now {
+        x: root.left;
+        y: root.top + root.head;
+        width: (root.beside ? root.middle - root.gap / 2 : root.width - root.right) - self.x;
+        height: (root.beside ? root.height - root.bottom : root.seam) - self.y;
+        poster-width: Math.max(16 * Theme.unit, Math.min(self.width * 0.42, self.height / Theme.poster-ratio, 260px));
+        animate y, width, height { duration: Fold.glide; easing: ease-in-out; }
+    }
+    desk := Desk {
+        x: root.beside ? root.middle + root.gap / 2 : root.left;
+        y: root.beside ? root.top + root.head : Fold.stood ? Fold.crease-mid-y + Fold.gutter / 2 : root.seam + 4 * Theme.unit;
+        width: root.width - root.right - self.x;
+        height: root.height - root.bottom - self.y;
+        animate x, y, width, height { duration: Fold.glide; easing: ease-in-out; }
+    }
+
+    RoundButton {
+        x: root.left - 2 * Theme.unit;
+        y: root.top;
+        icon: @image-url("../icons/chevron-down.svg");
+        label: Tr.t("common-close");
+        clicked => { CastData.open = false; }
+    }
+    Button {
+        x: root.width - self.width - root.right;
+        y: root.top + (11 * Theme.unit - self.height) / 2;
+        width: self.min-width;
+        small: true;
+        text: Tr.t("phone-cast-stop");
+        clicked => { CastData.stop(); }
+    }
+}
+
+// The link on every page: the poster and what plays, a tap from the panel. It also says why
+// a link ended.
+export component CastStrip inherits Rectangle {
+    background: touch.pressed ? Theme.pressed : Theme.raised;
+    clip: true;
+    property <bool> says: CastData.notice != "" || !CastData.linked;
+    touch := TouchArea {
+        enabled: CastData.linked;
+        clicked => { CastData.open = true; }
+    }
+    Rectangle {
+        x: 0;
+        y: 0;
+        height: 2px;
+        width: CastData.has-item && CastData.duration > 0 ? parent.width * Math.clamp(CastData.position / CastData.duration, 0, 1) : 0;
+        background: Theme.accent;
+    }
+    HorizontalLayout {
+        padding-left: Theme.grout + Theme.unit;
+        padding-right: 2 * Theme.unit;
+        spacing: 3 * Theme.unit;
+        if CastData.linked && CastData.has-item: Poster {
+            y: (parent.height - self.height) / 2;
+            width: 8.5 * Theme.unit;
+            height: self.width * Theme.poster-ratio;
+            source: CastData.poster;
+            has-image: CastData.has-poster;
+        }
+        if !CastData.linked || !CastData.has-item: Image {
+            y: (parent.height - self.height) / 2;
+            width: 5.5 * Theme.unit;
+            height: self.width;
+            source: @image-url("../icons/cast.svg");
+            colorize: Theme.dim;
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 1px;
+            if root.says: Text {
+                text: CastData.notice;
+                color: Theme.text;
+                font-size: Theme.small + 0.5px;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: 12 * Theme.unit;
+            }
+            if !root.says && CastData.has-item: Text {
+                text: CastData.title;
+                color: Theme.text;
+                font-family: Theme.title-face;
+                overflow: elide;
+            }
+            if !root.says: Text {
+                text: CastData.failed ? CastData.line : CastData.place;
+                color: CastData.failed ? Theme.bad : Theme.dim;
+                font-size: Theme.small;
+                overflow: elide;
+            }
+        }
+        if CastData.linked && CastData.has-item: RoundButton {
+            y: (parent.height - self.height) / 2;
+            size: 12 * Theme.unit;
+            icon: CastData.busy ? @image-url("../icons/refresh-cw.svg")
+                : CastData.paused ? @image-url("../icons/play.svg") : @image-url("../icons/pause.svg");
+            spinning: CastData.busy;
+            label: CastData.paused ? Tr.t("common-play") : Tr.t("phone-cast-pause");
+            clicked => { CastData.toggle-pause(); }
+        }
+    }
+}
+
+// The TVs, or the tracks, over whatever is up.
+export component CastSheet inherits Picker {
+    top: Fold.stood ? Fold.crease-mid-y + Fold.gutter / 2 : 0;
+    title: CastData.sheet-title;
+    rows: CastData.sheet-rows;
+    picked(i) => { CastData.pick(i); }
+    dismissed => { CastData.close-sheet(); }
+}

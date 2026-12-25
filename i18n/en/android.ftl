@@ -1088,8 +1088,17 @@ player-audio-delay-now = Audio delay { $value }
 
 # { $device } is the TV's or speaker's name.
 player-cast-playing-on = Playing on { $device }
-# Row in the Cast to sheet, ends the cast.
-phone-player-cast-stop = Stop casting to { $device }
+# The same place while the TV is linked and nothing plays on it yet.
+phone-cast-linked = Connected to { $device }
+# Button on the cast screen, disconnects from the TV.
+phone-cast-stop = Stop casting
+# Round buttons on the cast screen, named for a screen reader.
+phone-cast-previous = Previous episode
+phone-cast-next = Next episode
+phone-cast-pause = Pause
+phone-cast-mute = Mute
+# The kind of notification that shows what plays on the TV, in Android's settings.
+phone-cast-channel = Casting
 # Sheet title while no device has answered yet.
 player-cast-searching = Looking for Chromecasts and TVs
 phone-player-cast-to = Cast to
@@ -1863,11 +1872,6 @@ series-not-tracked-on-phone =
 
 # Whose watch history the computer shows this phone, by the person's Tailscale name.
 host-progress = { $name }'s progress
-
-## The player
-
-# The speed picker while the episode plays on a TV, which keeps its own speed.
-player-speed-not-while-casting = Not while casting
 
 ## Downloads
 

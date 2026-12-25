@@ -922,7 +922,6 @@ player-audio-delay-now = Ritardo audio { $value }
 ## Player: cast
 
 player-cast-playing-on = Riproduce su { $device }
-phone-player-cast-stop = Interrompi il cast su { $device }
 player-cast-searching = Ricerca di Chromecast e TV
 phone-player-cast-to = Trasmetti a
 phone-player-cast-tv = TV
@@ -1543,7 +1542,6 @@ mark-not-connected = { $reason } Accedi in Altro > Account.
 
 ## The player
 
-player-speed-not-while-casting = Non durante il cast
 
 ## Downloads
 

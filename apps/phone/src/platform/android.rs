@@ -1000,6 +1000,73 @@ pub fn multicast(on: bool) {
     screen("multicast", on);
 }
 
+/// Shows the linked TV in the notification and on the lock screen (`CastService.java`), which
+/// also keeps this phone sending to it while its screen is off.
+pub fn cast_shown(shown: &crate::cast::Remote) {
+    static NATIVES: std::sync::Once = std::sync::Once::new();
+    let r = with_env(|env, app| {
+        env.with_local_frame(16, |env| -> Result<(), Box<dyn std::error::Error>> {
+            use jni::objects::JValue;
+            let class = app_class(env, app, "CastService")?;
+            // Its buttons call back in, so they have their native body before it is up.
+            let mut registered = Ok(());
+            NATIVES.call_once(|| {
+                registered = env.register_native_methods(
+                    &class,
+                    &[jni::NativeMethod {
+                        name: "pressed".into(),
+                        sig: "(Ljava/lang/String;J)V".into(),
+                        fn_ptr: cast_pressed as *mut std::ffi::c_void,
+                    }],
+                );
+            });
+            registered?;
+            let json = env.new_string(serde_json::to_string(shown)?)?;
+            env.call_static_method(
+                &class,
+                "show",
+                "(Landroid/content/Context;Ljava/lang/String;)V",
+                &[JValue::Object(app), JValue::Object(&json)],
+            )?;
+            Ok(())
+        })
+    });
+    if let Err(e) = r {
+        crate::local::log(&format!("the cast notification was not shown: {e}"));
+    }
+}
+
+/// The link ended: its notification goes, and the hold on the phone with it.
+pub fn cast_ended() {
+    let r = with_env(|env, app| {
+        env.with_local_frame(8, |env| -> Result<(), Box<dyn std::error::Error>> {
+            let class = app_class(env, app, "CastService")?;
+            env.call_static_method(
+                &class,
+                "end",
+                "(Landroid/content/Context;)V",
+                &[jni::objects::JValue::Object(app)],
+            )?;
+            Ok(())
+        })
+    });
+    if let Err(e) = r {
+        crate::local::log(&format!("the cast notification did not go: {e}"));
+    }
+}
+
+/// `CastService.pressed`, which Java calls on its UI thread.
+extern "system" fn cast_pressed(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    what: jni::objects::JString,
+    value: jni::sys::jlong,
+) {
+    if let Ok(what) = env.get_string(&what) {
+        crate::cast::pressed(&String::from(what), value);
+    }
+}
+
 /// Keeps the display on while a file plays, and lets it sleep when paused or closed.
 pub fn player_awake(on: bool) {
     screen("awake", on);
