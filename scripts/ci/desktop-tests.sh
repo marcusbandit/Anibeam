@@ -57,7 +57,7 @@ all|apps/desktop/qml/Main.qml apps/desktop/build.rs
 all|apps/desktop/qml/Main.qml apps/desktop/src/main.rs
 all|apps/desktop/qml/Main.qml i18n/en/desktop.ftl
 all|apps/desktop/qml/Main.qml apps/desktop/CHANGELOG.md
-all|apps/desktop/qml/Main.qml apps/phone/Cargo.toml
+all|apps/desktop/qml/Main.qml apps/android/rust/Cargo.toml
 all|apps/desktop/qml/Main.qml .github/workflows/linux.yml
 all|apps/desktop/qml/Main.qml Cargo.lock
 all|apps/desktop/themes/rose-pine.yaml crates/core/src/lib.rs

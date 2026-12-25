@@ -1,7 +1,8 @@
 # Anibeam for Phone
 
 <!--
-The app shows this file in What's new, and anibeam.app/whats-new/ builds from it.
+The Android app and the iPhone app (apps/phone) show this file in What's new, and
+anibeam.app/whats-new/ builds from it.
 Write for people who use Anibeam, not as a commit log:
 - Pull requests do not add lines here. Curate each release from git history before
   shipping (`scripts/changelog-draft.sh phone`), or update the newest heading as a
@@ -11,22 +12,29 @@ Write for people who use Anibeam, not as a commit log:
   optional `### Heads up` when users need to know something, and a 1-2 line
   `### Fixes & polish` roundup for smaller fixes. Tiny patch releases can be a single
   paragraph.
-- The newest heading matches the version in apps/phone/Cargo.toml, with an optional
+- The newest heading matches the version in apps/android/rust/Cargo.toml, with an optional
   title of at most 40 characters: `## 2.5.0 · Watch together · 2026-11-21`.
 - No em or en dashes. Keep lists tight (15 items at most; aim for 3-8).
 The rules in full: CONTRIBUTING.md, under Patch notes.
 -->
 
-## 2.6.0 · Logos, usage log & download fixes · 2026-11-22
+## 3.0.0 · A new Android app · 2026-12-24
 
-We're happy to bring title-language show logos and an optional local usage log to the phone app, along with fixes for downloads and matching.
+We're happy to bring a whole new Anibeam to Android, built from the ground up to feel at home on your phone and to put everything your computers hold one tap away.
 
-- **Consistent show logos.** Show logos now match your title language and line up at one height.
-- **Optional usage log.** Anibeam keeps a local usage log (counts of calls, pages, and errors, nothing personal) that you can choose to send once. Nothing is sent unless you choose to.
+- **A new look.** Material 3 on every page, a side menu that reaches all of them, and a tab bar with the ones you pick.
+- **Everything you can watch.** Home and Library show your whole collection, from the phone and from every computer you've paired, in one place.
+- **The desktop's Library.** The same tabs, sorts and arrangements as Anibeam on your computer.
+- **Show pages.** Every episode, season and detail, laid out in two panes on a foldable.
+- **The player.** Plays an episode from the phone or from a computer, with tracks, speed, delays, swipes and landscape, and goes on to the next one.
+- **Downloads.** Search, queue and follow shows on the phone, and a download keeps going with the screen off.
+- **Discover.** Airing now and Recommended, with the desktop's filters and sorts and a search.
+- **Schedule.** Its own tab, with the week or the month of what airs next, a home screen widget and a notification when an episode is out.
+- **Every theme.** All of the desktop's themes, on the phone too.
 
-### Fixes & polish
+### Heads up
 
-Delete all on a followed show now stops following it and stops episodes still downloading, following a show again keeps one subscription, Airing now keeps Not interested marks, pasted links with `#fragments` still match, and a show matched by two folders updates once.
+This version installs over the old app and keeps your library, settings and paired computers. On iPhone, the app stays as it is for now.
 
 ## 2.5.1 · iPhone nightly & full show pages · 2026-11-22
 

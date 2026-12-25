@@ -1,62 +1,91 @@
 package com.marcusrosado.anibeam.ui.shell
 
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
-import androidx.compose.material3.Text
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DismissibleDrawerSheet
+import androidx.compose.material3.DismissibleNavigationDrawer
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.NavDisplay
 import com.marcusrosado.anibeam.activity.ActivityPage
+import com.marcusrosado.anibeam.core.LocalCore
+import com.marcusrosado.anibeam.core.ready
 import com.marcusrosado.anibeam.core.tr
 import com.marcusrosado.anibeam.discover.DiscoverPage
 import com.marcusrosado.anibeam.discover.StatsPage
 import com.marcusrosado.anibeam.downloads.AddRepoPage
 import com.marcusrosado.anibeam.downloads.DownloadsPage
+import com.marcusrosado.anibeam.home.HomeModel
 import com.marcusrosado.anibeam.home.HomePage
+import com.marcusrosado.anibeam.home.LocalHome
 import com.marcusrosado.anibeam.info.InfoPage
 import com.marcusrosado.anibeam.library.LibraryPage
 import com.marcusrosado.anibeam.onboarding.OnboardingPage
@@ -66,21 +95,46 @@ import com.marcusrosado.anibeam.settings.SettingsPage
 import com.marcusrosado.anibeam.show.ListingPage
 import com.marcusrosado.anibeam.show.ShowPage
 import com.marcusrosado.anibeam.ui.parts.LocalShared
-import com.marcusrosado.anibeam.ui.theme.Look
+import java.io.File
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.launch
 
-/** What the system's bars and cutout cover of a page. A page scrolls under it. */
+/** What the system's bars, the cutout and the tab bar cover of a page. A page scrolls under it. */
 val LocalPageInsets = staticCompositionLocalOf { PaddingValues() }
 
-private val RAIL = 88.dp
+/** Whether the page is its tab's first, with the side menu at its corner and not a way back. */
+val LocalAtRoot = staticCompositionLocalOf { false }
 
-/** The app's frame: the bar or the rail, and the page over it. */
+/** Opens the side menu. None where the rail holds the button. */
+val LocalMenu = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/** How far the page and the menu lean with a back gesture that has not let go. */
+private val LEAN = 40.dp
+
+/**
+ * The app's frame: the side menu the page slides off, the tab bar floating over it or the
+ * rail beside it, and the pages.
+ */
 @Composable
 fun Shell(nav: Nav = rememberNav(), seam: Seam? = null) {
-    BoxWithConstraints(Modifier.fillMaxSize().background(Look.colors.ground)) {
+    val core = LocalCore.current
+    val context = LocalContext.current
+    val model = viewModel { HomeModel(core, File(context.cacheDir, "home.json")) } // i18n: none
+    val load by model.page.collectAsStateWithLifecycle()
+    val home = load.ready
+    val tabs = barTabs()
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    var editing by rememberSaveable { mutableStateOf(false) }
+    val lean = remember { Animatable(0f) }
+
+    val c = MaterialTheme.colorScheme
+    BoxWithConstraints(Modifier.fillMaxSize().background(c.surfaceContainerLow)) {
         val size = DpSize(maxWidth, maxHeight)
         // The player and the introduction take the whole screen
         val framed = nav.here !is Route.Player && nav.here != Route.Onboarding
-        val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
+        val cover = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+        val bars = cover.asPaddingValues()
         val left = bars.calculateLeftPadding(LayoutDirection.Ltr)
         val rail = framed && Posture(size).rail
         val beside = if (rail) RAIL + left else 0.dp
@@ -96,33 +150,109 @@ fun Shell(nav: Nav = rememberNav(), seam: Seam? = null) {
             start = if (rail) 0.dp else left,
             top = bars.calculateTopPadding(),
             end = bars.calculateRightPadding(LayoutDirection.Ltr),
-            bottom = if (framed && !rail) 0.dp else bars.calculateBottomPadding(),
+            bottom = bars.calculateBottomPadding(),
         )
-        CompositionLocalProvider(LocalNav provides nav, LocalPosture provides posture, LocalPageInsets provides insets) {
-            Row(Modifier.fillMaxSize()) {
-                if (rail) Rail(nav, Modifier.width(beside))
-                Column(Modifier.weight(1f)) {
-                    Box(Modifier.weight(1f).fillMaxWidth()) { Pages(nav) }
-                    AnimatedVisibility(
-                        visible = framed && !posture.rail,
-                        enter = expandVertically(tween(180), Alignment.Top),
-                        exit = shrinkVertically(tween(180), Alignment.Top),
-                    ) { Bar(nav) }
+        // The menu ends at a seam down the middle, so the page left showing is the other half
+        val menuW = if (seam?.upright == true) seam.from else min(size.width - 64.dp, 328.dp + left)
+        val menuPx = with(LocalDensity.current) { menuW.roundToPx() }
+        // How far out the menu is, 0 to 1. Shut is under a pixel, however the width rounded
+        val out = { drawer.currentOffset.let { if (it.isNaN() || it <= 1f - menuPx) 0f else (1f + it / menuPx).coerceIn(0f, 1f) } }
+        val showing by remember(drawer, menuPx) { derivedStateOf { out() > 0f || drawer.targetValue == DrawerValue.Open } }
+        val close: () -> Unit = { scope.launch { drawer.close() } }
+        val open: () -> Unit = { scope.launch { drawer.open() } }
+
+        DismissibleNavigationDrawer(
+            drawerState = drawer,
+            gesturesEnabled = framed && (nav.atRoot || showing),
+            drawerContent = {
+                DismissibleDrawerSheet(
+                    Modifier.width(menuW).fillMaxHeight().graphicsLayer { translationX = -lean.value * LEAN.toPx() },
+                    drawerContainerColor = c.surfaceContainerLow,
+                    windowInsets = WindowInsets(left = left, top = bars.calculateTopPadding(), bottom = bars.calculateBottomPadding()),
+                ) {
+                    if (showing) SideMenu(nav, home, Posture(size, seam), bars.calculateTopPadding(), { editing = true }, close)
+                }
+            },
+        ) {
+            Box(
+                Modifier.fillMaxSize().graphicsLayer {
+                    translationX = -lean.value * LEAN.toPx()
+                    val far = out()
+                    clip = far > 0f
+                    shape = RoundedCornerShape((28 * far).dp)
+                }.background(c.surface),
+            ) {
+                CompositionLocalProvider(
+                    LocalNav provides nav, LocalPosture provides posture, LocalHome provides model,
+                    LocalMenu provides if (rail) null else open,
+                ) {
+                    // Under an open menu the page is only a way back to itself
+                    Row(if (drawer.isOpen) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
+                        if (rail) Rail(nav, tabs, home.resume(), posture, WindowInsets(left = left, top = bars.calculateTopPadding(), bottom = bars.calculateBottomPadding()), open, { editing = true }, Modifier.width(beside))
+                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                            Pages(nav, insets, dock = !rail)
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = framed && !rail && nav.atRoot && !WindowInsets.isImeVisible,
+                                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                                enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } + fadeIn(),
+                                exit = slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it } + fadeOut(),
+                            ) { Dock(nav, tabs, home.resume(), bars.calculateBottomPadding(), { editing = true }) }
+                        }
+                    }
+                }
+                if (showing) {
+                    val name = tr("action-close")
+                    Spacer(
+                        Modifier.fillMaxSize().drawBehind { drawRect(c.scrim, alpha = 0.32f * out()) }
+                            .semantics { contentDescription = name }
+                            .clickable(interactionSource = null, indication = null, onClick = close),
+                    )
+                }
+                // Composed after the pages, so back closes the menu and moves nothing under it
+                if (drawer.isOpen) {
+                    PredictiveBackHandler { gesture ->
+                        try {
+                            gesture.collect { lean.snapTo(it.progress) }
+                            close()
+                        } catch (e: CancellationException) {
+                            scope.launch { lean.animateTo(0f) }
+                            throw e
+                        }
+                        // This handler goes with the menu, and the pages must still come back up straight
+                        scope.launch { lean.animateTo(0f) }
+                    }
                 }
             }
         }
+        if (editing) CompositionLocalProvider(LocalPosture provides Posture(size, seam)) { EditTabs { editing = false } }
     }
 }
 
 @Composable
-private fun Pages(nav: Nav) {
+private fun Pages(nav: Nav, insets: PaddingValues, dock: Boolean) {
+    val over = PaddingValues(
+        insets.calculateStartPadding(LayoutDirection.Ltr), insets.calculateTopPadding(),
+        insets.calculateEndPadding(LayoutDirection.Ltr), insets.calculateBottomPadding() + DOCK,
+    )
+    // A remembered page keeps the lambda it was made with, so it reads these as they are now: the
+    // bars differ between a foldable's two screens
+    val first by rememberUpdatedState(if (dock) over else insets)
+    val opened by rememberUpdatedState(insets)
     // Every tab's pages stay remembered, and only the shown tab's are drawn, over Home's first
     val tabs = Tab.entries.map { tab ->
         rememberDecoratedNavEntries(
             nav.stacks[tab.ordinal],
             listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
             // The same show open in two tabs is two pages
-            entryProvider = { key -> NavEntry(key, contentKey = "$tab $key") { Page(it) } }, // i18n: none
+            entryProvider = { key ->
+                val root = key == tab.route
+                NavEntry(key, contentKey = "$tab $key", metadata = mapOf(ROOT to root)) { // i18n: none
+                    CompositionLocalProvider(LocalAtRoot provides root, LocalPageInsets provides if (root) first else opened) {
+                        // A page covers the one it slides over
+                        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { Page(it) }
+                    }
+                }
+            },
         )
     }
     val shown = tabs[nav.tab.ordinal]
@@ -132,18 +262,27 @@ private fun Pages(nav: Nav) {
             NavDisplay(
                 entries = if (nav.tab == Tab.Home) shown else tabs[Tab.Home.ordinal].take(1) + shown,
                 onBack = nav::back,
-                transitionSpec = { arrive },
-                popTransitionSpec = { leave },
-                predictivePopTransitionSpec = { leave },
+                transitionSpec = { if (targetState.root) across else arrive },
+                popTransitionSpec = { if (initialState.root) across else leave },
+                predictivePopTransitionSpec = { if (initialState.root) across else leave },
             )
         }
     }
 }
 
-private val arrive = ContentTransform(
-    fadeIn(tween(160)) + scaleIn(tween(200), 0.97f), fadeOut(tween(100)),
+private const val ROOT = "root" // i18n: none
+private val Scene<NavKey>.root get() = entries.last().metadata[ROOT] == true
+
+private val slide = spring(Spring.DampingRatioNoBouncy, 500f, IntOffset(1, 1))
+
+/** From tab to tab: one fades through to the next. */
+private val across = fadeIn(tween(180, 60)) + scaleIn(tween(240, 60), 0.96f) togetherWith fadeOut(tween(90))
+
+/** A page opened comes in from the side, over the one it leaves, and goes the way it came. */
+private val arrive = slideInHorizontally(slide) { it } togetherWith slideOutHorizontally(slide) { -it / 4 } + fadeOut(tween(260))
+private val leave = ContentTransform(
+    slideInHorizontally(slide) { -it / 4 } + fadeIn(tween(200)), slideOutHorizontally(slide) { it }, targetContentZIndex = -1f,
 )
-private val leave = fadeIn(tween(160)) togetherWith fadeOut(tween(140)) + scaleOut(tween(200), 0.94f)
 
 @Composable
 private fun Page(key: NavKey) {
@@ -162,47 +301,5 @@ private fun Page(key: NavKey) {
         Route.Activity -> ActivityPage()
         is Route.Player -> PlayerPage(route.file)
         Route.Onboarding -> OnboardingPage()
-    }
-}
-
-@Composable
-private fun Bar(nav: Nav) {
-    val c = Look.colors
-    NavigationBar(containerColor = c.surface) {
-        Tab.entries.forEach { tab ->
-            val on = nav.tab == tab
-            NavigationBarItem(
-                selected = on,
-                onClick = { nav.go(tab) },
-                icon = { Icon(painterResource(if (on) tab.on else tab.icon), null) },
-                label = { Text(tr(tab.word)) },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = c.accentInk, selectedTextColor = c.text, indicatorColor = c.accentSoft,
-                    unselectedIconColor = c.dim, unselectedTextColor = c.dim,
-                ),
-            )
-        }
-    }
-}
-
-@Composable
-private fun Rail(nav: Nav, modifier: Modifier) {
-    val c = Look.colors
-    NavigationRail(modifier, containerColor = c.surface) {
-        Column(Modifier.weight(1f), Arrangement.Center) {
-            Tab.entries.forEach { tab ->
-                val on = nav.tab == tab
-                NavigationRailItem(
-                    selected = on,
-                    onClick = { nav.go(tab) },
-                    icon = { Icon(painterResource(if (on) tab.on else tab.icon), null) },
-                    label = { Text(tr(tab.word)) },
-                    colors = NavigationRailItemDefaults.colors(
-                        selectedIconColor = c.accentInk, selectedTextColor = c.text, indicatorColor = c.accentSoft,
-                        unselectedIconColor = c.dim, unselectedTextColor = c.dim,
-                    ),
-                )
-            }
-        }
     }
 }

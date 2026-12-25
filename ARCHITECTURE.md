@@ -10,8 +10,8 @@ For domain vocabulary shared across code and docs, see [CONTEXT.md](CONTEXT.md).
 anibeam/
 ├── apps/                    # User-facing applications
 │   ├── desktop/             #   Desktop app: Qt 6 + QML (Linux, macOS, Windows)
-│   ├── phone/               #   Mobile app: Slint (Android & iOS) + companion crate
-│   ├── android/             #   The Android app being built to replace it there: Kotlin + Compose (#1919)
+│   ├── android/             #   Android app: Kotlin + Jetpack Compose over a Rust half
+│   ├── phone/               #   iPhone app: Slint + companion crate
 │   └── cli/                 #   Terminal CLI over anibeam-core
 ├── crates/                  # 15 layered Rust crates (listed below)
 ├── relay/                   # Watch Together relays and the dev Worker
@@ -33,14 +33,15 @@ anibeam/
 ### UI directory layout
 
 - Desktop QML lives in `apps/desktop/qml/`, with `Main.qml` at the root and subfolders `shell/` (frame, nav, rail, drawers, onboarding), `ui/` (tokens, i18n, shared primitives), `pages/` (top-level rail pages), `series/`, `player/`, `room/`, `downloads/`, `settings/`, and `dev/` (drive, ctl, and HUD tools).
-- Phone Slint lives in `apps/phone/ui/`, with `app.slint` at the root and subfolders `core/` (theme, i18n, data, widgets, sheets), `pages/` (main tabs and player), `show/` (series and show detail sheets and sections), and `more/` (settings, stats, and backup sub-views), plus `fonts/` and `icons/`.
+- Android Compose lives in `apps/android/app/src/main/kotlin/com/marcusrosado/anibeam/`, one folder a page (`home/`, `library/`, `show/`, `schedule/`, `settings/`, ...) beside `core/` (the JNI door, words), `ui/shell/` (tabs, routes, Back, postures), `ui/theme/` and `ui/parts/`; the reads behind each page are Rust, in `apps/android/rust/src/views/`.
+- iPhone Slint lives in `apps/phone/ui/`, with `app.slint` at the root and subfolders `core/` (theme, i18n, data, widgets, sheets), `pages/` (main tabs and player), `show/` (series and show detail sheets and sections), and `more/` (settings, stats, and backup sub-views), plus `fonts/` and `icons/`.
 
 ## Crate layers
 
 The Rust workspace is split into focused crates arranged in strict dependency layers so you can build and test one area (`cargo test -p anibeam-library`) without rebuilding the whole app:
 
 ```text
-  Apps & Services     apps/desktop (anibeam) · apps/phone · apps/cli · relay/server · relay/worker · relay/dev
+  Apps & Services     apps/desktop (anibeam) · apps/android · apps/phone · apps/cli · relay/server · relay/worker · relay/dev
                              │                                           │
   Host Service        service (anibeam-service: lock, socket, serve loop; desktop and CLI only)
                              │
@@ -77,8 +78,8 @@ The Rust workspace is split into focused crates arranged in strict dependency la
 
 Four directories intentionally define their own `[workspace]` and `Cargo.lock` so `cargo test --workspace` at the repo root stays fast and does not require mobile NDKs or WASM toolchains:
 
-- `apps/phone/` (members `.` and `companion/`) builds the Android native library and iOS executable on top of `anibeam-core` with `--features phone,cast`.
-- `apps/android/rust/` builds the native library of the Compose app on top of `anibeam-core`, with the same features. Its screens are Kotlin and reach it over JNI; see [apps/android/README.md](apps/android/README.md).
+- `apps/android/rust/` builds the native library of the Android app on top of `anibeam-core` with `--features phone,cast`. Its screens are Kotlin and reach it over JNI; see [apps/android/README.md](apps/android/README.md).
+- `apps/phone/` (members `.` and `companion/`) builds the iPhone executable on top of `anibeam-core`, with the same features.
 - `relay/worker/` builds the `wasm32-unknown-unknown` Cloudflare Worker on top of `anibeam-room`.
 - `relay/dev/` builds the `wasm32-unknown-unknown` Cloudflare Worker for the developer endpoints at `dev.anibeam.app` (the usage log's collection point), with no workspace crates.
 
@@ -90,8 +91,8 @@ Four directories intentionally define their own `[workspace]` and `Cargo.lock` s
 | Icons by name, icon providers, add-on manifests | `apps/desktop/src/icons.rs`, `apps/desktop/src/addons.rs`, `apps/desktop/addon.toml`, [docs/addons/README.md](docs/addons/README.md) |
 | Desktop video player or C++/Obj-C++ glue | `apps/desktop/cpp/` (`videoitem.*`, `nowplaying.mm`) and `apps/desktop/mpv.conf` |
 | Desktop installers / OS packaging | `apps/desktop/packaging/{linux,macos,windows,aur,brew}/` and `Casks/anibeam.rb` |
-| A mobile screen, Android Java, or iOS setup | `apps/phone/ui/`, `apps/phone/src/`, `apps/phone/android/`, `apps/phone/ios/` |
-| A screen of the Compose Android app | `apps/android/app/src/main/kotlin/` and the read behind it in `apps/android/rust/src/views/` |
+| An Android screen | `apps/android/app/src/main/kotlin/` and the read behind it in `apps/android/rust/src/views/` |
+| An iPhone screen or iOS setup | `apps/phone/ui/`, `apps/phone/src/`, `apps/phone/ios/` |
 | Phone Tailscale companion client | `apps/phone/companion/src/` and `crates/host-api/src/` |
 | Any user-visible text or translation | `i18n/en/{core,desktop,android}.ftl` (then other `i18n/<lang>/` folders) |
 | A new core Call, Reply, or Event | `crates/contract/src/{calls,records,events}.rs`, routed in `crates/core/src/core.rs` |
@@ -107,7 +108,7 @@ Four directories intentionally define their own `[workspace]` and `Cargo.lock` s
 | Headless host service, its lock and socket | `crates/service/src/` |
 | Watch Together relay servers | `relay/server/` (self-hosted) and `relay/worker/` (Cloudflare Worker) |
 | Developer endpoints (`dev.anibeam.app`, usage log sends) | `relay/dev/` and [docs/agents/dev-endpoint.md](docs/agents/dev-endpoint.md) |
-| Website, wiki, or What's new pages | `site/` (`apps/desktop/CHANGELOG.md` and `apps/phone/CHANGELOG.md` feed What's new) |
+| Website, wiki, or What's new pages | `site/` (`apps/desktop/CHANGELOG.md` and `apps/android/CHANGELOG.md` feed What's new) |
 | Security and trust surface audit | [docs/safety-audit.md](docs/safety-audit.md) |
 
 ## Cross-cutting invariants
@@ -125,4 +126,4 @@ Every contributor (human or AI) should preserve these rules:
 - Keep desktop scrolling native: every `Flickable` uses `apps/desktop/qml/ui/WheelStep.qml` wheel handling (100 px per notch glided to one target).
 - Ship no download sources: nothing in this repo names or points at a download site, in code, defaults, tests, fixtures, or docs. The core defines generic endpoint kinds (RSS, Torznab, JSON) only, and users add signed endpoint repos themselves. Enforced by `scripts/ci/no-site-names.sh`.
 - Keep all UI copy in `i18n/`: shells never hardcode user-facing English strings and look up Fluent message IDs instead. Enforced by `scripts/ci/strings-check.py`.
-- Keep patch notes curated for people: regular PRs do not edit `CHANGELOG.md`. Curate `apps/desktop/CHANGELOG.md` and `apps/phone/CHANGELOG.md` before releases; `site/whats-new.py` builds `anibeam.app/whats-new/` directly from them.
+- Keep patch notes curated for people: regular PRs do not edit `CHANGELOG.md`. Curate `apps/desktop/CHANGELOG.md` and `apps/android/CHANGELOG.md` (the phone's, shared by the Android and iPhone apps) before releases; `site/whats-new.py` builds `anibeam.app/whats-new/` directly from them.

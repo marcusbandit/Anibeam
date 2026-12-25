@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.marcusrosado.anibeam.ui.shell.Nav
 import com.marcusrosado.anibeam.ui.shell.Route
@@ -123,7 +124,6 @@ class LibraryMenuTest {
         val storage = """{"bytes":48200000000,"watched":0,"episodes":61,"finished":0}"""
         library(FakeCore(mapOf("library" to someLibrary(posters = true), "downloads.storage" to storage)), Held.Book)
         waitFor("on the phone")
-        assertTrue(seen("Hold a poster to get more episodes or delete them."))
         captureScreenRoboImage("library-glance-book.png")
     }
 
@@ -137,6 +137,8 @@ class LibraryMenuTest {
         rule.waitUntil(5_000) {
             runCatching { rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(NAMES[4])) }.isSuccess
         }
+        // Out from under the tab bar, where the scroll leaves it
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performTouchInput { swipeUp(centerY, centerY - 300f) }
         rule.waitForIdle()
         rule.onAllNodes(hasText(NAMES[4])).onFirst().performTouchInput { longClick() }
         waitFor("Get episodes")

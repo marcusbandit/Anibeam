@@ -1,5 +1,6 @@
-//! Every target but Android: the same calls as `android.rs`, each doing the harmless thing,
-//! so the app and its tests build and run on the desktop. Nothing here reaches a phone.
+//! Every target but the iPhone, and the iPhone's stand-ins for what UIKit does not answer:
+//! each call does the harmless thing, so the app and its tests build and run on the
+//! desktop. Nothing here reaches a phone.
 
 use super::FocusAsk;
 

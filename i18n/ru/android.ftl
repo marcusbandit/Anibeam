@@ -118,6 +118,15 @@ nav-discover = Обзор
 phone-nav-library = Библиотека
 phone-nav-downloads = Загрузки
 nav-more = Ещё
+nav-menu = Меню
+nav-edit-tabs = Изменить вкладки
+nav-in-bar = Панель вкладок
+nav-in-menu = Только в меню
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = Добавить вкладку «{ $tab }» на панель вкладок
+nav-bar-remove = Убрать вкладку «{ $tab }» с панели вкладок
+nav-bar-up = Переместить вверх
+nav-bar-down = Переместить вниз
 app-mobile-title = Скачивать по мобильному интернету?
 app-mobile-note = Одна серия часто весит 1-2 ГБ. На тарифе с лимитом за вечер может уйти трафик на месяц.
 app-mobile-keep = Только Wi-Fi

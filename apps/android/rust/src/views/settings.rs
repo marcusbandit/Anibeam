@@ -16,8 +16,8 @@ use anibeam_core::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-/// The phone's own patch notes, built in, as the Slint app shows them.
-const NOTES: &str = include_str!("../../../../phone/CHANGELOG.md");
+/// The phone's own patch notes, apps/android/CHANGELOG.md, built in.
+const NOTES: &str = include_str!("../../../CHANGELOG.md");
 
 /// Where the Slint app kept its files: the folder that holds the core's.
 pub(crate) fn files(core: &Core) -> Result<PathBuf, CoreError> {

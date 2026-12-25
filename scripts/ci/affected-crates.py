@@ -550,9 +550,10 @@ def undeclared_reads(ws, root):
 # the self-test holds them to the workspace: each takes in every file of every crate the app
 # builds, at any depth, and every file outside those crates that one of them reads, or a change
 # that touches only that crate (room/, recs/) skips the build though the binary differs. The
-# desktop apps are workspace members; the phone is its own workspace, read with its own
-# `cargo metadata`.
+# desktop apps are workspace members; the phone's two apps, Android's Rust half and the iPhone
+# app, ride one train and are workspaces of their own, each read with its own `cargo metadata`.
 DESKTOP_APPS = ["apps/desktop", "apps/cli"]
+PHONE_APPS = ["apps/android/rust", "apps/phone"]
 PHONE_APP = "apps/phone"
 # A crate's declared read that only its own tests make, which no app build compiles in.
 # {(crate, read): why}. None at the moment.
@@ -568,9 +569,16 @@ APP_LISTS = [
 
 
 def phone_crates(root):
-    """The phone workspace's crates: their folders and declared reads from the root, and the
+    """The phone workspaces' crates: their folders and declared reads from the root, and the
     root workspace folders they name by path, any kind of dependency, inherited or not."""
-    meta = metadata(os.path.join(root, PHONE_APP))
+    out = []
+    for app in PHONE_APPS:
+        out += workspace_crates(root, app)
+    return out
+
+
+def workspace_crates(root, app):
+    meta = metadata(os.path.join(root, app))
     members = set(meta["workspace_members"])
     out = []
     for p in meta["packages"]:
@@ -597,11 +605,11 @@ def app_needs(ws, root, app, phone=None):
         by_dir = {c["dir"]: n for n, c in ws.crates.items()}
         phone = phone_crates(root) if phone is None else phone
         tops = {by_dir[d] for c in phone for d in c["paths"] if d in by_dir}
-        need = {PHONE_APP: ("the app itself", False)}
+        need = {a: ("the app itself", False) for a in PHONE_APPS}
         for c in phone:
             outside = c["reads"] + [rel for _, _, rel in named_paths(root, c["dir"])]
             for r in outside:
-                if r != PHONE_APP and not r.startswith(PHONE_APP + "/") and r != "." \
+                if not any(r == a or r.startswith(a + "/") for a in PHONE_APPS) and r != "." \
                         and not c["dir"].startswith(r + "/"):
                     need.setdefault(r, (f"{c['dir']} reads it", True))
     for n in sorted(ws.below(tops) | tops):
@@ -671,7 +679,7 @@ FAKE = {
     "trackers": {"dir": "trackers", "reads": [], "uses": {"metadata"}},
     "relay": {"dir": "relay/server", "reads": [], "uses": {"room"}},
     "core": {"dir": "core", "reads": ["apps/desktop/packaging/"],
-             "test_reads": {"changelog": ["apps/desktop/CHANGELOG.md", "apps/phone/CHANGELOG.md"]},
+             "test_reads": {"changelog": ["apps/desktop/CHANGELOG.md", "apps/android/CHANGELOG.md"]},
              "uses": {"trackers", "room"}, "dev": {"relay"}},
     "cli": {"dir": "apps/cli", "reads": [], "uses": {"core"}},
     "shell": {"dir": "apps/desktop", "reads": [], "uses": {"core"}},
@@ -698,7 +706,7 @@ CASES = [
     (["apps/desktop/packaging/linux/appimage.sh"], {"shell", "core", "cli"}),
     # Patch notes: the shell builds its own in, the core only tests them (TEST_CASES).
     (["apps/desktop/CHANGELOG.md"], {"shell"}),
-    (["apps/phone/CHANGELOG.md"], set()),
+    (["apps/android/CHANGELOG.md"], set()),
     # Touches no crate.
     (["docs/agents/triage.md"], set()),
     (["README.md", "site/index.html", ".github/workflows/site.yml"], set()),
@@ -717,11 +725,11 @@ CASES = [
 
 # Files a test target reads by itself: the crates to check in full, and the targets to run.
 TEST_CASES = [
-    (["apps/phone/CHANGELOG.md"], set(), ["core:changelog"]),
+    (["apps/android/CHANGELOG.md"], set(), ["core:changelog"]),
     (["apps/desktop/CHANGELOG.md"], {"shell"}, ["core:changelog"]),
-    (["apps/desktop/CHANGELOG.md", "apps/phone/CHANGELOG.md"], {"shell"}, ["core:changelog"]),
+    (["apps/desktop/CHANGELOG.md", "apps/android/CHANGELOG.md"], {"shell"}, ["core:changelog"]),
     # The core checked in full runs the target anyway.
-    (["apps/phone/CHANGELOG.md", "trackers/src/a.rs"], {"trackers", "core", "cli", "shell"},
+    (["apps/android/CHANGELOG.md", "trackers/src/a.rs"], {"trackers", "core", "cli", "shell"},
      []),
     (["docs/x.md"], set(), []),
 ]
@@ -922,7 +930,7 @@ def self_test():
     if any(has_doctest(r) for r in real.crates["anibeam-cli"]["lib_roots"]):
         bad += 1
         print("self-test: the cli has no library, so no doctests", file=sys.stderr)
-    got, _, tests, why = select(ws, ["apps/phone/CHANGELOG.md"], skip=["core"])
+    got, _, tests, why = select(ws, ["apps/android/CHANGELOG.md"], skip=["core"])
     total += 1
     if tests or not any("left out: core --test changelog" in w for w in why):
         bad += 1

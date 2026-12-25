@@ -37,7 +37,8 @@ class LogCore(var empty: Boolean = false) : Core {
         val text = body.decodeToString()
         synchronized(asked) { asked += "$name $text" }
         if (name == "call") {
-            empty = true
+            // Only Clear empties the log; the shell's own calls (Home's refreshes) leave it be
+            if (text == "\"ClearEvents\"") empty = true
             return Answer("\"Ok\"".encodeToByteArray())
         }
         val problems = text.contains("\"problems\":true")
@@ -121,7 +122,7 @@ class ActivityTest {
 
         rule.onAllNodes(hasText("Clear")).onFirst().performClick()
         rule.seen("Clear every line")
-        assertTrue(synchronized(core.asked) { core.asked.none { it.startsWith("call ") } })
+        assertTrue(synchronized(core.asked) { core.asked.none { it == "call \"ClearEvents\"" } })
         rule.onAllNodes(hasText("Clear every line")).onFirst().performClick()
         rule.waitUntil(5_000) { synchronized(core.asked) { core.asked.any { it == "call \"ClearEvents\"" } } }
         rule.seen("Nothing to report yet. Anibeam's activity will show up here.")

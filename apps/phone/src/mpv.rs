@@ -1,11 +1,10 @@
 //! libmpv, the desktop's player, over its C API: one core per open episode, its events on a
 //! thread of their own, and the picture drawn through the render API by `video.rs`.
 //!
-//! The libraries come from mpv-android's releases on Android (`scripts/fetch-mpv.sh`) and
-//! from MPVKit's on the iPhone (`scripts/fetch-mpv-ios.sh`). Where build.rs links no libmpv
-//! (`cfg(libmpv)` unset: the desktop the tests run on), the same type opens nothing and
-//! every call is a no-op; the rest of the app, and its tests, build on the desktop all the
-//! same. What the platform has to do before mpv starts is
+//! The libraries come from MPVKit's releases on the iPhone (`scripts/fetch-mpv-ios.sh`).
+//! Where build.rs links no libmpv (`cfg(libmpv)` unset: the desktop the tests run on), the
+//! same type opens nothing and every call is a no-op; the rest of the app, and its tests,
+//! build on the desktop all the same. What the platform has to do before mpv starts is
 //! `crate::platform::prepare_mpv`'s.
 
 // Without libmpv the types stand in for a player that never opens.
@@ -56,36 +55,12 @@ pub enum Format {
     Text,
 }
 
-/// The options set before mpv starts, the phone's own: the picture goes through the render
-/// API, decoding uses MediaCodec with a copy back, which works with any GL context, and
-/// sound goes to AudioTrack. No GL interop for hardware frames: the copy does not need it,
-/// and the AImageReader one wants a Surface the render API never gives it. Anibeam's owned
-/// options and the subtitle table follow at load.
-///
-/// `sub-font-size` is the size of a plain subtitle (SRT), which libass draws in the default
-/// font, Liberation Sans (`platform::fontconfig_conf`). libass sizes a font by its height
-/// metrics and Liberation Sans is shorter than Roboto, the font those subtitles used to come
-/// out in, so the default of the pinned libmpv, 38 (measured: a plain subtitle's width grows
-/// as this option does), would draw them about a fifth larger; 32 keeps them as they were.
-#[cfg(not(target_os = "ios"))]
-pub const BOOT_OPTIONS: [(&str, &str); 8] = [
-    ("sub-font-size", "32"),
-    ("gpu-hwdec-interop", "no"),
-    ("vo", "libmpv"),
-    ("opengl-es", "yes"),
-    ("hwdec", "mediacodec-copy"),
-    ("ao", "audiotrack,opensles"),
-    ("idle", "yes"),
-    ("terminal", "no"),
-];
-
 /// The iPhone's: the picture goes through the render API on OpenGL ES, decoding uses
 /// VideoToolbox with a copy back into ordinary textures. Without the copy, mpv's `ios-gl`
 /// interop maps the frames as luminance textures and their colour comes out purple and green
 /// (#977). Sound goes to an AudioUnit, which sets up the app's audio session itself. Film grain
 /// is the decoder's to apply: left to the GL renderer, this build's software HEVC frames come
 /// out black or in streaks.
-#[cfg(target_os = "ios")]
 pub const BOOT_OPTIONS: [(&str, &str); 6] = [
     ("vo", "libmpv"),
     ("hwdec", "videotoolbox-copy"),
