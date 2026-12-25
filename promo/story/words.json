@@ -6,6 +6,7 @@
   "library": "Anibeam turns them into a library.",
   "play": "Click a poster to watch.",
   "skip": "Skip the intro.",
+  "cast": "Cast it to your TV.",
   "remember": "Your lists update themselves.",
   "friends": "Watch with friends.",
   "local": "Keep it on one computer.",
@@ -44,5 +45,6 @@
   "button": "Skip intro",
   "episode": "Episode 3",
   "together": "One pauses, everyone pauses.",
-  "swap": "Any computer can do the sharing."
+  "swap": "Any computer can do the sharing.",
+  "watched": "Watched"
 }
