@@ -519,6 +519,50 @@ fn close_page(page: u64) {
     send(out);
 }
 
+/// A TV took over (`views::cast`): the episode stops here and its session closes where it
+/// stands, before the TV opens its own, so the TV's resume point is the one kept. Answers the
+/// file to send along and where it was, None for a place the TV should take from the
+/// session; nothing when no episode was on or it had ended.
+pub fn hand_over(core: &Core) -> Option<(u64, Option<f64>)> {
+    let (along, close, out) = {
+        let mut st = state();
+        TICKET.fetch_add(1, Ordering::SeqCst);
+        let opening = st.opening.take();
+        st.failed = None;
+        let mut close = None;
+        let along = match st.player.take() {
+            Some(mut p) => {
+                let at = p.rules.position;
+                if !p.closed {
+                    p.closed = true;
+                    p.count_gen += 1;
+                    let reason = if p.ended {
+                        CloseReason::Ended
+                    } else {
+                        CloseReason::Switched
+                    };
+                    close = Some(closing(&p.session, at, reason));
+                }
+                (!p.ended && p.error.is_none()).then_some((p.session.file, Some(at)))
+            }
+            None => opening.map(|file| (file, None)),
+        };
+        controls::closed();
+        (along, close, publish(&mut st))
+    };
+    if let Some(m) = the_mpv() {
+        m.command(&["stop"]);
+    }
+    send(out);
+    // Waited for, unlike the player's own calls: the TV's open comes right after
+    if let Some(c) = close
+        && let Err(e) = core.call(c)
+    {
+        crate::log(&format!("player: the close before a cast was refused: {e}"));
+    }
+    along
+}
+
 /// The next or the previous episode, at the speed this one plays at.
 fn neighbour(core: &Core, forward: bool) -> Result<(), CoreError> {
     let target = state().player.as_ref().and_then(|p| {

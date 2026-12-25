@@ -7,6 +7,7 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.memory.MemoryCache
 import coil3.request.crossfade
+import com.marcusrosado.anibeam.cast.Casting
 import com.marcusrosado.anibeam.core.Core
 import com.marcusrosado.anibeam.core.NativeCore
 import com.marcusrosado.anibeam.core.Words
@@ -32,6 +33,8 @@ class App : Application(), SingletonImageLoader.Factory {
         core = NativeCore(filesDir.path)
         Downloads.start(this, core)
         ScheduleNotify.watch(this, core)
+        // The link outlives any window, and the notification follows it
+        Casting.of(core, this)
     }
 
     // The activity is made again for a new language, and the process is not

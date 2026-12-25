@@ -152,7 +152,7 @@ private fun Modifier.scrim() = drawWithCache {
 
 /** A series with no poster: the first letters of its first words, large and quiet. */
 @Composable
-private fun Initials(title: String, modifier: Modifier) {
+internal fun Initials(title: String, modifier: Modifier) {
     val letters = remember(title) {
         title.split(' ', '-', ':').filter { it.firstOrNull()?.isLetterOrDigit() == true }.take(2)
             .joinToString("") { it.first().uppercase() }

@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
@@ -40,9 +41,13 @@ import androidx.compose.material3.DismissibleDrawerSheet
 import androidx.compose.material3.DismissibleNavigationDrawer
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +66,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
@@ -76,6 +82,10 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.NavDisplay
 import com.marcusrosado.anibeam.activity.ActivityPage
+import com.marcusrosado.anibeam.cast.CastPage
+import com.marcusrosado.anibeam.cast.CastStrip
+import com.marcusrosado.anibeam.cast.rememberCasting
+import com.marcusrosado.anibeam.cast.toPanel
 import com.marcusrosado.anibeam.core.LocalCore
 import com.marcusrosado.anibeam.core.ready
 import com.marcusrosado.anibeam.core.tr
@@ -127,6 +137,13 @@ fun Shell(nav: Nav = rememberNav(), seam: Seam? = null) {
     val scope = rememberCoroutineScope()
     var editing by rememberSaveable { mutableStateOf(false) }
     val lean = remember { Animatable(0f) }
+
+    val casting = rememberCasting()
+    val cast by casting.panel.collectAsStateWithLifecycle()
+    // While a TV is linked, an episode picked anywhere plays there
+    SideEffect { nav.toTv = casting::play }
+    val snacks = remember { SnackbarHostState() }
+    LaunchedEffect(casting) { casting.said.collect { snacks.showSnackbar(it) } }
 
     val c = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxSize().background(c.surfaceContainerLow)) {
@@ -190,13 +207,32 @@ fun Shell(nav: Nav = rememberNav(), seam: Seam? = null) {
                     Row(if (drawer.isOpen) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
                         if (rail) Rail(nav, tabs, home.resume(), posture, WindowInsets(left = left, top = bars.calculateTopPadding(), bottom = bars.calculateBottomPadding()), open, { editing = true }, Modifier.width(beside))
                         Box(Modifier.weight(1f).fillMaxHeight()) {
-                            Pages(nav, insets, dock = !rail)
+                            val docked = framed && !rail && nav.atRoot && !WindowInsets.isImeVisible
+                            val stripped = cast.linked && framed && nav.here != Route.Cast && !WindowInsets.isImeVisible
+                            Pages(nav, insets, dock = !rail, strip = if (stripped) STRIP else 0.dp)
                             androidx.compose.animation.AnimatedVisibility(
-                                visible = framed && !rail && nav.atRoot && !WindowInsets.isImeVisible,
+                                visible = stripped,
+                                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                                enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } + fadeIn(),
+                                exit = slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it } + fadeOut(),
+                            ) {
+                                // Over the tabs where they float, and beside an upright seam on its right half
+                                val past = posture.seam?.takeIf { it.upright }?.to ?: 0.dp
+                                val under = bars.calculateBottomPadding() + if (docked) DOCK else 0.dp
+                                Box(Modifier.fillMaxWidth().padding(start = insets.calculateStartPadding(LayoutDirection.Ltr) + past, end = insets.calculateEndPadding(LayoutDirection.Ltr), bottom = under), Alignment.Center) {
+                                    CastStrip(cast, casting::send, onOpen = { toPanel(nav) }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                                }
+                            }
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = docked,
                                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                                 enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } + fadeIn(),
                                 exit = slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it } + fadeOut(),
                             ) { Dock(nav, tabs, home.resume(), bars.calculateBottomPadding(), { editing = true }) }
+                            SnackbarHost(
+                                snacks,
+                                Modifier.align(Alignment.BottomCenter).padding(bottom = bars.calculateBottomPadding() + (if (docked) DOCK else 0.dp) + (if (stripped) STRIP else 0.dp)),
+                            )
                         }
                     }
                 }
@@ -228,16 +264,19 @@ fun Shell(nav: Nav = rememberNav(), seam: Seam? = null) {
     }
 }
 
+/** What the cast strip takes at a page's foot, its margin included. */
+private val STRIP = 80.dp
+
 @Composable
-private fun Pages(nav: Nav, insets: PaddingValues, dock: Boolean) {
-    val over = PaddingValues(
-        insets.calculateStartPadding(LayoutDirection.Ltr), insets.calculateTopPadding(),
-        insets.calculateEndPadding(LayoutDirection.Ltr), insets.calculateBottomPadding() + DOCK,
-    )
+private fun Pages(nav: Nav, insets: PaddingValues, dock: Boolean, strip: Dp) {
+    val l = LayoutDirection.Ltr
+    val bottom = insets.calculateBottomPadding() + strip
+    val plain = PaddingValues(insets.calculateStartPadding(l), insets.calculateTopPadding(), insets.calculateEndPadding(l), bottom)
+    val over = PaddingValues(insets.calculateStartPadding(l), insets.calculateTopPadding(), insets.calculateEndPadding(l), bottom + DOCK)
     // A remembered page keeps the lambda it was made with, so it reads these as they are now: the
     // bars differ between a foldable's two screens
-    val first by rememberUpdatedState(if (dock) over else insets)
-    val opened by rememberUpdatedState(insets)
+    val first by rememberUpdatedState(if (dock) over else plain)
+    val opened by rememberUpdatedState(plain)
     // Every tab's pages stay remembered, and only the shown tab's are drawn, over Home's first
     val tabs = Tab.entries.map { tab ->
         rememberDecoratedNavEntries(
@@ -300,6 +339,7 @@ private fun Page(key: NavKey) {
         is Route.Stats -> StatsPage(route.year)
         Route.Activity -> ActivityPage()
         is Route.Player -> PlayerPage(route.file)
+        Route.Cast -> CastPage()
         Route.Onboarding -> OnboardingPage()
     }
 }
