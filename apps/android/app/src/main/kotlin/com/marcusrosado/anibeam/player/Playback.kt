@@ -57,7 +57,16 @@ data class Shown(
     val fill: Boolean = false,
     @SerialName("sleep_minutes") val sleepMinutes: Int = 0,
     @SerialName("sleep_end") val sleepEnd: Boolean = false,
+    /** The rewatch question while it is up: true once pressed. */
+    val rewatch: Boolean? = null,
+    /** The rating prompt once the last episode is marked. */
+    val rate: RateAsk? = null,
 )
+
+/** The show the rating prompt asks about; [title] only when another show is on by now. */
+@Immutable
+@Serializable
+data class RateAsk(val series: Long, val title: String = "")
 
 @Immutable
 @Serializable
@@ -86,6 +95,12 @@ sealed class Do(val json: String) {
     data object Prev : Do("\"prev\"")
     data object Stay : Do("\"stay\"")
     data object Replay : Do("\"replay\"")
+    data object Rewatch : Do("\"rewatch\"")
+    /** A score for [series] from the rating prompt; null takes one away. */
+    class Rate(series: Long, score: Double?) : Do("""{"rate":{"series":$series,"score":$score}}""")
+    data object NotNow : Do("\"not_now\"")
+    /** The score sheet opened from the rating prompt, or closed: the prompt waits for it. */
+    class Rating(open: Boolean) : Do("""{"rating":{"open":$open}}""")
 }
 
 /** The player as a page sees it: what to show, where it is, and a Surface to draw on. */
