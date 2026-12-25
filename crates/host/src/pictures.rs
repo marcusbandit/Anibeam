@@ -42,13 +42,15 @@ const MAX_FILES: usize = 4_000;
 pub struct Pictures {
     /// The shows whose pictures are being fetched, and the ones asked for meanwhile.
     fetching: Mutex<HashMap<u64, HashSet<String>>>,
+    /// The ones not asked for again for a while: they could not be fetched, or [`sweep`]
+    /// took them, and fetching those at once would push out others in turn, without end.
     failed: Mutex<HashMap<String, Instant>>,
     /// One gate a host, by its number, so one that is away holds up no other.
     gates: Mutex<HashMap<u16, Arc<Semaphore>>>,
 }
 
 impl Pictures {
-    /// Without the ones that failed a moment ago.
+    /// Without the ones that failed or were swept a moment ago.
     fn worth_asking(&self, names: impl IntoIterator<Item = String>) -> Vec<String> {
         let mut failed = recover(&self.failed);
         failed.retain(|_, at| at.elapsed() < AGAIN_AFTER);
@@ -214,12 +216,32 @@ async fn fetch_all(host: &Arc<Host>, index: u16, names: Vec<String>) -> bool {
         got |= done.unwrap_or(false);
     }
     if got {
+        let host = host.clone();
         let _ = tokio::task::spawn_blocking(move || {
-            anibeam_library::frames::sweep(&dir, MAX_BYTES, MAX_FILES)
+            sweep(&host.libraries.pictures, &dir, MAX_BYTES, MAX_FILES);
         })
         .await;
     }
     got
+}
+
+/// Brings the folder under its limits, and notes what went.
+fn sweep(pictures: &Pictures, dir: &Path, max_bytes: u64, max_files: usize) {
+    let names = || -> HashSet<String> {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect()
+    };
+    let before = names();
+    if anibeam_library::frames::sweep(dir, max_bytes, max_files) == 0 {
+        return;
+    }
+    let after = names();
+    let now = Instant::now();
+    recover(&pictures.failed).extend(before.difference(&after).map(|n| (n.clone(), now)));
 }
 
 async fn one(way: &Way, base: &str, dir: &Path, name: &str) -> Result<(), CoreError> {
@@ -251,5 +273,22 @@ mod tests {
         assert_eq!(pictures.next(1), Some(names(&["graph.jpg"])));
         assert_eq!(pictures.next(1), None);
         assert!(pictures.begin(1, &names(&["page.jpg"])), "it ended");
+    }
+
+    #[test]
+    fn what_the_sweep_takes_is_not_fetched_again_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let names: Vec<String> = (0..5).map(|n| format!("{n}.jpg")).collect();
+        for name in &names {
+            std::fs::write(dir.path().join(name), b"x").unwrap();
+        }
+        let pictures = Pictures::default();
+        sweep(&pictures, dir.path(), 1024, 3);
+        let (here, gone): (Vec<_>, Vec<_>) = names
+            .into_iter()
+            .partition(|n| dir.path().join(n).is_file());
+        assert_eq!((here.len(), gone.len()), (3, 2));
+        assert!(pictures.worth_asking(gone).is_empty());
+        assert_eq!(pictures.worth_asking(here.clone()), here);
     }
 }

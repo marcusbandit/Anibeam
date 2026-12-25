@@ -66,8 +66,9 @@ pub struct Pages {
     lent: std::sync::Mutex<HashMap<u64, HashSet<u64>>>,
     /// When a page was last asked for by [`lend`], whether or not an answer came.
     asked: std::sync::Mutex<HashMap<u64, Instant>>,
-    /// When a page was last followed for its frames ([`follow_frames`]).
-    followed: std::sync::Mutex<HashMap<u64, Instant>>,
+    /// When a page was last followed for its frames ([`follow_frames`]), for the whole page
+    /// and for what Home draws of it each.
+    followed: std::sync::Mutex<HashMap<(u64, bool), Instant>>,
 }
 
 /// One host page as the host sent it, in its own ids, and its franchise graph.
@@ -331,7 +332,7 @@ fn page(
             let only = (!whole).then(|| pictures::on_home(&d));
             let to_come = |e: &Episode| shown(e, whole) && bare(pictured(&d.episodes, e));
             if d.episodes.iter().any(to_come) {
-                follow_frames(host, library, series);
+                follow_frames(host, library, series, whole);
             }
             let finder = Finder::new(host);
             let ours = overlay::from_host_detail(d, series, hosts, now, &|p| finder.find(p));
@@ -379,26 +380,49 @@ fn pictured<'a>(all: &'a [Episode], e: &'a Episode) -> &'a Episode {
         .unwrap_or(e)
 }
 
-/// Reads a page again a few times on a worker, until its episodes have the frames the host
-/// takes for them.
-fn follow_frames(host: &Arc<Host>, library: &HostLibrary, series: u64) {
+/// How many of the episodes drawn have no picture yet, on the page as last read.
+fn still_bare(host: &Host, series: u64, whole: bool) -> usize {
+    recover(&host.libraries.pages.read)
+        .get(&series)
+        .map_or(0, |p| {
+            let all = &p.detail.episodes;
+            all.iter()
+                .filter(|e| shown(e, whole) && bare(pictured(all, e)))
+                .count()
+        })
+}
+
+/// Reads a page again on a worker, until its episodes have the frames the host takes for
+/// them: a few times, then for as long as each read brought more. The host takes one at a
+/// time, and a long season's take minutes.
+fn follow_frames(host: &Arc<Host>, library: &HostLibrary, series: u64, whole: bool) {
     if !library.own || !library.features.iter().any(|f| f == wire::FEATURE_PICTURES) {
         return;
     }
     {
         let mut followed = recover(&host.libraries.pages.followed);
         if followed
-            .get(&series)
+            .get(&(series, whole))
             .is_some_and(|at| at.elapsed() < FOLLOW_AGAIN_AFTER)
         {
             return;
         }
-        followed.insert(series, Instant::now());
+        followed.insert((series, whole), Instant::now());
     }
     let (owner, index) = (host.clone(), library.index);
     host.services.handle.spawn(async move {
+        let mut before = still_bare(&owner, series, whole);
         for wait in FRAMES_AFTER {
             tokio::time::sleep(wait).await;
+            read_page(&owner, index, series, false);
+        }
+        loop {
+            tokio::time::sleep(FRAMES_AFTER[2]).await;
+            let now = still_bare(&owner, series, whole);
+            if now == 0 || now >= before {
+                break;
+            }
+            before = now;
             read_page(&owner, index, series, false);
         }
     });
@@ -480,7 +504,7 @@ pub fn lend(host: &Arc<Host>, detail: &mut SeriesDetail, whole: bool) {
             read_page(host, library.index, series, false);
         }
         if frames_to_come {
-            follow_frames(host, library, series);
+            follow_frames(host, library, series, whole);
         }
         pictures::fetch(host, library, series, missing);
     }
