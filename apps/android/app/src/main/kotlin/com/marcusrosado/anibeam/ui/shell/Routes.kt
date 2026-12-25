@@ -40,6 +40,9 @@ sealed interface Route : NavKey {
     /** The player, over everything. */
     @Serializable data class Player(val file: Long) : Route
 
+    /** The control panel of a linked TV, in place of the player. */
+    @Serializable data object Cast : Route
+
     @Serializable data object Onboarding : Route
 }
 

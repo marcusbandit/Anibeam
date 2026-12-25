@@ -40,15 +40,26 @@ class Nav(
         tab = to
     }
 
+    /**
+     * Plays a file on a linked TV and answers true, or answers false with none linked. While
+     * one is, an episode picked anywhere goes to the TV and the panel opens in its place.
+     */
+    var toTv: (Long) -> Boolean = { false }
+
     /** To [route]: a page already open here is gone back to, so no page is in a stack twice. */
     fun open(route: Route) {
+        if (route is Route.Player && toTv(route.file)) return open(Route.Cast)
         val at = stack.indexOf(route)
         if (at < 0) stack.add(route) else while (stack.lastIndex > at) stack.removeAt(stack.lastIndex)
     }
 
-    /** This page's place taken by [route], as the player moves on to the next episode. */
+    /**
+     * This page's place taken by [route], as the player moves on to the next episode. A page
+     * already open further down is gone back to instead, so no page is in a stack twice.
+     */
     fun swap(route: Route) {
-        stack[stack.lastIndex] = route
+        val at = stack.indexOf(route)
+        if (at < 0) stack[stack.lastIndex] = route else while (stack.lastIndex > at) stack.removeAt(stack.lastIndex)
     }
 
     fun back() {

@@ -28,7 +28,11 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.test.espresso.Espresso
 import androidx.compose.ui.test.performTouchInput
+import com.marcusrosado.anibeam.cast.Casting
+import com.marcusrosado.anibeam.cast.LocalCasting
 import com.marcusrosado.anibeam.core.LocalCore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import com.marcusrosado.anibeam.core.Words
 import com.marcusrosado.anibeam.player.At
 import com.marcusrosado.anibeam.player.Do
@@ -106,9 +110,11 @@ fun ComposeContentTestRule.showPlayer(playback: Playback, held: Held, dark: Bool
     Words.source = catalog::word
     Words.changed()
     RuntimeEnvironment.setQualifiers(held.qualifiers)
+    val core = FakeCore(emptyMap())
     setContent {
         CompositionLocalProvider(
-            LocalCore provides FakeCore(emptyMap()),
+            LocalCore provides core,
+            LocalCasting provides Casting(core, CoroutineScope(Dispatchers.Unconfined)),
             LocalPlayback provides playback,
             LocalPicture provides { m -> Still(m) },
         ) {
