@@ -20,6 +20,7 @@ use notify_debouncer_full::{
 
 use crate::Library;
 use crate::mounts;
+use crate::sidecar::is_subtitle;
 use crate::walk::is_ignored_name;
 use anibeam_contract::*;
 use anibeam_foundation::names::is_video;
@@ -32,16 +33,16 @@ pub const DEBOUNCE: Duration = Duration::from_millis(500);
 /// What one filesystem event means to the library.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Trigger {
-    /// A video finished being written and should be taken in.
+    /// A video or a subtitle finished being written and should be taken in.
     Ingest(String),
-    /// A video went away.
+    /// A video or a subtitle went away.
     Removed(String),
     /// A directory appeared: walk it, since the files already inside it may
     /// have landed before notify had a watch on it.
     NewDirectory(String),
     /// Events were missed, or the OS ran out of watches. Scan everything.
     Rescan,
-    /// A video is being written by a backend that never says a write is
+    /// One of them is being written by a backend that never says a write is
     /// finished (FSEvents on a Mac): it becomes an `Ingest` once its size
     /// holds still. Linux's inotify has close-write and never makes one.
     Settling(String),
@@ -79,6 +80,13 @@ fn name(p: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// A file the scan reads: a video, or a subtitle, which may be put beside its
+/// video long after it.
+fn is_read(p: &Path) -> bool {
+    let name = name(p);
+    is_video(&name) || is_subtitle(&name)
+}
+
 fn text(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
@@ -91,7 +99,7 @@ fn gone(p: &Path, roots: &[String]) -> Option<Trigger> {
     if roots.iter().any(|r| Path::new(r) == p) {
         return Some(Trigger::Source(text(p)));
     }
-    (is_video(&name(p)) || p.extension().is_none()).then(|| Trigger::Removed(text(p)))
+    (is_read(p) || p.extension().is_none()).then(|| Trigger::Removed(text(p)))
 }
 
 /// Whether an event is about the source at `real`, or a folder above it,
@@ -125,7 +133,7 @@ pub fn classify(event: &DebouncedEvent, roots: &[String]) -> Vec<Trigger> {
         EventKind::Access(AccessKind::Close(AccessMode::Write))
         | EventKind::Modify(ModifyKind::Name(RenameMode::To)) => kept
             .into_iter()
-            .filter(|p| is_video(&name(p)))
+            .filter(|p| is_read(p))
             .map(|p| Trigger::Ingest(text(p)))
             .collect(),
         // Both halves of a rename in one event: the old path leaves the
@@ -135,12 +143,12 @@ pub fn classify(event: &DebouncedEvent, roots: &[String]) -> Vec<Trigger> {
             if let Some(from) = event
                 .paths
                 .first()
-                .filter(|p| !ignored(p, roots) && is_video(&name(p)))
+                .filter(|p| !ignored(p, roots) && is_read(p))
             {
                 out.push(Trigger::Removed(text(from)));
             }
             if let Some(to) = event.paths.get(1).filter(|p| !ignored(p, roots)) {
-                if is_video(&name(to)) {
+                if is_read(to) {
                     out.push(Trigger::Ingest(text(to)));
                 } else if to.is_dir() {
                     out.push(Trigger::NewDirectory(text(to)));
@@ -157,10 +165,10 @@ pub fn classify(event: &DebouncedEvent, roots: &[String]) -> Vec<Trigger> {
         #[cfg(not(target_os = "linux"))]
         EventKind::Create(CreateKind::File | CreateKind::Any)
         | EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Any)
-            if kept.iter().any(|p| is_video(&name(p))) =>
+            if kept.iter().any(|p| is_read(p)) =>
         {
             kept.into_iter()
-                .filter(|p| is_video(&name(p)))
+                .filter(|p| is_read(p))
                 .map(|p| Trigger::Settling(text(p)))
                 .collect()
         }
@@ -175,7 +183,7 @@ pub fn classify(event: &DebouncedEvent, roots: &[String]) -> Vec<Trigger> {
                 if p.is_dir() {
                     Some(Trigger::NewDirectory(text(p)))
                 } else if p.exists() {
-                    is_video(&name(p)).then(|| Trigger::Ingest(text(p)))
+                    is_read(p).then(|| Trigger::Ingest(text(p)))
                 } else {
                     gone(p, roots)
                 }
@@ -792,6 +800,31 @@ mod tests {
                 vec!["/lib/a/ep.mkv"],
                 vec![Trigger::Ingest("/lib/a/ep.mkv".into())],
             ),
+            // A subtitle put beside a video that is already in the library.
+            (
+                close_write,
+                vec!["/lib/a/ep.da.srt"],
+                vec![Trigger::Ingest("/lib/a/ep.da.srt".into())],
+            ),
+            (
+                EventKind::Modify(ModifyKind::Name(RenameMode::To)),
+                vec!["/lib/a/ep.da.srt"],
+                vec![Trigger::Ingest("/lib/a/ep.da.srt".into())],
+            ),
+            (
+                EventKind::Modify(ModifyKind::Name(RenameMode::Both)),
+                vec!["/lib/a/ep.srt", "/lib/a/ep.da.srt"],
+                vec![
+                    Trigger::Removed("/lib/a/ep.srt".into()),
+                    Trigger::Ingest("/lib/a/ep.da.srt".into()),
+                ],
+            ),
+            (
+                EventKind::Remove(RemoveKind::File),
+                vec!["/lib/a/ep.da.srt"],
+                vec![Trigger::Removed("/lib/a/ep.da.srt".into())],
+            ),
+            (close_write, vec!["/lib/a/cover.jpg"], vec![]),
             // An unfinished download is never ingested half written.
             (close_write, vec!["/lib/a/ep.mkv.part"], vec![]),
             // A rename removes the old path and ingests the new one.
