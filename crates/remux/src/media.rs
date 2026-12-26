@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use bytes::Bytes;
 
 use super::fmp4;
-use super::mkv::{self, AudioCodec, AudioTrack, Mkv, Place, Probe, SubCodec, VideoCodec};
+use super::mkv::{self, AudioCodec, AudioTrack, Mkv, Origin, Place, Probe, SubCodec, VideoCodec};
 use super::vtt::{self, Line};
 use anibeam_contract::i18n::tr;
 use anibeam_foundation::sync::recover;
@@ -135,6 +135,7 @@ pub struct Prepared {
     pub audio: Option<AudioTrack>,
     pub init: Bytes,
     pub segments: Vec<Segment>,
+    origin: Origin,
     want: Want,
     subs: Vec<Rendition>,
     /// Readers not in use, so the video's next segment and a seek are cut at the same time.
@@ -167,23 +168,25 @@ impl Prepared {
         verdict(&probe, audio.as_ref())?;
         let video = probe.video.as_ref().ok_or_else(no_video)?;
         let places = mkv::places(path, &mut reader, &probe)?;
-        let first = match &audio {
-            Some(a) if matches!(a.codec, AudioCodec::Ac3 | AudioCodec::Eac3) => {
-                mkv::first_frame(&mut reader, &probe, places[0].cluster, a)
-            }
-            _ => None,
+        let (at, first) = audio
+            .as_ref()
+            .and_then(|a| mkv::first_frame(&mut reader, &probe, places[0].cluster, a))
+            .unzip();
+        let origin = Origin {
+            video: places[0].ms,
+            audio: at.unwrap_or(0),
         };
         let init = fmp4::init(video, audio.as_ref(), first.as_deref())?.into();
         let end = match probe.duration_ms {
             // A file that does not say how long it is ends with its last frame.
             0 => {
                 let last = places[places.len() - 1];
-                mkv::stretch(&mut reader, &probe, None, last, None, 0)?
+                mkv::stretch(&mut reader, &probe, None, last, None, 0, origin)?
                     .video
                     .iter()
-                    .map(|s| s.pts + u64::from(s.duration))
+                    .map(|s| s.pts * 1000 / u64::from(mkv::VIDEO_SCALE))
                     .max()
-                    .unwrap_or(last.ms)
+                    .map_or(last.ms, |ms| ms + video.frame_ms.unwrap_or(42.0) as u64)
             }
             ms => ms,
         };
@@ -217,6 +220,7 @@ impl Prepared {
             audio,
             init,
             segments,
+            origin,
             want,
             subs,
             readers: Mutex::new(vec![reader]),
@@ -293,6 +297,7 @@ impl Prepared {
             s.from,
             (!last).then_some(s.end),
             shift,
+            self.origin,
         );
         recover(&self.readers).push(reader);
         let got = got?;
@@ -348,7 +353,9 @@ impl Prepared {
             .video
             .as_ref()
             .and_then(|v| v.frame_ms)
-            .unwrap_or(42.0);
+            .unwrap_or(mkv::FILM_MS)
+            // A file that changes its rate can name the fastest one.
+            .max(mkv::FILM_MS);
         let Ok(mut reader) = mkv::open(&self.path) else {
             return 0;
         };
@@ -356,11 +363,12 @@ impl Prepared {
             .iter()
             .take(3)
             .filter_map(|s| {
-                let got = mkv::stretch(&mut reader, &self.probe, None, s.from, Some(s.end), 0);
+                let to = Some(s.end);
+                let got = mkv::stretch(&mut reader, &self.probe, None, s.from, to, 0, self.origin);
                 let pts: Vec<u64> = got.ok()?.video.iter().map(|s| s.pts).collect();
-                Some(mkv::reorder(&pts))
+                Some((mkv::reorder(&pts) * 1000).div_ceil(u64::from(mkv::VIDEO_SCALE)))
             })
-            .chain([(frame * 2.0).ceil() as u64])
+            .chain([(frame * mkv::LEAD).ceil() as u64])
             .max()
             .unwrap_or(0)
     }

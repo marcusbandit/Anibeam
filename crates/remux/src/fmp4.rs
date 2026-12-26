@@ -1,12 +1,14 @@
 //! Fragmented MP4, the container every Cast receiver and most TVs take: an init segment
 //! that describes the tracks, then one movie fragment per segment holding the frames as the
 //! Matroska file stored them. H.264 and HEVC already sit length-prefixed in Matroska, the
-//! same way MP4 wants them, so nothing in a frame changes. Times are in ms throughout.
+//! same way MP4 wants them, so nothing in a frame changes. Each track's times are in ticks of its
+//! own: [`VIDEO_SCALE`] a second, or the audio's sample rate.
 
-use super::mkv::{AudioCodec, AudioTrack, Sample, VideoCodec, VideoTrack};
+use super::mkv::{AudioCodec, AudioTrack, Sample, VIDEO_SCALE, VideoCodec, VideoTrack};
 
 pub const VIDEO_ID: u32 = 1;
 pub const AUDIO_ID: u32 = 2;
+/// The movie's own, which no fragment uses.
 const TIMESCALE: u32 = 1000;
 
 fn mp4box(name: &[u8; 4], body: &[u8]) -> Vec<u8> {
@@ -73,11 +75,11 @@ fn tkhd(id: u32, audio: bool, width: u32, height: u32) -> Vec<u8> {
     full(b"tkhd", 0, 3, &b)
 }
 
-fn mdhd() -> Vec<u8> {
+fn mdhd(scale: u32) -> Vec<u8> {
     let mut b = Vec::new();
     b.extend_from_slice(&be32(0));
     b.extend_from_slice(&be32(0));
-    b.extend_from_slice(&be32(TIMESCALE));
+    b.extend_from_slice(&be32(scale));
     b.extend_from_slice(&be32(0));
     b.extend_from_slice(&[0x55, 0xc4]); // "und"
     b.extend_from_slice(&[0, 0]);
@@ -123,8 +125,11 @@ fn minf(audio: bool, entry: Vec<u8>) -> Vec<u8> {
     mp4box(b"minf", &cat(&[head, mp4box(b"dinf", &dref), stbl(entry)]))
 }
 
-fn trak(id: u32, audio: bool, width: u32, height: u32, entry: Vec<u8>) -> Vec<u8> {
-    let mdia = mp4box(b"mdia", &cat(&[mdhd(), hdlr(audio), minf(audio, entry)]));
+fn trak(id: u32, scale: u32, size: Option<(u32, u32)>, entry: Vec<u8>) -> Vec<u8> {
+    let audio = size.is_none();
+    let (width, height) = size.unwrap_or_default();
+    let mdia = [mdhd(scale), hdlr(audio), minf(audio, entry)];
+    let mdia = mp4box(b"mdia", &cat(&mdia));
     mp4box(b"trak", &cat(&[tkhd(id, audio, width, height), mdia]))
 }
 
@@ -312,14 +317,18 @@ pub fn init(
     );
     let mut traks = vec![trak(
         VIDEO_ID,
-        false,
-        video.width,
-        video.height,
+        VIDEO_SCALE,
+        Some((video.width, video.height)),
         video_entry(video)?,
     )];
     let mut trexs = vec![trex(VIDEO_ID)];
     if let Some(a) = audio {
-        traks.push(trak(AUDIO_ID, true, 0, 0, audio_entry(a, audio_first)?));
+        traks.push(trak(
+            AUDIO_ID,
+            a.scale(),
+            None,
+            audio_entry(a, audio_first)?,
+        ));
         trexs.push(trex(AUDIO_ID));
     }
     let mvex = mp4box(b"mvex", &trexs.concat());
