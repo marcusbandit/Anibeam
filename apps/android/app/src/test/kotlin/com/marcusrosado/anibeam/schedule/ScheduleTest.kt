@@ -78,6 +78,11 @@ private val DAY_COUNT = SemanticsMatcher("a day's count") { n ->
     n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "Nothing" || Regex("""\d+ episodes?""").matches(it.text) }
 }
 
+/** What a day without episodes says in the list. */
+private val QUIET_DAY = SemanticsMatcher("a quiet day") { n ->
+    n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { Regex("""Nothing air(s|ed) (today|tomorrow|yesterday|that day)\.?""").matches(it.text) }
+}
+
 private val SHOWS = listOf(
     "Lantern Harbour", "Nine Winters", "The Clockmaker's Apprentice", "Salt and Circuits", "Paper Comet",
     "Orchard of Glass", "Midnight Tram", "Kitefighters", "Low Tide Radio", "A Short History of Rain",
@@ -210,7 +215,8 @@ class ScheduleShots(private val held: Held) {
 
     @Test fun gaps() {
         open(Way.Gaps, dark = false)
-        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Next airing", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        // "Next airing" is not there to wait for on a weekend: the week's last show is Saturday's
+        rule.waitUntil(5_000) { rule.anyShow() || rule.onAllNodes(QUIET_DAY).fetchSemanticsNodes().isNotEmpty() }
         rule.shoot("schedule-gaps-light-$name")
     }
 
