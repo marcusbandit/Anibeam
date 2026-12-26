@@ -18,7 +18,7 @@ name: Release
 # the Scoop bucket, winget and Chocolatey follow by hand: docs/releasing.md has the commands.
 #
 # The phone ships the same way with app set to phone: its newest nightly,
-# android-v3.0.0-nightly.20270113.41, ships as android-v3.0.0, the Android app's APK and Play
+# android-v2.7.0-nightly.20270113.41, ships as android-v2.7.0, the Android app's APK and Play
 # bundle and the iPhone's IPA built from that commit. It is never the Latest release, which
 # stays the desktop's for the site and install.sh. Then the phone moves to its next minor
 # version (3.1.0) in apps/android/rust/Cargo.toml, with a heading in apps/android/CHANGELOG.md.

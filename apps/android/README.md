@@ -1,6 +1,6 @@
 # Anibeam for Android
 
-Kotlin and Jetpack Compose over the same Rust core the desktop app runs (#1919). From 3.0.0 it
+Kotlin and Jetpack Compose over the same Rust core the desktop app runs (#1919). From 2.7.0 it
 is the Android app every build ships, in place of the Slint app in `apps/phone`, which stays as
 the iPhone app. Same application ID, same files, same signing key, a higher versionCode: it
 installs over the old one.

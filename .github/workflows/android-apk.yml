@@ -11,7 +11,7 @@ name: Android APK
 # android-v<version> release (crates/core/src/update.rs, newest_phone_on), so the names stay.
 #
 # Run workflow builds one by hand to look at, published nowhere; give it a version on the
-# phone's train (3.0.0-nightly.20270113.41 for rust/Cargo.toml's 3.0.0), since an APK with a
+# phone's train (2.7.0-nightly.20270113.41 for rust/Cargo.toml's 2.7.0), since an APK with a
 # lower versionCode does not install over a nightly. The key is the ANIBEAM_ANDROID_KEYSTORE
 # secret, a base64 keystore: every APK has to carry the same key, or Android refuses it as an
 # update to the Anibeam already on a phone. A run without the secret stops instead of signing
@@ -28,7 +28,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: The version to build as, 3.0.0-nightly.20270113.41
+        description: The version to build as, 2.7.0-nightly.20270113.41
         type: string
         required: true
 
@@ -39,7 +39,7 @@ env:
   CARGO_TERM_COLOR: always
   # The scripts skip their systemd memory cap; a runner has no user session for one.
   ANIBEAM_BUILD_SCOPED: '1'
-  # The version the APK ships as, 3.0.0 or 3.0.0-nightly.20270113.41; empty builds Cargo.toml's.
+  # The version the APK ships as, 2.7.0 or 2.7.0-nightly.20270113.41; empty builds Cargo.toml's.
   ANIBEAM_RELEASE_VERSION: ${{ inputs.version }}
   # The project's AniList and MAL registrations, so the phone signs in with one tap.
   ANIBEAM_ANILIST_CLIENT_ID: ${{ secrets.ANIBEAM_ANILIST_CLIENT_ID }}
