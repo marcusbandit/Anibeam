@@ -60,7 +60,8 @@ below where they disagree:
   fold; the series without a date yet close the list.
 - **The wheel scrolls like a browser.** `WheelStep` adds 100 px a notch to a target and glides
   there, because Qt's own wheel moves 72 px and drops the rest of a notch when the next one
-  comes. The arrow keys share that target. A touchpad's pixels go on 1:1.
+  comes. The arrow keys share that target. A touchpad moves the page as
+  Firefox does, the distance and the momentum after the lift.
 - **The series page is a band and two columns.** The head is Home's hero again: a band in
   the poster's tone with the banner art under one flat scrim, ending on the band's foot, the poster, the title in
   the display cut, the other titles on one quiet line, the facts as one ledger line, Continue

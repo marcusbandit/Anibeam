@@ -131,8 +131,7 @@ Flickable {
         return 0
     }
     function brushBegin(winPoint, add) {
-        wheel.glide.stop()
-        root.cancelFlick()
+        wheel.stop()
         brushAdd = add
         brushAt = winPoint
         brushStart = winPoint
@@ -195,7 +194,7 @@ Flickable {
             last = now
             var to = wheel.bound(root.contentY + root.brushDepth * root.brushMaxSpeed * dt)
             if (to === root.contentY) return
-            wheel.glide.stop()
+            wheel.stop()
             root.contentY = to
         }
     }
