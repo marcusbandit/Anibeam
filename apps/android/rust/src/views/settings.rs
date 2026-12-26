@@ -178,11 +178,18 @@ pub struct Ask {
     version: String,
 }
 
+/// The version whose notes a build reads: 2.7.0 for `2.7.0-nightly.20270113.41`, since the
+/// notes are written per version and compare as three numbers.
+fn noted(version: &str) -> String {
+    changelog::version_of(version).unwrap_or_else(|| version.to_owned())
+}
+
 /// The phone's own settings, and whether this version's notes are not read yet. A fresh
 /// install has seen this version's notes, so a later change to phone.json never makes it
 /// look like an older install.
 fn notes(dir: &Path, version: &str) -> Result<(Phone, bool), CoreError> {
     let used_before = crate_used_before(dir);
+    let version = &noted(version);
     let mut phone = Phone(load(dir, "phone.json"));
     if !version.is_empty()
         && let Some(seen) = phone.seen().started(version, used_before)
@@ -420,7 +427,7 @@ pub fn change(core: &Core, c: Change) -> Result<(), CoreError> {
         c.quality.and_then(|q| serde_json::to_value(q).ok()),
     );
     if let Some(version) = c.read_notes {
-        let seen = Phone(phone.clone()).seen().closed(&version);
+        let seen = Phone(phone.clone()).seen().closed(&noted(&version));
         put(&mut phone, "notes", serde_json::to_value(seen).ok());
     }
     if phone != before {
@@ -469,7 +476,7 @@ pub fn whats_new(core: &Core, ask: Ask) -> Result<WhatsNew, CoreError> {
     let version = if ask.version.is_empty() {
         anibeam_core::VERSION.to_owned()
     } else {
-        ask.version
+        noted(&ask.version)
     };
     Ok(changelog::whats_new(
         &changelog::parse(NOTES),
@@ -616,6 +623,41 @@ mod tests {
         .unwrap();
         assert!(!news(&core, ask()).unwrap().news);
         assert!(!read(&core, Ask { version }).unwrap().news);
+    }
+
+    /// A nightly's version is not three numbers, which hid every version from its own notes.
+    #[test]
+    fn a_nightly_reads_the_notes_of_its_version() {
+        let (core, dir) = core();
+        let version = changelog::parse(NOTES)[0].version.clone();
+        let nightly = format!("{version}-nightly.20270113.41");
+        let ask = || Ask {
+            version: nightly.clone(),
+        };
+        assert_eq!(
+            whats_new(&core, ask()).unwrap().versions[0].version,
+            version
+        );
+
+        // A phone on a nightly numbered 3.0.0 (#2017): the notes open once, then stay closed
+        let old = r#"{"notes":{"from":"","version":"3.0.0-nightly.20261225.424"}}"#;
+        std::fs::write(dir.join("phone.json"), old).unwrap();
+        assert!(news(&core, ask()).unwrap().news);
+        change(
+            &core,
+            Change {
+                read_notes: Some(nightly.clone()),
+                ..Change::default()
+            },
+        )
+        .unwrap();
+        assert!(!news(&core, ask()).unwrap().news);
+        let kept = load(&dir, "phone.json");
+        assert_eq!(kept["notes"]["version"].as_str(), Some(version.as_str()));
+        assert_eq!(
+            whats_new(&core, ask()).unwrap().versions[0].version,
+            version
+        );
     }
 
     #[test]
