@@ -1785,6 +1785,7 @@ impl App {
     /// What's new as the app starts: a fresh install counts this version's notes as read,
     /// and the first start after an update opens them.
     fn start_notes(&mut self) {
+        self.prefs.notes = std::mem::take(&mut self.prefs.notes).on(crate::notes::VERSION);
         if let Some(seen) = self
             .prefs
             .notes

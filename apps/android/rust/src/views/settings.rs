@@ -76,11 +76,13 @@ impl Phone {
             .and_then(|v| Quality::deserialize(v).ok())
             .unwrap_or_default()
     }
-    fn seen(&self) -> Seen {
+    /// What's new as read so far, for a build whose notes are `version`'s.
+    fn seen(&self, version: &str) -> Seen {
         self.0
             .get("notes")
             .and_then(|v| Seen::deserialize(v).ok())
             .unwrap_or_default()
+            .on(version)
     }
 }
 
@@ -192,7 +194,7 @@ fn notes(dir: &Path, version: &str) -> Result<(Phone, bool), CoreError> {
     let version = &noted(version);
     let mut phone = Phone(load(dir, "phone.json"));
     if !version.is_empty()
-        && let Some(seen) = phone.seen().started(version, used_before)
+        && let Some(seen) = phone.seen(version).started(version, used_before)
     {
         let _held = FILES.lock().unwrap_or_else(|e| e.into_inner());
         let mut kept = load(dir, "phone.json");
@@ -203,7 +205,11 @@ fn notes(dir: &Path, version: &str) -> Result<(Phone, bool), CoreError> {
         keep(dir, "phone.json", kept.clone())?;
         phone = Phone(kept);
     }
-    let news = !version.is_empty() && phone.seen().due(version, used_before);
+    // A version main has only just moved to has no lines yet; opening it would mark it read
+    // before its notes are written.
+    let news = !version.is_empty()
+        && phone.seen(version).due(version, used_before)
+        && changelog::has_lines(&changelog::parse(NOTES), version);
     Ok((phone, news))
 }
 
@@ -427,7 +433,8 @@ pub fn change(core: &Core, c: Change) -> Result<(), CoreError> {
         c.quality.and_then(|q| serde_json::to_value(q).ok()),
     );
     if let Some(version) = c.read_notes {
-        let seen = Phone(phone.clone()).seen().closed(&noted(&version));
+        let version = noted(&version);
+        let seen = Phone(phone.clone()).seen(&version).closed(&version);
         put(&mut phone, "notes", serde_json::to_value(seen).ok());
     }
     if phone != before {
@@ -472,12 +479,12 @@ pub fn snap_cap(gb: f64) -> f64 {
 /// What's new for this build, read against what the phone has read.
 pub fn whats_new(core: &Core, ask: Ask) -> Result<WhatsNew, CoreError> {
     let dir = files(core)?;
-    let seen = Phone(load(&dir, "phone.json")).seen();
     let version = if ask.version.is_empty() {
         anibeam_core::VERSION.to_owned()
     } else {
         noted(&ask.version)
     };
+    let seen = Phone(load(&dir, "phone.json")).seen(&version);
     Ok(changelog::whats_new(
         &changelog::parse(NOTES),
         &version,
@@ -639,25 +646,39 @@ mod tests {
             version
         );
 
-        // A phone on a nightly numbered 3.0.0 (#2017): the notes open once, then stay closed
-        let old = r#"{"notes":{"from":"","version":"3.0.0-nightly.20261225.424"}}"#;
+        // A phone that ran a build numbered 3.0.0 (#2017): the notes open once, with only this
+        // version's above the line, then stay closed
+        for old in ["3.0.0-nightly.20261225.424", "3.0.0"] {
+            let phone = format!(r#"{{"notes":{{"from":"","version":"{old}"}}}}"#);
+            std::fs::write(dir.join("phone.json"), phone).unwrap();
+            assert!(news(&core, ask()).unwrap().news, "{old}");
+            let due = whats_new(&core, ask()).unwrap();
+            assert_eq!((due.above, due.line.as_str()), (1, "Before this update"));
+            change(
+                &core,
+                Change {
+                    read_notes: Some(nightly.clone()),
+                    ..Change::default()
+                },
+            )
+            .unwrap();
+            assert!(!news(&core, ask()).unwrap().news, "{old}");
+            let kept = load(&dir, "phone.json");
+            assert_eq!(kept["notes"]["version"].as_str(), Some(version.as_str()));
+            assert_eq!(kept["notes"]["from"].as_str(), Some(""));
+        }
+    }
+
+    /// Main moves to the next version before its notes are written.
+    #[test]
+    fn a_version_without_notes_yet_does_not_open_them() {
+        let (core, dir) = core();
+        let old = r#"{"notes":{"from":"","version":"2.7.0"}}"#;
         std::fs::write(dir.join("phone.json"), old).unwrap();
-        assert!(news(&core, ask()).unwrap().news);
-        change(
-            &core,
-            Change {
-                read_notes: Some(nightly.clone()),
-                ..Change::default()
-            },
-        )
-        .unwrap();
-        assert!(!news(&core, ask()).unwrap().news);
-        let kept = load(&dir, "phone.json");
-        assert_eq!(kept["notes"]["version"].as_str(), Some(version.as_str()));
-        assert_eq!(
-            whats_new(&core, ask()).unwrap().versions[0].version,
-            version
-        );
+        let ask = Ask {
+            version: "99.0.0-nightly.20270113.41".into(),
+        };
+        assert!(!news(&core, ask).unwrap().news);
     }
 
     #[test]
