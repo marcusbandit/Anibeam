@@ -852,6 +852,11 @@ impl HostClient {
     pub fn poster(&self, series_id: u64) -> Result<Vec<u8>, HostError> {
         self.get(&api::poster_path(series_id), POSTER_LIMIT)
     }
+
+    /// A picture a show's page names, by its [`api::picture_name`].
+    pub fn picture(&self, name: &str) -> Result<Vec<u8>, HostError> {
+        self.get(&api::picture_path(name), POSTER_LIMIT)
+    }
 }
 
 /// What a computer that refuses this device says: its `{"error": ...}` on a 403, the

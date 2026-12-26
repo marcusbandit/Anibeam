@@ -1237,8 +1237,9 @@ Item {
             // The series shown and the one fading out under it, by id, so a reload that moves
             // them in the list moves nothing on screen; `index` is the shown one's place, for
             // the steps and for Continue's row
-            property int shownId: -1
-            property int prevId: -1
+            // A real: the id of a show another device holds is past what an int keeps (#2008)
+            property real shownId: -1
+            property real prevId: -1
             property int index: 0
             property real fade: 1
             // The poster's height, one size for every show; a short window gives the hero
@@ -1285,7 +1286,7 @@ Item {
             }
             // A step asked for while a crossfade runs waits for it to end, so the picture never
             // jumps from a half faded slide
-            property int pendingId: -1
+            property real pendingId: -1
             function show(i) {
                 if (count < 2) return
                 i = (i % count + count) % count
@@ -1351,7 +1352,7 @@ Item {
                 model: heroIds
                 Item {
                     id: slide
-                    required property int sid
+                    required property real sid
                     required property int index
                     readonly property var entry: page.heroEntries[sid] || null
                     readonly property bool current: sid === hero.shownId
@@ -1648,7 +1649,7 @@ Item {
                 // first still slides forward
                 property int along: 0
                 property int lastIndex: 0
-                property int lastId: -1
+                property real lastId: -1
                 Component.onCompleted: { lastIndex = hero.index; lastId = hero.shownId }
                 property real pos: along
                 Behavior on pos { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionSlow; easing.type: theme.easeOut } }

@@ -820,8 +820,13 @@ fn a_subtitle_put_beside_a_film_later_is_taken_in_by_the_watcher() {
         path: dir.path().join("lib").to_string_lossy().into_owned(),
     })
     .unwrap();
-    // The scan installs the watch, so nothing before its end counts as later.
-    common::wait_job(&c, first_scan(&c));
+    // The scan that finds the film installs the watch, so nothing before its end counts as
+    // later. It is the launch's own only when that one still ran as the source came in.
+    common::wait_for(
+        &c,
+        |e| matches!(e.body, EventBody::ScanFinished { added, .. } if added > 0),
+        std::time::Duration::from_secs(10),
+    );
     let sidecars = || -> String {
         core.store()
             .read(|c| Ok(c.query_row("SELECT sidecars FROM files", [], |r| r.get(0))?))

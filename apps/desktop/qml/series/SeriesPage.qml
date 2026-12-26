@@ -301,7 +301,11 @@ Item {
         var next = r.reply.detail
         var fresh = framesOf(next)
         if (JSON.stringify(fresh) !== JSON.stringify(frames)) frames = fresh
-        if (detail && withoutFrames(detail) === withoutFrames(next)) return
+        if (detail && withoutFrames(detail) === withoutFrames(next)) {
+            // A host's graph has its pictures copied here after the page itself (#2008)
+            if (detail.has_graph && page.hostOnly) graphDebounce.restart()
+            return
+        }
         detail = next
         optimisticProgress = -1
         optimisticFile = -1
@@ -310,7 +314,8 @@ Item {
     function loadGraph() {
         if (!detail || !detail.has_graph) { graph = null; return }
         var g = Door.call("GetFranchiseGraph", { series: props.id })
-        graph = g.error ? null : g.reply.layout
+        var next = g.error ? null : g.reply.layout
+        if (JSON.stringify(next) !== JSON.stringify(graph)) graph = next
     }
     Component.onCompleted: { load(); Door.call("RefreshAiring", { series: props.id }) }
     // Shown again: see Frame.qml, the pages. Opened from a card it starts on its episodes, as a

@@ -129,6 +129,7 @@ pub fn router(team: Weak<Host>) -> Router {
         .route(wire::PAIR_REVEAL, post(super::pair_routes::reveal))
         .route(wire::PAIR_ANSWER, post(super::pair_routes::answer))
         .route("/api/v1/posters/{id}", get(poster))
+        .route("/api/v1/pictures/{name}", get(picture))
         // An episode sent here by one of the owner's devices: not streaming, so it is
         // taken whether or not the episodes are served (#1779).
         .route(wire::RECEIVE, post(send::offer))
@@ -1028,6 +1029,7 @@ fn features(streaming: bool, keyed: bool, owner: bool, away: bool, receives: boo
     }
     if owner {
         out.push(wire::FEATURE_EDITS.to_string());
+        out.push(wire::FEATURE_PICTURES.to_string());
     }
     if owner && !away {
         out.push(wire::FEATURE_DOWNLOADS.to_string());
@@ -1287,6 +1289,41 @@ async fn poster(
         .into_response()
 }
 
+/// A picture one of this computer's show pages names (#2008), to the owner's devices, which
+/// alone read those pages. The name is a hash and an extension ([`wire::picture_name`]), so
+/// it reaches no file but an image or a frame this host cached.
+async fn picture(
+    State(st): State<Arc<Served>>,
+    axum::Extension(Profile(profile)): axum::Extension<Profile>,
+    Path(name): Path<String>,
+) -> Response {
+    if profile != anibeam_foundation::trust::OWNER || wire::picture_name(&name) != Some(&name) {
+        return not_found().await;
+    }
+    let Some(team) = st.live() else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "core is shutting down");
+    };
+    // A frame's hash is the shorter one, and frames are kept in one flat folder.
+    let paths = &team.services.paths;
+    let path = if name.len() > 64 {
+        paths.images_dir().join(&name[..2]).join(&name)
+    } else {
+        paths.frames_dir().join(&name)
+    };
+    let Ok(bytes) = tokio::fs::read(&path).await else {
+        return not_found().await;
+    };
+    let kind = content_type(&path, &bytes);
+    (
+        [
+            (header::CONTENT_TYPE, kind),
+            (header::CACHE_CONTROL, POSTER_MAX_AGE),
+        ],
+        Body::from(bytes),
+    )
+        .into_response()
+}
+
 /// The cache folder, where scaled posters are kept.
 fn st_cache(st: &Served) -> String {
     st.live()
@@ -1311,6 +1348,7 @@ pub fn content_type(path: &FsPath, bytes: &[u8]) -> &'static str {
         _ if bytes.starts_with(&[0x89, b'P', b'N', b'G']) => "image/png",
         _ if bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" => "image/webp",
         _ if bytes.starts_with(b"GIF8") => "image/gif",
+        _ if bytes.len() > 12 && matches!(&bytes[4..12], b"ftypavif" | b"ftypavis") => "image/avif",
         _ => "application/octet-stream",
     }
 }

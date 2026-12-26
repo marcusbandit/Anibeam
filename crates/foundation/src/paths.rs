@@ -88,6 +88,12 @@ impl CorePaths {
         Path::new(&self.cache_dir).join("frames")
     }
 
+    /// The copies of the pictures other Anibeams' pages name (#2008). Clear images empties
+    /// it with the rest.
+    pub fn host_pictures_dir(&self) -> PathBuf {
+        Path::new(&self.cache_dir).join("host-pictures")
+    }
+
     /// What the black bar scan (#1632) found in each file played: one small
     /// file per video, named like its frame, so a scan runs once per file.
     pub fn crops_dir(&self) -> PathBuf {

@@ -150,6 +150,8 @@ pub struct Libraries {
     listening: AtomicBool,
     /// The host series pages last read, for a show changed from here (#1979).
     pub(crate) pages: crate::edits::Pages,
+    /// The pictures those pages name, on their way here (#2008).
+    pub(crate) pictures: crate::pictures::Pictures,
 }
 
 /// A call kept for a computer that could not be reached (#1919).
@@ -1362,14 +1364,14 @@ async fn fetch(
 /// How a request reaches one host: as anyone on the tailnet, or through the shell's client
 /// for a computer it named.
 #[derive(Clone)]
-enum Way {
+pub(crate) enum Way {
     Plain(reqwest::Client),
     Shell(Arc<dyn Reach>),
 }
 
 impl Way {
     /// The shell's client for a named computer, else `plain`.
-    fn to(
+    pub(crate) fn to(
         host: &Libraries,
         base: &str,
         plain: impl FnOnce() -> Result<reqwest::Client, CoreError>,
@@ -1403,6 +1405,27 @@ impl Way {
             return Err(CoreError::internal("too big"));
         }
         Ok((body, None))
+    }
+
+    /// A picture a show's page names, of up to `max` bytes.
+    pub(crate) async fn picture(
+        &self,
+        base: &str,
+        name: &str,
+        max: usize,
+    ) -> Result<Vec<u8>, CoreError> {
+        let Way::Shell(reach) = self else {
+            let (body, _) = self.get(base, &wire::picture_path(name), max).await?;
+            return Ok(body);
+        };
+        let (reach, base, name) = (reach.clone(), base.to_string(), name.to_string());
+        let body = tokio::task::spawn_blocking(move || reach.picture(&base, &name))
+            .await
+            .map_err(|e| CoreError::internal(format!("host read: {e}")))??;
+        if body.len() > max {
+            return Err(CoreError::internal("too big"));
+        }
+        Ok(body)
     }
 
     /// A `GET` that answered 200, its body and what it says it is.

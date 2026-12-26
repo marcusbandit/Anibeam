@@ -619,15 +619,17 @@ pub fn host_detail(id: u64, hosts: &[HostLibrary], now: SystemTime) -> Option<Se
 /// A host's own series page, read from it (#1979), in this core's ids: every series and
 /// file id the host names becomes its [`remote`] id here, so a call made from the page
 /// goes back to the host. What the host holds only because it reads yet another device
-/// is left out, as is every picture on its disk: the poster is the copy this core keeps,
-/// and the rest are files only that machine has. None when the host no longer lists the
-/// series.
+/// is left out. A picture on its disk is a file only that machine has: the poster is the
+/// copy this core keeps, and the rest are what `copy` has of them (#2008), by the host's
+/// path. None when the host no longer lists the series.
 pub fn from_host_detail(
     detail: SeriesDetail,
     id: u64,
     hosts: &[HostLibrary],
     now: SystemTime,
+    copy: &dyn Fn(&str) -> Option<String>,
 ) -> Option<SeriesDetail> {
+    let picture = |p| picture(p, copy);
     let (index, sid) = split(id)?;
     let host = hosts.iter().find(|h| h.index == index)?;
     let thin = host_card(host, host.series(sid)?, now)?;
@@ -685,8 +687,8 @@ pub fn from_host_detail(
             .collect();
         e.path = name(&e.path);
         e.sidecars = Vec::new();
-        e.still = web(e.still);
-        e.frame = None;
+        e.still = picture(e.still);
+        e.frame = picture(e.frame);
         e.places = vec![host.place(1)];
         Some(e)
     };
@@ -720,7 +722,7 @@ pub fn from_host_detail(
     });
     Some(SeriesDetail {
         card,
-        banner: web(banner),
+        banner: picture(banner),
         synopsis,
         year,
         season,
@@ -740,14 +742,14 @@ pub fn from_host_detail(
         absent: absent
             .into_iter()
             .map(|mut a| {
-                a.still = web(a.still);
+                a.still = picture(a.still);
                 a
             })
             .collect(),
         upcoming: upcoming
             .into_iter()
             .map(|mut u| {
-                u.still = web(u.still);
+                u.still = picture(u.still);
                 u
             })
             .collect(),
@@ -757,14 +759,14 @@ pub fn from_host_detail(
         characters: characters
             .into_iter()
             .map(|mut p| {
-                p.image = web(p.image);
+                p.image = picture(p.image);
                 p
             })
             .collect(),
         recommendations: recommendations
             .into_iter()
             .map(|mut r| {
-                r.poster = web(r.poster);
+                r.poster = picture(r.poster);
                 r.owned = r.owned.and_then(file);
                 r
             })
@@ -772,15 +774,13 @@ pub fn from_host_detail(
         has_graph,
         relations_known,
         suggested_fix,
-        logo: web(logo),
+        logo: picture(logo),
         artwork: Vec::new(),
-        backdrop: web(backdrop),
+        backdrop: picture(backdrop),
         logo_choice,
     })
 }
 
-/// A picture a host names, kept only when it is on the web: a file on its disk is not
-/// here.
 /// A file's name without the folders it is in, on either kind of system.
 fn name(path: &str) -> String {
     path.rsplit(['/', '\\'])
@@ -789,16 +789,28 @@ fn name(path: &str) -> String {
         .to_string()
 }
 
-fn web(picture: Option<String>) -> Option<String> {
-    picture.filter(|p| p.starts_with("https://") || p.starts_with("http://"))
+/// A picture a host names: as it is when it is on the web, else this device's copy of the
+/// file on the host's disk.
+pub fn picture(named: Option<String>, copy: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    named.and_then(|p| {
+        if p.starts_with("https://") || p.starts_with("http://") {
+            Some(p)
+        } else {
+            copy(&p)
+        }
+    })
 }
 
-/// A host's franchise graph for one of its series (#1979), in this core's ids, without the
-/// pictures on its disk.
-pub fn from_host_graph(mut layout: FranchiseLayout, index: u16) -> FranchiseLayout {
+/// A host's franchise graph for one of its series (#1979), in this core's ids, its pictures
+/// as in [`from_host_detail`].
+pub fn from_host_graph(
+    mut layout: FranchiseLayout,
+    index: u16,
+    copy: &dyn Fn(&str) -> Option<String>,
+) -> FranchiseLayout {
     for node in &mut layout.nodes {
-        node.poster = web(node.poster.take());
-        node.banner = web(node.banner.take());
+        node.poster = picture(node.poster.take(), copy);
+        node.banner = picture(node.banner.take(), copy);
         node.owned = node
             .owned
             .filter(|id| split(*id).is_none())
