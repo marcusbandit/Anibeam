@@ -593,10 +593,19 @@ mod tests {
         assert!(serde_json::from_str::<Change>(r#"{"nothing":1}"#).is_err());
     }
 
+    /// The newest version with notes written: main's own has none right after a release.
+    fn with_notes() -> String {
+        changelog::parse(NOTES)
+            .into_iter()
+            .find(|n| !n.blocks.is_empty())
+            .expect("a version with notes")
+            .version
+    }
+
     #[test]
     fn whats_new_reads_the_phones_notes_and_closes() {
         let (core, dir) = core();
-        let version = changelog::parse(NOTES)[0].version.clone();
+        let version = with_notes();
         let w = whats_new(
             &core,
             Ask {
@@ -636,7 +645,7 @@ mod tests {
     #[test]
     fn a_nightly_reads_the_notes_of_its_version() {
         let (core, dir) = core();
-        let version = changelog::parse(NOTES)[0].version.clone();
+        let version = with_notes();
         let nightly = format!("{version}-nightly.20270113.41");
         let ask = || Ask {
             version: nightly.clone(),
