@@ -445,6 +445,20 @@ pub struct Seen {
 }
 
 impl Seen {
+    /// The record as a phone on `current` reads it, without a version that is not three
+    /// numbers or is the 3.0.0 two phone nightlies went out as before the train went back
+    /// to 2.7.0 (#2017). Either would keep the notes shut, or lit to the last one, until the
+    /// real 3.0.0. An empty version counts as none kept, so the notes open once and the
+    /// record is whole again.
+    pub fn on(mut self, current: &str) -> Seen {
+        for v in [&mut self.version, &mut self.from] {
+            if parts(v).is_none() || (v == "3.0.0" && newer(v, current)) {
+                v.clear();
+            }
+        }
+        self
+    }
+
     /// Whether the notes open by themselves as `current` starts: it is newer than the notes
     /// last closed, or nothing was ever closed on an install in use before the notes
     /// existed. A fresh install never opens them; see [`Seen::started`].
@@ -746,6 +760,24 @@ Fixed duplicate \"in\" in episode countdowns.
 
     fn lit(w: &WhatsNew) -> Vec<bool> {
         w.versions.iter().map(|v| v.lit).collect()
+    }
+
+    #[test]
+    fn a_withdrawn_or_unreadable_version_counts_as_none_kept() {
+        let seen = |version: &str, from: &str| Seen {
+            version: version.into(),
+            from: from.into(),
+        };
+        assert_eq!(seen("3.0.0", "2.5.1").on("2.7.0"), seen("", "2.5.1"));
+        assert_eq!(
+            seen("3.0.0-nightly.20261225.424", "").on("2.7.0"),
+            seen("", "")
+        );
+        // The next version hears of its notes again, which the record would have kept shut
+        assert!(seen("3.0.0", "").on("2.8.0").due("2.8.0", true));
+        // The real 3.0.0 keeps its record, and so does any other version
+        assert_eq!(seen("3.0.0", "2.9.0").on("3.0.0"), seen("3.0.0", "2.9.0"));
+        assert_eq!(seen("2.8.0", "2.7.0").on("2.7.0"), seen("2.8.0", "2.7.0"));
     }
 
     #[test]

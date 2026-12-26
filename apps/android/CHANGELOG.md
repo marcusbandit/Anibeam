@@ -18,7 +18,7 @@ Write for people who use Anibeam, not as a commit log:
 The rules in full: CONTRIBUTING.md, under Patch notes.
 -->
 
-## 3.0.0 · A new Android app · 2026-12-24
+## 2.7.0 · A new Android app · 2026-12-24
 
 We're happy to bring a whole new Anibeam to Android, built from the ground up to feel at home on your phone and to put everything your computers hold one tap away.
 

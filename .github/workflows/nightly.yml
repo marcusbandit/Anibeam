@@ -19,9 +19,9 @@ name: Nightly
 #
 # The phone rides the same train under its own number: when the phone or what it builds on
 # changed since its last nightly, the Android app's APK and Play bundle (apps/android, #1919),
-# built as apps/android/rust/Cargo.toml's version, 3.0.0-nightly.20270113.41, are published as
-# android-v3.0.0-nightly.20270113.41, with the iPhone's unsigned IPA from apps/phone
-# (Anibeam-Nightly-3.0.0-nightly.20270113.41.ipa) when that built too. Both apps share the
+# built as apps/android/rust/Cargo.toml's version, 2.7.0-nightly.20270113.41, are published as
+# android-v2.7.0-nightly.20270113.41, with the iPhone's unsigned IPA from apps/phone
+# (Anibeam-Nightly-2.7.0-nightly.20270113.41.ipa) when that built too. Both apps share the
 # phone's one version.
 #
 # Publishing takes the NIGHTLY_TOKEN secret when it is set, a fine-grained token with Contents
