@@ -2,7 +2,9 @@
 // notch as a short glide, and the next notch cancels whatever that glide had left, so a
 // fast spin barely went further than one notch. Here every notch adds 100 px to a target
 // (per 120 of angle, so the compositor's scroll factor still applies) and the content
-// glides there. A touchpad's pixels go on 1:1. A drag takes over the moment it starts.
+// glides there. A touchpad moves the content at once, with no glide: by its pixels, or on
+// Wayland by those scaled to what Firefox makes of them. A drag takes over the moment it
+// starts.
 // Windows reports a precision touchpad and a free-spin wheel as small angle steps with no
 // phase, so there a step that is not a whole notch moves the content at once, as Chrome
 // does.
@@ -15,6 +17,11 @@ WheelHandler {
     property bool horizontal: false
     readonly property real notch: 100
     readonly property bool fineAngles: Qt.platform.os === "windows" // i18n: none
+    // Qt passes Wayland's raw axis value on as pixels, which browsers and GTK scale up first,
+    // so a swipe went a quarter as far as in Firefox. Firefox moves 40 px for every 10 of it
+    // (apz.gtk.pangesture.pixel_delta_mode_multiplier), and Qt calls those 10 an angle of 120.
+    readonly property bool rawFingers: Qt.platform.pluginName.indexOf("wayland") === 0 // i18n: none
+    readonly property real fingerNotch: 40
     function bound(v) {
         var max = horizontal ? Math.max(0, flick.contentWidth - flick.width)
                              : Math.max(0, flick.contentHeight - flick.height)
@@ -60,7 +67,8 @@ WheelHandler {
         } else {
             glide.stop()
             flick.cancelFlick()
-            setPos(bound(currentPos() - pixel))
+            // The angle keeps the fractions Qt rounds off the pixels, so a slow finger moves smoothly
+            setPos(bound(currentPos() - (rawFingers ? angle / 120 * fingerNotch : pixel)))
         }
     }
     // A handler holds no children, so the glide and the drag hook are properties
