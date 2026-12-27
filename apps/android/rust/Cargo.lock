@@ -191,6 +191,7 @@ dependencies = [
  "sha2 0.11.1",
  "time",
  "tokio",
+ "tokio-rustls",
  "tokio-util",
  "tracing",
 ]
@@ -200,8 +201,11 @@ name = "anibeam-host-api"
 version = "2.7.0"
 dependencies = [
  "ed25519-dalek",
+ "rustls",
  "serde",
  "sha2 0.10.9",
+ "tokio",
+ "tokio-rustls",
 ]
 
 [[package]]
