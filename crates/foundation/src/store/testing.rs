@@ -15,6 +15,7 @@ pub fn conn() -> Connection {
     let mut c = Connection::open_in_memory().unwrap();
     c.pragma_update(None, "foreign_keys", "ON").unwrap();
     super::migrations::apply(&mut c).unwrap();
+    super::files::attach_in_memory(&mut c).unwrap();
     c
 }
 

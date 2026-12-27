@@ -1434,7 +1434,7 @@ mod tests {
         // Two people on one host (#852): the owner watches the recommended
         // show, the friend has finished it. Each page says its reader's own.
         let dir = tempfile::tempdir().unwrap();
-        let store = anibeam_foundation::store::Store::open(&dir.path().join("anibeam.db")).unwrap();
+        let store = anibeam_foundation::store::Store::open(&dir.path().join("library.db")).unwrap();
         let sql = |batch: &'static str| {
             store
                 .write(move |c| {
@@ -1488,7 +1488,7 @@ mod tests {
         // About episode (#1562) reads both off the page's own record. Episode 1
         // was written after its origin was recorded, so that origin is not its.
         let dir = tempfile::tempdir().unwrap();
-        let store = anibeam_foundation::store::Store::open(&dir.path().join("anibeam.db")).unwrap();
+        let store = anibeam_foundation::store::Store::open(&dir.path().join("library.db")).unwrap();
         store
             .write(|c| {
                 c.execute_batch(
@@ -1541,7 +1541,7 @@ mod tests {
     #[test]
     fn a_tmdb_match_that_keeps_an_anilist_id_shows_plain_synopsis_text() {
         let dir = tempfile::tempdir().unwrap();
-        let store = anibeam_foundation::store::Store::open(&dir.path().join("anibeam.db")).unwrap();
+        let store = anibeam_foundation::store::Store::open(&dir.path().join("library.db")).unwrap();
         store
             .write(|c| {
                 c.execute_batch(
@@ -1582,7 +1582,7 @@ mod tests {
         // recommendation must link to the live folder instead (#1566), and a
         // score-only live entry must not hide a tombstone's real status.
         let dir = tempfile::tempdir().unwrap();
-        let store = anibeam_foundation::store::Store::open(&dir.path().join("anibeam.db")).unwrap();
+        let store = anibeam_foundation::store::Store::open(&dir.path().join("library.db")).unwrap();
         store
             .write(|c| {
                 c.execute_batch(

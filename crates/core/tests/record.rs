@@ -18,7 +18,7 @@ const NOW: i64 = 1_700_000_000;
 
 fn open() -> (tempfile::TempDir, Arc<Store>) {
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(&dir.path().join("anibeam.db")).unwrap();
+    let store = Store::open(&dir.path().join("library.db")).unwrap();
     (dir, store)
 }
 

@@ -501,7 +501,7 @@ mod tests {
 
     fn bus() -> (tempfile::TempDir, Arc<EventBus>) {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("anibeam.db")).unwrap();
+        let store = Store::open(&dir.path().join("library.db")).unwrap();
         (dir, EventBus::new(store).unwrap())
     }
 
@@ -658,7 +658,7 @@ mod tests {
     #[test]
     fn rows_stored_before_the_scrub_lose_their_keys_on_the_next_start() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("anibeam.db");
+        let path = dir.path().join("library.db");
         {
             let store = Store::open(&path).unwrap();
             store
@@ -800,7 +800,7 @@ mod tests {
     #[test]
     fn seq_is_monotonic_and_continues_after_reopen() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("anibeam.db");
+        let path = dir.path().join("library.db");
         let first = {
             let store = Store::open(&path).unwrap();
             let bus = EventBus::new(store.clone()).unwrap();

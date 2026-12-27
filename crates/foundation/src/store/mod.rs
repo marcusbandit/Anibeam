@@ -1,25 +1,27 @@
+mod files;
 pub mod migrations;
+mod one_file;
 pub mod origins;
 pub mod settings;
 pub mod sql;
 #[doc(hidden)]
 pub mod testing;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
 
-use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 use tokio::sync::oneshot;
 
+use self::files::{Files, Turn};
 use crate::sync::recover;
 use anibeam_contract::CoreError;
 
 type Task = Box<dyn FnOnce(&mut Connection) + Send + 'static>;
 
-/// One SQLite file behind one writer connection on its own thread. Every
+/// The device's three SQLite files (`files`) behind one writer connection on its own thread. Every
 /// call's reads and writes go through `write` (`write_async` from a tokio
 /// job); `reader` opens a fresh connection for a long read inside a job;
 /// `read` runs a short read on the calling thread against one shared
@@ -28,25 +30,10 @@ type Task = Box<dyn FnOnce(&mut Connection) + Send + 'static>;
 /// touches a given connection; the `Mutex` around each one is what makes
 /// that safe to share.
 pub struct Store {
-    path: PathBuf,
+    files: Files,
     tx: Mutex<Option<Sender<Task>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
     reader_conn: Mutex<Connection>,
-}
-
-fn apply_pragmas(conn: &Connection) -> Result<(), CoreError> {
-    let mode: String = conn.pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get(0))?;
-    if mode.to_lowercase() != "wal" {
-        return Err(CoreError::Storage {
-            message: format!(
-                "journal_mode is {mode}, not wal; is the data directory on a network filesystem?"
-            ),
-        });
-    }
-    conn.pragma_update(None, "synchronous", "NORMAL")?;
-    conn.pragma_update(None, "foreign_keys", "ON")?;
-    conn.busy_timeout(Duration::from_secs(5))?;
-    Ok(())
 }
 
 /// Waits on the writer's reply from whatever thread called. A plain thread
@@ -71,36 +58,23 @@ fn recv_blocking<T>(rrx: oneshot::Receiver<T>) -> Result<T, CoreError> {
 }
 
 impl Store {
+    /// Opens the library at `db_path` with the stats and the settings beside it, making
+    /// the three out of an `anibeam.db` there when this is the first start since (#2026).
     pub fn open(db_path: &Path) -> Result<Arc<Store>, CoreError> {
         if let Some(parent) = db_path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| CoreError::io_at(parent.to_string_lossy(), e))?;
         }
-        let mut conn = Connection::open(db_path)?;
-        apply_pragmas(&conn)?;
-        if let Some(found) = migrations::apply(&mut conn)? {
-            // Kept once per newer version, so the file as the newer build left it survives
-            // whatever this build writes into it.
-            let backup = db_path.with_extension(format!("db.schema-{found}.bak"));
-            if !backup.exists() {
-                let _ = conn.execute("VACUUM INTO ?1", [backup.to_string_lossy()]);
-            }
-            eprintln!(
-                "store: database schema {found} is newer than this build's {}; opened as is, backup at {}",
-                migrations::SCHEMA_VERSION,
-                backup.display()
-            );
-        }
+        let files = Files::beside(db_path);
+        let conn = {
+            let _turn = Turn::wait(&files)?;
+            one_file::split(&files)?;
+            files.open()?
+        };
 
-        // Same flags and pragmas as `reader()`, kept open for the life of
-        // the store behind a mutex so `read` never opens a fresh file
-        // handle per call.
-        let reader_conn = Connection::open_with_flags(
-            db_path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        reader_conn.pragma_update(None, "foreign_keys", "ON")?;
-        reader_conn.busy_timeout(Duration::from_secs(5))?;
+        // Kept open for the life of the store behind a mutex, so `read` never opens
+        // fresh file handles per call.
+        let reader_conn = files.reader()?;
 
         let (tx, rx) = mpsc::channel::<Task>();
         let thread = std::thread::Builder::new()
@@ -115,7 +89,7 @@ impl Store {
             .map_err(|e| CoreError::internal(format!("store thread: {e}")))?;
 
         Ok(Arc::new(Store {
-            path: db_path.to_path_buf(),
+            files,
             tx: Mutex::new(Some(tx)),
             thread: Mutex::new(Some(thread)),
             reader_conn: Mutex::new(reader_conn),
@@ -219,13 +193,7 @@ impl Store {
     }
 
     pub fn reader(&self) -> Result<Connection, CoreError> {
-        let conn = Connection::open_with_flags(
-            &self.path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        conn.pragma_update(None, "foreign_keys", "ON")?;
-        conn.busy_timeout(Duration::from_secs(5))?;
-        Ok(conn)
+        self.files.reader()
     }
 
     pub fn checkpoint(&self) {
@@ -252,7 +220,7 @@ mod tests {
 
     fn open_temp() -> (tempfile::TempDir, Arc<Store>) {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("data").join("anibeam.db")).unwrap();
+        let store = Store::open(&dir.path().join("data").join("library.db")).unwrap();
         (dir, store)
     }
 
@@ -291,7 +259,7 @@ mod tests {
             )
             .unwrap();
         }
-        let store = Store::open(&path).unwrap();
+        let store = Store::open(&path.with_file_name("library.db")).unwrap();
         let read = |sql: &str| -> Vec<(i64, String)> {
             let sql = sql.to_string();
             store
@@ -357,7 +325,7 @@ mod tests {
             )
             .unwrap();
         }
-        let store = Store::open(&path).unwrap();
+        let store = Store::open(&path.with_file_name("library.db")).unwrap();
         let left: Vec<i64> = store
             .write(|c| {
                 let mut stmt = c.prepare("SELECT seq FROM events ORDER BY seq")?;
@@ -402,7 +370,7 @@ mod tests {
             )
             .unwrap();
         }
-        let store = Store::open(&path).unwrap();
+        let store = Store::open(&path.with_file_name("library.db")).unwrap();
         let rows: Vec<(i64, Option<i64>, i64, Option<i64>)> = store
             .write(|c| {
                 let mut stmt = c.prepare(
@@ -428,7 +396,7 @@ mod tests {
     #[test]
     fn a_newer_database_opens_as_is_and_is_backed_up_once() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("anibeam.db");
+        let path = dir.path().join("library.db");
         Store::open(&path).unwrap();
         {
             let c = rusqlite::Connection::open(&path).unwrap();
@@ -439,7 +407,7 @@ mod tests {
             .read(|c| Ok(c.query_row("PRAGMA user_version", [], |r| r.get(0))?))
             .unwrap();
         assert_eq!(version, 99);
-        let backup = dir.path().join("anibeam.db.schema-99.bak");
+        let backup = dir.path().join("library.db.schema-99.bak");
         assert!(backup.is_file());
         let c = rusqlite::Connection::open(&backup).unwrap();
         let v: i64 = c
@@ -569,7 +537,7 @@ mod tests {
             )
             .unwrap();
         }
-        let store = Store::open(&path).unwrap();
+        let store = Store::open(&path.with_file_name("library.db")).unwrap();
         let rows = |sql: &str| -> Vec<(i64, i64, Option<String>, Option<f64>)> {
             let sql = sql.to_string();
             store
@@ -648,7 +616,7 @@ mod tests {
             )
             .unwrap();
         }
-        let store = Store::open(&path).unwrap();
+        let store = Store::open(&path.with_file_name("library.db")).unwrap();
         let count = |sql: &str| -> i64 {
             let sql = sql.to_string();
             store
@@ -728,7 +696,7 @@ mod tests {
             )
             .unwrap();
         }
-        let store = Store::open(&path).unwrap();
+        let store = Store::open(&path.with_file_name("library.db")).unwrap();
         let read = |sql: &str| -> Vec<(i64, String, i64)> {
             let sql = sql.to_string();
             store
@@ -793,7 +761,7 @@ mod tests {
             )
             .unwrap();
         }
-        let store = Store::open(&path).unwrap();
+        let store = Store::open(&path.with_file_name("library.db")).unwrap();
         let count = |sql: &str| -> i64 {
             let sql = sql.to_string();
             store

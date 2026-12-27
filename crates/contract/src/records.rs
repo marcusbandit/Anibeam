@@ -859,6 +859,9 @@ pub struct StatCount {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct StatSeries {
     pub series: u64,
+    /// The library no longer holds it: its hours count, and it has no page to open.
+    #[serde(default)]
+    pub gone: bool,
     pub title: String,
     pub poster: Option<String>,
     pub episodes: u32,

@@ -291,7 +291,7 @@ mod tests {
 
     fn setup() -> (tempfile::TempDir, std::sync::Arc<Store>, u64, Vec<u64>) {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("anibeam.db")).unwrap();
+        let store = Store::open(&dir.path().join("library.db")).unwrap();
         let (series, files) = store
             .tx(|tx| {
                 tx.execute("INSERT INTO sources (path, available, added_at) VALUES ('/lib', 1, 0)", [])?;

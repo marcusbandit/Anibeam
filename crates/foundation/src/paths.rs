@@ -48,8 +48,17 @@ impl CorePaths {
         }
     }
 
+    /// The library's database. The stats' and the settings' are beside it (#2026).
     pub fn db_path(&self) -> PathBuf {
-        Path::new(&self.data_dir).join("anibeam.db")
+        Path::new(&self.data_dir).join("library.db")
+    }
+
+    pub fn stats_db_path(&self) -> PathBuf {
+        Path::new(&self.data_dir).join("stats.db")
+    }
+
+    pub fn settings_db_path(&self) -> PathBuf {
+        Path::new(&self.data_dir).join("settings.db")
     }
 
     /// One note per episode on its way here from another device, naming what it has

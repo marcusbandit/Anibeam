@@ -75,6 +75,7 @@ const REFERENCED_SQL: &str =
      UNION SELECT t.background_url FROM tvmaze_shows t JOIN series s ON s.tvmaze_id = t.id WHERE t.background_url IS NOT NULL
      UNION SELECT d.poster_url FROM tmdb_titles d JOIN series s ON s.provider = 'tmdb' AND s.tmdb_id = d.id AND s.tmdb_kind = d.kind WHERE d.poster_url IS NOT NULL
      UNION SELECT d.backdrop_url FROM tmdb_titles d JOIN series s ON s.provider = 'tmdb' AND s.tmdb_id = d.id AND s.tmdb_kind = d.kind WHERE d.backdrop_url IS NOT NULL
+     UNION SELECT cover_url FROM gone_shows WHERE cover_url IS NOT NULL
      UNION SELECT cover_url FROM season_shows WHERE cover_url IS NOT NULL
      UNION SELECT cover_url FROM not_interested WHERE cover_url IS NOT NULL
      UNION SELECT a.url FROM anizip_images a JOIN series s ON s.anilist_id = a.anilist_id
@@ -143,6 +144,7 @@ const PINNED_SQL: &str = concat!("SELECT m.cover_url AS url FROM anilist_media m
      UNION SELECT t.background_url FROM tvmaze_shows t JOIN series s ON s.tvmaze_id = t.id WHERE t.background_url IS NOT NULL
      UNION SELECT d.poster_url FROM tmdb_titles d JOIN series s ON s.provider = 'tmdb' AND s.tmdb_id = d.id AND s.tmdb_kind = d.kind WHERE d.poster_url IS NOT NULL
      UNION SELECT d.backdrop_url FROM tmdb_titles d JOIN series s ON s.provider = 'tmdb' AND s.tmdb_id = d.id AND s.tmdb_kind = d.kind WHERE d.backdrop_url IS NOT NULL
+     UNION SELECT cover_url FROM gone_shows WHERE cover_url IS NOT NULL
      UNION SELECT url FROM (SELECT url FROM (
                 SELECT a.url, row_number() OVER (
                     PARTITION BY a.anilist_id, ", logo_language_group!("a"), "
@@ -199,6 +201,7 @@ const MISSING_SQL: &str = concat!("WITH RECURSIVE franchise(id) AS (
                      JOIN anilist_media tm ON (t.tracker = 'anilist' AND tm.id = t.media_id)
                                            OR (t.tracker = 'mal' AND tm.mal_id = t.media_id)
         UNION SELECT fm.cover_url FROM franchise f JOIN anilist_media fm ON fm.id = f.id
+        UNION SELECT cover_url FROM gone_shows
         UNION SELECT ts.poster_url FROM tvmaze_shows ts JOIN series s ON s.tvmaze_id = ts.id
         UNION SELECT ts.background_url FROM tvmaze_shows ts JOIN series s ON s.tvmaze_id = ts.id
         UNION SELECT d.poster_url FROM tmdb_titles d JOIN series s ON s.provider = 'tmdb' AND s.tmdb_id = d.id AND s.tmdb_kind = d.kind
@@ -1265,7 +1268,7 @@ mod tests {
 
     fn bench() -> Bench {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("data").join("anibeam.db")).unwrap();
+        let store = Store::open(&dir.path().join("data").join("library.db")).unwrap();
         let images = dir.path().join("images");
         std::fs::create_dir_all(&images).unwrap();
         let cache = ImageCache::new(store.clone(), images, FakeHttp::new());
@@ -1406,6 +1409,31 @@ mod tests {
             b.urls(),
             vec!["owned-background".to_string(), "owned-poster".to_string()]
         );
+    }
+
+    /// Stats still draws a watched show that left the library (#2026).
+    #[test]
+    fn the_poster_of_a_watched_show_that_left_stays() {
+        let b = bench();
+        let (now, day) = (b.now, 86_400);
+        b.store
+            .write(move |c| {
+                c.execute_batch(
+                    "INSERT INTO tvmaze_shows (id, poster_url, background_url, fetched_at) VALUES (1, 'poster', 'background', 0);
+                     INSERT INTO sources (id, path, added_at) VALUES (1, '/lib', 1);
+                     INSERT INTO series (id, source_id, kind, path, folder_name, added_at, provider, tvmaze_id) VALUES (1, 1, 'show', '/lib/A', 'A', 1, 'tvmaze', 1);
+                     INSERT INTO watch_log (series_id, episode_key, at, how) VALUES (1, '1', 1, 'played');
+                     DELETE FROM sources;",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        b.add("poster", now - 40 * day, true);
+        b.add("background", now - 40 * day, true);
+        b.add("newer", now, true);
+        let cache = b.cache.clone();
+        b.store.write(move |c| cache.sweep_to(c, now, 1)).unwrap();
+        assert_eq!(b.urls(), vec!["poster".to_string()]);
     }
 
     #[test]

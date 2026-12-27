@@ -315,7 +315,7 @@ private fun Rankings(y: Year) {
             SectionHead(tr("stats-most-watched"))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(y.topSeries, { it.series }) { s ->
-                    Column(Modifier.width(104.dp).clip(MaterialTheme.shapes.medium).clickable { nav.open(Route.Show(s.series)) }) {
+                    Column(Modifier.width(104.dp).clip(MaterialTheme.shapes.medium).clickable(enabled = !s.gone) { nav.open(Route.Show(s.series)) }) {
                         Poster(s.poster)
                         Spacer(Modifier.height(6.dp))
                         Text(s.title, Modifier.padding(horizontal = 2.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
