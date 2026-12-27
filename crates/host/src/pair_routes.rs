@@ -15,8 +15,8 @@ use axum::response::Response;
 use tokio::sync::watch;
 
 use super::Host;
-use super::pairing::{self, Refused, Step};
-use super::server::{DeviceOf, Served, Signed, error};
+use super::pairing::{self, Refused, Side, Step};
+use super::server::{DeviceOf, Limited, OffTailnet, Served, Signed, error};
 use anibeam_foundation::time;
 
 /// What a pairing request without a proof is told: pairing needs the
@@ -42,6 +42,19 @@ fn json<T: serde::Serialize>(value: &T) -> Response {
     }
 }
 
+/// The side a pairing request came from (#1825): off the tailnet when [`super::server::trusted`]
+/// judged it so, as a device asking to pair there or one paired there.
+fn side(
+    limited: &Option<axum::Extension<Limited>>,
+    away: &Option<axum::Extension<OffTailnet>>,
+) -> Side {
+    if limited.is_some() || away.is_some() {
+        Side::Home
+    } else {
+        Side::Tailnet
+    }
+}
+
 fn value(uri: &Uri, key: &str) -> Option<String> {
     wire::query_value(uri.query().unwrap_or_default(), key)
 }
@@ -50,8 +63,11 @@ pub async fn start(
     State(st): State<Arc<Served>>,
     signed: Option<axum::Extension<Signed>>,
     device: Option<axum::Extension<DeviceOf>>,
+    limited: Option<axum::Extension<Limited>>,
+    away: Option<axum::Extension<OffTailnet>>,
     uri: Uri,
 ) -> Response {
+    let side = side(&limited, &away);
     let Some(axum::Extension(Signed(key))) = signed else {
         return unsigned();
     };
@@ -61,7 +77,7 @@ pub async fn start(
     let (Some(commit), Some(name)) = (value(&uri, "commit"), value(&uri, "name")) else {
         return refused(Refused::Bad);
     };
-    let started = team.pairing.start(
+    let started = team.pairing.side(side).start(
         &key,
         &name,
         &commit,
@@ -99,8 +115,11 @@ pub async fn start(
 pub async fn reveal(
     State(st): State<Arc<Served>>,
     signed: Option<axum::Extension<Signed>>,
+    limited: Option<axum::Extension<Limited>>,
+    away: Option<axum::Extension<OffTailnet>>,
     uri: Uri,
 ) -> Response {
+    let side = side(&limited, &away);
     let Some(axum::Extension(Signed(key))) = signed else {
         return unsigned();
     };
@@ -115,6 +134,7 @@ pub async fn reveal(
     };
     match team
         .pairing
+        .side(side)
         .reveal(&key, &host_key.public(), &nonce, Instant::now())
     {
         Ok((started, request, first)) => {
@@ -131,6 +151,7 @@ pub async fn reveal(
 /// so a device that goes away after its Trust ends its pairing at once.
 struct Held {
     team: Weak<Host>,
+    side: Side,
     key: String,
     host_nonce: String,
     ends: Option<watch::Receiver<Option<bool>>>,
@@ -141,9 +162,11 @@ impl Drop for Held {
         // Its own receiver first: `device_gone` counts the ones left.
         self.ends = None;
         if let Some(team) = self.team.upgrade()
-            && let Some(id) = team
-                .pairing
-                .device_gone(&self.key, &self.host_nonce, Instant::now())
+            && let Some(id) = team.pairing.side(self.side).device_gone(
+                &self.key,
+                &self.host_nonce,
+                Instant::now(),
+            )
         {
             super::pair_ended(&team, id, false);
         }
@@ -153,8 +176,11 @@ impl Drop for Held {
 pub async fn answer(
     State(st): State<Arc<Served>>,
     signed: Option<axum::Extension<Signed>>,
+    limited: Option<axum::Extension<Limited>>,
+    away: Option<axum::Extension<OffTailnet>>,
     uri: Uri,
 ) -> Response {
+    let side = side(&limited, &away);
     let Some(axum::Extension(Signed(key))) = signed else {
         return unsigned();
     };
@@ -172,6 +198,7 @@ pub async fn answer(
     let (step, rx, until) =
         match team
             .pairing
+            .side(side)
             .answer_device(&key, &host_nonce, trust, Instant::now())
         {
             Ok(answered) => answered,
@@ -179,6 +206,7 @@ pub async fn answer(
         };
     let mut held = Held {
         team: Arc::downgrade(&team),
+        side,
         key,
         host_nonce,
         ends: Some(rx),

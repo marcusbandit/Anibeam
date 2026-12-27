@@ -158,7 +158,7 @@ pub struct Host {
     /// This machine's key and the keys it is paired with (#555).
     pub keys: keys::Keys,
     /// The device pairing with this one right now, if any (#557).
-    pub pairing: pairing::Pairing,
+    pub pairing: pairing::Pairings,
     /// The tickets paired devices off the tailnet play the files with (#558).
     pub tickets: tickets::Tickets,
     /// Other Anibeams' libraries, read beside this one (#1778).
@@ -249,7 +249,7 @@ impl Host {
             fixed_status: Mutex::new(None),
             pulled: Mutex::new(std::collections::HashMap::new()),
             keys: keys::Keys::new(),
-            pairing: pairing::Pairing::default(),
+            pairing: pairing::Pairings::default(),
             tickets: tickets::Tickets::default(),
             libraries: libraries::Libraries::default(),
             onces,
@@ -753,7 +753,7 @@ pub fn unpair_call(host: &Host, key: &str) -> Result<Reply, CoreError> {
 /// `GetPairRequest`.
 pub fn pair_request_call(host: &Host) -> Result<Reply, CoreError> {
     let (request, ran_out) = host.pairing.request(Instant::now());
-    if let Some(id) = ran_out {
+    for id in ran_out {
         pair_ended(host, id, false);
     }
     Ok(Reply::PairRequest { request })

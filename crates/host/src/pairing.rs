@@ -12,6 +12,12 @@
 //! wait it could start over and over until the host's code matched the one
 //! it showed the phone; with it, a million tries take years.
 //!
+//! The tailnet and the home network each have a pairing of their own
+//! ([`Pairings`], #1825), each with its own wait. A device on the home network
+//! that starts over and over makes only the home network wait, so the owner's
+//! phone still pairs over Tailscale, and the wait that stops a device in the
+//! middle from rerolling the code is as strict as it was.
+//!
 //! The state is pure: every step takes the time, so each rule is tested
 //! without a server. The routes and the one-shot expiry are in `server` and
 //! the crate root.
@@ -181,6 +187,93 @@ pub struct Pairing {
     state: Mutex<State>,
     /// Whether a window here can show a pairing (`Pairing::set_shown`).
     shown: AtomicBool,
+    /// How its ids are numbered: the `n`-th pairing is `n * step + offset`, so the ids of
+    /// the two in [`Pairings`] never meet. `(0, 0)` counts 1, 2, 3.
+    numbering: (u64, u64),
+}
+
+/// Where a device asks to pair from (#1825).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    /// Over Tailscale.
+    Tailnet,
+    /// From the home network, or anywhere else off the tailnet.
+    Home,
+}
+
+/// A pairing for each [`Side`], each with its own slot and its own wait, so a device on
+/// one side can neither keep the other busy nor make it wait. A pairing's id says whose
+/// it is: the tailnet's are even, the home network's odd.
+pub struct Pairings {
+    tailnet: Pairing,
+    home: Pairing,
+}
+
+impl Default for Pairings {
+    fn default() -> Pairings {
+        let numbered = |offset| Pairing {
+            numbering: (2, offset),
+            ..Pairing::default()
+        };
+        Pairings {
+            tailnet: numbered(0),
+            home: numbered(1),
+        }
+    }
+}
+
+impl Pairings {
+    /// The pairing of devices that ask from `side`.
+    pub fn side(&self, side: Side) -> &Pairing {
+        match side {
+            Side::Tailnet => &self.tailnet,
+            Side::Home => &self.home,
+        }
+    }
+
+    /// The pairing the one with `id` is in.
+    fn of(&self, id: u64) -> &Pairing {
+        if id % 2 == 1 {
+            &self.home
+        } else {
+            &self.tailnet
+        }
+    }
+
+    /// [`Pairing::set_shown`], for both.
+    pub fn set_shown(&self, shown: bool) {
+        self.tailnet.set_shown(shown);
+        self.home.set_shown(shown);
+    }
+
+    /// [`Pairing::answer_here`], for the pairing with `id` wherever it is.
+    pub fn answer_here(&self, id: u64, trust: bool, now: Instant) -> Result<Step, Refused> {
+        self.of(id).answer_here(id, trust, now)
+    }
+
+    /// The request to show: the tailnet's first, as the home network's may be a stranger's.
+    /// With it, the pairings that ran out on the way.
+    pub fn request(&self, now: Instant) -> (Option<PairRequest>, Vec<u64>) {
+        let (tailnet, a) = self.tailnet.request(now);
+        let (home, b) = self.home.request(now);
+        (tailnet.or(home), a.into_iter().chain(b).collect())
+    }
+
+    /// [`Pairing::expire`], for the pairing with `id` wherever it is.
+    pub fn expire(&self, id: u64, now: Instant) -> Option<u64> {
+        self.of(id).expire(id, now)
+    }
+
+    /// [`Pairing::tell`], for the pairing with `id` wherever it is.
+    pub fn tell(&self, id: u64, paired: bool) {
+        self.of(id).tell(id, paired);
+    }
+
+    /// [`Pairing::unpaired`], on both sides.
+    pub fn unpaired(&self, key: &str) {
+        self.tailnet.unpaired(key);
+        self.home.unpaired(key);
+    }
 }
 
 /// A name as a device gave it, cut to something a dialog can show. None when
@@ -257,7 +350,8 @@ impl Pairing {
         let outcome = if st.quiet_until.is_some_and(|q| now < q) {
             Err(Refused::TooSoon)
         } else {
-            Ok(begin(&mut st, key, name, commit, random, now, now_secs))
+            let id = next_id(&mut st, self.numbering);
+            Ok(begin(&mut st, id, key, name, commit, random, now, now_secs))
         };
         Started { outcome, ended }
     }
@@ -400,9 +494,21 @@ impl Pairing {
     }
 }
 
-/// Starts a pairing, the state already checked.
+/// The id of the next pairing, numbered as `numbering` says ([`Pairing::numbering`]).
+fn next_id(st: &mut State, (step, offset): (u64, u64)) -> u64 {
+    st.last_id += 1;
+    if step == 0 {
+        st.last_id
+    } else {
+        st.last_id * step + offset
+    }
+}
+
+/// Starts pairing `id`, the state already checked.
+#[allow(clippy::too_many_arguments)]
 fn begin(
     st: &mut State,
+    id: u64,
     key: &str,
     name: String,
     commit: &str,
@@ -410,8 +516,6 @@ fn begin(
     now: Instant,
     now_secs: i64,
 ) -> (u64, PairStarted, bool) {
-    st.last_id += 1;
-    let id = st.last_id;
     let (done, _) = watch::channel(None);
     let p = Pending {
         id,
@@ -915,6 +1019,69 @@ mod tests {
         t.pairing.answer_here(id, true, at).unwrap();
         t.pairing.answer_device(&t.phone, &hn, true, at).unwrap();
         assert!(start(30, at).outcome.is_ok());
+    }
+
+    #[test]
+    fn each_side_pairs_and_waits_on_its_own() {
+        // #1825: a device on the home network that starts over and over never reveals,
+        // and the owner's phone pairs over Tailscale meanwhile.
+        let pairings = Pairings::default();
+        pairings.set_shown(true);
+        let host = DeviceKey::from_seed([9; 32]).public();
+        let stranger = DeviceKey::from_seed([3; 32]).public();
+        let phone = DeviceKey::from_seed([7; 32]).public();
+        let t0 = Instant::now();
+        let start = |side, key: &str, seed: u8, at| {
+            let commit = pair::commit(key, &host, &pair::nonce([seed; 32]));
+            pairings
+                .side(side)
+                .start(key, "Device", &commit, [seed; 32], at, 0)
+                .outcome
+        };
+        let (home_id, _, _) = start(Side::Home, &stranger, 1, t0).unwrap();
+        assert_eq!(start(Side::Home, &phone, 2, t0).unwrap_err(), Refused::Busy);
+        let (tailnet_id, started, _) = start(Side::Tailnet, &phone, 2, t0).unwrap();
+        assert_ne!(home_id, tailnet_id);
+        assert_eq!((home_id % 2, tailnet_id % 2), (1, 0), "an id says its side");
+        // Rerolling on the home network costs the home network the wait, as before.
+        assert_eq!(
+            start(Side::Home, &stranger, 3, t0).unwrap_err(),
+            Refused::TooSoon
+        );
+        let later = t0 + quiet_for(1);
+        let (id, _, _) = start(Side::Home, &stranger, 4, later).unwrap();
+        assert_eq!(pairings.expire(id, later + LASTS), Some(id));
+        let early = later + LASTS + quiet_for(2) - Duration::from_secs(1);
+        assert_eq!(
+            start(Side::Home, &stranger, 5, early).unwrap_err(),
+            Refused::TooSoon,
+            "and the wait still doubles"
+        );
+        // The tailnet's pairing goes on: shown first, answered here by its id.
+        let dn = pair::nonce([2; 32]);
+        pairings
+            .side(Side::Tailnet)
+            .reveal(&phone, &host, &dn, t0)
+            .unwrap();
+        let (request, ran_out) = pairings.request(t0);
+        assert_eq!(request.map(|r| r.id), Some(tailnet_id));
+        assert!(ran_out.is_empty());
+        let _held = pairings
+            .side(Side::Tailnet)
+            .answer_device(&phone, &started.host_nonce, true, t0)
+            .unwrap();
+        assert!(matches!(
+            pairings.answer_here(tailnet_id, true, t0),
+            Ok(Step::Paired { .. })
+        ));
+        // A device cannot answer the other side's pairing.
+        assert_eq!(
+            pairings
+                .side(Side::Home)
+                .answer_device(&phone, &started.host_nonce, true, t0)
+                .unwrap_err(),
+            Refused::Gone
+        );
     }
 
     #[test]

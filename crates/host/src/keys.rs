@@ -163,9 +163,12 @@ pub struct Keys {
     seen: Mutex<Seen>,
     /// When this core started to remember them.
     since: Instant,
-    /// The device whose pairing was last taken, and whose it was then.
-    asking: Mutex<Option<(String, Whose)>>,
+    /// The devices whose pairings were last taken, and whose each was then, oldest first.
+    asking: Mutex<Vec<(String, Whose)>>,
 }
+
+/// How many devices' pairings [`Keys::asks`] keeps.
+const ASKING_MAX: usize = 4;
 
 #[derive(Default)]
 struct Mine {
@@ -195,7 +198,7 @@ impl Keys {
             changing: Mutex::new(()),
             seen: Mutex::new(Seen::default()),
             since: Instant::now(),
-            asking: Mutex::new(None),
+            asking: Mutex::new(Vec::new()),
         }
     }
 
@@ -207,14 +210,23 @@ impl Keys {
     /// Notes whose device `key` is as its pairing starts, for when both sides
     /// trust it. None when nothing says.
     pub fn asks(&self, key: &str, whose: Option<Whose>) {
-        *recover(&self.asking) = whose.map(|whose| (key.to_ascii_lowercase(), whose));
+        let key = key.to_ascii_lowercase();
+        let mut asking = recover(&self.asking);
+        asking.retain(|(k, _)| *k != key);
+        if let Some(whose) = whose {
+            // One pairing on each side may wait at once (#1825), and a few just ended.
+            if asking.len() >= ASKING_MAX {
+                asking.remove(0);
+            }
+            asking.push((key, whose));
+        }
     }
 
     /// Whose device `key` was when its pairing started.
     pub fn asked(&self, key: &str) -> Option<Whose> {
         recover(&self.asking)
-            .as_ref()
-            .filter(|(k, _)| k.eq_ignore_ascii_case(key))
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(key))
             .map(|(_, whose)| whose.clone())
     }
 
