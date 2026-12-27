@@ -155,11 +155,11 @@ const AB = (() => {
   return { ROOT, t, locale, names, os, phone, macChip, releases: loadReleases, installLink, sourceLink };
 })();
 
-// The bar's menus (the docs, the languages) close on a click outside them and on Escape, which
-// hands focus back to the button.
+// The bar's menus (the docs, the languages) close on a click outside them, on picking a guide (the
+// docs swap in place, so the bar stays) and on Escape, which hands focus back to the button.
 (() => {
   const open = () => [...document.querySelectorAll(".nav-docs[open], .nav-lang[open]")];
-  document.addEventListener("click", (e) => { for (const m of open()) if (!m.contains(e.target)) m.open = false; });
+  document.addEventListener("click", (e) => { for (const m of open()) if (!m.contains(e.target) || e.target.closest(".docs-menu a")) m.open = false; });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") for (const m of open()) { m.open = false; m.querySelector("summary").focus(); }
   });

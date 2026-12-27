@@ -128,7 +128,7 @@
   };
   artists("posters").then((by) => { promote(by); for (const [s, m] of marks) credit(m, by[s]); }).catch(() => {});
   // The tablet and TV take their pictures from open films (img/art/credits.json).
-  const scenes = [[".lt-screen:has(.film)", "tablet"], [".tv-screen", "server"], [".seats", "room"]].map(([sel, stem]) => {
+  const scenes = [[".lt-tablet .lt-screen", "tablet"], [".tv-screen", "server"], [".seats", "room"]].map(([sel, stem]) => {
     const box = document.querySelector(sel);
     if (!box) return null;
     const m = document.createElement("i");

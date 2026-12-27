@@ -137,7 +137,8 @@ def deeper(page):
     links to the home page and the download page stay inside the language."""
     def fix(m):
         attr, url = m.groups()
-        is_page = url.endswith("/") or url in (".", "./")
+        path = re.split("[#?]", url)[0]
+        is_page = path.endswith("/") or path == "."
         if is_page and not any(p in url for p in ENGLISH_ONLY):
             return m.group(0)
         return f'{attr}="../{url}"'

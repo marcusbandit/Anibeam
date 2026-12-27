@@ -152,13 +152,16 @@
     let choice = null, playing = false;
     // One film for all four screens: each picture is taken from it once and copied to the others,
     // since the film can move on a frame between two draws.
+    // "playing" can fire again while it plays, so one pending frame at most.
+    let frame = 0;
     const paint = () => {
+      cancelAnimationFrame(frame);
       if (film.readyState > 1) {
         art[0].drawImage(film, 0, 0, 640, 360);
         for (const c of art.slice(1)) c.drawImage(art[0].canvas, 0, 0);
         box.style.setProperty("--at", `${((film.currentTime / film.duration) * 100).toFixed(2)}%`);
       }
-      if (!film.paused) requestAnimationFrame(paint);
+      if (!film.paused) frame = requestAnimationFrame(paint);
     };
     film.addEventListener("playing", paint);
     const play = (on) => {

@@ -183,7 +183,7 @@ main { --apart: 92px; }
 @keyframes spin { to { rotate: 360deg; } }
 
 /* The scan: a blank card with the file name, a spinner while it is looked up, then the show */
-.sp-file { display: none; }
+.sp-file { pointer-events: none; display: none; }
 .scenes .sf { transition: opacity 0.3s ease, translate 0.3s var(--ease), background-color 0.3s ease, color 0.3s ease; }
 .scenes .sf[data-st="found"] { background: rgba(253, 201, 1, 0.08); color: var(--fg); }
 .scenes .sf[data-st="found"] .spin { display: block; }

@@ -578,7 +578,7 @@ a.gh:focus-visible { outline: 2px solid var(--brand); outline-offset: 4px; borde
 .install h2 { margin-bottom: 0; }
 .get-actions { margin-top: 40px; }
 .get-term { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 28px !important; }
-.get-term .term { width: min(100%, 560px); text-align: left; }
+.get-term .term { width: min(100%, 590px); text-align: left; }
 
 /* The nav: on phones, the language menu and the download button; GitHub, Watch together and the
    wiki join on wider screens and always stay in the footer. */

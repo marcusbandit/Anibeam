@@ -294,6 +294,8 @@ a.pr-pill { text-decoration: underline; text-decoration-color: rgba(255, 255, 25
 }
 @media (hover: none) { .pr-tip { display: none; } }
 .has-tip:hover .pr-tip, .has-tip:focus-visible .pr-tip { opacity: 1; translate: -50% 0; transition-delay: 0.15s; }
+/* In a narrow window the notes stand at the left edge, so the tooltip lines up with its own. */
+@media (max-width: 760px) { .pr-tip, .has-tip:hover .pr-tip, .has-tip:focus-visible .pr-tip { left: 0; translate: 0 0; } }
 
 /* The end card: the logo lit from behind by the beams, and the way to get it. */
 .endcard { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; margin-top: var(--space); padding: 88px var(--gutter) 88px; text-align: center; overflow: hidden; }
@@ -578,6 +580,7 @@ html[data-os="windows"] .endcard .get-term { display: none; }
 .art-mark.film { opacity: 0; transition: opacity 0.2s ease; }
 .art-mark.film:focus, :is(.poster, .sp-art, .bl-art, .yr-top):hover > .art-mark.film { opacity: 1; }
 a.art-mark { pointer-events: auto; text-decoration: none; }
+a.art-mark.film:not(:focus, :is(.poster, .sp-art, .bl-art, .yr-top):hover > *) { pointer-events: none; }
 a.art-mark:hover { color: #fff; text-decoration: underline; }
 /* The lanes turn each poster upright, so its mark turns with it about the poster's centre. */
 .lanes .poster .art-mark { rotate: 30deg; transform-origin: calc(var(--s) / 2 - 6px) calc(100% + 6px - var(--s) * 0.75); }

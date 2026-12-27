@@ -138,9 +138,9 @@ NAV = re.sub(
     NAV,
 )
 DOCS_MENU = '<details class="nav-docs">'
-if DOCS_MENU not in NAV:
+if DOCS_MENU + "<summary>" not in NAV:
     sys.exit("wiki: the download page's nav has no Docs menu to mark as current")
-NAV = NAV.replace(DOCS_MENU, '<details class="nav-docs here">', 1)
+NAV = NAV.replace(DOCS_MENU + "<summary>", '<details class="nav-docs here"><summary aria-current="true">', 1)
 
 H2_RE = re.compile(r'<h2\b([^>]*)>(.*?)</h2>', re.S)
 TAG_RE = re.compile(r'<[^>]+>')

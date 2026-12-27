@@ -28,7 +28,7 @@ const onceInView = (els, threshold = 0.45) => {
   const { t, names, os } = AB;
   const mains = [...document.querySelectorAll(".dl-auto")];
   const want = { linux: ["stable", "appimage"], windows: ["stable", "setup"], mac: ["stable", "dmg"], android: ["phone", "apk"] }[os];
-  let file = null;
+  let file = null, direct = false;
   let chip = os === "mac" ? undefined : null;
 
   // Rewritten whole each time, so a Mac found to be Intel goes back to the plain words, and a
@@ -55,7 +55,7 @@ const onceInView = (els, threshold = 0.45) => {
   // A press that starts a download says so for a moment, and "Other platforms" beside it becomes the
   // next step. A press that only opens a page changes nothing.
   for (const m of mains) m.addEventListener("click", (e) => {
-    if (!file || m.href !== file || e.defaultPrevented) return;
+    if (!direct || m.href !== file || e.defaultPrevented) return;
     clearTimeout(m.timer);
     m.style.minWidth = `${m.offsetWidth}px`;
     m.classList.add("started");
@@ -71,7 +71,9 @@ const onceInView = (els, threshold = 0.45) => {
   AB.macChip.then((c) => { chip = c; label(); aim(); });
   AB.releases().then((r) => {
     const from = r && r[want[0]];
-    file = from ? from.assets[want[1]] || from.url : null;
+    const asset = from && from.assets[want[1]];
+    file = asset || (from ? from.url : null);
+    direct = !!asset;
     aim();
   });
 })();
