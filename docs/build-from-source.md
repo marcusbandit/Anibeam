@@ -126,7 +126,9 @@ With the Host switch on (Settings > Connections), Anibeam listens on port 8790 o
 addresses only. See what it serves with `curl http://<address>:8790/api/v1/hello` and
 `/api/v1/snapshot`; `crates/host-api/src/lib.rs` describes the JSON. `ANIBEAM_HOST_BIND=127.0.0.1:8790`
 picks the address by hand, and `0.0.0.0:8790` lets an Android emulator reach it at
-`10.0.2.2`.
+`10.0.2.2`. Off the tailnet a phone talks to the host over TLS only, but the emulator's
+build (`apps/android/scripts/native.sh` without `--release`, which turns on the `emulator`
+feature) reaches `10.0.2.2` in plain HTTP like loopback. A build for a phone never does.
 
 ## Where to read next
 
