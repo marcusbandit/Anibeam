@@ -8,7 +8,7 @@
 //! proof reach the host exactly as sent, and only this device can reach the door.
 
 use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -27,6 +27,7 @@ pub struct Tunnel {
     to: SocketAddr,
     seen: Arc<Seen>,
     connect_ms: Arc<AtomicU64>,
+    closed: Arc<AtomicBool>,
     stop: watch::Sender<bool>,
 }
 
@@ -40,12 +41,14 @@ impl Tunnel {
         let config = tls::client_config(pin, seen.clone());
         let (stop, stopped) = watch::channel(false);
         let connect_ms = Arc::new(AtomicU64::new(CONNECT.as_millis() as u64));
+        let closed = Arc::new(AtomicBool::new(false));
         let door = Door {
             to,
             connector: TlsConnector::from(config),
             seen: seen.clone(),
             connect_ms: connect_ms.clone(),
         };
+        let shut = closed.clone();
         runtime()?.spawn(async move {
             match TcpListener::from_std(listener) {
                 Ok(listener) => door.serve(listener, stopped).await,
@@ -53,12 +56,14 @@ impl Tunnel {
                     .seen
                     .failed(Some(Failure::Unreachable(e.kind(), e.to_string()))),
             }
+            shut.store(true, Ordering::SeqCst);
         });
         Ok(Tunnel {
             local,
             to,
             seen,
             connect_ms,
+            closed,
             stop,
         })
     }
@@ -78,6 +83,17 @@ impl Tunnel {
         &self.seen
     }
 
+    /// Whether the door still takes connections. One whose listener died, as a phone's OS
+    /// may make it while the app sleeps, never does again: open another.
+    pub fn is_open(&self) -> bool {
+        !self.closed.load(Ordering::SeqCst)
+    }
+
+    /// Closes the door now, and every connection still going through it.
+    pub fn close(&self) {
+        let _ = self.stop.send(true);
+    }
+
     /// How long each later connection to the host may take.
     pub fn set_connect(&self, connect: Duration) {
         let ms = u64::try_from(connect.as_millis())
@@ -90,7 +106,7 @@ impl Tunnel {
 impl Drop for Tunnel {
     /// Closes the door and every connection still going through it.
     fn drop(&mut self) {
-        let _ = self.stop.send(true);
+        self.close();
     }
 }
 
@@ -112,8 +128,10 @@ impl Door {
                     Ok((local, _)) => {
                         tokio::spawn(self.clone().carry(local, stopped.clone()));
                     }
-                    // Out of file handles, most likely: wait rather than spin.
-                    Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
+                    // Out of file handles or memory for a moment: wait rather than spin.
+                    Err(e) if passing(&e) => tokio::time::sleep(Duration::from_millis(50)).await,
+                    // The listener itself is gone, which retrying never mends.
+                    Err(_) => return,
                 },
             }
         }
@@ -121,19 +139,28 @@ impl Door {
 
     /// Carries one connection on to the host, once a handshake with the right key took.
     /// One that does not take closes the local side unanswered, and says why in
-    /// [`Seen::failure`].
+    /// [`Seen::failure`]. The connection and the handshake together get the connect time,
+    /// so a host that takes the connection and stays silent is given up on as soon as
+    /// one that does not answer at all.
     async fn carry(self, mut local: TcpStream, mut stopped: watch::Receiver<bool>) {
         let connect = Duration::from_millis(self.connect_ms.load(Ordering::Relaxed));
         let sealed = async {
-            let tcp = tokio::time::timeout(connect, TcpStream::connect(self.to))
-                .await
-                .map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))??;
+            let tcp = TcpStream::connect(self.to).await?;
             let _ = tcp.set_nodelay(true);
             self.connector
                 .connect(tls::server_name(self.to.ip()), tcp)
                 .await
         };
-        let mut remote = match sealed.await {
+        let timed = async {
+            tokio::time::timeout(connect, sealed)
+                .await
+                .unwrap_or_else(|_| Err(std::io::Error::from(std::io::ErrorKind::TimedOut)))
+        };
+        let reached = tokio::select! {
+            reached = timed => reached,
+            _ = stopped.changed() => return,
+        };
+        let mut remote = match reached {
             Ok(remote) => {
                 self.seen.failed(None);
                 remote
@@ -149,6 +176,21 @@ impl Door {
             _ = stopped.changed() => {}
         }
     }
+}
+
+/// Whether an accept that failed with `error` can work next time: out of file handles
+/// or memory for a moment, or one connection that went before it was taken.
+fn passing(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind::*;
+    if matches!(
+        error.kind(),
+        ConnectionAborted | ConnectionReset | Interrupted | WouldBlock | OutOfMemory
+    ) {
+        return true;
+    }
+    // EMFILE and ENFILE everywhere, ENOMEM, and ENOBUFS on Linux and Android, then on
+    // Apple's systems.
+    matches!(error.raw_os_error(), Some(23 | 24 | 12 | 105 | 55))
 }
 
 /// The few threads every tunnel runs on, started with the first.
@@ -261,6 +303,55 @@ mod tests {
         let door = Tunnel::open(at, Pin::Learn).unwrap();
         assert_eq!(ask(&door), "", "nothing of the plain answer came through");
         assert_eq!(door.seen().failure(), Some(Failure::Plain));
+    }
+
+    #[test]
+    fn a_host_that_takes_the_connection_and_stays_silent_is_given_up_on_in_time() {
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = silent.local_addr().unwrap();
+        let door = Tunnel::open(at, Pin::Learn).unwrap();
+        door.set_connect(Duration::from_millis(300));
+        let started = std::time::Instant::now();
+        assert_eq!(ask(&door), "");
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(matches!(
+            door.seen().failure(),
+            Some(Failure::Unreachable(std::io::ErrorKind::TimedOut, _))
+        ));
+        drop(silent);
+    }
+
+    #[test]
+    fn a_closed_door_says_so() {
+        let host = DeviceKey::from_seed([9; 32]);
+        let at = server(Some(host.clone()), "hello");
+        let door = Tunnel::open(at, Pin::Key(host.public())).unwrap();
+        assert!(door.is_open());
+        door.close();
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while door.is_open() && std::time::Instant::now() < until {
+            std::thread::yield_now();
+        }
+        assert!(!door.is_open());
+    }
+
+    #[test]
+    fn only_a_passing_accept_error_is_tried_again() {
+        use std::io::{Error, ErrorKind};
+        assert!(
+            passing(&Error::from_raw_os_error(24)),
+            "out of file handles"
+        );
+        assert!(passing(&Error::from(ErrorKind::ConnectionAborted)));
+        assert!(
+            !passing(&Error::from(ErrorKind::InvalidInput)),
+            "a dead listener"
+        );
+        assert!(!passing(&Error::from_raw_os_error(9)), "a closed socket");
     }
 
     #[test]

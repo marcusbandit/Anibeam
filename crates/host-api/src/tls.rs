@@ -243,8 +243,9 @@ pub(crate) fn failure_of(error: &std::io::Error) -> Failure {
         // What rustls says of bytes that are no TLS record, such as an HTTP answer.
         Some(rustls::Error::InvalidMessage(_)) => Failure::Plain,
         Some(other) => Failure::Unreachable(std::io::ErrorKind::InvalidData, other.to_string()),
-        // A plain server that closes on bytes it cannot read ends the handshake early.
-        None if error.kind() == std::io::ErrorKind::UnexpectedEof => Failure::Plain,
+        // A connection closed during the handshake is no sign of an older Anibeam, which
+        // answers it with an HTTP 400 (the arm above): a host closes one itself while it
+        // stops or is busy, so it is the connection that failed.
         None => Failure::Unreachable(error.kind(), error.to_string()),
     }
 }
@@ -263,5 +264,19 @@ mod tests {
         rsa[8] = 0x71;
         assert_eq!(key_of(&rsa), None, "another algorithm");
         assert!(server_config(&key).is_ok());
+    }
+
+    #[test]
+    fn a_connection_closed_in_the_handshake_is_no_older_anibeam() {
+        let eof = std::io::Error::from(std::io::ErrorKind::UnexpectedEof);
+        assert!(matches!(
+            failure_of(&eof),
+            Failure::Unreachable(std::io::ErrorKind::UnexpectedEof, _)
+        ));
+        let http = std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            rustls::Error::InvalidMessage(rustls::InvalidMessage::InvalidContentType),
+        );
+        assert_eq!(failure_of(&http), Failure::Plain);
     }
 }
