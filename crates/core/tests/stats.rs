@@ -437,3 +437,58 @@ fn the_years_scores_fall_in_whole_point_buckets_with_their_average() {
     assert_eq!(empty.scores.iter().map(|b| b.series).sum::<u32>(), 0);
     assert_eq!(empty.average_score, None);
 }
+
+/// #2026: the hours belong to the stats, not to the library. A removed source leaves them,
+/// the show coming back counts nothing twice, and only forgetting a show takes them away.
+#[test]
+fn hours_outlive_the_show_unless_it_is_forgotten() {
+    let (_dir, core, _c) = common::open_core();
+    let src = fixtures::insert_source(&core, "/lib");
+    let watched = |src: u64| {
+        let show = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Bebop", "Bebop");
+        fixtures::match_series(&core, show, Some(1), None);
+        for n in 1..=3 {
+            fixtures::insert_completed(&core, show, &n.to_string(), day(3, n));
+        }
+        show
+    };
+    fixtures::media(1, "Cowboy Bebop").episodes(3).insert(&core);
+    watched(src);
+    let before = stats(&core, Some(2026));
+    assert_eq!((before.episodes, before.series_completed), (3, 1));
+
+    core.call(Call::RemoveSource { source: src }).unwrap();
+    assert!(common::cards(&core, Tab::All, true).is_empty());
+    let after = stats(&core, Some(2026));
+    assert_eq!(
+        (after.episodes, after.minutes, after.series_completed),
+        (before.episodes, before.minutes, before.series_completed)
+    );
+    assert_eq!(after.top_series[0].title, before.top_series[0].title);
+    assert!(after.top_series[0].gone && !before.top_series[0].gone);
+
+    // Back again, with the history an import brings: the same finishes, not more of them.
+    let src = fixtures::insert_source(&core, "/lib");
+    let again = watched(src);
+    let back = stats(&core, Some(2026));
+    assert_eq!((back.episodes, back.series_completed), (3, 1));
+    assert_eq!(back.top_series.len(), 1);
+    assert_eq!(back.top_series[0].series, again);
+    assert!(!back.top_series[0].gone);
+
+    // Another show, forgotten on purpose.
+    let other = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Other", "Other");
+    fixtures::insert_completed(&core, other, "1", day(4, 1));
+    core.store()
+        .write(move |c| {
+            c.execute(
+                "UPDATE series SET missing_since = 1 WHERE id = ?1",
+                [other as i64],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(stats(&core, Some(2026)).episodes, 4);
+    core.call(Call::ForgetSeries { series: other }).unwrap();
+    assert_eq!(stats(&core, Some(2026)).episodes, 3);
+}

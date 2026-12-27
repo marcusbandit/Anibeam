@@ -9,12 +9,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 
 use crate::contract::*;
 use crate::foundation::titles;
+use crate::foundation::trust::OWNER;
 use crate::library::history::How;
-use crate::library::snapshot::{SeriesRow, Snapshot};
+use crate::library::snapshot::{GONE, SeriesRow, Snapshot};
 
 const SHOW_MINUTES: u32 = 24;
 const FILM_MINUTES: u32 = 100;
@@ -69,12 +70,14 @@ fn finished(snap: &Snapshot, row: &SeriesRow, done: &[(String, i64)]) -> bool {
 /// progress set by hand.
 pub(crate) type Finishes = HashMap<u64, Vec<(String, i64)>>;
 
-/// Reads the counted finishes off the watch log.
+/// Reads the counted finishes off the watch log, those of the shows that are gone under
+/// the ids `Snapshot::load_gone` gives them.
 pub(crate) fn finishes(conn: &Connection) -> Result<Finishes, CoreError> {
     let mut stmt = conn.prepare(
-        "SELECT series_id, episode_key, at FROM watch_log WHERE profile_id = 1 AND how <> ?1",
+        "SELECT coalesce(series_id, ?2 + show_id), episode_key, at FROM watch_log
+         WHERE profile_id = 1 AND how <> ?1",
     )?;
-    let rows = stmt.query_map([How::Marked.as_str()], |r| {
+    let rows = stmt.query_map(params![How::Marked.as_str(), GONE as i64], |r| {
         Ok((
             r.get::<_, i64>(0)? as u64,
             r.get::<_, String>(1)?,
@@ -187,15 +190,26 @@ pub fn compute(
     // most watched: count the score once and add the folders' episodes up.
     let mut scored_shows: HashSet<(u8, u64)> = HashSet::new();
     let mut series_of_show: HashMap<(u8, u64), usize> = HashMap::new();
+    // A show that went and came back can have the same finish under both its rows, once
+    // from here and once from an import. The rows that are gone come last.
+    let mut counted: HashSet<((u8, u64), &str, i64)> = HashSet::new();
+    let mut finished_shows: HashSet<(u8, u64)> = HashSet::new();
     for row in &snap.series {
         let done = snap.completed.get(&row.id).map_or(&[][..], Vec::as_slice);
-        let finishes = log.get(&row.id).map_or(&[][..], Vec::as_slice);
-        if finishes.is_empty() {
+        let logged = log.get(&row.id).map_or(&[][..], Vec::as_slice);
+        if logged.is_empty() {
             continue;
         }
+        let gone = row.id >= GONE;
+        let show = show_of(snap, row);
+        let finishes: Vec<(String, i64)> = logged
+            .iter()
+            .filter(|(key, at)| counted.insert((show, key, *at)) || !gone)
+            .cloned()
+            .collect();
         let minutes = minutes_of(row);
         let mut episodes = 0u32;
-        for (_, at) in finishes {
+        for (_, at) in &finishes {
             let (y, m) = place(*at);
             if !years.contains(&y) {
                 years.push(y);
@@ -212,7 +226,8 @@ pub fn compute(
         // every episode of its count is watched), in the month the last of
         // its episodes was first watched.
         if finished(snap, row, done)
-            && let Some(last) = finished_at(done, finishes)
+            && (finished_shows.insert(show) || !gone)
+            && let Some(last) = finished_at(done, logged)
         {
             let (y, m) = place(last);
             if y == year {
@@ -222,7 +237,6 @@ pub fn compute(
         if episodes == 0 {
             continue;
         }
-        let show = show_of(snap, row);
         if let Some(score) = snap.list_of(row).1.and_then(bucket_of)
             && scored_shows.insert(show)
         {
@@ -263,6 +277,7 @@ pub fn compute(
         series_of_show.insert(show, per_series.len());
         per_series.push(StatSeries {
             series: row.id,
+            gone,
             title: titles::resolve(
                 snap.lang,
                 media.and_then(|m| m.title_romaji.as_deref()),
@@ -337,7 +352,8 @@ pub(crate) fn get_call(
     let images_dir = services.paths.images_dir();
     let now = crate::time::now();
     let stats = services.store.read(|c| {
-        let snap = Snapshot::load(c, &images_dir, now, None)?;
+        let mut snap = Snapshot::load(c, &images_dir, now, None)?;
+        snap.load_gone(c, &images_dir, OWNER)?;
         let log = finishes(c)?;
         Ok(compute(
             &snap,
