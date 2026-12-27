@@ -14,6 +14,7 @@
 //! database in WAL mode. The one place where that shows is a series that went without its
 //! finishes, and `settle` puts it right at the next start.
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -52,9 +53,9 @@ impl Files {
     /// The writing connection: all three open, in WAL mode and up to date.
     pub fn open(&self) -> Result<Connection, CoreError> {
         let mut conn = Connection::open(&self.library)?;
+        conn.busy_timeout(Duration::from_secs(5))?;
         wal(&conn, "main")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
-        conn.busy_timeout(Duration::from_secs(5))?;
         if let Some(found) = migrations::apply(&mut conn)? {
             newer(&conn, "main", &self.library, found);
         }
@@ -82,6 +83,35 @@ impl Files {
             attach(&conn, path, database.schema)?;
         }
         Ok(conn)
+    }
+}
+
+/// One process at a time makes, moves and migrates the databases: a window and a command
+/// line can start together, and SQLite does not wait its turn for a switch to WAL mode.
+pub(crate) struct Turn {
+    path: PathBuf,
+    _held: File,
+}
+
+impl Turn {
+    pub fn wait(files: &Files) -> Result<Turn, CoreError> {
+        let path = files.library.with_extension("db.lock");
+        let io = |e| CoreError::io_at(path.to_string_lossy(), e);
+        let held = File::create(&path).map_err(io)?;
+        match held.lock() {
+            // A file system with no locks has no second process waiting on one either.
+            Err(e) if e.kind() != std::io::ErrorKind::Unsupported => return Err(io(e)),
+            _ => {}
+        }
+        Ok(Turn { path, _held: held })
+    }
+}
+
+impl Drop for Turn {
+    /// Whoever still waits on the removed file finds everything made, and so does whoever
+    /// comes after with a new one.
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
     }
 }
 

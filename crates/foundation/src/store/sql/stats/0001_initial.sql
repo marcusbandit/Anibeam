@@ -17,7 +17,7 @@ CREATE TABLE stats.gone_shows (
     title_romaji  TEXT,
     title_english TEXT,
     title_native  TEXT,
-    status        TEXT,                          -- the provider's own string
+    status        TEXT,                          -- in AniList's words
     episodes      INTEGER,
     duration      INTEGER,                       -- minutes
     genres        TEXT NOT NULL DEFAULT '[]',    -- JSON

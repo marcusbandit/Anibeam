@@ -15,7 +15,7 @@ use std::thread::JoinHandle;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use tokio::sync::oneshot;
 
-use self::files::Files;
+use self::files::{Files, Turn};
 use crate::sync::recover;
 use anibeam_contract::CoreError;
 
@@ -66,8 +66,11 @@ impl Store {
                 .map_err(|e| CoreError::io_at(parent.to_string_lossy(), e))?;
         }
         let files = Files::beside(db_path);
-        one_file::split(&files)?;
-        let conn = files.open()?;
+        let conn = {
+            let _turn = Turn::wait(&files)?;
+            one_file::split(&files)?;
+            files.open()?
+        };
 
         // Kept open for the life of the store behind a mutex, so `read` never opens
         // fresh file handles per call.

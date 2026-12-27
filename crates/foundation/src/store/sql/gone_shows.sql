@@ -14,11 +14,28 @@ BEGIN
            coalesce(t.name, d.name, m.title_romaji),
            CASE WHEN t.id IS NULL AND d.id IS NULL THEN m.title_english END,
            CASE WHEN t.id IS NULL AND d.id IS NULL THEN m.title_native END,
-           coalesce(t.status, d.status, m.status),
-           CASE WHEN t.id IS NULL AND d.id IS NULL THEN m.episodes END,
+           -- In AniList's words, which is what the library reads them as (tvmaze.rs and
+           -- tmdb.rs, airing_status).
+           CASE coalesce(t.status, d.status)
+               WHEN 'Ended' THEN 'FINISHED' WHEN 'Released' THEN 'FINISHED'
+               WHEN 'Running' THEN 'RELEASING' WHEN 'Returning Series' THEN 'RELEASING'
+               WHEN 'Canceled' THEN 'CANCELLED' WHEN 'Cancelled' THEN 'CANCELLED'
+               ELSE CASE WHEN t.id IS NULL AND d.id IS NULL THEN m.status END
+           END,
+           -- Neither says a count: it is what they list for the seasons the folder held.
+           CASE WHEN t.id IS NOT NULL THEN
+                    (SELECT nullif(count(*), 0) FROM tvmaze_episodes e WHERE e.show_id = t.id AND e.season IN (
+                        SELECT coalesce(f.season, 1) FROM files f WHERE f.series_id = OLD.id AND f.kind <> 'extra'
+                        UNION SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM files f WHERE f.series_id = OLD.id AND f.kind <> 'extra')))
+                WHEN d.kind = 'movie' THEN 1
+                WHEN d.id IS NOT NULL THEN
+                    (SELECT nullif(count(*), 0) FROM tmdb_episodes e WHERE e.title_id = d.id AND e.season IN (
+                        SELECT coalesce(f.season, 1) FROM files f WHERE f.series_id = OLD.id AND f.kind <> 'extra'
+                        UNION SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM files f WHERE f.series_id = OLD.id AND f.kind <> 'extra')))
+                ELSE m.episodes END,
            coalesce(t.average_runtime, d.runtime, m.duration),
            coalesce(t.genres, d.genres, m.genres, '[]'),
-           CASE WHEN t.id IS NULL AND d.id IS NULL THEN m.studio END,
+           CASE WHEN t.id IS NOT NULL THEN t.network WHEN d.id IS NOT NULL THEN d.network ELSE m.studio END,
            CASE WHEN t.id IS NULL AND d.id IS NULL THEN m.season END,
            CASE WHEN t.id IS NULL AND d.id IS NULL THEN m.year END,
            coalesce(t.poster_url, d.poster_url, m.cover_url),

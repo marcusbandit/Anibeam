@@ -1,4 +1,4 @@
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 use rusqlite_migration::{M, Migrations};
 use std::sync::LazyLock;
 
@@ -121,15 +121,19 @@ impl Attached {
     /// Applies what is pending, each file in a transaction with its version. A newer
     /// database is left as it is, like the library's, and its version returned.
     pub fn apply(&self, conn: &mut Connection) -> Result<Option<i64>, CoreError> {
-        let found = user_version(conn, self.schema)?;
-        if found as usize > self.sql.len() {
-            return Ok(Some(found));
-        }
-        for (at, sql) in self.sql.iter().enumerate().skip(found as usize) {
-            let tx = conn.transaction()?;
-            tx.execute_batch(sql)?;
-            tx.pragma_update(Some(self.schema), "user_version", at as i64 + 1)?;
-            tx.commit()?;
+        let last = self.sql.len();
+        while user_version(conn, self.schema)? as usize != last {
+            // Read again with the write lock held: another process may have been first.
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let found = user_version(&tx, self.schema)?;
+            if found as usize > last {
+                return Ok(Some(found));
+            }
+            if let Some(sql) = self.sql.get(found as usize) {
+                tx.execute_batch(sql)?;
+                tx.pragma_update(Some(self.schema), "user_version", found + 1)?;
+                tx.commit()?;
+            }
         }
         Ok(None)
     }

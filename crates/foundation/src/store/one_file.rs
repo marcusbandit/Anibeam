@@ -6,7 +6,8 @@
 //! the settings move out of the copy into files of their own.
 //!
 //! The old file is only read. It stays where it was as the backup, and an older build
-//! started again finds it as it left it.
+//! started again finds it as it left it. A key an old release kept in it stays in it too
+//! (docs/safety-audit.md).
 //!
 //! The three are made under other names and take their own once every row is checked,
 //! the library last. So a `library.db` with a schema in it is what says the move is done: a
@@ -33,17 +34,9 @@ const MOVES: [(Attached, &[&str]); 2] = [
 ];
 
 /// Makes the three databases out of the old one when there is one and it was not done
-/// before. Does nothing on a new device.
+/// before. Does nothing on a new device. Whoever calls it holds the `Turn`.
 pub(crate) fn split(files: &Files) -> Result<(), CoreError> {
     if !files.one_file.exists() || done(&files.library) {
-        return Ok(());
-    }
-    // A window and a command line can start together. The second waits, and then finds the
-    // library there.
-    let turn_path = files.library.with_extension("db.lock");
-    let turn = File::create(&turn_path).map_err(|e| io(&turn_path, e))?;
-    turn.lock().map_err(|e| io(&turn_path, e))?;
-    if done(&files.library) {
         return Ok(());
     }
     let making = Files {
@@ -62,7 +55,6 @@ pub(crate) fn split(files: &Files) -> Result<(), CoreError> {
         }
         return Err(e);
     }
-    let _ = fs::remove_file(&turn_path);
     Ok(())
 }
 
@@ -100,11 +92,10 @@ fn make(making: &Files) -> Result<(), CoreError> {
         }
         tx.commit()?;
     }
-    // A file from a build past the last one-file version keeps its version, so the list
-    // does not run what takes the tables out.
-    if migrations::apply(&mut conn)?.is_some() {
-        conn.execute_batch(migrations::OWN_DATABASES_SQL)?;
-    }
+    migrations::apply(&mut conn)?;
+    // The list does this for a file up to 37. One from a build with a 38 of its own, or past
+    // it, keeps its version, and what stays in the library would hide what moved out.
+    conn.execute_batch(migrations::OWN_DATABASES_SQL)?;
     for schema in ["main", STATS.schema, SETTINGS.schema] {
         let said: String = conn.pragma_query_value(Some(schema), "quick_check", |r| r.get(0))?;
         // Damage was in the old file and came along with the pages. The app ran on it
@@ -214,9 +205,9 @@ fn take_their_names(making: &Files, files: &Files) -> Result<(), CoreError> {
     for (from, to) in pairs {
         // A library taken away by hand leaves the other two behind, and so does a move cut
         // short between these renames. An empty library can be in the way too. Kept either way, with the WAL that belongs to it.
-        for side in sides(to) {
+        for (side, away) in sides(to).into_iter().zip(sides(&with_end(to, ".old"))) {
             if side.exists() {
-                fs::rename(&side, aside(&side)).map_err(|e| io(&side, e))?;
+                fs::rename(&side, away).map_err(|e| io(&side, e))?;
             }
         }
         fs::rename(from, to).map_err(|e| io(to, e))?;
@@ -232,10 +223,6 @@ fn take_their_names(making: &Files, files: &Files) -> Result<(), CoreError> {
 
 fn made(path: &Path) -> PathBuf {
     with_end(path, ".new")
-}
-
-fn aside(path: &Path) -> PathBuf {
-    with_end(path, ".old")
 }
 
 fn with_end(path: &Path, end: &str) -> PathBuf {

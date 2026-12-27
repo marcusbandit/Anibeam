@@ -190,21 +190,49 @@ pub fn compute(
     // most watched: count the score once and add the folders' episodes up.
     let mut scored_shows: HashSet<(u8, u64)> = HashSet::new();
     let mut series_of_show: HashMap<(u8, u64), usize> = HashMap::new();
-    // A show that went and came back can have the same finish under both its rows, once
-    // from here and once from an import. The rows that are gone come last.
-    let mut counted: HashSet<((u8, u64), &str, i64)> = HashSet::new();
-    let mut finished_shows: HashSet<(u8, u64)> = HashSet::new();
+    // A show that went and came back is one show with two rows. The row it has now stands
+    // for both (the rows that are gone come last), and its finishes before are its own.
+    let mut stands: HashMap<Identity, &SeriesRow> = HashMap::new();
+    let mut before: HashMap<u64, Vec<u64>> = HashMap::new();
     for row in &snap.series {
-        let done = snap.completed.get(&row.id).map_or(&[][..], Vec::as_slice);
-        let logged = log.get(&row.id).map_or(&[][..], Vec::as_slice);
+        let first = *stands.entry(identity(snap, row)).or_insert(row);
+        if row.id >= GONE && first.id != row.id {
+            before.entry(first.id).or_default().push(row.id);
+        }
+    }
+    // An import can bring back the very finishes that stayed here.
+    let mut counted: HashSet<(Identity, &str, i64)> = HashSet::new();
+    let done_of = |id: u64| snap.completed.get(&id).map_or(&[][..], Vec::as_slice);
+    let log_of = |id: u64| log.get(&id).map_or(&[][..], Vec::as_slice);
+    for row in &snap.series {
+        let logged = log_of(row.id);
+        let gone = row.id >= GONE;
+        let who = identity(snap, row);
+        let stand = if gone { stands[&who] } else { row };
+        let show = show_of(snap, stand);
+        // Finished by the library's own rule (the provider says Finished and
+        // every episode of its count is watched), in the month the last of
+        // its episodes was first watched.
+        if stand.id == row.id {
+            let ids = || std::iter::once(&row.id).chain(before.get(&row.id).into_iter().flatten());
+            let all: Vec<(String, i64)> = ids().flat_map(|id| log_of(*id)).cloned().collect();
+            let done: Vec<(String, i64)> = ids().flat_map(|id| done_of(*id)).cloned().collect();
+            if !all.is_empty()
+                && finished(snap, row, &done)
+                && let Some(last) = finished_at(&done, &all)
+            {
+                let (y, m) = place(last);
+                if y == year {
+                    months[(m - 1) as usize].series_completed += 1;
+                }
+            }
+        }
         if logged.is_empty() {
             continue;
         }
-        let gone = row.id >= GONE;
-        let show = show_of(snap, row);
         let finishes: Vec<(String, i64)> = logged
             .iter()
-            .filter(|(key, at)| counted.insert((show, key, *at)) || !gone)
+            .filter(|(key, at)| counted.insert((who, key, *at)) || !gone)
             .cloned()
             .collect();
         let minutes = minutes_of(row);
@@ -222,18 +250,6 @@ pub fn compute(
             slot.episodes += 1;
             slot.minutes += u64::from(minutes);
         }
-        // Finished by the library's own rule (the provider says Finished and
-        // every episode of its count is watched), in the month the last of
-        // its episodes was first watched.
-        if finished(snap, row, done)
-            && (finished_shows.insert(show) || !gone)
-            && let Some(last) = finished_at(done, logged)
-        {
-            let (y, m) = place(last);
-            if y == year {
-                months[(m - 1) as usize].series_completed += 1;
-            }
-        }
         if episodes == 0 {
             continue;
         }
@@ -248,7 +264,7 @@ pub fn compute(
         for g in media.map(|m| m.genres.clone()).unwrap_or_default() {
             let t: &mut Tally = genres.entry(g).or_default();
             t.episodes += episodes;
-            t.series.insert(row.id);
+            t.series.insert(stand.id);
         }
         if let Some(studio) = media
             .and_then(|m| m.studio.clone())
@@ -256,7 +272,7 @@ pub fn compute(
         {
             let t: &mut Tally = studios.entry(studio).or_default();
             t.episodes += episodes;
-            t.series.insert(row.id);
+            t.series.insert(stand.id);
         }
         if let (Some(season), Some(y)) = (
             media.and_then(|m| m.season.clone()),
@@ -266,7 +282,7 @@ pub fn compute(
                 .entry(format!("{} {y}", title_case(&season)))
                 .or_default();
             t.episodes += episodes;
-            t.series.insert(row.id);
+            t.series.insert(stand.id);
         }
         if let Some(&at) = series_of_show.get(&show) {
             let same: &mut StatSeries = &mut per_series[at];
@@ -275,17 +291,18 @@ pub fn compute(
             continue;
         }
         series_of_show.insert(show, per_series.len());
+        let media = stand.media.as_ref();
         per_series.push(StatSeries {
-            series: row.id,
-            gone,
+            series: stand.id,
+            gone: stand.id >= GONE,
             title: titles::resolve(
                 snap.lang,
                 media.and_then(|m| m.title_romaji.as_deref()),
                 media.and_then(|m| m.title_english.as_deref()),
                 media.and_then(|m| m.title_native.as_deref()),
-                &row.folder_name,
+                &stand.folder_name,
             ),
-            poster: row.poster_path.clone(),
+            poster: stand.poster_path.clone(),
             episodes,
             minutes: u64::from(episodes) * u64::from(minutes),
         });
@@ -325,6 +342,29 @@ fn show_of(snap: &Snapshot, row: &SeriesRow) -> (u8, u64) {
         .map(|id| (0, id))
         .or(row.mal_id.map(|id| (1, id)))
         .unwrap_or((2, row.id))
+}
+
+type Identity<'a> = (u8, u64, &'a str);
+
+/// The show behind a row, wherever the row is: what tells that a show in the library is one
+/// that left it. `show_of` as far as it goes, then the TVmaze or TMDB id, and for a folder
+/// with no match its name.
+fn identity<'a>(snap: &Snapshot, row: &'a SeriesRow) -> Identity<'a> {
+    let (by, id) = show_of(snap, row);
+    if by != 2 {
+        return (by, id, "");
+    }
+    if let Some(id) = row.tvmaze_id {
+        return (4, id, "");
+    }
+    if let Some(id) = row.tmdb_id {
+        return (5 + u8::from(row.tmdb_kind == Some(TmdbKind::Movie)), id, "");
+    }
+    // Finishes with no name left (`store::files::settle`) are nobody's.
+    if row.folder_name.is_empty() {
+        return (by, id, "");
+    }
+    (7, 0, &row.folder_name)
 }
 
 /// A score on the 0 to 10 scale and its whole-point bucket, 1 to 10. A score

@@ -439,12 +439,19 @@ fn a_new_device_starts_with_three_and_no_old_file() {
 /// Schema past the last one-file version: a test build someone ran before this landed.
 #[test]
 fn an_old_file_from_a_later_build_moves_as_it_is() {
+    // 38 is this build's own number, and was a branch's before it.
+    for version in [SCHEMA_VERSION, 60] {
+        later(version);
+    }
+}
+
+fn later(version: usize) {
     let dir = tempfile::tempdir().unwrap();
     old(dir.path(), ONE_FILE);
     let c = Connection::open(dir.path().join("anibeam.db")).unwrap();
-    c.execute_batch(
-        "CREATE TABLE later (x); INSERT INTO later VALUES (1); PRAGMA user_version = 60;",
-    )
+    c.execute_batch(&format!(
+        "CREATE TABLE later (x); INSERT INTO later VALUES (1); PRAGMA user_version = {version};"
+    ))
     .unwrap();
     drop(c);
     let store = Store::open(&dir.path().join("library.db")).unwrap();
@@ -478,6 +485,46 @@ fn two_starting_at_once_move_it_once() {
         }
     });
     check_moved(dir.path(), "four at once");
+}
+
+#[test]
+fn many_starting_at_once_on_a_new_device_all_open() {
+    for _ in 0..10 {
+        let dir = tempfile::tempdir().unwrap();
+        let library = dir.path().join("library.db");
+        std::thread::scope(|s| {
+            for _ in 0..6 {
+                s.spawn(|| Store::open(&library).unwrap().close());
+            }
+        });
+        assert!(!dir.path().join("library.db.lock").exists());
+    }
+}
+
+/// What is set aside can be opened, its last writes included.
+#[test]
+fn a_database_set_aside_keeps_its_wal() {
+    let dir = tempfile::tempdir().unwrap();
+    old(dir.path(), ONE_FILE);
+    let library = dir.path().join("library.db");
+    Store::open(&library).unwrap().close();
+    let stats = dir.path().join("stats.db");
+    let c = Connection::open(&stats).unwrap();
+    c.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
+    c.execute("DELETE FROM watch_log WHERE id = 1", []).unwrap();
+    // As a killed process leaves it: the write in the WAL alone.
+    let left = fs::read(dir.path().join("stats.db-wal")).unwrap();
+    let whole = fs::read(&stats).unwrap();
+    drop(c);
+    fs::write(&stats, whole).unwrap();
+    fs::write(dir.path().join("stats.db-wal"), left).unwrap();
+    fs::remove_file(&library).unwrap();
+    Store::open(&library).unwrap().close();
+    let old = Connection::open(dir.path().join("stats.db.old")).unwrap();
+    let rows: i64 = old
+        .query_row("SELECT count(*) FROM watch_log", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(rows, ROWS - 1);
 }
 
 #[test]
