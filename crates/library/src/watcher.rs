@@ -115,6 +115,36 @@ fn came_or_went(event: &DebouncedEvent, real: &Path) -> bool {
         ) && event.paths.iter().any(|p| real.starts_with(p))
 }
 
+/// A watched source: its path as the library holds it, and where that leads
+/// once every link in it is followed.
+#[derive(Clone, Debug)]
+struct Root {
+    path: String,
+    real: PathBuf,
+}
+
+/// The path an event names, as the library would write it. FSEvents reports
+/// where a file really is, so for a source reached through a link (anything
+/// below `/tmp` or `/var` on a Mac) nothing it says would match the source.
+fn as_watched(p: PathBuf, roots: &[Root]) -> PathBuf {
+    if roots.iter().any(|r| p.starts_with(&r.path)) {
+        return p;
+    }
+    let Some((root, rest)) = roots
+        .iter()
+        .filter_map(|r| Some((r, p.strip_prefix(&r.real).ok()?)))
+        .max_by_key(|(r, _)| r.real.as_os_str().len())
+    else {
+        return p;
+    };
+    // Joining nothing would leave a separator at the end.
+    if rest.as_os_str().is_empty() {
+        PathBuf::from(&root.path)
+    } else {
+        Path::new(&root.path).join(rest)
+    }
+}
+
 /// The pure half of the watcher: one debounced event to the triggers it
 /// means. `roots` are the watched source paths, used only to decide which
 /// components an ignored name applies to.
@@ -336,7 +366,7 @@ pub struct Watcher {
     /// the library from a hidden directory the library merely sits under.
     /// Never held across a call into the debouncer, so it can never take
     /// part in a lock cycle with notify's own.
-    roots: Arc<Mutex<Vec<String>>>,
+    roots: Arc<Mutex<Vec<Root>>>,
     /// Paths a `RemoveSource` asked to drop while an install walk had the
     /// debouncer. Notify wants `&mut`, so an unwatch cannot run beside a
     /// watch, and a call has to answer in milliseconds rather than wait for
@@ -403,7 +433,7 @@ fn watch_mounts(
 
 impl Watcher {
     pub fn new(library: Weak<Library>) -> Result<Watcher, CoreError> {
-        let roots: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let roots: Arc<Mutex<Vec<Root>>> = Arc::new(Mutex::new(Vec::new()));
         let handler_roots = roots.clone();
         let owner = library.clone();
         let handler = move |result: DebounceEventResult| {
@@ -414,8 +444,16 @@ impl Watcher {
             match result {
                 Ok(events) => {
                     let roots = recover(&handler_roots).clone();
-                    let triggers: Vec<Trigger> =
-                        events.iter().flat_map(|e| classify(e, &roots)).collect();
+                    let paths: Vec<String> = roots.iter().map(|r| r.path.clone()).collect();
+                    let triggers: Vec<Trigger> = events
+                        .into_iter()
+                        .flat_map(|mut e| {
+                            for p in &mut e.event.paths {
+                                *p = as_watched(std::mem::take(p), &roots);
+                            }
+                            classify(&e, &paths)
+                        })
+                        .collect();
                     if triggers.is_empty() {
                         return;
                     }
@@ -460,7 +498,7 @@ impl Watcher {
         // Taken before the install, so a source that changes hands during
         // it is stale again and not forgotten.
         let stale = recover(&self.stale).remove(path);
-        let known = recover(&self.roots).iter().any(|r| r == path);
+        let known = recover(&self.roots).iter().any(|r| r.path == path);
         if known && !stale {
             return Ok(());
         }
@@ -471,7 +509,7 @@ impl Watcher {
             };
             if known {
                 let _ = debouncer.unwatch(Path::new(path));
-                recover(&self.roots).retain(|r| r != path);
+                recover(&self.roots).retain(|r| r.path != path);
             }
             let installed = debouncer
                 .watch(Path::new(path), RecursiveMode::Recursive)
@@ -481,7 +519,11 @@ impl Watcher {
             drain_unwatches(&self.pending_unwatch, debouncer, Some(path));
             installed?;
         }
-        recover(&self.roots).push(path.to_string());
+        let real = Path::new(path).canonicalize();
+        recover(&self.roots).push(Root {
+            path: path.to_string(),
+            real: real.unwrap_or_else(|_| PathBuf::from(path)),
+        });
         Ok(())
     }
 
@@ -603,7 +645,7 @@ impl Watcher {
         // First and under its own lock, whichever way the debouncer goes:
         // this list is what `watch` tests for idempotence, so a path still
         // in it could never be watched again.
-        recover(&self.roots).retain(|r| r != path);
+        recover(&self.roots).retain(|r| r.path != path);
         recover(&self.stale).remove(path);
         recover(&self.doubted).remove(path);
         let place = recover(&self.places).remove(path);
@@ -711,6 +753,38 @@ mod tests {
         DebouncedEvent::new(e, Instant::now())
     }
 
+    /// What a Mac says of a source reached through a link is about the source.
+    #[test]
+    fn an_event_below_where_a_link_leads_is_the_sources() {
+        let root = |path: &str, real: &str| Root {
+            path: path.into(),
+            real: real.into(),
+        };
+        let roots = [
+            root("/var/lib", "/private/var/lib"),
+            root("/shows", "/private/var/lib/shows"),
+            root("/plain", "/plain"),
+        ];
+        for (said, meant) in [
+            ("/private/var/lib/A/ep.mkv", "/var/lib/A/ep.mkv"),
+            ("/private/var/lib", "/var/lib"),
+            ("/private/var/lib/shows/A/ep.mkv", "/shows/A/ep.mkv"),
+            ("/private/var/library/ep.mkv", "/private/var/library/ep.mkv"),
+            ("/var/lib/A/ep.mkv", "/var/lib/A/ep.mkv"),
+            ("/plain/A/ep.mkv", "/plain/A/ep.mkv"),
+        ] {
+            // As text: a `PathBuf` with a separator at its end equals one without.
+            assert_eq!(
+                text(&as_watched(said.into(), &roots)),
+                text(Path::new(meant))
+            );
+        }
+    }
+
+    fn watched(watcher: &Watcher, path: &str) -> bool {
+        recover(&watcher.roots).iter().any(|r| r.path == path)
+    }
+
     /// An unwatch must answer in milliseconds: RemoveSource is a call on the
     /// shell's own thread, and notify installs a recursive watch by walking
     /// every directory under the root, which is disk work at library scale.
@@ -752,10 +826,7 @@ mod tests {
         // A blocking unwatch would hang here: the holder is only released
         // further down.
         watcher.unwatch(&b);
-        assert!(
-            !recover(&watcher.roots).contains(&b),
-            "the root outlived its unwatch"
-        );
+        assert!(!watched(&watcher, &b), "the root outlived its unwatch");
         assert_eq!(watcher.pending_unwatch_len(), 1);
 
         release.send(()).unwrap();
@@ -765,7 +836,7 @@ mod tests {
         // path that was queued wins: the caller asked for the watch back.
         watcher.watch(&b).unwrap();
         assert_eq!(watcher.pending_unwatch_len(), 0);
-        assert!(recover(&watcher.roots).contains(&b));
+        assert!(watched(&watcher, &b));
 
         // A drop of another path is applied by the next install rather than
         // thrown away with it.
@@ -785,7 +856,7 @@ mod tests {
 
         watcher.watch(&c).unwrap();
         assert_eq!(watcher.pending_unwatch_len(), 0);
-        assert!(!recover(&watcher.roots).contains(&a));
+        assert!(!watched(&watcher, &a));
         watcher.stop();
     }
 

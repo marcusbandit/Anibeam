@@ -132,8 +132,12 @@ fun ready(midnights: List<Long>): String {
 }
 
 /** Something on every third day only, so most days are empty and point at the next one. */
+/**
+ * Something on every third day only, so most days are empty and point at the next one. The
+ * week's last day is one of them: with nothing on it, no day points ahead once it is today.
+ */
 fun gaps(midnights: List<Long>): String {
-    val days = midnights.dropLast(1).mapIndexed { d, _ -> if (d % 3 == 2) """[{"s":${d % 2},"e":${4 + d},"t":${20 * 3600},"k":"s"}]""" else "[]" }
+    val days = midnights.dropLast(1).mapIndexed { d, _ -> if (d % 3 == 0) """[{"s":${d % 2},"e":${4 + d},"t":${20 * 3600},"k":"s"}]""" else "[]" }
     return """{"shows":[{"i":5,"n":"Paper Comet","m":true},{"i":6,"n":"Midnight Tram","m":true}],"days":[${days.joinToString(",")}]}"""
 }
 
