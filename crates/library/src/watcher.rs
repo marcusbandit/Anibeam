@@ -773,11 +773,10 @@ mod tests {
             ("/var/lib/A/ep.mkv", "/var/lib/A/ep.mkv"),
             ("/plain/A/ep.mkv", "/plain/A/ep.mkv"),
         ] {
-            // As text: a `PathBuf` with a separator at its end equals one without.
-            assert_eq!(
-                text(&as_watched(said.into(), &roots)),
-                text(Path::new(meant))
-            );
+            let read = as_watched(said.into(), &roots);
+            assert_eq!(read, Path::new(meant));
+            // Paths compare equal with and without a separator at the end.
+            assert!(!text(&read).ends_with(['/', '\\']), "{read:?}");
         }
     }
 
