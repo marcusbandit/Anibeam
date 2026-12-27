@@ -1,0 +1,369 @@
+/* The demos (scenes.js): each plays once, on its own clock, when it comes on screen. Without
+   JavaScript, or with reduced motion, every piece shows its finished state. */
+
+/* Big windows: the whole page keeps its proportions and grows with the window, on one left edge.
+   The script in the page's head sets --dz from the window against a 1440 x 900 design. */
+.bhero, .every, .serve > *, .feat.row, .promises > *, .endcard > :not(.finale), .rd .credits > * { zoom: var(--dz, 1); }
+.rows, .promises { max-width: calc(var(--wide) * var(--dz, 1) + 2 * var(--gutter)); }
+/* One distance between any two demos, and between the sections that hold them */
+.serve, .rows, .promises { padding-top: var(--apart); }
+main { --apart: 92px; }
+.promises { padding-bottom: calc(var(--apart) * 0.6); }
+@media (min-width: 761px) { main { --apart: calc(136px * var(--dz, 1)); } }
+
+/* The pointer that does the clicking */
+.cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 6;
+  width: 22px;
+  height: 22px;
+  margin: -2px 0 0 -4px;
+  pointer-events: none;
+  opacity: 0;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
+  transition: opacity 0.2s ease;
+}
+.cursor path { fill: #fff; stroke: #0b0c0f; stroke-width: 1.3; stroke-linejoin: round; }
+/* A click: a ring that grows out of the pointer's tip and fades (scenes.js sets its frame) */
+.ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 5;
+  width: 40px;
+  height: 40px;
+  margin: -20px 0 0 -20px;
+  border: 2px solid rgba(255, 255, 255, 0.95);
+  border-radius: 50%;
+  box-shadow: 0 0 14px 2px rgba(253, 201, 1, 0.55), inset 0 0 10px rgba(253, 201, 1, 0.4);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Sharing: your computer is a lamp. Its light falls on a phone, a tablet and the TV, each bigger than
+   the last, and every screen it reaches comes on. The switch is real: off, and they go dark. */
+.serve h2 { position: relative; z-index: 3; margin-inline: auto; max-width: var(--wide); text-wrap: balance; }
+.lt { position: relative; max-width: var(--wide); margin: 26px auto 0; isolation: isolate; }
+.lt-spot { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: end; gap: 16px; min-width: 0; }
+.lt-spot p { position: relative; z-index: 1; margin: 0; color: var(--fg-2); font-size: 15px; line-height: 1.35; text-align: center; text-wrap: balance; }
+.lt-dev { position: relative; }
+.lt-screen > .art-mark.scene { top: 8px; right: 8px; bottom: auto; left: auto; }
+.lt-screen { position: relative; overflow: hidden; background: #050608; border: 5px solid var(--bezel, #2a2d34); }
+.lt-dev :is(.lt-screen, .tv-screen) { --rim: 0; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 30px 60px -24px #000, 0 0 90px -10px color-mix(in srgb, var(--cast) calc(var(--rim) * 1%), transparent); transition: box-shadow 0.8s ease; }
+.lt.on .lt-dev :is(.lt-screen, .tv-screen) { --rim: 38; }
+.lt-phone { --cast: #ffd76a; --t: 0.35s; }
+.lt-tablet { --cast: #6f63d8; --t: 0.65s; }
+.lt-tv { --cast: #86a9c9; --t: 0.95s; }
+.lt-screen .film, .tv-screen .film { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* The phone shows the app's Library in outline: search, filters, posters and the tab bar */
+.lt-phone .lt-screen { container-type: inline-size; }
+.lt-lib { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 4.5cqi; padding: 15cqi 5cqi 0; background: #0d0e11; }
+.ph-cam { position: absolute; left: 50%; top: 4.5cqi; width: 5cqi; height: 5cqi; translate: -50% 0; border-radius: 50%; background: #000; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12); }
+.ph-search { display: flex; flex: none; align-items: center; gap: 4cqi; height: 14cqi; padding: 0 5cqi; border-radius: 99px; background: #23262d; }
+.ph-search svg { width: 7.5cqi; fill: none; stroke: rgba(255, 255, 255, 0.72); stroke-width: 2.6; stroke-linecap: round; }
+.ph-search i { width: 34cqi; height: 2.8cqi; border-radius: 99px; background: rgba(255, 255, 255, 0.26); }
+.ph-chips { display: flex; flex: none; gap: 2.5cqi; margin-right: -5cqi; overflow: hidden; }
+.ph-chips i { flex: none; width: 25cqi; height: 9cqi; border-radius: 2.6cqi; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24); }
+.ph-chips i.on { width: 18cqi; background: var(--brand); box-shadow: none; }
+.ph-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.8cqi; }
+.ph-grid img { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 2.6cqi; }
+.ph-dock { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: space-between; height: 23cqi; padding: 0 9cqi 3cqi; background: #0d0e11; box-shadow: 0 -1px rgba(255, 255, 255, 0.08); }
+.ph-dock svg { box-sizing: content-box; width: 9cqi; height: 9cqi; padding: 2.5cqi 4cqi; border-radius: 99px; fill: none; stroke: rgba(255, 255, 255, 0.66); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ph-dock svg.on { background: rgba(255, 255, 255, 0.14); fill: #fff; stroke: none; }
+.tv-screen { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 5px solid var(--bezel, #2a2d34); border-radius: 10px; background: #000; }
+.tv-idle { position: absolute; left: 50%; top: 50%; width: 13%; translate: -50% -50%; filter: grayscale(1); opacity: 0.28; }
+.rx { position: absolute; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px 10px; padding: 34px 12px 12px; background: linear-gradient(transparent, rgba(0, 0, 0, 0.88)); }
+.rx-logo { width: 20px; height: 20px; border-radius: 24%; }
+.rx b { color: #fff; font-size: 14px; font-weight: 640; }
+.rx-bar { grid-column: 1 / -1; height: 3px; overflow: hidden; border-radius: 999px; background: rgba(255, 255, 255, 0.25); }
+.rx-bar i { display: block; width: var(--at, 30%); height: 100%; border-radius: inherit; background: #fff; }
+.tv-stand { position: relative; display: block; height: 16px; }
+.tv-stand i { position: absolute; top: 0; width: 5%; height: 100%; background: linear-gradient(#4a4d55, #1c1d21); clip-path: polygon(30% 0, 70% 0, 100% 100%, 0 100%); }
+.tv-stand i:first-child { left: 10%; transform: skewX(14deg); }
+.tv-stand i:last-child { right: 10%; transform: skewX(-14deg); }
+/* Each screen comes on as the light gets there (--t), and all go dark at once */
+.lt-dev :is(.film, .lt-lib, .rx, .art-mark) { opacity: 0; transition: opacity 0.25s ease; }
+.lt.on .lt-dev :is(.film, .lt-lib, .rx, .art-mark) { opacity: 1; transition: opacity 0.6s ease var(--t); }
+.lt.on .lt-dev :is(.lt-screen, .tv-screen) { transition-delay: var(--t); }
+
+/* The lamp is the computer the anime is on. Its library stays on screen with Host off. */
+.lt-pc { width: 100%; }
+.lt-pc-screen { position: relative; width: 88%; margin: 0 auto; aspect-ratio: 16 / 10; overflow: hidden; border: 5px solid var(--bezel, #2a2d34); border-bottom-width: 4px; border-radius: 10px 10px 2px 2px; background: #0d0e11; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14); transition: box-shadow 0.5s ease; }
+.lt.on .lt-pc-screen { box-shadow: 0 0 0 1px rgba(255, 226, 150, 0.55), 0 0 60px 6px rgba(253, 201, 1, 0.42); }
+.lt-pc-side { position: absolute; inset: 0 auto 0 0; display: grid; justify-items: center; align-content: start; gap: 9%; width: 15%; padding-top: 5%; background: rgba(255, 255, 255, 0.05); }
+.lt-pc-side img { width: 66%; border-radius: 24%; }
+.lt-pc-side i { width: 34%; aspect-ratio: 1; border-radius: 28%; background: rgba(255, 255, 255, 0.2); }
+.lt-pc-lib { position: absolute; left: 20%; right: 5%; top: 6%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.lt-pc-lib img { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 2px; }
+.lt-pc-base { display: block; height: 8px; border-radius: 1px 1px 9px 9px; background: linear-gradient(#4a4e58, #1b1d21); box-shadow: 0 18px 30px -10px #000; }
+.lt-switch { display: inline-flex; align-items: center; gap: 14px; height: 48px; padding: 0 12px 0 18px; border: 0; border-radius: 13px; background: var(--solid-2); box-shadow: inset 0 0 0 1px var(--hair-2); color: var(--fg); font: 640 16px/1 var(--sans); cursor: pointer; transition: background-color 0.15s ease; }
+.lt-switch:hover { background: var(--solid-3); }
+.lt-switch i { position: relative; width: 44px; height: 24px; border-radius: 999px; background: rgba(255, 255, 255, 0.18); transition: background-color 0.2s ease; }
+.lt-switch i::before { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: translate 0.2s var(--ease), background-color 0.2s ease; }
+.lt.on .lt-switch i { background: var(--brand); }
+.lt.on .lt-switch i::before { translate: 20px 0; background: #14120a; }
+
+/* The light itself: a wide cone and a brighter core from the lamp, and what falls on the floor */
+.lt-light { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.lt-light i { position: absolute; opacity: 0; transition: opacity 0.3s ease, scale 0.3s ease; }
+.lt.on .lt-light i { opacity: 1; transition: opacity 0.5s ease 0.1s, scale 1.1s cubic-bezier(0.2, 0.7, 0.2, 1) 0.1s; }
+
+@media (max-width: 760px) {
+  .lt-screen > .art-mark.scene { display: none; }
+  .lt { display: grid; grid-template-columns: 2fr 5fr; gap: 30px 26px; }
+  .lt-tv { grid-area: 1 / 1 / 2 / 3; }
+  .lt-tv .lt-dev { width: 100%; }
+  .lt-phone, .lt-tablet { align-content: start; }
+  .lt-phone { grid-area: 2 / 1; }
+  .lt-phone .lt-dev { width: 84px; }
+  .lt-phone .lt-screen { aspect-ratio: 9 / 18.6; border-width: 4px; border-radius: 15px; }
+  .lt-tablet { grid-area: 2 / 2; }
+  .lt-tablet .lt-dev { width: 100%; }
+  .lt-tablet .lt-screen { aspect-ratio: 16 / 11.2; border-radius: 13px; }
+  .lt-host { grid-area: 3 / 1 / 4 / 3; margin-top: 18px; }
+  .lt-pc { width: 216px; }
+  .lt-light i { left: 50%; bottom: 190px; transform-origin: 50% 100%; translate: -50% 0; }
+  .lt-light i:not(.lt-floor) { scale: 0.3; }
+  .lt.on .lt-light i { scale: 1; }
+  .lt-cone { width: 200%; height: 124%; background: conic-gradient(from -34deg at 50% 100%, transparent, rgba(255, 206, 110, 0.14) 6deg, rgba(255, 222, 150, 0.3) 34deg, rgba(255, 206, 110, 0.14) 62deg, transparent 68deg); -webkit-mask-image: radial-gradient(100% 100% at 50% 100%, #000, rgba(0, 0, 0, 0.45) 40%, transparent 90%); mask-image: radial-gradient(100% 100% at 50% 100%, #000, rgba(0, 0, 0, 0.45) 40%, transparent 90%); }
+  .lt-core { width: 300px; height: 300px; margin-bottom: -150px; background: radial-gradient(closest-side, rgba(255, 232, 170, 0.42), rgba(255, 214, 130, 0.12) 40%, rgba(255, 206, 110, 0.03) 70%, transparent); }
+  .lt-floor { display: none; }
+}
+@media (min-width: 761px) {
+  /* One floor for all of them; --floor is what stands under it. The TV is furthest back. */
+  .serve h2 { padding-right: min(50%, 640px); }
+  .lt { --floor: 96px; height: min(640px, 130px + 36vw); margin-top: max(-150px, 20px - 13vw); }
+  .lt-spot { position: absolute; bottom: 0; grid-template-rows: auto var(--floor); gap: 0; }
+  .lt-spot > :first-child { align-self: end; }
+  .lt-host { grid-template-rows: auto var(--floor); }
+  .lt-spot p { padding-top: 26px; font-size: 17px; }
+  .lt-host { left: 0; width: 18%; justify-items: start; }
+  .lt-host p { text-align: left; }
+  .lt-switch { position: absolute; left: 6%; bottom: calc(100% + 18px); }
+  .lt-phone { left: 20.2%; width: 9.3%; z-index: 2; }
+  .lt-phone .lt-dev { width: 100%; }
+  .lt-phone p { width: 140px; }
+  .lt-phone .lt-screen { aspect-ratio: 9 / 18.6; border-radius: 22px; }
+  .lt-tablet { left: 30.5%; width: 29%; z-index: 1; }
+  .lt-tablet .lt-dev { width: 100%; }
+  .lt-tablet .lt-screen { aspect-ratio: 16 / 11; border-width: 10px; border-radius: 22px; }
+  .lt-tv { right: 0; width: 56%; }
+  .lt-tv .lt-dev { width: 100%; }
+  .lt-tv p { padding-left: 18%; }
+  .tv-screen { border-width: 10px; border-radius: 18px; }
+  .rx { gap: 12px 14px; padding: 70px 26px 24px 31%; }
+  .rx-logo { width: 34px; height: 34px; }
+  .rx b { font-size: 22px; }
+  .rx-bar { height: 4px; }
+  .tv-stand { height: 34px; }
+  .lt-light i { left: 8%; bottom: calc(var(--floor) + 40px); transform-origin: 0 100%; }
+  .lt-light i:not(.lt-floor) { scale: 0.25; }
+  .lt.on .lt-light i { scale: 1; }
+  .lt-cone { width: 100%; height: 640px; background: conic-gradient(from 41deg at 0 100%, transparent, rgba(255, 214, 130, 0.26) 3deg, rgba(255, 214, 130, 0.18) 14deg, rgba(255, 222, 150, 0.26) 34deg, rgba(255, 206, 110, 0.18) 49deg, transparent 49deg); -webkit-mask-image: radial-gradient(1180px 1180px at 0 100%, #000, rgba(0, 0, 0, 0.6) 35%, transparent); mask-image: radial-gradient(1180px 1180px at 0 100%, #000, rgba(0, 0, 0, 0.6) 35%, transparent); }
+  .lt-light .lt-core { width: 340px; height: 340px; margin: 0 0 -170px -170px; transform-origin: 50% 50%; background: radial-gradient(closest-side, rgba(255, 226, 150, 0.4), rgba(255, 210, 120, 0.13) 35%, rgba(255, 206, 110, 0.035) 65%, transparent); }
+  .lt .lt-light .lt-floor { -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%, #000 82%, transparent); mask-image: linear-gradient(90deg, transparent, #000 14%, #000 82%, transparent); left: -4%; right: -4%; bottom: calc(var(--floor) - 34px); height: 68px; background: radial-gradient(50% 50% at 24% 50%, rgba(255, 214, 130, 0.3), transparent), radial-gradient(46% 40% at 66% 50%, rgba(134, 169, 201, 0.22), transparent); scale: 1; }
+}
+
+/* A tablet's window: everything keeps its place, a size smaller */
+@media (min-width: 761px) and (max-width: 1240px) {
+  .lt-pc-screen { border-width: 4px 4px 3px; border-radius: 7px 7px 2px 2px; }
+  .lt-pc-lib { gap: 2px; }
+  .lt-pc-base { height: 5px; }
+  .lt-switch { left: 0; height: 42px; gap: 10px; padding: 0 9px 0 13px; font-size: 15px; }
+  .lt-spot p { font-size: 15px; }
+  .lt-phone p { width: 112px; }
+  .lt-cone { -webkit-mask-image: radial-gradient(82% 56vw at 0 100%, #000, rgba(0, 0, 0, 0.6) 35%, transparent); mask-image: radial-gradient(82% 56vw at 0 100%, #000, rgba(0, 0, 0, 0.6) 35%, transparent); }
+}
+
+/* A small spinner for work in progress */
+.spin { display: none; flex: none; width: 14px; height: 14px; border: 2px solid rgba(255, 255, 255, 0.16); border-top-color: var(--brand); border-radius: 50%; }
+@media (prefers-reduced-motion: no-preference) { .spin { animation: spin 0.8s linear infinite; } }
+@keyframes spin { to { rotate: 360deg; } }
+
+/* The scan: a blank card with the file name, a spinner while it is looked up, then the show */
+.sp-file { display: none; }
+.scenes .sf { transition: opacity 0.3s ease, translate 0.3s var(--ease), background-color 0.3s ease, color 0.3s ease; }
+.scenes .sf[data-st="found"] { background: rgba(253, 201, 1, 0.08); color: var(--fg); }
+.scenes .sf[data-st="found"] .spin { display: block; }
+.scenes .sf:not([data-st="done"]) .sf-ok { display: none; }
+.scenes .sp { position: relative; transition: opacity 0.3s ease, translate 0.35s var(--ease); }
+.scenes .sp .sp-art { border-radius: 8px; background: var(--solid-2); box-shadow: inset 0 0 0 1px var(--hair-2); }
+.scenes .sp img, .scenes .sp b, .scenes .sp .art-mark { transition: opacity 0.45s ease; }
+.scenes .sp:not([data-st="done"]) img, .scenes .sp:not([data-st="done"]) b, .scenes .sp:not([data-st="done"]) .art-mark { opacity: 0; }
+.scenes .sp-file {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 2 / 3;
+  padding: 10px;
+  color: var(--fg-2);
+  font: 500 10.5px/1.35 var(--mono);
+  font-style: normal;
+  text-align: center;
+  overflow-wrap: anywhere;
+  transition: opacity 0.3s ease;
+}
+.scenes .sp[data-st="done"] .sp-file { opacity: 0; }
+
+/* The airing calendar: today moves along the week, each episode lights as its day comes, and the
+   notification for the newest one arrives */
+.week { position: relative; isolation: isolate; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0 var(--wk); --wk: 14px; --day: 3; }
+.wk-now { position: absolute; z-index: -1; left: 0; top: 0; bottom: 0; width: calc((100% - 6 * var(--wk)) / 7); border-radius: 14px; background: linear-gradient(rgba(253, 201, 1, 0.2), rgba(253, 201, 1, 0.03)); box-shadow: inset 0 2px var(--brand); scale: 1.12 1; translate: calc(var(--day) * (100% + var(--wk))) 0; }
+.wk-day { display: grid; grid-template-rows: auto repeat(2, minmax(0, 1fr)); gap: 16px; padding: 12px 0; min-width: 0; }
+.wk-name { color: var(--fg-3); font-size: 15px; font-weight: 640; text-align: center; transition: color 0.25s ease; }
+.wk-day.today .wk-name { color: var(--brand); }
+.wk-ep { display: flex; flex-direction: column; min-width: 0; }
+.wk-ep img, .wk-ep .sp-art { width: 100%; }
+.wk-ep img { aspect-ratio: 2 / 3; object-fit: cover; border-radius: 9px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1); }
+.wk-ep b { margin-top: 9px; color: var(--fg); font-size: 15px; font-weight: 660; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.wk-ep em { color: var(--fg-2); font-size: 12.5px; font-style: normal; line-height: 1.35; white-space: nowrap; }
+.wk-ep:not(.lit) img { filter: brightness(0.42) saturate(0.5); }
+.wk-ep:not(.lit) b { color: var(--fg-2); }
+.scenes .wk-ep img { transition: filter 0.45s ease; }
+.scenes .wk-ep b { transition: color 0.45s ease; }
+.wk-toast { position: absolute; right: 0; bottom: 22%; width: calc((100% - 6 * var(--wk)) / 7 * 3 + 2 * var(--wk)); display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: 16px; background: var(--solid-3); box-shadow: inset 0 0 0 1px var(--hair-2), 0 24px 50px -18px #000; color: var(--fg); font-size: 16px; font-weight: 620; line-height: 1.3; transition: opacity 0.3s ease, translate 0.45s cubic-bezier(0.2, 0.9, 0.3, 1); }
+.wk-toast img { flex: none; width: 34px; height: 34px; }
+.wk-toast span { text-wrap: balance; }
+.wk-toast:not(.on) { opacity: 0; translate: 24px 0; }
+@media (max-width: 760px) {
+  .week { --wk: 5px; }
+  .wk-day { gap: 10px; }
+  .wk-name { font-size: 12px; }
+  .wk-ep img { border-radius: 5px; }
+  .wk-ep b { margin-top: 6px; font-size: 11px; text-align: center; }
+  .wk-ep em { display: none; }
+  .wk-toast { bottom: 16%; gap: 8px; padding: 9px 10px; border-radius: 11px; font-size: 12px; }
+  .wk-toast img { width: 22px; height: 22px; }
+}
+
+/* AniList: watched past 85%, then the count goes up */
+.mk-seek i { width: var(--seek, 100%); }
+.scenes .mk-row.al { grid-template-columns: 28px minmax(0, 1fr) auto auto; }
+.scenes .mk-row .spin { display: block; opacity: 0; transition: opacity 0.2s ease; }
+.scenes .mk-row[data-st="syncing"] .spin { opacity: 1; }
+.mk-mal { width: 22px; height: 22px; }
+.scenes .mk-watched { transition: opacity 0.3s ease, scale 0.3s var(--ease); }
+.scenes .mark[data-st=""] .mk-watched { opacity: 0; scale: 0.9; }
+.scenes .mk-row:not([data-st="synced"]) .al-num .new { opacity: 0; transform: translateY(100%); }
+.scenes .mk-row:not([data-st="synced"]) .al-num .old { opacity: 1; transform: none; }
+
+/* Sequels: the seasons you have rise in, the light runs the line, and the missing one wakes */
+.scenes .bl-stop { transition: opacity 0.35s ease, translate 0.35s var(--ease); }
+.scenes .bl-stop:not(.in) { opacity: 0; translate: 0 10px; }
+.scenes .bl-stop.missing img { transition: filter 0.45s ease, box-shadow 0.45s ease; }
+.scenes .bl-stop.missing:not(.lit) img { filter: brightness(0.25) saturate(0.3); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06); }
+.scenes .bl-stop.missing::before { transition: opacity 0.3s ease; }
+.scenes .bl-stop.missing:not(.lit)::before { opacity: 0.25; }
+.scenes .bl-glint { animation: none; opacity: var(--glow, 0); left: calc(-10% + var(--run, 0) * 110%); }
+
+.mk-row > b { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* The year: the months rise one after another, then the busiest lights up and the most watched land */
+.scenes .feat-year:not(.told) .yr-bars i.top::before { background-color: rgba(255, 236, 178, 0.3); box-shadow: none; }
+.scenes .feat-year:not(.told) .yr-bars i.top b { color: var(--fg-3); }
+.scenes .yr-bars b { transition: color 0.4s ease; }
+.scenes .yr-top { transition: opacity 0.35s ease, translate 0.45s var(--ease); }
+.scenes .yr-top:not(.in) { opacity: 0; translate: 0 14px; }
+
+/* Sequels you do not have stay darker than the ones you do, even once found */
+.scenes .bl-stop.missing.lit img { filter: brightness(0.4) saturate(0.45); }
+
+/* Watch together: the code comes in, each person opens the episode, and it starts for everyone */
+.scenes .qr-lot { transition: opacity 0.42s var(--ease) calc(0.15s + var(--i) * 0.03s); }
+.scenes .qr-ring { transition: opacity 0.42s ease calc(0.1s + var(--i) * 0.07s), transform 0.42s var(--ease) calc(0.1s + var(--i) * 0.07s); }
+.scenes .iv-dots i { transition: opacity 0.26s ease, scale 0.3s var(--ease); }
+.scenes .iv-letters b { transition: opacity 0.38s ease calc(0.13s + var(--i) * 0.045s), scale 0.38s var(--ease) calc(0.13s + var(--i) * 0.045s); }
+.scenes .feat-room.shown .iv-dots i, html:not(.scenes) .iv-dots { opacity: 0; scale: 0; }
+.scenes .feat-room:not(.shown) .iv-letters b { opacity: 0; scale: 0.2; }
+.scenes .feat-room:not(.shown) .qr-lot { opacity: 0.14; }
+.scenes .feat-room:not(.shown) .qr-ring { opacity: 0.2; transform: scale(0.6); }
+.scenes .seat:not(.in) > :not(.seat-in) { opacity: 0; }
+.scenes .seat:not(.in) .seat-in { opacity: 0.45; }
+.scenes .seat:not(.ready) canvas, .scenes .seat:not(.ready) .seat-bar { opacity: 0; }
+.scenes .seat.in:not(.ready) .seat-in, .scenes .seat.in:not(.ready) .seat-wait { opacity: 1; }
+.scenes .seat:not(.ready) .seat-ok { opacity: 0; }
+.scenes .seat .seat-who { transition: opacity 0.35s ease; }
+.seat-wait .spin { display: block; width: 12px; height: 12px; }
+
+/* The end card: beams of light burst out of the logo along the logo's own -30 degrees, one after
+   another, and a bloom opens behind it. --glow runs 0 to 1 as the scene plays. */
+.finale {
+  position: absolute;
+  inset: -14svh 0 -16svh;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  --cx: 50%;
+  --cy: 50%;
+  /* The light runs past the card above and below and fades out there, rather than stopping at its edge */
+  -webkit-mask-image: linear-gradient(transparent 12%, #000 42%, #000 72%, transparent);
+  mask-image: linear-gradient(transparent 12%, #000 42%, #000 72%, transparent);
+}
+.finale .bloom {
+  position: absolute;
+  left: var(--cx);
+  top: var(--cy);
+  width: 110vmin;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(253, 201, 1, 0.34), rgba(253, 201, 1, 0.1) 45%, transparent);
+  opacity: var(--glow, 1);
+  scale: calc(0.4 + 0.6 * var(--glow, 1));
+}
+.finale i {
+  --k: clamp(0, calc(var(--glow, 1) * 1.8 - var(--i) * 0.12), 1);
+  position: absolute;
+  left: var(--cx);
+  top: var(--cy);
+  width: 170vmax;
+  height: var(--h);
+  margin: calc(var(--h) / -2) 0 0 -85vmax;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 4%, rgba(253, 201, 1, var(--a)) 30%, rgba(255, 244, 200, var(--a)) 50%, rgba(253, 201, 1, var(--a)) 70%, transparent 96%);
+  filter: blur(var(--b));
+  opacity: var(--k);
+  transform: rotate(-30deg) translateY(var(--o)) scaleX(var(--k));
+}
+.finale i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0 44%, rgba(255, 250, 225, 1) 50%, transparent 56% 100%);
+  background-size: 300% 100%;
+  background-position: 120% 0;
+  opacity: 0;
+  filter: drop-shadow(0 0 8px rgba(253, 201, 1, 0.9));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .finale i::after { animation: glint calc(4s + var(--i) * 0.9s) linear calc(var(--i) * 0.6s) infinite; }
+}
+.scenes .end-mark { scale: calc(0.86 + 0.14 * var(--glow, 1)); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 0 calc(120px * var(--glow, 1)) calc(18px * var(--glow, 1)) rgba(253, 201, 1, 0.45), 0 30px 60px -20px #000; }
+
+main { position: relative; isolation: isolate; overflow-x: clip; }
+/* The end card fills the window, and its light runs past it above and below */
+.rd .endcard { justify-content: center; min-height: 100svh; margin-top: 0; overflow: visible; }
+
+/* The hero fades into the page at its foot instead of stopping on a line */
+.bhero::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  height: 26%;
+  background: linear-gradient(transparent, var(--bg));
+  pointer-events: none;
+}
+
+/* Prototype: the shader finale (scenes.js). With it running, the CSS beams and their mask step aside. */
+.finale-gl { position: absolute; inset: 0; width: 100%; height: 100%; }
+.finale.gl { -webkit-mask-image: none; mask-image: none; }
+.finale.gl > i, .finale.gl > .bloom { display: none; }

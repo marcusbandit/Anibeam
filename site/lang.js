@@ -93,17 +93,6 @@
       e.target.querySelectorAll(".lang-menu a").forEach((a) => { if (kind(a.href) === kind(location.href)) page(a.href).catch(() => {}); });
     }
   }, true);
-  // The menu closes on a click outside it and on Escape, which hands focus back to its button.
-  document.addEventListener("click", (e) => {
-    const open = document.querySelector(".nav-lang[open]");
-    if (open && !open.contains(e.target)) open.open = false;
-  });
-  document.addEventListener("keydown", (e) => {
-    const open = document.querySelector(".nav-lang[open]");
-    if (e.key !== "Escape" || !open) return;
-    open.open = false;
-    open.querySelector("summary").focus();
-  });
   // Back and forward over an in-page anchor or wiki soft-nav stay out of language switching.
   const bare = (url) => new URL(url, location.href).href.split("#")[0];
   addEventListener("popstate", (e) => {

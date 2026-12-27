@@ -1,0 +1,22 @@
+{
+  "artists": {
+    "server": {
+      "by": "Blender Foundation",
+      "work": "Spring",
+      "license": "CC BY 4.0",
+      "url": "https://studio.blender.org/projects/spring/"
+    },
+    "room": {
+      "by": "Blender Foundation",
+      "work": "Wing It!",
+      "license": "CC BY 4.0",
+      "url": "https://studio.blender.org/projects/wing-it/"
+    },
+    "tablet": {
+      "by": "Blender Foundation",
+      "work": "Coffee Run",
+      "license": "CC BY 4.0",
+      "url": "https://studio.blender.org/projects/coffee-run/"
+    }
+  }
+}

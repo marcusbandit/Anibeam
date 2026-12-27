@@ -2,7 +2,7 @@
 """Translates the assembled website into every language in site/i18n/.
 
 The English pages are the source. For each language file site/i18n/<code>.json this writes the
-same pages under <site>/<code>/ (PAGES), with every visible string and
+same pages under <site>/<code>/ (the home page and /download/), with every visible string and
 alt or aria text swapped for its translation, asset paths pointing one level up, the links to
 What's new, the wiki, privacy and terms pointing at the English pages (ENGLISH_ONLY), and the
 strings the scripts write themselves (window.I18N). Every page, English included, gets a working language
@@ -21,9 +21,9 @@ from pathlib import Path
 
 I18N = Path(__file__).resolve().parent.parent / "i18n"  # site/i18n
 PAGES = ["index.html", "download/index.html", "art/index.html", "art/submit/index.html"]
-# Strings the scripts put on the page (common.js, download.js), so the page carries them translated.
-JS_STRINGS = ["Download for {os}", "Copy", "Copied", "What's new", "Download Anibeam", "All releases",
-              "No nightly newer than {version} yet.", "Selected. Press Ctrl+C to copy.",
+# Strings the scripts put on the page (app.js, download.js), so the page carries them translated.
+JS_STRINGS = ["Download for {os}", "Get the Android app", "Copy", "Copied", "Download started", "Getting started", "What's new", "Download Anibeam",
+              "Coming to iPhone soon", "No nightly newer than {version} yet.", "Selected. Press Ctrl+C to copy.",
               # the poster form's messages (submit.js)
               "Sending", "Choose an image first", "Use a PNG, JPEG or WebP image", "The image is over 8 MB",
               "The poster needs to be portrait 2:3, at least 640 x 960 px", "Add a name for the credit",
@@ -34,12 +34,15 @@ JS_STRINGS = ["Download for {os}", "Copy", "Copied", "What's new", "Download Ani
 # A folder name is the short code; hreflang and lang take the full tag where the script matters.
 TAG = {"zh": "zh-Hans"}
 SKIP = {"Anibeam", "GitHub", "Ko-fi", "Linux", "Mac", "Windows", "AUR", ".deb", ".rpm", "Homebrew",
-        "$", "|", "AppImage", "anibeam-bin", ".dmg", "brew", "Android", "APK", "IPA", "install.sh", "PowerShell", "Scoop", ">",
-        "Arch", "Debian, Ubuntu", "Fedora", "AniList", "MyAnimeList", "Wiki", "AltStore", "SideStore", "LiveContainer", "iPhone", "GPL 3.0",
-        # the show, the artists and the files in the pictures are names, not text
-        "Sintel", "David Revoy", "Anastasia Majzhegisheva", "Sintel, © Blender Foundation", "Rain City",
-        "book_four_05.mkv", "shichimi-02.mkv", "Rain City - 05.mkv", "Rain City - 05 [1080p].mkv",
-        "winter_fairies.03.mkv", "saffron 07 [1080p].mkv", "cozy_12.mkv", "KHQMWX", "x86_64"}
+        "$", "|", "English", "AppImage", "anibeam-bin", ".dmg", "brew", "Android", "APK", "IPA", "install.sh", "PowerShell", "Scoop", ">",
+        "Arch", "Debian, Ubuntu", "Fedora", "AniList", "MyAnimeList", "EP 7", "AltStore", "SideStore", "LiveContainer", "marcusbandit/Anibeam", "GPL 3.0", "Anibeam, GPL 3.0",
+        # film titles in the demos are names, not text
+        "Spring", "Coffee Run", "Sprite Fright", "Wing It!", "Cosmos Laundromat", "Charge", "Sintel",
+        "Elephants Dream", "Big Buck Bunny", "Tears of Steel",
+        # the files the scan demo reads, the room code and the people in the room
+        "Coffee Run - 05.mkv", "Spring.mkv", "sprite_fright_12.mkv", "Wing It! 03.mkv",
+        "Cosmos.Laundromat.E02.1080p.mkv", "Charge.mkv",
+        "Alex", "Sam", "Kai", "Noor", "Docs", "Linux, Windows, Mac, Android"}
 PROTECT = re.compile(r"<(script|style|code|svg)\b.*?</\1>", re.S | re.I)
 TEXT = re.compile(r"(>|\x00\d+\x00)([^<>\x00]+)(?=<|\x00)")
 ATTR = re.compile(r'\b(alt|aria-label|title|placeholder)="([^"]*)"')
@@ -117,7 +120,7 @@ def translate(page, table):
     return restore(page, blocks)
 
 
-ASSET = re.compile(r'\b(href|src|poster)="(?!https?:|#|/|mailto:|data:)([^"]+)"')
+ASSET = re.compile(r'\b(href|src)="(?!https?:|#|/|mailto:|data:)([^"]+)"')
 SRCSET = re.compile(r'\bsrcset="([^"]+)"')
 
 

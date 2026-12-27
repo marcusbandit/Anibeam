@@ -163,7 +163,7 @@ def vkey(v):
 versions.sort(key=lambda e: (e["date"], e["app"] == "desktop", vkey(e["version"])), reverse=True)
 
 
-def blocks_html(blocks, sub="h3"):
+def blocks_html(blocks):
     parts = []
     seen_structure = False
     for b in blocks:
@@ -173,7 +173,7 @@ def blocks_html(blocks, sub="h3"):
             parts.append(f'<p class="{cls}">{inline(b["text"])}</p>')
             seen_structure = True
         elif kind == "heading":
-            parts.append(f'<{sub} class="wn-sub">{html.escape(b["text"])}</{sub}>')
+            parts.append(f'<h4 class="wn-sub">{html.escape(b["text"])}</h4>')
             seen_structure = True
         elif kind == "list":
             items = "".join(f"<li>{inline(item)}</li>" for item in b["items"])
@@ -207,10 +207,6 @@ FOOT = re.search(r'<footer class="credits">.*?</footer>', _dl, re.S).group(0)
 NAV = re.sub(r'(<a href=")\.\./(?:([\w-]+)/)?download/(" hreflang=)', lambda m: f'{m.group(1)}../{m.group(2) + "/" if m.group(2) else ""}{m.group(3)}', NAV)
 
 
-NAV = NAV.replace('<a class="nav-new"', '<a class="nav-new" aria-current="page"')
-HEAD = (root / "site/parts/head.html").read_text().strip()
-
-
 def chrome(fragment, prefix):
     if prefix == "../":
         return fragment
@@ -226,16 +222,27 @@ def page(title, prefix, body, canonical, description):
 <title>{html.escape(title)}</title>
 <meta name="description" content="{html.escape(description)}">
 <link rel="canonical" href="https://anibeam.app/{canonical}">
+<meta name="theme-color" content="#07080a">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="{prefix}img/logo.svg" type="image/svg+xml">
+<meta property="og:site_name" content="Anibeam">
 <meta property="og:type" content="website">
 <meta property="og:title" content="{html.escape(title)}">
 <meta property="og:description" content="{html.escape(description)}">
 <meta property="og:url" content="https://anibeam.app/{canonical}">
-{HEAD.replace("{{root}}", prefix)}
+<meta property="og:image" content="https://anibeam.app/img/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="{prefix}style.css">
+<link rel="stylesheet" href="{prefix}redesign.css">
 <script src="{prefix}lang.js" defer></script>
+<script src="{prefix}redesign.js" defer></script>
 </head>
-<body>
+<body class="rd">
 {chrome(NAV, prefix)}
-<main class="wrap page" id="main">
+<main class="wn-page">
 {body}
 </main>
 {chrome(FOOT, prefix)}
@@ -251,15 +258,15 @@ def entry(e, prefix, link=True, level="h2"):
     published = TAGS is None or e["tag"] in TAGS
     links = []
     if published:
-        links.append(f'<a class="btn small" href="{REPO}/releases/tag/{e["tag"]}">Download {v}</a>')
-        links.append(f'<a class="btn small" href="{REPO}/releases/tag/{e["tag"]}">Full list on GitHub</a>')
+        links.append(f'<a class="wn-dl" href="{REPO}/releases/tag/{e["tag"]}">Download {v}</a>')
+        links.append(f'<a class="wn-gh" href="{REPO}/releases/tag/{e["tag"]}">Full list on GitHub</a>')
     else:
-        links.append(f'<a class="btn small" href="{REPO}/releases">Full list on GitHub</a>')
-    foot = f'\n  <div class="wn-links row">{" ".join(links)}</div>'
+        links.append(f'<a class="wn-gh" href="{REPO}/releases">Full list on GitHub</a>')
+    foot = f'\n  <div class="wn-links">{" ".join(links)}</div>'
     anchor = f"v{v}" if e["app"] == "desktop" else slug
     return f"""<article class="wn-entry" id="{anchor}">
   <header class="wn-head"><{level} class="wn-ver">{name}</{level}><span class="wn-app-tag">{e['app_name']}</span>{title}<time datetime="{e['date']}">{nice_date(e['date'])}</time></header>
-  <div class="wn-body"><div class="wn-app">{blocks_html(e['blocks'], 'h2' if level == 'h1' else 'h3')}</div>{foot}</div>
+  <div class="wn-app">{blocks_html(e['blocks'])}</div>{foot}
 </article>"""
 
 
@@ -268,11 +275,10 @@ blocks = []
 if coming:
     nightly = RELEASES.get("nightly") or RELEASES.get("phone_nightly") or {}
     nightly_version = nightly.get("version", "")
-    version = f'<span class="wn-app-tag">{html.escape(nightly_version)}</span>' if nightly_version else ""
+    label = f"Coming next, in {nightly_version}" if nightly_version else "Coming next"
     blocks.append(f"""<article class="wn-entry wn-coming" id="next">
-  <header class="wn-head"><h2 class="wn-ver">Coming next</h2>{version}</header>
-  <div class="wn-body">{coming_html(coming)}
-  <div class="wn-links row"><a class="btn small" href="../download/#nightly">Try the nightly</a><a class="btn small" href="{REPO}/releases">Full list on GitHub</a></div></div>
+  <header class="wn-head"><h2 class="wn-ver">{html.escape(label)}</h2><a class="wn-try" href="../download/#nightly">Try the nightly</a><a class="wn-gh" href="{REPO}/releases">Full list on GitHub</a></header>
+  {coming_html(coming)}
 </article>""")
 # The newest few stay open; the rest fold under one line so the page does not run on for ever.
 OPEN = 6
@@ -280,7 +286,7 @@ blocks += [entry(e, "../") for e in versions[:OPEN]]
 if len(versions) > OPEN:
     blocks.append('<details class="wn-older"><summary>Older releases</summary>\n'
                   + "\n".join(entry(e, "../") for e in versions[OPEN:]) + "\n</details>")
-index = f"""<h1>What's new</h1>
+index = f"""<section class="wn-hero"><h1>What's new</h1></section>
 <div class="wn-list">
 {chr(10).join(blocks)}
 </div>"""
@@ -299,7 +305,7 @@ for i, e in enumerate(versions):
     nav += '<a href="../">All releases</a>'
     nav += f'<a href="../{newer["slug"]}/">{label(newer)}</a>' if newer else "<span></span>"
     nav += "</nav>"
-    body = f"""<a class="wn-back" href="../">What's new</a>
+    body = f"""<section class="wn-hero"><a class="wn-back" href="../">What's new</a></section>
 <div class="wn-list">
 {entry(e, "../../", link=False, level="h1")}
 </div>
@@ -311,8 +317,8 @@ for i, e in enumerate(versions):
 
 # The page GitHub Pages serves for an address that leads nowhere. It can be served at any depth,
 # so its links start from the site root.
-lost = """<div class="short"><h1>Nothing here.</h1>
-<p><a class="btn go" href="/">Anibeam home</a></p></div>"""
+lost = """<section class="wn-hero"><h1>Nothing here.</h1></section>
+<p class="lost"><a class="btn btn-primary btn-lg" href="/">Anibeam home</a></p>"""
 (out / "404.html").write_text(page("Not found: Anibeam", "/", lost, "404.html", "This page does not exist.")
                               .replace("<head>", '<head>\n<meta name="robots" content="noindex">', 1))
 

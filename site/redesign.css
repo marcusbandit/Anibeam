@@ -1,0 +1,660 @@
+/* The redesign mockup. Loads after style.css and keeps its tokens, buttons, beams and the feature
+   mock-ups; what changes is the frame around them.
+
+   One idea carries the page: the logo's speed lines are beams of light, and the shows ride them.
+   The hero is five beams at the logo's own -30 degrees with the posters travelling up them; the
+   server throws a film from your computer onto each device in a cone of the same light; the features sit in
+   rows the beams cross; the page ends on an end card and rolls its credits.
+
+   Mobile-first: the base styles define the phone layout with light surfaces and effects; wider
+   screens add columns, extra poster lanes, beams and glass through @media (min-width: ...). */
+
+body.rd {
+  --wide: 1320px;
+  --space: 88px;
+  /* Dark slate, not black: every page sits a step above pure black */
+  --bg: #0e1015;
+  --solid-0: #121419;
+  --solid-1: #16181e;
+  --solid-2: #1c1e24;
+  --solid-3: #24262d;
+  background: var(--bg);
+}
+
+/* Solid surfaces: every panel and card is a solid dark fill, one step darker than the one it
+   sits on. The beams pass behind them. */
+.rd .card { background: var(--solid-2); }
+.rd .scan.card { background: none; }
+
+/* Navigation: a plain bar across the top that turns solid once the page scrolls under it, and
+   frosted glass on wider screens. Phones keep the brand, language menu and Download button. */
+.rd .nav {
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 68px;
+  padding: 0 var(--gutter);
+  translate: none;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  transition: background-color 0.3s ease, border-color 0.3s ease;
+}
+.rd .nav.stuck {
+  border-bottom-color: var(--hair);
+  background: rgba(7, 8, 10, 0.94);
+}
+.rd .nav-links { align-items: center; }
+.rd .nav-links > a { display: none; }
+.rd .nav .btn-sm { margin-left: 0; }
+
+/* Hero: on phones the copy sits low over three beams; wider screens centre it left with all five. */
+.bhero {
+  position: relative;
+  isolation: isolate;
+  min-height: max(640px, min(100svh, 860px));
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+  padding: 120px var(--gutter) 76px;
+}
+.bhero .hero-grid { inset: 0; -webkit-mask-image: radial-gradient(60% 70% at 70% 50%, #000 20%, transparent 100%); mask-image: radial-gradient(60% 70% at 70% 50%, #000 20%, transparent 100%); }
+.bhero-haze {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(38% 46% at 74% 58%, rgba(253, 201, 1, 0.13), transparent 70%),
+    radial-gradient(24% 30% at 92% 12%, rgba(255, 226, 120, 0.07), transparent 70%);
+}
+.bhero-copy { position: relative; z-index: 3; width: min(100%, var(--wide)); margin: 0 auto; pointer-events: none; }
+/* Only the buttons take the pointer, so the credits behind the heading can still be reached. */
+.bhero-copy .hero-actions > * { pointer-events: auto; }
+/* A nod to Nightly over the heading: the newest build, in its own yellow. */
+.bh-nightly {
+  display: inline-flex; align-items: center; gap: 9px; margin-bottom: 22px;
+  padding: 6px 14px 6px 7px; border-radius: 999px;
+  background: rgba(243, 224, 115, 0.08); box-shadow: 0 0 0 1px rgba(243, 224, 115, 0.3);
+  color: #f3e073; font-size: 14px; font-weight: 600; text-decoration: none;
+  pointer-events: auto; transition: background 0.2s, box-shadow 0.2s, color 0.2s;
+}
+.bh-nightly img { width: 20px; height: 20px; flex: none; }
+.bh-nightly::after { content: "\2192"; opacity: 0.7; transition: transform 0.2s var(--ease); }
+.bh-nightly:hover { color: #fff3b0; background: rgba(243, 224, 115, 0.14); box-shadow: 0 0 0 1px rgba(243, 224, 115, 0.5); }
+.bh-nightly:hover::after { transform: translateX(3px); }
+.bhero h1 {
+  max-width: none;
+  font-size: clamp(52px, 16.5vw, 96px);
+  line-height: 0.9;
+  font-weight: 760;
+  letter-spacing: -0.05em;
+  font-variation-settings: "wdth" 116;
+  text-shadow: 0 2px 30px rgba(7, 8, 10, 0.8);
+}
+.bhero h1 span { display: block; }
+.bh-name { font-size: 1em; font-weight: 780; letter-spacing: -0.055em; font-variation-settings: "wdth" 125; }
+.bh-tag { margin-top: 0.3em; font-size: 0.42em; line-height: 1.05; font-weight: 660; letter-spacing: -0.035em; font-variation-settings: "wdth" 110; }
+.bhero .hero-actions, .endcard .hero-actions { flex-direction: column; align-items: stretch; width: 100%; gap: 10px; }
+.bhero .hero-actions { justify-content: flex-start; margin-top: 44px; }
+.bhero .hero-actions .btn, .endcard .hero-actions .btn { width: 100%; }
+/* On phones the hero keeps one strong action: the Other platforms link sits 4px under the button;
+   a full second button keeps the 10px gap. */
+.bhero .dl-other { margin-top: -6px; }
+.bhero .dl-other, .endcard .dl-other { height: 44px; background: none; box-shadow: none; color: var(--fg-2); font-weight: 560; }
+.bhero .dl-other::after, .endcard .dl-other::after { display: none; }
+
+.lanes {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  max-width: none !important;
+  margin: 0 !important;
+  display: block;
+  --px: 0px;
+  --py: 0px;
+  -webkit-mask-image: linear-gradient(#000 30%, rgba(0, 0, 0, 0.35) 62%, transparent 82%);
+  mask-image: linear-gradient(#000 30%, rgba(0, 0, 0, 0.35) 62%, transparent 82%);
+}
+.lane {
+  position: absolute;
+  --reach: calc(100vw / var(--dz, 1));
+  left: calc(var(--cx) - 60% - var(--reach));
+  top: calc(var(--cy) * 0.75 - var(--s) * 0.9);
+  width: calc(2 * var(--reach));
+  height: calc(var(--s) * 2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform: rotate(-30deg);
+  translate: calc(var(--px) * var(--depth)) calc(var(--py) * var(--depth));
+  transition: translate 0.8s var(--ease);
+  opacity: var(--op);
+  z-index: calc(var(--depth) * 10);
+}
+.lanes .lane:nth-child(1), .lanes .lane:nth-child(5) { display: none; }
+/* The lines sit in copies of the lanes behind every poster (redesign.js); the poster lanes draw none */
+.lanes .lane.ghost { z-index: 0; }
+.lanes .lane.ghost[data-k="0"], .lanes .lane.ghost[data-k="4"] { display: none; }
+.lanes .lane.cards::before, .lanes .lane.cards::after { display: none; }
+.lane-beam {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: calc(var(--s) * 0.6);
+  translate: 0 -50%;
+  background: radial-gradient(closest-side, rgba(255, 220, 90, 0.2), rgba(253, 201, 1, 0.09) 45%, transparent);
+  pointer-events: none;
+}
+.lane::before {
+  content: "";
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  top: 50%;
+  height: calc(1px + var(--depth) * 1.5px);
+  translate: 0 -50%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, rgba(253, 201, 1, 0.75) 35%, rgba(255, 238, 170, 0.95) 70%, transparent);
+  pointer-events: none;
+}
+/* Now and then a light runs up the line. It only slides, so the browser never redraws it. */
+.lane::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 420px;
+  height: 26px;
+  margin-top: -13px;
+  background: radial-gradient(closest-side, rgba(255, 246, 210, 1), rgba(255, 214, 110, 0.4) 18%, rgba(253, 201, 1, 0.12) 50%, transparent);
+  scale: 1 0.5;
+  opacity: 0;
+  pointer-events: none;
+}
+@keyframes lane-glint {
+  0% { opacity: 1; transform: translateX(-420px); }
+  45% { opacity: 1; transform: translateX(calc(2 * var(--reach))); }
+  46%, 100% { opacity: 0; transform: translateX(calc(2 * var(--reach))); }
+}
+.lanes .marquee-track {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--s) * 0.72);
+  padding-right: calc(var(--s) * 0.72);
+  animation: lane var(--dur) linear infinite;
+  animation-play-state: var(--motion, running);
+}
+@keyframes lane { from { transform: translateX(calc(-100% / 6)); } to { transform: translateX(calc(100% / 6)); } }
+/* The hero takes no hover of its own: style.css pauses a hovered marquee, the lanes keep running.
+   Only resting on a poster's credit stops that lane (redesign.js). */
+.lanes.marquee:hover .marquee-track { animation-play-state: var(--motion, running); }
+.lanes.marquee .lane.inspect .marquee-track { animation-play-state: paused; }
+.lanes .poster { width: calc(var(--s) * 0.72); }
+.lanes .poster img {
+  rotate: 30deg;
+  border-radius: calc(var(--s) * 0.07);
+  filter: saturate(0.95) brightness(0.9);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 24px 50px -20px #000, 0 0 40px -10px rgba(253, 201, 1, 0.25);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lane { animation: lane-in 1.4s var(--ease) calc(0.15s + var(--i) * 0.12s) both; }
+  .lane::after { animation: lane-glint calc(5s + var(--i) * 1.3s) linear calc(1.6s + var(--i) * 0.7s) infinite; animation-play-state: var(--motion, running); }
+}
+@media (prefers-reduced-motion: reduce) { .lanes .marquee-track { animation: none; } }
+@keyframes lane-in { from { opacity: 0; transform: rotate(-30deg) translateX(-18%); } to { opacity: var(--op); transform: rotate(-30deg); } }
+
+.serve { position: relative; padding: var(--space) var(--gutter) 0; }
+.serve h2 { font-size: clamp(34px, 3.6vw, 58px); }
+@media (min-width: 1001px) { .serve h2 br { display: none; } }
+
+/* Features: on phones they follow one another on the page itself, no boxes, with room between
+   them. Desktops put the heading beside its demo. */
+.rows { display: grid; gap: var(--apart); max-width: calc(var(--wide) + 2 * var(--gutter)); margin: 0 auto; padding: var(--space) var(--gutter) 0; }
+.rows .feat.row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: center; }
+.row-text { display: flex; flex-direction: column; align-items: flex-start; gap: 28px; }
+.rows .feat.row h2 { font-size: 32px; line-height: 1; font-weight: 700; letter-spacing: -0.045em; font-variation-settings: "wdth" 112; text-wrap: balance; }
+.row-vis { position: relative; isolation: isolate; min-width: 0; display: grid; place-items: center; }
+.row-vis > * { width: 100%; }
+.pair { display: grid; gap: var(--apart); }
+.room-open { height: 42px; }
+.feat-room .row-text { display: contents; }
+.feat-room h2 { order: 0; }
+.feat-room .invite { order: 1; }
+.feat-room .row-vis { order: 2; }
+.feat-room .room-open { order: 3; }
+
+/* Promises: five big lines on phones, each with its note on the line under it and light crossing
+   it on hover. Wider screens set them side by side, each under its icon. */
+.promises { max-width: calc(var(--wide) + 2 * var(--gutter)); margin: 0 auto; padding: var(--space) var(--gutter) 0; }
+.promises ul { margin: 0; padding: 0; list-style: none; }
+.promises li {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 20px 0;
+  border-top: 1px solid var(--hair);
+  overflow: hidden;
+}
+.promises li:last-child { border-bottom: 1px solid var(--hair); }
+.pr-icon { display: none; }
+.pr-word { color: var(--fg); font-size: clamp(36px, 11vw, 48px); font-weight: 720; line-height: 1; letter-spacing: -0.05em; font-variation-settings: "wdth" 118; transition: color 0.3s ease; }
+.promises li::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(105deg, transparent 30%, rgba(253, 201, 1, 0.12) 48%, rgba(255, 226, 120, 0.05) 54%, transparent 70%);
+  background-size: 260% 100%;
+  background-position: 130% 0;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .promises li:hover::after { background-position: -30% 0; transition: background-position 0.9s var(--ease); }
+}
+.pr-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--fg-2);
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  max-width: none;
+  margin: 0;
+  transition: background-color var(--quick), box-shadow var(--quick);
+}
+a.pr-pill { text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.2); text-underline-offset: 0.25em; }
+.pr-pill svg { display: block; width: 15px; height: 15px; margin: 0; fill: currentColor; }
+/* Tailscale's mark: a faint tile so its dots carry it */
+.pr-pill .ts-logo { width: 22px; height: 22px; }
+.pr-pill .ts-logo path { fill: rgba(255, 255, 255, 0.12); }
+.pr-pill .ts-logo g { fill: #fff; }
+.pr-pill svg.pr-stroke { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* A note's tooltip opens above it on hover or focus */
+.has-tip { position: relative; }
+.pr-tip {
+  position: absolute; left: 50%; bottom: calc(100% + 10px); z-index: 2;
+  width: max-content; max-width: 240px; padding: 8px 12px; border-radius: 10px;
+  background: #1a1c21; box-shadow: inset 0 0 0 1px var(--hair-2), 0 12px 30px -10px #000;
+  color: var(--fg); font-size: 13px; font-weight: 500; line-height: 1.4; text-align: center; white-space: normal; text-wrap: balance;
+  opacity: 0; translate: -50% 4px; pointer-events: none; transition: opacity 0.15s ease, translate 0.15s ease;
+}
+@media (hover: none) { .pr-tip { display: none; } }
+.has-tip:hover .pr-tip, .has-tip:focus-visible .pr-tip { opacity: 1; translate: -50% 0; transition-delay: 0.15s; }
+
+/* The end card: the logo lit from behind by the beams, and the way to get it. */
+.endcard { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; margin-top: var(--space); padding: 88px var(--gutter) 88px; text-align: center; overflow: hidden; }
+.end-mark { width: 96px; height: 96px; border-radius: 22px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 0 80px 10px rgba(253, 201, 1, 0.35), 0 30px 60px -20px #000; }
+.endcard h2 { margin-top: 36px; font-size: clamp(44px, 6vw, 88px); letter-spacing: -0.05em; font-variation-settings: "wdth" 116; }
+.endcard .get-actions { margin-top: 36px; }
+.endcard .get-term { width: 100%; margin-top: 28px; }
+.endcard .term-big { font-size: 12.5px; padding-left: 12px; }
+.endcard .term code { white-space: nowrap; overflow-wrap: normal; overflow-x: auto; }
+/* The curl line installs on Linux and Mac only. */
+html[data-os="windows"] .endcard .get-term { display: none; }
+
+/* Footer: the credits, as one low band across the page: the logo, then each role over its names. */
+.credits { display: grid; gap: 40px; margin: 0; padding: 48px max(var(--gutter), calc((100% - var(--wide) * var(--dz, 1)) / 2)) 48px; border-top: 1px solid var(--hair); }
+.credits dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 20px; margin: 0; }
+.credits dt { margin-bottom: 8px; color: var(--fg-3); font-size: 13px; font-weight: 500; }
+.credits dd { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; margin: 0; color: var(--fg); font-size: 15px; font-weight: 600; line-height: 1.35; letter-spacing: -0.01em; }
+.credits dd a { text-wrap: balance; display: inline-flex; align-items: center; gap: 8px; color: var(--fg); text-decoration: none; }
+.credits dd a:hover { color: var(--brand); }
+.credits dd a.kofi:hover { color: #ff5e5b; }
+.credits dd svg { width: 16px; height: 16px; fill: currentColor; }
+.credits-end { order: -1; display: flex; align-items: center; gap: 14px; }
+.credits-end img { border-radius: 10px; }
+.owari { color: var(--fg-2); font-size: 15px; letter-spacing: 0.3em; }
+@media (min-width: 761px) { .credits dl { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px 40px; } }
+/* Desktops: seven roles in one row, and under them the logo and the small print on one line */
+@media (min-width: 1001px) {
+  .credits { grid-template: auto / minmax(0, 1fr); padding-top: 52px; padding-bottom: 36px; }
+  .credits > * { grid-area: 1 / 1; }
+  .credits dl { grid-template-columns: 1.3fr 0.7fr 1fr 1.9fr 0.95fr 0.6fr 0.5fr; gap: 44px 32px; }
+  .credits dl > div:last-child { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 28px; min-height: 40px; }
+  .credits dl > div:last-child dt { margin: 0; }
+  .credits dl > div:last-child dd { flex-direction: row; align-items: center; gap: 24px; font-size: 14px; }
+  .credits-end { align-self: end; justify-self: start; }
+}
+
+/* ---- The feature demos, each showing the feature doing its job ---- */
+
+/* Files in a folder, and the shows they turned out to be. Each file gets its tick as its poster
+   lands. Stacked on phones, side by side on wider screens. */
+.scan { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.scan-files { display: flex; flex-direction: column; gap: 2px; padding: 0; }
+.sf-head { display: flex; align-items: center; gap: 8px; padding: 2px 8px 10px; color: var(--fg); font-size: 14px; font-weight: 640; }
+.sf-head svg, .sf-ok svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sf-head svg { color: var(--fg-3); }
+.sf { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 8px; border-radius: 8px; color: var(--fg-2); font: 400 12.5px/1.3 var(--mono); }
+.sf-dir { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; opacity: 0.7; }
+.sf-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sf-ok { display: grid; place-items: center; flex: none; color: var(--done); }
+.scan-shelf { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; padding: 18px 0 0; align-content: center; }
+.sp { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.sp img { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 8px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1); }
+.sp b { overflow: hidden; color: var(--fg); font-size: 12px; font-weight: 600; line-height: 1.25; white-space: nowrap; text-overflow: ellipsis; }
+
+/* An episode played to its end, and both lists moving up one. */
+.mark { display: grid; gap: 18px; padding: 26px; }
+.mk-ep { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 16px; row-gap: 14px; align-items: center; }
+.mk-ep img { grid-row: 1; width: 52px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 8px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1); }
+.mk-ep-text { display: flex; flex-direction: column; gap: 2px; }
+.mk-ep-text b { color: var(--fg); font-size: 19px; font-weight: 640; letter-spacing: -0.015em; }
+.mk-ep-text span { color: var(--fg-2); font-size: 14px; }
+.mk-watched { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; background: color-mix(in srgb, var(--done) 16%, transparent); color: var(--done); font-size: 13.5px; font-weight: 640; }
+.mk-watched svg, .r2-ok svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.mk-seek { grid-column: 1 / -1; position: relative; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); }
+.mk-seek i { position: absolute; inset: 0 auto 0 0; width: 100%; border-radius: inherit; background: var(--done); }
+.mk-lists { display: grid; margin-bottom: -14px; }
+.mk-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 14px 0; border-top: 1px solid var(--hair); }
+.mk-row > b { color: var(--fg); font-size: 15px; font-weight: 600; }
+.mk-al { width: 22px; height: 22px; fill: var(--anilist); }
+.mark .al-num .n { font-size: 26px; }
+.mark .al-num { color: var(--fg-2); font-size: 14px; }
+
+/* The year: the app's recap card, with the hours by month under it */
+.year { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto minmax(94px, 1fr); gap: 20px 24px; padding: 26px; }
+.yr-head { display: flex; flex-direction: column; gap: 8px; }
+.yr-head b { color: var(--brand); font-size: 52px; font-weight: 720; line-height: 0.9; letter-spacing: -0.05em; font-variation-settings: "wdth" 112; font-variant-numeric: tabular-nums; }
+.yr-head span { color: var(--fg); font-size: 19px; font-weight: 640; letter-spacing: -0.015em; }
+.yr-tops { display: flex; gap: 12px; }
+.yr-top { display: flex; flex-direction: column; gap: 6px; width: 74px; }
+.yr-top img { display: block; width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 8px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1); }
+.yr-top em { color: var(--fg-2); font-size: 12px; font-style: normal; line-height: 1.2; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.yr-figs { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 14px 20px; }
+.yr-figs span { display: flex; flex-direction: column; gap: 3px; color: var(--fg-2); font-size: 14px; line-height: 1.2; }
+.yr-figs b { color: var(--fg); font-size: 26px; font-weight: 700; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.yr-bars { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; }
+.yr-bars i { position: relative; display: flex; align-items: flex-end; justify-content: center; font-style: normal; }
+.yr-bars i::before { content: ""; position: absolute; inset: 0 0 20px; border-radius: 5px; background: rgba(255, 236, 178, 0.3); transform: scaleY(calc(var(--h) * var(--up, 1))); transform-origin: 50% 100%; transition: background-color 0.4s ease, box-shadow 0.4s ease; }
+.yr-bars i.top::before { background-color: var(--brand); box-shadow: 0 0 26px -4px rgba(253, 201, 1, 0.5); }
+.yr-bars b { color: var(--fg-3); font-size: 12px; font-weight: 600; line-height: 1; }
+.yr-bars i.top b { color: var(--brand); }
+@media (max-width: 760px) {
+  .year { padding: 20px; gap: 20px 14px; grid-template-rows: auto auto 96px; }
+  .yr-head b { font-size: 42px; }
+  .yr-head span { font-size: 17px; }
+  .yr-tops { gap: 8px; }
+  .yr-top { width: 46px; }
+  .yr-top img { border-radius: 6px; }
+  .yr-top em { display: none; }
+  .yr-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); justify-content: stretch; }
+  .yr-bars { gap: 5px; }
+  .yr-bars i::before { border-radius: 4px; }
+}
+/* The narrowest phones take two posters, as the app does in a narrow window */
+@media (max-width: 360px) { .yr-top:nth-child(3) { display: none; } }
+
+
+/* Watch together: the invite is the app's own (its dotted QR code, and six dots that give way to the
+   code), and beside it four people's screens. One film is drawn into all four, so they are never a
+   frame apart; a click on any of them pauses everyone. */
+.invite { display: flex; align-items: center; gap: 22px; }
+.qr { flex: none; width: 124px; color: var(--brand); overflow: visible; }
+.qr-lot { fill: #d9dce3; }
+.iv-code { position: relative; display: block; height: 40px; }
+.iv-letters { display: flex; gap: 4px; color: var(--fg); font-size: 34px; line-height: 40px; font-weight: 640; font-variant-numeric: tabular-nums; }
+.iv-dots { position: absolute; left: 2px; top: 50%; display: flex; gap: 14px; margin-top: -5px; }
+.iv-dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--fg-3); }
+.seats { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.seats > .film { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.seat { position: relative; display: block; overflow: hidden; aspect-ratio: 16 / 9; padding: 0; border: 0; border-radius: 16px; background: #14161b; box-shadow: inset 0 0 0 1px var(--hair); color: #fff; font: inherit; cursor: pointer; transition: box-shadow 0.4s ease; }
+.seat canvas { position: absolute; inset: 0; width: 100%; height: 100%; background: url("img/art/room.webp") center / cover; transition: opacity 0.5s ease; }
+.seat-in { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; transition: opacity 0.35s ease; }
+.seat i { font-style: normal; }
+/* Everyone in a room has their own colour, as in the app */
+.seat { --who: #fdc901; }
+.seat:nth-of-type(2) { --who: #6cb6d9; }
+.seat:nth-of-type(3) { --who: #a48be0; }
+.seat:nth-of-type(4) { --who: #f0714f; }
+.seat-in i, .seat-who i { display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--who) 30%, #23262d); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--who) 60%, #23262d); color: color-mix(in srgb, var(--who) 45%, #fff); font-weight: 640; }
+.seat-in i { width: 56px; height: 56px; font-size: 22px; }
+.seat-who { position: absolute; left: 10px; bottom: 14px; display: flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; border-radius: 999px; background: rgba(8, 9, 12, 0.62); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); font-size: 14px; }
+.seat-who i { width: 24px; height: 24px; font-size: 12px; }
+.seat-who b { font-weight: 620; }
+.seat-who svg, .seat-ok svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.seat-state { position: absolute; right: 10px; bottom: 14px; display: grid; justify-items: end; font-size: 13px; font-weight: 600; transition: opacity 0.3s ease; }
+.seat-state > span { grid-area: 1 / 1; display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 11px; border-radius: 999px; background: rgba(8, 9, 12, 0.62); transition: opacity 0.3s ease; }
+.seat-ok { color: var(--done); }
+.seat-wait { color: var(--fg-2); opacity: 0; }
+.seat-pause { position: absolute; left: 50%; top: 50%; display: grid; place-items: center; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; background: rgba(8, 9, 12, 0.66); opacity: 0; scale: 0.8; transition: opacity 0.18s ease, scale 0.25s var(--ease); }
+.seat-pause svg { width: 24px; height: 24px; fill: currentColor; }
+.seats.paused .seat-pause { opacity: 1; scale: 1; }
+.seat-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255, 255, 255, 0.18); }
+.seat-bar i { display: block; width: var(--at, 0%); height: 100%; background: var(--done); }
+.seats.playing .seat-state, .seats.paused .seat-state { opacity: 0; }
+.seats > .art-mark.scene { right: 0; bottom: -28px; }
+@media (min-width: 761px) and (max-width: 1240px) {
+  .invite { gap: 16px; }
+  .qr { width: 96px; }
+  .iv-letters { font-size: 24px; }
+  .iv-dots { gap: 10px; }
+  .iv-dots i { width: 8px; height: 8px; margin-top: 1px; }
+}
+@media (max-width: 760px) {
+  .seats { gap: 6px; }
+  .feat-room .row-vis { margin-bottom: 14px; }
+  .seat { border-radius: 10px; }
+  .seat-who { left: 6px; bottom: 9px; gap: 5px; padding: 3px 8px 3px 3px; font-size: 11px; }
+  .seat-who i { width: 18px; height: 18px; font-size: 9px; }
+  .seat-who svg { width: 12px; height: 12px; }
+  .seat-state { right: 6px; top: 6px; bottom: auto; font-size: 11px; }
+  .seat-state > span { height: 24px; padding: 0 8px; }
+  .seat-in i { width: 36px; height: 36px; font-size: 15px; }
+  .seat-pause { width: 38px; height: 38px; margin: -19px 0 0 -19px; }
+  .seat-pause svg { width: 17px; height: 17px; }
+}
+
+/* Sequels: the series on one line, a dot for each film. The one you do not have wakes as the light
+   passes it. */
+.bl-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+.bl-head b { color: var(--fg); font-size: 20px; font-weight: 660; letter-spacing: -0.015em; }
+.bl-head span { color: var(--fg-2); font-size: 14px; font-weight: 600; }
+.bl { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(10px, 1.8vw, 26px); padding-bottom: 56px; }
+.bl::after { content: ""; position: absolute; left: -6%; right: -6%; bottom: 32px; height: 2px; border-radius: 999px; background: linear-gradient(90deg, transparent, rgba(253, 201, 1, 0.8) 12%, rgba(255, 238, 170, 1) 60%, rgba(253, 201, 1, 0.8) 88%, transparent); opacity: 0.55; }
+.bl-glint { position: absolute; left: 0; bottom: 27px; z-index: 2; width: 120px; height: 12px; border-radius: 999px; background: radial-gradient(closest-side, rgba(255, 250, 225, 1), transparent); filter: blur(2px); opacity: 0; }
+.bl-stop { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.bl-stop::before { content: ""; position: absolute; left: 50%; bottom: -27.5px; z-index: 1; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: var(--done); box-shadow: 0 0 0 3px #0c0d10; }
+.bl-stop.missing::before { background: #fff3c4; }
+.bl-stop img { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 10px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1); }
+.bl-stop span { margin-top: 10px; color: var(--fg); font-size: 13px; font-weight: 600; line-height: 1.25; }
+.bl-stop::after { content: attr(data-year); position: absolute; left: 50%; bottom: -50px; translate: -50% 0; color: var(--fg-3); font: 500 12px/1 var(--mono); }
+.bl-stop.missing span { color: var(--fg-2); }
+.bl-stop.missing img { filter: brightness(0.55) saturate(0.6); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1); }
+
+/* ---- Tablet and wider (>= 761px) ---- */
+@media (min-width: 761px) {
+  body.rd { --space: clamp(6vh, 7vh, 260px); }
+
+  /* Nav: frosted glass when scrolled, full links and GitHub icon */
+  .rd .nav.stuck {
+    background: rgba(9, 10, 13, 0.94);
+  }
+  .rd .nav-links > a { display: block; }
+  .rd .nav-links .nav-gh { display: grid; place-items: center; width: 38px; height: 38px; padding: 0 !important; }
+  .rd .nav-gh svg { width: 18px; height: 18px; fill: currentColor; }
+
+  /* Hero: copy centred on the left, all five beams crossing the right */
+  .bhero { align-items: center; min-height: max(720px, calc(100svh / var(--dz, 1))); padding-bottom: 80px; }
+  .bhero h1 { font-size: clamp(64px, 10.5vw, 176px); }
+  .bh-tag { font-size: 0.36em; }
+  .bhero .hero-actions, .endcard .hero-actions { flex-direction: row; align-items: center; width: auto; gap: 14px; }
+  .bhero .hero-actions .btn, .endcard .hero-actions .btn { width: auto; }
+  .bhero .dl-other { margin-top: 0; }
+  .bhero .dl-other, .endcard .dl-other {
+    height: 50px;
+    background: linear-gradient(rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.08)), #0d0e10;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16), inset 0 1px rgba(255, 255, 255, 0.08);
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .bhero .dl-other:hover, .endcard .dl-other:hover {
+    color: #fff;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.28), inset 0 1px rgba(255, 255, 255, 0.12);
+  }
+  .bhero .dl-other::after, .endcard .dl-other::after { display: block; }
+  .lanes { -webkit-mask-image: linear-gradient(100deg, transparent 26%, rgba(0, 0, 0, 0.22) 42%, #000 64%); mask-image: linear-gradient(100deg, transparent 26%, rgba(0, 0, 0, 0.22) 42%, #000 64%); }
+  .lane { left: calc(var(--cx) - var(--reach)); top: calc(var(--cy) - var(--s)); }
+  .lanes .lane:nth-child(1), .lanes .lane:nth-child(5) { display: flex; }
+  .lanes .lane.ghost[data-k="0"], .lanes .lane.ghost[data-k="4"] { display: flex; }
+  .lanes .poster { width: var(--s); }
+  .lanes .marquee-track { gap: calc(var(--s) * 0.95); padding-right: calc(var(--s) * 0.95); }
+
+  /* Features: each demo stands on the page itself */
+  .rows .feat.row { gap: 28px; }
+  .rows .feat.row h2 { font-size: clamp(32px, 3.3vw, 52px); }
+  .row-text { position: relative; z-index: 1; }
+  .feat-room .row-text { display: flex; }
+  .feat-room h2, .feat-room .invite, .feat-room .row-vis, .feat-room .room-open { order: 0; justify-self: auto; }
+
+  /* Feature demos */
+  .scan { grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: clamp(20px, 3vw, 44px); align-items: center; }
+  .scan-files { gap: 6px; }
+  .scan-shelf { padding: 0; }
+
+  /* Promises: side by side, each under its icon with its note below the word */
+  .promises ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 56px; }
+  .promises li, .promises li:last-child { align-items: center; gap: 14px; padding: 8px 24px; border: 0; border-left: 1px solid var(--hair); overflow: visible; text-align: center; }
+  .promises li:nth-child(odd) { border-left: 0; }
+  .promises li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .promises li::after { display: none; }
+  .pr-icon { display: block; width: 34px; height: 34px; margin-bottom: 4px; fill: none; stroke: var(--fg-2); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .pr-word { font-size: 26px; letter-spacing: -0.03em; }
+  .pr-pill { display: block; max-width: 220px; color: var(--fg-2); font-size: 14px; line-height: 1.4; white-space: normal; text-wrap: balance; }
+  .pr-pill svg { display: inline; width: 14px; height: 14px; margin-right: 7px; vertical-align: -2px; }
+  .pr-pill .ts-logo { width: 20px; height: 20px; margin-right: 6px; vertical-align: -5px; }
+  a.pr-pill { text-decoration: none; }
+  a.pr-pill:hover, a.pr-pill:focus-visible { color: var(--fg); }
+
+  /* End card and credits */
+  .endcard { padding: 120px var(--gutter) 120px; }
+  .endcard .get-term { width: min(100%, 560px); }
+  .endcard .term-big { font-size: 15px; padding-left: 18px; }
+}
+
+/* ---- Desktop (>= 1001px) ---- */
+@media (min-width: 1001px) {
+  /* Promises: all five in one row */
+  .promises ul { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .promises li:nth-child(odd) { border-left: 1px solid var(--hair); }
+  .promises li:first-child { border-left: 0; }
+  .promises li:last-child:nth-child(odd) { grid-column: auto; }
+
+  /* Features: the heading always on the left, the demo always on the right, on the same two edges.
+     The two about your lists share a row. */
+  .rows .feat.row { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: clamp(32px, 5vw, 88px); }
+  .rows .pair > .feat.row { grid-template-columns: minmax(0, 1fr); gap: 36px; }
+  .pair { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(56px * var(--dz, 1)); }
+  .pair > .feat.row { grid-template-rows: auto minmax(0, 1fr); }
+  .pair > .feat.row { align-items: stretch; }
+  .pair .row-vis { place-items: stretch; }
+  .pair .row-vis > * { height: 100%; }
+}
+
+/* The art marks: each poster's artist from img/posters/credits.json, "AI" where it names none. */
+.art-mark {
+  position: absolute; left: 6px; bottom: 6px; z-index: 1; max-width: calc(100% - 12px);
+  padding: 2px 6px; border-radius: 6px; background: rgba(8, 9, 12, 0.62); backdrop-filter: blur(6px);
+  color: rgba(255, 255, 255, 0.82); font: 600 9px/1.4 var(--mono, ui-monospace, monospace); letter-spacing: 0.06em;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none;
+}
+.art-mark.by { letter-spacing: 0; text-transform: none; }
+/* A film's poster carries its own title there, so its credit waits for the pointer; the footer and
+   the art page always name it. A poster an artist sent in keeps its name on show. */
+.art-mark.film { opacity: 0; transition: opacity 0.2s ease; }
+.art-mark.film:focus, :is(.poster, .sp-art, .bl-art, .yr-top):hover > .art-mark.film { opacity: 1; }
+a.art-mark { pointer-events: auto; text-decoration: none; }
+a.art-mark:hover { color: #fff; text-decoration: underline; }
+/* The lanes turn each poster upright, so its mark turns with it about the poster's centre. */
+.lanes .poster .art-mark { rotate: 30deg; transform-origin: calc(var(--s) / 2 - 6px) calc(100% + 6px - var(--s) * 0.75); }
+.poster, .sp-art, .bl-art { position: relative; display: block; }
+.bl-stop .bl-art { margin: 0; }
+.art-note-wrap { position: absolute; right: max(16px, calc((100% - var(--wide, 1200px)) / 2)); bottom: 20px; z-index: 5; }
+@media (min-width: 761px) { .art-note-wrap { bottom: 28px; } }
+.art-note-btn {
+  display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border: 0; border-radius: 999px;
+  background: #15171c; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18), 0 10px 30px -8px #000;
+  color: #eceef2; font: 600 13px/1 inherit; cursor: pointer; transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+.art-note-btn:hover, .art-note-btn:focus-visible, .art-note-btn[aria-expanded="true"] { background: #1f2229; box-shadow: inset 0 0 0 1px rgba(253, 201, 1, 0.55), 0 10px 30px -8px #000; }
+.art-note-btn svg { width: 16px; height: 16px; fill: none; stroke: #fdc901; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.art-note {
+  position: absolute; right: 0; bottom: calc(100% + 10px);
+  width: min(340px, calc(100vw - 32px)); padding: 18px 20px; border-radius: 16px;
+  background: rgba(20, 22, 27, 0.96); backdrop-filter: blur(14px);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 24px 60px -20px #000; color: var(--fg, #eee);
+}
+.art-note a { white-space: nowrap; }
+.art-note[hidden] { display: none; }
+.art-note b { display: block; font-size: 15px; margin-bottom: 6px; }
+.art-note p { margin: 0 0 12px; color: rgba(255, 255, 255, 0.75); font-size: 14px; line-height: 1.5; }
+.art-note a { color: var(--accent, #fdc901); font-weight: 600; font-size: 14px; }
+.art-note a + a { margin-left: 16px; }
+.art-mark.scene { left: auto; right: 10px; bottom: 10px; font-size: 10px; }
+
+/* The feature list: one flat drawing per group in the page's own colours, each a way into its guide. */
+.every { position: relative; z-index: 1; max-width: calc(var(--wide) + 2 * var(--gutter)); margin: 0 auto; padding: var(--apart) var(--gutter) 0; }
+.every > h2 { font-size: clamp(30px, 3vw, 46px); }
+.ev-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 18px; margin-top: 30px; }
+.ev { position: relative; }
+.ev-art { display: block; width: 100%; max-width: 320px; margin: 0 auto; overflow: visible; }
+.ev h3 { padding-top: 16px; border-top: 2px solid var(--hair-2); font-size: 18px; letter-spacing: -0.02em; }
+.ev h3 a { color: var(--fg); text-decoration: none; }
+.ev h3 a::after { content: ""; position: absolute; inset: 0; }
+.ev:hover h3 a { color: var(--brand); }
+.ev ul { display: grid; gap: 9px; margin: 12px 0 0; padding: 0; list-style: none; }
+.ev li { display: flex; gap: 9px; color: var(--fg-2); font-size: 14px; line-height: 1.35; }
+.ev li span { text-wrap: balance; }
+.ev li svg { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--fg-3); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+@media (min-width: 761px) {
+  .ev-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 56px 48px; margin-top: 44px; }
+  .ev h3 { padding-top: 20px; font-size: 21px; }
+  .ev ul { gap: 11px; margin-top: 15px; }
+  .ev li { gap: 11px; font-size: 15.5px; }
+  .ev li svg { width: 20px; height: 20px; }
+}
+/* They blink now and then, and the one under the pointer gets to move */
+/* Where one shape stands in front of another, a line in the page's own colour parts them */
+.ev-line, .ev-line rect { stroke: var(--bg); stroke-width: 6; paint-order: stroke; }
+.ev-edge { stroke: rgba(255, 255, 255, 0.22); stroke-width: 1.5; }
+.ev-cut rect { stroke: var(--bg); stroke-width: 8; paint-order: stroke; }
+.ev-devices .ev-art { overflow: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .ev-rise, .ev-turn { transition: translate 0.4s var(--ease), rotate 0.8s var(--ease); }
+  .ev-rise.two { transition-delay: 0.05s; }
+  .ev-rise.three { transition-delay: 0.1s; }
+  .ev:is(:hover, .hi) .ev-rise { translate: 0 -10px; }
+  .ev-turn { transform-origin: 160px 98px; }
+  .ev:is(:hover, .hi) .ev-turn { rotate: 36deg; }
+  .ev:is(:hover, .hi) .ev-head { animation: ev-skip 0.7s var(--ease); }
+  .ev:is(:hover, .hi) .ev-week { animation: ev-week 0.4s ease calc(var(--i) * 0.03s) backwards; }
+}
+@keyframes ev-skip { 0%, 25% { translate: -64px 0; } }
+@keyframes ev-week { from { opacity: 0.15; } }
+
+/* A film's credit sits in the top right corner of its picture, clear of every control; the room's is
+   under its four screens, since it is the same film in all of them. */
+.tv-screen > .art-mark.scene { top: 10px; right: 10px; bottom: auto; left: auto; }
+@media (max-width: 760px) {
+  .rd .art-mark.scene { font-size: 8px; }
+  .tv-screen > .art-mark.scene { top: 5px; right: 5px; }
+}
+
+/* The narrowest phones: the logo stands alone so Download keeps its full width. */
+.rd .nav > .btn, .rd .nav .brand { flex: none; }
+@media (max-width: 400px) { .rd .nav { gap: 10px; } .rd .nav-links summary { padding-inline: 8px; } }
+@media (max-width: 379px) { .rd .nav .brand span { display: none; } }
