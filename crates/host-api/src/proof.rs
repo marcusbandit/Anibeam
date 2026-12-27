@@ -232,6 +232,11 @@ pub fn with_body(path: &str, body: &[u8]) -> String {
     with_value(path, BODY, &body_hash(body))
 }
 
+/// Whether the signed `query` names a body's hash, once or more.
+pub fn names_body(query: Option<&str>) -> bool {
+    only(query, BODY) != Ok(None)
+}
+
 /// Whether `body` is the one the signed `query` was made for. A request with
 /// no body needs no hash; one whose hash was given twice says nothing.
 pub fn body_matches(query: Option<&str>, body: &[u8]) -> bool {
