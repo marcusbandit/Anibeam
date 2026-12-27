@@ -391,6 +391,19 @@ mod linux {
         }
     }
 
+    /// Restarts the service, if the unit is what runs it, after pointing a unit of the
+    /// switch's own at this binary.
+    pub fn follow(root: Option<&Path>) -> Result<(), String> {
+        let unit = unit(root);
+        if root.is_none()
+            && let Some(fragment) = stale(&shown(&unit))?
+        {
+            write_unit(&fragment)?;
+            systemctl(&["daemon-reload"])?;
+        }
+        systemctl(&["try-restart", &unit]).map(drop)
+    }
+
     /// Where the user manager reads the person's own units from: this window's
     /// `$XDG_CONFIG_HOME/systemd/user` or `$HOME/.config/systemd/user`, whichever the
     /// manager's search path (`UnitPath`, fixed when it started) holds. Only a unit that
@@ -513,6 +526,23 @@ pub fn set(on: bool) -> Hosting {
         after.error = e;
     }
     after
+}
+
+/// Puts the host service on this build, once this window has opened the library. A service
+/// keeps running the program it was started with through an update, and one from before the
+/// library was split into its own files would take `anibeam.db` up again when the window
+/// closes, and write there what no newer build reads.
+pub fn follow() {
+    let args = crate::runtime::args();
+    if args.drive.is_some() || args.shoot.is_some() {
+        return;
+    }
+    #[cfg(target_os = "linux")]
+    if linux::background()
+        && let Err(e) = linux::follow(args.root.as_deref())
+    {
+        eprintln!("anibeam: the host service still runs another build: {e}");
+    }
 }
 
 #[cfg(test)]

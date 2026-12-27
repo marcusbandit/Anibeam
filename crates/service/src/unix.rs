@@ -63,6 +63,14 @@ pub fn status(socket: &Path) -> Option<State> {
     }
 }
 
+/// Whether the service on this socket runs another build than this one. A build from before
+/// it could be asked hangs up without an answer. False when no service answers at all.
+pub fn other_build(socket: &Path) -> bool {
+    status(socket).is_some()
+        && ask(socket, wire::VERSION, ANSWER)
+            .is_none_or(|(version, _)| version != anibeam_core::RELEASE)
+}
+
 /// Asks the service to let the library go. `Some` once it has: the lock is free, and the
 /// caller holds the connection until it is done with the library.
 pub fn ask_to_yield(socket: &Path) -> Option<UnixStream> {
@@ -420,6 +428,9 @@ fn answer(listener: UnixListener, tx: Sender<Step>, held: Arc<Held>) {
                     };
                     let _ = conn.write_all(format!("{}\n", state.word()).as_bytes());
                 }
+                wire::VERSION => {
+                    let _ = conn.write_all(format!("{}\n", anibeam_core::RELEASE).as_bytes());
+                }
                 "yield" => {
                     let _ = tx.send(Step::Yield(conn));
                 }
@@ -699,6 +710,8 @@ mod tests {
             .mode();
         assert_eq!(dir_mode & 0o777, 0o700, "nor reach the socket's directory");
 
+        assert!(!other_build(&socket(root)), "it says it is this build");
+
         // A second service on the same socket is refused and says why.
         let (code, second) = bind(root, &Told::default()).err().unwrap();
         assert_eq!(code, ALREADY_RUNNING);
@@ -747,6 +760,34 @@ mod tests {
         // The window it stepped aside for asked, so it was never told anything.
         assert!(told.lock().unwrap().is_empty());
         bind(root, &Told::default()).expect("a new service starts once this one is gone");
+    }
+
+    /// A service from before `version` hangs up on it; one of another build names itself.
+    #[test]
+    fn a_service_of_another_build_is_told_apart() {
+        for says in ["", "0.0.1\n"] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("host.sock");
+            assert!(!other_build(&path), "nobody there is no other build");
+            let listener = UnixListener::bind(&path).unwrap();
+            let old = std::thread::spawn(move || {
+                for _ in 0..2 {
+                    let (mut conn, _) = listener.accept().unwrap();
+                    let mut line = String::new();
+                    BufReader::new(conn.try_clone().unwrap())
+                        .read_line(&mut line)
+                        .unwrap();
+                    let answer = if line == "status\n" {
+                        "serving\n"
+                    } else {
+                        says
+                    };
+                    conn.write_all(answer.as_bytes()).unwrap();
+                }
+            });
+            assert!(other_build(&path), "{says:?}");
+            old.join().unwrap();
+        }
     }
 
     #[test]

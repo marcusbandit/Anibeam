@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 pub const CALL: &str = "call";
 pub const SEND_USAGE: &str = "send-usage";
 pub const EVENTS: &str = "events";
+/// Asks which build the service runs; the answer is its `anibeam_core::RELEASE`.
+pub const VERSION: &str = "version";
 /// The answer to a request that needs the core while the service holds none.
 pub const WAITING: &str = "waiting";
 
