@@ -133,6 +133,22 @@ fn unit_text(binary: &Path) -> String {
     )
 }
 
+/// The binary a unit written by this switch runs: the first word of `ExecStart=`, read back
+/// as `exec_word` wrote it.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn runs(unit: &str) -> PathBuf {
+    let line = unit
+        .lines()
+        .find_map(|l| l.strip_prefix("ExecStart="))
+        .unwrap_or("");
+    let word = line.strip_suffix(" serve").unwrap_or(line);
+    let word = match word.strip_prefix('"').and_then(|w| w.strip_suffix('"')) {
+        Some(quoted) => quoted.replace("\\\"", "\"").replace("\\\\", "\\"),
+        None => word.to_string(),
+    };
+    PathBuf::from(word.replace("$$", "$").replace("%%", "%"))
+}
+
 /// How a unit this switch wrote starts, so it can tell its own file from one the person or a
 /// package wrote, and rewrite only its own.
 const WRITTEN: &str = "# Written by Anibeam's Host switch";
@@ -391,12 +407,14 @@ mod linux {
         }
     }
 
-    /// Restarts the service, if the unit is what runs it, after pointing a unit of the
-    /// switch's own at this binary.
-    pub fn follow(root: Option<&Path>) -> Result<(), String> {
+    /// Restarts the service when the unit is what runs it. A unit the switch wrote for a
+    /// binary that is gone is pointed at this one first, if `write` allows it.
+    pub fn restart(root: Option<&Path>, write: bool) -> Result<(), String> {
         let unit = unit(root);
         if root.is_none()
+            && write
             && let Some(fragment) = stale(&shown(&unit))?
+            && std::fs::read_to_string(&fragment).is_ok_and(|text| !runs(&text).exists())
         {
             write_unit(&fragment)?;
             systemctl(&["daemon-reload"])?;
@@ -528,21 +546,36 @@ pub fn set(on: bool) -> Hosting {
     after
 }
 
-/// Puts the host service on this build, once this window has opened the library. A service
-/// keeps running the program it was started with through an update, and one from before the
-/// library was split into its own files would take `anibeam.db` up again when the window
-/// closes, and write there what no newer build reads.
+/// Puts a host service of another build on the one now installed, once this window has opened
+/// the library. A service keeps running the program it was started with through an update,
+/// and one from before the library was split into its own files would take `anibeam.db` up
+/// again when the window closes, and write there what no newer build reads.
 pub fn follow() {
-    let args = crate::runtime::args();
-    if args.drive.is_some() || args.shoot.is_some() {
+    let socket = crate::runtime::paths().service_socket();
+    if !crate::serve::other_build(&socket) {
         return;
     }
     #[cfg(target_os = "linux")]
-    if linux::background()
-        && let Err(e) = linux::follow(args.root.as_deref())
-    {
-        eprintln!("anibeam: the host service still runs another build: {e}");
+    if linux::background() {
+        let args = crate::runtime::args();
+        // A drive or a shot took the library like any window, but writes nobody's unit
+        let write = args.drive.is_none() && args.shoot.is_none();
+        if let Err(e) = linux::restart(args.root.as_deref(), write) {
+            eprintln!("anibeam: the host service could not be restarted: {e}");
+        }
+        // It binds its socket a moment after systemd has started it
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while std::time::Instant::now() < deadline {
+            if crate::serve::status(&socket).is_some() && !crate::serve::other_build(&socket) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
     }
+    eprintln!(
+        "anibeam: the host service runs another build of Anibeam; \
+         stop it and start it again with this one"
+    );
 }
 
 #[cfg(test)]
@@ -566,6 +599,17 @@ mod tests {
         assert!(plain.contains("ExecStart=/opt/example/bin/anibeam serve\n"));
         assert!(plain.contains("RestartPreventExitStatus=3"));
         assert!(plain.contains("WantedBy=default.target"));
+    }
+
+    #[test]
+    fn the_binary_a_unit_runs_reads_back() {
+        for path in [
+            "/opt/example/bin/anibeam",
+            "/opt/My Apps/anibeam%1",
+            "/opt/$HOME/say \"hi\"/anibeam",
+        ] {
+            assert_eq!(runs(&unit_text(Path::new(path))), Path::new(path));
+        }
     }
 
     #[test]

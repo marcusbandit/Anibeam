@@ -148,12 +148,10 @@ fn main() {
     // core, lets the lock go and takes it back once this window is gone. The connection
     // that asked is held for the life of the process, which is how the service knows.
     let mut service = None;
-    let mut other_build = false;
     let lock = match dbus::instance::try_lock(&lock_path) {
         Ok(Some(lock)) => Some(lock),
         Ok(None) => {
             let socket = runtime::paths().service_socket();
-            other_build = serve::other_build(&socket);
             if let Some(conn) = serve::ask_to_yield(&socket) {
                 service = Some(conn);
                 match dbus::instance::try_lock(&lock_path) {
@@ -233,7 +231,7 @@ fn main() {
         .name("anibeam-core-open".into())
         .spawn(move || {
             // A panic here would otherwise leave the window on its logo for good
-            if std::panic::catch_unwind(|| open_core(hold_host, other_build)).is_err() {
+            if std::panic::catch_unwind(|| open_core(hold_host)).is_err() {
                 eprintln!("anibeam: the core panicked while opening");
                 runtime::fail_core();
             }
@@ -280,7 +278,7 @@ fn main() {
 /// Opens the core and everything that has to read it before the Door starts it, then hands
 /// it over. Runs on its own thread. A core that cannot open says why here, and the Door ends
 /// the app with code 2 from the Qt thread, so Qt is never torn down under its own threads.
-fn open_core(hold_host: bool, other_build: bool) {
+fn open_core(hold_host: bool) {
     let core = match runtime::open_core() {
         Ok(c) => c,
         Err(e) => {
@@ -324,13 +322,12 @@ fn open_core(hold_host: bool, other_build: bool) {
         home_view::warming();
     }
     runtime::install_core(core);
-    // Only now that the library is open: what this build moved in it is in place for the
-    // service to find.
-    if other_build {
-        std::thread::spawn(hosting::follow);
-    }
     if home {
         home_view::warm();
         devstats::startup_mark("home read");
     }
+    // Only now that the library is open, so the service finds in place what this build moved
+    // in it. On this thread, which the end of `main` waits for: a window closed at once must
+    // not leave the old service to take the library back.
+    hosting::follow();
 }

@@ -22,6 +22,8 @@ use crate::{ALREADY_RUNNING, State, TellWindow};
 /// A status read runs on the window's GUI thread, so it gets far less than the yield.
 const ANSWER: Duration = Duration::from_millis(500);
 const YIELD: Duration = Duration::from_secs(15);
+/// Asked off the GUI thread, of a service that may be busy.
+const BUILD: Duration = Duration::from_secs(5);
 /// How often a connection following events looks up from them to see whether the core it
 /// follows is still the service's.
 const TICK: Duration = Duration::from_millis(250);
@@ -43,7 +45,10 @@ enum Step {
 
 /// One question, one line back.
 fn ask(socket: &Path, question: &str, wait: Duration) -> Option<(String, UnixStream)> {
-    let mut conn = UnixStream::connect(socket).ok()?;
+    ask_on(UnixStream::connect(socket).ok()?, question, wait)
+}
+
+fn ask_on(mut conn: UnixStream, question: &str, wait: Duration) -> Option<(String, UnixStream)> {
     conn.set_read_timeout(Some(wait)).ok()?;
     conn.write_all(format!("{question}\n").as_bytes()).ok()?;
     let mut line = String::new();
@@ -63,12 +68,14 @@ pub fn status(socket: &Path) -> Option<State> {
     }
 }
 
-/// Whether the service on this socket runs another build than this one. A build from before
-/// it could be asked hangs up without an answer. False when no service answers at all.
+/// Whether a service is on this socket and runs another build than this one. One from before
+/// it could be asked hangs up without an answer, and one that says nothing in time is taken
+/// for another build too: restarting a service for nothing costs a moment.
 pub fn other_build(socket: &Path) -> bool {
-    status(socket).is_some()
-        && ask(socket, wire::VERSION, ANSWER)
-            .is_none_or(|(version, _)| version != anibeam_core::RELEASE)
+    let Ok(conn) = UnixStream::connect(socket) else {
+        return false;
+    };
+    ask_on(conn, wire::VERSION, BUILD).is_none_or(|(version, _)| version != anibeam_core::VERSION)
 }
 
 /// Asks the service to let the library go. `Some` once it has: the lock is free, and the
@@ -429,7 +436,7 @@ fn answer(listener: UnixListener, tx: Sender<Step>, held: Arc<Held>) {
                     let _ = conn.write_all(format!("{}\n", state.word()).as_bytes());
                 }
                 wire::VERSION => {
-                    let _ = conn.write_all(format!("{}\n", anibeam_core::RELEASE).as_bytes());
+                    let _ = conn.write_all(format!("{}\n", anibeam_core::VERSION).as_bytes());
                 }
                 "yield" => {
                     let _ = tx.send(Step::Yield(conn));
@@ -765,28 +772,28 @@ mod tests {
     /// A service from before `version` hangs up on it; one of another build names itself.
     #[test]
     fn a_service_of_another_build_is_told_apart() {
-        for says in ["", "0.0.1\n"] {
+        let empty = tempfile::tempdir().unwrap();
+        assert!(
+            !other_build(&empty.path().join("host.sock")),
+            "nobody is there"
+        );
+        for (says, other) in [("", true), ("0.0.1", true), (anibeam_core::VERSION, false)] {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("host.sock");
-            assert!(!other_build(&path), "nobody there is no other build");
             let listener = UnixListener::bind(&path).unwrap();
-            let old = std::thread::spawn(move || {
-                for _ in 0..2 {
-                    let (mut conn, _) = listener.accept().unwrap();
-                    let mut line = String::new();
-                    BufReader::new(conn.try_clone().unwrap())
-                        .read_line(&mut line)
-                        .unwrap();
-                    let answer = if line == "status\n" {
-                        "serving\n"
-                    } else {
-                        says
-                    };
-                    conn.write_all(answer.as_bytes()).unwrap();
+            let service = std::thread::spawn(move || {
+                let (mut conn, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                BufReader::new(conn.try_clone().unwrap())
+                    .read_line(&mut line)
+                    .unwrap();
+                assert_eq!(line, "version\n");
+                if !says.is_empty() {
+                    conn.write_all(format!("{says}\n").as_bytes()).unwrap();
                 }
             });
-            assert!(other_build(&path), "{says:?}");
-            old.join().unwrap();
+            assert_eq!(other_build(&path), other, "{says:?}");
+            service.join().unwrap();
         }
     }
 
