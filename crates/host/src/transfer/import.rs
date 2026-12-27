@@ -1369,7 +1369,7 @@ mod tests {
     #[test]
     fn an_out_of_range_fix_is_skipped() {
         let dir = tempfile::tempdir().unwrap();
-        let store = anibeam_foundation::store::Store::open(&dir.path().join("anibeam.db")).unwrap();
+        let store = anibeam_foundation::store::Store::open(&dir.path().join("library.db")).unwrap();
         let ep = |number: f64, season: Option<u32>| FileReading::Episode { number, season };
         let fix = |path: &str, reading: FileReading, was: Option<FileReading>| format::FixEntry {
             path: path.to_string(),

@@ -101,7 +101,7 @@ fn open(root: &Path) -> std::sync::Arc<Core> {
 /// Every installed row as the store holds it: (install id, repo, id, version, definition,
 /// enabled, position).
 fn stored(root: &Path) -> Vec<(String, String, String, i64, Value, bool, i64)> {
-    let conn = rusqlite::Connection::open(CorePaths::under(root).db_path()).unwrap();
+    let conn = rusqlite::Connection::open(CorePaths::under(root).settings_db_path()).unwrap();
     let mut st = conn
         .prepare(
             "SELECT install_id, repo_url, endpoint_id, version, definition, enabled, position
@@ -128,7 +128,7 @@ fn stored(root: &Path) -> Vec<(String, String, String, i64, Value, bool, i64)> {
 fn seed(root: &Path) {
     // Opening once creates the store, as the old core's first run did.
     drop(open(root));
-    let conn = rusqlite::Connection::open(CorePaths::under(root).db_path()).unwrap();
+    let conn = rusqlite::Connection::open(CorePaths::under(root).settings_db_path()).unwrap();
     for (install, repo, version, def, enabled, position) in rows() {
         conn.execute(
             "INSERT INTO installed_endpoints (install_id, repo_url, endpoint_id, version, definition, enabled, position)

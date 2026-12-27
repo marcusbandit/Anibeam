@@ -20,7 +20,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
-rusqlite = { workspace = true, features = ["bundled", "serde_json"] }
+rusqlite = { workspace = true, features = ["backup", "bundled", "serde_json"] }
 rusqlite_migration.workspace = true
 directories = "6"
 keyring-core = "1.0"

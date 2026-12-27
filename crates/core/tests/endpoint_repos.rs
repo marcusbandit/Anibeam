@@ -364,7 +364,7 @@ fn a_keyed_endpoint_needs_its_token_and_the_token_never_reaches_the_database() {
             .file_name()
             .unwrap()
             .to_string_lossy()
-            .starts_with("anibeam.db")
+            .starts_with("library.db")
         {
             continue;
         }
@@ -994,7 +994,7 @@ fn a_jackett_feed_added_by_hand_keeps_its_key_out_of_the_database() {
             .file_name()
             .unwrap()
             .to_string_lossy()
-            .starts_with("anibeam.db")
+            .starts_with("library.db")
         {
             let bytes = std::fs::read(&path).unwrap();
             assert!(!bytes.windows(secret.len()).any(|w| w == secret.as_bytes()));

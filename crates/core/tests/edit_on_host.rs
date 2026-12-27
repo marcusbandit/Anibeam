@@ -494,7 +494,7 @@ fn a_picture_is_served_by_name_to_the_owner_alone() {
         rt.block_on(async { reqwest::get(url).await.unwrap().status().as_u16() })
     };
     assert_eq!(status(&format!("/api/v1/pictures/{name}")), 200);
-    for bad in ["..%2Fanibeam.db", "anibeam.db", "0000000000000000.jpg"] {
+    for bad in ["..%2Flibrary.db", "library.db", "0000000000000000.jpg"] {
         assert_eq!(status(&format!("/api/v1/pictures/{bad}")), 404, "{bad}");
     }
 }

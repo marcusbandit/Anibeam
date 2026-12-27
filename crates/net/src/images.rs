@@ -1265,7 +1265,7 @@ mod tests {
 
     fn bench() -> Bench {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("data").join("anibeam.db")).unwrap();
+        let store = Store::open(&dir.path().join("data").join("library.db")).unwrap();
         let images = dir.path().join("images");
         std::fs::create_dir_all(&images).unwrap();
         let cache = ImageCache::new(store.clone(), images, FakeHttp::new());
