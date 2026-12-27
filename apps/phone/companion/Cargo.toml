@@ -23,6 +23,11 @@ ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] 
 # unstable-locales: month and weekday names in the language the app speaks (#792).
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "unstable-locales"] }
 
+[features]
+# The Android emulator's own build: 10.0.2.2, the machine it runs on, is reached in plain
+# HTTP like this device's loopback. Never in a build for a phone.
+emulator = []
+
 [dev-dependencies]
 # A computer that speaks TLS, for the tests of the door to one off the tailnet (#1811).
 rustls = { version = "0.23", default-features = false, features = ["std", "ring"] }

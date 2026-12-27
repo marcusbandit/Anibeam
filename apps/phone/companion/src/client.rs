@@ -142,6 +142,24 @@ pub fn pin_host_key(address: &HostAddress, host_key: Option<&str>) {
     };
 }
 
+/// Whether this phone paired with the computer whose key is `key`, at any address.
+fn paired_with(key: &str) -> bool {
+    pinned().values().any(|k| k.eq_ignore_ascii_case(key))
+}
+
+/// The address an Android emulator reaches the machine it runs on at. The emulator's own
+/// build (the `emulator` feature, never a phone's) reaches it in plain HTTP, as this
+/// device's own loopback, so a host bound to every address answers it as before.
+#[cfg(feature = "emulator")]
+fn emulator_host(ip: IpAddr) -> bool {
+    ip.to_canonical() == IpAddr::V4(std::net::Ipv4Addr::new(10, 0, 2, 2))
+}
+
+#[cfg(not(feature = "emulator"))]
+fn emulator_host(_: IpAddr) -> bool {
+    false
+}
+
 /// A pairing under way (#557): the code to show, and what the answer needs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pairing {
@@ -208,7 +226,11 @@ fn tunnel_to(at: SocketAddr, key: &str) -> Result<Arc<Tunnel>, HostError> {
         .get_or_init(Mutex::default)
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    if let Some(tunnel) = tunnels.get(&(at, key.clone())) {
+    // A door whose listener died, as a phone's OS may make it while the app sleeps, is
+    // replaced.
+    if let Some(tunnel) = tunnels.get(&(at, key.clone()))
+        && tunnel.is_open()
+    {
         return Ok(tunnel.clone());
     }
     let tunnel = Arc::new(open_tunnel(at, Pin::Key(key.clone()))?);
@@ -372,7 +394,35 @@ impl HostClient {
     /// Whether `at` is reached over TLS pinned to the computer's key (#1811): every
     /// address but a tailnet one, which WireGuard covers, and this device's own.
     fn sealed(&self, at: SocketAddr) -> bool {
-        !on_tailnet(at.ip()) && (self.seal_loopback || !at.ip().to_canonical().is_loopback())
+        !on_tailnet(at.ip()) && !self.own(at.ip())
+    }
+
+    /// Whether `ip` is this device's own, which nobody else reads on the way.
+    fn own(&self, ip: IpAddr) -> bool {
+        (!self.seal_loopback && ip.to_canonical().is_loopback()) || emulator_host(ip)
+    }
+
+    /// The address the computer answered at, for a request about to go there. Before the
+    /// first hello nothing says it yet: a name that may lead off the tailnet is said hello
+    /// to first, so nothing ever goes there in plain HTTP or to a computer not checked
+    /// (#1811). None when every address it has is on the tailnet or this device's own.
+    fn reach(&self) -> Result<Option<SocketAddr>, HostError> {
+        if let Some(at) = self.last_reached() {
+            return Ok(Some(at));
+        }
+        let all = self.lookup_all()?;
+        if all
+            .iter()
+            .all(|at| on_tailnet(at.ip()) || self.own(at.ip()))
+        {
+            return Ok(None);
+        }
+        self.hello()?;
+        match self.last_reached() {
+            Some(at) => Ok(Some(at)),
+            // Answered at this device's own address, which is never kept.
+            None => Ok(None),
+        }
     }
 
     /// Signs with `key` instead of the phone's.
@@ -393,11 +443,13 @@ impl HostClient {
     /// the host answered at one, for the proof to sign ([`reached`]). Off the tailnet the
     /// base is the door to it ([`Tunnel`]) that takes only the key its last hello named.
     fn dial(&self, path: &str) -> Result<Dialed, HostError> {
-        self.dial_with(self.last_reached(), None, path)
+        self.dial_with(self.reach()?, None, path)
     }
 
-    /// [`Self::dial`] to `at`, through a door that takes only `key`, or the key the last
-    /// hello named when None.
+    /// [`Self::dial`] to `at`, through a door that takes only `key`. With None, only a
+    /// computer this phone paired with is reached off the tailnet: the key it pinned for
+    /// this address, or the one the last hello named when the phone paired with that key
+    /// at another address. Any other computer is not sent a call, link or login.
     fn dial_with(
         &self,
         at: Option<SocketAddr>,
@@ -421,10 +473,9 @@ impl HostClient {
         }
         let key = match key {
             Some(key) => key.to_string(),
-            None => hosts()
-                .get(&self.address.base_url())
-                .map(|(key, _)| key.clone())
-                .ok_or_else(|| self.not_proven())?,
+            None => self
+                .paired_key()
+                .ok_or_else(|| HostError::Bad(tr!("core-host-pair-first")))?,
         };
         let tunnel = tunnel_to(at, &key)?;
         Ok(Dialed {
@@ -432,6 +483,18 @@ impl HostClient {
             path,
             tunnel: Some(tunnel),
         })
+    }
+
+    /// The key of the computer at this address, when this phone paired with it.
+    fn paired_key(&self) -> Option<String> {
+        let base = self.address.base_url();
+        if let Some(pin) = pinned().get(&base) {
+            return Some(pin.clone());
+        }
+        hosts()
+            .get(&base)
+            .map(|(key, _)| key.clone())
+            .filter(|key| paired_with(key))
     }
 
     fn not_proven(&self) -> HostError {
@@ -523,8 +586,11 @@ impl HostClient {
             }
             request.call()
         };
+        // Through the door, a connection it closed because the computer could not be
+        // reached looks dropped too; that is said once, not tried again.
+        let unreached = || tunnel.is_some_and(|t| t.seen().failure().is_some());
         let response = match call() {
-            Err(e) if dropped(&e) => call(),
+            Err(e) if dropped(&e) && !unreached() => call(),
             other => other,
         };
         self.answer(response, limit)
@@ -693,7 +759,7 @@ impl HostClient {
     /// answers too, up to the two minutes a pairing lasts; true once both trusted.
     pub fn pair_answer(&self, pairing: &Pairing, trust: bool) -> Result<bool, HostError> {
         let path = api::pair_answer_query(&pairing.host_nonce, trust);
-        let d = self.dial_with(self.last_reached(), Some(&pairing.host_key), &path)?;
+        let d = self.dial_with(self.reach()?, Some(&pairing.host_key), &path)?;
         let (path, url) = (d.path.clone(), format!("{}{}", d.base, d.path));
         let mut request = self
             .agent
@@ -724,7 +790,7 @@ impl HostClient {
         host: &str,
         sign: impl Fn(&str) -> Option<String>,
     ) -> Result<T, HostError> {
-        let d = self.dial_with(self.last_reached(), key, path)?;
+        let d = self.dial_with(self.reach()?, key, path)?;
         let path = d.path.as_str();
         let url = format!("{}{path}", d.base);
         let mut request = self.agent.post(&url);
@@ -888,16 +954,22 @@ impl HostClient {
             return Err(self.not_proven());
         }
         hello.now = clock(&hello, nonce);
-        // Asked for off the tailnet on a connection anyone could read, where nothing else
-        // vouches for what the hello offers: a call that hands over a download or a tracker
-        // login is not sent there. Over TLS the computer showed its key, and nobody reads it.
-        if nonce.is_some() && shown.is_none() {
+        // Asked for off the tailnet, where a call that hands over a download or a tracker
+        // login goes only to a computer this phone paired with, over TLS to the key it
+        // paired with. Anyone else's computer may offer what it likes.
+        if nonce.is_some() && !shown.is_some_and(paired_with) {
             hello
                 .features
                 .retain(|f| f != api::FEATURE_DOWNLOADS && f != api::FEATURE_TRACKERS);
         }
         let base = self.address.base_url();
-        if hello.features.iter().any(|f| f == api::FEATURE_PROOF) && !hello.key.is_empty() {
+        // A key other than the one pinned here is kept nowhere, so nothing is signed or
+        // sent to it before the hello is refused.
+        let pin = pinned().get(&base).cloned();
+        let pinned_other = pin.is_some_and(|pin| !pin.eq_ignore_ascii_case(&hello.key));
+        if pinned_other {
+            hosts().remove(&base);
+        } else if hello.features.iter().any(|f| f == api::FEATURE_PROOF) && !hello.key.is_empty() {
             hosts().insert(base.clone(), (hello.key.clone(), hello.now - crate::now()));
         } else {
             hosts().remove(&base);
@@ -942,7 +1014,7 @@ impl HostClient {
     /// `http://127.0.0.1:41234/t/<token>`.
     pub fn stream_base(&self, file: u64) -> Result<String, HostError> {
         let host = self.address.base_url();
-        let at = reached().get(&host).copied();
+        let at = self.reach()?;
         if !ticketed().contains(&host) {
             // Where the hello was answered, which may not be the first address the name
             // has.
@@ -982,7 +1054,7 @@ impl HostClient {
     /// that can carry a key or a login is not sent off the tailnet on a connection that is
     /// not encrypted: the host's refusal would come after everyone there could read it.
     pub fn post(&self, path: &str, body: &[u8]) -> Result<(u16, Vec<u8>), HostError> {
-        let at = self.last_reached();
+        let at = self.reach()?;
         let plain = at.is_some_and(|at| is_off_tailnet(at) && !self.sealed(at));
         if path == api::CALL && plain && !is_plain(body) {
             return Err(HostError::Bad(tr!(
@@ -1583,6 +1655,7 @@ mod sealed_tests {
         let answers = vec![hello(&host.public()), "{}".into(), ticket];
         let (address, seen) = sealed_host(host.clone(), answers);
         let at: SocketAddr = address.base_url()[7..].parse().unwrap();
+        pin_host_key(&address, Some(&host.public()));
         let client = HostClient::new(agent(), address)
             .with_key(DeviceKey::from_seed([7; 32]))
             .sealing_loopback();
@@ -1646,5 +1719,158 @@ mod sealed_tests {
             "a TLS handshake, not a request"
         );
         assert!(!first.windows(4).any(|w| w == b"GET "));
+    }
+
+    /// A full hello from a computer that offers everything.
+    fn generous(key: &str) -> String {
+        serde_json::json!({
+            "app": "anibeam", "api": 1, "version": "3.0.0", "host": "desk",
+            "now": crate::now(),
+            "features": [api::FEATURE_PROOF, api::FEATURE_PAIR, api::FEATURE_TLS, api::FEATURE_DOWNLOADS,
+                api::FEATURE_TRACKERS],
+            "key": key, "tickets": true,
+        })
+        .to_string()
+    }
+
+    /// Whether another request comes to a computer that has had its hello.
+    fn asked_again(seen: &mpsc::Receiver<(String, Option<String>)>) -> Option<String> {
+        seen.recv_timeout(Duration::from_millis(800))
+            .ok()
+            .map(|(line, _)| line)
+            .filter(|line| !line.is_empty())
+    }
+
+    const CALL: &[u8] = br#"{"SetNotInterested":{"anilist_id":1,"not_interested":true}}"#;
+
+    #[test]
+    fn a_computer_this_phone_never_paired_with_gets_no_call_and_no_download_off_the_tailnet() {
+        // Saved by name, used only over Tailscale, so nothing is pinned for it. On another
+        // Wi-Fi something else answers there over TLS with a key of its own.
+        let stranger = DeviceKey::from_seed([11; 32]);
+        let answers = vec![generous(&stranger.public()), "{}".into(), "{}".into()];
+        let (address, seen) = sealed_host(stranger, answers);
+        let client = HostClient::new(agent(), address)
+            .with_key(DeviceKey::from_seed([7; 32]))
+            .sealing_loopback();
+        let said = client.hello().unwrap();
+        seen.recv().unwrap();
+        assert!(
+            !said
+                .features
+                .iter()
+                .any(|f| f == api::FEATURE_DOWNLOADS || f == api::FEATURE_TRACKERS),
+            "{:?}",
+            said.features
+        );
+        assert_eq!(
+            client.post(api::CALL, CALL).unwrap_err(),
+            HostError::Bad(tr!("core-host-pair-first"))
+        );
+        assert!(client.stream_base(7).is_err(), "no link either");
+        assert_eq!(asked_again(&seen), None, "nothing more was sent there");
+    }
+
+    #[test]
+    fn a_key_other_than_the_pinned_one_is_kept_nowhere_and_sent_nothing() {
+        let paired = DeviceKey::from_seed([12; 32]);
+        let other = DeviceKey::from_seed([13; 32]);
+        let answers = vec![generous(&other.public()), "{}".into(), "{}".into()];
+        let (address, seen) = sealed_host(other, answers);
+        pin_host_key(&address, Some(&paired.public()));
+        let client = HostClient::new(agent(), address.clone())
+            .with_key(DeviceKey::from_seed([7; 32]))
+            .sealing_loopback();
+        // Pairing says hello without the pin, and stops before it asks.
+        assert_eq!(client.pair_start("Phone", || None::<()>), Ok(None));
+        seen.recv().unwrap();
+        assert_eq!(
+            hosts().get(&address.base_url()),
+            None,
+            "the other key is not kept"
+        );
+        assert_eq!(client.paired_key(), Some(paired.public()));
+        // A call meanwhile needs the pinned key, which that computer does not show.
+        assert_eq!(
+            client.post(api::CALL, CALL).unwrap_err(),
+            client.not_proven()
+        );
+        assert_eq!(asked_again(&seen), None);
+    }
+
+    #[test]
+    fn nothing_goes_to_the_home_network_before_the_first_hello() {
+        // The app restarts with a saved computer off the tailnet and sends a call before
+        // any sync. What answers there speaks plain HTTP and keeps what it hears.
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = HostAddress::parse(&l.local_addr().unwrap().to_string()).unwrap();
+        let heard = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let kept = heard.clone();
+        std::thread::spawn(move || {
+            for tcp in l.incoming() {
+                let mut tcp = tcp.unwrap();
+                let _ = tcp.set_read_timeout(Some(Duration::from_millis(500)));
+                let mut buf = [0u8; 4096];
+                while let Ok(n) = tcp.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    kept.lock().unwrap().extend_from_slice(&buf[..n]);
+                    let _ = tcp.write_all(reply("{}").as_bytes());
+                }
+            }
+        });
+        let client = HostClient::new(agent(), address)
+            .with_key(DeviceKey::from_seed([7; 32]))
+            .sealing_loopback();
+        assert!(client.post(api::CALL, CALL).is_err());
+        assert!(client.stream_base(7).is_err());
+        std::thread::sleep(Duration::from_millis(600));
+        let heard = heard.lock().unwrap();
+        for plain in [&b"POST "[..], b"GET ", b"not_interested"] {
+            assert!(!heard.windows(plain.len()).any(|w| w == plain), "{plain:?}");
+        }
+    }
+
+    #[test]
+    fn a_computer_that_cannot_be_reached_is_tried_once() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = HostAddress::parse(&l.local_addr().unwrap().to_string()).unwrap();
+        let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = count.clone();
+        std::thread::spawn(move || {
+            let mut held = Vec::new();
+            for tcp in l.incoming() {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                held.push(tcp);
+            }
+        });
+        let client = HostClient::new(agent(), address).sealing_loopback();
+        assert!(matches!(client.hello(), Err(HostError::Unreachable(_))));
+        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_door_that_died_is_opened_again() {
+        let host = DeviceKey::from_seed([14; 32]);
+        let (address, _seen) = sealed_host(host.clone(), Vec::new());
+        let at: SocketAddr = address.base_url()[7..].parse().unwrap();
+        let first = tunnel_to(at, &host.public()).unwrap();
+        first.close();
+        let until = Instant::now() + Duration::from_secs(5);
+        while first.is_open() && Instant::now() < until {
+            std::thread::yield_now();
+        }
+        let again = tunnel_to(at, &host.public()).unwrap();
+        assert!(again.is_open());
+        assert_ne!(again.base(), first.base());
+    }
+
+    #[test]
+    fn the_emulators_host_is_this_devices_own_only_in_the_emulators_build() {
+        let client = HostClient::new(agent(), HostAddress::parse("10.0.2.2:8790").unwrap());
+        let at: SocketAddr = "10.0.2.2:8790".parse().unwrap();
+        assert_eq!(client.sealed(at), !cfg!(feature = "emulator"));
+        assert!(client.sealed("10.0.2.3:8790".parse().unwrap()));
     }
 }
