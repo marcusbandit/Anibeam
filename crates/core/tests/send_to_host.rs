@@ -438,7 +438,9 @@ fn an_offer_is_taken_only_from_the_tailnet_and_a_given_up_copy_leaves_nothing() 
             .to_vec(),
     ));
     let near = serve(&rt, &core);
-    let far = common::serve_host(&rt, &core, "198.51.100.9", false);
+    // Off the tailnet a device is answered on the home network's listener alone, which
+    // speaks TLS in earnest (#1811).
+    let far = common::serve_host(&rt, &core, "198.51.100.9", true);
     let far_at: SocketAddr = far.trim_start_matches("http://").parse().unwrap();
     let offer = wire::Offer {
         document: serde_json::json!({
@@ -494,11 +496,11 @@ fn an_offer_is_taken_only_from_the_tailnet_and_a_given_up_copy_leaves_nothing() 
             .json()
             .await
             .unwrap();
-        // Answered in full, yet away from home it is offered neither downloads (#558) nor
-        // this.
+        // Answered in full, downloads too over its TLS (#1811), yet away from the tailnet
+        // it is not offered this.
         assert!(!there.limited);
         assert!(there.features.iter().any(|f| f == wire::FEATURE_HISTORY));
-        assert!(!there.features.iter().any(|f| f == wire::FEATURE_DOWNLOADS));
+        assert!(there.features.iter().any(|f| f == wire::FEATURE_DOWNLOADS));
         assert!(!there.features.iter().any(|f| f == wire::FEATURE_RECEIVE));
         // Signed for this address and these very bytes, so nothing but the receive rule
         // turns it away.

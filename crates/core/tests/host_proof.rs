@@ -85,7 +85,8 @@ fn a_paired_device_is_answered_where_its_address_alone_is_not() {
     let host = hello(&rt, &serve_as(&rt, &core, "100.70.1.2")).key;
     let phone = DeviceKey::from_seed([7; 32]);
     let stranger = DeviceKey::from_seed([8; 32]);
-    let lan = common::serve_host(&rt, &core, "192.168.1.9", false);
+    // The home network's listener, which speaks TLS in earnest (#1811).
+    let lan = common::serve_host(&rt, &core, "192.168.1.9", true);
     // As the phone signs it, for the address it goes to.
     let at = lan.trim_start_matches("http://").parse().unwrap();
     let here = &proof::with_address(HELLO, &at);

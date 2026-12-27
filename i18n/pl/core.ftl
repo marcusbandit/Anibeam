@@ -510,6 +510,7 @@ core-pair-no-window = Anibeam nie jest otwarty na tym komputerze. Otwórz go tut
 core-pair-bad = Nie udało się odczytać prośby o parowanie.
 core-pair-unsigned = Parowanie wymaga nowszego Anibeam na tamtym urządzeniu.
 core-host-pair-first = Najpierw sparuj to urządzenie z tamtym komputerem.
+core-host-update-for-home = Zaktualizuj Anibeam na tym urządzeniu, aby łączyć się z tym komputerem bez Tailscale.
 core-host-ticket-refused = Ten link do odcinka już nie działa. Otwórz odcinek ponownie.
 core-host-starting = Uruchamianie
 # $addresses is a list of address:port, joined with commas.

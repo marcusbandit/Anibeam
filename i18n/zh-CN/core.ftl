@@ -462,6 +462,7 @@ core-pair-no-window = 这台电脑上没有打开 Anibeam。请在这里打开�
 core-pair-bad = 无法读取配对请求。
 core-pair-unsigned = 配对需要那台设备上安装更新版本的 Anibeam。
 core-host-pair-first = 请先将这台设备与那台电脑配对。
+core-host-update-for-home = 请更新这台设备上的 Anibeam，才能不经 Tailscale 连接这台电脑。
 core-host-ticket-refused = 剧集链接已失效。请重新打开这一集。
 core-host-starting = 正在启动
 core-host-serving = 正在 { $addresses } 上提供服务

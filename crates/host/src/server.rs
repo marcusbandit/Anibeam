@@ -265,6 +265,11 @@ fn pair_first() -> String {
     anibeam_contract::i18n::tr("core-host-pair-first", &[])
 }
 
+/// What a device off the tailnet is told when it reached a tailnet address in plain HTTP.
+fn sealed_only() -> String {
+    anibeam_contract::i18n::tr("core-host-update-for-home", &[])
+}
+
 /// What a request under a ticket that does not open it is told.
 fn ticket_refused() -> String {
     anibeam_contract::i18n::tr("core-host-ticket-refused", &[])
@@ -317,6 +322,18 @@ async fn trusted(
         team.keys.mine(&team.services.paths.device_key_path());
         let verdict = verdict_for(&team, from.ip(), home_listener);
         let outside = verdict == trust::Verdict::Outside;
+        // Off the tailnet only the home network's listeners are answered, which speak
+        // TLS. One that reached a tailnet address from elsewhere came in plain HTTP,
+        // which anyone on the way could read and change (#1811). With the home network
+        // not shared it is told what it always was: only the tailnet is answered.
+        if outside && !home_listener {
+            let why = if home {
+                sealed_only()
+            } else {
+                trust::refusal(&verdict).unwrap_or_default().to_string()
+            };
+            return Ok((keys::Proof::None, None, Judged::Refused(why)));
+        }
         // Off the tailnet a request can be read on the way, and the nonces this core
         // has seen say nothing of what was answered before it started.
         let up = outside.then(|| team.keys.up());
@@ -451,6 +468,10 @@ async fn trusted(
                     return error(StatusCode::FORBIDDEN, SIGNED_ELSEWHERE);
                 }
                 request.extensions_mut().insert(OffTailnet);
+            }
+            // The proof signs the body through its hash in the query (#1811). Off the
+            // tailnet a body must be signed so; on it, one that names its hash must match.
+            if outside || wire::proof::names_body(request.uri().query()) {
                 request = match signed_body(request).await {
                     Ok(request) => request,
                     Err(refused) => return *refused,
@@ -496,10 +517,8 @@ const SIGNED_ELSEWHERE: &str =
 /// The most a signed request's body may be: the calls are small JSON.
 const SIGNED_BODY_MAX: usize = 2 * 1024 * 1024;
 
-/// `request` when its body is the one its proof was made for. Off the tailnet
-/// the connection is plain HTTP, so a device on the way could keep a proof and
-/// swap the call under it; there the signed query must hold the body's hash
-/// (`proof::with_body`).
+/// `request` when its body is the one its proof was made for: the signed query holds the
+/// body's hash (`proof::with_body`), so nobody can keep a proof and swap the call under it.
 async fn signed_body(
     request: axum::extract::Request,
 ) -> Result<axum::extract::Request, Box<Response>> {
@@ -537,6 +556,10 @@ async fn under_ticket(
     let opened = tokio::task::spawn_blocking(move || {
         let verdict = verdict_for(&team, from.ip(), home_listener);
         if verdict != trust::Verdict::Outside && trust::refusal(&verdict).is_some() {
+            return None;
+        }
+        // A ticket from off the tailnet is good only over the home network's TLS (#1811).
+        if verdict == trust::Verdict::Outside && !home_listener {
             return None;
         }
         let mine = team.keys.mine(&team.services.paths.device_key_path())?;
@@ -692,8 +715,8 @@ fn on_home_listener(request: &axum::extract::Request) -> bool {
     listening.is_some_and(|l| l.home)
 }
 
-/// Set by [`trusted`] on a request it answers from off the tailnet, where the
-/// connection is not encrypted.
+/// Set by [`trusted`] on a request it answers from off the tailnet, which came over the
+/// home network's TLS.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OffTailnet;
 
@@ -873,13 +896,7 @@ async fn hello(
         version: anibeam_net::VERSION.to_string(),
         host: st.host.clone(),
         now: time::now_secs(),
-        features: features(
-            streaming,
-            key.is_some(),
-            owner,
-            away,
-            owner && receives && !away,
-        ),
+        features: features(streaming, key.is_some(), owner, owner && receives && !away),
         key: key.as_ref().map(|k| k.public()).unwrap_or_default(),
         streaming_off: !streaming,
         relayed,
@@ -920,6 +937,7 @@ fn limited_hello(host: &str, key: Option<String>) -> wire::Hello {
         vec![
             wire::FEATURE_PROOF.to_string(),
             wire::FEATURE_PAIR.to_string(),
+            wire::FEATURE_TLS.to_string(),
         ]
     } else {
         Vec::new()
@@ -1014,24 +1032,21 @@ fn ticket_file(query: Option<&str>) -> Option<u64> {
 /// those the tailnet says are the owner's ([`Receives`]); request proofs while it has its key; streaming while its switch is on;
 /// converting too when ffmpeg and an encoder work here, which the first
 /// hello starts finding out rather than waits for, so hello stays quick.
-/// Downloads and trackers are left out off the tailnet (`away`), where the call
-/// route refuses them. A show's edits go to the owner's devices, paired ones off the
-/// tailnet too, since they carry no keys (#1979).
-fn features(streaming: bool, keyed: bool, owner: bool, away: bool, receives: bool) -> Vec<String> {
+/// Off the tailnet everything comes over the home network's TLS (#1811), so downloads,
+/// trackers and a show's edits are offered there as on the tailnet.
+fn features(streaming: bool, keyed: bool, owner: bool, receives: bool) -> Vec<String> {
     let mut out = vec![
         wire::FEATURE_PEERS.to_string(),
         wire::FEATURE_HISTORY.to_string(),
         wire::FEATURE_LIBRARY.to_string(),
         wire::FEATURE_ONCE.to_string(),
+        // Off the tailnet these come over TLS only, so a passkey or token in them is read by
+        // nobody on the way (#1811).
+        wire::FEATURE_TRACKERS.to_string(),
     ];
-    if !away {
-        out.push(wire::FEATURE_TRACKERS.to_string());
-    }
     if owner {
         out.push(wire::FEATURE_EDITS.to_string());
         out.push(wire::FEATURE_PICTURES.to_string());
-    }
-    if owner && !away {
         out.push(wire::FEATURE_DOWNLOADS.to_string());
         out.push(wire::FEATURE_FILMS.to_string());
         out.push(wire::FEATURE_TORRENTS.to_string());
@@ -1042,6 +1057,7 @@ fn features(streaming: bool, keyed: bool, owner: bool, away: bool, receives: boo
     if keyed {
         out.push(wire::FEATURE_PROOF.to_string());
         out.push(wire::FEATURE_PAIR.to_string());
+        out.push(wire::FEATURE_TLS.to_string());
     }
     if !streaming {
         return out;
@@ -1483,7 +1499,10 @@ mod tests {
         );
         assert_eq!(hello.host, "desk");
         assert_eq!(hello.key, "ab12");
-        assert_eq!(hello.features, [wire::FEATURE_PROOF, wire::FEATURE_PAIR]);
+        assert_eq!(
+            hello.features,
+            [wire::FEATURE_PROOF, wire::FEATURE_PAIR, wire::FEATURE_TLS]
+        );
         assert!(hello.profile.is_none());
         // Without a key there is nothing to pair with.
         let keyless = limited_hello("desk", None);

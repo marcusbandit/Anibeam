@@ -86,7 +86,8 @@ fn with_streaming_off_only_the_library_answers() {
             wire::FEATURE_TORRENTS,
             wire::FEATURE_RECEIVE,
             wire::FEATURE_PROOF,
-            wire::FEATURE_PAIR
+            wire::FEATURE_PAIR,
+            wire::FEATURE_TLS
         ],
         "only what streaming does not cover"
     );

@@ -477,6 +477,7 @@ core-pair-no-window = Anibeam is niet open op deze computer. Open het hier en ko
 core-pair-bad = Het koppelverzoek kon niet worden gelezen.
 core-pair-unsigned = Voor koppelen is een nieuwere Anibeam op dat apparaat nodig.
 core-host-pair-first = Koppel dit apparaat eerst met die computer.
+core-host-update-for-home = Werk Anibeam op dit apparaat bij om deze computer zonder Tailscale te bereiken.
 core-host-ticket-refused = Die link naar de aflevering werkt niet meer. Open de aflevering opnieuw.
 core-host-starting = Starten
 core-host-serving = Bereikbaar op { $addresses }
