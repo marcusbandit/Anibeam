@@ -14,7 +14,9 @@ Item {
     visible: false
     width: 24; height: 36
 
-    onSourceChanged: { sampled = ""; if (source !== "") canvas.loadImage(source) }
+    // Read off a small decode, not the whole poster
+    readonly property string small: Art.url(source, 96, 144, true)
+    onSmallChanged: { sampled = ""; if (small !== "") canvas.loadImage(small) }
 
     Canvas {
         id: canvas
@@ -23,10 +25,10 @@ Item {
         renderStrategy: Canvas.Immediate
         onImageLoaded: requestPaint()
         onPaint: {
-            if (root.source === "" || !isImageLoaded(root.source)) return
+            if (root.small === "" || !isImageLoaded(root.small)) return
             var ctx = getContext("2d")
             ctx.clearRect(0, 0, width, height)
-            ctx.drawImage(root.source, 0, 0, width, height)
+            ctx.drawImage(root.small, 0, 0, width, height)
             var data = ctx.getImageData(0, 0, width, height).data
             // Bucket the hue (24 bins) weighting by saturation, so a vivid minority beats a
             // grey majority; then the bin's mean colour, pulled toward a readable band.

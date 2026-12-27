@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use crate::theme::TerminalPalette;
 use crate::theme::colour::Rgb;
 
-const MAX_DEPTH: usize = 16;
+pub(super) const MAX_DEPTH: usize = 16;
 const KEYS: [&str; 18] = [
     "foreground",
     "background",
@@ -112,7 +112,7 @@ pub struct Chain {
     pub palette: Option<TerminalPalette>,
 }
 
-fn expand(path: &str, base: &Path, env: &dyn Env) -> PathBuf {
+pub(super) fn expand(path: &str, base: &Path, env: &dyn Env) -> PathBuf {
     let p = if let Some(rest) = path.strip_prefix("~/") {
         PathBuf::from(env.get("HOME").unwrap_or_default()).join(rest)
     } else {
@@ -202,7 +202,7 @@ fn walk(
 
 /// Foreground, background and all sixteen `colorN` slots from a resolved key/value map,
 /// or `None` if any of the eighteen is missing. Shared with `base16::kitty_theme`, which
-/// builds the same shape from a standalone kitty `.conf` theme file.
+/// builds the same shape from a standalone kitty `.conf` theme file, and with `foot`.
 pub fn palette_from(values: &HashMap<String, String>, source: &str) -> Option<TerminalPalette> {
     let colour = |k: &str| values.get(k).and_then(|v| Rgb::hex(v));
     let mut colors = [Rgb {
@@ -237,7 +237,7 @@ pub enum Terminal {
     Ghostty,
 }
 
-fn config_home(env: &dyn Env) -> PathBuf {
+pub(super) fn config_home(env: &dyn Env) -> PathBuf {
     env.get("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(env.get("HOME").unwrap_or_default()).join(".config"))
@@ -251,7 +251,7 @@ pub fn root_config(env: &dyn Env) -> PathBuf {
 }
 
 /// `$TERMINAL` first, then config presence in the order kitty, foot, alacritty, ghostty.
-/// Only kitty has a parser today; the other three make the engine fall back to the portal.
+/// kitty and foot have a parser; the other two make the engine fall back to the portal.
 pub fn probe(env: &dyn Env) -> Option<Terminal> {
     if let Some(t) = env.get("TERMINAL") {
         let name = Path::new(&t)

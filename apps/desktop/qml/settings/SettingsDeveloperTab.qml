@@ -22,7 +22,7 @@ SettingsTab {
     property var released: null
     function memRead() { mem = JSON.parse(Dev.memory()) }
     function eventsRead() { events = JSON.parse(Dev.events(3000)).reverse() }
-    Timer { interval: 2000; repeat: true; running: true; triggeredOnStart: true; onTriggered: { tab.memRead(); tab.eventsRead() } }
+    Timer { interval: 2000; repeat: true; running: tab.visible; triggeredOnStart: true; onTriggered: { tab.memRead(); tab.eventsRead() } }
     Connections { target: tab.rec; function onFinished(l) { tab.picked = l } }
 
     function mb(kbOrBytes, isKb) { return tab.rec.mb(isKb ? kbOrBytes * 1024 : kbOrBytes) }

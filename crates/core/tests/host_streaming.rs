@@ -76,8 +76,15 @@ fn with_streaming_off_only_the_library_answers() {
         [
             wire::FEATURE_PEERS,
             wire::FEATURE_HISTORY,
+            wire::FEATURE_LIBRARY,
+            wire::FEATURE_ONCE,
             wire::FEATURE_TRACKERS,
+            wire::FEATURE_EDITS,
+            wire::FEATURE_PICTURES,
             wire::FEATURE_DOWNLOADS,
+            wire::FEATURE_FILMS,
+            wire::FEATURE_TORRENTS,
+            wire::FEATURE_RECEIVE,
             wire::FEATURE_PROOF,
             wire::FEATURE_PAIR
         ],
@@ -91,6 +98,7 @@ fn with_streaming_off_only_the_library_answers() {
         wire::probe_path(1),
         wire::subtitle_path(1, 0),
         wire::hls_path(1, 720, None, None),
+        wire::cast_path(1, None, None),
         wire::skip_path(1),
     ] {
         let (status, body) = get(&rt, &format!("{base}{route}"));

@@ -15,6 +15,11 @@ void set_window_icon(const QString &path);
 // OpenGL) and QT_XCB_GL_INTEGRATION=xcb_egl for the X11 fallback, set into this process's
 // environment before QGuiApplication reads it. A value the user set in the environment wins.
 void set_render_loop_env();
+// Loads what the window's first frame waits for, the GPU drivers and the font list, on threads
+// of their own while the Qt thread loads the QML: together they held it for about 80 ms (#1914).
+// Called once QGuiApplication exists; the threads read the environment, which Qt has finished
+// changing by then. Linux only, and nothing where the libraries are missing.
+void warm_up();
 // Raises a window with the xdg-activation token a launcher or a second launch passed. The
 // token goes into the environment first, because that is where Qt's Wayland plugin reads it.
 void raise_window(QObject *window, const QString &token);

@@ -1,7 +1,7 @@
 //! The routes. Every one is a `GET` and reads, but for the playback calls
-//! (`stream`), pairing and tickets; anything else is told so in a small JSON
-//! error. The snapshot is built at most once every thirty seconds however
-//! many clients ask.
+//! (`stream`), pairing and tickets (`pair_routes`), and an episode one of the owner's
+//! devices sends here (`send`); anything else is told so in a small JSON error. The
+//! snapshot is built at most once every thirty seconds however many clients ask.
 
 use std::collections::HashMap;
 use std::path::Path as FsPath;
@@ -11,14 +11,17 @@ use std::time::{Duration, Instant};
 use anibeam_host_api as wire;
 use axum::Router;
 use axum::body::{Body, Bytes};
+use axum::extract::DefaultBodyLimit;
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 
 use super::Host;
 use super::build::{self, LibraryPart};
-use super::{PairedAs, addr, convert, history, keys, peers, stream, tickets, trust};
+use super::{
+    PairedAs, addr, changes, convert, history, keys, peers, send, sized, stream, tickets, trust,
+};
 use anibeam_contract::CoreError;
 use anibeam_foundation::machine::hostname;
 use anibeam_foundation::sync::recover;
@@ -43,6 +46,19 @@ pub struct Served {
     /// "": a profile never changes its person, so it is looked up once per launch.
     profiles: std::sync::Mutex<HashMap<String, u64>>,
     peers: tokio::sync::Mutex<Option<(Instant, Arc<Vec<wire::PeerHost>>)>>,
+    /// The episodes on their way here from the owner's other devices (#1779).
+    pub(super) inbox: send::Inbox,
+    /// The library by change (#1919), and the bus listener that wakes a held answer.
+    changes: changes::Changes,
+    bell: Option<u64>,
+}
+
+impl Drop for Served {
+    fn drop(&mut self) {
+        if let (Some(id), Some(team)) = (self.bell, self.team.upgrade()) {
+            team.services.bus.unsubscribe(id);
+        }
+    }
 }
 
 impl Served {
@@ -53,12 +69,26 @@ impl Served {
         let team = self.team.upgrade()?;
         team.front.get().is_some().then_some(team)
     }
+
+    /// Drops every built snapshot, so the next read shows what just changed here,
+    /// such as an episode another device sent (#1779).
+    pub(super) async fn forget(&self) {
+        recover(&self.snapshot).clear();
+        *self.library.lock().await = None;
+    }
 }
 
 pub fn router(team: Weak<Host>) -> Router {
     // The encoders are tried now, so the first phone to say hello hears
     // whether this machine converts.
     let _ = convert::known();
+    if let Some(host) = team.upgrade() {
+        send::clear_stale(&host.services.paths.receiving_dir());
+    }
+    let changes = changes::Changes::default();
+    let bell = team
+        .upgrade()
+        .map(|host| host.services.bus.subscribe(changes.bell()));
     let served = Arc::new(Served {
         team,
         streams: stream::Streams::default(),
@@ -67,6 +97,9 @@ pub fn router(team: Weak<Host>) -> Router {
         library: tokio::sync::Mutex::new(None),
         profiles: std::sync::Mutex::new(HashMap::new()),
         peers: tokio::sync::Mutex::new(None),
+        inbox: send::Inbox::default(),
+        changes,
+        bell,
     });
     // The episodes themselves answer only while "Stream episodes" is on.
     let streaming = Router::new()
@@ -78,6 +111,7 @@ pub fn router(team: Weak<Host>) -> Router {
             get(stream::subtitle),
         )
         .route("/api/v1/files/{id}/hls/{height}/{name}", get(stream::hls))
+        .route("/api/v1/files/{id}/cast/{name}", get(super::cast::piece))
         .route(wire::CALL, post(stream::call))
         .route("/api/v1/sessions/{id}/skip", get(stream::skip))
         .layer(axum::middleware::from_fn_with_state(
@@ -88,12 +122,23 @@ pub fn router(team: Weak<Host>) -> Router {
         .route(wire::HELLO, get(hello))
         .route(wire::TICKETS, post(ticket))
         .route(wire::SNAPSHOT, get(snapshot))
+        .route(wire::LIBRARY, get(library_changes))
         .route(wire::PEERS, get(peer_list))
         .route(wire::HISTORY, get(history_document))
         .route(wire::PAIR_START, post(super::pair_routes::start))
         .route(wire::PAIR_REVEAL, post(super::pair_routes::reveal))
         .route(wire::PAIR_ANSWER, post(super::pair_routes::answer))
         .route("/api/v1/posters/{id}", get(poster))
+        .route("/api/v1/pictures/{name}", get(picture))
+        // An episode sent here by one of the owner's devices: not streaming, so it is
+        // taken whether or not the episodes are served (#1779).
+        .route(wire::RECEIVE, post(send::offer))
+        .route(
+            "/api/v1/receive/{token}",
+            put(send::put)
+                .delete(send::give_up)
+                .layer(DefaultBodyLimit::max(send::CHUNK + 64 * 1024)),
+        )
         .merge(streaming)
         .fallback(not_found)
         .method_not_allowed_fallback(not_allowed)
@@ -267,6 +312,7 @@ async fn trusted(
     // Reading the tailnet can run `tailscale`, and the key the keyring, so
     // both stay off the async threads.
     let served = st.clone();
+    let host = team.clone();
     let judged = tokio::task::spawn_blocking(move || {
         team.keys.mine(&team.services.paths.device_key_path());
         let verdict = verdict_for(&team, from.ip(), home_listener);
@@ -410,6 +456,15 @@ async fn trusted(
                     Err(refused) => return *refused,
                 };
             }
+            // By the tailnet the asker was just judged by: an episode is taken only
+            // from a device known to be the owner's (#1779), and never through the
+            // home network's listener, whatever address it shows there.
+            let receives = if home_listener {
+                trust::Receives::Outside
+            } else {
+                trust::receives(from.ip(), host.tailnet_now().as_deref())
+            };
+            request.extensions_mut().insert(Receives(receives));
             request.extensions_mut().insert(Profile(profile));
             request.extensions_mut().insert(Person(who));
         }
@@ -429,6 +484,10 @@ async fn trusted(
     }
     next.run(request).await
 }
+
+/// Whether an episode is taken from the asking device (#1779), set by [`trusted`].
+#[derive(Clone, Copy, Debug)]
+pub struct Receives(pub trust::Receives);
 
 /// What a device is told when its request was not signed for the address it came to.
 const SIGNED_ELSEWHERE: &str =
@@ -714,7 +773,7 @@ pub fn host_allowed_as(host: &str, machine: &str, dns_name: Option<&str>) -> boo
             || HOME_DOMAINS.iter().any(|d| name == format!("{short}.{d}")))
 }
 
-pub(super) fn error(status: StatusCode, message: &str) -> Response {
+pub(crate) fn error(status: StatusCode, message: &str) -> Response {
     let body = serde_json::json!({ "error": message }).to_string();
     (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
 }
@@ -726,7 +785,7 @@ async fn not_found() -> Response {
 async fn not_allowed() -> Response {
     error(
         StatusCode::METHOD_NOT_ALLOWED,
-        "this host answers GET, and POST for playback calls and pairing",
+        "this host answers GET, POST for playback calls and pairing, and PUT for an episode sent to it",
     )
 }
 
@@ -753,15 +812,19 @@ fn failed(e: &CoreError) -> Response {
     )
 }
 
+// Each argument is an axum extractor the hello reads.
+#[allow(clippy::too_many_arguments)]
 async fn hello(
     State(st): State<Arc<Served>>,
     ConnectInfo(from): ConnectInfo<std::net::SocketAddr>,
     profile: Option<axum::Extension<Profile>>,
     person: Option<axum::Extension<Person>>,
+    receives: Option<axum::Extension<Receives>>,
     limited: Option<axum::Extension<Limited>>,
     listening: Option<axum::Extension<Listening>>,
     uri: Uri,
 ) -> Response {
+    let receives = receives.is_some_and(|r| r.0.0 == trust::Receives::Yes);
     // Downloads are offered only to the owner's devices, the only ones the call route
     // takes them from (#733).
     let owner = profile
@@ -810,7 +873,13 @@ async fn hello(
         version: anibeam_net::VERSION.to_string(),
         host: st.host.clone(),
         now: time::now_secs(),
-        features: features(streaming, key.is_some(), owner, away),
+        features: features(
+            streaming,
+            key.is_some(),
+            owner,
+            away,
+            owner && receives && !away,
+        ),
         key: key.as_ref().map(|k| k.public()).unwrap_or_default(),
         streaming_off: !streaming,
         relayed,
@@ -941,22 +1010,34 @@ fn ticket_file(query: Option<&str>) -> Option<u64> {
 
 /// What this host serves past the snapshot: the list of other Anibeams and
 /// this one's history always, since neither is streaming; downloads to the
-/// owner's devices, the only ones that may send them; request
-/// proofs while it has its key; streaming while its switch is on;
+/// owner's devices, the only ones that may send them, and episodes sent here to
+/// those the tailnet says are the owner's ([`Receives`]); request proofs while it has its key; streaming while its switch is on;
 /// converting too when ffmpeg and an encoder work here, which the first
 /// hello starts finding out rather than waits for, so hello stays quick.
 /// Downloads and trackers are left out off the tailnet (`away`), where the call
-/// route refuses them.
-fn features(streaming: bool, keyed: bool, owner: bool, away: bool) -> Vec<String> {
+/// route refuses them. A show's edits go to the owner's devices, paired ones off the
+/// tailnet too, since they carry no keys (#1979).
+fn features(streaming: bool, keyed: bool, owner: bool, away: bool, receives: bool) -> Vec<String> {
     let mut out = vec![
         wire::FEATURE_PEERS.to_string(),
         wire::FEATURE_HISTORY.to_string(),
+        wire::FEATURE_LIBRARY.to_string(),
+        wire::FEATURE_ONCE.to_string(),
     ];
     if !away {
         out.push(wire::FEATURE_TRACKERS.to_string());
     }
+    if owner {
+        out.push(wire::FEATURE_EDITS.to_string());
+        out.push(wire::FEATURE_PICTURES.to_string());
+    }
     if owner && !away {
         out.push(wire::FEATURE_DOWNLOADS.to_string());
+        out.push(wire::FEATURE_FILMS.to_string());
+        out.push(wire::FEATURE_TORRENTS.to_string());
+    }
+    if receives {
+        out.push(wire::FEATURE_RECEIVE.to_string());
     }
     if keyed {
         out.push(wire::FEATURE_PROOF.to_string());
@@ -1058,6 +1139,56 @@ async fn snapshot_body(st: &Served, profile: u64) -> Result<Bytes, CoreError> {
     Ok(body)
 }
 
+/// What changed in the library since the revision the client names (#1919), held while
+/// nothing did for as long as it asks to wait.
+async fn library_changes(
+    State(st): State<Arc<Served>>,
+    axum::Extension(Profile(profile)): axum::Extension<Profile>,
+    listening: Option<axum::Extension<Listening>>,
+    uri: Uri,
+) -> Response {
+    let query = uri.query().unwrap_or("");
+    let since = wire::query_value(query, "since").filter(|r| wire::is_rev(r));
+    let wait = wire::query_value(query, "wait")
+        .and_then(|w| w.parse::<u32>().ok())
+        .unwrap_or(0)
+        .min(wire::LIBRARY_WAIT_MAX);
+    let Some(team) = st.live() else {
+        return failed(&CoreError::internal("core is shutting down"));
+    };
+    let ask = changes::Ask {
+        profile,
+        hostname: &st.host,
+        since: since.as_deref(),
+        wait: Duration::from_secs(u64::from(wait)),
+    };
+    let cut = listening.map(|l| l.0.cut.clone());
+    match changes::answer(&team, &st.changes, ask, cut).await {
+        Ok((answer, fresh)) => {
+            // The posters are everyone's; the owner's read keeps their table fresh.
+            if let Some(part) = fresh
+                && profile == anibeam_foundation::trust::OWNER
+            {
+                *st.library.lock().await = Some((Instant::now(), Arc::new(part)));
+            }
+            let kind = if answer.gzip {
+                wire::LIBRARY_GZIP
+            } else {
+                "application/json"
+            };
+            (
+                [
+                    (header::CONTENT_TYPE, kind),
+                    (header::CACHE_CONTROL, "no-cache"),
+                ],
+                Body::from(answer.body),
+            )
+                .into_response()
+        }
+        Err(e) => failed(&e),
+    }
+}
+
 /// The library half alone, for a poster request that comes before any
 /// snapshot, or long after the last one.
 async fn library(st: &Served) -> Result<Arc<LibraryPart>, CoreError> {
@@ -1086,6 +1217,7 @@ async fn poster(
     State(st): State<Arc<Served>>,
     Path(id): Path<String>,
     headers: HeaderMap,
+    uri: Uri,
 ) -> Response {
     let Ok(id) = id.parse::<u64>() else {
         return not_found().await;
@@ -1097,7 +1229,18 @@ async fn poster(
     let Some(poster) = part.posters.get(&id) else {
         return not_found().await;
     };
-    let etag = format!("\"{}\"", poster.tag);
+    // Asked for at a width (#1919): scaled once and kept, or as it is when it is no wider.
+    // Either way what answers for one width has its own tag.
+    let cache_dir = st_cache(&st);
+    let width = uri
+        .query()
+        .and_then(|q| wire::query_value(q, "w"))
+        .and_then(|w| sized::width(&w))
+        .filter(|_| !cache_dir.is_empty());
+    let etag = match width {
+        Some(width) => format!("\"{}-{width}\"", poster.tag),
+        None => format!("\"{}\"", poster.tag),
+    };
     let cache = [
         (header::ETAG, etag.clone()),
         (header::CACHE_CONTROL, POSTER_MAX_AGE.to_string()),
@@ -1112,6 +1255,25 @@ async fn poster(
     if matches {
         return (StatusCode::NOT_MODIFIED, cache).into_response();
     }
+    if let Some(width) = width {
+        let dir = std::path::PathBuf::from(cache_dir);
+        let (path, tag) = (poster.path.clone(), poster.tag.clone());
+        let scaled = tokio::task::spawn_blocking(move || sized::scaled(&dir, &path, &tag, width))
+            .await
+            .ok()
+            .flatten();
+        if let Some(bytes) = scaled {
+            return (
+                [
+                    (header::CONTENT_TYPE, "image/jpeg".to_string()),
+                    (header::ETAG, etag),
+                    (header::CACHE_CONTROL, POSTER_MAX_AGE.to_string()),
+                ],
+                Body::from(bytes),
+            )
+                .into_response();
+        }
+    }
     let Ok(bytes) = tokio::fs::read(&poster.path).await else {
         return not_found().await;
     };
@@ -1125,6 +1287,48 @@ async fn poster(
         Body::from(bytes),
     )
         .into_response()
+}
+
+/// A picture one of this computer's show pages names (#2008), to the owner's devices, which
+/// alone read those pages. The name is a hash and an extension ([`wire::picture_name`]), so
+/// it reaches no file but an image or a frame this host cached.
+async fn picture(
+    State(st): State<Arc<Served>>,
+    axum::Extension(Profile(profile)): axum::Extension<Profile>,
+    Path(name): Path<String>,
+) -> Response {
+    if profile != anibeam_foundation::trust::OWNER || wire::picture_name(&name) != Some(&name) {
+        return not_found().await;
+    }
+    let Some(team) = st.live() else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "core is shutting down");
+    };
+    // A frame's hash is the shorter one, and frames are kept in one flat folder.
+    let paths = &team.services.paths;
+    let path = if name.len() > 64 {
+        paths.images_dir().join(&name[..2]).join(&name)
+    } else {
+        paths.frames_dir().join(&name)
+    };
+    let Ok(bytes) = tokio::fs::read(&path).await else {
+        return not_found().await;
+    };
+    let kind = content_type(&path, &bytes);
+    (
+        [
+            (header::CONTENT_TYPE, kind),
+            (header::CACHE_CONTROL, POSTER_MAX_AGE),
+        ],
+        Body::from(bytes),
+    )
+        .into_response()
+}
+
+/// The cache folder, where scaled posters are kept.
+fn st_cache(st: &Served) -> String {
+    st.live()
+        .map(|team| team.services.paths.cache_dir.clone())
+        .unwrap_or_default()
 }
 
 /// By extension first; a file whose extension says nothing is read by its
@@ -1144,6 +1348,7 @@ pub fn content_type(path: &FsPath, bytes: &[u8]) -> &'static str {
         _ if bytes.starts_with(&[0x89, b'P', b'N', b'G']) => "image/png",
         _ if bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" => "image/webp",
         _ if bytes.starts_with(b"GIF8") => "image/gif",
+        _ if bytes.len() > 12 && matches!(&bytes[4..12], b"ftypavif" | b"ftypavis") => "image/avif",
         _ => "application/octet-stream",
     }
 }

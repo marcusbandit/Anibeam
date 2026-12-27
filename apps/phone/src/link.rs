@@ -2,10 +2,8 @@
 //! link only opens the add-source-list flow with the address filled in and its preview
 //! started; the list is added when the person taps Trust there, never by the link.
 //!
-//! On Android a browser hands the link to `LinkActivity.java`, which keeps it and brings
-//! the app forward. The app takes it when it comes to the front, and the clock looks for one
-//! each second as well, since an app already in front (split screen) may not be resumed
-//! again; a link that comes before the core is open waits for it.
+//! The platform keeps a link it is handed (`take_link`), and the clock looks for one each
+//! second; a link that comes before the core is open waits for it.
 
 /// Why a link was refused, worded when it is shown.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,12 +62,6 @@ pub fn parse(link: &str) -> Result<String, Refusal> {
         return Err(Refusal::Unreadable);
     }
     Ok(address.to_string())
-}
-
-/// The app came to the front: a link may have brought it.
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
-pub fn resumed() {
-    poll();
 }
 
 /// Takes a waiting link once the core is open, and opens what it asks for. Called on the UI

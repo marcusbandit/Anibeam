@@ -1,0 +1,233 @@
+// What the player and the cast panel share: the round glyph button, the seek groove, the
+// picker sheet, and how a time is written.
+
+import { Theme } from "theme.slint";
+
+export struct PickRow {
+    label: string,
+    active: bool,
+}
+
+// A skip window on the groove, as fractions of the duration.
+export struct Band {
+    start: float,
+    end: float,
+    intro: bool,
+}
+
+// The time and speed as the desktop's Fmt writes them.
+export global Fmt {
+    // m:ss, or h:mm:ss past an hour: the desktop's Fmt.clock.
+    public pure function clock(secs: float) -> string {
+        if (secs < 0) {
+            return "0:00";
+        }
+        let total = Math.floor(secs);
+        let h = Math.floor(total / 3600);
+        let m = Math.floor(Math.mod(total, 3600) / 60);
+        let s = Math.mod(total, 60);
+        let ss = s < 10 ? "0" + s : "" + s;
+        if (h > 0) {
+            return h + ":" + (m < 10 ? "0" + m : "" + m) + ":" + ss;
+        }
+        m + ":" + ss
+    }
+
+    public pure function speed(v: float) -> string {
+        (Math.round(v * 100) / 100) + "×"
+    }
+}
+
+// A round glyph button on the video glass. Quieter when there is nothing to do.
+export component RoundButton inherits Rectangle {
+    in property <image> icon;
+    in property <bool> interactive: true;
+    in property <bool> active;
+    in property <bool> spinning;
+    // What the glyph does, for a screen reader and control over adb.
+    in property <string> label;
+    in property <length> size: 11 * Theme.unit;
+    in property <length> glyph: 5.5 * Theme.unit;
+    callback clicked();
+    // Before `clicked`, for a page whose controls stay up a while longer.
+    callback touched();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.interactive;
+    accessible-action-default => { if root.interactive { root.clicked(); } }
+    width: root.size;
+    height: root.size;
+    border-radius: self.width / 2;
+    background: touch.pressed && root.interactive ? Theme.pressed : transparent;
+    opacity: root.interactive ? 1 : 0.35;
+    Image {
+        width: root.glyph;
+        height: self.width;
+        source: root.icon;
+        colorize: root.active ? Theme.accent : Theme.text;
+        transform-rotation: root.spinning ? (animation-tick() / 1000ms) * 360deg : 0deg;
+    }
+    touch := TouchArea {
+        enabled: root.interactive;
+        clicked => {
+            root.touched();
+            root.clicked();
+        }
+    }
+}
+
+// The groove, the desktop's SeekBar: the skip windows as white bands under the played
+// part, a thin dark notch where each chapter starts, and the knob. A drag shows the frame
+// under the finger in the bubble and seeks once on release; the bar then holds that spot
+// until mpv gets there, or 1.5 s, so the knob never jumps back. A release within `still` of
+// where the knob was at the press does not seek.
+export component SeekBar inherits Rectangle {
+    in property <float> position;
+    in property <float> duration;
+    in property <[Band]> bands;
+    in property <[float]> chapters;
+    // Seconds: where the finger is as it drags, and where it lifts.
+    callback scrub(float);
+    callback scrub-cancel();
+    callback seek(float);
+    out property <bool> scrubbing: touch.pressed;
+    out property <float> scrub-to;
+    out property <length> knob-x: root.groove * root.shown + root.knob / 2;
+    property <bool> settling;
+    property <length> start-x;
+    property <length> still: 8 * Theme.unit;
+    property <bool> holding: touch.pressed || (root.settling && Math.abs(root.position - root.scrub-to) >= 2);
+    height: 9 * Theme.unit;
+    property <length> knob: 4 * Theme.unit;
+    property <length> groove: self.width - self.knob;
+    property <float> shown: root.duration > 0 ? Math.clamp((root.holding ? root.scrub-to : root.position) / root.duration, 0, 1) : 0;
+    settle := Timer {
+        interval: 1500ms;
+        running: false;
+        triggered => {
+            root.settling = false;
+            self.running = false;
+        }
+    }
+    Rectangle {
+        x: root.knob / 2;
+        width: root.groove;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.track;
+    }
+    for band in root.bands: Rectangle {
+        x: root.knob / 2 + root.groove * band.start;
+        width: root.groove * (band.end - band.start);
+        height: 4px;
+        background: band.intro ? #ffffff61 : #ffffff3d;
+    }
+    Rectangle {
+        x: root.knob / 2;
+        width: root.groove * root.shown;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.accent;
+    }
+    // Placed against the duration as it is now, none in the first or last second.
+    for at in root.chapters: Rectangle {
+        visible: root.duration > 0 && at > 1 && at < root.duration - 1;
+        x: root.knob / 2 + root.groove * (root.duration > 0 ? at / root.duration : 0) - 1px;
+        width: 2px;
+        height: 4px;
+        background: #000000b3;
+    }
+    Rectangle {
+        x: root.groove * root.shown;
+        width: root.knob;
+        height: root.knob;
+        border-radius: root.knob / 2;
+        background: Theme.accent;
+        border-width: touch.pressed ? 4px : 0;
+        border-color: Theme.accent-soft;
+    }
+    function at(px: length) -> float {
+        Math.clamp((px - root.knob / 2) / root.groove, 0, 1) * root.duration
+    }
+    touch := TouchArea {
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                settle.running = false;
+                root.settling = false;
+                // From the position, not `shown`: the press already made the bar hold.
+                root.start-x = root.knob / 2 + root.groove * (root.duration > 0 ? Math.clamp(root.position / root.duration, 0, 1) : 0);
+                root.scrub-to = root.at(self.mouse-x);
+                root.scrub(root.scrub-to);
+            } else if (event.kind == PointerEventKind.up && Math.abs(self.mouse-x - root.start-x) < root.still) {
+                root.scrub-cancel();
+            } else if (event.kind == PointerEventKind.up) {
+                root.scrub-to = root.at(self.mouse-x);
+                root.seek(root.scrub-to);
+                root.settling = true;
+                settle.running = true;
+            } else if (event.kind == PointerEventKind.cancel) {
+                root.scrub-cancel();
+            }
+        }
+        moved => {
+            root.scrub-to = root.at(self.mouse-x);
+            root.scrub(root.scrub-to);
+        }
+    }
+}
+
+// The picker sheet: rows over the floating glass, for tracks, speeds and TVs.
+// Stood up, it keeps to the half on the table, `top` down.
+export component Picker inherits Rectangle {
+    in property <length> top;
+    in property <string> title;
+    in property <[PickRow]> rows;
+    callback picked(int);
+    callback dismissed();
+    background: #00000080;
+    TouchArea { clicked => { root.dismissed(); } }
+    sheet := Rectangle {
+        width: Math.min(parent.width - 2 * Theme.grout, 110 * Theme.unit);
+        height: Math.min(parent.height - root.top - 2 * Theme.grout, body.preferred-height);
+        x: (parent.width - self.width) / 2;
+        y: root.top + (parent.height - root.top - self.height) / 2;
+        background: Theme.float;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.line-strong;
+        clip: true;
+        TouchArea { }
+        Flickable {
+            content-height: body.preferred-height;
+            body := VerticalLayout {
+                padding: Theme.pad;
+                spacing: Theme.unit;
+                Text {
+                    text: root.title;
+                    color: Theme.text;
+                    font-size: Theme.large;
+                    font-family: Theme.display-face;
+                }
+                Rectangle { height: Theme.unit; }
+                for row[i] in root.rows: Rectangle {
+                    height: 12 * Theme.unit;
+                    border-radius: Theme.radius-row + 4px;
+                    background: row-touch.pressed ? Theme.pressed : row.active ? Theme.raised : transparent;
+                    border-width: row.active ? 1px : 0;
+                    border-color: Theme.line-strong;
+                    Text {
+                        x: Theme.unit * 4;
+                        width: parent.width - 8 * Theme.unit;
+                        height: parent.height;
+                        text: row.label;
+                        color: row.active ? Theme.text : Theme.dim;
+                        font-family: row.active ? Theme.strong-face : Theme.face;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    row-touch := TouchArea { clicked => { root.picked(i); } }
+                }
+            }
+        }
+    }
+}

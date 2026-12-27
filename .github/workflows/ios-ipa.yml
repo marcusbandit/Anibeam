@@ -90,5 +90,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: phone-ipa
+          overwrite: true # the failed jobs run again upload it again
           path: apps/phone/build/ios/Anibeam.ipa
           if-no-files-found: error

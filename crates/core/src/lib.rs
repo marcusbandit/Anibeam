@@ -76,7 +76,7 @@ pub use anibeam_host::transfer;
 
 pub use anibeam_contract::i18n;
 pub use contract::*;
-pub use core::Core;
+pub use core::{Core, Elsewhere};
 pub use paths::CorePaths;
 
 /// The version this build ships as: `2.4.0` on a stable release, `2.4.0-nightly.20261030.12`

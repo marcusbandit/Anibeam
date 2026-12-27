@@ -52,6 +52,10 @@ static OP_PATTERN: LazyLock<Regex> =
 static ED_PATTERN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(outro|ending|closing|credits|end\s*credits|ed(?:\s*[0-9]+)?)\b").unwrap()
 });
+/// The credits of a film: "Credits", "End Credits", "Closing Titles".
+static CREDITS_PATTERN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^(credits|(end|ending|closing)[\s-]*(credits|titles?))\b").unwrap()
+});
 
 // ---------------------------------------------------------------------------
 // The chapters
@@ -98,6 +102,25 @@ pub fn from_chapters(chapters: &[Chapter], duration: f64) -> Vec<SkipWindow> {
         }
     }
     intro.into_iter().chain(outro).collect()
+}
+
+/// Where a film's credits start, by its own chapters. They run longer than
+/// `MAX_CHAPTER_SECS` in most films, so this has no such cap and offers no
+/// window to skip: it is only where the film counts as finished (#1911).
+/// A film's chapters are often scene names, so only a title that says
+/// credits, in the last quarter, is taken for them.
+fn credits_start(chapters: &[Chapter], duration: f64) -> Option<f64> {
+    chapters
+        .iter()
+        .filter(|c| CREDITS_PATTERN.is_match(c.title.trim()))
+        .map(|c| c.start)
+        .find(|start| late_in_film(*start, duration))
+}
+
+/// The last quarter of a film, where its credits can be. A scene called
+/// "Closing time" halfway through reads as an outro and is not one.
+fn late_in_film(start: f64, duration: f64) -> bool {
+    start.is_finite() && start >= duration * 0.75 && start < duration
 }
 
 // ---------------------------------------------------------------------------
@@ -191,7 +214,11 @@ pub fn start(
             anibeam_contract::i18n::tr("core-playback-bad-duration", &[]),
         ));
     }
-    session::report_chapters(playback, session, duration, None);
+    let credits = s
+        .is_film
+        .then(|| credits_start(&chapters, duration))
+        .flatten();
+    session::report_chapters(playback, session, duration, credits);
     let owner = playback.clone();
     Ok(owner
         .services
@@ -202,7 +229,11 @@ pub fn start(
             // The outro's start is both a mark line and a completion line, so
             // the session takes it the moment it is known. A session that has
             // closed while the lookup was in flight is nothing to report.
-            if let Some(outro) = windows.iter().find(|w| w.kind == SkipKind::Outro) {
+            // A film whose own chapters named its credits has it already.
+            if credits.is_none()
+                && let Some(outro) = windows.iter().find(|w| w.kind == SkipKind::Outro)
+                && (!s.is_film || late_in_film(outro.start, duration))
+            {
                 session::report_chapters(&owner, s.id, duration, Some(outro.start));
             }
             // A watch together room suggests an offset from the opening.
@@ -412,6 +443,30 @@ mod tests {
             from_chapters(&chapters, 1400.0),
             vec![intro(0.0, 90.0), outro(1300.0, 1400.0)]
         );
+    }
+
+    /// A film's credits run past the cap that keeps an episode's outro
+    /// honest, and a scene that only sounds like an ending is none (#1911).
+    #[test]
+    fn a_films_credits_are_found_however_long_they_run() {
+        let long = vec![chapter("Part 01", 0.0), chapter("Credits", 6477.45)];
+        assert_eq!(credits_start(&long, 7327.0), Some(6477.45));
+        assert!(from_chapters(&long, 7327.0).is_empty());
+
+        for title in ["End Credits", "closing titles", "End-Credits", "End Title"] {
+            let chapters = vec![chapter("Scene", 0.0), chapter(title, 6900.0)];
+            assert_eq!(credits_start(&chapters, 7200.0), Some(6900.0), "{title}");
+        }
+        for (title, start) in [
+            ("Closing Time", 6900.0),
+            ("The End", 6900.0),
+            ("Credits", 0.0),
+            ("Credits", 7200.0),
+            ("Chapter 16", 6900.0),
+        ] {
+            let chapters = vec![chapter(title, start)];
+            assert_eq!(credits_start(&chapters, 7200.0), None, "{title} at {start}");
+        }
     }
 
     /// A file that names one kind keeps it; the other answer fills only the

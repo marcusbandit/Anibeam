@@ -16,6 +16,7 @@ members = [
     "crates/host-api",
     "crates/service",
     "crates/room",
+    "crates/remux",
     "apps/cli",
     "apps/desktop",
     "relay/server",
@@ -31,6 +32,7 @@ repository = "https://github.com/marcusbandit/Anibeam"
 [workspace.dependencies]
 anibeam-contract = { path = "crates/contract" }
 anibeam-core = { path = "crates/core" }
+anibeam-remux = { path = "crates/remux" }
 anibeam-downloads = { path = "crates/downloads" }
 anibeam-foundation = { path = "crates/foundation" }
 anibeam-host = { path = "crates/host" }

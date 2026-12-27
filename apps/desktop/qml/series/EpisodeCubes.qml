@@ -405,7 +405,7 @@ Item {
                 text: root.spanLabel
                 role: "figure"
                 font.pointSize: theme.typeSmall
-                color: root.spanChosen ? theme.accent : root.spanHot ? theme.text : theme.textDim
+                color: root.spanChosen ? theme.accentInk : root.spanHot ? theme.text : theme.textDim
             }
             // Compact extra badge in the header when cubes follow the batch span (e.g. 1-12 of 24)
             Rectangle {
@@ -439,7 +439,7 @@ Item {
                     font.pointSize: theme.typeSmall
                     color: root.extraStrong
                         ? (root.spanChosen || root.spanHot ? theme.text : theme.orange)
-                        : (root.spanChosen ? theme.accent : root.spanHot ? theme.text : theme.textDim)
+                        : (root.spanChosen ? theme.accentInk : root.spanHot ? theme.text : theme.textDim)
                 }
                 MouseArea {
                     id: headerExtraMouse
@@ -513,7 +513,7 @@ Item {
                 font.weight: theme.roleWeight("ledger")
                 color: root.extraStrong
                     ? (root.spanChosen || root.spanHot ? theme.text : theme.orange)
-                    : (root.spanChosen ? theme.accent : root.spanHot ? theme.text : theme.textDim)
+                    : (root.spanChosen ? theme.accentInk : root.spanHot ? theme.text : theme.textDim)
             }
             MouseArea {
                 id: extraMouse

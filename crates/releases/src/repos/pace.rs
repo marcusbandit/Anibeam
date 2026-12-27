@@ -21,7 +21,7 @@ use anibeam_net::{BoxFuture, Http, HttpError, HttpRequest, HttpResponse};
 pub const FLOOR: Duration = anibeam_net::front::GAP;
 
 /// A host on this machine or the home network, a person's own Jackett or Prowlarr.
-fn is_own_host(host: &str) -> bool {
+pub fn is_own_host(host: &str) -> bool {
     if host.eq_ignore_ascii_case("localhost") {
         return true;
     }

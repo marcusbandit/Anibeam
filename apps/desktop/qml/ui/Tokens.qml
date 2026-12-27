@@ -1,6 +1,6 @@
 // The derived tokens. Instantiated once at the root of Main.qml as `theme`, which every
-// component reaches through the context chain; LookPane instantiates its own with `mode`
-// forced, so a preview renders the other mode with the same components. Colours come from
+// component reaches through the context chain; the player instantiates its own with `mode`
+// forced, so it stays dark over video in a light theme. Colours come from
 // the Rust Theme singleton; the sizes are arithmetic on its settings.
 import QtQuick
 import com.marcusrosado.Anibeam
@@ -95,7 +95,17 @@ Item {
     // thumb, a list's current row)
     readonly property color accentEdge: Qt.rgba(accent.r, accent.g, accent.b, 0.5)
     readonly property color redSoft: Qt.rgba(red.r, red.g, red.b, dark ? 0.16 : 0.14)
-    readonly property color focusRing: token("focus")
+    // The accent where it is text, a glyph or the focus ring on the page: itself while it holds
+    // 4.5:1 on the ground and the resting pane, else the first step toward the text that does.
+    // A light theme can then fill with a yellow no one could read as words.
+    readonly property color accentInk: {
+        for (var i = 0; i < 20; i++) {
+            var c = tone(accent, text, i / 20)
+            if (contrast(c, bg) >= 4.5 && contrast(c, surface) >= 4.5) return c
+        }
+        return text
+    }
+    readonly property color focusRing: accentInk
     readonly property color red: token("red")
     readonly property color orange: token("orange")
     readonly property color yellow: token("yellow")
@@ -281,8 +291,9 @@ Item {
     function rowLabelOf(item) {
         for (var p = item ? item.parent : null; p; p = p.parent) {
             if (p.settingTarget !== true) continue
-            var words = String(p.label || p.title || "")
-            if (words !== "") return words
+            if (p.labelHidden === true) return words.t("privacy-hidden-name")
+            var said = String(p.label || p.title || "")
+            if (said !== "") return said
         }
         return ""
     }
@@ -326,7 +337,7 @@ Item {
     readonly property real recCardPlateHeight: comfortableGrid ? CardStyle.recCaptionHeight : 0
     // The one size posters decode at, in device pixels: a grid card is laid out between the
     // poster width and about a quarter wider (the columns stretch to fill the row), so the
-    // decode covers that at the screen's pixel ratio. Cards and the poster pool share it,
+    // decode covers that at the screen's pixel ratio. Cards and Art.warm share it,
     // and the pixmap cache keys on it, so a warmed poster is a hit, never a second decode.
     readonly property real devicePixelRatio: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
     readonly property size posterDecodeSize: Qt.size(Math.ceil(posterWidth * 1.25 * devicePixelRatio), Math.ceil(posterWidth * 1.25 * 1.5 * devicePixelRatio))

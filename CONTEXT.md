@@ -69,7 +69,7 @@ The list status and score kept on this device for a series no connected tracker 
 _Avoid_: offline list, guest list
 
 **Rewatch**:
-Watching a completed show again. AniList keeps a rewatch under way as the Repeating list; MAL keeps it as a flag on Watching. The rewatch count goes up one when a rewatch finishes: a mark completes a Repeating entry, or the last episode of a completed show is marked after its first episode was watched to the end here since the list last changed. A film counts when its list has stood still for twelve hours. Playing only the last episode again is not a rewatch, and the status menu never counts one. Home holds a completed show in Continue while it is being rewatched here: an episode finished here before is played again within the week, until the last episode is finished again.
+Watching a completed show again. AniList keeps a rewatch under way as the Repeating list; MAL keeps it as a flag on Watching. The rewatch count goes up one when a rewatch finishes: a mark completes a Repeating entry, or the last episode of a completed show is marked after its first episode was watched to the end here since the list last changed. A film counts when its list has stood still for twelve hours. Playing only the last episode again is not a rewatch, and the status menu never counts one. Playing an episode of a completed show brings a card down over the picture that asks whether it is a rewatch: pressing it puts the show on Rewatching with the episodes before that one counted as seen again, on every connected tracker or on the local list, which keeps where the rewatch began. While it is under way only what the rewatch has reached reads as watched, Continue goes on from there, and Stop rewatching puts the show back on Completed without counting it. Home holds a show on Rewatching in Continue, and a completed one while it is played again here: an episode finished here before, or any episode played over an hour after its list entry last changed, within the week, until the last episode is finished again.
 _Avoid_: repeat, rerun
 
 **List dates**:
@@ -89,7 +89,7 @@ The position playback restarts from the next time an episode opens. Not recorded
 _Avoid_: position, progress, bookmark
 
 **Completion**:
-The outcome of the end rule: the position reached the last 30 seconds, a known outro window or the end of the file, so the resume point is cleared and the episode is recorded as completed.
+The outcome of the end rule: the episode played into its known outro, or past 85 percent when none is known, or the position reached the last 30 seconds or the end of the file, so the resume point is cleared and the episode is recorded as completed. A film plays into its credits chapter, whatever its length, or past 90 percent when its file names none.
 _Avoid_: finished, done, watched to the end
 
 **Profile**:
@@ -398,7 +398,7 @@ A device whose device key the host keeps. Its requests are answered on any netwo
 _Avoid_: linked device, registered device
 
 **Pairing**:
-How a device becomes a paired device: it asks the host, both show the same pairing code, and the person taps Trust on both. Either side refusing, or two minutes passing, ends it. One device pairs at a time, and after a pairing that did not end paired the next waits, longer each time in a row (#557).
+How a device becomes a paired device: it asks the host, both show the same pairing code, and the person taps Trust on both. Either side refusing, the device going away after its Trust, or two minutes passing, ends it, and the device may still refuse after its Trust. The host needs a window open to show the code, so the headless service refuses at once. One device pairs at a time, and after a pairing that did not end paired the next waits, longer each time in a row (#557).
 _Avoid_: linking, registration, handshake
 
 **Home network sharing**:
@@ -428,6 +428,14 @@ _Avoid_: storage, where-stored
 **Location tag**:
 The tag a card or an episode row shows for its location once a host holds some of it ("On desk", "Also on desk"). Something on this device alone shows none. Never called a mark, which is the tracker's 85 percent rule.
 _Avoid_: location mark, badge, pin
+
+**Target**:
+Where a download or a subscription goes: this device, or a host by name. Downloads hold an ordered list of targets and the first one decides; an empty list is this device, as on a device with no host. Picked once on the Downloads page and kept.
+_Avoid_: destination, download location, save to
+
+**Send to host**:
+Moving an episode's history and progress from this device to a host, and its file too when the person leaves Copy the file on. The file goes straight from this device to the host over the tailnet, never through anibeam.app or a relay; this device keeps its own copy and rows.
+_Avoid_: upload, move, sync, transfer
 
 ### Watch together
 

@@ -7,8 +7,8 @@ import com.marcusrosado.Anibeam
 
 Corner {
     id: root
-    property alias source: art.source
-    property alias sourceSize: art.sourceSize
+    property alias source: art.from
+    property alias sourceSize: art.box
     property alias fillMode: art.fillMode
     property alias cache: art.cache
     property alias status: art.status
@@ -23,16 +23,11 @@ Corner {
     color: theme.tileSunken
     fillItem: ready ? art : null
 
-    Image {
+    Picture {
         id: art
         visible: false
         width: root.width
         height: root.height
-        sourceSize: theme.posterDecodeSize
-        fillMode: Image.PreserveAspectCrop
-        smooth: true
-        asynchronous: true
-        cache: true
     }
     Icon {
         visible: root.glyph !== "" && !root.ready

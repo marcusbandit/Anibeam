@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/logo.png">
+<title>Anibeam video review</title>
+<style>
+@font-face { font-family: Archivo; src: url(/archivo.ttf); font-weight: 100 900; font-stretch: 62% 125% }
+@font-face { font-family: B612; src: url(/b612.ttf) }
+:root { color-scheme: dark; --ground: #07090f; --panel: #10131b; --lift: #1b1f2a; --line: #2a2f3c; --ink: #f1f3f7; --soft: #9aa0ac; --mark: #fdc901; --good: #8fd694; --bad: #ff8f87 }
+* { box-sizing: border-box; margin: 0 }
+[hidden] { display: none !important }
+body { background: var(--ground); color: var(--ink); font: 15px/1.45 Archivo, sans-serif; height: 100dvh; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 360px }
+button, textarea { font: inherit; color: inherit }
+button { border: 0; border-radius: 8px; background: var(--lift); min-height: 40px; padding: 0 14px; cursor: pointer; white-space: nowrap }
+button:hover { background: var(--line) }
+button.main { background: var(--mark); color: #1a1500; font-weight: 600 }
+button.main:hover { background: #ffd83d }
+button:disabled { opacity: .4; pointer-events: none }
+:focus-visible { outline: 2px solid var(--mark); outline-offset: 2px }
+svg { width: 20px; height: 20px; fill: currentColor; display: block }
+
+#stage { container-type: size; margin: 16px 16px 12px; display: grid; place-items: center; min-height: 0 }
+#picture { position: relative; width: min(100cqw, 100cqh * 16 / 9); aspect-ratio: 16 / 9; cursor: crosshair; touch-action: none; user-select: none }
+video { width: 100%; height: 100%; display: block; border-radius: 6px; background: #000; pointer-events: none }
+.box { position: absolute; border: 2px solid var(--mark); border-radius: 3px; box-shadow: 0 0 0 1px #000a, inset 0 0 0 1px #000a; pointer-events: none }
+#write { position: absolute; z-index: 2; width: min(320px, 100%); padding: 10px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 12px 40px #000c; cursor: auto; touch-action: auto }
+#write div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px }
+textarea { width: 100%; resize: none; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); padding: 9px 11px; display: block; field-sizing: content; min-height: 66px; max-height: 200px }
+
+#bar { grid-row: 2; padding: 0 16px 16px; display: grid; gap: 10px }
+#track { position: relative; height: 56px; touch-action: none; cursor: ew-resize; border-radius: 8px }
+#scenes { position: absolute; inset: 14px 0 0; display: flex; gap: 2px; border-radius: 8px; overflow: hidden }
+#scenes span { background: var(--lift); color: var(--soft); font-size: 13px; line-height: 42px; padding-left: 8px; overflow: hidden; white-space: nowrap; min-width: 0 }
+#scenes span.on { background: var(--line); color: var(--ink) }
+.pin { position: absolute; top: 0; width: 12px; height: 12px; min-height: 0; padding: 0; margin-left: -6px; border-radius: 50%; background: var(--mark) }
+.pin::after { content: ""; position: absolute; inset: -6px }
+.pin:hover { background: var(--mark) }
+.pin.sent { background: var(--soft) } .pin.fixed { background: var(--good) }
+#head { position: absolute; top: 10px; bottom: -4px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--ink); pointer-events: none }
+#keys { display: flex; align-items: center; gap: 8px }
+#keys button { padding: 0 10px } #keys #whole { padding: 0 14px; margin-left: auto }
+#clock { font: 15px B612, monospace; margin-left: 8px }
+
+aside { grid-area: 1 / 2 / 3 / 3; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0 }
+ol { list-style: none; padding: 8px; flex: 1; overflow-y: auto }
+li { position: relative; padding: 10px 44px 10px 12px; border-radius: 10px; cursor: pointer }
+li:hover, li.on { background: var(--lift) }
+li time { font: 13px B612, monospace; color: var(--mark) }
+li.sent time { color: var(--soft) } li.fixed time { color: var(--good) }
+li p { white-space: pre-wrap; overflow-wrap: anywhere }
+li.fixed p { color: var(--soft) }
+.chip { font-size: 13px; margin-left: 8px; color: var(--soft) } .fixed .chip { color: var(--good) }
+li button { position: absolute; top: 4px; right: 4px; padding: 0 10px; background: none; color: var(--soft) }
+#foot { margin-top: auto; padding: 12px; border-top: 1px solid var(--line) } #foot button { width: 100% }
+#wrong { color: var(--bad); padding-bottom: 10px }
+
+@media (max-width: 860px) {
+  body { height: auto; min-height: 100dvh; grid-template: auto auto 1fr / minmax(0, 1fr) }
+  #stage { container-type: inline-size; margin: 0 0 12px; display: block } #picture { width: 100% } video { border-radius: 0 }
+  #scenes span { font-size: 0; padding: 0 }
+  aside { grid-area: 3 / 1; border: 0; border-top: 1px solid var(--line) }
+  #foot { position: sticky; bottom: 0; background: var(--panel) }
+  /* a finger's box leaves little room on a small picture, so the note opens under it */
+  #write { left: 8px !important; right: 8px; width: auto; top: calc(100% + 8px) !important }
+}
+</style>
+
+<main id="stage"><div id="picture">
+  <video id="film" playsinline disablepictureinpicture preload="auto"></video>
+  <div id="box" class="box" hidden></div>
+  <form id="write" hidden><textarea id="text" rows="2" placeholder="What looks wrong?" aria-label="What looks wrong?"></textarea><div><button type="button" id="cancel">Cancel</button><button class="main">Save</button></div></form>
+</div></main>
+<section id="bar">
+  <div id="track" role="slider" tabindex="0" aria-label="Video timeline" aria-valuemin="0"><div id="scenes"></div><div id="pins"></div><div id="head"></div></div>
+  <div id="keys">
+    <button id="back" aria-label="Previous frame"><svg viewBox="0 0 24 24"><path d="M6 5h2.500v14H6zM19 5v14L9.500 12z"/></svg></button>
+    <button id="play" aria-label="Play"><svg viewBox="0 0 24 24"><path d="M7 4.5v15L20 12z"/></svg></button>
+    <button id="on" aria-label="Next frame"><svg viewBox="0 0 24 24"><path d="M15.500 5H18v14h-2.500zM5 5v14l9.500-7z"/></svg></button>
+    <span id="clock"></span>
+    <button id="whole">Note this frame</button>
+  </div>
+</section>
+<aside><ol id="list"></ol><div id="foot"><p id="wrong" role="alert" hidden></p><button id="send" class="main" disabled>Send to Claude</button></div></aside>
+
+<script>
+const $ = id => document.getElementById(id), film = $("film"), picture = $("picture"), track = $("track")
+const SHAPE = { play: "M7 4.500v15L20 12z", pause: "M6.500 5h4v14h-4zM13.500 5h4v14h-4z" }
+let S = { film: 0, length: 1, fps: 60, scenes: [], notes: [] }, now = 0, draft = null, chosen = null, busy = false
+
+/* time: the last place asked for wins, and a new seek waits for the one before it */
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
+const said = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`
+let wanted = null
+function go(t) {
+  now = clamp(t, 0, S.length - 1 / S.fps); wanted = now
+  if (!film.seeking) seek()
+  tick()
+}
+function seek() { if (wanted === null || !film.readyState) return; film.currentTime = wanted + .25 / S.fps; wanted = null }
+film.onseeked = seek
+film.onloadedmetadata = () => { wanted = now; seek() }
+function stop() { if (!film.paused) { film.pause(); now = film.currentTime } }
+function toggle() { if (film.paused) { close(); choose(null); film.play() } else stop() }
+film.onplay = film.onpause = () => {
+  const on = !film.paused
+  $("play").querySelector("path").setAttribute("d", on ? SHAPE.pause : SHAPE.play)
+  $("play").setAttribute("aria-label", on ? "Pause" : "Play")
+  if (on) requestAnimationFrame(function roll() { if (film.paused) return; if (!film.seeking && wanted === null) now = film.currentTime; tick(); requestAnimationFrame(roll) })
+}
+const step = by => { stop(); close(); go(Math.floor(now * S.fps + .01) / S.fps + by) }
+
+function tick() {
+  $("head").style.left = now / S.length * 100 + "%"
+  $("clock").textContent = said(now)
+  track.setAttribute("aria-valuenow", now.toFixed(2)); track.setAttribute("aria-valuetext", said(now))
+  let i = 0; S.scenes.forEach(([, at], n) => { if (at <= now) i = n });
+  [...$("scenes").children].forEach((e, n) => e.classList.toggle("on", n === i))
+  const show = draft ?? (chosen && Math.abs(chosen.t - now) < .5 / S.fps ? chosen : null)
+  place(show?.box)
+}
+function place(b) {
+  $("box").hidden = !b
+  if (b) ["left", "top", "width", "height"].forEach((k, i) => $("box").style[k] = b[i] * 100 + "%")
+}
+
+/* the scrub bar */
+const along = e => { const r = track.getBoundingClientRect(); return (e.clientX - r.left) / r.width * S.length }
+track.onpointerdown = e => {
+  if (e.button || e.target.closest(".pin")) return
+  track.setPointerCapture(e.pointerId); stop(); close(); choose(null); go(along(e))
+}
+track.onpointermove = e => { if (track.hasPointerCapture(e.pointerId)) go(along(e)) }
+
+/* the picture: a drag draws a box, a click plays or pauses */
+let from = null
+const spot = e => { const r = picture.getBoundingClientRect(); return [clamp((e.clientX - r.left) / r.width, 0, 1), clamp((e.clientY - r.top) / r.height, 0, 1)] }
+picture.onpointerdown = e => {
+  if (e.button || e.target.closest("#write")) return
+  e.preventDefault(); picture.setPointerCapture(e.pointerId)
+  from = { at: spot(e), x: e.clientX, y: e.clientY, drawn: false }
+}
+picture.onpointermove = e => {
+  if (!from) return
+  if (!from.drawn) {
+    if (Math.hypot(e.clientX - from.x, e.clientY - from.y) < 6) return
+    from.drawn = true; stop(); choose(null)
+    // the text already typed survives a box drawn again
+    draft = { ...(draft ?? fresh()) }; $("write").hidden = true
+  }
+  const [x, y] = spot(e), [a, b] = from.at
+  draft.box = [Math.min(a, x), Math.min(b, y), Math.abs(x - a), Math.abs(y - b)]; place(draft.box)
+}
+picture.onpointerup = () => { const f = from; from = null; if (!f) return; if (f.drawn) open(); else if (draft) { if (!$("text").value.trim()) close() } else toggle() }
+picture.onpointercancel = () => { if (from?.drawn) close(); from = null }
+
+/* writing a note */
+const fresh = () => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), t: Math.floor(now * S.fps + .01) / S.fps, box: null, text: "" })
+function open() {
+  const w = $("write"), r = picture.getBoundingClientRect(), b = draft.box
+  w.hidden = false; w.style.left = w.style.top = "0"
+  const { offsetWidth: ww, offsetHeight: hh } = w
+  if (b) {
+    const right = (b[0] + b[2]) * r.width + 10, left = b[0] * r.width - ww - 10
+    w.style.left = (right + ww <= r.width ? right : left >= 0 ? left : clamp(b[0] * r.width, 0, r.width - ww)) + "px"
+    const beside = right + ww <= r.width || left >= 0, under = (b[1] + b[3]) * r.height + 10
+    w.style.top = clamp(beside ? b[1] * r.height : under + hh <= r.height ? under : b[1] * r.height - hh - 10, 0, r.height - hh) + "px"
+  } else { w.style.left = r.width - ww - 12 + "px"; w.style.top = r.height - hh - 12 + "px" }
+  $("text").focus()
+}
+function close() { draft = null; $("write").hidden = true; $("text").value = ""; tick() }
+$("cancel").onclick = close
+$("whole").onclick = () => { stop(); choose(null); if (!draft) { draft = fresh(); $("text").value = "" } open() }
+$("write").onsubmit = async e => {
+  e.preventDefault()
+  const text = $("text").value.trim()
+  if (!text) return $("text").focus()
+  const note = { ...draft, text }
+  if (await post("/note", note)) { close(); choose(S.notes.find(n => n.id === note.id)) }
+}
+$("text").onkeydown = e => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("write").requestSubmit() }
+  if (e.key === "Escape") close()
+}
+
+/* the list */
+function choose(n) { chosen = n; [...$("list").children].forEach(li => li.classList.toggle("on", li.dataset.id === n?.id)); tick() }
+function visit(n) { stop(); close(); go(n.t); choose(n) }
+function edit(n) { visit(n); draft = { id: n.id, t: n.t, box: n.box }; $("text").value = n.text; place(n.box); open() }
+function make(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e }
+function show() {
+  $("scenes").replaceChildren(...S.scenes.map(([name, at], i) => { const e = make("span", "", name); e.style.flex = `${(S.scenes[i + 1]?.[1] ?? S.length) - at} 0 0`; return e }))
+  $("pins").replaceChildren(...S.notes.map(n => { const e = make("button", "pin " + n.state); e.style.left = n.t / S.length * 100 + "%"; e.setAttribute("aria-label", said(n.t) + " " + n.text); e.onclick = () => visit(n); return e }))
+  $("list").replaceChildren(...S.notes.map(n => {
+    const li = make("li", n.state), gone = make("button")
+    li.dataset.id = n.id; li.tabIndex = 0
+    li.append(make("time", "", said(n.t)))
+    if (n.state !== "new") li.append(make("span", "chip", n.state === "sent" ? "Sent" : "Fixed"))
+    li.append(make("p", "", n.text), gone)
+    gone.setAttribute("aria-label", "Delete note")
+    gone.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6.400 5 5 6.400 10.600 12 5 17.600 6.400 19 12 13.400 17.600 19 19 17.600 13.400 12 19 6.400 17.600 5 12 10.600z"/></svg>'
+    gone.onclick = e => { e.stopPropagation(); if (chosen?.id === n.id) chosen = null; if (draft?.id === n.id) close(); post("/remove", { id: n.id }) }
+    li.onclick = () => chosen?.id === n.id && !draft ? edit(n) : visit(n)
+    li.onkeydown = e => { if (e.key === "Enter" && e.target === li) li.onclick() }
+    return li
+  }))
+  $("list").hidden = !S.notes.length
+  $("send").disabled = busy || !S.notes.some(n => n.state === "new")
+  track.setAttribute("aria-valuemax", S.length)
+  choose(S.notes.find(n => n.id === chosen?.id) ?? null)
+}
+
+/* the server */
+let before = ""
+function take(s) {
+  const text = JSON.stringify(s)
+  if (text === before) return
+  before = text
+  const redrawn = s.film !== S.film; S = s
+  if (redrawn && s.film) { stop(); film.src = "/film.mp4?" + s.film }
+  show()
+}
+function wrong(text) { $("wrong").hidden = !text; $("wrong").textContent = text }
+async function post(path, body) {
+  try {
+    const r = await fetch(path, { method: "POST", body: JSON.stringify(body ?? {}) })
+    if (!r.ok) throw r
+    wrong(""); take(await r.json()); return true
+  } catch (e) { wrong(e instanceof Response ? { "/send": "Sending failed. Your notes are still saved.", "/note": "The note was not saved.", "/remove": "The note was not removed." }[path] : "Cannot reach the server."); return false }
+}
+$("send").onclick = async () => {
+  busy = true; $("send").disabled = true; $("send").textContent = "Sending…"
+  await post("/send")
+  busy = false; $("send").textContent = "Send to Claude"; show()
+}
+async function look() { try { take(await (await fetch("/state")).json()); if ($("wrong").textContent === "Cannot reach the server.") wrong("") } catch { wrong("Cannot reach the server.") } }
+look(); setInterval(() => { if (!document.hidden && !from) look() }, 3000)
+document.addEventListener("visibilitychange", () => { if (!document.hidden) look() })
+
+$("play").onclick = toggle; $("back").onclick = () => step(-1 / S.fps); $("on").onclick = () => step(1 / S.fps)
+onkeydown = e => {
+  if (e.target.closest("textarea") || e.ctrlKey || e.metaKey || e.altKey) return
+  const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key]
+  if (by) { e.preventDefault(); e.shiftKey ? step(by / S.fps) : (stop(), close(), go(now + by)) }
+  else if (e.key === " " && !e.target.closest("button")) { e.preventDefault(); toggle() }
+}
+</script>
+</html>

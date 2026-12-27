@@ -84,7 +84,9 @@ Corner {
         root.marker()
     }
     width: parent ? parent.width : implicitWidth
-    height: Math.max(theme.space(10), wordsCol.implicitHeight + theme.space(3), showStill ? still.height + theme.space(3) : 0)
+    // What the row needs; a LazyTile that holds it takes its own height from this
+    readonly property real rowHeight: Math.max(theme.space(10), wordsCol.implicitHeight + theme.space(3), showStill ? still.height + theme.space(3) : 0)
+    height: rowHeight
     radius: theme.radiusMd
     smoothing: theme.cornerSmoothing
     color: picked ? theme.redSoft
@@ -112,13 +114,14 @@ Corner {
     }
     readonly property var cubeState: theme.cubeState(cube)
     Component.onDestruction: frame.hoverEpisode(root, false)
-    // A row only a host holds plays from there when the host streams it, and is never
-    // picked to delete: the host's files are the host's
+    // A row only a host holds plays from there when the host streams it, and is picked to
+    // delete only on a page whose changes that device carries out (#1979)
+    property bool changedThere: false
     readonly property bool playable: !downloading && !absent && !upcoming
-        && (!onlyThere || (episode.file > 0 && !picking))
+        && (!onlyThere || (episode.file > 0 && (!picking || changedThere)))
     // With a tracker, any aired episode marks there; without one, an episode on disk marks
     // as watched here. An extra (its record names a kind) never marks.
-    // A page of a show only a host holds marks nothing here: there is no series here to mark
+    // A page of a show only a host holds marks only when that device takes changes from here
     property bool markable: true
     readonly property bool trackable: markable && !extra && episode.kind === undefined && !upcoming && (hasTracker || !absent)
     readonly property bool downloading: episode.downloading !== undefined && episode.downloading !== null
@@ -255,15 +258,12 @@ Corner {
             color: theme.tileSunken
             fillItem: stillArt.status === Image.Ready ? stillArt : null
             opacity: root.absent || root.upcoming ? 0.6 : 1
-            Image {
+            Picture {
                 id: stillArt
                 visible: false
                 width: parent.width; height: parent.height
-                source: root.showStill ? Fmt.fileUrl(root.stillPath) : ""
-                sourceSize: Qt.size(Math.ceil(width * theme.devicePixelRatio), Math.ceil(height * theme.devicePixelRatio))
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                cache: true
+                from: root.showStill ? root.stillPath : ""
+                box: Qt.size(Math.ceil(width * theme.devicePixelRatio), Math.ceil(height * theme.devicePixelRatio))
             }
             Rectangle {
                 visible: stillCode.text !== ""
@@ -295,7 +295,7 @@ Corner {
             width: theme.textSpace(12)
             text: root.episode.code || ""
             role: "ledger"
-            color: root.nextUp ? theme.accent : theme.textDim
+            color: root.nextUp ? theme.accentInk : theme.textDim
             elide: Text.ElideRight
         }
         Column {
@@ -321,28 +321,35 @@ Corner {
                     id: tags
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: theme.space(2)
-                    Label { visible: root.nextUp; anchors.verticalCenter: parent.verticalCenter; msg: "episode-row-next-up"; role: "ledger"; color: theme.accent }
-                    Chip {
-                        id: versionsChip
-                        objectName: "episode-versions"
-                        visible: root.versions.length > 1
+                    Label { visible: root.nextUp; anchors.verticalCenter: parent.verticalCenter; msg: "episode-row-next-up"; role: "ledger"; color: theme.accentInk }
+                    // Built only for the few rows that have one
+                    Loader {
+                        active: root.versions.length > 1
+                        visible: active
                         anchors.verticalCenter: parent.verticalCenter
-                        small: true
-                        clickable: true
-                        icon: "layers"
-                        text: words.t("episode-row-versions", { count: root.versions.length })
-                        onClicked: root.openVersions(versionsChip)
-                        Tooltip { text: words.t("episode-row-versions-tip", { count: root.versions.length }) }
+                        sourceComponent: Chip {
+                            id: versionsChip
+                            objectName: "episode-versions"
+                            small: true
+                            clickable: true
+                            icon: "layers"
+                            text: words.t("episode-row-versions", { count: root.versions.length })
+                            onClicked: root.openVersions(versionsChip)
+                            Tooltip { text: words.t("episode-row-versions-tip", { count: root.versions.length }) }
+                        }
                     }
-                    Row {
-                        objectName: "episode-place"
-                        visible: root.placeShown && root.placeText !== ""
+                    Loader {
+                        active: root.placeShown && root.placeText !== ""
+                        visible: active
                         anchors.verticalCenter: parent.verticalCenter
-                        spacing: theme.space(1)
-                        Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "monitor"; size: theme.space(3.25); color: placeLabel.color }
-                        // A long device name is elided, so the title keeps its room
-                        Label { id: placeLabel; anchors.verticalCenter: parent.verticalCenter; text: root.placeText; role: "ledger"; color: root.onlyThere ? theme.textDim : theme.textFaint
-                                width: Math.min(implicitWidth, theme.space(36)); elide: Text.ElideRight }
+                        sourceComponent: Row {
+                            objectName: "episode-place"
+                            spacing: theme.space(1)
+                            Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "monitor"; size: theme.space(3.25); color: placeLabel.color }
+                            // A long device name is elided, so the title keeps its room
+                            Label { id: placeLabel; anchors.verticalCenter: parent.verticalCenter; text: root.placeText; role: "ledger"; color: root.onlyThere ? theme.textDim : theme.textFaint
+                                    width: Math.min(implicitWidth, theme.space(36)); elide: Text.ElideRight }
+                        }
                     }
                     Label {
                         objectName: "episode-downloading"
@@ -358,7 +365,7 @@ Corner {
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.getting && hover.containsMouse ? words.t("episode-row-get") : root.cubeState.label
                         role: "ledger"
-                        color: root.getting && hover.containsMouse ? theme.accent : root.cube === "m" ? theme.yellow : root.cube === "e" ? theme.red : theme.textDim
+                        color: root.getting && hover.containsMouse ? theme.accentInk : root.cube === "m" ? theme.yellow : root.cube === "e" ? theme.red : theme.textDim
                     }
                     Label {
                         objectName: "episode-predicted"

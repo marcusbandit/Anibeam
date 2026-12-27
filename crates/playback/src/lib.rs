@@ -12,6 +12,7 @@
 
 pub mod cast;
 pub mod crop;
+pub mod languages;
 pub mod options;
 pub mod presence;
 pub mod room;
@@ -20,4 +21,4 @@ pub mod skip;
 mod team;
 pub mod tracks;
 
-pub use team::{Follower, Playback};
+pub use team::{Follower, Front, Playback};

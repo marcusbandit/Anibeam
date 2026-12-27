@@ -64,20 +64,17 @@ SettingsTab {
                 onPicked: function(i) { tab.pickOwner(i) }
             }
         }
-        Repeater {
-            model: tab.profiles
-            SettingRow {
-                required property var modelData
-                label: modelData.name || words.t("settings-phone-own-profile")
-                line: tab.profileLine(modelData)
-                redactLabel: true
-                redactLine: true
-                Chip {
-                    visible: modelData.owner && modelData.name !== ""
-                    text: words.t("settings-phone-own-profile")
-                    mono: false
-                    small: true
-                    color: theme.raised
+        SettingGrid {
+            Repeater {
+                model: tab.profiles
+                SettingAct {
+                    required property var modelData
+                    clickable: false
+                    icon: "user"
+                    loud: modelData.owner
+                    label: modelData.name || words.t("settings-phone-own-profile")
+                    line: words.join([modelData.owner && modelData.name !== "" ? words.t("settings-phone-own-profile") : "", tab.profileLine(modelData)].filter(Boolean))
+                    redactLabel: true; redactLine: true
                 }
             }
         }

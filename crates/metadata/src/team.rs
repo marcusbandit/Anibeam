@@ -127,6 +127,9 @@ impl Metadata {
                 Signal::FolderSettled => {
                     automatch::start(&metadata);
                 }
+                Signal::MatchTaken => {
+                    crate::apply::backfill_stubs(&metadata);
+                }
                 Signal::TrackersChanged => crate::recommended::after_tracker_refresh(&metadata),
                 Signal::SchedulesMoved => {}
             }

@@ -22,6 +22,8 @@ Item {
     property bool hairline: true
     signal clicked()
     readonly property bool settingTarget: true
+    // Privacy mode hides the name now: theme.rowLabelOf must not speak it
+    readonly property bool labelHidden: labelBlur.blurred
     property real flash: 0
     // Under reduced motion the row still lights for the hold, it only skips the fades
     function pulse() { flashAnim.restart() }
@@ -70,7 +72,7 @@ Item {
         y: Math.round((root.height - height) / 2)
         glyph: root.icon
         size: theme.space(5)
-        color: root.clickable && root.rowEnabled && rowMouse.containsMouse ? theme.accent : theme.textDim
+        color: root.clickable && root.rowEnabled && rowMouse.containsMouse ? theme.accentInk : theme.textDim
     }
     Column {
         id: textColumn
@@ -133,7 +135,7 @@ Item {
         y: Math.round((root.height - height) / 2)
         glyph: root.trailingIcon
         size: theme.space(4.5)
-        color: root.clickable && root.rowEnabled && rowMouse.containsMouse ? theme.accent : theme.textFaint
+        color: root.clickable && root.rowEnabled && rowMouse.containsMouse ? theme.accentInk : theme.textFaint
     }
     Item {
         id: slot
@@ -151,7 +153,7 @@ Item {
         cursorShape: enabled ? Qt.PointingHandCursor : undefined
         // A Tab stop: Space or Return clicks it; the ring follows the hover wash
         ringRadius: theme.radiusSm
-        Accessible.name: root.label
+        Accessible.name: labelBlur.blurred ? words.t("privacy-hidden-name") : root.label
         onActivated: if (root.rowEnabled) root.clicked()
     }
 }

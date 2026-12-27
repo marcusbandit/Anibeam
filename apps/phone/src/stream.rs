@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
+use anibeam_companion::address::HostAddress;
 use anibeam_companion::api::{self, Probe};
 use anibeam_companion::client::{self, HostClient};
 use anibeam_companion::store::Store;
@@ -94,11 +95,29 @@ pub fn height(
     (wanted < source || probe.is_some_and(|p| p.bitrate > AUTO_WIFI_LIMIT)).then_some(wanted)
 }
 
+/// The saved computer, while the library kept here came from it. The files on screen go by
+/// that library's ids, and on another computer the same id is another file.
+fn library_host(store: &Store) -> Result<HostAddress, String> {
+    let settings = store.settings();
+    let address = settings.host().ok_or_else(|| tr!("stream-no-computer"))?;
+    if store.cache().is_some_and(|c| c.address == settings.address) {
+        Ok(address)
+    } else {
+        Err(tr!("stream-other-library"))
+    }
+}
+
+/// A call on its way to the host, and who waits for the answer, if anyone.
+type Queued = (
+    Call,
+    Option<std::sync::mpsc::Sender<Result<Reply, CoreError>>>,
+);
+
 /// The device a stream plays from.
 pub struct Host {
     client: Arc<HostClient>,
     /// The calls sent without waiting, in order, through one thread.
-    queue: std::sync::Mutex<Option<std::sync::mpsc::Sender<Call>>>,
+    queue: std::sync::Mutex<Option<std::sync::mpsc::Sender<Queued>>>,
     /// `http://100.x.y.z:8790`, the name already looked up, with a ticket for the one
     /// file this was connected for when the files need one.
     base: String,
@@ -114,10 +133,7 @@ impl Host {
     pub fn connect(file: u64) -> Result<Host, String> {
         let dir = DATA_DIR.get().ok_or_else(|| tr!("stream-app-starting"))?;
         let store = Store::open(dir).map_err(|e| e.to_string())?;
-        let address = store
-            .settings()
-            .host()
-            .ok_or_else(|| tr!("stream-no-computer"))?;
+        let address = library_host(&store)?;
         let client = HostClient::new(client::agent(), address);
         let hello = client.hello().map_err(|e| e.to_string())?;
         if hello.streaming_off {
@@ -157,20 +173,36 @@ impl Host {
     /// Sends a call without waiting for it. Every call sent this way reaches the host in
     /// the order it was sent, so a tick never lands after its session's close.
     pub fn send(&self, call: Call) {
+        self.queue(call, None);
+    }
+
+    /// One call in its turn after those sent before it. Blocking.
+    pub fn send_and_wait(&self, call: Call) -> Result<Reply, CoreError> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.queue(call, Some(tx));
+        rx.recv()
+            .unwrap_or_else(|_| Err(CoreError::internal("the call was dropped")))
+    }
+
+    fn queue(&self, call: Call, waits: Option<std::sync::mpsc::Sender<Result<Reply, CoreError>>>) {
         let mut queue = self.queue.lock().unwrap_or_else(|e| e.into_inner());
         let tx = queue.get_or_insert_with(|| {
-            let (tx, rx) = std::sync::mpsc::channel::<Call>();
+            let (tx, rx) = std::sync::mpsc::channel::<Queued>();
             let (client, name) = (self.client.clone(), self.name.clone());
             std::thread::spawn(move || {
-                for call in rx {
-                    if let Err(e) = call_on(&client, &name, &call) {
+                for (call, waits) in rx {
+                    let answer = call_on(&client, &name, &call);
+                    if let Err(e) = &answer {
                         crate::local::log(&format!("player: the other device refused a call: {e}"));
+                    }
+                    if let Some(waits) = waits {
+                        let _ = waits.send(answer);
                     }
                 }
             });
             tx
         });
-        let _ = tx.send(call);
+        let _ = tx.send((call, waits));
     }
 
     /// The skip windows the host has found for its session so far. Blocking.
@@ -205,6 +237,11 @@ pub(crate) fn call_on(client: &HostClient, name: &str, call: &Call) -> Result<Re
             status = u32::from(status)
         ))),
     }
+}
+
+/// The computer's poster of a series, kept here with its library.
+pub fn poster(series: u64) -> Option<PathBuf> {
+    Store::open(DATA_DIR.get()?).ok()?.poster_path(series)
 }
 
 /// The file's audio track the series was last watched with, by language and then title,
@@ -302,6 +339,33 @@ mod tests {
             bitrate,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn nothing_streams_from_a_computer_whose_library_is_not_the_one_kept() {
+        let dir = std::env::temp_dir().join(format!("anibeam-stream-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::open(&dir).unwrap();
+        let at = |text: &str| HostAddress::parse(text).unwrap();
+        let synced = |address: &HostAddress| {
+            let cache = anibeam_companion::store::Cache {
+                address: address.display(),
+                ..Default::default()
+            };
+            store.save_cache(&cache).unwrap();
+        };
+        assert_eq!(library_host(&store), Err(tr!("stream-no-computer")));
+
+        let (desk, attic) = (at("desk.example:8790"), at("attic.example:8790"));
+        store.save_host(&desk).unwrap();
+        synced(&desk);
+        assert_eq!(library_host(&store), Ok(desk.clone()));
+
+        // Another computer is saved, and the library on screen is still the old one's.
+        store.save_host(&attic).unwrap();
+        assert_eq!(library_host(&store), Err(tr!("stream-other-library")));
+        synced(&attic);
+        assert_eq!(library_host(&store), Ok(attic));
     }
 
     #[test]

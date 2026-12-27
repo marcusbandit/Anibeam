@@ -253,6 +253,9 @@ export global Nav {
     in-out property <int> link-page;
     in-out property <int> link-section: -1;
     in-out property <int> link-step;
+    // The iPhone's tab bar, side menu and menu button are UIKit's (ios/Native, #1992): the
+    // window then draws no bar of its own, only the rail with the phone on its side.
+    in property <bool> native;
 }
 
 export global AppData {
@@ -268,7 +271,7 @@ export global AppData {
     // next season's, with the ones marked not interested left out.
     in-out property <bool> airing-view;
     // The Calendar's switch: the devices, then Airing now.
-    in property <[string]> cal-views: [Tr.t("lib-this-phone"), Tr.t("cal-view-airing")];
+    in property <[string]> cal-views: [Tr.t("lib-this-phone")];
     in property <[string]> airing-seasons: [Tr.t("airing-this-season"), Tr.t("airing-next-season")];
     in property <int> airing-season;
     // "Everything 48", "On my lists 6", "In my library 3".
@@ -351,7 +354,7 @@ export global AppData {
     in property <int> host-tone: 2;
     // Whose progress the computer shows here, "Alex Doe's progress", or empty.
     in property <string> host-person;
-    // Pairing with the saved computer (#557): it is paired, and the pairing under way:
+    // Pairing with the computer (#557): it is paired, and the pairing under way:
     // 0 none, 1 asking, 2 the code shown, 3 waiting for the computer, 4 paired, 5 over.
     in property <bool> host-paired;
     in-out property <int> pair-state;
@@ -475,6 +478,8 @@ export global AppData {
     callback restart-onboarding();
     callback test-host(string);
     callback save-host(string);
+    // Whether a field holds nothing but spaces, which Slint cannot tell by itself.
+    pure callback blank(string) -> bool;
     callback refresh();
     // How downloads roll, the desktop's Keep the next few ready, as the core holds it; the
     // app fills these and the most a roll may keep ahead at start.

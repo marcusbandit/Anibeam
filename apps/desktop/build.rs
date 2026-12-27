@@ -40,6 +40,8 @@ fn main() {
             .qml_file("qml/ui/Icon.qml")
             .qml_file("qml/ui/Chip.qml")
             .qml_file("qml/ui/Seg.qml")
+            .qml_file("qml/ui/Choice.qml")
+            .qml_file("qml/ui/Picture.qml")
             .qml_file("qml/ui/PosterImage.qml")
             .qml_file("qml/ui/Sheet.qml")
             .qml_file("qml/ui/SectionHead.qml")
@@ -53,10 +55,13 @@ fn main() {
             .qml_file("qml/ui/Switch.qml")
             .qml_file("qml/ui/Button.qml")
             .qml_file("qml/ui/Field.qml")
-            .qml_file("qml/ui/CodeInput.qml")
             .qml_file("qml/ui/Dropdown.qml")
-            .qml_file("qml/ui/Swatches.qml")
             .qml_file("qml/ui/SliderRow.qml")
+            .qml_file("qml/settings/SettingAct.qml")
+            .qml_file("qml/settings/SettingCell.qml")
+            .qml_file("qml/settings/SettingDial.qml")
+            .qml_file("qml/settings/SettingFlip.qml")
+            .qml_file("qml/settings/SettingGrid.qml")
             .qml_file("qml/settings/SettingRow.qml")
             .qml_file("qml/ui/Panel.qml")
             .qml_file("qml/shell/Frame.qml")
@@ -94,12 +99,12 @@ fn main() {
             .qml_file("qml/series/ScheduleSheet.qml")
             .qml_file("qml/series/NotesSheet.qml")
             .qml_file("qml/series/AboutEpisodeSheet.qml")
+            .qml_file("qml/series/SendToHostSheet.qml")
             .qml_file("qml/series/FixSheet.qml")
             .qml_file("qml/series/EpisodesPane.qml")
             .qml_file("qml/ui/ConnectSheet.qml")
             .qml_file("qml/ui/TrackerNudge.qml")
             .qml_file("qml/ui/ConnectButton.qml")
-            .qml_file("qml/ui/PosterPool.qml")
             .qml_file("qml/ui/StatusDot.qml")
             .qml_file("qml/series/ScorePicker.qml")
             .qml_file("qml/shell/ActivityColumn.qml")
@@ -119,9 +124,19 @@ fn main() {
             .qml_file("qml/player/SeekBar.qml")
             .qml_file("qml/player/TrackPicker.qml")
             .qml_file("qml/player/PlayerDelays.qml")
+            .qml_file("qml/player/CastLink.qml")
+            .qml_file("qml/player/CastPage.qml")
+            .qml_file("qml/player/CastBar.qml")
             .qml_file("qml/room/Room.qml")
             .qml_file("qml/room/RoomPanel.qml")
             .qml_file("qml/room/RoomGate.qml")
+            .qml_file("qml/room/RoomQr.qml")
+            .qml_file("qml/room/RoomSetting.qml")
+            .qml_file("qml/room/RevealButton.qml")
+            .qml_file("qml/room/CodeDots.qml")
+            .qml_file("qml/room/CodeField.qml")
+            .qml_file("qml/room/RoomCode.qml")
+            .qml_file("qml/room/Said.qml")
             .qml_file("qml/ui/Notice.qml")
             .qml_file("qml/player/KeyHelp.qml")
             .qml_file("qml/player/PlayerChrome.qml")
@@ -141,9 +156,8 @@ fn main() {
             .qml_file("qml/settings/SettingsPage.qml")
             .qml_file("qml/settings/SettingsLibraryTab.qml")
             .qml_file("qml/settings/SettingsHiddenAiringTab.qml")
-            .qml_file("qml/settings/LookPane.qml")
-            .qml_file("qml/settings/LookPreview.qml")
             .qml_file("qml/settings/SettingsAppearanceTab.qml")
+            .qml_file("qml/settings/ThemeEditor.qml")
             .qml_file("qml/settings/SubtitlePreview.qml")
             .qml_file("qml/settings/SettingsPlayerTab.qml")
             .qml_file("qml/settings/SettingsTrackingTab.qml")
@@ -176,7 +190,8 @@ fn main() {
             .qml_file("qml/dev/HitboxOverlay.qml")
             .qml_file("qml/settings/SettingsDeveloperTab.qml")
             .qml_file("qml/settings/SettingsExperimentalTab.qml")
-            .qml_file("qml/ui/LazyTile.qml"),
+            .qml_file("qml/ui/LazyTile.qml")
+            .qml_file("qml/ui/Later.qml"),
     )
     .qt_module("Quick")
     .files([
@@ -196,6 +211,8 @@ fn main() {
     .cpp_files([
         "cpp/helpers.cpp",
         "cpp/devtools.cpp",
+        "cpp/art.h",
+        "cpp/art.cpp",
         "cpp/cardface.h",
         "cpp/cardface.cpp",
         "cpp/videoitem.h",

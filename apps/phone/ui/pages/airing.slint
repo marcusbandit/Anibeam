@@ -7,9 +7,8 @@ import { Theme } from "../core/theme.slint";
 import { AppData, Nav } from "../core/data.slint";
 import { FindData } from "find.slint";
 import { Area, Fold } from "../core/fold.slint";
-import { CalendarHead } from "calhead.slint";
 import { Leaf, Scroll } from "../core/panes.slint";
-import { Button, Chip, EmptyNote, SectionHead, Segmented, TileGrid, TileRow } from "../core/widgets.slint";
+import { Button, Chip, EmptyNote, PageTitle, SectionHead, Segmented, TileGrid, TileRow } from "../core/widgets.slint";
 import { Sheet, SheetTitle } from "../core/sheet.slint";
 import { Tr } from "../core/tr.slint";
 
@@ -296,10 +295,11 @@ export component SeasonSheet inherits Sheet {
 
 // Folded, one column; open or half folded, the season, filter and Out now pick on the left,
 // the shows fill the right.
+// The Discover tab: Airing now (#1992).
 export component AiringPage inherits Rectangle {
     if !Fold.split: Scroll {
         pad-bottom: Theme.pad * 2 + (AppData.airing-undo != "" ? 20 * Theme.unit : 0);
-        CalendarHead { }
+        PageTitle { title: Tr.t("nav-discover"); }
         AiringControls { }
         OutNow { }
         AiringGrid { }
@@ -307,7 +307,7 @@ export component AiringPage inherits Rectangle {
     if Fold.split: Leaf {
         area: Fold.pick(0.38);
         Scroll {
-            CalendarHead { }
+            PageTitle { title: Tr.t("nav-discover"); }
             AiringControls { listed: true; }
             OutNow {
                 grid: true;

@@ -1,0 +1,56 @@
+name: iPhone app (host)
+
+# The Slint app's own checks on Linux, where they are cheap: its workspace's tests and clippy.
+# apps/phone is the iPhone app now (#1919; the Android app is apps/android, checked by
+# kotlin.yml) and its own Cargo workspace, so the root's checks never build it (#449). ios.yml
+# builds it for the simulator on macOS. ci.yml calls this when a file under apps/phone/ that is
+# not the iPhone's alone changed; a core change that breaks it shows in nightly.yml after the
+# merge.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        default: ''
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # As in ci.yml: no debug info, for a smaller cache and a faster build.
+  CARGO_PROFILE_DEV_DEBUG: '0'
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/phone
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      # Slint's host build links fontconfig.
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev
+
+      - name: Rust toolchain
+        run: ../../scripts/ci/rust-toolchain.sh
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # Only main saves (#986): a PR restores main's cache and saves none, so PR caches no
+          # longer push the repo past its 10 GB and evict the ones every PR needs.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          workspaces: apps/phone
+
+      - name: Test
+        run: cargo test --locked --workspace
+
+      # Every crate and every test module, on a target where every lint works.
+      - name: Clippy (host)
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings

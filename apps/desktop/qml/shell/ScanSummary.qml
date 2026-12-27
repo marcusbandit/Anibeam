@@ -111,7 +111,7 @@ Sheet {
                     height: Math.max(theme.space(24), parent.tallest + padding * 2)
                     raised: modelData.lit
                     borderColor: modelData.lit ? theme.accentEdge : theme.line
-                    Icon { anchors.right: parent.right; anchors.top: parent.top; glyph: modelData.icon; color: modelData.lit ? theme.accent : theme.textDim }
+                    Icon { anchors.right: parent.right; anchors.top: parent.top; glyph: modelData.icon; color: modelData.lit ? theme.accentInk : theme.textDim }
                     Column {
                         id: countWords
                         anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom

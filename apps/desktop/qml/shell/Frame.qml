@@ -19,7 +19,7 @@ FocusScope {
     // Read-only handles for --drive evals; named apart from the ids they alias (see above)
     readonly property alias menuPanel: menu
     readonly property alias drawerPanel: drawer
-    readonly property alias sheetPanel: connectSheet
+    readonly property Item sheetPanel: connectSheet.item
     readonly property alias tipShown: tip.visible
     readonly property Item pageItem: page.item
     readonly property bool fullWindow: page.item ? (page.item.fullWindow === true) : false
@@ -29,7 +29,7 @@ FocusScope {
     readonly property string patreonUrl: "https://www.patreon.com/marcusbandit" // i18n: none
     readonly property string windowTitle: words.t("frame-window-title", { page: page.item && page.item.title ? page.item.title : nav.current.label })
 
-    Nav { id: nav }
+    Nav { id: nav; redirect: function(name, props, label) { return frame.castRedirect(name, props, label) } }
     QtObject {
         id: escapeStack
         // Openers push on open and pop on close, so entries is in opening order and the
@@ -75,14 +75,22 @@ FocusScope {
         else page.item.forceActiveFocus()
     }
 
+    // The theme maker (#1900): a new one, or one of the person's own
+    function editThemes() { return themeEditor.need() }
+
     // Frame-owned overlays outlive a page. A navigation clears the stack, so they are
     // pushed back after the clear, in the order they were opened.
     function reclaimFrameOwned() {
-        var keep = escapeStack.entries.filter(function(e) { return e.closer === drawer || e.closer === connectSheet || e.closer === onboarding || e.closer === roomSheet })
+        function framed(e) { return e.closer === drawer || e.closer === connectSheet.item || e.closer === onboarding || e.closer === roomSheet.item || e.closer === themeEditor.item || e.closer === tourLoader.item }
+        var keep = escapeStack.entries.filter(framed)
+        // The leaving page is kept (#1914), so what it has open is closed, not forgotten
+        escapeStack.entries.filter(function(e) { return !framed(e) }).reverse().forEach(function(e) { if (e.closer && e.closer.close) e.closer.close() })
         escapeStack.clear()
         keep.forEach(function(e) {
-            if (e.closer === drawer ? drawer.open : e.closer.visible) escapeStack.push(e.kind, e.closer)
+            // The tour's first step may leave the page before the tour has faded in
+            if (e.closer === drawer ? drawer.open : e.closer === tourLoader.item ? e.closer.active : e.closer.visible) escapeStack.push(e.kind, e.closer)
         })
+        hoverSeries = hoverSeriesItem = hoverEpisodeRow = hoverReleaseItem = null
     }
 
     // Pages by name; a page task swaps its placeholder for the real file
@@ -91,7 +99,7 @@ FocusScope {
         feed: "../pages/FeedPage.qml", watching: "../pages/WatchingPage.qml", stats: "../pages/StatsPage.qml",
         metadata: "../pages/MetadataPage.qml", downloads: "../downloads/DownloadsPage.qml",
         settings: "../settings/SettingsPage.qml", series: "../series/SeriesPage.qml",
-        player: "../player/PlayerPage.qml", show: "../series/ShowPage.qml",
+        player: "../player/PlayerPage.qml", show: "../series/ShowPage.qml", cast: "../player/CastPage.qml",
         recommended: "../pages/RecommendedPage.qml"
     })
 
@@ -121,11 +129,22 @@ FocusScope {
     function back() { nav.back(leavingScroll()) }
     function forward() { nav.forward(leavingScroll()) }
 
+    // ---- The pages (#1914). A page left is kept, hidden, as it was left, and shown again in
+    // the frame of the click that goes back to it. One of each rail page is kept and the last
+    // few series and shows; the player never is. A hidden page does no work: it reads nothing
+    // and its clocks stand still, and `returned(changed)` tells it that it is back, a moment
+    // after it is on screen, with whether anything in the core has moved since it was left.
+    // A page with no `returned` is kept only while nothing has moved, and one whose `keep` is
+    // false when it is left (a sheet open, a job of its own running) goes at once.
+    //
+    // Which kept page answers a navigation goes by what was asked for. Back, Forward and the
+    // rail want the page as it was left. Anything opened with props of its own (a search, a
+    // settings tab) wants what the props say, so it is built from them; a series or a show is
+    // its id and nothing more, so the kept one is the one asked for.
+    //
     // Loaded by URL with props as an initial property, not a Component swapped onto a
     // standing Loader, so a page's own Component.onCompleted sees nav.current.props from
-    // its very first tick rather than through a later Loader.onLoaded assignment. Clearing
-    // source first forces a real rebuild even when navigating between two uses of the same
-    // file (this page map has none yet, but a future series-to-series move would).
+    // its very first tick rather than through a later Loader.onLoaded assignment.
     //
     // Scheduled through Qt.callLater(frame.loadPageNow), a bound method reference, not an
     // inline closure: Qt.callLater only dedups a repeat call to the very same function, and
@@ -133,19 +152,33 @@ FocusScope {
     // it never saw them as the same request. The startup `--page X` path fires two
     // navigations in one tick (Frame's own Component.onCompleted opens the default
     // "library", then Main.qml's Loader.onLoaded immediately corrects to the requested
-    // page), and with two distinct closures queued, both ran: the destination page was
-    // built twice, and the first build was torn down mid-incubation, logging "Object or
-    // context destroyed during incubation". A shared method reference lets Qt.callLater
-    // collapse the two calls into one, so loadPageNow runs once per tick and still reads
-    // nav.current fresh at execution time.
+    // page), and with two distinct closures queued, both ran and the destination page was
+    // built twice. A shared method reference lets Qt.callLater collapse the two calls into
+    // one, so loadPageNow runs once per tick and still reads nav.current fresh at execution
+    // time.
     function loadPage() { if (frame.devOn) devRecorder.begin(nav.current.page, nav.current.label); Qt.callLater(frame.loadPageNow) }
-    // Each page built is one page open in the usage log (#1532), by its short id
+    readonly property var byId: ["series", "show"]
+    // How many pages known by their id are kept at once
+    readonly property int keptById: 4
+    // Each page opened is one page open in the usage log (#1532), by its short id
     function loadPageNow() {
-        Door.call("NoteUsage", { page: nav.current.page })
-        page.source = ""
-        page.setSource(Qt.resolvedUrl(frame.pages[nav.current.page] || "../ui/PagePlaceholder.qml"), { props: nav.current.props })
+        var to = nav.current, key = nav.key(to), old = page.shown
+        Door.call("NoteUsage", { page: to.page })
+        var kept = null
+        if (nav.asLeft || !Object.keys(to.props).length || byId.indexOf(to.page) >= 0)
+            kept = page.slots.find(function(s) { return s !== old && s.key === key && s.item && (s.item.returned || s.generation === Door.generation()) }) || null
+        // The same page asked for again, or a rail page with other props: built anew
+        page.slots.filter(function(s) { return s !== kept && (s.key === key || (s.page === to.page && byId.indexOf(to.page) < 0)) }).forEach(page.drop)
+        if (old && page.slots.indexOf(old) >= 0) page.leave(old, kept)
+        if (kept) page.enter(kept)
+        else page.build(to, key)
         if (frame.devOn) devRecorder.built()
     }
+    // An answer that arrived for a hidden page: it reads again when it is back
+    Connections { target: Door; function onReadRefreshed() { page.slots.forEach(function(s) { if (s !== page.shown) s.generation = -1 }) } }
+    // A page's props can move while it is open (a search typed, a tab picked), so it is kept
+    // under the ones it was left with
+    Connections { target: nav; function onLeaving() { if (page.shown && page.shown.page === nav.current.page && !page.due) page.shown.key = nav.key(nav.current); page.due = true } }
 
     // ---- Developer options (#287). Off by default in every build: on under ANIBEAM_DEV=1,
     // else behind the switch in Settings, About. The switches live in shell.conf so a
@@ -191,12 +224,15 @@ FocusScope {
     }
     // Start-up marks (ANIBEAM_TIMING=1): the first page's first painted frame
     property bool firstPageMarked: false
+    property bool firstPagePainted: false
     Connections {
         id: firstPaint
         target: frame.hostWindow
         enabled: false
-        function onFrameSwapped() { firstPaint.enabled = false; Dev.mark("first page painted") } // i18n: none
+        function onFrameSwapped() { firstPaint.enabled = false; Dev.mark("first page painted"); frame.firstPagePainted = true } // i18n: none
     }
+    // A window nobody sees (a hidden workspace) paints nothing, and starts the rest all the same
+    Timer { interval: 2000; running: frame.firstPageMarked && !frame.firstPagePainted; onTriggered: frame.firstPagePainted = true }
     Component.onCompleted: { frame.devApply(); frame.loadPage() }
     // A hovered item destroyed by the navigation never fires its own exit handler, so a
     // tip or a menu opened on the leaving page would otherwise survive onto the next one.
@@ -209,13 +245,14 @@ FocusScope {
     // reclaimFrameOwned() keeps their entries, in this same handler, so Escape still
     // reaches them; a second Connections on nav.changed would race this one with no
     // ordering guarantee between them.
-    Connections { target: nav; function onChanged() { frame.loadPage(); frame.hideTip(); frame.closeMenu(); removeSheet.close(); aboutSheet.close(); whatsNew.close(); scanSummary.close(); frame.reclaimFrameOwned() } }
+    Connections { target: nav; function onChanged() { frame.loadPage(); frame.hideTip(); frame.closeMenu(); removeSheet.close(); aboutSheet.close(); sendSheet.close(); whatsNew.close(); scanSummary.close(); frame.reclaimFrameOwned() } }
 
     Rail {
         id: rail
         visible: !frame.fullWindow
         anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
-        page: nav.railPages[nav.railIndex]
+        // The control panel belongs to the TV's own icon, whatever place it was opened from
+        page: nav.current.page === "cast" ? "" : nav.railPages[nav.railIndex]
         downloadsBadge: frame.downloadsAttention
         settingsBadge: updateNotice.pending
         settingsNote: updateNotice.pending ? updateNotice.headline : ""
@@ -234,8 +271,12 @@ FocusScope {
             else if (page.item && page.item.scrollY !== undefined) page.item.scrollY = 0
         }
         inRoom: roomState.inRoom
-        roomOpen: roomSheet.open
+        roomOpen: roomSheet.item !== null && roomSheet.item.open
         onRoomClicked: frame.toggleRoom()
+        castShown: castLink.seen || castLink.linked
+        castOn: castLink.linked || nav.current.page === "cast" || frame.menuTag === "cast"
+        castTip: castLink.linked ? words.t("player-chrome-casting-to", { device: castLink.device.name }) : words.t("player-chrome-cast")
+        onCastClicked: function(anchor) { frame.openCastMenu(anchor) }
         supportOpen: frame.menuTag === "support"
         onSupportClicked: function(anchor) {
             // Every click toggles, whether or not the menu is still animating in or out
@@ -258,19 +299,79 @@ FocusScope {
         // centres its own content in a column no wider than theme.contentMax (PageScroll,
         // SettingsTab).
 
-        Loader {
+        FocusScope {
             id: page
             x: 0
             width: content.width
             anchors.top: parent.top
             anchors.bottom: frame.fullWindow ? parent.bottom : strip.top
             focus: true
-            asynchronous: false
-            onLoaded: {
-                if (!frame.firstPageMarked) { frame.firstPageMarked = true; Dev.mark("first page built: " + nav.current.page); firstPaint.enabled = true } // i18n: none
-                if (nav.pendingScroll > 0 && item.scrollY !== undefined) Qt.callLater(function() { if (page.item) page.item.scrollY = nav.pendingScroll })
-                item.forceActiveFocus()
+            // The kept pages, the one used last at the end, and the one on screen
+            property var slots: []
+            property var shown: null
+            // A navigation is on its way to loadPageNow
+            property bool due: false
+            readonly property Item item: shown ? shown.item : null
+
+            function build(to, key) {
+                due = false
+                var slot = slotOf.createObject(page, { page: to.page, key: key, width: page.width, height: page.height })
+                slots = slots.concat([slot])
+                shown = slot
+                slot.setSource(Qt.resolvedUrl(frame.pages[to.page] || "../ui/PagePlaceholder.qml"), { props: to.props })
+                if (!slot.item) return
+                if (!frame.firstPageMarked) { frame.firstPageMarked = true; Dev.mark("first page built: " + to.page); firstPaint.enabled = true } // i18n: none
+                if (nav.pendingScroll > 0 && slot.item.scrollY !== undefined) Qt.callLater(function() { if (page.shown === slot && slot.item) slot.item.scrollY = nav.pendingScroll })
+                slot.item.forceActiveFocus()
                 frame.startNotes()
+            }
+            function enter(slot) {
+                due = false
+                if (!nav.asLeft && slot.item.reopened) slot.item.reopened()
+                slots = slots.filter(function(s) { return s !== slot }).concat([slot])
+                shown = slot
+                if (slot.item.scrollY !== undefined) slot.item.scrollY = Math.max(0, nav.pendingScroll)
+                slot.item.forceActiveFocus()
+                back.slot = slot
+                back.restart()
+                frame.startNotes()
+            }
+            // `next` is the kept page about to be shown, which is not the one to make room
+            function leave(slot, next) {
+                if (slot.page === "player" || !slot.item || slot.item.keep === false) { drop(slot); return }
+                // Left before it could read again, it still owes what happened since it was read
+                if (!back.running || back.slot !== slot) slot.generation = Door.generation()
+                var few = slots.filter(function(s) { return s !== next && frame.byId.indexOf(s.page) >= 0 })
+                few.slice(0, Math.max(0, few.length - frame.keptById)).forEach(drop)
+            }
+            function drop(slot) {
+                slots = slots.filter(function(s) { return s !== slot })
+                if (shown === slot) shown = null
+                slot.source = ""
+                slot.destroy()
+            }
+            // After the page's first frame back, so what it reads never holds the click up
+            Timer {
+                id: back
+                property var slot: null
+                interval: 50
+                onTriggered: if (slot && slot === page.shown && slot.item && slot.item.returned) slot.item.returned(Door.generation() !== slot.generation)
+            }
+            Component {
+                id: slotOf
+                Loader {
+                    id: slot
+                    // Its name on the rail, the entry it answers to, and the core's state when left
+                    property string page
+                    property string key
+                    property real generation: 0
+                    readonly property bool on: parent.shown === slot
+                    visible: on
+                    focus: on
+                    asynchronous: false
+                    // A hidden page keeps the size it was left at, so a resize lays out one page
+                    Binding { slot.width: slot.parent.width; slot.height: slot.parent.height; when: slot.on; restoreMode: Binding.RestoreNone }
+                }
             }
         }
 
@@ -286,6 +387,16 @@ FocusScope {
         // The keyboard's way to the same menu: Shift+F10 or the Menu key, at the focused item
         Shortcut { sequences: ["Shift+F10", "Menu"]; enabled: !frame.fullWindow; onActivated: frame.openContextMenuAtFocus() }
 
+        // The episode on a linked TV, along the foot of every page but its own panel (#1977).
+        // The strip and the page end on its top, so it covers nothing.
+        CastBar {
+            id: castBar
+            link: castLink
+            shown: !frame.fullWindow && (castLink.item !== null || castLink.failed) && nav.current.page !== "cast"
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            onOpened: frame.openCast()
+        }
         // The drawer is a floating panel over the page: it lives outside content, above it
         // in z, and rises from the strip's top edge, so the strip that opens it closes it.
         // Seen only while there is something to say (#1012): a job running, an error not yet
@@ -307,7 +418,7 @@ FocusScope {
             openWidth: drawer.width - 1
             maxWidth: content.width
             anchors.left: parent.left
-            anchors.bottom: parent.bottom
+            anchors.bottom: castBar.top
             readonly property var job: Door.runningJobs.length ? Door.runningJobs[0] : null
             // A person reads the plain line; with developer options on, the technical one
             readonly property var line: frame.devOn ? Door.latestLine : Door.latestPlain
@@ -324,7 +435,9 @@ FocusScope {
             // Nothing has happened yet this run: it says so, rather than a bare stage chip
             stage: frame.devOn ? (job ? wordsOf(job.kind) : (line && line.stage ? wordsOf(line.stage) : words.t("frame-strip-ready"))) : ""
             readonly property string doing: job ? (frame.devOn ? (job.label || wordsOf(job.kind)) : (job.doing || wordsOf(job.kind))) : ""
-            message: job ? (job.total > 0 ? words.t("frame-strip-progress", { doing: doing, done: job.done, total: job.total }) : doing)
+            // A copy counts bytes, which read as sizes; every other job counts things
+            readonly property bool inBytes: !!job && job.kind === "SendToHost"
+            message: job ? (job.total > 0 ? words.t("frame-strip-progress", { doing: doing, done: inBytes ? words.bytes(job.done) : job.done, total: inBytes ? words.bytes(job.total) : job.total }) : doing)
                          : (line ? (frame.devOn ? line.message : plainOf(line)) || words.t("frame-strip-idle") : words.t("frame-strip-idle"))
             time: job || !line || !line.at || (!frame.devOn && plainOf(line) === "") ? "" : frame.formatTime(new Date(line.at * 1000))
             running: job !== null
@@ -338,7 +451,7 @@ FocusScope {
         recorder: devRecorder
         // Bottom right, over the page's foot: the top right is where pages put search
         anchors.right: content.right; anchors.rightMargin: theme.space(4)
-        anchors.bottom: content.bottom; anchors.bottomMargin: strip.height + theme.space(2)
+        anchors.bottom: content.bottom; anchors.bottomMargin: strip.height + castBar.height + theme.space(2)
         z: 450
     }
     Loader {
@@ -354,7 +467,7 @@ FocusScope {
         // The log stays up beside a page in use
         enabled: drawer.open && !drawer.logging && !frame.fullWindow; visible: enabled
         anchors.left: content.left; anchors.right: content.right; anchors.top: content.top
-        anchors.bottom: content.bottom; anchors.bottomMargin: strip.height
+        anchors.bottom: content.bottom; anchors.bottomMargin: strip.height + castBar.height
         z: 499
         hoverEnabled: true
         cursorShape: Qt.ArrowCursor
@@ -367,7 +480,7 @@ FocusScope {
         // Over the rail's hairline, so the two are one surface
         x: content.x - 1
         width: logging ? content.width + 1 : Math.min(content.width, theme.space(116))
-        anchors.bottom: content.bottom; anchors.bottomMargin: strip.height
+        anchors.bottom: content.bottom; anchors.bottomMargin: strip.height + castBar.height
         maxHeight: Math.round(page.height * 0.66)
         z: 500
         onClosed: frame.focusPage(drawer)
@@ -550,7 +663,7 @@ FocusScope {
         t = t || "Anilist"
         if (connectBlockedBy(t) !== "") { toast(blockedTip(t)); return }
         if (hasCredentials(t) && connecting[t] === undefined) connectTracker(t)
-        connectSheet.openFor(t)
+        connectSheet.need().openFor(t)
     }
     Connections {
         target: Door
@@ -569,7 +682,7 @@ FocusScope {
             var key = String(t).toLowerCase() === "mal" ? "Mal" : "Anilist"
             if (frame.moveOffers[key] !== true) return
             frame.moveOffers = frame.withKey(frame.moveOffers, key)
-            moveListsSheet.openFor(key)
+            moveListsSheet.need().openFor(key)
         }
         function onListsMoved(t, moved, failed) {
             if (failed > 0) frame.toast(words.t("frame-lists-refused", { tracker: frame.trackerName(t), count: failed }))
@@ -620,7 +733,7 @@ FocusScope {
             frame.connectFailed(t, error)
             // The sheet says it inline when it is up for this tracker; a toast as well would
             // be the same sentence twice.
-            if (!connectSheet.visible || connectSheet.tracker !== t) {
+            if (!connectSheet.visible || connectSheet.item.tracker !== t) {
                 // Asking again cannot help a missing secret: the row's button is the fix
                 if (frame.needsSecret(t)) frame.toast(frame.connectWords(t), 8)
                 else frame.fail(error, function() { frame.connectTracker(t) })
@@ -688,25 +801,68 @@ FocusScope {
     readonly property Item tourPanel: tourLoader.item
     function startTour(force) { if (tourLoader.item) tourLoader.item.open(force === true) }
 
+    // ---- A linked TV (#1977): the frame keeps the link, so it outlives every page. While
+    // linked, an episode played anywhere goes to the TV and its control panel opens, from
+    // this one place rather than from each page: a room plays here all the same, and so does
+    // the player's own next episode and anything opened with `here`.
+    CastLink { id: castLink }
+    readonly property alias cast: castLink
+    function castRedirect(name, props, label) {
+        if (name !== "player" || !castLink.linked || props.here || nav.current.page === "player" || !props.file) return false
+        castLink.play(props.file, props.from)
+        if (nav.current.page !== "cast") nav.open("cast", {}, label, leavingScroll())
+        return true
+    }
+    function openCast() {
+        if (nav.current.page === "cast") return
+        var l = castLink.item ? castLink.item.series_title : ""
+        go("cast", {}, l)
+    }
+    // The devices, the linked one lit; picking it opens its panel, picking another links to it
+    function castMenuItems() {
+        var rows = [], devs = castLink.devices
+        if (!devs.length) rows.push({ text: words.t("player-cast-looking"), icon: "loader-circle", enabled: false })
+        devs.forEach(function(d) {
+            var on = castLink.linked && castLink.device.id === d.id
+            rows.push({ text: words.t("player-cast-device", { device: d.name, kind: castLink.kindOf(d) }), icon: on ? "cast" : "tv", iconColor: on ? theme.accent : undefined,
+                        enabled: castLink.connecting === "",
+                        action: function() { castLink.connect(d, function() { frame.openCast() }) } })
+        })
+        if (castLink.linked) rows.push({ text: words.t("player-cast-stop", { device: castLink.device.name }), icon: "x", gapBefore: true, action: function() { castLink.stop() } })
+        return rows
+    }
+    function openCastMenu(anchor) {
+        if (frame.menuTag === "cast") { menu.close(); return }
+        castLink.look()
+        var p = anchor.mapToItem(frame, anchor.width + rail.pad + theme.space(2), anchor.height / 2)
+        frame.openMenu(p.x, p.y, castMenuItems(), { centred: true, popover: true, tag: "cast", opener: anchor, from: anchor })
+    }
+    // What turns up while the menu is open joins it
+    Connections {
+        target: castLink
+        function onDevicesChanged() { if (frame.menuTag === "cast") menu.items = frame.castMenuItems() }
+        function onLinkedChanged() { if (frame.menuTag === "cast") menu.items = frame.castMenuItems() }
+    }
+
     // Watch together (#846): the room outlives the player, so the frame keeps it. The player
     // opens its own panel from its chrome; anywhere else Ctrl+J and the rail open this one.
     Room { id: roomState }
     readonly property alias room: roomState
-    readonly property alias roomSheetPanel: roomSheet
+    readonly property Item roomSheetPanel: roomSheet.item
     function openRoom() {
         whatsNew.close()
         if (page.item && page.item.openRoomPanel) page.item.openRoomPanel()
-        else roomSheet.openAt(null)
+        else roomSheet.need().openAt(null)
     }
     function toggleRoom() {
         if (page.item && page.item.toggleRoomPanel) page.item.toggleRoomPanel()
-        else if (roomSheet.open) roomSheet.close()
+        else if (roomSheet.item && roomSheet.item.open) roomSheet.close()
         else frame.openRoom()
     }
     // A link (anibeam://room/<code>) from the command line or a second launch
     function joinRoomLink(code) {
         if (!code) return
-        if (!(page.item && page.item.openRoomPanel)) roomSheet.openAt(null)
+        if (!(page.item && page.item.openRoomPanel)) roomSheet.need().openAt(null)
         else page.item.openRoomPanel()
         roomState.join(code)
     }
@@ -764,12 +920,22 @@ FocusScope {
 
     // The tracker connect sheet, over everything: the Watching page's empty
     // list, the library's nudge and the Trackers panel all send the user here.
-    ConnectSheet {
+    Later {
         id: connectSheet
-        objectName: "connect-sheet"
         parent: overlay
-        z: 10
+        sheet: ConnectSheet { objectName: "connect-sheet"; z: 10 }
     }
+
+    // The sheets over a page, none built before it is first opened
+    Later { id: roomSheet; parent: overlay; sheet: RoomPanel { } }
+    Later { id: themeEditor; parent: overlay; sheet: ThemeEditor { } }
+    Later { id: removeSheet; parent: overlay; sheet: RemoveSheet { } }
+    Later { id: moveListsSheet; parent: overlay; sheet: MoveListsSheet { } }
+    Later { id: aboutSheet; parent: overlay; sheet: AboutEpisodeSheet { } }
+    Later { id: sendSheet; parent: overlay; sheet: SendToHostSheet { } }
+    Later { id: whatsNew; parent: overlay; sheet: WhatsNew { } }
+    Later { id: scanSummary; parent: overlay; sheet: ScanSummary { } }
+    Later { id: frameKeys; parent: overlay; sheet: KeyHelp { } }
 
     // Overlay: menus, tips, toasts, sheets. Above the drawer (z 500), so a menu or a
     // sheet opened over the drawer's region draws over it, not under it.
@@ -778,20 +944,16 @@ FocusScope {
         anchors.fill: parent
         z: 600
         Menu { id: menu }
-        RoomPanel { id: roomSheet }
-        RemoveSheet { id: removeSheet }
-        MoveListsSheet { id: moveListsSheet }
-        AboutEpisodeSheet { id: aboutSheet }
-        WhatsNew { id: whatsNew }
-        ScanSummary { id: scanSummary }
         DiscordAsk {
             id: discordAsk
+            z: 22
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top; anchors.topMargin: theme.space(4)
         }
         // A device asking to pair (#557): under a Discord ask when both are up
         PairAsk {
             id: pairAsk
+            z: 22
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: discordAsk.visible ? discordAsk.bottom : parent.top
             anchors.topMargin: theme.space(4)
@@ -801,17 +963,30 @@ FocusScope {
         }
         UpdateNotice {
             id: updateNotice
-            covered: frame.fullWindow || whatsNew.visible || removeSheet.visible || connectSheet.visible || frame.onboardingShown || scanSummary.visible
-                     || aboutSheet.visible || moveListsSheet.visible
+            covered: frame.fullWindow || whatsNew.visible || removeSheet.visible || connectSheet.visible || roomSheet.visible || frame.onboardingShown || scanSummary.visible
+                     || aboutSheet.visible || sendSheet.visible || moveListsSheet.visible || themeEditor.visible
             anchors.right: parent.right; anchors.rightMargin: theme.space(4)
             anchors.bottom: parent.bottom; anchors.bottomMargin: rail.footHeight + theme.space(4)
         }
         Frost {
             id: tip
             visible: false
+            z: 23
             radius: theme.radiusTile
-            width: tipText.implicitWidth + theme.space(4); height: tipText.implicitHeight + theme.space(2)
-            Label { id: tipText; anchors.centerIn: parent; role: "ui"; font.pointSize: theme.typeSmall }
+            // A long tip breaks into short lines of about the same length, not one line across
+            // the window and not a full line with a single word under it
+            readonly property real most: Math.min(theme.textSpace(76), (overlay.width - theme.space(10)) / 1.25)
+            readonly property int rows: Math.max(1, Math.ceil(tipLine.advanceWidth / most))
+            width: (rows > 1 ? tipText.contentWidth + theme.space(6) : tipText.implicitWidth + theme.space(4)); height: tipText.implicitHeight + theme.space(rows > 1 ? 4 : 2)
+            TextMetrics { id: tipLine; font: tipText.font; text: tipText.text }
+            Label {
+                id: tipText
+                x: theme.space(tip.rows > 1 ? 3 : 2); anchors.verticalCenter: parent.verticalCenter
+                role: "ui"; font.pointSize: theme.typeSmall
+                // Room for the lines to break at words, so the last one never spills a word over
+                width: tip.rows > 1 ? tipLine.advanceWidth / tip.rows * 1.25 : implicitWidth
+                wrapMode: tip.rows > 1 ? Text.Wrap : Text.NoWrap
+            }
         }
         // Privacy mode reveal popover: opened by an active click on any PrivacyBlur item.
         // Clicking the eye pill reveals the item; clicking outside or pressing Escape dismisses it.
@@ -856,7 +1031,7 @@ FocusScope {
                     id: privacyPillRow
                     anchors.centerIn: parent
                     spacing: theme.space(1.5)
-                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "eye"; size: theme.space(4); color: theme.accent }
+                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "eye"; size: theme.space(4); color: theme.accentInk }
                     Label { anchors.verticalCenter: parent.verticalCenter; msg: "privacy-show-content"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.text }
                 }
                 PressArea {
@@ -877,6 +1052,7 @@ FocusScope {
             id: toastBox
             objectName: "frame-toast"
             visible: false
+            z: 22
             radius: theme.radiusTile
             // Centred at the foot, and never on the update island: moved left of it where
             // it fits there, clear of the rail, and set above it where it does not (#1108)
@@ -969,28 +1145,31 @@ FocusScope {
         if (notesStarted) return
         notesStarted = true
         // Before What's new, which keeps a fresh install's version as read: a fresh install
-        // gets the first run instead, an older one only has it marked done. The walkthrough
-        // builds in the background on a later launch (#1623), so What's new waits for it.
-        frame.withOnboarding(function(o) {
-            if (o) o.start()
-            if (Shell.shoot === "" && Shell.driveOut === "") { whatsNew.start(); updateNotice.check() }
-        })
-        frame.noteSources()
-        roomState.refresh()
+        // gets the first run instead, an older one only has it marked done. A launch after
+        // that has nothing to ask the walkthrough, so it never builds it.
+        if (!onboardingKept.done) frame.withOnboarding(function(o) { if (o) o.start() })
+        if (frame.firstPagePainted) frame.startRest()
         // Started from a room link: join it once the first page is up
         if (Shell.roomLink !== "") Qt.callLater(function() { frame.joinRoomLink(Shell.roomLink) })
         if (Shell.magnetLink !== "") Qt.callLater(function() { frame.openMagnet(Shell.magnetLink) })
         if (Shell.repoLinkUrl !== "" || Shell.repoLinkRefused !== "") Qt.callLater(function() { frame.openRepoLink(Shell.repoLinkUrl, Shell.repoLinkHost, Shell.repoLinkRefused) })
         Qt.callLater(frame.takeDiscordJoin)
     }
-    function openWhatsNew() { whatsNew.open() }
+    // What a launch does that nobody waits for: behind the first page's first frame
+    onFirstPagePaintedChanged: if (notesStarted) startRest()
+    function startRest() {
+        if (Shell.shoot === "" && Shell.driveOut === "") { whatsNew.need().start(); updateNotice.check() }
+        frame.noteSources()
+        roomState.refresh()
+    }
+    function openWhatsNew() { whatsNew.need().open() }
 
     // ---- The first scan of a folder added while the app runs (#206): once its scan and the
     // lookup after it settle, the summary says what it found. Folders known at start are the
     // baseline, so a launch never summarises a library it already had.
     property var knownSources: null
     property var firstScans: ({})   // by source id: { path, scanned }
-    readonly property alias scanSummaryPanel: scanSummary
+    readonly property Item scanSummaryPanel: scanSummary.item
     function noteSources() {
         var r = Door.call("ListSources", {})
         if (r.error) return
@@ -1019,7 +1198,7 @@ FocusScope {
         delete left[id]
         frame.firstScans = left
         var sum = Door.scanSummary(path)
-        if (!sum.error && sum.shows > 0) scanSummary.open(path, sum)
+        if (!sum.error && sum.shows > 0) scanSummary.need().open(path, sum)
         if (ready.length > 1) firstScanSettle.restart()
     }
     // After a scan the lookup starts once the folder settles, a few seconds on; this waits that
@@ -1088,8 +1267,7 @@ FocusScope {
     // The last Downloads search, for this run only
     property string downloadsQuery: ""
     readonly property alias prefs: shellPrefs
-    KeyHelp { id: frameKeys; parent: overlay }
-    readonly property alias notesPanel: whatsNew
+    readonly property Item notesPanel: whatsNew.item
     readonly property alias updatePanel: updateNotice
     // How far the update island reaches into the page, for a page that pins something to its
     // foot (Home's tracker nudge) to lift it clear: up from the page's bottom edge and in from
@@ -1237,7 +1415,7 @@ FocusScope {
 
     // ---- The removal sheet: every removal on the downloads page asks through it
     readonly property bool removalOpen: removeSheet.visible
-    function askRemoval(anchor, spec, done) { removeSheet.openAt(anchor, spec, done) }
+    function askRemoval(anchor, spec, done) { removeSheet.need().openAt(anchor, spec, done) }
 
     // ---- Deleting a series' files from its card (#236). A card or a week row under the
     // pointer names itself here, and the right-click menu then offers its watched episodes
@@ -1277,15 +1455,58 @@ FocusScope {
         for (var a = item; a; a = a.parent) if (a.isEpisodeRow === true) return a
         return null
     }
+    // The series page that holds `item`, or null
+    function seriesPageOf(item) {
+        for (var a = item; a; a = a.parent) if (a.objectName === "series-page") return a
+        return null
+    }
     function episodeItems(row) {
         if (!row || !row.episode || !row.episode.path) return []
         var path = row.episode.path
         var out = []
         if (row.playable && !row.picking) out.push({ text: words.t("action-play"), icon: "play", action: function() { row.play() } })
-        out.push({ text: words.t("frame-open-folder"), icon: "folder-open", action: function() { frame.openLink(Fmt.fileUrl(path.replace(/[\\/][^\\/]*$/, ""))) } })
-        out.push({ text: words.t("frame-copy-path"), icon: "copy", action: function() { frame.copyText(path, words.t("frame-path-copied")) } })
+        // A file on another device comes by name alone: no folder to open here
+        if (/[\\/]/.test(path)) {
+            out.push({ text: words.t("frame-open-folder"), icon: "folder-open", action: function() { frame.openLink(Fmt.fileUrl(path.replace(/[\\/][^\\/]*$/, ""))) } })
+            out.push({ text: words.t("frame-copy-path"), icon: "copy", action: function() { frame.copyText(path, words.t("frame-path-copied")) } })
+        }
         if (row.trackable && !row.picking) out.push({ text: row.watched ? words.t("frame-mark-unwatched") : words.t("frame-mark-watched"), icon: "check-check", action: function() { row.marker() } })
+        // Send to host (#1779): a whole episode on this device, to each host that takes one
+        // A film's page lists its file as a row too: a film is not sent. Both cores go by
+        // our own kind, not the provider's format, and so does this
+        var seriesPage = frame.seriesPageOf(row)
+        var film = !!seriesPage && seriesPage.card.kind === "Movie"
+        if (!film && row.playable && !row.onlyThere && row.episode.file !== undefined && Number(row.episode.file) < 4503599627370496) {
+            var ep = row.episode
+            var title = ep.number !== undefined && ep.number !== null ? words.t("episode-number", { number: ep.number }) : row.title
+            frame.receivingHosts().forEach(function(h) {
+                out.push({ text: words.t("frame-send-to-host", { device: h.device }), icon: "send", action: function() { sendSheet.need().openFor(ep, title, h) } })
+            })
+        }
         return out
+    }
+    // The hosts that take an episode from this device, from the last read of the host libraries
+    function receivingHosts() {
+        var r = Door.call("ListTargets", {})
+        return r.error || !r.reply ? [] : (r.reply.hosts || []).filter(function(h) { return h.receives })
+    }
+    // A send that started: a toast now, and another when the host has it (Door.sentToHost)
+    property var sendJobs: ({})
+    function sendingToHost(job, device) {
+        var m = Object.assign({}, frame.sendJobs); m[job] = device; frame.sendJobs = m
+        frame.toast(words.t("frame-sending-to-host", { device: device }))
+    }
+    Connections {
+        target: Door
+        function onSentToHost(job, result) {
+            var m = Object.assign({}, frame.sendJobs); delete m[job]; frame.sendJobs = m
+            frame.toast(words.t(result.copied ? "frame-sent-to-host-copied" : "frame-sent-to-host", { device: result.device }))
+        }
+        function onJobFailed(job, kind, error) {
+            if (frame.sendJobs[job] === undefined) return
+            var m = Object.assign({}, frame.sendJobs); delete m[job]; frame.sendJobs = m
+            frame.fail(error)
+        }
     }
     // About episode (#1562), the menu's last row: the file behind the row under the pointer
     function aboutEpisodeItems(row) {
@@ -1293,7 +1514,7 @@ FocusScope {
         var ep = row.episode, title = row.title, isExtra = ep.kind !== undefined
         var isFilm = !isExtra && !!page.item && page.item.isMovie === true
         return [{ text: words.t(isExtra ? "frame-about-file" : isFilm ? "frame-about-film" : "frame-about-episode"), icon: "info",
-                  action: function() { aboutSheet.openFor(ep, title, isExtra, isFilm) } }]
+                  action: function() { aboutSheet.need().openFor(ep, title, isExtra, isFilm) } }]
     }
     // A card's own rows, above the delete ones: open it, its folder, its title, its page
     function seriesCardItems() {
@@ -1319,7 +1540,7 @@ FocusScope {
     // The trackers a fresh connection will offer the list kept here to, once their list is read
     property var moveOffers: ({})
     // The move sheet for a tracker, from Settings; answers whether there was anything to move
-    function openMoveLists(t) { return moveListsSheet.openFor(t) }
+    function openMoveLists(t) { return moveListsSheet.need().openFor(t) }
     // A series Anibeam put a name to: any provider id at all. Show info's sections and Help's
     // count both read it, so the two never disagree.
     function hasMatch(card) {
@@ -1343,12 +1564,12 @@ FocusScope {
         if (frame.trackerOn("anilist") || frame.trackerOn("mal")) return words.t("frame-list-home-not-carried")
         return words.t("frame-list-home-offline")
     }
-    // The five lists a status pill or a card's right-click moves a series to, the one it is on
+    // The lists a status pill or a card's right-click moves a series to, the one it is on
     // already greyed out. The core writes it to every connected tracker.
     function listStatusItems(id, current) {
         // The core's status code, in menu order, to its words and its icon
-        var ids = { Watching: "status-watching", Planning: "status-planning", Completed: "status-completed", Paused: "status-on-hold", Dropped: "status-dropped" }
-        var icons = { Watching: "play", Planning: "bookmark", Completed: "circle-check", Paused: "pause", Dropped: "ban" }
+        var ids = { Watching: "status-watching", Repeating: "status-rewatching", Planning: "status-planning", Completed: "status-completed", Paused: "status-on-hold", Dropped: "status-dropped" }
+        var icons = { Watching: "play", Repeating: "rotate-ccw", Planning: "bookmark", Completed: "circle-check", Paused: "pause", Dropped: "ban" }
         var lists = Object.keys(ids).map(function(code) { return { status: code, text: words.t(ids[code]), icon: icons[code] } })
         return lists.map(function(l) {
             return { text: l.text, icon: l.icon, status: l.status, enabled: l.status !== current,
@@ -1357,14 +1578,16 @@ FocusScope {
     }
     // True when the write started, so a caller can go on (Start watching plays next)
     function setListStatus(id, status, label) {
-        var r = Door.call("SetListStatus", { series: id, status: status })
+        return frame.saidMoved(Door.call("SetListStatus", { series: id, status: status }), label)
+    }
+    // Done rewatching, back to Completed (#1915)
+    function stopRewatch(id) { return frame.saidMoved(Door.call("StopRewatch", { series: id }), words.t("status-completed")) }
+    function saidMoved(r, label) {
         if (r.error) { frame.fail(r.error); return false }
         // No job is the list kept on this device, already moved
         frame.toast(r.reply && r.reply.job !== undefined ? words.t("frame-moving-to", { list: label }) : words.t("frame-moved-to", { list: label }))
         return true
     }
-    // The TV a cast carries from one episode's player page to the next's, taken once (#756)
-    property var castCarry: null
     // Plan to watch (#734): Planning on every connected tracker, from a search hit or a Get
     // view. A show already on a list keeps its place there (the core never moves an entry).
     // True when the call went through, whether it started a write or found the show listed.
@@ -1509,7 +1732,7 @@ FocusScope {
         var base = words.t("frame-delete-base")
         if (rules.length) base += " " + words.t("frame-delete-unfollow-base", { count: rules.length, names: rules.join(", ") })   // i18n: none
         if (downloading.length) base += " " + words.t("frame-delete-downloading", { count: downloading.length, episodes: downloading.join(", "), kind: noun })   // i18n: none
-        removeSheet.openAt(anchor, {
+        removeSheet.need().openAt(anchor, {
             heading: words.t("frame-delete-heading", { what: what, title: c.title }),
             base: base,
             rule: false, torrentCount: 0, canFiles: false,
@@ -1636,7 +1859,7 @@ FocusScope {
     property string downloadsSubView: "grid"
     property string downloadsDlView: "grid"
     // The Downloads page's lens, and the sources switched by hand (name -> on), for the session
-    property string downloadsLens: "gaps"
+    property string downloadsLens: ""
     property var downloadsSources: ({})
     property bool downloadsRulesRead: false
     property string downloadsRulesError: ""
@@ -1740,7 +1963,7 @@ FocusScope {
     Shortcut { sequence: "Alt+Left"; onActivated: frame.back() }
     Shortcut { sequence: "Alt+Right"; onActivated: frame.forward() }
     // ? anywhere outside the player, which keeps its own list
-    Shortcut { sequence: "?"; enabled: !frame.fullWindow; onActivated: frameKeys.open ? frameKeys.close() : frameKeys.show() }
+    Shortcut { sequence: "?"; enabled: !frame.fullWindow; onActivated: frameKeys.item && frameKeys.item.open ? frameKeys.close() : frameKeys.need().show() }
     Shortcut { sequence: "F11"; onActivated: frame.hostWindow.visibility = frame.hostWindow.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen }
     Shortcut { sequence: "F3, G"; onActivated: devKept.hitboxes = !devKept.hitboxes } // i18n: none
 }

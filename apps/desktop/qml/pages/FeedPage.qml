@@ -64,7 +64,7 @@ Item {
         if (sort === "Recent") {
             var fresh = tail.filter(function(e) { return e.at > 0 && now - e.at <= week })
             var earlier = tail.filter(function(e) { return !(e.at > 0 && now - e.at <= week) })
-            if (fresh.length) out.push({ name: "this-week", title: words.t("feed-section-this-week"), cards: fresh, accent: true, fact: words.t("feed-new-episodes", { count: fresh.length }) })
+            if (fresh.length) out.push({ name: "this-week", title: words.t("feed-section-this-week"), cards: fresh, accent: true, fact: "" })
             if (earlier.length) out.push({ name: "earlier", title: words.t("feed-section-earlier"), cards: earlier, accent: false,
                                            fact: earlier[0].at > 0 ? words.t("feed-latest-out", { when: words.relative(earlier[0].at, now) }) : "" })
             return out
@@ -116,17 +116,23 @@ Item {
     }
     function openSeries(s) { frame.go("series", { id: s.id }, s.title) }
     Timer { id: debounce; interval: 250; onTriggered: page.reload() }
-    Timer { interval: 30000; running: page.cards.length > 0; repeat: true; onTriggered: page.nowMs = Date.now() }
+    Timer { interval: 30000; running: page.visible && page.cards.length > 0; repeat: true; onTriggered: page.nowMs = Date.now() }
     Connections {
         target: Door
+        enabled: page.visible
         function onSeriesChanged(changed) { debounce.restart() }
         function onSeriesRemoved(ids) { debounce.restart() }
-        function onPreferencesChanged(p) {
-            var want = p.feed_sort === "Upcoming" ? "Upcoming" : "Recent"
-            if (want !== page.sort) { page.sort = want; debounce.restart() }
-        }
+        function onPreferencesChanged(p) { if (page.takeSort(p)) debounce.restart() }
+    }
+    function takeSort(p) {
+        var want = p.feed_sort === "Upcoming" ? "Upcoming" : "Recent"
+        if (want === page.sort) return false
+        page.sort = want
+        return true
     }
     Component.onCompleted: reload()
+    // Shown again: see Frame.qml, the pages
+    function returned(changed) { if (page.takeSort(Door.preferences) || changed) page.reload(); else page.nowMs = Date.now() }
 
     // ---- The grid's geometry: as many columns as the width holds at the poster width
     readonly property real gap: theme.space(4)
@@ -166,7 +172,7 @@ Item {
                 topPadding: index > 0 ? theme.space(2) : 0
                 SectionHead {
                     text: section.modelData.title
-                    textColor: section.modelData.accent ? theme.accent : theme.text
+                    textColor: section.modelData.accent ? theme.accentInk : theme.text
                     count: section.modelData.cards.length
                     fact: section.modelData.fact
                 }

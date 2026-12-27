@@ -13,6 +13,8 @@ nav-downloads = 下载
 nav-settings = 设置
 nav-series = 番剧
 nav-player = 播放器
+# The control panel of a linked TV (#1977)
+nav-cast = 投屏
 nav-show = 番剧
 nav-recommended = 推荐
 
@@ -125,7 +127,6 @@ activity-column-cancelling = 正在取消
 activity-column-cancel-all-tip = 取消这些下载
 activity-column-cancel-tip = 取消此下载
 activity-column-size-of = { $got } / { $total }
-activity-column-files-missing = 文件缺失
 activity-column-time-format = HH:mm
 activity-column-left = 剩余 { $time }
 activity-column-waiting-peers = 正在等待节点
@@ -187,6 +188,10 @@ frame-delete-all = { $kind ->
     [film] 删除全部 { $count } 部剧场版
    *[episode] 删除全部 { $count } 集
     }
+frame-delete-all-unfollow =
+    { $count ->
+       *[other] 删除并取消追更
+    }
 frame-series-gone = 该番剧已不存在
 frame-delete-none-watched = 磁盘上没有《{ $title }》已看的剧集
 frame-delete-none = 磁盘上没有《{ $title }》的内容
@@ -206,6 +211,18 @@ frame-join-comma = { $first }，{ $second }
 frame-delete-heading = 删除《{ $title }》的{ $what }？
 frame-delete-base = 文件及其字幕会移到回收站，可以从那里找回。它们的种子会从种子客户端移除，之后可以重新下载。
 frame-delete-confirm = 移到回收站
+frame-delete-unfollow-base =
+    { $count ->
+       *[other] 订阅“{ $names }”也会一并移除，新剧集将停止下载。
+    }
+frame-delete-unfollow-confirm = 删除并取消追更
+frame-delete-downloading =
+    { $kind ->
+        [film] 这部剧场版仍在下载中。下载会停止，未完成的文件会被删除。
+       *[episode] { $count ->
+               *[other] 第 { $episodes } 集仍在下载中。下载会停止，未完成的文件会被删除。
+            }
+    }
 frame-delete-done = 《{ $title }》的{ $what }已移到回收站
 frame-delete-watched-done = { $count } 集，{ $size }，已移到回收站
 frame-delete-nothing = 没有可删除的内容
@@ -279,6 +296,7 @@ onboarding-step-library = 媒体库
 onboarding-step-lists = 你的列表
 onboarding-step-downloads = 下载
 onboarding-step-ready = 就绪
+onboarding-group-setup = 设置向导
 onboarding-scan-reading = 正在读取文件夹
 onboarding-scan-found = 找到 { $count } 部番剧
 onboarding-scan-starter-empty = 新文件夹目前是空的
@@ -326,12 +344,21 @@ onboarding-preview-show = 你的番剧
 onboarding-preview-finished = 在这里看完第 3 集
 onboarding-preview-on-list = 你的列表：已看 3 集
 onboarding-search-title = 下载来源
+onboarding-search-tab-rss = RSS 搜索源
+onboarding-search-tab-list = 来源列表
+onboarding-search-rss-added = 已将 { $name } 添加为搜索源。
 onboarding-search-terms-note = 条款：Anibeam 不包含任何来源
 onboarding-search-ready = 有 { $count } 个来源可供搜索。
+onboarding-pipe-source = 来源订阅源
+onboarding-pipe-client-auto = 内置客户端
+onboarding-pipe-client-existing = 你的 qBittorrent
+onboarding-pipe-client-none = 仅本地媒体库
+onboarding-pipe-library = 你的媒体库
 onboarding-fetch-title = 种子客户端
 onboarding-fetch-auto = 交给 Anibeam
 onboarding-fetch-recommended = 推荐
 onboarding-fetch-existing = 我已经在用 qBittorrent
+onboarding-fetch-none = 我有自己的文件
 onboarding-ready-library = 媒体库
 onboarding-ready-library-series = { $count } 个文件夹，目前有 { $series } 部番剧
 onboarding-ready-library-empty = { $count } 个文件夹，目前为空
@@ -416,10 +443,6 @@ match-look-up = 查找
 match-searching = 正在搜索 { $provider }
 match-type-more = 至少输入两个字才能搜索 { $provider }。
 match-no-results = 在 { $provider } 上没有找到标题。
-
-## WatchingPage.qml
-
-watching-episode-code = EP { $number }
 watching-on-disk = 磁盘上
 watching-on-anilist = AniList 上
 watching-not-in-library = 不在媒体库中
@@ -427,7 +450,6 @@ watching-anilist-updated = AniList 更新于{ $when }
 watching-airing = 播出中
 watching-next-in = 下一集：《{ $title }》，{ $wait }后
 watching-episodes-waiting = 有剧集待看
-watching-series-behind = { $count } 部番剧落后
 watching-up-to-date = 已追上
 watching-anilist-only = 仅在 AniList 上
 watching-summary-waiting = { $count } 部番剧有剧集待看。
@@ -488,6 +510,7 @@ library-empty-missing = { $count ->
 library-empty-guide = 入门指南
 library-empty-add-folder = 添加文件夹
 library-empty-get = 找点东西看
+library-empty-airing = 浏览正在播出
 library-empty-scan-again = 重新扫描
 library-empty-settings = 媒体库设置
 library-empty-pick-folder = 为媒体库选择文件夹
@@ -497,6 +520,7 @@ library-tab-movies = 剧场版
 library-tab-watched = 已看
 library-tab-hidden = 已隐藏
 library-tab-on-my-list = 我的列表
+library-tab-health = 媒体库状态
 library-tab-stats = 统计
 library-tab-fix-matches = 修正匹配
 library-count-movies = { $count } 部剧场版
@@ -505,11 +529,21 @@ library-count-hidden = 已隐藏 { $count }
 library-count-series = { $count } 部番剧
 library-title = 媒体库
 library-all-genres = 所有题材
+library-all-library = 全部媒体库
 library-search-placeholder = 搜索标题或文件夹
 library-sort = 排序
 library-group = 分组
+library-display = 显示
+library-grid-style = 网格样式
+library-grid-compact = 紧凑
+library-grid-comfortable = 宽松
 library-franchises-together = 同系列放一起
 library-watched-shows = 已看的番剧
+library-franchise-releases =
+    { $count ->
+       *[other] { $count } 部作品
+    }
+library-franchise-meta = 系列
 library-load-failed-title = 媒体库没有加载
 library-no-matches = 没有与“{ $query }”匹配的内容
 library-none-in-genre =
@@ -825,6 +859,13 @@ series-delete-done =
         [episode] { $count } 集已移到回收站
        *[file] { $count } 个文件已移到回收站
     }
+# $device is the other computer's name
+series-delete-done-on =
+    { $kind ->
+        [film] 已将 { $device } 上的 { $count } 部剧场版移到回收站
+        [episode] 已将 { $device } 上的 { $count } 集移到回收站
+       *[file] 已将 { $device } 上的 { $count } 个文件移到回收站
+    }
 series-delete-picked =
     { $kind ->
         [film] 已选 { $count } 部剧场版。
@@ -837,8 +878,15 @@ series-delete-move-picked =
         [episode] 把 { $count } 集移到回收站
        *[file] 把 { $count } 个文件移到回收站
     }
+series-delete-move-picked-on =
+    { $kind ->
+        [film] 把 { $device } 上的 { $count } 部剧场版移到回收站
+        [episode] 把 { $device } 上的 { $count } 集移到回收站
+       *[file] 把 { $device } 上的 { $count } 个文件移到回收站
+    }
 series-delete-click = 点击要删除的文件。
 series-delete-move = 移到回收站
+series-delete-move-on = 移到 { $device } 的回收站
 series-pick-none = 全不选
 series-pick-all = 全选
 series-rescan-started = 已开始重新扫描
@@ -862,6 +910,7 @@ series-play-continue-episode = 继续第 { $number } 集
 series-play-next-season = 继续观看下一季
 series-play-again-from = 从第 { $number } 集重新观看
 series-play-episode = 播放第 { $number } 集
+series-stop-rewatching = 停止重看
 series-page-not-tracked = 未追踪
 series-not-tracked-on-disk = 未追踪，磁盘上有 { $count } 集
 series-watched = 已看 { $count } 集
@@ -881,6 +930,7 @@ series-next-predicted = { $span }预计于 { $date } 播出，{ $wait }后
 series-next-date-format = M月d日 ddd
 series-next-airs = { $span }将在 { $wait }后播出
 series-downloading-episodes = 正在下载 { $count } 集
+series-downloading-film = 下载中
 series-count-season-ends = 第 { $season } 季到第 { $number } 集结束
 series-count-ends = 到第 { $number } 集结束
 series-count-gave-way = 你设置的 { $count } 集已不再适用
@@ -1023,6 +1073,8 @@ get-show-nothing-picked = 未选择任何内容
 get-show-pick-provider = 选择来源
 get-show-plan-line = 从 { $source } 获取 { $groups } 的{ $episodes }。
 get-show-and = { $first } 和 { $second }
+get-show-not-on-host = 不在 { $device } 上
+get-show-host-has = { $device } 上已有{ $episodes }。
 get-show-library-has = 媒体库中已有{ $episodes }。
 get-show-together = 合计
 get-show-torrents-unit = 个种子
@@ -1082,6 +1134,50 @@ get-show-cube-no-release = 第 { $number } 集：{ $group } 没有资源
 get-show-seeders = { $count } 个做种
 get-show-cube-on-disk = 已在磁盘上，点击替换
 get-show-cube-downloading = 正在下载，点击替换
+get-show-extra-complete-series = 全集
+get-show-extra-multi-season = 多季
+get-show-extra-ova = OVA
+get-show-extra-ovas = OVA
+get-show-extra-specials = 特别篇
+get-show-extra-movie = 剧场版
+get-show-extra-movies = 剧场版
+get-show-extra-extras = 附加内容
+get-show-extra-ep = 第 { $runs } 集
+get-show-extra-badge-count = +{ $count }
+get-show-extra-badge-more = +更多
+get-show-other-zero = { $title } 0
+get-show-span-note-plus = + { $items }
+get-show-extra-count =
+    { $count ->
+       *[other] + { $count } 个附加内容
+    }
+get-show-extra-videos =
+    { $count ->
+       *[other] { $count } 个视频
+    }
+get-show-extra-episodes-more = { $episodes } + 更多
+get-show-batch-counting-short = 统计中…
+get-show-plan-also = 此种子还包含
+get-show-plan-different-show = 另一部番剧
+get-show-plan-whole-torrent = 整个种子
+get-show-plan-videos-unit =
+    { $count ->
+       *[other] 个视频
+    }
+get-show-plan-other-summary = 这个种子是《{ $other }》的，不是《{ $show }》的。
+get-show-plan-other-fallback = 这部番剧
+get-show-plan-complete-with = 全集，含 { $items }。
+get-show-plan-complete-only = 全集合集包。
+get-show-plan-includes = 包含 { $items }。
+get-show-plan-items = { $items }。
+get-show-plan-extra-beyond =
+    { $count ->
+       *[other] 除了这些剧集外，还有 { $count } 个附加视频。
+    }
+get-show-go-other = 获取 { $title }
+get-show-go-other-batch = 获取 { $title } 合集
+get-show-go-more-count = { $base } + 另外 { $count } 项
+get-show-go-more = { $base } + 更多
 
 ## TorrentRow
 
@@ -1231,10 +1327,18 @@ downloads-speed-down = 下载 { $speed }/s
 downloads-time-left = 剩余 { $time }
 downloads-repair-trying = 正在尝试更短的搜索
 downloads-sent-to-client = 已把《{ $title }》发送到 { $client }
+downloads-sent-to-client-adding = 已把《{ $title }》发送到 { $client }，对方仍在添加中。
 downloads-files-torrents = 种子下载的内容
 downloads-files-torrents-remote = 种子下载的内容，由 { $client } 删除
 downloads-files-folder-and = { $folder } 和{ $torrents }
 downloads-unsubscribe-heading = 取消订阅《{ $title }》？
+downloads-followed-times = 已追更 { $count } 次
+downloads-keep-one = 只留一个
+downloads-keep-heading = 为《{ $title }》只保留一个订阅
+downloads-keep-confirm =
+    { $count ->
+       *[other] 移除其余 { $count } 个
+    }
 downloads-unsubscribe-base = 它的订阅源和下载规则会从 { $client } 移除，不会再下载新剧集。
 downloads-unsubscribe-complete-heading = 取消全部 { $count } 部已完成番剧的订阅？
 downloads-unsubscribe-complete-base = 它们的订阅源和下载规则会从 { $client } 移除。它们的所有剧集都已在媒体库中。
@@ -1256,6 +1360,7 @@ downloads-files-it-downloaded = 它下载的内容
 downloads-cancel-torrent-heading = 取消此下载？
 downloads-cancel-many-heading = 取消 { $count } 个下载？
 downloads-cancel-many-base = 这部番剧的所有下载都会停止，并从 { $client } 移除。
+downloads-cancel-many-finished = { $base } 已完成的（{ $count } 个）也会从 { $client } 移除，文件会保留。
 downloads-cancel-all = 全部取消
 downloads-summary-connecting = 正在连接。
 downloads-summary-client-on = { $client } { $version } 已连接。
@@ -1263,9 +1368,11 @@ downloads-summary-client-off = { $client } 未连接。请在设置的“下载�
 downloads-summary-native = Anibeam 自己搜索你的来源。
 downloads-summary-native-with = Anibeam 自己搜索你的来源。{ $client }
 downloads-subscribed-as = 已订阅为“{ $name }”。
+downloads-asked-to-subscribe = 已请求 { $client } 订阅《{ $name }》，对方仍在设置中。
 downloads-repaired = 已修复“{ $name }”：订阅源找到 { $count } 个资源
 downloads-repaired-keeps = 已修复“{ $name }”：订阅源找到 { $count } 个资源，规则保留“{ $term }”
 downloads-sent-torrents = 已把 { $count } 个种子发送到 { $client }。
+downloads-sent-torrents-adding = 已把 { $count } 个种子发送到 { $client }，对方仍在添加中。
 downloads-added-torrents = 已添加 { $count } 个种子。
 downloads-trashed-paths = 《{ $title }》的 { $count } 个路径已移到回收站
 downloads-show-gone = 这部番剧已不在媒体库中
@@ -1296,7 +1403,6 @@ downloads-suggest-airing-span =
        *[no] 播出中，第 { $episode } 至 { $through } 集 { $time }后
     }
 downloads-suggest-finished = 已完结
-downloads-suggest-episodes = { $count } 集
 downloads-suggest-in-library = 已在媒体库中
 downloads-suggest-on-anilist = AniList 上有，不在媒体库中
 downloads-plan-to-watch = 想看
@@ -1382,8 +1488,16 @@ downloads-lens-gaps-count = 媒体库空缺  { $count }
 downloads-lens-airing-count = 播出中  { $count }
 downloads-lens-following-count = 追更中  { $count }
 downloads-lens-downloaded-count = 已下载  { $count }
-downloads-lens-gaps = 媒体库空缺
-downloads-lens-gaps-none = 没有缺失：每部番剧已播出的每一集都在磁盘上。
+downloads-nothing-missing = 没有缺失文件
+downloads-need-files =
+    { $count ->
+       *[other] { $count } 项下载缺失文件
+    }
+downloads-need-errors =
+    { $count ->
+       *[other] { $count } 个下载因错误停止
+    }
+downloads-need-show = 查看
 downloads-lens-airing-none = 媒体库中没有播出中的番剧
 downloads-airing-now = 正在播出
 downloads-lens-following = 追更中
@@ -1397,24 +1511,17 @@ downloads-card-next-span =
         [yes] 第 { $episode } 至 { $through } 集预计 { $time }后
        *[no] 第 { $episode } 至 { $through } 集 { $time }后
     }
-downloads-rules-unread = 无法读取你的订阅。
-downloads-none-yet = 还没有。
-downloads-reading = 读取中。
 downloads-rules-error = Anibeam 无法读取你的订阅，请稍后再试。
 downloads-removing-to-go = 正在移除，还剩 { $count } 个
 downloads-unsubscribe-all = 全部取消订阅 { $count } 个
 downloads-unsubscribe = 取消订阅
 downloads-no-rules = 没有订阅
 downloads-search = 搜索
-downloads-lens-downloaded = 已下载
-downloads-dl-line = 磁盘上 { $size }。{ $rest }
-downloads-dl-client-off = { $client } 未连接。
-downloads-dl-unread = 无法读取下载列表。
-downloads-dl-in-client = { $client } 中有 { $count } 个种子，{ $size }。
 downloads-usage-watched = 已看
 downloads-usage-not-watched = 未看
 downloads-deleting = 正在删除
 downloads-delete-watched = 删除已看
+downloads-delete-watched-frees = 删除已看的 { $size }
 downloads-remove-all = 全部移除 { $count } 个
 downloads-on-disk = 磁盘上
 downloads-nothing-downloaded = 还没有下载
@@ -1474,6 +1581,15 @@ player-chrome-skip-outro = 跳过片尾
 player-chrome-playing-on = 正在 { $device } 上播放
 player-chrome-replay = 重播
 
+## CastPage.qml
+
+# Tip of the control panel's button that goes back 10 seconds on the TV
+cast-back-10 = 快退 10 秒
+# Tip of the control panel's button that goes forward 10 seconds on the TV
+cast-forward-10 = 快进 10 秒
+# Once casting stopped: goes on in this window from where the TV was
+cast-play-here = 在这里播放
+
 ## PlayerPage.qml
 
 player-title = 播放器
@@ -1495,7 +1611,6 @@ player-audio-delay = 音频延迟 { $value }
 player-subtitle-delay = 字幕延迟 { $value }
 player-volume = 音量 { $volume }
 player-speed = 速度 { $speed }×
-player-not-while-casting = 投屏时不可用
 player-hold-fast = 按住时 2×
 player-no-chapters = 这个文件没有章节
 player-last-chapter = 这是最后一章
@@ -1538,6 +1653,7 @@ player-cast-device = { $device }，{ $kind }
 player-rate-prompt = 已追踪最后一集。给这部番剧评个分？
 player-rate = 评分
 player-not-now = 以后再说
+player-rewatching = 在重看吗？
 
 ## EndpointReposPanel.qml
 
@@ -1688,13 +1804,21 @@ settings-title = 设置
 settings-search-placeholder = 搜索设置
 settings-needs-attention = 需要注意
 settings-section-library = 媒体库
+settings-section-player = 播放器
 settings-section-accounts = 账号
 settings-section-appearance = 外观
 settings-section-playback = 播放
 settings-section-keys = 键盘
 settings-section-downloads = 下载
+settings-section-tracking = 观看追踪
+settings-section-connections = 连接
 settings-section-plugins = 插件
+settings-section-browse = 浏览
+settings-section-storage = 数据与存储
+settings-section-security = 安全与隐私
+settings-section-advanced = 高级
 settings-section-about = 关于
+settings-section-supporters = 支持者
 settings-section-developer = 开发者
 settings-results = { $count } 项设置匹配
 settings-results-none = 没有匹配项
@@ -1723,14 +1847,8 @@ settings-find-title-language =
     .words = 标题 罗马字 英语 日语 名称
 settings-find-mode =
     .words = 深色 浅色 系统 主题 夜间
-settings-find-colours-from =
-    .words = 终端 桌面 系统 主题 来源 kitty 配色 颜色
-settings-find-dark-theme =
-    .words = 配色 方案 颜色 base16
-settings-find-light-theme =
-    .words = 配色 方案 颜色 base16
-settings-find-accent =
-    .words = 颜色 强调色 高亮
+settings-find-theme =
+    .words = 终端 桌面 系统 主题 来源 kitty 配色 颜色 方案 base16 强调色 高亮
 settings-find-text-size =
     .words = 字体 文字 字号 更大 更小 缩放 阅读 无障碍
 settings-find-density =
@@ -1793,6 +1911,8 @@ settings-find-next-few =
     .words = 滚动 预留 剧集 提前 删除 已看 保留 磁盘 空间
 settings-find-unsubscribe =
     .words = 清理 订阅源 完结 取消订阅
+settings-find-delete-watched =
+    .words = 删除 已看 看完 番剧 释放 磁盘 空间 清理 回收站
 settings-find-last-search =
     .words = 下载 搜索 记住
 settings-find-search-sources =
@@ -1805,6 +1925,8 @@ settings-find-stream =
     .words = 串流 播放 投屏 剧集 手机 文件
 settings-find-devices =
     .words = 信任 关闭 屏蔽 设备 tailscale
+settings-find-paired =
+    .words = 配对 已配对 取消配对 手机 设备 移除 代码
 settings-find-back-up =
     .words = 导出 备份 文件 json
 settings-find-restore =
@@ -1829,6 +1951,26 @@ settings-find-ratings =
     .words = imdb 评分 致谢
 settings-find-tmdb =
     .words = tmdb themoviedb 致谢 电影 剧场版 影片
+settings-find-usage =
+    .words = 使用日志 遥测 分析 统计 发送 导出
+settings-find-licenses =
+    .words = 开源 许可证 gpl 法律
+settings-find-privacy-policy =
+    .words = 隐私政策 法律 隐私
+settings-find-supporters =
+    .words = 支持 捐赠 patreon ko-fi kofi 赞助 discord
+settings-find-time-format =
+    .words = 时钟 时间 12小时 24小时 小时 格式 am pm
+settings-find-date-format =
+    .words = 日期 日历 yyyy mm dd 格式
+settings-find-update-after-watching =
+    .words = 自动 标记 更新 进度 追踪 已看
+settings-find-open-menu-on-add =
+    .words = 追踪 菜单 添加 媒体库 提示
+settings-find-show-airing-time =
+    .words = 下一集 播出 倒计时 时间表 时间
+settings-find-show-recommended =
+    .words = 为你推荐 发现 首页 隐藏 显示
 
 ## SettingsDownloadsTab
 
@@ -1845,7 +1987,6 @@ settings-downloads-which-client = 使用哪个客户端
 settings-downloads-pick-for-me = 自动
 settings-downloads-my-own = 我自己的
 settings-downloads-built-in = 内置
-settings-downloads-saved-clients = 已保存的客户端
 settings-downloads-add-client = 添加
 settings-downloads-name = 名称
 settings-downloads-name-placeholder = 以地址命名
@@ -1856,7 +1997,6 @@ settings-downloads-secret-saved = 已保存
 settings-downloads-secret-unset = 未设置
 settings-downloads-save-to = 保存到
 settings-downloads-save-to-client = qBittorrent 自己的文件夹
-settings-downloads-save-to-choose = 选择文件夹
 settings-downloads-save-to-reset = 重置
 settings-downloads-save-to-pick = 下载保存到
 settings-downloads-connection = 连接
@@ -1871,8 +2011,11 @@ settings-downloads-roll-ahead = 预留集数
 settings-downloads-unit-episodes = 集
 settings-downloads-roll-over = 超过此集数时滚动下载
 settings-downloads-roll-watched = 已看剧集
-settings-downloads-keep-all = 全部保留
+settings-downloads-roll-delete = 删除已看剧集
 settings-downloads-keep-behind = 保留的已看集数
+settings-downloads-disk-title = 磁盘空间
+settings-downloads-watched-on-disk = 磁盘上的已看剧集
+settings-downloads-watched-none = 无
 settings-downloads-subscriptions-title = 订阅和搜索
 settings-downloads-last-search = 保留上次搜索
 settings-downloads-prune = 取消订阅已完结番剧
@@ -1893,6 +2036,7 @@ settings-developer-seconds = { $seconds } 秒
 settings-developer-switches = 开关
 settings-developer-load-images = 加载图片
 settings-developer-overlay = 页面加载浮层
+settings-developer-hitboxes = 点击区域叠层 (F3+G)
 settings-developer-read-cache = 保留媒体库读取结果
 settings-developer-poster-pool = 在后台预热海报
 settings-developer-options = 开发者选项
@@ -1978,7 +2122,7 @@ key-help-key-ctrl-right = Ctrl+→
 key-help-key-backspace = Backspace
 key-help-key-up-down = ↑ / ↓
 key-help-key-hold = 按住画面
-key-help-key-page = Page Up / Down
+key-help-key-page = Page Up / Page Down
 key-help-key-home-end = Home / End
 key-help-key-escape = Esc
 key-help-key-alt-left = Alt+←
@@ -1986,6 +2130,7 @@ key-help-key-alt-right = Alt+→
 key-help-key-shift-f10 = Shift+F10
 key-help-key-ctrl-k = Ctrl+K
 key-help-key-search = / 或 Ctrl+F
+key-help-key-ctrl-f = Ctrl+F
 key-help-key-ctrl-space = Ctrl+空格
 key-help-key-shift-space = Shift+空格
 key-help-key-ctrl-a = Ctrl+A
@@ -2066,6 +2211,24 @@ settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.c
 settings-about-series-helper = AniList 和 TVmaze。剧集详情和图片来自 ani.zip，数据源自 AniDB 和 TheTVDB。跳过时间来自 AniSkip。
 settings-about-logos-credit = 透明 Logo 由 fanart.tv 提供
 settings-about-tmdb-credit = 本产品使用 TMDB API，但未获得 TMDB 的认可或认证。
+settings-about-contribute = 参与贡献
+settings-about-help-contribute = 参与项目贡献
+settings-about-help-translate = 帮助翻译
+settings-about-legal = 法律信息与致谢
+settings-about-licenses = 开源许可证
+settings-about-privacy-policy = 隐私政策
+settings-about-link-website = 网站
+settings-about-link-discord = Discord
+settings-about-link-github = GitHub
+settings-player-title = 播放器
+settings-tracking-title = 观看追踪
+settings-tracking-behavior = 行为
+settings-tracking-update-after-watching = 观看后更新进度
+settings-tracking-open-menu-on-add = 添加到媒体库时打开追踪菜单
+settings-tracking-show-airing-time = 显示下一集播出时间
+settings-connections-title = 连接
+settings-connections-tailnet-details = Tailnet 地址与设备
+settings-connections-open-advanced = 在“高级”中打开
 
 ## SettingsPluginsTab
 
@@ -2082,18 +2245,49 @@ settings-plugins-language-problems =
        *[other] 文件中有 { $count } 处错误
     }
 settings-plugins-open-folder = 打开语言文件夹
+settings-browse-title = 浏览
+settings-browse-discovery = 发现
+settings-browse-show-recommended = 显示“为你推荐”
+settings-browse-airing = 正在播出
+settings-appearance-datetime = 日期与时间
+settings-appearance-time-format = 时间格式
+settings-appearance-date-format = 日期格式
+settings-appearance-format-system = 跟随系统
+settings-appearance-time-24h = 24 小时制
+settings-appearance-time-12h = 12 小时制
+settings-storage-title = 数据与存储
+settings-security-title = 安全与隐私
+settings-advanced-title = 高级
+settings-advanced-tailnet = Tailnet
+settings-supporters-title = 支持者
+settings-supporters-ways = 支持 Anibeam
+settings-supporters-coming-soon = 即将推出
+settings-supporters-contact = 社区
+settings-supporters-join-discord = 加入 Discord
 
 ## SettingsPlaybackTab
 
 settings-playback-title = 播放
-settings-playback-skipping = 跳过
 settings-playback-skip-intros = 跳过片头
+settings-playback-skip-intros-tip = 知道片头曲位置时会自动越过。点“撤销”按钮可以退回去。
 settings-playback-skip-outros = 跳过片尾
-settings-playback-next-episode = 下一集
+settings-playback-skip-outros-tip = 知道片尾曲和演职员表位置时会自动越过。点“撤销”按钮可以退回去。
 settings-playback-name-next = 显示下一集标题
+settings-playback-name-next-tip = 关闭后，接近结尾时出现的下一集按钮只显示集数，避免剧透。
+settings-playback-crop-bars = 裁剪黑边
+settings-playback-crop-bars-tip = 去掉视频自带的黑边，让画面占满更多屏幕。真正的画面一点也不会少。
 settings-playback-languages = 语言
 settings-playback-subtitle-languages = 字幕语言
+settings-playback-subtitle-languages-tip = 每集开始时，按你的列表顺序选用文件里第一个可用的字幕。
 settings-playback-audio-languages = 音频语言
+settings-playback-audio-languages-tip = 每集开始时，按你的列表顺序选用文件里第一个可用的语音。
+settings-playback-language-more = 更多
+settings-playback-language-up = 上移 { $language }
+settings-playback-language-remove = 移除 { $language }
+settings-playback-language-files = { $count } 个文件：{ $spellings }
+settings-playback-scan = 扫描媒体库
+settings-playback-scan-tip = 读取你的视频文件里有哪些字幕和音频语言，方便你挑选。不会改动任何文件。
+settings-playback-scan-stop = 停止扫描
 settings-playback-discord = 在 Discord 上显示你在看什么
 settings-playback-discord-check-failed = Anibeam 刚才无法检查 Discord，请稍后再试。
 settings-playback-discord-unavailable = 此版本没有 Discord 应用。
@@ -2112,6 +2306,8 @@ room-panel-discord-invite = 仅限邀请
 room-panel-control = 谁可以控制播放
 room-panel-control-everyone = 所有人
 room-panel-control-host = 仅房主
+room-panel-control-about = 设置谁能控制整个房间的播放、暂停和跳转
+room-panel-control-about-episode = 无论怎么选，都只有房主能决定房间看哪一集
 settings-playback-advanced = 高级
 settings-playback-my-mpv = 使用我的 mpv 设置
 settings-playback-no-mpv-conf = 没有找到 mpv 设置文件。把选项写入 mpv.conf 后再开启此项。
@@ -2120,20 +2316,6 @@ settings-playback-no-mpv-conf = 没有找到 mpv 设置文件。把选项写入 
 
 slider-row-spoken-unit = { $name }，单位：{ $unit }
 slider-row-readout = { $value } { $unit }
-
-## Swatches
-
-swatches-accent-red = 强调色：红
-swatches-accent-orange = 强调色：橙
-swatches-accent-yellow = 强调色：黄
-swatches-accent-green = 强调色：绿
-swatches-accent-cyan = 强调色：青
-swatches-accent-blue = 强调色：蓝
-
-## LookPreview
-
-look-preview-dark = 深色
-look-preview-light = 浅色
 
 ## SettingsAccountsTab
 
@@ -2145,10 +2327,8 @@ settings-accounts-progress = 进度
 settings-accounts-main-list = 主列表
 settings-accounts-local-lists = 这台电脑上的列表
 settings-accounts-local-lists-helper = 有 { $count } 部番剧的状态或评分只在这里。
-settings-accounts-review-move = 查看并移动
 settings-accounts-nothing-to-move = 没有需要移动的内容
 settings-accounts-sync-now = 立即同步
-settings-accounts-sync = 同步
 settings-accounts-move-on-hold = 移到“搁置”
 settings-accounts-after-line = 没有播放任何一集的天数
 settings-accounts-days-unit = 天
@@ -2175,7 +2355,6 @@ settings-phone-person-own-devices =
     }
 settings-phone-person-devices = { $count } 台设备
 settings-phone-devices = 你 tailnet 上的设备
-settings-phone-copy = 复制
 settings-phone-address-copied = 已复制地址
 
 ## SettingsConnectionsTab: host
@@ -2204,27 +2383,31 @@ settings-help-report = 反馈问题
 
 settings-subtitles-title = 字幕
 settings-subtitles-reset-done = 字幕样式已恢复默认
-settings-subtitles-size-place = 大小和位置
 settings-subtitles-size = 大小
 settings-subtitles-position = 位置
-settings-subtitles-style = 样式
+settings-subtitles-top = 顶部
+settings-subtitles-middle = 中部
+settings-subtitles-bottom = 底部
 settings-subtitles-styled = 特效字幕
-settings-subtitles-as-made = 原始
-settings-subtitles-size-only = 仅大小
-settings-subtitles-mine = 自定义
+settings-subtitles-styled-tip = 有些字幕自带字体、颜色和大小。选择保留多少原有样式。
+settings-subtitles-as-made = 保持原样
+settings-subtitles-as-made-tip = 完全按作者制作的样子显示。你上面的设置都不会生效。
+settings-subtitles-size-only = 我的大小
+settings-subtitles-size-only-tip = 保留作者的字体和颜色，但按你的大小和位置显示。
+settings-subtitles-mine = 我的样式
+settings-subtitles-mine-tip = 对话使用你的字体、颜色和大小。画面上的标牌和文字保持原样。
 settings-subtitles-font = 字体
-settings-subtitles-font-invalid = 请输入字体名称，例如 Noto Sans。
+settings-subtitles-font-default = 默认
+settings-subtitles-font-search = 搜索字体
 settings-subtitles-bold = 粗体
 settings-subtitles-text-colour = 文字颜色
-settings-subtitles-colour-invalid = 请输入颜色，例如 #ffcc00。
 settings-subtitles-outline = 描边
-settings-subtitles-outline-invalid = 宽度必须是 0 或更大的数字。
-settings-subtitles-outline-colour-invalid = 请输入颜色，例如 #000000。
+settings-subtitles-outline-colour = 描边颜色
 settings-subtitles-shadow = 阴影
-settings-subtitles-shadow-invalid = 0 或更大的数字。0 表示无阴影。
 settings-subtitles-box = 背景框
 settings-subtitles-start-over = 重置字幕样式
 settings-subtitles-reset = 重置
+privacy-hidden-name = 已隐藏
 
 ## SettingsAboutTab: storage and backup
 
@@ -2245,10 +2428,8 @@ settings-data-backup = 备份
 settings-data-back-up-library = 备份媒体库
 settings-data-last-written = 上次写入 { $path }
 settings-data-open-folder = 打开文件夹
-settings-data-back-up = 备份
 settings-data-private = 包含登录信息，以明文保存
 settings-data-restore-from = 从备份恢复
-settings-data-restore = 恢复
 settings-data-image-cache = 图片缓存
 settings-data-cache-unmeasured = 无法统计图片缓存
 settings-data-cache-size = { $count } 张图片，共 { $size }
@@ -2281,32 +2462,26 @@ settings-library-tried-nth = 第 { $number } 个尝试
 settings-library-folders = 文件夹
 settings-library-rescan-started = 已开始重新扫描
 settings-library-load-failed = 无法读取你的文件夹
-settings-library-no-folders = 还没有文件夹
 settings-library-scanned = 扫描于{ $when }
 settings-library-add-a-folder = 添加文件夹
 settings-library-scan-all = 全部扫描
 settings-library-scan-started = 已开始扫描
-settings-library-add-folder = 添加文件夹
 settings-library-matching = 匹配
-settings-library-try-later = 往后
 settings-library-try-first = 优先
 settings-library-check-matches = 检查匹配
-settings-library-open-show-info = 打开“番剧信息”
-settings-library-hidden-shows = 隐藏的番剧
 settings-library-show-hidden = 显示隐藏的番剧
 settings-library-hidden-from-airing = 从“正在播出”中隐藏
 settings-library-hidden-from-airing-empty = 还没有
 settings-library-show-again = 重新显示
 settings-hidden-airing-filter = 筛选标题
 settings-hidden-airing-ended = 已从列表中移除 { $count } 部已停播的番剧
-settings-library-calendar = 日历
 settings-library-calendar-feed = 日历中的播出时间
 settings-library-calendar-file = 日历文件
-settings-library-copy = 复制
 settings-library-path-copied = 已复制路径
 settings-library-open-folder = 打开文件夹
 settings-library-notifications = 通知
-settings-library-new-episodes = 新剧集
+settings-library-shows = 番剧
+settings-library-notify-new = 有新剧集时通知我
 settings-library-folder-added = 已添加文件夹，正在扫描
 
 ## SettingsAppearanceTab
@@ -2330,18 +2505,38 @@ settings-appearance-text-large = 大
 settings-appearance-text-larger = 更大
 settings-appearance-text-largest = 最大
 settings-appearance-title = 外观
-settings-appearance-colours = 颜色
 settings-appearance-mode = 模式
 settings-appearance-mode-dark = 深色
 settings-appearance-mode-light = 浅色
 settings-appearance-mode-system = 跟随系统
-settings-appearance-colours-from = 配色来源
-settings-appearance-from-desktop = 桌面
-settings-appearance-from-theme = 主题
-settings-appearance-dark-theme = 深色主题
-settings-appearance-light-theme = 浅色主题
-settings-appearance-accent = 强调色
-settings-appearance-icon = 图标
+settings-appearance-theme-desktop = 桌面
+settings-appearance-theme = 主题
+settings-theme-create = 创建自己的
+settings-theme-edit = 编辑主题
+settings-theme-name = 名称
+settings-theme-default-name = 我的主题
+settings-theme-background = 背景
+settings-theme-accent = 强调色
+settings-theme-more = 更多颜色
+settings-theme-surface = 面板
+settings-theme-raised = 上层面板
+settings-theme-lines = 线条
+settings-theme-text = 文字
+settings-theme-text-dim = 弱化文字
+settings-theme-red = 红色
+settings-theme-orange = 橙色
+settings-theme-yellow = 黄色
+settings-theme-green = 绿色
+settings-theme-teal = 蓝绿色
+settings-theme-blue = 蓝色
+settings-theme-purple = 紫色
+settings-theme-hue = 色相
+settings-theme-shade = 明暗与饱和度
+settings-theme-hex = 颜色代码
+settings-theme-delete-ask = 删除“{ $name }”？
+settings-theme-taken-light = “{ $name }”已有浅色版本
+settings-theme-taken-dark = “{ $name }”已有深色版本
+settings-theme-save-failed = 无法保存主题
 settings-appearance-app-icon = 应用图标
 settings-appearance-icon-default = 默认
 settings-appearance-icon-default-name = 默认应用图标
@@ -2357,37 +2552,17 @@ settings-appearance-poster-size = 海报大小
 settings-appearance-poster-small = 小
 settings-appearance-poster-medium = 中
 settings-appearance-poster-large = 大
-settings-appearance-grid-display = 网格显示
-settings-appearance-grid-compact = 紧凑网格
-settings-appearance-grid-comfortable = 宽松网格
+settings-appearance-grid-display = 标题
+settings-appearance-grid-compact = 海报内
+settings-appearance-grid-comfortable = 海报下方
 settings-appearance-out-now = “正在播出”中“已播出”的样式
 settings-appearance-out-now-cards = 卡片
 settings-appearance-out-now-list = 列表
 settings-appearance-out-now-grid = “已播出”网格大小
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = 减少动效
-
-## LookPane
-
-look-pane-sample-series = 示例番剧
-look-pane-episode-code = EP { $number }
-look-pane-library = 媒体库
-look-pane-series-count = { $count } 部番剧
-look-pane-search = 搜索标题或文件夹
-look-pane-search-hint = / 或 Ctrl+K
-look-pane-all = 全部
-look-pane-series = 番剧
-look-pane-movies = 剧场版
-look-pane-plain = 普通
-look-pane-selected = 已选中
-look-pane-errors = { $count } 个错误
-look-pane-type-large = 大
-look-pane-type-normal = 标准
-look-pane-type-small = 小，暗淡
-look-pane-sample-switch = 示例开关
-look-pane-button = 按钮
-look-pane-scan = 扫描
-look-pane-sample-status = 《{ $title }》有 { $count } 集新剧集
+settings-appearance-motion = 动效
+settings-appearance-motion-full = 完整
+settings-appearance-motion-reduced = 减弱
 
 ## FeedPage
 
@@ -2395,7 +2570,6 @@ feed-title = 动态
 feed-aired = { $episode }，{ $when }播出
 feed-downloaded = 文件下载于{ $when }
 feed-section-this-week = 本周
-feed-new-episodes = { $count } 集新剧集
 feed-section-earlier = 更早
 feed-latest-out = 最新一集{ $when }播出
 feed-section-coming-soon = 即将播出
@@ -2492,6 +2666,7 @@ tracker-row-unknown-user = ?
 tracker-row-never = 从未
 tracker-row-waiting = 正在等待你在浏览器中批准
 tracker-row-not-connected = 未连接
+tracker-row-link = 连接
 tracker-row-open-again = 重新打开
 tracker-row-open-again-tip = 重新打开登录页面
 tracker-row-disconnect = 断开连接
@@ -2608,6 +2783,16 @@ place-on-host = 在 { $device } 上
 place-also-on-host = 也在 { $device } 上
 place-on-hosts = 在 { $count } 台电脑上
 place-also-on-hosts = 也在 { $count } 台电脑上
+downloads-target = 下载到
+downloads-target-here = 这台设备
+frame-send-to-host = 发送到 { $device }
+frame-sending-to-host = 正在发送到 { $device }
+frame-sent-to-host = { $device } 已有你的进度
+frame-sent-to-host-copied = { $device } 已有这一集和你的进度
+send-to-host-title = 将 { $episode } 发送到 { $device }
+send-to-host-progress = 你的进度
+send-to-host-copy = 复制文件
+send-to-host-send = 发送
 card-watched-of = { $watched } / { $total }
 card-watched-of-estimate = { $watched } / { $total }+
 card-watched = 已看 { $watched } 集
@@ -2731,6 +2916,7 @@ library-view-type-music = 音乐
 library-view-type-unknown = 未知
 library-view-no-genre = 未匹配
 library-view-state-caught-up = 已追上
+library-view-state-in-progress = 在看
 library-view-state-not-started = 未开始
 library-view-next-episode = 下一集 { $span }后
 library-view-in-progress = { $count } 部在看
@@ -2766,6 +2952,27 @@ door-not-a-torrent-action = { $value } 不是有效的种子操作
 
 shell-starter-folder-failed = 无法创建 { $folder }：{ $error }
 shell-update-gone = { -app-name } { $version } 已不再提供
+privacy-show-content = 显示内容
+privacy-blurred-content = 已隐藏内容，点击显示
+settings-privacy-title = 隐私
+settings-privacy-mode = 模糊个人信息
+settings-find-privacy =
+    .words = 隐私 主播模式 模糊 隐藏 个人信息 邮箱 姓名 tailscale 设备 ip mac 地址 路径 录屏
+downloads-chip-client-private = 已连接
+frame-about-episode = 关于剧集
+frame-about-file = 关于文件
+frame-about-film = 关于剧场版
+about-episode-title = 标题
+about-episode-file-name = 文件名
+about-episode-folder = 文件夹
+about-episode-size = 大小
+about-episode-season = 季度
+about-episode-no-season = 无
+about-episode-episode = 剧集
+about-episode-extra = 附加内容
+about-episode-torrent = 种子
+settings-privacy-off = 显示
+settings-privacy-on = 模糊
 
 ## Watch together (#846)
 
@@ -2782,12 +2989,45 @@ onboarding-ready-host-on =
        *[other] { $count } 台设备可观看
     }
 onboarding-ready-host-pill = 开启
+tour-home-title = 首页
+tour-home-body = 你的主界面。接着上次的位置继续观看，一眼看清你的媒体库。
+tour-open-library-title = 打开媒体库
+tour-open-library-body = 点击左侧栏的“媒体库”，浏览你文件夹中的所有内容。
+tour-library-tools-title = 筛选与排序
+tour-library-tools-body = 搜索媒体库，按观看状态筛选，或按标题、评分和最近动态排序。
+tour-open-airing-title = 查看正在播出
+tour-open-airing-body = 点击左侧栏的“播出”，查看本季的播出时间表。
+tour-airing-title = 本季正在播出
+tour-airing-body = 浏览正在播出的番剧和即将更新的剧集，选择要追更的番剧。
+tour-open-downloads-title = 打开下载
+tour-open-downloads-body = 点击左侧栏的“下载”，管理搜索与订阅。
+tour-downloads-title = 下载
+tour-downloads-body = 搜索你的来源，追更正在播出的番剧以自动下载，并查看当前传输任务。
+tour-together-title = 一起看
+tour-together-body = 随时和朋友创建或加入同步的“一起看”房间。
+tour-open-settings-title = 打开设置
+tour-open-settings-body = 点击左侧栏底部的“设置”，按你的习惯自定义 Anibeam。
+tour-settings-appearance-title = 外观
+tour-settings-appearance-body = 选择主题、深色或浅色模式、界面密度和语言。
+tour-settings-library-title = 媒体库文件夹
+tour-settings-library-body = 添加或移除动漫文件夹，管理媒体库的扫描方式。
+tour-settings-tracking-title = 观看追踪
+tour-settings-tracking-body = 连接 AniList 或 MyAnimeList，自动同步已看剧集。
+tour-settings-plugins-title = 插件
+tour-settings-plugins-body = 随时用可选插件扩展 Anibeam。现在你可以开始探索了。
+tour-click-hint = 点击高亮按钮（或按“下一步”）
+tour-skip = 跳过导览
+tour-next = 下一步
+tour-done = 知道了
+settings-about-tour = 功能导览
+settings-about-run-tour = 开始导览
 onboarding-together-you = 你
 onboarding-together-code = 房间代码
 onboarding-together-episode = 你的番剧，第 3 集
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = 你在房间中的名字
+onboarding-together-in-sync = 已同步
 onboarding-host-this-computer = 这台电脑
 onboarding-host-sharing = 正通过 Tailscale 共享
 onboarding-host-sample-phone = 手机
@@ -2797,8 +3037,12 @@ rail-room = 一起看（Ctrl+J）
 rail-room-in = 正在一起看房间中（Ctrl+J）
 rail-join-room = 加入房间
 rail-in-room = 在房间中
+rail-support = 支持 Anibeam
+rail-support-github-sponsors = GitHub Sponsors
+rail-support-kofi = Ko-fi
+rail-support-patreon = Patreon
 player-chrome-watch-together = 一起看
-player-chrome-room = 房间 { $code }，{ $count ->
+player-chrome-room = 房间，{ $count ->
    *[other] { $count } 人
 }
 player-chrome-back = 返回
@@ -2826,21 +3070,23 @@ room-error-needs-episode = 该房间服务器需要一集才能创建房间。�
 room-error-not-host = 只有房主能更改谁来控制播放。
 room-panel-title = 一起看
 room-panel-close = 关闭
-room-panel-connected = 已连接
 room-panel-reconnecting = 正在重新连接
 room-panel-name-label = 你在房间中的名字
 room-panel-name-placeholder = 你的名字
 room-panel-name-start = 创建房间
 room-panel-name-join = 加入房间
 room-panel-start = 创建房间
-room-panel-or-join = 或用房间代码加入
 room-panel-join-label = 房间代码
 room-panel-join = 加入
-room-panel-you-are = 显示为 { $name }
-room-panel-change-name = 更改
 room-panel-code-label = 房间代码
+room-panel-show-code = 显示房间代码
+room-panel-hide-code = 隐藏房间代码
 room-panel-copy = 复制链接
+room-panel-copy-code = 复制房间代码
+room-panel-qr-plain = 显示普通二维码
+room-panel-qr-soft = 显示圆点二维码
 room-panel-link-copied = 已复制房间链接
+room-panel-code-copied = 已复制房间代码
 room-panel-watching = { $series }，{ $episode }
 room-panel-open-episode = 打开这一集
 room-panel-people = { $count ->
@@ -2858,6 +3104,12 @@ room-panel-seconds = { $value } 秒
 room-panel-suggested = 根据片头建议 { $offset }
 room-panel-use-suggested = 使用
 room-panel-leave = 离开房间
+room-panel-paste = 粘贴并加入
+room-panel-paste-none = 没有房间代码或链接
+room-panel-edit-name = 更改你的名字
+room-panel-leave-question = 离开后再回来，你就不再是房主
+room-panel-leave-confirm = 离开
+room-panel-leave-stay = 留下
 room-panel-remove = 移出房间
 room-panel-remove-question = 移除 { $name }？
 room-panel-get-media = 获取这一集

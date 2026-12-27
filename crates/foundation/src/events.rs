@@ -48,6 +48,8 @@ pub enum Signal {
     SchedulesMoved,
     /// A library folder stopped changing and is worth a match.
     FolderSettled,
+    /// Another device's match was taken, an id with nothing fetched behind it yet.
+    MatchTaken,
     /// A tracker list was read again: Recommended fits again.
     TrackersChanged,
 }
@@ -156,11 +158,13 @@ impl EventBus {
             EventBody::JobProgress { .. }
                 | EventBody::JobStarted { .. }
                 | EventBody::TorrentsRead { .. }
+                | EventBody::TargetTorrentsRead { .. }
                 | EventBody::PresenceChanged { .. }
                 | EventBody::DiscordJoinAsk { .. }
                 | EventBody::DiscordAskGone { .. }
                 | EventBody::DiscordJoin { .. }
                 | EventBody::TailnetDevicesChanged { .. }
+                | EventBody::HostsRead
                 // Nor a pairing coming and going: the dialog listens to it.
                 | EventBody::PairRequested { .. }
                 | EventBody::PairRequestEnded { .. }
@@ -265,11 +269,17 @@ impl EventBus {
         });
     }
 
-    /// The state generation: moves on every event but a job's progress.
+    /// The state generation: moves on every event but a job's progress, and on every
+    /// call that writes (`touch`).
     /// Two reads under the same number saw the same state, up to the time
     /// of day.
     pub fn generation(&self) -> u64 {
         self.generation.load(Ordering::SeqCst)
+    }
+
+    /// Moves the generation for a write that has no event of its own to say it.
+    pub fn touch(&self) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
     }
 
     pub fn subscribe(&self, listener: Arc<dyn EventListener>) -> u64 {
@@ -557,6 +567,7 @@ mod tests {
             must_contain: String::new(),
             must_not_contain: String::new(),
             tags: vec![],
+            pending: false,
         };
         let rule: SubscriptionRule = serde_json::from_value(serde_json::json!({
             "name": "Show", "feed_url": FEED, "save_path": "/lib/Show",
@@ -757,6 +768,9 @@ mod tests {
         assert_eq!(bus.generation(), g1, "a torrent read is not a change");
         bus.debug(Stage::System, "a debug line", EventBody::Notice);
         assert!(bus.generation() > g1, "a debug-level event still counts");
+        let g2 = bus.generation();
+        bus.touch();
+        assert!(bus.generation() > g2, "and so does a write with no event");
     }
 
     /// A signal reaches every hook before `signal` returns, in the order the

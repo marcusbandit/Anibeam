@@ -170,16 +170,16 @@ pub fn sample_times(duration: f64) -> Vec<f64> {
 /// Whether Home puts this series in Continue at all, the same test as its
 /// `startedOf` (`HomePage.qml`): never a Dropped or Paused entry, and a
 /// Completed one only while it is being rewatched ([`cards::rewatch_since`]);
-/// otherwise played here, or with episodes seen on the tracker while it is
-/// being watched or rewatched there.
+/// one on Rewatching always; otherwise played here, or with episodes seen on
+/// the tracker while it is being watched there.
 pub fn started(card: &SeriesCard) -> bool {
     match card.list_status {
         Some(ListStatus::Completed) => card.rewatching,
+        Some(ListStatus::Repeating) => true,
         Some(ListStatus::Dropped | ListStatus::Paused) => false,
         status => {
             card.last_viewed_at.is_some()
-                || (card.watched.is_some_and(|w| w > 0)
-                    && matches!(status, Some(ListStatus::Watching | ListStatus::Repeating)))
+                || (card.watched.is_some_and(|w| w > 0) && status == Some(ListStatus::Watching))
         }
     }
 }
@@ -331,6 +331,9 @@ pub fn lay_on(
 pub struct Frames {
     services: Arc<Services>,
     closed: Arc<AtomicBool>,
+    /// Off until the core starts ([`Frames::wake`]): what is asked for before
+    /// that waits, so ffprobe never runs beside a launch.
+    awake: AtomicBool,
     state: Mutex<State>,
 }
 
@@ -429,8 +432,17 @@ impl Frames {
         Arc::new(Frames {
             services,
             closed,
+            awake: AtomicBool::new(false),
             state: Mutex::new(State::default()),
         })
+    }
+
+    /// The core has started: what was asked for until now is taken, and so is
+    /// everything after it.
+    pub fn wake(self: &Arc<Self>) {
+        let state = recover(&self.state);
+        self.awake.store(true, Ordering::SeqCst);
+        self.start(state);
     }
 
     /// Queues `want` unless it was asked for already this launch, and starts
@@ -457,7 +469,7 @@ impl Frames {
 
     /// Starts the worker when something waits and it is not running.
     fn start(self: &Arc<Self>, mut state: std::sync::MutexGuard<'_, State>) {
-        if state.running || state.queue.is_empty() {
+        if state.running || state.queue.is_empty() || !self.awake.load(Ordering::SeqCst) {
             return;
         }
         state.running = true;

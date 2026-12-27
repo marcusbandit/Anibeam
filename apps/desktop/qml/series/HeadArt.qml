@@ -22,30 +22,25 @@ Item {
         id: artArea
         anchors.fill: parent
         Rectangle { anchors.fill: parent; color: hero.base }
-        Image {
+        Picture {
             id: art
             visible: hero.backdrop !== "" && status === Image.Ready
             anchors.fill: parent
-            source: hero.backdrop !== "" ? Fmt.fileUrl(hero.backdrop) : ""
+            from: hero.backdrop
             // Decoded at the width it is drawn, not the picture's own (a 4K
             // background would otherwise be a 33 MB texture)
-            sourceSize.width: Math.ceil(hero.width * Screen.devicePixelRatio)
-            fillMode: Image.PreserveAspectCrop
+            box: Qt.size(Math.ceil(hero.width * Screen.devicePixelRatio), 0)
             verticalAlignment: hero.backdropTop ? Image.AlignTop : Image.AlignVCenter
-            asynchronous: true
         }
         // No backdrop: the poster, decoded tiny and drawn large, so it reads as its
         // colours and nothing sharp (HomePage's hero)
-        Image {
+        Picture {
             id: soft
             visible: hero.backdrop === "" && hero.poster !== "" && status === Image.Ready
             anchors.fill: parent
-            source: hero.backdrop === "" && hero.poster !== "" ? Fmt.fileUrl(hero.poster) : ""
-            sourceSize: Qt.size(12, 18)
-            fillMode: Image.PreserveAspectCrop
-            smooth: true
+            from: hero.backdrop === "" ? hero.poster : ""
+            box: Qt.size(12, 18)
             opacity: 0.8
-            asynchronous: true
         }
         // One flat scrim over the whole art, so it reads as a backdrop and the words on it
         // stay readable in either mode

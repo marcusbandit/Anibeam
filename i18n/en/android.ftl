@@ -88,6 +88,8 @@ onb-cap-off = Off. Anibeam downloads until the phone is full.
 onb-start = Start
 onb-continue = Continue
 onb-back = Back
+onb-computer-share = On your computer, open Anibeam, go to Settings, then Connections, and turn on Host your library for other devices. Then type its address here.
+onb-computer-add = Connect a computer
 
 ## Appearance
 
@@ -117,9 +119,20 @@ look-text-size-note = Text size across Anibeam, scaled on top of your phone's sy
 app-title = Anibeam
 phone-nav-home = Home
 nav-calendar = Calendar
+nav-schedule = Schedule
+nav-discover = Discover
 phone-nav-library = Library
 phone-nav-downloads = Downloads
 nav-more = More
+nav-menu = Menu
+nav-edit-tabs = Edit tabs
+nav-in-bar = Tab bar
+nav-in-menu = Menu only
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = Add { $tab } to the tab bar
+nav-bar-remove = Remove { $tab } from the tab bar
+nav-bar-up = Move up
+nav-bar-down = Move down
 app-mobile-title = Download over mobile data?
 app-mobile-note = One episode is often 1 to 2 GB. On a capped plan that can use up a month of data in an evening.
 app-mobile-keep = Keep Wi-Fi only
@@ -346,6 +359,9 @@ more-check-failed = { $failed } of { $total } checks failed. A screenshot of thi
 # A step of the connection check and how long it took.
 more-check-row = { $step }  { $ms } ms
 more-check-copied = Copied. Paste it in a message.
+# What a screen reader says of one step of the connection check.
+more-check-pass = Passed
+more-check-fail = Failed
 more-version = Anibeam for Android { $version } (build { $build })
 dl-note-waiting = Waiting for Wi-Fi. Downloads go on by themselves when the phone is on Wi-Fi.
 dl-note-nothing = Nothing downloading.
@@ -385,7 +401,7 @@ more-words-add-repo = repo endpoint trust fingerprint address url
 more-words-add-site = custom endpoint feed rss torznab jackett prowlarr address
 more-words-feeds = feed rss source remove
 more-words-check = network dns test https secure reach internet
-more-words-computer = tailscale tailnet host address desktop library stream test save device
+more-words-computer = tailscale tailnet host address desktop library stream test save device pair pairing paired unpair code trust
 more-words-whats-new = changelog patch notes changes update
 more-words-onboarding = onboarding first run start over
 more-words-updates = version build about stable nightly channel check
@@ -410,6 +426,9 @@ home-next-to-air = Next to air
 home-after-that = After that
 home-coming-up = Coming up
 home-nothing-week = Nothing in the next week.
+# A computer whose library Home shows did not answer. $device is its name.
+home-computer-away = { $device } is offline
+home-computers-away = { $count } computers are offline
 phone-home-empty-title = Nothing on this phone yet
 phone-home-empty-body = Shows you download here, and what airs for them, show up on Home. Find one in Downloads.
 
@@ -650,6 +669,13 @@ show-entry-get = Get episodes
 show-entry-open-anilist = Open on AniList
 # The sheet's second line: { $line } is "Sequel, TV, 2024", { $status } a list status.
 show-entry-line = { $line }, { $status }
+
+## The show page in Compose (#1919)
+
+# The head over one season's episodes in the list.
+show-season-n = Season { $n }
+# The action that takes a show whose folder is gone off the library, history and all.
+show-forget = Remove from Anibeam
 
 ## Fix a wrong match
 
@@ -1008,6 +1034,24 @@ player-connecting = Connecting
 player-hold-speed = 2× speed
 player-replay = Replay
 player-unlock = Unlock
+player-lock = Lock
+player-chrome-chapters = Chapters
+player-fill = Fill screen
+player-sub-size = Subtitle size
+player-more-sub-delay = Subtitle delay
+player-more-audio-delay = Audio delay
+player-sub-size-smaller = Smaller subtitles
+player-sub-size-bigger = Larger subtitles
+# { $value } is a percentage like 120%.
+player-sub-size-now = Subtitle size { $value }
+player-sleep = Sleep timer
+# { $minutes } is a number of minutes, such as 30.
+player-sleep-minutes = { $minutes } min
+player-sleep-end = End of episode
+# { $value } is the chosen sleep timer option, such as "30 min" or "End of episode".
+player-sleep-now = Sleep timer: { $value }
+player-sleep-off-now = Sleep timer off
+player-sleep-done = Paused by sleep timer
 # Button on the auto-next tile: stay on this episode.
 player-next-stay = Stay
 # Button on the auto-next tile: go to the next episode.
@@ -1053,17 +1097,28 @@ player-audio-delay-now = Audio delay { $value }
 
 # { $device } is the TV's or speaker's name.
 player-cast-playing-on = Playing on { $device }
-# Row in the Cast to sheet, ends the cast.
-phone-player-cast-stop = Stop casting to { $device }
+# The same place while the TV is linked and nothing plays on it yet.
+phone-cast-linked = Connected to { $device }
+# Button on the cast screen, disconnects from the TV.
+phone-cast-stop = Stop casting
+# Round buttons on the cast screen, named for a screen reader.
+phone-cast-previous = Previous episode
+phone-cast-next = Next episode
+phone-cast-pause = Pause
+phone-cast-mute = Mute
 # Sheet title while no device has answered yet.
 player-cast-searching = Looking for Chromecasts and TVs
 phone-player-cast-to = Cast to
+# Sheet title once the search ends with no Chromecast or TV.
+player-cast-none = No Chromecasts or TVs found
+# Row in the Cast to sheet that searches the network again.
+player-cast-look-again = Look again
+# Row in the Cast to sheet after the Nearby devices permission was refused.
+player-cast-allow = Allow nearby devices
 # Kind of device in a Cast to row, for a TV that is not a Chromecast.
 phone-player-cast-tv = TV
 # What the TV is doing, on the cast screen.
 phone-player-cast-loading = Loading
-phone-player-cast-playing = Playing
-phone-player-cast-paused = Paused
 phone-player-cast-finished = Finished
 phone-player-cast-stopped = Stopped
 
@@ -1131,6 +1186,7 @@ stream-quality-auto = Auto
 stream-quality-original = Original
 stream-app-starting = The app is still starting
 stream-no-computer = No computer yet. Add yours in More.
+stream-other-library = This episode is on your previous computer. The library of the new one has not loaded yet.
 # { $host } is the other device's name. "Stream episodes", "Settings", "Connections" and "Host" are names on its screen.
 stream-off-on-host = Streaming is off on { $host }. Turn on Stream episodes there under Settings > Connections > Host.
 # { $host } is the other device's name, { $version } its Anibeam version.
@@ -1636,6 +1692,23 @@ phone-feed-new-episodes = { $count ->
 phone-feed-aired = aired { $ago }
 phone-feed-downloaded = downloaded { $ago }
 
+## Schedule (#1919)
+
+schedule-mine = My shows
+schedule-everything = Everything on air
+schedule-month = Month
+# The arrow to the next week or month. The one back is feed-earlier.
+schedule-later = Later
+# An episode that is out, with no file of it on this phone or any computer.
+schedule-not-on-computer = Not on a computer yet
+schedule-nothing-month = Nothing airs this month
+# The week laid out as a column a day, beside Days, its list.
+schedule-board = Board
+# The bell on the Schedule tab, read out by a screen reader.
+schedule-notify = Tell me when a new episode can be played
+# The name of the notifications in the phone's settings.
+schedule-notify-channel = New episodes
+
 ## Files and the file picker
 
 files-already-picking = A file is already being picked.
@@ -1811,11 +1884,6 @@ series-not-tracked-on-phone =
 # Whose watch history the computer shows this phone, by the person's Tailscale name.
 host-progress = { $name }'s progress
 
-## The player
-
-# The speed picker while the episode plays on a TV, which keeps its own speed.
-player-speed-not-while-casting = Not while casting
-
 ## Downloads
 
 # A release in the find list for an episode the phone has from another release.
@@ -1834,7 +1902,50 @@ pair-not-done = { $host } refused or the pairing ran out. You can try again.
 pair-busy = Another device is pairing with { $host } right now. Try again in a moment.
 pair-too-soon = A pairing with { $host } just ended. Try again in a little while.
 pair-gone = The pairing with { $host } is over. Tap Pair to start again.
+pair-no-window = Open Anibeam on { $host }, then tap Pair again.
 client-key-changed = { $host } answered with a different key than when you paired. It may be another computer. Pair again if Anibeam was reinstalled there.
 client-cannot-pair = { $host } runs Anibeam { $version }, which cannot pair yet. Update Anibeam there.
 client-pair-failed = Pairing could not finish: { $why }
 client-tailscale-only = To download to { $host }, connect to its Tailscale address.
+
+## Downloads in the Compose app (#1919)
+
+find-nothing-asked = Type what to search for.
+find-nothing-picked = Pick a release first.
+find-search-gone = That search is gone. Search again.
+dl-open-show = Open the show
+dl-cancel = Stop and delete
+dl-roll-fewer = One fewer ahead
+dl-roll-more-ahead = One more ahead
+dl-get-count = Get { $count }
+repos-link-added = { $name } added.
+dl-no-feed = Its source has no feed
+dl-state-ahead = Up to date
+
+## Library in the Compose app (#1919)
+
+# A row in a held poster's menu: start picking shows, this one first.
+lib-select = Select shows
+# Under the heading of the sheet that asks before deleting: "Frees 1.2 GB in Anime/Show".
+lib-delete-from = Frees { $size } in { $folder }
+# { $what } is a count such as "3 episodes".
+lib-deleted = Deleted { $what }: { $title }
+
+## Show info in the Compose app (#1919)
+
+# While every folder is scanned, beside its progress and Cancel.
+info-scanning = Scanning
+
+## Settings in the Compose app (#1919)
+
+settings-computers = Your computers
+settings-watching = Watching
+settings-step-less = Fewer
+settings-step-more = More
+settings-computer-online = Online
+settings-computer-offline = Offline
+settings-computer-forget = Forget this computer
+settings-downloads-to-computer = Get episodes on my computer first
+settings-about-save-log = Save the activity log
+settings-log-saved = Saved
+settings-computer-pair = Needs pairing

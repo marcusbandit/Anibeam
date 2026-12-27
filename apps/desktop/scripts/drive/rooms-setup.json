@@ -39,6 +39,16 @@
     "wait": 300
   },
   {
+    "click": "onboarding-continue"
+  },
+  {
+    "wait": 300
+  },
+  {
+    "eval": "frame.item.onboardingPanel.steps[frame.item.onboardingPanel.step].key",
+    "expect": "ready"
+  },
+  {
     "shot": "room-setup-3-ready"
   },
   {

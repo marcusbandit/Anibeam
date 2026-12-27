@@ -169,11 +169,12 @@ export component Onboarding inherits Rectangle {
             clicked => {
                 if (AppData.step >= root.steps - 1) {
                     // A computer typed in counts as saved; one that does not read stays
-                    // here with its error.
-                    if (AppData.host-address != "") {
+                    // here with its error. A blank field changes nothing: saving it would
+                    // forget a computer saved before.
+                    if (!AppData.blank(AppData.host-address)) {
                         AppData.save-host(AppData.host-address);
                     }
-                    if (AppData.host-address == "" || AppData.host-tone != 1) {
+                    if (AppData.blank(AppData.host-address) || AppData.host-tone != 1) {
                         AppData.finish-onboarding();
                     }
                 } else {

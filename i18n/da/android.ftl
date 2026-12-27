@@ -111,9 +111,20 @@ look-text-size-note = Tekststørrelse overalt i Anibeam, skaleret oven på telef
 app-title = Anibeam
 phone-nav-home = Hjem
 nav-calendar = Kalender
+nav-schedule = Program
+nav-discover = Opdag
 phone-nav-library = Bibliotek
 phone-nav-downloads = Downloads
 nav-more = Mere
+nav-menu = Menu
+nav-edit-tabs = Rediger faner
+nav-in-bar = Fanelinje
+nav-in-menu = Kun i menuen
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = Føj { $tab } til fanelinjen
+nav-bar-remove = Fjern { $tab } fra fanelinjen
+nav-bar-up = Flyt op
+nav-bar-down = Flyt ned
 app-mobile-title = Download over mobildata?
 app-mobile-note = Ét afsnit fylder ofte 1 til 2 GB. Med et begrænset abonnement kan det æde en måneds data på en aften.
 app-mobile-keep = Behold kun Wi-Fi
@@ -363,7 +374,7 @@ more-words-add-repo = repo endpoint stol fingeraftryk adresse url
 more-words-add-site = egen endpoint feed rss torznab jackett prowlarr adresse
 more-words-feeds = feed rss kilde fjern
 more-words-check = netværk dns test https sikker nå internet
-more-words-computer = tailscale tailnet vært adresse desktop bibliotek stream test gem enhed
+more-words-computer = tailscale tailnet vært adresse desktop bibliotek stream test gem enhed par parring parret fjern kode stol
 more-words-whats-new = ændringslog nyheder ændringer opdatering
 more-words-onboarding = introduktion første start forfra
 more-words-updates = build om stabil nightly kanal tjek opdatering
@@ -928,13 +939,19 @@ player-audio-delay-now = Lydforsinkelse { $value }
 ## Afspiller: cast
 
 player-cast-playing-on = Afspilles på { $device }
-phone-player-cast-stop = Stop cast til { $device }
+# The same place while the TV is linked and nothing plays on it yet.
+phone-cast-linked = Forbundet med { $device }
+# Button on the cast screen, disconnects from the TV.
+phone-cast-stop = Stop cast
+# Round buttons on the cast screen, named for a screen reader.
+phone-cast-previous = Forrige afsnit
+phone-cast-next = Næste afsnit
+phone-cast-pause = Pause
+phone-cast-mute = Slå lyden fra
 player-cast-searching = Leder efter Chromecasts og tv
 phone-player-cast-to = Cast til
 phone-player-cast-tv = TV
 phone-player-cast-loading = Indlæser
-phone-player-cast-playing = Afspiller
-phone-player-cast-paused = På pause
 phone-player-cast-finished = Færdig
 phone-player-cast-stopped = Stoppet
 
@@ -994,6 +1011,7 @@ stream-quality-auto = Auto
 stream-quality-original = Original
 stream-app-starting = Appen starter stadig
 stream-no-computer = Ingen computer endnu. Tilføj din under Mere.
+stream-other-library = Dette afsnit er på din tidligere computer. Den nyes bibliotek er ikke indlæst endnu.
 stream-off-on-host = Streaming er slået fra på { $host }. Slå Stream afsnit til dér under Indstillinger > Forbindelser > Vært.
 stream-cannot-stream = { $host } kører Anibeam { $version }, som ikke kan streame endnu. Opdater den dér.
 stream-no-session = Den anden enhed gav ingen streamsession
@@ -1547,7 +1565,6 @@ series-not-tracked-on-phone =
 host-progress = { $name }s fremgang
 
 ## Afspiller
-player-speed-not-while-casting = Ikke under cast
 
 ## Downloads
 downloads-other-release-on-disk = Anden udgivelse på disk
@@ -1569,6 +1586,7 @@ pair-not-done = { $host } afviste, eller parringen udløb. Du kan prøve igen.
 pair-busy = En anden enhed parrer med { $host } lige nu. Prøv igen om et øjeblik.
 pair-too-soon = En parring med { $host } er lige sluttet. Prøv igen om lidt.
 pair-gone = Parringen med { $host } er slut. Tryk på Par for at starte igen.
+pair-no-window = Åbn Anibeam på { $host }, og tryk på Par igen.
 client-key-changed = { $host } svarede med en anden nøgle end ved parringen. Det kan være en anden computer. Par igen, hvis Anibeam blev geninstalleret dér.
 client-cannot-pair = { $host } kører Anibeam { $version }, som ikke kan parres endnu. Opdater Anibeam dér.
 client-pair-failed = Parringen kunne ikke fuldføres: { $why }

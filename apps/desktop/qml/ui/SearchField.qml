@@ -42,6 +42,7 @@ Corner {
     }
     TextInput {
         id: input
+        activeFocusOnTab: true
         // Not being edited, a long query shows its start, as a Field does
         autoScroll: activeFocus
         Accessible.role: Accessible.EditableText

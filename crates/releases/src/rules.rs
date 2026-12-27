@@ -136,6 +136,7 @@ impl RuleStore {
             must_contain: rule.must_contain.clone(),
             must_not_contain: rule.must_not_contain.clone(),
             tags: Vec::new(),
+            pending: false,
         };
         Ok((rule, subscribed))
     }

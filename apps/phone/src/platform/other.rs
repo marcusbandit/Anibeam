@@ -1,5 +1,6 @@
-//! Every target but Android: the same calls as `android.rs`, each doing the harmless thing,
-//! so the app and its tests build and run on the desktop. Nothing here reaches a phone.
+//! Every target but the iPhone, and the iPhone's stand-ins for what UIKit does not answer:
+//! each call does the harmless thing, so the app and its tests build and run on the
+//! desktop. Nothing here reaches a phone.
 
 use super::FocusAsk;
 
@@ -83,6 +84,7 @@ pub fn notification_settings() {}
 
 /// The name this device gives a computer it pairs with (#557): the machine's name, when
 /// it has one.
+#[cfg_attr(target_os = "ios", allow(dead_code))]
 pub fn device_name() -> String {
     std::env::var("HOSTNAME")
         .ok()

@@ -31,10 +31,10 @@ One naming scheme runs from issue to branch, commits, PR title, and the squash c
 
 Name the crate or area the change belongs to: `core`, `library`, `metadata`, `trackers`, `downloads`, `playback`, `releases`, `host`, `net`, `foundation`, `contract`, `shell` (for `apps/desktop`), `cli` (for `apps/cli`), or `relay`. Desktop UI changes scoped to one screen may name it directly: `home`, `library`, `series`, `feed`, `watching`, `downloads`, `metadata`, `tokens`, `settings`, `player`.
 
-For `apps/phone` (Android and iOS):
-- `android`: Android-only files (`android/`, `src/platform/android.rs`)
-- `ios`: iOS-only files (`ios/`, `src/platform/ios.rs`, `*ios*` scripts)
-- `phone core`: shared mobile code built into both platforms
+For the phone apps:
+- `android`: the Android app, `apps/android` (Kotlin and Compose over its Rust half)
+- `ios`: the iPhone app, `apps/phone` (Slint), and its iOS-only files (`ios/`, `src/platform/ios.rs`, `*ios*` scripts)
+- `phone core`: the core's phone features (`--features phone,cast`) that both apps build on
 
 For documentation changes, name the document (`readme`, `architecture`, `contributing`, `context`). Outside crates and docs, use `packaging`, `site`, or `ci`. Comma-separate two scopes when genuinely spanning both (`fix(core,shell): ...`); more than two usually means the PR should be split.
 
@@ -81,11 +81,11 @@ Include:
 - How you verified it (screenshot or recording for visible changes, test output otherwise).
 - `Closes #<issue>` on its own line.
 
-Every PR closes an open issue (`Closes`, `Fixes`, or `Resolves`), enforced by the `PR issue` check. Bare mentions (`Part of #N`, `See #N`) or links to already-closed issues do not satisfy the check: file a sub-issue or follow-up issue instead. Maintainers may apply the `no issue` label for typo-sized PRs; do not add `no issue` to your own PR to get past the check.
+Every PR closes an open issue (`Closes`, `Fixes`, or `Resolves`), typo-sized ones aside. `Part of #N` and `See #N` close nothing: file a sub-issue or follow-up issue instead.
 
 ## Patch notes
 
-Each app maintains its own curated `CHANGELOG.md` (`apps/desktop/CHANGELOG.md` for desktop, `apps/phone/CHANGELOG.md` for phone). Both apps embed it for "What's new", and `anibeam.app/whats-new/` builds from the same files.
+Each app maintains its own curated `CHANGELOG.md` (`apps/desktop/CHANGELOG.md` for desktop, `apps/android/CHANGELOG.md` for the phone, which the Android and iPhone apps share since they ride one release train). The apps embed it for "What's new", and `anibeam.app/whats-new/` builds from the same files.
 
 - Regular PRs do not touch `CHANGELOG.md`. Per-PR edits cause merge conflicts and noisy dumps, and GitHub Releases already lists every PR via `--generate-notes`.
 - Maintainers curate entries before shipping using `scripts/changelog-draft.sh desktop|phone`: a short, warm 1 to 2 sentence intro, 3 to 8 user-focused highlight bullets (`- **Feature.** Description.`), an optional `### Heads up`, and a concise `### Fixes & polish` summary. Use plain English, no issue numbers, and no em or en dashes.
@@ -128,6 +128,6 @@ Anibeam never ships copyrighted anime titles, character names, artwork, stills, 
 
 ## Checks on GitHub
 
-Pull requests run fast affected-crate checks (`scripts/ci/affected-crates.py`), fmt, strings, no-sites, repo structure, PR checks, and mobile checks when phone or core code changes. Installing [cargo-nextest](https://nexte.st) (`cargo install --locked cargo-nextest`) speeds up `scripts/local-ci.sh` to match CI.
+A PR waits for one workflow, `CI` (`.github/workflows/ci.yml`), and merges once its `ci` check is green. It runs on Linux and takes about 10 minutes. `scripts/ci/pick-jobs.sh` turns on only what the change needs: formatting and repo rules always; clippy and tests for the affected crates (`scripts/ci/affected-crates.py`); the Qt shell's clippy, tests and a run that opens its pages; the phone's checks when `apps/phone/` changes, the iPhone's when its own files do; the website build when `site/` does. Installing [cargo-nextest](https://nexte.st) (`cargo install --locked cargo-nextest`) speeds up `scripts/local-ci.sh` to match CI.
 
-When a PR is ready for full cross-platform verification (Linux AppImage and distro smoke tests, Windows, macOS, Arch tarball, iOS IPA), maintainers apply the `full ci` label. For release promotion, hotfixes, and automerge details, see [docs/releasing.md](docs/releasing.md).
+Windows, macOS, Arch, the APK and the IPA are not built before a merge. `nightly.yml` builds them after it, and opens an issue for a platform that broke, to be fixed in a follow-up PR; no nightly goes out with a broken platform. If your change is about one of those platforms, build it on your branch first: `gh workflow run windows.yml --ref <branch>` (or `macos.yml`, `linux.yml`, `arch.yml`, `kotlin.yml` for the Android app, `ios.yml`; `gh workflow run android-apk.yml --ref <branch> -f version=<x.y.z>-nightly.<day>.<n>` for a signed APK and bundle), or ask a maintainer for the `test build` label, which attaches installers for every platform to the PR. For release promotion, hotfixes and automerge, see [docs/releasing.md](docs/releasing.md).

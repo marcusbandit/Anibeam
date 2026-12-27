@@ -111,9 +111,20 @@ look-text-size-note = El tamaño del texto en todo Anibeam, aplicado sobre el aj
 app-title = Anibeam
 phone-nav-home = Inicio
 nav-calendar = Calendario
+nav-schedule = Horario
+nav-discover = Descubrir
 phone-nav-library = Biblioteca
 phone-nav-downloads = Descargas
 nav-more = Más
+nav-menu = Menú
+nav-edit-tabs = Editar pestañas
+nav-in-bar = Barra de pestañas
+nav-in-menu = Solo en el menú
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = Añadir { $tab } a la barra de pestañas
+nav-bar-remove = Quitar { $tab } de la barra de pestañas
+nav-bar-up = Mover hacia arriba
+nav-bar-down = Mover hacia abajo
 app-mobile-title = ¿Descargar con datos móviles?
 app-mobile-note = Un episodio suele pesar de 1 a 2 GB. Con una tarifa limitada, puede gastar los datos de un mes en una tarde.
 app-mobile-keep = Solo con Wi-Fi
@@ -363,7 +374,7 @@ more-words-add-repo = repositorio repo endpoint confiar huella dirección url
 more-words-add-site = personalizado endpoint feed rss torznab jackett prowlarr dirección
 more-words-feeds = feed rss fuente quitar
 more-words-check = red dns prueba https seguro conexión internet
-more-words-computer = tailscale tailnet host dirección ordenador escritorio biblioteca streaming probar guardar dispositivo
+more-words-computer = tailscale tailnet host dirección ordenador escritorio biblioteca streaming probar guardar dispositivo emparejar emparejamiento emparejado desemparejar código confiar
 more-words-whats-new = novedades cambios registro versión actualización
 more-words-onboarding = bienvenida primer inicio empezar de nuevo configurar
 more-words-updates = compilación build acerca versión estable nightly canal comprobar actualizaciones
@@ -928,13 +939,19 @@ player-audio-delay-now = Retardo de audio { $value }
 ## Player: cast
 
 player-cast-playing-on = Reproduciendo en { $device }
-phone-player-cast-stop = Detener envío a { $device }
+# The same place while the TV is linked and nothing plays on it yet.
+phone-cast-linked = Conectado a { $device }
+# Button on the cast screen, disconnects from the TV.
+phone-cast-stop = Dejar de enviar
+# Round buttons on the cast screen, named for a screen reader.
+phone-cast-previous = Episodio anterior
+phone-cast-next = Siguiente episodio
+phone-cast-pause = Pausar
+phone-cast-mute = Silenciar
 player-cast-searching = Buscando Chromecasts y TV
 phone-player-cast-to = Enviar a
 phone-player-cast-tv = TV
 phone-player-cast-loading = Cargando
-phone-player-cast-playing = Reproduciendo
-phone-player-cast-paused = En pausa
 phone-player-cast-finished = Terminado
 phone-player-cast-stopped = Detenido
 
@@ -994,6 +1011,7 @@ stream-quality-auto = Auto
 stream-quality-original = Original
 stream-app-starting = La app aún está arrancando
 stream-no-computer = Aún no hay ordenador. Añade el tuyo en Más.
+stream-other-library = Este episodio está en tu ordenador anterior. La biblioteca del nuevo aún no se ha cargado.
 stream-off-on-host = El streaming está desactivado en { $host }. Activa Emitir episodios allí, en Ajustes > Conexiones > Host.
 stream-cannot-stream = { $host } usa Anibeam { $version }, que aún no puede hacer streaming. Actualízalo allí.
 stream-no-session = El otro dispositivo no devolvió ninguna sesión de streaming
@@ -1545,7 +1563,6 @@ mark-not-connected = { $reason } Inicia sesión en Más > Cuentas.
 
 ## The player
 
-player-speed-not-while-casting = No al enviar
 
 ## Downloads
 
@@ -1568,6 +1585,7 @@ pair-not-done = { $host } rechazó la solicitud o el emparejamiento caducó. Pue
 pair-busy = Otro dispositivo se está emparejando con { $host } ahora mismo. Inténtalo de nuevo en un momento.
 pair-too-soon = Un emparejamiento con { $host } acaba de terminar. Inténtalo de nuevo en un rato.
 pair-gone = El emparejamiento con { $host } terminó. Toca Emparejar para empezar de nuevo.
+pair-no-window = Abre Anibeam en { $host } y toca Emparejar de nuevo.
 client-key-changed = { $host } respondió con una clave distinta a la del emparejamiento. Puede ser otro ordenador. Vuelve a emparejarlo si reinstalaste Anibeam allí.
 client-cannot-pair = { $host } usa Anibeam { $version }, que aún no puede emparejarse. Actualiza Anibeam allí.
 client-pair-failed = No se pudo terminar el emparejamiento: { $why }

@@ -1,0 +1,24 @@
+[package]
+name = "anibeam-remux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Anibeam's remuxer: a Matroska episode cut into fragmented MP4 as HLS, its own video and audio untouched, for a TV to stream"
+
+[lib]
+name = "anibeam_remux"
+crate-type = ["lib"]
+
+[dependencies]
+anibeam-contract.workspace = true
+anibeam-foundation.workspace = true
+# The Matroska reader for cutting segments, and zlib for its compressed tracks.
+matroska-demuxer = "0.8"
+flate2 = "1"
+bytes = "1"
+tracing = "0.1"
+
+[dev-dependencies]
+tempfile = "3"

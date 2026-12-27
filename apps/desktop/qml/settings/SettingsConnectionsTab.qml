@@ -40,20 +40,29 @@ SettingsTab {
 
     Panel {
         title: "Discord" // i18n: none
-        SettingRow { label: words.t("settings-playback-discord")
-            status: tab.presenceFailed ? words.t("settings-playback-discord-check-failed")
-                : !tab.discordAvailable ? words.t("settings-playback-discord-unavailable")
-                : tab.discordState
-            Row { spacing: theme.space(2)
+        SettingGrid {
+            SettingFlip {
+                objectName: "settings-discord-switch"
+                icon: "discord"
+                label: words.t("settings-playback-discord")
+                line: tab.presenceFailed ? words.t("settings-playback-discord-check-failed")
+                    : !tab.discordAvailable ? words.t("settings-playback-discord-unavailable")
+                    : tab.discordState
+                live: tab.discordAvailable
+                checked: !!Door.preferences.discord_presence
+                onToggled: function(on) { tab.setDiscord(on) }
                 Button { visible: tab.presenceFailed; msg: "action-try-again"; icon: "refresh-cw"; flat: true; small: true; onClicked: tab.readPresence() }
-                Switch { objectName: "settings-discord-switch"; enabled: tab.discordAvailable; opacity: enabled ? 1 : theme.disabledOpacity; checked: !!Door.preferences.discord_presence; onToggled: function(on) { tab.setDiscord(on) } } } }
-        SettingRow { label: words.t("settings-playback-discord-blocked")
-            visible: tab.discordAvailable
-            status: tab.discordBlocked.map(function(p) { return p.name }).join(", ")
-            redactStatus: tab.discordBlocked.length > 0
-            Button { objectName: "settings-discord-unblock"; msg: "action-clear"; flat: true; small: true
-                enabled: tab.discordBlocked.length > 0; opacity: enabled ? 1 : theme.disabledOpacity
-                onClicked: tab.clearBlocked() } }
+            }
+            SettingAct {
+                visible: tab.discordAvailable && tab.discordBlocked.length > 0
+                clickable: false
+                icon: "user-x"
+                label: words.t("settings-playback-discord-blocked")
+                line: tab.discordBlocked.map(function(p) { return p.name }).join(", ")
+                redactLine: true
+                Button { objectName: "settings-discord-unblock"; msg: "action-clear"; flat: true; small: true; onClicked: tab.clearBlocked() }
+            }
+        }
     }
     HostPanel {}
 }

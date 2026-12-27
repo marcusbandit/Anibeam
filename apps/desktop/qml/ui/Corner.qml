@@ -74,13 +74,12 @@ Item {
     }
     Loader {
         anchors.fill: parent
-        active: !root.plain && !root.imageFallback
-        sourceComponent: root.fillItem !== null ? filledShape : curvedShape
+        active: !root.plain
+        sourceComponent: root.imageFallback ? plainImage : root.fillItem !== null ? filledShape : curvedShape
     }
-    Loader {
-        anchors.fill: parent
-        active: root.imageFallback
-        sourceComponent: Image {
+    Component {
+        id: plainImage
+        Image {
             source: root.fillItem.source
             sourceSize: root.fillItem.sourceSize
             fillMode: root.fillItem.fillMode
@@ -90,30 +89,38 @@ Item {
         }
     }
 
-    // The sheen: a lit pane catches light from above, a soft wash that fades out by
-    // `theme.sheenReach` of its height (capped so a tall pane's sheen stays a band at its
-    // top). Drawn only on panes with a highlight, so a quiet strip stays flat.
-    Rectangle {
-        visible: root.highlight.a > 0 && theme.sheen.a > 0
-        x: root.borderWidth; y: root.borderWidth
-        width: Math.max(0, root.width - root.borderWidth * 2)
-        height: Math.min(Math.max(0, root.height - root.borderWidth * 2) * theme.sheenReach, theme.sheenMax)
-        radius: Math.max(0, root.reach - root.borderWidth)
-        antialiasing: radius > 0
-        gradient: Gradient {
-            GradientStop { position: 0; color: theme.sheen }
-            GradientStop { position: 1; color: theme.alpha(theme.sheen, 0) }
-        }
-        z: 0
+    // Above the fill (and a fill item), below the caller's children; most panes have none
+    Loader {
+        anchors.fill: parent
+        active: root.highlight.a > 0
+        sourceComponent: gloss
     }
-    // Above the fill (and a fill item), below the caller's children
-    Rectangle {
-        visible: root.highlight.a > 0
-        x: root.borderWidth + root.highlightInset; y: root.borderWidth
-        width: Math.max(0, root.width - (root.borderWidth + root.highlightInset) * 2)
-        height: 1
-        color: root.highlight
-        z: 0
+
+    Component {
+        id: gloss
+        Item {
+            // The sheen: a lit pane catches light from above, a soft wash that fades out by
+            // `theme.sheenReach` of its height (capped so a tall pane's sheen stays a band at
+            // its top). Drawn only on panes with a highlight, so a quiet strip stays flat.
+            Rectangle {
+                visible: theme.sheen.a > 0
+                x: root.borderWidth; y: root.borderWidth
+                width: Math.max(0, root.width - root.borderWidth * 2)
+                height: Math.min(Math.max(0, root.height - root.borderWidth * 2) * theme.sheenReach, theme.sheenMax)
+                radius: Math.max(0, root.reach - root.borderWidth)
+                antialiasing: radius > 0
+                gradient: Gradient {
+                    GradientStop { position: 0; color: theme.sheen }
+                    GradientStop { position: 1; color: theme.alpha(theme.sheen, 0) }
+                }
+            }
+            Rectangle {
+                x: root.borderWidth + root.highlightInset; y: root.borderWidth
+                width: Math.max(0, root.width - (root.borderWidth + root.highlightInset) * 2)
+                height: 1
+                color: root.highlight
+            }
+        }
     }
 
     Component {

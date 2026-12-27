@@ -51,12 +51,13 @@ pub static MIGRATIONS: LazyLock<Migrations<'static>> = LazyLock::new(|| {
         M::up(include_str!("sql/0034_mal_scores.sql")).foreign_key_check(),
         M::up(include_str!("sql/0035_history_removed.sql")).foreign_key_check(),
         M::up(include_str!("sql/0036_local_entries_profiles.sql")).foreign_key_check(),
+        M::up(include_str!("sql/0037_rewatches.sql")).foreign_key_check(),
     ])
 });
 
 /// The count. Private to the crate so this `usize` never crosses the
 /// contract boundary (constraint 10 forbids `usize` in any exported type).
-pub(crate) const SCHEMA_VERSION: usize = 36;
+pub(crate) const SCHEMA_VERSION: usize = 37;
 
 /// The version that adds the watch log (#593), for the test that migrates the
 /// one before it.

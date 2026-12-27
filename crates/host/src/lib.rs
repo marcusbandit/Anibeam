@@ -20,15 +20,28 @@
 
 pub mod addr;
 pub mod build;
+mod cast;
+pub mod changes;
 pub mod convert;
+pub mod edits;
 pub mod history;
+pub mod kept;
 pub mod keys;
 pub mod libraries;
+#[doc(hidden)]
+pub mod made_up;
+mod once;
 mod pair_routes;
 pub mod pairing;
 pub mod peers;
+pub mod pictures;
+mod place;
+pub mod reach;
+pub mod send;
 pub mod server;
+pub mod sized;
 pub mod stream;
+pub mod targets;
 pub mod tickets;
 pub mod transfer;
 pub mod trust;
@@ -150,6 +163,8 @@ pub struct Host {
     pub tickets: tickets::Tickets,
     /// Other Anibeams' libraries, read beside this one (#1778).
     pub libraries: libraries::Libraries,
+    /// The calls devices sent to count once that it took (#1919).
+    pub(crate) onces: once::Onces,
 }
 
 /// How a paired device is answered off the tailnet ([`Host::paired_as`]).
@@ -208,6 +223,7 @@ impl Host {
         downloads: Arc<anibeam_downloads::Downloads>,
     ) -> Host {
         let bus = services.bus.clone();
+        let onces = once::Onces::new(&services.paths.data_dir);
         Host {
             services,
             net,
@@ -236,6 +252,7 @@ impl Host {
             pairing: pairing::Pairing::default(),
             tickets: tickets::Tickets::default(),
             libraries: libraries::Libraries::default(),
+            onces,
         }
     }
 
@@ -728,6 +745,7 @@ pub fn paired_call(host: &Host) -> Result<Reply, CoreError> {
 pub fn unpair_call(host: &Host, key: &str) -> Result<Reply, CoreError> {
     // Its tickets go with it: a ticket is good only while its device is paired.
     keys::unpair(host, key)?;
+    host.pairing.unpaired(key);
     paired_changed(host);
     paired_call(host)
 }
@@ -955,16 +973,18 @@ struct Listener {
 
 /// Stops every one of `listeners`: all are told at once, then each gets
 /// `GRACE` to finish what it serves before it is cut off, an episode in the
-/// middle of an answer included.
+/// middle of an answer included. Each one's socket is closed when this returns:
+/// an aborted server is waited for until its task is gone, as an abort alone
+/// only asks the runtime to drop it later.
 async fn stop_all(listeners: Vec<Listener>) {
     for l in &listeners {
         l.token.cancel();
     }
-    for l in listeners {
-        let abort = l.task.abort_handle();
-        if tokio::time::timeout(GRACE, l.task).await.is_err() {
+    for mut l in listeners {
+        if tokio::time::timeout(GRACE, &mut l.task).await.is_err() {
             l.cut.cancel();
-            abort.abort();
+            l.task.abort();
+            let _ = l.task.await;
         }
     }
 }
@@ -1477,21 +1497,22 @@ mod tests {
     }
 
     /// Asks for the hello on `stream` and reads the whole answer, so the
-    /// connection can be asked again. The status line, or None when nothing came.
-    fn ask_hello(stream: &mut std::net::TcpStream) -> Option<String> {
+    /// connection can be asked again. The status line, or why none came.
+    fn ask_hello(stream: &mut std::net::TcpStream) -> std::io::Result<String> {
         use std::io::{Read, Write};
-        let at = stream.peer_addr().ok()?;
+        let at = stream.peer_addr()?;
         let ask = format!(
             "GET {} HTTP/1.1\r\nHost: {at}\r\n\r\n",
             anibeam_host_api::HELLO
         );
-        stream.write_all(ask.as_bytes()).ok()?;
+        stream.write_all(ask.as_bytes())?;
         let mut got = Vec::new();
         let mut byte = [0u8; 1];
         while !got.ends_with(b"\r\n\r\n") {
-            if stream.read(&mut byte).ok()? == 0 {
-                return None;
-            }
+            // read_exact reads on when a signal interrupts it, as the end of an
+            // ffmpeg the router tries does: a socket with a read timeout is never
+            // resumed by the kernel itself (#1845).
+            stream.read_exact(&mut byte)?;
             got.push(byte[0]);
         }
         let head = String::from_utf8_lossy(&got).to_string();
@@ -1504,8 +1525,21 @@ mod tests {
             })
             .expect("a sized answer");
         let mut body = vec![0u8; length];
-        stream.read_exact(&mut body).ok()?;
-        head.lines().next().map(str::to_string)
+        stream.read_exact(&mut body)?;
+        Ok(head.lines().next().unwrap_or_default().to_string())
+    }
+
+    /// Whether `at` refuses connections, now or within a few seconds. A program the
+    /// router starts holds a copy of every open socket until it runs, so a listener
+    /// closed in that moment still takes a connection (#1845).
+    fn refuses(at: SocketAddr) -> bool {
+        (0..250).any(|_| {
+            let refused = std::net::TcpStream::connect(at).is_err();
+            if !refused {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            refused
+        })
     }
 
     /// #558 review: switching home sharing on and off binds and stops the home
@@ -1520,13 +1554,8 @@ mod tests {
             .enable_all()
             .build()
             .unwrap();
-        // Loopback stands in for both: the first for the tailnet address, the
-        // second for the home one.
+        // Loopback stands in for both the tailnet address and the home one.
         let tailnet: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let home = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap();
         let mut serving = rt
             .block_on(listen(&Arc::downgrade(&teams.host), &[tailnet]))
             .unwrap();
@@ -1536,6 +1565,11 @@ mod tests {
             .unwrap();
         assert!(ask_hello(&mut kept).unwrap().starts_with("HTTP/1.1 "));
 
+        // Picked last, so nothing else opened here is given the port meanwhile.
+        let home = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
         let on = rt.block_on(serving.follow(&[tailnet, home]));
         assert!(on.changed && on.failure.is_none());
         assert!(!on.tailnet_added, "only the home address is new");
@@ -1543,24 +1577,15 @@ mod tests {
         assert_eq!(serving.listeners[0].at, at);
         assert!(!serving.listeners[0].token.is_cancelled());
         drop(std::net::TcpStream::connect(home).expect("the home listener took"));
-        assert!(
-            ask_hello(&mut kept).is_some(),
-            "the open connection still answers"
-        );
+        ask_hello(&mut kept).expect("the open connection still answers");
 
         let off = rt.block_on(serving.follow(&[tailnet]));
         assert!(off.changed);
         assert_eq!(serving.listeners.len(), 1);
         assert_eq!(serving.listeners[0].at, at);
         assert!(!serving.listeners[0].token.is_cancelled());
-        assert!(
-            std::net::TcpStream::connect(home).is_err(),
-            "the home listener stopped"
-        );
-        assert!(
-            ask_hello(&mut kept).is_some(),
-            "and the open connection still answers"
-        );
+        assert!(refuses(home), "the home listener stopped");
+        ask_hello(&mut kept).expect("and the open connection still answers");
 
         let same = rt.block_on(serving.follow(&[tailnet]));
         assert!(!same.changed, "nothing to do");

@@ -3,7 +3,8 @@
 # Writes discord-<id>.desktop, the hidden entry that handles discord-<id>:// links, into
 # <applications dir>, so Join from Discord starts a closed Anibeam on a package install
 # (#1167). The id is ANIBEAM_DISCORD_CLIENT_ID, read the way the build reads it (playback/build.rs):
-# the environment first, then the checkout's .env.local. Without one the build has no Discord
+# the environment first, then the checkout's .env.local, or the main checkout's when this is a
+# linked worktree without one (trackers/env_local.rs). Without one the build has no Discord
 # application and nothing is written. The binary must carry the id, or a package would claim
 # links for an application it never talks to.
 # install-tree.sh (the AUR's anibeam and anibeam-bin) and packages.sh (the deb and rpm) call it.
@@ -35,7 +36,14 @@ dotenv() {
   printf '%s' "$found"
 }
 id="$(trim "${ANIBEAM_DISCORD_CLIENT_ID:-}")"
-local_env="$(cd "$(dirname "$0")/../../../.." && pwd)/.env.local"
+root="$(cd "$(dirname "$0")/../../../.." && pwd)"
+local_env="$root/.env.local"
+# A linked worktree's .git is a file reading "gitdir: <main>/.git/worktrees/<name>"
+if [ ! -f "$local_env" ] && [ -f "$root/.git" ]; then
+  git_dir="$(sed -n 's/^gitdir: *//p' "$root/.git")"
+  [[ "$git_dir" == /* ]] || git_dir="$root/$git_dir"
+  [[ "$git_dir" != */worktrees/* ]] || local_env="${git_dir%/worktrees/*}/../.env.local"
+fi
 if [ -z "$id" ] && [ -f "$local_env" ]; then
   id="$(dotenv "$local_env" ANIBEAM_DISCORD_CLIENT_ID)"
 fi

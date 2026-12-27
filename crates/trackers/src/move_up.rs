@@ -13,7 +13,7 @@ use std::sync::Arc;
 use rusqlite::{Connection, params};
 
 use crate::Trackers;
-use crate::{accounts, writes};
+use crate::{accounts, local, writes};
 use anibeam_contract::*;
 use anibeam_foundation::jobs::{Finished, JobCtx};
 use anibeam_foundation::services::Services;
@@ -234,7 +234,20 @@ async fn run(
             .status
             .filter(|s| Some(*s) != row.tracker_status && !rewatch)
         {
-            let action = writes::Action::Status { status };
+            // A rewatch goes up with how far it has got here (#1915)
+            let action = match status {
+                ListStatus::Repeating => writes::Action::Rewatch {
+                    season: None,
+                    progress: Some(
+                        trackers
+                            .services
+                            .store
+                            .write_async(move |c| local::rewatched(c, OWNER, series))
+                            .await?,
+                    ),
+                },
+                status => writes::Action::status(status),
+            };
             match sent(&trackers, &ctx, t, &target, media_id, user_id, action).await {
                 true => landed = true,
                 false => refused = true,

@@ -1,0 +1,71 @@
+name: Automerge
+
+# Merges a pull request on its own once `ci` has passed: the owner's when it carries the
+# `automerge` label, and an iPhone and Mac contributor's when it changes only those files.
+# scripts/ci/automerge.sh holds the rules, and always comes from the default branch; a pull
+# request's own code never runs here. The contributors are the repo variable
+# IOS_AUTOMERGE_AUTHORS.
+#
+# It looks when CI passes on a pull request, when the label lands, when one is marked ready or
+# moved onto another base, and, run by hand, at every open one.
+#
+# NIGHTLY_TOKEN, a fine-grained token with Contents and Workflows write on this repo, does the
+# merging, so the merge starts main's push workflows and may change a workflow file. Without it
+# the workflow's own token merges: that starts nothing on main, and GitHub refuses it for a
+# pull request that changes a file under .github/workflows.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  pull_request_target:
+    types: [labeled, ready_for_review, edited]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  checks: read
+  statuses: read
+
+# No concurrency group: a queued run would replace another queued one and drop its pull request.
+# Two runs racing on one are harmless, since the second merge is refused.
+
+jobs:
+  automerge:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request'
+          && github.event.workflow_run.conclusion == 'success')
+      || github.event.action == 'ready_for_review'
+      || (github.event.action == 'labeled' && github.event.label.name == 'automerge')
+      || (github.event.action == 'edited' && github.event.changes.base != null)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: scripts/ci/automerge.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Merge what is ready
+        env:
+          MERGE_TOKEN: ${{ secrets.NIGHTLY_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+          AUTHORS: ${{ vars.IOS_AUTOMERGE_AUTHORS }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          DRY_RUN: '0'
+        run: |
+          # The run's own list of pull requests is empty for a rerun and for a fork (#1533), so
+          # find them by the commit it checked.
+          if [ "$EVENT" = workflow_run ]; then
+            PR="$(gh pr list --state open --limit 200 --json number,headRefOid \
+              --jq ".[] | select(.headRefOid == \"$SHA\") | .number")"
+            [ -n "$PR" ] || { echo "No open pull request is at $SHA."; exit 0; }
+          fi
+          PRS="$PR" scripts/ci/automerge.sh

@@ -1,0 +1,48 @@
+{
+  "folder": "You have an anime folder.",
+  "messy": "It got out of hand.",
+  "hunt": "Which file comes next?",
+  "meet": "A library and player for your anime files.",
+  "library": "Anibeam turns them into a library.",
+  "play": "Click a poster to watch.",
+  "skip": "Skip the intro.",
+  "remember": "Your lists update themselves.",
+  "friends": "Watch with friends.",
+  "local": "Keep it on one computer.",
+  "share": "Or share it with your other devices.",
+  "facts": "Free and open source. Runs on Linux, Windows, Mac and Android.",
+  "switch": "Share library",
+  "server": "Even a small home server.",
+  "end": "Your anime, ready to play.",
+  "label": "Anime",
+  "library_title": "Library",
+  "lists": [
+    "AniList",
+    "MyAnimeList"
+  ],
+  "shows": [
+    "Tabby Moon Cafe",
+    "Brass Gardener",
+    "Cloud Drift Whale",
+    "Saltwind Lighthouse",
+    "Midnight Sleeper Car",
+    "Red Umbrella Fox",
+    "Snowbound Hut",
+    "Goldfish in Orbit"
+  ],
+  "files": [
+    "tabby_moon_01_1080p_v2.mkv",
+    "Brass.Gardener.S1E03.x265.mkv",
+    "cloud_whale_ep07_FINAL.mp4",
+    "saltwind-02-720p-10bit.mkv",
+    "sleeper_car_e12_OLD.mkv",
+    "RedUmbrellaFox_04_(2).mp4",
+    "SNOWBOUND.HUT.09.HEVC.mkv",
+    "goldfish orbit 06 copy.mp4"
+  ],
+  "subtitle": "Careful, the coffee floats up here.",
+  "button": "Skip intro",
+  "episode": "Episode 3",
+  "together": "One pauses, everyone pauses.",
+  "swap": "Any computer can do the sharing."
+}

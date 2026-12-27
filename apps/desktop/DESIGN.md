@@ -117,6 +117,11 @@ below where they disagree:
   files go to the trash. Complete has Unsubscribe all, Files missing has Remove all, and a
   run of removals goes one at a time. The rail's Downloads glyph carries a red count of
   complete subscriptions.
+  What stops downloads stands in a strip under the search, one line each with the button that
+  fixes it (#1869): the client is down, every source is off, files are missing. Nothing wrong,
+  no strip, and the head and Activity do not say it again. The page opens on the first list
+  that holds something, and an empty one says whether that is good news (Nothing is missing)
+  or what to do (Your library is empty, Add a folder).
 - **Show info and Settings are flat too, and `mosaic.js` is gone.** Show info is the head
   row (the title in the display cut, the count, the filter, Find the rest and Refresh
   all as flat pills, the search at the right) over a flat list: a poster thumbnail, the
@@ -126,8 +131,7 @@ below where they disagree:
   right) over each tab's sections: `Panel.qml` is now a flat section, a heading in the
   heading cut at `typeLarge` with its glyph before it and the rows under it, each
   `SettingRow` closed by a hairline, no tile around any of it; the stat figures
-  (`Tiles.qml`) stand on the ground as a figure over its caption. The Appearance previews
-  keep their panes inside their section. A card without a poster (`Card.qml`) is a plain
+  (`Tiles.qml`) stand on the ground as a figure over its caption. A card without a poster (`Card.qml`) is a plain
   pane with no scrim and the theme's own inks, so it reads in light mode.
 - **Settings is an index and one section (2026-10-31, experimental).** The head row is the
   title alone. Under it, at the left, the search and the index: one entry per section, a
@@ -136,8 +140,23 @@ below where they disagree:
   the app). Beside it the open section at a readable measure: its name in the display cut,
   one plain sentence, then groups. A group (`Panel.qml`) is a heading in the heading cut at
   `typeLarge` over one flat pane of rows with hairlines between them, never a pane in a
-  pane. Subtitles leads with its preview; Appearance sets it right under Colors, so the
-  knobs people reach for most stay at the top and the preview stays in view of them. Search swaps the section for the matching settings; picking one opens its section,
+  pane. Subtitles leads with its preview; Appearance leads with the mode as
+  three small pictures of the app, then the themes in families, each under its name with one tile per version (Gruvbox: Hard, Medium,
+  Soft, light over dark). A tile is the theme's ground with the version's name on it, over a band
+  of its accent, and nothing more; Anibeam, in the logo's yellow and black, comes first (#1855). A theme brings its
+  accent; there is no accent to pick. Create your own (#1900) stands at the heading, and once more as
+  an outlined tile in the room a last row leaves, so no row ends early. It opens a small panel that
+  floats over the app while the app wears the colours: a background and an accent make a whole
+  theme (`src/theme/own.rs`), More colors sets the rest one by one, and leaving without Save
+  puts everything back. The person's own themes are files in their themes folder, each family
+  goes by its whole name at the end of the grid, and a pencil on a tile opens it again. Size and motion draws every option as what it does (bigger posters, fewer to a row; titles on
+  the poster or below it) with its name under it, the same picture tile the mode uses. The other
+  sections are drawn from the same pieces (#1868): a pick among a few is a `Choice` of pictures,
+  and the rest stand as half rows in a `SettingGrid`, two to a line and one in a narrow column.
+  `SettingFlip` is a switch with its icon and name, `SettingAct` something to open or do, and
+  the whole half is its button; `SettingCell` puts a name and its value over a control, and
+  `SettingDial` is one with a slider across the cell and a notch at the default. A small undo
+  stands beside what was changed. No line explains a control. Search swaps the section for the matching settings; picking one opens its section,
   scrolls to the row and lights it in the soft accent. Ledgers that belong to other pages
   (the on-disk list, recent scans, the poster wall) are gone from Settings.
 - **Show info answers the librarian's questions before it lists.** The head is the title
@@ -206,8 +225,9 @@ The killed idioms (below) still hold.
 
 ## Tokens
 
-Palette (dark flagship `themes/tesserae-dark.yaml`, light companion `tesserae-light.yaml`; the
-file names stayed so existing `theme.toml` files keep resolving). The glass values are derived
+A new install wears Anibeam, `themes/anibeam-dark.yaml` and `anibeam-light.yaml`, and so does every
+picture that shows the app to the world (#1855). The palette below is Graphite Glass
+(`themes/tesserae-dark.yaml`, light companion `tesserae-light.yaml`; the file names stayed so existing `theme.toml` files keep resolving). The glass values are derived
 in `qml/Tokens.qml` from the theme's ground and text, so any base16 theme takes the same glass.
 
 | Role | Value | Use |
@@ -234,8 +254,13 @@ turns to the text colour at low alpha, dark-on-light, with a white top highlight
 poster stays light because the scrim is dark in both modes. The player forces its own tokens
 dark, since it is a dark room either way.
 
+Words, glyphs and the focus ring in the accent use `theme.accentInk`: the accent while it holds
+4.5:1 on the page, else the first step toward the text that does. Fills, frames and bars keep
+`theme.accent`, so Anibeam Light can fill with a clear yellow (`#e3a900` on `#faf9f6`) and still
+be read (#1898).
+
 List statuses are quiet too: the accent for Watching and Rewatching, greys for the rest. The
-other hues stay in the palette for the accent picker and for themes, not for surfaces.
+other hues stay in the palette for themes, not for surfaces.
 
 Type: **Archivo**, one variable family (`wdth` 62 to 125, `wght` 100 to 900), and **B612** for
 numbers standing on their own. `qml/ui/Tokens.qml` is the source; this list follows it.
@@ -279,7 +304,10 @@ it is given (`smoothing` is accepted and ignored; `highlight` draws the top line
 the curve) and stays a plain Rectangle unless it holds a fill item. Grout `theme.grout` (3
 spacing units, 12 px at normal density), also the page's margin, so everything scales with
 density together. No shadows and no live blur (the frosted glass cost too much): the glass is
-translucency and hairlines. **Gradients are allowed for the poster scrim only.**
+translucency and hairlines. **Gradients are allowed for the poster scrim only.** The options of
+one picture choice (`ui/Choice.qml`) share a tray at `theme.radiusTile` with no gaps inside it, the
+picked one in an accent frame that glides between them, and two trays side by side stand
+`space(6)` apart, so each reads as one choice (#1896).
 
 This aired-out pass (2026-10-13) supersedes the 2 px joint and the square geometry of the
 first glass mosaic: the panes read as set apart now, and the one place that was straight-line

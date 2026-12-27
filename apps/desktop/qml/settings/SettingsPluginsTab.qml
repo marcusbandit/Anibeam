@@ -18,30 +18,30 @@ SettingsTab {
 
     Panel {
         title: words.t("settings-plugins-languages")
-        SettingRow {
-            visible: tab.languages.length === 0
-            label: words.t("settings-plugins-empty")
-        }
-        Repeater {
-            model: tab.languages
-            SettingRow {
-                required property var modelData
-                objectName: "plugin-language-" + modelData.code
-                icon: "languages"
-                label: modelData.name
-                status: tab.statusOf(modelData)
-                clickable: true
-                trailingIcon: "folder-open"
-                onClicked: frame.openLink(Fmt.fileUrl(modelData.folder))
+        SettingGrid {
+            Repeater {
+                model: tab.languages
+                SettingAct {
+                    required property var modelData
+                    objectName: "plugin-language-" + modelData.code
+                    icon: modelData.mistakes > 0 ? "triangle-alert" : "languages"
+                    label: modelData.name
+                    line: tab.statusOf(modelData)
+                    onClicked: frame.openLink(Fmt.fileUrl(modelData.folder))
+                }
             }
-        }
-        SettingRow {
-            objectName: "plugin-languages-folder"
-            icon: "folder-open"
-            label: words.t("settings-plugins-open-folder")
-            clickable: true
-            trailingIcon: "external-link"
-            onClicked: frame.openLink(Fmt.fileUrl(Tr.languagesFolder()))
+            SettingAct {
+                visible: tab.languages.length === 0
+                clickable: false
+                icon: "languages"
+                label: words.t("settings-plugins-empty")
+            }
+            SettingAct {
+                objectName: "plugin-languages-folder"
+                icon: "folder-open"; loud: true
+                label: words.t("settings-plugins-open-folder")
+                onClicked: frame.openLink(Fmt.fileUrl(Tr.languagesFolder()))
+            }
         }
     }
 }

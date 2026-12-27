@@ -635,6 +635,46 @@ static RELEASE_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
+/// What a film's release tail starts at: a resolution, a source or a video codec. The rest
+/// of `RELEASE_TOKEN` holds words a film's title can use after its first, `4K`, `8-Bit`, `Eng`.
+static TAIL_START: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^(?:(?:bd|web)?[0-9]{3,4}[pi][0-9]*|[0-9]{3,4}x[0-9]{3,4}|web-?(?:dl|rip)|blu-?ray|bdrip|brrip|bdremux|hdtv|hdrip|dvdrip|dvdscr|x26[45]|h\.?26[45]|hevc|xvid|divx)$",
+    )
+    .unwrap()
+});
+
+/// Whether a word of a film's name opens its release tail.
+pub(crate) fn opens_release_tail(word: &str) -> bool {
+    // A group glued to the token (`x264-GRP`, `WEB-DL-GRP`) leaves it that token
+    let first = word.split('-').next().unwrap_or(word);
+    let ungrouped = word.rsplit_once('-').map_or(word, |(tag, _)| tag);
+    [word, first, ungrouped]
+        .into_iter()
+        .any(|w| TAIL_START.is_match(w))
+}
+
+/// Whether a word right before the release tail belongs to it. "Web" does not, since a
+/// film's title may end in it.
+pub(crate) fn leads_release_tail(word: &str) -> bool {
+    !word.eq_ignore_ascii_case("web") && RELEASE_TOKEN.is_match(word)
+}
+
+/// What a release says between its year and its tail beside the words of `RELEASE_TOKEN`: a
+/// streaming service, an edition, a language or a picture format. Read only there, since most
+/// are plain words.
+static AFTER_YEAR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^(?:nf|cr|hulu|max|pcok|pmtp|proper|rerip|internal|limited|extended|uncut|unrated|remastered|theatrical|directors?|cut|edition|imax|criterion|dc|multi|dual|audio|dl|dubbed|subbed|3d|dv|dovi|hdr10plus|hdr10\+|japanese|english|german|french|truefrench|italian|spanish|castellano|latino|portuguese|dutch|danish|swedish|norwegian|finnish|nordic|polish|czech|hungarian|russian|ukrainian|turkish|greek|hebrew|arabic|hindi|thai|vietnamese|korean|chinese|mandarin|cantonese)$",
+    )
+    .unwrap()
+});
+
+/// Whether a word after a release's year is a tag and no part of the title.
+pub(crate) fn follows_release_year(word: &str) -> bool {
+    RELEASE_TOKEN.is_match(word) || AFTER_YEAR.is_match(word)
+}
+
 /// What a fansub release puts where a title would go, and what a release
 /// with no title repeats: `Ep 3`, `Episode 03v2`, `END`.
 static NOT_A_TITLE: LazyLock<Regex> = LazyLock::new(|| {

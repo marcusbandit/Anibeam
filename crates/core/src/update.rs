@@ -568,4 +568,52 @@ mod tests {
             .unwrap();
         assert_eq!(u.url, "https://dl/old.apk");
     }
+
+    /// The Compose app takes over at 3.0.0 (#1919). Every Slint build since 2.5.1 runs this
+    /// same function on its phone, so a release laid out the way nightly.yml and release.yml
+    /// publish one, the APK beside the Play bundle and the IPA, has to reach them as the APK.
+    #[test]
+    fn a_slint_phone_hears_of_the_compose_app() {
+        let files = |v: &str| {
+            serde_json::json!([
+                { "name": format!("Anibeam-{v}.aab"), "size": 9,
+                  "browser_download_url": format!("https://dl/Anibeam-{v}.aab") },
+                { "name": format!("Anibeam-{v}.apk"), "size": 9,
+                  "browser_download_url": format!("https://dl/Anibeam-{v}.apk") },
+                { "name": format!("Anibeam-Nightly-{v}.ipa"), "size": 9,
+                  "browser_download_url": format!("https://dl/Anibeam-Nightly-{v}.ipa") }
+            ])
+        };
+        let list = serde_json::json!([
+            { "tag_name": "android-v3.0.0-nightly.20261228.402", "html_url": "a402",
+              "prerelease": true, "assets": files("3.0.0-nightly.20261228.402") },
+            { "tag_name": "android-v2.6.0-nightly.20261223.371", "html_url": "a371",
+              "prerelease": true, "assets": files("2.6.0-nightly.20261223.371") },
+            { "tag_name": "android-v2.5.1", "html_url": "a251", "assets": files("2.5.1") }
+        ])
+        .to_string();
+        // The last Slint nightly, on the Nightly track its build puts it on
+        let u = newest_phone(list.as_bytes(), "2.6.0-nightly.20261223.371")
+            .unwrap()
+            .unwrap();
+        assert_eq!(u.version, "3.0.0-nightly.20261228.402");
+        assert_eq!(u.url, "https://dl/Anibeam-3.0.0-nightly.20261228.402.apk");
+        // A phone on the last stable release waits for the stable 3.0.0, and takes its APK
+        assert_eq!(newest_phone(list.as_bytes(), "2.5.1").unwrap(), None);
+        let stable = serde_json::json!([{ "tag_name": "android-v3.0.0", "html_url": "a300", "assets": files("3.0.0") }])
+            .to_string();
+        let u = newest_phone(stable.as_bytes(), "2.5.1").unwrap().unwrap();
+        assert_eq!(u.url, "https://dl/Anibeam-3.0.0.apk");
+        let u = newest_phone(stable.as_bytes(), "2.6.0-nightly.20261223.371")
+            .unwrap()
+            .unwrap();
+        assert_eq!(u.url, "https://dl/Anibeam-3.0.0.apk");
+        // And the Compose app's own check, the same function, moves on from there
+        assert_eq!(newest_phone(stable.as_bytes(), "3.0.0").unwrap(), None);
+        assert_eq!(
+            newest_phone(list.as_bytes(), "3.0.0-pr.1950.3").unwrap(),
+            None,
+            "a test build waits for the stable release"
+        );
+    }
 }

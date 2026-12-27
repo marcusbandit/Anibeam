@@ -1,6 +1,7 @@
 import { Theme } from "../core/theme.slint";
 import { Ask } from "more.slint";
 import { AppData, Nav } from "../core/data.slint";
+import { CastButton, CastData } from "../core/cast.slint";
 import { Fold } from "../core/fold.slint";
 import { Leaf, Scroll } from "../core/panes.slint";
 import { CalRow } from "calendar.slint";
@@ -95,9 +96,17 @@ component ComingUp inherits VerticalLayout {
 component Showcase inherits VerticalLayout {
     in property <bool> titled: true;
     spacing: Theme.unit * 4;
-    if root.titled: PageTitle {
-        title: Tr.t("phone-home-title");
-        note: AppData.home-note;
+    if root.titled: HorizontalLayout {
+        spacing: 3 * Theme.unit;
+        PageTitle {
+            horizontal-stretch: 1;
+            title: Tr.t("phone-home-title");
+            note: AppData.home-note;
+        }
+        if !CastData.linked: VerticalLayout {
+            alignment: center;
+            CastButton { }
+        }
     }
     if AppData.hero.show: NextUp { }
     for shelf in AppData.home-shelves: VerticalLayout {

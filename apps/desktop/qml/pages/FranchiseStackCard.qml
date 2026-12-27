@@ -190,7 +190,7 @@ Item {
             text: root.displayTitle
             role: "title"
             font.pointSize: theme.typeNormal
-            color: theme.tone(theme.text, theme.accent, root.lift)
+            color: theme.tone(theme.text, theme.accentInk, root.lift)
             maximumLineCount: 1
             elide: Text.ElideRight
         }

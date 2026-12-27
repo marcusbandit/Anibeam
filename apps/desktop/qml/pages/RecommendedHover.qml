@@ -134,7 +134,7 @@ Item {
                     msgArgs: ({ percent: root.r.forecast !== undefined ? root.r.forecast : 0 })
                     role: "display"
                     font.pointSize: theme.typeHeading
-                    color: theme.accent
+                    color: theme.accentInk
                 }
                 Column {
                     width: parent.width - big.width - parent.spacing
@@ -190,7 +190,7 @@ Item {
                         msg: "recommended-hover-hidden-tags"
                         msgArgs: ({ count: root.r.hidden_loved || 0 })
                         role: "ui"; font.pointSize: theme.typeSmall
-                        color: theme.accent
+                        color: theme.accentInk
                     }
                 }
             }

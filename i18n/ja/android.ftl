@@ -108,9 +108,20 @@ look-text-size-note = Anibeam全体の文字の大きさです。端末のシス
 app-title = Anibeam
 phone-nav-home = ホーム
 nav-calendar = カレンダー
+nav-schedule = 放送予定
+nav-discover = 見つける
 phone-nav-library = ライブラリ
 phone-nav-downloads = ダウンロード
 nav-more = その他
+nav-menu = メニュー
+nav-edit-tabs = タブを編集
+nav-in-bar = タブバー
+nav-in-menu = メニューのみ
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = { $tab }をタブバーに追加
+nav-bar-remove = { $tab }をタブバーから削除
+nav-bar-up = 上に移動
+nav-bar-down = 下に移動
 app-mobile-title = モバイルデータでダウンロードしますか?
 app-mobile-note = 1話で1〜2 GBになることもあります。データ容量に上限があるプランでは、1晩で1か月分を使い切る場合があります。
 app-mobile-keep = Wi-Fiのみにする
@@ -320,7 +331,7 @@ more-words-add-repo = リポジトリ repo エンドポイント 信頼 フィ�
 more-words-add-site = カスタム エンドポイント フィード rss torznab jackett prowlarr アドレス
 more-words-feeds = フィード rss ソース 削除
 more-words-check = ネットワーク dns テスト https セキュア 接続 インターネット
-more-words-computer = tailscale tailnet ホスト アドレス パソコン デスクトップ ライブラリ ストリーミング テスト 保存 デバイス
+more-words-computer = tailscale tailnet ホスト アドレス パソコン デスクトップ ライブラリ ストリーミング テスト 保存 デバイス ペアリング ペアリング済み 解除 コード 信頼
 more-words-whats-new = 更新内容 変更履歴 パッチノート アップデート 変更点
 more-words-onboarding = 初期設定 初回 最初から やり直す
 more-words-updates = ビルド バージョン アプリ情報 アップデート 安定版 nightly チャンネル 確認
@@ -818,13 +829,19 @@ player-audio-delay-now = 音声の遅延 { $value }
 ## Player: cast
 
 player-cast-playing-on = { $device }で再生中
-phone-player-cast-stop = { $device }へのキャストを停止
+# The same place while the TV is linked and nothing plays on it yet.
+phone-cast-linked = { $device }に接続中
+# Button on the cast screen, disconnects from the TV.
+phone-cast-stop = キャストを停止
+# Round buttons on the cast screen, named for a screen reader.
+phone-cast-previous = 前のエピソード
+phone-cast-next = 次のエピソード
+phone-cast-pause = 一時停止
+phone-cast-mute = ミュート
 player-cast-searching = ChromecastとTVを探しています
 phone-player-cast-to = キャスト先
 phone-player-cast-tv = TV
 phone-player-cast-loading = 読み込み中
-phone-player-cast-playing = 再生中
-phone-player-cast-paused = 一時停止中
 phone-player-cast-finished = 終了
 phone-player-cast-stopped = 停止
 
@@ -884,6 +901,7 @@ stream-quality-auto = 自動
 stream-quality-original = オリジナル
 stream-app-starting = アプリは起動中です
 stream-no-computer = まだパソコンがありません。「その他」で追加してください。
+stream-other-library = このエピソードは前のパソコンにあります。新しいパソコンのライブラリはまだ読み込まれていません。
 stream-off-on-host = { $host }でストリーミングがオフです。そちらの設定の「接続」にある「ホスト」で「エピソードをストリーミング」をオンにしてください。
 stream-cannot-stream = { $host }のAnibeam { $version }はまだストリーミングに対応していません。そちらで更新してください。
 stream-no-session = 相手のデバイスからストリームセッションが返りませんでした
@@ -1331,7 +1349,6 @@ host-progress = { $name }の進捗
 
 ## The player
 
-player-speed-not-while-casting = キャスト中は変更不可
 
 ## Downloads
 
@@ -1354,6 +1371,7 @@ pair-not-done = { $host }で拒否されたか、時間切れになりました�
 pair-busy = 別のデバイスが{ $host }とペアリング中です。少し待ってからもう一度お試しください。
 pair-too-soon = { $host }とのペアリングが終わったばかりです。少し待ってからもう一度お試しください。
 pair-gone = { $host }とのペアリングは終了しました。「ペアリング」をタップしてやり直してください。
+pair-no-window = { $host }でAnibeamを開いてから、もう一度「ペアリング」をタップしてください。
 client-key-changed = { $host }がペアリング時と異なる鍵で応答しました。別のパソコンかもしれません。そちらでAnibeamを再インストールした場合は、もう一度ペアリングしてください。
 client-cannot-pair = { $host }のAnibeam { $version }はまだペアリングに対応していません。そちらのAnibeamを更新してください。
 client-pair-failed = ペアリングを完了できませんでした: { $why }

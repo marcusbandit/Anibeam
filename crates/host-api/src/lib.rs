@@ -41,6 +41,16 @@
 //! put it there. The reply comes once the host's job is done, so it says
 //! whether the torrents went in.
 //!
+//! A host that lists [`FEATURE_EDITS`] also takes [`EDIT_CALLS`] on [`CALL`], from the
+//! owner's own devices only (#1979): a show's page, its match, quick fixes, notes, hiding,
+//! rewatch and deletes, in the host's own ids, as if its own window had made them. A call
+//! that would start a job answers once the job has ended, so the device that sent it hears
+//! how it went. A call that names a show the host itself only reads from another device is
+//! refused: nothing is handed on twice.
+//!
+//! A host that lists [`FEATURE_PICTURES`] also answers [`picture_path`], to the owner's own
+//! devices only (#2008): the pictures that page names, by the names of their files.
+//!
 //! A host that lists [`FEATURE_TRACKERS`] also takes [`TRACKER_CALLS`] on
 //! [`CALL`], from every device, each for the person it belongs to
 //! ([`Hello::profile`]): a device hands over a tracker sign-in it made itself
@@ -76,6 +86,12 @@
 //! [`TRACKER_CALLS`], which can carry keys and tokens, are neither offered nor
 //! taken.
 //!
+//! A host that lists [`FEATURE_LIBRARY`] answers [`LIBRARY`] (#1919): the library by
+//! change, for a client that keeps the last one. Only what changed since the revision the
+//! client names crosses, gzipped, and with `wait` the host holds an unchanged answer until
+//! something changes. [`poster_path`] with `?w=` ([`poster_sized_path`]) answers the poster
+//! scaled to that width; a host from before ignores the query.
+//!
 //! Times are Unix seconds. Every optional field may be absent or `null`, and a
 //! client must ignore fields it does not know: [`API_VERSION`] only moves for a
 //! change an old client would misread.
@@ -84,6 +100,9 @@ use serde::{Deserialize, Serialize};
 
 /// Bumped only for a change an older client would misread.
 pub const API_VERSION: u32 = 1;
+
+mod library;
+pub use library::*;
 
 #[cfg(feature = "proof")]
 pub mod pair;
@@ -109,6 +128,49 @@ pub const APP: &str = "anibeam";
 /// The answer is the core's `Reply` JSON, or `{"error": ...}` with a status
 /// that is not 200.
 pub const CALL: &str = "/api/v1/call";
+/// The [`CALL`] query key that names a call to count once (#1919): [`call_once_path`].
+pub const ONCE: &str = "once";
+/// In [`Hello::features`] when the host counts a call once by its [`ONCE`] id. A client
+/// sends a call that only timed out again only to such a host: one from before takes it
+/// again.
+pub const FEATURE_ONCE: &str = "once";
+
+/// [`CALL`] for a call that must count once however often it is sent: a close or a mark a
+/// client may send again after an answer that never came. A host that took a call with
+/// this id answers the next one with the core's `Ok` and does nothing, an open included, so
+/// a close sent later as an open and a close counts once. A host from before reads past
+/// the query and takes every call; a call without one is taken every time.
+pub fn call_once_path(once: &str) -> String {
+    format!("{CALL}?{ONCE}={once}")
+}
+
+/// The [`CALL`] query key that asks for a tracker call to be answered once its job has
+/// ended (#1979), as [`EDIT_CALLS`] always are: [`call_path`]. A host from before reads
+/// past it and answers with the job's id.
+pub const END: &str = "end";
+
+/// [`CALL`] with an id to count it once by ([`call_once_path`]), and asking with `end` for
+/// the reply once the job it starts has ended ([`END`]).
+pub fn call_path(once: Option<&str>, end: bool) -> String {
+    let mut query = Vec::new();
+    if let Some(once) = once {
+        query.push(format!("{ONCE}={once}"));
+    }
+    if end {
+        query.push(format!("{END}=1"));
+    }
+    if query.is_empty() {
+        CALL.to_string()
+    } else {
+        format!("{CALL}?{}", query.join("&"))
+    }
+}
+
+/// Whether `once` is an id a host keeps ([`call_once_path`]): 8 to 64 letters, digits and
+/// dashes.
+pub fn is_once(once: &str) -> bool {
+    (8..=64).contains(&once.len()) && once.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
 /// In [`Hello::features`] when the host serves its files and playback calls.
 pub const FEATURE_STREAM: &str = "stream";
 /// In [`Hello::features`] when the host can also convert ([`hls_path`]).
@@ -135,13 +197,25 @@ pub const FEATURE_PAIR: &str = "pair-v1";
 /// gets `409`. After a pairing that did not end paired the next one waits,
 /// and gets `429` until then.
 pub const PAIR_START: &str = "/api/v1/pair/start";
+/// The status [`PAIR_START`] answers while no window is open on the host to
+/// show the code.
+pub const PAIR_NO_WINDOW: u16 = 423;
 /// `POST`, signed: the device's nonce, `nonce=<hex>`, which must match its
 /// commit. The answer is [`PairStarted`] again, and from now on the host
 /// shows the code.
 pub const PAIR_REVEAL: &str = "/api/v1/pair/reveal";
+/// How long a pairing waits for both sides, in seconds.
+pub const PAIR_LASTS_SECS: u64 = 120;
+/// How long after a pairing ended paired the host still says so to its device, in
+/// seconds. Longer than a device waits on a request that went silent, so one that
+/// lost the answer can ask again.
+pub const PAIR_KEPT_SECS: u64 = 300;
 /// `POST`, signed: the device's own answer, `host_nonce=<hex>&trust=1` (or
 /// `0`). The host holds the request until its person answers too, or the
-/// pairing runs out, and answers [`PairOutcome`].
+/// pairing runs out, and answers [`PairOutcome`]. A `0` after a `1` takes the
+/// Trust back while the pairing waits, and so does hanging up; a device that
+/// lost the answer asks again with the same nonce, for [`PAIR_KEPT_SECS`] after
+/// the end.
 pub const PAIR_ANSWER: &str = "/api/v1/pair/answer";
 /// `POST`, signed by a paired device, `?file=<id>` required
 /// ([`tickets_query`]): a [`Ticket`] for that file's routes, [`file_path`]
@@ -177,7 +251,53 @@ pub const PLAYER_CALLS: &[&str] = &[
 pub const FEATURE_DOWNLOADS: &str = "downloads";
 /// The `Call` variants [`CALL`] also takes with [`FEATURE_DOWNLOADS`], from the
 /// owner's devices: the desktop's own download and subscribe.
-pub const DOWNLOAD_CALLS: &[&str] = &["DownloadReleasesWith", "Subscribe"];
+pub const DOWNLOAD_CALLS: &[&str] = &[
+    "DownloadReleasesWith",
+    "DownloadMovie",
+    "Subscribe",
+    "ListTorrents",
+];
+/// In [`Hello::features`] beside [`FEATURE_DOWNLOADS`] when `ListTorrents` is among the
+/// [`DOWNLOAD_CALLS`] the host takes (#1978): what its torrent client is doing, so a device
+/// that sent it a download can show how far it is. The answer is the list itself.
+pub const FEATURE_TORRENTS: &str = "download-progress";
+/// In [`Hello::features`] beside [`FEATURE_DOWNLOADS`] when `DownloadMovie` is among the
+/// [`DOWNLOAD_CALLS`] the host takes (#1779). A host from before it takes the other two
+/// alone and refuses a film.
+pub const FEATURE_FILMS: &str = "download-film";
+/// `POST`: an [`Offer`] of one episode from another of the owner's devices (#1779),
+/// with [`FEATURE_RECEIVE`]. The answer is [`Received`]: its history merged, or a
+/// [`Received::token`] to `PUT` the file's bytes to at [`receive_path`].
+pub const RECEIVE: &str = "/api/v1/receive";
+/// In [`Hello::features`] when the host takes episodes sent to it at [`RECEIVE`]. Like
+/// downloads, said only to the owner's devices, the only ones it takes them from.
+pub const FEATURE_RECEIVE: &str = "receive";
+/// In [`Hello::features`] when the host takes [`EDIT_CALLS`], said only to the owner's
+/// devices, the only ones it takes them from.
+pub const FEATURE_EDITS: &str = "edits";
+/// The `Call` variants [`CALL`] also takes with [`FEATURE_EDITS`]: a show's page and
+/// everything it changes, from the owner's devices (#1979). `SetProgress`, `SetScore` and
+/// `SetListStatus` are among the [`TRACKER_CALLS`].
+pub const EDIT_CALLS: &[&str] = &[
+    "GetSeries",
+    "GetSeriesPage",
+    "GetFranchiseGraph",
+    "ApplyMatch",
+    "ClearMatch",
+    "RefreshSeries",
+    "RefreshAiring",
+    "RescanSeries",
+    "SetHidden",
+    "SetSeriesLogo",
+    "SetEpisodeCount",
+    "SetScheduleNotes",
+    "SetSeriesNotes",
+    "StartRewatch",
+    "StopRewatch",
+    "FixFiles",
+    "ReportFix",
+    "DeleteEpisodes",
+];
 /// In [`Hello::features`] when the host takes [`TRACKER_CALLS`].
 pub const FEATURE_TRACKERS: &str = "trackers";
 /// The `Call` variants [`CALL`] also takes with [`FEATURE_TRACKERS`], from any
@@ -197,6 +317,42 @@ pub const CONVERT_HEIGHTS: &[u32] = &[1080, 720, 480];
 /// `GET` this for the poster of the series with this [`Series::id`].
 pub fn poster_path(series_id: u64) -> String {
     format!("/api/v1/posters/{series_id}")
+}
+
+/// [`poster_path`] scaled down to `width` pixels where the host can (#1919). A host
+/// rounds the width up to a step of its own, and sends a poster no wider than that as it
+/// is; one older than this sends every poster as it is.
+pub fn poster_sized_path(series_id: u64, width: u32) -> String {
+    format!("/api/v1/posters/{series_id}?w={width}")
+}
+
+/// In [`Hello::features`] when the host answers [`picture_path`], said only to the owner's
+/// devices, the only ones it answers.
+pub const FEATURE_PICTURES: &str = "pictures";
+
+/// `GET` this for a picture a show's page names, by its [`picture_name`].
+pub fn picture_path(name: &str) -> String {
+    format!("/api/v1/pictures/{name}")
+}
+
+/// The name of the picture at `path` on a host, on either kind of system: the hash of the
+/// url an image came from, or of the video a frame was taken from. None for any other file,
+/// so the name is safe to use as one.
+pub fn picture_name(path: &str) -> Option<&str> {
+    let name = path.rsplit(['/', '\\']).next()?;
+    let (hash, ext) = name.split_once('.')?;
+    let hex = hash
+        .bytes()
+        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    let known = match hash.len() {
+        64 => matches!(
+            ext,
+            "jpg" | "jpeg" | "png" | "gif" | "webp" | "avif" | "trim.png"
+        ),
+        16 => ext == "jpg",
+        _ => false,
+    };
+    (hex && known).then_some(name)
 }
 
 /// `GET` the episode file with this [`Episode::file`], ranges honoured.
@@ -246,6 +402,28 @@ pub fn hls_path(file: u64, height: u32, audio: Option<usize>, burn: Option<usize
     }
     path
 }
+
+/// `GET` the HLS playlist of the file as it is, for a TV: every frame of its video and of the
+/// audio track `audio` (an index into [`Probe::audio`], or the file's first when `None`)
+/// untouched, and its text subtitles beside them, the one at index `subtitles` of
+/// [`Probe::subtitles`] on. A host answers 415 for a file no TV plays as it is, and an older
+/// one 404; either way there is [`hls_path`].
+pub fn cast_path(file: u64, audio: Option<usize>, subtitles: Option<usize>) -> String {
+    let mut path = format!("/api/v1/files/{file}/cast/index.m3u8");
+    let mut sep = '?';
+    if let Some(a) = audio {
+        path.push_str(&format!("{sep}audio={a}"));
+        sep = '&';
+    }
+    if let Some(s) = subtitles {
+        path.push_str(&format!("{sep}subs={s}"));
+    }
+    path
+}
+
+/// Beside [`cast_path`]'s playlist, and beside [`hls_path`]'s: `GET` the picture at `?t=`
+/// seconds as a JPEG.
+pub const CAST_STILL: &str = "still.jpg";
 
 /// Seconds per piece of the playlist [`hls_path`] answers. Every piece starts
 /// on a keyframe the host forces at its start.
@@ -300,6 +478,69 @@ pub fn hls_playlist(duration: f64, query: &str) -> Option<String> {
     }
     out.push_str("#EXT-X-ENDLIST\n");
     Some(out)
+}
+
+/// `PUT` the file of an [`Offer`] here, with the [`Received::token`] the host answered.
+/// The token is good for one file, of exactly [`Offer::size`] bytes, put in order in
+/// chunks. `DELETE` the same path to give up, and the host drops what it wrote.
+pub fn receive_path(token: &str) -> String {
+    format!("{RECEIVE}/{token}")
+}
+
+/// `POST /api/v1/receive`: one episode a device sends its host (#1779).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Offer {
+    /// An `anibeam-export` document, as JSON text, with the episode's series alone and
+    /// the history of that episode alone, by the paths on the sending device.
+    pub document: String,
+    /// The library's own name for the series there, from its folders: which of the folders
+    /// below is the show's, when the library read straight through one.
+    #[serde(default)]
+    pub name: String,
+    /// The series' folder under its library folder there, `/` between folders
+    /// (`Show/Season 2`): where a show the host does not hold goes here. A film's is the
+    /// folder it has to itself in a Movies folder, or empty.
+    #[serde(default)]
+    pub folder: String,
+    /// Whether the document's match is only the sending device's guess: the host places
+    /// the file by it and keeps nothing of it.
+    #[serde(default)]
+    pub guessed: bool,
+    /// Whether the series holds several seasons there, so its match is the first one's and
+    /// not this episode's.
+    #[serde(default)]
+    pub spans: bool,
+    /// The file's path under its series' folder there, `/` between folders: where it
+    /// goes under the same series here. A film's is its file name.
+    pub file: String,
+    /// The episode's number and season there; an extra has no number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub season: Option<u32>,
+    #[serde(default)]
+    pub extra: bool,
+    /// The file's size in bytes, which the `PUT` must bring exactly; 0 without a copy.
+    pub size: u64,
+    /// Whether the file comes too. Without it only the history merges, which needs
+    /// the series here already.
+    pub copy: bool,
+}
+
+/// The answer to an [`Offer`].
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Received {
+    /// Where to `PUT` the file ([`receive_path`]); absent when none is wanted: no copy
+    /// was asked for, or the host has the same file already.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    /// The history rows the host took, once it merged them: at the offer when no file
+    /// comes, in the answer to the `PUT` when one does.
+    #[serde(default)]
+    pub merged: u64,
+    /// Set when the host had the same file, so nothing was copied.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub had: bool,
 }
 
 /// The query of a [`PAIR_START`] request.
@@ -527,6 +768,18 @@ pub struct Probe {
     pub audio: Vec<Track>,
     #[serde(default)]
     pub subtitles: Vec<Track>,
+    /// Empty from a host older than the field, too.
+    #[serde(default)]
+    pub chapters: Vec<Chapter>,
+}
+
+/// One chapter of a [`Probe`].
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Chapter {
+    #[serde(default)]
+    pub title: String,
+    /// Seconds.
+    pub start: f64,
 }
 
 /// One audio or subtitle track of a [`Probe`], in the file's order.
@@ -575,53 +828,83 @@ pub struct Series {
     pub kind: Kind,
     /// In the language the host's user picked.
     pub title: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Titles::is_empty")]
     pub titles: Titles,
     /// AniList's words: `Releasing`, `Finished`, `NotYetReleased`,
     /// `Cancelled`, `Hiatus`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
     /// `TV`, `MOVIE`, `OVA` and so on.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub year: Option<u32>,
     /// "Fall 2025".
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub season: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anilist_id: Option<u64>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mal_id: Option<u64>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tvmaze_id: Option<u64>,
     /// How many episodes the show has or will have, when known.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub total_episodes: Option<u32>,
     /// Episodes on the host's disk.
     pub episodes_on_disk: u64,
     /// The episode count the user's tracker (AniList or MAL) says they have
     /// watched.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<u32>,
     /// The next episode to air, when one is scheduled.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_airing: Option<Airing>,
     /// Every scheduled episode the host knows of, soonest first, the next one
     /// included. A client keeps counting down through these while the host
     /// is away.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub upcoming: Vec<Airing>,
     /// Set when the host has a poster: a tag that changes whenever the image
     /// does. Fetch it from [`poster_path`].
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poster: Option<String>,
     /// The episodes on disk, in order.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub episodes: Vec<Episode>,
     pub added_at: i64,
     /// The newest of: added, a new file, watched.
     pub latest_activity_at: i64,
+    /// The episode last left partway, and where (#1919): what Continue picks up. Absent
+    /// with none, and from an older host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume: Option<Resume>,
+    /// When an episode of it last played on the host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_watched_at: Option<i64>,
+    /// Its genres, as the match names them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub genres: Vec<String>,
+    /// The community's score, 0 to 10.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score: Option<f64>,
+    /// The score the person gave it on their tracker, on that tracker's own scale.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub my_score: Option<f64>,
+}
+
+/// Where an episode was left ([`Series::resume`]).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Resume {
+    /// The episode, by [`Episode::key`].
+    pub key: String,
+    /// Seconds in, and how long the episode is.
+    pub position: f64,
+    #[serde(default)]
+    pub duration: f64,
+    /// When it was left.
+    #[serde(default)]
+    pub at: i64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -634,12 +917,18 @@ pub enum Kind {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Titles {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub romaji: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub english: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native: Option<String>,
+}
+
+impl Titles {
+    pub fn is_empty(&self) -> bool {
+        self.romaji.is_none() && self.english.is_none() && self.native.is_none()
+    }
 }
 
 /// One episode's air time.
@@ -647,7 +936,7 @@ pub struct Titles {
 pub struct Airing {
     pub episode: u32,
     /// Set for a second or later season numbered on its own (TVmaze shows).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub season: Option<u32>,
     pub at: i64,
 }
@@ -655,21 +944,26 @@ pub struct Airing {
 /// One episode file on the host.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Episode {
-    /// The host's episode key: `"7"`, or `"S02E01"` past the first season.
+    /// The host's episode key: `"7"`, or `"S02E01"` past the first season. Left out of a
+    /// [`LIBRARY`] answer where it follows from the number ([`fill_episode`]). Never
+    /// empty in a [`Snapshot`], which a client older than that reads and needs it in.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub key: String,
     /// The host's id for the file, for [`file_path`] and the playback calls.
     /// Absent from a host older than streaming.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<u64>,
     pub number: f64,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub season: Option<u32>,
-    /// What the app shows for it: `"E07"`, `"S02E01"`.
+    /// What the app shows for it: `"E07"`, `"S02E01"`. Left out of a [`LIBRARY`] answer
+    /// where it follows from the number; never empty in a [`Snapshot`].
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub code: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub watched: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aired_at: Option<i64>,
     /// Every file of this episode when the host has it more than once, two
     /// releases of it, each named by its release; empty when there is one.
@@ -677,6 +971,10 @@ pub struct Episode {
     /// older than versions.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub versions: Vec<EpisodeVersion>,
+    /// Where it was left on the host, seconds in of how long it is (#1919). Absent when
+    /// it was not, and from an older host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume: Option<[f64; 2]>,
 }
 
 /// One file of an episode the host has more than once.
@@ -752,6 +1050,28 @@ pub struct Torrent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_once_id_rides_in_the_query_and_only_a_plain_one_is_kept() {
+        let path = call_once_path("0123456789abcdef");
+        assert_eq!(path, "/api/v1/call?once=0123456789abcdef");
+        let query = path.split_once('?').unwrap().1;
+        assert_eq!(
+            query_value(query, ONCE).as_deref(),
+            Some("0123456789abcdef")
+        );
+        assert!(is_once("0123456789abcdef"));
+        assert!(is_once("a1b2c3d4-e5f6"));
+        for bad in [
+            "",
+            "short",
+            "has space here",
+            "semi;colon00",
+            &"a".repeat(65),
+        ] {
+            assert!(!is_once(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn a_length_that_is_not_a_sane_one_lists_nothing() {
@@ -833,6 +1153,32 @@ mod tests {
             format!("{}{}", ticket_base("abc"), file_path(7)),
             "/t/abc/api/v1/files/7"
         );
+    }
+
+    #[test]
+    fn a_picture_is_named_for_its_file_and_nothing_else_is_one() {
+        let image = "a1".repeat(32);
+        let frame = "0f".repeat(8);
+        for (path, name) in [
+            (format!("/c/images/a1/{image}.jpg"), format!("{image}.jpg")),
+            (format!("{image}.trim.png"), format!("{image}.trim.png")),
+            (format!(r"C:\c\frames\{frame}.jpg"), format!("{frame}.jpg")),
+        ] {
+            assert_eq!(picture_name(&path), Some(name.as_str()), "{path}");
+        }
+        for path in [
+            String::new(),
+            "/c/images/..".into(),
+            "/data/secrets.json".into(),
+            format!("{frame}.miss"),
+            format!("{frame}.png"),
+            format!("{image}.jpg.tmp"),
+            format!("{}.jpg", "A1".repeat(32)),
+            format!("{}.jpg", "é".repeat(32)),
+            image,
+        ] {
+            assert_eq!(picture_name(&path), None, "{path}");
+        }
     }
 
     #[test]

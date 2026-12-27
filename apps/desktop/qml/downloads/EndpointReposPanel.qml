@@ -17,7 +17,10 @@ Panel {
 
     property var catalog: null
     property string error: ""
-    property bool busy: false
+    // A refresh of the lists, and an install, update or save: each may run while the other does,
+    // so each knows only its own end
+    property bool refreshing: false
+    property bool changing: false
     // An install or update waiting for values: { call, args, fields, values, title }, title
     // a message as { id, args }, and action the button's message ID.
     property var asking: null
@@ -32,28 +35,44 @@ Panel {
     }
 
     function replyOf(r, name) { return r && r.kind === name ? r.reply : null }
-    function take(r) {
-        root.busy = false
+    // The error line is one, and a refresh runs on its own each time the page opens: it neither
+    // clears nor covers what a change of the person's said. `again` is what Try again runs
+    property bool errorListed: false
+    function take(r, again, listing) {
         var c = replyOf(r, "EndpointCatalog")
-        if (c) { root.catalog = c.catalog; root.error = ""; return true }
-        if (r && r.error) { root.error = frame.plainText(r.error); root.errorFix = r.error.fix }
+        if (c) { root.catalog = c.catalog; if (!listing || root.errorListed) root.error = ""; return true }
+        if (r && r.error) root.fail(frame.plainText(r.error), r.error.fix, again, listing)
         return false
     }
-    function later(call, args, done) {
-        if (frame.callAsync(call, args, done, root) < 0) { root.busy = false; root.error = words.t("endpoint-repos-panel-could-not-start"); root.errorFix = "retry" }
+    function fail(text, fix, again, listing) {
+        if (listing && root.error !== "" && !root.errorListed) return
+        root.error = text; root.errorFix = fix; root.again = again || null; root.errorListed = !!listing
+    }
+    function notStarted(again, listing) { root.fail(words.t("endpoint-repos-panel-could-not-start"), "retry", again, listing) }
+    // Whether it started; `done` gets the reply once it is in
+    function later(call, args, done, again, listing) {
+        if (frame.callAsync(call, args, done, root) >= 0) return true
+        root.notStarted(again, listing)
+        return false
     }
     // What the error line's Try again runs: the last load, refresh or change
     property var again: null
     // The bridge's fix for the error shown: Try again only where trying again can help
     property var errorFix: undefined
-    function load() { root.again = root.load; take(Door.call("ListRepoEndpoints", {})) }
-    function refresh() { root.again = root.refresh; root.busy = true; later("RefreshEndpointRepos", {}, root.take) }
-    function remove(url) { root.again = function() { root.remove(url) }; root.take(Door.call("RemoveEndpointRepo", { url: url })) }
+    function load() { root.take(Door.call("ListRepoEndpoints", {}), root.load, true) }
+    function refresh() {
+        if (root.refreshing) return
+        root.refreshing = true
+        if (!later("RefreshEndpointRepos", {}, function(r) { root.refreshing = false; root.take(r, root.refresh, true) }, root.refresh, true)) root.refreshing = false
+    }
+    function remove(url) { root.take(Door.call("RemoveEndpointRepo", { url: url }), function() { root.remove(url) }) }
+    function uninstall(id) { var again = function() { root.uninstall(id) }; later("RemoveEndpoint", { install: id }, function(r) { root.take(r, again) }, again) }
     function hostLine(e) { return words.join([e.host, e.kind, e.lang]) }
     function run(call, args) {
-        root.again = function() { root.run(call, args) }
-        root.busy = true
-        later(call, args, function(r) { if (root.take(r)) root.asking = null })
+        if (root.changing) return
+        var again = function() { root.run(call, args) }
+        root.changing = true
+        if (!later(call, args, function(r) { root.changing = false; if (root.take(r, again)) root.asking = null }, again)) root.changing = false
     }
     function install(o) {
         if (o.auth.length === 0) { run("InstallEndpoint", { repo: o.repo_url, id: o.id, credentials: [] }); return }
@@ -152,14 +171,28 @@ Panel {
         }
     }
     // The repos.
-    Repeater {
-        model: root.repos
-        SettingRow {
-            required property var modelData
-            label: modelData.nsfw ? words.t("endpoint-repos-panel-adult-name", { name: modelData.name }) : modelData.name
-            line: words.t("endpoint-repos-panel-fingerprint", { fingerprint: modelData.fingerprint })
-            status: modelData.error ? modelData.url + "\n" + words.t("endpoint-repos-panel-unreadable") : modelData.url
-            Button { msg: "action-remove"; icon: "trash-2"; flat: true; small: true; onClicked: root.remove(modelData.url) }
+    SettingGrid {
+        visible: root.repos.length > 0
+        Repeater {
+            model: root.repos
+            SettingAct {
+                required property var modelData
+                icon: "archive"
+                clickable: false
+                label: modelData.nsfw ? words.t("endpoint-repos-panel-adult-name", { name: modelData.name }) : modelData.name
+                // What to compare by eye, so it is there to read and not only in the tip
+                readonly property string key: words.t("endpoint-repos-panel-fingerprint", { fingerprint: modelData.fingerprint })
+                line: modelData.error ? words.t("endpoint-repos-panel-unreadable") : key
+                tip: modelData.url + "\n" + key
+                IconAct { icon: "trash-2"; tip: words.t("action-remove"); onClicked: root.remove(modelData.url) }
+            }
+        }
+        SettingAct {
+            objectName: "endpoint-repos-refresh"
+            icon: "refresh-cw"
+            live: !root.refreshing
+            label: root.refreshing ? words.t("endpoint-repos-panel-refreshing") : words.t("endpoint-repos-panel-refresh")
+            onClicked: { root.error = ""; root.refresh() }
         }
     }
     Row {
@@ -167,7 +200,7 @@ Panel {
         width: parent ? parent.width : theme.space(100)
         spacing: theme.space(2)
         Label { width: Math.min(implicitWidth, parent.width - (retry.visible ? retry.width + theme.space(2) : 0)); text: root.error; font.pointSize: theme.typeSmall; color: theme.red; wrapMode: Text.Wrap; anchors.verticalCenter: parent.verticalCenter }
-        Button { id: retry; objectName: "repos-try-again"; visible: !!root.again && !root.busy && (root.errorFix === undefined || root.errorFix === "retry"); msg: "action-try-again"; icon: "refresh-cw"; flat: true; small: true; onClicked: root.again() }
+        Button { id: retry; objectName: "repos-try-again"; visible: !!root.again && !root.refreshing && !root.changing && (root.errorFix === undefined || root.errorFix === "retry"); msg: "action-try-again"; icon: "refresh-cw"; flat: true; small: true; onClicked: root.again() }
     }
 
     // What an install asks for.
@@ -190,48 +223,66 @@ Panel {
         }
         Row {
             spacing: theme.space(1.5)
-            Button { text: root.busy ? words.t("endpoint-repos-panel-saving") : words.t(root.asking && root.asking.action ? root.asking.action : "endpoint-repos-panel-install"); primary: true; busy: root.busy; onClicked: root.confirm() }
+            Button { text: root.changing ? words.t("endpoint-repos-panel-saving") : words.t(root.asking && root.asking.action ? root.asking.action : "endpoint-repos-panel-install"); primary: true; busy: root.changing; onClicked: root.confirm() }
             Button { msg: "action-cancel"; flat: true; onClicked: root.asking = null }
         }
     }
 
     // Installed, in search order.
-    Repeater {
-        model: root.installed
-        SettingRow {
-            required property var modelData
-            label: modelData.name
-            line: words.join([modelData.host, modelData.kind, modelData.custom ? words.t("endpoint-repos-panel-added-by-you") : words.t("endpoint-repos-panel-version", { version: String(modelData.version) })])
-            status: root.installedNote(modelData)
-            Row {
-                spacing: theme.space(1.5)
-                Button { visible: modelData.update !== null && modelData.update !== undefined; text: words.t("endpoint-repos-panel-update-to", { version: String(modelData.update) }); small: true; primary: true; onClicked: root.update(modelData) }
-                Button { visible: modelData.missing.length > 0 && !(modelData.update !== null && modelData.update !== undefined); msg: "endpoint-repos-panel-add-value"; small: true; primary: true; onClicked: root.fill(modelData, false) }
-                Button { visible: modelData.auth.length > 0 && modelData.missing.length === 0 && (modelData.update === null || modelData.update === undefined); text: words.t("endpoint-repos-panel-change", { fields: modelData.auth.map(function(a) { return a.label }).join(", ") }); small: true; flat: true; onClicked: root.fill(modelData, true) }
-                Switch { anchors.verticalCenter: parent.verticalCenter; checked: modelData.enabled; onToggled: function(on) { root.take(Door.call("SetEndpointEnabled", { install: modelData.install_id, enabled: on })) } }
-                Button { msg: "action-remove"; icon: "trash-2"; flat: true; small: true; onClicked: root.later("RemoveEndpoint", { install: modelData.install_id }, root.take) }
+    SettingGrid {
+        visible: root.installed.length > 0
+        Repeater {
+            model: root.installed
+            SettingFlip {
+                id: source
+                required property var modelData
+                readonly property bool newer: modelData.update !== null && modelData.update !== undefined
+                icon: "rss"
+                label: modelData.name
+                // A note ends in what it is about, such as the host an update moves to: never cut
+                lines: 0
+                line: root.installedNote(modelData) ? modelData.host + "\n" + root.installedNote(modelData) : words.join([newer ? words.t("endpoint-repos-panel-update-to", { version: String(modelData.update) }) : "", modelData.host, modelData.kind, modelData.custom ? words.t("endpoint-repos-panel-added-by-you") : words.t("endpoint-repos-panel-version", { version: String(modelData.version) })])
+                checked: modelData.enabled
+                onToggled: function(on) { root.take(Door.call("SetEndpointEnabled", { install: modelData.install_id, enabled: on })) }
+                IconAct { visible: source.newer; icon: "arrow-up"; bare: false; primary: true; tip: words.t("endpoint-repos-panel-update-to", { version: String(source.modelData.update) }); enabled: !root.changing; onClicked: root.update(source.modelData) }
+                IconAct { visible: source.modelData.missing.length > 0 && !source.newer; icon: "pencil"; bare: false; primary: true; tip: words.t("endpoint-repos-panel-add-value"); onClicked: root.fill(source.modelData, false) }
+                IconAct { visible: source.modelData.auth.length > 0 && source.modelData.missing.length === 0 && !source.newer; icon: "pencil"; tip: words.t("endpoint-repos-panel-change", { fields: source.modelData.auth.map(function(a) { return a.label }).join(", ") }); onClicked: root.fill(source.modelData, true) }
+                IconAct { icon: "trash-2"; tip: words.t("action-remove"); onClicked: root.uninstall(source.modelData.install_id) }
             }
         }
     }
-    // Offered, not installed.
-    Repeater {
-        model: root.offered
-        SettingRow {
-            required property var modelData
-            label: modelData.nsfw ? words.t("endpoint-repos-panel-adult-name", { name: modelData.name }) : modelData.name
-            line: root.hostLine(modelData)
-            status: modelData.auth.length > 0 ? words.t("endpoint-repos-panel-asks-for", { fields: modelData.auth.map(function(a) { return a.label }).join(", ") }) : ""
-            Button { msg: "endpoint-repos-panel-install"; icon: "download"; small: true; onClicked: root.install(modelData) }
+    // Offered, not installed: a click installs it.
+    SettingGrid {
+        visible: root.offered.length > 0
+        Repeater {
+            model: root.offered
+            SettingAct {
+                required property var modelData
+                icon: "plus"
+                live: !root.changing
+                label: modelData.nsfw ? words.t("endpoint-repos-panel-adult-name", { name: modelData.name }) : modelData.name
+                line: root.hostLine(modelData) + (modelData.auth.length > 0 ? "\n" + words.t("endpoint-repos-panel-asks-for", { fields: modelData.auth.map(function(a) { return a.label }).join(", ") }) : "")
+                tip: words.t("endpoint-repos-panel-install")
+                onClicked: root.install(modelData)
+            }
         }
     }
 
+    component IconAct: Button {
+        id: iconAct
+        property string tip: ""
+        round: true
+        bare: true
+        accessibleName: tip
+        Tooltip { text: iconAct.tip }
+    }
     // By hand.
     SettingRow {
         label: words.t("endpoint-repos-panel-by-hand")
         hairline: false
         CustomAdd {
             onAdded: function(c) { root.catalog = c }
-            onNotStarted: { root.busy = false; root.error = words.t("endpoint-repos-panel-could-not-start"); root.errorFix = "retry" }
+            onNotStarted: root.notStarted()
         }
     }
     // A source added by hand (AddCustomEndpoint, off the Qt thread): a name and an address
@@ -305,9 +356,5 @@ Panel {
         Label { visible: add.addedName !== ""; width: parent.width; text: words.t("onboarding-search-rss-added", { name: add.addedName }); font.pointSize: theme.typeSmall; color: theme.green; wrapMode: Text.WordWrap }
         Label { visible: add.fromHost && add.error !== ""; width: parent.width; text: add.error; font.pointSize: theme.typeSmall; color: theme.red; wrapMode: Text.WordWrap }
         Label { visible: !add.fromHost && add.error !== ""; width: theme.space(60); text: add.error; font.pointSize: theme.typeSmall; color: theme.red; wrapMode: Text.Wrap }
-    }
-    foot: Row {
-        spacing: theme.space(1.5)
-        Button { text: root.busy ? words.t("endpoint-repos-panel-refreshing") : words.t("endpoint-repos-panel-refresh"); icon: "refresh-cw"; flat: true; small: true; busy: root.busy; enabled: root.repos.length > 0 && !root.busy; onClicked: root.refresh() }
     }
 }

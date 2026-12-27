@@ -41,14 +41,11 @@ Item {
         borderColor: art.status === Image.Ready ? "transparent" : theme.line
         borderWidth: art.status === Image.Ready ? 0 : 1
         fillItem: art.status === Image.Ready ? art : null
-        Image {
+        Picture {
             id: art
             visible: false
             width: parent.width; height: parent.height
-            source: rec.poster ? Fmt.fileUrl(rec.poster) : ""
-            fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true
-            // the shared poster decode, so a resize never decodes again; Corner scales it
-            sourceSize: theme.posterDecodeSize
+            from: rec.poster || ""
         }
     }
     Rectangle {

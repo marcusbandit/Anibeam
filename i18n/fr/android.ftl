@@ -111,9 +111,20 @@ look-text-size-note = Taille du texte dans tout Anibeam, appliquée en plus du r
 app-title = Anibeam
 phone-nav-home = Accueil
 nav-calendar = Calendrier
+nav-schedule = Programme
+nav-discover = Découvrir
 phone-nav-library = Biblio.
 phone-nav-downloads = Téléch.
 nav-more = Plus
+nav-menu = Menu
+nav-edit-tabs = Modifier les onglets
+nav-in-bar = Barre d'onglets
+nav-in-menu = Menu uniquement
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = Ajouter { $tab } à la barre d'onglets
+nav-bar-remove = Retirer { $tab } de la barre d'onglets
+nav-bar-up = Déplacer vers le haut
+nav-bar-down = Déplacer vers le bas
 app-mobile-title = Télécharger en données mobiles ?
 app-mobile-note = Un épisode pèse souvent 1 à 2 Go. Avec un forfait limité, une soirée peut suffire à épuiser un mois de données.
 app-mobile-keep = Rester en Wi-Fi
@@ -363,7 +374,7 @@ more-words-add-repo = dépôt repo endpoint confiance empreinte adresse url
 more-words-add-site = personnalisé endpoint flux rss torznab jackett prowlarr adresse
 more-words-feeds = flux feed rss source retirer
 more-words-check = réseau dns test https sécurisé joindre internet
-more-words-computer = tailscale tailnet hôte adresse bureau bibliothèque diffusion test enregistrer appareil
+more-words-computer = tailscale tailnet hôte adresse bureau bibliothèque diffusion test enregistrer appareil associer association associé dissocier code confiance
 more-words-whats-new = nouveautés changelog notes changements mise à jour
 more-words-onboarding = premier lancement recommencer configuration
 more-words-updates = build version à propos stable nightly canal vérifier mise jour
@@ -928,13 +939,19 @@ player-audio-delay-now = Décalage audio { $value }
 ## Player: cast
 
 player-cast-playing-on = Lecture sur { $device }
-phone-player-cast-stop = Arrêter la diffusion vers { $device }
+# The same place while the TV is linked and nothing plays on it yet.
+phone-cast-linked = Connecté à { $device }
+# Button on the cast screen, disconnects from the TV.
+phone-cast-stop = Arrêter la diffusion
+# Round buttons on the cast screen, named for a screen reader.
+phone-cast-previous = Épisode précédent
+phone-cast-next = Épisode suivant
+phone-cast-pause = Mettre en pause
+phone-cast-mute = Couper le son
 player-cast-searching = Recherche de Chromecast et de TV
 phone-player-cast-to = Diffuser vers
 phone-player-cast-tv = TV
 phone-player-cast-loading = Chargement
-phone-player-cast-playing = Lecture
-phone-player-cast-paused = En pause
 phone-player-cast-finished = Terminé
 phone-player-cast-stopped = Arrêté
 
@@ -994,6 +1011,7 @@ stream-quality-auto = Auto
 stream-quality-original = Original
 stream-app-starting = L'appli démarre encore
 stream-no-computer = Pas encore d'ordinateur. Ajoutez le vôtre dans Plus.
+stream-other-library = Cet épisode se trouve sur votre ancien ordinateur. La bibliothèque du nouveau n'est pas encore chargée.
 stream-off-on-host = La diffusion est désactivée sur { $host }. Activez-y Diffuser les épisodes, dans Réglages > Connexions > Hôte.
 stream-cannot-stream = { $host } exécute Anibeam { $version }, qui ne sait pas encore diffuser. Mettez-le à jour là-bas.
 stream-no-session = L'autre appareil n'a renvoyé aucune session de diffusion
@@ -1548,7 +1566,6 @@ mark-not-connected = { $reason } Connectez-vous dans Plus > Comptes.
 
 ## The player
 
-player-speed-not-while-casting = Pas en diffusion
 
 ## Downloads
 
@@ -1571,6 +1588,7 @@ pair-not-done = { $host } a refusé ou l'association a expiré. Vous pouvez rée
 pair-busy = Un autre appareil est en train de s'associer à { $host }. Réessayez dans un instant.
 pair-too-soon = Une association avec { $host } vient de se terminer. Réessayez dans quelques instants.
 pair-gone = L'association avec { $host } est terminée. Touchez Associer pour recommencer.
+pair-no-window = Ouvrez Anibeam sur { $host }, puis touchez Associer à nouveau.
 client-key-changed = { $host } a répondu avec une autre clé que lors de l'association. Il s'agit peut-être d'un autre ordinateur. Associez-le à nouveau si Anibeam y a été réinstallé.
 client-cannot-pair = { $host } exécute Anibeam { $version }, qui ne peut pas encore s'associer. Mettez Anibeam à jour dessus.
 client-pair-failed = L'association n'a pas pu aboutir : { $why }

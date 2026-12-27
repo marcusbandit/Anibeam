@@ -27,7 +27,7 @@ use anibeam_foundation::sync::recover;
 use anibeam_net::HttpRequest;
 use index::{Definition, Index, RepoFault};
 
-pub use pace::{FLOOR, Paced};
+pub use pace::{FLOOR, Paced, is_own_host};
 
 /// This core's version, which `min_core` is compared against.
 pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");

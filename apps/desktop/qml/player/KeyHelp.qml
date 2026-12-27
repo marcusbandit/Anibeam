@@ -17,6 +17,8 @@ Sheet {
     property alias open: root.shown
     z: 950
 
+    // [what to press, what it does], and the keys one by one for Settings > Keyboard where
+    // " / " does not part them; none for a press that is no key
     readonly property var groups: player ? playerGroups : appGroups
     readonly property var playerGroups: [
         { name: words.t("key-help-group-playback"), keys: [
@@ -32,7 +34,7 @@ Sheet {
             ["C", words.t("key-help-subtitles-toggle")],
             ["z / Z", words.t("key-help-subtitle-delay")], // i18n: none
             ["a / A", words.t("key-help-audio-delay")], // i18n: none
-            [words.t("key-help-key-hold"), words.t("key-help-hold-speed")],
+            [words.t("key-help-key-hold"), words.t("key-help-hold-speed"), []],
             ["S", words.t("key-help-screenshot")]
         ] },
         { name: words.t("key-help-group-navigation"), keys: [
@@ -46,7 +48,7 @@ Sheet {
         ] },
         { name: words.t("key-help-group-library"), keys: [
             [words.t("key-help-key-ctrl-k"), words.t("key-help-library-search")],
-            [words.t("key-help-key-search"), words.t("key-help-search-page")],
+            [words.t("key-help-key-search"), words.t("key-help-search-page"), ["/", words.t("key-help-key-ctrl-f")]],
             [words.t("key-help-key-ctrl-l"), words.t("key-help-activity")],
             [words.t("key-help-key-ctrl-j"), words.t("key-help-room")],
             [words.t("key-help-key-ctrl-comma"), words.t("key-help-settings")],
@@ -64,7 +66,7 @@ Sheet {
         ] },
         { name: words.t("key-help-group-library"), keys: [
             [words.t("key-help-key-ctrl-k"), words.t("key-help-library-search")],
-            [words.t("key-help-key-search"), words.t("key-help-search-page")],
+            [words.t("key-help-key-search"), words.t("key-help-search-page"), ["/", words.t("key-help-key-ctrl-f")]],
             [words.t("key-help-key-ctrl-space"), words.t("key-help-pick-card")],
             [words.t("key-help-key-shift-space"), words.t("key-help-pick-range")],
             [words.t("key-help-key-ctrl-a"), words.t("key-help-pick-all")],

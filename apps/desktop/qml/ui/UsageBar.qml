@@ -11,6 +11,8 @@ Column {
     function share(p) { return p.amount !== undefined ? p.amount : (parseFloat(p.value) || 0) }
     readonly property real total: parts.reduce(function(s, p) { return s + root.share(p) }, 0)
     readonly property real segGap: theme.space(0.5)
+    // What the legend needs on its one line
+    readonly property real legendWidth: legend.implicitWidth
     width: parent ? parent.width : theme.space(100)
     spacing: theme.space(2)
     Item {
@@ -57,6 +59,7 @@ Column {
         }
     }
     Row {
+        id: legend
         spacing: theme.space(4)
         Repeater {
             model: root.parts

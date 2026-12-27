@@ -34,8 +34,11 @@ Item {
         if (page.show.owned) frame.nav.replace("series", { id: page.show.owned }, page.show.title)
     }
     Component.onCompleted: load()
+    // Shown again: see Frame.qml, the pages. A read or a write that ended meanwhile is in the read
+    function returned(changed) { if (changed) { page.reading = null; page.writing = null; page.load() } }
     Connections {
         target: Door
+        enabled: page.visible
         function onEvent(envelope) {
             if (envelope.kind === "ShowPageRead" && envelope.body.anilist_id === page.anilistId) { page.reading = null; page.load() }
             if (envelope.kind === "RecommendedRefreshed") page.load()
@@ -54,8 +57,8 @@ Item {
     function statusLabel(st) { return words.releaseStatus(st) }
     readonly property var otherTitles: {
         var out = []
-        var names = [s.romaji, s.english, s.native]
-        for (var i = 0; i < names.length; i++) if (names[i] && names[i] !== s.title && out.indexOf(names[i]) < 0) out.push(names[i])
+        var names = [s.title, s.english, s.romaji, s.native]
+        for (var i = 0; i < names.length; i++) if (names[i] && out.indexOf(names[i]) < 0) out.push(names[i])
         return out
     }
     readonly property bool tracked: !!Door.trackers && ((!!Door.trackers.anilist && Door.trackers.anilist.connected === true)
@@ -75,6 +78,7 @@ Item {
     }
     function statusItems() {
         var lists = [{ status: "Watching", msg: "status-watching", icon: "play" },
+                     { status: "Repeating", msg: "status-rewatching", icon: "rotate-ccw" },
                      { status: "Planning", msg: "status-planning", icon: "bookmark" },
                      { status: "Completed", msg: "status-completed", icon: "circle-check" },
                      { status: "Paused", msg: "status-on-hold", icon: "pause" },
@@ -229,18 +233,17 @@ Item {
                     readonly property real logoMaxH: theme.space(48)
                     readonly property real logoW: Math.round(Math.min(Math.sqrt(logoArea * logoRatio), width, logoMaxH * logoRatio))
                     height: logoShown ? Math.round(logoW / logoRatio) : titleLabel.height
-                    Image {
+                    Picture {
                         id: logo
                         objectName: "show-logo"
                         visible: titleBlock.logoShown
                         width: titleBlock.logoW
                         height: parent.height
-                        source: page.s.logo && Door.preferences.series_logos !== false ? Fmt.fileUrl(page.s.logo) : ""
+                        from: page.s.logo && Door.preferences.series_logos !== false ? page.s.logo : ""
+                        box: Qt.size(0, 0)
                         fillMode: Image.PreserveAspectFit
                         horizontalAlignment: Image.AlignLeft
                         verticalAlignment: Image.AlignBottom
-                        asynchronous: true
-                        smooth: true
                         mipmap: true
                         Accessible.role: Accessible.Heading
                         Accessible.name: page.title
@@ -467,7 +470,7 @@ Item {
                 objectName: "show-other-titles"
                 width: parent.width
                 spacing: theme.space(3)
-                visible: page.otherTitles.length > 0
+                visible: page.otherTitles.length > 1
                 Heading { text: words.t("series-other-titles") }
                 Column {
                     width: Math.min(parent.width, theme.space(140))

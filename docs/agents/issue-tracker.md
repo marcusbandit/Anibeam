@@ -60,11 +60,12 @@ What an agent does, on top of what the workflow does:
   3. Run the code review pass on it, `code-review --comment`, so its findings land as review
      comments on the PR. Fix each finding in a new commit and reply in its thread, or reply
      with why it stays.
-  4. Add `full ci` and `automerge`: `gh pr edit <n> --add-label "full ci" --add-label automerge`.
-     Then hand back and stop: do not watch the checks or merge by hand. The PR merges itself
-     once every check and Full CI pass on its head (docs/releasing.md, "Automerge workflow").
+  4. Add `automerge`: `gh pr edit <n> --add-label automerge`. Then hand back and stop: do not
+     watch the checks or merge by hand. The PR merges itself once its `ci` check passes, about
+     10 minutes after the push (docs/releasing.md, "Automerge workflow"). There is no `full ci`
+     round: the other platforms are built by the nightly after the merge.
 
-  A red check leaves it open; fixing it is a new commit on the branch, which Full CI builds
+  A red check leaves it open; fixing it is a new commit on the branch, which CI checks
   again. Leave `automerge` off a PR the owner should look at before it merges, such as one
   that deletes data, migrates something or changes a public interface.
 - **Notices something it was not asked to fix**: file it with one category label (`bug`,

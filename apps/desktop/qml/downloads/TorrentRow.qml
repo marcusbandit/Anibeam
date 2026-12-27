@@ -77,7 +77,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.stateText
                 role: "ledger"
-                color: root.erred ? theme.red : root.done ? theme.caughtUp : root.stopped ? theme.textDim : theme.accent
+                color: root.erred ? theme.red : root.done ? theme.caughtUp : root.stopped ? theme.textDim : theme.accentInk
             }
         }
         Label {

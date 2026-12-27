@@ -207,7 +207,7 @@ export component SubtitleRows inherits VerticalLayout {
             last: true;
             Slider {
                 minimum: 0;
-                maximum: 150;
+                maximum: 100;
                 value: SubtitleData.position;
                 moved(v) => { SubtitleData.set-position(Math.round(v)); }
             }

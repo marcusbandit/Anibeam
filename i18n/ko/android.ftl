@@ -108,9 +108,20 @@ look-text-size-note = Anibeam 전체의 글자 크기예요. 휴대전화 시스
 app-title = Anibeam
 phone-nav-home = 홈
 nav-calendar = 캘린더
+nav-schedule = 편성표
+nav-discover = 둘러보기
 phone-nav-library = 라이브러리
 phone-nav-downloads = 다운로드
 nav-more = 더보기
+nav-menu = 메뉴
+nav-edit-tabs = 탭 편집
+nav-in-bar = 탭 바
+nav-in-menu = 메뉴에만 표시
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = 탭 바에 { $tab } 추가
+nav-bar-remove = 탭 바에서 { $tab } 제거
+nav-bar-up = 위로 이동
+nav-bar-down = 아래로 이동
 app-mobile-title = 모바일 데이터로 다운로드할까요?
 app-mobile-note = 에피소드 하나가 1~2 GB인 경우가 많아요. 데이터 한도가 있는 요금제라면 하루 저녁에 한 달 데이터를 다 쓸 수 있어요.
 app-mobile-keep = Wi-Fi만 사용
@@ -332,7 +343,7 @@ more-words-add-repo = 소스 목록 저장소 repo endpoint 신뢰 지문 주소
 more-words-add-site = 사이트 소스 직접 추가 endpoint 피드 rss torznab jackett prowlarr 주소
 more-words-feeds = 피드 rss 소스 제거
 more-words-check = 네트워크 dns 테스트 https 보안 연결 인터넷
-more-words-computer = tailscale tailnet 호스트 주소 데스크톱 컴퓨터 라이브러리 스트리밍 테스트 저장 기기
+more-words-computer = tailscale tailnet 호스트 주소 데스크톱 컴퓨터 라이브러리 스트리밍 테스트 저장 기기 페어링 페어링됨 해제 코드 신뢰
 more-words-whats-new = 변경 내역 패치 노트 변경 사항 업데이트 새로운 기능 changelog
 more-words-onboarding = 온보딩 첫 실행 다시 시작 설정
 more-words-updates = 빌드 버전 정보 안정 nightly 채널 확인 업데이트
@@ -857,13 +868,19 @@ player-audio-delay-now = 오디오 지연 { $value }
 ## Player: cast
 
 player-cast-playing-on = { $device }에서 재생 중
-phone-player-cast-stop = { $device } 캐스트 중지
+# The same place while the TV is linked and nothing plays on it yet.
+phone-cast-linked = { $device }에 연결됨
+# Button on the cast screen, disconnects from the TV.
+phone-cast-stop = 캐스트 중지
+# Round buttons on the cast screen, named for a screen reader.
+phone-cast-previous = 이전 에피소드
+phone-cast-next = 다음 에피소드
+phone-cast-pause = 일시정지
+phone-cast-mute = 음소거
 player-cast-searching = Chromecast와 TV 찾는 중
 phone-player-cast-to = 캐스트 대상
 phone-player-cast-tv = TV
 phone-player-cast-loading = 로드 중
-phone-player-cast-playing = 재생 중
-phone-player-cast-paused = 일시정지
 phone-player-cast-finished = 종료
 phone-player-cast-stopped = 중지됨
 
@@ -923,6 +940,7 @@ stream-quality-auto = 자동
 stream-quality-original = 원본
 stream-app-starting = 앱이 아직 시작 중이에요
 stream-no-computer = 아직 컴퓨터가 없어요. 더보기에서 추가하세요.
+stream-other-library = 이 에피소드는 이전 컴퓨터에 있어요. 새 컴퓨터의 라이브러리는 아직 불러오지 않았어요.
 stream-off-on-host = { $host }에서 스트리밍이 꺼져 있어요. 그 기기의 설정, 연결, 호스트에서 에피소드 스트리밍을 켜세요.
 stream-cannot-stream = { $host }의 Anibeam 버전 { $version }에서는 아직 스트리밍할 수 없어요. 그 기기에서 업데이트하세요.
 stream-no-session = 상대 기기가 스트림 세션을 반환하지 않았어요
@@ -1410,7 +1428,6 @@ host-progress = { $name }의 진행 상황
 
 ## The player
 
-player-speed-not-while-casting = 캐스트 중 불가
 
 ## Downloads
 
@@ -1433,6 +1450,7 @@ pair-not-done = { $host }에서 거절했거나 페어링 시간이 지났어요
 pair-busy = 지금 다른 기기가 { $host } 컴퓨터와 페어링하는 중이에요. 잠시 뒤에 다시 시도하세요.
 pair-too-soon = 방금 { $host } 컴퓨터와의 페어링이 끝났어요. 조금 뒤에 다시 시도하세요.
 pair-gone = { $host } 컴퓨터와의 페어링이 끝났어요. 다시 시작하려면 페어링을 누르세요.
+pair-no-window = { $host }에서 Anibeam을 연 다음 페어링을 다시 누르세요.
 client-key-changed = { $host }에서 페어링할 때와 다른 키로 응답했어요. 다른 컴퓨터일 수 있어요. Anibeam을 다시 설치했다면 새로 페어링하세요.
 client-cannot-pair = { $host }의 Anibeam { $version } 버전은 아직 페어링을 지원하지 않아요. 그 컴퓨터의 Anibeam을 업데이트하세요.
 client-pair-failed = 페어링을 마칠 수 없었어요: { $why }

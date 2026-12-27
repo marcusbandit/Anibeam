@@ -43,22 +43,21 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 x25519-dalek = { version = "2", features = ["static_secrets"] }
 chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
 hkdf = "0.13"
-# Casting: the Matroska reader for cutting segments and zlib for its compressed tracks, mDNS
-# for finding Chromecasts and rustls for their TLS, the server a device reads from, the DLNA
-# replies' XML, and the HLS playlist the host writes too (#1059). Only the shells that cast
-# turn it on.
-matroska-demuxer = { version = "0.8", optional = true }
-flate2 = { version = "1", optional = true }
+# Casting: the remuxer that cuts an episode for a TV, mDNS for finding Chromecasts and rustls
+# for their TLS, the server a device reads from, the DLNA replies' XML, and the routes of a
+# host whose episode is passed on (#1059). Only the shells that cast turn it on.
+anibeam-remux = { workspace = true, optional = true }
+bytes = { version = "1", optional = true }
 mdns-sd = { version = "0.21", optional = true }
 rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"], optional = true }
-futures-core = { version = "0.3", optional = true }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"], optional = true }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query"], optional = true }
 roxmltree = { version = "0.20", optional = true }
 anibeam-host-api = { workspace = true, optional = true }
 
 [features]
 # Casting (cast/). The core's `cast` turns it on.
-cast = ["dep:matroska-demuxer", "dep:flate2", "dep:mdns-sd", "dep:rustls", "dep:futures-core", "dep:axum", "dep:roxmltree", "dep:anibeam-host-api"]
+cast = ["dep:anibeam-remux", "dep:bytes", "dep:mdns-sd", "dep:rustls", "dep:tokio-rustls", "dep:axum", "dep:roxmltree", "dep:anibeam-host-api"]
 
 # Peeks at Discord's named pipe for events without blocking (#966).
 [target.'cfg(windows)'.dependencies]

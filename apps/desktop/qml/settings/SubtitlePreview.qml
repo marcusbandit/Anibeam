@@ -16,10 +16,16 @@ Corner {
     // episode lookup that fills it is synchronous, but so is nothing about mpv's own
     // startup), so both directions call this rather than only the one `onReady` sees.
     onPathChanged: load()
+    // Only what moved since the last time: a drag comes through here once a frame
+    property var applied: ({})
     function apply() {
         if (!video.isReady) return
-        var opts = Player.subtitleOptions(defaults)
-        for (var i = 0; i < opts.length; i++) video.setProperty(opts[i][0], opts[i][1])
+        var opts = Player.subtitleOptions(defaults), now = {}
+        for (var i = 0; i < opts.length; i++) {
+            now[opts[i][0]] = opts[i][1]
+            if (applied[opts[i][0]] !== opts[i][1]) video.setProperty(opts[i][0], opts[i][1])
+        }
+        applied = now
     }
     function load() {
         if (!video.isReady || root.path === "") return
@@ -40,6 +46,6 @@ Corner {
             root.apply()
             root.load()
         }
-        onLoaded: { if (root.subtitle !== "") command(["sub-add", root.subtitle, "select"]); root.apply() }
+        onLoaded: { if (root.subtitle !== "") command(["sub-add", root.subtitle, "select"]); root.applied = ({}); root.apply() }
     }
 }

@@ -6,8 +6,9 @@ name: Linux
 # The image carries no helper programs: it fetches a pinned static qbittorrent-nox the first
 # time its own client is set up (#1726), and the smoke run checks the image does not carry one.
 # nightly.yml, release.yml and pr-build.yml call it and put the AppImage on their release.
-# A pull request runs it through full-ci.yml, under the `full ci` label, once it works locally
-# (#986). Run it from the Actions tab (Run workflow) for a build without a release.
+# A pull request runs it only under the `test build` label, since ci.yml already compiles and
+# tests the shell on Linux; run it by hand from the Actions tab (Run workflow) on a branch
+# that changes the packaging.
 on:
   workflow_dispatch:
     inputs:
@@ -27,7 +28,7 @@ on:
         type: string
         default: ''
       # How much of the Rust tests to run (#1594): all, shell (the shell's own) or none.
-      # nightly.yml and full-ci.yml work it out with scripts/ci/desktop-tests.sh.
+      # nightly.yml works it out with scripts/ci/desktop-tests.sh.
       tests:
         type: string
         default: all
@@ -301,6 +302,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: anibeam-linux-x86_64
+          overwrite: true # the failed jobs run again upload it again
           path: |
             dist/*.AppImage
             dist/*.deb
@@ -312,6 +314,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: smoke-captures-linux
+          overwrite: true # the failed jobs run again upload it again
           path: |
             smoke/*/*.png
             smoke/*/*.log
@@ -321,14 +324,3 @@ jobs:
             dist/linuxdeploy.log
             dist/appimage-plugin.log
           if-no-files-found: ignore
-
-      # ci.yml lints the core and the CLI on an ubuntu runner with no Qt, so the shell crate is
-      # linted here, where Qt, MpvQt and libmpv are already set up (#86). It runs last, so a
-      # lint never stops the AppImage and its smoke tests, and only in a pull request's own
-      # run of this workflow, which has no version input, so it never holds back a nightly,
-      # a release or a `test build`. The tests' debug build is reused for the dependencies;
-      # the shell's own build script runs again under clippy-driver. A pull request whose Rust
-      # matches its base, so that runs fewer tests, has nothing new to lint (#1594).
-      - name: Clippy for the shell
-        if: github.event_name == 'pull_request' && inputs.version == '' && inputs.tests != 'shell' && inputs.tests != 'none'
-        run: cargo clippy --locked -p anibeam --all-targets -- -D warnings

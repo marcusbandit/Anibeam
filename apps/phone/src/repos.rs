@@ -242,6 +242,7 @@ pub fn open_link(link: Result<String, crate::link::Refusal>) {
             app.set_step(app.get_onboarding_sites());
         } else {
             w.invoke_go(3);
+            settings.set_alone(false);
             settings.set_lit("".into());
             // 3 is Search sites (more.slint's Settings.section).
             settings.set_section(3);

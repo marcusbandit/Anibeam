@@ -24,7 +24,7 @@ here = Path(__file__).resolve().parent
 root = here.parents[1]
 linux = root / "apps/desktop"
 phone = root / "apps/phone"
-res = phone / "android/res"
+res = root / "apps/android/app/src/main/res"
 
 YELLOW = "#FDC901"
 INK = "#0D0E11"

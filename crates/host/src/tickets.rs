@@ -531,6 +531,7 @@ mod tests {
             "/api/v1/files/7/sidecars/0",
             "/api/v1/files/7/subtitles/1",
             "/api/v1/files/7/hls/720/index.m3u8",
+            "/api/v1/files/7/cast/index.m3u8",
             "/api/v1/files/7/hls/720/seg3.ts",
         ] {
             assert!(opens(path, 7), "{path}");

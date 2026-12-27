@@ -1,15 +1,15 @@
-//! What's new: the phone's curated CHANGELOG.md, built into the app, read through the core's
-//! rules and laid out as the rows the page draws. build.sh refuses an APK whose newest notes
-//! are not its own version.
+//! What's new: the phone's curated notes, apps/android/CHANGELOG.md, which the iPhone app
+//! shares with the Android app while both ride one release train, built in, read through the
+//! core's rules and laid out as the rows the page draws.
 
 use anibeam_core::changelog::{self, Block, Seen, WhatsNew};
 
 use crate::NoteLine;
 
-const NOTES: &str = include_str!("../CHANGELOG.md");
+const NOTES: &str = include_str!("../../android/CHANGELOG.md");
 
-/// This build's version, the one its notes are for.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// This build's version, the one its notes are for: the phone's release train's (build.rs).
+pub const VERSION: &str = env!("ANIBEAM_TRAIN");
 
 /// What's new for this build, given what the phone has read.
 pub fn view(seen: &Seen, used_before: bool) -> WhatsNew {

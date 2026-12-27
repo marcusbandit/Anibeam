@@ -15,7 +15,7 @@
 use core::pin::Pin;
 use std::cell::RefCell;
 use std::sync::{Arc, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anibeam_core::events::Subscription;
 use anibeam_core::i18n::tr;
@@ -23,7 +23,7 @@ use anibeam_core::releases::grid;
 use anibeam_core::{
     Call, CoreError, Direction, DownloadOptions, DownloadSettings, Event, EventBody, EventListener,
     JobPhase, Level, MetadataFilter, RefineOp, Release, ReleaseFacts, SeasonName, SeasonPick, Sort,
-    SubtitleChoice, Tab, TorrentAction, TrackRef,
+    SubtitleChoice, Tab, Target, TorrentAction, TrackRef,
 };
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QJsonArray, QJsonObject, QString};
@@ -138,6 +138,7 @@ pub mod qobject {
             name: &QString,
             wire_query: &QString,
             series: f64,
+            to: &QJsonArray,
         ) -> QJsonObject;
         #[qinvokable]
         fn download_releases(self: &Door, items: &QJsonArray, name: &QString) -> QJsonObject;
@@ -187,6 +188,20 @@ pub mod qobject {
             settings: &QJsonObject,
             secrets: &QJsonObject,
         ) -> QJsonObject;
+        /// What Home shows, in one answer: `library`, as ListLibrary gives it last viewed
+        /// first, and `continues`, the series to go on with (src/home_view.rs). The last one
+        /// known comes back at once, `readRefreshed` following when a fresh read differs.
+        #[qinvokable]
+        fn home_view(self: &Door) -> QJsonObject;
+        /// The core's state generation: a page left at one number and shown again at the
+        /// same one has nothing to read.
+        #[qinvokable]
+        fn generation(self: &Door) -> f64;
+        /// Starts the core's own work: the watcher, the catch-up scan and what follows it.
+        /// The window asks once its first page is on screen, so none of it competes with
+        /// the launch. A second ask does nothing.
+        #[qinvokable]
+        fn begin(self: &Door);
         /// Any call by name, the CLI's door.
         #[qinvokable]
         fn call(self: &Door, name: &QString, args: &QJsonObject) -> QJsonObject;
@@ -351,6 +366,9 @@ pub mod qobject {
         fn subscribed(self: Pin<&mut Door>, job: f64, result: QJsonObject);
         #[qsignal]
         fn torrents_added(self: Pin<&mut Door>, job: f64, result: QJsonObject);
+        /// An episode went to a host (#1779): `{ file, device, copied, merged }`.
+        #[qsignal]
+        fn sent_to_host(self: Pin<&mut Door>, job: f64, result: QJsonObject);
         #[qsignal]
         fn subscriptions_read(self: Pin<&mut Door>, rules: QJsonArray);
         #[qsignal]
@@ -474,6 +492,9 @@ fn measure(v: &Value) -> (usize, u64) {
 /// view cut from it never walks the QJsonObject back.
 type Kept = (QJsonObject, usize, u64, Option<std::rc::Rc<Value>>);
 
+/// A read that can run again on any thread
+type Read = Arc<dyn Fn() -> Value + Send + Sync>;
+
 /// The fields of a series card the library page, its cards (CardFace) and the frame's
 /// delete menu read; a card carries about sixty, and every one of them was converted twice
 /// on its way to QML (#289).
@@ -546,7 +567,7 @@ const LEAN_LIBRARY: Shape = Shape {
     },
 };
 
-fn ms(d: std::time::Duration) -> f64 {
+fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
 }
 
@@ -602,9 +623,6 @@ impl qobject::Door {
         // Other Anibeams' libraries on the tailnet, beside this one (#1778). A sandbox under
         // --root reads none of the tailnet's, only the hosts ANIBEAM_HOST_LIBRARIES names.
         core.set_host_libraries(crate::runtime::args().root.is_none());
-        if let Err(e) = core.start() {
-            eprintln!("anibeam: core start: {e}");
-        }
         self.as_mut().refresh_shared();
         self.as_mut().set_ready(true);
         crate::devstats::startup_mark("door ready");
@@ -930,7 +948,12 @@ impl qobject::Door {
             && s.revalidate
             && let Some((stale, size, hash, value)) = self.read_cache.borrow().stale(k)
         {
-            self.revalidate(call, k.clone(), s, generation, hash);
+            let read: Read = Arc::new(move || {
+                let mut v = json::reply_json(crate::runtime::core().call(call.clone()));
+                (s.apply)(&mut v);
+                v
+            });
+            self.revalidate(read, k.clone(), generation, hash, Duration::ZERO);
             if dev {
                 crate::devstats::call(crate::devstats::CallStat {
                     at,
@@ -1003,18 +1026,23 @@ impl qobject::Door {
     /// their own, the QJsonObject and the cache on the Qt thread, and `readRefreshed` only
     /// when the answer differs from the one shown. One at a time per key; when the state
     /// moved while it ran, it reads again, so a change that landed mid-read is never lost.
-    fn revalidate(&self, call: Call, key: String, shape: Shape, generation: u64, shown: u64) {
+    /// `after` holds it back, for a launch whose first page is still being drawn.
+    fn revalidate(&self, read: Read, key: String, generation: u64, shown: u64, after: Duration) {
         if !self.refreshing.borrow_mut().insert(key.clone()) {
             return;
         }
         let qt = self.qt_thread();
         let mine = key.clone();
-        let again = call.clone();
         let spawned = std::thread::Builder::new()
             .name("door-refresh".into())
             .spawn(move || {
-                let mut v = json::reply_json(crate::runtime::core().call(call));
-                (shape.apply)(&mut v);
+                let generation = if after.is_zero() {
+                    generation
+                } else {
+                    std::thread::sleep(after);
+                    crate::runtime::core().generation()
+                };
+                let v = read();
                 let ok = v.get("error").is_none();
                 let (size, hash) = measure(&v);
                 qt.queue(move |mut door: Pin<&mut qobject::Door>| {
@@ -1035,7 +1063,8 @@ impl qobject::Door {
                     }
                     let now = crate::runtime::core().generation();
                     if now != generation {
-                        door.as_ref().revalidate(again, key, shape, now, hash);
+                        door.as_ref()
+                            .revalidate(read, key, now, hash, Duration::ZERO);
                     }
                 })
                 .ok();
@@ -1275,6 +1304,7 @@ impl qobject::Door {
             // the player page reads casts off it.
             EventBody::CastDevicesChanged { .. }
             | EventBody::CastChanged { .. }
+            | EventBody::CastLinkChanged { .. }
             | EventBody::Notice
             | EventBody::JobStarted { .. }
             | EventBody::ResumePointChanged { .. }
@@ -1286,8 +1316,12 @@ impl qobject::Door {
             // Pairing (#557): the island and Settings read these off the envelope.
             | EventBody::PairRequested { .. }
             | EventBody::PairRequestEnded { .. }
+            | EventBody::HostsRead
+            // The Downloads page reads it off the envelope (#1978).
+            | EventBody::TargetTorrentsRead { .. }
             | EventBody::PairedDevicesChanged { .. }
-            | EventBody::ShowPageRead { .. } => {}
+            | EventBody::ShowPageRead { .. }
+            | EventBody::LanguagesScanned { .. } => {}
             EventBody::RoomChanged { room } => {
                 let room = match room {
                     Some(_) => obj("room"),
@@ -1347,6 +1381,9 @@ impl qobject::Door {
             }
             EventBody::Subscribed { .. } => self.as_mut().subscribed(job_id, obj("result")),
             EventBody::TorrentsAdded { .. } => self.as_mut().torrents_added(job_id, obj("result")),
+            EventBody::SentToHost { .. } => {
+                self.as_mut().sent_to_host(job_id, to_qjson_object(body))
+            }
             EventBody::SubscriptionsRead { .. } => self.as_mut().subscriptions_read(arr("rules")),
             EventBody::TorrentsRead { .. } => {
                 self.as_mut()
@@ -1500,6 +1537,58 @@ impl qobject::Door {
         }
         out
     }
+    pub fn home_view(&self) -> QJsonObject {
+        const KEY: &str = "home view";
+        let core = crate::runtime::core();
+        let generation = core.generation();
+        let t0 = Instant::now();
+        if let Some((hit, ..)) = self.read_cache.borrow_mut().get(KEY, generation, t0) {
+            return hit;
+        }
+        let read: Read = Arc::new(|| crate::home_view::read(crate::runtime::core()));
+        let known = self.read_cache.borrow().stale(KEY);
+        if let Some((stale, _, hash, _)) = known {
+            self.revalidate(read, KEY.into(), generation, hash, Duration::ZERO);
+            return stale;
+        }
+        // The launch reads it on the thread that opened the core, before anything asks
+        let warmed = crate::home_view::take_warm();
+        let early = warmed.is_some();
+        let (at, v) = warmed.unwrap_or_else(|| (generation, read()));
+        let o = to_qjson_object(&v);
+        if v.get("error").is_none() {
+            let (size, hash) = measure(&v);
+            self.read_cache.borrow_mut().put(
+                KEY.into(),
+                at,
+                t0,
+                (o.clone(), size, hash, Some(std::rc::Rc::new(v))),
+                true,
+            );
+            if early {
+                self.revalidate(read, KEY.into(), at, hash, Duration::from_millis(1500));
+            }
+        }
+        if timing() {
+            eprintln!(
+                "timing HomeView early {early} total {:.3}ms",
+                ms(t0.elapsed())
+            );
+        }
+        o
+    }
+    pub fn generation(&self) -> f64 {
+        crate::runtime::core().generation() as f64
+    }
+    pub fn begin(&self) {
+        let _ = std::thread::Builder::new()
+            .name("anibeam-core-start".into())
+            .spawn(|| {
+                if let Err(e) = crate::runtime::core().start() {
+                    eprintln!("anibeam: core start: {e}");
+                }
+            });
+    }
     /// One card of the last library view, for a card being built; empty when unknown.
     pub fn card(&self, id: f64) -> QJsonObject {
         self.cards
@@ -1636,14 +1725,22 @@ impl qobject::Door {
         name: &QString,
         wire_query: &QString,
         series: f64,
+        to: &QJsonArray,
     ) -> QJsonObject {
-        self.dispatch(releases(items).map(|items| Call::Subscribe {
-            query: query.to_string(),
-            endpoint: endpoint.to_string(),
-            items,
-            name: non_empty(name),
-            wire_query: non_empty(wire_query),
-            series: opt_id(series),
+        let to = serde_json::from_value::<Vec<Target>>(Value::Array(
+            to.iter().map(|v| json::from_qjson(&v)).collect(),
+        ))
+        .map_err(|e| CoreError::invalid("to", e.to_string()));
+        self.dispatch(releases(items).and_then(|items| {
+            Ok(Call::Subscribe {
+                query: query.to_string(),
+                endpoint: endpoint.to_string(),
+                items,
+                name: non_empty(name),
+                wire_query: non_empty(wire_query),
+                series: opt_id(series),
+                to: to?,
+            })
         }))
     }
     pub fn download_releases(&self, items: &QJsonArray, name: &QString) -> QJsonObject {

@@ -111,9 +111,20 @@ look-text-size-note = Textgröße in ganz Anibeam, zusätzlich zur Systemeinstel
 app-title = Anibeam
 phone-nav-home = Start
 nav-calendar = Kalender
+nav-schedule = Zeitplan
+nav-discover = Entdecken
 phone-nav-library = Bibliothek
 phone-nav-downloads = Downloads
 nav-more = Mehr
+nav-menu = Menü
+nav-edit-tabs = Tabs bearbeiten
+nav-in-bar = Tableiste
+nav-in-menu = Nur im Menü
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = { $tab } zur Tableiste hinzufügen
+nav-bar-remove = { $tab } aus der Tableiste entfernen
+nav-bar-up = Nach oben verschieben
+nav-bar-down = Nach unten verschieben
 app-mobile-title = Über mobile Daten laden?
 app-mobile-note = Eine Folge hat oft 1 bis 2 GB. Mit Datenlimit kann das an einem Abend ein ganzes Monatsvolumen verbrauchen.
 app-mobile-keep = Nur WLAN behalten
@@ -363,7 +374,7 @@ more-words-add-repo = repo endpoint quellenliste vertrauen fingerabdruck adresse
 more-words-add-site = eigene endpoint feed rss torznab jackett prowlarr adresse
 more-words-feeds = feed rss quelle entfernen
 more-words-check = netzwerk dns test https sicher erreichen internet
-more-words-computer = tailscale tailnet host adresse desktop bibliothek stream test speichern gerät
+more-words-computer = tailscale tailnet host adresse desktop bibliothek stream test speichern gerät koppeln kopplung gekoppelt entkoppeln code vertrauen
 more-words-whats-new = changelog patchnotes neuerungen änderungen update
 more-words-onboarding = einrichtung erster start neu anfangen
 more-words-updates = build info stabil stable nightly kanal prüfen update
@@ -928,13 +939,19 @@ player-audio-delay-now = Audioversatz { $value }
 ## Player: cast
 
 player-cast-playing-on = Läuft auf { $device }
-phone-player-cast-stop = Wiedergabe auf { $device } beenden
+# The same place while the TV is linked and nothing plays on it yet.
+phone-cast-linked = Mit { $device } verbunden
+# Button on the cast screen, disconnects from the TV.
+phone-cast-stop = Senden beenden
+# Round buttons on the cast screen, named for a screen reader.
+phone-cast-previous = Vorige Folge
+phone-cast-next = Nächste Folge
+phone-cast-pause = Pausieren
+phone-cast-mute = Stummschalten
 player-cast-searching = Suche nach Chromecasts und TVs
 phone-player-cast-to = Senden an
 phone-player-cast-tv = TV
 phone-player-cast-loading = Lädt
-phone-player-cast-playing = Läuft
-phone-player-cast-paused = Pausiert
 phone-player-cast-finished = Beendet
 phone-player-cast-stopped = Gestoppt
 
@@ -994,6 +1011,7 @@ stream-quality-auto = Auto
 stream-quality-original = Original
 stream-app-starting = Die App startet noch
 stream-no-computer = Noch kein Computer. Füge deinen unter Mehr hinzu.
+stream-other-library = Diese Folge liegt auf deinem vorherigen Computer. Die Bibliothek des neuen ist noch nicht geladen.
 stream-off-on-host = Streaming ist auf { $host } aus. Schalte dort Folgen streamen unter Einstellungen > Verbindungen > Host ein.
 stream-cannot-stream = { $host } nutzt Anibeam { $version }, das noch nicht streamen kann. Aktualisiere es dort.
 stream-no-session = Das andere Gerät hat keine Stream-Sitzung geliefert
@@ -1547,7 +1565,6 @@ series-not-tracked-on-phone =
 host-progress = Fortschritt von { $name }
 
 ## Player
-player-speed-not-while-casting = Nicht beim Casten
 
 ## Downloads
 downloads-other-release-on-disk = Anderes Release auf Platte
@@ -1569,6 +1586,7 @@ pair-not-done = { $host } hat abgelehnt oder die Kopplung ist abgelaufen. Du kan
 pair-busy = Ein anderes Gerät koppelt gerade mit { $host }. Versuche es gleich noch einmal.
 pair-too-soon = Eine Kopplung mit { $host } endete gerade. Versuche es bald noch einmal.
 pair-gone = Die Kopplung mit { $host } ist vorbei. Tippe auf Koppeln, um neu zu starten.
+pair-no-window = Öffne Anibeam auf { $host } und tippe erneut auf Koppeln.
 client-key-changed = { $host } hat mit einem anderen Schlüssel geantwortet als beim Koppeln. Es könnte ein anderer Computer sein. Kopple neu, wenn Anibeam dort neu installiert wurde.
 client-cannot-pair = Auf { $host } läuft Anibeam { $version }, das noch nicht koppeln kann. Aktualisiere Anibeam dort.
 client-pair-failed = Kopplung konnte nicht abgeschlossen werden: { $why }

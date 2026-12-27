@@ -49,19 +49,31 @@ pub struct HostLibrary {
     /// This core's number for the host, the one in [`remote`] ids. Kept for as long as the
     /// core runs, so an id a shell holds goes on naming the same host.
     pub index: u16,
-    /// The host's name, from its hello.
+    /// The host's stable id: its node id on the tailnet, which no hello can change. The
+    /// address, for a host read by its address in development.
+    pub id: String,
+    /// Whether it is one of the owner's own devices, by whose the tailnet says it is. Only
+    /// such a host is sent anything (#1779).
+    pub own: bool,
+    /// The host's name, from its hello: for showing, never for finding it.
     pub name: String,
     pub snapshot: wire::Snapshot,
     /// The local copy of each series' poster, by the host's series id.
     pub posters: HashMap<u64, String>,
+    /// What its hello said it serves (`wire::FEATURE_*`): whether it takes downloads
+    /// and episodes from this device (#1779).
+    pub features: Vec<String>,
 }
 
 impl HostLibrary {
     fn place(&self, episodes: u32) -> Place {
         Place {
             holder: Holder::Host,
+            id: self.id.clone(),
             device: self.name.clone(),
             episodes,
+            edits: self.own && self.features.iter().any(|f| f == wire::FEATURE_EDITS),
+            tracks: self.own && self.features.iter().any(|f| f == wire::FEATURE_TRACKERS),
         }
     }
 
@@ -141,8 +153,11 @@ fn distinct(episodes: &[wire::Episode]) -> u32 {
 fn here(episodes: u64) -> Place {
     Place {
         holder: Holder::Here,
+        id: String::new(),
         device: String::new(),
         episodes: episodes.min(u64::from(u32::MAX)) as u32,
+        edits: true,
+        tracks: true,
     }
 }
 
@@ -160,7 +175,7 @@ pub fn overlay_cards(cards: &mut Vec<SeriesCard>, hosts: &[HostLibrary], now: Sy
     for (host, s) in alone {
         let host = &hosts[host];
         if let Some(card) = cards[first..].iter_mut().find(|c| same_series(c, s)) {
-            if !card.places.iter().any(|p| p.device == host.name) {
+            if !card.places.iter().any(|p| p.id == host.id) {
                 let count =
                     distinct(&s.episodes).max(s.episodes_on_disk.min(u64::from(u32::MAX)) as u32);
                 card.places.push(host.place(count));
@@ -202,9 +217,15 @@ pub fn overlay_places<'a>(
                     if !card
                         .places
                         .iter()
-                        .any(|p| p.holder == Holder::Host && p.device == host.name)
+                        .any(|p| p.holder == Holder::Host && p.id == host.id)
                     {
                         card.places.push(host.place(count));
+                    }
+                    // Watched on the host since it was here: Continue goes by the newer.
+                    if let Some(at) = s.last_watched_at.map(time::from_secs)
+                        && card.last_viewed_at.is_none_or(|here| at > here)
+                    {
+                        card.last_viewed_at = Some(at);
                     }
                 }
                 None => alone.push((i, s)),
@@ -277,7 +298,7 @@ pub fn host_card(host: &HostLibrary, s: &wire::Series, now: SystemTime) -> Optio
         format: s.format.clone(),
         film,
         status,
-        genres: Vec::new(),
+        genres: s.genres.clone(),
         hidden: false,
         missing: false,
         match_info: provider.map(|provider| MatchInfo {
@@ -298,7 +319,14 @@ pub fn host_card(host: &HostLibrary, s: &wire::Series, now: SystemTime) -> Optio
         count_season: None,
         bytes_on_disk: 0,
         watched_bytes: 0,
-        watched_on_disk: 0,
+        // Each episode once, however many releases of it the host has
+        watched_on_disk: s
+            .episodes
+            .iter()
+            .filter(|e| e.watched)
+            .map(|e| slot(e.season, e.number))
+            .collect::<HashSet<_>>()
+            .len() as u64,
         finished_watched: false,
         code: if film {
             Some("Movie".to_string())
@@ -330,8 +358,8 @@ pub fn host_card(host: &HostLibrary, s: &wire::Series, now: SystemTime) -> Optio
         },
         episodes_here: Vec::new(),
         distinct_episodes: u64::from(count),
-        community_score: None,
-        my_score: None,
+        community_score: s.score,
+        my_score: s.my_score,
         list_status: None,
         next_airing: next.map(|a| Airing {
             episode: a.episode,
@@ -341,7 +369,7 @@ pub fn host_card(host: &HostLibrary, s: &wire::Series, now: SystemTime) -> Optio
             through: None,
         }),
         week_airings: Vec::new(),
-        last_viewed_at: None,
+        last_viewed_at: s.last_watched_at.map(time::from_secs),
         rewatching: false,
         previous_season_finished_at: None,
         latest_activity_at: time::from_secs(s.latest_activity_at),
@@ -372,7 +400,9 @@ fn host_episode(host: &HostLibrary, e: &wire::Episode) -> Episode {
         air_date: e.aired_at.map(time::from_secs),
         path: String::new(),
         sidecars: Vec::new(),
-        resume: None,
+        resume: e
+            .resume
+            .map(|[position, duration]| ResumePoint { position, duration }),
         stopped_short: false,
         watched: e.watched,
         next_up: false,
@@ -449,7 +479,7 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary]) {
                     if !l
                         .places
                         .iter()
-                        .any(|p| p.holder == Holder::Host && p.device == host.name)
+                        .any(|p| p.holder == Holder::Host && p.id == host.id)
                     {
                         l.places.push(host.place(1));
                     }
@@ -559,6 +589,8 @@ pub fn host_detail(id: u64, hosts: &[HostLibrary], now: SystemTime) -> Option<Se
         genres: Vec::new(),
         tags: Vec::new(),
         rewatch_count: None,
+        rewatch_under_way: false,
+        asks_rewatch: Vec::new(),
         notes: None,
         site_url: s
             .anilist_id
@@ -584,6 +616,209 @@ pub fn host_detail(id: u64, hosts: &[HostLibrary], now: SystemTime) -> Option<Se
     })
 }
 
+/// A host's own series page, read from it (#1979), in this core's ids: every series and
+/// file id the host names becomes its [`remote`] id here, so a call made from the page
+/// goes back to the host. What the host holds only because it reads yet another device
+/// is left out. A picture on its disk is a file only that machine has: the poster is the
+/// copy this core keeps, and the rest are what `copy` has of them (#2008), by the host's
+/// path. None when the host no longer lists the series.
+pub fn from_host_detail(
+    detail: SeriesDetail,
+    id: u64,
+    hosts: &[HostLibrary],
+    now: SystemTime,
+    copy: &dyn Fn(&str) -> Option<String>,
+) -> Option<SeriesDetail> {
+    let picture = |p| picture(p, copy);
+    let (index, sid) = split(id)?;
+    let host = hosts.iter().find(|h| h.index == index)?;
+    let thin = host_card(host, host.series(sid)?, now)?;
+    let ours = |id: u64| remote(index, id);
+    let file = |id: u64| ours(id).filter(|_| split(id).is_none());
+    // Listed in full, so a field added later is a decision here and not a leak.
+    let SeriesDetail {
+        mut card,
+        banner,
+        synopsis,
+        year,
+        season,
+        studio,
+        episode_minutes,
+        genres,
+        tags,
+        rewatch_count,
+        rewatch_under_way,
+        asks_rewatch,
+        notes,
+        site_url,
+        progress,
+        next_up,
+        next_season,
+        episodes,
+        absent,
+        upcoming,
+        schedule_notes,
+        extras,
+        unmatched_files,
+        characters,
+        recommendations,
+        has_graph,
+        relations_known,
+        suggested_fix,
+        logo,
+        artwork: _,
+        backdrop,
+        logo_choice,
+    } = detail;
+    card.id = thin.id;
+    card.poster = thin.poster;
+    card.places = thin.places;
+    // The host's folders are not on this machine: no folder, and files by name alone.
+    card.path = thin.path;
+    let row = |mut e: Episode| -> Option<Episode> {
+        e.file = file(e.file)?;
+        e.versions = e
+            .versions
+            .into_iter()
+            .filter_map(|mut v| {
+                v.file = file(v.file)?;
+                Some(v)
+            })
+            .collect();
+        e.path = name(&e.path);
+        e.sidecars = Vec::new();
+        e.still = picture(e.still);
+        e.frame = picture(e.frame);
+        e.places = vec![host.place(1)];
+        Some(e)
+    };
+    let extras = extras
+        .into_iter()
+        .filter_map(|mut x| {
+            x.file = file(x.file)?;
+            x.versions = x
+                .versions
+                .into_iter()
+                .filter_map(|mut v| {
+                    v.file = file(v.file)?;
+                    Some(v)
+                })
+                .collect();
+            x.path = name(&x.path);
+            x.sidecars = Vec::new();
+            Some(x)
+        })
+        .collect();
+    let suggested_fix = suggested_fix.and_then(|mut f| {
+        f.fixes = f
+            .fixes
+            .into_iter()
+            .map(|mut x| {
+                x.file = file(x.file)?;
+                Some(x)
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(f)
+    });
+    Some(SeriesDetail {
+        card,
+        banner: picture(banner),
+        synopsis,
+        year,
+        season,
+        studio,
+        episode_minutes,
+        genres,
+        tags,
+        rewatch_count,
+        rewatch_under_way,
+        asks_rewatch: asks_rewatch.into_iter().filter_map(file).collect(),
+        notes,
+        site_url,
+        progress,
+        next_up: next_up.and_then(file),
+        next_season: next_season.and_then(file),
+        episodes: episodes.into_iter().filter_map(row).collect(),
+        absent: absent
+            .into_iter()
+            .map(|mut a| {
+                a.still = picture(a.still);
+                a
+            })
+            .collect(),
+        upcoming: upcoming
+            .into_iter()
+            .map(|mut u| {
+                u.still = picture(u.still);
+                u
+            })
+            .collect(),
+        schedule_notes,
+        extras,
+        unmatched_files: unmatched_files.into_iter().filter_map(row).collect(),
+        characters: characters
+            .into_iter()
+            .map(|mut p| {
+                p.image = picture(p.image);
+                p
+            })
+            .collect(),
+        recommendations: recommendations
+            .into_iter()
+            .map(|mut r| {
+                r.poster = picture(r.poster);
+                r.owned = r.owned.and_then(file);
+                r
+            })
+            .collect(),
+        has_graph,
+        relations_known,
+        suggested_fix,
+        logo: picture(logo),
+        artwork: Vec::new(),
+        backdrop: picture(backdrop),
+        logo_choice,
+    })
+}
+
+/// A file's name without the folders it is in, on either kind of system.
+fn name(path: &str) -> String {
+    path.rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// A picture a host names: as it is when it is on the web, else this device's copy of the
+/// file on the host's disk.
+pub fn picture(named: Option<String>, copy: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    named.and_then(|p| {
+        if p.starts_with("https://") || p.starts_with("http://") {
+            Some(p)
+        } else {
+            copy(&p)
+        }
+    })
+}
+
+/// A host's franchise graph for one of its series (#1979), in this core's ids, its pictures
+/// as in [`from_host_detail`].
+pub fn from_host_graph(
+    mut layout: FranchiseLayout,
+    index: u16,
+    copy: &dyn Fn(&str) -> Option<String>,
+) -> FranchiseLayout {
+    for node in &mut layout.nodes {
+        node.poster = picture(node.poster.take(), copy);
+        node.banner = picture(node.banner.take(), copy);
+        node.owned = node
+            .owned
+            .filter(|id| split(*id).is_none())
+            .and_then(|id| remote(index, id));
+    }
+    layout
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -599,6 +834,7 @@ mod tests {
             watched: false,
             aired_at: None,
             versions: Vec::new(),
+            resume: None,
         }
     }
 
@@ -621,7 +857,10 @@ mod tests {
 
     fn host(index: u16, name: &str, series: Vec<wire::Series>) -> HostLibrary {
         HostLibrary {
+            features: Vec::new(),
             index,
+            id: name.to_string(),
+            own: true,
             name: name.to_string(),
             snapshot: wire::Snapshot {
                 series,
@@ -825,6 +1064,25 @@ mod tests {
             .map(|p| (p.device.as_str(), p.episodes))
             .collect();
         assert_eq!(places, [("desk", 1), ("laptop", 2)]);
+    }
+
+    #[test]
+    fn two_hosts_of_one_name_are_two_places() {
+        let show = || vec![wire_series(10, "Both", Some(8), &[1.0])];
+        let hosts = [
+            host(1, "desk", show()),
+            HostLibrary {
+                id: "other".into(),
+                ..host(2, "desk", show())
+            },
+        ];
+        let ids = |c: &SeriesCard| c.places.iter().map(|p| p.id.clone()).collect::<Vec<_>>();
+        let mut cards = vec![local(1, "Both", Some(8), 1)];
+        overlay_cards(&mut cards, &hosts, SystemTime::UNIX_EPOCH);
+        assert_eq!(ids(&cards[0]), ["", "desk", "other"]);
+        let mut cards = Vec::new();
+        overlay_cards(&mut cards, &hosts, SystemTime::UNIX_EPOCH);
+        assert_eq!(ids(&cards[0]), ["desk", "other"]);
     }
 
     #[test]

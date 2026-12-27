@@ -113,9 +113,20 @@ look-text-size-note = Размер текста во всём Anibeam, пове�
 app-title = Anibeam
 phone-nav-home = Главная
 nav-calendar = Календарь
+nav-schedule = Расписание
+nav-discover = Обзор
 phone-nav-library = Библиотека
 phone-nav-downloads = Загрузки
 nav-more = Ещё
+nav-menu = Меню
+nav-edit-tabs = Изменить вкладки
+nav-in-bar = Панель вкладок
+nav-in-menu = Только в меню
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = Добавить вкладку «{ $tab }» на панель вкладок
+nav-bar-remove = Убрать вкладку «{ $tab }» с панели вкладок
+nav-bar-up = Переместить вверх
+nav-bar-down = Переместить вниз
 app-mobile-title = Скачивать по мобильному интернету?
 app-mobile-note = Одна серия часто весит 1-2 ГБ. На тарифе с лимитом за вечер может уйти трафик на месяц.
 app-mobile-keep = Только Wi-Fi
@@ -390,7 +401,7 @@ more-words-add-repo = список источников репозиторий �
 more-words-add-site = свой сайт лента rss torznab jackett prowlarr адрес
 more-words-feeds = лента rss источник удалить
 more-words-check = сеть dns проверка https защищённое соединение интернет
-more-words-computer = tailscale tailnet хост адрес компьютер библиотека стриминг проверка сохранить устройство
+more-words-computer = tailscale tailnet хост адрес компьютер библиотека стриминг проверка сохранить устройство связать связывание связанные отвязать код доверие доверять
 more-words-whats-new = изменения список изменений обновление
 more-words-onboarding = первый запуск настройка заново сначала
 more-words-updates = сборка версия стабильная nightly канал проверить обновления
@@ -1008,13 +1019,19 @@ player-audio-delay-now = Задержка аудио { $value }
 ## Плеер: трансляция на устройство
 
 player-cast-playing-on = Играет на { $device }
-phone-player-cast-stop = Остановить трансляцию на { $device }
+# The same place while the TV is linked and nothing plays on it yet.
+phone-cast-linked = Подключено к { $device }
+# Button on the cast screen, disconnects from the TV.
+phone-cast-stop = Отключить
+# Round buttons on the cast screen, named for a screen reader.
+phone-cast-previous = Предыдущая серия
+phone-cast-next = Следующая серия
+phone-cast-pause = Пауза
+phone-cast-mute = Выключить звук
 player-cast-searching = Поиск Chromecast и ТВ
 phone-player-cast-to = Вывести на
 phone-player-cast-tv = ТВ
 phone-player-cast-loading = Загрузка
-phone-player-cast-playing = Играет
-phone-player-cast-paused = Пауза
 phone-player-cast-finished = Завершено
 phone-player-cast-stopped = Остановлено
 
@@ -1074,6 +1091,7 @@ stream-quality-auto = Авто
 stream-quality-original = Оригинал
 stream-app-starting = Приложение ещё запускается
 stream-no-computer = Компьютера пока нет. Добавьте свой в разделе «Ещё».
+stream-other-library = Эта серия находится на прежнем компьютере. Библиотека нового ещё не загружена.
 stream-off-on-host = Стриминг на { $host } выключен. Включите там «Стриминг серий» в «Настройки > Подключения > Хост».
 stream-cannot-stream = На { $host } запущен Anibeam { $version }, который пока не умеет стримить. Обновите его там.
 stream-no-session = Другое устройство не вернуло сеанс трансляции
@@ -1703,7 +1721,6 @@ mark-not-connected = { $reason } Войдите в «Ещё > Аккаунты»
 
 ## Плеер
 
-player-speed-not-while-casting = Нельзя при трансляции
 
 ## Загрузки
 
@@ -1726,6 +1743,7 @@ pair-not-done = { $host } отклонил запрос или время выш
 pair-busy = С { $host } прямо сейчас связывается другое устройство. Попробуйте снова через несколько секунд.
 pair-too-soon = Связывание с { $host } только что завершилось. Попробуйте снова чуть позже.
 pair-gone = Связывание с { $host } завершено. Нажмите «Связать», чтобы начать заново.
+pair-no-window = Откройте Anibeam на { $host } и снова нажмите «Связать».
 client-key-changed = { $host } ответил с другим ключом, не тем, что при связывании. Возможно, это другой компьютер. Свяжите устройства заново, если там переустановили Anibeam.
 client-cannot-pair = На { $host } работает Anibeam { $version }, который ещё не умеет связываться. Обновите Anibeam там.
 client-pair-failed = Не удалось завершить связывание: { $why }

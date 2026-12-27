@@ -1,4 +1,4 @@
-//! The Door's read cache: the answers to whole-library reads, kept while the core's state
+//! The Door's read cache: the answers to the reads a page is built from, kept while the core's state
 //! generation stands still. Every event but a job's progress moves the generation before
 //! any listener hears it (`EventBus::emit`), so a page that rereads on an event always
 //! misses, and the four or five pages and timers that reread on one event share one answer.
@@ -31,15 +31,22 @@ fn paused() -> bool {
     PAUSED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// The key a call is kept under, or `None` for a call that is not kept: only the reads
-/// that load the whole library, which are the ones worth keeping and the ones with no
-/// side effect a repeat would owe.
+/// The key a call is kept under, or `None` for a call that is not kept: the reads a page is
+/// built from, which are the ones worth keeping and the ones with no side effect a repeat
+/// would owe.
 pub fn key_of(call: &Call) -> Option<String> {
     match call {
         Call::ListSeries { .. }
         | Call::ListAiring { .. }
         | Call::ListLibrary { .. }
         | Call::ListFeed { .. }
+        | Call::GetSeries { .. }
+        | Call::GetSeriesPage { .. }
+        | Call::GetFranchiseGraph { .. }
+        | Call::GetStats { .. }
+        | Call::ListWatching
+        | Call::ListPlanning
+        | Call::ListAiringNow { .. }
         | Call::ListMetadata { .. } => serde_json::to_string(call).ok(),
         _ => None,
     }
@@ -149,7 +156,7 @@ mod tests {
     }
 
     #[test]
-    fn only_whole_library_reads_are_kept_and_arguments_tell_them_apart() {
+    fn only_page_reads_are_kept_and_arguments_tell_them_apart() {
         assert!(key_of(&series_call()).is_some());
         assert!(
             key_of(&Call::ListAiring {
@@ -158,8 +165,11 @@ mod tests {
             })
             .is_some()
         );
-        assert!(key_of(&Call::GetSeries { series: 1 }).is_none());
-        assert!(key_of(&Call::ListWatching).is_none());
+        assert_ne!(
+            key_of(&Call::GetSeries { series: 1 }),
+            key_of(&Call::GetSeries { series: 2 })
+        );
+        assert!(key_of(&Call::GetDownloads).is_none());
         assert!(
             key_of(&Call::SetHidden {
                 series: 1,

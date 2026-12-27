@@ -49,7 +49,7 @@ Item {
             total_is_estimate: false,
             watched_state: "Unknown",
             strip: null,
-            code: e.progress > 0 ? words.t("watching-episode-code", { number: String(Math.floor(e.progress)).padStart(2, "0") }) : "",
+            code: e.progress > 0 ? words.t("home-card-episode", { number: Math.floor(e.progress) }) : "",
             community_score: e.score !== null && e.score !== undefined ? e.score : null,
             my_score: null,
             hidden: false,
@@ -99,8 +99,7 @@ Item {
         var next = airing.length ? airing[0] : null
         if (airing.length) out.push({ key: "airing", title: words.t("watching-airing"), cards: airing, accent: true,
                                       fact: next ? words.t("watching-next-in", { title: next.item.title, wait: words.shortCountdown(next.item.next_airing.at - now) }) : "" })
-        if (waiting.length) out.push({ key: "episodes-waiting", title: words.t("watching-episodes-waiting"), cards: waiting, accent: false,
-                                       fact: words.t("watching-series-behind", { count: waiting.length }) })
+        if (waiting.length) out.push({ key: "episodes-waiting", title: words.t("watching-episodes-waiting"), cards: waiting, accent: false, fact: "" })
         if (done.length) out.push({ key: "up-to-date", title: words.t("watching-up-to-date"), cards: done, accent: false, fact: "" })
         if (ghosts.length) out.push({ key: "not-in-the-library", title: words.t("watching-not-in-library"), cards: ghosts, accent: false, fact: words.t("watching-anilist-only") })
         return out
@@ -202,9 +201,10 @@ Item {
     }
     // Tracker events come in bursts (connect, then the state push): one read for them
     Timer { id: debounce; interval: 400; onTriggered: page.reload() }
-    Timer { interval: 30000; running: page.entries.length > 0; repeat: true; onTriggered: page.nowMs = Date.now() }
+    Timer { interval: 30000; running: page.visible && page.entries.length > 0; repeat: true; onTriggered: page.nowMs = Date.now() }
     Connections {
         target: Door
+        enabled: page.visible
         function onWatchingRefreshed(list) { page.refreshing = false; page.loadFailed = false; page.cutAt = Date.now(); page.nowMs = page.cutAt; page.entries = list.entries || []; page.readPlanning() }
         // Start watching, or a status changed anywhere, moves an entry between the sections
         function onJobFinished(job, kind, ok) { if (kind === "SetStatus") page.reload() }
@@ -213,6 +213,12 @@ Item {
         function onJobCancelled(job, kind) { if (kind === "RefreshWatching") page.refreshing = false }
     }
     Component.onCompleted: { reload(); refresh(false) }
+    // Shown again: see Frame.qml, the pages. A refresh that ended meanwhile is in the read
+    function returned(changed) {
+        page.nowMs = Date.now()
+        if (changed) { page.refreshing = false; page.reload() }
+        page.refresh(false)
+    }
 
     // ---- The grid's geometry: as many columns as the width holds at the poster width
     readonly property real gap: theme.space(4)
@@ -293,7 +299,7 @@ Item {
                 topPadding: index > 0 ? theme.space(2) : 0
                 SectionHead {
                     text: section.modelData.title
-                    textColor: section.modelData.accent ? theme.accent : theme.text
+                    textColor: section.modelData.accent ? theme.accentInk : theme.text
                     count: section.modelData.cards.length
                     fact: section.modelData.fact
                 }

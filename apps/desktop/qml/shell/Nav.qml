@@ -20,10 +20,18 @@ QtObject {
     property var current: entry("home", {}, "")
     property real pendingScroll: -1
     signal changed()
+    // The entry shown is about to be left; `current` is still it
+    signal leaving()
+    // Whether the last move wants its page as it was left (Back, Forward, the rail), rather
+    // than as its props describe it
+    property bool asLeft: false
+    // Asked first by every open and replace: true when it took the move itself, as the cast
+    // link does with an episode while a TV is linked (#1977)
+    property var redirect: null
 
     // Each page's name by message ID; a page given its own label (a series title) keeps it
     readonly property var labels: ({ home: "nav-home", library: "nav-library", airing: "nav-airing", feed: "nav-feed", watching: "nav-watching", stats: "nav-stats", metadata: "nav-metadata", downloads: "nav-downloads",
-                                     settings: "nav-settings", series: "nav-series", player: "nav-player", show: "nav-show", recommended: "nav-recommended" })
+                                     settings: "nav-settings", series: "nav-series", player: "nav-player", show: "nav-show", recommended: "nav-recommended", cast: "nav-cast" })
     readonly property var railPages: ["home", "library", "airing", "feed", "watching", "metadata", "downloads", "settings", "stats"]
     readonly property string backLabel: trail.length ? trail[trail.length - 1].label : words.t("nav-home")
     readonly property int railIndex: {
@@ -61,10 +69,14 @@ QtObject {
     function openRail(page, leavingScroll) {
         var m = remembered[page]
         open(page, m ? m.props : {}, undefined, leavingScroll)
+        asLeft = true
         if (m) pendingScroll = m.scrollY
     }
     // Descend: the page we leave joins the trail with its scroll, de-duplicated and capped.
     function open(page, props, label, leavingScroll) {
+        if (redirect && redirect(page, props || {}, label)) return
+        leaving()
+        asLeft = false
         remember(leavingScroll)
         ahead = []
         var here = keep(current, leavingScroll)
@@ -78,6 +90,8 @@ QtObject {
     // Sideways between rail pages (Library's tabs, #1012): the trail stays, and the page opens
     // as it was left, its props and its scroll, the way openRail does
     function sideways(page, leavingScroll) {
+        leaving()
+        asLeft = true
         remember(leavingScroll)
         var m = remembered[page]
         current = entry(page, m ? m.props : {}, "")
@@ -86,15 +100,20 @@ QtObject {
     }
     // Sideways: the trail stays, so Back leaves the level rather than the episode.
     function replace(page, props, label) {
+        if (redirect && redirect(page, props || {}, label)) return
+        leaving()
+        asLeft = false
         current = entry(page, props, label)
         pendingScroll = 0
         changed()
     }
     function back(leavingScroll) {
+        if (!canBack) return
+        leaving()
+        asLeft = true
         remember(leavingScroll)
         var here = keep(current, leavingScroll)
         if (!trail.length) {
-            if (current.page === "home") return
             ahead = ahead.concat([here])
             current = entry("home", {}, "")
             pendingScroll = 0
@@ -111,6 +130,8 @@ QtObject {
     }
     function forward(leavingScroll) {
         if (!ahead.length) return
+        leaving()
+        asLeft = true
         remember(leavingScroll)
         var a = ahead.slice()
         var target = a.pop()

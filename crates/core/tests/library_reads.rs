@@ -485,3 +485,23 @@ fn an_untracked_show_watched_through_is_caught_up_and_counts_episodes() {
     fixtures::insert_completed(&core, show, last, now - 5);
     assert_eq!(card().watched_state, WatchedState::CaughtUp);
 }
+
+/// A shell keeps what it read until the generation moves, so a write that emits no event
+/// has to move it, and a read never may.
+#[test]
+fn a_write_with_no_event_moves_the_generation_and_a_read_does_not() {
+    let (_dir, core, _c) = common::open_core();
+    let before = core.generation();
+    core.call(Call::ListAiringNow {
+        season: SeasonPick::Now,
+    })
+    .unwrap();
+    core.call(Call::ListNotInterested).unwrap();
+    assert_eq!(core.generation(), before);
+    core.call(Call::SetNotInterested {
+        anilist_id: 1,
+        not_interested: true,
+    })
+    .unwrap();
+    assert!(core.generation() > before);
+}

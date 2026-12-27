@@ -62,6 +62,8 @@ WORKSPACE_WIDE = [
     "clippy.toml",
     ".clippy.toml",
     "scripts/ci/affected-crates.py",
+    "scripts/ci/pick-jobs.sh",
+    "scripts/ci/rust-toolchain.sh",
     ".github/workflows/ci.yml",
     "scripts/local-ci.sh",
     ".config/nextest.toml",
@@ -78,8 +80,8 @@ NO_CRATE = [
     "relay/worker/",
     "relay/dev/",
     "apps/phone/",
-    # Build output a pull leaves behind in a checkout from before the app folder renames.
     "apps/android/",
+    # Build output a pull leaves behind in a checkout from before the app folder renames.
     "apps/linux/",
     "scripts/",
     ".github/",
@@ -543,14 +545,15 @@ def undeclared_reads(ws, root):
     return problems
 
 
-# The lists outside ci.yml that say which paths an app is built from (#974): nightly.yml's change
-# checks and android.yml's path filters. Unlike the crates above they are written out by hand, so
+# The lists that say which paths an app is built from (#974): nightly.yml's change checks. Unlike
+# the crates above they are written out by hand, so
 # the self-test holds them to the workspace: each takes in every file of every crate the app
 # builds, at any depth, and every file outside those crates that one of them reads, or a change
 # that touches only that crate (room/, recs/) skips the build though the binary differs. The
-# desktop apps are workspace members; the phone is its own workspace, read with its own
-# `cargo metadata`. ios.yml leaves the shared crates out on purpose and is not checked.
+# desktop apps are workspace members; the phone's two apps, Android's Rust half and the iPhone
+# app, ride one train and are workspaces of their own, each read with its own `cargo metadata`.
 DESKTOP_APPS = ["apps/desktop", "apps/cli"]
+PHONE_APPS = ["apps/android/rust", "apps/phone"]
 PHONE_APP = "apps/phone"
 # A crate's declared read that only its own tests make, which no app build compiles in.
 # {(crate, read): why}. None at the moment.
@@ -559,18 +562,23 @@ TEST_ONLY_READS: dict[tuple[str, str], str] = {}
 ROOT_FILES = {"desktop": ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"],
               "phone": ["Cargo.toml", "rust-toolchain.toml"]}
 APP_LISTS = [
-    # (workflow, list name, app, how the list is matched)
-    (".github/workflows/nightly.yml", "desktop_paths", "desktop", "pathspec"),
-    (".github/workflows/nightly.yml", "phone_paths", "phone", "pathspec"),
-    (".github/workflows/android.yml", "push", "phone", "glob"),
-    (".github/workflows/android.yml", "pull_request", "phone", "glob"),
+    # (workflow, list name, app)
+    (".github/workflows/nightly.yml", "desktop_paths", "desktop"),
+    (".github/workflows/nightly.yml", "phone_paths", "phone"),
 ]
 
 
 def phone_crates(root):
-    """The phone workspace's crates: their folders and declared reads from the root, and the
+    """The phone workspaces' crates: their folders and declared reads from the root, and the
     root workspace folders they name by path, any kind of dependency, inherited or not."""
-    meta = metadata(os.path.join(root, PHONE_APP))
+    out = []
+    for app in PHONE_APPS:
+        out += workspace_crates(root, app)
+    return out
+
+
+def workspace_crates(root, app):
+    meta = metadata(os.path.join(root, app))
     members = set(meta["workspace_members"])
     out = []
     for p in meta["packages"]:
@@ -589,8 +597,7 @@ def phone_crates(root):
 
 def app_needs(ws, root, app, phone=None):
     """What a change to which changes the app: {path: (why, whole)}. whole says every file under
-    the path has to be taken in; the app's own folder, which may leave parts out on purpose (the
-    iPhone's files in android.yml), needs only some of it."""
+    the path has to be taken in; the app's own folder needs only some of it."""
     if app == "desktop":
         tops = {n for n, c in ws.crates.items() if c["dir"] in DESKTOP_APPS}
         need = {p: ("the app itself", False) for p in DESKTOP_APPS}
@@ -598,11 +605,11 @@ def app_needs(ws, root, app, phone=None):
         by_dir = {c["dir"]: n for n, c in ws.crates.items()}
         phone = phone_crates(root) if phone is None else phone
         tops = {by_dir[d] for c in phone for d in c["paths"] if d in by_dir}
-        need = {PHONE_APP: ("the app itself", False)}
+        need = {a: ("the app itself", False) for a in PHONE_APPS}
         for c in phone:
             outside = c["reads"] + [rel for _, _, rel in named_paths(root, c["dir"])]
             for r in outside:
-                if r != PHONE_APP and not r.startswith(PHONE_APP + "/") and r != "." \
+                if not any(r == a or r.startswith(a + "/") for a in PHONE_APPS) and r != "." \
                         and not c["dir"].startswith(r + "/"):
                     need.setdefault(r, (f"{c['dir']} reads it", True))
     for n in sorted(ws.below(tops) | tops):
@@ -618,65 +625,14 @@ def app_needs(ws, root, app, phone=None):
 
 
 def workflow_list(text, name):
-    """The entries of one list: a bash array `name=(a b c)`, or the `paths:` under the trigger
-    `name:` in a workflow. None when the list is not there."""
+    """The entries of a bash array `name=(a b c)` in a workflow. None when it is not there."""
     m = re.search(rf"^\s*{re.escape(name)}=\(([^)]*)\)", text, re.M)
-    if m:
-        return m.group(1).split()
-    lines = text.splitlines()
-    for i, line in enumerate(lines):
-        if not re.fullmatch(rf"  {re.escape(name)}:\s*", line):
-            continue
-        out, inside = [], False
-        for line in lines[i + 1:]:
-            s = line.strip()
-            if not inside:
-                if s == "paths:":
-                    inside = True
-                elif s and not s.startswith("#") and not line.startswith("    "):
-                    break
-                continue
-            if not s or s.startswith("#"):
-                continue
-            m = re.fullmatch(r"-\s*(?:'([^']*)'|\"([^\"]*)\"|([^\s#'\"]+))\s*(?:#.*)?", s)
-            if not m:
-                break
-            out.append(next(g for g in m.groups() if g is not None))
-        return out if inside else None
-    return None
+    return m.group(1).split() if m else None
 
 
-def glob_re(pattern):
-    """A GitHub paths filter pattern as a regex: * stops at a slash, ** does not."""
-    out, i = "", 0
-    while i < len(pattern):
-        if pattern.startswith("**", i):
-            out, i = out + ".*", i + 2
-        elif pattern[i] == "*":
-            out, i = out + "[^/]*", i + 1
-        elif pattern[i] == "?":
-            out, i = out + "[^/]", i + 1
-        else:
-            out, i = out + re.escape(pattern[i]), i + 1
-    return re.compile(out)
-
-
-def covers(entry, path, how):
-    """Whether one list entry takes in a file. A pathspec (`git diff -- room`) is a file or a
-    folder by name; a glob is GitHub's, matched against the whole path."""
-    if how == "pathspec":
-        return path == entry or path.startswith(entry.rstrip("/") + "/")
-    return glob_re(entry).fullmatch(path) is not None
-
-
-def taken(entries, path, how):
-    """Whether a list takes in a file. GitHub reads the patterns in order and the last one that
-    matches wins; a pathspec list has no exclusions."""
-    state = False
-    for e in entries:
-        if covers(e.removeprefix("!"), path, how):
-            state = not e.startswith("!")
-    return state
+def taken(entries, path):
+    """Whether `git diff -- entries` takes in a file: each entry is a file or a folder by name."""
+    return any(path == e or path.startswith(e.rstrip("/") + "/") for e in entries)
 
 
 def unlisted(ws, root, texts=None, files=None, phone=None):
@@ -689,7 +645,7 @@ def unlisted(ws, root, texts=None, files=None, phone=None):
     for (n, r), why in sorted(TEST_ONLY_READS.items()):
         if n not in ws.crates or r not in ws.crates[n]["reads"]:
             problems.append(f"TEST_ONLY_READS names {r} for {n}, which {n} does not declare")
-    for wf, name, app, how in APP_LISTS:
+    for wf, name, app in APP_LISTS:
         if texts is not None:
             text = texts.get(wf, "")
         else:
@@ -701,7 +657,7 @@ def unlisted(ws, root, texts=None, files=None, phone=None):
             continue
         for path, (why, whole) in sorted(needs[app].items()):
             inside = [f for f in files if f == path or f.startswith(path + "/")] or [path]
-            out = [f for f in inside if not taken(entries, f, how)]
+            out = [f for f in inside if not taken(entries, f)]
             if len(out) == len(inside):
                 problems.append(f"{wf}: {name} leaves out {path} ({why})")
             elif out and whole:
@@ -723,7 +679,7 @@ FAKE = {
     "trackers": {"dir": "trackers", "reads": [], "uses": {"metadata"}},
     "relay": {"dir": "relay/server", "reads": [], "uses": {"room"}},
     "core": {"dir": "core", "reads": ["apps/desktop/packaging/"],
-             "test_reads": {"changelog": ["apps/desktop/CHANGELOG.md", "apps/phone/CHANGELOG.md"]},
+             "test_reads": {"changelog": ["apps/desktop/CHANGELOG.md", "apps/android/CHANGELOG.md"]},
              "uses": {"trackers", "room"}, "dev": {"relay"}},
     "cli": {"dir": "apps/cli", "reads": [], "uses": {"core"}},
     "shell": {"dir": "apps/desktop", "reads": [], "uses": {"core"}},
@@ -750,7 +706,7 @@ CASES = [
     (["apps/desktop/packaging/linux/appimage.sh"], {"shell", "core", "cli"}),
     # Patch notes: the shell builds its own in, the core only tests them (TEST_CASES).
     (["apps/desktop/CHANGELOG.md"], {"shell"}),
-    (["apps/phone/CHANGELOG.md"], set()),
+    (["apps/android/CHANGELOG.md"], set()),
     # Touches no crate.
     (["docs/agents/triage.md"], set()),
     (["README.md", "site/index.html", ".github/workflows/site.yml"], set()),
@@ -769,11 +725,11 @@ CASES = [
 
 # Files a test target reads by itself: the crates to check in full, and the targets to run.
 TEST_CASES = [
-    (["apps/phone/CHANGELOG.md"], set(), ["core:changelog"]),
+    (["apps/android/CHANGELOG.md"], set(), ["core:changelog"]),
     (["apps/desktop/CHANGELOG.md"], {"shell"}, ["core:changelog"]),
-    (["apps/desktop/CHANGELOG.md", "apps/phone/CHANGELOG.md"], {"shell"}, ["core:changelog"]),
+    (["apps/desktop/CHANGELOG.md", "apps/android/CHANGELOG.md"], {"shell"}, ["core:changelog"]),
     # The core checked in full runs the target anyway.
-    (["apps/phone/CHANGELOG.md", "trackers/src/a.rs"], {"trackers", "core", "cli", "shell"},
+    (["apps/android/CHANGELOG.md", "trackers/src/a.rs"], {"trackers", "core", "cli", "shell"},
      []),
     (["docs/x.md"], set(), []),
 ]
@@ -908,56 +864,25 @@ def self_test():
     for problem in problems:
         print(f"self-test: {problem}", file=sys.stderr)
     bad += 1 if problems else 0
-    # The app lists' parser, on lists shaped like the real ones.
-    flow = ("on:\n  push:\n    branches: [main]\n    paths:\n      - 'a/**'\n      # note\n"
-            "      - \"b/**\"  # b's\n      - c/**\n  pull_request:\n    paths:\n      - '**'\n"
-            "      - '!c/**'\n  workflow_dispatch:\n")
-    for text, name, want in [
-        ("  x=(contract room Cargo.toml)\n", "x", ["contract", "room", "Cargo.toml"]),
-        (flow, "push", ["a/**", "b/**", "c/**"]),
-        (flow, "pull_request", ["**", "!c/**"]),
-        (flow, "workflow_dispatch", None),
-        (flow, "x", None),
-    ]:
-        total += 1
-        if workflow_list(text, name) != want:
-            bad += 1
-            print(f"self-test: list {name} reads as {workflow_list(text, name)}, want {want}",
-                  file=sys.stderr)
-    for entry, path, how, want in [
-        ("room/**", "room/src/lib.rs", "glob", True), ("room/**", "roomy/a.rs", "glob", False),
-        ("apps/*", "apps/phone/src/main.rs", "glob", False), ("*", "core/a.rs", "glob", False),
-        ("**", "x/y", "glob", True), ("**.md", "docs/a.md", "glob", True),
-        ("Cargo.toml", "core/Cargo.toml", "glob", False),
-        ("apps/phone/src/**/ios.rs", "apps/phone/src/a/ios.rs", "glob", True),
-        ("core", "core/tests/a.json", "pathspec", True), ("room", "roomy/a", "pathspec", False),
-    ]:
-        total += 1
-        if covers(entry, path, how) != want:
-            bad += 1
-            print(f"self-test: {entry} covering {path} should be {want}", file=sys.stderr)
-    # A list that leaves a crate out, or excludes part of one again, is caught; one that
-    # excludes and then takes it in again is not.
+    total += 1
+    if workflow_list("  x=(contract room Cargo.toml)\n", "x") != ["contract", "room", "Cargo.toml"] \
+            or not taken(["core"], "core/tests/a.json") or taken(["room"], "roomy/a"):
+        bad += 1
+        print("self-test: a nightly.yml list reads wrong", file=sys.stderr)
+    # A list that is missing, or leaves a crate out, is caught.
     files = [f for f in git(root, "ls-files", "-z").split("\0") if f]
     phone = phone_crates(root)
-    lists = {wf: "" for wf, _, _, _ in APP_LISTS}
+    lists = {wf: "" for wf, _, _ in APP_LISTS}
     total += 1
     problems = unlisted(real, root, lists, files, phone)
     if len(problems) != len(APP_LISTS):
         bad += 1
         print(f"self-test: missing lists read as {problems}", file=sys.stderr)
-    with open(os.path.join(root, ".github/workflows/android.yml")) as f:
-        lists[".github/workflows/android.yml"] = f.read() \
-            .replace("      - 'crates/**'\n", "      - 'crates/**'\n      - '!crates/room/**'\n", 1) \
-            .replace("      - 'crates/**'\n", "      - 'crates/**'\n      - '!crates/core/src/**'\n") \
-            .replace("      - 'i18n/**'\n", "      - '!i18n/**'\n      - 'i18n/**'\n")
+    with open(os.path.join(root, ".github/workflows/nightly.yml")) as f:
+        lists[".github/workflows/nightly.yml"] = f.read().replace("(crates i18n ", "(crates/core i18n ", 1)
     total += 1
-    problems = [p for p in unlisted(real, root, lists, files, phone) if "android.yml" in p]
-    want = [".github/workflows/android.yml: push leaves out crates/room (anibeam-room builds into it)",
-            ".github/workflows/android.yml: push excludes crates/core/src/",
-            ".github/workflows/android.yml: pull_request excludes crates/core/src/"]
-    if len(problems) != 3 or not all(p.startswith(w) for p, w in zip(sorted(problems),
-                                                                       sorted(want))):
+    problems = unlisted(real, root, lists, files, phone)
+    if not any("desktop_paths leaves out crates/room (anibeam-room builds into it)" in p for p in problems):
         bad += 1
         print(f"self-test: a list without crates/room reads as {problems}", file=sys.stderr)
     # A phone crate that reads a file outside the phone needs it listed.
@@ -1005,7 +930,7 @@ def self_test():
     if any(has_doctest(r) for r in real.crates["anibeam-cli"]["lib_roots"]):
         bad += 1
         print("self-test: the cli has no library, so no doctests", file=sys.stderr)
-    got, _, tests, why = select(ws, ["apps/phone/CHANGELOG.md"], skip=["core"])
+    got, _, tests, why = select(ws, ["apps/android/CHANGELOG.md"], skip=["core"])
     total += 1
     if tests or not any("left out: core --test changelog" in w for w in why):
         bad += 1

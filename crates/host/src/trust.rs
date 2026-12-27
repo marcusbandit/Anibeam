@@ -138,6 +138,48 @@ pub fn whose(t: &Tailnet, peer: Option<&Peer>) -> Asker {
     }
 }
 
+/// Whether an episode is taken from a device (#1779), and why not. Taking one writes a
+/// file, so unlike [`asker`], which counts every trusted device as the owner's while the
+/// host cannot tell people apart, this takes only what is known to be the owner's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Receives {
+    /// This machine, or a device of the person it belongs to.
+    Yes,
+    /// The tailnet has the device as someone else's, or as nobody's (a tagged one).
+    NotOwners,
+    /// Nobody is known to own this machine: it is tagged, and no owner is picked.
+    NoOwner,
+    /// `tailscale status` has never been read.
+    Unread,
+    /// Not on the tailnet. A proof signs the path and not the body, and off the tailnet
+    /// nothing else protects the body on the way.
+    Outside,
+}
+
+/// Whether an episode is taken from `from`, by the tailnet as last read.
+pub fn receives(from: IpAddr, tailnet: Option<&Tailnet>) -> Receives {
+    let from = canonical(from);
+    if from.is_loopback() {
+        return Receives::Yes;
+    }
+    if !addr::is_tailscale(&from) {
+        return Receives::Outside;
+    }
+    let Some(t) = tailnet else {
+        return Receives::Unread;
+    };
+    if t.me.contains(&from) {
+        return Receives::Yes;
+    }
+    let Some(me) = t.me_user.as_deref() else {
+        return Receives::NoOwner;
+    };
+    match t.peer(from) {
+        Some(p) if !p.tagged && p.user.as_deref() == Some(me) => Receives::Yes,
+        _ => Receives::NotOwners,
+    }
+}
+
 /// What a device the host cannot tie to a person is told.
 pub const UNKNOWN_PERSON: &str =
     "That computer cannot tell whose device this is on the tailnet, so it does not answer.";
@@ -436,6 +478,53 @@ mod tests {
             tagged: true,
         });
         assert_eq!(asker(ip("100.64.0.105"), Some(&t)), Asker::Owner);
+        assert_eq!(
+            receives(ip("100.64.0.105"), Some(&t)),
+            Receives::NotOwners,
+            "a tagged device is nobody's, so it sends nothing here"
+        );
+    }
+
+    /// An episode is taken only from a device known to be the owner's, where [`asker`]
+    /// counts every device as theirs while nobody is known.
+    #[test]
+    fn an_episode_is_taken_only_from_a_known_owner() {
+        let t = read_status(PEOPLE).unwrap();
+        for (from, want) in [
+            ("127.0.0.1", Receives::Yes),
+            ("100.64.0.1", Receives::Yes),
+            ("100.64.0.102", Receives::Yes),
+            ("::ffff:100.64.0.102", Receives::Yes),
+            ("100.64.0.103", Receives::NotOwners),
+            ("100.64.0.104", Receives::NotOwners),
+            ("100.64.0.199", Receives::NotOwners),
+            ("198.51.100.9", Receives::Outside),
+        ] {
+            assert_eq!(receives(ip(from), Some(&t)), want, "{from}");
+        }
+        assert_eq!(receives(ip("100.64.0.102"), None), Receives::Unread);
+        assert_eq!(receives(ip("127.0.0.1"), None), Receives::Yes);
+
+        let tagged = |picked: &str| {
+            Tailnet {
+                me_user: None,
+                me_tagged: true,
+                ..t.clone()
+            }
+            .owned_by(picked)
+        };
+        let nobody = tagged("");
+        assert_eq!(asker(ip("100.64.0.103"), Some(&nobody)), Asker::Owner);
+        for from in ["100.64.0.102", "100.64.0.103", "100.64.0.104"] {
+            assert_eq!(receives(ip(from), Some(&nobody)), Receives::NoOwner);
+        }
+        assert_eq!(receives(ip("100.64.0.1"), Some(&nobody)), Receives::Yes);
+        let picked = tagged("200");
+        assert_eq!(receives(ip("100.64.0.103"), Some(&picked)), Receives::Yes);
+        assert_eq!(
+            receives(ip("100.64.0.102"), Some(&picked)),
+            Receives::NotOwners
+        );
     }
 
     const STATUS: &[u8] = br#"{

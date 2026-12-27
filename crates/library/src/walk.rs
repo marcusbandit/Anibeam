@@ -12,7 +12,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::classifier::{
-    Classified, classify, clean_episode_title, episode_key, names_a_number, strip_brackets_and_ext,
+    Classified, classify, clean_episode_title, episode_key, follows_release_year,
+    leads_release_tail, names_a_number, opens_release_tail, strip_brackets_and_ext,
 };
 use super::labels::extra_label;
 use super::sidecar::{is_subtitle, match_sidecars};
@@ -71,6 +72,10 @@ static ORDINAL_SEASON: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\b([0-9]+)(?:st|nd|rd|th)\s+Season\b").unwrap());
 static PARENS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s*\(.*?\)\s*").unwrap());
 static DOT_YEAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\.[0-9]{4}\.").unwrap());
+static YEAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:19|20)[0-9]{2}$").unwrap());
+/// `H.264`, which the split at the dots would leave as two words that name nothing.
+static SPLIT_CODEC: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\bh[\s._](26[45])\b").unwrap());
 static PURE_NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([0-9]+)$").unwrap());
 static EXTRAS_FOLDER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^(?:extras?|bonus|featurettes?)$").unwrap());
@@ -120,6 +125,63 @@ fn classify_subfolder_label(folder_name: &str) -> Option<SubfolderLabel> {
         return m[1].parse().ok().map(SubfolderLabel::Season);
     }
     extract_season_number(&cleaned).map(SubfolderLabel::Season)
+}
+
+/// A part of a show that has a folder or a season number of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Part {
+    Season(u32),
+    Ova,
+    Special,
+}
+
+impl Part {
+    /// The part a season number names: season 0 is the specials.
+    pub fn of_season(n: u32) -> Part {
+        if n == 0 {
+            Part::Special
+        } else {
+            Part::Season(n)
+        }
+    }
+}
+
+/// The part of a show a folder's name says it holds (`Season 2`, `Show OVA`, `Specials`).
+pub fn part_named(folder_name: &str) -> Option<Part> {
+    classify_subfolder_label(folder_name).map(|label| match label {
+        SubfolderLabel::Season(n) => Part::of_season(n),
+        SubfolderLabel::Ova => Part::Ova,
+        SubfolderLabel::Special => Part::Special,
+    })
+}
+
+/// Whether a folder is only a part of the show in the folder above it: `Season 2`, `OVA`
+/// or `Extras`, bare or after that folder's own title. A label after some other title
+/// (`Other Show OVA`, `Special A`) names a show.
+pub fn is_part_folder(folder_name: &str, above: &str) -> bool {
+    is_bare_label(folder_name, &title_key(&clean_folder_title(above)))
+}
+
+/// Whether a folder is named for one episode, as a torrent of one brings it.
+pub fn names_one_episode(folder_name: &str) -> bool {
+    ONE_EPISODE.is_match(folder_name)
+}
+
+/// Whether nothing but a label is left of a folder's name, or the show's own title.
+fn is_bare_label(folder_name: &str, show: &str) -> bool {
+    let cleaned = clean_folder_title(folder_name);
+    if EXTRAS_FOLDER.is_match(&cleaned) {
+        return true;
+    }
+    if classify_subfolder_label(folder_name).is_none() {
+        return false;
+    }
+    let rest = [&*OVA, &*SPECIAL, &*ORDINAL_SEASON]
+        .into_iter()
+        .chain(SEASON_PATTERNS.iter())
+        .fold(cleaned, |s, re| re.replace_all(&s, " ").into_owned());
+    let rest = title_key(&rest);
+    rest.is_empty() || rest == show
 }
 
 fn ova_season(cleaned: &str) -> Option<u32> {
@@ -201,14 +263,49 @@ pub fn derive_subfolder_series_name(
     }
 }
 
-/// Extension and brackets gone, then parentheses, `.YYYY.`, dots and
-/// underscores to spaces, whitespace collapsed.
+/// Extension, brackets and parentheses gone, dots and underscores to spaces, and
+/// the release tail (`1080p NF WEB-DL H 264-GRP`) cut off. A name that separates
+/// its words with dots puts the release year right before the tail, so the title
+/// ends at the last year with nothing but release tags after it:
+/// `Some.Film.2049.2017.PROPER.1080p` is "Some Film 2049". Any other `.YYYY.` is
+/// dropped where it stands, and the words after it stay. The first word is the
+/// title's whatever it is, so a name is never left empty.
 pub fn clean_movie_title(file_name: &str) -> String {
     let s = strip_brackets_and_ext(file_name);
-    let s = PARENS.replace_all(&s, "");
-    let s = DOT_YEAR.replace_all(&s, " ");
-    let s = s.replace(['.', '_'], " ");
-    SPACES.replace_all(&s, " ").trim().to_string()
+    let dotted = !s.contains(' ');
+    let s = PARENS.replace_all(&s, " ");
+    let s = SPLIT_CODEC.replace_all(&s, "H$1");
+    let mut words = before_tail(&s);
+    let has_tail = words.len() < words_of(&s).count();
+    let year = words
+        .iter()
+        .rposition(|w| YEAR.is_match(w))
+        .filter(|&i| i > 0 && dotted && has_tail)
+        .filter(|&i| words[i + 1..].iter().all(|w| follows_release_year(w)));
+    let undated = DOT_YEAR.replace_all(&s, " ");
+    if let Some(year) = year {
+        words.truncate(year);
+    } else {
+        words = before_tail(&undated);
+        while has_tail && words.len() > 1 && words.last().is_some_and(|w| leads_release_tail(w)) {
+            words.pop();
+        }
+    }
+    words.join(" ").trim_end_matches([' ', '-']).to_string()
+}
+
+fn words_of(name: &str) -> impl Iterator<Item = &str> {
+    name.split(|c: char| c.is_whitespace() || c == '.' || c == '_')
+        .filter(|w| !w.is_empty())
+}
+
+/// A film name's words up to its release tail, the first one whatever it is.
+fn before_tail(name: &str) -> Vec<&str> {
+    words_of(name)
+        .enumerate()
+        .take_while(|(i, w)| *i == 0 || !opens_release_tail(w))
+        .map(|(_, w)| w)
+        .collect()
 }
 
 /// A release's `Sample/` folder, a clip of the episode beside it.
@@ -291,6 +388,8 @@ fn canonical_path(p: &Path) -> PathBuf {
 struct WalkState {
     listings: HashMap<PathBuf, Rc<Listing>>,
     visited: HashSet<PathBuf>,
+    /// A video read as if it were there already ([`scan_with`]).
+    planned: Option<PathBuf>,
 }
 
 impl WalkState {
@@ -300,6 +399,7 @@ impl WalkState {
         Self {
             listings: HashMap::new(),
             visited,
+            planned: None,
         }
     }
 
@@ -307,7 +407,24 @@ impl WalkState {
         if let Some(l) = self.listings.get(dir) {
             return Rc::clone(l);
         }
-        let raw = list(dir);
+        let mut raw = list(dir);
+        if let Some(rest) = self
+            .planned
+            .as_deref()
+            .and_then(|p| p.strip_prefix(dir).ok())
+            && let Some(name) = rest.iter().next()
+        {
+            let next = dir.join(name);
+            let into = if rest.components().count() == 1 {
+                &mut raw.videos
+            } else {
+                &mut raw.dirs
+            };
+            if !into.contains(&next) {
+                into.push(next);
+                into.sort();
+            }
+        }
         let dirs: Vec<PathBuf> = raw
             .dirs
             .into_iter()
@@ -367,21 +484,11 @@ fn is_companion_folder(dir: &Path, show: &str) -> bool {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let cleaned = clean_folder_title(&name);
-    if EXTRAS_FOLDER.is_match(&cleaned) {
-        return true;
-    }
-    match classify_subfolder_label(&name) {
-        None => return false,
-        Some(SubfolderLabel::Season(n)) if n > 1 => return false,
-        Some(_) => {}
-    }
-    let rest = [&*OVA, &*SPECIAL, &*ORDINAL_SEASON]
-        .into_iter()
-        .chain(SEASON_PATTERNS.iter())
-        .fold(cleaned, |s, re| re.replace_all(&s, " ").into_owned());
-    let rest = title_key(&rest);
-    rest.is_empty() || rest == show
+    let later = matches!(
+        classify_subfolder_label(&name),
+        Some(SubfolderLabel::Season(n)) if n > 1
+    );
+    is_bare_label(&name, show) && (!later || EXTRAS_FOLDER.is_match(&clean_folder_title(&name)))
 }
 
 /// A folder that holds one part of a show rather than the show itself:
@@ -724,6 +831,12 @@ fn collect(
 /// the root: a mount point whose drive is gone is still a directory, and an
 /// empty answer from one would mark every series under it missing.
 pub fn scan_source(root: &Path) -> Result<Vec<ScannedSeries>, CoreError> {
+    scan_with(root, None)
+}
+
+/// The walk of one source as it would be with the video `planned` in it: what a file about
+/// to land there would be read as, and what it would make of the folders around it.
+pub fn scan_with(root: &Path, planned: Option<&Path>) -> Result<Vec<ScannedSeries>, CoreError> {
     let meta = fs::metadata(root).map_err(|e| CoreError::io_at(root.to_string_lossy(), e))?;
     if !meta.is_dir() {
         return Err(CoreError::Io {
@@ -734,6 +847,7 @@ pub fn scan_source(root: &Path) -> Result<Vec<ScannedSeries>, CoreError> {
     fs::read_dir(root).map_err(|e| CoreError::io_at(root.to_string_lossy(), e))?;
     let mut results = Vec::new();
     let mut state = WalkState::new(root);
+    state.planned = planned.map(Path::to_path_buf);
     collect(&mut state, root, &mut results, true, false, None, None);
     Ok(results)
 }
@@ -785,6 +899,54 @@ mod tests {
     use super::*;
     use std::fs;
     use std::path::Path;
+
+    #[test]
+    fn a_part_of_a_show_is_told_from_a_show_named_like_one() {
+        for part in [
+            "Season 2",
+            "2nd Season",
+            "OVA",
+            "Specials",
+            "Extras",
+            "Moon Garden S2",
+        ] {
+            assert!(is_part_folder(part, "[Group] Moon Garden"), "{part}");
+        }
+        for show in [
+            "Moon Garden",
+            "Quiet Harbor OVA",
+            "Special A",
+            "Quiet Harbor Season 2",
+        ] {
+            assert!(!is_part_folder(show, "Moon Garden"), "{show}");
+        }
+        assert_eq!(part_named("2nd Season"), Some(Part::Season(2)));
+        assert_eq!(part_named("Season 0"), Some(Part::Special));
+        assert_eq!(part_named("Moon Garden"), None);
+    }
+
+    #[test]
+    fn a_planned_file_is_read_as_if_it_were_there() {
+        let tmp = tempfile::tempdir().unwrap();
+        let show = tmp.path().join("Moon Garden");
+        touch(&show.join("Season 1").join("Moon Garden - 01.mkv"));
+        let planned = show.join("Season 2").join("Moon Garden - 01.mkv");
+        let paths = |planned| -> Vec<PathBuf> {
+            scan_with(tmp.path(), planned)
+                .unwrap()
+                .into_iter()
+                .map(|s| s.path.into())
+                .collect()
+        };
+        assert_eq!(paths(None), std::slice::from_ref(&show));
+        assert_eq!(
+            paths(Some(&planned)),
+            [show.join("Season 1"), show.join("Season 2")]
+        );
+        assert!(!planned.exists());
+        touch(&planned);
+        assert_eq!(paths(Some(&planned)), paths(None));
+    }
 
     fn touch(p: &Path) {
         fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -840,8 +1002,39 @@ mod tests {
         );
         assert_eq!(
             clean_movie_title("Perfect.Blue.1997.1080p.BluRay.mkv"),
-            "Perfect Blue 1080p BluRay"
+            "Perfect Blue"
         );
+        for (name, title) in [
+            ("Some.Film.2026.1080p.NF.WEB-DL.H.264-GRP.mkv", "Some Film"),
+            ("Some Film 2160p.mkv", "Some Film"),
+            ("Some Film - x264-GRP.mkv", "Some Film"),
+            ("The.Spider.Web.1999.1080p.BluRay.mkv", "The Spider Web"),
+            ("1080p.mkv", "1080p"),
+            ("Some.Film.2049.2017.PROPER.1080p.mkv", "Some Film 2049"),
+            ("Some Film 2049 (2017) 1080p.mkv", "Some Film 2049"),
+            ("Some.Film.2026.NF.WEB-DL.1080p.mkv", "Some Film"),
+            ("Some.Film.2026.H.264-GRP.mkv", "Some Film"),
+            ("Some.Film.2026.WEB.H264-GRP.mkv", "Some Film"),
+            ("Some.Film.2019.JAPANESE.1080p.BluRay.mkv", "Some Film"),
+            ("Some.Film.2026.German.DL.1080p.mkv", "Some Film"),
+            ("Some.Film.2026.HDR.DV.2160p.mkv", "Some Film"),
+            ("The.Japanese.Film.2019.1080p.mkv", "The Japanese Film"),
+            ("THE.SPIDER.WEB.1999.1080p.mkv", "THE SPIDER WEB"),
+            ("THE SPIDER WEB 1080p.mkv", "THE SPIDER WEB"),
+            ("Some.Film.in.4K.2021.1080p.mkv", "Some Film in 4K"),
+            ("Some.Film.8-Bit.2020.1080p.mkv", "Some Film 8-Bit"),
+            ("Some.1999.The.Film.1080p.mkv", "Some The Film"),
+            ("Some.Show.2020.E05.1080p.mkv", "Some Show E05"),
+            ("Some.Show.2020.1x05.1080p.mkv", "Some Show 1x05"),
+            ("Some.Film.WEB-DL-GRP.mkv", "Some Film"),
+            ("The Spider Web 1080p.mkv", "The Spider Web"),
+            ("Some.8-Bit.Film.2020.1080p.mkv", "Some 8-Bit Film"),
+            ("Some 4K Film.mkv", "Some 4K Film"),
+            ("Some Film UHD BluRay 2160p.mkv", "Some Film"),
+            ("Some.Show.2020.S01E05.1080p.WEB-DL.mkv", "Some Show S01E05"),
+        ] {
+            assert_eq!(clean_movie_title(name), title, "{name}");
+        }
         assert_eq!(
             clean_movie_title("Perfect Blue (1997) [Group].mkv"),
             "Perfect Blue"

@@ -150,8 +150,9 @@ pub struct SeriesCard {
     pub week_airings: Vec<WeekDrop>,
     pub last_viewed_at: Option<SystemTime>,
     /// A Completed series whose last play here, within the last week, was
-    /// of an episode finished here before: a rewatch, which Home's Continue
-    /// holds again though the tabs file it away (#1677).
+    /// of an episode finished here before, or came after the list was
+    /// completed: a rewatch, which Home's Continue holds again though the
+    /// tabs file it away (#1677, #1915).
     #[serde(default)]
     pub rewatching: bool,
     /// When the season before this one, a series of its own in the library,
@@ -302,10 +303,67 @@ pub enum Holder {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct Place {
     pub holder: Holder,
+    /// The host's stable id, as `ListTargets` gives it; empty for this device. Two hosts
+    /// can go by one name.
+    #[serde(default)]
+    pub id: String,
     /// The device's own name, as its hello says it; empty for this device.
     pub device: String,
     /// How many different episodes it holds: one on an episode, the count on a card.
     pub episodes: u32,
+    /// Whether a change made here to what it holds is carried out there (#1979): this
+    /// device, and one of the owner's own that takes them.
+    #[serde(default)]
+    pub edits: bool,
+    /// Whether a tracker write (progress, score, list status) is carried out there: this
+    /// device, and one of the owner's own that takes them. A host reached off the tailnet
+    /// takes edits and not these.
+    #[serde(default)]
+    pub tracks: bool,
+}
+
+/// A device a download or a sent episode goes to (#1779): this device, or a host. Where a
+/// download goes is a list of these in order; today the first is taken, and #1780 tries
+/// the next while one is away or full.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Record)]
+pub struct Target {
+    pub holder: Holder,
+    /// The host's stable id, as `ListTargets` gives it; empty for this device. A host is
+    /// only ever found by this: any device can give itself any name.
+    #[serde(default)]
+    pub id: String,
+    /// The host's name when it was picked, for what is said while it is away.
+    #[serde(default)]
+    pub device: String,
+}
+
+impl Target {
+    pub fn here() -> Target {
+        Target {
+            holder: Holder::Here,
+            id: String::new(),
+            device: String::new(),
+        }
+    }
+
+    pub fn host(id: impl Into<String>, device: impl Into<String>) -> Target {
+        Target {
+            holder: Holder::Host,
+            id: id.into(),
+            device: device.into(),
+        }
+    }
+}
+
+/// A host this device read, as a target (`ListTargets`): one of the owner's own devices,
+/// by its stable id on the tailnet and the name to show for it, whether it takes downloads
+/// from this device (#733), and whether it takes episodes sent to it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct HostTarget {
+    pub id: String,
+    pub device: String,
+    pub downloads: bool,
+    pub receives: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
@@ -514,6 +572,16 @@ pub struct SeriesDetail {
     pub genres: Vec<String>,
     pub tags: Vec<Tag>,
     pub rewatch_count: Option<u32>,
+    /// A rewatch is under way (#1915): the series is on Rewatching, or on
+    /// Completed and being played again here (`SeriesCard::rewatching`).
+    #[serde(default)]
+    pub rewatch_under_way: bool,
+    /// The files whose playing now is watching a finished show again, when no
+    /// list says so yet: the shells ask whether it is a rewatch (#1915). A
+    /// tracker's entry finishes one season, so a later one in the same folder
+    /// is not among them. Never a film, which is watched again in one sitting.
+    #[serde(default)]
+    pub asks_rewatch: Vec<u64>,
     /// The notes on the series' list entry, off the same tracker as the
     /// card's status: AniList's notes, MAL's comments (#211).
     #[serde(default)]
@@ -1114,6 +1182,27 @@ pub struct SubtitleDefaults {
     pub text_style: TextStyle,
 }
 
+/// One language the library's files carry, every spelling of it counted together (#1857).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct LibraryLanguage {
+    /// What a language order stores: the two letter code where there is one, else the tag.
+    pub code: String,
+    pub name: String,
+    /// How many files carry it, each once however many tracks it has in it.
+    pub files: u32,
+    /// The ways the files spell it, the commonest first: "eng", "en-US", "English".
+    pub spellings: Vec<String>,
+}
+
+/// What the language scan knows, the commonest language first (#1857).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct LibraryLanguages {
+    /// The library's files the scan has read. None yet is a library never scanned.
+    pub scanned: u32,
+    pub subtitles: Vec<LibraryLanguage>,
+    pub audio: Vec<LibraryLanguage>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct AutoSkip {
     pub intro: bool,
@@ -1295,6 +1384,55 @@ pub struct CastState {
     pub error: Option<String>,
 }
 
+/// The TV this machine is linked to, and what is on it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct CastLink {
+    pub device: CastDevice,
+    /// The TV answered and takes an episode at once.
+    pub connected: bool,
+    /// The file last asked for. It is `item`'s once that one opened.
+    pub asked: Option<u64>,
+    /// None while nothing plays; the link stays.
+    pub item: Option<CastItem>,
+    pub state: CastPlayState,
+    /// Seconds into the episode.
+    pub position: f64,
+    pub duration: f64,
+    /// 0 to 1. None on a TV whose volume cannot be set from here.
+    pub volume: Option<f64>,
+    pub muted: bool,
+    /// Why the episode does not play, when `state` is `Failed`.
+    pub error: Option<String>,
+}
+
+/// The episode on a linked TV.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct CastItem {
+    pub file: u64,
+    pub session: u64,
+    pub series: u64,
+    pub series_title: String,
+    pub episode_title: Option<String>,
+    pub code: String,
+    pub is_film: bool,
+    pub is_last_episode: bool,
+    pub artwork: Option<String>,
+    pub prev: Option<u64>,
+    pub next: Option<u64>,
+    pub audio: Vec<CastTrack>,
+    pub subtitles: Vec<CastTrack>,
+    pub audio_on: Option<u64>,
+    pub subtitle_on: Option<u64>,
+    pub skip_windows: Vec<SkipWindow>,
+}
+
+/// An audio or subtitle track the TV can be switched to.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct CastTrack {
+    pub id: u64,
+    pub label: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct PlaybackSession {
     pub session: u64,
@@ -1305,6 +1443,8 @@ pub struct PlaybackSession {
     pub episode_title: Option<String>,
     pub code: String,
     pub is_extra: bool,
+    #[serde(default)]
+    pub is_film: bool,
     pub is_last_episode: bool,
     pub resume_from: Option<f64>,
     pub prev: Option<u64>,

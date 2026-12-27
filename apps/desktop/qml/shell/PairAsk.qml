@@ -48,7 +48,7 @@ Frost {
                 if (!ended) return
                 if (root.request && b.id === root.request.id) root.request = null
                 root.answered = null
-                if (b.paired) frame.toast(words.t("pair-ask-paired", { name: ended.name }))
+                if (b.paired) frame.toast(words.t("pair-ask-paired", { name: whoBlur.privacyOn ? whoBlur.mask(ended.name) : ended.name }))
             }
         }
     }
@@ -68,14 +68,19 @@ Frost {
                 color: theme.tone(theme.raised, theme.text, 0.12)
                 Icon { anchors.centerIn: parent; glyph: "smartphone"; size: theme.space(5) }
             }
-            Label {
-                id: who
-                objectName: "pair-ask-text"
+            PrivacyBlur {
+                id: whoBlur
                 anchors.verticalCenter: face.verticalCenter
-                width: Math.min(implicitWidth, body.width - face.width - theme.space(3))
-                text: root.request ? words.t("pair-ask-wants", { name: root.request.name }) : ""
-                role: "ui"
-                wrapMode: Text.Wrap
+                width: who.width
+                height: who.implicitHeight
+                Label {
+                    id: who
+                    objectName: "pair-ask-text"
+                    width: Math.min(implicitWidth, body.width - face.width - theme.space(3))
+                    text: root.request ? words.t("pair-ask-wants", { name: whoBlur.blurred ? whoBlur.mask(root.request.name) : root.request.name }) : ""
+                    role: "ui"
+                    wrapMode: Text.Wrap
+                }
             }
         }
         Label {
@@ -110,14 +115,20 @@ Frost {
                 Tooltip { msg: "action-close" }
             }
         }
-        Label {
-            objectName: "pair-ask-waiting"
+        PrivacyBlur {
+            id: waitingBlur
             visible: root.request !== null && root.request.trusted_here === true
             width: body.width
-            text: root.request ? words.t("pair-ask-waiting", { name: root.request.name }) : ""
-            role: "ui"
-            color: theme.textDim
-            wrapMode: Text.Wrap
+            height: waitingText.implicitHeight
+            Label {
+                id: waitingText
+                objectName: "pair-ask-waiting"
+                width: waitingBlur.width
+                text: root.request ? words.t("pair-ask-waiting", { name: waitingBlur.blurred ? waitingBlur.mask(root.request.name) : root.request.name }) : ""
+                role: "ui"
+                color: theme.textDim
+                wrapMode: Text.Wrap
+            }
         }
     }
 }

@@ -39,7 +39,9 @@ FENCES = [
             # Phone FFI: libmpv, its GL and Metal surfaces, the Android and iOS platforms.
             "apps/phone/src/mpv.rs",
             "apps/phone/src/video/",
-            "apps/phone/src/platform/android.rs",
+            "apps/android/rust/src/jni.rs",
+            "apps/android/rust/src/player/mpv.rs",
+            "apps/android/rust/src/player/jni.rs",
             "apps/phone/src/platform/ios.rs",
             # Desktop: the cxx-qt bridge, macOS and Windows system calls, and the two
             # environment writes main makes before any thread starts.

@@ -12,6 +12,7 @@ Instructions for AI coding agents working in this repository. Start by reading t
 
 - Never commit directly on `main`. Work on a focused branch named `<type>/<issue>-<slug>` and squash-merge via PR (`Closes #<issue>`).
 - Run `scripts/local-ci.sh` locally (or `--no-build` / `--quick` while iterating) before opening a PR. Never leave `main` broken.
+- A PR waits for one check, `ci`, about 10 minutes on Linux. Windows, macOS, Arch, Android and iOS are built by the nightly after the merge, so do not wait for them or add `full ci`. When the change is about one of those platforms, run its workflow on the branch first; see "Checks on GitHub" in [CONTRIBUTING.md](CONTRIBUTING.md).
 - Never create releases or `android-v*` pre-releases by hand for test builds; see [docs/releasing.md](docs/releasing.md).
 
 ## Build and test commands
@@ -55,7 +56,7 @@ Only one Anibeam GUI instance runs at a time: a second start hands off to the ru
 ### Driving the UI programmatically
 
 - On desktop, use `anibeam ctl` instead of simulating raw mouse clicks (`anibeam ctl help`). `anibeam ctl open --root <dir> --offscreen` launches a headless sandbox window, followed by `go <page>`, `tree`, `click <words|objectName|x,y>`, `type`, `key`, `shot <file.png>`, `where`, `eval <js>`, and `quit`. See `apps/desktop/README.md` for `apps/desktop/scripts/shoot.sh`, `apps/desktop/scripts/drive.sh`, and `apps/desktop/scripts/longshot.py`.
-- On phone, use `apps/phone/scripts/ctl.sh` (`ctl.sh help`, `tree`, `go`, `click`, `type`, `key`, `shot`, `wait`, `perf`) over `adb` (`$ANDROID_SERIAL`). See `apps/phone/README.md`.
+- On Android, use `apps/android/scripts/` over `adb` (`$ANDROID_SERIAL`): `emulator.sh` starts the AVD, `run.sh` builds, installs and launches, `shot.sh <name>` takes a picture, `fold.sh fold|unfold` moves the hinge, and `adb shell input` taps and types. Every page is also drawn in the JVM in each posture (`scripts/build.sh gradle :app:testDebugUnitTest -Proborazzi.test.record=true`). See `apps/android/README.md`.
 
 ## Usage log
 

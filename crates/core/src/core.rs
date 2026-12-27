@@ -25,6 +25,7 @@ use crate::metadata::{Metadata, airing, apply, automatch, logos};
 use crate::net::{Http, Net, ReqwestHttp};
 use crate::paths::CorePaths;
 use crate::phone;
+use crate::playback::languages;
 use crate::playback::session;
 use crate::playback::{Playback, skip};
 use crate::presence;
@@ -39,6 +40,9 @@ use crate::trackers::{Trackers, accounts, cache, move_up, oauth, plan_to_watch, 
 use crate::transfer;
 use crate::update;
 use crate::usage;
+
+/// See [`Core::set_cast_elsewhere`].
+pub type Elsewhere = Arc<dyn Fn(&Call) -> Option<Result<Reply, CoreError>> + Send + Sync>;
 
 /// The core is one object. A shell opens it once, starts it once, subscribes
 /// once, and from then on sends calls and receives events.
@@ -64,6 +68,8 @@ pub struct Core {
     /// The tailnet host: the read-only API the phone app reads, served on
     /// this machine's Tailscale addresses while the preference is on.
     pub(crate) host: Arc<Host>,
+    /// Answers a cast's calls for the episodes a shell reaches in its own way.
+    elsewhere: std::sync::OnceLock<Elsewhere>,
     /// The usage log (#1532): every routed call and every page the shell opened, counted
     /// per day on this machine.
     pub(crate) usage: Arc<usage::Log>,
@@ -228,6 +234,7 @@ impl Core {
             playback,
             rooms,
             host,
+            elsewhere: std::sync::OnceLock::new(),
             usage,
             launch: Arc::new(launch::Slot::default()),
             runtime: Mutex::new(Some(runtime)),
@@ -237,6 +244,9 @@ impl Core {
         core.host
             .front
             .set(Arc::downgrade(&core) as Weak<dyn host::Front>);
+        core.playback
+            .front
+            .set(Arc::downgrade(&core) as Weak<dyn crate::playback::Front>);
         // Here rather than in `launch`: a job that moves the schedule can
         // finish in a core that was never started, as the CLI's are.
         crate::calendar::listen(&core.metadata);
@@ -273,12 +283,63 @@ impl Core {
         self.host.set_bind(bind);
     }
 
+    /// Reads these computers beside what the tailnet finds (#1919): a phone, which cannot
+    /// list its tailnet, names the ones its person saved. Read at once when reading is on.
+    pub fn set_host_computers(&self, computers: Vec<host::reach::Computer>) {
+        self.host.libraries.set_computers(computers);
+        // What each held at its last read shows now, before any of them answers. The queue
+        // is read once, and saved as the list left it.
+        crate::host::libraries::load_queue(&self.host);
+        crate::host::libraries::save_queue(&self.host);
+        crate::host::libraries::lay_kept(&self.host);
+        // This device's own finishes go to the computers holding the show (#1919)
+        crate::host::libraries::listen(&self.host);
+        // Before the start, whose own read has them
+        if self.started.load(Ordering::SeqCst) {
+            crate::host::libraries::read(&self.host, true);
+        }
+    }
+
+    /// Reaches the computers named with [`Core::set_host_computers`] through the shell's
+    /// own client, which signs where a computer asks for it.
+    pub fn set_host_reach(&self, reach: Arc<dyn host::reach::Reach>) {
+        self.host.libraries.set_reach(reach);
+    }
+
+    /// Follows the named computers while the shell is in the foreground, so a change on
+    /// one shows here within a second or two; off, nothing is asked of them.
+    pub fn set_host_following(&self, on: bool) {
+        crate::host::libraries::set_following(&self.host, on);
+    }
+
+    /// Asks the hosts for posters this many pixels wide, as the shell draws them.
+    pub fn set_host_poster_width(&self, width: u32) {
+        self.host.libraries.set_poster_width(width);
+    }
+
+    /// How the last read of each named computer went, in the order they were named.
+    pub fn host_computers(&self) -> Vec<host::reach::Seen> {
+        self.host.libraries.seen()
+    }
+
+    /// Reads every host again now, however recent the last read: a person asked.
+    pub fn read_hosts_now(&self) {
+        crate::host::libraries::read(&self.host, true);
+    }
+
     /// Reads these other Anibeams' libraries now, in place of the tailnet's, and waits for
     /// the read (#1778). For a test; not part of the contract.
     #[doc(hidden)]
     pub fn read_host_libraries(&self, bases: Vec<String>) {
         self.host.libraries.set_bases(Some(bases));
         crate::host::libraries::read_now(&self.host);
+    }
+
+    /// A shell that reaches some episodes in its own way answers the calls a cast makes for
+    /// them: an open, the ticks, the close, the chapters and the tracks chosen. It answers None
+    /// for what is this core's. The first one given stays.
+    pub fn set_cast_elsewhere(&self, answer: Elsewhere) {
+        let _ = self.elsewhere.set(answer);
     }
 
     /// The tailnet host's router over this core's host team, for a test that
@@ -294,6 +355,13 @@ impl Core {
     #[doc(hidden)]
     pub fn set_tailscale_status(&self, json: Option<Vec<u8>>) {
         self.host.set_status(json);
+    }
+
+    /// Says a window is open that shows a device asking to pair (#557). A core
+    /// with none, as the headless service's, refuses it at once. Works before
+    /// `start` too. Not part of the contract.
+    pub fn show_pairings(&self, shown: bool) {
+        self.host.pairing.set_shown(shown);
     }
 
     /// Keeps the tailnet host serving whatever "Share over Tailscale" says,
@@ -504,6 +572,7 @@ impl Core {
                 bus.info(Stage::System, KEYRING_UNAVAILABLE, EventBody::Notice);
             }
         });
+        self.library.frames.wake();
         // A machine at its inotify limit still has a working library, just
         // one that only changes when a scan is asked for, so a watcher that
         // cannot be built is a warning rather than a failure to start.
@@ -570,8 +639,17 @@ impl Core {
         if matches!(call, Call::LookAtHosts) {
             return Ok(Reply::Ok);
         }
+        // Nor send a download or an episode on to one of them (#1779).
+        if crate::host::targets::aims_at_a_host(&call) {
+            return Err(CoreError::service(
+                "host",
+                "not-forwarded",
+                crate::i18n::tr("core-target-not-forwarded", &[]),
+            ));
+        }
+        // Nor is it lent what this device reads from them (#2008): `answer` leaves that out.
         if profile == crate::profiles::OWNER {
-            return self.call(call);
+            return self.answer(call, false);
         }
         if self.closed.load(Ordering::SeqCst) {
             return Err(CoreError::Internal {
@@ -626,6 +704,24 @@ impl Core {
                 return writes::set_list_status_as(&self.trackers, profile, *series, *status)
                     .map(started_or_ok);
             }
+            Call::StartRewatch {
+                series,
+                episode,
+                season,
+            } => {
+                return writes::start_rewatch_as(
+                    &self.trackers,
+                    profile,
+                    *series,
+                    *episode,
+                    *season,
+                )
+                .map(started_or_ok);
+            }
+            Call::StopRewatch { series } => {
+                return writes::stop_rewatch_as(&self.trackers, profile, *series)
+                    .map(started_or_ok);
+            }
             Call::GetTrackers => {
                 return accounts::state_for(&self.services, profile)
                     .map(|state| Reply::Trackers { state });
@@ -666,7 +762,7 @@ impl Core {
             }
             _ => {}
         }
-        self.call(call)
+        self.answer(call, false)
     }
 
     /// [`Call::HandOverTracker`] for `profile`: the token checked with the
@@ -712,6 +808,11 @@ impl Core {
     /// a page open is counted as a page, not as a call, and a clear is not counted at
     /// all, so a cleared log stays empty.
     pub fn call(&self, call: Call) -> Result<Reply, CoreError> {
+        self.answer(call, true)
+    }
+
+    /// [`Core::call`], from this device's own shell (`here`) or another device.
+    fn answer(&self, call: Call, here: bool) -> Result<Reply, CoreError> {
         if self.closed.load(Ordering::SeqCst) {
             return Err(CoreError::Internal {
                 message: "core is shut down".to_string(),
@@ -719,7 +820,10 @@ impl Core {
         }
         let name =
             (!matches!(call, Call::NoteUsage { .. } | Call::ClearUsage)).then(|| call.name());
-        let reply = self.route(call);
+        let reply = self.route(call, here);
+        if name.is_some_and(writes) {
+            self.services.bus.touch();
+        }
         if let Some(name) = name
             && let Some(after) = self
                 .usage
@@ -731,8 +835,29 @@ impl Core {
     }
 }
 
+/// Whether a call writes what a page reads, by its name, which says so for a call added
+/// later too. Some writes emit nothing (`SetNotInterested`), and what a shell keeps by the
+/// generation would outlive them.
+fn writes(name: &str) -> bool {
+    const VERBS: [&str; 12] = [
+        "Set", "Add", "Remove", "Clear", "Delete", "Forget", "Mark", "Plan", "Prune", "Apply",
+        "Move", "Edit",
+    ];
+    VERBS.iter().any(|verb| name.starts_with(verb))
+}
+
 impl Core {
-    fn route(&self, call: Call) -> Result<Reply, CoreError> {
+    /// A series page; read `here`, with what a host knows of the episodes only it has
+    /// (#2008).
+    fn series(&self, series: u64, reach: frames::Reach, here: bool) -> Result<Reply, CoreError> {
+        let mut reply = reads::get_series(&self.library, series, reach)?;
+        if here && let Reply::SeriesDetail { detail } = &mut reply {
+            crate::host::edits::lend(&self.host, detail, reach == frames::Reach::Page);
+        }
+        Ok(reply)
+    }
+
+    fn route(&self, call: Call, here: bool) -> Result<Reply, CoreError> {
         // A playback call that names what a host holds goes to that host (#1778)
         if let Some(reply) = crate::host::libraries::route(&self.host, &call) {
             return reply;
@@ -755,6 +880,8 @@ impl Core {
                 app::set_subtitle_defaults(&self.services, defaults)
             }
             Call::SetAutoSkip { intro, outro } => app::set_auto_skip(&self.services, intro, outro),
+            Call::ScanLanguages => Ok(started(languages::start_scan(&self.services))),
+            Call::GetLanguages => languages::read(&self.services),
             Call::SetProviderOrder { order } => app::set_provider_order(&self.services, order),
             Call::GetStats {
                 year,
@@ -818,12 +945,8 @@ impl Core {
                 reveal_hidden: _,
             } => reads::list_library(&self.library, tab, &query, sort, direction),
             Call::ListFeed { sort } => feed::list_call(&self.services, sort),
-            Call::GetSeries { series } => {
-                reads::get_series(&self.library, series, frames::Reach::Continue)
-            }
-            Call::GetSeriesPage { series } => {
-                reads::get_series(&self.library, series, frames::Reach::Page)
-            }
+            Call::GetSeries { series } => self.series(series, frames::Reach::Continue, here),
+            Call::GetSeriesPage { series } => self.series(series, frames::Reach::Page, here),
             Call::SetHidden { series, hidden } => reads::set_hidden(&self.services, series, hidden),
             Call::SetSeriesLogo { series, logo } => {
                 reads::set_series_logo(&self.services, series, logo)
@@ -914,7 +1037,15 @@ impl Core {
             Call::HandOverTracker { .. } => self.hand_over(crate::profiles::OWNER, call),
             Call::SetMainTracker { tracker } => accounts::set_main(&self.services, tracker),
             Call::MarkEpisode { series, episode } => {
-                writes::mark(&self.trackers, series, episode).map(started)
+                let marked = writes::mark(&self.trackers, series, episode);
+                // With no tracker here, the owner's computers holding the show mark it on
+                // theirs (#1919). One that wrote here is the same account, written once.
+                if let Err(CoreError::NotConnected { .. }) = &marked
+                    && crate::host::libraries::marked_here(&self.host, series, episode) > 0
+                {
+                    return Ok(Reply::Ok);
+                }
+                marked.map(started)
             }
             Call::SetProgress {
                 series,
@@ -926,6 +1057,14 @@ impl Core {
             }
             Call::SetListStatus { series, status } => {
                 writes::set_list_status(&self.trackers, series, status).map(started_or_ok)
+            }
+            Call::StartRewatch {
+                series,
+                episode,
+                season,
+            } => writes::start_rewatch(&self.trackers, series, episode, season).map(started_or_ok),
+            Call::StopRewatch { series } => {
+                writes::stop_rewatch(&self.trackers, series).map(started_or_ok)
             }
             Call::SetSeriesNotes { series, notes } => {
                 writes::set_notes(&self.trackers, series, &notes).map(started)
@@ -977,6 +1116,19 @@ impl Core {
                 name,
                 wire_query,
                 series,
+                to,
+            } if host::targets::first_host(&to).is_some() => host::targets::subscribe(
+                &self.host, query, endpoint, items, name, wire_query, series, to,
+            )
+            .map(started),
+            Call::Subscribe {
+                query,
+                endpoint,
+                items,
+                name,
+                wire_query,
+                series,
+                to: _,
             } => downloads::subscribe(
                 &self.downloads,
                 query,
@@ -994,10 +1146,27 @@ impl Core {
                 items,
                 name,
                 options,
-            } => downloads::download_with(&self.downloads, items, name, options).map(started),
-            Call::DownloadMovie { link, needs_video } => {
-                downloads::movie(&self.downloads, link, needs_video).map(started)
+            } if host::targets::first_host(&options.to).is_some() => {
+                host::targets::download(&self.host, items, name, options).map(started)
             }
+            Call::DownloadReleasesWith {
+                items,
+                name,
+                mut options,
+            } => {
+                options.to.clear();
+                downloads::download_with(&self.downloads, items, name, options).map(started)
+            }
+            Call::DownloadMovie {
+                link,
+                needs_video,
+                to,
+            } if host::targets::first_host(&to).is_some() => {
+                host::targets::movie(&self.host, link, needs_video, &to).map(started)
+            }
+            Call::DownloadMovie {
+                link, needs_video, ..
+            } => downloads::movie(&self.downloads, link, needs_video).map(started),
             Call::ReadMagnet { link } => Ok(Reply::Magnet {
                 magnet: downloads::read_magnet(&link),
             }),
@@ -1155,6 +1324,21 @@ impl Core {
                 host::libraries::read(&self.host, false);
                 Ok(Reply::Ok)
             }
+            Call::ListTargets => Ok(Reply::Targets {
+                hosts: host::targets::list(&self.host),
+            }),
+            Call::TargetHas {
+                to,
+                series,
+                anilist,
+                names,
+            } => Ok(host::targets::holds(
+                &self.host, &to, series, anilist, &names,
+            )),
+            Call::ListTargetTorrents { to } => Ok(host::targets::torrents(&self.host, to)),
+            Call::SendToHost { file, to, copy } => {
+                host::send::start(&self.host, file, to, copy).map(started)
+            }
             Call::ListTailnetDevices => host::devices_call(&self.host),
             Call::SetTailnetDeviceTrust { device, trusted } => {
                 host::set_device_trust(&self.host, device, trusted)
@@ -1214,7 +1398,14 @@ impl Core {
             | Call::CastPause
             | Call::CastSeek { .. }
             | Call::CastStop
-            | Call::CastStatus) => cast::call(&self.playback, c),
+            | Call::CastStatus
+            | Call::CastConnect { .. }
+            | Call::CastEpisode { .. }
+            | Call::CastAudio { .. }
+            | Call::CastSubtitles { .. }
+            | Call::CastVolume { .. }
+            | Call::CastMute { .. }
+            | Call::GetCastLink) => cast::call(&self.playback, c),
             c @ (Call::RoomCreate { .. }
             | Call::RoomJoin { .. }
             | Call::RoomAttach { .. }
@@ -1282,6 +1473,8 @@ impl Core {
         // Discord drops the activity when the socket closes anyway; this
         // clears it first and ends the worker.
         crate::presence::shutdown(&self.playback);
+        // The TV goes back to its own screen: nothing would feed it any more.
+        cast::shutdown(&self.playback);
         // A room says goodbye, so the others see this member leave at once.
         crate::room::shutdown(&self.rooms);
         self.services.jobs.cancel_all();
@@ -1310,6 +1503,15 @@ impl host::Front for Core {
 
     fn is_open(&self, profile: u64, file: u64) -> bool {
         self.playback.sessions.has_open(profile, file)
+    }
+}
+
+/// What a cast asks of the front door: the player's calls for the episode it plays, which may
+/// be one another computer holds.
+impl crate::playback::Front for Core {
+    fn call(&self, call: Call) -> Result<Reply, CoreError> {
+        let elsewhere = self.elsewhere.get().and_then(|answer| answer(&call));
+        elsewhere.unwrap_or_else(|| Core::call(self, call))
     }
 }
 

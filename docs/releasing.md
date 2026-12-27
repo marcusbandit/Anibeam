@@ -11,24 +11,31 @@ Every build ships from `main`. The version string identifies its update track:
 | Stable | `2.5.0` | Release workflow, promoting a nightly | Everyone; the `Latest` GitHub release |
 | Nightly | `2.5.0-nightly.20261102.40` | Merge to `main` builds it; `nightly.yml` publishes it | Users on the Nightly track in Settings |
 | PR test build | `2.5.0-pr.280.3` | `pr-build.yml` via the `test build` label | Anyone testing a PR from its comment links |
-| Phone stable | `android-v2.4.3` | Release workflow (`app=phone`), promoting a phone nightly | Phone app users |
-| Phone nightly | `android-v2.4.3-nightly.20261113.41` | Merge to `main` builds it; `nightly.yml` publishes it | Phone nightly testers |
+| Phone stable | `android-v3.0.0` | Release workflow (`app=phone`), promoting a phone nightly | Phone app users |
+| Phone nightly | `android-v3.0.0-nightly.20270113.41` | Merge to `main` builds it; `nightly.yml` publishes it | Phone nightly testers |
+| Phone PR test build | `3.0.0-pr.280.3` | `pr-build.yml` via the `test build` label, beside the desktop's | Anyone testing a PR |
 
-The workspace version in `Cargo.toml` is always the next stable version. The phone carries its own `version` in `apps/phone/Cargo.toml`, and its APK `versionCode` is derived from it (`apps/phone/scripts/build.sh`) so nightlies and stable releases upgrade cleanly in order without manual bumps.
+The workspace version in `Cargo.toml` is always the next stable version. The phone carries its own `version` in `apps/android/rust/Cargo.toml`, and nothing else names it: the Android app (`apps/android`) builds as it, and so does the iPhone app (`apps/phone`, until #1174), so both ride one train and one `android-v*` release carries the APK, the Play bundle and the IPA. The APK's `versionCode` is derived from the version (`apps/android/scripts/version.sh`) so test builds, nightlies and stable releases upgrade cleanly in order without manual bumps: `3.0.0-pr.280.3` is 300000001, `3.0.0-nightly.20270113.41` is 300000041 and `3.0.0` is 300009999. Every Slint build ever shipped sits below 300000000.
+
+A phone release's files keep their names: `Anibeam-<version>.apk`, `Anibeam-<version>.aab` and the IPA. The update check of every Anibeam already installed, the Slint Android app's included, looks for an `android-v<version>` release and the APK named `Anibeam-<version>.apk` on it (`crates/core/src/update.rs`, `newest_phone_on`); rename it and those phones open the release page instead of the download.
 
 Builds outside CI (local checkouts, AUR source builds) derive their display version from `git describe` (`2.4.0.r12.gabc1234`) and compare as the workspace version for update checks.
 
 ## Website What's new pages
 
-[anibeam.app/whats-new](https://anibeam.app/whats-new/) is generated directly from `apps/desktop/CHANGELOG.md` and `apps/phone/CHANGELOG.md` via `site/whats-new.py`. `site.yml`, `nightly.yml`, and `release.yml` deploy updates automatically; never edit generated pages by hand.
+[anibeam.app/whats-new](https://anibeam.app/whats-new/) is generated directly from `apps/desktop/CHANGELOG.md` and `apps/android/CHANGELOG.md` via `site/whats-new.py`. `site.yml`, `nightly.yml`, and `release.yml` deploy updates automatically; never edit generated pages by hand.
 
 ## Nightlies
 
 Every merge to `main` builds whichever apps changed since their last nightly and retains the artifacts on the workflow run. Running `nightly.yml` from the Actions tab publishes the newest build as a pre-release (or builds `main` first if none exists yet or `force` is ticked), keeping the 10 newest nightlies.
 
-A desktop build runs the Rust tests only for what changed since the newest build of `main` that succeeded (`scripts/ci/desktop-tests.sh`, #1594). When only `apps/desktop/qml/` and `apps/desktop/mpv.conf` changed it runs none: the build still compiles the QML into the shell and the smoke tests open it on every platform. When the themes changed as well it runs the shell's tests, which parse them. Anything else, a forced build, a release and a `test build` run them all. A `full ci` pull request applies the same rule to how its head differs from its base.
+Pull requests are checked on Linux only, so this build is where a break on another platform shows. Linux, Windows and macOS go out in one release, and the updater and the download page expect every file on it, so while one of them fails to build no desktop nightly is published and everyone stays on the last one. The phone's nightly waits for the APK only; without an IPA, iPhones stay on the last nightly that had one. Arch and the phone's tests hold nothing back.
 
-Phone APK and IPA artifacts publish as `android-v*-nightly.*` pre-releases when phone or core files changed. Publishing uses the `NIGHTLY_TOKEN` secret (a fine-grained token with Contents and Workflows write permissions) so tags succeed even after workflow edits.
+A build that fails opens an `agent-ready` issue, "The nightly's Windows build is broken", with the job, the commit, the last commit that passed and the end of the log (`scripts/ci/nightly-issues.py`). The next failure rewrites it, and the first build that passes closes it. When the log shows a failed download rather than the code, run the command the issue names. It is `gh run rerun <run> --failed` after a merge, but never for a nightly started by hand: that would publish it under its old number and commit.
+
+A desktop build runs the Rust tests only for what changed since the newest build of `main` that succeeded (`scripts/ci/desktop-tests.sh`, #1594). When only `apps/desktop/qml/` and `apps/desktop/mpv.conf` changed it runs none: the build still compiles the QML into the shell and the smoke tests open it on every platform. When the themes changed as well it runs the shell's tests, which parse them. Anything else, a forced build, a release and a `test build` run them all.
+
+Phone APK, Play bundle and IPA artifacts publish as `android-v*-nightly.*` pre-releases when phone or core files changed. Publishing uses the `NIGHTLY_TOKEN` secret (a fine-grained token with Contents and Workflows write permissions) so tags succeed even after workflow edits.
 
 ## PR test builds
 
@@ -53,10 +60,11 @@ Add the `test build` label to a PR to publish installers on the `pr-builds` pre-
 
 ### Phone
 
-1. Curate notes under the newest heading in `apps/phone/CHANGELOG.md` (`scripts/changelog-draft.sh phone`).
-2. Run Release (`release.yml`) with `app=phone`. It promotes the newest phone nightly to `android-v<version>` (never marking it as `Latest`, which stays desktop's for the site and `install.sh`) and bumps `apps/phone/Cargo.toml` and `apps/phone/CHANGELOG.md`.
+1. Curate notes under the newest heading in `apps/android/CHANGELOG.md` (`scripts/changelog-draft.sh phone`). The iPhone app shows the same notes.
+2. Run Release (`release.yml`) with `app=phone`. It promotes the newest phone nightly to `android-v<version>` (never marking it as `Latest`, which stays desktop's for the site and `install.sh`) and bumps `apps/android/rust/Cargo.toml`, its lock and `apps/android/CHANGELOG.md`.
+3. Upload `Anibeam-<version>.aab` from the release to Google Play by hand; no workflow talks to the Play Console.
 
-Every released Android APK is signed with `ANIBEAM_ANDROID_KEYSTORE` (base64 keystore secret) so updates install cleanly over prior builds. Never publish phone builds by hand.
+Every released Android APK and bundle is signed with `ANIBEAM_ANDROID_KEYSTORE` (base64 keystore secret, with `ANIBEAM_KEYSTORE_PASS` and `ANIBEAM_KEY_ALIAS` when it is not a debug keystore) so updates install cleanly over prior builds, the Slint app's included. Never publish phone builds by hand. To look at a signed build of a branch without publishing anything, run `gh workflow run android-apk.yml --ref <branch> -f version=<x.y.z>-nightly.<day>.<n>` and download its `phone-apk` artifact.
 
 ## Hotfixes
 
@@ -71,12 +79,8 @@ When a shipped desktop release needs a patch:
 
 ## Automerge workflow
 
-Maintainer PRs carrying both `full ci` and `automerge` labels are squash-merged by `.github/workflows/ios-automerge.yml` (`scripts/ci/ios-automerge.sh`) once:
+A maintainer's PR labelled `automerge` is squash-merged by `.github/workflows/automerge.yml` (`scripts/ci/automerge.sh`) as soon as its `ci` check passes, when it is ready for review, targets `main` and has no conflict. No other check holds it, and no platform build runs first. The old `full ci` label does nothing any more.
 
-- the PR is ready for review and targets `main`;
-- the latest run of every workflow on the head commit passed or skipped;
-- `Full CI` actually built and passed on the head commit (and `PR build` passed if `test build` is set).
-
-If a check fails, the PR stays open until a follow-up commit turns checks green. Removing `automerge` pauses automatic merging. Contributors listed in the `IOS_AUTOMERGE_AUTHORS` repository variable may also have macOS/iOS-only PRs merged automatically once checks pass.
+If `ci` fails, the PR stays open until a follow-up commit turns it green. Removing `automerge` pauses automatic merging. PRs by the contributors in the `IOS_AUTOMERGE_AUTHORS` repository variable merge without the label when they change only macOS and iOS files.
 
 The merge uses the `NIGHTLY_TOKEN` secret (Contents and Workflows write) when configured so `main`'s push workflows run on the merge commit and PRs modifying `.github/workflows/` can merge. Without `NIGHTLY_TOKEN`, GitHub's default workflow token cannot merge a PR that changes `.github/workflows/` (such a PR stays open until merged manually) and does not trigger `main`'s push workflows.

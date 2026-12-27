@@ -57,6 +57,9 @@ export global Settings {
     // sites, 4 Connection, 5 Your computer, 6 About, 7 App icon, 8 Stats, 9 Data, 10 Activity, 11 Appearance,
     // 12 Subtitles, 13 Language.
     in-out property <int> section: -1;
+    // Stats or Activity opened from the iPhone's side menu as a place of its own: no way
+    // back to the index, which does not list them there.
+    in-out property <bool> alone;
     in-out property <string> query;
     in property <[SettingHit]> hits;
     // The label of the setting the search landed on; it glows when its section opens.
@@ -121,7 +124,7 @@ component PairLine inherits Rectangle {
 }
 
 // The code the computer shows too, in the figure cut, with Trust and Cancel. After Trust it
-// waits for the person at the computer.
+// waits for the person at the computer, with Cancel still there.
 component PairCard inherits Rectangle {
     background: Theme.raised;
     border-radius: Theme.radius-small;
@@ -162,6 +165,14 @@ component PairCard inherits Rectangle {
             color: Theme.dim;
             font-size: Theme.small;
             wrap: word-wrap;
+        }
+        if AppData.pair-state == 3: HorizontalLayout {
+            alignment: start;
+            Button {
+                text: Tr.t("common-cancel");
+                small: true;
+                clicked => { AppData.answer-pair(false); }
+            }
         }
     }
 }
@@ -218,12 +229,17 @@ export component HostField inherits VerticalLayout {
             primary: true;
             clicked => { AppData.save-host(AppData.host-address); }
         }
-        // Pairing (#557): whenever a computer is saved. A paired phone can pair again, for a
-        // computer that was reinstalled or that forgot it.
-        if AppData.host-address != "" && (AppData.pair-state == 0 || AppData.pair-state == 5): Button {
+        // Pairing (#557) with the computer in the field, which it saves first. A paired phone
+        // can pair again, for a computer that was reinstalled or that forgot it.
+        if AppData.host-address != "" && (AppData.pair-state == 0 || AppData.pair-state >= 4): Button {
             text: Tr.t("pair-start");
             small: true;
             clicked => { AppData.start-pair(); }
+        }
+        if AppData.pair-state == 1: Button {
+            text: Tr.t("common-cancel");
+            small: true;
+            clicked => { AppData.answer-pair(false); }
         }
     }
     if AppData.host-paired && AppData.pair-state == 0: PairLine {
@@ -554,7 +570,7 @@ component SectionPage inherits Rectangle {
             padding-bottom: Theme.pad * 2;
             spacing: Theme.unit * 4;
             PageTitle {
-                back: Fold.split ? "" : Tr.t("nav-more");
+                back: Fold.split || Settings.alone ? "" : Nav.native ? Tr.t("nav-settings") : Tr.t("nav-more");
                 title: root.title;
                 note: root.note;
                 go-back => { Settings.section = -1; }
@@ -575,8 +591,8 @@ component IndexPage inherits Rectangle {
             padding-bottom: Theme.pad * 2;
             spacing: Theme.unit * 4;
             PageTitle {
-                title: Tr.t("nav-more");
-                note: Tr.t("more-settings");
+                title: Nav.native ? Tr.t("nav-settings") : Tr.t("nav-more");
+                note: Nav.native ? "" : Tr.t("more-settings");
             }
             SearchField {
                 placeholder: Tr.t("more-search");
@@ -649,7 +665,7 @@ component IndexPage inherits Rectangle {
                     status: Status.icon;
                     clicked => { Settings.open(7, ""); }
                 }
-                IndexRow {
+                if !Nav.native: IndexRow {
                     section: 8;
                     icon: @image-url("../icons/chart-pie.svg");
                     name: Tr.t("more-stats");
@@ -677,7 +693,7 @@ component IndexPage inherits Rectangle {
                     status: Status.language;
                     clicked => { Settings.open(13, ""); }
                 }
-                IndexRow {
+                if !Nav.native: IndexRow {
                     section: 10;
                     icon: @image-url("../icons/scroll-text.svg");
                     name: Tr.t("more-activity");

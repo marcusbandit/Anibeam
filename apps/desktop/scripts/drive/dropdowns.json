@@ -1,6 +1,6 @@
 [
  {
-  "log": "settings, appearance; theme colour source so the dropdowns are live"
+  "log": "settings, appearance; the language row, the longest dropdown there"
  },
  {
   "click": "rail-settings"
@@ -12,50 +12,53 @@
   "click": "settings-tabs-appearance"
  },
  {
-  "until": "driver.item.findItem('colour-source-theme') !== null"
+  "until": "driver.item.findItem('language') !== null"
  },
  {
-  "eval": "Theme.source",
-  "as": "source"
+  "eval": "words.picked",
+  "as": "language"
  },
  {
-  "eval": "Theme.themeDark",
-  "as": "dark"
- },
- {
-  "click": "colour-source-theme"
- },
- {
-  "until": "driver.item.findItem('theme-dark') !== null && driver.item.findItem('theme-dark').options.length > 8"
- },
- {
-  "eval": "driver.item.findItem('theme-dark').options.length > 8",
+  "eval": "frame.item.pageItem.open('appearance', words.t('settings-appearance-language'))",
   "expect": true
  },
  {
-  "eval": "driver.item.findItem('theme-dark').index",
+  "wait": 400
+ },
+ {
+  "until": "driver.item.findItem('language') !== null && driver.item.findItem('language').options.length > 8"
+ },
+ {
+  "eval": "driver.item.findItem('language').options.length > 8",
+  "expect": true
+ },
+ {
+  "eval": "driver.item.findItem('language').index",
   "as": "i0"
  },
  {
-  "eval": "driver.item.findItem('theme-dark').options.length",
+  "eval": "driver.item.findItem('language').options.length",
   "as": "n"
  },
  {
   "log": "open: the current row is in view"
  },
  {
-  "click": "theme-dark"
+  "click": "language"
  },
  {
-  "until": "driver.item.findItem('theme-dark-popup') !== null"
+  "until": "driver.item.findItem('language-popup') !== null"
  },
  {
-  "eval": "driver.item.findItem('theme-dark-popup') !== null",
+  "eval": "driver.item.findItem('language-popup') !== null",
   "expect": true
  },
  {
-  "eval": "(function(){var p=driver.item.findItem('theme-dark-popup'); var o=driver.item.findItem('theme-dark-option-'+(vars.i0)); if (!p||!o) return false; var a=p.mapToItem(null,0,0), b=o.mapToItem(null,0,0); return b.y>=a.y-1 && b.y+o.height<=a.y+p.height+1})()",
+  "eval": "(function(){var p=driver.item.findItem('language-popup'); var o=driver.item.findItem('language-option-'+(vars.i0)); if (!p||!o) return false; var a=p.mapToItem(null,0,0), b=o.mapToItem(null,0,0); return b.y>=a.y-1 && b.y+o.height<=a.y+p.height+1})()",
   "expect": true
+ },
+ {
+  "wait": 400
  },
  {
   "eval": "frame.item.escapeStack.entries.map(function(e){return e.kind})",
@@ -76,18 +79,18 @@
   "key": "Return"
  },
  {
-  "until": "driver.item.findItem('theme-dark-popup') === null"
+  "until": "driver.item.findItem('language-popup') === null"
  },
  {
-  "eval": "driver.item.findItem('theme-dark-popup') !== null",
+  "eval": "driver.item.findItem('language-popup') !== null",
   "expect": false
  },
  {
-  "eval": "driver.item.findItem('theme-dark').index === Math.min(vars.i0 + 1, vars.n - 1)",
+  "eval": "driver.item.findItem('language').index === Math.min(vars.i0 + 1, vars.n - 1)",
   "expect": true
  },
  {
-  "eval": "window.activeFocusItem === driver.item.findItem('theme-dark')",
+  "eval": "window.activeFocusItem === driver.item.findItem('language')",
   "expect": true
  },
  {
@@ -101,10 +104,10 @@
   "key": "Down"
  },
  {
-  "until": "driver.item.findItem('theme-dark-popup') !== null"
+  "until": "driver.item.findItem('language-popup') !== null"
  },
  {
-  "eval": "driver.item.findItem('theme-dark-popup') !== null",
+  "eval": "driver.item.findItem('language-popup') !== null",
   "expect": true
  },
  {
@@ -114,14 +117,14 @@
   "key": "Return"
  },
  {
-  "until": "driver.item.findItem('theme-dark').index === 0"
+  "until": "driver.item.findItem('language').index === 0"
  },
  {
-  "eval": "driver.item.findItem('theme-dark').index",
+  "eval": "driver.item.findItem('language').index",
   "expect": 0
  },
  {
-  "eval": "window.activeFocusItem === driver.item.findItem('theme-dark')",
+  "eval": "window.activeFocusItem === driver.item.findItem('language')",
   "expect": true
  },
  {
@@ -131,7 +134,7 @@
   "wait": 300
  },
  {
-  "eval": "(function(){var p=driver.item.findItem('theme-dark-popup'); var o=driver.item.findItem('theme-dark-option-'+(0)); if (!p||!o) return false; var a=p.mapToItem(null,0,0), b=o.mapToItem(null,0,0); return b.y>=a.y-1 && b.y+o.height<=a.y+p.height+1})()",
+  "eval": "(function(){var p=driver.item.findItem('language-popup'); var o=driver.item.findItem('language-option-'+(0)); if (!p||!o) return false; var a=p.mapToItem(null,0,0), b=o.mapToItem(null,0,0); return b.y>=a.y-1 && b.y+o.height<=a.y+p.height+1})()",
   "expect": true
  },
  {
@@ -144,7 +147,7 @@
   "wait": 300
  },
  {
-  "eval": "driver.item.findItem('theme-dark').index === vars.n - 1",
+  "eval": "driver.item.findItem('language').index === vars.n - 1",
   "expect": true
  },
  {
@@ -157,11 +160,11 @@
   "wait": 300
  },
  {
-  "eval": "(function(){var p=driver.item.findItem('theme-dark-popup'); var o=driver.item.findItem('theme-dark-option-'+(vars.n - 1)); if (!p||!o) return false; var a=p.mapToItem(null,0,0), b=o.mapToItem(null,0,0); return b.y>=a.y-1 && b.y+o.height<=a.y+p.height+1})()",
+  "eval": "(function(){var p=driver.item.findItem('language-popup'); var o=driver.item.findItem('language-option-'+(vars.n - 1)); if (!p||!o) return false; var a=p.mapToItem(null,0,0), b=o.mapToItem(null,0,0); return b.y>=a.y-1 && b.y+o.height<=a.y+p.height+1})()",
   "expect": true
  },
  {
-  "eval": "driver.item.findItem('theme-dark-option-0') === null",
+  "eval": "driver.item.findItem('language-option-0') === null",
   "expect": true
  },
  {
@@ -174,14 +177,14 @@
   "key": "Escape"
  },
  {
-  "until": "driver.item.findItem('theme-dark-popup') === null"
+  "until": "driver.item.findItem('language-popup') === null"
  },
  {
-  "eval": "driver.item.findItem('theme-dark-popup') !== null",
+  "eval": "driver.item.findItem('language-popup') !== null",
   "expect": false
  },
  {
-  "eval": "window.activeFocusItem === driver.item.findItem('theme-dark')",
+  "eval": "window.activeFocusItem === driver.item.findItem('language')",
   "expect": true
  },
  {
@@ -193,7 +196,7 @@
   "expect": "settings"
  },
  {
-  "eval": "driver.item.findItem('theme-dark') !== null",
+  "eval": "driver.item.findItem('language') !== null",
   "expect": true
  },
  {
@@ -215,7 +218,7 @@
   "eval": "(frame.item.drawerPanel.technical = true, frame.item.drawerPanel.logTab = true)"
  },
  {
-  "click": "theme-dark"
+  "click": "language"
  },
  {
   "until": "frame.item.escapeStack.entries.map(function(e){return e.kind})",
@@ -228,10 +231,10 @@
   "key": "Escape"
  },
  {
-  "until": "driver.item.findItem('theme-dark-popup') === null"
+  "until": "driver.item.findItem('language-popup') === null"
  },
  {
-  "eval": "driver.item.findItem('theme-dark-popup') !== null",
+  "eval": "driver.item.findItem('language-popup') !== null",
   "expect": false
  },
  {
@@ -254,13 +257,13 @@
   "log": "a press outside closes it"
  },
  {
-  "click": "theme-dark"
+  "click": "language"
  },
  {
-  "until": "driver.item.findItem('theme-dark-popup') !== null"
+  "until": "driver.item.findItem('language-popup') !== null"
  },
  {
-  "eval": "driver.item.findItem('theme-dark-popup') !== null",
+  "eval": "driver.item.findItem('language-popup') !== null",
   "expect": true
  },
  {
@@ -270,10 +273,10 @@
   ]
  },
  {
-  "until": "driver.item.findItem('theme-dark-popup') === null"
+  "until": "driver.item.findItem('language-popup') === null"
  },
  {
-  "eval": "driver.item.findItem('theme-dark-popup') !== null",
+  "eval": "driver.item.findItem('language-popup') !== null",
   "expect": false
  },
  {
@@ -281,55 +284,10 @@
   "expect": []
  },
  {
-  "log": "the light theme's dropdown: open on its current row, Escape, focus back"
+  "log": "put the language back"
  },
  {
-  "eval": "Theme.themeLight",
-  "as": "light"
- },
- {
-  "click": "theme-light"
- },
- {
-  "until": "driver.item.findItem('theme-light-popup') !== null"
- },
- {
-  "eval": "driver.item.findItem('theme-light-popup') !== null",
-  "expect": true
- },
- {
-  "eval": "(function(){var p=driver.item.findItem('theme-light-popup'); var o=driver.item.findItem('theme-light-option-'+(driver.item.findItem('theme-light').index)); if (!p||!o) return false; var a=p.mapToItem(null,0,0), b=o.mapToItem(null,0,0); return b.y>=a.y-1 && b.y+o.height<=a.y+p.height+1})()",
-  "expect": true
- },
- {
-  "shot": "dropdowns-03-light"
- },
- {
-  "key": "Escape"
- },
- {
-  "until": "driver.item.findItem('theme-light-popup') === null"
- },
- {
-  "eval": "driver.item.findItem('theme-light-popup') !== null",
-  "expect": false
- },
- {
-  "eval": "window.activeFocusItem === driver.item.findItem('theme-light')",
-  "expect": true
- },
- {
-  "log": "put the themes back"
- },
- {
-  "eval": "Theme.pickTheme('dark', vars.dark); Theme.pickTheme('light', vars.light); true",
-  "expect": true
- },
- {
-  "until": "Theme.themeDark === vars.dark && Theme.themeLight === vars.light"
- },
- {
-  "eval": "Theme.themeDark === vars.dark && Theme.themeLight === vars.light",
+  "eval": "words.pick(vars.language); words.picked === vars.language",
   "expect": true
  },
  {
@@ -374,7 +332,7 @@
   "log": "no tip while a popover is up, and the sibling still hovers"
  },
  {
-  "click": "theme-dark"
+  "click": "language"
  },
  {
   "until": "frame.item.escapeStack.entries.map(function(e){return e.kind})",
@@ -400,10 +358,10 @@
   "key": "Escape"
  },
  {
-  "until": "driver.item.findItem('theme-dark-popup') === null"
+  "until": "driver.item.findItem('language-popup') === null"
  },
  {
-  "eval": "driver.item.findItem('theme-dark-popup') !== null",
+  "eval": "driver.item.findItem('language-popup') !== null",
   "expect": false
  },
  {
@@ -433,24 +391,24 @@
   "wait": 600
  },
  {
-  "eval": "(function(){var d=driver.item.findItem('theme-dark'); var f=d; while (f && f.contentY === undefined) f=f.parent; var fb=f.mapToItem(null,0,f.height).y; var y=d.mapToItem(null,0,0).y; var dy = y - (fb - d.height - 8); f.topMargin = Math.max(0, -(f.contentY + dy)); f.contentY += dy; var b=d.mapToItem(null,0,0).y + d.height; return b > window.height - 140 && b <= fb})()",
+  "eval": "(function(){var d=driver.item.findItem('language'); var f=d; while (f && f.contentY === undefined) f=f.parent; var fb=f.mapToItem(null,0,f.height).y; var y=d.mapToItem(null,0,0).y; var dy = y - (fb - d.height - 8); f.topMargin = Math.max(0, -(f.contentY + dy)); f.contentY += dy; var b=d.mapToItem(null,0,0).y + d.height; return b > window.height - 140 && b <= fb})()",
   "expect": true
  },
  {
   "wait": 300
  },
  {
-  "click": "theme-dark"
+  "click": "language"
  },
  {
-  "until": "driver.item.findItem('theme-dark-popup') !== null"
+  "until": "driver.item.findItem('language-popup') !== null"
  },
  {
-  "eval": "driver.item.findItem('theme-dark-popup') !== null",
+  "eval": "driver.item.findItem('language-popup') !== null",
   "expect": true
  },
  {
-  "eval": "(function(){var d=driver.item.findItem('theme-dark'), p=driver.item.findItem('theme-dark-popup'); var a=p.mapToItem(null,0,0), t=d.mapToItem(null,0,0); return {top: Math.round(a.y), bottom: Math.round(a.y + p.height), pill: Math.round(t.y), win: window.height}})()",
+  "eval": "(function(){var d=driver.item.findItem('language'), p=driver.item.findItem('language-popup'); var a=p.mapToItem(null,0,0), t=d.mapToItem(null,0,0); return {top: Math.round(a.y), bottom: Math.round(a.y + p.height), pill: Math.round(t.y), win: window.height}})()",
   "as": "pop"
  },
  {
@@ -458,7 +416,7 @@
   "expect": true
  },
  {
-  "eval": "(function(){var p=driver.item.findItem('theme-dark-popup'); var o=driver.item.findItem('theme-dark-option-'+(driver.item.findItem('theme-dark').index)); if (!p||!o) return false; var a=p.mapToItem(null,0,0), b=o.mapToItem(null,0,0); return b.y>=a.y-1 && b.y+o.height<=a.y+p.height+1})()",
+  "eval": "(function(){var p=driver.item.findItem('language-popup'); var o=driver.item.findItem('language-option-'+(driver.item.findItem('language').index)); if (!p||!o) return false; var a=p.mapToItem(null,0,0), b=o.mapToItem(null,0,0); return b.y>=a.y-1 && b.y+o.height<=a.y+p.height+1})()",
   "expect": true
  },
  {
@@ -468,14 +426,14 @@
   "key": "Escape"
  },
  {
-  "until": "driver.item.findItem('theme-dark-popup') === null"
+  "until": "driver.item.findItem('language-popup') === null"
  },
  {
-  "eval": "driver.item.findItem('theme-dark-popup') !== null",
+  "eval": "driver.item.findItem('language-popup') !== null",
   "expect": false
  },
  {
-  "eval": "(function(){var d=driver.item.findItem('theme-dark'); var f=d; while (f && f.contentY === undefined) f=f.parent; f.topMargin = 0; f.contentY = 0; window.width = 2560; window.height = 1440; return true})()",
+  "eval": "(function(){var d=driver.item.findItem('language'); var f=d; while (f && f.contentY === undefined) f=f.parent; f.topMargin = 0; f.contentY = 0; window.width = 2560; window.height = 1440; return true})()",
   "expect": true
  },
  {
@@ -565,26 +523,6 @@
  },
  {
   "eval": "driver.item.findItem('Mal-disconnect') !== null",
-  "expect": true
- },
- {
-  "log": "colour source back"
- },
- {
-  "click": "settings-tabs-appearance"
- },
- {
-  "wait": 400
- },
- {
-  "eval": "if (Theme.source !== vars.source) Theme.pickSource(vars.source); true",
-  "expect": true
- },
- {
-  "wait": 300
- },
- {
-  "eval": "Theme.source === vars.source",
   "expect": true
  }
 ]

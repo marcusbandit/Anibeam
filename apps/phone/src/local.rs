@@ -57,6 +57,7 @@ impl EventListener for Logcat {
                 Some((job.id, error.to_string()));
         }
         crate::player::core_event(&event.body);
+        crate::cast::core_event(&event.body);
         crate::inspect::core_event(&event.body);
         crate::show_match::core_event(&event);
         crate::backup::core_event(&event);
@@ -137,6 +138,7 @@ fn open(data_dir: &Path) -> Result<(Arc<Core>, Arc<Subscription>), Box<dyn std::
     let secrets = Secrets::file_only(paths.secrets_path());
     let core = Core::open_with_secrets(paths, secrets)?;
     let listener = core.subscribe(Arc::new(Logcat));
+    crate::away::install(&core);
 
     let library = data_dir.join(LIBRARY_DIR);
     std::fs::create_dir_all(&library)?;

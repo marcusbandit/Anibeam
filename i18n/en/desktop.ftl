@@ -15,6 +15,8 @@ nav-downloads = Downloads
 nav-settings = Settings
 nav-series = Series
 nav-player = Player
+# The control panel of a linked TV (#1977)
+nav-cast = Casting
 nav-show = Show
 nav-recommended = Recommended
 
@@ -145,7 +147,6 @@ activity-column-cancelling = Canceling
 activity-column-cancel-all-tip = Cancel these downloads
 activity-column-cancel-tip = Cancel this download
 activity-column-size-of = { $got } of { $total }
-activity-column-files-missing = Files missing
 activity-column-time-format = hh:mm
 activity-column-left = { $time } left
 activity-column-waiting-peers = Waiting for peers
@@ -601,7 +602,6 @@ match-no-results = No titles found on { $provider }.
 ## WatchingPage.qml
 
 # A card's progress code, the number padded to two digits: "Ep 03"
-watching-episode-code = Ep { $number }
 watching-on-disk = On disk
 watching-on-anilist = On AniList
 watching-not-in-library = Not in the library
@@ -611,11 +611,6 @@ watching-airing = Airing
 # $wait is a short countdown such as "2d 4h"
 watching-next-in = Next: { $title } in { $wait }
 watching-episodes-waiting = Episodes waiting
-watching-series-behind =
-    { $count ->
-        [one] { $count } series behind
-       *[other] { $count } series behind
-    }
 watching-up-to-date = Up to date
 watching-anilist-only = On AniList only
 watching-summary-waiting =
@@ -1203,6 +1198,22 @@ series-delete-done =
            *[other] { $count } files moved to the trash
         }
     }
+# $device is the other computer's name
+series-delete-done-on =
+    { $kind ->
+        [film] { $count ->
+            [one] { $count } movie moved to the trash on { $device }
+           *[other] { $count } movies moved to the trash on { $device }
+        }
+        [episode] { $count ->
+            [one] { $count } episode moved to the trash on { $device }
+           *[other] { $count } episodes moved to the trash on { $device }
+        }
+       *[file] { $count ->
+            [one] { $count } file moved to the trash on { $device }
+           *[other] { $count } files moved to the trash on { $device }
+        }
+    }
 series-delete-picked =
     { $kind ->
         [film] { $count ->
@@ -1233,8 +1244,24 @@ series-delete-move-picked =
            *[other] Move { $count } files to the trash
         }
     }
+series-delete-move-picked-on =
+    { $kind ->
+        [film] { $count ->
+            [one] Move { $count } movie to the trash on { $device }
+           *[other] Move { $count } movies to the trash on { $device }
+        }
+        [episode] { $count ->
+            [one] Move { $count } episode to the trash on { $device }
+           *[other] Move { $count } episodes to the trash on { $device }
+        }
+       *[file] { $count ->
+            [one] Move { $count } file to the trash on { $device }
+           *[other] Move { $count } files to the trash on { $device }
+        }
+    }
 series-delete-click = Click the files to delete.
 series-delete-move = Move to the trash
+series-delete-move-on = Move to the trash on { $device }
 series-pick-none = Select none
 series-pick-all = Select all
 series-rescan-started = Rescan started
@@ -1258,6 +1285,7 @@ series-play-continue-episode = Continue episode { $number }
 series-play-next-season = Continue to next season
 series-play-again-from = Watch again from episode { $number }
 series-play-episode = Play episode { $number }
+series-stop-rewatching = Stop rewatching
 series-page-not-tracked = Not tracked
 series-not-tracked-on-disk =
     { $count ->
@@ -1497,6 +1525,13 @@ get-show-pick-provider = Pick a provider
 # $groups is the release groups, joined with get-show-and
 get-show-plan-line = { $episodes } from { $groups } on { $source }.
 get-show-and = { $first } and { $second }
+# Where $device is a computer's name.
+get-show-not-on-host = Not on { $device }
+get-show-host-has =
+    { $count ->
+        [one] { $device } already has { $episodes }.
+       *[other] { $device } already has { $episodes }.
+    }
 get-show-library-has =
     { $count ->
         [one] Your library already has { $episodes }.
@@ -1810,6 +1845,8 @@ downloads-speed-down = { $speed }/s down
 downloads-time-left = { $time } left
 downloads-repair-trying = Trying shorter searches
 downloads-sent-to-client = Sent { $title } to { $client }
+# $client is another computer that took it and has not said it is in yet.
+downloads-sent-to-client-adding = Sent { $title } to { $client }. It is still being added.
 downloads-files-torrents = what the torrents downloaded
 downloads-files-torrents-remote = what the torrents downloaded, deleted by { $client }
 downloads-files-folder-and = { $folder } and { $torrents }
@@ -1859,6 +1896,7 @@ downloads-cancel-many-heading =
        *[other] Cancel { $count } downloads?
     }
 downloads-cancel-many-base = All downloads for this show will stop and be removed from { $client }.
+downloads-cancel-many-finished = { $base } The finished ones ({ $count }) leave { $client } too, and their files stay.
 downloads-cancel-all = Cancel them all
 downloads-summary-connecting = Connecting.
 downloads-summary-client-on = { $client } { $version } is connected.
@@ -1866,6 +1904,8 @@ downloads-summary-client-off = { $client } is not connected. Check its address a
 downloads-summary-native = Anibeam searches your sources itself.
 downloads-summary-native-with = Anibeam searches your sources itself. { $client }
 downloads-subscribed-as = Subscribed as { $name }.
+# $client is another computer that was asked and has not said it follows the show yet.
+downloads-asked-to-subscribe = Asked { $client } to subscribe to { $name }. It is still setting that up.
 downloads-repaired =
     { $count ->
         [one] Repaired { $name }: the feed finds { $count } release
@@ -1880,6 +1920,11 @@ downloads-sent-torrents =
     { $count ->
         [one] Sent { $count } torrent to { $client }.
        *[other] Sent { $count } torrents to { $client }.
+    }
+downloads-sent-torrents-adding =
+    { $count ->
+        [one] Sent { $count } torrent to { $client }. It is still being added.
+       *[other] Sent { $count } torrents to { $client }. They are still being added.
     }
 downloads-added-torrents =
     { $count ->
@@ -1923,7 +1968,6 @@ downloads-suggest-airing-span =
        *[no] Airing, episodes { $episode } to { $through } in { $time }
     }
 downloads-suggest-finished = Finished
-downloads-suggest-episodes = { $count } episodes
 downloads-suggest-in-library = In your library
 downloads-suggest-on-anilist = On AniList, not in your library
 downloads-plan-to-watch = Plan to watch
@@ -2037,8 +2081,18 @@ downloads-lens-gaps-count = Gaps in your library  { $count }
 downloads-lens-airing-count = Airing  { $count }
 downloads-lens-following-count = Following  { $count }
 downloads-lens-downloaded-count = Downloaded  { $count }
-downloads-lens-gaps = Gaps in your library
-downloads-lens-gaps-none = Nothing is missing: every aired episode of every show is on disk.
+downloads-nothing-missing = Nothing is missing
+downloads-need-files =
+    { $count ->
+        [one] { $count } download is missing files
+       *[other] { $count } downloads are missing files
+    }
+downloads-need-errors =
+    { $count ->
+        [one] { $count } download stopped with an error
+       *[other] { $count } downloads stopped with an error
+    }
+downloads-need-show = View
 downloads-lens-airing-none = Nothing in your library is airing
 downloads-airing-now = Airing now
 downloads-lens-following = Following
@@ -2052,24 +2106,12 @@ downloads-card-next-span =
         [yes] Episodes { $episode } to { $through } predicted in { $time }
        *[no] Episodes { $episode } to { $through } in { $time }
     }
-downloads-rules-unread = Your subscriptions could not be read.
-downloads-none-yet = None yet.
-downloads-reading = Reading.
 downloads-rules-error = Anibeam could not read your subscriptions. Try again in a moment.
 downloads-removing-to-go = Removing, { $count } to go
 downloads-unsubscribe-all = Unsubscribe all { $count }
 downloads-unsubscribe = Unsubscribe
 downloads-no-rules = No subscriptions
 downloads-search = Search
-downloads-lens-downloaded = Downloaded
-downloads-dl-line = { $size } on disk. { $rest }
-downloads-dl-client-off = { $client } is not connected.
-downloads-dl-unread = The download list could not be read.
-downloads-dl-in-client =
-    { $count ->
-        [one] { $count } torrent, { $size } in { $client }.
-       *[other] { $count } torrents, { $size } in { $client }.
-    }
 downloads-usage-watched = Watched
 downloads-usage-not-watched = Not watched
 downloads-deleting = Deleting
@@ -2134,7 +2176,7 @@ player-chrome-skip-outro = Skip outro
 player-chrome-playing-on = Playing on { $device }
 player-chrome-replay = Replay
 player-chrome-watch-together = Watch together
-player-chrome-room = Room { $code }, { $count ->
+player-chrome-room = Room, { $count ->
     [one] 1 person
    *[other] { $count } people
 }
@@ -2159,6 +2201,15 @@ player-chrome-unmute = Unmute
 # Tip of the button that holds the right-hand controls on a narrow window
 player-chrome-more = More
 
+## CastPage.qml
+
+# Tip of the control panel's button that goes back 10 seconds on the TV
+cast-back-10 = Back 10 seconds
+# Tip of the control panel's button that goes forward 10 seconds on the TV
+cast-forward-10 = Forward 10 seconds
+# Once casting stopped: goes on in this window from where the TV was
+cast-play-here = Play here
+
 ## Room.qml
 
 room-name-empty = Type the name others in the room will see.
@@ -2179,21 +2230,23 @@ room-error-not-host = Only the host can change who controls playback.
 
 room-panel-title = Watch together
 room-panel-close = Close
-room-panel-connected = Connected
 room-panel-reconnecting = Reconnecting
 room-panel-name-label = Your name in rooms
 room-panel-name-placeholder = Your name
 room-panel-name-start = Start the room
 room-panel-name-join = Join the room
 room-panel-start = Start a room
-room-panel-or-join = Or join one with its code
 room-panel-join-label = Room code
 room-panel-join = Join
-room-panel-you-are = Showing as { $name }
-room-panel-change-name = Change
 room-panel-code-label = Room code
+room-panel-show-code = Show room code
+room-panel-hide-code = Hide room code
 room-panel-copy = Copy link
+room-panel-copy-code = Copy room code
+room-panel-qr-plain = Show plain QR code
+room-panel-qr-soft = Show styled QR code
 room-panel-link-copied = Room link copied
+room-panel-code-copied = Room code copied
 room-panel-watching = { $series }, { $episode }
 room-panel-open-episode = Open the episode
 room-panel-people = { $count ->
@@ -2212,6 +2265,12 @@ room-panel-seconds = { $value } s
 room-panel-suggested = The openings suggest { $offset }
 room-panel-use-suggested = Use it
 room-panel-leave = Leave the room
+room-panel-paste = Paste and join
+room-panel-paste-none = No room code or link
+room-panel-edit-name = Change your name
+room-panel-leave-question = You won't be the host if you leave and come back
+room-panel-leave-confirm = Leave
+room-panel-leave-stay = Stay
 room-panel-remove = Remove from the room
 room-panel-remove-question = Remove { $name } from the room?
 room-panel-get-media = Get episode
@@ -2269,7 +2328,6 @@ player-audio-delay = Audio delay { $value }
 player-subtitle-delay = Subtitle delay { $value }
 player-volume = Volume { $volume }
 player-speed = Speed { $speed }×
-player-not-while-casting = Not while casting
 player-room-speed = Speed stays with the room
 player-room-detach = Stop following the room
 player-room-resync = Re-sync
@@ -2319,6 +2377,7 @@ player-cast-device = { $device }, { $kind }
 player-rate-prompt = Tracked the final episode. Rate this show?
 player-rate = Rate
 player-not-now = Not now
+player-rewatching = Rewatching show?
 
 ## EndpointReposPanel.qml
 
@@ -2535,14 +2594,8 @@ settings-find-title-language =
     .words = title romaji english japanese native name
 settings-find-mode =
     .words = dark light system theme night
-settings-find-colours-from =
-    .words = colour color terminal desktop system theme source kitty
-settings-find-dark-theme =
-    .words = colour scheme base16
-settings-find-light-theme =
-    .words = colour scheme base16
-settings-find-accent =
-    .words = colour highlight
+settings-find-theme =
+    .words = colour color terminal desktop system theme source kitty scheme base16 highlight
 settings-find-text-size =
     .words = font type words bigger smaller larger zoom scale read accessibility
 settings-find-density =
@@ -2623,6 +2676,8 @@ settings-find-stream =
     .words = stream play cast episodes phone files
 settings-find-devices =
     .words = trust trusted switch off block device tailscale
+settings-find-paired =
+    .words = pair pairing paired unpair phone device remove code
 settings-find-back-up =
     .words = export backup file json
 settings-find-restore =
@@ -2683,7 +2738,6 @@ settings-downloads-which-client = Which client
 settings-downloads-pick-for-me = Auto
 settings-downloads-my-own = My own
 settings-downloads-built-in = Built-in
-settings-downloads-saved-clients = Saved clients
 settings-downloads-add-client = Add
 settings-downloads-name = Name
 settings-downloads-name-placeholder = Named after its address
@@ -2694,7 +2748,6 @@ settings-downloads-secret-saved = Saved
 settings-downloads-secret-unset = Not set
 settings-downloads-save-to = Save to
 settings-downloads-save-to-client = qBittorrent's own folder
-settings-downloads-save-to-choose = Choose folder
 settings-downloads-save-to-reset = Reset
 settings-downloads-save-to-pick = Save downloads to
 settings-downloads-connection = Connection
@@ -2710,10 +2763,11 @@ settings-downloads-roll-ahead = Episodes ahead
 settings-downloads-unit-episodes = episodes
 settings-downloads-roll-over = Roll shows longer than
 settings-downloads-roll-watched = Watched episodes
-settings-downloads-keep-all = Keep all
+settings-downloads-roll-delete = Delete watched episodes
 settings-downloads-keep-behind = Watched episodes to keep
 settings-downloads-disk-title = Disk space
 settings-downloads-watched-on-disk = Watched episodes on disk
+settings-downloads-watched-none = None
 settings-downloads-subscriptions-title = Subscriptions and searches
 settings-downloads-last-search = Keep the last search
 settings-downloads-prune = Unsubscribe from finished shows
@@ -2821,7 +2875,7 @@ key-help-key-ctrl-right = Ctrl+Right
 key-help-key-backspace = Backspace
 key-help-key-up-down = Up / Down
 key-help-key-hold = Hold the video
-key-help-key-page = Page Up / Down
+key-help-key-page = Page Up / Page Down
 key-help-key-home-end = Home / End
 key-help-key-escape = Escape
 key-help-key-alt-left = Alt+Left
@@ -2829,6 +2883,7 @@ key-help-key-alt-right = Alt+Right
 key-help-key-shift-f10 = Shift+F10
 key-help-key-ctrl-k = Ctrl+K
 key-help-key-search = / or Ctrl+F
+key-help-key-ctrl-f = Ctrl+F
 key-help-key-ctrl-space = Ctrl+Space
 key-help-key-shift-space = Shift+Space
 key-help-key-ctrl-a = Ctrl+A
@@ -2977,16 +3032,30 @@ settings-supporters-join-discord = Join Discord
 ## SettingsPlaybackTab
 
 settings-playback-title = Playback
-settings-playback-skipping = Skipping
 settings-playback-skip-intros = Skip intros
+settings-playback-skip-intros-tip = Jumps past the opening by itself when the timing is known. An Undo button takes you back.
 settings-playback-skip-outros = Skip outros
-settings-playback-next-episode = Next episode
+settings-playback-skip-outros-tip = Jumps past the ending credits by itself when the timing is known. An Undo button takes you back.
 settings-playback-name-next = Show next episode title
-settings-playback-picture = Picture
+settings-playback-name-next-tip = When off, the next-episode button near the end shows only the number to avoid spoilers.
 settings-playback-crop-bars = Crop black bars
+settings-playback-crop-bars-tip = Cuts away bars in the video to fill more of your screen. None of the real picture is lost.
 settings-playback-languages = Languages
 settings-playback-subtitle-languages = Subtitle languages
+settings-playback-subtitle-languages-tip = Each episode starts with the first language on your list that the file has subtitles in.
 settings-playback-audio-languages = Audio languages
+settings-playback-audio-languages-tip = Each episode starts with the first spoken language on your list that the file has.
+settings-playback-language-more = More
+settings-playback-language-up = Move { $language } up
+settings-playback-language-remove = Remove { $language }
+# $spellings is how the files write the language: "eng, en-US, English".
+settings-playback-language-files = { $count ->
+    [one] { $count } file: { $spellings }
+   *[other] { $count } files: { $spellings }
+}
+settings-playback-scan = Scan library
+settings-playback-scan-tip = Reads subtitle and audio languages from your videos so you can pick them. Changes no files.
+settings-playback-scan-stop = Stop scanning
 settings-playback-discord = Show what you watch on Discord
 settings-playback-discord-check-failed = Anibeam could not check Discord just now. Try again in a moment.
 settings-playback-discord-unavailable = This build has no Discord application.
@@ -3005,6 +3074,8 @@ room-panel-discord-invite = Invite only
 room-panel-control = Who controls playback
 room-panel-control-everyone = Everyone
 room-panel-control-host = Host only
+room-panel-control-about = Who can play, pause and skip for the whole room
+room-panel-control-about-episode = Only the host picks which episode the room watches
 settings-playback-advanced = Advanced
 settings-playback-together = Watch together
 settings-playback-room-name = Your name in watch together rooms
@@ -3020,20 +3091,6 @@ slider-row-spoken-unit = { $name }, in { $unit }
 # The readout beside a slider: "60 days", "1.00 ×"
 slider-row-readout = { $value } { $unit }
 
-## Swatches
-
-swatches-accent-red = Accent Red
-swatches-accent-orange = Accent Orange
-swatches-accent-yellow = Accent Yellow
-swatches-accent-green = Accent Green
-swatches-accent-cyan = Accent Cyan
-swatches-accent-blue = Accent Blue
-
-## LookPreview
-
-look-preview-dark = Dark
-look-preview-light = Light
-
 ## SettingsAccountsTab
 
 settings-accounts-title = Accounts
@@ -3048,10 +3105,8 @@ settings-accounts-local-lists-helper =
         [one] One show has
        *[other] { $count } shows have
     } a status or a score only here.
-settings-accounts-review-move = Review and move
 settings-accounts-nothing-to-move = Nothing left to move
 settings-accounts-sync-now = Sync now
-settings-accounts-sync = Sync
 settings-accounts-move-on-hold = Move to On hold
 settings-accounts-after-line = Days without playing an episode
 settings-accounts-days-unit = days
@@ -3088,7 +3143,6 @@ settings-phone-person-devices =
        *[other] { $count } devices
     }
 settings-phone-devices = Devices on your tailnet
-settings-phone-copy = Copy
 settings-phone-address-copied = Address copied
 
 ## SettingsConnectionsTab: host
@@ -3117,24 +3171,27 @@ settings-help-report = Report a problem
 
 settings-subtitles-title = Subtitles
 settings-subtitles-reset-done = Subtitle style reset to defaults
-settings-subtitles-size-place = Size and place
 settings-subtitles-size = Size
 settings-subtitles-position = Position
-settings-subtitles-style = Style
+settings-subtitles-top = Top
+settings-subtitles-middle = Middle
+settings-subtitles-bottom = Bottom
 settings-subtitles-styled = Styled subtitles
-settings-subtitles-as-made = Original
-settings-subtitles-size-only = Size only
-settings-subtitles-mine = Override
+settings-subtitles-styled-tip = Some subtitles come with their own fonts, colors and sizes. Choose how much of that to keep.
+settings-subtitles-as-made = As made
+settings-subtitles-as-made-tip = Exactly as the maker styled them. None of your settings above apply.
+settings-subtitles-size-only = My size
+settings-subtitles-size-only-tip = Keeps the maker's fonts and colors, using your size and position.
+settings-subtitles-mine = My style
+settings-subtitles-mine-tip = Uses your font, colors and size for what people say. Signs on screen stay as made.
 settings-subtitles-font = Font
-settings-subtitles-font-invalid = Type a font name, such as Noto Sans.
+settings-subtitles-font-default = Default
+settings-subtitles-font-search = Search fonts
 settings-subtitles-bold = Bold
 settings-subtitles-text-colour = Text color
-settings-subtitles-colour-invalid = Type a color like #ffcc00.
 settings-subtitles-outline = Outline
-settings-subtitles-outline-invalid = The width is a number, 0 or more.
-settings-subtitles-outline-colour-invalid = Type a color like #000000.
+settings-subtitles-outline-colour = Outline color
 settings-subtitles-shadow = Shadow
-settings-subtitles-shadow-invalid = A number, 0 or more. 0 means no shadow.
 settings-subtitles-box = Background box
 settings-subtitles-start-over = Reset subtitle style
 settings-subtitles-reset = Reset
@@ -3194,10 +3251,8 @@ settings-data-backup = Backup
 settings-data-back-up-library = Back up the library
 settings-data-last-written = Last written to { $path }
 settings-data-open-folder = Open folder
-settings-data-back-up = Back up
 settings-data-private = Include sign-ins, saved as plain text
 settings-data-restore-from = Restore from a backup
-settings-data-restore = Restore
 settings-data-image-cache = Image cache
 settings-data-cache-unmeasured = The image cache could not be measured
 settings-data-cache-size =
@@ -3239,18 +3294,13 @@ settings-library-tried-nth = Tried { $number }th
 settings-library-folders = Folders
 settings-library-rescan-started = Rescan started
 settings-library-load-failed = Your folders could not be read
-settings-library-no-folders = No folders yet
 settings-library-scanned = Scanned { $when }
 settings-library-add-a-folder = Add a folder
 settings-library-scan-all = Scan all
 settings-library-scan-started = Scan started
-settings-library-add-folder = Add folder
 settings-library-matching = Matching
-settings-library-try-later = Try later
 settings-library-try-first = Try first
 settings-library-check-matches = Check the matches
-settings-library-open-show-info = Open Show info
-settings-library-hidden-shows = Hidden shows
 settings-library-show-hidden = Show hidden shows
 settings-library-hidden-from-airing = Hidden from Airing now
 settings-library-hidden-from-airing-empty = Nothing yet
@@ -3261,14 +3311,13 @@ settings-hidden-airing-ended =
         [one] One show that stopped airing came off the list
        *[other] { $count } shows that stopped airing came off the list
     }
-settings-library-calendar = Calendar
 settings-library-calendar-feed = Airing times in a calendar
 settings-library-calendar-file = Calendar file
-settings-library-copy = Copy
 settings-library-path-copied = Path copied
 settings-library-open-folder = Open folder
 settings-library-notifications = Notifications
-settings-library-new-episodes = New episodes
+settings-library-shows = Shows
+settings-library-notify-new = Notify me about new episodes
 settings-library-folder-added = Folder added, scanning
 
 ## SettingsAppearanceTab
@@ -3293,18 +3342,38 @@ settings-appearance-text-large = Large
 settings-appearance-text-larger = Larger
 settings-appearance-text-largest = Largest
 settings-appearance-title = Appearance
-settings-appearance-colours = Colors
 settings-appearance-mode = Mode
 settings-appearance-mode-dark = Dark
 settings-appearance-mode-light = Light
 settings-appearance-mode-system = System
-settings-appearance-colours-from = Color source
-settings-appearance-from-desktop = Desktop
-settings-appearance-from-theme = Theme
-settings-appearance-dark-theme = Dark theme
-settings-appearance-light-theme = Light theme
-settings-appearance-accent = Accent
-settings-appearance-icon = Icon
+settings-appearance-theme-desktop = Desktop
+settings-appearance-theme = Theme
+settings-theme-create = Create your own
+settings-theme-edit = Edit theme
+settings-theme-name = Name
+settings-theme-default-name = My theme
+settings-theme-background = Background
+settings-theme-accent = Accent
+settings-theme-more = More colors
+settings-theme-surface = Panels
+settings-theme-raised = Raised panels
+settings-theme-lines = Lines
+settings-theme-text = Text
+settings-theme-text-dim = Dim text
+settings-theme-red = Red
+settings-theme-orange = Orange
+settings-theme-yellow = Yellow
+settings-theme-green = Green
+settings-theme-teal = Teal
+settings-theme-blue = Blue
+settings-theme-purple = Purple
+settings-theme-hue = Hue
+settings-theme-shade = Shade
+settings-theme-hex = Color code
+settings-theme-delete-ask = Delete { $name }?
+settings-theme-taken-light = { $name } already has a light version
+settings-theme-taken-dark = { $name } already has a dark version
+settings-theme-save-failed = Could not save the theme
 settings-appearance-app-icon = App icon
 settings-appearance-icon-default = Default
 settings-appearance-icon-default-name = Default app icon
@@ -3320,50 +3389,18 @@ settings-appearance-poster-size = Poster size
 settings-appearance-poster-small = Small
 settings-appearance-poster-medium = Medium
 settings-appearance-poster-large = Large
-settings-appearance-grid-display = Grid display
-settings-appearance-grid-compact = Compact grid
-settings-appearance-grid-comfortable = Comfortable grid
+settings-appearance-grid-display = Titles
+settings-appearance-grid-compact = On poster
+settings-appearance-grid-comfortable = Below poster
 settings-appearance-out-now = Airing "Out now" style
 settings-appearance-out-now-cards = Cards
 settings-appearance-out-now-list = List
 settings-appearance-out-now-grid = "Out now" grid size
 # A grid of cards, columns by rows: "4 × 2"
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = Reduce motion
-
-## LookPane
-
-look-pane-sample-series = Sample series
-look-pane-episode-code = Ep { $number }
-look-pane-library = Library
-look-pane-series-count =
-    { $count ->
-        [one] { $count } series
-       *[other] { $count } series
-    }
-look-pane-search = Search titles or folders
-look-pane-search-hint = / or Ctrl+K
-look-pane-all = All
-look-pane-series = Series
-look-pane-movies = Movies
-look-pane-plain = Plain
-look-pane-selected = Selected
-look-pane-errors =
-    { $count ->
-        [one] { $count } error
-       *[other] { $count } errors
-    }
-look-pane-type-large = Large
-look-pane-type-normal = Normal
-look-pane-type-small = Small, dim
-look-pane-sample-switch = Sample switch
-look-pane-button = Button
-look-pane-scan = Scan
-look-pane-sample-status =
-    { $count ->
-        [one] { $count } new episode in { $title }
-       *[other] { $count } new episodes in { $title }
-    }
+settings-appearance-motion = Motion
+settings-appearance-motion-full = Full
+settings-appearance-motion-reduced = Reduced
 
 ## FeedPage
 
@@ -3371,11 +3408,6 @@ feed-title = Feed
 feed-aired = { $episode } aired { $when }
 feed-downloaded = File downloaded { $when }
 feed-section-this-week = This week
-feed-new-episodes =
-    { $count ->
-        [one] { $count } new episode
-       *[other] { $count } new episodes
-    }
 feed-section-earlier = Earlier
 feed-latest-out = Latest out { $when }
 feed-section-coming-soon = Coming soon
@@ -3627,6 +3659,16 @@ place-on-host = On { $device }
 place-also-on-host = Also on { $device }
 place-on-hosts = On { $count } computers
 place-also-on-hosts = Also on { $count } computers
+downloads-target = Download to
+downloads-target-here = This device
+frame-send-to-host = Send to { $device }
+frame-sending-to-host = Sending to { $device }
+frame-sent-to-host = { $device } has your progress
+frame-sent-to-host-copied = { $device } has the episode and your progress
+send-to-host-title = Send { $episode } to { $device }
+send-to-host-progress = Your progress
+send-to-host-copy = Copy the file
+send-to-host-send = Send
 card-watched-of = { $watched } of { $total }
 card-watched-of-estimate = { $watched } of { $total }+
 card-watched = { $watched } watched
@@ -3814,8 +3856,11 @@ shell-update-gone = { -app-name } { $version } is no longer available
 
 privacy-show-content = Show content
 privacy-blurred-content = Hidden content, click to show
+privacy-hidden-name = Hidden
 settings-privacy-title = Privacy
 settings-privacy-mode = Blur personal info
+settings-privacy-off = Shown
+settings-privacy-on = Blurred
 settings-find-privacy =
     .words = privacy streamer mode blur hide personal info email name tailscale devices ip mac address path record
 downloads-chip-client-private = Connected

@@ -78,7 +78,7 @@ Item {
     }
 
     function reload() {
-        stale = false
+        page.owed = false
         var y = page.year > 0 ? page.year : new Date().getFullYear()
         // The local midnights opening each month and the next January, so a month keeps its
         // edges across a clock change; the offset places the other years
@@ -94,10 +94,11 @@ Item {
     function pickYear(y) { page.year = y; frame.nav.current.props = { year: y }; page.reload() }
     // A finished episode changes the numbers, but a scan says SeriesChanged in bursts and
     // every read loads the library: read once the burst settles, and only while on screen
-    property bool stale: false
-    Timer { id: debounce; interval: 1500; onTriggered: page.visible ? page.reload() : (page.stale = true) }
-    Connections { target: Door; function onSeriesChanged() { debounce.restart() } }
-    onVisibleChanged: if (visible && stale) reload()
+    property bool owed: false
+    Timer { id: debounce; interval: 1500; onTriggered: if (page.visible) page.reload(); else page.owed = true }
+    Connections { target: Door; enabled: page.visible; function onSeriesChanged() { debounce.restart() } }
+    // Shown again: see Frame.qml, the pages
+    function returned(changed) { if (changed || page.owed) page.reload() }
     Component.onCompleted: reload()
 
     // A figure: a dim word and its glyph over a big number, in its own box. `need` is the
@@ -107,14 +108,17 @@ Item {
         property string value: ""
         property string label: ""
         property string glyph: ""
-        readonly property real need: figureValue.implicitWidth + 2 * padding
+        readonly property real need: Math.max(figureValue.implicitWidth, captionSize.width + theme.space(2) + figureGlyph.width) + 2 * padding
+        // Recap says the same words after a number, so the catalogs hold them in lowercase
+        readonly property string caption: label.charAt(0).toLocaleUpperCase() + label.slice(1)
+        TextMetrics { id: captionSize; font: figureLabel.font; text: figure.caption }
         height: theme.space(34)
         Icon { id: figureGlyph; anchors.right: parent.right; anchors.top: parent.top; glyph: figure.glyph; size: theme.space(5.5); color: theme.textFaint }
         Label {
             id: figureLabel
             anchors.left: parent.left; anchors.right: figureGlyph.left; anchors.rightMargin: theme.space(2); anchors.top: parent.top
-            text: figure.label; role: "ui"; color: theme.textDim; elide: Text.ElideRight
-            Tooltip { text: figureLabel.truncated ? figure.label : "" }
+            text: figure.caption; role: "ui"; color: theme.textDim; elide: Text.ElideRight
+            Tooltip { text: figureLabel.truncated ? figure.caption : "" }
         }
         Label {
             id: figureValue
@@ -387,8 +391,6 @@ Item {
             }
         }
 
-        Item { width: parent.width; height: theme.grout }
-
         // ---- Nothing watched yet
         Item {
             visible: !!page.stats && page.stats.years.length === 0
@@ -405,7 +407,7 @@ Item {
             width: parent.width
             spacing: theme.grout
 
-            // ---- Four figures: in one row while every number fits whole, else two by two
+            // ---- Four figures: in one row while every number and caption fits whole, else two by two
             Grid {
                 id: figures
                 width: parent.width
@@ -491,7 +493,7 @@ Item {
                         Column {
                             id: recapHead
                             spacing: theme.space(1)
-                            Label { text: page.stats ? String(page.stats.year) : ""; role: "display"; font.pointSize: theme.typePage; color: theme.accent }
+                            Label { text: page.stats ? String(page.stats.year) : ""; role: "display"; font.pointSize: theme.typePage; color: theme.accentInk }
                             Label { msg: "stats-recap-title"; role: "title" }
                         }
                         Grid {
@@ -579,7 +581,7 @@ Item {
                             msg: "stats-average-score"
                             msgArgs: ({ score: averagePill.visible ? Number(page.stats.average_score).toLocaleString(page.numLocale(), "f", 1) : "" })
                             role: "ui"
-                            color: theme.accent
+                            color: theme.accentInk
                         }
                     }
                     BarChart {

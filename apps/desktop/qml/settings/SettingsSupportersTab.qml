@@ -13,36 +13,37 @@ SettingsTab {
 
     Panel {
         title: words.t("settings-supporters-ways")
-        SettingRow {
-            objectName: "supporters-patreon"
-            icon: "patreon"
-            label: "Patreon" // i18n: none
-            line: tab.patreonUrl !== "" ? "" : words.t("settings-supporters-coming-soon")
-            clickable: true
-            rowEnabled: tab.patreonUrl !== ""
-            trailingIcon: "external-link"
-            onClicked: frame.openLink(tab.patreonUrl)
-        }
-        SettingRow {
-            objectName: "supporters-kofi"
-            icon: "kofi"
-            label: "Ko-fi" // i18n: none
-            clickable: true
-            trailingIcon: "external-link"
-            onClicked: frame.openLink(frame.kofiUrl)
+        SettingGrid {
+            SettingAct {
+                objectName: "supporters-patreon"
+                icon: "patreon"
+                label: "Patreon" // i18n: none
+                line: live ? "" : words.t("settings-supporters-coming-soon")
+                live: tab.patreonUrl !== ""
+                trailingIcon: live ? "external-link" : ""
+                onClicked: frame.openLink(tab.patreonUrl)
+            }
+            SettingAct {
+                objectName: "supporters-kofi"
+                icon: "kofi"
+                label: "Ko-fi" // i18n: none
+                trailingIcon: "external-link"
+                onClicked: frame.openLink(frame.kofiUrl)
+            }
         }
     }
     Panel {
         title: words.t("settings-supporters-contact")
-        SettingRow {
-            objectName: "supporters-discord"
-            icon: "discord"
-            label: "Discord" // i18n: none
-            line: tab.discordUrl !== "" ? "" : words.t("settings-supporters-coming-soon")
-            clickable: true
-            rowEnabled: tab.discordUrl !== ""
-            trailingIcon: "external-link"
-            onClicked: frame.openLink(tab.discordUrl)
+        SettingGrid {
+            SettingAct {
+                objectName: "supporters-discord"
+                icon: "discord"
+                label: "Discord" // i18n: none
+                line: live ? "" : words.t("settings-supporters-coming-soon")
+                live: tab.discordUrl !== ""
+                trailingIcon: live ? "external-link" : ""
+                onClicked: frame.openLink(tab.discordUrl)
+            }
         }
     }
 }

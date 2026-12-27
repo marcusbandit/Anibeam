@@ -5,8 +5,7 @@
 //! the renderer to trip over, and decoding a frame never holds up a touch. Three frames turn
 //! in a ring: mpv draws the next while Slint shows the last.
 //!
-//! Android (`video/gl.rs`) draws into textures of an EGL context that shares them with
-//! Slint's. The iPhone (`video/metal.rs`) draws with OpenGL ES into IOSurfaces, which Slint's
+//! The iPhone (`video/metal.rs`) draws with OpenGL ES into IOSurfaces, which Slint's
 //! Metal renderer reads as wgpu textures without a copy.
 //!
 //! Slint's context goes when the app leaves the screen and a new one comes back with it, so
@@ -23,11 +22,6 @@ pub type OnFrame = Box<dyn Fn(Frame) + Send + 'static>;
 /// Called once from the renderer's thread: Ok when mpv has its render context, so a file
 /// loaded from then on gets a picture; Err with the reason when GL or mpv refused.
 pub type OnStarted = Box<dyn FnOnce(Result<(), String>) + Send + 'static>;
-
-#[cfg(all(libmpv, target_os = "android"))]
-mod gl;
-#[cfg(all(libmpv, target_os = "android"))]
-pub use gl::{Frame, Images, Share, Video, current_share};
 
 #[cfg(all(libmpv, target_os = "ios"))]
 mod metal;

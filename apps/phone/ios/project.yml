@@ -1,6 +1,7 @@
-# The iPhone app's Xcode project, which scripts/build-ios.sh generates with xcodegen. The
-# app has no Swift or Objective-C: its executable is the Rust bin `anibeam-ios`, which
-# cargo.sh builds into the bundle after Xcode's own (empty) compile step.
+# The iPhone app's Xcode project, which scripts/build-ios.sh generates with xcodegen. Its
+# executable is the Rust bin `anibeam-ios`, which cargo.sh builds into the bundle after
+# Xcode's own (empty) compile step. The Swift in Native/ (the tab bar) is not Xcode's:
+# build.rs compiles it into a static library the executable links.
 name: Anibeam
 options:
   bundleIdPrefix: com.marcusrosado

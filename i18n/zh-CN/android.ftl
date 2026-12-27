@@ -108,9 +108,20 @@ look-text-size-note = Anibeam 内所有文字的大小，叠加在手机系统�
 app-title = Anibeam
 phone-nav-home = 首页
 nav-calendar = 日历
+nav-schedule = 放送表
+nav-discover = 发现
 phone-nav-library = 媒体库
 phone-nav-downloads = 下载
 nav-more = 更多
+nav-menu = 菜单
+nav-edit-tabs = 编辑标签页
+nav-in-bar = 标签栏
+nav-in-menu = 仅在菜单中
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = 将{ $tab }添加到标签栏
+nav-bar-remove = 从标签栏移除{ $tab }
+nav-bar-up = 上移
+nav-bar-down = 下移
 app-mobile-title = 使用移动数据下载？
 app-mobile-note = 一集通常有 1 到 2 GB。流量有限时，一晚上就可能用完一个月的流量。
 app-mobile-keep = 仅限 Wi-Fi
@@ -322,7 +333,7 @@ more-words-add-repo = 来源列表 仓库 端点 信任 指纹 地址 url
 more-words-add-site = 自定义 来源 端点 订阅源 rss torznab jackett prowlarr 地址
 more-words-feeds = 订阅源 rss 来源 移除
 more-words-check = 网络 dns 测试 https 安全 连通 互联网
-more-words-computer = tailscale tailnet 主机 地址 桌面 媒体库 串流 测试 保存 设备
+more-words-computer = tailscale tailnet 主机 地址 桌面 媒体库 串流 测试 保存 设备 配对 已配对 取消配对 代码 信任
 more-words-whats-new = 更新日志 更新内容 补丁说明 更改 更新
 more-words-onboarding = 新手引导 首次使用 重新开始 设置
 more-words-updates = build 版本 关于 稳定版 nightly 通道 检查 更新
@@ -817,13 +828,19 @@ player-audio-delay-now = 音频延迟 { $value }
 ## Player: cast
 
 player-cast-playing-on = 正在 { $device } 上播放
-phone-player-cast-stop = 停止投放到 { $device }
+# The same place while the TV is linked and nothing plays on it yet.
+phone-cast-linked = 已连接 { $device }
+# Button on the cast screen, disconnects from the TV.
+phone-cast-stop = 停止投屏
+# Round buttons on the cast screen, named for a screen reader.
+phone-cast-previous = 上一集
+phone-cast-next = 下一集
+phone-cast-pause = 暂停
+phone-cast-mute = 静音
 player-cast-searching = 正在查找 Chromecast 和电视
 phone-player-cast-to = 投放到
 phone-player-cast-tv = 电视
 phone-player-cast-loading = 加载中
-phone-player-cast-playing = 播放中
-phone-player-cast-paused = 已暂停
 phone-player-cast-finished = 已结束
 phone-player-cast-stopped = 已停止
 
@@ -883,6 +900,7 @@ stream-quality-auto = 自动
 stream-quality-original = 原始
 stream-app-starting = 应用仍在启动
 stream-no-computer = 还没有电脑。请在“更多”中添加。
+stream-other-library = 这一集在你之前的电脑上。新电脑的媒体库还没有加载。
 stream-off-on-host = { $host } 上的串流已关闭。请在那台电脑上打开设置的“连接”，在“主机”中开启“串流剧集”。
 stream-cannot-stream = { $host } 运行的是 Anibeam { $version }，暂不支持串流。请在那里更新。
 stream-no-session = 对方设备没有返回串流会话
@@ -1327,7 +1345,6 @@ host-progress = { $name } 的进度
 
 ## The player
 
-player-speed-not-while-casting = 投放时不可用
 
 ## Downloads
 
@@ -1350,6 +1367,7 @@ pair-not-done = { $host } 拒绝了请求，或配对已超时。你可以重试
 pair-busy = 另一台设备正在与 { $host } 配对。请稍后再试。
 pair-too-soon = 与 { $host } 的配对刚刚结束。请过一会儿再试。
 pair-gone = 与 { $host } 的配对已结束。点“配对”重新开始。
+pair-no-window = 请在 { $host } 上打开 Anibeam，然后再点“配对”。
 client-key-changed = { $host } 返回的密钥与配对时不同，可能是另一台电脑。如果在那边重装了 Anibeam，请重新配对。
 client-cannot-pair = { $host } 运行的是 Anibeam { $version }，暂不支持配对。请更新那边的 Anibeam。
 client-pair-failed = 无法完成配对：{ $why }

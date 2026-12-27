@@ -45,6 +45,18 @@ fn problem(said: impl Into<String>, next: impl Into<String>, fix: Fix) -> Proble
     }
 }
 
+/// The codes of the host errors whose message is a whole sentence from the catalog.
+const HOST_SAYS: [&str; 8] = [
+    "away",
+    "no-downloads",
+    "no-receive",
+    "conflict",
+    "not-yours",
+    "not-forwarded",
+    "failed-there",
+    "local-link",
+];
+
 /// A message from the catalog that takes no arguments.
 fn t(id: &str) -> String {
     tr(id, &[])
@@ -247,6 +259,20 @@ pub fn plain(e: &CoreError) -> Problem {
             t("problem-downloading-next"),
             Fix::None,
         ),
+        // A target or a send to another of the person's Anibeams (#1779): the core names
+        // the computer and says what it needs in a sentence of its own from the catalog,
+        // never a site to search elsewhere. Kept as written, since a computer's name keeps
+        // its own case. Other host errors read as before.
+        CoreError::Service {
+            service,
+            code,
+            message,
+        } if service == "host"
+            && HOST_SAYS.contains(&code.as_str())
+            && !message.trim().is_empty() =>
+        {
+            problem(message.trim(), String::new(), Fix::Retry)
+        }
         CoreError::Service { service, code, .. } => service_problem(service, code),
     }
 }
@@ -406,5 +432,17 @@ mod tests {
         assert_eq!(p.said, "Some Feed did not respond.");
         assert!(!p.next.contains("running"), "{}", p.next);
         assert_eq!(p.fix, Fix::Retry);
+    }
+
+    #[test]
+    fn another_anibeam_says_its_own_sentence() {
+        let e = CoreError::service("host", "away", "desk is not responding right now.");
+        let p = plain(&e);
+        assert_eq!(p.said, "desk is not responding right now.");
+        assert!(!p.said.contains("site"));
+        assert_eq!(p.fix, Fix::Retry);
+        // Any other host error keeps the translated lines it had.
+        let other = plain(&CoreError::service("host", "refused", "streaming is off"));
+        assert_ne!(other.said, "streaming is off");
     }
 }

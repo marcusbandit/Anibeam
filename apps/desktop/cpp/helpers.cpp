@@ -20,6 +20,11 @@
 #include <QtCore/QUrl>
 #include <QtCore/QFileInfo>
 #include <QtCore/QMutex>
+#include <QtCore/QThreadPool>
+#include <QtGui/QFontDatabase>
+#ifdef Q_OS_LINUX
+#include <dlfcn.h>
+#endif
 #include <QtCore/QMutexLocker>
 #include <QtCore/QPointer>
 #include <QtCore/QSet>
@@ -42,6 +47,24 @@ Q_GUI_EXPORT void qt_handleWheelEvent(QWindow *window, const QPointF &local, con
                                       QPoint pixelDelta, QPoint angleDelta, Qt::KeyboardModifiers mods,
                                       Qt::ScrollPhase phase);
 QT_END_NAMESPACE
+
+void warm_up()
+{
+#ifdef Q_OS_LINUX
+    // Asking for the client extensions makes the EGL loader open every vendor's driver, and
+    // makes no display. The library stays open: Qt is about to use it.
+    QThreadPool::globalInstance()->start([] {
+        void *egl = dlopen("libEGL.so.1", RTLD_LAZY);
+        if (!egl)
+            return;
+        using QueryString = const char *(*)(void *, int);
+        if (const auto query = reinterpret_cast<QueryString>(dlsym(egl, "eglQueryString")))
+            query(nullptr, 0x3055 /* EGL_EXTENSIONS */);
+    });
+    // Qt reads the system's fonts once, behind a lock, for whichever thread asks first
+    QThreadPool::globalInstance()->start([] { QFontDatabase::families(); });
+#endif
+}
 
 void use_opengl_scene_graph()
 {

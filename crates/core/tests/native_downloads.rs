@@ -127,6 +127,7 @@ fn subscribe(r: &Rig, query: &str, items: Vec<Release>, name: Option<&str>) -> E
             name: name.map(str::to_string),
             wire_query: None,
             series: None,
+            to: Vec::new(),
         },
     );
     common::wait_job(&r.c, job)
@@ -160,6 +161,7 @@ fn subscribe_writes_the_rule_and_feed_through_qbittorrent() {
             must_contain: String::new(),
             must_not_contain: "HEVC".to_string(),
             tags: vec!["Anime".to_string()],
+            pending: false,
         }
     );
 
@@ -254,6 +256,7 @@ fn following_a_library_show_again_replaces_its_rule() {
             name: None,
             wire_query: None,
             series: Some(1),
+            to: Vec::new(),
         },
     );
     let done = common::wait_job(&r.c, job);
@@ -730,6 +733,7 @@ fn download_adds_magnets_and_urls_with_savepath_and_tags() {
             tags: vec!["Anime".to_string()],
             // A magnet's hash is known up front; a link qBittorrent fetches is not
             hashes: vec![format!("{:040x}", 1)],
+            pending: false,
         }
     );
     let calls = qbt_calls(&r.http);

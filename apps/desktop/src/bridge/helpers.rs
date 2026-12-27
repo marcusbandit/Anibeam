@@ -28,6 +28,8 @@ pub mod ffi {
         fn quit_app(code: i32);
         /// The two environment variables the spikes settled, before QGuiApplication reads them.
         fn set_render_loop_env();
+        /// The GPU drivers and the fonts, loaded beside the Qt thread, once the app exists.
+        fn warm_up();
         /// Shows, raises and activates a window, with the launcher's xdg-activation token
         /// in the environment first. The pointer is a QML Window, so it outlives the call.
         unsafe fn raise_window(window: *mut QObject, token: &QString);
@@ -99,6 +101,12 @@ pub mod ffi {
         unsafe fn dev_accessible(window: *mut QObject) -> QString;
         /// Drops what the scene graph can rebuild, collects JS garbage, trims the heap.
         unsafe fn dev_release(window: *mut QObject);
+    }
+
+    unsafe extern "C++" {
+        include!("art.h");
+        /// The picture providers (`Art`, `Picture.qml`), keeping ready-made pixels in `dir`.
+        fn install_art(engine: Pin<&mut QQmlApplicationEngine>, dir: &QString);
     }
 
     extern "Rust" {

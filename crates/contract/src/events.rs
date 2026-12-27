@@ -90,6 +90,10 @@ pub enum EventBody {
     ImagesCleared {
         removed: u64,
     },
+    /// The language scan ended (#1857): how many files it has read.
+    LanguagesScanned {
+        files: u64,
+    },
     TrackersChanged {
         state: TrackerState,
     },
@@ -183,6 +187,12 @@ pub enum EventBody {
     CastChanged {
         state: CastState,
     },
+    /// The linked TV changed: what plays, how, its volume, or the position about once a
+    /// second. None once the link is over, with `error` when it did not end by itself.
+    CastLinkChanged {
+        link: Option<CastLink>,
+        error: Option<String>,
+    },
     /// The watch together room changed: someone joined or left, a ready state, the
     /// offset, the connection. None once this member is out of it (#846).
     RoomChanged {
@@ -238,6 +248,9 @@ pub enum EventBody {
         #[serde(default)]
         people: Vec<TailnetPerson>,
     },
+    /// A read of the computers a shell named is done (#1919): how each went is new, so
+    /// a page that lists them reads them again. What they hold comes as `SeriesChanged`.
+    HostsRead,
     /// A device asks to pair (#557) and both sides now show its code.
     PairRequested {
         request: PairRequest,
@@ -308,6 +321,15 @@ pub enum EventBody {
     TorrentsAdded {
         result: AddedTorrents,
     },
+    /// An episode went to a host (`SendToHost`): `copied` when its file went too (false
+    /// when the host had it already or none was asked for), `merged` the history rows
+    /// the host took.
+    SentToHost {
+        file: u64,
+        device: String,
+        copied: bool,
+        merged: u64,
+    },
     SubscriptionsRead {
         rules: Vec<SubscriptionRule>,
     },
@@ -316,6 +338,14 @@ pub enum EventBody {
         transfer: TransferRate,
         /// The library series the torrents' `series_id`s name, once each.
         shows: Vec<ShowLink>,
+    },
+    /// What a host this device sends downloads to is downloading (`ListTargetTorrents`):
+    /// `target` is its id. None when it did not say: it is away, its torrent client is
+    /// down, or it is from before it could be asked. The series ids are this device's
+    /// names for the host's.
+    TargetTorrentsRead {
+        target: String,
+        now: Option<super::TorrentsNow>,
     },
     /// What the endpoint's own feed says about a search's releases (the
     /// date each was posted, the counts a feed carries that the search drops),

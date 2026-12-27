@@ -111,9 +111,20 @@ look-text-size-note = Tekstgrootte in heel Anibeam, bovenop de systeeminstelling
 app-title = Anibeam
 phone-nav-home = Start
 nav-calendar = Agenda
+nav-schedule = Schema
+nav-discover = Ontdekken
 phone-nav-library = Bibliotheek
 phone-nav-downloads = Downloads
 nav-more = Meer
+nav-menu = Menu
+nav-edit-tabs = Tabs bewerken
+nav-in-bar = Tabbalk
+nav-in-menu = Alleen in het menu
+# Screen reader names of the buttons in Edit tabs
+nav-bar-add = { $tab } toevoegen aan de tabbalk
+nav-bar-remove = { $tab } verwijderen uit de tabbalk
+nav-bar-up = Omhoog verplaatsen
+nav-bar-down = Omlaag verplaatsen
 app-mobile-title = Downloaden via mobiele data?
 app-mobile-note = Eén aflevering is vaak 1 tot 2 GB. Met een beperkt abonnement kan dat in één avond een maand aan data kosten.
 app-mobile-keep = Alleen Wi-Fi houden
@@ -363,7 +374,7 @@ more-words-add-repo = repo endpoint vertrouwen vingerafdruk adres url
 more-words-add-site = eigen endpoint feed rss torznab jackett prowlarr adres
 more-words-feeds = feed rss bron verwijderen
 more-words-check = netwerk dns test https beveiligd bereiken internet
-more-words-computer = tailscale tailnet host adres desktop bibliotheek streamen test opslaan apparaat
+more-words-computer = tailscale tailnet host adres desktop bibliotheek streamen test opslaan apparaat koppelen koppeling gekoppeld ontkoppelen code vertrouwen
 more-words-whats-new = changelog wijzigingen nieuw update
 more-words-onboarding = introductie eerste start opnieuw beginnen
 more-words-updates = build over stabiel nightly kanaal controleren updates
@@ -928,13 +939,19 @@ player-audio-delay-now = Audiovertraging { $value }
 ## Speler: casten
 
 player-cast-playing-on = Speelt af op { $device }
-phone-player-cast-stop = Stop met casten naar { $device }
+# The same place while the TV is linked and nothing plays on it yet.
+phone-cast-linked = Verbonden met { $device }
+# Button on the cast screen, disconnects from the TV.
+phone-cast-stop = Casten stoppen
+# Round buttons on the cast screen, named for a screen reader.
+phone-cast-previous = Vorige aflevering
+phone-cast-next = Volgende aflevering
+phone-cast-pause = Pauzeren
+phone-cast-mute = Dempen
 player-cast-searching = Chromecasts en tv's zoeken
 phone-player-cast-to = Casten naar
 phone-player-cast-tv = Tv
 phone-player-cast-loading = Laden
-phone-player-cast-playing = Speelt af
-phone-player-cast-paused = Gepauzeerd
 phone-player-cast-finished = Afgelopen
 phone-player-cast-stopped = Gestopt
 
@@ -994,6 +1011,7 @@ stream-quality-auto = Auto
 stream-quality-original = Origineel
 stream-app-starting = De app is nog aan het starten
 stream-no-computer = Nog geen computer. Voeg de jouwe toe in Meer.
+stream-other-library = Deze aflevering staat op je vorige computer. De bibliotheek van de nieuwe is nog niet geladen.
 stream-off-on-host = Streamen staat uit op { $host }. Zet daar Afleveringen streamen aan onder Instellingen > Verbindingen > Host.
 stream-cannot-stream = { $host } draait Anibeam { $version }, dat nog niet kan streamen. Werk het daar bij.
 stream-no-session = Het andere apparaat gaf geen streamsessie
@@ -1544,7 +1562,6 @@ series-not-tracked-on-phone =
 host-progress = Voortgang van { $name }
 
 ## Speler
-player-speed-not-while-casting = Niet tijdens casten
 
 ## Downloads
 downloads-other-release-on-disk = Andere release op schijf
@@ -1566,6 +1583,7 @@ pair-not-done = { $host } heeft geweigerd of het koppelen is verlopen. Je kunt h
 pair-busy = Een ander apparaat koppelt nu met { $host }. Probeer het zo meteen opnieuw.
 pair-too-soon = Een koppeling met { $host } is net geëindigd. Probeer het straks opnieuw.
 pair-gone = De koppeling met { $host } is voorbij. Tik op Koppelen om opnieuw te beginnen.
+pair-no-window = Open Anibeam op { $host } en tik opnieuw op Koppelen.
 client-key-changed = { $host } antwoordde met een andere sleutel dan bij het koppelen. Mogelijk is dit een andere computer. Koppel opnieuw als Anibeam daar opnieuw is geïnstalleerd.
 client-cannot-pair = Op { $host } draait Anibeam { $version }, dat nog niet kan koppelen. Werk Anibeam daar bij.
 client-pair-failed = Koppelen kon niet worden voltooid: { $why }

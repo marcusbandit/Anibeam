@@ -1,6 +1,7 @@
 import { Theme } from "../core/theme.slint";
 import { Fold } from "../core/fold.slint";
 import { Button, TextButton } from "../core/widgets.slint";
+import { Band, Fmt, Picker, PickRow, RoundButton, SeekBar } from "../core/play.slint";
 import { Tr } from "../core/tr.slint";
 
 // The player, the desktop's PlayerChrome at phone size: the picture fills the screen, the
@@ -8,18 +9,6 @@ import { Tr } from "../core/tr.slint";
 // seek groove with the skip windows on it, and the buttons. The auto-next tile and Replay
 // are not chrome and stay up when the chrome hides. A tap shows or hides the chrome; a
 // double tap on either side jumps ten seconds, as phone players do.
-
-export struct PickRow {
-    label: string,
-    active: bool,
-}
-
-// A skip window on the groove, as fractions of the duration.
-export struct Band {
-    start: float,
-    end: float,
-    intro: bool,
-}
 
 export global PlayerData {
     in property <bool> open;
@@ -61,15 +50,11 @@ export global PlayerData {
     in property <string> audio-delay-text;
     in property <bool> sub-delay-set;
     in property <bool> audio-delay-set;
-    // 0 none, 1 audio, 2 subtitles, 3 speed, 4 cast, 5 delays.
+    // 0 none, 1 audio, 2 subtitles, 3 speed, 5 delays.
     in property <int> picker;
     in property <string> picker-title;
     in property <[PickRow]> picker-rows;
     in property <string> error;
-    // Casting: the device's name, and a line for what it is doing ("Connecting", "Paused").
-    in property <bool> casting;
-    in property <string> cast-device;
-    in property <string> cast-line;
     // Where the island's top edge is, so the subtitles can be lifted clear of it.
     in-out property <length> controls-top;
     in-out property <length> page-height;
@@ -112,211 +97,15 @@ export global PlayerData {
     callback close-picker();
     callback mark();
     callback notice-clicked();
-    // Opens the Cast to sheet, which looks for devices while it is up.
+    // Opens the Cast to sheet, over the page.
     callback cast();
     // Any touch on the chrome keeps it up for another 2.5 s.
     callback touched();
 }
 
-// The time and speed as the desktop's Fmt writes them.
-global Fmt {
-    // m:ss, or h:mm:ss past an hour: the desktop's Fmt.clock.
-    public pure function clock(secs: float) -> string {
-        if (secs < 0) {
-            return "0:00";
-        }
-        let total = Math.floor(secs);
-        let h = Math.floor(total / 3600);
-        let m = Math.floor(Math.mod(total, 3600) / 60);
-        let s = Math.mod(total, 60);
-        let ss = s < 10 ? "0" + s : "" + s;
-        if (h > 0) {
-            return h + ":" + (m < 10 ? "0" + m : "" + m) + ":" + ss;
-        }
-        m + ":" + ss
-    }
-
-    public pure function speed(v: float) -> string {
-        (Math.round(v * 100) / 100) + "×"
-    }
-}
-
-// A round glyph button on the video glass. Quieter when there is nothing to do.
-component PlayerButton inherits Rectangle {
-    in property <image> icon;
-    in property <bool> interactive: true;
-    in property <bool> active;
-    in property <length> size: 11 * Theme.unit;
-    in property <length> glyph: 5.5 * Theme.unit;
-    callback clicked();
-    width: root.size;
-    height: root.size;
-    border-radius: self.width / 2;
-    background: touch.pressed && root.interactive ? Theme.pressed : transparent;
-    opacity: root.interactive ? 1 : 0.35;
-    Image {
-        width: root.glyph;
-        height: self.width;
-        source: root.icon;
-        colorize: root.active ? Theme.accent : Theme.text;
-    }
-    touch := TouchArea {
-        enabled: root.interactive;
-        clicked => {
-            PlayerData.touched();
-            root.clicked();
-        }
-    }
-}
-
-// The groove, the desktop's SeekBar: the skip windows as white bands under the played
-// part, a thin dark notch where each chapter starts, and the knob. A drag shows the frame
-// under the finger in the bubble and seeks once on release; the bar then holds that spot
-// until mpv gets there, or 1.5 s, so the knob never jumps back. A release within `still` of
-// where the knob was at the press does not seek.
-component SeekBar inherits Rectangle {
-    in property <float> position;
-    in property <float> duration;
-    in property <[Band]> bands;
-    in property <[float]> chapters;
-    out property <bool> scrubbing: touch.pressed;
-    out property <float> scrub-to;
-    out property <length> knob-x: root.groove * root.shown + root.knob / 2;
-    property <bool> settling;
-    property <length> start-x;
-    property <length> still: 8 * Theme.unit;
-    property <bool> holding: touch.pressed || (root.settling && Math.abs(root.position - root.scrub-to) >= 2);
-    height: 9 * Theme.unit;
-    property <length> knob: 4 * Theme.unit;
-    property <length> groove: self.width - self.knob;
-    property <float> shown: root.duration > 0 ? Math.clamp((root.holding ? root.scrub-to : root.position) / root.duration, 0, 1) : 0;
-    settle := Timer {
-        interval: 1500ms;
-        running: false;
-        triggered => {
-            root.settling = false;
-            self.running = false;
-        }
-    }
-    Rectangle {
-        x: root.knob / 2;
-        width: root.groove;
-        height: 4px;
-        border-radius: 2px;
-        background: Theme.track;
-    }
-    for band in root.bands: Rectangle {
-        x: root.knob / 2 + root.groove * band.start;
-        width: root.groove * (band.end - band.start);
-        height: 4px;
-        background: band.intro ? #ffffff61 : #ffffff3d;
-    }
-    Rectangle {
-        x: root.knob / 2;
-        width: root.groove * root.shown;
-        height: 4px;
-        border-radius: 2px;
-        background: Theme.accent;
-    }
-    // Placed against the duration as it is now, none in the first or last second.
-    for at in root.chapters: Rectangle {
-        visible: root.duration > 0 && at > 1 && at < root.duration - 1;
-        x: root.knob / 2 + root.groove * (root.duration > 0 ? at / root.duration : 0) - 1px;
-        width: 2px;
-        height: 4px;
-        background: #000000b3;
-    }
-    Rectangle {
-        x: root.groove * root.shown;
-        width: root.knob;
-        height: root.knob;
-        border-radius: root.knob / 2;
-        background: Theme.accent;
-        border-width: touch.pressed ? 4px : 0;
-        border-color: Theme.accent-soft;
-    }
-    function at(px: length) -> float {
-        Math.clamp((px - root.knob / 2) / root.groove, 0, 1) * root.duration
-    }
-    touch := TouchArea {
-        pointer-event(event) => {
-            if (event.kind == PointerEventKind.down) {
-                settle.running = false;
-                root.settling = false;
-                // From the position, not `shown`: the press already made the bar hold.
-                root.start-x = root.knob / 2 + root.groove * (root.duration > 0 ? Math.clamp(root.position / root.duration, 0, 1) : 0);
-                root.scrub-to = root.at(self.mouse-x);
-                PlayerData.scrub(root.scrub-to);
-                PlayerData.touched();
-            } else if (event.kind == PointerEventKind.up && Math.abs(self.mouse-x - root.start-x) < root.still) {
-                PlayerData.scrub-cancel();
-            } else if (event.kind == PointerEventKind.up) {
-                root.scrub-to = root.at(self.mouse-x);
-                PlayerData.seek(root.scrub-to);
-                root.settling = true;
-                settle.running = true;
-            } else if (event.kind == PointerEventKind.cancel) {
-                PlayerData.scrub-cancel();
-            }
-        }
-        moved => {
-            root.scrub-to = root.at(self.mouse-x);
-            PlayerData.scrub(root.scrub-to);
-            PlayerData.touched();
-        }
-    }
-}
-
-// The picker sheet for audio, subtitles and speed: rows over the floating glass.
-// Stood up, it keeps to the half on the table, `top` down.
-component Picker inherits Rectangle {
-    in property <length> top;
-    background: #00000080;
-    TouchArea { clicked => { PlayerData.close-picker(); } }
-    sheet := Rectangle {
-        width: Math.min(parent.width - 2 * Theme.grout, 110 * Theme.unit);
-        height: Math.min(parent.height - root.top - 2 * Theme.grout, body.preferred-height);
-        x: (parent.width - self.width) / 2;
-        y: root.top + (parent.height - root.top - self.height) / 2;
-        background: Theme.float;
-        border-radius: Theme.radius;
-        border-width: 1px;
-        border-color: Theme.line-strong;
-        clip: true;
-        TouchArea { }
-        Flickable {
-            content-height: body.preferred-height;
-            body := VerticalLayout {
-                padding: Theme.pad;
-                spacing: Theme.unit;
-                Text {
-                    text: PlayerData.picker-title;
-                    color: Theme.text;
-                    font-size: Theme.large;
-                    font-family: Theme.display-face;
-                }
-                Rectangle { height: Theme.unit; }
-                for row[i] in PlayerData.picker-rows: Rectangle {
-                    height: 12 * Theme.unit;
-                    border-radius: Theme.radius-row + 4px;
-                    background: row-touch.pressed ? Theme.pressed : row.active ? Theme.raised : transparent;
-                    border-width: row.active ? 1px : 0;
-                    border-color: Theme.line-strong;
-                    Text {
-                        x: Theme.unit * 4;
-                        width: parent.width - 8 * Theme.unit;
-                        height: parent.height;
-                        text: row.label;
-                        color: row.active ? Theme.text : Theme.dim;
-                        font-family: row.active ? Theme.strong-face : Theme.face;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
-                    row-touch := TouchArea { clicked => { PlayerData.pick(i); } }
-                }
-            }
-        }
-    }
+// A touch on any of the page's buttons keeps the chrome up.
+component PlayerButton inherits RoundButton {
+    touched => { PlayerData.touched(); }
 }
 
 // One delay in the sheet: its name, a step down, the value mpv reports, a step up and a
@@ -439,35 +228,6 @@ export component PlayerPage inherits Rectangle {
         image-fit: fill;
     }
 
-    // Casting: the TV has the picture; the phone says where it went.
-    if PlayerData.casting: Rectangle {
-        background: Theme.ground;
-        VerticalLayout {
-            alignment: center;
-            spacing: Theme.unit * 3;
-            Image {
-                height: 16 * Theme.unit;
-                source: @image-url("../icons/tv.svg");
-                colorize: Theme.dim;
-                image-fit: contain;
-            }
-            Text {
-                text: Tr.s("player-cast-playing-on", "device", PlayerData.cast-device);
-                color: Theme.text;
-                font-family: Theme.display-face;
-                font-size: Theme.section;
-                horizontal-alignment: center;
-                overflow: elide;
-            }
-            Text {
-                text: PlayerData.cast-line;
-                color: Theme.dim;
-                font-size: Theme.small + 1px;
-                horizontal-alignment: center;
-            }
-        }
-    }
-
     // The picture: one tap for the chrome, two on a side to jump, a vertical swipe on either
     // half for brightness or volume, and a long press for double speed.
     property <bool> gestured;
@@ -478,7 +238,7 @@ export component PlayerPage inherits Rectangle {
         triggered => {
             self.running = false;
             // A finger already on its way somewhere is a swipe starting slowly, not a hold.
-            if (root.adjusting == 0 && !PlayerData.casting
+            if (root.adjusting == 0
                 && Math.abs(picture.mouse-y - picture.pressed-y) < 2 * Theme.unit
                 && Math.abs(picture.mouse-x - picture.pressed-x) < 2 * Theme.unit) {
                 root.gestured = true;
@@ -636,7 +396,6 @@ export component PlayerPage inherits Rectangle {
             x: parent.width - self.width - root.side-right;
             y: root.head-top - root.desk-y + Theme.unit * 2;
             icon: @image-url("../icons/cast.svg");
-            active: PlayerData.casting;
             clicked => { PlayerData.cast(); }
         }
         PlayerButton {
@@ -674,9 +433,8 @@ export component PlayerPage inherits Rectangle {
         }
     }
 
-    // The middle: back ten, play or pause, on ten. Only while nothing has ended, and not while
-    // casting, where the page's middle says where the picture went.
-    if !PlayerData.replay && PlayerData.loaded && !PlayerData.casting: HorizontalLayout {
+    // The middle: back ten, play or pause, on ten. Only while nothing has ended.
+    if !PlayerData.replay && PlayerData.loaded: HorizontalLayout {
         x: (parent.width - self.preferred-width) / 2;
         // Stood up, between the header and the island on the table rather than on the crease.
         y: root.mid - 9 * Theme.unit;
@@ -809,6 +567,15 @@ export component PlayerPage inherits Rectangle {
                 duration: PlayerData.duration;
                 bands: PlayerData.bands;
                 chapters: PlayerData.chapters;
+                scrub(to) => {
+                    PlayerData.scrub(to);
+                    PlayerData.touched();
+                }
+                scrub-cancel => {
+                    PlayerData.scrub-cancel();
+                    PlayerData.touched();
+                }
+                seek(to) => { PlayerData.seek(to); }
             }
             HorizontalLayout {
                 spacing: Theme.unit;
@@ -1046,7 +813,13 @@ export component PlayerPage inherits Rectangle {
         }
     }
 
-    if PlayerData.picker != 0 && PlayerData.picker != 5: Picker { top: root.desk-y; }
+    if PlayerData.picker != 0 && PlayerData.picker != 5: Picker {
+        top: root.desk-y;
+        title: PlayerData.picker-title;
+        rows: PlayerData.picker-rows;
+        picked(i) => { PlayerData.pick(i); }
+        dismissed => { PlayerData.close-picker(); }
+    }
     if PlayerData.picker == 5: Delays { top: root.desk-y; }
 
     // ---- Locked: nothing under this takes a touch, the replay, the notice and the
