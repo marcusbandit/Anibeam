@@ -39,9 +39,10 @@ SKIP = {"Anibeam", "GitHub", "Ko-fi", "Linux", "Mac", "Windows", "AUR", ".deb", 
         # film titles in the demos are names, not text
         "Spring", "Coffee Run", "Sprite Fright", "Wing It!", "Cosmos Laundromat", "Charge", "Sintel",
         "Elephants Dream", "Big Buck Bunny", "Tears of Steel",
-        # the files the scan demo reads, the room code and the people in the room
-        "Coffee Run - 05.mkv", "Spring.mkv", "sprite_fright_12.mkv", "Wing It! 03.mkv",
-        "Cosmos.Laundromat.E02.1080p.mkv", "Charge.mkv",
+        "Caminandes", "Llama Drama", "Gran Dillama", "Llamigos", "tysontan.com",
+        # the folders the scan demo reads, the room code and the people in the room
+        "Spring [1080p]", "[BD] Sprite Fright", "Wing It! - 01-12", "Cosmos Laundromat Season 2",
+        "Charge - 01-24 END",
         "Alex", "Sam", "Kai", "Noor", "Docs", "Linux, Windows, Mac, Android"}
 PROTECT = re.compile(r"<(script|style|code|svg)\b.*?</\1>", re.S | re.I)
 TEXT = re.compile(r"(>|\x00\d+\x00)([^<>\x00]+)(?=<|\x00)")
@@ -83,9 +84,11 @@ def extract(site):
     for name in PAGES:
         page, _ = protected((site / name).read_text())
         for m in TITLE.finditer(page):
-            found.append(html.unescape(m.group(2)))
+            if wanted(m.group(2)):
+                found.append(html.unescape(m.group(2)))
         for m in META.finditer(page):
-            found.append(html.unescape(m.group(2)))
+            if wanted(m.group(2)):
+                found.append(html.unescape(m.group(2)))
         for m in ATTR.finditer(page):
             if wanted(m.group(2)):
                 found.append(html.unescape(m.group(2)))
@@ -120,7 +123,8 @@ def translate(page, table):
     return restore(page, blocks)
 
 
-ASSET = re.compile(r'\b(href|src)="(?!https?:|#|/|mailto:|data:)([^"]+)"')
+# Not data-src: the scripts read those from the site's root.
+ASSET = re.compile(r'(?<![\w-])(href|src|poster)="(?!https?:|#|/|mailto:|data:)([^"]+)"')
 SRCSET = re.compile(r'\bsrcset="([^"]+)"')
 
 
