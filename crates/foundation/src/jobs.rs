@@ -563,7 +563,7 @@ mod tests {
         Arc<Collector>,
     ) {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("anibeam.db")).unwrap();
+        let store = Store::open(&dir.path().join("library.db")).unwrap();
         let bus = EventBus::new(store).unwrap();
         let collector = Arc::new(Collector::default());
         bus.subscribe(collector.clone());
