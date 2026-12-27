@@ -326,4 +326,8 @@ fn open_core(hold_host: bool) {
         home_view::warm();
         devstats::startup_mark("home read");
     }
+    // Only now that the library is open, so the service finds in place what this build moved
+    // in it. On this thread, which the end of `main` waits for: a window closed at once must
+    // not leave the old service to take the library back.
+    hosting::follow();
 }

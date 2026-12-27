@@ -23,7 +23,9 @@
 //! it holds none, else one JSON line with the reply or the error, then one line for each
 //! event of the jobs the call started, until the last of them finishes. `send-usage` is the
 //! one way `SendUsage` travels, which `call` refuses, and `events` streams every event until
-//! the asker hangs up. A second lock beside the socket keeps a second service from starting
+//! the asker hangs up. `version` answers which build the service runs: a window of another
+//! build restarts it, since a service outlives the update that replaced its program and would
+//! go on reading the library the way the old one did. A second lock beside the socket keeps a second service from starting
 //! at all.
 
 use std::path::{Path, PathBuf};
@@ -36,7 +38,9 @@ pub mod wire;
 
 pub use send::Remote;
 #[cfg(unix)]
-pub use unix::{Service, Stopper, ask_to_yield, call, events, run, send_usage, status};
+pub use unix::{
+    Service, Stopper, ask_to_yield, call, events, other_build, run, send_usage, status,
+};
 
 /// The exit code for a second service, which the unit does not restart.
 pub const ALREADY_RUNNING: i32 = 3;
@@ -152,6 +156,10 @@ mod elsewhere {
         None
     }
 
+    pub fn other_build(_socket: &Path) -> bool {
+        false
+    }
+
     pub fn ask_to_yield(_socket: &Path) -> Option<()> {
         None
     }
@@ -172,7 +180,7 @@ mod elsewhere {
     }
 }
 #[cfg(not(unix))]
-pub use elsewhere::{ask_to_yield, call, events, run, send_usage, status};
+pub use elsewhere::{ask_to_yield, call, events, other_build, run, send_usage, status};
 
 #[cfg(test)]
 mod tests {
