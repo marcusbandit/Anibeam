@@ -49,6 +49,12 @@ fn share_home(core: &Core) {
 /// A host with one show, "Tapped Show Title", whose first episode holds
 /// [`episode_bytes`], shared on the home network.
 fn host() -> (common::Dir, Arc<Core>) {
+    let (dir, core, _) = host_heard();
+    (dir, core)
+}
+
+/// [`host`], and what its core says.
+fn host_heard() -> (common::Dir, Arc<Core>, Arc<anibeam_core::events::Collector>) {
     let (dir, core, c) = common::open_core();
     core.set_tailscale_status(Some(STATUS.to_vec()));
     let show = dir.path().join("lib").join("Tapped Show Title");
@@ -68,7 +74,7 @@ fn host() -> (common::Dir, Arc<Core>) {
         Duration::from_secs(10),
     );
     share_home(&core);
-    (dir, core)
+    (dir, core, c)
 }
 
 fn client() -> reqwest::Client {
@@ -540,4 +546,79 @@ fn a_stranger_holding_the_home_pairing_open_leaves_the_tailnet_free() {
     // Over Tailscale it is not.
     let tailnet = common::serve_host(&rt, &core, TAILNET_PHONE, false);
     tailnet_device(&rt, &tailnet, 7).pair(&rt, &core);
+}
+
+#[test]
+fn a_stranger_revealing_on_the_home_network_never_replaces_the_owners_request() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, heard) = host_heard();
+    let on_screen = || match core.call(Call::GetPairRequest).unwrap() {
+        Reply::PairRequest { request } => request.map(|r| r.id),
+        other => panic!("{other:?}"),
+    };
+    let told = |id: u64| move |e: &Event| matches!(&e.body, EventBody::PairRequested { request } if request.id == id);
+    // The owner's phone asks over Tailscale, and its code is on screen.
+    let tailnet = common::serve_host(&rt, &core, TAILNET_PHONE, false);
+    let owners = tailnet_device(&rt, &tailnet, 7);
+    owners.start(&rt, 1).expect("started");
+    owners.reveal(&rt, 1);
+    let owner = on_screen().expect("the owner's request");
+    common::wait_for(&heard, told(owner), Duration::from_secs(5));
+    // A device on the Wi-Fi reveals just then.
+    let at = common::serve_host_sealed(&rt, &core, PHONE);
+    let stranger = sealed_phone(&rt, at, at, 9);
+    stranger.start(&rt, 1).expect("started");
+    stranger.reveal(&rt, 1);
+    assert_eq!(on_screen(), Some(owner), "the owner's stays on screen");
+    let others = |events: Vec<Event>| {
+        events
+            .into_iter()
+            .filter(
+                |e| matches!(&e.body, EventBody::PairRequested { request } if request.id != owner),
+            )
+            .count()
+    };
+    assert_eq!(others(heard.events()), 0, "the shell heard of no other");
+    // Once the owner's ends, the one waiting comes up.
+    core.call(Call::AnswerPairRequest {
+        id: owner,
+        trust: false,
+    })
+    .unwrap();
+    let next = on_screen().expect("the one waiting");
+    assert_ne!(next, owner);
+    common::wait_for(&heard, told(next), Duration::from_secs(5));
+}
+
+#[test]
+fn a_request_from_the_tailnet_never_replaces_one_already_on_screen() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, heard) = host_heard();
+    let on_screen = || match core.call(Call::GetPairRequest).unwrap() {
+        Reply::PairRequest { request } => request.map(|r| r.id),
+        other => panic!("{other:?}"),
+    };
+    // A device on the Wi-Fi's code is on screen.
+    let at = common::serve_host_sealed(&rt, &core, PHONE);
+    let first = sealed_phone(&rt, at, at, 9);
+    first.start(&rt, 1).expect("started");
+    first.reveal(&rt, 1);
+    let shown = on_screen().expect("on screen");
+    // A phone asks over Tailscale meanwhile: what is on screen stays, so a tap there
+    // answers the code the person compared.
+    let tailnet = common::serve_host(&rt, &core, TAILNET_PHONE, false);
+    let second = tailnet_device(&rt, &tailnet, 7);
+    second.start(&rt, 1).expect("started");
+    second.reveal(&rt, 1);
+    assert_eq!(on_screen(), Some(shown));
+    let told_of = |events: Vec<Event>| {
+        events
+            .into_iter()
+            .filter_map(|e| match e.body {
+                EventBody::PairRequested { request } => Some(request.id),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(told_of(heard.events()), [shown]);
 }

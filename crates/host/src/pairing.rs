@@ -207,6 +207,16 @@ pub enum Side {
 pub struct Pairings {
     tailnet: Pairing,
     home: Pairing,
+    /// The request on screen, which another never replaces while it lasts.
+    front: Mutex<Front>,
+}
+
+#[derive(Default)]
+struct Front {
+    /// The request on screen.
+    shown: Option<u64>,
+    /// The last request the shell was told of.
+    told: Option<u64>,
 }
 
 impl Default for Pairings {
@@ -218,6 +228,7 @@ impl Default for Pairings {
         Pairings {
             tailnet: numbered(0),
             home: numbered(1),
+            front: Mutex::default(),
         }
     }
 }
@@ -251,12 +262,37 @@ impl Pairings {
         self.of(id).answer_here(id, trust, now)
     }
 
-    /// The request to show: the tailnet's first, as the home network's may be a stranger's.
-    /// With it, the pairings that ran out on the way.
+    /// The request to show, with the pairings that ran out on the way. The one on screen
+    /// stays there until it ends, so a stranger's request never takes its place under the
+    /// owner's finger. With none on screen it is the tailnet's first, as the home
+    /// network's may be a stranger's, so a stranger who starts over and over holds the
+    /// screen for one pairing at most.
     pub fn request(&self, now: Instant) -> (Option<PairRequest>, Vec<u64>) {
         let (tailnet, a) = self.tailnet.request(now);
         let (home, b) = self.home.request(now);
-        (tailnet.or(home), a.into_iter().chain(b).collect())
+        let mut front = recover(&self.front);
+        let on = |r: &Option<PairRequest>| r.as_ref().is_some_and(|r| Some(r.id) == front.shown);
+        let shown = if on(&tailnet) {
+            tailnet
+        } else if on(&home) {
+            home
+        } else {
+            tailnet.or(home)
+        };
+        front.shown = shown.as_ref().map(|r| r.id);
+        (shown, a.into_iter().chain(b).collect())
+    }
+
+    /// [`Self::request`], and the request on screen once more when the shell was not told
+    /// of it yet.
+    pub fn to_tell(&self, now: Instant) -> (Option<PairRequest>, Vec<u64>) {
+        let (shown, ran_out) = self.request(now);
+        let mut front = recover(&self.front);
+        let fresh = shown.filter(|r| front.told != Some(r.id));
+        if let Some(r) = &fresh {
+            front.told = Some(r.id);
+        }
+        (fresh, ran_out)
     }
 
     /// [`Pairing::expire`], for the pairing with `id` wherever it is.
@@ -1082,6 +1118,72 @@ mod tests {
                 .unwrap_err(),
             Refused::Gone
         );
+    }
+
+    #[test]
+    fn a_request_on_screen_is_never_replaced_by_another() {
+        let pairings = Pairings::default();
+        pairings.set_shown(true);
+        let host = DeviceKey::from_seed([9; 32]).public();
+        let stranger = DeviceKey::from_seed([3; 32]).public();
+        let phone = DeviceKey::from_seed([7; 32]).public();
+        let t0 = Instant::now();
+        let ask = |side, key: &str, seed: u8| {
+            let nonce = pair::nonce([seed; 32]);
+            let commit = pair::commit(key, &host, &nonce);
+            let (id, _, _) = pairings
+                .side(side)
+                .start(key, "Device", &commit, [seed; 32], t0, 0)
+                .outcome
+                .unwrap();
+            pairings.side(side).reveal(key, &host, &nonce, t0).unwrap();
+            id
+        };
+        let shown = |pairings: &Pairings| pairings.request(t0).0.map(|r| r.id);
+        // The stranger's request is on screen when the owner's phone asks over Tailscale:
+        // the stranger's stays, and the shell is told of nothing new.
+        let home = ask(Side::Home, &stranger, 1);
+        assert_eq!(pairings.to_tell(t0).0.map(|r| r.id), Some(home));
+        let tailnet = ask(Side::Tailnet, &phone, 2);
+        assert_eq!(shown(&pairings), Some(home));
+        assert_eq!(pairings.to_tell(t0).0, None);
+        // Once it ends, the owner's comes up, and the shell hears of it.
+        assert!(matches!(
+            pairings.answer_here(home, false, t0),
+            Ok(Step::Ended { .. })
+        ));
+        assert_eq!(pairings.to_tell(t0).0.map(|r| r.id), Some(tailnet));
+        // The other way round: a stranger revealing now changes nothing on screen.
+        let later = Pairings::default();
+        later.set_shown(true);
+        let t = {
+            let nonce = pair::nonce([2; 32]);
+            let commit = pair::commit(&phone, &host, &nonce);
+            let (id, _, _) = later
+                .side(Side::Tailnet)
+                .start(&phone, "Device", &commit, [2; 32], t0, 0)
+                .outcome
+                .unwrap();
+            later
+                .side(Side::Tailnet)
+                .reveal(&phone, &host, &nonce, t0)
+                .unwrap();
+            id
+        };
+        assert_eq!(later.to_tell(t0).0.map(|r| r.id), Some(t));
+        let nonce = pair::nonce([1; 32]);
+        let commit = pair::commit(&stranger, &host, &nonce);
+        later
+            .side(Side::Home)
+            .start(&stranger, "Device", &commit, [1; 32], t0, 0)
+            .outcome
+            .unwrap();
+        later
+            .side(Side::Home)
+            .reveal(&stranger, &host, &nonce, t0)
+            .unwrap();
+        assert_eq!(shown(&later), Some(t));
+        assert_eq!(later.to_tell(t0).0, None);
     }
 
     #[test]

@@ -137,9 +137,9 @@ pub async fn reveal(
         .side(side)
         .reveal(&key, &host_key.public(), &nonce, Instant::now())
     {
-        Ok((started, request, first)) => {
+        Ok((started, _request, first)) => {
             if first {
-                super::pair_requested(&team, request);
+                super::show_pair_request(&team);
             }
             json(&started)
         }

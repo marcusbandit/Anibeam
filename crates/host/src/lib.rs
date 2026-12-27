@@ -806,15 +806,29 @@ pub(crate) fn settle(host: &Host, step: pairing::Step) -> Result<(), CoreError> 
     }
 }
 
-pub(crate) fn pair_requested(host: &Host, request: PairRequest) {
-    host.services.bus.info(
-        Stage::System,
-        format!("{} asks to pair", request.name),
-        EventBody::PairRequested { request },
-    );
+/// Tells the shell of the request now on screen, once: a new one comes up only when
+/// nothing is on screen, so one from the other side never replaces it (#1811).
+pub(crate) fn show_pair_request(host: &Host) {
+    let (fresh, ran_out) = host.pairing.to_tell(Instant::now());
+    for id in ran_out {
+        say_pair_ended(host, id, false);
+    }
+    if let Some(request) = fresh {
+        host.services.bus.info(
+            Stage::System,
+            format!("{} asks to pair", request.name),
+            EventBody::PairRequested { request },
+        );
+    }
 }
 
+/// Says the pairing with `id` ended, and brings up the one waiting behind it.
 pub(crate) fn pair_ended(host: &Host, id: u64, paired: bool) {
+    say_pair_ended(host, id, paired);
+    show_pair_request(host);
+}
+
+fn say_pair_ended(host: &Host, id: u64, paired: bool) {
     host.services.bus.info(
         Stage::System,
         if paired {
