@@ -5,6 +5,7 @@ import json
 
 from kit import call, check, expect, jobs_done, until
 from kit import media
+from kit.scene import CUT, OVERLAP
 from kit.words import t
 
 WINDOWS = ("linux", "macos")
@@ -20,8 +21,16 @@ def add(folder):
             {"eval": "!vars.added.error", "expect": True}, jobs_done()]
 
 
+def seeded(bed, folder, name="root"):
+    """A root whose library is the folder, added in a run of its own: a folder added while the
+    window is open brings up the first scan's summary over the page, one known at start never."""
+    root = bed.root(name)
+    bed.drive(add(folder), root=root, name=f"seed-{name}", timeout=600)
+    return root
+
+
 def on_page(name, timeout=15):
-    return until(f"driver.item.pageReady({json.dumps(name)})", timeout)
+    return until(f"(driver.item || control.running).pageReady({json.dumps(name)})", timeout)
 
 
 def clean(ran):
@@ -32,7 +41,8 @@ def clean(ran):
 def navigation(bed):
     """The rail and its tabs reach every page, Back and Forward walk the way back, by keys and the mouse's own buttons, and Ctrl+K finds a show"""
     lib = bed.library(shows=SHOWS)
-    steps = add(lib)
+    root = seeded(bed, lib)
+    steps = []
     visited = ["home"]
     for key in ("library", "airing", "downloads", "settings"):
         steps += [{"click": f"rail-{key}"}, on_page(key), {"wait": 200}, {"shot": f"rail-{key}"}]
@@ -57,9 +67,9 @@ def navigation(bed):
               until("String(window.activeFocusItem).indexOf('QQuickTextInput') === 0 || String(window.activeFocusItem).indexOf('TextInput') >= 0"),
               {"type": "Garden"}, {"wait": 600},
               until("Door.call('ListSeries', {tab: 'All', query: 'Garden', sort: 'Alpha', direction: 'Asc', reveal_hidden: false}).reply.series.length === 1"),
-              {"until": "driver.item.findWords('The Example Garden').length > 0 && driver.item.findWords('Alex Example Adventures').length === 0", "timeout": 5000},
+              {"until": "(driver.item || control.running).findWords('The Example Garden').length > 0 && (driver.item || control.running).findWords('Alex Example Adventures').length === 0", "timeout": 5000},
               {"shot": "ctrl-k"}]
-    ran = bed.drive(steps, root=bed.root(), name="navigation", timeout=500)
+    ran = bed.drive(steps, root=root, name="navigation", timeout=500)
     pages = [v for v in ran.values if isinstance(v, str)]
     want = list(reversed(visited[:-1])) + ["library", "airing", "library", "airing"]
     bed.note(f"Back and Forward went {pages}")
@@ -70,7 +80,7 @@ def navigation(bed):
 def player_steps(file_id_js):
     p = "frame.item.pageItem"
     s = [{"eval": f"frame.item.go('player', {{file: {file_id_js}}}); true"},
-         until(f"driver.item.pageReady('player') && {p}.loaded === true && {p}.duration > 30", 30),
+         until(f"(driver.item || control.running).pageReady('player') && {p}.loaded === true && {p}.duration > 30", 30),
          {"wait": 500}]
 
     def press(key, js, expect_=True, timeout=5):
@@ -110,9 +120,9 @@ def player_steps(file_id_js):
     s += [{"eval": f"{p}.seekTo(30); true"}, until(f"{p}.timePos > 28")]
     s += press("Home", f"{p}.timePos < 2")
     s += press("Ctrl+Right", f"{p}.timePos > 2")
-    s += press("question", "driver.item.findItem('player-keys') !== null")
+    s += press("question", "(driver.item || control.running).findItem('player-keys') !== null")
     s += [{"wait": 300}, {"shot": "player-keys-list"}]
-    s += press("question", "driver.item.findItem('player-keys') === null")
+    s += press("question", "(driver.item || control.running).findItem('player-keys') === null")
     s += press("f", "frame.hostWindow.visibility === Window.FullScreen")
     s += press("F11", "frame.hostWindow.visibility !== Window.FullScreen")
     s += [{"eval": "vars.file = frame.item.nav.current.props.file; true"}]
@@ -130,10 +140,10 @@ def keyboard(bed):
     for n in (1, 2):
         media.rich_clip(lib / "Alex Example Adventures" / f"Alex Example Adventures - {n:02d}.mkv")
     bed.library("library", shows={"Example Street Stories": 2, "The Example Garden": 1})
-    s = add(lib)
-    s += [{"page": "settings", "props": {"tab": "keys"}, "shot": "settings-keys"}]
+    root = seeded(bed, lib)
+    s = [{"page": "settings", "props": {"tab": "keys"}, "shot": "settings-keys"}]
     s += [{"eval": "Door.call('ListSeries', {tab: 'All', query: 'Adventures', sort: 'Alpha', direction: 'Asc', reveal_hidden: false}).reply.series[0].id", "as": "sid"},
-          {"eval": "(function() { var d = Door.call('GetSeries', {series: vars.sid}).reply; var e = d.episodes.concat(d.unmatched_files); e.sort(function(a, b) { return a.number - b.number }); return e.map(function(x) { return x.file }) })()", "as": "files"}]
+          {"eval": "(function() { var d = Door.call('GetSeries', {series: vars.sid}).reply; var e = d.episodes.concat(d.unmatched_files || []); e.sort(function(a, b) { return a.number - b.number }); return e.map(function(x) { return x.file }) })()", "as": "files"}]
     s += player_steps("vars.files[0]")
     # The frame's keys, on the library
     app = []
@@ -142,8 +152,8 @@ def keyboard(bed):
     app += [{"key": "Alt+Left"}, on_page("library"), {"eval": "['Alt+Left', true]"}]
     app += [{"key": "Alt+Right"}, on_page("settings"), {"eval": "['Alt+Right', true]"}]
     app += [{"key": "Alt+Left"}, on_page("library")]
-    app += [{"key": "question"}, until("driver.item.findItem('player-keys') !== null"), {"wait": 300}, {"shot": "frame-keys-list"},
-            {"eval": "['?', true]"}, {"key": "Escape"}, until("driver.item.findItem('player-keys') === null"), {"eval": "['Escape closes it', true]"}]
+    app += [{"key": "question"}, until("(driver.item || control.running).findItem('player-keys') !== null"), {"wait": 300}, {"shot": "frame-keys-list"},
+            {"eval": "['?', true]"}, {"key": "Escape"}, until("(driver.item || control.running).findItem('player-keys') === null"), {"eval": "['Escape closes it', true]"}]
     app += [{"key": "Ctrl+L"}, until("frame.item.drawerPanel.open === true"), {"eval": "['Ctrl+L', true]"},
             {"key": "Ctrl+L"}, until("frame.item.drawerPanel.open === false")]
     app += [{"key": "Ctrl+J"}, until("!!frame.item.roomSheetPanel && frame.item.roomSheetPanel.visible === true"), {"eval": "['Ctrl+J', true]"},
@@ -155,7 +165,7 @@ def keyboard(bed):
     app += [{"page": "settings"}, on_page("settings"), {"key": "Ctrl+K"}, on_page("library"),
             until("String(window.activeFocusItem).indexOf('TextInput') >= 0"), {"eval": "['Ctrl+K', true]"},
             {"key": "Escape"}, {"key": "Escape"}, {"wait": 200}]
-    lp = "driver.item.findItem('library-page')"
+    lp = "(driver.item || control.running).findItem('library-page')"
     app += [{"key": "Down"}, until("window.activeFocusItem && /^tile-/.test(window.activeFocusItem.objectName)")]
     app += [{"key": "Ctrl+Space"}, until(f"{lp}.pickedIds().length === 1"), {"eval": "['Ctrl+Space', true]"}]
     app += [{"key": "Right"}, {"key": "Right"}, {"key": "Shift+Space"}, until(f"{lp}.pickedIds().length === 3"), {"eval": "['Shift+Space', true]"}]
@@ -168,7 +178,7 @@ def keyboard(bed):
     app += [{"key": "F11"}, until("frame.hostWindow.visibility === Window.FullScreen"), {"eval": "['F11', true]"},
             {"key": "F11"}, until("frame.hostWindow.visibility !== Window.FullScreen")]
     ran = bed.drive(s + app + [{"key": "Ctrl+Q"}, {"wait": 5000}, {"log": "still open after Ctrl+Q"}],
-                    root=bed.root(), name="keys", timeout=600, check=False)
+                    root=root, name="keys", timeout=600, check=False)
     pressed = [v for v in ran.values if isinstance(v, list) and len(v) == 2 and isinstance(v[0], str)]
     bed.note("pressed: " + ", ".join(k for k, ok in pressed if ok))
     expect(ran.failure is None, f"a key did not do what it says: {ran.failure}")
@@ -179,8 +189,8 @@ def keyboard(bed):
 
 FOCUS = ("(function() { var f = window.activeFocusItem; if (!f) return null;"
          " var p = f.mapToItem(null, 0, 0);"
-         " return [driver.item.kindOf(f), f.objectName || '', Math.round(p.x), Math.round(p.y), Math.round(f.width), Math.round(f.height),"
-         " driver.item.shown(f) && !!driver.item.onScreen(f), driver.item.wordsOf(f).slice(0, 40)] })()")
+         " return [(driver.item || control.running).kindOf(f), f.objectName || '', Math.round(p.x), Math.round(p.y), Math.round(f.width), Math.round(f.height),"
+         " (driver.item || control.running).shown(f) && !!(driver.item || control.running).onScreen(f), (driver.item || control.running).wordsOf(f).slice(0, 40)] })()")
 
 
 @check("frame.focus", parts=["frame.focus"], timeout=900)
@@ -189,7 +199,8 @@ def focus(bed):
     lib = bed.library(shows=SHOWS)
     places = [("home", {}), ("library", {}), ("watching", {}), ("metadata", {}), ("stats", {}), ("airing", {}), ("downloads", {})]
     places += [("settings", {"tab": tab}) for tab in TABS]
-    s = add(lib)
+    root = seeded(bed, lib)
+    s = []
     marks = []
     for page, props in places:
         name = page + ("-" + props["tab"] if props else "")
@@ -198,7 +209,7 @@ def focus(bed):
             s += [{"key": "Tab"}, {"eval": FOCUS}]
         s += [{"shot": f"tab-{name}"}]
         marks.append(name)
-    ran = bed.drive(s, root=bed.root(), name="focus", timeout=800)
+    ran = bed.drive(s, root=root, name="focus", timeout=800)
     walks, cur = {}, None
     for v in ran.values:
         if isinstance(v, list) and len(v) == 1 and isinstance(v[0], str):
@@ -215,7 +226,7 @@ def focus(bed):
             continue
         hidden = [w for w in stops if not w[6]]
         if hidden:
-            problems.append(f"{name}: Tab landed where nobody can see it: {[(w[0], w[1], w[7]) for w in hidden[:4]]}")
+            problems.append(f"{name}: Tab landed where nobody can see it: {[(w[0], w[1] or w[7], f'{w[4]}x{w[5]} at {w[2]},{w[3]}') for w in hidden[:4]]}")
         seen = set()
         cycle = []
         for w in stops:
@@ -227,11 +238,11 @@ def focus(bed):
         stuck = sum(1 for a, b in zip(stops, stops[1:]) if a == b)
         if stuck and len(cycle) > 1:
             problems.append(f"{name}: Tab stayed on {stops[0][0]} {stops[0][1]!r} for {stuck} presses")
-        # Reading order inside the page: top to bottom, then left to right on a row. The rail and
-        # anything to the left of the page count as the wrap back to the start.
+        # Reading order inside a column: top to bottom. A move to a column further right, or
+        # back to the rail, is the next column or the wrap to the start.
         backs = []
         for a, b in zip(cycle, cycle[1:]):
-            if b[2] < 90 or a[2] < 90:
+            if b[2] < 90 or a[2] < 90 or b[2] >= a[2] + a[4] or b[2] + b[4] <= a[2]:
                 continue
             if b[3] + b[5] <= a[3] - 4:
                 backs.append(f"{a[0]} {a[1] or a[7]!r} at y {a[3]} then {b[0]} {b[1] or b[7]!r} at y {b[3]}")
@@ -325,93 +336,100 @@ def overflow_js():
     return ("(function() { var W = window.width, H = window.height, out = [];"
             " function walk(it, clipped) { if (!it || !it.visible || it.opacity === 0) return;"
             "  if (it.width > 0 && it.height > 0 && !clipped) { var p = it.mapToItem(null, 0, 0);"
-            "   if ((p.x + it.width > W + 2 || p.x < -2) && (it.text !== undefined || it.objectName)) out.push([driver.item.kindOf(it), it.objectName || String(it.text || '').slice(0, 30), Math.round(p.x), Math.round(p.x + it.width)]) }"
+            "   if ((p.x + it.width > W + 2 || p.x < -2) && (it.text !== undefined || it.objectName)) out.push([(driver.item || control.running).kindOf(it), it.objectName || String(it.text || '').slice(0, 30), Math.round(p.x), Math.round(p.x + it.width)]) }"
             "  var k = it.children; for (var i = 0; i < k.length; i++) walk(k[i], clipped || it.clip) }"
             " walk(frame.item, false); return out.slice(0, 20) })()")
 
 
-@check("frame.sizes", parts=["frame.sizes"], timeout=1200)
+@check("frame.sizes", parts=["frame.sizes"], timeout=1500)
 def sizes(bed):
-    """Every page fits windows from 800x600 to 3840x2160 with nothing past the edge and no cut words"""
-    root = bed.root()
+    """Every page fits windows from 640x480 to 3840x2160: nothing past the edge, no words over words, no words cut in a wide box"""
     lib = bed.library(shows=SHOWS)
-    bed.drive(add(lib), root=root, name="seed", timeout=300)
+    root = seeded(bed, lib)
     pages = ["home", "library", "watching", "metadata", "stats", "airing", "downloads"]
     problems = []
-    for w, h in ((800, 600), (1280, 720), (1920, 1080), (3840, 2160)):
-        s = []
+    for w, h in ((640, 480), (800, 600), (1280, 720), (1920, 1080), (3840, 2160)):
+        s = [{"eval": "['min', window.minimumWidth, window.minimumHeight]"}]
+        look = lambda name: {"eval": f"[{json.dumps(name)}, {overflow_js()}, {CUT}, {OVERLAP}]"}
         for p in pages:
-            s += [{"page": p, "shot": f"{w}x{h}-{p}", "texts": p, "timeout": 30000}, {"eval": f"[{json.dumps(p)}, {overflow_js()}]"}]
+            s += [{"page": p, "shot": f"{w}x{h}-{p}", "timeout": 30000, "settle": 600}, look(p)]
         for tab in ("appearance", "player", "downloads", "about"):
-            s += [{"page": "settings", "props": {"tab": tab}, "shot": f"{w}x{h}-settings-{tab}", "texts": f"settings-{tab}", "timeout": 30000},
-                  {"eval": f"[{json.dumps('settings-' + tab)}, {overflow_js()}]"}]
+            s += [{"page": "settings", "props": {"tab": tab}, "shot": f"{w}x{h}-settings-{tab}", "timeout": 30000, "settle": 600}, look("settings-" + tab)]
         s += [{"eval": "[window.width, window.height]"}]
-        ran = bed.drive(s, root=root, name=f"{w}x{h}", size=(w, h), timeout=500)
+        ran = bed.drive(s, root=root, name=f"{w}x{h}", size=(w, h), timeout=600)
         got = ran.values[-1]
-        bed.note(f"asked {w}x{h}, got {got[0]}x{got[1]}")
+        if w == 640:
+            bed.note(f"the window's minimum size is {ran.values[0][1]}x{ran.values[0][2]}")
         if got != [w, h]:
             problems.append(f"asked for {w}x{h}, the window is {got[0]}x{got[1]}")
-        for v in ran.values[:-1]:
-            if isinstance(v, list) and len(v) == 2 and v[1]:
-                problems.append(f"{w}x{h} {v[0]}: past the edge {v[1][:4]}")
-        for name, rows in ran.texts.items():
-            cut = [r["t"] for r in rows if r["cut"]]
+        for v in ran.values[1:-1]:
+            if not (isinstance(v, list) and len(v) == 4):
+                continue
+            name, past, cut, over = v
+            if past:
+                problems.append(f"{w}x{h} {name}: past the window's edge {past[:4]}")
+            if over:
+                problems.append(f"{w}x{h} {name}: words drawn over words {over[:4]}")
+            wide = [c for c in cut if c[4] == "over" or c[3] > 140]
             if cut:
-                bed.note(f"{w}x{h} {name}: {len(cut)} cut, such as {cut[:3]}")
-                if w >= 1280:
-                    problems.append(f"{w}x{h} {name}: cut words {cut[:4]}")
+                bed.note(f"{w}x{h} {name}: {len(cut)} cut, such as {[c[0] for c in cut[:3]]}")
+            if wide and w >= 1280:
+                problems.append(f"{w}x{h} {name}: words cut {[(c[0], c[3], c[4]) for c in wide[:4]]}")
         clean(ran)
-    expect(not problems, "\n".join(problems[:30]))
+    expect(not problems, "\n".join(problems[:40]))
 
 
-SCROLLY = "Math.round(frame.item.leavingScroll())"
+# The scroll position of the list under the point the wheel turns at
+FLICK = ("(function(x, y) { var it = window.contentItem, last = null;"
+         " while (it) { var p = it.mapFromItem(null, x, y), c = it.childAt(p.x, p.y); if (!c) break;"
+         "  if (c.contentY !== undefined && c.contentHeight !== undefined && c.flicking !== undefined && c.contentHeight > c.height + 1) last = c; it = c }"
+         " return last ? [Math.round(last.contentY), Math.round(last.contentHeight - last.height)] : null })(%d, %d)")
 
 
 @check("frame.scroll", parts=["frame.scroll"], timeout=900)
 def scroll(bed):
     """On every page that scrolls one wheel notch moves 100 px, and five quick notches move 500 px with none lost"""
-    root = bed.root()
     many = {f"Example Show {n:03d}": 1 for n in range(1, 161)}
     lib = bed.work / "many"
     for show in many:
         media.clip(lib / show / f"{show} - 01.mkv", cache=bed.clips, seconds=1, size="160x90")
-    bed.drive(add(lib), root=root, name="seed", timeout=600)
-    places = [("library", {}), ("home", {}), ("metadata", {}), ("stats", {}), ("airing", {}), ("downloads", {})]
+    root = seeded(bed, lib)
+    places = [("library", {}), ("home", {}), ("watching", {}), ("metadata", {}), ("stats", {}), ("airing", {}), ("downloads", {})]
     places += [("settings", {"tab": tab}) for tab in TABS]
+    x, y = 820, 520
+    pos = FLICK % (x, y)
     s = []
     for page, props in places:
         name = page + ("-" + props["tab"] if props else "")
-        s += [{"page": page, "props": props}, on_page(page, 30), {"wait": 600},
-              {"eval": f"[{json.dumps(name)}, frame.item.pageItem.scrollY !== undefined, {SCROLLY}]"},
-              {"wheel": [1000, 600, -120]}, {"wait": 450}, {"eval": f"['one', {SCROLLY}]"},
-              {"wheel": [1000, 600, -120]}, {"wheel": [1000, 600, -120]}, {"wheel": [1000, 600, -120]},
-              {"wheel": [1000, 600, -120]}, {"wheel": [1000, 600, -120]}, {"wait": 600}, {"eval": f"['five', {SCROLLY}]"},
-              {"shot": f"scrolled-{name}"},
-              {"wheel": [1000, 600, 120]}, {"wait": 450}, {"eval": f"['up', {SCROLLY}]"}]
-    ran = bed.drive(s, root=root, name="wheel", timeout=700)
+        s += [{"page": page, "props": props}, on_page(page, 30), {"wait": 800},
+              {"eval": f"[{json.dumps(name)}, {pos}]"},
+              {"wheel": [x, y, -120]}, {"wait": 500}, {"eval": f"['one', {pos}]"}]
+        s += [{"wheel": [x, y, -120]} for _ in range(5)]
+        s += [{"wait": 700}, {"eval": f"['five', {pos}]"}, {"shot": f"scrolled-{name}"},
+              {"wheel": [x, y, 120]}, {"wait": 500}, {"eval": f"['up', {pos}]"}]
+    ran = bed.drive(s, root=root, name="wheel", size=(1280, 800), timeout=700)
     rows, problems, cur = {}, [], None
     for v in ran.values:
-        if isinstance(v, list) and len(v) == 3:
+        if isinstance(v, list) and len(v) == 2 and v[0] not in ("one", "five", "up"):
             cur = v[0]
-            rows[cur] = {"has": v[1], "start": v[2]}
+            rows[cur] = {"start": v[1]}
         elif isinstance(v, list) and len(v) == 2 and cur:
             rows[cur][v[0]] = v[1]
     (bed.out / "wheel.json").write_text(json.dumps(rows, indent=1), encoding="utf-8")
+    scrolled = 0
     for name, r in rows.items():
-        if not r["has"]:
-            bed.note(f"{name}: no scroll position to read")
+        if not r["start"]:
+            bed.note(f"{name}: nothing to scroll under the pointer")
             continue
-        one, five, up = r.get("one"), r.get("five"), r.get("up")
-        bed.note(f"{name}: {r['start']} -> {one} -> {five} -> {up}")
-        if one == r["start"]:
-            bed.note(f"{name}: does not scroll with this library")
-            continue
-        if one - r["start"] != 100 and five != one:
-            problems.append(f"{name}: one notch moved {one - r['start']} px")
-        # Five more notches: 500 px, unless the end of the page stopped them
-        if five - one not in (500,) and not (five - one < 500 and up == five - 100):
-            problems.append(f"{name}: five notches moved {five - one} px")
-        if up is not None and five - up not in (100, 0):
+        scrolled += 1
+        (y0, most), one, five, up = r["start"], r["one"][0], r["five"][0], r["up"][0]
+        bed.note(f"{name}: {y0} -> {one} -> {five} -> {up} of {most}")
+        if one - y0 != min(100, most - y0):
+            problems.append(f"{name}: one notch moved {one - y0} px")
+        if five - one != min(500, most - one):
+            problems.append(f"{name}: five quick notches moved {five - one} px of {min(500, most - one)}")
+        if five - up != min(100, five):
             problems.append(f"{name}: a notch up moved {five - up} px")
+    expect(scrolled >= 5, f"only {scrolled} pages had anything to scroll")
     expect(not problems, "\n".join(problems))
     clean(ran)

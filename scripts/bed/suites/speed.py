@@ -78,7 +78,7 @@ def measure(bed, app, root, label):
                 w.run([{"click": "onboarding-skip-all"}])
             for p in PAGES:
                 ms = w.run([{"eval": f"vars.t0 = Date.now(); frame.item.go({json.dumps(p)}, {{}}); true"},
-                            {"until": f"driver.item.pageReady({json.dumps(p)})", "timeout": 60000},
+                            {"until": f"(driver.item || control.running).pageReady({json.dumps(p)})", "timeout": 60000},
                             {"eval": "Date.now() - vars.t0"}], timeout=90)
                 opens[p].append(ms)
             w.run([{"wait": 2000}])
@@ -156,7 +156,7 @@ def idle(bed):
             w.until("frame.item && frame.item.firstPagePainted", 120)
             if w.eval("!!frame.item.onboardingPanel && frame.item.onboardingPanel.visible"):
                 w.run([{"click": "onboarding-skip-all"}])
-            w.run([{"eval": "frame.item.go('home', {}); true"}, {"until": "driver.item.pageReady('home')", "timeout": 30000}])
+            w.run([{"eval": "frame.item.go('home', {}); true"}, {"until": "(driver.item || control.running).pageReady('home')", "timeout": 30000}])
         # Settle a minute, then ten minutes of samples every 15 s. Nobody touches either window.
         time.sleep(60)
         first = {k: sample(w.process.pid) for k, w in windows.items()}

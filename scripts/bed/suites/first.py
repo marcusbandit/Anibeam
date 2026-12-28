@@ -5,6 +5,8 @@ import time
 
 from kit import check, expect
 from kit.older import release
+from kit.scene import tap
+from kit.words import t
 
 OB = "frame.item.onboardingPanel"
 TOUR = "frame.item.tourPanel"
@@ -47,15 +49,15 @@ def onboarding(bed):
         w.shot("01-welcome")
 
         # The language picker on the first step switches the words at once, and back
-        english = w.eval("driver.item.findItem('onboarding-title').text")
-        w.run([{"eval": "words.pick('de'); true"}, {"until": f"driver.item.findItem('onboarding-title').text !== {json.dumps(english)}"}])
-        german = w.eval("driver.item.findItem('onboarding-title').text")
+        english = w.eval("(driver.item || control.running).findItem('onboarding-title').text")
+        w.run([{"eval": "words.pick('de'); true"}, {"until": f"(driver.item || control.running).findItem('onboarding-title').text !== {json.dumps(english)}"}])
+        german = w.eval("(driver.item || control.running).findItem('onboarding-title').text")
         w.shot("02-welcome-german")
-        w.run([{"eval": "words.pick('en'); true"}, {"until": f"driver.item.findItem('onboarding-title').text === {json.dumps(english)}"}])
+        w.run([{"eval": "words.pick('en'); true"}, {"until": f"(driver.item || control.running).findItem('onboarding-title').text === {json.dumps(english)}"}])
         bed.note(f"title in English {english!r}, in German {german!r}")
 
         click_to(w, "onboarding-continue", "library")
-        expect(w.eval("driver.item.findItem('onboarding-continue').enabled") is False,
+        expect(w.eval("(driver.item || control.running).findItem('onboarding-continue').enabled") is False,
                "Continue on the library step is enabled with no folder added")
         w.shot("03-library-empty")
         click_to(w, "onboarding-back", "welcome")
@@ -101,8 +103,8 @@ def onboarding(bed):
         frame_up(w)
         expect(stays(w, f"!{OB} || !{OB}.visible"), "onboarding opened again after it was finished")
         # By hand from Settings, Advanced
-        w.run([{"page": "settings", "props": {"tab": "advanced"}}, {"until": "driver.item.findItem('about-run-setup') !== null", "timeout": 15000},
-               {"click": "about-run-setup"}, {"until": f"!!{OB} && {OB}.visible && {OB}.step === 0"}])
+        w.run([{"page": "settings", "props": {"tab": "advanced"}}, {"until": "(driver.item || control.running).findItem('about-run-setup') !== null", "timeout": 15000},
+               *tap("about-run-setup"), {"until": f"!!{OB} && {OB}.visible && {OB}.step === 0"}])
         w.shot("13-from-settings")
         w.run([{"click": "onboarding-skip-all"}, {"until": f"!{OB}.visible"}])
 
@@ -130,12 +132,12 @@ def onboarding_steps(bed):
     ob = OB
     steps = [
         {"page": "settings", "props": {"tab": "advanced"}},
-        {"until": "driver.item.findItem('about-run-setup') !== null", "timeout": 15000},
-        {"click": "about-run-setup"},
+        {"until": "(driver.item || control.running).findItem('about-run-setup') !== null", "timeout": 15000},
+        *tap("about-run-setup"),
         {"until": f"!!{ob} && {ob}.visible && {ob}.step === 0", "timeout": 15000},
         {"wait": 400}, {"shot": "01-welcome"},
         {"click": "onboarding-continue"}, {"until": f"{ob}.step === 1"},
-        {"eval": "driver.item.findItem('onboarding-continue').enabled", "expect": False},
+        {"eval": "(driver.item || control.running).findItem('onboarding-continue').enabled", "expect": False},
         {"eval": f"{ob}.addFolder({json.dumps(str(lib))})", "expect": True},
         {"until": f"{ob}.seriesCount >= {len(SHOWS)} && {ob}.scanJob === null", "timeout": 120000},
         {"shot": "02-library"},
@@ -168,6 +170,8 @@ def tour(bed):
         w.until(f"!!{OB} && {OB}.visible", 60)
         w.run([{"click": "onboarding-skip-all"}, {"until": f"!{OB}.visible"}])
         w.until(f"!!{TOUR} && {TOUR}.active", 20)
+        # The arrow keys while the tour has the keyboard, as it does when it opens
+        w.run([{"key": "Right", "focus": True}, {"until": f"{TOUR}.step === 1"}, {"key": "Left", "focus": True}, {"until": f"{TOUR}.step === 0"}])
         stops = w.eval(f"{TOUR}.stops.map(function(s) {{ return [s.page, s.tab, s.target] }})")
         bed.note(f"{len(stops)} stops")
         seen = []
@@ -177,18 +181,18 @@ def tour(bed):
             spot = w.until(f"{TOUR}.hasSpot ? [{TOUR}.spotX, {TOUR}.spotY, {TOUR}.spotW, {TOUR}.spotH] : false", 10)
             seen.append(f"{i + 1} {page}{'/' + tab if tab else ''} {target} at {[round(v) for v in spot]}")
             w.shot(f"stop-{i + 1:02d}-{page}{'-' + tab if tab else ''}")
-            if i == 1:
-                # Back once, then on again
-                w.run([{"key": "Left", "focus": True}, {"until": f"{TOUR}.step === 0"}])
-                w.run([{"click": "tour-next"}, {"until": f"{TOUR}.step === 1"}])
+            if i == 2:
+                # The card's own Back, then on again
+                w.run([{"click": t("action-back")}, {"until": f"{TOUR}.step === 1"}])
+                w.run([{"click": "tour-next"}, {"until": f"{TOUR}.step === 2"}])
             w.run([{"click": "tour-next"}])
         w.until(f"!{TOUR}.active && frame.item.nav.current.page === 'home'", 15)
         bed.note("; ".join(seen))
     with bed.window(root=root, name="again") as w:
         frame_up(w)
         expect(stays(w, f"(!{TOUR} || !{TOUR}.active) && (!{OB} || !{OB}.visible)"), "the tour or onboarding came back on the next start")
-        w.run([{"page": "settings", "props": {"tab": "advanced"}}, {"until": "driver.item.findItem('about-run-tour') !== null", "timeout": 15000},
-               {"click": "about-run-tour"}, {"until": f"{TOUR}.active && {TOUR}.step === 0", "timeout": 15000}])
+        w.run([{"page": "settings", "props": {"tab": "advanced"}}, {"until": "(driver.item || control.running).findItem('about-run-tour') !== null", "timeout": 15000},
+               *tap("about-run-tour"), {"until": f"{TOUR}.active && {TOUR}.step === 0", "timeout": 15000}])
         w.shot("from-settings")
         w.run([{"key": "Escape", "focus": True}, {"until": f"!{TOUR}.active"}])
 
@@ -206,7 +210,9 @@ def whatsnew(bed):
     lib = bed.library(shows=SHOWS)
     bed.note(f"before: {old.version()}")
     with old.window(out=bed.out, root=root, name="on-2.6.0") as w:
-        frame_up(w)
+        w.until("frame.item && frame.item.nav && frame.item.nav.current", 90)
+        if w.eval("!!frame.item.onboardingPanel && frame.item.onboardingPanel.visible"):
+            w.run([{"click": "onboarding-skip-all"}])
         w.call("AddSource", {"path": str(lib)})
         w.shot("on-2.6.0")
     with bed.window(root=root, name="updated") as w:
@@ -222,8 +228,8 @@ def whatsnew(bed):
         # By hand, wherever the automatic one stands
         if opened:
             w.run([{"click": "whats-new-got-it"}, {"until": "!frame.item.notesPanel.visible"}])
-        w.run([{"page": "settings", "props": {"tab": "about"}}, {"until": "driver.item.findItem('data-whats-new') !== null", "timeout": 15000},
-               {"click": "data-whats-new"}, {"until": "frame.item.notesPanel && frame.item.notesPanel.visible"}])
+        w.run([{"page": "settings", "props": {"tab": "about"}}, {"until": "(driver.item || control.running).findItem('data-whats-new') !== null", "timeout": 15000},
+               *tap("data-whats-new"), {"until": "frame.item.notesPanel && frame.item.notesPanel.visible"}])
         versions = w.eval("frame.item.notesPanel.view.versions.map(function(v) { return v.version })")
         w.shot("by-hand")
         bed.note(f"by hand it lists {versions}")
@@ -241,8 +247,8 @@ def whatsnew_hand(bed):
     """What's new opens from Settings, About and lists the newest notes, on every desktop"""
     ran = bed.drive([
         {"page": "settings", "props": {"tab": "about"}},
-        {"until": "driver.item.findItem('data-whats-new') !== null", "timeout": 15000},
-        {"click": "data-whats-new"},
+        {"until": "(driver.item || control.running).findItem('data-whats-new') !== null", "timeout": 15000},
+        *tap("data-whats-new"),
         {"until": "frame.item.notesPanel && frame.item.notesPanel.visible"},
         {"wait": 600}, {"shot": "whats-new"},
         {"eval": "frame.item.notesPanel.view.versions.map(function(v) { return [v.version, (v.blocks || v.lines || []).length] })"},
