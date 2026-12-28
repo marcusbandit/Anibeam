@@ -68,7 +68,12 @@ class Trash:
         dirs = [data / "Trash"]
         uid = os.getuid()
         for d in self.drives:
-            dirs += [d / f".Trash-{uid}", d / ".Trash" / str(uid)]
+            # The trash of a file on another drive is at the top of that drive
+            top = d.resolve()
+            while not os.path.ismount(top) and top != top.parent:
+                top = top.parent
+            for t in {d, top}:
+                dirs += [t / f".Trash-{uid}", t / ".Trash" / str(uid)]
         return dirs
 
     def look(self) -> dict:

@@ -8,7 +8,7 @@ import threading
 
 from kit import Blocked, Failed, call, check, expect, jobs_done, until
 from kit import live
-from kit.lib import anilist, build, norm, prelude
+from kit.lib import anilist, build, drive, norm, prelude
 from kit.live import keep
 from suites.library import add, clean_log, open_series
 
@@ -82,7 +82,7 @@ def written(bed, root, private: bool, name: str) -> dict:
     """Exports the library in `root` through Settings, Storage, and reads the file back."""
     path = bed.work / f"{name}.json"
     flag = "driver.item.findItem('data-private')"
-    ran = bed.drive([
+    ran = drive(bed, [
         prelude(),
         {"page": "settings", "props": {"tab": "storage"}},
         until(f"{flag} !== null && driver.item.findItem('data-export') !== null", 20), {"wait": 500},
@@ -151,7 +151,7 @@ def backup_export(bed):
 
 def _imported(bed, file: pathlib.Path, name: str, root=None, before=(), after=()):
     root = root or bed.root(f"root-{name}")
-    ran = bed.drive([
+    ran = drive(bed, [
         prelude(), *before,
         {"eval": f"vars.imp = Door.call('Import', {{path: {json.dumps(str(file))}}}); vars.imp.error || true", "as": "said"},
         keep("said", "vars.said"),
@@ -260,7 +260,7 @@ def backup_other(bed):
 
     # The library found at its new place on this system: the restored shows take it
     lib = build(bed.work / "Anime", SHOWS, bed.clip)
-    found = bed.drive([prelude(), *add(lib), jobs_done(300), keep("state", STATE),
+    found = drive(bed, [prelude(), *add(lib), jobs_done(300), keep("state", STATE),
                        {"page": "library", "shot": "other-found", "timeout": 30000}],
                       root=bed.root("root-other"), name="other-found", timeout=600)
     now = found.kept["state"]

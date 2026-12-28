@@ -13,7 +13,7 @@ import unicodedata
 from kit import Blocked, Failed, call, check, expect, jobs_done, until
 from kit import files as fs
 from kit import live
-from kit.lib import Drive, build, norm, prelude, tagged
+from kit.lib import Drive, build, drive, norm, prelude, tagged
 from kit.live import hook, keep
 
 ALPHA = {"tab": "All", "query": "", "sort": "Alpha", "direction": "Asc", "reveal_hidden": True}
@@ -116,7 +116,7 @@ def reads_as(found: dict, want) -> tuple[bool, str]:
 def names(bed):
     """File names of every common shape are read as the episode, special or film they are"""
     lib = build(bed.work / "names", [*NAMES, *SIDECARS], bed.clip)
-    ran = bed.drive([
+    ran = drive(bed, [
         prelude(), *add(lib),
         keep("files", "vars.files()"),
         keep("cards", "vars.all().map(function(s) { return {title: s.title, path: s.path, kind: s.kind, film: s.film, on_disk: s.episodes_on_disk, extras: s.extras_on_disk} })"),
@@ -192,7 +192,7 @@ def links(bed):
     linked_source = bed.work / "linked-source"
     _link(real_source, linked_source)
 
-    ran = bed.drive([
+    ran = drive(bed, [
         prelude(), *add(lib), *add(linked_source),
         keep("files", "vars.files()"),
         keep("cards", "vars.all().map(function(s) { return {title: s.title, path: s.path, on_disk: s.episodes_on_disk} })"),
@@ -231,6 +231,8 @@ def links(bed):
 @check("library.watch", parts=["library.watch"], timeout=1200)
 def watch(bed):
     """Files added, renamed, moved, removed, half copied and subtitles put beside are noticed without a scan"""
+    from kit.lib import anilist
+    anilist(bed)
     lib = build(bed.work / "watch", ["Watch Show/Watch Show - 01.mkv", "Watch Show/Watch Show - 02.mkv",
                                      "Other Show/Other Show - 01.mkv"], bed.clip)
     show, other = lib / "Watch Show", lib / "Other Show"
@@ -259,6 +261,10 @@ def watch(bed):
     steps = [
         prelude(), *add(lib),
         until("vars.find('watch show') && vars.find('watch show').episodes_on_disk === 2", 30),
+        # Marks need a match: Mushishi's, whatever the folder is called
+        {"eval": "vars.c('ApplyMatch', {series: vars.id('watch show'), target: {Anilist: {id: 457, season: null}}}); true"},
+        jobs_done(300),
+        until("vars.find('watch show').match_info && vars.find('watch show').match_info.anilist_id === 457", 60),
         {"eval": "vars.c('MarkEpisode', {series: vars.id('watch show'), episode: 1}); true"},
         until(f"{on}.filter(function(e) {{ return e.number === 1 && e.watched }}).length === 1", 30),
         {"page": "library", "shot": "watch-0-start", "timeout": 30000},
@@ -321,7 +327,7 @@ def watch(bed):
     clean_log(bed, ran)
 
     # And all of it is still so after a restart
-    again = bed.drive([prelude(), {"wait": 2000}, jobs_done(), keep("state", "vars.state()")], root=bed.root(), name="restart")
+    again = drive(bed, [prelude(), {"wait": 2000}, jobs_done(), keep("state", "vars.state()")], root=bed.root(), name="restart")
     expect(again.kept["state"] == k["state"], f"a restart changed the library:\nbefore {k['state']}\nafter  {again.kept['state']}")
 
 
@@ -502,7 +508,7 @@ def delete(bed):
     pick_all = [{"click": "delete-all"}]
     steps = [
         prelude(), *add(lib),
-        until("vars.find('alpha show') && vars.find('alpha show').episodes_on_disk === 3 + " + ("1" if "file" in links_made else "0"), 30),
+        until(" && ".join(f"vars.has({p(r)})" for r in DELETE_LIBRARY if r.endswith(".mkv")) + (f" && vars.has({p('Alpha Show/Alpha Show - 03.mkv')})" if "file" in links_made else ""), 30),
         keep("files before", "vars.files()"),
         # One file of episode 1, its subtitles with it, the other release of it kept
         *open_series("alpha show"),
@@ -512,7 +518,7 @@ def delete(bed):
         until("driver.item.findItem('series-page').deletePicked.length === 1"),
         {"shot": "delete-0-picked"},
         {"click": "delete-confirm"},
-        until(f"!vars.files()[{p('Alpha Show/Alpha Show - 01.mkv')}]", 60),
+        until(f"!vars.has({p('Alpha Show/Alpha Show - 01.mkv')})", 60),
         jobs_done(),
         *hook("one"),
         {"shot": "delete-1-done"},
@@ -520,7 +526,7 @@ def delete(bed):
         *open_series("twin one"),
         {"click": "delete-files-episodes"},
         *pick_all, {"click": "delete-confirm"},
-        until(f"!vars.files()[{p('Twin One/Episode 01.mkv')}]", 60),
+        until(f"!vars.has({p('Twin One/Episode 01.mkv')})", 60),
         jobs_done(),
         *hook("twin"),
         # Delete all on a show: every video and subtitle, not its pictures
@@ -550,7 +556,7 @@ def delete(bed):
             {"click": "delete-files-episodes"},
             *tagged(f"vars.row({p('Linked Show/Linked Show - 02.mkv')})", "tb-pick-2"),
             {"click": "delete-confirm"},
-            until(f"!vars.files()[{p('Linked Show/Linked Show - 02.mkv')}]", 60),
+            until(f"!vars.has({p('Linked Show/Linked Show - 02.mkv')})", 60),
             jobs_done(),
             *hook("through-link"),
         ]
@@ -561,7 +567,7 @@ def delete(bed):
             {"click": "delete-files-episodes"},
             *tagged(f"vars.row({p('Alpha Show/Alpha Show - 03.mkv')})", "tb-pick-3"),
             {"click": "delete-confirm"},
-            until(f"!vars.files()[{p('Alpha Show/Alpha Show - 03.mkv')}]", 60),
+            until(f"!vars.has({p('Alpha Show/Alpha Show - 03.mkv')})", 60),
             jobs_done(),
             *hook("file-link"),
         ]
@@ -660,7 +666,7 @@ def match(bed):
     odd = cards.get("Zzyzx Qwfp Unmatchable") or {}
     if odd.get("match_info"):
         wrong.append(f"a made-up name was matched: {odd['match_info']}")
-    ran = bed.drive([prelude(), {"page": "library", "shot": "match-library", "timeout": 30000},
+    ran = drive(bed, [prelude(), {"page": "library", "shot": "match-library", "timeout": 30000},
                      {"page": "metadata", "shot": "match-show-info", "timeout": 30000}], root=root, name="look")
     clean_log(bed, ran)
     bed.note(f"{len(ANILIST) - len(wrong)} of {len(ANILIST)} matched right")
@@ -673,22 +679,23 @@ def match_hand(bed):
     root, lib, cards = matched(bed)
     card = "vars.find('zzyzx')"
     panel = "driver.item.findItem('match-panel')"
-    ran = bed.drive([
+    ran = drive(bed, [
         prelude(),
         *open_series("zzyzx"), {"shot": "hand-0-unmatched"},
         {"click": "series-find-match"},
         until(f"{panel} !== null && {panel}.visible", 10),
         {"click": "match-search"}, {"key": "Ctrl+A"}, {"type": "Mushishi Zoku Shou"},
         until(f"{panel}.results.length > 0 && !{panel}.searching", 60),
-        keep("first", f"{{id: {panel}.results[0].id, title: {panel}.results[0].title}}"),
+        {"eval": f"({{id: {panel}.results[0].id, title: {panel}.results[0].title}})", "as": "first"},
+        keep("first", "vars.first"),
         {"shot": "hand-1-search"},
         {"click": "match-result-0"},
-        until(f"{card}.match_info && {card}.match_info.anilist_id === {panel}.results[0].id", 60),
+        until(f"{card}.match_info && {card}.match_info.anilist_id === vars.first.id", 60),
         jobs_done(300),
         keep("by search", f"{card}.match_info"),
         {"wait": 1000}, {"shot": "hand-2-matched"},
         # By a pasted link
-        {"click": "series-match"},
+        {"click": "series-more"}, {"click": "Match"},
         until(f"{panel}.visible", 10),
         {"click": "Paste an AniList or MyAnimeList link"},
         {"type": "https://anilist.co/anime/457/Mushishi/"},
@@ -700,7 +707,7 @@ def match_hand(bed):
         keep("by link", f"{card}.match_info"),
         {"wait": 1000}, {"shot": "hand-4-linked"},
         # Unmatched, in two steps
-        {"click": "series-match"},
+        {"click": "series-more"}, {"click": "Match"},
         until(f"{panel}.visible", 10),
         *tagged("function(it) { return it.text === words.t('match-clear') }", "tb-clear"),
         *tagged("function(it) { return it.text === words.t('match-clear-confirm') }", "tb-clear-sure"),
@@ -726,6 +733,8 @@ def match_hand(bed):
 @check("library.fixes", parts=["library.fixes"], timeout=900)
 def fixes(bed):
     """A quick fix changes what a file is, and its watch history moves with it through a rescan and a restart"""
+    from kit.lib import anilist
+    anilist(bed)
     lib = build(bed.work / "fixes", ["Fix Show/Fix Show - 07.mkv", "Fix Show/Fix Show - 08.mkv",
                                      "Fix Show/Fix Show - 09.mkv"], bed.clip)
     root = bed.root()
@@ -733,8 +742,11 @@ def fixes(bed):
     nine = json.dumps(str(lib / "Fix Show" / "Fix Show - 09.mkv"))
     sheet = "driver.item.findItem('fix-sheet')"
     reading = f"(function() {{ var f = vars.files(); return {{seven: f[{seven}], nine: f[{nine}]}} }})()"
-    ran = bed.drive([
+    ran = drive(bed, [
         prelude(), *add(lib),
+        {"eval": "vars.c('ApplyMatch', {series: vars.id('fix show'), target: {Anilist: {id: 457, season: null}}}); true"},
+        jobs_done(300),
+        until("vars.find('fix show').match_info && vars.find('fix show').match_info.anilist_id === 457", 60),
         {"eval": "vars.c('MarkEpisode', {series: vars.id('fix show'), episode: 7}); true"},
         until(f"vars.files()[{seven}].watched === true", 30),
         keep("before", reading),
@@ -756,7 +768,7 @@ def fixes(bed):
         jobs_done(),
         keep("rescanned", reading),
     ], root=root, name="fixes", timeout=600)
-    again = bed.drive([prelude(), {"wait": 1500}, jobs_done(), keep("restarted", reading)], root=root, name="restart")
+    again = drive(bed, [prelude(), {"wait": 1500}, jobs_done(), keep("restarted", reading)], root=root, name="restart")
     k = {**ran.kept, **again.kept}
     (bed.out / "kept.json").write_text(json.dumps(k, indent=1, ensure_ascii=False), encoding="utf-8")
     clean_log(bed, ran)
@@ -798,7 +810,7 @@ def view(bed):
     sorts = ["LastViewed", "Downloaded", "Alpha", "Progress", "CommunityScore", "MyScore"]
     for i, key in enumerate(sorts):
         steps += [
-            {"click": "sort-menu"}, {"wait": 200}, {"click": f"sort-menu-option-{i}"},
+            {"click": "sort-menu"}, {"wait": 200}, {"click": f"sort-menu-option-{i}"}, {"key": "Escape"},
             until(f"{page}.sort === {json.dumps(key)}", 10), {"wait": 600},
             keep(f"sort {key} {i}", f"{{sort: {page}.sort, dir: {page}.direction, shown: {_order(page)},"
                                     f" core: vars.c('ListSeries', {{tab: 'All', query: '', sort: {json.dumps(key)}, direction: {page}.direction, reveal_hidden: false}}).series.map(function(s) {{ return s.title }}),"
@@ -807,7 +819,7 @@ def view(bed):
             keep(f"flip {key}", f"{{dir: {page}.direction, shown: {_order(page)}}}"),
             {"click": "sort-direction"}, {"wait": 300},
         ]
-    steps += [{"click": "sort-menu"}, {"wait": 200}, {"click": "sort-menu-option-2"}, until(f"{page}.sort === 'Alpha'", 10), {"shot": "view-0-alpha"}]
+    steps += [{"click": "sort-menu"}, {"wait": 200}, {"click": "sort-menu-option-2"}, {"key": "Escape"}, until(f"{page}.sort === 'Alpha'", 10), {"shot": "view-0-alpha"}]
     # Tabs
     for tab in ("series", "movies", "watched", "all"):
         steps += [{"click": f"library-filter-tabs-{tab}"}, until(f"{page}.tab.toLowerCase() === {json.dumps(tab)}", 10), {"wait": 600},
@@ -818,11 +830,11 @@ def view(bed):
               {"click": "library-search-clear"}, until(f"{page}.query === ''", 10), {"wait": 400}]
     # Grouping, each cut losing nobody
     for i, cut in enumerate(["None", "Season", "Type", "Genre", "WatchState"]):
-        steps += [{"click": "arrange-menu"}, {"wait": 200}, {"click": f"arrange-menu-option-{i}"},
+        steps += [{"click": "arrange-menu"}, {"wait": 200}, {"click": f"arrange-menu-option-{i}"}, {"key": "Escape"},
                   until(f"Door.preferences.library_arrange === {json.dumps(cut)}", 10), {"wait": 600},
                   keep(f"group {cut}", f"{{boxes: {page}.boxes().map(function(b) {{ return {{title: b.title, n: b.ids.length}} }}), ids: {page}.cardIds().length}}"),
                   {"shot": f"view-3-group-{cut.lower()}"}]
-    steps += [{"click": "arrange-menu"}, {"wait": 200}, {"click": "arrange-menu-option-0"}, until("Door.preferences.library_arrange === 'None'", 10)]
+    steps += [{"click": "arrange-menu"}, {"wait": 200}, {"click": "arrange-menu-option-0"}, {"key": "Escape"}, until("Door.preferences.library_arrange === 'None'", 10)]
     # Franchises together again: the two Attack on Titan seasons in one stack
     steps += [{"click": "group-franchises"}, until(f"{page}.groupFranchises === true", 10), {"wait": 600},
               keep("stacked", f"{page}.sections.map(function(s) {{ return (s.items || []).filter(function(i) {{ return i.kind === 'stack' }}).map(function(i) {{ return i.ids.map(function(x) {{ return Door.card(x).title }}) }}) }})"),
@@ -851,7 +863,7 @@ def view(bed):
         {"page": "library"}, until("driver.item.pageReady('library')", 10), {"wait": 600},
         keep("after unhide", _order(page)),
     ]
-    ran = bed.drive(steps, root=root, name="view", timeout=900)
+    ran = drive(bed, steps, root=root, name="view", timeout=900)
     k = ran.kept
     (bed.out / "kept.json").write_text(json.dumps(k, indent=1, ensure_ascii=False), encoding="utf-8")
     clean_log(bed, ran)
@@ -907,7 +919,7 @@ def series_page(bed):
     root, lib, cards = matched(bed)
     note = "Alex Example liked the second half best."
     sp = "driver.item.findItem('series-page')"
-    ran = bed.drive([
+    ran = drive(bed, [
         prelude(),
         {"eval": "vars.c('SetListStatus', {series: vars.id('frieren'), status: 'Watching'}); true"},
         jobs_done(),
@@ -937,7 +949,7 @@ def series_page(bed):
         keep("film", "driver.item.findItem('series-film') !== null"),
         {"shot": "series-4-film"},
     ], root=root, name="series", timeout=900)
-    again = bed.drive([prelude(), {"wait": 1000}, keep("note", "vars.detail(vars.id('frieren')).notes")], root=root, name="restart")
+    again = drive(bed, [prelude(), {"wait": 1000}, keep("note", "vars.detail(vars.id('frieren')).notes")], root=root, name="restart")
     k = {**ran.kept, **again.kept}
     (bed.out / "kept.json").write_text(json.dumps(k, indent=1, ensure_ascii=False), encoding="utf-8")
     clean_log(bed, ran)
@@ -970,7 +982,7 @@ def series_page(bed):
 def franchise(bed):
     """Seasons of one show are joined into one franchise, and a crossover joins nobody"""
     root, lib, cards = matched(bed)
-    ran = bed.drive([
+    ran = drive(bed, [
         prelude(),
         keep("tags", "vars.all().map(function(s) { return {title: s.title, path: s.path, franchise: s.franchise} })"),
         keep("graph", "vars.c('GetFranchiseGraph', {series: vars.id('shingeki no kyojin season 2')})"),
@@ -1038,7 +1050,7 @@ def storage(bed):
     """The picture cache is measured, cleared by its button, and fills again as pages are opened"""
     root, lib, cards = matched(bed)
     count = "vars.c('GetStorage').image_count"
-    ran = bed.drive([
+    ran = drive(bed, [
         prelude(),
         {"page": "library"}, until("driver.item.pageReady('library')", 20), {"wait": 3000},
         keep("before", "vars.c('GetStorage')"),

@@ -35,12 +35,20 @@ vars.files = function() {
   });
   return out };
 vars.state = function() { return vars.all().map(function(s) { var d = vars.detail(s.id); return {title: s.title, path: s.path, missing: s.missing, hidden: s.hidden, anilist: s.match_info ? s.match_info.anilist_id : null, confirmed: s.match_info ? s.match_info.confirmed : null, on_disk: s.episodes_on_disk, watched: d.episodes.filter(function(e) { return e.watched }).map(function(e) { return e.number }), list: s.list_status, score: s.my_score, notes: d.notes || null} }) };
+vars.has = function(p) { var r = vars.c('Lookup', {path: p}); return r.file !== null && r.file !== undefined };
 vars.sources = function() { return vars.c('ListSources').sources };
 vars.walk = function(test) { var stack = [window.contentItem], hits = []; while (stack.length) { var it = stack.pop(); if (!it.visible) continue; try { if (test(it) && driver.item.shown(it)) hits.push(it) } catch (e) {} var k = it.children; for (var i = k.length - 1; i >= 0; i--) stack.push(k[i]) } return hits };
 vars.tag = function(test, name) { var hits = vars.walk(test); if (!hits.length) throw new Error('nothing on screen for ' + name); hits[0].objectName = name; return true };
 vars.row = function(path) { return function(it) { return it.episode !== undefined && it.episode !== null && it.episode.path === path && String(it).indexOf('EpisodeRow') === 0 } };
 true
 """
+
+
+def drive(bed, steps, **more):
+    """bed.drive, with what `keep` steps kept in `.kept`."""
+    from .live import Ran
+    ran = bed.drive(steps, **more)
+    return Ran(ran.code, ran.log, ran.seconds, ran.out)
 
 
 def prelude() -> dict:
@@ -74,7 +82,8 @@ def anilist(bed):
     """Raises Blocked unless public AniList answers, with nobody signed in."""
     body = json.dumps({"query": "{ Media(id: 457) { id } }"}).encode()
     request = urllib.request.Request("https://graphql.anilist.co", data=body,
-                                     headers={"Content-Type": "application/json", "Accept": "application/json"})
+                                     headers={"Content-Type": "application/json", "Accept": "application/json",
+                                              "User-Agent": "anibeam-testbed"})
     try:
         with urllib.request.urlopen(request, timeout=20) as r:
             said = json.loads(r.read())
