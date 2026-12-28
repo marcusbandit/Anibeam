@@ -138,6 +138,12 @@ def media(bed):
         code = host.create()
         grace.start()
         grace.setup(relay.url)
+        # A library folder with nothing in it: downloads land in a library folder
+        shelf = bed.work / "grace-library"
+        shelf.mkdir(parents=True, exist_ok=True)
+        added = grace.w.call("AddSource", {"path": str(shelf)})
+        bed.note(f"Grace's empty library folder: {json.dumps(added)[:200]}; she saves to "
+                 f"{json.dumps(grace.w.call('GetDownloads')['status'].get('save_folder'))[:300]}")
         grace.local()
         grace.js(f"frame.item.room.join({json.dumps(code)}); true")
         grace.until("frame.item.room.inRoom === true && frame.item.room.missing === true", 30,
