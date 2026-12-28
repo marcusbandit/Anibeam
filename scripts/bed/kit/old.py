@@ -66,7 +66,8 @@ def unpack_zip(file: pathlib.Path) -> pathlib.Path:
     if not into.exists():
         with zipfile.ZipFile(file) as z:
             z.extractall(into)
-    exe = sorted(into.rglob("anibeam.exe")) or sorted(into.rglob("AniBeam.exe"))
+    # Older versions spelled the file with a capital B.
+    exe = sorted(f for f in into.rglob("*.exe") if f.name.lower() == "anibeam.exe")
     if not exe:
         raise Blocked(f"no anibeam.exe in {file.name}")
     return exe[0]
