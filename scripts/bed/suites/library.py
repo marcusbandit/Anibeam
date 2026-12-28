@@ -74,7 +74,6 @@ NAMES = {
     "Cowboy Bebop/Cowboy.Bebop.S01E05.1080p.BluRay.x264-GRP.mkv": ep(5, 1),
     "Cowboy Bebop/Cowboy Bebop - 1x06 - Sympathy.mkv": ep(6, 1),
     "Movies/Kimi no Na wa. (2016) [BD 1080p].mkv": FILM,
-    "Tenki no Ko (2019)/Tenki no Ko (2019) [BD 1080p].mkv": FILM,
     "Koe no Katachi (2016).mkv": FILM,
     "葬送のフリーレン/葬送のフリーレン 第01話.mkv": ep(1),
     "葬送のフリーレン/葬送のフリーレン 第02話.mkv": ep(2),
@@ -143,7 +142,7 @@ def names(bed):
             wrong.append(f"no show is titled like {folder!r}: {titles}")
     films = [c for c in cards if c["film"] or c["kind"] == "Movie"]
     bed.note(f"{len(cards)} shows and films from {len(NAMES)} videos; {len(films)} films")
-    expect(len(films) == 3, f"3 films in the folder, the library holds {len(films)}: {[c['title'] for c in films]}")
+    expect(len(films) == 2, f"2 films in the folder, the library holds {len(films)}: {[c['title'] for c in films]}")
     clean_log(bed, ran)
     expect(not wrong, f"{len(wrong)} of {len(NAMES)} files read wrong:\n" + "\n".join(wrong))
 
@@ -203,8 +202,9 @@ def links(bed):
     (bed.out / "files.json").write_text(json.dumps(ran.kept, indent=1, ensure_ascii=False), encoding="utf-8")
     wrong = []
 
+    # By folder: a made-up folder name may be matched to some real show and take its title
     def held(words, count):
-        hits = [c for c in cards if words.lower() in unicodedata.normalize("NFKC", c["title"]).lower()]
+        hits = [c for c in cards if words.lower() in unicodedata.normalize("NFKC", pathlib.PurePath(c["path"]).name).lower()]
         if len(hits) != 1:
             wrong.append(f"{len(hits)} shows titled like {words!r} (one wanted): {[c['title'] for c in hits]}")
         elif hits[0]["on_disk"] != count:
@@ -605,13 +605,15 @@ MATCHED = {
     "Kono Subarashii Sekai ni Shukufuku wo!": 1, "Overlord": 1, "Isekai Quartet": 1,
     "Zzyzx Qwfp Unmatchable": 1,
 }
-MATCHED_FILMS = ["Movies/Kimi no Na wa. (2016).mkv", "Movies/Koe no Katachi (2016).mkv"]
+# A film in a folder of its own reads as a show of one episode until it is matched
+MATCHED_FILMS = ["Movies/Kimi no Na wa. (2016).mkv", "Movies/Koe no Katachi (2016).mkv",
+                 "Tenki no Ko (2019)/Tenki no Ko (2019) [BD 1080p].mkv"]
 # The AniList entry each folder is, by its folder's name
 ANILIST = {
     "Sousou no Frieren": 154587, "Mushishi": 457, "Cowboy Bebop": 1, "Dungeon Meshi": 153518,
     "Shingeki no Kyojin": 16498, "Shingeki no Kyojin Season 2": 20958,
     "Kono Subarashii Sekai ni Shukufuku wo!": 21202, "Overlord": 20832,
-    "Kimi no Na wa. (2016).mkv": 21519, "Koe no Katachi (2016).mkv": 20954,
+    "Kimi no Na wa. (2016).mkv": 21519, "Koe no Katachi (2016).mkv": 20954, "Tenki no Ko (2019)": 106286,
 }
 _seeded = {}
 _lock = threading.Lock()
@@ -663,6 +665,10 @@ def match(bed):
             wrong.append(f"{name}: matched to {got}, AniList {want} wanted")
         elif not c.get("poster"):
             wrong.append(f"{name}: matched with no poster")
+    for name in ("Kimi no Na wa. (2016).mkv", "Koe no Katachi (2016).mkv", "Tenki no Ko (2019)"):
+        c = cards.get(name) or {}
+        if not c.get("film"):
+            wrong.append(f"{name}: matched, it is still not a film: kind {c.get('kind')}, format {c.get('format')}")
     odd = cards.get("Zzyzx Qwfp Unmatchable") or {}
     if odd.get("match_info"):
         wrong.append(f"a made-up name was matched: {odd['match_info']}")
