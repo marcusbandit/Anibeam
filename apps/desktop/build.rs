@@ -269,6 +269,16 @@ fn main() {
             })
         };
     }
+    // Without it MSVC turns a star or a Japanese letter in a literal into "?" on its way to
+    // UTF-16, since the machine's own code page has none.
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        // SAFETY: only adds a flag to cxx-qt's own cc::Build.
+        builder = unsafe {
+            builder.cc_builder(|cc| {
+                cc.flag("/utf-8");
+            })
+        };
+    }
     // include_dir() copies a directory's headers into the build rather than adding a -I, and
     // skips names with no extension (MpvQt/MpvAbstractItem), so a prefix the compiler does
     // not search already goes in as a real -I.
