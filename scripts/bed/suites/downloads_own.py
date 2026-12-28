@@ -1,0 +1,128 @@
+"""The person's own qBittorrent: the real qbittorrent-nox, headless, with a login, holding
+torrents and a feed rule of the person's own before Anibeam ever opens. Anibeam is pointed at
+it on the Settings page, downloads, rolls and follows through it, and must leave everything
+it did not add exactly as it was."""
+
+import json
+import time
+
+from kit import check, expect
+from kit.dlbench import PAGE, Bench, episodes_js, files_under, js, keep, kept, tag_js, watch_js
+from kit.qbt import PASSWORD, USER, OwnClient
+from kit.steps import call, until
+from kit.torrents import sha256
+
+TAB = [{"page": "settings", "props": {"tab": "downloads"}}, until("driver.item.findItem('downloads-client-mode') !== null", 20), {"wait": 800}]
+
+
+def field_js(spoken):
+    return ("(function(){ var stack = [driver.item.hostWindow.contentItem]; while (stack.length) {"
+            " var it = stack.pop(); if (it.visible === false) continue;"
+            f" if (it.accessibleName === {js(spoken)} && it.placeholder !== undefined) return it;"
+            " for (var k = 0; k < it.children.length; k++) stack.push(it.children[k]) } return null })()")
+
+
+def snapshot(api, hashes) -> dict:
+    """What the client holds of torrents Anibeam never added: everything Anibeam could change."""
+    out = {}
+    for t in api.torrents():
+        if t["hash"] in hashes:
+            files = [(f["name"], f["priority"], round(f["progress"], 3)) for f in api.files(t["hash"])]
+            out[t["hash"]] = {k: t.get(k) for k in ("name", "state", "save_path", "tags", "category", "seq_dl",
+                                                     "f_l_piece_prio", "progress", "amount_left", "up_limit", "dl_limit",
+                                                     "ratio_limit", "auto_tmm")} | {"files": files}
+    return out
+
+
+@check("downloads.own", on="linux", parts=["downloads.own"], timeout=1800)
+def own(bed):
+    """The person's own qBittorrent is set up on the Settings page and downloads, rolls and follows through it"""
+    with Bench(bed) as b:
+        client = OwnClient(bed.work / "person-qbt", bed.work / "person-downloads").start()
+        try:
+            api = client.api()
+            # What the person had: an episode they fetched into the library themselves, a
+            # finished torrent elsewhere, one they stopped, and a feed rule of their own
+            mine = b.release("[Sora] Mushishi - 01 [1080p]", add=False)
+            other = b.release("Holiday clips", files=["beach.mkv", "harbour.mkv"], add=False)
+            stopped = b.release("Garden timelapse", add=False)
+            (b.library / "Mushishi").mkdir(parents=True, exist_ok=True)
+            api.add_file("mine.torrent", mine.torrent.meta, (b.library / "Mushishi").as_posix())
+            api.add_file("other.torrent", other.torrent.meta, client.save.as_posix(), tags="holiday", category="family")
+            api.add_file("stopped.torrent", stopped.torrent.meta, client.save.as_posix(), stopped="true", paused="true")
+            api.call("rss/addFeed", {"url": f"{b.feeds.base}/rss?q=Garden", "path": "Garden feed"})
+            api.call("rss/setRule", {"ruleName": "My garden rule", "ruleDef": json.dumps(
+                {"enabled": True, "mustContain": "Garden", "affectedFeeds": [f"{b.feeds.base}/rss?q=Garden"],
+                 "savePath": client.save.as_posix()})})
+            foreign = {mine.torrent.hash, other.torrent.hash, stopped.torrent.hash}
+            api.wait(lambda: all((api.torrent(h) or {}).get("progress", 0) >= 1 for h in (mine.torrent.hash, other.torrent.hash)),
+                     120, "the person's own torrents")
+            before = snapshot(api, foreign)
+            rules_before = api.rules()
+            feeds_before = api.feeds()
+            mine_file = b.library / "Mushishi" / mine.torrent.name
+            mine_hash = sha256(mine_file)
+
+            rel = {n: b.release(f"[Lumen] Mushishi - {n:02d} [1080p]") for n in (2, 3, 4, 5)}
+            roll = {"big": True, "ahead": 2, "over": 3, "delete_watched": True, "keep_watched": 0}
+            ran = bed.drive(
+                b.setup(connect=False)
+                + [call("SetRollingSettings", {"rolling": roll}, "rolled")]
+                + TAB
+                + [{"click": "downloads-client-Existing"}, {"wait": 500},
+                   {"click": "downloads-client-url"}, {"key": "Ctrl+A"}, {"type": client.url},
+                   {"eval": tag_js(field_js("Username"), "bed-user"), "expect": True},
+                   {"click": "bed-user"}, {"key": "Ctrl+A"}, {"type": USER},
+                   {"click": "downloads-client-password"}, {"type": PASSWORD},
+                   {"shot": "own-01-settings"}, {"click": "downloads-save"},
+                   until("(function(){ var s = Door.call('GetDownloads', {}).reply.status; return s.torrent.connected && s.settings.torrent_mode === 'Existing' })()", 60),
+                   {"wait": 1000}, {"shot": "own-02-connected"}, b.status()]
+                + Bench.connect(60)
+                + Bench.search("Mushishi")
+                + [keep("found", f"{PAGE}.items.length"), {"shot": "own-03-found"},
+                   {"click": "downloads-download"},
+                   b.torrents_where("var want = " + json.dumps([rel[n].torrent.hash for n in (2, 3)])
+                                    + "; return want.every(function(h) { return ts.some(function(t) { return t.hash === h && t.progress >= 1 }) })", 240),
+                   until(f"{episodes_js('Mushishi')}.length >= 3", 120),
+                   keep("watch1", watch_js("Mushishi", 1)), keep("watch2", watch_js("Mushishi", 2)), keep("watch3", watch_js("Mushishi", 3)),
+                   b.torrents_where(f"return ts.some(function(t) {{ return t.hash === '{rel[4].torrent.hash}' && t.progress >= 1 }})", 240),
+                   b.torrents_where(f"return !ts.some(function(t) {{ return t.hash === '{rel[2].torrent.hash}' }})", 120),
+                   {"wait": 8000}, keep("listed", f"{PAGE}.torrents.map(function(t) {{ return [t.name, t.state] }})"),
+                   {"shot": "own-04-rolled"},
+                   {"eval": f"{PAGE}.clearSearch(); true"}] + Bench.search("Mushishi")
+                + [{"click": "downloads-subscribe"},
+                   until(f"{PAGE}.acting === false && ({PAGE}.actionError !== '' || {PAGE}.rules.length > 1)", 60),
+                   keep("action_error", f"{PAGE}.actionError"), {"wait": 3000},
+                   keep("rules", f"{PAGE}.rules.map(function(r) {{ return r.name }})"),
+                   {"eval": f"{PAGE}.clearSearch(); true"}, {"wait": 1500}, {"shot": "own-05-shows"}],
+                root=b.root, name="own", timeout=1500,
+            )
+            v = kept(ran)
+            s = v["status"]["settings"]
+            bed.note(f"Anibeam uses {s['torrent_mode']} at {s['torrent_url']} as {s['torrent_username']}; found {v['found']}")
+            expect(s["torrent_mode"] == "Existing" and s["torrent_url"].rstrip("/") == client.url, f"saved settings: {s}")
+            for n in (1, 2, 3):
+                expect(v[f"watch{n}"] == "watched", f"episode {n} could not be played to its end: {v[f'watch{n}']}")
+            bed.note(f"the page lists {v['listed']}; rules {v['rules']}; subscribing said {v['action_error']!r}")
+            # Wait for the follow rule's first read to settle before comparing
+            time.sleep(10)
+            after = snapshot(api, foreign)
+            changed = {h: {k: (before[h][k], after.get(h, {}).get(k)) for k in before[h] if before[h][k] != after.get(h, {}).get(k)}
+                       for h in before}
+            changed = {h: c for h, c in changed.items() if c}
+            expect(not changed, f"BLOCKER: Anibeam changed torrents it never added: {json.dumps(changed)[:1500]}")
+            expect(mine_file.exists() and sha256(mine_file) == mine_hash,
+                   "BLOCKER: the person's own episode 1, from their own torrent, was deleted or changed after it was watched")
+            rules_after = api.rules()
+            expect("My garden rule" in rules_after and rules_after["My garden rule"] == rules_before["My garden rule"],
+                   f"the person's own feed rule changed or went: {json.dumps(rules_after.get('My garden rule'))[:400]}")
+            expect("Garden feed" in api.feeds() or "Garden feed" not in feeds_before, f"the person's own feed went: {list(api.feeds())}")
+            got = files_under(b.library)
+            for n in (3, 4):
+                want = sha256(rel[n].torrent.path)
+                expect([p for p, h in got.items() if h == want], f"episode {n} is not in the library: {sorted(got)}")
+            expect(not [p for p, h in got.items() if h == sha256(rel[2].torrent.path)],
+                   f"episode 2, downloaded by Anibeam and watched, was not pruned: {sorted(got)}")
+            expect(v["action_error"] == "" and len(v["rules"]) >= 2, f"following through the person's client: {v['action_error']!r}, rules {v['rules']}")
+        finally:
+            client.stop()

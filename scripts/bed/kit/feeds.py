@@ -33,6 +33,14 @@ class Release:
         self.hash = torrent.hash if torrent else re.sub(r"[^0-9a-f]", "", (title.encode().hex() * 2))[:40]
 
 
+def fetch_js(url: str, into: str) -> list:
+    """Drive steps that GET `url` and leave its body in vars[into]."""
+    return [{"eval": f"(function(){{ vars[{json.dumps(into)}] = undefined; var x = new XMLHttpRequest();"
+                     f" x.onreadystatechange = function() {{ if (x.readyState === 4) vars[{json.dumps(into)}] = x.status + ' ' + x.responseText }};"
+                     f" x.open('GET', {json.dumps(url)}); x.send(); return true }})()"},
+            {"until": f"vars[{json.dumps(into)}] !== undefined", "timeout": 10000}]
+
+
 def words(text: str) -> list[str]:
     return [w for w in re.split(r"[^0-9a-z]+", text.lower()) if w]
 
@@ -42,6 +50,8 @@ class Feeds:
         self.releases: list[Release] = []
         self.hits: list[tuple[str, str]] = []
         self.files: dict[str, bytes] = {}
+        self.pending: dict[str, Release] = {}
+        self.serving: dict[str, bytes] = {}
         self.down = False
         self.lock = threading.Lock()
         feeds = self
@@ -58,9 +68,31 @@ class Feeds:
                 self.end_headers()
                 self.wfile.write(body)
 
+            def control(self, what, q):
+                """What a drive step asks of the world: how often a path was asked, a
+                release posted now, the search down or up."""
+                if what == "hits":
+                    self.reply(str(feeds.asked(q.get("path", ""))), "text/plain")
+                elif what == "post" and q.get("key") in feeds.pending:
+                    r = feeds.pending.pop(q["key"])
+                    r.published = time.time()
+                    feeds.add(r)
+                    self.reply("posted", "text/plain")
+                elif what == "serve" and q.get("which") in feeds.serving:
+                    feeds.files["list.json"] = feeds.serving[q["which"]]
+                    self.reply("ok", "text/plain")
+                elif what == "down":
+                    feeds.down = q.get("on") == "1"
+                    self.reply("ok", "text/plain")
+                else:
+                    self.send_error(404)
+
             def do_GET(self):
                 url = urllib.parse.urlsplit(self.path)
                 q = dict(urllib.parse.parse_qsl(url.query, keep_blank_values=True))
+                if url.path.startswith("/bed/"):
+                    self.control(url.path[5:], q)
+                    return
                 with feeds.lock:
                     feeds.hits.append((url.path, q.get("q", "")))
                 if feeds.down and not url.path.startswith("/t/"):
@@ -116,6 +148,13 @@ class Feeds:
         with self.lock:
             self.releases.extend(releases)
         return releases[-1] if releases else None
+
+    def hold(self, key: str, r: Release):
+        """A release to post later, from a drive step: `fetch_js(feeds.control('post', key))`."""
+        self.pending[key] = r
+
+    def control(self, what: str, **q) -> str:
+        return f"{self.base}/bed/{what}?" + urllib.parse.urlencode(q)
 
     def asked(self, path: str) -> int:
         with self.lock:
