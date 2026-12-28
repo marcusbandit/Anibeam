@@ -94,7 +94,11 @@ class Swarm:
         port = free_port()
         self.session = lt.session({"listen_interfaces": f"127.0.0.1:{port}", "enable_dht": False,
                                    "enable_lsd": False, "enable_upnp": False, "enable_natpmp": False,
-                                   "allow_multiple_connections_per_ip": True})
+                                   "allow_multiple_connections_per_ip": True,
+                                   # What the peers did, for a check that waits in vain
+                                   "alert_mask": int(lt.alert.category_t.error_notification
+                                                     | lt.alert.category_t.peer_notification
+                                                     | lt.alert.category_t.connect_notification)})
         info = lt.torrent_info(lt.bdecode(self.torrent))
         self.handle = self.session.add_torrent({"ti": info, "save_path": str(self.file.parent),
                                                 "flags": lt.torrent_flags.seed_mode})
@@ -108,6 +112,10 @@ class Swarm:
             st = self.handle.status()
             said += (f"; seed state {st.state}, peers {st.num_peers}, uploaded {st.total_upload} bytes, "
                      f"error {st.errc.message() if st.errc.value() else 'none'}")
+            try:
+                said += "; seed saw: " + " | ".join(a.message() for a in self.session.pop_alerts()[-30:])
+            except Exception as e:  # noqa: BLE001
+                said += f"; no alerts ({e})"
         return said
 
     def stop(self):

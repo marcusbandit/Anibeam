@@ -99,10 +99,11 @@ def media(bed):
             except Exception as x:  # noqa: BLE001
                 said["client"] = f"not read: {x}"
             torrents = json.dumps(said.get(f"/api/v2/torrents/info?hashes={swarm.hash}"))[:1500]
-            (bed.out / "swarm.txt").write_text(f"announces {swarm.announces}\n{swarm.status()}\n"
+            seed = swarm.status()
+            (bed.out / "swarm.txt").write_text(f"announces {swarm.announces}\n{seed}\n"
                                                f"{json.dumps(said, indent=1)[:60000]}\n", encoding="utf-8")
             raise Failed(f"the host never got episode 1 through its torrent client ({swarm.announces} announces; "
-                         f"seed {swarm.status()}; the client lists {torrents[:600]}): {str(e)[:300]}")
+                         f"seed {seed[:300]}; the client lists {torrents[:600]}): {str(e)[:300]}")
         bed.note(f"the host had episode 1 from the swarm in {time.monotonic() - started:.0f} s")
         # The client read once more, so where the file came from is known and its torrent kept
         host.w.call("ListTorrents")
