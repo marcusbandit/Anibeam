@@ -16,9 +16,9 @@ PAGE = "frame.item.nav.current.page"
 TABS = ["appearance", "library", "browse", "player", "keys", "downloads", "tracking", "connections",
         "plugins", "storage", "security", "advanced", "about", "supporters"]
 
-# macOS says full screen before its animation fills the screen, and a key in between lands
-# mid-change; there each waits for the window to reach its size, as a person sees it
-FILLED = "(Qt.platform.os !== 'osx' || window.height >= window.screen.height)"
+# macOS says full screen, at full size, as its animation starts, and drops a change asked for
+# before it ends; nothing tells when it has, so the key back waits as long as a person would
+SETTLE = {"wait": 1500}
 BACK = "(Qt.platform.os !== 'osx' || window.height <= vars.wh)"
 
 
@@ -143,7 +143,7 @@ def player_steps(file_id_js):
     # macOS reports full screen before its animation fills the screen, and a key in between
     # lands mid-change, so each waits for the window to reach its size, as a person sees it
     s += [{"eval": "vars.wh = window.height; true"}]
-    s += press("f", f"window.visibility === Window.FullScreen && {FILLED}")
+    s += press("f", "window.visibility === Window.FullScreen") + [SETTLE]
     s += press("F11", f"window.visibility !== Window.FullScreen && {BACK}")
     s += [{"eval": "vars.file = frame.item.nav.current.props.file; true"}]
     s += press("n", f"frame.item.nav.current.props.file !== vars.file && {p}.loaded === true", timeout=20)
@@ -208,7 +208,7 @@ def keyboard(bed):
     app += [{"eval": tile_focus, "expect": True}, until("window.activeFocusItem && /^tile-/.test(window.activeFocusItem.objectName)"),
             {"key": "Shift+F10"}, until("frame.item.escapeStack.entries.length === 1"), {"eval": "['Shift+F10', true]"}, {"wait": 200}, {"shot": "shift-f10"},
             {"key": "Escape"}, until("frame.item.escapeStack.entries.length === 0")]
-    app += [{"eval": "vars.wh = window.height; true"}, {"key": "F11"}, until(f"window.visibility === Window.FullScreen && {FILLED}"), {"eval": "['F11', true]"},
+    app += [{"eval": "vars.wh = window.height; true"}, {"key": "F11"}, until("window.visibility === Window.FullScreen"), {"eval": "['F11', true]"}, SETTLE,
             {"key": "F11"}, until(f"window.visibility !== Window.FullScreen && {BACK}")]
     ran = bed.drive(s + app + [{"key": "Ctrl+Q"}, {"wait": 5000}, {"log": "still open after Ctrl+Q"}],
                     root=root, name="keys", timeout=600, check=False)
