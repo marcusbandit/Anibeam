@@ -445,10 +445,10 @@ def page(bed):
 
     soft = []
     with Room(bed, "native", late=False) as room:
-        # Every --root window asks for the same bus name and the first one keeps it, so the
-        # window that is to get the link opens first
-        room.start([room.members[0]])
+        # Every --root window asks for the same bus name and takes it from the one before, so
+        # the window that is to get the link opens last
         room.start([room.host])
+        room.start([room.members[0]])
         files = room.host.episodes()
         room.host.open(files[1])
         room.code = room.host.create()
