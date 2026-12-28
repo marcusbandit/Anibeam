@@ -2,7 +2,9 @@
 killed again and again half way, an old app killed with its last writes still in the WAL or
 still running, a folder that cannot be written, a full disk, and going back to 2.6.0."""
 
+import json
 import os
+import pathlib
 import platform
 import shutil
 import sqlite3
@@ -197,6 +199,80 @@ def readonly(bed):
     after = opened(bed, root)
     same(bed, before, after, snap, data)
     told(ran, "the data folder could not be written")
+
+
+# Where each of the failure screen's parts is, and whether it is whole inside the window
+PLACES = """(function(){
+  var r = {};
+  ["start-failed-title", "start-failed-detail", "start-failed-retry", "start-failed-quit"].forEach(function(n){
+    var i = control.find(n);
+    if (!i) { r[n] = null; return }
+    var p = i.mapToItem(null, 0, 0);
+    r[n] = {y: Math.round(p.y), h: Math.round(i.height), inside: p.y >= 0 && p.y + i.height <= window.height + 0.5};
+  });
+  return r;
+})()"""
+
+
+def long_detail() -> str:
+    """The line a migration that ran out of room gives: its whole SQL, then SQLite's reason."""
+    sql = pathlib.Path("crates/foundation/src/store/sql/0001_initial.sql")
+    text = sql.read_text("utf-8") if sql.exists() else "CREATE TABLE example (id INTEGER PRIMARY KEY);\n" * 200
+    return f"rusqlite_migration error while executing query '{text}': database or disk is full"
+
+
+@check("update.retry", on="linux", parts=["update.crash"], timeout=2400)
+def retry(bed):
+    """A window that could not open the library because its folder was read-only opens it with Try again once the folder can be written"""
+    root = bed.root()
+    data = root / "data"
+    _, before = filled(bed, FROM, root)
+    shows = len(before["ListSeries"]["reply"]["series"])
+    modes = {p: p.stat().st_mode for p in [data, *data.iterdir()]}
+    for p in data.iterdir():
+        p.chmod(0o444 if p.is_file() else 0o555)
+    data.chmod(0o555)
+    # A real window on the X server the suite runs under, not offscreen: it stays open
+    win = bed.window(root=root, name="retry", env={"QT_QPA_PLATFORM": "xcb"})
+    win.start(wait=False)
+    try:
+        failure = win.until("window.failedToOpen ? Door.failure : false", 120)
+        platform_name = win.eval("Qt.platform.pluginName")
+        bed.note(f"platform {platform_name}; the window says {failure}")
+        expect(platform_name == "xcb", f"the window ran on {platform_name}, not on the X server")
+        expect(isinstance(failure, dict) and failure.get("cause") == "start-failed-locked",
+               f"a read-only data folder should name the locked folder, the window says {failure}")
+        win.shot("retry-failed")
+        places = win.eval(PLACES)
+        expect(all(v and v["inside"] for v in places.values()), f"part of the failure screen is off the window: {places}")
+        # A failure whose line is a whole migration's SQL: the buttons still on screen
+        win.eval("Door.failure = ({})")
+        win.eval(f"Door.failure = ({{cause: 'start-failed-full', detail: {json.dumps(long_detail())}}})")
+        win.run([{"wait": 500}])
+        win.shot("retry-long")
+        places = win.eval(PLACES)
+        bed.note(f"with a {len(long_detail())} character line: {places}")
+        expect(all(v and v["inside"] for v in places.values()),
+               f"with a line of {len(long_detail())} characters part of the failure screen is off the window: {places}")
+        win.eval("Door.failure = ({})")
+        win.eval(f"Door.failure = ({json.dumps(failure)})")
+        # The folder can be written again, and Try again is pressed
+        for p, m in modes.items():
+            p.chmod(m)
+        modes = {}
+        win.ctl("click", "start-failed-retry")
+        win.until("Door.ready && !!frame.item && !!frame.item.nav", 120)
+        got = win.call("ListSeries", {"tab": "All", "query": "", "sort": "Alpha", "direction": "Asc", "reveal_hidden": True})
+        win.run([{"wait": 1500}])
+        win.shot("retry-opened")
+        expect(len(got["series"]) == shows, f"after Try again the library shows {len(got['series'])} shows of {shows}")
+        expect((data / "library.db").exists(), "after Try again there is no library.db: the update did not finish")
+    finally:
+        for p, m in modes.items():
+            p.chmod(m)
+        win.stop()
+    warnings = [l for l in win.log().splitlines() if "panicked" in l or "ReferenceError" in l or "TypeError" in l]
+    expect(not warnings, "errors in the window's log:\n" + "\n".join(warnings[:10]))
 
 
 def told(ran, what):

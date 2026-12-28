@@ -160,7 +160,9 @@ class Window:
     def __exit__(self, *exc):
         self.stop()
 
-    def start(self, timeout: float = 60):
+    def start(self, timeout: float = 60, wait: bool = True):
+        """Starts the window and waits until it answers `where`. `wait=False` returns once the
+        process runs, for a window that is not meant to reach its pages."""
         self.out.mkdir(parents=True, exist_ok=True)
         self.logfile = open(self.out / f"{self.name}.log", "ab")
         args = ["--width", self.size[0], "--height", self.size[1]]
@@ -170,6 +172,8 @@ class Window:
             [str(self.app.exe), *map(str, args)], env=self.app.env(self.extra),
             stdout=self.logfile, stderr=self.logfile, stdin=subprocess.DEVNULL,
         )
+        if not wait:
+            return
         end = time.monotonic() + timeout
         while time.monotonic() < end:
             if self.process.poll() is not None:
