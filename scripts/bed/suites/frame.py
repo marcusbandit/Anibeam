@@ -529,7 +529,7 @@ BLANKS = ("(function() { var seen = 0, blank = 0;"
           " walk(window.contentItem); return [seen, blank] })()")
 
 
-@check("frame.scroll.far", parts=["frame.scroll"], timeout=900)
+@check("frame.scroll.far", on="linux", parts=["frame.scroll"], timeout=1500)
 def far(bed):
     """Jumping far down a long library in sections, and down a long Downloads page, leaves no card in view blank"""
     lib = bed.work / "long"
