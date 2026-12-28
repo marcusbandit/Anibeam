@@ -1827,20 +1827,19 @@ pub(crate) async fn attempt(
                 .is_some_and(|before| entry.repeat > before);
             let rewatch = again && !counted && entry.status == Some(ListStatus::Completed);
             let today = kept.map_or(today, |k| day_of(k.at));
-            // One sent late also gives way to a list changed since, by hand
-            // or on another device, to anything but watching.
-            let overtaken = !again
-                && kept.is_some_and(|k| entry.updated_at.is_some_and(|at| at > k.at))
-                && !matches!(
-                    entry.status,
-                    None | Some(ListStatus::Watching | ListStatus::Repeating)
-                );
+            // One sent late also gives way to a show dropped since, by hand
+            // or on another device.
+            let overtaken = entry.status == Some(ListStatus::Dropped)
+                && kept.is_some_and(|k| entry.updated_at.is_some_and(|at| at > k.at));
             if (current >= episode && !rewatch) || overtaken {
                 return Ok(outcome(false, Some(current), Some(Refusal::NotNewer), None));
             }
             let progress = current.max(episode);
             let status = watched_status(&entry, target.completes(progress));
-            let extras = plan(&entry, status, true, rewatch, today);
+            let mut extras = plan(&entry, status, true, rewatch, today);
+            if let Some(k) = kept {
+                extras.start = extras.start.map(|_| day_of(k.first));
+            }
             remote.watched(progress, status, &extras).await?;
             // The terminal event carries every tracker's outcome, so a
             // line per tracker here would say the same thing twice.

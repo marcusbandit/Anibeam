@@ -680,6 +680,22 @@ fn watched_in_an_outage(
 fn refresh(core: &Core, c: &anibeam_core::events::Collector) {
     let job = started(core, Call::RefreshProgress { tracker: None });
     common::wait_job(c, job);
+    sending_done(c);
+}
+
+/// Waits for the job a refresh starts to send what is owed.
+fn sending_done(c: &anibeam_core::events::Collector) {
+    let marks = |events: &[Event], phase: JobPhase| {
+        events
+            .iter()
+            .filter_map(|e| e.job.as_ref())
+            .filter(|j| j.kind == JobKind::Mark && j.phase == phase)
+            .count()
+    };
+    assert!(c.wait_for(
+        |e| marks(e, JobPhase::Started) == marks(e, JobPhase::Finished),
+        std::time::Duration::from_secs(30),
+    ));
 }
 
 /// Three episodes watched while AniList is down reach it as the last of
@@ -754,6 +770,29 @@ fn a_count_set_by_hand_replaces_a_kept_mark() {
     whole_list(&http, 4, "CURRENT", 0);
     refresh(&core, &c);
     assert_eq!(sent(&http), vec![4]);
+}
+
+/// A count set by hand while AniList is still down takes the mark back, even
+/// though it does not land itself.
+#[test]
+fn a_correction_that_fails_still_takes_a_kept_mark_back() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let series = watched_in_an_outage(&http, &core, &c, &[6.0]);
+    http.push_for("anilist", 502, "Bad Gateway");
+    let job = started(
+        &core,
+        Call::SetProgress {
+            series,
+            progress: 4,
+            season: None,
+        },
+    );
+    common::wait_job(&c, job);
+
+    whole_list(&http, 3, "CURRENT", 0);
+    refresh(&core, &c);
+    assert!(sent(&http).is_empty());
 }
 
 /// A status set after the outage comes after the mark, as it was made, so

@@ -1,11 +1,11 @@
 //! The marks a tracker could not be told of (#2082).
 //!
 //! A mark that fails because the tracker is down, answers garbage or has
-//! signed the person out is written down here instead of given up, and sent
-//! once the tracker answers again: at the end of the next list refresh, which
-//! is the launch's, a Sync's or a sign-in's, after the next write that lands,
-//! and on a timer while any are owed. Only marks are kept. A score, a status
-//! or a corrected count is set by hand, and the person sees it fail.
+//! signed the person out is kept here instead of given up, and sent once the
+//! tracker answers again: after the next list refresh, which is the
+//! launch's, a Sync's or a sign-in's, after the next write that lands, and on
+//! a timer while any are owed. Only marks are kept. A score, a status or a
+//! corrected count is set by hand, and the person sees it fail.
 //!
 //! A kept mark goes through the same write as any other, so it only ever
 //! moves a list up, and one that did land before its answer was lost is
@@ -23,9 +23,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::Trackers;
 use crate::writes::{self, Action, Targets};
-use crate::{accounts, cache};
+use crate::{accounts, cache, on_hold};
 use anibeam_contract::*;
-use anibeam_foundation::jobs::JobCtx;
+use anibeam_foundation::jobs::{Finished, JobCtx};
 use anibeam_foundation::store::settings;
 use anibeam_foundation::sync::recover;
 use anibeam_foundation::time;
@@ -59,8 +59,10 @@ struct Owed {
 /// What a mark sent late knows of when it was made.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Kept {
-    /// Unix seconds: the day a start or a finish is dated.
+    /// Unix seconds: the day a finish is dated.
     pub at: i64,
+    /// When the first of the marks it stands for was made, for the start.
+    pub first: i64,
     /// The rewatches the list counted then, for a rewatch's finish.
     pub repeat: Option<u32>,
 }
@@ -100,7 +102,7 @@ impl Owed {
     /// Whether `action` says all this mark would have.
     fn covered_by(&self, action: &Action) -> bool {
         match action {
-            Action::Progress { .. } | Action::Rewatch { .. } => true,
+            Action::Progress { .. } => true,
             Action::Mark { episode, again, .. } => {
                 *episode >= self.episode && (*again || !self.again)
             }
@@ -121,9 +123,8 @@ fn save(tx: &Transaction, list: &[Owed]) -> Result<(), CoreError> {
     }
 }
 
-/// Writes a mark down, in place of one owed to the same entry, and tries it
-/// a minute from now however long the wait had grown.
-async fn keep(trackers: &Arc<Trackers>, mark: Owed) -> Result<(), CoreError> {
+/// Writes a mark down, in place of one owed to the same entry.
+async fn keep(trackers: &Trackers, mark: Owed) -> Result<(), CoreError> {
     trackers
         .services
         .store
@@ -136,9 +137,7 @@ async fn keep(trackers: &Arc<Trackers>, mark: Owed) -> Result<(), CoreError> {
             owed.drain(..over);
             save(tx, &owed)
         })
-        .await?;
-    set_alarm(trackers, true);
-    Ok(())
+        .await
 }
 
 /// Puts a mark that failed again behind the others, so one its tracker can
@@ -236,8 +235,12 @@ fn repeats(conn: &Connection, t: Tracker, target: &Targets) -> Result<Option<u32
 }
 
 /// One tracker's half of a write a person asked for: what is owed to the
-/// entry first, then the write itself, and a mark that fails is kept. The
-/// caller holds the entry's place in line.
+/// entry first, then the write itself. The caller holds the entry's place in
+/// line.
+///
+/// A mark is written down before it is sent and crossed off once the tracker
+/// has answered for it, so an app closed while the tracker hangs still has
+/// it at the next start.
 pub(crate) async fn write(
     trackers: &Arc<Trackers>,
     ctx: &Arc<JobCtx>,
@@ -246,87 +249,120 @@ pub(crate) async fn write(
     user: Option<u64>,
     action: &Action,
 ) -> Result<Option<TrackerOutcome>, CoreError> {
-    let before = trackers
+    let mut before = trackers
         .services
         .store
         .read(list)?
         .into_iter()
         .find(|o| o.is_for(t, target) && o.user == user);
-    if let Some(owed) = &before
-        && !owed.covered_by(action)
-    {
-        let sent = tell(trackers, ctx, t, target, user, &owed.action()).await;
-        if let Err(e) = sent
-            && !lasting(&e)
-        {
-            return Err(e);
+    if let Some(owed) = &before {
+        let covered = owed.covered_by(action);
+        if !covered {
+            let sent = tell(trackers, ctx, t, target, user, &owed.action()).await;
+            if let Err(e) = sent
+                && !lasting(&e)
+            {
+                return Err(e);
+            }
         }
-        cross_off(trackers, t, target).await?;
+        // A count set by hand is the person's last word even when it does
+        // not land: they see it fail, and must not find the mark they
+        // corrected on their list later.
+        if !covered || !matches!(action, Action::Mark { .. }) {
+            cross_off(trackers, t, target).await?;
+            before = None;
+        }
     }
+    let &Action::Mark { episode, again, .. } = action else {
+        return tell(trackers, ctx, t, target, user, action).await;
+    };
+
     // The same rewatch asked for twice is still the one the first try may
     // have landed, so it goes with what was known then.
-    let mut action = action.clone();
-    if let (
-        Some(owed),
-        Action::Mark {
-            again: true, kept, ..
+    let rewatch = before.as_ref().filter(|o| again && o.again).map(|o| o.kept);
+    let at = rewatch.map_or_else(time::now_secs, |k| k.at);
+    let kept = Kept {
+        at,
+        first: before.as_ref().map_or(at, |o| o.kept.first),
+        repeat: match (rewatch, again) {
+            (Some(k), _) => k.repeat,
+            (None, true) => trackers.services.store.read(|c| repeats(c, t, target))?,
+            (None, false) => None,
         },
-    ) = (&before, &mut action)
-        && owed.again
-    {
-        *kept = Some(owed.kept);
-    }
+    };
+    let mark = Owed {
+        profile: target.profile,
+        tracker: t,
+        user,
+        series: target.series,
+        anilist: target.anilist,
+        mal: target.mal,
+        total: target.total,
+        name: target.folder_name.clone(),
+        episode,
+        // Without the count there is no telling a rewatch that did land from
+        // one that did not, and one too few is the lesser harm.
+        again: again && kept.repeat.is_some(),
+        kept,
+    };
+    keep(trackers, mark).await?;
+    let action = Action::Mark {
+        episode,
+        again,
+        kept: before.map(|_| Kept {
+            repeat: rewatch.and(kept.repeat),
+            ..kept
+        }),
+    };
     let sent = tell(trackers, ctx, t, target, user, &action).await;
-    match (&sent, &action) {
-        (Ok(_), _) if before.is_some() => cross_off(trackers, t, target).await?,
-        (
-            Err(e),
-            Action::Mark {
-                episode,
-                again,
-                kept,
-            },
-        ) if !lasting(e) => {
-            let kept = match kept {
-                Some(kept) => *kept,
-                None => Kept {
-                    at: time::now_secs(),
-                    repeat: match again {
-                        true => trackers.services.store.read(|c| repeats(c, t, target))?,
-                        false => None,
-                    },
-                },
-            };
-            let mark = Owed {
-                profile: target.profile,
-                tracker: t,
-                user,
-                series: target.series,
-                anilist: target.anilist,
-                mal: target.mal,
-                total: target.total,
-                name: target.folder_name.clone(),
-                episode: *episode,
-                // Without the count there is no telling a rewatch that did
-                // land from one that did not, and one too few is the lesser
-                // harm.
-                again: *again && kept.repeat.is_some(),
-                kept,
-            };
-            keep(trackers, mark).await?;
-        }
-        _ => {}
+    if sent.as_ref().is_err_and(|e| !lasting(e)) {
+        set_alarm(trackers, true);
+    } else {
+        cross_off(trackers, t, target).await?;
     }
     sent
 }
 
+/// Starts sending what is owed to `asked`, in a job of its own: the
+/// trackers' pace makes many marks take minutes, and a list refresh that
+/// waited for them would turn away a Sync asked for meanwhile. `sweep` runs
+/// On hold after it, which reads how far each show has got, and at once when
+/// nothing is owed.
+pub(crate) async fn start(trackers: &Arc<Trackers>, asked: Vec<Tracker>, sweep: bool) {
+    let any = trackers
+        .services
+        .store
+        .read(|c| Ok(list(c)?.iter().any(|o| asked.contains(&o.tracker))))
+        .unwrap_or(false);
+    if !any {
+        if sweep {
+            on_hold::after_refresh(trackers).await;
+        }
+        return;
+    }
+    let owner = trackers.clone();
+    let jobs = trackers.services.jobs.clone();
+    jobs.start(JobKind::Mark, move |ctx| async move {
+        let mut done = Ok(());
+        for t in asked {
+            done = done.and(send(&owner, &ctx, t).await);
+        }
+        set_alarm(&owner, false);
+        if sweep {
+            on_hold::after_refresh(&owner).await;
+        }
+        done.map(|()| Finished {
+            plain: None,
+            level: Level::Debug,
+            message: "sent what the trackers were owed".into(),
+            body: EventBody::Notice,
+        })
+    });
+}
+
 /// Sends everything owed to one tracker, a profile's until the first one
 /// that fails: another profile's account may be fine.
-pub(crate) async fn send(
-    trackers: &Arc<Trackers>,
-    ctx: &Arc<JobCtx>,
-    t: Tracker,
-) -> Result<(), CoreError> {
+async fn send(trackers: &Arc<Trackers>, ctx: &Arc<JobCtx>, t: Tracker) -> Result<(), CoreError> {
     let mut failing: HashSet<u64> = HashSet::new();
     for owed in trackers.services.store.read(list)? {
         if owed.tracker != t || failing.contains(&owed.profile) {
@@ -439,11 +475,6 @@ pub(crate) fn after(trackers: &Arc<Trackers>, landed: &[Tracker]) {
     }
 }
 
-/// Keeps a wait going while anything is owed.
-pub(crate) fn try_later(trackers: &Arc<Trackers>) {
-    set_alarm(trackers, false);
-}
-
 /// While anything is owed, a list refresh every so often, whose end sends
 /// it: a minute from now, and then further and further apart. One wait at a
 /// time, `anew` starting it over, and none once nothing is owed.
@@ -496,6 +527,7 @@ mod tests {
             again: false,
             kept: Kept {
                 at: 0,
+                first: 0,
                 repeat: None,
             },
         }
@@ -542,6 +574,10 @@ mod tests {
         assert!(!o.covered_by(&mark(5)));
         assert!(o.covered_by(&Action::Progress { progress: 2 }));
         assert!(!o.covered_by(&Action::Score { score: 8.0 }));
+        assert!(!o.covered_by(&Action::Rewatch {
+            season: None,
+            progress: None
+        }));
         let rewatch = Owed {
             again: true,
             ..owed()
