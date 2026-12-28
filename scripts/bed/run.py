@@ -38,7 +38,7 @@ RUNNERS = {
     "iphone": "macos-26",
 }
 # Suites whose Linux checks need anibeam-cli or anibeam-relay, which take minutes to build
-TOOLS = {"rooms", "host", "cli"}
+TOOLS = {"rooms", "roomsmore", "host", "cli"}
 
 
 def load():

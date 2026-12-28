@@ -3,7 +3,6 @@ root and library, driven through the app's own room code (apps/desktop/qml/room/
 
 import json
 import os
-import pathlib
 import re
 import shutil
 import subprocess
@@ -134,7 +133,7 @@ class WorkerRelay:
         self.proc = Process(
             ["npx", "--yes", self.WRANGLER, "dev", "--local", "--ip", "127.0.0.1", "--port", self.port,
              "--persist-to", self.state, "--show-interactive-dev-session=false"],
-            self.log, env={"WRANGLER_SEND_METRICS": "false", "CI": "1"}, cwd=self.dir,
+            self.log, env={"WRANGLER_SEND_METRICS": "false", "CI": "1"}, cwd=self.dir, group=True,
         ).start()
         end = time.monotonic() + timeout
         while time.monotonic() < end:
@@ -153,15 +152,16 @@ class WorkerRelay:
             return False
 
     def kill(self):
-        # npx starts node, which starts workerd: the whole group goes
+        # npx starts node, which starts workerd: the whole group goes. It is a group of its
+        # own; the check's group holds the runner's step
         if self.proc and self.proc.process:
             try:
-                os.killpg(os.getpgid(self.proc.process.pid), 9)
+                os.killpg(self.proc.process.pid, 9)
             except (ProcessLookupError, PermissionError):
                 pass
             self.proc.kill()
-        subprocess.run(["pkill", "-9", "-f", f"--port {self.port}"], check=False)
-        subprocess.run(["pkill", "-9", "-f", "workerd"], check=False)
+        subprocess.run(["pkill", "-9", "-f", "--", f"wrangler.* --port {self.port}"], check=False)
+        subprocess.run(["pkill", "-9", "-f", "--", "workerd serve"], check=False)
 
     def stop(self):
         self.kill()

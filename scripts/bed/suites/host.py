@@ -10,8 +10,8 @@ import subprocess
 import time
 
 from kit import Failed, check, expect
-from kit.hostnet import (DESK, HOME, HOME_AWAY, HOME_OTHER, HOME_PHONE, LAPTOP, NOBODY, PHONE, PORT, PUBLIC, TV, Phone,
-                         desk_status, laptop_status, network, refused, request, status, sudo, wait,
+from kit.hostnet import (DESK, HOME, HOME_AWAY, HOME_OTHER, HOME_PHONE, NOBODY, PHONE, PORT, PUBLIC, TV, Phone,
+                         desk_status, laptop_status, network, refused, request, sudo, wait,
                          write_status)
 from kit import hostnet
 from kit.room import make_library, tidy

@@ -61,15 +61,18 @@ class Cli:
 class Process:
     """A long-running command with its output in a log file, stopped at the end."""
 
-    def __init__(self, argv, log: pathlib.Path, env=None, cwd=None):
+    def __init__(self, argv, log: pathlib.Path, env=None, cwd=None, group=False):
         self.argv, self.logpath, self.env, self.cwd = [str(a) for a in argv], log, env, cwd
+        # A group of its own, so it and its children can be killed without the caller
+        self.group = group
         self.process = None
 
     def start(self):
         self.logpath.parent.mkdir(parents=True, exist_ok=True)
         self.file = open(self.logpath, "ab")
         self.process = subprocess.Popen(self.argv, stdout=self.file, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                        env=dict(os.environ, **(self.env or {})), cwd=self.cwd)
+                                        env=dict(os.environ, **(self.env or {})), cwd=self.cwd,
+                                        start_new_session=self.group)
         return self
 
     def alive(self):

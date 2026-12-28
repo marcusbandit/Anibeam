@@ -9,7 +9,6 @@ tailnet or home network owns. A request picks where it comes from with its sourc
 import hashlib
 import http.client
 import json
-import os
 import pathlib
 import secrets
 import subprocess
