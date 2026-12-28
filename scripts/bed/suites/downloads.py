@@ -7,7 +7,7 @@ import subprocess
 import time
 
 from kit import check, expect
-from kit.dlbench import (FIRST_RUN, window_run, PAGE, Bench, episodes_js, files_under, keep, kept, row_button_js, series_js,
+from kit.dlbench import (drive, ACTIVITY, FIRST_RUN, reveal, window_run, PAGE, Bench, episodes_js, files_under, keep, kept, row_button_js, series_js,
                          tag_js, watch_js)
 from kit import qbt
 from kit.qbt import Api
@@ -22,7 +22,7 @@ def engine(bed):
     """A fresh install sets up its own torrent client and downloads a release whole"""
     with Bench(bed) as b:
         r = b.release("[Lumen] Mushishi - 01 [1080p]")
-        ran = bed.drive(
+        ran = drive(bed, 
             b.setup()
             + [b.status(), {"shot": "engine-01-ready"}]
             + b.search("Mushishi 01")
@@ -69,7 +69,7 @@ def library(bed):
     """A finished download shows up in the library by itself, matched, with no scan asked for"""
     with Bench(bed) as b:
         r = b.release("[Lumen] Dungeon Meshi - 01 [1080p]")
-        ran = bed.drive(
+        ran = drive(bed, 
             b.setup()
             + b.search("Dungeon Meshi 01")
             + [{"click": "downloads-download"},
@@ -115,7 +115,7 @@ def manage(bed):
         b.swarm.rate(slow.torrent, 30_000)
         better = b.release("[Kumo] Mushishi - 01 [1080p] v2", add=False)
         h = slow.torrent.hash
-        ran = bed.drive(
+        ran = drive(bed, 
             slow_steps(b, slow, fast)
             + [b.status(), {"eval": f"{PAGE}.clearSearch(); true"}, {"wait": 800},
                # The Downloaded lens of the page, where the show's card sits
@@ -199,7 +199,7 @@ def magnet(bed):
         own = b.own("Mushishi", ["Mushishi - 01.mkv"])
         pasted = b.release("[Lumen] Mushishi - 02 [1080p]", add=False, magnet=True)
         linked = b.release("[Lumen] Mushishi - 03 [1080p]", add=False, magnet=True)
-        ran = bed.drive(b.setup() + magnet_steps(b, pasted.torrent.magnet(pasted.title), pasted),
+        ran = drive(bed, b.setup() + magnet_steps(b, pasted.torrent.magnet(pasted.title), pasted),
                         root=b.root, name="pasted", timeout=900)
         v = kept(ran)
         bed.note(f"pasted: read as {v['read']}, rows {v['rows']}")
@@ -207,7 +207,7 @@ def magnet(bed):
         lands(b, pasted, "Mushishi/")
         # Opened with the link, the way the system's magnet handler starts the app
         opened = [until("(driver.item || control.running).pageReady('downloads')", 30), until(f"{PAGE}.torrentOn === true", 180)]
-        ran = bed.drive(opened + magnet_steps(b, None, linked), root=b.root, name="linked", timeout=900,
+        ran = drive(bed, opened + magnet_steps(b, None, linked), root=b.root, name="linked", timeout=900,
                         args=[linked.torrent.magnet(linked.title)])
         bed.note(f"linked: rows {kept(ran)['rows']}")
         lands(b, linked, "Mushishi/")
@@ -226,7 +226,8 @@ def magnet_handover(bed):
             w.run([{"page": "home"}, {"wait": 500}])
             second = bed.app.run("--root", b.root, r.torrent.magnet(r.title), timeout=60, check=False)
             bed.note(f"the second start exited {second.returncode}")
-            w.run([until("(driver.item || control.running).pageReady('downloads')", 20)] + magnet_steps(b, None, r), timeout=400)
+            expect(second.returncode == 0, f"the link never reached the open window; the second start said: {(second.stderr + second.stdout).strip()[-400:]}")
+            window_run(w, [until("(driver.item || control.running).pageReady('downloads')", 20)] + magnet_steps(b, None, r), 400)
             w.shot("handover-done")
         lands(b, r, "Mushishi/")
 
@@ -249,7 +250,7 @@ def follow(bed):
             posted.append(time.monotonic())
 
         b.later(subscribed, post)
-        ran = bed.drive(
+        ran = drive(bed, 
             b.setup()
             + b.search("Cowboy Bebop")
             + [keep("found", f"{PAGE}.items.length"), {"shot": "follow-01-found"},
@@ -314,9 +315,10 @@ def rolling(bed):
     """A long download takes only a few episodes ahead, and two more when asked"""
     with Bench(bed) as b:
         own, rel = roll_bench(b)
-        ran = bed.drive(
+        ran = drive(bed, 
             roll_start(b, rel) + [{"shot": "rolling-01-two-ahead"},
-                                  until("(driver.item || control.running).findItem('roll-more') !== null", 30), {"click": "roll-more"},
+                                  *ACTIVITY, until("(driver.item || control.running).findItem('roll-more') !== null", 30),
+                                  {"click": "roll-more"},
                                   roll_done(b, rel, [3, 4, 5, 6]), {"wait": 8000}, keep("more", HELD),
                                   {"shot": "rolling-02-two-more"}],
             root=b.root, name="rolling", timeout=1200,

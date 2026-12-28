@@ -7,7 +7,7 @@ import json
 import time
 
 from kit import check, expect
-from kit.dlbench import FIRST_RUN, PAGE, Bench, episodes_js, files_under, js, keep, kept, run_kept, tag_js, watch_js
+from kit.dlbench import drive, FIRST_RUN, PAGE, Bench, episodes_js, files_under, js, keep, kept, run_kept, tag_js, watch_js
 from kit.qbt import PASSWORD, USER, OwnClient
 from kit.steps import call, until
 from kit.torrents import sha256

@@ -8,7 +8,7 @@ import subprocess
 import time
 
 from kit import Blocked, Failed, check, expect
-from kit.dlbench import PAGE, Bench, keep, kept, tag_js
+from kit.dlbench import drive, PAGE, Bench, keep, kept, tag_js
 from kit.qbt import free_port
 from kit.steps import until
 
@@ -29,7 +29,7 @@ def no_client(bed):
     with Bench(bed) as b:
         b.release("[Lumen] Mushishi - 01 [1080p]")
         dead = f"http://127.0.0.1:{free_port()}"
-        ran = bed.drive(
+        ran = drive(bed, 
             b.setup(connect=False)
             + [{"page": "settings", "props": {"tab": "downloads"}}, until("(driver.item || control.running).findItem('downloads-client-mode') !== null", 20),
                {"click": "downloads-client-Existing"}, {"wait": 500},
@@ -143,7 +143,7 @@ def full_disk(bed):
             library_on(b, disk)
             r = b.release("[Lumen] Mushishi - 01 [1080p]")
             disk.fill(leave=r.torrent.size // 3)
-            ran = bed.drive(
+            ran = drive(bed, 
                 b.setup() + Bench.search("Mushishi")
                 + [{"click": "downloads-download"},
                    b.torrents_where(f"return ts.some(function(t) {{ return t.hash === '{r.torrent.hash}' && (t.state === 'error' || t.state === 'missingFiles' || t.progress >= 1) }})", 180),
@@ -173,7 +173,7 @@ def drive_gone(bed):
             hold = f"{PAGE}.torrents.filter(function(t) {{ return t.hash === '{r.torrent.hash}' }})[0]"
             b.later(lambda: (b.client() is not None and (b.client().torrent(r.torrent.hash) or {}).get("progress", 0) > 0.1),
                     disk.pull)
-            ran = bed.drive(
+            ran = drive(bed, 
                 b.setup() + Bench.search("Mushishi")
                 + [{"click": "downloads-download"},
                    b.torrents_where(f"var t = ts.filter(function(t) {{ return t.hash === '{r.torrent.hash}' }})[0]; return t && t.progress > 0.1", 120),

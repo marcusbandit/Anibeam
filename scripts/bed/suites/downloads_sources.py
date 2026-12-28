@@ -6,7 +6,7 @@ import json
 import re
 
 from kit import check, expect
-from kit.dlbench import PAGE, Bench, js, keep, kept, tag_js
+from kit.dlbench import drive, PAGE, Bench, js, keep, kept, tag_js
 from kit.feeds import Release, Signer, fetch_js, tampered
 from kit.steps import until
 from kit.tls import trusted
@@ -48,7 +48,7 @@ def search(bed):
         for i, row in enumerate(FRIEREN):
             b.feeds.add(Release(row[0], size=row[1], seeders=row[2], published=1_700_000_000 + i))
         page_1080 = sorted(r[0] for r in FRIEREN if r[9] == "1080p")
-        ran = bed.drive(
+        ran = drive(bed, 
             b.setup(connect=False, library=False) + [{"page": "downloads"}, until(f"{PAGE}.searchReady === true", 30)]
             + Bench.search("Sousou no Frieren")
             + [keep("query", f"{PAGE}.state.query"), keep("items", titles_js()),
@@ -166,7 +166,7 @@ def sources(bed):
         signer = Signer(bytes(range(32)))
         repo = bed.work / "list.json"
         repo.write_bytes(signer.repo("Bed sources", 1, [json_endpoint(b, "bed-json", "Bed JSON")]))
-        ran = bed.drive(
+        ran = drive(bed, 
             [{"eval": "true"}] + b.setup(source=False, connect=False) + TAB
             + add_by_hand("Bed RSS", b.feeds.rss_url) + [{"shot": "sources-01-rss"}]
             + add_by_hand("Bed Indexer", b.feeds.torznab_url) + [{"shot": "sources-02-torznab"}]
@@ -232,7 +232,7 @@ def sources(bed):
 def sources_add(bed):
     """Add can be pressed once a name and an address are typed in, as a person types them"""
     with Bench(bed) as b:
-        ran = bed.drive([{"eval": "true"}] + TAB + add_by_hand("Bed RSS", b.feeds.rss_url),
+        ran = drive(bed, [{"eval": "true"}] + TAB + add_by_hand("Bed RSS", b.feeds.rss_url),
                         root=b.root, name="add", timeout=300)
         ready = kept(ran)["add_ready_bed_rss"]
         bed.note(f"with the address typed and the caret still in it, Add is {'on' if ready else 'off'}; after Tab it added the source")
@@ -245,7 +245,7 @@ def sources_add(bed):
 def sources_edit(bed):
     """A source added by hand can have its name and address changed on the Settings page"""
     with Bench(bed) as b:
-        ran = bed.drive(
+        ran = drive(bed, 
             b.setup(source=False, connect=False, library=False) + TAB + add_by_hand("Bed RSS", b.feeds.rss_url)
             + [keep("buttons", f"(function(){{ var f = {flip_js('Bed RSS')}; var out = []; var stack = [f]; while (stack.length) {{"
                                " var it = stack.pop(); if (it !== f && it.tip !== undefined && it.visible) out.push(String(it.tip));"
@@ -303,7 +303,7 @@ def repos(bed):
             """The good list taken again first, so the reason on the row is this one's."""
             return (serve("v2") + refresh + [until(f"{repos_js()}.repos[0].error === null", 30)]
                     + serve(which) + refresh + [until(f"!!{repos_js()}.repos[0].error", 30), keep(which, repos_js())])
-        ran = bed.drive(
+        ran = drive(bed, 
             [{"eval": "true"}] + TAB
             + [{"click": "source-attach-url"}, {"type": url}, {"click": "source-attach-add"},
                until(f"{flip_js('Bed JSON')} !== null", 30), {"wait": 800}, {"shot": "repos-01-added"},

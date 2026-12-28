@@ -176,7 +176,7 @@ def run_kept(w, steps, timeout=600) -> dict:
 def window_run(w, steps, timeout=600):
     """`w.run`, and on a failure a picture and what the page held, which ctl does not say."""
     try:
-        return w.run(steps, timeout=timeout)
+        return w.run(revealed(steps), timeout=timeout)
     except Failed as e:
         seen = ""
         try:
@@ -236,6 +236,38 @@ def watch_js(words: str, number: int, seconds: float = 12) -> str:
             " if (c.error) return JSON.stringify(c.error);"
             f" var now = {episodes_js(words)}.filter(function(e) {{ return e.number === {number} }});"
             " return now.length && now[0].watched ? 'watched' : 'closed at the end, but not watched' })()")
+
+
+def reveal(name: str) -> list:
+    """Scrolls the page until the item named `name` is in the middle of its view, as a person
+    scrolls to a row below the fold of a small window."""
+    return [{"eval": "(function(){ var it = (driver.item || control.running).findItem(" + js(name) + "); if (!it) return 'none';"
+                     " for (var f = it.parent; f; f = f.parent) if (f.contentY !== undefined && f.contentHeight !== undefined && f.contentHeight > f.height) {"
+                     " var y = it.mapToItem(f.contentItem, 0, 0).y;"
+                     " f.contentY = Math.max(0, Math.min(y - f.height / 2 + it.height / 2, f.contentHeight - f.height)); return 'scrolled' }"
+                     " return 'in view' })()"}, {"wait": 600}]
+
+
+def revealed(steps) -> list:
+    """The steps with every click on a named item scrolled into view first."""
+    out = []
+    for st in steps:
+        name = st.get("click") if isinstance(st, dict) else None
+        if isinstance(name, str) and re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)+", name):
+            out += reveal(name)
+        out.append(st)
+    return out
+
+
+def drive(bed, steps, **more):
+    """`bed.drive` with clicks scrolled into view, for the small windows of Windows and macOS."""
+    return bed.drive(revealed(steps), **more)
+
+
+# The Activity column folds into a button on a small window: opened like a person opens it
+ACTIVITY = [{"eval": f"(function(){{ var p = {PAGE}; if (p.activityShown || p.activityOpen) return 'shown';"
+                     " var b = (driver.item || control.running).findItem('activity-open'); if (!b) return 'no button'; b.clicked(); return 'opened' })()"},
+            {"wait": 800}]
 
 
 def tag_js(find: str, name: str) -> str:
