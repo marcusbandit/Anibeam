@@ -105,6 +105,7 @@ Sheet {
         Text {
             visible: parent.body !== ""
             width: parent.width
+            textFormat: Text.PlainText
             text: parent.body
             color: parent.bodyColor
             wrapMode: Text.Wrap

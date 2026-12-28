@@ -37,6 +37,7 @@ Grid {
         width: root.split ? Math.min(implicitWidth, root.maxWidth) : implicitWidth
         wrapMode: root.split ? Text.WrapAtWordBoundaryOrAnywhere : Text.NoWrap
         horizontalAlignment: root.centred ? Text.AlignHCenter : Text.AlignLeft
+        textFormat: Text.PlainText
         text: root.question
         color: theme.text
         font.family: theme.fontSans
