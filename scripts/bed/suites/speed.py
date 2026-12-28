@@ -92,14 +92,16 @@ def measure(bed, app, root, label):
         with app.window(out=bed.out, root=root, name=f"{label}-{n}", env={"ANIBEAM_TIMING": "1"}) as w:
             w.until("frame.item && frame.item.nav && frame.item.nav.current", 120)
             skip_onboarding(w)
+            grew = {"start": round(sample(w.process.pid)[0])}
             for p in PAGES:
                 ms = w.run([{"eval": f"vars.t0 = Date.now(); frame.item.go({json.dumps(p)}, {{}}); true"},
                             {"until": f"(driver.item || control.running).pageReady({json.dumps(p)})", "timeout": 60000},
                             {"eval": "Date.now() - vars.t0"}], timeout=90)
                 opens[p].append(ms)
+                grew[p] = round(sample(w.process.pid)[0])
             w.run([{"wait": 2000}])
             memory.append(sample(w.process.pid)[0])
-            bed.note(f"{label} start {n}: memory by process {breakdown(w.process.pid)}")
+            bed.note(f"{label} start {n}: memory by process {breakdown(w.process.pid)}; MB after each page {grew}; the app's own count {w.eval('Dev.memory()')}")
             if n == 0:
                 w.shot(f"{label}-library-page")
         log = (bed.out / f"{label}-{n}.log").read_text("utf-8", "replace")
