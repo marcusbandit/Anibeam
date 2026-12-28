@@ -163,6 +163,16 @@ def onboarding_steps(bed):
     expect(not ran.warnings, "errors in the log:\n" + "\n".join(ran.warnings[:10]))
 
 
+def rest(target):
+    """The card and spotlight have come to rest, and on this stop's target: they are
+    aimed anew a moment after a page opens, so resting alone can still be the last stop's place."""
+    return (f"(function() {{ var t = {TOUR}, it = (driver.item || control.running).findItem({json.dumps(target)});"
+            " if (Math.abs(t.cardX - t.toCardX) >= 1 || Math.abs(t.cardY - t.toCardY) >= 1 || Math.abs(t.spotY - t.toSpotY) >= 1) return false;"
+            " if (!it) return true;"
+            " var c = it.mapToItem(t, it.width / 2, it.height / 2);"
+            " return c.x >= t.toSpotX && c.x <= t.toSpotX + t.toSpotW && c.y >= t.toSpotY && c.y <= t.toSpotY + t.toSpotH })()")
+
+
 @check("first.tour", on=WINDOWS, parts=["first.tour"], timeout=600)
 def tour(bed):
     """The tour follows onboarding, visits every stop, stays done, and runs again from Settings"""
@@ -181,8 +191,7 @@ def tour(bed):
             spot = w.until(f"{TOUR}.hasSpot ? [{TOUR}.spotX, {TOUR}.spotY, {TOUR}.spotW, {TOUR}.spotH] : false", 10)
             seen.append(f"{i + 1} {page}{'/' + tab if tab else ''} {target} at {[round(v) for v in spot]}")
             # The picture and the click wait for the card and the spotlight to come to rest
-            rest = f"Math.abs({TOUR}.cardX - {TOUR}.toCardX) < 1 && Math.abs({TOUR}.cardY - {TOUR}.toCardY) < 1 && Math.abs({TOUR}.spotY - {TOUR}.toSpotY) < 1"
-            w.until(rest, 10)
+            w.until(rest(target), 10)
             box = w.eval(f"(function() {{ var c = (driver.item || control.running).findItem('tour-card'), t = {TOUR};"
                          f" return [t.cardX, t.cardY, c.width, c.height, t.spotX, t.spotY, t.spotW, t.spotH] }})()")
             cx, cy, cw, ch, sx, sy, sw, sh = box
@@ -197,7 +206,7 @@ def tour(bed):
                         "  for (var i = 0; i < it.children.length; i++) { var r = walk(it.children[i]); if (r) return r } return null }"
                         " return vars.press(walk(c)) })()")
                 w.run([{"eval": KIT}, {"eval": back, "expect": True}, {"wait": 40}, {"eval": "vars.release(); true"}, {"until": f"{TOUR}.step === 1"}])
-                w.until(f"frame.item.nav.current.page === {json.dumps(stops[1][0])} && {rest}", 10)
+                w.until(f"frame.item.nav.current.page === {json.dumps(stops[1][0])} && {rest(stops[1][2])}", 10)
                 w.shot("after-back")
                 state = ("(function() { var b = (driver.item || control.running).findItem('tour-next'), p = b.mapToItem(null, b.width / 2, b.height / 2),"
                          " h = window.contentItem.childAt(p.x, p.y); return [" + TOUR + ".step, " + TOUR + ".active, frame.item.nav.current.page,"
