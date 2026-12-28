@@ -15,6 +15,12 @@ def install():
                                "playwright==1.52.0"], capture_output=True, text=True)
         if done.returncode:
             raise Blocked(f"playwright did not install: {done.stderr[-800:]}")
+        # pip may have put it in a user folder that did not exist when Python started
+        import importlib
+        import site
+
+        site.addsitedir(site.getusersitepackages())
+        importlib.invalidate_caches()
     done = subprocess.run([sys.executable, "-m", "playwright", "install", "--with-deps", "chromium"],
                           capture_output=True, text=True, timeout=600)
     if done.returncode:

@@ -150,6 +150,9 @@ def sync_story(bed, room, soft):
         time.sleep(4)
         bed.note(f"the late member was in the room and playing {took:.1f} s after joining")
         measure(bed, people, "after a late join", soft)
+        # Past the slack a tick nudges the speed by 5 %, so a later look shows whether it closes
+        time.sleep(10)
+        measure(bed, people, "a late join, 16 s on", soft)
         room.late.shot("3-late-member")
 
     # The host moves on: the whole room follows to episode 2
@@ -303,7 +306,16 @@ def control(bed):
         for m in people:
             try:
                 m.until("frame.item.room.inRoom === false", 150, "hearing the room is gone")
-                ends.append(f"{m.name} {time.monotonic() - started:.0f} s, said {m.js('frame.item.room.error')!r}")
+                gone = time.monotonic() - started
+                closed = "words.t('core-room-closed')"
+                try:
+                    m.until(f"frame.item.room.error !== '' || {SHOWN_AS % closed}.length > 0", 10, "being told")
+                    told = True
+                except Failed:
+                    told = False
+                ends.append(f"{m.name} {gone:.0f} s, told {told}, {m.js(f'frame.item.room.error || {closed}')!r}")
+                if not told:
+                    soft.append(f"{m.name} was not told the room ended when the relay lost it")
             except Failed as e:
                 soft.append(str(e))
         bed.note("after the relay restarted: " + "; ".join(ends))
@@ -388,9 +400,11 @@ def rooms_apart(bed):
     worst, hs, ms = apart(host.values, member.values)
     (bed.out / "positions.json").write_text(json.dumps({"host": hs, "member": ms}, indent=1), encoding="utf-8")
     expect(worst is not None, f"no readings: host {len(hs)}, member {len(ms)}")
-    bed.note(f"the member from the host: playing {worst['playing']:.2f} s, paused {worst['paused']:.2f} s "
-             f"({len(ms)} readings)")
-    bad = {k: round(v, 2) for k, v in worst.items() if v > IN_STEP}
+    bed.note("the member from the host: " + ", ".join(f"{k} {v:.2f} s" for k, v in worst.items() if v is not None)
+             + f" ({len(ms)} readings)")
+    expect(worst["playing"] is not None and worst["paused"] is not None,
+           f"too few readings once settled or paused: {worst}")
+    bad = {k: round(worst[k], 2) for k in ("playing", "paused") if worst[k] > IN_STEP}
     expect(not bad, f"more than {IN_STEP} s from the host: {bad}")
 
 

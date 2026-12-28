@@ -453,7 +453,7 @@ def host_steps(board, relay_url):
         {"wait": 1500},
         {"eval": "frame.item.pageItem.togglePause(); true"},
         {"until": "frame.item.pageItem.paused === false"},
-        *samples(10, "HOST"),
+        *samples(16, "HOST"),
         {"eval": "frame.item.pageItem.showChrome(); true"},
         {"shot": "host-playing"},
         {"eval": "frame.item.pageItem.togglePause(); true"},
@@ -474,7 +474,7 @@ def member_steps(board, relay_url):
         {"until": "frame.item.room.inRoom === true", "timeout": 30000},
         {"until": PLAYER_UP + " && frame.item.pageItem.roomed === true", "timeout": 60000},
         {"until": "frame.item.pageItem.paused === false", "timeout": 120000},
-        *samples(10, "MEMBER"),
+        *samples(14, "MEMBER"),
         {"eval": "frame.item.pageItem.showChrome(); true"},
         {"shot": "member-playing"},
         {"until": "frame.item.pageItem.paused === true", "timeout": 30000},
@@ -486,26 +486,25 @@ def member_steps(board, relay_url):
     ]
 
 
-def apart(host_values, member_values):
-    """The worst distance in seconds between the member's readings and the host's at the
-    same moment, playing and paused."""
+def apart(host_values, member_values, settle=6.0):
+    """How far the member's readings are from the host's, in seconds: playing once it has
+    played `settle` seconds (as the Linux checks wait before they measure), in its first
+    seconds of play, and paused. The host's line is the median of its readings' offsets from
+    the clock, so one late reading of its position does not move it."""
     def read(values, tag):
-        out = []
-        for v in values:
-            if isinstance(v, str) and v.startswith(tag + " "):
-                out.append(json.loads(v[len(tag) + 1:]))
-        return out
+        return [json.loads(v[len(tag) + 1:]) for v in values if isinstance(v, str) and v.startswith(tag + " ")]
     hs, ms = read(host_values, "HOST"), read(member_values, "MEMBER")
-    if not hs or not ms:
+    hp = sorted(h["pos"] - h["t"] / 1000 for h in hs if not h["paused"])
+    hz = sorted(h["pos"] for h in hs if h["paused"])
+    mp = [m for m in ms if not m["paused"]]
+    if not hp or not mp:
         return None, hs, ms
-    worst = {"playing": 0.0, "paused": 0.0}
-    for m in ms:
-        h = min(hs, key=lambda h: abs(h["t"] - m["t"]))
-        if h["paused"] != m["paused"]:
-            continue
-        at = h["pos"] + (0 if h["paused"] else (m["t"] - h["t"]) / 1000)
-        kind = "paused" if m["paused"] else "playing"
-        worst[kind] = max(worst[kind], abs(m["pos"] - at))
+    line = hp[len(hp) // 2]
+    first = mp[0]["t"]
+    off = [(m["t"] - first, abs(m["pos"] - (line + m["t"] / 1000))) for m in mp]
+    worst = {"playing": max((d for t, d in off if t >= settle * 1000), default=None),
+             "first seconds": max((d for t, d in off if t < settle * 1000), default=0.0),
+             "paused": max((abs(m["pos"] - hz[len(hz) // 2]) for m in ms if m["paused"]), default=None) if hz else None}
     return worst, hs, ms
 
 

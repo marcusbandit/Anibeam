@@ -27,7 +27,14 @@ def worker(bed):
         codes = {m.js("frame.item.room.info.code") for m in people}
         expect(codes == {room.code}, f"after the restart the rooms are {codes}, not {room.code}")
         time.sleep(4)
+        states = parallel([m.state for m in people])
+        bed.note("after the restart: " + ", ".join(f"{m.name} {'paused' if s['paused'] else 'playing'} at {s['pos']:.1f}"
+                                                   for m, s in zip(people, states)))
         measure(bed, people, "after the Worker restarted", soft)
+        # The host still moves the whole room: play if it stands, then pause
+        if states[0]["paused"]:
+            toggle(room.host)
+            parallel([lambda m=m: playing(m, True) for m in people])
         toggle(room.host)
         parallel([lambda m=m: playing(m, False) for m in people])
         for m in people:
@@ -72,7 +79,13 @@ def media(bed):
                 " var e = Door.call('GetSeries', {series: s[0].id}).reply.detail.episodes.filter(function(e){ return e.number === 1 });"
                 " return e.length ? e[0].file : false })()", 300)
         except Failed as e:
-            raise Failed(f"the host never got episode 1 through its torrent client ({swarm.announces} announces): {e}")
+            try:
+                torrents = json.dumps(host.w.call("ListTorrents"))[:1500]
+            except Exception as x:  # noqa: BLE001
+                torrents = f"(ListTorrents failed: {x})"
+            (bed.out / "swarm.txt").write_text(f"announces {swarm.announces}\n{swarm.status()}\n{torrents}\n", encoding="utf-8")
+            raise Failed(f"the host never got episode 1 through its torrent client ({swarm.announces} announces; "
+                         f"seed {swarm.status()}; the client lists {torrents[:600]}): {str(e)[:300]}")
         bed.note(f"the host had episode 1 from the swarm in {time.monotonic() - started:.0f} s")
         # The client read once more, so where the file came from is known and its torrent kept
         host.w.call("ListTorrents")

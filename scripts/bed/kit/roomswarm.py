@@ -101,6 +101,15 @@ class Swarm:
         self.seeder = port
         return self
 
+    def status(self) -> str:
+        """What the seed and the tracker know, for a check that waits in vain."""
+        said = f"tracker peers {sorted(self.peers)}"
+        if self.seeder and getattr(self, "handle", None) is not None:
+            st = self.handle.status()
+            said += (f"; seed state {st.state}, peers {st.num_peers}, uploaded {st.total_upload} bytes, "
+                     f"error {st.errc.message() if st.errc.value() else 'none'}")
+        return said
+
     def stop(self):
         if self.server is not None:
             self.server.shutdown()

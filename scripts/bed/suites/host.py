@@ -9,12 +9,12 @@ import pathlib
 import subprocess
 import time
 
-from kit import Failed, check, expect
+from kit import Blocked, Failed, check, expect
 from kit.hostnet import (DESK, HOME, HOME_AWAY, HOME_OTHER, HOME_PHONE, NOBODY, PHONE, PORT, PUBLIC, TV, Phone,
                          desk_status, laptop_status, network, refused, request, sudo, wait,
                          write_status)
 from kit import hostnet
-from kit.room import make_library, tidy
+from kit.room import anilist_up, make_library, seed_steps, tidy
 from kit.steps import jobs_done
 from kit.tools import quiet
 
@@ -209,8 +209,10 @@ def trust(bed):
         stale = home.sent_to("/api/v1/snapshot")
         tries["a proof ten minutes old"] = home.plain("GET", stale, headers={"anibeam-proof": home.proof("GET", stale, when=int(time.time()) - 600)})
         tries["a proof ten minutes ahead"] = home.plain("GET", stale, headers={"anibeam-proof": home.proof("GET", stale, when=int(time.time()) + 600)})
-        other = f"/api/v1/snapshot?at={HOME}-{PORT}"
-        tries["a proof signed for another address"] = home.plain("GET", other, headers={"anibeam-proof": home.proof("GET", other)})
+        # Signed for another machine; any of this machine's own addresses is taken, as a
+        # listener on [::] cannot tell which one was asked (server.rs signed_for)
+        other = f"/api/v1/snapshot?at=203.0.113.5-{PORT}"
+        tries["a proof signed for another machine's address"] = home.plain("GET", other, headers={"anibeam-proof": home.proof("GET", other)})
         real_key = home.host_key
         home.host_key = "00" * 32
         tries["a proof for another host's key"] = home.signed("GET", "/api/v1/snapshot")
@@ -348,18 +350,28 @@ def library(bed):
     network()
     soft = []
     library = make_library(bed, episodes=3)
+    # The stats count only a matched show's episodes
+    if not anilist_up():
+        raise Blocked("AniList does not answer, and the stats this counts by need the show matched")
     with desk_window(bed, bed.root("desk")) as desk:
         quiet(desk)
-        add_source(desk, library)
+        desk.run(seed_steps(library), timeout=600)
         prefs(desk, share_over_tailscale=True)
         serving(desk, DESK)
         series, eps = files_of(desk)
+        expect(series.get("match_info"), f"the show was not matched: {json.dumps(series)[:300]}")
         f1, path1 = eps[1]["file"], pathlib.Path(eps[1]["path"])
 
-        # The phone: the file whole, a range of it, and a conversion with seeking
+        # The phone: the file whole, a range of it, and a conversion with seeking. The host
+        # looks for ffmpeg after it starts, so conversion may join the features a little later
         phone = Phone(DESK, source=PHONE)
+        started = time.monotonic()
+        try:
+            wait(lambda: "convert" in (phone.hello().json().get("features") or []), 60, "conversion offered")
+        except Failed:
+            pass
         hello = phone.hello().json()
-        bed.note(f"the host's hello: features {hello.get('features')}")
+        bed.note(f"the host's hello after {time.monotonic() - started:.0f} s: features {hello.get('features')}")
         size = path1.stat().st_size
         a = phone.signed("GET", f"/api/v1/files/{f1}", headers={"Range": f"bytes={size - 1000}-{size - 1}"})
         want = path1.read_bytes()[size - 1000:]
@@ -454,8 +466,10 @@ def library(bed):
             # when the first answer is lost
             once = "bed" + hashlib.sha1(str(time.time()).encode()).hexdigest()[:16]
             opened = phone.call({"OpenPlayback": {"file": deps[2]["file"]}})
-            expect(opened.status == 200 and "session" in opened.text, f"the phone opening episode 2: {opened.status} {opened.text[:300]}")
-            session = opened.json()["session"]["session"]
+            body = opened.json() if opened.status == 200 else {}
+            body = body.get("reply", body) if isinstance(body, dict) else {}
+            expect(isinstance(body.get("session"), dict), f"the phone opening episode 2: {opened.status} {opened.text[:300]}")
+            session = body["session"]["session"]
             close = json.dumps({"ClosePlayback": {"session": session, "position": 149.0, "reason": "Ended"}}).encode()
             for _ in range(2):
                 a = phone.signed("POST", f"/api/v1/call?once={once}", close)
