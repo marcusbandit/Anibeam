@@ -12,7 +12,7 @@
 #   crates=    true when a crate, or a test target by itself, has something to check
 #   desktop=   true when the change reaches the Qt shell
 #   phone=   the iPhone app's checks on Linux (apps/phone, phone.yml)
-#   kotlin=  the Android app's checks (apps/android, kotlin.yml)
+#   kotlin=  the Android app's checks (apps/android and the desktop's problem.rs, kotlin.yml)
 #   ios=, site=
 #
 # The phone apps' checks run only for their own files: a change in the core or the shared crates
