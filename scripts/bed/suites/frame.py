@@ -141,7 +141,10 @@ def player_steps(file_id_js):
     s += press("n", f"frame.item.nav.current.props.file !== vars.file && {p}.loaded === true", timeout=20)
     s += press("p", f"frame.item.nav.current.props.file === vars.file && {p}.loaded === true", timeout=20)
     s += press("s", f"{p}.loaded === true")
+    held = ("[window.visibility, frame.item.escapeStack.entries.map(function(e) { return e.kind }), String(window.activeFocusItem).slice(0, 40)]")
+    s += [{"eval": f"['before Escape', {held}, frame.item.nav.current.page]"}]
     s += press("Escape", "frame.item.nav.current.page !== 'player'", timeout=10)
+    s += [{"eval": f"['after Escape', {held}, frame.item.nav.current.page]"}]
     return s
 
 
@@ -203,6 +206,7 @@ def keyboard(bed):
                     root=root, name="keys", timeout=600, check=False)
     pressed = [v for v in ran.values if isinstance(v, list) and len(v) == 2 and isinstance(v[0], str)]
     bed.note("pressed: " + ", ".join(k for k, ok in pressed if ok))
+    bed.note(f"the player around Escape (visibility, escape stack, focus, page): {[v for v in ran.values if isinstance(v, list) and v and str(v[0]).endswith(' Escape') and len(v) == 3]}")
     bed.note(f"picked cards around Escape (picked, escape stack, focus): {[v for v in ran.values if isinstance(v, list) and v and str(v[0]).startswith('picks')]}")
     bed.note(f"frame step (mpv from, key from, key to, frame): {[v for v in ran.values if isinstance(v, list) and v and v[0] == 'frame step']}")
     missed = [k for k, ok in pressed if not ok]
