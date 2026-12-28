@@ -2,6 +2,8 @@
 second start, window sizes and the wheel."""
 
 import json
+import subprocess
+import time
 
 from kit import call, check, expect, jobs_done, until
 from kit import media
@@ -319,6 +321,35 @@ def instance(bed):
         expect(done.returncode == 0, f"a plain second start exited {done.returncode}")
         expect(w.process.poll() is None, "the first window closed when a second start came")
         bed.note("; ".join(results))
+
+
+@check("frame.instance.windows", on=("windows",), parts=["frame.instance"], timeout=300)
+def instance_windows(bed):
+    """On Windows, with no `anibeam ctl`: a second start while a window is open leaves with 0
+    and the first window stays"""
+    root = bed.root()
+    out = bed.out
+    script = out / "first.json"
+    script.write_text(json.dumps([until("frame.item && frame.item.nav && frame.item.nav.current", 60),
+                                  {"log": "ready for a second start"}, {"wait": 20000}, {"shot": "after"}]), encoding="utf-8")
+    log = out / "first.log"
+    with open(log, "wb") as f:
+        first = subprocess.Popen([str(bed.app.exe), "--root", str(root), "--drive", str(script), "--out", str(out)],
+                                 env=bed.app.env(), stdout=f, stderr=f, stdin=subprocess.DEVNULL)
+    try:
+        end = time.monotonic() + 90
+        while "ready for a second start" not in log.read_text("utf-8", "replace"):
+            expect(first.poll() is None, f"the first window closed: {log.read_text('utf-8', 'replace')[-1500:]}")
+            expect(time.monotonic() < end, "the first window never got ready")
+            time.sleep(0.5)
+        done = bed.app.run("--root", root, timeout=30, check=False)
+        bed.note(f"a second start exited {done.returncode}: {(done.stdout + done.stderr).strip()[-300:]}")
+        expect(first.poll() is None, "the first window closed when a second start came")
+        expect(done.returncode == 0, f"a second start while a window is open exited {done.returncode}, so a person who starts Anibeam again sees nothing: {(done.stdout + done.stderr)[-600:]}")
+        first.wait(timeout=60)
+    finally:
+        if first.poll() is None:
+            first.kill()
 
 
 @check("frame.links", parts=["frame.links"], timeout=600)

@@ -183,7 +183,11 @@ def tour(bed):
                 # The card's own Back, then on again
                 w.run([{"click": t("action-back")}, {"until": f"{TOUR}.step === 1"}])
                 w.run([{"click": "tour-next"}, {"until": f"{TOUR}.step === 2"}])
+            # Once the card has come to rest; then the click moves it on
+            w.until(f"Math.abs({TOUR}.cardX - {TOUR}.toCardX) < 1 && Math.abs({TOUR}.cardY - {TOUR}.toCardY) < 1", 10)
             w.run([{"click": "tour-next"}])
+            moved = w.until(f"{TOUR}.step !== {i} || !{TOUR}.active ? [{TOUR}.step, {TOUR}.active, frame.item.nav.current.page] : false", 10)
+            expect(moved[0] == i + 1 or (i == len(stops) - 1 and not moved[1]), f"Next on stop {i + 1} led to {moved}")
         w.until(f"!{TOUR}.active && frame.item.nav.current.page === 'home'", 15)
         bed.note("; ".join(seen))
         # Its keys: Right and Left move it, as the card says nothing of the mouse
