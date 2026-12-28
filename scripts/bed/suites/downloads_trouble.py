@@ -62,7 +62,7 @@ class LoopDisk:
             if not shutil.which(tool):
                 raise Blocked(f"no {tool} on this runner")
         self.image, self.mount = folder / "disk.img", folder / "disk"
-        self.name = f"bed{os.getpid()}"
+        self.name = f"bed{os.getpid()}x{int(time.time() * 1000) % 10**8}"
         self.mount.mkdir(parents=True, exist_ok=True)
         user = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
         self.sh(f"truncate -s {mib}M {self.image}")
@@ -100,8 +100,8 @@ class LoopDisk:
         self.pulled = time.monotonic()
 
     def close(self):
-        for cmd in (f"sudo umount -l {self.mount}", f"sudo dmsetup remove --force {self.name}",
-                    f"sudo losetup -d {self.loop}"):
+        for cmd in (f"sudo umount {self.mount} || sudo umount -l {self.mount}",
+                    f"sudo dmsetup remove --retry --force {self.name}", f"sudo losetup -d {self.loop}"):
             subprocess.run(cmd, shell=True, capture_output=True)
 
 
