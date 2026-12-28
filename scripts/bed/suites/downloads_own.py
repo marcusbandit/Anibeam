@@ -12,11 +12,11 @@ from kit.qbt import PASSWORD, USER, OwnClient
 from kit.steps import call, until
 from kit.torrents import sha256
 
-TAB = [{"page": "settings", "props": {"tab": "downloads"}}, until("driver.item.findItem('downloads-client-mode') !== null", 20), {"wait": 800}]
+TAB = [{"page": "settings", "props": {"tab": "downloads"}}, until("(driver.item || control.running).findItem('downloads-client-mode') !== null", 20), {"wait": 800}]
 
 
 def field_js(spoken):
-    return ("(function(){ var stack = [driver.item.hostWindow.contentItem]; while (stack.length) {"
+    return ("(function(){ var stack = [(driver.item || control.running).hostWindow.contentItem]; while (stack.length) {"
             " var it = stack.pop(); if (it.visible === false) continue;"
             f" if (it.accessibleName === {js(spoken)} && it.placeholder !== undefined) return it;"
             " for (var k = 0; k < it.children.length; k++) stack.push(it.children[k]) } return null })()")

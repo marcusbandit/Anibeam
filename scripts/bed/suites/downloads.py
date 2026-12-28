@@ -9,6 +9,7 @@ import time
 from kit import check, expect
 from kit.dlbench import (PAGE, Bench, episodes_js, files_under, keep, kept, row_button_js, series_js,
                          tag_js, watch_js)
+from kit import qbt
 from kit.qbt import Api
 from kit.steps import call, jobs_done, until
 from kit.torrents import sha256
@@ -80,7 +81,7 @@ def library(bed):
                keep("episodes", episodes_js("Dungeon Meshi")),
                {"page": "library", "shot": "library-01-library", "settle": 1500},
                {"eval": f"frame.item.go('series', {{id: {series_js('Dungeon Meshi')}.id}}); true"},
-               until("driver.item.pageReady('series')", 30), {"wait": 1500}, {"shot": "library-02-series"}],
+               until("(driver.item || control.running).pageReady('series')", 30), {"wait": 1500}, {"shot": "library-02-series"}],
             root=b.root, name="library", timeout=900,
         )
         v = kept(ran)
@@ -117,8 +118,11 @@ def manage(bed):
         ran = bed.drive(
             slow_steps(b, slow, fast)
             + [b.status(), {"eval": f"{PAGE}.clearSearch(); true"}, {"wait": 800},
-               until("!!(driver.item.findItem('show-card') || driver.item.findItem('show-row'))", 30),
-               {"eval": tag_js("driver.item.findItem('show-card') || driver.item.findItem('show-row')", "bed-show"), "expect": True},
+               # The Downloaded lens of the page, where the show's card sits
+               until("(driver.item || control.running).findItem('downloads-lens') !== null", 15),
+               {"eval": "(driver.item || control.running).findItem('downloads-lens').picked(3); true"}, {"wait": 800},
+               until("!!((driver.item || control.running).findItem('show-card') || (driver.item || control.running).findItem('show-row'))", 30),
+               {"eval": tag_js("(driver.item || control.running).findItem('show-card') || (driver.item || control.running).findItem('show-row')", "bed-show"), "expect": True},
                {"click": "bed-show"},
                until(f"{PAGE}.detail !== null", 15), {"wait": 1000},
                {"eval": tag_js(row_button_js(h, 0), "bed-stop"), "expect": True},
@@ -131,11 +135,11 @@ def manage(bed):
                until(f"!/^(paused|stopped)/.test((({PAGE}.torrents || []).filter(function(t) {{ return t.hash === '{h}' }})[0] || {{}}).state || 'paused')", 30),
                {"wait": 6000}, keep("went_on_to", progress_js(h)), {"shot": "manage-03-going-on"},
                {"eval": tag_js(row_button_js(h, 1), "bed-remove"), "expect": True},
-               {"click": "bed-remove"}, until("driver.item.findItem('remove-sheet-confirm') !== null", 10),
+               {"click": "bed-remove"}, until("(driver.item || control.running).findItem('remove-sheet-confirm') !== null", 10),
                {"shot": "manage-04-remove-sheet"},
-               keep("files_tick", "(function(){ var f = driver.item.findItem('remove-sheet-files'); return f ? String(f.checked) : 'none' })()"),
+               keep("files_tick", "(function(){ var f = (driver.item || control.running).findItem('remove-sheet-files'); return f ? String(f.checked) : 'none' })()"),
                {"click": "remove-sheet-files"}, {"wait": 300},
-               keep("files_ticked", "(function(){ var f = driver.item.findItem('remove-sheet-files'); return f ? String(f.checked) : 'none' })()"),
+               keep("files_ticked", "(function(){ var f = (driver.item || control.running).findItem('remove-sheet-files'); return f ? String(f.checked) : 'none' })()"),
                {"shot": "manage-04b-files-ticked"}]
             + [{"click": "remove-sheet-confirm"},
                b.torrents_where(f"return !ts.some(function(t) {{ return t.hash === '{h}' }})", 60),
@@ -200,7 +204,7 @@ def magnet(bed):
         expect(v["read"]["hash"] == pasted.torrent.hash, f"the magnet was read as {v['read']}")
         lands(b, pasted, "Mushishi/")
         # Opened with the link, the way the system's magnet handler starts the app
-        opened = [until("driver.item.pageReady('downloads')", 30), until(f"{PAGE}.torrentOn === true", 180)]
+        opened = [until("(driver.item || control.running).pageReady('downloads')", 30), until(f"{PAGE}.torrentOn === true", 180)]
         ran = bed.drive(opened + magnet_steps(b, None, linked), root=b.root, name="linked", timeout=900,
                         args=[linked.torrent.magnet(linked.title)])
         bed.note(f"linked: rows {kept(ran)['rows']}")
@@ -220,7 +224,7 @@ def magnet_handover(bed):
             w.run([{"page": "home"}, {"wait": 500}])
             second = bed.app.run("--root", b.root, r.torrent.magnet(r.title), timeout=60, check=False)
             bed.note(f"the second start exited {second.returncode}")
-            w.run([until("driver.item.pageReady('downloads')", 20)] + magnet_steps(b, None, r), timeout=400)
+            w.run([until("(driver.item || control.running).pageReady('downloads')", 20)] + magnet_steps(b, None, r), timeout=400)
             w.shot("handover-done")
         lands(b, r, "Mushishi/")
 
@@ -264,50 +268,96 @@ def follow(bed):
         lands(b, new, "Cowboy Bebop/")
 
 
-@check("downloads.rolling", parts=["downloads.rolling"], timeout=1800)
-def rolling(bed):
-    """A long download rolls a few episodes ahead and prunes only the watched ones it downloaded"""
-    with Bench(bed) as b:
-        own = b.own("Mushishi", ["Mushishi - 01.mkv", "Mushishi - 02.mkv"])
-        rel = {n: b.release(f"[Lumen] Mushishi - {n:02d} [1080p]") for n in range(3, 9)}
-        roll = {"big": True, "ahead": 2, "over": 3, "delete_watched": True, "keep_watched": 0}
-        held = "(function(ts){ return ts.filter(function(t) { return t.name.indexOf('Mushishi') >= 0 }).map(function(t) { return t.name + ' ' + t.progress.toFixed(2) }) })(" + PAGE + ".torrents || [])"
-        done = lambda ns: b.torrents_where("var want = " + json.dumps([rel[n].torrent.hash for n in ns])
-                                           + "; return want.every(function(h) { return ts.some(function(t) { return t.hash === h && t.progress >= 1 }) })", 240)
-        ran = bed.drive(
-            b.setup()
-            + [call("SetRollingSettings", {"rolling": roll}, "rolled"), keep("rolling", "vars.rolled")]
+def roll_bench(b):
+    """The person's own episodes 1 and 2, and releases of 3 to 8 on the feed."""
+    own = b.own("Mushishi", ["Mushishi - 01.mkv", "Mushishi - 02.mkv"])
+    rel = {n: b.release(f"[Lumen] Mushishi - {n:02d} [1080p]") for n in range(3, 9)}
+    return own, rel
+
+
+ROLL = {"big": True, "ahead": 2, "over": 3, "delete_watched": True, "keep_watched": 0}
+HELD = ("(function(ts){ return ts.filter(function(t) { return t.name.indexOf('Mushishi') >= 0 })"
+        ".map(function(t) { return t.name + ' ' + t.progress.toFixed(2) }) })(" + PAGE + ".torrents || [])")
+
+
+def roll_done(b, rel, ns, timeout=240):
+    return b.torrents_where("var want = " + json.dumps([rel[n].torrent.hash for n in ns])
+                            + "; return want.every(function(h) { return ts.some(function(t) { return t.hash === h && t.progress >= 1 }) })", timeout)
+
+
+def roll_start(b, rel) -> list:
+    """Rolling on, 2 ahead, and the 6 releases found and downloaded from the page."""
+    return (b.setup()
+            + [call("SetRollingSettings", {"rolling": ROLL}, "rolled"), keep("rolling", "vars.rolled")]
             + b.search("Mushishi")
-            + [keep("found", f"{PAGE}.items.length"),
-               {"click": "downloads-download"},
-               done([3, 4]), {"wait": 8000},
-               keep("first", held), {"shot": "rolling-01-two-ahead"},
-               keep("watch1", watch_js("Mushishi", 1)), keep("watch2", watch_js("Mushishi", 2)),
-               keep("watch3", watch_js("Mushishi", 3)),
-               done([3, 4, 5]),
-               keep("watch4", watch_js("Mushishi", 4)),
-               done([5, 6]),
-               b.torrents_where(f"return !ts.some(function(t) {{ return t.hash === '{rel[3].torrent.hash}' }})", 120),
-               {"wait": 8000}, keep("after", held), keep("episodes", episodes_js("Mushishi")),
-               {"shot": "rolling-02-moved-on"}],
-            root=b.root, name="rolling", timeout=1500,
+            + [keep("found", f"{PAGE}.items.length"), {"click": "downloads-download"},
+               roll_done(b, rel, [3, 4]), {"wait": 8000}, keep("first", HELD)])
+
+
+def own_kept(b, own):
+    now = hashes(b)
+    for path, h in own.items():
+        expect(now.get(path) == h, f"BLOCKER: the person's own {path} was pruned or changed; the folder holds {sorted(now)}")
+    return now
+
+
+def nothing_past(b, ns):
+    names = sorted(t["name"] for t in b.client().torrents())
+    expect(not [x for x in names if any(f" - {n:02d} " in x for n in ns)], f"the roll fetched past its window: {names}")
+    return names
+
+
+@check("downloads.rolling", parts=["downloads.rolling"], timeout=1500)
+def rolling(bed):
+    """A long download takes only a few episodes ahead, and two more when asked"""
+    with Bench(bed) as b:
+        own, rel = roll_bench(b)
+        ran = bed.drive(
+            roll_start(b, rel) + [{"shot": "rolling-01-two-ahead"},
+                                  until("(driver.item || control.running).findItem('roll-more') !== null", 30), {"click": "roll-more"},
+                                  roll_done(b, rel, [3, 4, 5, 6]), {"wait": 8000}, keep("more", HELD),
+                                  {"shot": "rolling-02-two-more"}],
+            root=b.root, name="rolling", timeout=1200,
         )
         v = kept(ran)
-        bed.note(f"found {v['found']}; held at first {v['first']}; watched {[v[f'watch{n}'] for n in range(1, 5)]}; then {v['after']}")
+        bed.note(f"found {v['found']}; held at first {v['first']}; after Get more {v['more']}")
         expect(v["found"] == 6, f"the search found {v['found']} of the 6 episodes posted")
         expect(len(v["first"]) == 2, f"with 2 ahead the client was given {v['first']}")
-        for n in range(1, 5):
-            expect(v[f"watch{n}"] == "watched", f"episode {n} could not be played to its end: {v[f'watch{n}']}")
-        now = hashes(b)
-        for path, h in own.items():
-            expect(now.get(path) == h, f"BLOCKER: the person's own {path} was pruned or changed after it was watched; the folder holds {sorted(now)}")
+        expect(len(v["more"]) == 4, f"after asking for 2 more the client holds {v['more']}")
+        own_kept(b, own)
+        bed.note(f"the client holds {nothing_past(b, [7, 8])}")
+
+
+@check("downloads.rolling.watch", on=UNIX, parts=["downloads.rolling"], timeout=1500)
+def rolling_watch(bed):
+    """Watching moves a rolling download on by itself and prunes only the watched episodes it downloaded"""
+    # Anibeam keeps rolling still in any --root or --drive run, so this one is a window as a
+    # person opens it, in a home of its own
+    with Bench(bed, natural=True) as b:
+        own, rel = roll_bench(b)
+        with bed.window(name="window", env=b.env) as w:
+            w.run(roll_start(b, rel), timeout=600)
+            first = w.eval(HELD)
+            w.shot("rolling-watch-01-two-ahead")
+            watched = [w.eval(watch_js("Mushishi", n)) for n in (1, 2, 3)]
+            bed.note(f"held at first {first}; watched 1 to 3: {watched}")
+            for n, said in zip((1, 2, 3), watched):
+                expect(said == "watched", f"episode {n} could not be played to its end: {said}")
+            w.run([roll_done(b, rel, [4, 5])], timeout=300)
+            said = w.eval(watch_js("Mushishi", 4))
+            expect(said == "watched", f"episode 4 could not be played to its end: {said}")
+            w.run([roll_done(b, rel, [5, 6]),
+                   b.torrents_where(f"return !ts.some(function(t) {{ return t.hash === '{rel[3].torrent.hash}' }})", 120),
+                   {"wait": 8000}], timeout=400)
+            after = w.eval(HELD)
+            w.shot("rolling-watch-02-moved-on")
+        bed.note(f"then {after}")
+        expect(len(first) == 2, f"with 2 ahead the client was given {first}")
+        now = own_kept(b, own)
         expect(not [p for p, x in now.items() if x == sha256(rel[3].torrent.path)], f"watched episode 3, which the roll downloaded, is still on disk: {sorted(now)}")
         for n in (4, 5, 6):
             lands(b, rel[n], "Mushishi/")
-        api = b.client()
-        names = sorted(t["name"] for t in api.torrents())
-        expect(not [x for x in names if " - 07 " in x or " - 08 " in x], f"the roll fetched past its window: {names}")
-        bed.note(f"on disk now {len(now)} files: {sorted(now)}")
+        bed.note(f"the client holds {nothing_past(b, [7, 8])}; on disk {sorted(now)}")
 
 
 @check("downloads.restart", on=UNIX, parts=["downloads.manage"], timeout=1500)
@@ -334,17 +384,20 @@ def restart(bed):
         expect(api.torrent(c.torrent.hash)["progress"] > at, "the download did not go on while the app was closed")
         with bed.window(root=b.root, name="second") as w:
             w.run(Bench.connect(), timeout=120)
-            w.run([b.torrents_where(f"return {state(a)}.progress >= 0 && {state(c)}.progress >= 0", 60)])
+            w.run([b.torrents_where(f"return {state(a)}.progress >= 0 && {state(c)}.progress >= 0"
+                                    f" && !/^(checking|moving|unknown|allocating)/.test({state(a)}.state)", 120)])
             kept_a = w.eval(f"{state(a)}.state")
             w.shot("restart-02-after-quit")
             expect(kept_a.startswith(("paused", "stopped")), f"the stopped download came back {kept_a} after a restart")
             w.kill()
-        killed = subprocess.run(["pkill", "-9", "-f", "qbittorrent-nox --profile=.*data/qbittorrent"])
+        killed = subprocess.run(["pkill", "-9", "-f", qbt.OWN_PATTERN])
         bed.note(f"killed the app with SIGKILL, then its client (pkill {killed.returncode})")
         time.sleep(2)
         with bed.window(root=b.root, name="third") as w:
             w.run(Bench.connect(), timeout=180)
-            w.run([b.torrents_where(f"return {state(a)}.progress >= 0 && {state(c)}.progress >= 0", 90)])
+            # A client killed mid-write first checks its pieces again: judged once that is over
+            w.run([b.torrents_where(f"return {state(a)}.progress >= 0 && {state(c)}.progress >= 0"
+                                    f" && !/^(checking|moving|unknown|allocating)/.test({state(a)}.state)", 180)])
             w.shot("restart-03-after-kills")
             after_a = w.eval(f"{state(a)}.state")
             bed.note(f"after both kills the stopped one is {after_a}")

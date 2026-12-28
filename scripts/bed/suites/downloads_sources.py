@@ -34,7 +34,7 @@ def titles_js():
 
 def chip_js(label_part):
     """A facet chip (a group's tokens) whose label holds the words."""
-    return ("(function(){ var stack = [driver.item.hostWindow.contentItem]; while (stack.length) {"
+    return ("(function(){ var stack = [(driver.item || control.running).hostWindow.contentItem]; while (stack.length) {"
             " var it = stack.pop(); if (it.visible === false) continue;"
             f" if (it.count !== undefined && it.modelData && typeof it.modelData.label === 'string' && it.modelData.label.indexOf({js(label_part)}) >= 0 && it.clicked) return it;"
             " for (var k = 0; k < it.children.length; k++) stack.push(it.children[k]) } return null })()")
@@ -94,12 +94,12 @@ def search(bed):
 
 # The Settings page ------------------------------------------------------------------------
 
-TAB = [{"page": "settings", "props": {"tab": "downloads"}}, until("driver.item.findItem('custom-url') !== null", 20), {"wait": 800}]
+TAB = [{"page": "settings", "props": {"tab": "downloads"}}, until("(driver.item || control.running).findItem('custom-url') !== null", 20), {"wait": 800}]
 
 
 def flip_js(label):
     """The switch row of an installed source, by its name."""
-    return ("(function(){ var stack = [driver.item.hostWindow.contentItem]; while (stack.length) {"
+    return ("(function(){ var stack = [(driver.item || control.running).hostWindow.contentItem]; while (stack.length) {"
             " var it = stack.pop(); if (it.visible === false) continue;"
             f" if (it.settingTarget === true && it.label === {js(label)} && it.toggled) return it;"
             " for (var k = 0; k < it.children.length; k++) stack.push(it.children[k]) } return null })()")
@@ -112,11 +112,11 @@ def flip_button_js(label, tip):
             " for (var k = 0; k < it.children.length; k++) stack.push(it.children[k]) } return null })()")
 
 
-ADD_FORM = "driver.item.findItem('custom-url').parent.parent"
+ADD_FORM = "(driver.item || control.running).findItem('custom-url').parent.parent"
 
 
 def add_by_hand(name, url) -> list:
-    add_button = ("(function(){ var u = driver.item.findItem('custom-url'); var kids = u.parent.children;"
+    add_button = ("(function(){ var u = (driver.item || control.running).findItem('custom-url'); var kids = u.parent.children;"
                   " for (var i = 0; i < kids.length; i++) if (kids[i] !== u && kids[i].clicked && kids[i].visible && kids[i].busy !== undefined) return kids[i]; return null })()")
     return [{"click": "custom-name"}, {"key": "Ctrl+A"}, {"type": name},
             {"click": "custom-url"}, {"key": "Ctrl+A"}, {"type": url},
@@ -167,12 +167,12 @@ def sources(bed):
             # A wrong key in, then the right one back, through the row's pencil
             + TAB + [{"eval": tag_js(flip_button_js("Bed Indexer", "Change"), "bed-change"), "expect": True},
                      {"click": "bed-change"}, {"wait": 500}, {"shot": "sources-04-change-key"},
-                     {"eval": tag_js("(function(){ var stack = [driver.item.findItem('endpoint-repos')]; while (stack.length) { var it = stack.pop(); if (it.secret === true && it.visible && it.placeholder !== undefined && it.objectName === '') return it; for (var k = 0; k < it.children.length; k++) stack.push(it.children[k]) } return null })()", "bed-key"), "expect": True},
+                     {"eval": tag_js("(function(){ var stack = [(driver.item || control.running).findItem('endpoint-repos')]; while (stack.length) { var it = stack.pop(); if (it.secret === true && it.visible && it.placeholder !== undefined && it.objectName === '') return it; for (var k = 0; k < it.children.length; k++) stack.push(it.children[k]) } return null })()", "bed-key"), "expect": True},
                      {"click": "bed-key"}, {"type": "wrongkey"}, {"click": "Save"}, {"wait": 1500}]
             + search_on("Bed Indexer", "Mushishi", "torznab_wrong")
             + TAB + [{"eval": tag_js(flip_button_js("Bed Indexer", "Change"), "bed-change"), "expect": True},
                      {"click": "bed-change"}, {"wait": 500},
-                     {"eval": tag_js("(function(){ var stack = [driver.item.findItem('endpoint-repos')]; while (stack.length) { var it = stack.pop(); if (it.secret === true && it.visible && it.placeholder !== undefined && it.objectName === '') return it; for (var k = 0; k < it.children.length; k++) stack.push(it.children[k]) } return null })()", "bed-key"), "expect": True},
+                     {"eval": tag_js("(function(){ var stack = [(driver.item || control.running).findItem('endpoint-repos')]; while (stack.length) { var it = stack.pop(); if (it.secret === true && it.visible && it.placeholder !== undefined && it.objectName === '') return it; for (var k = 0; k < it.children.length; k++) stack.push(it.children[k]) } return null })()", "bed-key"), "expect": True},
                      {"click": "bed-key"}, {"type": "bedkey"}, {"click": "Save"}, {"wait": 1500}]
             + search_on("Bed Indexer", "Mushishi", "torznab_right")
             # Off: the RSS source and the JSON one, by their switches
@@ -299,8 +299,8 @@ def repos(bed):
             + serve("changed") + TAB
             + [{"eval": f"Door.call('RemoveEndpointRepo', {js({'url': url})}); true"}, {"page": "home"}] + TAB
             + [{"click": "source-attach-url"}, {"type": url}, {"click": "source-attach-add"},
-               until("driver.item.findItem('source-attach-error') !== null", 20), {"wait": 500},
-               keep("fresh_error", "driver.item.findItem('source-attach-error').text || ''"),
+               until("(driver.item || control.running).findItem('source-attach-error') !== null", 20), {"wait": 500},
+               keep("fresh_error", "(driver.item || control.running).findItem('source-attach-error').text || ''"),
                {"shot": "repos-06-changed-list-refused"}, keep("fresh", repos_js())],
             root=b.root, name="repos", timeout=900,
         )

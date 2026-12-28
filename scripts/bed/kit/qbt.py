@@ -121,17 +121,18 @@ def write_ini(file: pathlib.Path, sections: dict):
     file.write_text(text, encoding="utf-8")
 
 
-def quiet_own(root: pathlib.Path):
-    """Keeps Anibeam's own qBittorrent under `root` off the DHT, peer exchange, local discovery
-    and port mapping, and has it read feeds each minute. Anibeam writes its own keys beside
-    these when it sets the client up, and keeps every other key as it finds it."""
-    write_ini(_ini(root / "data" / "qbittorrent"), QUIET)
+def quiet_own(profile: pathlib.Path):
+    """Keeps Anibeam's own qBittorrent, whose profile is `profile` (<data folder>/qbittorrent),
+    off the DHT, peer exchange, local discovery and port mapping, and has it read feeds each
+    minute. Anibeam writes its own keys beside these when it sets the client up, and keeps
+    every other key as it finds it."""
+    write_ini(_ini(profile), QUIET)
 
 
-def own_port(root: pathlib.Path) -> int | None:
-    """The Web UI port Anibeam wrote into its own client's profile under `root`."""
+def own_port(profile: pathlib.Path) -> int | None:
+    """The Web UI port Anibeam wrote into its own client's profile."""
     try:
-        text = _ini(root / "data" / "qbittorrent").read_text("utf-8")
+        text = _ini(profile).read_text("utf-8")
     except OSError:
         return None
     for line in text.splitlines():
@@ -140,13 +141,17 @@ def own_port(root: pathlib.Path) -> int | None:
     return None
 
 
+# Anibeam's own client only: its profile is <data folder>/qbittorrent, under <root>/data or the
+# anibeam data folder; the person's own client is elsewhere
+OWN_PATTERN = "qbittorrent-nox --profile=.*(data|anibeam)/qbittorrent"
+
+
 def stop_own():
     """Ends every qbittorrent-nox Anibeam left running: it outlives the app on purpose."""
     if platform.system() == "Windows":
         subprocess.run(["taskkill", "/F", "/T", "/IM", "qbittorrent-nox.exe"], capture_output=True)
     else:
-        # Anibeam's own only: its profile is <root>/data/qbittorrent, the person's is elsewhere
-        subprocess.run(["pkill", "-9", "-f", "qbittorrent-nox --profile=.*data/qbittorrent"], capture_output=True)
+        subprocess.run(["pkill", "-9", "-f", OWN_PATTERN], capture_output=True)
     time.sleep(1)
 
 

@@ -3,12 +3,14 @@ releases of clips made here, and Anibeam's own qBittorrent kept to this runner."
 
 import json
 import pathlib
+import platform
 import re
 import threading
 import time
 
 from . import media, qbt
 from .feeds import Feeds, Release
+from .checks import Blocked
 from .steps import call, jobs_done, until
 from .torrents import Swarm, sha256
 
@@ -20,9 +22,26 @@ def js(v) -> str:
 
 
 class Bench:
-    def __init__(self, bed, *, tls=None, library=True):
+    """With `natural` the app runs as a person starts it, with no --root: a home of its own
+    by environment instead, for what Anibeam only does outside a sandbox."""
+
+    def __init__(self, bed, *, tls=None, library=True, natural=False):
         self.bed = bed
-        self.root = bed.root()
+        if natural:
+            self.root, home = None, bed.work / "home"
+            if platform.system() == "Linux":
+                self.env = {f"XDG_{k.upper()}_HOME": home / k for k in ("data", "config", "cache", "state")}
+                self.data = home / "data" / "anibeam"
+            elif platform.system() == "Darwin":
+                self.env = {"HOME": home}
+                self.data = home / "Library" / "Application Support" / "anibeam"
+            else:
+                raise Blocked("a run with no --root needs a window that stays open, which Windows has not got")
+            for folder in self.env.values():
+                folder.mkdir(parents=True, exist_ok=True)
+        else:
+            self.root, self.env = bed.root(), None
+            self.data = self.root / "data"
         self.seed = bed.work / "seed"
         self.seed.mkdir(parents=True, exist_ok=True)
         self.library = bed.work / "library"
@@ -32,7 +51,7 @@ class Bench:
         self.feeds = Feeds(tls=tls)
         self.made = 0
         qbt.stop_own()
-        qbt.quiet_own(self.root)
+        qbt.quiet_own(self.data / "qbittorrent")
 
     def __enter__(self):
         return self
@@ -77,7 +96,7 @@ class Bench:
 
     def client(self) -> "qbt.Api | None":
         """Anibeam's own client as its profile names it, once it has been set up."""
-        port = qbt.own_port(self.root)
+        port = qbt.own_port(self.data / "qbittorrent")
         return qbt.Api(f"http://127.0.0.1:{port}") if port else None
 
     def later(self, when, then, timeout=600):
@@ -183,7 +202,9 @@ def watch_js(words: str, number: int, seconds: float = 12) -> str:
             " var id = o.reply.session.session;"
             f" Door.call('Tick', {{session: id, position: {seconds - 1}, paused: false}});"
             f" var c = Door.call('ClosePlayback', {{session: id, position: {seconds}, reason: 'Ended'}});"
-            " return c.error ? JSON.stringify(c.error) : 'watched' })()")
+            " if (c.error) return JSON.stringify(c.error);"
+            f" var now = {episodes_js(words)}.filter(function(e) {{ return e.number === {number} }});"
+            " return now.length && now[0].watched ? 'watched' : 'closed at the end, but not watched' })()")
 
 
 def tag_js(find: str, name: str) -> str:
@@ -193,7 +214,7 @@ def tag_js(find: str, name: str) -> str:
 
 def row_button_js(hash_: str, index: int) -> str:
     """The `index`th button of the torrent row showing this hash: 0 Stop or Start, 1 Remove."""
-    return ("(function(){ var stack = [driver.item.hostWindow.contentItem]; while (stack.length) {"
+    return ("(function(){ var stack = [(driver.item || control.running).hostWindow.contentItem]; while (stack.length) {"
             " var it = stack.pop(); if (it.torrent && it.torrent.hash === " + js(hash_) + " && it.stop !== undefined) {"
             " var row = null; for (var i = 0; i < it.children.length; i++) if (it.children[i].spacing !== undefined) row = it.children[i];"
             f" if (row) return row.children[{index}]; }}"

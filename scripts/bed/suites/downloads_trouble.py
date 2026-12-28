@@ -10,7 +10,7 @@ from kit.dlbench import PAGE, Bench, keep, kept
 from kit.qbt import free_port
 from kit.steps import until
 
-NEEDS = ("(function(){ var n = driver.item.findItem('downloads-needs'); if (!n) return [];"
+NEEDS = ("(function(){ var n = (driver.item || control.running).findItem('downloads-needs'); if (!n) return [];"
          " var out = []; var stack = [n]; while (stack.length) { var it = stack.pop(); if (it.visible === false) continue;"
          " if (it.text !== undefined && String(it.text).trim() !== '' && it.objectName !== 'downloads-needs') out.push(String(it.text));"
          " for (var k = it.children.length - 1; k >= 0; k--) stack.push(it.children[k]) } return out })()")
@@ -18,7 +18,7 @@ NEEDS = ("(function(){ var n = driver.item.findItem('downloads-needs'); if (!n) 
 
 def page_words():
     """Every visible line of the page, for what it says about the trouble."""
-    return keep("words", "driver.item.findWords('').map(function(h) { return driver.item.wordsOf(h.item) }).filter(function(w) { return w.length > 2 })")
+    return keep("words", "(driver.item || control.running).findWords('').map(function(h) { return (driver.item || control.running).wordsOf(h.item) }).filter(function(w) { return w.length > 2 })")
 
 
 @check("downloads.trouble.client", parts=["downloads.trouble"], timeout=900)
@@ -29,7 +29,7 @@ def no_client(bed):
         dead = f"http://127.0.0.1:{free_port()}"
         ran = bed.drive(
             b.setup(connect=False)
-            + [{"page": "settings", "props": {"tab": "downloads"}}, until("driver.item.findItem('downloads-client-mode') !== null", 20),
+            + [{"page": "settings", "props": {"tab": "downloads"}}, until("(driver.item || control.running).findItem('downloads-client-mode') !== null", 20),
                {"click": "downloads-client-Existing"}, {"wait": 500},
                {"click": "downloads-client-url"}, {"key": "Ctrl+A"}, {"type": dead},
                {"click": "downloads-save"}, {"wait": 1500},
