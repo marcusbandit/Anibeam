@@ -240,9 +240,10 @@ def watch_js(words: str, number: int, seconds: float = 12) -> str:
 
 
 # Scrolls an item's page until it sits in the middle of the view, as a person scrolls to a
-# row below the fold of a small window; an item already on screen is left where it is
+# row below the fold of a small window; an item in the upper three quarters is left alone
 SCROLL_TO = ("function(it){ var g = it.mapToItem(null, 0, 0), H = (driver.item || control.running).hostWindow.contentItem.height;"
-             " if (g.y >= 0 && g.y + it.height <= H) return 'in view';"
+             # The bottom of a page can sit under a bar of its own (Settings' Save and Discard)
+             " if (g.y >= 0 && g.y + it.height <= H * 0.75) return 'in view';"
              " for (var f = it.parent; f; f = f.parent) if (f.contentY !== undefined && f.contentHeight !== undefined && f.contentHeight > f.height && f.height > H / 3) {"
              " var y = it.mapToItem(f.contentItem, 0, 0).y;"
              " f.contentY = Math.max(0, Math.min(y - f.height / 2 + it.height / 2, f.contentHeight - f.height)); return 'scrolled' }"
