@@ -758,7 +758,7 @@ library-count-series =
 library-title = Библиотека
 library-all-genres = Все жанры
 library-all-library = Вся библиотека
-library-search-placeholder = Поиск по названиям и папкам
+library-search-placeholder = Поиск серий и папок
 library-sort = Сортировка
 library-group = Группы
 library-display = Отображение
@@ -3663,7 +3663,7 @@ recommendation-card-open-anilist = Открыть «{ $title }» на AniList
 
 ## SearchField
 
-search-field-placeholder = Поиск по названиям и папкам
+search-field-placeholder = Поиск серий и папок
 search-field-hint = / или Ctrl+K
 search-field-clear = Очистить поиск
 
