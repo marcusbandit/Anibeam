@@ -101,6 +101,7 @@ def own_flow(bed, save_to):
         client = OwnClient(bed.work / "person-qbt", bed.work / "person-downloads").start()
         try:
             api = client.api()
+            bed.note(f"the person's qBittorrent is {api.call('app/version').decode(errors='replace')}")
             # What the person had: an episode they fetched into the library themselves, a
             # finished torrent elsewhere, one they stopped, and a feed rule of their own
             mine = b.release("[Sora] Mushishi - 01 [1080p]", add=False)
@@ -164,8 +165,9 @@ def own_flow(bed, save_to):
                    b.torrents_where(f"return ts.some(function(t) {{ return t.hash === '{rel[4].torrent.hash}' && t.progress >= 1 }})", 240),
                    b.torrents_where(f"return !ts.some(function(t) {{ return t.hash === '{rel[2].torrent.hash}' }})", 120),
                    {"wait": 8000}, keep("listed", f"{PAGE}.torrents.map(function(t) {{ return [t.name, t.state] }})"),
-                   {"shot": "own-04-rolled"},
-                   {"eval": f"{PAGE}.clearSearch(); true"}] + Bench.search("Mushishi")
+                   {"shot": "own-04-rolled"}])
+            follow = (
+                  [{"eval": f"{PAGE}.clearSearch(); true"}] + Bench.search("Mushishi")
                 + [{"click": "downloads-subscribe"},
                    until(f"{PAGE}.acting === false && ({PAGE}.actionError !== '' || {PAGE}.rules.length > 1)", 60),
                    keep("action_error", f"{PAGE}.actionError"), {"wait": 3000},
@@ -187,6 +189,11 @@ def own_flow(bed, save_to):
                            "Download all sends DownloadReleases with no series (DownloadsPage.qml downloadTo), so show_folder (lib.rs) never puts them in the show's folder")
                     return
                 v.update(run_kept(w, then, 1200))
+                # The roll's prune, read before following can fetch anything again
+                pruned = files_under(b.library)
+                bed.note(f"after the roll the person's client holds {sorted(t['name'] for t in api.torrents())}; the library {sorted(pruned)}")
+                v.update(run_kept(w, follow, 600))
+                bed.note(f"after following the person's client holds {sorted(t['name'] for t in api.torrents())}")
             s = v["status"]["settings"]
             bed.note(f"Anibeam uses {s['torrent_mode']} at {s['torrent_url']} as {s['torrent_username']}; found {v['found']}")
             expect(s["torrent_mode"] == "Existing" and s["torrent_url"].rstrip("/") == client.url, f"saved settings: {s}")
@@ -204,8 +211,10 @@ def own_flow(bed, save_to):
             for n in (3, 4):
                 want = sha256(rel[n].torrent.path)
                 expect([p for p, h in got.items() if h == want], f"episode {n} is not in the library: {sorted(got)}")
+            expect(not [p for p, h in pruned.items() if h == sha256(rel[2].torrent.path)],
+                   f"episode 2, downloaded by Anibeam and watched, left the client but stayed on disk: {sorted(pruned)}")
             expect(not [p for p, h in got.items() if h == sha256(rel[2].torrent.path)],
-                   f"episode 2, downloaded by Anibeam and watched, was not pruned: {sorted(got)}")
+                   f"episode 2, pruned once watched, is back on disk after following the show: {sorted(got)}")
             expect(v["action_error"] == "" and len(v["rules"]) >= 2, f"following through the person's client: {v['action_error']!r}, rules {v['rules']}")
         finally:
             client.stop()
