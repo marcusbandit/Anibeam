@@ -246,16 +246,16 @@ def retry(bed):
         places = win.eval(PLACES)
         expect(all(v and v["inside"] for v in places.values()), f"part of the failure screen is off the window: {places}")
         # A failure whose line is a whole migration's SQL: the buttons still on screen
-        win.eval("Door.failure = ({})")
-        win.eval(f"Door.failure = ({{cause: 'start-failed-full', detail: {json.dumps(long_detail())}}})")
+        # Cleared first so the screen takes it as a new failure; in one eval, since a window
+        # with no failure and no frame makes ctl wait for the frame
+        win.eval(f"Door.failure = ({{}}); Door.failure = ({{cause: 'start-failed-full', detail: {json.dumps(long_detail())}}})")
         win.run([{"wait": 500}])
         win.shot("retry-long")
         places = win.eval(PLACES)
         bed.note(f"with a {len(long_detail())} character line: {places}")
         expect(all(v and v["inside"] for v in places.values()),
                f"with a line of {len(long_detail())} characters part of the failure screen is off the window: {places}")
-        win.eval("Door.failure = ({})")
-        win.eval(f"Door.failure = ({json.dumps(failure)})")
+        win.eval(f"Door.failure = ({{}}); Door.failure = ({json.dumps(failure)})")
         # The folder can be written again, and Try again is pressed
         for p, m in modes.items():
             p.chmod(m)
