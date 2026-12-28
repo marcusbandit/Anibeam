@@ -215,14 +215,8 @@ def full_disk(bed):
     """A disk too full for the three new files loses nothing, and the update finishes once there is room"""
     if not shutil.which("mkfs.ext4"):
         raise Blocked("no mkfs.ext4 on this runner")
-    root = bed.root()
-    data = root / "data"
-    _, before, _ = big(bed, root, rows=60000)
-    snap = fill.snapshot(data, bed.work / "snap")
     image, mount = bed.work / "small.img", bed.work / "small"
-    used = sum(p.stat().st_size for p in root.rglob("*") if p.is_file())
-    db = (data / "anibeam.db").stat().st_size
-    mb = (used + db // 2) // 1048576 + 8
+    mb = 600
     subprocess.run(["truncate", "-s", f"{mb}M", str(image)], check=True)
     subprocess.run(["mkfs.ext4", "-q", "-m", "0", str(image)], check=True)
     mount.mkdir()
@@ -231,33 +225,33 @@ def full_disk(bed):
         raise Blocked("the small disk could not be mounted")
     try:
         sudo("chown", f"{os.getuid()}:{os.getgid()}", mount)
-        small = mount / "root"
-        shutil.copytree(root, small, symlinks=True, ignore=sockets)
+        # 2.6.0 lives on the small disk from the start, so no path in its data changes
+        root = mount / "root"
+        data = root / "data"
+        _, before, _ = big(bed, root, rows=60000)
+        snap = fill.snapshot(data, bed.work / "snap")
+        db = (data / "anibeam.db").stat().st_size
         # Fill what is left but a little less than the move needs
         free = shutil.disk_usage(mount).free
         filler = mount / "filler"
+        left = max(0, free - db // 3)
         with open(filler, "wb") as f:
-            f.truncate(0)
-            f.write(b"\0" * max(0, free - db // 3))
+            while left > 0:
+                left -= f.write(b"\0" * min(left, 1 << 24))
         os.sync()
         bed.note(f"{db // 1024} KB database, {shutil.disk_usage(mount).free // 1024} KB free on a {mb} MB disk")
-        print_old = fill.digest(small / "data")
-        ran = bed.drive([*fill.settle("v9", 60), {"eval": fill.READ}, {"wait": 1000}, {"shot": "full"}], root=small,
+        print_old = fill.digest(data)
+        ran = bed.drive([*fill.settle("v9", 60), {"eval": fill.READ}, {"wait": 1000}, {"shot": "full"}], root=root,
                         name="full", timeout=300, check=False)
-        bed.note(f"full disk: exit {ran.code}, {ran.failure or 'no failure'}; files {files_now(small / 'data')}")
-        expect(fill.digest(small / "data") == print_old, "anibeam.db changed on the full disk")
-        expect(not (small / "data" / "library.db").exists() or (small / "data" / "library.db").stat().st_size > 0,
+        bed.note(f"full disk: exit {ran.code}, {ran.failure or 'no failure'}; files {files_now(data)}")
+        expect(fill.digest(data) == print_old, "anibeam.db changed on the full disk")
+        expect(not (data / "library.db").exists() or (data / "library.db").stat().st_size > 0,
                "an empty library.db was left on the full disk")
-        # Room on the same disk: the filler gone and the disk grown to three times the database
+        # Room: the filler gone
         filler.unlink()
-        loop = subprocess.run(["findmnt", "-no", "SOURCE", str(mount)], capture_output=True, text=True).stdout.strip()
-        subprocess.run(["truncate", "-s", f"{mb + 3 * db // 1048576}M", str(image)], check=True)
-        grown = sudo("losetup", "-c", loop).returncode == 0 and sudo("resize2fs", loop).returncode == 0
-        if not grown:
-            raise Blocked(f"the small disk at {loop} could not be grown")
         bed.note(f"{shutil.disk_usage(mount).free // 1024} KB free once there is room")
-        after = opened(bed, small, "new-room")
-        same(bed, before, after, snap, small / "data")
+        after = opened(bed, root, "new-room")
+        same(bed, before, after, snap, data)
         told(ran, "the disk was full")
     finally:
         sudo("umount", "-l", mount)

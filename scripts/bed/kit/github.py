@@ -226,11 +226,16 @@ class StandIn:
         trust(ca, True)
         point(self.folder / "hosts", True)
         # The resolver takes the hosts file up a moment later on a Mac
-        end = time.monotonic() + 90
+        end, nudged = time.monotonic() + 120, time.monotonic()
         while time.monotonic() < end:
             found = resolved()
             if found and found <= {"127.0.0.1", "::1"}:
                 break
+            if platform.system() == "Darwin" and time.monotonic() - nudged > 10:
+                # A resolver that kept its answer is started again
+                _run(["dscacheutil", "-flushcache"], sudo=True, check=False)
+                _run(["killall", "mDNSResponder"], sudo=True, check=False)
+                nudged = time.monotonic()
             time.sleep(0.5)
         else:
             lines = [l for l in hosts_file().read_text("utf-8", "replace").splitlines() if HOST in l]

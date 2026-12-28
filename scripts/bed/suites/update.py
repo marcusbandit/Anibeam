@@ -51,12 +51,14 @@ def same(bed, before, after, snap, data):
     bed.note(f"{kept} of {total} rows in {len(counts)} tables found as they were")
     shows = len(before["ListSeries"]["reply"]["series"])
     bed.note(f"{shows} shows, {len(after['ListSeries']['reply']['series'])} after")
-    keep = bed.out / "db"
-    keep.mkdir(exist_ok=True)
-    shutil.copyfile(snap, keep / "old-anibeam.db")
-    for f in data.glob("*.db*"):
-        shutil.copyfile(f, keep / f.name)
     ours, theirs = fill.verdict(bed.out, found, rows)
+    if ours:
+        # The files themselves, to look into what differs
+        keep = bed.out / "db"
+        keep.mkdir(exist_ok=True)
+        shutil.copyfile(snap, keep / "old-anibeam.db")
+        for f in data.glob("*.db*"):
+            shutil.copyfile(f, keep / f.name)
     if theirs:
         bed.note(f"{len(theirs)} differences in what providers gave, in provided.txt")
     expect(not ours, f"{len(ours)} differences in the person's data:\n" + "\n".join(ours[:40]))
