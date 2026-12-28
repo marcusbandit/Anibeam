@@ -610,3 +610,236 @@ fn a_failed_search_is_tried_again_next_time() {
     assert_eq!(searches(&http), 2);
     assert_eq!(saved_lookup(&core), Some(None));
 }
+
+// Marks a tracker could not be told of (#2082) --------------------------------
+
+/// AniList's answer to a write's first read.
+fn entry(http: &FakeHttp, progress: u32, status: &str, repeat: u32) {
+    http.push_for(
+        "anilist",
+        200,
+        format!(
+            r#"{{"data":{{"MediaList":{{"progress":{progress},"status":"{status}","repeat":{repeat},"startedAt":{{"year":2025}},"completedAt":{{"year":2025}}}}}}}}"#
+        ),
+    );
+}
+
+/// AniList's answer to a save.
+fn saved(http: &FakeHttp) {
+    http.push_for(
+        "anilist",
+        200,
+        r#"{"data":{"SaveMediaListEntry":{"id":9}}}"#,
+    );
+}
+
+/// The whole list, as a refresh reads it: one show at this progress.
+fn whole_list(http: &FakeHttp, progress: u32, status: &str, repeat: u32) {
+    http.push_for(
+        "anilist",
+        200,
+        format!(
+            r#"{{"data":{{"MediaListCollection":{{"lists":[{{"entries":[{{"progress":{progress},"status":"{status}","score":0,"repeat":{repeat},"media":{{"id":1}}}}]}}]}}}}}}"#
+        ),
+    );
+}
+
+/// The progress of every save AniList was sent, oldest first.
+fn sent(http: &FakeHttp) -> Vec<u64> {
+    graphql_variables(http, "SaveMediaListEntry")
+        .iter()
+        .filter_map(|v| v["progress"].as_u64())
+        .collect()
+}
+
+/// AniList at episode 3 of the show, the marks of `episodes` lost to it one
+/// after the other.
+fn watched_in_an_outage(
+    http: &FakeHttp,
+    core: &Core,
+    c: &anibeam_core::events::Collector,
+    episodes: &[f64],
+) -> u64 {
+    let series = library(core);
+    fixtures::connect_tracker(core, Tracker::Anilist, 42, "atok");
+    fixtures::insert_tracker_entry(core, "anilist", 1, 3, "watching", None);
+    for episode in episodes {
+        http.push_for("anilist", 502, "Bad Gateway");
+        let outcomes = mark(core, c, series, *episode);
+        assert!(!outcome(&outcomes, Tracker::Anilist).ok);
+    }
+    assert!(sent(http).is_empty());
+    series
+}
+
+fn refresh(core: &Core, c: &anibeam_core::events::Collector) {
+    let job = started(core, Call::RefreshProgress { tracker: None });
+    common::wait_job(c, job);
+}
+
+/// Three episodes watched while AniList is down reach it as the last of
+/// them, once, when the list is next read, and the card follows.
+#[test]
+fn marks_made_in_an_outage_are_sent_once_it_is_over() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let series = watched_in_an_outage(&http, &core, &c, &[4.0, 5.0, 6.0]);
+
+    // Still down: nothing is lost by trying
+    http.push_for("anilist", 502, "Bad Gateway");
+    refresh(&core, &c);
+    assert!(sent(&http).is_empty());
+
+    whole_list(&http, 3, "CURRENT", 0);
+    entry(&http, 3, "CURRENT", 0);
+    saved(&http);
+    refresh(&core, &c);
+    assert_eq!(sent(&http), vec![6]);
+    let card = common::cards(&core, Tab::All, false)
+        .into_iter()
+        .find(|card| card.id == series)
+        .unwrap();
+    assert_eq!(card.progress.map(|p| p.watched), Some(6));
+
+    // Nothing is owed any more: a list just read asks for nothing
+    let requests = http.requests().len();
+    refresh(&core, &c);
+    assert_eq!(http.requests().len(), requests);
+}
+
+/// A save that landed before its answer was lost is not sent again, and a
+/// list that went further by itself is not moved back.
+#[test]
+fn a_kept_mark_never_moves_a_list_back() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    watched_in_an_outage(&http, &core, &c, &[6.0]);
+
+    whole_list(&http, 8, "CURRENT", 0);
+    entry(&http, 8, "CURRENT", 0);
+    refresh(&core, &c);
+    assert!(sent(&http).is_empty());
+
+    let requests = http.requests().len();
+    refresh(&core, &c);
+    assert_eq!(http.requests().len(), requests, "crossed off");
+}
+
+/// A count set by hand after the outage replaces the mark kept from it.
+#[test]
+fn a_count_set_by_hand_replaces_a_kept_mark() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let series = watched_in_an_outage(&http, &core, &c, &[6.0]);
+
+    entry(&http, 3, "CURRENT", 0);
+    saved(&http);
+    let job = started(
+        &core,
+        Call::SetProgress {
+            series,
+            progress: 4,
+            season: None,
+        },
+    );
+    common::wait_job(&c, job);
+    assert_eq!(sent(&http), vec![4]);
+
+    whole_list(&http, 4, "CURRENT", 0);
+    refresh(&core, &c);
+    assert_eq!(sent(&http), vec![4]);
+}
+
+/// A status set after the outage comes after the mark, as it was made, so
+/// the show ends dropped at the episode it was watched to.
+#[test]
+fn a_status_waits_for_the_mark_kept_before_it() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let series = watched_in_an_outage(&http, &core, &c, &[6.0]);
+
+    entry(&http, 3, "CURRENT", 0);
+    saved(&http);
+    entry(&http, 6, "CURRENT", 0);
+    saved(&http);
+    let job = started(
+        &core,
+        Call::SetListStatus {
+            series,
+            status: ListStatus::Dropped,
+        },
+    );
+    common::wait_job(&c, job);
+    let saves = graphql_variables(&http, "SaveMediaListEntry");
+    assert_eq!(saves.len(), 2, "{saves:?}");
+    assert_eq!(saves[0]["progress"], 6);
+    assert_eq!(saves[1]["status"], "DROPPED");
+}
+
+/// The end of a rewatch whose save landed but whose answer was lost counts
+/// one rewatch, not two.
+#[test]
+fn a_kept_rewatch_is_counted_once() {
+    for landed in [false, true] {
+        let http = FakeHttp::new();
+        let (_dir, core, c) = common::open_core_with_http(http.clone());
+        let series = library(&core);
+        fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+        fixtures::insert_tracker_entry(&core, "anilist", 1, 12, "completed", None);
+        age_entry(&core, "anilist", 1, 30 * 86_400);
+        fixtures::insert_completed(&core, series, "1", anibeam_core::time::now_secs());
+        entry(&http, 12, "COMPLETED", 0);
+        http.push_for("anilist", 504, "Gateway Timeout");
+        mark(&core, &c, series, 12.0);
+
+        let repeat = u32::from(landed);
+        let before = sent(&http).len();
+        whole_list(&http, 12, "COMPLETED", repeat);
+        entry(&http, 12, "COMPLETED", repeat);
+        saved(&http);
+        refresh(&core, &c);
+        let after = graphql_variables(&http, "SaveMediaListEntry").split_off(before);
+        match landed {
+            true => assert!(after.is_empty(), "{after:?}"),
+            false => assert_eq!(after[0]["repeat"], 1),
+        }
+    }
+}
+
+/// A mark AniList turns down for good is not asked for again.
+#[test]
+fn a_refused_mark_is_not_kept() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let series = library(&core);
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    http.push_for("anilist", 400, "no");
+    mark(&core, &c, series, 4.0);
+
+    whole_list(&http, 3, "CURRENT", 0);
+    refresh(&core, &c);
+    assert!(sent(&http).is_empty());
+}
+
+/// While the app stays open the mark goes by itself, with nobody asking.
+#[test]
+fn a_kept_mark_is_tried_again_by_itself() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    core.trackers()
+        .owed_retry_ms
+        .store(50, std::sync::atomic::Ordering::SeqCst);
+    let series = library(&core);
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    // The mark's own failure, then all three answers of the try after it
+    http.push_for("anilist", 502, "Bad Gateway");
+    whole_list(&http, 3, "CURRENT", 0);
+    entry(&http, 3, "CURRENT", 0);
+    saved(&http);
+    mark(&core, &c, series, 6.0);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while sent(&http).is_empty() && std::time::Instant::now() < end {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(sent(&http), vec![6]);
+}

@@ -2,7 +2,7 @@
 //! Watching, on hold and plan to watch.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU16, AtomicU64};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64};
 
 use anibeam_foundation::services::Services;
 use anibeam_net::Net;
@@ -13,6 +13,8 @@ const DEFAULT_OAUTH_PORT: u16 = 53682;
 /// A minute: long past any sign-in that is going well, and short of the
 /// point where a browser gives up on the request itself.
 const DEFAULT_SIGN_IN_HOLD_MS: u64 = 60_000;
+/// A minute: most failures are a moment's.
+const DEFAULT_OWED_RETRY_MS: u64 = 60_000;
 
 pub struct Trackers {
     pub(crate) services: Arc<Services>,
@@ -30,6 +32,11 @@ pub struct Trackers {
     pub(crate) rewatching: super::writes::Rewatching,
     /// Each series' tracker writes, one after another (#1112).
     pub(crate) write_line: super::writes::WriteLine,
+    /// The first wait, in milliseconds, before owed marks are tried again
+    /// (#2082). A test shortens it.
+    pub owed_retry_ms: AtomicU64,
+    /// Whether that wait is under way.
+    pub(crate) owed_waiting: AtomicBool,
 }
 
 impl Trackers {
@@ -41,6 +48,8 @@ impl Trackers {
             sign_in_hold_ms: AtomicU64::new(DEFAULT_SIGN_IN_HOLD_MS),
             rewatching: Default::default(),
             write_line: Default::default(),
+            owed_retry_ms: AtomicU64::new(DEFAULT_OWED_RETRY_MS),
+            owed_waiting: AtomicBool::new(false),
         }
     }
 }

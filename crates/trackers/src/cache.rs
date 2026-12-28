@@ -26,6 +26,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use crate::Trackers;
 use crate::accounts;
 use crate::on_hold;
+use crate::owed;
 use crate::writes;
 use crate::{TRACKER_TIMEOUT, as_count, quiet};
 use anibeam_contract::*;
@@ -482,6 +483,7 @@ async fn run(
     // A list inside the window is as good as one just fetched for On hold,
     // so a Sync pressed a minute after the launch's fetch still sweeps.
     let mut fresh = false;
+    let mut answering = wanted.clone();
 
     for t in wanted {
         ctx.checkpoint()?;
@@ -524,6 +526,7 @@ async fn run(
                     EventBody::Notice,
                 );
                 failure = Some(e);
+                answering.retain(|other| *other != t);
             }
         }
     }
@@ -532,6 +535,12 @@ async fn run(
         let cards = matched_cards(&trackers.services, &refreshed).await?;
         ctx.changed_all(cards);
     }
+    // What a tracker could not be told of goes now that it answers (#2082),
+    // before On hold reads how far each show has got.
+    for t in answering {
+        owed::send(&trackers, &ctx, t).await?;
+    }
+    owed::try_later(&trackers);
     // A list just fetched, or one still inside the window, is the one On
     // hold decides on.
     if !refreshed.is_empty() || fresh {
