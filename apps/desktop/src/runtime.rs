@@ -77,8 +77,12 @@ pub struct StartFailure {
 }
 
 /// The core could not open: everything waiting for it hears so, and `when_core` answers
-/// false until a try again opens it.
+/// false until a try again opens it. A core already open stays open: a panic in what runs
+/// after it opened is no failed start.
 pub fn fail_core(why: StartFailure) {
+    if CORE.get().is_some() {
+        return;
+    }
     settle(|| {
         *FAILURE.lock().unwrap_or_else(|e| e.into_inner()) = Some(why);
         FAILED.store(true, Ordering::SeqCst);
