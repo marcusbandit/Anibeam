@@ -82,6 +82,8 @@ onb-cap-off = Fra. Anibeam downloader, indtil telefonen er fuld.
 onb-start = Start
 onb-continue = Fortsæt
 onb-back = Tilbage
+onb-computer-share = Åbn Anibeam på din computer, gå til Indstillinger, derefter Forbindelser, og slå Vær vært for dine andre enheder til. Skriv derefter adressen her.
+onb-computer-add = Forbind en computer
 
 ## Udseende
 
@@ -336,6 +338,8 @@ more-check-all-ok = Alle tjek bestået.
 more-check-failed = { $failed } af { $total } tjek fejlede. Et skærmbillede af listen viser hvor.
 more-check-row = { $step }  { $ms } ms
 more-check-copied = Kopieret. Indsæt det i en besked.
+more-check-pass = Bestået
+more-check-fail = Fejlede
 more-version = Anibeam til Android { $version } (build { $build })
 dl-note-waiting = Venter på Wi-Fi. Downloads fortsætter af sig selv, når telefonen er på Wi-Fi.
 dl-note-nothing = Intet downloades.
@@ -397,6 +401,12 @@ home-next-to-air = Sendes næste
 home-after-that = Derefter
 home-coming-up = Kommer snart
 home-nothing-week = Intet den næste uge.
+home-computer-away = { $device } er offline
+home-computers-away =
+    { $count ->
+        [one] 1 computer er offline
+       *[other] { $count } computere er offline
+    }
 phone-home-empty-title = Intet på denne telefon endnu
 phone-home-empty-body = Serier, du downloader her, og hvad der sendes af dem, vises under Hjem. Find en under Downloads.
 
@@ -595,6 +605,11 @@ show-format-film = Film
 show-entry-get = Hent afsnit
 show-entry-open-anilist = Åbn på AniList
 show-entry-line = { $line }, { $status }
+
+## The show page in Compose (#1919)
+
+show-season-n = Sæson { $n }
+show-forget = Fjern fra Anibeam
 
 ## Ret et forkert match
 
@@ -909,6 +924,21 @@ player-connecting = Forbinder
 player-hold-speed = 2× hastighed
 player-replay = Gentag
 player-unlock = Lås op
+player-lock = Lås
+player-chrome-chapters = Kapitler
+player-fill = Fyld skærmen
+player-sub-size = Undertekststørrelse
+player-more-sub-delay = Undertekstforsinkelse
+player-more-audio-delay = Lydforsinkelse
+player-sub-size-smaller = Mindre undertekster
+player-sub-size-bigger = Større undertekster
+player-sub-size-now = Undertekststørrelse { $value }
+player-sleep = Dvaletimer
+player-sleep-minutes = { $minutes } min.
+player-sleep-end = Slutningen af afsnittet
+player-sleep-now = Dvaletimer: { $value }
+player-sleep-off-now = Dvaletimer fra
+player-sleep-done = Sat på pause af dvaletimeren
 player-next-stay = Bliv
 player-next-go = Næste
 player-jump-back = −10 s
@@ -950,6 +980,9 @@ phone-cast-pause = Pause
 phone-cast-mute = Slå lyden fra
 player-cast-searching = Leder efter Chromecasts og tv
 phone-player-cast-to = Cast til
+player-cast-none = Ingen Chromecasts eller tv fundet
+player-cast-look-again = Søg igen
+player-cast-allow = Tillad enheder i nærheden
 phone-player-cast-tv = TV
 phone-player-cast-loading = Indlæser
 phone-player-cast-finished = Færdig
@@ -1413,6 +1446,18 @@ phone-feed-new-episodes = { $count ->
 phone-feed-aired = sendt { $ago }
 phone-feed-downloaded = downloadet { $ago }
 
+## Schedule (#1919)
+
+schedule-mine = Mine serier
+schedule-everything = Alt, der sendes
+schedule-month = Måned
+schedule-later = Senere
+schedule-not-on-computer = Ikke på en computer endnu
+schedule-nothing-month = Intet sendes denne måned
+schedule-board = Oversigt
+schedule-notify = Giv mig besked, når et nyt afsnit kan afspilles
+schedule-notify-channel = Nye afsnit
+
 ## Filer og filvælgeren
 
 files-already-picking = Der vælges allerede en fil.
@@ -1591,3 +1636,41 @@ client-key-changed = { $host } svarede med en anden nøgle end ved parringen. De
 client-cannot-pair = { $host } kører Anibeam { $version }, som ikke kan parres endnu. Opdater Anibeam dér.
 client-pair-failed = Parringen kunne ikke fuldføres: { $why }
 client-tailscale-only = For at downloade til { $host } skal du forbinde til dens Tailscale-adresse.
+
+## Downloads in the Compose app (#1919)
+
+find-nothing-asked = Skriv, hvad du vil søge efter.
+find-nothing-picked = Vælg en udgivelse først.
+find-search-gone = Den søgning er væk. Søg igen.
+dl-open-show = Åbn serien
+dl-cancel = Stop og slet
+dl-roll-fewer = Ét mindre foran
+dl-roll-more-ahead = Ét mere foran
+dl-get-count = Hent { $count }
+repos-link-added = { $name } tilføjet.
+dl-no-feed = Kilden har intet feed
+dl-state-ahead = Helt med
+
+## Library in the Compose app (#1919)
+
+lib-select = Vælg serier
+lib-delete-from = Frigør { $size } i { $folder }
+lib-deleted = Slettede { $what }: { $title }
+
+## Show info in the Compose app (#1919)
+
+info-scanning = Scanner
+
+## Settings in the Compose app (#1919)
+
+settings-computers = Dine computere
+settings-watching = Afspilning
+settings-step-less = Færre
+settings-step-more = Flere
+settings-computer-online = Online
+settings-computer-offline = Offline
+settings-computer-forget = Glem denne computer
+settings-downloads-to-computer = Hent afsnit på min computer først
+settings-about-save-log = Gem aktivitetsloggen
+settings-log-saved = Gemt
+settings-computer-pair = Skal parres

@@ -82,6 +82,8 @@ onb-cap-off = Uit. Anibeam downloadt tot de telefoon vol is.
 onb-start = Starten
 onb-continue = Verder
 onb-back = Terug
+onb-computer-share = Open Anibeam op je computer, ga naar Instellingen, dan Verbindingen en zet Je bibliotheek hosten voor andere apparaten aan. Vul daarna hier het adres in.
+onb-computer-add = Computer verbinden
 
 ## Weergave
 
@@ -336,6 +338,8 @@ more-check-all-ok = Alle controles geslaagd.
 more-check-failed = { $failed } van { $total } controles mislukt. Een screenshot van deze lijst laat zien waar.
 more-check-row = { $step }  { $ms } ms
 more-check-copied = Gekopieerd. Plak het in een bericht.
+more-check-pass = Geslaagd
+more-check-fail = Mislukt
 more-version = Anibeam voor Android { $version } (build { $build })
 dl-note-waiting = Wachten op Wi-Fi. Downloads gaan vanzelf verder zodra de telefoon op Wi-Fi zit.
 dl-note-nothing = Er wordt niets gedownload.
@@ -397,6 +401,12 @@ home-next-to-air = Eerstvolgende
 home-after-that = Daarna
 home-coming-up = Binnenkort
 home-nothing-week = Niets de komende week.
+home-computer-away = { $device } is offline
+home-computers-away =
+    { $count ->
+        [one] 1 computer is offline
+       *[other] { $count } computers zijn offline
+    }
 phone-home-empty-title = Nog niets op deze telefoon
 phone-home-empty-body = Series die je hier downloadt, en wat ervan wordt uitgezonden, staan op Start. Zoek er een onder Downloads.
 
@@ -595,6 +605,11 @@ show-format-film = Film
 show-entry-get = Afl. ophalen
 show-entry-open-anilist = Openen op AniList
 show-entry-line = { $line }, { $status }
+
+## The show page in Compose (#1919)
+
+show-season-n = Seizoen { $n }
+show-forget = Verwijder uit Anibeam
 
 ## Een verkeerde koppeling herstellen
 
@@ -909,6 +924,21 @@ player-connecting = Verbinden
 player-hold-speed = 2× snelheid
 player-replay = Opnieuw
 player-unlock = Ontgrendel
+player-lock = Vergrendel
+player-chrome-chapters = Hoofdstukken
+player-fill = Scherm vullen
+player-sub-size = Ondertitelgrootte
+player-more-sub-delay = Ondertitelvertraging
+player-more-audio-delay = Audiovertraging
+player-sub-size-smaller = Kleinere ondertitels
+player-sub-size-bigger = Grotere ondertitels
+player-sub-size-now = Ondertitelgrootte { $value }
+player-sleep = Slaaptimer
+player-sleep-minutes = { $minutes } min
+player-sleep-end = Einde aflevering
+player-sleep-now = Slaaptimer: { $value }
+player-sleep-off-now = Slaaptimer uit
+player-sleep-done = Gepauzeerd door slaaptimer
 player-next-stay = Blijf
 player-next-go = Volgende
 player-jump-back = −10 s
@@ -950,6 +980,9 @@ phone-cast-pause = Pauzeren
 phone-cast-mute = Dempen
 player-cast-searching = Chromecasts en tv's zoeken
 phone-player-cast-to = Casten naar
+player-cast-none = Geen Chromecasts of tv's gevonden
+player-cast-look-again = Opnieuw zoeken
+player-cast-allow = Apparaten in de buurt toestaan
 phone-player-cast-tv = Tv
 phone-player-cast-loading = Laden
 phone-player-cast-finished = Afgelopen
@@ -1410,6 +1443,18 @@ phone-feed-new-episodes = { $count ->
 phone-feed-aired = uit { $ago }
 phone-feed-downloaded = gedownload { $ago }
 
+## Schedule (#1919)
+
+schedule-mine = Mijn series
+schedule-everything = Alles dat loopt
+schedule-month = Maand
+schedule-later = Later
+schedule-not-on-computer = Nog niet op een computer
+schedule-nothing-month = Geen uitzendingen deze maand
+schedule-board = Overzicht
+schedule-notify = Melding als een nieuwe aflevering klaarstaat
+schedule-notify-channel = Nieuwe afleveringen
+
 ## Bestanden en de bestandskiezer
 
 files-already-picking = Er wordt al een bestand gekozen.
@@ -1588,3 +1633,41 @@ client-key-changed = { $host } antwoordde met een andere sleutel dan bij het kop
 client-cannot-pair = Op { $host } draait Anibeam { $version }, dat nog niet kan koppelen. Werk Anibeam daar bij.
 client-pair-failed = Koppelen kon niet worden voltooid: { $why }
 client-tailscale-only = Verbind met het Tailscale-adres van { $host } om daar te downloaden.
+
+## Downloads in the Compose app (#1919)
+
+find-nothing-asked = Typ waar je naar wilt zoeken.
+find-nothing-picked = Kies eerst een release.
+find-search-gone = Die zoekopdracht is weg. Zoek opnieuw.
+dl-open-show = Serie openen
+dl-cancel = Stoppen en wissen
+dl-roll-fewer = Eén minder vooruit
+dl-roll-more-ahead = Eén meer vooruit
+dl-get-count = { $count } ophalen
+repos-link-added = { $name } toegevoegd.
+dl-no-feed = De bron heeft geen feed
+dl-state-ahead = Bij
+
+## Library in the Compose app (#1919)
+
+lib-select = Series selecteren
+lib-delete-from = Maakt { $size } vrij in { $folder }
+lib-deleted = Gewist ({ $what }): { $title }
+
+## Show info in the Compose app (#1919)
+
+info-scanning = Scannen
+
+## Settings in the Compose app (#1919)
+
+settings-computers = Je computers
+settings-watching = Kijken
+settings-step-less = Minder
+settings-step-more = Meer
+settings-computer-online = Online
+settings-computer-offline = Offline
+settings-computer-forget = Deze computer vergeten
+settings-downloads-to-computer = Afleveringen eerst op mijn computer ophalen
+settings-about-save-log = Activiteitenlog opslaan
+settings-log-saved = Opgeslagen
+settings-computer-pair = Moet koppelen

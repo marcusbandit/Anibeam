@@ -297,6 +297,15 @@ frame-report-untriaged = La segnalazione è aperta nel browser senza triage. { $
 frame-report-open = La segnalazione è aperta nel browser, pronta da inviare
 frame-downloads-not-read = Non letto.
 
+## Main.qml
+start-failed-title = La tua libreria non si è aperta
+start-failed-locked = Anibeam non ha i permessi per scrivere nella sua cartella dati. Concedi il permesso e riprova.
+start-failed-full = Il disco è pieno, libera un po' di spazio e riprova.
+start-failed-unreadable = { -app-name } non ha potuto leggere la sua libreria; riprova o segnala la riga qui sotto.
+start-failed-retry = Riprova
+start-failed-quit = Esci
+start-failed-copy = Copia
+
 ## HomePage
 
 home-title = Home

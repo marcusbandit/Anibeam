@@ -345,6 +345,15 @@ frame-report-untriaged = Zgłoszenie jest otwarte w przeglądarce, bez triażu. 
 frame-report-open = Zgłoszenie jest otwarte w przeglądarce, gotowe do wysłania
 frame-downloads-not-read = Nie odczytano.
 
+## Main.qml
+start-failed-title = Twoja biblioteka się nie otworzyła
+start-failed-locked = Anibeam nie ma uprawnień do zapisu w swoim folderze danych. Nadaj uprawnienia i spróbuj ponownie.
+start-failed-full = Dysk jest pełny. Zwolnij trochę miejsca i spróbuj ponownie.
+start-failed-unreadable = { -app-name } nie mógł odczytać swojej biblioteki. Spróbuj ponownie albo zgłoś wiersz poniżej.
+start-failed-retry = Spróbuj ponownie
+start-failed-quit = Zakończ
+start-failed-copy = Kopiuj
+
 ## HomePage
 
 home-title = Start
