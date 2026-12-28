@@ -136,7 +136,8 @@ Window {
         // Fades out with the frame's fade in; never in, so it is whole on the first frame
         // An animator runs on the render thread, so the fade stays smooth while the Qt
         // thread is still busy with the rest of the launch
-        Behavior on opacity { enabled: window.logoShown; OpacityAnimator { duration: window.revealMs; easing.type: theme.easeOut } }
+        // With no motion there is nothing to animate: an animator of 0 ms never writes its end (#1821)
+        Behavior on opacity { enabled: window.logoShown && window.revealMs > 0; OpacityAnimator { duration: window.revealMs; easing.type: theme.easeOut } }
         source: Theme.ready ? Qt.resolvedUrl("../assets/" + (Theme.appIcon === "dark" ? "icon-dark.png" : Shell.defaultIcon)) : ""
         sourceSize: Qt.size(192, 192)
         smooth: true
@@ -342,7 +343,7 @@ Window {
         id: frame
         anchors.fill: parent
         opacity: window.revealed || window.capturing ? 1 : 0
-        Behavior on opacity { enabled: !window.capturing; OpacityAnimator { duration: window.revealMs; easing.type: theme.easeOut } }
+        Behavior on opacity { enabled: !window.capturing && window.revealMs > 0; OpacityAnimator { duration: window.revealMs; easing.type: theme.easeOut } }
         // Built once the logo's frame is synced (maybeLoadFrame), not after the window
         // settles: a compositor's late size is one relayout, where waiting for it was most
         // of a launch (#289)
