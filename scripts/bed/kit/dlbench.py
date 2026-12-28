@@ -254,10 +254,19 @@ def reveal(name: str) -> list:
             {"wait": 600}]
 
 
+# The summary of a folder scan opens over everything once the scan is through, which can be
+# long after the folder was added: a person closes it before the next click
+CLOSE_SUMMARY = {"eval": "(function(){ var s = frame.item.scanSummaryPanel; if (!s || !s.visible) return 'no summary';"
+                         " s.close(); return 'closed the scan summary' })()"}
+
+
 def revealed(steps) -> list:
-    """The steps with every click on a named item scrolled into view first."""
+    """The steps with every click on a named item scrolled into view first, and a scan summary
+    that opened over the page closed."""
     out = []
     for st in steps:
+        if isinstance(st, dict) and "click" in st:
+            out.append(CLOSE_SUMMARY)
         name = st.get("click") if isinstance(st, dict) else None
         # A name a step gave (bed-...) was scrolled to when it was given: a view that drops
         # what scrolls out would lose the name

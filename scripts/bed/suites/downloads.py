@@ -7,7 +7,7 @@ import subprocess
 import time
 
 from kit import check, expect
-from kit.dlbench import (drive, ACTIVITY, FIRST_RUN, reveal, window_run, PAGE, Bench, episodes_js, files_under, keep, kept, row_button_js, series_js,
+from kit.dlbench import (drive, run_kept, ACTIVITY, FIRST_RUN, reveal, window_run, PAGE, Bench, episodes_js, files_under, keep, kept, row_button_js, series_js,
                          tag_js, watch_js)
 from kit import qbt
 from kit.qbt import Api
@@ -108,12 +108,11 @@ def progress_js(h):
 
 @check("downloads.manage", parts=["downloads.manage"], timeout=1500)
 def manage(bed):
-    """A download stops, goes on, is removed with its files, and an episode is replaced, from the page"""
+    """A download stops, goes on, and is removed with its files, from the page"""
     with Bench(bed) as b:
         fast = b.release("[Lumen] Mushishi - 01 [1080p]")
         slow = b.release("[Lumen] Mushishi - 02 [1080p]")
         b.swarm.rate(slow.torrent, 30_000)
-        better = b.release("[Kumo] Mushishi - 01 [1080p] v2", add=False)
         h = slow.torrent.hash
         ran = drive(bed, 
             slow_steps(b, slow, fast)
@@ -145,17 +144,7 @@ def manage(bed):
                {"shot": "manage-04b-files-ticked"}]
             + [{"click": "remove-sheet-confirm"},
                b.torrents_where(f"return !ts.some(function(t) {{ return t.hash === '{h}' }})", 60),
-               {"wait": 1500}, {"shot": "manage-05-removed"},
-               keep("series", f"({series_js('Mushishi')}).id"),
-               {"eval": "Door.call('DownloadReleasesWith', {items: [{title: " + json.dumps(better.title)
-                        + ", link: " + json.dumps(b.feeds.link(better)) + "}], name: 'Mushishi', options: {series: ("
-                        + series_js("Mushishi") + ").id, replace: [{item: 0, episodes: [1]}], provider: 'Bed RSS'}})", "as": "replace"},
-               keep("replace", "vars.replace"),
-               b.torrents_where(f"return ts.some(function(t) {{ return t.hash === '{better.torrent.hash}' && t.progress >= 1 }})", 180),
-               b.torrents_where(f"return !ts.some(function(t) {{ return t.hash === '{fast.torrent.hash}' }})", 120),
-               until(f"{episodes_js('Mushishi')}.filter(function(e) {{ return e.number === 1 && e.path.indexOf('Kumo') >= 0 }}).length === 1", 120),
-               keep("episodes", episodes_js("Mushishi")),
-               {"shot": "manage-06-replaced"}],
+               {"wait": 1500}, {"shot": "manage-05-removed"}],
             root=b.root, name="manage", timeout=1200,
         )
         v = kept(ran)
@@ -168,10 +157,7 @@ def manage(bed):
         got = hashes(b)
         left = [x.name for x in b.library.rglob("*Mushishi - 02*")]
         expect(not left, f"the removed download's files are still in the library: {left}")
-        lands(b, better, "Mushishi/")
-        expect(not [p for p, x in got.items() if x == sha256(fast.torrent.path)],
-               f"the replaced episode's old file is still there: {sorted(got)}")
-        bed.note(f"after the replace: {v['episodes']}")
+        lands(b, fast, "Mushishi/")
         expect(not ran.warnings, "errors in the log:\n" + "\n".join(ran.warnings[:10]))
 
 
@@ -190,6 +176,34 @@ def magnet_steps(b, link_typed: str | None, r) -> list:
               b.torrents_where(f"return ts.some(function(t) {{ return t.hash === '{r.torrent.hash}' && t.progress >= 1 }})", 240),
               {"wait": 1000}, {"shot": "magnet-02-done"}]
     return steps
+
+
+@check("downloads.replace", on=UNIX, parts=["downloads.manage"], timeout=1200)
+def replace(bed):
+    """A better release of an episode replaces the one in the library once it has finished"""
+    # The old file goes in the pass Anibeam keeps still in any --root or --drive run
+    with Bench(bed, natural=True) as b:
+        old = b.release("[Lumen] Mushishi - 01 [1080p]")
+        better = b.release("[Kumo] Mushishi - 01 [1080p] v2", add=False)
+        series = f"({series_js('Mushishi')}).id"
+        with bed.window(name="window", env=b.env) as w:
+            v = run_kept(w, FIRST_RUN + b.setup() + b.search("Mushishi")
+                         + [{"click": "downloads-download"},
+                            b.torrents_where(f"return ts.some(function(t) {{ return t.hash === '{old.torrent.hash}' && t.progress >= 1 }})", 180),
+                            until(f"{episodes_js('Mushishi')}.length === 1", 120),
+                            {"eval": "Door.call('DownloadReleasesWith', {items: [{title: " + json.dumps(better.title)
+                                     + ", link: " + json.dumps(b.feeds.link(better)) + "}], name: 'Mushishi', options: {series: "
+                                     + series + ", replace: [{item: 0, episodes: [1]}], provider: 'Bed RSS'}})", "as": "asked"},
+                            keep("asked", "vars.asked"),
+                            b.torrents_where(f"return ts.some(function(t) {{ return t.hash === '{better.torrent.hash}' && t.progress >= 1 }})", 180),
+                            b.torrents_where(f"return !ts.some(function(t) {{ return t.hash === '{old.torrent.hash}' }})", 120),
+                            until(f"{episodes_js('Mushishi')}.filter(function(e) {{ return e.number === 1 && e.path.indexOf('Kumo') >= 0 }}).length === 1", 120),
+                            keep("episodes", episodes_js("Mushishi"))], 900)
+            w.shot("replace-01-done")
+        bed.note(f"asked {v['asked']}; then the library has {v['episodes']}")
+        lands(b, better, "Mushishi/")
+        got = hashes(b)
+        expect(not [p for p, x in got.items() if x == sha256(old.torrent.path)], f"the replaced episode's old file is still there: {sorted(got)}")
 
 
 @check("downloads.magnet", parts=["downloads.magnet"], timeout=1500)
