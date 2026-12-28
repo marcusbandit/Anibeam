@@ -207,7 +207,7 @@ class Member:
 
     def open(self, file):
         self.js(f"frame.item.go('player', {{file: {int(file)}}}); true")
-        self.until("driver.item.pageReady('player') && frame.item.pageItem.loaded === true "
+        self.until("(control.running || driver.item).pageReady('player') && frame.item.pageItem.loaded === true "
                    "&& frame.item.pageItem.duration > 100", 60, "the player opening")
 
     def create(self):
@@ -218,13 +218,13 @@ class Member:
     def join(self, code, timeout=60):
         self.js(f"frame.item.room.join({json.dumps(code)}); true")
         self.until("frame.item.room.inRoom === true", 30, "joining")
-        self.until("driver.item.pageReady('player') && frame.item.pageItem.loaded === true "
+        self.until("(control.running || driver.item).pageReady('player') && frame.item.pageItem.loaded === true "
                    "&& frame.item.pageItem.roomed === true", timeout, "the player opening in the room")
 
     def state(self):
         """Where this player is, read in one go with this machine's clock."""
         return self.js(
-            "(function(){ var p = driver.item.pageReady('player') ? frame.item.pageItem : null;"
+            "(function(){ var p = (control.running || driver.item).pageReady('player') ? frame.item.pageItem : null;"
             " var r = frame.item.room;"
             " return { t: Date.now(), pos: p ? p.timePos : null, paused: p ? p.paused : null,"
             " roomed: p ? p.roomed : false, inRoom: r.inRoom, code: r.inRoom ? r.info.code : '',"
@@ -235,7 +235,7 @@ class Member:
 
     def shot(self, name):
         try:
-            self.js("if (driver.item.pageReady('player')) frame.item.pageItem.showChrome(); true")
+            self.js("if ((control.running || driver.item).pageReady('player')) frame.item.pageItem.showChrome(); true")
         except Failed:
             pass
         return self.w.shot(name)
@@ -321,3 +321,163 @@ def seeded_roots(bed, names, library, empty=()):
         shutil.copytree(template, target, ignore=shutil.ignore_patterns("*.sock", "*.lock", "qbittorrent", "ipc-socket"))
         roots[n] = target
     return roots
+
+
+# ---- A room between windows driven apart (bed.drive), for Windows, which has no ctl
+
+class Board:
+    """A noticeboard on loopback: one window's drive leaves a word, the other's reads it."""
+
+    def __init__(self):
+        import http.server
+
+        words = self.words = {}
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                n = int(self.headers.get("Content-Length") or 0)
+                words[self.path.strip("/")] = self.rfile.read(n).decode()
+                self.send_response(200)
+                self.end_headers()
+
+            def do_GET(self):
+                v = words.get(self.path.strip("/"))
+                self.send_response(200 if v is not None else 404)
+                self.end_headers()
+                if v is not None:
+                    self.wfile.write(v.encode())
+
+        self.port = free_port()
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", self.port), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.port}"
+
+    def say(self, key, js_value):
+        """A step that leaves the value of the JS under `key`."""
+        return {"eval": f"(function(){{ var x = new XMLHttpRequest(); x.open('POST', '{self.url}/{key}');"
+                        f" x.send(String({js_value})); return true }})()"}
+
+    def hear(self, key, timeout=300):
+        """A step that waits until `key` is on the board, then has it in vars.<key>."""
+        return {"until": f"(function(){{ if (vars.{key} !== undefined) return true;"
+                         f" if (!vars.asking_{key}) {{ vars.asking_{key} = true; var x = new XMLHttpRequest();"
+                         f" x.onreadystatechange = function() {{ if (x.readyState === 4) {{ vars.asking_{key} = false;"
+                         f" if (x.status === 200) vars.{key} = x.responseText }} }};"
+                         f" x.open('GET', '{self.url}/{key}'); x.send() }} return false }})()",
+                "timeout": int(timeout * 1000)}
+
+    def stop(self):
+        self.server.shutdown()
+
+
+SAMPLE = ("JSON.stringify({ t: Date.now(), pos: frame.item.pageItem.timePos, paused: frame.item.pageItem.paused,"
+          " members: frame.item.room.inRoom ? frame.item.room.info.members.length : 0 })")
+FIRST_FILE = ("(function(){ var s = Door.call('ListSeries', {tab: 'All', query: '', sort: 'Alpha', direction: 'Asc',"
+              " reveal_hidden: false}).reply.series; var e = Door.call('GetSeries', {series: s[0].id}).reply.detail"
+              ".episodes.filter(function(e){ return e.number === 1 }); return e[0].file })()")
+PLAYER_UP = ("(control.running || driver.item).pageReady('player') && frame.item.pageItem.loaded === true"
+             " && frame.item.pageItem.duration > 100")
+
+
+def setup_steps(relay_url, name):
+    return [{"eval": QUIET_JS},
+            {"eval": f"frame.item.room.setRelay({json.dumps(relay_url)}) && frame.item.room.setName({json.dumps(name)})",
+             "expect": True}]
+
+
+QUIET_JS = ("(function(){ var o = frame.item.onboardingPanel; if (o && o.visible) { o.visible = false;"
+            " frame.item.escapeStack.pop(o) } return true })()")
+
+
+def samples(n, prefix):
+    out = []
+    for i in range(n):
+        out += [{"wait": 1000}, {"eval": f"'{prefix} ' + {SAMPLE}"}]
+    return out
+
+
+def host_steps(board, relay_url):
+    return setup_steps(relay_url, "Ada") + [
+        {"eval": FIRST_FILE, "as": "file"},
+        {"eval": "frame.item.go('player', {file: vars.file}); true"},
+        {"until": PLAYER_UP, "timeout": 60000},
+        {"eval": "if (!frame.item.pageItem.paused) frame.item.pageItem.togglePause(); true"},
+        {"until": "frame.item.pageItem.paused === true"},
+        {"eval": "frame.item.room.create(frame.item.pageItem.session.session); true"},
+        {"until": "frame.item.room.inRoom === true", "timeout": 30000},
+        board.say("code", "frame.item.room.info.code"),
+        {"until": "frame.item.room.info.members.length === 2 && frame.item.room.info.members"
+                  ".every(function(m) { return m.ready === 'Ready' })", "timeout": 180000},
+        {"eval": "frame.item.pageItem.seekTo(30); true"},
+        {"until": "Math.abs(frame.item.pageItem.timePos - 30) < 0.5", "timeout": 10000},
+        {"wait": 1500},
+        {"eval": "frame.item.pageItem.togglePause(); true"},
+        {"until": "frame.item.pageItem.paused === false"},
+        *samples(10, "HOST"),
+        {"eval": "frame.item.pageItem.showChrome(); true"},
+        {"shot": "host-playing"},
+        {"eval": "frame.item.pageItem.togglePause(); true"},
+        {"until": "frame.item.pageItem.paused === true"},
+        {"wait": 2000},
+        *samples(2, "HOST"),
+        board.hear("bye", 120),
+        {"until": "frame.item.room.info.members.length === 1", "timeout": 15000},
+        {"shot": "host-alone"},
+        {"eval": "frame.item.room.leave(); true"},
+    ]
+
+
+def member_steps(board, relay_url):
+    return setup_steps(relay_url, "Grace") + [
+        board.hear("code", 600),
+        {"eval": "frame.item.room.join(vars.code); true"},
+        {"until": "frame.item.room.inRoom === true", "timeout": 30000},
+        {"until": PLAYER_UP + " && frame.item.pageItem.roomed === true", "timeout": 60000},
+        {"until": "frame.item.pageItem.paused === false", "timeout": 120000},
+        *samples(10, "MEMBER"),
+        {"eval": "frame.item.pageItem.showChrome(); true"},
+        {"shot": "member-playing"},
+        {"until": "frame.item.pageItem.paused === true", "timeout": 30000},
+        {"wait": 2000},
+        *samples(2, "MEMBER"),
+        {"eval": "frame.item.room.leave(); true"},
+        {"until": "frame.item.room.inRoom === false", "timeout": 10000},
+        board.say("bye", "'bye'"),
+    ]
+
+
+def apart(host_values, member_values):
+    """The worst distance in seconds between the member's readings and the host's at the
+    same moment, playing and paused."""
+    def read(values, tag):
+        out = []
+        for v in values:
+            if isinstance(v, str) and v.startswith(tag + " "):
+                out.append(json.loads(v[len(tag) + 1:]))
+        return out
+    hs, ms = read(host_values, "HOST"), read(member_values, "MEMBER")
+    if not hs or not ms:
+        return None, hs, ms
+    worst = {"playing": 0.0, "paused": 0.0}
+    for m in ms:
+        h = min(hs, key=lambda h: abs(h["t"] - m["t"]))
+        if h["paused"] != m["paused"]:
+            continue
+        at = h["pos"] + (0 if h["paused"] else (m["t"] - h["t"]) / 1000)
+        kind = "paused" if m["paused"] else "playing"
+        worst[kind] = max(worst[kind], abs(m["pos"] - at))
+    return worst, hs, ms
+
+
+def built_relay(bed):
+    """anibeam-relay built from this checkout, where the tools job does not reach."""
+    exe = bed.repo / "target" / "release" / ("anibeam-relay.exe" if bed.platform == "windows" else "anibeam-relay")
+    if not exe.exists():
+        for cmd in (["bash", "scripts/ci/rust-toolchain.sh"], ["cargo", "build", "--release", "--locked", "-p", "anibeam-relay"]):
+            done = subprocess.run(cmd, cwd=bed.repo, capture_output=True, text=True, timeout=1500)
+            if done.returncode:
+                raise Blocked(f"{' '.join(cmd)} failed here: {(done.stdout + done.stderr)[-1500:]}")
+    return exe

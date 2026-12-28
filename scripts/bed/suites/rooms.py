@@ -20,7 +20,7 @@ HOST, MEMBERS, LATE = "Ada", ["Grace", "Linus"], "Alex"
 
 
 def playing(m, want: bool, timeout=20):
-    m.until(f"driver.item.pageReady('player') && frame.item.pageItem.paused === {str(not want).lower()}",
+    m.until(f"(control.running || driver.item).pageReady('player') && frame.item.pageItem.paused === {str(not want).lower()}",
             timeout, "playing" if want else "pausing")
 
 
@@ -154,7 +154,7 @@ def sync_story(bed, room, soft):
     # The host moves on: the whole room follows to episode 2
     room.host.js("frame.item.pageItem.openNext(); true")
     parallel([lambda m=m: m.until(
-        "driver.item.pageReady('player') && frame.item.room.inRoom && frame.item.room.info.episode"
+        "(control.running || driver.item).pageReady('player') && frame.item.room.inRoom && frame.item.room.info.episode"
         " && frame.item.room.info.episode.episode_key === '2' && frame.item.pageItem.roomed === true"
         " && frame.item.pageItem.loaded === true", 45, "following the host to episode 2") for m in people])
     ready(room.host, len(people), 45)
@@ -368,7 +368,7 @@ def page(bed):
         handler = bed.app.run("--root", grace.root, f"anibeam://room/{room.code}", timeout=60, check=False)
         bed.note(f"anibeam anibeam://room/{room.code} exited {handler.returncode}")
         try:
-            grace.until("frame.item.room.inRoom === true && driver.item.pageReady('player') "
+            grace.until("frame.item.room.inRoom === true && (control.running || driver.item).pageReady('player') "
                         "&& frame.item.pageItem.roomed === true", 60, "joining from the anibeam:// link")
         except Failed as e:
             soft.append(str(e))
@@ -448,7 +448,7 @@ def media(bed):
         end = time.monotonic() + 600
         while time.monotonic() < end:
             s = grace.js("({ fetch: String(frame.item.room.info ? frame.item.room.info.fetch : ''),"
-                         " error: frame.item.room.error, roomed: driver.item.pageReady('player') && frame.item.pageItem.roomed === true })")
+                         " error: frame.item.room.error, roomed: (control.running || driver.item).pageReady('player') && frame.item.pageItem.roomed === true })")
             hs = host.js("frame.item.room.info.members.map(function(m){ return [m.name, m.ready, m.progress, m.route] })")
             for name, ready_, progress, route in hs:
                 if name == "Grace" and route:

@@ -214,7 +214,7 @@ class Phone:
         sig = self.key.sign(msg).hex()
         return f"v1 {self.public} {when} {nonce} {sig}"
 
-    def signed(self, method, path, body=b"", *, address=True, header=None, **more) -> Answer:
+    def signed(self, method, path, body=b"", *, address=True, header=None, headers=None, **more) -> Answer:
         """A request as the phone signs it. Keeps what it sent in `last`, for a replay."""
         if address:
             path = self.sent_to(path)
@@ -222,12 +222,12 @@ class Phone:
             sep = "&" if "?" in path else "?"
             path = f"{path}{sep}body={hashlib.sha256(body).hexdigest()}"
         header = header or self.proof(method, path)
-        self.last = (method, path, header, body)
-        return self.plain(method, path, headers={"anibeam-proof": header}, body=body, **more)
+        self.last = (method, path, header, body, dict(headers or {}))
+        return self.plain(method, path, headers={**(headers or {}), "anibeam-proof": header}, body=body, **more)
 
     def replay(self, **more) -> Answer:
-        method, path, header, body = self.last
-        return self.plain(method, path, headers={"anibeam-proof": header}, body=body, **more)
+        method, path, header, body, headers = self.last
+        return self.plain(method, path, headers={**headers, "anibeam-proof": header}, body=body, **more)
 
     def call(self, call: dict) -> Answer:
         return self.signed("POST", "/api/v1/call", json.dumps(call).encode())

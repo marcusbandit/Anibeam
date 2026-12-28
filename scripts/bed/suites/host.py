@@ -116,8 +116,8 @@ def pair(bed, w, phone, shot=None, trust_here=True, trust_there=True):
     a = phone.pair_reveal()
     expect(a.status == 200, f"pair reveal answered {a!r}")
     req = wait(lambda: w.call("GetPairRequest")["request"], 15, "the window showing the pairing")
-    w.until("driver.item.findItem('pair-ask') !== null && driver.item.findItem('pair-ask').visible", 15)
-    shown = w.eval("driver.item.findItem('pair-ask-code').text")
+    w.until("(control.running || driver.item).findItem('pair-ask') !== null && (control.running || driver.item).findItem('pair-ask').visible", 15)
+    shown = w.eval("(control.running || driver.item).findItem('pair-ask-code').text")
     if shot:
         w.shot(shot)
     mine = phone.code()
@@ -194,12 +194,12 @@ def trust(bed):
         tries = {}
         home.signed("GET", "/api/v1/snapshot")
         tries["the same proof again"] = home.replay()
-        m, p, h, b = home.last
+        m, p, h, b, _ = home.last
         tries["the proof on another path"] = home.plain("GET", p.replace("/snapshot", "/history"), headers={"anibeam-proof": h})
         tries["the proof as a POST"] = home.plain("POST", p, headers={"anibeam-proof": h})
         body = json.dumps({"MarkEpisode": {"series": series["id"], "episode": 1.0}}).encode()
         home.call(json.loads(body))
-        m, p, h, b = home.last
+        m, p, h, b, _ = home.last
         tries["a call with its body swapped"] = home.plain(
             "POST", p, headers={"anibeam-proof": home.proof("POST", p)},
             body=json.dumps({"DeleteEpisodes": {"series": series["id"], "files": [f1]}}).encode())
@@ -314,7 +314,7 @@ def pairing(bed):
         time.sleep(11)
         code, a = pair(bed, w, phone, shot="2-asked-again")
         expect(a.status == 200 and a.json().get("paired") is True, f"pairing ended {a!r}")
-        w.until("driver.item.findItem('pair-ask') === null || !driver.item.findItem('pair-ask').visible", 15)
+        w.until("(control.running || driver.item).findItem('pair-ask') === null || !(control.running || driver.item).findItem('pair-ask').visible", 15)
         devices = w.call("ListPairedDevices")["devices"]
         expect([d["name"] for d in devices] == ["Pixel Example"] and devices[0]["key"] == phone.public,
                f"paired devices: {devices}")
@@ -398,7 +398,9 @@ def library(bed):
         lap_root = bed.root("laptop")
         folder = bed.work / "status-laptop"
         folder.mkdir(exist_ok=True)
-        env = {"ANIBEAM_TAILSCALE_STATUS": str(write_status(folder, "laptop", laptop_status())), "ANIBEAM_HOST_BIND": None}
+        env = {"ANIBEAM_TAILSCALE_STATUS": str(write_status(folder, "laptop", laptop_status())), "ANIBEAM_HOST_BIND": None,
+               # a window under --root reads only the hosts this names
+               "ANIBEAM_HOST_LIBRARIES": f"http://{DESK}:{PORT}"}
         with bed.window(root=lap_root, name="window-laptop", env=env, size=(1280, 800)) as lap:
             quiet(lap)
             lap.call("LookAtHosts")
@@ -417,7 +419,7 @@ def library(bed):
 
             # It plays the host's episode from there, seeks, and watches it past the mark
             lap.eval(f"frame.item.go('player', {{file: {reps[1]['file']}}}); true")
-            lap.until("driver.item.pageReady('player') && frame.item.pageItem.loaded === true "
+            lap.until("(control.running || driver.item).pageReady('player') && frame.item.pageItem.loaded === true "
                       "&& frame.item.pageItem.duration > 100", 60)
             lap.eval("frame.item.pageItem.seekTo(60); true")
             lap.until("Math.abs(frame.item.pageItem.timePos - 60) < 1.5 && !frame.item.pageItem.paused", 20)
@@ -448,23 +450,31 @@ def library(bed):
             lap_stats = lap.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["episodes"]
             bed.note(f"the laptop's own stats count {lap_stats}")
 
-            # The same close sent twice with one id counts once
+            # The same close sent twice with one id counts once, as the phone sends it again
+            # when the first answer is lost
             once = "bed" + hashlib.sha1(str(time.time()).encode()).hexdigest()[:16]
-            mark = json.dumps({"MarkEpisode": {"series": series["id"], "episode": 2.0}}).encode()
+            opened = phone.call({"OpenPlayback": {"file": deps[2]["file"]}})
+            expect(opened.status == 200 and "session" in opened.text, f"the phone opening episode 2: {opened.status} {opened.text[:300]}")
+            session = opened.json()["session"]["session"]
+            close = json.dumps({"ClosePlayback": {"session": session, "position": 149.0, "reason": "Ended"}}).encode()
             for _ in range(2):
-                phone.signed("POST", f"/api/v1/call?once={once}", mark)
+                a = phone.signed("POST", f"/api/v1/call?once={once}", close)
+                bed.note(f"the close with once={once}: {a.status} {a.text[:200]}")
+            wait(lambda: desk.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["episodes"] != again,
+                 30, "the desk counting the phone's close")
+            time.sleep(5)  # a second count, if one comes, lands in this time
             twice = desk.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["episodes"]
             bed.note(f"a mark sent twice with one id: {again} -> {twice}")
             if twice - again != 1:
                 soft.append(f"a mark sent twice with one id counted {twice - again} times")
 
             # A show's edit from the laptop changes the desk
-            lap.call("SetSeriesNotes", {"series": shows[0]["id"], "notes": "Alex Example's note"})
-            time.sleep(2)
-            notes = desk.call("GetSeries", {"series": series["id"]})["detail"].get("notes")
-            bed.note(f"the desk's notes after the laptop wrote: {notes!r}")
-            if notes != "Alex Example's note":
-                soft.append(f"a note written on the laptop reads {notes!r} on the desk")
+            lap.call("SetEpisodeCount", {"series": shows[0]["id"], "count": 24})
+            try:
+                wait(lambda: desk.call("GetSeries", {"series": series["id"]})["detail"]["card"]["episodes_set"] == 24,
+                     20, "the desk taking the episode count the laptop set")
+            except Failed as e:
+                soft.append(str(e))
             lap.run([{"page": "library", "shot": "laptop-library-after", "timeout": 20000}])
         desk.shot("desk-after")
     expect(not soft, "\n".join(soft))
@@ -486,7 +496,9 @@ def send(bed):
         serving(desk, DESK)
         folder = bed.work / "status-laptop"
         folder.mkdir(exist_ok=True)
-        env = {"ANIBEAM_TAILSCALE_STATUS": str(write_status(folder, "laptop", laptop_status())), "ANIBEAM_HOST_BIND": None}
+        env = {"ANIBEAM_TAILSCALE_STATUS": str(write_status(folder, "laptop", laptop_status())), "ANIBEAM_HOST_BIND": None,
+               # a window under --root reads only the hosts this names
+               "ANIBEAM_HOST_LIBRARIES": f"http://{DESK}:{PORT}"}
         with bed.window(root=bed.root("laptop"), name="window-laptop", env=env, size=(1280, 800)) as lap:
             quiet(lap)
             add_source(lap, lap_lib)
@@ -690,7 +702,7 @@ def service(bed):
             quiet(w)
             wait(lambda: service_state(root) == "waiting", 30, "the service stepping aside")
             series, eps = files_of(w)
-            w.call("SetSeriesNotes", {"series": series["id"], "notes": "written in the window"})
+            w.call("SetEpisodeCount", {"series": series["id"], "count": 24})
             w.shot("1-window-holds")
             w.stop()
             wait(lambda: service_state(root) == "serving", 30, "the service taking back")
@@ -698,8 +710,8 @@ def service(bed):
             bed.note(f"window opened and closed; gaps in the host's answers: {watch.gaps}")
             # What the window wrote is what the service serves
             said = service_call(root, {"GetSeries": {"series": series["id"]}})
-            if "written in the window" not in json.dumps(said):
-                soft.append(f"the service's core does not have the note the window wrote: {json.dumps(said)[:300]}")
+            if '"episodes_set": 24' not in json.dumps(said):
+                soft.append(f"the service's core does not have the count the window set: {json.dumps(said)[:300]}")
 
             # The window killed: the service takes back on its own
             w = bed.window(root=root, name="window-2", env=env)
@@ -725,13 +737,13 @@ def service(bed):
             # A service started while a window is open waits, and serves when it closes
             serve = Process([bed.app.exe, "--root", root, "serve"], bed.out / "serve-2.log", env=run_env).start()
             wait(lambda: service_state(root) == "waiting", 30, "a new service waiting for the open window")
-            w.call("SetSeriesNotes", {"series": series["id"], "notes": "written in window 3"})
+            w.call("SetEpisodeCount", {"series": series["id"], "count": 26})
             w.stop()
             wait(lambda: service_state(root) == "serving", 60, "the new service taking over")
             up()
             said = service_call(root, {"GetSeries": {"series": series["id"]}})
-            if "written in window 3" not in json.dumps(said):
-                soft.append(f"the second service's core lacks window 3's note: {json.dumps(said)[:300]}")
+            if '"episodes_set": 26' not in json.dumps(said):
+                soft.append(f"the second service's core lacks window 3's count: {json.dumps(said)[:300]}")
             bed.note(f"gaps in the host's answers through it all: {watch.gaps}")
         # A second service refuses to start
         second = subprocess.run([str(bed.app.exe), "--root", str(root), "serve"], env=run_env,
