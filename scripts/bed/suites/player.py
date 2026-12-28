@@ -134,8 +134,10 @@ def play(bed):
     steps = seed(lib) + [
         files("Example Lamp", "f"),
         *open_file("vars.f[0]"),
+        # Steady play, measured after the first second, which a CPU-only runner may stutter through
+        {"wait": 1000},
         tag("start", STATE),
-        {"wait": 2500},
+        {"wait": 3000},
         tag("later", STATE),
         *park(6.5, "at-6"),
         tag("mpv", MPV),
@@ -158,8 +160,8 @@ def play(bed):
     v = tagged(ran.values)
     expect(v.get("opened"), f"the episode never loaded: {v.get('start')}")
     moved = v["later"]["t"] - v["start"]["t"]
-    bed.note(f"played {moved:.2f} s in 2.5 s")
-    expect(moved > 1.5 and not v["later"]["paused"], f"it did not play: {v['start']} then {v['later']}")
+    bed.note(f"played {moved:.2f} s in 3 s")
+    expect(moved > 2.4 and not v["later"]["paused"], f"it did not play on steadily, {moved:.2f} s in 3 s: {v['start']} then {v['later']}")
     bad = []
     for name in ("at-6", "at-23", "at-2", "after-play"):
         ok, said = seen_second(bed, name, v[name], v=v)
