@@ -75,23 +75,66 @@ def seed(db: pathlib.Path) -> dict:
     return made
 
 
+# Rows found by what they are, not by their id
+KEYS = {"sources": ["path"], "series": ["kind", "path"], "files": ["path"], "settings": ["key"],
+        "profiles": ["id"]}
+# What the app itself refreshes as it runs: a rescan, a match attempt, a fetch
+REFRESHED = {"seen_at", "scanned_at", "matched_at", "attempted_at", "attempt_version", "available",
+             "missing_since", "mtime", "sidecars", "value"}
+# A match made after the copy fills these; one there before must stay
+FILLED = {"provider", "anilist_id", "mal_id", "tmdb_id", "tmdb_kind", "tvmaze_id", "episodes_set", "episodes_set_season"}
+
+
+def same_path(v):
+    return v.replace("/data/user/0/", "/data/data/") if isinstance(v, str) else v
+
+
 def lost(old: dict, new: dict) -> tuple:
-    """Rows of the old database the new ones do not have, by table, compared on the columns
-    both have. Returns (their data lost, cache lost, tables gone)."""
+    """What of the old database the new ones do not hold. Returns (their data lost, cache
+    lost, tables gone)."""
     theirs, cache, gone = [], [], []
+    flat = {}
+    for d in new.values():
+        flat.update(d)
+    # Old series id to new, through the folder
+    new_series = {(r["kind"], same_path(r["path"])): r["id"] for r in flat.get("series", [])}
+    sid = {r["id"]: new_series.get((r["kind"], same_path(r["path"]))) for r in old.get("series", [])}
     for table, rows in old.items():
         if not rows:
             continue
-        home = next((d[table] for d in new.values() if table in d), None)
+        mine = THEIRS if table in THEIRS else None
+        out = theirs if mine else cache
+        home = flat.get(table)
         if home is None:
-            (gone if table in THEIRS else cache).append(f"{table} ({len(rows)} rows)")
+            (gone if mine else cache).append(f"{table} ({len(rows)} rows)")
             continue
-        shared = [c for c in rows[0] if home and c in home[0]] if home else list(rows[0])
-        have = {tuple(r.get(c) for c in shared) for r in home}
-        missing = [r for r in rows if tuple(r.get(c) for c in shared) not in have]
+        shared = [c for c in rows[0] if not home or c in home[0]]
+        missing = []
+        if table in KEYS:
+            index = {tuple(same_path(r.get(k)) for k in KEYS[table]): r for r in home}
+            for r in rows:
+                n = index.get(tuple(same_path(r.get(k)) for k in KEYS[table]))
+                if n is None:
+                    missing.append(r)
+                    continue
+                if table == "settings" and not r["key"].startswith("bed."):
+                    continue
+                for c in shared:
+                    if c in REFRESHED and table != "settings" or c in ("id", "source_id", "series_id"):
+                        continue
+                    if c in FILLED and r.get(c) is None:
+                        continue
+                    if same_path(r.get(c)) != same_path(n.get(c)):
+                        missing.append({**r, "changed": c, "now": n.get(c)})
+                        break
+        else:
+            def row(r, mapped):
+                return tuple((sid.get(r.get(c)) if mapped else r.get(c)) if c == "series_id" else same_path(r.get(c))
+                             for c in shared if c not in ("id", "seq"))
+            have = {row(r, False) for r in home}
+            missing = [r for r in rows if row(r, "series_id" in shared) not in have]
         if missing:
-            line = f"{table}: {len(missing)} of {len(rows)} rows, such as {json.dumps({c: missing[0].get(c) for c in shared}, default=str)[:400]}"
-            (theirs if table in THEIRS else cache).append(line)
+            out.append(f"{table}: {len(missing)} of {len(rows)} rows, such as {json.dumps(missing[0], default=str)[:400]}")
     return theirs, cache, gone
 
 
@@ -138,6 +181,12 @@ def update_from(bed, tag):
     count = sum(SHOWS.values())
     _, rows = wait_db(phone, bed, "anibeam.db", lambda t: len(t.get("files", [])) >= count, 180,
                       f"{count} episodes in its library")
+    # The old app's matcher done, so a match made later does not move what is copied
+    try:
+        wait_db(phone, bed, "anibeam.db", lambda t: all(r.get("anilist_id") or r.get("attempted_at") for r in t["series"]),
+                180, "a match for every show")
+    except Blocked as e:
+        bed.note(str(e))
     time.sleep(3)
     phone.stop()
     files = phone.pull_files(bed.work / "old", "core/data")
@@ -184,6 +233,10 @@ def update_from(bed, tag):
                                        encoding="utf-8")
     for name in ("library.db", "stats.db", "settings.db"):
         expect(name in after, f"no {name} after the update: {sorted(after)}")
+    mine = {t: r for t, r in before.items() if t in THEIRS}
+    (bed.out / "theirs-before.json").write_text(json.dumps(mine, indent=0, default=str), encoding="utf-8")
+    (bed.out / "theirs-after.json").write_text(json.dumps(
+        {t: r for d in after.values() for t, r in d.items() if t in THEIRS}, indent=0, default=str), encoding="utf-8")
     theirs, cache, gone = lost(before, after)
     for line in cache:
         bed.note(f"cache not carried: {line}")
