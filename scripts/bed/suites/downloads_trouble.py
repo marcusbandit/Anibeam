@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import time
 
-from kit import Blocked, check, expect
+from kit import Blocked, Failed, check, expect
 from kit.dlbench import PAGE, Bench, keep, kept, tag_js
 from kit.qbt import free_port
 from kit.steps import until
@@ -93,10 +93,14 @@ class LoopDisk:
 
     def pull(self):
         """From now on every read and write of the drive fails."""
+        self.said = []
         for cmd in (f"sudo dmsetup suspend --noflush {self.name}",
                     f"sudo dmsetup reload {self.name} --table '0 {self.sectors} error'",
-                    f"sudo dmsetup resume {self.name}"):
-            subprocess.run(cmd, shell=True, capture_output=True)
+                    f"sudo dmsetup resume {self.name}", "sync",
+                    f"sudo dmsetup table {self.name}", f"touch {self.mount}/after-pull",
+                    f"findmnt -no OPTIONS {self.mount}"):
+            done = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=60)
+            self.said.append(f"{cmd.split()[1] if cmd.startswith('sudo') else cmd.split()[0]}: {done.returncode} {(done.stdout + done.stderr).strip()[:120]}")
         self.pulled = time.monotonic()
 
     def close(self):
@@ -177,8 +181,11 @@ def drive_gone(bed):
                    {"eval": f"{PAGE}.clearSearch(); true"}, {"wait": 4000},
                    keep("state", f"({hold} || {{}}).state")]
                 + after_view("trouble-drive"),
-                root=b.root, name="drive", timeout=600,
+                root=b.root, name="drive", timeout=600, check=False,
             )
+            bed.note(f"the pull: {getattr(disk, 'said', 'never ran')}")
+            if not ran.ok:
+                raise Failed(f"drive: {ran.failure}")
             v = kept(ran)
             bed.note(f"the torrent is {v['state']}; the page says {v['needs']}")
             expect(v["needs"], "the page shows nothing about a download whose drive went away")
