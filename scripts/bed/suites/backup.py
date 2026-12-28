@@ -294,4 +294,16 @@ def backup_other(bed):
     (bed.out / "found.json").write_text(json.dumps(now, indent=1, ensure_ascii=False), encoding="utf-8")
     twice = sorted({s["folder"] for s in now if [t["folder"] for t in now].count(s["folder"]) > 1})
     mush = [s for s in now if s["folder"] == "Mushishi" and s["watched"]]
-    expect(not twice and mush, f"with the library added at its new place, shows twice: {twice}; Mushishi with its watched episodes: {mush}")
+
+    # What the core offers for it, which the desktop has no control for: the restored source
+    # moved to where the files are now
+    _, moved = _imported(bed, FIXTURE, "moved", after=[
+        {"eval": f"vars.c('MoveSource', {{source: vars.sources()[0].id, path: {json.dumps(str(lib))}}}); true"},
+        jobs_done(300), {"wait": 1500}, jobs_done(),
+    ])
+    (bed.out / "moved.json").write_text(json.dumps(moved["state"], indent=1, ensure_ascii=False), encoding="utf-8")
+    moved_mush = [s for s in moved["state"] if s["folder"] == "Mushishi" and s["watched"]]
+    bed.note(f"after MoveSource: Mushishi watched {[s['watched'] for s in moved['state'] if s['folder'] == 'Mushishi']}")
+    expect(not twice and mush, f"with the library added at its new place (the desktop's only way), shows twice: {twice};"
+                               f" Mushishi with its watched episodes: {mush}. Moved by the core's MoveSource instead:"
+                               f" Mushishi with its watched episodes: {moved_mush}")

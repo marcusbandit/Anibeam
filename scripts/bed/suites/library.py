@@ -363,7 +363,7 @@ def noticed(name: str, cond: str) -> list:
         {"eval": "vars.t0 = Date.now(); true"},
         until(f"({cond}) || Date.now() - vars.t0 > 90000", 100),
         keep(f"noticed {name}", f"({cond}) === true"),
-        {"eval": f"if (!({cond})) vars.c('Rescan'); true"},
+        {"eval": f"if (!({cond})) vars.c('Scan', {source: null}); true"},
         until(cond, 90),
     ]
 
@@ -609,7 +609,9 @@ def picked(path_js: str, name: str) -> list:
     return [
         {"wait": 1000},
         *tagged(f"vars.pickOf({path_js})", name),
-        until(f"{sp}.deletePicked.length === 1 && {sp}.deletePicked[0] === vars.fileOf({path_js})"),
+        {"wait": 800}, {"shot": f"{name}-picked"},
+        keep(f"picked {name}", f"{{picked: {sp}.deletePicked.slice(), want: vars.fileOf({path_js})}}"),
+        until(f"{sp}.deletePicked.length === 1 && {sp}.deletePicked[0] == vars.fileOf({path_js})", 10),
     ]
 
 
@@ -1097,6 +1099,24 @@ def franchise(bed):
     expect(not problems, "\n".join(problems))
 
 
+def _remove_when_let_go(bed, folder: pathlib.Path, within=60):
+    """Removes a folder as a person would in a file manager. Windows refuses while a program
+    holds a file in it open; Anibeam may hold one a moment after a playback, never for long."""
+    started = time.monotonic()
+    while True:
+        try:
+            shutil.rmtree(folder)
+            break
+        except PermissionError as e:
+            if time.monotonic() - started > within:
+                raise Failed(f"{within} s after its playback closed, Anibeam still holds a file of {folder.name} open"
+                             f" and it cannot be removed: {e}")
+            time.sleep(1)
+    held = time.monotonic() - started
+    if held > 2:
+        bed.note(f"{folder.name} could be removed only {held:.0f} s after its playback closed")
+
+
 @check("library.health", parts=["library.health"], timeout=900)
 def health(bed):
     """Show info lists the unmatched, the incomplete and the missing, each under its own heading"""
@@ -1122,7 +1142,7 @@ def health(bed):
         keep("sections", sections),
         keep("rail", "frame.item.libraryHealthCount"),
         {"shot": "health-show-info"},
-    ], root=bed.root(), name="health", hooks={"gone": lambda: shutil.rmtree(lib / "Gone Show")}, timeout=600)
+    ], root=bed.root(), name="health", hooks={"gone": lambda: _remove_when_let_go(bed, lib / "Gone Show")}, timeout=600)
     k = ran.kept
     (bed.out / "kept.json").write_text(json.dumps(k, indent=1, ensure_ascii=False), encoding="utf-8")
     clean_log(bed, ran)

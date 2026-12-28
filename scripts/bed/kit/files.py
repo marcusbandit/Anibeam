@@ -24,7 +24,10 @@ def tree(root) -> dict:
     root = pathlib.Path(root)
     out = {}
     for here, dirs, files in os.walk(root, followlinks=False):
-        for name in dirs + files:
+        # os.walk goes into a Windows junction as into a folder: not here
+        linked = [d for d in dirs if _is_junction(pathlib.Path(here) / d)]
+        dirs[:] = [d for d in dirs if d not in linked]
+        for name in dirs + linked + files:
             p = pathlib.Path(here) / name
             rel = p.relative_to(root).as_posix()
             if p.is_symlink() or _is_junction(p):
@@ -39,8 +42,9 @@ def tree(root) -> dict:
 def _is_junction(p: pathlib.Path) -> bool:
     try:
         return p.is_junction()
-    except AttributeError:  # Python before 3.12
-        return False
+    except AttributeError:  # Python before 3.12: a reparse point that is not a symlink
+        attrs = getattr(os.lstat(p), "st_file_attributes", 0)
+        return bool(attrs & 0x400) and not p.is_symlink()
 
 
 def changes(before: dict, after: dict) -> dict:
