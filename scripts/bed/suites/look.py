@@ -239,7 +239,7 @@ def settings(bed):
             q = json.dumps(cid)
             back = (f"frame.item.nav.current.page === 'settings' && frame.item.pageItem.current === {json.dumps(tab)}"
                     f" || (frame.item.go('settings', {{tab: {json.dumps(tab)}}}), true)")
-            s += [{"eval": f"vars.before = {state}; vars.c = vars.find({q}); vars.gone = !vars.c || !vars.c.visible; vars.gone || vars.scrollTo(vars.targetOf(vars.c, {json.dumps(index)})); true"},
+            s += [{"eval": f"vars.before = {state}; vars.c = vars.find({q}); vars.gone = !vars.c || !vars.c.item.visible; vars.gone || vars.scrollTo(vars.targetOf(vars.c, {json.dumps(index)})); true"},
                   {"wait": 350},
                   {"eval": f"vars.gone || vars.press(vars.targetOf(vars.find({q}), {json.dumps(index)})); true"},
                   {"wait": 40}, {"eval": "vars.gone || vars.release(); true"}, {"wait": 500},
@@ -302,11 +302,8 @@ def settings(bed):
 def text(bed):
     """Text size, density, motion, time and date formats and the title language each change what is drawn"""
     root = matched_root(bed)
-    # The words on the Normal tile: a label that is there whatever the scroll
-    label = ("(function() { var t = (driver.item || control.running).findItem('text-size-normal');"
-             " function walk(it) { if (it.font !== undefined && it.text !== undefined && String(it.text) !== '') return it;"
-             "  for (var i = 0; i < it.children.length; i++) { var r = walk(it.children[i]); if (r) return r } return null }"
-             " return walk(t) })()")
+    # Appearance in the list of sections, on screen whatever the page's scroll
+    label = "(driver.item || control.running).findWords(words.t('settings-section-appearance'))[0].item"
     s = tab_steps("appearance") + [{"eval": KIT}]
     for size in ("smaller", "normal", "larger", "largest", "normal"):
         s += [{"eval": f"vars.scrollTo((driver.item || control.running).findItem('text-size-{size}')) || true"}, {"wait": 300},
@@ -329,7 +326,9 @@ def text(bed):
           until("frame.item.prefs.timeFormat === '24h'"),
           {"eval": "vars.press((driver.item || control.running).findItem('date-format').cellItem(1))", "expect": True}, {"wait": 40}, {"eval": "vars.release()"},
           until("frame.item.prefs.dateFormat === 'ymd'"), {"shot": "formats"},
-          {"key": "Ctrl+L"}, until("frame.item.drawerPanel.open === true"), {"wait": 600}, {"texts": "activity"}, {"shot": "activity-24h"},
+          {"key": "Ctrl+L"}, until("frame.item.drawerPanel.open === true"), {"wait": 600}, {"shot": "activity-24h"},
+          {"eval": "(function() { var out = []; function walk(it) { if (!it || !it.visible) return; if (it.text !== undefined && /\\d{1,2}[:.]\\d{2}/.test(String(it.text))) out.push(String(it.text));"
+                   " for (var i = 0; i < it.children.length; i++) walk(it.children[i]) } walk(frame.item.drawerPanel); return ['stamps', out.slice(0, 12)] })()"},
           {"key": "Ctrl+L"}, until("frame.item.drawerPanel.open === false"),
           {"eval": "frame.item.go('series', {id: Door.call('ListSeries', {tab: 'All', query: 'frieren', sort: 'Alpha', direction: 'Asc', reveal_hidden: false}).reply.series[0].id}); true"},
           until("(driver.item || control.running).pageReady('series')", 20), {"wait": 1500}, {"texts": "series-ymd"}, {"shot": "series-ymd"}]
@@ -358,7 +357,7 @@ def text(bed):
     mot = {r[1]: r for r in rows if r[0] == "motion"}
     if not (mot["reduced"][2] == 0 and mot["full"][2] > 0):
         problems.append(f"reduced motion left animations at {mot['reduced'][2]} ms")
-    stamps = [r["t"] for r in ran.texts.get("activity", []) if re.search(r"\d{1,2}:\d{2}", r["t"])]
+    stamps = next((v[1] for v in ran.values if isinstance(v, list) and v and v[0] == "stamps"), [])
     bed.note(f"Activity stamps with 24 h chosen: {stamps[:5]}")
     if not stamps or any(re.search(r"\b(AM|PM|am|pm)\b", x) for x in stamps):
         problems.append(f"Activity's times do not follow 24 h: {stamps[:5]}")
