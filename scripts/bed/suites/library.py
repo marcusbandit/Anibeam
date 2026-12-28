@@ -6,6 +6,8 @@ import os
 import pathlib
 import platform
 import shutil
+import subprocess
+import sys
 import threading
 import time
 import unicodedata
@@ -596,11 +598,16 @@ def delete(bed):
             *picked(p('Alpha Show/Alpha Show - 03.mkv'), "tb-pick-3"),
             {"shot": "delete-5-file-link-picked"},
             *sure_click("delete-confirm", CONFIRMED),
+            # A trash call still busy after 25 s: the whole screen and the programs it waits on
+            {"eval": "vars.t0 = Date.now()"},
+            until(f"!vars.has({p('Alpha Show/Alpha Show - 03.mkv')}) || Date.now() - vars.t0 > 25000", 30),
+            *hook("busy"),
             *gone_or_error(p('Alpha Show/Alpha Show - 03.mkv'), "Alpha Show/Alpha Show - 03.mkv", "delete-5-file-link-after"),
             jobs_done(),
             *hook("file-link"),
         ]
         hooks["file-link"] = took("file-link", "Alpha Show/Alpha Show - 03.mkv")
+        hooks["busy"] = lambda: _busy(bed, lib / "Alpha Show" / "Alpha Show - 03.mkv", report)
     steps += [keep("files after", "vars.files()"), keep("lost clicks", "vars.lost || []"),
               {"page": "library", "shot": "delete-3-library", "timeout": 30000}]
     try:
@@ -671,6 +678,19 @@ def gone_or_error(path_js: str, what: str, shot: str = "", hook_name: str = "") 
         {"wait": 300},
         {"eval": f"{sp} ? {sp}.deleteError : ''", "expect": ""},
     ]
+
+
+def _busy(bed, link, report):
+    """While the file is still there: a picture of the whole screen and the programs running, to
+    see what the trash call waits on."""
+    if not link.is_symlink() and not link.exists():
+        return
+    procs = []
+    if sys.platform == "darwin":
+        subprocess.run(["screencapture", "-x", str(bed.out / "delete-5-busy-screen.png")], timeout=30, check=False)
+        out = subprocess.run(["ps", "-axo", "pid,ppid,etime,command"], capture_output=True, text=True, timeout=30).stdout
+        procs = [ln.strip() for ln in out.splitlines() if any(w in ln for w in ("osascript", "Finder", "anibeam", "UserNotification", "tccd"))]
+    report.append({"step": "busy after 25 s", "programs": procs})
 
 
 def _held(lib, rels, report):
