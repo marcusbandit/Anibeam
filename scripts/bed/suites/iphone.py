@@ -146,12 +146,15 @@ def install(bed):
     sim.uninstall(BUNDLE)
     sim.install(app)
     expect(sim.installed(BUNDLE), "simctl install left no app")
+    sim.words(sim.shot(bed.out / "before.png"))  # builds the reader first, so the time below is the app's
     started = time.monotonic()
     sim.launch(BUNDLE, "install")
-    text = look(sim, bed, "first-start", [W["onboarding-continue"], "Anibeam"], 60)
-    bed.note(f"read {time.monotonic() - started:.0f} s after the start: {text[:200]}")
+    text = look(sim, bed, "first-start", [W["onboarding-continue"]], 240)
+    took = time.monotonic() - started
+    bed.note(f"read {took:.0f} s after the start: {text[:200]}")
     expect(sim.running(BUNDLE), "the app is not running after its start:\n" + sim.output()[-1500:])
-    expect(text.strip(), "the first screen has no words on it")
+    expect(W["onboarding-continue"].lower() in text.lower(),
+           f"no introduction {took:.0f} s after the start; the screen reads {text[:200]!r}")
     bad = panics(sim.output())
     expect(not bad, "\n".join(bad[:10]))
     folder = sim.container(BUNDLE)
@@ -167,8 +170,14 @@ def pages(bed):
     sim = Sim.get(bed)
     fresh(sim, bed, onboarded=True)
     sim.launch(BUNDLE, "pages")
-    look(sim, bed, "start", [W["phone-nav-home"]], 40)
-    bed.note("labels: " + ", ".join(sim.labels()[:30]))
+    started = time.monotonic()
+    text = look(sim, bed, "start", [W["phone-nav-home"]], 240)
+    expect(W["phone-nav-home"].lower() in text.lower(), f"no Home after the start: {text[:200]!r}")
+    labels = []
+    while time.monotonic() - started < 300 and W["nav-menu"] not in labels:
+        labels = sim.labels()
+        time.sleep(1)
+    bed.note(f"Home read and its menu button seen {time.monotonic() - started:.0f} s after the start; labels: " + ", ".join(labels[:30]))
     problems, seen = [], {}
     before = ""
     for word in PLACES:
