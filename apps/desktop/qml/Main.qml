@@ -170,6 +170,14 @@ Window {
             onQuit: Qt.quit()
         }
     }
+    // A link a second launch hands over has no frame to open it while this screen shows: it
+    // becomes this launch's own link, which the frame opens once Try again works
+    Connections {
+        target: startFailed.active ? Shell : null
+        function onRoomLinkOpened(code) { Shell.roomLink = code }
+        function onMagnetLinkOpened(link) { Shell.magnetLink = link }
+        function onRepoLinkOpened(url, host, refused) { Shell.repoLinkUrl = url; Shell.repoLinkHost = host; Shell.repoLinkRefused = refused }
+    }
     // The picture waits for the theme, or for 3 s when the theme never comes
     Timer {
         id: failedExit
