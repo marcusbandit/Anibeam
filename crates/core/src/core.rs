@@ -422,7 +422,9 @@ impl Core {
     }
 
     /// Moves the first wait before marks kept from a tracker's outage are
-    /// tried again (#2082), so a test need not wait a minute.
+    /// tried again (#2082), so a test need not wait a minute. Not part of the
+    /// contract either.
+    #[doc(hidden)]
     pub fn set_owed_retry_ms(&self, ms: u64) {
         self.trackers.owed_retry_ms.store(ms, Ordering::SeqCst);
     }
