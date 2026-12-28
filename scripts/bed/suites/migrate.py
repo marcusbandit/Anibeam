@@ -207,6 +207,8 @@ PLACES = """(function(){
   ["start-failed-title", "start-failed-detail", "start-failed-retry", "start-failed-quit"].forEach(function(n){
     var i = control.find(n);
     if (!i) { r[n] = null; return }
+    // The line scrolls inside its box: the box is what has to fit
+    if (n === "start-failed-detail") i = i.parent.parent;
     var p = i.mapToItem(null, 0, 0);
     r[n] = {y: Math.round(p.y), h: Math.round(i.height), inside: p.y >= 0 && p.y + i.height <= window.height + 0.5};
   });
