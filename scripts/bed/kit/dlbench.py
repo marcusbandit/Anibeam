@@ -239,16 +239,19 @@ def watch_js(words: str, number: int, seconds: float = 12) -> str:
             " return now.length && now[0].watched ? 'watched' : 'closed at the end, but not watched' })()")
 
 
+# Scrolls an item's page until it sits in the middle of the view, as a person scrolls to a
+# row below the fold of a small window; an item already on screen is left where it is
+SCROLL_TO = ("function(it){ var g = it.mapToItem(null, 0, 0), H = (driver.item || control.running).hostWindow.contentItem.height;"
+             " if (g.y >= 0 && g.y + it.height <= H) return 'in view';"
+             " for (var f = it.parent; f; f = f.parent) if (f.contentY !== undefined && f.contentHeight !== undefined && f.contentHeight > f.height && f.height > H / 3) {"
+             " var y = it.mapToItem(f.contentItem, 0, 0).y;"
+             " f.contentY = Math.max(0, Math.min(y - f.height / 2 + it.height / 2, f.contentHeight - f.height)); return 'scrolled' }"
+             " return 'in view' }")
+
+
 def reveal(name: str) -> list:
-    """Scrolls the page until the item named `name` is in the middle of its view, as a person
-    scrolls to a row below the fold of a small window."""
-    return [{"eval": "(function(){ var it = (driver.item || control.running).findItem(" + js(name) + "); if (!it) return 'none';"
-                     " var g = it.mapToItem(null, 0, 0), H = (driver.item || control.running).hostWindow.contentItem.height;"
-                     " if (g.y >= 0 && g.y + it.height <= H) return 'in view';"
-                     " for (var f = it.parent; f; f = f.parent) if (f.contentY !== undefined && f.contentHeight !== undefined && f.contentHeight > f.height && f.height > H / 3) {"
-                     " var y = it.mapToItem(f.contentItem, 0, 0).y;"
-                     " f.contentY = Math.max(0, Math.min(y - f.height / 2 + it.height / 2, f.contentHeight - f.height)); return 'scrolled' }"
-                     " return 'in view' })()"}, {"wait": 600}]
+    return [{"eval": f"(function(){{ var it = (driver.item || control.running).findItem({js(name)}); return it ? ({SCROLL_TO})(it) : 'none' }})()"},
+            {"wait": 600}]
 
 
 def revealed(steps) -> list:
@@ -256,7 +259,9 @@ def revealed(steps) -> list:
     out = []
     for st in steps:
         name = st.get("click") if isinstance(st, dict) else None
-        if isinstance(name, str) and re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)+", name):
+        # A name a step gave (bed-...) was scrolled to when it was given: a view that drops
+        # what scrolls out would lose the name
+        if isinstance(name, str) and re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)+", name) and not name.startswith("bed-"):
             out += reveal(name)
         out.append(st)
     return out
@@ -275,7 +280,8 @@ ACTIVITY = [{"eval": f"(function(){{ var p = {PAGE}; if (p.activityShown || p.ac
 
 def tag_js(find: str, name: str) -> str:
     """Gives the item `find` (a JS expression) an objectName, so a click step can press it."""
-    return f"(function(){{ var it = {find}; if (!it) return false; it.objectName = {js(name)}; return true }})()"
+    return (f"(function(){{ var it = {find}; if (!it) return false; ({SCROLL_TO})(it);"
+            f" it = {find}; if (!it) return false; it.objectName = {js(name)}; return true }})()")
 
 
 def row_button_js(hash_: str, index: int) -> str:

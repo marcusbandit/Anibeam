@@ -317,8 +317,9 @@ def rolling(bed):
         own, rel = roll_bench(b)
         ran = drive(bed, 
             roll_start(b, rel) + [{"shot": "rolling-01-two-ahead"},
-                                  *ACTIVITY, until("(driver.item || control.running).findItem('roll-more') !== null", 30),
-                                  {"click": "roll-more"},
+                                  *ACTIVITY, until("(driver.item || control.running).findItem('roll-more') !== null"
+                                                    " && (driver.item || control.running).findItem('roll-more').enabled", 30),
+                                  {"wait": 1000}, {"click": "roll-more"}, {"wait": 1500}, {"shot": "rolling-01b-asked-more"},
                                   roll_done(b, rel, [3, 4, 5, 6]), {"wait": 8000}, keep("more", HELD),
                                   {"shot": "rolling-02-two-more"}],
             root=b.root, name="rolling", timeout=1200,

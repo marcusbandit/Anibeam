@@ -76,8 +76,10 @@ def own(bed):
                 + [{"click": "downloads-client-Existing"}, until(f"{MODE}.current === 'Existing'", 10),
                    # A pick has to stay picked while the person types the rest
                    {"wait": 5000}, {"shot": "own-00-picked"},
-                   {"eval": f"'still ' + {MODE}.current", "expect": "still Existing"},
-                   {"click": "downloads-client-url"}, {"key": "Ctrl+A"}, {"type": client.url},
+                   {"eval": f"'after 5 s ' + {MODE}.current", "expect": "after 5 s Existing"},
+                   {"wait": 10000}, {"eval": f"'after 15 s ' + {MODE}.current", "expect": "after 15 s Existing"},
+                   {"click": "downloads-client-url"}, {"key": "Ctrl+A"}, {"type": client.url}, {"key": "Tab"}, {"wait": 800},
+                   {"eval": f"'with the address typed ' + {MODE}.current", "expect": "with the address typed Existing"},
                    {"eval": tag_js(field_js("Username"), "bed-user"), "expect": True},
                    {"click": "bed-user"}, {"key": "Ctrl+A"}, {"type": USER},
                    {"click": "downloads-client-password"}, {"type": PASSWORD},
