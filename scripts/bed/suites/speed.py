@@ -5,11 +5,12 @@ import json
 import pathlib
 import platform
 import re
+import sqlite3
 import statistics
 import subprocess
 import time
 
-from kit import call, check, expect, jobs_done
+from kit import call, check, expect
 from kit import media
 from kit.scene import skip_onboarding
 from kit.older import release, this_appimage
@@ -120,16 +121,23 @@ def measure(bed, app, root, label):
 
 def seed(bed, app, root, folder):
     # AniList is asked for one show at a time, at the speed it allows: forty minutes for a
-    # thousand invented names. That match is stopped whenever it starts, so what is waited for
-    # is the scan, over once no other job has run for three seconds
-    scanned = ("(function() { var other = 0; Door.call('ListJobs', {}).reply.jobs.forEach(function(j) {"
-               " if (j.kind === 'AutoMatch') Door.call('CancelJob', {job: j.id}); else other++ });"
-               " if (other || !vars.calm) { vars.calm = Date.now(); return false }"
-               " return Date.now() - vars.calm > 3000 })()")
+    # thousand invented names. That match starts some seconds after a show is found, and again
+    # at every start while shows are owed one. So it is stopped here until none has begun for
+    # ten seconds, and the shows are then marked as looked up with nothing found
+    scanned = ("(function() { var jobs = Door.call('ListJobs', {}).reply.jobs; jobs.forEach(function(j) {"
+               " if (j.kind === 'AutoMatch') Door.call('CancelJob', {job: j.id}) });"
+               " if (jobs.length || !vars.calm) { vars.calm = Date.now(); return false }"
+               " return Date.now() - vars.calm > 10000 })()")
     app.drive([call("AddSource", {"path": str(folder)}, "added"), {"eval": "!vars.added.error", "expect": True},
-               {"until": scanned, "timeout": 900000}, jobs_done(60),
+               {"until": scanned, "timeout": 900000},
                {"eval": "Door.call('ListSeries', {tab: 'All', query: '', sort: 'Alpha', direction: 'Asc', reveal_hidden: false}).reply.series.length"}],
               out=bed.out, root=root, name=f"seed-{root.name}", timeout=1200)
+    # 2.6.0 kept one anibeam.db, this build has a library.db
+    file = next(f for name in ("library.db", "anibeam.db") for f in pathlib.Path(root).rglob(name))
+    db = sqlite3.connect(file)
+    with db:
+        db.execute("UPDATE series SET attempted_at = ?, attempt_version = 3 WHERE provider IS NULL", (int(time.time()),))
+    db.close()
 
 
 @check("frame.speed", on=("linux",), parts=["frame.speed"], timeout=1500)
