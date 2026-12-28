@@ -48,6 +48,7 @@ jobs:
     outputs:
       build: ${{ steps.plan.outputs.build }}
       sha: ${{ steps.plan.outputs.sha }}
+      desktop: ${{ steps.plan.outputs.desktop }}
       phone: ${{ steps.plan.outputs.phone }}
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
@@ -70,15 +71,34 @@ jobs:
           else
             echo "::error::$build is neither a release tag nor a run"; exit 1
           fi
-          # The phone's build of the same commit, else its newest
-          phone="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/android-v" --paginate \
-            --jq ".[] | select(.object.sha == \"$sha\") | .ref" | tail -n 1)"
-          phone="${phone#refs/tags/}"
+          # The other app's build of the same commit, a release beside a release and a nightly
+          # beside a nightly, else its newest nightly. A phone's tag needs the desktop's build
+          # too: the phone checks pair with a computer. A lookup that fails ends the plan, or it
+          # would read as a commit with no other build.
+          beside() {
+            local refs tags
+            refs="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$1" --paginate \
+              --jq ".[] | select(.object.sha == \"$sha\") | .ref")" || return 1
+            tags="$(sed 's|^refs/tags/||' <<< "$refs")"
+            if [[ "$build" == *-nightly.* ]]; then grep -e -nightly <<< "$tags" || true
+            else { grep -v -e -nightly <<< "$tags" || echo "$tags"; }; fi | tail -n 1
+          }
+          desktop="$sha"
+          if [[ "$build" == android-* ]]; then
+            phone="$build"
+            build="$(beside v)"
+            build="${build:-$(newest '^v[0-9.]+-nightly\\.')}"
+            desktop="$(gh api "repos/$GITHUB_REPOSITORY/commits/$build" --jq .sha)"
+          else
+            phone="$(beside android-v)"
+            phone="${phone:-$(newest '^android-v[0-9.]+-nightly\\.')}"
+          fi
           matrix="$(python3 scripts/bed/run.py --matrix "$SUITES" --on "$PLATFORMS")"
           {
             echo "build=$build"
             echo "sha=$sha"
-            echo "phone=${phone:-$(newest '^android-v[0-9.]+-nightly\\.')}"
+            echo "desktop=$desktop"
+            echo "phone=$phone"
             echo "matrix=$matrix"
           } | tee -a "$GITHUB_OUTPUT"
           echo "$matrix" > matrix.json
@@ -97,12 +117,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.plan.outputs.sha }}
+          ref: ${{ needs.plan.outputs.desktop }}
       - id: kept
         uses: actions/cache/restore@v4
         with:
           path: tools
-          key: testbed-tools-3-${{ needs.plan.outputs.sha }}
+          key: testbed-tools-3-${{ needs.plan.outputs.desktop }}
       # An older build (v2.6.0) has no toolchain script: the runner's own rustup then
       - if: steps.kept.outputs.cache-hit != 'true'
         run: |
@@ -127,7 +147,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: tools
-          key: testbed-tools-3-${{ needs.plan.outputs.sha }}
+          key: testbed-tools-3-${{ needs.plan.outputs.desktop }}
       - uses: actions/upload-artifact@v4
         with:
           name: tools
@@ -141,7 +161,8 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 120
+    # The iPhone checks' own limits add up to 95 minutes, after a simulator build of up to half an hour
+    timeout-minutes: ${{ matrix.on == 'iphone' && 180 || 120 }}
     defaults:
       run:
         shell: bash
@@ -167,7 +188,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: testbed-iphone
-          key: testbed-iphone-${{ needs.plan.outputs.sha }}
+          key: testbed-iphone-${{ needs.plan.outputs.sha }}-${{ needs.plan.outputs.phone }}
       - name: Install the build the way a person does
         id: install
         run: scripts/bed/install.sh "${{ matrix.on }}"
@@ -175,7 +196,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: testbed-iphone
-          key: testbed-iphone-${{ needs.plan.outputs.sha }}
+          key: testbed-iphone-${{ needs.plan.outputs.sha }}-${{ needs.plan.outputs.phone }}
       - name: Run
         run: scripts/bed/start.sh "${{ matrix.on }}"
       - uses: actions/upload-artifact@v4

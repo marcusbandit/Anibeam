@@ -137,6 +137,7 @@ def wait_for(test, seconds: float, what: str):
 
 def take_update(bed, exe: pathlib.Path, root: pathlib.Path, env=None):
     """2.6.0 at `exe` on a filled `root` takes the update; returns what it read before."""
+    old.newer(bed)
     app = App(exe, bed.platform)
     expect(FROM.lstrip("v") in app.version(), f"{exe} is not {FROM}: {app.version()!r}")
     lib = fill.library(bed.work / "library", bed.clips)
@@ -274,6 +275,7 @@ def offer(answer: list):
 @check("update.tracks", parts=["update.tracks"], timeout=1800)
 def tracks(bed):
     """Stable hears of stable releases only and Nightly of both, in 2.6.0 and in this build"""
+    old.newer(bed)
     real = github.releases([bed.build, FROM])
     nightly, stable = real
     # The next minor version after this build's own, whatever that is by now
@@ -296,7 +298,9 @@ def tracks(bed):
     script = [{"eval": LISTEN, "expect": True}, *ask("stable"), *ask("nightly")]
     with github.StandIn(bed, real) as stand:
         ran = old_app.drive(script, out=bed.out, root=bed.root("old"), name="old-2.6.0", timeout=300)
-        expect(offer(heard(ran, 0)) is None, f"2.6.0 on Stable was offered {offer(heard(ran, 0))}, a nightly")
+        # A stable release under test is for both tracks, a nightly for Nightly only
+        on_stable = None if "-nightly." in target else target
+        expect(offer(heard(ran, 0)) == on_stable, f"2.6.0 on Stable was offered {offer(heard(ran, 0))}, not {on_stable}")
         expect(offer(heard(ran, 1)) == target, f"2.6.0 on Nightly was offered {offer(heard(ran, 1))}, not {target}")
         bed.note(f"2.6.0: stable {heard(ran, 0)}, nightly {heard(ran, 1)}")
 

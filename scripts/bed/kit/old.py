@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import platform
+import re
 import shutil
 import subprocess
 import zipfile
@@ -20,6 +21,14 @@ REPO = os.environ.get("GITHUB_REPOSITORY", "marcusbandit/Anibeam")
 
 def version(tag: str) -> tuple:
     return tuple(int(x) for x in tag.lstrip("v").split("-")[0].split("."))
+
+
+def newer(bed):
+    """Blocks an update check when the build under test is not newer than 2.6.0, the last
+    version these checks update from and the last with its data in one file (#2026)."""
+    said = re.search(r"\d+\.\d+\.\d+", bed.build)
+    if said and version(said[0]) <= version(STABLES[-1]):
+        raise Blocked(f"the build under test is {bed.build}, and this check updates to one newer than {STABLES[-1]}")
 
 
 def sh(*args, timeout=900, check=True, **more):

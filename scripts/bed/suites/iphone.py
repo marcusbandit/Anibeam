@@ -7,7 +7,7 @@ import re
 import time
 import zipfile
 
-from kit import App, Blocked, call, check, expect, jobs_done
+from kit import App, Blocked, Failed, call, check, expect, jobs_done
 from kit.android import words
 from kit.iphone import Sim, info, macho
 
@@ -136,7 +136,7 @@ def ipa(bed):
         expect(not missing, f"2.5.1's app had these and this one has not: {missing}")
 
 
-@check("iphone.install", on="iphone", parts=["install.iphone"], timeout=900)
+@check("iphone.install", on="iphone", parts=["install.iphone"], timeout=1200)
 def install(bed):
     """The iPhone app installs in a simulator, opens on its introduction, and uninstalls leaving nothing behind"""
     sim = Sim.get(bed)
@@ -164,27 +164,41 @@ def install(bed):
     expect(not folder.exists(), f"its container outlived it: {folder}")
 
 
-@check("iphone.pages", on="iphone", parts=["iphone.pages"], timeout=1200)
+@check("iphone.pages", on="iphone", parts=["iphone.pages"], timeout=1800)
 def pages(bed):
     """Every place in the iPhone app's menu opens and draws its page"""
     sim = Sim.get(bed)
     fresh(sim, bed, onboarded=True)
-    sim.launch(BUNDLE, "pages")
+    sim.words(sim.shot(bed.out / "before.png"))  # builds the reader before the clock starts
+    pid = sim.launch(BUNDLE, "pages")
     started = time.monotonic()
     text = look(sim, bed, "start", [W["phone-nav-home"]], 240)
+    drawn = time.monotonic() - started
     expect(W["phone-nav-home"].lower() in text.lower(), f"no Home after the start: {text[:200]!r}")
     labels = []
     while time.monotonic() - started < 300 and W["nav-menu"] not in labels:
-        labels = sim.labels()
+        try:
+            labels = sim.labels()
+        except Failed as e:  # one slow look on a busy runner is not the app's fault
+            bed.note(str(e))
         time.sleep(1)
-    bed.note(f"Home read and its menu button seen {time.monotonic() - started:.0f} s after the start; labels: " + ", ".join(labels[:30]))
+    button = "seen" if W["nav-menu"] in labels else "still not seen"
+    bed.note(f"Home read {drawn:.0f} s after the start and its menu button {button} after {time.monotonic() - started:.0f} s; "
+             "labels: " + ", ".join(labels[:30]))
+    try:
+        before, since = sim.cpu(pid), time.monotonic()
+        time.sleep(20)
+        used = 100 * (sim.cpu(pid) - before) / (time.monotonic() - since)
+    except Failed as e:
+        raise Failed(f"{e}\n{sim.output()[-1200:]}")
+    bed.note(f"on Home with nothing touched the app used {used:.0f}% of a core")
     problems, seen = [], {}
     for word in PLACES:
         name = word.rsplit("-", 1)[1]
         try:
-            sim.tap(W["nav-menu"])
+            sim.tap(W["nav-menu"], timeout=90)
             sim.shot(bed.out / f"menu-{name}.png")
-            sim.tap(W[word])
+            sim.tap(W[word], timeout=90)
         except Exception as e:  # noqa: BLE001 - one place's failure must not hide the others
             problems.append(f"{name}: {e}")
             continue
@@ -204,7 +218,7 @@ def pages(bed):
     expect(not problems and not bad, "\n".join(problems + bad[:10]))
 
 
-@check("iphone.host", on="iphone", parts=["iphone.host"], timeout=1500)
+@check("iphone.host", on="iphone", parts=["iphone.host"], timeout=2100)
 def host(bed):
     """The iPhone app shows the library of an Anibeam on the same Mac"""
     sim = Sim.get(bed)

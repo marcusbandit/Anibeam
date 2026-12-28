@@ -59,6 +59,7 @@ def drive_of(out: pathlib.Path, name: str) -> Drive:
 
 def package_check(kind, image, family, pattern_old, pattern_new):
     def run(bed):
+        old.newer(bed)
         new = sorted(bed.files.glob(pattern_new)) if bed.files else []
         if not new:
             raise Blocked(f"the release's {pattern_new} is not on this runner")
@@ -153,6 +154,7 @@ def until(test, seconds, what):
 @check("update.host", on="linux", parts=["update.host"], timeout=2400)
 def host(bed):
     """A host service of 2.6.0 left running through the update is restarted on this build by its first window, and keeps the library"""
+    old.newer(bed)
     uid = os.getuid()
     subprocess.run(["sudo", "loginctl", "enable-linger", str(os.environ.get("USER") or uid)], capture_output=True)
     run_dir = pathlib.Path(f"/run/user/{uid}")

@@ -82,6 +82,16 @@ class Sim:
         # Light, English, and a status bar that does not change between pictures
         run("xcrun", "simctl", "ui", self.udid, "appearance", "dark", check=False)
         run("xcrun", "simctl", "status_bar", self.udid, "override", "--time", "9:41", "--batteryLevel", "100", check=False)
+        # idb's first look starts its companion, which can take a slow runner a minute or more. It
+        # is made here, at the home screen, so no app is blamed for it. The first iPhone check of a
+        # run pays for the time, so each check's own limit has room for it.
+        if shutil.which("idb"):
+            started = time.monotonic()
+            try:
+                self.idb("ui", "describe-all", "--json", timeout=300)
+                self.about += f", idb ready after {time.monotonic() - started:.0f} s"
+            except Failed as e:
+                self.about += f", {e}"
 
     # The app
 
@@ -110,6 +120,16 @@ class Sim:
     def running(self, bundle):
         out = run("xcrun", "simctl", "spawn", self.udid, "launchctl", "list", check=False)
         return any(bundle in line and not line.split()[0] == "-" for line in out.splitlines())
+
+    def cpu(self, pid) -> float:
+        """The seconds of processor time an app has used: a simulator's apps are the Mac's own."""
+        said = run("ps", "-o", "time=", "-p", pid, check=False).strip()
+        if not said:
+            raise Failed("the app was gone while nobody touched it")
+        total = 0.0
+        for part in said.replace("-", ":").split(":"):
+            total = total * 60 + float(part)
+        return total
 
     def container(self, bundle, kind="data") -> pathlib.Path:
         return pathlib.Path(run("xcrun", "simctl", "get_app_container", self.udid, bundle, kind).strip())
@@ -162,18 +182,22 @@ class Sim:
     def labels(self) -> list:
         return [e.get("AXLabel") for e in self.tree() if e.get("AXLabel")]
 
-    def tap(self, label, timeout=15):
+    def tap(self, label, timeout=150):
         end = time.monotonic() + timeout
-        seen = []
+        seen, slow = [], ""
         while time.monotonic() < end:
-            seen = self.tree()
+            try:
+                seen, slow = self.tree(), ""
+            except Failed as e:  # one slow look on a busy runner is not the app's fault
+                slow = f"; the last look failed: {e}"
+                continue
             for e in seen:
                 if e.get("AXLabel") == label:
                     f = e["frame"]
                     self.tap_at(f["x"] + f["width"] / 2, f["y"] + f["height"] / 2)
                     return e
             time.sleep(1)
-        raise Failed(f"no {label!r} to tap; there is {[e.get('AXLabel') for e in seen if e.get('AXLabel')][:40]}")
+        raise Failed(f"no {label!r} to tap; there is {[e.get('AXLabel') for e in seen if e.get('AXLabel')][:40]}{slow}")
 
     def tap_at(self, x, y):
         self.idb("ui", "tap", str(int(x)), str(int(y)))
