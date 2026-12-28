@@ -148,9 +148,23 @@ Item {
         }
         return !usedFallback
     }
-    Timer { id: pageSettle; interval: 90; onTriggered: root.computeDestinations(false) }
+    // A page can take longer to draw than one look allows: the target is looked for until it
+    // is there. The rail's icon is lit meanwhile, from the fifth look on
+    Timer {
+        id: pageSettle
+        property int looks: 0
+        interval: 90
+        onTriggered: {
+            looks++
+            var there = !!root.findByObjectName(frame, root.currentStop.target)
+            if (there || looks === 5) root.computeDestinations(false)
+            if (!there && looks < 30) restart()
+        }
+    }
 
     function applyStep(snap) {
+        pageSettle.stop()
+        pageSettle.looks = 0
         var s = stopAt(step)
         if (!active || !s) return
         if (s.page && frame.nav.current.page !== s.page) {
