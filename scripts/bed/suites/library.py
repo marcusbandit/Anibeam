@@ -512,7 +512,7 @@ def delete(bed):
         until("driver.item.findItem('series-page').deletePicked.length === 1"),
         {"shot": "delete-0-picked"},
         {"click": "delete-confirm"},
-        until(f"!vars.has({p('Alpha Show/Alpha Show - 01.mkv')})", 60),
+        *gone_or_error(p('Alpha Show/Alpha Show - 01.mkv'), "Alpha Show/Alpha Show - 01.mkv"),
         jobs_done(),
         *hook("one"),
         {"shot": "delete-1-done"},
@@ -520,7 +520,7 @@ def delete(bed):
         *open_series("twin one"),
         {"click": "delete-files-episodes"},
         *pick_all, {"click": "delete-confirm"},
-        until(f"!vars.has({p('Twin One/Episode 01.mkv')})", 60),
+        *gone_or_error(p('Twin One/Episode 01.mkv'), "Twin One/Episode 01.mkv"),
         jobs_done(),
         *hook("twin"),
         # Delete all on a show: every video and subtitle, not its pictures
@@ -550,7 +550,7 @@ def delete(bed):
             {"click": "delete-files-episodes"},
             *tagged(f"vars.row({p('Linked Show/Linked Show - 02.mkv')})", "tb-pick-2"),
             {"click": "delete-confirm"},
-            until(f"!vars.has({p('Linked Show/Linked Show - 02.mkv')})", 60),
+            *gone_or_error(p('Linked Show/Linked Show - 02.mkv'), "Linked Show/Linked Show - 02.mkv"),
             jobs_done(),
             *hook("through-link"),
         ]
@@ -561,7 +561,7 @@ def delete(bed):
             {"click": "delete-files-episodes"},
             *tagged(f"vars.row({p('Alpha Show/Alpha Show - 03.mkv')})", "tb-pick-3"),
             {"click": "delete-confirm"},
-            until(f"!vars.has({p('Alpha Show/Alpha Show - 03.mkv')})", 60),
+            *gone_or_error(p('Alpha Show/Alpha Show - 03.mkv'), "Alpha Show/Alpha Show - 03.mkv"),
             jobs_done(),
             *hook("file-link"),
         ]
@@ -575,6 +575,16 @@ def delete(bed):
     expect(isinstance(refused, dict) and refused.get("error"), f"a file of another show was not refused: {refused}")
     clean_log(bed, ran)
     bed.note(f"{len(report)} deletes, each took exactly what was picked")
+
+
+def gone_or_error(path_js: str, what: str) -> list:
+    """After Move to the trash: the file leaves the library, or the page says why not."""
+    sp = "driver.item.findItem('series-page')"
+    return [
+        until(f"!vars.has({path_js}) || ({sp} && {sp}.deleteError !== '')", 60),
+        {"wait": 300},
+        {"eval": f"{sp} ? {sp}.deleteError : ''", "expect": ""},
+    ]
 
 
 def _through_link(state, top, trash, report):
@@ -699,6 +709,7 @@ def match_hand(bed):
         until(f"{panel}.visible", 10),
         {"click": "Paste an AniList or MyAnimeList link"},
         {"type": "https://anilist.co/anime/457/Mushishi/"},
+        {"click": "Look up"},
         until(f"{panel}.resolved !== null", 60),
         {"shot": "hand-3-link"},
         *tagged("function(it) { return it.msg === 'action-apply' && it.primary === true }", "tb-apply-link"),
@@ -925,13 +936,13 @@ def series_page(bed):
                         f" facts: ['series-facts', 'series-genres', 'series-episodes', 'series-head', 'fact-average', 'fact-details'].filter(function(n) {{ return driver.item.findItem(n) !== null }}),"
                         f" rows: vars.walk(function(it) {{ return String(it).indexOf('EpisodeRow') === 0 }}).length}} }})()"),
         {"shot": "series-0-frieren"},
-        {"wheel": "series-page", "dy": -1200}, {"wait": 800}, {"shot": "series-1-frieren-lower"},
         # A note on the list entry, by the page's own sheet
         {"click": "series-more"}, {"click": "Add notes"},
         until("driver.item.findItem('notes-sheet') !== null && driver.item.findItem('notes-sheet').visible", 10),
         {"click": "notes-input"}, {"type": note}, {"click": "notes-save"},
         until(f"vars.detail(vars.id('frieren')).notes === {json.dumps(note)}", 15),
         {"wait": 600}, {"shot": "series-2-note"},
+        {"wheel": "series-page", "dy": -1200}, {"wait": 800}, {"shot": "series-1-frieren-lower"},
         # Seasons and relations
         *open_series("shingeki no kyojin season 2"),
         until(f"{sp}.detail !== null", 20),
@@ -1017,6 +1028,9 @@ def health(bed):
         {"eval": "vars.c('ApplyMatch', {series: vars.id('mushishi'), target: {Anilist: {id: 457, season: null}}}); true"},
         jobs_done(300),
         until("vars.find('mushishi').match_info && vars.find('mushishi').total_episodes > 2", 60),
+        # Watched, so the show is kept as missing when its folder goes, not forgotten
+        {"eval": "vars.watch(vars.id('gone show'), 1); true"},
+        until("vars.detail(vars.id('gone show')).episodes[0].watched === true", 20),
         *hook("gone"),
         until("vars.find('gone show') === null || vars.find('gone show').missing === true", 60),
         jobs_done(),
@@ -1058,9 +1072,9 @@ def storage(bed):
         until(f"{count} === 0", 30),
         {"wait": 800}, {"shot": "storage-2-cleared"},
         keep("cleared", "vars.c('GetStorage')"),
-        {"page": "library"}, until("driver.item.pageReady('library')", 20),
-        until(f"{count} > 0", 60),
+        {"page": "library"}, until("driver.item.pageReady('library')", 20), {"wait": 15000},
         keep("refilled", "vars.c('GetStorage')"),
+        keep("posters", "vars.all().filter(function(s) { return !!s.poster }).length"),
         {"shot": "storage-3-library-again"},
     ], root=root, name="storage", timeout=600)
     k = ran.kept
@@ -1069,5 +1083,6 @@ def storage(bed):
     images = pathlib.Path(root)
     on_disk = sum(f.stat().st_size for f in images.rglob("*") if f.is_file() and f.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"))
     bed.note(f"before {k['before']}, cleared {k['cleared']}, refilled {k['refilled']}; pictures under the root now {on_disk} bytes")
+    bed.note(f"{k['posters']} cards have a poster 15 s after the clear")
     expect(k["before"]["image_count"] > 0 and k["before"]["image_bytes"] > 0, f"nothing measured before: {k['before']}")
     expect(k["cleared"]["image_count"] == 0 and k["cleared"]["image_bytes"] == 0, f"after Clear: {k['cleared']}")

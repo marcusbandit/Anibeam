@@ -71,19 +71,37 @@ def drive(bed, steps, *, root, name="live", hooks=None, timeout: float = 900, en
     args = [str(bed.app.exe), "--root", str(root), "--drive", str(script), "--out", str(out),
             "--width", str(size[0]), "--height", str(size[1])]
     started = time.monotonic()
+    # Into a file, not a pipe: a pipe stays open as long as any process the app left behind,
+    # and on Windows its torrent client outlives it
+    logfile = out / f"{name}.log"
+    sink = open(logfile, "wb")
     proc = subprocess.Popen(
         args, env=bed.app.env({"QML_XHR_ALLOW_FILE_READ": "1", **(env or {})}),
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-        text=True, encoding="utf-8", errors="replace",
+        stdout=sink, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
     )
     lines, asked = [], queue.Queue()
 
     def read():
-        for line in proc.stdout:
-            lines.append(line)
-            m = MARK.search(line)
-            if m and "DRIVE STEP" in line:
-                asked.put(m.group(1))
+        with open(logfile, "rb") as f:
+            rest = b""
+            while True:
+                chunk = f.read()
+                if chunk:
+                    rest += chunk
+                    *whole, rest = rest.split(b"\n")
+                    for raw in whole:
+                        line = raw.decode("utf-8", "replace").rstrip("\r") + "\n"
+                        lines.append(line)
+                        m = MARK.search(line)
+                        if m and "DRIVE STEP" in line:
+                            asked.put(m.group(1))
+                elif proc.poll() is not None:
+                    rest += f.read()
+                    if rest:
+                        lines.append(rest.decode("utf-8", "replace"))
+                    break
+                else:
+                    time.sleep(0.05)
         asked.put(None)
 
     reader = threading.Thread(target=read, daemon=True)
@@ -123,8 +141,8 @@ def drive(bed, steps, *, root, name="live", hooks=None, timeout: float = 900, en
         proc.kill()
         proc.wait()
     reader.join(10)
+    sink.close()
     log = "".join(lines)
-    (out / f"{name}.log").write_text(log, encoding="utf-8")
     result = Ran(proc.returncode, log, time.monotonic() - started, out)
     if error is not None:
         raise type(error)(f"{error}\n--- log tail ---\n{log[-1500:]}")
