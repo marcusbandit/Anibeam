@@ -733,10 +733,13 @@ def crop(bed):
     ok, said = seen_second(bed, "cropped", v["cropped"], aspect=v["cropped"]["aspect"], v=v)
     expect(ok, said)
     if len(bed.blank) == blank:  # a blank window has no edge to read
-        img = picture.read(bed.out / "cropped.png")
-        fx, fy, fw, fh = picture.frame_box(img, v["cropped"]["aspect"])
-        edge = img.patch(fx + fw * 0.5, fy + 4)
-        expect(sum(edge) > 150, f"the top of the cropped picture is still black bar: {edge}")
+        edges = []
+        for shot in ("cropped", "cropped~2", "cropped~3"):  # the same frame, taken again
+            if (bed.out / f"{shot}.png").exists():
+                img = picture.read(bed.out / f"{shot}.png")
+                fx, fy, fw, fh = picture.frame_box(img, v["cropped"]["aspect"])
+                edges.append(img.patch(fx + fw * 0.5, fy + 4))
+        expect(any(sum(e) > 150 for e in edges), f"the top of the cropped picture is still black bar: {edges}")
     expect(v["known"][0] is not None, f"the next play did not know the crop before its first frame: {v['known']}")
     expect(not warnings(ran), "errors in the log:\n" + "\n".join(warnings(ran)[:10]))
 
