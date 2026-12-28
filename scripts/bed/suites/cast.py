@@ -47,8 +47,8 @@ def _chromecast(bed, tv):
         files("Example Screen", "f"),
         *open_file("vars.f[0]"),
         *park(10.5, "here"),
-        {"eval": "frame.cast.look(); true"},
-        *waitfor(f"frame.cast.devices.some(function(d) {{ return d.id === '{device}' }})", 20, "found"),
+        {"eval": "frame.item.cast.look(); true"},
+        *waitfor(f"frame.item.cast.devices.some(function(d) {{ return d.id === '{device}' }})", 20, "found"),
         {"eval": f"{P}.showChrome(); true"},
         {"wait": 500},
         {"click": "player-cast"},
@@ -59,7 +59,7 @@ def _chromecast(bed, tv):
         {"wait": 1500},
         tag("link", LINK),
         {"shot": "cast-page"},
-        {"eval": "frame.cast.seek(40.5); true"},
+        {"eval": "frame.item.cast.seek(40.5); true"},
         *waitfor(f"{LINK}.position >= 40.5 && {LINK}.position < 50", 20, "seeked"),
         tag("after-seek", LINK),
         {"click": "cast-play"},
@@ -68,17 +68,17 @@ def _chromecast(bed, tv):
         tag("held", LINK),
         {"click": "cast-play"},
         *waitfor(f"{LINK}.state === 'Playing'", 15, "playing-again"),
-        {"eval": "frame.cast.setVolume(0.25); true"},
+        {"eval": "frame.item.cast.setVolume(0.25); true"},
         *waitfor(f"Math.abs({LINK}.volume - 0.25) < 0.01", 10, "volume"),
         {"click": "cast-mute"},
         *waitfor(f"{LINK}.muted === true", 10, "muted"),
         {"click": "cast-mute"},
         *waitfor(f"{LINK}.muted === false", 10, "unmuted"),
-        {"eval": f"frame.cast.setSubtitles({LINK}.item.subtitles[0].id); true"},
+        {"eval": f"frame.item.cast.setSubtitles({LINK}.item.subtitles[0].id); true"},
         *waitfor(f"{LINK}.item.subtitle_on === {LINK}.item.subtitles[0].id", 20, "subtitles-on"),
         {"wait": 2500},
         {"eval": (f"vars.audio = {LINK}.item.audio; vars.other = vars.audio.filter(function(a) {{ return a.id !== {LINK}.item.audio_on }})[0];"
-                  " frame.cast.setAudio(vars.other.id); true")},
+                  " frame.item.cast.setAudio(vars.other.id); true")},
         *waitfor(f"{LINK}.item.audio_on === vars.other.id && {LINK}.state === 'Playing'", 40, "audio"),
         tag("after-audio", LINK),
         {"wait": 2000},
@@ -145,8 +145,8 @@ def _link(bed, tv):
     threading.Thread(target=drop, daemon=True).start()
     steps = seed(lib) + [
         files("Example Return", "f"),
-        {"eval": "frame.cast.look(); true"},
-        *waitfor(f"frame.cast.devices.some(function(d) {{ return d.id === '{device}' }})", 20, "found"),
+        {"eval": "frame.item.cast.look(); true"},
+        *waitfor(f"frame.item.cast.devices.some(function(d) {{ return d.id === '{device}' }})", 20, "found"),
         call("CastConnect", {"device": device}),
         *waitfor(f"{LINK} && {LINK}.connected", 20, "connected"),
         {"eval": "Door.call('CastEpisode', {file: vars.f[0], from: 0})"},
@@ -197,9 +197,9 @@ def _dlna(bed, tv, hall):
     lib = make(bed, "Example Den", [dict(seconds=90, subs=(("srt", "eng", "English"),))])
     root = bed.root()
     looked = bed.drive(seed(lib) + [
-        {"eval": "frame.cast.look(); true"},
-        *waitfor("frame.cast.devices.some(function(d) { return d.name === 'Den TV' })", 25, "found"),
-        tag("devices", "frame.cast.devices"),
+        {"eval": "frame.item.cast.look(); true"},
+        *waitfor("frame.item.cast.devices.some(function(d) { return d.name === 'Den TV' })", 25, "found"),
+        tag("devices", "frame.item.cast.devices"),
     ], root=root, name="look", timeout=200, env={"ANIBEAM_CAST_DEV": None})
     lv = tagged(looked.values)
     searched = tv.heard("searched")
@@ -209,8 +209,8 @@ def _dlna(bed, tv, hall):
     den = f"dlna:{tv.location()}"
     steps = [
         files("Example Den", "f"),
-        {"eval": "frame.cast.look(); true"},
-        *waitfor(f"frame.cast.devices.some(function(d) {{ return d.id === '{den}' }})", 20, "found"),
+        {"eval": "frame.item.cast.look(); true"},
+        *waitfor(f"frame.item.cast.devices.some(function(d) {{ return d.id === '{den}' }})", 20, "found"),
         call("CastConnect", {"device": den}),
         {"eval": "Door.call('CastEpisode', {file: vars.f[0], from: 20})"},
         {"page": "cast"},
@@ -218,13 +218,13 @@ def _dlna(bed, tv, hall):
         {"wait": 1000},
         tag("link", LINK),
         {"shot": "dlna-playing"},
-        {"eval": "frame.cast.togglePause(); true"},
+        {"eval": "frame.item.cast.togglePause(); true"},
         *waitfor(f"{LINK}.state === 'Paused'", 15, "paused"),
-        {"eval": "frame.cast.togglePause(); true"},
+        {"eval": "frame.item.cast.togglePause(); true"},
         *waitfor(f"{LINK}.state === 'Playing'", 15, "playing-again"),
-        {"eval": "frame.cast.seek(50.5); true"},
+        {"eval": "frame.item.cast.seek(50.5); true"},
         *waitfor(f"{LINK}.position >= 50 && {LINK}.position < 60", 20, "seeked"),
-        {"eval": f"frame.cast.setSubtitles({LINK}.item.subtitles[0].id); true"},
+        {"eval": f"frame.item.cast.setSubtitles({LINK}.item.subtitles[0].id); true"},
         *waitfor(f"{LINK}.item.subtitle_on !== null && {LINK}.state === 'Playing'", 40, "subtitles"),
         {"wait": 3000},
         tag("with-subtitles", LINK),
@@ -251,8 +251,8 @@ def _dlna(bed, tv, hall):
     env2 = {"ANIBEAM_CAST_DEV": dev_file(bed.work, renderer=hall)}
     ran2 = bed.drive([
         files("Example Den", "f"),
-        {"eval": "frame.cast.look(); true"},
-        *waitfor(f"frame.cast.devices.some(function(d) {{ return d.id === '{hall_id}' }})", 20, "found"),
+        {"eval": "frame.item.cast.look(); true"},
+        *waitfor(f"frame.item.cast.devices.some(function(d) {{ return d.id === '{hall_id}' }})", 20, "found"),
         call("CastConnect", {"device": hall_id}),
         {"eval": "Door.call('CastEpisode', {file: vars.f[0], from: 30})"},
         {"page": "cast"},
@@ -271,8 +271,13 @@ def _dlna(bed, tv, hall):
     expect(not warnings(ran) and not warnings(ran2), "errors in the log:\n" + "\n".join((warnings(ran) + warnings(ran2))[:10]))
 
 
-PRESENCE_ON = ("(function(){ var p = Door.call('GetPreferences', {}).reply.preferences; p.discord_presence = true;"
-               " return Door.call('SetPreferences', {preferences: p}) })()")
+def prefs(**change):
+    sets = "".join(f" p.{k} = {json.dumps(v)};" for k, v in change.items())
+    return (f"(function(){{ var p = Door.call('GetPreferences', {{}}).reply.preferences;{sets}"
+            " return Door.call('SetPreferences', {preferences: p}) })()")
+
+
+PRESENCE_ON = prefs(discord_presence=True)
 PRESENCE = "Door.call('GetPresence', {}).reply"
 
 
@@ -331,9 +336,11 @@ def _discord(bed, d):
     expect(start is not None, f"playing, the activity has no clock: {first}")
     pos, wall = v["playing"]
     expect(abs((wall - start) - pos) < 3, f"the clock reads {wall - start:.1f} s into the episode and the player is at {pos:.1f}")
+    # The last thing sent before the paused reading, which comes 2.5 s after the pause.
     paused_at = v["paused"][1]
-    stopped = [a for t, a in shown if paused_at - 2.5 <= t <= paused_at + 0.5]
-    expect(stopped and not stopped[-1].get("timestamps"), f"paused, the clock still runs: {stopped[-1:] }")
+    before = [a for t, a in acts if v["playing"][1] < t < paused_at]
+    expect(before, "nothing was sent when the episode paused")
+    expect(before[-1] is None or not before[-1].get("timestamps"), f"paused, the clock still runs: {before[-1]}")
     after = [a for t, a in shown if t > paused_at + 0.5 and a.get("timestamps")]
     expect(after, "after play and a seek to 40 s nothing new was sent")
     s2 = after[-1]["timestamps"]["start"]
@@ -361,8 +368,10 @@ ROOM = "Door.call('RoomStatus', {}).reply"
 def _room(bed, host_d, guest_d):
     lib = make(bed, "Example Party", [dict(seconds=120)])
     host_root, guest_root = bed.root("host"), bed.root("guest")
-    bed.drive(seed(lib) + [tag("switch", PRESENCE_ON)], root=host_root, name="host-seed", timeout=300)
-    bed.drive(seed(lib) + [tag("switch", PRESENCE_ON)], root=guest_root, name="guest-seed", timeout=300)
+    bed.drive(seed(lib) + [tag("switch", prefs(discord_presence=True, room_name="Alex Example"))],
+              root=host_root, name="host-seed", timeout=300)
+    bed.drive(seed(lib) + [tag("switch", prefs(discord_presence=True, room_name="Sam Example"))],
+              root=guest_root, name="guest-seed", timeout=300)
     host = Running(bed.app, [
         files("Example Party", "f"),
         *open_file("vars.f[0]"),

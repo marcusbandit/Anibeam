@@ -27,6 +27,10 @@ def seed(folder) -> list:
         call("AddSource", {"path": str(folder)}, "added"),
         {"eval": "vars.added.error === undefined || vars.added.error === null", "expect": True},
         jobs_done(),
+        # The "Folder added" summary comes up once the first scan settles, over whatever page
+        # is open by then; it is closed here so it never covers a picture that is read.
+        *waitfor("Object.keys(frame.item.firstScans).length === 0", 15, "scans-settled"),
+        {"eval": "var sp = frame.item.scanSummaryPanel; if (sp && sp.visible) sp.close(); true"},
     ]
 
 

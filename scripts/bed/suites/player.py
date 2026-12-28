@@ -22,6 +22,15 @@ PICKED = (
 )
 
 
+# How mpv decodes and draws, kept beside each picture so a wrong one can be told apart
+MPV = "".join([
+    "(function(){ var g = function(k) { try { return ", P, ".video.getProperty(k) } catch (e) { return null } };",
+    " return {hwdec: g('hwdec-current'), codec: g('video-codec'), format: g('video-params/pixelformat'),",
+    " out: g('video-out-params/pixelformat'), size: [g('video-params/w'), g('video-params/h')], vo: g('current-vo'),",
+    " drops: g('frame-drop-count') } })()",
+])
+
+
 def make(bed, show: str, episodes: list, suffix=".mkv"):
     """`<work>/lib/<show>/<show> - NN<suffix>`, one coded clip each, from keyword lists."""
     lib = bed.work / "lib"
@@ -56,6 +65,7 @@ def play(bed):
         {"wait": 2500},
         tag("later", STATE),
         *park(6.5, "at-6"),
+        tag("mpv", MPV),
         *park(23.5, "at-23"),
         *park(2.5, "at-2"),
         {"wait": 1500},
@@ -84,6 +94,7 @@ def play(bed):
             bad.append(said)
     expect(abs(v["held"]["t"] - v["at-2"]["t"]) < 0.05 and v["held"]["paused"], f"paused, it moved: {v['at-2']} then {v['held']}")
     expect(v["resumed"]["t"] > v["held"]["t"] + 1.2, f"it did not play on after the pause: {v['held']} then {v['resumed']}")
+    bed.note(f"mpv {v.get('mpv')}")
     expect(not bad, "the picture is not where the player says:\n" + "\n".join(bad))
     expect(not warnings(ran), "errors in the log:\n" + "\n".join(warnings(ran)[:10]))
 
@@ -129,7 +140,7 @@ def formats(bed):
         steps = [files("Example Formats", "f"), *open_file(f"vars.f[{i}]", seconds=40), tag("tracks", TRACKS)]
         if subs:
             steps += [{"eval": f"{P}.pickSubtitle({P}.subTracks[0].id); true"}, {"wait": 500}]
-        steps += [*park(2.5, f"{slug}-2"), *park(11.5, f"{slug}-11"),
+        steps += [*park(2.5, f"{slug}-2"), tag("mpv", MPV), *park(11.5, f"{slug}-11"),
                   {"eval": f"{P}.togglePause(); true"}, {"wait": 1500}, tag("moved", STATE)]
         ran = bed.drive(steps, root=root, name=slug, timeout=240, check=False)
         v = tagged(ran.values)
@@ -144,7 +155,9 @@ def formats(bed):
         for shot in (f"{slug}-2", f"{slug}-11"):
             ok, said = seen_second(bed, shot, v[shot])
             if not ok:
-                bad.append(f"{name}: {said}")
+                bad.append(f"{name}: {said}; mpv {v.get('mpv')}")
+            else:
+                bed.note(f"{name}: right, mpv {v.get('mpv')}")
         if v["moved"]["t"] < v[f"{slug}-11"]["t"] + 0.8:
             bad.append(f"{name}: it did not play on from 11.5 s: {v['moved']}")
         if subs:
@@ -261,7 +274,9 @@ def subtitles(bed):
     side = v["sidecars"] or []
     bed.note(f"sidecars {[s.get('path', '').rsplit('/', 1)[-1] for s in side]}")
     expect(len(side) == 2, f"the two files beside the episode are not both offered: {side}")
-    expect(str(v["picked"]["sub"]).endswith(".da.ass"), f"the language order says Danish first and it picked {v['picked']}")
+    picked = [t for t in v["tracks"] if t["type"] == "sub" and t["selected"]]
+    expect(picked and str(picked[0]["file"] or "").endswith(".da.ass"),
+           f"the language order says Danish first and it picked {picked or v['picked']}")
     c = picture.box_colour(bed.out / "styled.png", clips.ASS_BOX)
     expect(all(x > 200 for x in c), f"the styled Danish file's box is not drawn: {c} where it should be white")
     n1 = picture.bright(bed.out / "plain.png", (0.1, 0.6, 0.9, 1.0))
@@ -299,8 +314,10 @@ def delays(bed):
         {"eval": f"{P}.showChrome(); true"},
         {"wait": 300},
         {"click": "player-delays"},
-        {"wait": 600},
+        *waitfor(f"{P}.openMenus > 0", 3, "panel"),
+        {"wait": 300},
         {"shot": "delays-panel"},
+        {"eval": f"if (!({P}.openMenus > 0)) throw new Error('the clock button opened no delays panel'); true"},
         {"key": "Escape"},
         {"wait": 300},
         *[{"key": "z"} for _ in range(10)],
@@ -453,7 +470,8 @@ def next_episode(bed):
 @check("player.resume", parts=["player.resume"], timeout=900)
 def resume(bed):
     """An episode opens where it was left, after a clean close and after the app was killed in the middle"""
-    lib = make(bed, "Example Return", [dict(seconds=60), dict(seconds=60)])
+    # Long enough that 47.5 s is far from the last 30 s, which finish the episode
+    lib = make(bed, "Example Return", [dict(seconds=180), dict(seconds=180)])
     root = bed.root()
     bed.drive(seed(lib), root=root, name="seed", timeout=300)
     crash = Running(bed.app, [
@@ -509,53 +527,91 @@ def episode(n):
             " return {watched: e ? e.watched : null, cube: e ? e.cube : null, asks: d.asks_rewatch, card: d.card.finished_watched} })()")
 
 
+def series_id(words):
+    return (f"Door.call('ListSeries', {{tab: 'All', query: '{words}', sort: 'Alpha', direction: 'Asc',"
+            " reveal_hidden: false}).reply.series[0].id")
+
+
+# 240 s: the mark is at 204 s and the last 30 s start at 210, so a crossing is played
+# across, not scrubbed into. A finish needs 30 s of play in the session as well.
+MARKED = dict(seconds=240)
+
+
+def crossing(frm):
+    return [
+        {"eval": f"{P}.seekTo({frm}); if ({P}.paused) {P}.togglePause(); true"},
+        {"until": f"{P}.timePos > 205.5", "timeout": 60000},
+        {"wait": 1500},
+    ]
+
+
 @check("player.mark", parts=["player.mark"], timeout=900)
 def mark(bed):
     """Playing past 85 percent counts the episode watched once, however often it is crossed, and the finished show asks about a rewatch"""
-    lib = make(bed, "Example Mark", [dict(seconds=60), dict(seconds=60)])
-    cross = [
-        {"eval": f"{P}.seekTo(46); true"},
-        {"until": f"{P}.timePos > 53.5", "timeout": 20000},
-    ]
+    lib = make(bed, "Example Mark", [MARKED, MARKED])
     steps = seed(lib) + [
         files("Example Mark", "f"),
         tag("stats-0", STATS),
         *open_file("vars.f[0]"),
         tag("ep1-before", episode(0)),
-        *cross,
-        {"wait": 1500},
+        *crossing(172),
         tag("ep1-crossed", episode(0)),
         tag("stats-1", STATS),
-        *cross,
-        {"wait": 1500},
+        *crossing(200),
         tag("stats-1-again", STATS),
         {"key": "Escape"},
         {"wait": 800},
         tag("stats-1-closed", STATS),
         *open_file("vars.f[1]", "ep2"),
-        *cross,
-        {"wait": 1500},
+        *crossing(172),
         {"key": "Escape"},
         {"wait": 800},
         tag("stats-2", STATS),
         tag("ep2", episode(1)),
+        # A show with no provider is finished when its list here says so
+        {"eval": f"Door.call('SetListStatus', {{series: {series_id('Example Mark')}, status: 'Completed'}})", "as": "listed"},
+        tag("asks", episode(0)),
         *open_file("vars.f[0]", "ep1-again"),
-        *waitfor(f"{P}.rewatchOf !== null", 5, "asks-rewatch"),
+        *waitfor(f"{P}.rewatchOf !== null && {P}.rewatchOf !== undefined", 5, "asks-rewatch"),
         {"wait": 600},
         {"shot": "rewatch-asked"},
     ]
-    ran = bed.drive(steps, root=bed.root(), name="mark", timeout=300)
+    ran = bed.drive(steps, root=bed.root(), name="mark", timeout=420)
     v = tagged(ran.values)
     bed.note(f"finished this year: {v['stats-0']}, {v['stats-1']} after the first crossing, {v['stats-1-again']} after the second,"
-             f" {v['stats-2']} after the other episode; {v['ep2']}")
+             f" {v['stats-1-closed']} closed, {v['stats-2']} after the other episode; {v['ep2']}; listed Completed: {v['asks']}")
     expect(v["ep1-before"]["watched"] is False, f"unwatched before: {v['ep1-before']}")
     expect(v["ep1-crossed"]["watched"] is True, f"past 85 percent the episode is not watched: {v['ep1-crossed']}")
     expect(v["stats-1"] == v["stats-0"] + 1, f"one crossing counted {v['stats-1'] - v['stats-0']} episodes")
     expect(v["stats-1-again"] == v["stats-1"] and v["stats-1-closed"] == v["stats-1"],
            f"a second crossing in the same session counted again: {v['stats-1']} then {v['stats-1-again']}, {v['stats-1-closed']}")
     expect(v["stats-2"] == v["stats-0"] + 2, f"two episodes counted {v['stats-2'] - v['stats-0']}")
-    expect(v.get("asks-rewatch"), f"the show is watched to its end and episode 1 played again does not ask about a rewatch: {v['ep2']}")
+    expect(v.get("asks-rewatch"), f"the show is Completed and watched, and episode 1 played again does not ask about a rewatch: {v['asks']}")
     expect(not warnings(ran), "errors in the log:\n" + "\n".join(warnings(ran)[:10]))
+
+
+@check("player.fast", parts=["player.mark", "player.delays"], timeout=600)
+def fast(bed):
+    """An episode watched from start to end at double speed counts as watched in the stats, as one at normal speed does"""
+    lib = make(bed, "Example Fast", [dict(seconds=100)])
+    steps = seed(lib) + [
+        files("Example Fast", "f"),
+        tag("stats-0", STATS),
+        *open_file("vars.f[0]"),
+        {"eval": f"{P}.setSpeed(2); true"},
+        {"until": f"{P}.timePos > 92 || {P}.replayVisible || {P}.nextVisible", "timeout": 80000},
+        tag("speed", f"{P}.speed"),
+        {"key": "Escape"},
+        {"wait": 800},
+        tag("stats-1", STATS),
+        tag("ep", "(function(){ var s = Door.call('ListSeries', {tab: 'All', query: 'Example Fast', sort: 'Alpha', direction: 'Asc',"
+                  " reveal_hidden: false}).reply.series[0]; return Door.call('GetSeries', {series: s.id}).reply.detail.episodes[0].watched })()"),
+    ]
+    ran = bed.drive(steps, root=bed.root(), name="fast", timeout=300)
+    v = tagged(ran.values)
+    bed.note(f"at {v['speed']}x: watched {v['ep']}, finished this year {v['stats-0']} then {v['stats-1']}")
+    expect(v["ep"] is True, "played to the end at double speed, the episode is not watched")
+    expect(v["stats-1"] == v["stats-0"] + 1, f"played to the end at double speed, the stats counted {v['stats-1'] - v['stats-0']} episodes")
 
 
 @check("player.crop", parts=["player.crop"], timeout=900)
@@ -621,8 +677,8 @@ def controls(bed):
         {"key": "."}, {"wait": 500}, tag("frame-1", f"[{P}.video.getProperty('estimated-frame-number'), {P}.timePos]"),
         {"key": "."}, {"wait": 500}, tag("frame-2", f"[{P}.video.getProperty('estimated-frame-number'), {P}.timePos]"),
         {"key": ","}, {"wait": 500}, tag("frame-back", f"[{P}.video.getProperty('estimated-frame-number'), {P}.timePos]"),
-        {"key": "f"}, {"wait": 800}, tag("full", "frame.hostWindow.visibility === 5"),
-        {"key": "Escape"}, {"wait": 800}, tag("windowed", f"[frame.hostWindow.visibility === 5, !!{P} && {P}.loaded === true]"),
+        {"key": "f"}, {"wait": 800}, tag("full", "window.visibility === 5"),
+        {"key": "Escape"}, {"wait": 800}, tag("windowed", f"[window.visibility === 5, !!{P} && {P}.loaded === true]"),
         {"key": "?"}, {"wait": 600}, tag("help", f"{P}.openMenus > 0"), {"shot": "key-list"},
         {"key": "?"}, {"wait": 400}, tag("help-closed", f"{P}.openMenus"),
         {"eval": f"{P}.showChrome(); true"}, {"wait": 300}, {"shot": "chrome"},
