@@ -17,6 +17,8 @@ Write for people who use Anibeam, not as a commit log:
 The rules in full: CONTRIBUTING.md, under Patch notes.
 -->
 
+## 2.8.0 · 2026-12-28
+
 ## 2.7.0 · Your devices, casting & Settings · 2026-12-28
 
 We're happy to bring your devices together in one library, full-quality casting, and redrawn Settings to Anibeam, along with faster launches, rewatches, and a new Watch together panel.
