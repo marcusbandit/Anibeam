@@ -517,3 +517,44 @@ def scroll(bed):
     expect(scrolled >= 5, f"only {scrolled} pages had anything to scroll")
     expect(not problems, "\n".join(problems))
     clean(ran)
+
+
+# Every LazyTile a person can see now, as [in view, of them with no card in them]
+BLANKS = ("(function() { var seen = 0, blank = 0;"
+          " function walk(it) { if (!it || !it.visible) return;"
+          "  if (it.sourceComponent !== undefined && it.seen !== undefined && it.spends) {"
+          "   var p = it.mapToItem(null, 0, 0);"
+          "   if (it.width > 0 && it.height > 0 && p.y + it.height > 140 && p.y < window.height - 20) { seen++; if (!it.item) blank++ } }"
+          "  for (var i = 0; i < it.children.length; i++) walk(it.children[i]) }"
+          " walk(window.contentItem); return [seen, blank] })()")
+
+
+@check("frame.scroll.far", parts=["frame.scroll"], timeout=900)
+def far(bed):
+    """Jumping far down a long library in sections, and down a long Downloads page, leaves no card in view blank"""
+    lib = bed.work / "long"
+    for n in range(1, 321):
+        show = f"Example Show {n:03d}"
+        media.clip(lib / show / f"{show} - 01.mkv", cache=bed.clips, seconds=1, size="160x90")
+    root = seeded(bed, lib)
+    mark = ("(function() { Door.call('ListSeries', {tab: 'All', query: '', sort: 'Alpha', direction: 'Asc', reveal_hidden: false})"
+            ".reply.series.forEach(function(c, i) { if (i % 2) Door.call('MarkEpisode', {series: c.id, episode: 1}) }); return true })()")
+    bed.drive([{"eval": mark, "expect": True}, {"wait": 1500}], root=root, name="mark", timeout=300)
+    x, y = 820, 520
+    pos = FLICK % (x, y)
+    s = []
+    for page, props in (("library", {"arrange": "WatchState"}), ("downloads", {})):
+        s += [{"page": page, "props": props}, on_page(page, 30), {"wait": 1000}, {"hover": [x, y]}]
+        for stop, notches in (("near", 25), ("end", 400), ("back", -200)):
+            s += [{"wheel": [x, y, -120 * notches]}, {"wait": 1500}, {"eval": f"['{page}-{stop}', {pos}, {BLANKS}]"},
+                  {"shot": f"{page}-{stop}"}]
+    ran = bed.drive(s, root=root, name="far", size=(1280, 800), timeout=400)
+    rows = [v for v in ran.values if isinstance(v, list) and len(v) == 3]
+    expect(len(rows) == 6, f"only {len(rows)} of 6 stops were reached")
+    for name, at, (seen, blank) in rows:
+        bed.note(f"{name}: at {at}, {seen} cards in view, {blank} blank")
+    expect(all(at and seen for _, at, (seen, _) in rows), f"a stop had nothing to scroll or no card: {rows}")
+    expect(any(at[0] > 5000 for _, at, _ in rows), f"no stop was far down: {rows}")
+    left = [f"{name}: {blank} of {seen} cards in view are blank" for name, _, (seen, blank) in rows if blank]
+    expect(not left, "\n".join(left))
+    clean(ran)
