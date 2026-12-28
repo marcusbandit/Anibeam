@@ -57,11 +57,41 @@ def through_intro(phone):
 
 
 def go(phone, page):
-    """Opens a page from the side menu."""
+    """Opens a page from the side menu, from wherever the app is: a page pushed over a tab
+    has Back where the menu button is, so Back first, as a person would."""
+    for _ in range(4):
+        if phone.screen().has(W["nav-menu"]):
+            break
+        phone.back()
     phone.tap(W["nav-menu"])
-    phone.tap(W[PAGES[page]])
+    want = W[PAGES[page]]
+    for _ in range(5):
+        s = phone.settle(quiet=0.5)
+        node = s.find(want)
+        w, h = phone.size()
+        if node and node.box[3] <= h:
+            phone.tap_at(*node.middle)
+            break
+        # A short screen holds part of the menu: it scrolls, as a list does
+        rows = [n for n in s if n.label in (W["nav-home"], W["nav-schedule"])]
+        x = rows[0].middle[0] if rows else w // 4
+        phone.swipe(x, int(h * 0.8), x, int(h * 0.3), 400)
+    else:
+        raise Failed(f"the menu has no {want!r}: {phone.screen().labels()[:20]}")
     time.sleep(1.2)
-    return phone.settle()
+    s = phone.settle()
+    # A tab opens as it was left, with what was pushed over it; picked again, it opens on its
+    # own first page (Nav.go)
+    if page != "settings" and title(s) != want and s.has(W["common-back"]):
+        go.left.append(f"{want} opened on {title(s)!r}, left there earlier")
+        phone.tap(W["nav-menu"])
+        phone.tap(want)
+        time.sleep(1.2)
+        s = phone.settle()
+    return s
+
+
+go.left = []
 
 
 def seam_trouble(phone, screen):
@@ -184,8 +214,12 @@ def pages(bed):
                 continue
             dump(bed, f"{how}-{page}", s)
             phone.shot(bed.out / f"{how}-{page}.png")
+            if title(s) != W[PAGES[page]]:
+                problems.append(f"{how}/{page}: the page's title is {title(s)!r}")
             problems += [f"{how}/{page}: {p}" for p in seam_trouble(phone, s)]
     phone.hold("open")
+    for line in sorted(set(go.left)):
+        bed.note(line)
     expect(not problems, f"{len(problems)} problems:\n" + "\n".join(problems[:30]))
     no_trouble(phone, bed)
 
@@ -203,15 +237,15 @@ def picked(screen, word):
 
 
 def title(screen):
-    """The page's title: the first words after the menu button."""
-    labels = screen.labels() + ["", ""]
-    if W["nav-menu"] in labels:
-        i = labels.index(W["nav-menu"])
-        # With the rail beside the page its places come first, and say nothing of the page
-        if labels[i + 1] == W["nav-home"] and labels[i + 2] == W["nav-schedule"]:
-            return ""
-        return labels[i + 1]
-    return ""
+    """The page's title: the first words after the menu button, the rail's places, and Back."""
+    labels = screen.labels() + ["", "", ""]
+    i = labels.index(W["nav-menu"]) + 1 if W["nav-menu"] in labels else 0
+    # With the rail beside the page its places come first, Settings at their foot
+    if labels[i] == W["nav-home"] and labels[i + 1] == W["nav-schedule"] and W["nav-settings"] in labels[i:]:
+        i = labels.index(W["nav-settings"], i) + 1
+    if labels[i] == W["common-back"]:
+        i += 1
+    return labels[i]
 
 
 def at_home(phone):
