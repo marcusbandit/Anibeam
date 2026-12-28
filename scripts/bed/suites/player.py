@@ -2,6 +2,7 @@
 (kit/clips.py), so a picture of the player says whether the video is really there and really
 at the place the player claims."""
 
+import json
 import math
 import pathlib
 import time
@@ -29,6 +30,21 @@ MPV = "".join([
     " out: g('video-out-params/pixelformat'), size: [g('video-params/w'), g('video-params/h')], vo: g('current-vo'),",
     " drops: g('frame-drop-count') } })()",
 ])
+
+
+def decoded(bed, name):
+    """mpv's own picture of the frame it decoded, before anything is drawn: when the window's
+    picture is wrong and this one is right, the fault is in the drawing, not the decoding."""
+    path = json.dumps(str(bed.out / f"{name}.png"))
+    return {"eval": f"{P}.video.commandBlocking(['screenshot-to-file', {path}, 'video']); true"}
+
+
+def decoded_second(bed, name):
+    path = bed.out / f"{name}.png"
+    if not path.exists():
+        return "mpv saved no picture of its frame"
+    got = picture.second(path, aspect=clips.SIZE[0] / clips.SIZE[1])
+    return f"mpv's own frame shows {got['second'] if got['ok'] else 'no clip second (' + got['why'] + ')'}"
 
 
 def make(bed, show: str, episodes: list, suffix=".mkv"):
@@ -66,6 +82,7 @@ def play(bed):
         tag("later", STATE),
         *park(6.5, "at-6"),
         tag("mpv", MPV),
+        decoded(bed, "at-6-mpv"),
         *park(23.5, "at-23"),
         *park(2.5, "at-2"),
         {"wait": 1500},
@@ -94,7 +111,7 @@ def play(bed):
             bad.append(said)
     expect(abs(v["held"]["t"] - v["at-2"]["t"]) < 0.05 and v["held"]["paused"], f"paused, it moved: {v['at-2']} then {v['held']}")
     expect(v["resumed"]["t"] > v["held"]["t"] + 1.2, f"it did not play on after the pause: {v['held']} then {v['resumed']}")
-    bed.note(f"mpv {v.get('mpv')}")
+    bed.note(f"mpv {v.get('mpv')}; at 6.5 s {decoded_second(bed, 'at-6-mpv')}")
     expect(not bad, "the picture is not where the player says:\n" + "\n".join(bad))
     expect(not warnings(ran), "errors in the log:\n" + "\n".join(warnings(ran)[:10]))
 
@@ -140,7 +157,7 @@ def formats(bed):
         steps = [files("Example Formats", "f"), *open_file(f"vars.f[{i}]", seconds=40), tag("tracks", TRACKS)]
         if subs:
             steps += [{"eval": f"{P}.pickSubtitle({P}.subTracks[0].id); true"}, {"wait": 500}]
-        steps += [*park(2.5, f"{slug}-2"), tag("mpv", MPV), *park(11.5, f"{slug}-11"),
+        steps += [*park(2.5, f"{slug}-2"), tag("mpv", MPV), decoded(bed, f"{slug}-2-mpv"), *park(11.5, f"{slug}-11"),
                   {"eval": f"{P}.togglePause(); true"}, {"wait": 1500}, tag("moved", STATE)]
         ran = bed.drive(steps, root=root, name=slug, timeout=240, check=False)
         v = tagged(ran.values)
@@ -155,7 +172,7 @@ def formats(bed):
         for shot in (f"{slug}-2", f"{slug}-11"):
             ok, said = seen_second(bed, shot, v[shot])
             if not ok:
-                bad.append(f"{name}: {said}; mpv {v.get('mpv')}")
+                bad.append(f"{name}: {said}; {decoded_second(bed, slug + '-2-mpv')}; mpv {v.get('mpv')}")
             else:
                 bed.note(f"{name}: right, mpv {v.get('mpv')}")
         if v["moved"]["t"] < v[f"{slug}-11"]["t"] + 0.8:
@@ -388,7 +405,11 @@ def skip(bed):
         tag("after-button", STATE),
         {"eval": f"{P}.seekTo(42); true"},
         *waitfor(f"{P}.timePos > 42.3", 10, "in-ending"),
+        {"eval": f"{P}.chromeVisible = false; true"},
+        tag("focus", "String(window.activeFocusItem)"),
         {"key": "Ctrl+Right"},
+        {"wait": 200},
+        tag("key-seen", f"{P}.chromeVisible"),
         *waitfor(f"{P}.timePos >= 54.5", 10, "skipped-by-key"),
         tag("after-key", STATE),
         {"key": "Escape"},
@@ -413,7 +434,8 @@ def skip(bed):
     expect(ws.get("Intro") == (5, 20) and ws.get("Outro") == (40, 55), f"the chapters' windows are {ws}")
     expect(v.get("chrome-up"), "the chrome did not come up on a move over the picture")
     expect(v.get("skipped-by-button"), f"Skip intro did not land at 20 s: {v.get('after-button')}")
-    expect(v.get("skipped-by-key"), f"Ctrl+Right in the ending did not land at 55 s: {v.get('after-key')}")
+    expect(v.get("skipped-by-key"), f"Ctrl+Right in the ending did not land at 55 s: {v.get('after-key')};"
+           f" the key went to {v.get('focus')} and brought the chrome up: {v.get('key-seen')}")
     expect(v.get("skipped-itself"), f"with auto skip on, playing into the opening did not skip it: {v.get('auto')}")
     expect(v.get("ending-itself"), f"with auto skip on, playing into the ending did not skip it: {v.get('auto-ending')}")
     ok, said = seen_second(bed, "after-ending", v["after-ending"])
