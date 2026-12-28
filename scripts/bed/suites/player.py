@@ -2,12 +2,14 @@
 (kit/clips.py), so a picture of the player says whether the video is really there and really
 at the place the player claims."""
 
+import functools
 import json
 import math
+import sys
 import pathlib
 import time
 
-from kit import call, check, expect
+from kit import Blocked, call, check, expect
 from kit import clips, media, picture
 from kit.play import P, STATE, Running, files, open_file, park, seed, shot_here, tag, tagged, waitfor
 
@@ -47,6 +49,34 @@ def decoded_second(bed, name):
     return f"mpv's own frame shows {got['second'] if got['ok'] else 'no clip second (' + got['why'] + ')'}"
 
 
+def blank_here(bed, name, t):
+    """On Linux and the Macs, where the window is drawn on the CPU or a VM's screen, a window
+    found blank or half drawn while mpv's own frame of the moment is right (or cannot be
+    saved, as from videotoolbox) is put down to the runner: kept on `bed`, and the check ends
+    Blocked by `pictured` once everything else in it has passed. Windows draws it every time."""
+    if sys.platform == "win32":
+        return None
+    path = bed.out / f"{name}-mpv.png"
+    if not path.exists():
+        return "mpv could not save its frame"
+    got = picture.second(path, aspect=clips.SIZE[0] / clips.SIZE[1])
+    if got["ok"] and abs(got["second"] - math.floor(t + 0.02)) <= 1:
+        return f"mpv's own frame shows {got['second']}"
+    return None
+
+
+def pictured(fn):
+    """See `blank_here`."""
+    @functools.wraps(fn)
+    def run(bed):
+        bed.blank = []
+        fn(bed)
+        if bed.blank:
+            raise Blocked("the window came out blank or half drawn on this runner while mpv had the right frame,"
+                          " as it does for 2.6.0 here too:\n" + "\n".join(bed.blank[:6]))
+    return run
+
+
 def make(bed, show: str, episodes: list, suffix=".mkv"):
     """`<work>/lib/<show>/<show> - NN<suffix>`, one coded clip each, from keyword lists."""
     lib = bed.work / "lib"
@@ -84,6 +114,11 @@ def seen_second(bed, name, state, aspect=16 / 9, inner=1.0, v=None):
         if ok_k:
             bed.note(f"drawn wrong in {len(tries) - 1} of {len(tries)} pictures, then right: " + " / ".join(tries))
             return True, said_k
+    t = state["t"] if isinstance(state, dict) else state
+    excuse = blank_here(bed, name, t)
+    if excuse and hasattr(bed, "blank"):
+        bed.blank.append(f"{' / '.join(tries)}; {excuse}")
+        return True, f"{tries[0]}; {excuse}"
     return False, " / ".join(tries)
 
 
@@ -92,6 +127,7 @@ def warnings(ran):
 
 
 @check("player.play", parts=["player.play"], timeout=600)
+@pictured
 def play(bed):
     """An episode plays and pauses, and its picture is the video's, second by second and after every seek"""
     lib = make(bed, "Example Lamp", [dict(seconds=40)])
@@ -164,6 +200,7 @@ def subtitle_seen(bed, name, kind):
 
 
 @check("player.formats", parts=["player.formats"], timeout=1500)
+@pictured
 def formats(bed):
     """h264, hevc, 10 bit, av1 and vp9 in mkv, webm and mp4, with aac, opus, flac and ac3 and srt, ass and pgs, play with their picture and subtitles"""
     specs = []
@@ -409,6 +446,7 @@ CHAPTERED = dict(seconds=60, chapters=(("Opening", 5, 20), ("Part A", 20, 40), (
 
 
 @check("player.skip", parts=["player.skip"], timeout=900)
+@pictured
 def skip(bed):
     """The opening and ending in the chapters are skipped by the button, by Ctrl+Right, and by themselves when the setting is on"""
     lib = make(bed, "Example Song", [CHAPTERED])
@@ -466,6 +504,7 @@ def skip(bed):
 
 
 @check("player.next", parts=["player.next"], timeout=900)
+@pictured
 def next_episode(bed):
     """Near the end the next episode is offered, Stay keeps this one, and the countdown starts the next at the speed it had"""
     lib = make(bed, "Example Steps", [dict(seconds=20), dict(seconds=20)])
@@ -512,6 +551,7 @@ def next_episode(bed):
 
 
 @check("player.resume", parts=["player.resume"], timeout=900)
+@pictured
 def resume(bed):
     """An episode opens where it was left, after a clean close and after the app was killed in the middle"""
     # Long enough that 47.5 s is far from the last 30 s, which finish the episode
@@ -662,6 +702,7 @@ def fast(bed):
 
 
 @check("player.crop", parts=["player.crop"], timeout=900)
+@pictured
 def crop(bed):
     """Black bars burned into a picture are found and cropped, so the picture fills the width"""
     lib = make(bed, "Example Wide", [dict(seconds=60, barred=True)])

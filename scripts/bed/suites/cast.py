@@ -361,11 +361,11 @@ def _discord(bed, d):
     expect(start is not None, f"playing, the activity has no clock: {first}")
     pos, wall = v["playing"]
     expect(abs((wall - start) - pos) < 3, f"the clock reads {wall - start:.1f} s into the episode and the player is at {pos:.1f}")
-    # The last thing sent before the paused reading, which comes 2.5 s after the pause.
+    # The first thing sent after the playing reading is the pause's
     paused_at = v["paused"][1]
-    before = [a for t, a in acts if v["playing"][1] < t < paused_at]
-    expect(before, "nothing was sent when the episode paused")
-    expect(before[-1] is None or not before[-1].get("timestamps"), f"paused, the clock still runs: {before[-1]}")
+    sent = [a for t, a in acts if t > v["playing"][1]]
+    expect(sent, "nothing was sent when the episode paused")
+    expect(sent[0] is None or not sent[0].get("timestamps"), f"paused, the clock still runs: {sent[0]}")
     after = [a for t, a in shown if t >= paused_at and a.get("timestamps")]
     expect(after, "after play and a seek to 40 s nothing new was sent")
     s2 = after[-1]["timestamps"]["start"]

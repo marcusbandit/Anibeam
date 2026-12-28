@@ -39,7 +39,7 @@ class Discord:
 
     def note(self, kind, **more):
         with self.lock:
-            self.events.append({"at": round(time.time(), 2), "kind": kind, **more})
+            self.events.append({"at": round(time.time(), 3), "kind": kind, **more})
 
     def activities(self):
         """Every SET_ACTIVITY's activity, None for a clear, in order, with when it came."""
@@ -176,7 +176,7 @@ class Pipe:
         self.w = _winapi
         self.h = _winapi.CreateNamedPipe(
             path, _winapi.PIPE_ACCESS_DUPLEX | _winapi.FILE_FLAG_OVERLAPPED,
-            _winapi.PIPE_TYPE_BYTE | _winapi.PIPE_READMODE_BYTE | _winapi.PIPE_WAIT,
+            0,  # PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT, all 0 and not in _winapi
             _winapi.PIPE_UNLIMITED_INSTANCES, 65536, 65536, 0, _winapi.NULL)
         self.wlock = threading.Lock()
 

@@ -90,8 +90,15 @@ def park(at: float, name: str) -> list:
         {"wait": 350},
         {"shot": name},
         tag(name, STATE),
+        mpv_frame(name),
         *again(name),
     ]
+
+
+def mpv_frame(name: str) -> dict:
+    """mpv's own picture of the frame it has, `<name>-mpv.png`: what was decoded, before
+    anything is drawn in the window."""
+    return {"eval": f"{P}.video.commandBlocking(['screenshot-to-file', Shell.driveOut + '/{name}-mpv.png', 'video']); true"}
 
 
 # A window drawn on the CPU (Linux under Xvfb, the Mac runners) is now and then caught with
@@ -110,7 +117,7 @@ def again(name: str) -> list:
 def shot_here(name: str, hide=True) -> list:
     """A picture of what is on screen now, and the page's state with it."""
     steps = [{"eval": f"{P}.chromeVisible = false; true"}, {"wait": 350}] if hide else []
-    return steps + [{"shot": name}, tag(name, STATE), *again(name)]
+    return steps + [{"shot": name}, tag(name, STATE), mpv_frame(name), *again(name)]
 
 
 class Running:
