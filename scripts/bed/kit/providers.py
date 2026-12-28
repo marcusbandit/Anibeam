@@ -591,7 +591,7 @@ class Control(http.server.BaseHTTPRequestHandler):
         elif url.path == "/fault":
             self.stand.fault(q["service"], q["mode"], count=int(q["count"]) if q.get("count") else None,
                              retry_after=float(q.get("retry_after", 2)), delay=float(q.get("delay", 20)),
-                             status=int(q.get("status", 502)))
+                             status=int(q.get("status", 502)), after=int(q.get("after", 0)))
             status, body = 200, {"ok": True}
         elif url.path == "/clear":
             self.stand.clear()
@@ -846,12 +846,14 @@ class StandIn:
         return len(self.log)
 
     # what the person and the network do
-    def fault(self, service, mode, count=None, retry_after=2.0, delay=20.0, status=502):
+    def fault(self, service, mode, count=None, retry_after=2.0, delay=20.0, status=502, after=0):
         """The next `count` requests to the service (every one, with None) go wrong this way:
-        down, slow, limit, error, garbage, or signed_out. `ok` clears it."""
+        down, slow, limit, error, garbage, or signed_out, once `after` more have gone through.
+        `ok` clears it."""
         with self.lock:
             self.faults[service] = [] if mode == "ok" else [
-                {"mode": mode, "left": count, "retry_after": retry_after, "delay": delay, "status": status}]
+                {"mode": mode, "left": count, "retry_after": retry_after, "delay": delay, "status": status,
+                 "after": after}]
 
     def take_fault(self, service):
         with self.lock:
@@ -859,6 +861,9 @@ class StandIn:
             if not queue:
                 return None
             f = queue[0]
+            if f["after"] > 0:
+                f["after"] -= 1
+                return None
             if f["left"] is not None:
                 f["left"] -= 1
                 if f["left"] <= 0:
@@ -930,8 +935,9 @@ class StandIn:
             {"until": f"vars.{as_} !== null", "timeout": 60000},
         ]
 
-    def set_fault(self, service, mode, count=None, retry_after=2, delay=20, status=502) -> list:
-        args = urllib.parse.urlencode({k: v for k, v in dict(service=service, mode=mode, count=count,
+    def set_fault(self, service, mode, count=None, retry_after=2, delay=20, status=502, after=0) -> list:
+        """Steps that turn a fault on (or off, with "ok") at this point of a drive script."""
+        args = urllib.parse.urlencode({k: v for k, v in dict(service=service, mode=mode, count=count, after=after,
                                        retry_after=retry_after, delay=delay, status=status).items() if v is not None})
         return self.http(json.dumps(f"{self.control}/fault?{args}"), "faultset")
 

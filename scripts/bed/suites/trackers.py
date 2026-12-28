@@ -22,10 +22,16 @@ def mal_day(d):
 
 # Steps -----------------------------------------------------------------------------------------
 
+# Every series, finished ones too: All leaves out what the Watched tab holds
+EVERY = ("(function(){ var out = []; ['All', 'Watched'].forEach(function(tab){"
+         " var q = JSON.parse(%s); q.tab = tab; out = out.concat(Door.call('ListSeries', q).reply.series) });"
+         " return out })()") % json.dumps(json.dumps(ALL))
+
+
 def ids():
     """vars.ids: every library series by its title."""
-    return {"eval": "(function(){ var o = {}; Door.call('ListSeries', %s).reply.series.forEach(function(s){"
-                    " o[s.title] = s.id }); vars.ids = o; return o })()" % json.dumps(ALL), "as": "ids"}
+    return {"eval": "(function(){ var o = {}; %s.forEach(function(s){ o[s.title] = s.id }); vars.ids = o;"
+                    " return o })()" % EVERY, "as": "ids"}
 
 
 def door(name, args_js, as_=None, ok=True):
@@ -61,9 +67,9 @@ def play(title, number, seconds=15):
 
 
 def cards(as_="cards"):
-    return {"eval": "(function(){ var o = {}; Door.call('ListSeries', %s).reply.series.forEach(function(s){"
+    return {"eval": "(function(){ var o = {}; %s.forEach(function(s){"
                     " o[s.title] = {status: s.list_status, score: s.my_score, watched: s.watched} }); return o })()"
-                    % json.dumps(ALL), "as": as_}
+                    % EVERY, "as": as_}
 
 
 def trackers_state(as_="state"):
@@ -290,3 +296,289 @@ def mal(bed):
                f"Lantern Harbor on the list ended as {lantern}")
         no_leaks(s)
         expect(not ran.warnings, "errors in the log:\n" + "\n".join(ran.warnings[:10]))
+
+
+def events(as_="events", limit=60):
+    return {"eval": f"Door.call('RecentEvents', {{limit: {limit}}}).reply", "as": as_}
+
+
+@check("trackers.both", parts=["trackers.both"], timeout=1500)
+def both(bed):
+    """With AniList and MyAnimeList both signed in, a watch reaches both, one dead account costs the other nothing, and the list kept here moves up to each"""
+    with StandIn(bed, starting_lists(World())) as s:
+        root = bed.root()
+        steps = [
+            *seed(bed.library(shows=LIBRARY)), ids(),
+            # The list kept here, before any account
+            door("SetListStatus", f"{{series: {sid('Paper Comet')}, status: 'Completed'}}"), jobs_done(),
+            door("SetScore", f"{{series: {sid('Paper Comet')}, score: 9}}"), jobs_done(),
+            door("SetScore", f"{{series: {sid('Salt and Static')}, score: 7}}"), jobs_done(),
+            *sign_in(s, "Anilist"),
+            {"wait": 800}, {"shot": "anilist-offer"},
+            {"eval": "Door.call('PreviewListMove', {tracker: 'Anilist'}).reply.rows", "as": "preview_anilist"},
+            door("MoveLists", f"{{tracker: 'Anilist', series: [{sid('Paper Comet')}, {sid('Salt and Static')}]}}"),
+            jobs_done(),
+            {"key": "Escape"},
+            *sign_in(s, "Mal"),
+            {"wait": 800}, {"shot": "mal-offer"},
+            {"eval": "Door.call('PreviewListMove', {tracker: 'Mal'}).reply.rows", "as": "preview_mal"},
+            door("MoveLists", f"{{tracker: 'Mal', series: [{sid('Paper Comet')}, {sid('Salt and Static')}]}}"),
+            jobs_done(),
+            {"key": "Escape"},
+            {"eval": "true", "as": "moved"},
+            door("MarkEpisode", f"{{series: {sid('Lantern Harbor')}, episode: 2}}"), jobs_done(),
+            # MyAnimeList goes down for the next watch; AniList must still get it
+            *s.set_fault("mal", "down", count=3),
+            door("MarkEpisode", f"{{series: {sid('Lantern Harbor')}, episode: 3}}"), jobs_done(),
+            {"wait": 500}, {"shot": "one-down"},
+            *s.set_fault("mal", "ok"),
+            events(),
+            trackers_state(),
+        ]
+        ran, v = run(bed, steps, root, "both")
+        problems = []
+        pa = {r["title"]: r for r in v.get("preview_anilist") or []}
+        pm = {r["title"]: r for r in v.get("preview_mal") or []}
+        for label, rows in (("AniList", pa), ("MyAnimeList", pm)):
+            if sorted(rows) != ["Paper Comet", "Salt and Static"]:
+                problems.append(f"the move to {label} offered {sorted(rows)}, wanted Paper Comet and Salt and Static")
+        if pa.get("Salt and Static", {}).get("tracker_score") != 8.5:
+            problems.append(f"the preview says AniList has Salt and Static at {pa.get('Salt and Static')}")
+        al = s.world.anilist
+        mal_ = s.world.mal
+        paper, salt, lantern = s.world.show("Paper Comet"), s.world.show("Salt and Static"), s.world.show("Lantern Harbor")
+        if not (al.get(paper.id, {}).get("status") == "COMPLETED" and al[paper.id]["score"] == 90):
+            problems.append(f"Paper Comet on AniList after the move: {al.get(paper.id)}")
+        if al[salt.id]["score"] != 70:
+            problems.append(f"Salt and Static on AniList after the move: {al[salt.id]}")
+        if not (mal_.get(paper.mal, {}).get("status") == "completed" and mal_[paper.mal]["score"] == 9):
+            problems.append(f"Paper Comet on MyAnimeList after the move: {mal_.get(paper.mal)}")
+        if mal_[salt.mal]["score"] != 7:
+            problems.append(f"Salt and Static on MyAnimeList after the move: {mal_[salt.mal]}")
+        a2 = [w for w in s.writes("anilist") if w.get("mediaId") == lantern.id and "progress" in w]
+        m2 = [w for w in s.writes("mal") if w["_anime"] == lantern.mal and "num_watched_episodes" in w]
+        if [w["progress"] for w in a2] != [2, 3]:
+            problems.append(f"AniList got Lantern Harbor's watches as {[w['progress'] for w in a2]}, wanted 2 then 3")
+        if [w["num_watched_episodes"] for w in m2] != ["2"]:
+            problems.append(f"MyAnimeList got {[w['num_watched_episodes'] for w in m2]}, wanted 2 only while it was up")
+        state = v["state"]
+        if not (state["anilist"]["connected"] and state["mal"]["connected"]):
+            problems.append(f"after MyAnimeList was down a moment the accounts read {state}")
+        bed.note(f"AniList writes {s.writes('anilist')}")
+        bed.note(f"MyAnimeList writes {s.writes('mal')}")
+        no_leaks(s)
+        expect(not problems, "\n".join(problems))
+
+
+OFFLINE_LIBRARY = {"Lantern Harbor": 8, "Salt and Static": 2}
+
+
+@check("trackers.offline", parts=["trackers.offline"], timeout=1800)
+def offline(bed):
+    """AniList rate limiting with Retry-After, slow, failing, answering garbage and signing the person out loses no watch and sends none twice"""
+    w = World()
+    w.put_anilist("Lantern Harbor", "CURRENT", progress=1, started={"year": 2026, "month": 12, "day": 1})
+    with StandIn(bed, w) as s:
+        root = bed.root()
+        lantern = w.show("Lantern Harbor").id
+
+        def mark(n, shot=None):
+            out = [door("MarkEpisode", f"{{series: {sid('Lantern Harbor')}, episode: {n}}}", ok=False), jobs_done(120)]
+            if shot:
+                out += [{"wait": 600}, {"shot": shot}]
+            return out
+
+        steps = [
+            *seed(bed.library(shows=OFFLINE_LIBRARY)), *sign_in(s, "Anilist"), ids(),
+            {"eval": "frame.item.go('library', {}); true"},
+            # 2: one 429 with Retry-After 3
+            *s.set_fault("anilist", "limit", count=1, retry_after=3), *mark(2),
+            # 3: the save is answered after the app gave up on it
+            *s.set_fault("anilist", "slow", count=1, after=1, delay=20), *mark(3),
+            # 4: a 502 on the read before the save
+            *s.set_fault("anilist", "error", count=1, status=502), *mark(4, "error-502"),
+            # 5: a page of garbage where JSON should be
+            *s.set_fault("anilist", "garbage", count=1), *mark(5, "garbage"),
+            # 6: the server goes away
+            *s.set_fault("anilist", "down", count=2), *mark(6, "down"),
+            *s.set_fault("anilist", "ok"),
+            events("events_down"),
+        ]
+        ran, v = run(bed, steps, root, "offline", timeout=900)
+        log_down = s.mark()
+        # AniList is back. The person opens Anibeam again and watches nothing new.
+        again = [{"page": "library", "shot": "back", "timeout": 30000}, jobs_done(180), ids(), cards("back_cards")]
+        ran2, v2 = run(bed, again, root, "back", timeout=600)
+        # Then AniList signs the person out (the token is revoked) and they watch episode 7
+        s.fault("anilist", "signed_out", count=1)
+        revoked = [ids(), *mark(7, "signed-out"), trackers_state("state_out"), events("events_out")]
+        ran3, v3 = run(bed, revoked, root, "signed-out", timeout=600)
+        problems = []
+        saves = [x for x in s.writes("anilist") if x.get("mediaId") == lantern and "progress" in x]
+        sent = [x["progress"] for x in saves]
+        twice = sorted({p for p in sent if sent.count(p) > 1})
+        if twice:
+            problems.append(f"sent twice: progress {twice} (all saves: {sent})")
+        limited = [r for r in s.requests("anilist") if r.get("fault") == "limit"]
+        if limited:
+            after = [r for r in s.requests("anilist") if r["at"] > limited[0]["at"] and not r.get("fault")]
+            gap = after[0]["at"] - limited[0]["at"] if after else None
+            bed.note(f"after the 429 with Retry-After 3 the next request came {gap and round(gap, 2)} s later")
+            if gap is None or gap < 2.9:
+                problems.append(f"the 429's Retry-After of 3 s was not kept: the next request came {gap} s later")
+        if 2 not in sent:
+            problems.append("episode 2 never reached AniList after one 429 with Retry-After")
+        final = s.world.anilist[lantern]["progress"]
+        bed.note(f"AniList's progress after the outages and a restart: {final}; saves arrived for {sent}")
+        if final < 6:
+            problems.append(f"watched to episode 6 while AniList was failing, and after it came back and Anibeam "
+                            f"started again AniList still says {final}: the watches made during the outage never reached it")
+        local = (v2.get("back_cards") or {}).get("Lantern Harbor")
+        bed.note(f"the library shows Lantern Harbor as {local} after the restart")
+        state_out = (v3.get("state_out") or {}).get("anilist", {})
+        bed.note(f"after the token was refused the account reads {state_out}")
+        for name, vals in (("down", v.get("events_down")), ("signed out", v3.get("events_out"))):
+            (bed.out / f"events-{name.replace(' ', '-')}.json").write_text(json.dumps(vals, indent=1), encoding="utf-8")
+        no_leaks(s)
+        expect(not problems, "\n".join(problems))
+
+
+@check("trackers.limits", parts=["trackers.offline"], timeout=1500)
+def limits(bed):
+    """The rate limiter keeps AniList's pace, and slows to what AniList's own headers say when it is degraded"""
+    w = starting_lists(World())
+    with StandIn(bed, w) as s:
+        root = bed.root()
+        bed.drive([*seed(bed.library(shows=LIBRARY)), *sign_in(s, "Anilist")], root=root, name="signin", timeout=900)
+        start = s.mark()
+        # A burst: every show's status and score at once, then a forced refresh
+        burst = [ids(), *[door("SetScore", f"{{series: {sid(t)}, score: {6 + i}}}", ok=False)
+                          for i, t in enumerate(LIBRARY)],
+                 *[door("SetListStatus", f"{{series: {sid(t)}, status: 'Paused'}}", ok=False) for t in LIBRARY],
+                 door("RefreshProgress", "{tracker: 'Anilist'}", ok=False), jobs_done(300)]
+        bed.drive(burst, root=root, name="burst", timeout=600)
+        normal = [r["at"] for r in s.requests("anilist", start) if not r.get("fault")]
+        # AniList degraded: its headers say 30 a minute
+        s.anilist_limit = 30
+        mid = s.mark()
+        bed.drive([ids(), *[door("SetScore", f"{{series: {sid(t)}, score: {9 - i}}}", ok=False)
+                            for i, t in enumerate(LIBRARY)], jobs_done(300)], root=root, name="degraded", timeout=600)
+        slow = [r["at"] for r in s.requests("anilist", mid) if not r.get("fault")]
+
+        def gaps(times):
+            return [round(b - a, 2) for a, b in zip(times, times[1:])]
+
+        g1, g2 = gaps(normal), gaps(slow)
+        bed.note(f"{len(normal)} requests in the burst, smallest gap {min(g1) if g1 else None} s, gaps {g1[:40]}")
+        bed.note(f"{len(slow)} requests while degraded, gaps {g2[:40]}")
+        expect(len(normal) >= 8, f"the burst sent only {len(normal)} requests; the check measured nothing")
+        expect(not s.over_limit, f"{len(s.over_limit)} requests went over AniList's limit of a minute")
+        # The pace is 800 ms between requests leaving; a TLS handshake can move one arrival a little
+        tight = [g for g in g1 if g < 0.7]
+        expect(not tight, f"requests came closer than AniList's pace of 0.8 s: {tight}")
+        # 30 a minute with the limiter's 10% headroom is 2.2 s; the first may follow the old pace
+        tight2 = [g for g in g2[1:] if g < 2.0]
+        expect(len(slow) >= 3 and not tight2,
+               f"with AniList saying 30 a minute, requests still came {tight2} s apart ({len(slow)} requests)")
+
+
+@check("trackers.local", parts=["trackers.local"], timeout=1200)
+def local(bed):
+    """With no account, lists, scores, notes and progress are kept on this computer, survive a restart and are sent nowhere"""
+    with StandIn(bed) as s:
+        root = bed.root()
+        steps = [
+            *seed(bed.library(shows=LIBRARY)), ids(), trackers_state(),
+            door("SetListStatus", f"{{series: {sid('Lantern Harbor')}, status: 'Watching'}}"), jobs_done(),
+            door("SetScore", f"{{series: {sid('Lantern Harbor')}, score: 7.5}}"), jobs_done(),
+            door("SetSeriesNotes", f"{{series: {sid('Lantern Harbor')}, notes: {json.dumps(NOTES)}}}", ok=False),
+            jobs_done(),
+            door("SetProgress", f"{{series: {sid('Lantern Harbor')}, progress: 2}}"), jobs_done(),
+            door("SetListStatus", f"{{series: {sid('Clockwork Meadow')}, status: 'Planning'}}"), jobs_done(),
+            door("SetListStatus", f"{{series: {sid('Salt and Static')}, status: 'Dropped'}}"), jobs_done(),
+            *play("Salt and Static", 1),
+            cards("first"),
+        ]
+        ran, v = run(bed, steps, root, "first")
+        again = [ids(), cards("second"),
+                 {"eval": f"Door.call('GetSeries', {{series: {sid('Lantern Harbor')}}}).reply.detail.notes", "as": "notes"},
+                 *series_shot("Lantern Harbor", "local-series"),
+                 {"page": "library", "shot": "local-library", "timeout": 30000}]
+        ran2, v2 = run(bed, again, root, "second")
+        problems = []
+        want = {"Lantern Harbor": {"status": "Watching", "score": 7.5, "watched": 2},
+                "Clockwork Meadow": {"status": "Planning"},
+                "Salt and Static": {"status": "Dropped", "watched": 1}}
+        for label, got in (("before the restart", v["first"]), ("after it", v2["second"])):
+            for t, fields in want.items():
+                if not subset(got.get(t) or {}, fields):
+                    problems.append(f"{t} {label}: {got.get(t)}, wanted {fields}")
+        bed.note(f"notes after the restart: {v2.get('notes')!r}")
+        if v2.get("notes") != NOTES:
+            problems.append(f"the notes read {v2.get('notes')!r} after a restart")
+        authed = [f"{r['host']}{r['path']}" for r in s.log if r.get("token")]
+        list_reads = [r for r in s.requests("anilist") if {"SaveMediaListEntry", "MediaList", "Viewer"} & set(r.get("ops", ()))]
+        if authed or list_reads or s.requests("mal"):
+            problems.append(f"with no account the app still sent list requests: {authed[:4]} {len(list_reads)}")
+        st = v["state"]
+        if st["anilist"]["connected"] or st["mal"]["connected"]:
+            problems.append(f"a fresh install reads as signed in: {st}")
+        expect(not problems, "\n".join(problems))
+
+
+@check("trackers.lists", parts=["trackers.lists"], timeout=1500)
+def lists(bed):
+    """Watching and Planning show the list, an untouched show moves to On hold, a play brings it back, and a rewatch is counted once"""
+    w = starting_lists(World())
+    # Untouched for 45 days and finished airing: On hold's to move at 30 days
+    w.anilist[w.show("Lantern Harbor").id]["updatedAt"] = w.start - 45 * 86400
+    with StandIn(bed, w) as s:
+        root = bed.root()
+        lantern, salt = w.show("Lantern Harbor"), w.show("Salt and Static")
+        steps = [
+            *seed(bed.library(shows=LIBRARY)),
+            {"eval": "(function(){ var p = JSON.parse(JSON.stringify(Door.preferences)); p.on_hold_auto = true;"
+                     " p.on_hold_days = 30; return !Door.call('SetPreferences', {preferences: p}).error })()",
+             "expect": True},
+            *sign_in(s, "Anilist"), ids(),
+            door("RefreshWatching", "{force: true}", ok=False), jobs_done(),
+            {"eval": "Door.call('ListWatching', {}).reply.list.entries.map(function(e){"
+                     " return {id: e.anilist_id, title: e.title, progress: e.progress, owned: e.owned} })", "as": "watching"},
+            {"eval": "Door.call('ListPlanning', {}).reply.list.entries.map(function(e){"
+                     " return {id: e.anilist_id, title: e.title, owned: e.owned} })", "as": "planning"},
+            {"page": "watching", "shot": "watching", "timeout": 30000},
+            cards("held"),
+            # A play of the show on hold brings it back to Watching
+            *play("Lantern Harbor", 2),
+            # A rewatch of a finished show, run to its end: counted once
+            door("StartRewatch", f"{{series: {sid('Salt and Static')}, episode: 1}}"), jobs_done(),
+            door("SetProgress", f"{{series: {sid('Salt and Static')}, progress: 13}}", ok=False), jobs_done(),
+            cards("end"),
+            *series_shot("Salt and Static", "rewatched"),
+        ]
+        ran, v = run(bed, steps, root, "lists")
+        problems = []
+        watching = {e["title"]: e for e in v.get("watching") or []}
+        planning = {e["title"]: e for e in v.get("planning") or []}
+        bed.note(f"Watching: {sorted(watching)}; Planning: {sorted(planning)}")
+        if "Quiet Orbit" not in planning or planning["Quiet Orbit"]["owned"] is not None:
+            problems.append(f"Planning should hold Quiet Orbit, not in the library: {planning.get('Quiet Orbit')}")
+        if "Clockwork Meadow" not in planning or not planning["Clockwork Meadow"]["owned"]:
+            problems.append(f"Planning should hold Clockwork Meadow from the library: {planning.get('Clockwork Meadow')}")
+        statuses = [x.get("status") for x in s.writes("anilist") if x.get("mediaId") == lantern.id]
+        bed.note(f"Lantern Harbor's status writes: {statuses}")
+        if "PAUSED" not in statuses:
+            problems.append(f"Lantern Harbor, untouched 45 days with On hold at 30, was never put on hold: {statuses}")
+        elif statuses.index("PAUSED") + 1 >= len(statuses) or statuses[statuses.index("PAUSED") + 1] != "CURRENT":
+            problems.append(f"a play of the show on hold did not put it back on Watching: {statuses}")
+        if (v.get("held") or {}).get("Lantern Harbor", {}).get("status") != "Paused":
+            problems.append(f"the library shows Lantern Harbor as {(v.get('held') or {}).get('Lantern Harbor')} once on hold")
+        e = s.world.anilist[salt.id]
+        bed.note(f"Salt and Static after the rewatch: {e}")
+        if e["status"] != "COMPLETED" or e["repeat"] != 1 or e["progress"] != 13:
+            problems.append(f"after a rewatch run to its end Salt and Static reads {e}, wanted COMPLETED, 13, once rewatched")
+        repeats = [x.get("repeat") for x in s.writes("anilist") if x.get("mediaId") == salt.id and "repeat" in x]
+        if repeats != [1]:
+            problems.append(f"the rewatch count was sent as {repeats}, wanted [1]")
+        no_leaks(s)
+        expect(not problems, "\n".join(problems))
