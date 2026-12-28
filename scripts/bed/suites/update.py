@@ -17,6 +17,7 @@ def releases(bed):
 
 def filled(bed, tag, root, name="old"):
     """`tag` started on `root`, filled, closed, and started again to read it all back."""
+    old.newer(bed)
     app = old.app(tag, bed.platform, releases(bed))
     said = app.version() if tag != "v2.0.0" else tag
     bed.note(f"{tag} says {said.strip()[:80]}")

@@ -11,7 +11,7 @@ import sqlite3
 import time
 
 from kit import Blocked, Failed, check, expect
-from kit import media
+from kit import media, old
 from kit.android import FILES, Phone, apk, words
 from suites.android import dump, no_trouble, nightly, through_intro
 
@@ -166,6 +166,7 @@ def wait_db(phone, bed, name, test, timeout, what):
 
 
 def update_from(bed, tag):
+    old.newer(bed)
     phone = Phone.get(bed)
     old_apk = apk(bed.files / tag, "*.apk")
     bed.note(f"from {old_apk.name}")

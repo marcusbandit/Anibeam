@@ -135,16 +135,9 @@ def wait_for(test, seconds: float, what: str):
     raise Failed(f"{what} within {seconds:.0f} s")
 
 
-def newer_than_from(bed):
-    """2.6.0 is only offered what is newer than itself."""
-    under_test = re.search(r"(\d+)\.(\d+)\.(\d+)", bed.build)
-    if under_test and tuple(map(int, under_test.groups())) <= tuple(map(int, FROM.lstrip("v").split("."))):
-        raise Blocked(f"the build under test is {bed.build}, which is not newer than {FROM}, the version this check updates from")
-
-
 def take_update(bed, exe: pathlib.Path, root: pathlib.Path, env=None):
     """2.6.0 at `exe` on a filled `root` takes the update; returns what it read before."""
-    newer_than_from(bed)
+    old.newer(bed)
     app = App(exe, bed.platform)
     expect(FROM.lstrip("v") in app.version(), f"{exe} is not {FROM}: {app.version()!r}")
     lib = fill.library(bed.work / "library", bed.clips)
@@ -282,7 +275,7 @@ def offer(answer: list):
 @check("update.tracks", parts=["update.tracks"], timeout=1800)
 def tracks(bed):
     """Stable hears of stable releases only and Nightly of both, in 2.6.0 and in this build"""
-    newer_than_from(bed)
+    old.newer(bed)
     real = github.releases([bed.build, FROM])
     nightly, stable = real
     # The next minor version after this build's own, whatever that is by now

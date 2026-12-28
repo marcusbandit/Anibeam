@@ -73,11 +73,13 @@ jobs:
           fi
           # The other app's build of the same commit, a release beside a release and a nightly
           # beside a nightly, else its newest nightly. A phone's tag needs the desktop's build
-          # too: the phone checks pair with a computer.
+          # too: the phone checks pair with a computer. A lookup that fails ends the plan, or it
+          # would read as a commit with no other build.
           beside() {
-            local tags
-            tags="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$1" --paginate \
-              --jq ".[] | select(.object.sha == \"$sha\") | .ref" | sed 's|^refs/tags/||')"
+            local refs tags
+            refs="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$1" --paginate \
+              --jq ".[] | select(.object.sha == \"$sha\") | .ref")" || return 1
+            tags="$(sed 's|^refs/tags/||' <<< "$refs")"
             if [[ "$build" == *-nightly.* ]]; then grep -e -nightly <<< "$tags" || true
             else { grep -v -e -nightly <<< "$tags" || echo "$tags"; }; fi | tail -n 1
           }
@@ -89,13 +91,14 @@ jobs:
             desktop="$(gh api "repos/$GITHUB_REPOSITORY/commits/$build" --jq .sha)"
           else
             phone="$(beside android-v)"
+            phone="${phone:-$(newest '^android-v[0-9.]+-nightly\\.')}"
           fi
           matrix="$(python3 scripts/bed/run.py --matrix "$SUITES" --on "$PLATFORMS")"
           {
             echo "build=$build"
             echo "sha=$sha"
             echo "desktop=$desktop"
-            echo "phone=${phone:-$(newest '^android-v[0-9.]+-nightly\\.')}"
+            echo "phone=$phone"
             echo "matrix=$matrix"
           } | tee -a "$GITHUB_OUTPUT"
           echo "$matrix" > matrix.json
