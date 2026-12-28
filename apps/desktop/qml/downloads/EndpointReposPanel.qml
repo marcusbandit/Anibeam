@@ -300,12 +300,12 @@ Panel {
         signal notStarted()
         function submit() {
             var u = url.text.trim()
-            if (fromHost && (u === "" || busy)) return
+            if (u === "" || busy) return
             var host = u.match(/^https?:\/\/([^\/:?#]+)/i)
             var n = !fromHost ? nameField.text.trim() : host ? host[1].replace(/^www\./i, "") : "RSS" // i18n: none
             error = ""
             addedName = ""
-            busy = fromHost
+            busy = true
             var t = frame.callAsync("AddCustomEndpoint", { name: n, url: u, credentials: [] }, function(reply) {
                 add.busy = false
                 if (reply && reply.kind === "EndpointCatalog") {
@@ -344,7 +344,7 @@ Panel {
                 icon: "plus"
                 text: add.busy ? words.t("endpoint-repos-panel-checking") : words.t("endpoint-repos-panel-add")
                 busy: add.busy
-                enabled: add.fromHost ? !add.busy && url.text.trim() !== "" : nameField.text.trim() !== "" && url.text.trim() !== ""
+                enabled: !add.busy && url.text.trim() !== "" && (add.fromHost || nameField.text.trim() !== "")
                 onClicked: add.submit()
             }
             Button { id: wikiBtn; visible: add.fromHost; msg: "source-attach-what"; icon: "book-open"; flat: true; onClicked: frame.openLink("https://anibeam.app/wiki/sources/") } // i18n: none
