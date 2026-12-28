@@ -49,9 +49,11 @@ def read(path) -> Image:
             idat += body
         i += 12 + n
     w, h, depth, ctype, _, _, interlace = head
-    if depth != 8 or interlace or ctype not in (2, 6):
+    if depth not in (8, 16) or interlace or ctype not in (2, 6):
         raise ValueError(f"{path}: a PNG of depth {depth}, type {ctype}, interlace {interlace} is not read here")
-    bpp = 3 if ctype == 2 else 4
+    # Filters work on bytes, a 16 bit sample being two; only its high byte is kept
+    size = depth // 8
+    bpp = (3 if ctype == 2 else 4) * size
     raw = zlib.decompress(idat)
     stride = w * bpp
     rows, prev = [], bytearray(stride)
@@ -73,7 +75,9 @@ def read(path) -> Image:
                 pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
                 line[x] = (line[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
         prev = line
-        rows.append(line if bpp == 3 else bytearray(v for k, v in enumerate(line) if k % 4 != 3))
+        channels = bpp // size
+        rows.append(line if bpp == 3 else bytearray(
+            v for k, v in enumerate(line) if k % size == 0 and (k // size) % channels < 3))
     return Image(w, h, rows)
 
 
