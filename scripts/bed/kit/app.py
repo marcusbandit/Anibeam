@@ -7,6 +7,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 import time
 
 from .checks import Blocked, Failed
@@ -83,18 +84,34 @@ class App:
 
     def run(self, *args, timeout: float = 120, env=None, check=True, input=None):
         """The app with these arguments, to its end. Returns the CompletedProcess."""
-        try:
-            done = subprocess.run(
-                [str(self.exe), *map(str, args)], env=self.env(env), timeout=timeout, input=input,
-                capture_output=True, text=True, encoding="utf-8", errors="replace",
+        line = f"anibeam {' '.join(map(str, args))[:120]}"
+        # Into files, not pipes: a pipe stays open as long as any process the app left behind,
+        # and on Windows its torrent client outlives it
+        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+            def said(f):
+                f.seek(0)
+                return f.read().decode("utf-8", "replace").replace("\r\n", "\n")
+
+            process = subprocess.Popen(
+                [str(self.exe), *map(str, args)], env=self.env(env), stdout=out, stderr=err,
+                stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
             )
-        except subprocess.TimeoutExpired as e:
-            said = (e.stderr or b"")
-            said = said.decode("utf-8", "replace") if isinstance(said, bytes) else said
-            raise Failed(f"anibeam {' '.join(map(str, args))[:120]} ran past {timeout:.0f} s\n{said[-1500:]}")
+            if input is not None:
+                try:
+                    process.stdin.write(input.encode("utf-8"))
+                    process.stdin.close()
+                except OSError:  # it ended without reading
+                    pass
+            try:
+                process.wait(timeout)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+                raise Failed(f"{line} ran past {timeout:.0f} s\n{said(err)[-1500:]}")
+            done = subprocess.CompletedProcess(args, process.returncode, said(out), said(err))
         if check and done.returncode:
             raise Failed(
-                f"anibeam {' '.join(map(str, args))[:120]} exited {done.returncode}\n"
+                f"{line} exited {done.returncode}\n"
                 f"{(done.stdout + done.stderr)[-2000:]}"
             )
         return done
