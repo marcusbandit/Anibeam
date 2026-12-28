@@ -10,7 +10,7 @@ import time
 
 from . import media, qbt
 from .feeds import Feeds, Release
-from .checks import Blocked
+from .checks import Blocked, Failed
 from .steps import call, jobs_done, until
 from .torrents import Swarm, sha256
 
@@ -161,8 +161,24 @@ def keep(name: str, expr: str) -> dict:
 def run_kept(w, steps, timeout=600) -> dict:
     """Runs drive steps in a window that stays open and returns their `keep` values by name."""
     gather = ("(function(){ var o = []; for (var k in vars) if (k.indexOf('kept_') === 0) o.push(vars[k]); return o })()")
-    said = w.run(list(steps) + [{"eval": gather}], timeout=timeout) or []
+    said = window_run(w, list(steps) + [{"eval": gather}], timeout) or []
     return kept(type("Ran", (), {"values": said})())
+
+
+def window_run(w, steps, timeout=600):
+    """`w.run`, and on a failure a picture and what the page held, which ctl does not say."""
+    try:
+        return w.run(steps, timeout=timeout)
+    except Failed as e:
+        seen = ""
+        try:
+            w.shot(f"{w.name}-failed")
+            seen = json.dumps(w.eval(f"(function(){{ var p = {PAGE}; return {{where: control.where(), onboarding: frame.item.onboardingShown,"
+                                     " searching: p.searching, error: p.searchError, state: !!p.state, items: p.items ? p.items.length : -1,"
+                                     " endpoints: p.endpoints ? p.endpoints.map(function(e) { return e.name }) : null, torrentOn: p.torrentOn} })()", 30))[:800]
+        except Exception as more:
+            seen = f"(nothing more: {more})"
+        raise Failed(f"{e} | then: {seen}") from None
 
 
 def kept(ran) -> dict:

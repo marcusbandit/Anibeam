@@ -7,7 +7,7 @@ import subprocess
 import time
 
 from kit import check, expect
-from kit.dlbench import (PAGE, Bench, episodes_js, files_under, keep, kept, row_button_js, series_js,
+from kit.dlbench import (window_run, PAGE, Bench, episodes_js, files_under, keep, kept, row_button_js, series_js,
                          tag_js, watch_js)
 from kit import qbt
 from kit.qbt import Api
@@ -131,7 +131,9 @@ def manage(bed):
                b.torrents_where(f"var t = ts.filter(function(t) {{ return t.hash === '{h}' }})[0]; return t && /^(paused|stopped)/.test(t.state)", 30),
                keep("stopped_at", progress_js(h)), {"wait": 8000}, keep("still_at", progress_js(h)),
                {"shot": "manage-02-stopped"},
-               {"click": "bed-stop"},
+               # The row is drawn again once it stops: its Start button is found afresh
+               {"eval": tag_js(row_button_js(h, 0), "bed-start"), "expect": True},
+               {"click": "bed-start"},
                until(f"!/^(paused|stopped)/.test((({PAGE}.torrents || []).filter(function(t) {{ return t.hash === '{h}' }})[0] || {{}}).state || 'paused')", 30),
                {"wait": 6000}, keep("went_on_to", progress_js(h)), {"shot": "manage-03-going-on"},
                {"eval": tag_js(row_button_js(h, 1), "bed-remove"), "expect": True},
@@ -336,19 +338,19 @@ def rolling_watch(bed):
     with Bench(bed, natural=True) as b:
         own, rel = roll_bench(b)
         with bed.window(name="window", env=b.env) as w:
-            w.run(roll_start(b, rel), timeout=600)
+            window_run(w, roll_start(b, rel), 600)
             first = w.eval(HELD)
             w.shot("rolling-watch-01-two-ahead")
             watched = [w.eval(watch_js("Mushishi", n)) for n in (1, 2, 3)]
             bed.note(f"held at first {first}; watched 1 to 3: {watched}")
             for n, said in zip((1, 2, 3), watched):
                 expect(said == "watched", f"episode {n} could not be played to its end: {said}")
-            w.run([roll_done(b, rel, [4, 5])], timeout=300)
+            window_run(w, [roll_done(b, rel, [4, 5])], 300)
             said = w.eval(watch_js("Mushishi", 4))
             expect(said == "watched", f"episode 4 could not be played to its end: {said}")
-            w.run([roll_done(b, rel, [5, 6]),
+            window_run(w, [roll_done(b, rel, [5, 6]),
                    b.torrents_where(f"return !ts.some(function(t) {{ return t.hash === '{rel[3].torrent.hash}' }})", 120),
-                   {"wait": 8000}], timeout=400)
+                   {"wait": 8000}], 400)
             after = w.eval(HELD)
             w.shot("rolling-watch-02-moved-on")
         bed.note(f"then {after}")
