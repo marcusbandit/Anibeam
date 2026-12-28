@@ -132,7 +132,7 @@ Window {
         visible: opacity > 0.01
         // Gone for good once revealed: a live QML reload empties the frame for a moment and
         // the logo stays away then
-        opacity: Theme.ready && !window.revealed ? 1 : 0
+        opacity: Theme.ready && !window.revealed && !startFailed.active ? 1 : 0
         // Fades out with the frame's fade in; never in, so it is whole on the first frame
         // An animator runs on the render thread, so the fade stays smooth while the Qt
         // thread is still busy with the rest of the launch
@@ -141,6 +141,55 @@ Window {
         source: Theme.ready ? Qt.resolvedUrl("../assets/" + (Theme.appIcon === "dark" ? "icon-dark.png" : Shell.defaultIcon)) : ""
         sourceSize: Qt.size(192, 192)
         smooth: true
+    }
+
+    // The library did not open (#2066): the window says why in place of the logo and stays,
+    // with Try again and Quit. A capture or an offscreen run takes its picture of that and
+    // ends with code 2, the reason already on stderr, so no script waits on a window.
+    readonly property var startFailure: window.logoShown ? Door.failure : ({})
+    readonly property bool failedToOpen: startFailure.cause !== undefined
+    property bool retrying: false
+    readonly property bool headless: window.capturing || Qt.platform.pluginName === "offscreen" || Qt.platform.pluginName === "minimal" // i18n: none
+    onFailedToOpenChanged: {
+        if (!window.failedToOpen) return
+        window.retrying = false
+        if (window.headless) failedExit.start()
+    }
+    Connections { target: window.logoShown ? Door : null; function onReadyChanged() { if (Door.ready) window.retrying = false } }
+    Loader {
+        id: startFailed
+        anchors.fill: parent
+        active: window.failedToOpen || window.retrying
+        sourceComponent: StartFailed {
+            failure: window.failedToOpen ? window.startFailure : ({ retry: true })
+            trying: window.retrying
+            onRetry: { window.retrying = true; Door.tryOpenAgain() }
+            onQuit: Qt.quit()
+        }
+    }
+    // The picture waits for the theme, or for 3 s when the theme never comes
+    Timer {
+        id: failedExit
+        interval: Theme.ready ? 400 : 3000
+        onTriggered: {
+            var why = window.startFailure.detail || window.startFailure.cause
+            if (Shell.driveOut === "" && Shell.shoot === "") { Qt.exit(2); return }
+            var file = Shell.shoot
+            if (file === "") {
+                var name = "start-failed" // i18n: none
+                try {
+                    var steps = JSON.parse(Shell.drive)
+                    for (var i = 0; i < steps.length; i++)
+                        if (steps[i] && typeof steps[i].shot === "string") { name = steps[i].shot; break }
+                } catch (e) {}
+                file = Shell.driveOut + "/" + name + ".png"
+            }
+            window.contentItem.grabToImage(function(result) {
+                if (result.saveToFile(file) && Shell.driveOut !== "") Shell.driveLog("DRIVE SHOT: " + file) // i18n: none
+                if (Shell.driveOut !== "") Shell.driveLog("DRIVE FAIL: the library did not open: " + why) // i18n: none
+                Qt.exit(2)
+            })
+        }
     }
 
     property bool firstFrame: false

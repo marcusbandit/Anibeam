@@ -277,6 +277,49 @@ pub fn plain(e: &CoreError) -> Problem {
     }
 }
 
+/// Why the library did not open at launch, as one of four causes the window can name: a
+/// folder Anibeam may not write to, a full disk, a library from a later build, or anything
+/// else that kept it from reading the library. Only the first two can be fixed while the
+/// window waits, so only they offer to try again; the core's message stays as the detail.
+pub fn cannot_open(e: &CoreError) -> crate::runtime::StartFailure {
+    let detail = e.to_string();
+    let message = match e {
+        CoreError::Storage { message } | CoreError::Io { message, .. } => message.to_lowercase(),
+        _ => String::new(),
+    };
+    let has = |words: &[&str]| words.iter().any(|w| message.contains(w));
+    let (cause, retry) = if matches!(e, CoreError::Version { .. }) {
+        ("start-failed-newer", false)
+    } else if has(&[
+        "disk is full",
+        "no space",
+        "not enough space",
+        "os error 28",
+        "os error 112",
+        "quota",
+    ]) {
+        ("start-failed-full", true)
+    } else if has(&[
+        "readonly",
+        "read-only",
+        "permission denied",
+        "access is denied",
+        "operation not permitted",
+        "os error 13",
+        "os error 30",
+        "unable to open database file",
+    ]) {
+        ("start-failed-locked", true)
+    } else {
+        ("start-failed-unreadable", true)
+    };
+    crate::runtime::StartFailure {
+        cause,
+        detail,
+        retry,
+    }
+}
+
 fn refused(reason: Refusal) -> Problem {
     match reason {
         Refusal::Hidden => problem(
@@ -432,6 +475,49 @@ mod tests {
         assert_eq!(p.said, "Some Feed did not respond.");
         assert!(!p.next.contains("running"), "{}", p.next);
         assert_eq!(p.fix, Fix::Retry);
+    }
+
+    #[test]
+    fn a_library_that_cannot_open_names_its_cause() {
+        let storage = |m: &str| CoreError::Storage { message: m.into() };
+        let io = |m: &str| CoreError::Io {
+            path: Some("/data/library.db".into()),
+            message: m.into(),
+        };
+        let cause = |e: &CoreError| cannot_open(e).cause;
+        assert_eq!(
+            cause(&storage("database or disk is full")),
+            "start-failed-full"
+        );
+        assert_eq!(
+            cause(&io("No space left on device (os error 28)")),
+            "start-failed-full"
+        );
+        assert_eq!(
+            cause(&storage("attempt to write a readonly database")),
+            "start-failed-locked"
+        );
+        assert_eq!(
+            cause(&io("Permission denied (os error 13)")),
+            "start-failed-locked"
+        );
+        assert_eq!(
+            cause(&storage("unable to open database file")),
+            "start-failed-locked"
+        );
+        let later = CoreError::Version {
+            found: 99,
+            supported: 41,
+        };
+        assert_eq!(cause(&later), "start-failed-newer");
+        assert!(!cannot_open(&later).retry);
+        let damaged = storage("file is not a database");
+        assert_eq!(cause(&damaged), "start-failed-unreadable");
+        assert!(
+            cannot_open(&damaged)
+                .detail
+                .contains("file is not a database")
+        );
     }
 
     #[test]

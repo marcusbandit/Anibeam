@@ -5,6 +5,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::thread::JoinHandle;
 
 use anibeam_core::Core;
 
@@ -22,8 +23,12 @@ static EARLIER: OnceLock<Earlier> = OnceLock::new();
 /// left behind.
 type Waiter = Box<dyn FnOnce(bool) + Send>;
 static WAITERS: Mutex<Vec<Waiter>> = Mutex::new(Vec::new());
-/// Set when the core could not open; the Door then quits the app with an error.
+/// Set when the core could not open; the Door then shows why and offers to try again.
 static FAILED: AtomicBool = AtomicBool::new(false);
+/// Why the core did not open, for the window to say, while FAILED holds.
+static FAILURE: Mutex<Option<StartFailure>> = Mutex::new(None);
+/// The threads that opened the core, one per try; the end of `main` waits for them all.
+static OPENINGS: Mutex<Vec<JoinHandle<()>>> = Mutex::new(Vec::new());
 /// Wakes a `core()` caller that came before the core opened.
 static SETTLED: Condvar = Condvar::new();
 
@@ -61,10 +66,57 @@ pub fn install_core(core: Arc<Core>) {
     });
 }
 
+/// Why the core did not open, in the words the window shows: which cause, the core's own
+/// line under it, and whether trying again can help.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartFailure {
+    /// The message ID of the sentence that says what is wrong and what to do.
+    pub cause: &'static str,
+    /// The core's own message, word for word, for a bug report.
+    pub detail: String,
+    pub retry: bool,
+}
+
 /// The core could not open: everything waiting for it hears so, and `when_core` answers
-/// false from here on.
-pub fn fail_core() {
-    settle(|| FAILED.store(true, Ordering::SeqCst));
+/// false until a try again opens it.
+pub fn fail_core(why: StartFailure) {
+    settle(|| {
+        *FAILURE.lock().unwrap_or_else(|e| e.into_inner()) = Some(why);
+        FAILED.store(true, Ordering::SeqCst);
+    });
+}
+
+/// Why the core did not open, while it has not.
+pub fn failure() -> Option<StartFailure> {
+    FAILURE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Forgets a failed open so the core can be opened again; false when there is no failure
+/// to forget. The caller registers its `when_core` and then starts the next opening.
+pub fn forget_failure() -> bool {
+    let _w = WAITERS.lock().unwrap_or_else(|e| e.into_inner());
+    if CORE.get().is_some() || !FAILED.swap(false, Ordering::SeqCst) {
+        return false;
+    }
+    *FAILURE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    true
+}
+
+/// Keeps a thread that opens the core, so the end of `main` can wait for it.
+pub fn keep_opening(thread: JoinHandle<()>) {
+    OPENINGS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(thread);
+}
+
+/// Waits for every opening thread; a window closed before the core finished opening still
+/// waits for it, so its store is closed properly.
+pub fn join_openings() {
+    let threads = std::mem::take(&mut *OPENINGS.lock().unwrap_or_else(|e| e.into_inner()));
+    for t in threads {
+        let _ = t.join();
+    }
 }
 
 fn settle(outcome: impl FnOnce()) {

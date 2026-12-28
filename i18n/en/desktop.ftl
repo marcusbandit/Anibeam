@@ -296,6 +296,18 @@ frame-report-untriaged = The issue is open in your browser without triage. { $er
 frame-report-open = The issue is open in your browser, ready to send
 frame-downloads-not-read = Not read.
 
+## Main.qml
+# The window when the library did not open at launch. One sentence a cause says what is
+# wrong and what to do; the core's own message is shown under it, word for word.
+start-failed-title = Your library did not open
+start-failed-locked = { -app-name } may not write to its data folder, so give it permission and try again.
+start-failed-full = The disk is full, so free up some space and try again.
+start-failed-newer = A newer version of { -app-name } made this library, so install that version to open it.
+start-failed-unreadable = { -app-name } could not read its library, so try again or report the line below.
+start-failed-retry = Try again
+start-failed-quit = Quit
+start-failed-copy = Copy
+
 ## HomePage
 
 home-title = Home

@@ -65,6 +65,7 @@ fn main() {
             .qml_file("qml/settings/SettingRow.qml")
             .qml_file("qml/ui/Panel.qml")
             .qml_file("qml/shell/Frame.qml")
+            .qml_file("qml/shell/StartFailed.qml")
             .qml_file("qml/shell/Nav.qml")
             .qml_file("qml/ui/Menu.qml")
             .qml_file("qml/ui/Tooltip.qml")
