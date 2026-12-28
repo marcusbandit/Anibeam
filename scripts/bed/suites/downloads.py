@@ -157,7 +157,10 @@ def manage(bed):
         api = Api(v["status"]["settings"]["torrent_url"])
         expect(api.torrent(h) is None, "the removed download is still in the client")
         got = hashes(b)
-        left = [x.name for x in b.library.rglob("*Mushishi - 02*")]
+        # qBittorrent deletes the files after the torrent leaves its list: half a minute for it
+        end = time.monotonic() + 30
+        while (left := [x.name for x in b.library.rglob("*Mushishi - 02*")]) and time.monotonic() < end:
+            time.sleep(1)
         expect(not left, f"the removed download's files are still in the library: {left}")
         lands(b, fast, "Mushishi/")
         expect(not ran.warnings, "errors in the log:\n" + "\n".join(ran.warnings[:10]))

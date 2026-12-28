@@ -13,6 +13,10 @@ from kit.steps import call, until
 from kit.torrents import sha256
 
 MODE = "(driver.item || control.running).findItem('downloads-client-mode')"
+# The pick, whether the tab holds unsaved edits, and what the core has saved, for a checkpoint
+PICKED = (f"(function(){{ var m = {MODE}; var t = m; while (t && t.dirty === undefined) t = t.parent;"
+          " var s = Door.call('GetDownloads', {}).reply.status.settings;"
+          " return m.current + ' (unsaved ' + (t ? t.dirty : '?') + ', saved ' + s.torrent_mode + ')' })()")
 # The tab once its settings are read: a pick before that is dropped (tab.draft is null)
 TAB = [{"page": "settings", "props": {"tab": "downloads"}}, until(f"{MODE} !== null && {MODE}.current !== ''", 60), {"wait": 800}]
 
@@ -98,11 +102,14 @@ def own(bed):
                 + [{"click": "downloads-client-Existing"}, until(f"{MODE}.current === 'Existing'", 10),
                    # A pick has to stay picked while the person types the rest
                    {"wait": 5000}, {"shot": "own-00-picked"},
-                   {"eval": f"'after 5 s ' + {MODE}.current", "expect": "after 5 s Existing"},
-                   {"wait": 10000}, {"eval": f"'after 15 s ' + {MODE}.current", "expect": "after 15 s Existing"},
+                   {"eval": PICKED, "as": "p5"}, keep("picked_5s", "vars.p5"),
+                   {"wait": 10000}, {"eval": PICKED, "as": "p15"}, keep("picked_15s", "vars.p15"),
                    *into("downloads-client-url"),
                    {"key": "Ctrl+A"}, {"type": client.url}, {"key": "Tab"}, {"wait": 800},
-                   {"eval": f"'with the address typed ' + {MODE}.current", "expect": "with the address typed Existing"},
+                   {"eval": PICKED, "as": "pt"}, keep("picked_typed", "vars.pt"),
+                   {"eval": f"'after 5 s: ' + vars.p5 + '; after 15 s: ' + vars.p15 + '; with the address typed: ' + vars.pt",
+                    "as": "timeline"},
+                   {"eval": f"{MODE}.current === 'Existing' ? true : vars.timeline", "expect": True},
                    {"eval": tag_js(field_js("Username"), "bed-user"), "expect": True},
                    *into("bed-user"), {"key": "Ctrl+A"}, {"type": USER},
                    *into("downloads-client-password"), {"type": PASSWORD},
