@@ -407,7 +407,8 @@ def sizes(bed):
     problems = []
     for w, h in ((640, 480), (800, 600), (1280, 720), (1920, 1080), (3840, 2160)):
         s = [{"eval": "['min', window.minimumWidth, window.minimumHeight]"}]
-        look = lambda name: {"eval": f"[{json.dumps(name)}, {overflow_js()}, {CUT}, {OVERLAP}]"}
+        # A hover tip the pointer left up is the frame's overlay, not the page's layout
+        look = lambda name: {"eval": f"(frame.item.hideTip(), [{json.dumps(name)}, {overflow_js()}, {CUT}, {OVERLAP}])"}
         for p in pages:
             s += [{"page": p, "shot": f"{w}x{h}-{p}", "timeout": 30000, "settle": 600}, look(p)]
         for tab in ("appearance", "player", "downloads", "about"):
