@@ -43,15 +43,30 @@ vars.walk = function(test) { var stack = [window.contentItem], hits = []; while 
 vars.tag = function(test, name) { var hits = vars.walk(test); if (!hits.length) throw new Error('nothing on screen for ' + name); hits[0].objectName = name; return true };
 vars.same = function(a, b) { var n = function(p) { return String(p).replace(/\\/g, '/').replace(/^\/private\//, '/').toLowerCase() }; return n(a) === n(b) };
 vars.row = function(path) { return function(it) { return it.episode !== undefined && it.episode !== null && vars.same(it.episode.path, path) && String(it).indexOf('EpisodeRow') === 0 } };
+vars.reveal = function(name) { var it = driver.item.findItem(name); if (!it) return false; for (var p = it.parent; p; p = p.parent) { if (p.contentY === undefined || p.contentHeight === undefined || !(p.contentHeight > p.height)) continue; var y = it.mapToItem(p, 0, it.height / 2).y; if (y < p.height * 0.15 || y > p.height * 0.85) p.contentY = Math.max(0, Math.min(p.contentHeight - p.height, p.contentY + y - p.height / 2)) } return true };
+vars.fileOf = function(path) { var f = vars.files(); for (var k in f) if (vars.same(k, path)) return f[k].file; return null };
 vars.pickOf = function(path) { var r = vars.row(path); return function(it) { if (it.objectName !== 'episode-pick') return false; for (var p = it.parent; p; p = p.parent) if (r(p)) return true; return false } };
 true
 """
 
 
+def seen_first(steps) -> list:
+    """Before a click or press on a named item, the list it sits in is scrolled to show it, as a
+    person would: a small window (the macOS and Windows runners) has much of a page below the
+    fold, and a click there lands on nothing. Clicks by words find only what is on screen."""
+    out = []
+    for step in steps:
+        target = step.get("click", step.get("press")) if isinstance(step, dict) else None
+        if isinstance(target, str) and target and " " not in target and target == target.lower() and "-" in target:
+            out += [{"eval": f"vars.reveal ? (vars.reveal({json.dumps(target)}), true) : true"}, {"wait": 250}]
+        out.append(step)
+    return out
+
+
 def drive(bed, steps, **more):
     """bed.drive, with what `keep` steps kept in `.kept`."""
     from .live import Ran
-    ran = bed.drive(steps, **more)
+    ran = bed.drive(seen_first(steps), **more)
     return Ran(ran.code, ran.log, ran.seconds, ran.out)
 
 

@@ -356,6 +356,18 @@ def away(bed):
         drive.close()
 
 
+def noticed(name: str, cond: str) -> list:
+    """Waits up to 90 s for the library to notice by itself, keeps whether it did, and if not
+    asks for a Rescan, which must see it, so the rest of the check still runs."""
+    return [
+        {"eval": "vars.t0 = Date.now(); true"},
+        until(f"({cond}) || Date.now() - vars.t0 > 90000", 100),
+        keep(f"noticed {name}", f"({cond}) === true"),
+        {"eval": f"if (!({cond})) vars.c('Rescan'); true"},
+        until(cond, 90),
+    ]
+
+
 def _away(bed, drive):
     src = drive.where
     _away_shows(src, bed.clip)
@@ -374,26 +386,24 @@ def _away(bed, drive):
         {"page": "library", "shot": "away-0-plugged", "timeout": 30000},
 
         *hook("pull"),
-        until(f"{available} === false", 90),
+        *noticed("pull", f"{available} === false"),
         jobs_done(),
         keep("pulled", snap),
         {"page": "library", "shot": "away-1-pulled", "timeout": 30000},
         *open_series("mushishi"), {"shot": "away-2-pulled-series"},
 
         *hook("plug"),
-        until(f"{available} === true", 90),
-        until("vars.find('away show').episodes_on_disk === 3 && vars.find('mushishi').episodes_on_disk === 2", 90),
+        *noticed("plug", f"{available} === true && vars.find('away show').episodes_on_disk === 3 && vars.find('mushishi').episodes_on_disk === 2"),
         jobs_done(),
         keep("plugged", snap),
         {"page": "library", "shot": "away-3-back", "timeout": 30000},
 
         *hook("rename"),
-        until(f"{available} === false", 90),
+        *noticed("rename", f"{available} === false"),
         jobs_done(),
         keep("renamed", snap),
         *hook("unrename"),
-        until(f"{available} === true", 90),
-        until("vars.find('away show').episodes_on_disk === 3", 90),
+        *noticed("unrename", f"{available} === true && vars.find('away show').episodes_on_disk === 3"),
         jobs_done(),
         keep("unrenamed", snap),
     ]
@@ -410,7 +420,8 @@ def _away(bed, drive):
         keys = ("title", "path", "anilist", "confirmed", "watched", "hidden", "list", "score")
         return [{x: s[x] for x in keys} for s in a] == [{x: s[x] for x in keys} for s in b]
 
-    problems = []
+    problems = [f"the {n} was not noticed in 90 s; a Rescan saw it" for n in ("pull", "plug", "rename", "unrename")
+                if not k[f"noticed {n}"]]
     for name in ("pulled", "renamed"):
         if not same_but_disk(before, k[name]):
             problems.append(f"with the drive {name}, the library changed:\nbefore {before}\nthen   {k[name]}")
@@ -522,8 +533,7 @@ def delete(bed):
         *open_series("alpha show"),
         {"click": "delete-files-episodes"},
         until("driver.item.findItem('delete-bar-episodes') !== null"),
-        *tagged(f"vars.pickOf({p('Alpha Show/Alpha Show - 01.mkv')})", "tb-pick-1"),
-        until("driver.item.findItem('series-page').deletePicked.length === 1"),
+        *picked(p('Alpha Show/Alpha Show - 01.mkv'), "tb-pick-1"),
         {"shot": "delete-0-picked"},
         {"click": "delete-confirm"},
         *gone_or_error(p('Alpha Show/Alpha Show - 01.mkv'), "Alpha Show/Alpha Show - 01.mkv"),
@@ -562,8 +572,7 @@ def delete(bed):
         steps += [
             *open_series("linked show"),
             {"click": "delete-files-episodes"},
-            *tagged(f"vars.pickOf({p('Linked Show/Linked Show - 02.mkv')})", "tb-pick-2"),
-            until("driver.item.findItem('series-page').deletePicked.length === 1"),
+            *picked(p('Linked Show/Linked Show - 02.mkv'), "tb-pick-2"),
             {"shot": "delete-4-link-picked"},
             {"click": "delete-confirm"},
             *gone_or_error(p('Linked Show/Linked Show - 02.mkv'), "Linked Show/Linked Show - 02.mkv"),
@@ -575,8 +584,7 @@ def delete(bed):
         steps += [
             *open_series("alpha show"),
             {"click": "delete-files-episodes"},
-            *tagged(f"vars.pickOf({p('Alpha Show/Alpha Show - 03.mkv')})", "tb-pick-3"),
-            until("driver.item.findItem('series-page').deletePicked.length === 1"),
+            *picked(p('Alpha Show/Alpha Show - 03.mkv'), "tb-pick-3"),
             {"shot": "delete-5-file-link-picked"},
             {"click": "delete-confirm"},
             *gone_or_error(p('Alpha Show/Alpha Show - 03.mkv'), "Alpha Show/Alpha Show - 03.mkv", "delete-5-file-link-after"),
@@ -593,6 +601,16 @@ def delete(bed):
     expect(isinstance(refused, dict) and refused.get("error"), f"a file of another show was not refused: {refused}")
     clean_log(bed, ran)
     bed.note(f"{len(report)} deletes, each took exactly what was picked")
+
+
+def picked(path_js: str, name: str) -> list:
+    """Picks one file's row by its circle, once the list has settled, and checks it was that file."""
+    sp = "driver.item.findItem('series-page')"
+    return [
+        {"wait": 1000},
+        *tagged(f"vars.pickOf({path_js})", name),
+        until(f"{sp}.deletePicked.length === 1 && {sp}.deletePicked[0] === vars.fileOf({path_js})"),
+    ]
 
 
 def gone_or_error(path_js: str, what: str, shot: str = "") -> list:
@@ -878,15 +896,19 @@ def view(bed):
               {"click": "show-watched"}, {"wait": 400}, {"key": "Escape"}, {"wait": 300}]
     # Hiding: hold a card to pick it, Hide in the bar
     steps += [
-        {"eval": "driver.item.findItem('tile-' + vars.id('mushishi')) !== null", "expect": True},
-        {"eval": "driver.item.findItem('tile-' + vars.id('mushishi')).objectName = 'tb-mushishi'; true"},
+        # A hidden show leaves the All list, so its id is kept from before
+        {"eval": "vars.mush = vars.id('mushishi'); vars.hid = function() { return vars.c('ListSeries', {tab: 'Hidden', query: '', sort: 'Alpha', direction: 'Asc', reveal_hidden: true}).series.some(function(s) { return s.id === vars.mush }) }; true"},
+        {"eval": "driver.item.findItem('tile-' + vars.mush) !== null", "expect": True},
+        {"eval": "driver.item.findItem('tile-' + vars.mush).objectName = 'tb-mushishi'; true"},
         {"press": "tb-mushishi"}, {"wait": 800}, {"release": "tb-mushishi"},
         until(f"{page}.pickedCount === 1", 10), {"shot": "view-6-picked"},
         {"click": "library-picked-hide"},
-        until("vars.find('mushishi').hidden === true", 15), {"wait": 600},
+        until("vars.hid() === true", 15), {"wait": 600},
         keep("after hide", _order(page)), {"shot": "view-7-hidden"},
-        *open_series("mushishi"), {"click": "series-more"}, {"click": "Unhide"},
-        until("vars.find('mushishi').hidden === false", 15),
+        {"eval": "frame.item.go('series', {id: vars.mush}); true"},
+        until("driver.item.pageReady('series') && driver.item.findItem('series-page') !== null", 30), {"wait": 800},
+        {"click": "series-more"}, {"click": "Unhide"},
+        until("vars.hid() === false && vars.find('mushishi') !== null", 15),
         {"page": "library"}, until("driver.item.pageReady('library')", 10), {"wait": 600},
         keep("after unhide", _order(page)),
     ]

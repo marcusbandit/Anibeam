@@ -106,11 +106,18 @@ def written(bed, root, private: bool, name: str) -> dict:
                  f" Door.call('Export', {{path: {json.dumps(str(path))}, private: t.includePrivate}}).error || t.includePrivate", "as": "said"},
         keep("private", "vars.said"),
         jobs_done(),
-    ], root=root, name=name, timeout=300)
+    ], root=root, name=name, timeout=300, check=False)
+    # A drive that ran to its end and then lost the app on the way out is a crash to report,
+    # after the rest of the check has been seen
+    crash = None
+    if ran.code != 0:
+        if "DRIVE DONE" not in ran.log or ran.failure:
+            raise Failed(f"{name}: {ran.failure or f'exit code {ran.code}'}\n{ran.log[-2000:]}")
+        crash = f"{name}: Anibeam crashed on quit (exit code {ran.code}) after the Save dialog was opened and closed"
     clean_log(bed, ran)
     expect(ran.kept["private"] is private, f"{name}: the private switch said {ran.kept['private']} after its click, {private} wanted")
     expect(path.exists(), f"{name}: no file was written at {path}")
-    return {"text": path.read_text("utf-8"), "doc": json.loads(path.read_text("utf-8")), "path": path}
+    return {"text": path.read_text("utf-8"), "doc": json.loads(path.read_text("utf-8")), "path": path, "crash": crash}
 
 
 def _flip_if(private: bool) -> list:
@@ -135,7 +142,7 @@ def backup_export(bed):
     full = written(bed, work, True, "private")
     (bed.out / "plain.json").write_text(plain["text"], encoding="utf-8")
     (bed.out / "private.json").write_text(full["text"], encoding="utf-8")
-    problems = []
+    problems = [w["crash"] for w in (plain, full) if w["crash"]]
     for which, got in (("without private data", plain), ("with private data", full)):
         for what, secret in SECRETS.items():
             if secret in got["text"]:
@@ -229,15 +236,24 @@ def backup_import(bed):
     first = written(bed, copy_root(root, bed.work / "root-a"), True, "first")
     (bed.out / "first.json").write_text(first["text"], encoding="utf-8")
     clean, kept = _imported(bed, first["path"], "clean")
-    problems = _diff(state, kept["state"])
+    problems = [w["crash"] for w in (first,) if w["crash"]]
+    # An import marks the matches it brings as confirmed, by design (automatch.rs)
+    problems += [f"right after the restore: {d}" for d in _diff(state, kept["state"], skip=("confirmed",))]
+    # Opened again: the launch scan attaches the restored folders' files
+    reopened = drive(bed, [prelude(), {"wait": 1500}, jobs_done(300), keep("state", STATE),
+                           {"page": "library", "shot": "clean-reopened", "timeout": 30000}],
+                     root=clean, name="reopened", timeout=600).kept["state"]
+    problems += [f"after a restart: {d}" for d in _diff(state, reopened, skip=("confirmed",))]
     again = written(bed, clean, True, "again")
+    if again["crash"]:
+        problems.append(again["crash"])
     (bed.out / "again.json").write_text(again["text"], encoding="utf-8")
     problems += [f"export after import: {d}" for d in _docs_differ(first["doc"], again["doc"])]
     # The same file twice changes nothing
     _, twice = _imported(bed, first["path"], "twice", root=clean)
-    problems += [f"a second import of the same file: {d}" for d in _diff(kept["state"], twice["state"])]
+    problems += [f"a second import of the same file: {d}" for d in _diff(reopened, twice["state"])]
     bed.note(f"{len(state)} shows restored")
-    (bed.out / "states.json").write_text(json.dumps({"made": state, "restored": kept["state"]}, indent=1, ensure_ascii=False), encoding="utf-8")
+    (bed.out / "states.json").write_text(json.dumps({"made": state, "restored": kept["state"], "reopened": reopened}, indent=1, ensure_ascii=False), encoding="utf-8")
     expect(not problems, f"{len(problems)} things differ after a restore:\n" + "\n".join(problems[:40]))
 
 
@@ -263,6 +279,8 @@ def backup_other(bed):
             problems.append(f"{name}: hidden {r['hidden']}, the file says {s.get('hidden')}")
     # Field by field: what this system writes back is what it read
     back = written(bed, bed.root("root-other"), True, "other-again")
+    if back["crash"]:
+        problems.append(back["crash"])
     (bed.out / "other-again.json").write_text(back["text"], encoding="utf-8")
     problems += [f"export after import: {d}" for d in _docs_differ(doc, back["doc"])]
     expect(not problems, "\n".join(problems[:40]))

@@ -67,7 +67,8 @@ def drive(bed, steps, *, root, name="live", hooks=None, timeout: float = 900, en
     flags = bed.work / f"flags-{name}"
     flags.mkdir(parents=True, exist_ok=True)
     script = out / f"{name}.json"
-    script.write_text(json.dumps([_prelude(flags), *steps], ensure_ascii=False, indent=1), encoding="utf-8")
+    from .lib import seen_first
+    script.write_text(json.dumps([_prelude(flags), *seen_first(steps)], ensure_ascii=False, indent=1), encoding="utf-8")
     args = [str(bed.app.exe), "--root", str(root), "--drive", str(script), "--out", str(out),
             "--width", str(size[0]), "--height", str(size[1])]
     started = time.monotonic()
