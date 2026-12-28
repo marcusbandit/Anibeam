@@ -71,6 +71,24 @@ def look(sim, bed, name, want=(), timeout=20):
         time.sleep(2)
 
 
+def go(sim, word):
+    """Opens a place from the native menu: idb sees the menu's rows by name, not the tab bar's."""
+    sim.tap(W["nav-menu"])
+    sim.tap(W[word])
+
+
+def turned_to(sim, bed, name, word, before, timeout=20):
+    """Reads the page until it shows the place's title, is no longer the page before, and
+    reads the same twice running, so the menu sliding away is not taken for the page."""
+    end, last = time.monotonic() + timeout, None
+    while True:
+        text = look(sim, bed, name)
+        if (text == last and text != before and W[word].lower() in text.lower()) or time.monotonic() > end:
+            return text
+        last = text
+        time.sleep(1)
+
+
 @check("iphone.ipa", on="iphone", parts=["install.iphone"], timeout=600)
 def ipa(bed):
     """The published IPA is a whole iPhone app: Payload with an arm64 iOS executable, its version, icons and the parts 2.5.1 had"""
@@ -152,23 +170,24 @@ def pages(bed):
     look(sim, bed, "start", [W["phone-nav-home"]], 40)
     bed.note("labels: " + ", ".join(sim.labels()[:30]))
     problems, seen = [], {}
+    before = ""
     for word in PLACES:
         name = word.rsplit("-", 1)[1]
         try:
             sim.tap(W["nav-menu"])
-            time.sleep(1)
             sim.shot(bed.out / f"menu-{name}.png")
             sim.tap(W[word])
         except Exception as e:  # noqa: BLE001 - one place's failure must not hide the others
             problems.append(f"{name}: {e}")
             continue
-        time.sleep(2.5)
-        text = look(sim, bed, name)
-        seen[name] = text
+        text = turned_to(sim, bed, name, word, before)
+        seen[name] = before = text
         if not sim.running(BUNDLE):
             problems.append(f"{name}: the app closed\n{sim.output()[-1200:]}")
             sim.launch(BUNDLE, "pages-again")
-            time.sleep(5)
+            look(sim, bed, "again", [W["phone-nav-home"]], 40)
+        elif W[word].lower() not in text.lower():
+            problems.append(f"{name}: the page never showed its title {W[word]!r}: {text[:200]!r}")
         elif len(text.split()) < 3:
             problems.append(f"{name}: hardly any words on the page: {text!r}")
     alike = [a for a in seen for b in seen if a < b and seen[a] == seen[b]]
@@ -203,8 +222,7 @@ def host(bed):
         fresh(sim, bed, onboarded=True, address=f"127.0.0.1:{port}")
         sim.launch(BUNDLE, "host")
         look(sim, bed, "home", [W["phone-nav-home"]], 40)
-        sim.tap(W["phone-nav-library"])
-        time.sleep(3)
+        go(sim, "phone-nav-library")
         text = look(sim, bed, "library", [t.split(":")[0] for t in titles], 60)
         on_phone = [t for t in titles if t.split(":")[0].split(" ")[0].lower() in text.lower()]
         bed.note(f"the iPhone read: {text[:300]}")
