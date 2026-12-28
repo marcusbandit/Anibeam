@@ -9,6 +9,7 @@ import re
 import shutil
 import socket
 import subprocess
+import time
 
 from kit import Blocked, call, check, expect, jobs_done, until
 from kit.scene import skip_onboarding, tap
@@ -331,7 +332,9 @@ def network(bed):
     traced = App(wrapper, bed.platform)
     root = bed.root()
     lib = bed.library()
-    with traced.window(out=bed.out, root=root, name="session", env={"ANIBEAM_SILENT": "1"}) as w:
+    w = traced.window(out=bed.out, root=root, name="session", env={"ANIBEAM_SILENT": "1"})
+    w.start(timeout=120)
+    try:
         w.until("frame.item && frame.item.firstPagePainted", 120)
         skip_onboarding(w)
         w.run(seed(lib), timeout=600)
@@ -340,6 +343,18 @@ def network(bed):
                until("(driver.item || control.running).pageReady('series')", 30), {"wait": 5000}, jobs_done(120)], timeout=200)
         w.shot("session")
         w.run([{"eval": "frame.item.joinRoomLink('K7QM2X'); true"}, {"wait": 4000}])
+        w.ctl("quit", check=False)
+        # strace follows every child, and the torrent engine the app started outlives it on
+        # purpose; the app has gone once its control socket stops answering
+        end = time.monotonic() + 60
+        while time.monotonic() < end and w.ctl("where", check=False).returncode == 0:
+            time.sleep(0.5)
+        expect(w.ctl("where", check=False).returncode != 0, "the window did not close after quit")
+    finally:
+        if w.process and w.process.poll() is None:
+            w.process.kill()
+            w.process.wait()
+        w.logfile.close()
     names, snis, addresses = read_trace(traces)
     allowed = allowed_hosts(bed.repo)
     hosts = names | snis
