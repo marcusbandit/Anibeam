@@ -437,3 +437,173 @@ fn the_years_scores_fall_in_whole_point_buckets_with_their_average() {
     assert_eq!(empty.scores.iter().map(|b| b.series).sum::<u32>(), 0);
     assert_eq!(empty.average_score, None);
 }
+
+/// #2026: the hours belong to the stats, not to the library. A removed source leaves them,
+/// the show coming back counts nothing twice, and only forgetting a show takes them away.
+#[test]
+fn hours_outlive_the_show_unless_it_is_forgotten() {
+    let (_dir, core, _c) = common::open_core();
+    let src = fixtures::insert_source(&core, "/lib");
+    let watched = |src: u64| {
+        let show = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Bebop", "Bebop");
+        fixtures::match_series(&core, show, Some(1), None);
+        for n in 1..=3 {
+            fixtures::insert_completed(&core, show, &n.to_string(), day(3, n));
+        }
+        show
+    };
+    fixtures::media(1, "Cowboy Bebop").episodes(3).insert(&core);
+    watched(src);
+    let before = stats(&core, Some(2026));
+    assert_eq!((before.episodes, before.series_completed), (3, 1));
+
+    core.call(Call::RemoveSource { source: src }).unwrap();
+    assert!(common::cards(&core, Tab::All, true).is_empty());
+    let after = stats(&core, Some(2026));
+    assert_eq!(
+        (after.episodes, after.minutes, after.series_completed),
+        (before.episodes, before.minutes, before.series_completed)
+    );
+    assert_eq!(after.top_series[0].title, before.top_series[0].title);
+    assert!(after.top_series[0].gone && !before.top_series[0].gone);
+
+    // Back again, with the history an import brings: the same finishes, not more of them.
+    let src = fixtures::insert_source(&core, "/lib");
+    let again = watched(src);
+    let back = stats(&core, Some(2026));
+    assert_eq!((back.episodes, back.series_completed), (3, 1));
+    assert_eq!(back.top_series.len(), 1);
+    assert_eq!(back.top_series[0].series, again);
+    assert!(!back.top_series[0].gone);
+
+    // Another show, forgotten on purpose.
+    let other = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Other", "Other");
+    fixtures::insert_completed(&core, other, "1", day(4, 1));
+    core.store()
+        .write(move |c| {
+            c.execute(
+                "UPDATE series SET missing_since = 1 WHERE id = ?1",
+                [other as i64],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(stats(&core, Some(2026)).episodes, 4);
+    core.call(Call::ForgetSeries { series: other }).unwrap();
+    assert_eq!(stats(&core, Some(2026)).episodes, 3);
+}
+
+/// A show by `provider`, three episodes of a run that ended, all watched in March.
+fn elsewhere(core: &Core, src: u64, provider: &'static str) -> u64 {
+    let kind = if provider == "film" {
+        SeriesKind::Movie
+    } else {
+        SeriesKind::Show
+    };
+    let show = fixtures::insert_series(core, src, kind, "/lib/Elsewhere", "Elsewhere");
+    core.store()
+        .write(move |c| {
+            let id = show as i64;
+            match provider {
+                "tvmaze" => {
+                    c.execute("INSERT OR IGNORE INTO tvmaze_shows (id, name, status, network, poster_url, fetched_at) VALUES (7, 'Elsewhere', 'Ended', 'Example TV', 'https://img.example/7.jpg', 0)", [])?;
+                    for n in 1..=3 {
+                        c.execute("INSERT OR IGNORE INTO tvmaze_episodes (show_id, season, number) VALUES (7, 1, ?1)", [n])?;
+                    }
+                    c.execute("UPDATE series SET provider = 'tvmaze', tvmaze_id = 7 WHERE id = ?1", [id])?;
+                }
+                "film" => {
+                    c.execute("INSERT OR IGNORE INTO tmdb_titles (kind, id, name, status, network, poster_url, fetched_at) VALUES ('movie', 7, 'Elsewhere', 'Released', 'Example Films', 'https://img.example/7.jpg', 0)", [])?;
+                    c.execute("UPDATE series SET provider = 'tmdb', tmdb_id = 7, tmdb_kind = 'movie' WHERE id = ?1", [id])?;
+                }
+                _ => {}
+            }
+            Ok(())
+        })
+        .unwrap();
+    show
+}
+
+/// The same year before a show leaves, after it, and with it back again.
+#[test]
+fn a_show_from_anywhere_counts_the_same_gone_and_back() {
+    for (provider, episodes) in [("tvmaze", 3), ("film", 1), ("unmatched", 3)] {
+        let (_dir, core, _c) = common::open_core();
+        let add = || {
+            let src = fixtures::insert_source(&core, "/lib");
+            (src, elsewhere(&core, src, provider))
+        };
+        let watch = |show| {
+            for n in 1..=episodes {
+                fixtures::insert_completed(&core, show, &n.to_string(), day(3, n));
+            }
+        };
+        let (src, show) = add();
+        watch(show);
+        let before = stats(&core, Some(2026));
+        assert_eq!(before.episodes, episodes, "{provider}");
+        assert_eq!(
+            before.series_completed,
+            u32::from(provider != "unmatched"),
+            "{provider}"
+        );
+        let same = |now: &Stats, when: &str| {
+            assert_eq!(
+                (now.episodes, now.minutes, now.series_completed),
+                (before.episodes, before.minutes, before.series_completed),
+                "{provider} {when}"
+            );
+            assert_eq!(
+                now.studios.iter().map(|s| &s.name).collect::<Vec<_>>(),
+                before.studios.iter().map(|s| &s.name).collect::<Vec<_>>(),
+                "{provider} {when}"
+            );
+            assert_eq!(now.top_series.len(), 1, "{provider} {when}");
+        };
+        core.call(Call::RemoveSource { source: src }).unwrap();
+        let gone = stats(&core, Some(2026));
+        same(&gone, "gone");
+        assert!(gone.top_series[0].gone);
+
+        // Back with no history: the tile opens the show there is now.
+        let (_, show) = add();
+        let back = stats(&core, Some(2026));
+        same(&back, "back");
+        assert_eq!(
+            (back.top_series[0].series, back.top_series[0].gone),
+            (show, false),
+            "{provider}"
+        );
+        // And with the history an import brings.
+        watch(show);
+        same(&stats(&core, Some(2026)), "imported");
+    }
+}
+
+/// Watched to the end, removed, added again and watched again: finished when it first was.
+#[test]
+fn a_rewatch_after_coming_back_leaves_the_year_it_was_finished_in() {
+    let (_dir, core, _c) = common::open_core();
+    fixtures::media(1, "Cowboy Bebop").episodes(3).insert(&core);
+    let add = || {
+        let src = fixtures::insert_source(&core, "/lib");
+        let show = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Bebop", "Bebop");
+        fixtures::match_series(&core, show, Some(1), None);
+        (src, show)
+    };
+    let (src, show) = add();
+    let december = day(1, 1) - 20 * 86_400;
+    for n in 1..=3u32 {
+        fixtures::insert_completed(&core, show, &n.to_string(), december + i64::from(n));
+    }
+    core.call(Call::RemoveSource { source: src }).unwrap();
+    let (_, show) = add();
+    for n in 1..=3 {
+        fixtures::insert_completed(&core, show, &n.to_string(), day(5, n));
+    }
+    let of = |year| {
+        let s = stats(&core, Some(year));
+        (s.episodes, s.series_completed)
+    };
+    assert_eq!((of(2025), of(2026)), ((3, 1), (3, 0)));
+}

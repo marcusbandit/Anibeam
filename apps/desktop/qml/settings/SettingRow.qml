@@ -88,6 +88,7 @@ Item {
             Text {
                 id: labelText
                 width: textColumn.width
+                textFormat: Text.PlainText
                 text: labelBlur.blurred ? labelBlur.mask(root.label) : root.label
                 color: theme.text
                 wrapMode: Text.Wrap
@@ -104,6 +105,7 @@ Item {
             Text {
                 id: lineText
                 width: textColumn.width
+                textFormat: Text.PlainText
                 text: lineBlur.blurred ? lineBlur.mask(root.line) : root.line
                 color: theme.textDim
                 wrapMode: Text.Wrap
@@ -120,6 +122,7 @@ Item {
             Text {
                 id: statusText
                 width: textColumn.width
+                textFormat: Text.PlainText
                 text: statusBlur.blurred ? statusBlur.mask(root.status) : root.status
                 color: theme.textDim
                 wrapMode: Text.Wrap

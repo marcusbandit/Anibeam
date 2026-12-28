@@ -67,7 +67,9 @@ MpvQt and libmpv as the build box. Copy the binary, `apps/desktop/qml/`, `apps/d
 `apps/desktop/mpv.conf` over, and start it with `ANIBEAM_QML_DIR`, `ANIBEAM_THEMES_DIR` and
 `ANIBEAM_MPV_CONF` pointing at them. Quit any Anibeam already running there first: a second start
 hands off to the running one and exits. Without `--root <dir>` it opens that machine's real data,
-and a migration in the tester moves the database the installed build reads next. After a QML-only
+and a migration in the tester moves the databases the installed build reads next. A build from
+before `library.db` goes on reading its own `anibeam.db`: the two no longer see what the other
+writes. After a QML-only
 change, copy the folder again and restart. It is never shipped.
 
 A capture is a build from source, so its sidebar shows the dev icon. Set `ANIBEAM_ICON=release`

@@ -209,6 +209,8 @@ data class StatCount(val name: String, val episodes: Int = 0, val series: Int = 
 @Serializable
 data class StatSeries(
     val series: Long,
+    /** The library no longer holds it: there is no page to open. */
+    val gone: Boolean = false,
     val title: String,
     val poster: String? = null,
     val episodes: Int = 0,

@@ -434,6 +434,7 @@ Item {
                 Label {
                     id: headerExtraLabel
                     anchors.centerIn: parent
+                    textFormat: Text.PlainText
                     text: root.extraBadge
                     role: "figure"
                     font.pointSize: theme.typeSmall

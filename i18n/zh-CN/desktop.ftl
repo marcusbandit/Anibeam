@@ -237,6 +237,15 @@ frame-report-untriaged = 问题报告已在浏览器中打开，未经分诊。{
 frame-report-open = 问题报告已在浏览器中打开，可以直接提交
 frame-downloads-not-read = 未读取。
 
+## Main.qml
+start-failed-title = 无法打开你的媒体库
+start-failed-locked = Anibeam 没有权限写入数据文件夹。请授予权限后再重试。
+start-failed-full = 磁盘已满，请腾出一些空间后再重试。
+start-failed-unreadable = { -app-name } 无法读取它的媒体库，请重试或反馈下方的内容。
+start-failed-retry = 重试
+start-failed-quit = 退出
+start-failed-copy = 复制
+
 ## HomePage
 
 home-title = 首页

@@ -291,6 +291,8 @@ core-jobs-test-torrent-client = 正在测试下载应用
     .stopped = 测试下载应用时出现问题，已停止。
 core-jobs-remove-show = 正在移除番剧
     .stopped = 移除番剧时出现问题，已停止。
+core-jobs-keep-subscription = 正在保留一个订阅
+    .stopped = 保留一个订阅时出现问题，已停止。
 core-jobs-repair-subscription = 正在修复订阅
     .stopped = 修复订阅时出现问题，已停止。
 core-jobs-check-endpoints = 正在检查下载来源
@@ -960,6 +962,8 @@ core-downloads-own-client-settings = 无法写入 qBittorrent 的设置：{ $err
 core-downloads-own-client-start-failed = { $command } 无法启动：{ $error }
 core-downloads-own-client-slow-start = Anibeam 的 qBittorrent 没有启动
 core-downloads-own-client-slow-start-said = Anibeam 的 qBittorrent 没有启动：{ $said }
+core-downloads-own-client-fetching = 正在下载 qBittorrent：{ $done } / { $total } MB
+core-downloads-own-client-fetch-failed = Anibeam 无法下载它的 qBittorrent：{ $error }
 core-downloads-not-ready = 下载尚未就绪。请检查设置中的“下载”。
 core-downloads-ready = 下载已就绪。
 core-downloads-client-connected = 下载应用已连接。
@@ -986,6 +990,7 @@ core-downloads-removed-from-list = 已从列表移除 { $count } 个下载。
 core-downloads-nothing-to-remove = 没有可移除的内容
 core-downloads-removed-show = 已从下载中移除《{ $title }》。
 core-downloads-removed-the-show = 已从下载中移除这部番剧。
+core-downloads-kept-subscription = 《{ $title }》已只保留一个订阅。
 core-downloads-deleted-still-listed = 已删除的文件仍在下载应用中列出。
 core-downloads-feed-url = 订阅源网址必须以 http:// 或 https:// 开头
 core-downloads-rule-needs-name = 规则名称不能为空
@@ -1029,6 +1034,9 @@ core-downloads-name-not-folder = { $name } 不是文件夹名称
 
 core-downloads-pruned = 已取消订阅《{ $title }》（已完结）。
 core-downloads-prune-failed = 无法取消订阅《{ $title }》。请检查设置中的“下载”。
+core-downloads-unfollowed = 已停止追更《{ $title }》。
+core-downloads-unfollow-failed = 无法停止追更《{ $title }》。请检查设置中的“下载”。
+core-downloads-not-stopped = 无法停止下载《{ $title }》。请检查设置中的“下载”。
 
 ## library/src/trash.rs
 
@@ -1135,6 +1143,12 @@ core-releases-refine-no-tokens = 操作 'tokens' 需要非空的 `tokens` 列表
 core-releases-group-batch = { $group } 的合集
 core-releases-episodes-phrase = 第 { $list } 集
 core-releases-episode-range = { $from } 至 { $to }
+
+## foundation/src/usage.rs, core/src/usage.rs
+core-usage-bad-page = 页面 ID 必须是简短的小写名称
+core-usage-unreachable = 无法连接收集点：{ $error }
+core-usage-refused = 收集点未接收该日志（HTTP { $status }）
+core-usage-not-a-log = 这不是使用日志：{ $error }
 
 ## Names that stay the same in every language
 

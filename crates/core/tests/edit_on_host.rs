@@ -182,7 +182,9 @@ fn the_page_of_a_hosts_show_is_its_own_page_and_takes_changes() {
     let there = t
         .b_dir
         .path()
-        .join("lib/Show/[Group] Show - 02 (1080p).mkv");
+        .join("lib")
+        .join("Show")
+        .join("[Group] Show - 02 (1080p).mkv");
     assert!(!there.exists(), "the host's file is still there");
     let after = page_until(&t.a, &t.a_c, card.id, |p| p.episodes.len() == 1);
     assert!(after.episodes.iter().all(|e| e.file != gone));
@@ -270,7 +272,7 @@ fn frame(dir: &std::path::Path, n: u32, bytes: &[u8]) -> String {
 
 /// [`frame`], of the file `name` in the show's folder.
 fn frame_of(dir: &std::path::Path, name: &str, bytes: &[u8]) -> String {
-    let file = dir.join("lib/Show").join(name);
+    let file = dir.join("lib").join("Show").join(name);
     let meta = std::fs::metadata(&file).unwrap();
     let at = meta.modified().unwrap();
     let at = at.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
@@ -368,7 +370,7 @@ fn a_show_held_here_too_borrows_the_picture_of_a_hosts_episode() {
     let t = two();
     frame(t.b_dir.path(), 2, b"\xFF\xD8\xFFtwo");
     // The same show here, with its first episode alone.
-    let show = t.a_dir.path().join("lib/Show");
+    let show = t.a_dir.path().join("lib").join("Show");
     std::fs::create_dir_all(&show).unwrap();
     std::fs::write(show.join("[Group] Show - 01 (1080p).mkv"), b"x").unwrap();
     t.a.call(Call::AddSource {
@@ -417,11 +419,11 @@ fn a_show_held_here_too_borrows_the_picture_of_a_hosts_episode() {
 #[test]
 fn a_picture_of_another_version_of_the_episode_is_borrowed() {
     let t = two_with(|dir| {
-        let show = dir.join("lib/Show");
+        let show = dir.join("lib").join("Show");
         std::fs::create_dir_all(&show).unwrap();
         std::fs::write(show.join("[Other] Show - 02 (720p).mkv"), b"xy").unwrap();
     });
-    let show = t.a_dir.path().join("lib/Show");
+    let show = t.a_dir.path().join("lib").join("Show");
     std::fs::create_dir_all(&show).unwrap();
     std::fs::write(show.join("[Group] Show - 01 (1080p).mkv"), b"x").unwrap();
     t.a.call(Call::AddSource {
@@ -494,7 +496,7 @@ fn a_picture_is_served_by_name_to_the_owner_alone() {
         rt.block_on(async { reqwest::get(url).await.unwrap().status().as_u16() })
     };
     assert_eq!(status(&format!("/api/v1/pictures/{name}")), 200);
-    for bad in ["..%2Fanibeam.db", "anibeam.db", "0000000000000000.jpg"] {
+    for bad in ["..%2Flibrary.db", "library.db", "0000000000000000.jpg"] {
         assert_eq!(status(&format!("/api/v1/pictures/{bad}")), 404, "{bad}");
     }
 }

@@ -25,6 +25,10 @@ use anibeam_net::{tmdb, tvmaze};
 // The rows one read loads
 // ---------------------------------------------------------------------------
 
+/// Where the ids of the shows the library no longer holds start (`load_gone`): above any
+/// row's own and below another device's (`overlay::REMOTE`).
+pub const GONE: u64 = 1 << 51;
+
 pub struct SeriesRow {
     pub id: u64,
     pub source_id: u64,
@@ -1152,6 +1156,98 @@ impl Snapshot {
         self.local_entries.get(&row.id).copied().unwrap_or_default()
     }
 
+    /// Adds the shows this library no longer holds and that were watched here, each with
+    /// the finishes it left as its history. For Stats alone: nothing else draws them.
+    pub fn load_gone(
+        &mut self,
+        conn: &Connection,
+        images_dir: &Path,
+        profile: u64,
+    ) -> Result<(), CoreError> {
+        let mut stmt = conn.prepare(
+            "SELECT g.id, g.kind, g.name, g.provider, g.anilist_id, g.mal_id, g.tvmaze_id, g.tmdb_id, g.tmdb_kind,
+                    g.title_romaji, g.title_english, g.title_native, g.status, g.episodes, g.duration,
+                    g.genres, g.studio, g.season, g.year, g.cover_url, i.path, g.gone_at
+             FROM gone_shows g LEFT JOIN images i ON i.url = g.cover_url
+             ORDER BY g.id",
+        )?;
+        let id = |v: Option<i64>| v.map(|v| v as u64);
+        let count = |v: Option<i64>| v.and_then(|v| u32::try_from(v).ok());
+        let rows = stmt.query_map([], |r| {
+            Ok(SeriesRow {
+                id: GONE + r.get::<_, i64>(0)? as u64,
+                source_id: 0,
+                kind: SeriesKind::from_column(&r.get::<_, String>(1)?).unwrap_or(SeriesKind::Show),
+                path: String::new(),
+                folder_name: r.get(2)?,
+                hidden: false,
+                missing: true,
+                added_at: r.get(21)?,
+                provider: r
+                    .get::<_, Option<String>>(3)?
+                    .and_then(|s| Provider::from_column(&s)),
+                anilist_id: id(r.get(4)?),
+                mal_id: id(r.get(5)?),
+                tvmaze_id: id(r.get(6)?),
+                tmdb_id: id(r.get(7)?),
+                tmdb_kind: r
+                    .get::<_, Option<String>>(8)?
+                    .and_then(|s| TmdbKind::from_column(&s)),
+                confirmed: true,
+                track_choice: None,
+                episodes_set: None,
+                episodes_set_applied: false,
+                episodes_set_season: None,
+                media: Some(MediaRow {
+                    title_romaji: r.get(9)?,
+                    title_english: r.get(10)?,
+                    title_native: r.get(11)?,
+                    format: None,
+                    status: r.get(12)?,
+                    year: count(r.get(18)?),
+                    season: r.get(17)?,
+                    start_date: None,
+                    episodes: count(r.get(13)?),
+                    duration: count(r.get(14)?),
+                    description: None,
+                    description_html: false,
+                    average_score: None,
+                    genres: json_strings(&r.get::<_, String>(15)?),
+                    studio: r.get(16)?,
+                    tags: Default::default(),
+                    characters: Default::default(),
+                    site_url: None,
+                    cover_url: r.get(19)?,
+                    banner_url: None,
+                }),
+                poster_path: r
+                    .get::<_, Option<String>>(20)?
+                    .map(|p| images_dir.join(p).to_string_lossy().into_owned()),
+                banner_path: None,
+            })
+        })?;
+        for row in rows {
+            let row = row?;
+            self.index.insert(row.id, self.series.len());
+            self.series.push(row);
+        }
+        let mut stmt = conn.prepare(
+            "SELECT show_id, episode_key, max(at) FROM watch_log
+             WHERE show_id IS NOT NULL AND profile_id = ?1 GROUP BY show_id, episode_key",
+        )?;
+        let rows = stmt.query_map([profile as i64], |r| {
+            Ok((r.get::<_, i64>(0)? as u64, r.get(1)?, r.get(2)?))
+        })?;
+        for row in rows {
+            let (show, key, at) = row?;
+            self.completed
+                .entry(GONE + show)
+                .or_default()
+                .push((key, at));
+        }
+        Ok(())
+    }
+
     fn load_history(
         &mut self,
         conn: &Connection,
@@ -1200,7 +1296,7 @@ impl Snapshot {
         }
 
         let mut stmt = conn.prepare(&format!(
-            "SELECT series_id, episode_key, at FROM watch_log{mine}"
+            "SELECT series_id, episode_key, at FROM watch_log{mine} AND series_id IS NOT NULL"
         ))?;
         let rows = stmt.query_map(params_from_iter(ids.iter()), |r| {
             Ok((

@@ -84,6 +84,8 @@ onb-cap-off = Wyłączone. Anibeam pobiera, aż telefon się zapełni.
 onb-start = Zacznij
 onb-continue = Dalej
 onb-back = Wstecz
+onb-computer-share = Otwórz Anibeam na komputerze, przejdź do Ustawienia, potem Połączenia i włącz Hostuj bibliotekę dla innych urządzeń. Następnie wpisz tutaj adres.
+onb-computer-add = Połącz komputer
 
 ## Appearance
 
@@ -360,6 +362,8 @@ more-check-all-ok = Wszystkie testy zaliczone.
 more-check-failed = { $failed } z { $total } testów nie powiodło się. Zrzut ekranu tej listy pokaże, gdzie.
 more-check-row = { $step }  { $ms } ms
 more-check-copied = Skopiowano. Wklej to do wiadomości.
+more-check-pass = Zaliczony
+more-check-fail = Nieudany
 more-version = Anibeam na Androida { $version } (kompilacja { $build })
 dl-note-waiting = Czekam na Wi-Fi. Pobieranie ruszy samo, gdy telefon połączy się z Wi-Fi.
 dl-note-nothing = Nic się nie pobiera.
@@ -421,6 +425,14 @@ home-next-to-air = Najbliższe
 home-after-that = Potem
 home-coming-up = Wkrótce
 home-nothing-week = Nic w najbliższym tygodniu.
+home-computer-away = { $device } jest offline
+home-computers-away =
+    { $count ->
+        [one] 1 komputer jest offline
+        [few] { $count } komputery są offline
+        [many] { $count } komputerów jest offline
+       *[other] { $count } komputera jest offline
+    }
 phone-home-empty-title = Na telefonie jeszcze nic nie ma
 phone-home-empty-body = Seriale pobrane tutaj i to, co dla nich wychodzi, pojawią się na Starcie. Znajdź serial w Pobranych.
 
@@ -631,6 +643,11 @@ show-format-film = Film
 show-entry-get = Pobierz odcinki
 show-entry-open-anilist = Otwórz w AniList
 show-entry-line = { $line }, { $status }
+
+## The show page in Compose (#1919)
+
+show-season-n = Sezon { $n }
+show-forget = Usuń z Anibeam
 
 ## Fix a wrong match
 
@@ -991,6 +1008,21 @@ player-connecting = Łączenie
 player-hold-speed = Prędkość 2×
 player-replay = Powtórz
 player-unlock = Odblokuj
+player-lock = Zablokuj
+player-chrome-chapters = Rozdziały
+player-fill = Wypełnij ekran
+player-sub-size = Rozmiar napisów
+player-more-sub-delay = Opóźnienie napisów
+player-more-audio-delay = Opóźnienie dźwięku
+player-sub-size-smaller = Mniejsze napisy
+player-sub-size-bigger = Większe napisy
+player-sub-size-now = Rozmiar napisów { $value }
+player-sleep = Wyłącznik czasowy
+player-sleep-minutes = { $minutes } min
+player-sleep-end = Koniec odcinka
+player-sleep-now = Wyłącznik czasowy: { $value }
+player-sleep-off-now = Wyłącznik czasowy wyłączony
+player-sleep-done = Wstrzymano przez wyłącznik czasowy
 player-next-stay = Zostań
 player-next-go = Dalej
 player-jump-back = −10 s
@@ -1032,6 +1064,9 @@ phone-cast-pause = Wstrzymaj
 phone-cast-mute = Wycisz
 player-cast-searching = Szukanie Chromecastów i telewizorów
 phone-player-cast-to = Prześlij na
+player-cast-none = Nie znaleziono Chromecastów ani telewizorów
+player-cast-look-again = Szukaj ponownie
+player-cast-allow = Zezwól na urządzenia w pobliżu
 phone-player-cast-tv = TV
 phone-player-cast-loading = Wczytywanie
 phone-player-cast-finished = Zakończono
@@ -1539,6 +1574,18 @@ phone-feed-new-episodes = { $count ->
 phone-feed-aired = wyszło { $ago }
 phone-feed-downloaded = pobrano { $ago }
 
+## Schedule (#1919)
+
+schedule-mine = Moje seriale
+schedule-everything = Wszystko w emisji
+schedule-month = Miesiąc
+schedule-later = Później
+schedule-not-on-computer = Jeszcze nie na komputerze
+schedule-nothing-month = Nic nie wychodzi w tym miesiącu
+schedule-board = Tablica
+schedule-notify = Powiadom, gdy nowy odcinek będzie gotowy do odtworzenia
+schedule-notify-channel = Nowe odcinki
+
 ## Files and the file picker
 
 files-already-picking = Plik jest już wybierany.
@@ -1741,3 +1788,41 @@ client-key-changed = { $host } odpowiedział innym kluczem niż przy parowaniu. 
 client-cannot-pair = { $host } działa na Anibeam { $version }, który nie obsługuje jeszcze parowania. Zaktualizuj tam Anibeam.
 client-pair-failed = Nie udało się dokończyć parowania: { $why }
 client-tailscale-only = Aby pobierać na { $host }, połącz się z adresem Tailscale tego komputera.
+
+## Downloads in the Compose app (#1919)
+
+find-nothing-asked = Wpisz, czego szukać.
+find-nothing-picked = Najpierw wybierz wydanie.
+find-search-gone = Tamto wyszukiwanie zniknęło. Szukaj ponownie.
+dl-open-show = Otwórz serial
+dl-cancel = Zatrzymaj i usuń
+dl-roll-fewer = Jeden mniej do przodu
+dl-roll-more-ahead = Jeden więcej do przodu
+dl-get-count = Pobierz { $count }
+repos-link-added = Dodano: { $name }.
+dl-no-feed = Źródło nie ma kanału
+dl-state-ahead = Na bieżąco
+
+## Library in the Compose app (#1919)
+
+lib-select = Zaznacz seriale
+lib-delete-from = Zwolni { $size } w { $folder }
+lib-deleted = Usunięto ({ $what }): { $title }
+
+## Show info in the Compose app (#1919)
+
+info-scanning = Skanowanie
+
+## Settings in the Compose app (#1919)
+
+settings-computers = Twoje komputery
+settings-watching = Oglądanie
+settings-step-less = Mniej
+settings-step-more = Więcej
+settings-computer-online = Online
+settings-computer-offline = Offline
+settings-computer-forget = Zapomnij ten komputer
+settings-downloads-to-computer = Najpierw pobieraj odcinki na mój komputer
+settings-about-save-log = Zapisz dziennik aktywności
+settings-log-saved = Zapisano
+settings-computer-pair = Wymaga parowania
