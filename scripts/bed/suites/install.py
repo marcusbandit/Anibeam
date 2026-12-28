@@ -91,9 +91,10 @@ def container(bed, image: str, script: str, name: str, timeout=1500) -> pathlib.
             capture_output=True, text=True, timeout=timeout, encoding="utf-8", errors="replace",
         )
     except subprocess.TimeoutExpired:
+        subprocess.run(["sudo", "chown", "-R", f"{os.getuid()}:{os.getgid()}", str(out)], capture_output=True)
         raise Failed(f"{name}: the container ran past {timeout} s")
-    (out / "container.log").write_text(done.stdout + done.stderr, encoding="utf-8")
     subprocess.run(["sudo", "chown", "-R", f"{os.getuid()}:{os.getgid()}", str(out)], capture_output=True)
+    (out / "container.log").write_text(done.stdout + done.stderr, encoding="utf-8")
     if done.returncode == 125 or "pull access denied" in done.stderr or "TLS handshake timeout" in done.stderr:
         raise Blocked(f"{image} could not be had: {done.stderr[-500:]}")
     return out
@@ -262,19 +263,44 @@ SCRIPT_AS_PERSON = r"""
 useradd -m -d /srv/alex alex 2>/dev/null || true
 echo 'alex ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/alex
 cp /files/install.sh /tmp/install.sh; chmod 755 /tmp/install.sh
-su alex -c 'cd ~ && {env} sh /tmp/install.sh' > /out/install.log 2>&1; echo $? > /out/install.code
+run() { su alex -c "cd ~ && $1 sh /tmp/install.sh" > "/out/install-$2.log" 2>&1; echo $? > "/out/install-$2.code"; }
+version() { su alex -c 'APPIMAGE_EXTRACT_AND_RUN=1 ~/.local/bin/anibeam --version' > "/out/version-$1.txt" 2> "/out/version-$1.log"; echo $? > "/out/version-$1.code"; }
+# A bare system first: the script names what is missing
+run "{env} ANIBEAM_CHANNEL=stable" stable
+version bare
+# Then the libraries a desktop has
+{libs}
+version stable
+run "{env} ANIBEAM_CHANNEL=nightly" nightly
+version nightly
 su alex -c 'ls -la ~/.local/bin/anibeam; cat ~/.local/share/applications/com.marcusrosado.Anibeam.desktop; ls -la ~/.local/share/icons/hicolor/512x512/apps/' > /out/placed.txt 2>&1
-su alex -c 'APPIMAGE_EXTRACT_AND_RUN=1 ~/.local/bin/anibeam --version || /usr/bin/anibeam --version' > /out/version.txt 2> /out/version.log; echo $? > /out/version.code
 """
 
+PACKAGES_AS_PERSON = r"""
+useradd -m -d /srv/alex alex 2>/dev/null || true
+echo 'alex ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/alex
+cp /files/install.sh /tmp/install.sh; chmod 755 /tmp/install.sh
+su alex -c 'cd ~ && ANIBEAM_PACKAGE=1 sh /tmp/install.sh' > /out/install.log 2>&1; echo $? > /out/install.code
+su alex -c '/usr/bin/anibeam --version' > /out/version.txt 2> /out/version.log; echo $? > /out/version.code
+"""
 
-def script_run(bed, image, family, env, name):
+INSTALL_LIBS = {
+    "ubuntu": "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq {libs} > /dev/null",
+    "fedora": "dnf install -y -q {libs} > /dev/null",
+    "arch": "pacman -S --noconfirm --needed {libs} > /dev/null",
+}
+
+
+def script_run(bed, image, family, name, packages=False):
     files = bed.work / "script-files"
     files.mkdir(exist_ok=True)
     shutil.copyfile(bed.repo / "site" / "install.sh", files / "install.sh")
+    libs = APPIMAGE_LIBS[family] + (" " + ALSA[image] if image in ALSA else "")
+    body = PACKAGES_AS_PERSON if packages else SCRIPT_AS_PERSON.replace("{env}", "").replace(
+        "{libs}", INSTALL_LIBS[family].format(libs=libs))
     saved, bed.files = bed.files, files
     try:
-        return container(bed, image, f"set -u\n{PREP[family].format(extra='')}\n" + SCRIPT_AS_PERSON.replace("{env}", env), name)
+        return container(bed, image, f"set -u\n{PREP[family].format(extra='')}\n" + body, name)
     finally:
         bed.files = saved
 
@@ -293,21 +319,27 @@ def newest(channel) -> str:
 
 def script_check(name, image, family):
     def run(bed):
+        out = script_run(bed, image, family, name)
+        said = read(out, "install-stable.log")
+        expect(read(out, "install-stable.code") == "0", f"install.sh stable failed on {name}:\n{said[-2000:]}")
+        if read(out, "version-bare.code") != "0":
+            expect("Anibeam needs libraries this system lacks" in said and "Install them with" in said,
+                   f"on a bare {name} the AppImage cannot start, and install.sh did not say which libraries to install:\n{said[-1500:]}")
         for channel in ("stable", "nightly"):
-            out = script_run(bed, image, family, f"ANIBEAM_CHANNEL={channel}", f"{name}-{channel}")
-            expect(read(out, "install.code") == "0", f"install.sh {channel} failed on {name}:\n{read(out, 'install.log')[-2000:]}")
-            placed = read(out, "placed.txt")
-            expect(".local/bin/anibeam" in placed, f"{channel}: no ~/.local/bin/anibeam:\n{placed[-800:]}")
-            expect("MimeType=x-scheme-handler/anibeam;x-scheme-handler/magnet;" in placed,
-                   f"{channel}: the menu entry does not take the links:\n{placed[-800:]}")
-            expect("com.marcusrosado.Anibeam.png" in placed, f"{channel}: no icon:\n{placed[-800:]}")
-            said = read(out, "version.txt")
-            expect(read(out, "version.code") == "0", f"{channel}: the installed app did not start:\n{read(out, 'version.log')[-1000:]}")
+            expect(read(out, f"install-{channel}.code") == "0", f"install.sh {channel} failed on {name}:\n{read(out, f'install-{channel}.log')[-2000:]}")
+            got = read(out, f"version-{channel}.txt")
+            expect(read(out, f"version-{channel}.code") == "0",
+                   f"{channel}: the installed app did not start:\n{read(out, f'version-{channel}.log')[-1000:]}")
             top = newest(channel)
-            expect(top in said, f"{channel}: GitHub's newest is {top}, and install.sh put in {said!r}")
+            expect(top in got, f"{channel}: GitHub's newest is {top}, and install.sh put in {got!r}")
             if channel == "nightly" and top != wanted(bed):
                 bed.note(f"a newer nightly than {bed.build} is out, {top}")
-            bed.note(f"{channel}: {said}")
+            bed.note(f"{channel}: {got}")
+        placed = read(out, "placed.txt")
+        expect(".local/bin/anibeam" in placed, f"no ~/.local/bin/anibeam:\n{placed[-800:]}")
+        expect("MimeType=x-scheme-handler/anibeam;x-scheme-handler/magnet;" in placed,
+               f"the menu entry does not take the links:\n{placed[-800:]}")
+        expect("com.marcusrosado.Anibeam.png" in placed, f"no icon:\n{placed[-800:]}")
 
     run.__doc__ = f"install.sh puts the AppImage, its menu entry and icon in place on {name}, on the stable and the nightly track"
     check(f"install.script.{name}", on="linux", parts=["install.linux.script", "install.linux.entry"], timeout=1800)(run)
@@ -322,7 +354,7 @@ def script_packages(bed):
     """install.sh with ANIBEAM_PACKAGE=1 installs the newest stable from the apt and the dnf repo"""
     top = newest("stable")
     for name, (image, family) in (("debian-13", DISTROS["debian-13"]), ("fedora-41", DISTROS["fedora-41"])):
-        out = script_run(bed, image, family, "ANIBEAM_PACKAGE=1", f"package-{name}")
+        out = script_run(bed, image, family, f"package-{name}", packages=True)
         expect(read(out, "install.code") == "0", f"install.sh ANIBEAM_PACKAGE=1 failed on {name}:\n{read(out, 'install.log')[-2000:]}")
         said = read(out, "version.txt")
         expect(top in said, f"{name}: the newest stable is {top}, and the repo put in {said!r}\n{read(out, 'version.log')[-500:]}")
@@ -334,29 +366,44 @@ def script_packages(bed):
 
 @check("install.entry.links", on="linux", parts=["install.linux.entry"], timeout=900)
 def entry_links(bed):
-    """The AppImage install.sh put in place becomes the handler of anibeam and magnet links at its first start"""
+    """After install.sh and a first start, anibeam and magnet links open the AppImage it put in the person's folder"""
     home = bed.work / "home"
     home.mkdir()
-    env = {"HOME": home, "XDG_DATA_HOME": None, "XDG_CONFIG_HOME": None, "ANIBEAM_CHANNEL": "nightly", "APPIMAGE_EXTRACT_AND_RUN": "1"}
-    done = subprocess.run(["sh", str(bed.repo / "site" / "install.sh")], env={**os.environ, **{k: str(v) for k, v in env.items() if v}},
-                          capture_output=True, text=True, timeout=600)
-    (bed.out / "install.log").write_text(done.stdout + done.stderr, encoding="utf-8")
-    expect(done.returncode == 0, f"install.sh failed:\n{(done.stdout + done.stderr)[-1500:]}")
+    system = pathlib.Path("/usr/share/applications/com.marcusrosado.Anibeam.desktop")
+    aside = bed.work / "system-entry.desktop"
+    sudo = lambda *a: subprocess.run(["sudo", "-n", *map(str, a)], capture_output=True, text=True)
     subprocess.run(["sudo", "apt-get", "install", "-y", "-qq", "xdg-utils", "desktop-file-utils"], capture_output=True)
-    from kit import App
-    app = App(home / ".local" / "bin" / "anibeam", "linux")
-    query = lambda kind: subprocess.run(["xdg-mime", "query", "default", f"x-scheme-handler/{kind}"], capture_output=True,
-                                        text=True, env={**os.environ, "HOME": str(home)}).stdout.strip()
-    before = query("anibeam")
-    with app.window(out=bed.out, root=None, name="first", env={"HOME": home, "APPIMAGE_EXTRACT_AND_RUN": 1}) as w:
-        end = time.monotonic() + 30
-        while time.monotonic() < end and query("anibeam") != "com.marcusrosado.Anibeam.desktop":
-            time.sleep(0.5)
-        w.shot("first")
-    links = {k: query(k) for k in ("anibeam", "magnet")}
-    bed.note(f"before: {before!r}; after: {links}")
-    for k, v in links.items():
-        expect(v == "com.marcusrosado.Anibeam.desktop", f"{k} links open with {v!r} after the first start, not Anibeam")
+    # The runner's own .deb has an entry of the same name; this is about the person's own
+    if system.exists():
+        sudo("mv", system, aside)
+        sudo("update-desktop-database", "/usr/share/applications")
+    try:
+        env = {**os.environ, "HOME": str(home), "ANIBEAM_CHANNEL": "nightly"}
+        for k in ("XDG_DATA_HOME", "XDG_CONFIG_HOME"):
+            env.pop(k, None)
+        done = subprocess.run(["sh", str(bed.repo / "site" / "install.sh")], env=env, capture_output=True, text=True, timeout=600)
+        (bed.out / "install.log").write_text(done.stdout + done.stderr, encoding="utf-8")
+        expect(done.returncode == 0, f"install.sh failed:\n{(done.stdout + done.stderr)[-1500:]}")
+        from kit import App
+        app = App(home / ".local" / "bin" / "anibeam", "linux")
+        query = lambda kind: subprocess.run(["xdg-mime", "query", "default", f"x-scheme-handler/{kind}"],
+                                            capture_output=True, text=True, env=env).stdout.strip()
+        before = {k: query(k) for k in ("anibeam", "magnet")}
+        with app.window(out=bed.out, root=None, name="first", env={"HOME": home}) as w:
+            w.until("frame.item !== null", 60)
+            w.shot("first")
+        links = {k: query(k) for k in ("anibeam", "magnet")}
+        bed.note(f"before the first start: {before}; after: {links}")
+        entry = home / ".local" / "share" / "applications" / "com.marcusrosado.Anibeam.desktop"
+        expect(entry.exists(), "install.sh left no menu entry in the person's folder")
+        text = entry.read_text("utf-8")
+        expect(str(home / ".local" / "bin" / "anibeam") in text, f"the person's menu entry does not start the AppImage:\n{text}")
+        for k, v in links.items():
+            expect(v == entry.name, f"{k} links open with {v!r}, not Anibeam's entry")
+    finally:
+        if aside.exists():
+            sudo("mv", aside, system)
+            sudo("update-desktop-database", "/usr/share/applications")
 
 
 # ---- Windows
