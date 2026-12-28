@@ -96,7 +96,8 @@ go.left = []
 
 def seam_trouble(phone, screen):
     """Text that lies across the hinge while the phone is bent, and text off the screen."""
-    w, h = phone.size()
+    # The top window's root is the screen as it is turned now
+    w, h = (screen[0].box[2], screen[0].box[3]) if screen else phone.size()
     found = []
     hinge = phone.hinge()
     for n in screen:

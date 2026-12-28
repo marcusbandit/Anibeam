@@ -309,25 +309,24 @@ class Phone:
         self.sh(f"input swipe {x1} {y1} {x2} {y2} {ms}")
 
     def size(self):
-        out = self.sh("wm size")
-        m = re.findall(r"(\d+)x(\d+)", out)
-        w, h = map(int, m[-1])
-        rot = self.rotation()
-        return (h, w) if rot in (1, 3) else (w, h)
-
-    def rotation(self):
-        out = self.sh("dumpsys input", check=False)
-        m = re.search(r"SurfaceOrientation: (\d)", out) or re.search(r"orientation=(\d)", out)
-        return int(m.group(1)) if m else 0
+        """The screen as it is turned now, from the top window's root."""
+        s = self.screen(required=False)
+        if s:
+            return s[0].box[2], s[0].box[3]
+        w, h = map(int, re.findall(r"(\d+)x(\d+)", self.sh("wm size"))[-1])
+        return w, h
 
     def keyboard(self):
-        """The top of the on-screen keyboard while it is up, else None."""
+        """The top of the on-screen keyboard while it is up, else None: the IME's inset as
+        the window manager hands it to the app."""
+        out = self.sh("dumpsys window", check=False)
+        tops = [int(m.group(1)) for m in re.finditer(r"type=ime frame=\[\d+,(\d+)\]\[\d+,\d+\] visible=true", out)]
+        if tops:
+            return min(t for t in tops)
         if "mInputShown=true" not in self.sh("dumpsys input_method", check=False):
             return None
-        out = self.sh("dumpsys window InputMethod", check=False)
-        tops = [int(m.group(2)) for m in re.finditer(r"(?:mFrame|frame)=\[(\d+),(\d+)\]\[(\d+),(\d+)\]", out)
-                if int(m.group(2)) > 0]
-        return min(tops) if tops else None
+        m = re.search(r"Window\{[^}]*InputMethod\}.*?mFrame=\[\d+,(\d+)\]", out, re.S)
+        return int(m.group(1)) if m else None
 
     def typed_in(self, node_words, text, exact=False):
         """Types into a field, as a finger does, and says what the keyboard then hides: the
