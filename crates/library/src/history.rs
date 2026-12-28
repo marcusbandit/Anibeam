@@ -208,7 +208,7 @@ mod tests {
         watched: &[&str],
     ) -> (tempfile::TempDir, std::sync::Arc<Store>, Vec<u64>) {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("anibeam.db")).unwrap();
+        let store = Store::open(&dir.path().join("library.db")).unwrap();
         let keys: Vec<String> = keys.iter().map(|k| k.to_string()).collect();
         let watched: Vec<String> = watched.iter().map(|k| k.to_string()).collect();
         let ids = store

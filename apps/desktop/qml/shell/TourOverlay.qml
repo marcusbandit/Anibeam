@@ -148,9 +148,23 @@ Item {
         }
         return !usedFallback
     }
-    Timer { id: pageSettle; interval: 90; onTriggered: root.computeDestinations(false) }
+    // The first look lights the target, or the rail's icon where there is none. A page can take
+    // longer than that to draw, so the target is looked for a little longer
+    Timer {
+        id: pageSettle
+        property int looks: 0
+        interval: 90
+        onTriggered: {
+            looks++
+            var due = looks === 1 || !!root.findByObjectName(frame, root.currentStop.target)
+            if (due && root.computeDestinations(false)) return
+            if (looks < 16) restart()
+        }
+    }
 
     function applyStep(snap) {
+        pageSettle.stop()
+        pageSettle.looks = 0
         var s = stopAt(step)
         if (!active || !s) return
         if (s.page && frame.nav.current.page !== s.page) {

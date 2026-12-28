@@ -73,6 +73,7 @@ Corner {
             anchors.fill: parent
             verticalAlignment: Text.AlignVCenter
             visible: !input.text
+            textFormat: Text.PlainText
             text: root.placeholder
             color: theme.textFaint
             font: input.font

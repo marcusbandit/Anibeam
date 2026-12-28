@@ -297,6 +297,15 @@ frame-report-untriaged = A issue está aberta no seu navegador, sem triagem. { $
 frame-report-open = A issue está aberta no seu navegador, pronta para enviar
 frame-downloads-not-read = Não lido.
 
+## Main.qml
+start-failed-title = Sua biblioteca não abriu
+start-failed-locked = O Anibeam não tem permissão para gravar na pasta de dados dele. Dê permissão e tente de novo.
+start-failed-full = O disco está cheio. Libere um pouco de espaço e tente de novo.
+start-failed-unreadable = O { -app-name } não conseguiu ler a biblioteca dele. Tente de novo ou relate a linha abaixo.
+start-failed-retry = Tentar de novo
+start-failed-quit = Sair
+start-failed-copy = Copiar
+
 ## HomePage
 
 home-title = Início
@@ -3170,9 +3179,9 @@ feed-airing-now = No ar agora
 ## RecommendedPage
 
 recommended-title = Recomendados para você
-recommended-ranked-minutes = Ordenado há { $minutes } min
-recommended-ranked-hours = Ordenado há { $hours } h
-recommended-ranked-days = Ordenado há { $days } d
+recommended-ranked-minutes = Ordenado há { $minutes }m
+recommended-ranked-hours = Ordenado há { $hours }h
+recommended-ranked-days = Ordenado há { $days }d
 recommended-scope-name = Recomendados de
 recommended-scope-all = Todos
 recommended-scope-library = Na biblioteca

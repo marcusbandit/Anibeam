@@ -1,4 +1,4 @@
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 use rusqlite_migration::{M, Migrations};
 use std::sync::LazyLock;
 
@@ -52,12 +52,20 @@ pub static MIGRATIONS: LazyLock<Migrations<'static>> = LazyLock::new(|| {
         M::up(include_str!("sql/0035_history_removed.sql")).foreign_key_check(),
         M::up(include_str!("sql/0036_local_entries_profiles.sql")).foreign_key_check(),
         M::up(include_str!("sql/0037_rewatches.sql")).foreign_key_check(),
+        M::up(include_str!("sql/0038_databases_of_their_own.sql")).foreign_key_check(),
     ])
 });
 
 /// The count. Private to the crate so this `usize` never crosses the
 /// contract boundary (constraint 10 forbids `usize` in any exported type).
-pub(crate) const SCHEMA_VERSION: usize = 37;
+pub(crate) const SCHEMA_VERSION: usize = 38;
+
+/// The last version of the one database everything used to be in, `library.db` (#2026).
+/// `one_file` brings an old file up to it before it takes the stats and the settings out.
+pub(crate) const ONE_FILE: usize = 37;
+
+/// What the version after `ONE_FILE` runs, for a file a newer build wrote.
+pub(crate) const OWN_DATABASES_SQL: &str = include_str!("sql/0038_databases_of_their_own.sql");
 
 /// The version that adds the watch log (#593), for the test that migrates the
 /// one before it.
@@ -82,6 +90,59 @@ pub(crate) const HISTORY_REMOVED: usize = 35;
 #[cfg(test)]
 pub(crate) const LOCAL_ENTRIES_PROFILES: usize = 36;
 
+/// Brings a copy of the old one database up to its own last version, and no further.
+pub(crate) fn apply_one_file(conn: &mut Connection) -> Result<(), CoreError> {
+    if user_version(conn, "main")? as usize <= ONE_FILE {
+        MIGRATIONS.to_version(conn, ONE_FILE)?;
+    }
+    Ok(())
+}
+
+/// The migrations of a database attached beside the library. rusqlite_migration only knows
+/// the main one, so these are counted here, by the same rules: the list only grows at the
+/// end, and a file that has reached main is never edited.
+pub(crate) struct Attached {
+    /// The name it is attached under, which every statement in its files carries.
+    pub schema: &'static str,
+    sql: &'static [&'static str],
+}
+
+pub(crate) const STATS: Attached = Attached {
+    schema: "stats",
+    sql: &[include_str!("sql/stats/0001_initial.sql")],
+};
+
+pub(crate) const SETTINGS: Attached = Attached {
+    schema: "settings",
+    sql: &[include_str!("sql/settings/0001_initial.sql")],
+};
+
+impl Attached {
+    /// Applies what is pending, each file in a transaction with its version. A newer
+    /// database is left as it is, like the library's, and its version returned.
+    pub fn apply(&self, conn: &mut Connection) -> Result<Option<i64>, CoreError> {
+        let last = self.sql.len();
+        while user_version(conn, self.schema)? as usize != last {
+            // Read again with the write lock held: another process may have been first.
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let found = user_version(&tx, self.schema)?;
+            if found as usize > last {
+                return Ok(Some(found));
+            }
+            if let Some(sql) = self.sql.get(found as usize) {
+                tx.execute_batch(sql)?;
+                tx.pragma_update(Some(self.schema), "user_version", found + 1)?;
+                tx.commit()?;
+            }
+        }
+        Ok(None)
+    }
+}
+
+pub(crate) fn user_version(conn: &Connection, schema: &str) -> Result<i64, CoreError> {
+    Ok(conn.pragma_query_value(Some(schema), "user_version", |r| r.get(0))?)
+}
+
 /// Applies what is pending inside rusqlite_migration's own transaction. A database written by
 /// a newer build, after a switch from a nightly back to a release, is opened as it is: newer
 /// migrations only add to the schema or drop caches, so an older build runs on it, and
@@ -89,7 +150,7 @@ pub(crate) const LOCAL_ENTRIES_PROFILES: usize = 36;
 /// version stays, so going forward again applies nothing twice. Returns the newer version
 /// found, for the caller to back the file up and say so.
 pub fn apply(conn: &mut Connection) -> Result<Option<i64>, CoreError> {
-    let found: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    let found = user_version(conn, "main")?;
     if found as usize > SCHEMA_VERSION {
         return Ok(Some(found));
     }

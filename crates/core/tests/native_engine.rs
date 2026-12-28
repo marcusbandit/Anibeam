@@ -70,7 +70,7 @@ fn open_at(
 
 /// The downloads blob as the store holds it.
 fn stored_blob(root: &Path) -> Value {
-    let conn = rusqlite::Connection::open(CorePaths::under(root).db_path()).unwrap();
+    let conn = rusqlite::Connection::open(CorePaths::under(root).settings_db_path()).unwrap();
     anibeam_core::store::settings::get::<Value>(&conn, anibeam_core::store::settings::DOWNLOADS)
         .unwrap()
         .expect("a stored downloads blob")
@@ -112,7 +112,8 @@ fn settings_the_anirss_engine_stored_read_as_working_settings() {
         blob[key] = value;
     }
     {
-        let conn = rusqlite::Connection::open(CorePaths::under(dir.path()).db_path()).unwrap();
+        let conn =
+            rusqlite::Connection::open(CorePaths::under(dir.path()).settings_db_path()).unwrap();
         anibeam_core::store::settings::set(&conn, anibeam_core::store::settings::DOWNLOADS, &blob)
             .unwrap();
     }

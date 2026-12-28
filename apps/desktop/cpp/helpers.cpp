@@ -115,6 +115,11 @@ void set_render_loop_env()
 #endif
 }
 
+void delete_deferred()
+{
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+}
+
 void raise_window(QObject *window, const QString &token)
 {
     auto *w = qobject_cast<QWindow *>(window);
@@ -337,9 +342,4 @@ QString system_locale_name()
     // The languages the person reads, most wanted first (LANGUAGE, then LC_MESSAGES on
     // Linux), not the locale numbers and dates are formatted in
     return QLocale::system().uiLanguages().join(QLatin1Char(','));
-}
-
-void quit_app(int code)
-{
-    QCoreApplication::exit(code);
 }

@@ -72,7 +72,7 @@ The Rust workspace is split into focused crates arranged in strict dependency la
 | `crates/downloads/` | `anibeam-downloads` | Built-in native downloads engine, qBittorrent client, rolling downloads, episode watch, pruning, the kept `.torrent` of each library file (`src/kept.rs`), the contained seed a room host gives a member (`src/seed.rs`), and phone torrent engine (`src/phone/` behind `phone` feature). |
 | `crates/playback/` | `anibeam-playback` | Session rules (30s view, 85% mark, completion), track memory, skip windows, mpv options, Discord Rich Presence (`src/presence/`), Chromecast/DLNA casting (`src/cast/`, `cast` feature; `link.rs` is the link a shell shows and sends calls to), and Watch Together room client (`src/room/`). |
 | `crates/host/` | `anibeam-host` | Tailscale library host server, peer trust, ffmpeg transcoding, streaming, and JSON library export/import (`src/transfer/`). |
-| `crates/service/` | `anibeam-service` | The headless host service `anibeam serve` and `anibeam-cli serve` both run: the single-instance lock, the service socket (`status`, `yield`, and the CLI's forwarded calls), and the serve loop that hands the library to and from a window. No Qt. |
+| `crates/service/` | `anibeam-service` | The headless host service `anibeam serve` and `anibeam-cli serve` both run: the single-instance lock, the service socket (`status`, `version`, `yield`, and the CLI's forwarded calls), and the serve loop that hands the library to and from a window. No Qt. |
 | `crates/core/` | `anibeam-core` | Top-level facade assembling all crates into `Core` and its call router, plus launch, auto-updater, changelog parser, schedule agent, watching stats, UniFFI exports, and end-to-end integration tests (`crates/core/tests/`). |
 
 ## Standalone Cargo workspaces
@@ -97,7 +97,7 @@ Four directories intentionally define their own `[workspace]` and `Cargo.lock` s
 | Phone Tailscale companion client | `apps/phone/companion/src/` and `crates/host-api/src/` |
 | Any user-visible text or translation | `i18n/en/{core,desktop,android}.ftl` (then other `i18n/<lang>/` folders) |
 | A new core Call, Reply, or Event | `crates/contract/src/{calls,records,events}.rs`, routed in `crates/core/src/core.rs` |
-| SQLite schema or a new migration | `crates/foundation/src/store/sql/` and `crates/foundation/src/store/migrations.rs` |
+| SQLite schema or a new migration | `crates/foundation/src/store/sql/` and `crates/foundation/src/store/migrations.rs`, one list each for the library (`sql/`), the stats (`sql/stats/`) and the settings (`sql/settings/`) |
 | Episode filename parsing / quick fixes | `crates/library/src/classifier.rs`, `crates/library/src/readings.rs`, `crates/library/src/fixes.rs` |
 | External API client or rate limit | `crates/net/src/` (always through `crates/net/src/limiter.rs`) |
 | Auto-matching or franchise relation graph | `crates/metadata/src/automatch.rs` and `crates/metadata/src/franchise/` |
@@ -111,12 +111,14 @@ Four directories intentionally define their own `[workspace]` and `Cargo.lock` s
 | Watch Together relay servers | `relay/server/` (self-hosted) and `relay/worker/` (Cloudflare Worker) |
 | Developer endpoints (`dev.anibeam.app`, usage log sends) | `relay/dev/` and [docs/agents/dev-endpoint.md](docs/agents/dev-endpoint.md) |
 | Website, wiki, or What's new pages | `site/` (`apps/desktop/CHANGELOG.md` and `apps/android/CHANGELOG.md` feed What's new) |
+| Testing the published build in the cloud | `scripts/testbed`, `scripts/bed/`, [docs/agents/testbed.md](docs/agents/testbed.md) |
 | Security and trust surface audit | [docs/safety-audit.md](docs/safety-audit.md) |
 
 ## Cross-cutting invariants
 
 Every contributor (human or AI) should preserve these rules:
 
+- A device keeps three databases, opened as one by `crates/foundation/src/store/files.rs`: `library.db` (shows, files, progress, scores, notes, tracker lists, metadata), `stats.db` (the watch log and the activity log) and `settings.db` (preferences and endpoints). No two name a table alike, and nothing in one may depend on a foreign key into another. Up to schema 37 they were one `anibeam.db`, which `store/one_file.rs` still reads once from any version and never writes.
 - Every outbound provider call (AniList, MAL, Jikan, TVmaze, AniSkip, and the rest of `crates/net/src/`) goes through the shared rate limiter in `crates/net/src/limiter.rs`. Never bypass it.
 - Start every child process through `crates/foundation/src/process.rs` and build every HTTP client in `crates/net/src/`, so an audit of what the app executes or connects to reads two modules. Enforced by `scripts/ci/fences.py`.
 - Keep the activity log signal-only: record state changes, never per-asset, per-candidate, or per-browse chatter.

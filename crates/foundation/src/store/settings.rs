@@ -42,6 +42,9 @@ pub const DISCORD_BLOCKED: &str = "discord_blocked";
 /// episode titles are still owed (#1065): asked for again at launch and on
 /// the first Jikan reply after an outage. A JSON list of ids.
 pub const JIKAN_OWED: &str = "jikan_owed";
+/// The marks a tracker could not be told of (#2082), sent when it answers again
+/// (`trackers::owed`). Per machine, like the accounts they go to.
+pub const TRACKER_OWED: &str = "tracker_owed";
 
 pub fn get<T: DeserializeOwned>(conn: &Connection, key: &str) -> Result<Option<T>, CoreError> {
     let raw: Option<String> = conn

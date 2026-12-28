@@ -12,7 +12,7 @@
 #   crates=    true when a crate, or a test target by itself, has something to check
 #   desktop=   true when the change reaches the Qt shell
 #   phone=   the iPhone app's checks on Linux (apps/phone, phone.yml)
-#   kotlin=  the Android app's checks (apps/android, kotlin.yml)
+#   kotlin=  the Android app's checks (apps/android and the desktop's problem.rs, kotlin.yml)
 #   ios=, site=
 #
 # The phone apps' checks run only for their own files: a change in the core or the shared crates
@@ -35,6 +35,8 @@ areas() {
       apps/android/rust/Cargo.toml) phone=true kotlin=true ;;
       apps/desktop/CHANGELOG.md) site=true ;;
       apps/phone/*.md | apps/android/*.md) ;;
+      # The Android app compiles this one file of the desktop's (apps/android/rust/src/lib.rs)
+      apps/desktop/src/problem.rs) kotlin=true ;;
       apps/android/* | .github/workflows/kotlin.yml | .github/workflows/android-apk.yml) kotlin=true ;;
       apps/phone/* | .github/workflows/phone.yml) phone=true ;;
       # A new toolchain brings new lints, and the iPhone's own files are read by its clippy alone.
@@ -73,6 +75,7 @@ phone|.github/workflows/phone.yml
 none|apps/phone/README.md
 kotlin|apps/android/app/src/main/AndroidManifest.xml apps/android/README.md
 kotlin|apps/android/rust/src/lib.rs
+kotlin|apps/desktop/src/problem.rs
 CASES
   return $failed
 }

@@ -297,10 +297,12 @@ Item {
         required property var modelData
         required property int index
         height: Math.round(width * 1.5)
-        function open() { frame.go("series", { id: top.modelData.series }, top.modelData.title) }
+        // A show the library no longer holds has no page
+        readonly property bool opens: !top.modelData.gone
+        function open() { if (top.opens) frame.go("series", { id: top.modelData.series }, top.modelData.title) }
         readonly property bool gridStop: true
         activeFocusOnTab: true
-        Accessible.role: Accessible.Button
+        Accessible.role: top.opens ? Accessible.Button : Accessible.Graphic
         Accessible.name: top.modelData.title || ""
         Accessible.focusable: true
         Accessible.onPressAction: top.open()
@@ -362,6 +364,7 @@ Item {
         MouseArea {
             id: hit
             anchors.fill: parent
+            enabled: top.opens
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onPressed: top.forceActiveFocus()

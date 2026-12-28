@@ -240,6 +240,7 @@ QtObject {
         if (t.trim() === "" && item.placeholderText !== undefined) t = String(item.placeholderText)
         // A poster card paints its title itself (cardface.cpp), so it holds no Text to read
         if (t.trim() === "" && typeof item.title === "string" && String(item).indexOf("CardFace") === 0) t = item.title
+        if (item.textFormat === Text.PlainText) return t.trim()
         // Rich text and mnemonics read as the words they show
         return t.replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").trim()
     }

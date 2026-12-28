@@ -421,6 +421,14 @@ impl Core {
         self.trackers.oauth_port.store(port, Ordering::SeqCst);
     }
 
+    /// Moves the first wait before marks kept from a tracker's outage are
+    /// tried again (#2082), so a test need not wait a minute. Not part of the
+    /// contract either.
+    #[doc(hidden)]
+    pub fn set_owed_retry_ms(&self, ms: u64) {
+        self.trackers.owed_retry_ms.store(ms, Ordering::SeqCst);
+    }
+
     /// Shortens how long one Jikan episode read may spend asking for pages,
     /// so a test can reach a read cut short without thirty seconds of
     /// pages. Not part of the contract either.

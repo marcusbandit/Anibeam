@@ -277,6 +277,60 @@ pub fn plain(e: &CoreError) -> Problem {
     }
 }
 
+/// Why the core did not open, in the words the window shows: which cause, and the core's
+/// own line under it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartFailure {
+    /// The message ID of the sentence that says what is wrong and what to do.
+    pub cause: &'static str,
+    /// The core's own message, word for word, for a bug report.
+    pub detail: String,
+}
+
+/// Why the library did not open at launch, as one of three causes the window can name: a
+/// folder Anibeam may not write to, a full disk, or anything else that kept it from reading
+/// the library. A file from a later build is opened as it is, so it is no cause of its own.
+/// Each can change while the window waits, so each offers to try again; the core's message
+/// stays as the detail.
+///
+/// The cause never comes from words a system translates. A file error ends in the system's
+/// own number, `(os error N)`, which this platform's `io::ErrorKind` reads; SQLite's message
+/// is its fixed English text for its result code, never translated.
+pub fn cannot_open(e: &CoreError) -> StartFailure {
+    use std::io::ErrorKind;
+    let detail = e.to_string();
+    let message = match e {
+        CoreError::Storage { message } | CoreError::Io { message, .. } => message.as_str(),
+        _ => "",
+    };
+    let kind = os_error(message).map(|n| std::io::Error::from_raw_os_error(n).kind());
+    // A failed migration quotes its whole SQL first: only SQLite's own message after it
+    let sqlite = message.rsplit("': ").next().unwrap_or(message);
+    let cause = if matches!(
+        kind,
+        Some(ErrorKind::StorageFull | ErrorKind::QuotaExceeded)
+    ) || sqlite.contains("database or disk is full")
+    {
+        "start-failed-full"
+    } else if matches!(
+        kind,
+        Some(ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem)
+    ) || sqlite.contains("attempt to write a readonly database")
+        || sqlite.contains("unable to open database file")
+    {
+        "start-failed-locked"
+    } else {
+        "start-failed-unreadable"
+    };
+    StartFailure { cause, detail }
+}
+
+/// The system's error number in an `io::Error`'s text: `... (os error 13)`.
+fn os_error(message: &str) -> Option<i32> {
+    let rest = &message[message.rfind("(os error ")? + "(os error ".len()..];
+    rest[..rest.find(')')?].parse().ok()
+}
+
 fn refused(reason: Refusal) -> Problem {
     match reason {
         Refusal::Hidden => problem(
@@ -432,6 +486,82 @@ mod tests {
         assert_eq!(p.said, "Some Feed did not respond.");
         assert!(!p.next.contains("running"), "{}", p.next);
         assert_eq!(p.fix, Fix::Retry);
+    }
+
+    #[test]
+    fn a_library_that_cannot_open_names_its_cause() {
+        let storage = |m: &str| CoreError::Storage { message: m.into() };
+        let io = |m: &str| CoreError::Io {
+            path: Some("/data/library.db".into()),
+            message: m.into(),
+        };
+        let cause = |e: &CoreError| cannot_open(e).cause;
+        // The system's own numbers for a full disk and for no permission
+        let (full, denied) = if cfg!(windows) { (112, 5) } else { (28, 13) };
+        assert_eq!(
+            cause(&storage("database or disk is full")),
+            "start-failed-full"
+        );
+        assert_eq!(
+            cause(&io(&format!("No space left on device (os error {full})"))),
+            "start-failed-full"
+        );
+        assert_eq!(
+            cause(&storage("attempt to write a readonly database")),
+            "start-failed-locked"
+        );
+        assert_eq!(
+            cause(&io(&format!("Permission denied (os error {denied})"))),
+            "start-failed-locked"
+        );
+        assert_eq!(
+            cause(&storage("unable to open database file")),
+            "start-failed-locked"
+        );
+        // Another language's words, the same number: the number decides
+        #[cfg(unix)]
+        {
+            assert_eq!(
+                cause(&io("Keine Berechtigung (os error 13)")),
+                "start-failed-locked"
+            );
+            assert_eq!(
+                cause(&io("Schreibgeschütztes Dateisystem (os error 30)")),
+                "start-failed-locked"
+            );
+            assert_eq!(cause(&io("(os error 130)")), "start-failed-unreadable");
+        }
+        #[cfg(windows)]
+        {
+            assert_eq!(
+                cause(&io("Zugriff verweigert (os error 5)")),
+                "start-failed-locked"
+            );
+            assert_eq!(
+                cause(&io("Nicht genügend Speicherplatz (os error 112)")),
+                "start-failed-full"
+            );
+        }
+        // A migration's SQL may hold any word; only SQLite's message after it counts
+        assert_eq!(
+            cause(&storage(
+                "error while executing query '-- unable to open database file, readonly\nCREATE TABLE t (x)': file is not a database"
+            )),
+            "start-failed-unreadable"
+        );
+        assert_eq!(
+            cause(&storage(
+                "error while executing query 'CREATE TABLE t (x)': database or disk is full"
+            )),
+            "start-failed-full"
+        );
+        let damaged = storage("file is not a database");
+        assert_eq!(cause(&damaged), "start-failed-unreadable");
+        assert!(
+            cannot_open(&damaged)
+                .detail
+                .contains("file is not a database")
+        );
     }
 
     #[test]

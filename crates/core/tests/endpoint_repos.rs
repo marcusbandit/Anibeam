@@ -357,15 +357,10 @@ fn a_keyed_endpoint_needs_its_token_and_the_token_never_reaches_the_database() {
     assert!(secrets.contains(secret));
     assert!(secrets.contains(&format!("endpoint/{}/token", keyed.install_id)));
     core.shutdown();
-    // The database and its journal files, beside secrets.json in the data folder.
+    // Every database and its journal files, beside secrets.json in the data folder.
     for f in std::fs::read_dir(dir.path().join("data")).unwrap() {
         let path = f.unwrap().path();
-        if !path
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .starts_with("anibeam.db")
-        {
+        if !path.is_file() || path.ends_with("secrets.json") {
             continue;
         }
         let bytes = std::fs::read(&path).unwrap();
@@ -990,12 +985,7 @@ fn a_jackett_feed_added_by_hand_keeps_its_key_out_of_the_database() {
     core.shutdown();
     for f in std::fs::read_dir(dir.path().join("data")).unwrap() {
         let path = f.unwrap().path();
-        if path
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .starts_with("anibeam.db")
-        {
+        if path.is_file() && !path.ends_with("secrets.json") {
             let bytes = std::fs::read(&path).unwrap();
             assert!(!bytes.windows(secret.len()).any(|w| w == secret.as_bytes()));
         }

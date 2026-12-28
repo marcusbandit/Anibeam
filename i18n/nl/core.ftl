@@ -302,6 +302,8 @@ core-jobs-test-torrent-client = De downloadapp testen
     .stopped = De downloadapp testen stopte door een probleem.
 core-jobs-remove-show = Een serie weghalen
     .stopped = Een serie weghalen stopte door een probleem.
+core-jobs-keep-subscription = Eén abonnement bewaren
+    .stopped = Eén abonnement bewaren stopte door een probleem.
 core-jobs-repair-subscription = Een abonnement herstellen
     .stopped = Een abonnement herstellen stopte door een probleem.
 core-jobs-check-endpoints = Je downloadbronnen controleren
@@ -1118,6 +1120,8 @@ core-downloads-own-client-settings = kan de instellingen van qBittorrent niet sc
 core-downloads-own-client-start-failed = { $command } kon niet starten: { $error }
 core-downloads-own-client-slow-start = De qBittorrent van Anibeam is niet gestart
 core-downloads-own-client-slow-start-said = De qBittorrent van Anibeam is niet gestart: { $said }
+core-downloads-own-client-fetching = qBittorrent downloaden: { $done } van { $total } MB
+core-downloads-own-client-fetch-failed = Anibeam kon zijn qBittorrent niet downloaden: { $error }
 core-downloads-not-ready = Downloads zijn niet klaar. Controleer Downloads in Instellingen.
 core-downloads-ready = Downloads zijn klaar.
 core-downloads-client-connected = De downloadapp is gekoppeld.
@@ -1164,6 +1168,7 @@ core-downloads-removed-from-list =
 core-downloads-nothing-to-remove = niets om weg te halen
 core-downloads-removed-show = { $title } uit je downloads weggehaald.
 core-downloads-removed-the-show = De serie uit je downloads weggehaald.
+core-downloads-kept-subscription = { $title } behoudt één abonnement.
 core-downloads-deleted-still-listed = Gewiste bestanden staan nog in de downloadapp.
 core-downloads-feed-url = de feed-URL moet beginnen met http:// of https://
 core-downloads-rule-needs-name = de naam van een regel mag niet leeg zijn
@@ -1207,6 +1212,9 @@ core-downloads-name-not-folder = { $name } is geen mapnaam
 
 core-downloads-pruned = Abonnement op { $title } opgezegd (uitzending afgelopen).
 core-downloads-prune-failed = Kon het abonnement op { $title } niet opzeggen. Controleer Downloads in Instellingen.
+core-downloads-unfollowed = { $title } niet meer gevolgd.
+core-downloads-unfollow-failed = Kon het volgen van { $title } niet stoppen. Controleer Downloads in Instellingen.
+core-downloads-not-stopped = Kon de download van { $title } niet stoppen. Controleer Downloads in Instellingen.
 
 ## library/src/trash.rs
 
@@ -1317,6 +1325,12 @@ core-releases-episodes-phrase =
        *[other] Afleveringen { $list }
     }
 core-releases-episode-range = { $from } t/m { $to }
+
+## foundation/src/usage.rs, core/src/usage.rs
+core-usage-bad-page = een pagina-id is een korte naam in kleine letters
+core-usage-unreachable = kon het verzamelpunt niet bereiken: { $error }
+core-usage-refused = het verzamelpunt nam het log niet aan (HTTP { $status })
+core-usage-not-a-log = dit is geen gebruikslog: { $error }
 
 ## Names that stay the same in every language
 

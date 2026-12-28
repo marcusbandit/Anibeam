@@ -1785,6 +1785,10 @@ impl App {
     /// What's new as the app starts: a fresh install counts this version's notes as read,
     /// and the first start after an update opens them.
     fn start_notes(&mut self) {
+        self.prefs.notes = std::mem::take(&mut self.prefs.notes).on(crate::notes::VERSION);
+        if !crate::notes::written() {
+            return;
+        }
         if let Some(seen) = self
             .prefs
             .notes
@@ -1812,6 +1816,9 @@ impl App {
     /// Closed by Got it or Back: from now on the line stays at the version this one replaced.
     fn close_notes(&mut self) {
         self.data().set_notes_open(false);
+        if !crate::notes::written() {
+            return;
+        }
         let read = self.prefs.notes.closed(crate::notes::VERSION);
         if read != self.prefs.notes {
             self.prefs.notes = read;

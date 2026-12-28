@@ -255,6 +255,15 @@ frame-report-untriaged = 분류 없이 브라우저에서 이슈를 열었어요
 frame-report-open = 브라우저에서 이슈를 열었어요. 바로 보낼 수 있어요
 frame-downloads-not-read = 읽지 않음.
 
+## Main.qml
+start-failed-title = 라이브러리를 열지 못했어요
+start-failed-locked = Anibeam이 데이터 폴더에 쓸 권한이 없어요. 권한을 준 뒤 다시 시도하세요.
+start-failed-full = 디스크가 가득 찼어요. 공간을 조금 비운 뒤 다시 시도하세요.
+start-failed-unreadable = { -app-name }이 라이브러리를 읽지 못했어요. 다시 시도하거나 아래 줄을 신고해 주세요.
+start-failed-retry = 다시 시도
+start-failed-quit = 종료
+start-failed-copy = 복사
+
 ## HomePage
 
 home-title = 홈
@@ -2909,9 +2918,9 @@ feed-airing-now = 방영 중
 ## RecommendedPage
 
 recommended-title = 추천 작품
-recommended-ranked-minutes = { $minutes }분 전 순위 매김
-recommended-ranked-hours = { $hours }시간 전 순위 매김
-recommended-ranked-days = { $days }일 전 순위 매김
+recommended-ranked-minutes = { $minutes }분 전 순위
+recommended-ranked-hours = { $hours }시간 전 순위
+recommended-ranked-days = { $days }일 전 순위
 recommended-scope-name = 추천 범위
 recommended-scope-all = 전체
 recommended-scope-library = 라이브러리

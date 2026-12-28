@@ -79,6 +79,8 @@ onb-cap-off = 已关闭。Anibeam 会一直下载到手机存满。
 onb-start = 开始
 onb-continue = 继续
 onb-back = 返回
+onb-computer-share = 在电脑上打开 Anibeam，进入“设置”，再进入“连接”，开启“为其他设备托管媒体库”。然后在这里输入它的地址。
+onb-computer-add = 连接电脑
 
 ## Appearance
 
@@ -295,6 +297,8 @@ more-check-all-ok = 所有检查都已通过。
 more-check-failed = { $total } 项检查中有 { $failed } 项失败。这份列表的截图可以显示问题出在哪里。
 more-check-row = { $step }  { $ms } ms
 more-check-copied = 已复制。粘贴到消息里即可。
+more-check-pass = 通过
+more-check-fail = 失败
 more-version = Anibeam for Android { $version }（build { $build }）
 dl-note-waiting = 正在等待 Wi-Fi。手机连上 Wi-Fi 后会自动继续下载。
 dl-note-nothing = 没有正在下载的内容。
@@ -356,6 +360,8 @@ home-next-to-air = 即将播出
 home-after-that = 之后
 home-coming-up = 即将到来
 home-nothing-week = 未来一周没有内容。
+home-computer-away = { $device } 已离线
+home-computers-away = { $count } 台电脑已离线
 phone-home-empty-title = 这部手机上还没有内容
 phone-home-empty-body = 你在这里下载的番剧及其播出信息会显示在首页。在“下载”中找一部吧。
 
@@ -536,6 +542,11 @@ show-format-film = 剧场版
 show-entry-get = 获取剧集
 show-entry-open-anilist = 在 AniList 中打开
 show-entry-line = { $line }，{ $status }
+
+## The show page in Compose (#1919)
+
+show-season-n = 第 { $n } 季
+show-forget = 从 Anibeam 移除
 
 ## Fix a wrong match
 
@@ -798,6 +809,21 @@ player-connecting = 连接中
 player-hold-speed = 2 倍速
 player-replay = 重播
 player-unlock = 解锁
+player-lock = 锁定
+player-chrome-chapters = 章节
+player-fill = 铺满屏幕
+player-sub-size = 字幕大小
+player-more-sub-delay = 字幕延迟
+player-more-audio-delay = 音频延迟
+player-sub-size-smaller = 缩小字幕
+player-sub-size-bigger = 放大字幕
+player-sub-size-now = 字幕大小 { $value }
+player-sleep = 睡眠定时
+player-sleep-minutes = { $minutes } 分钟
+player-sleep-end = 本集结束
+player-sleep-now = 睡眠定时：{ $value }
+player-sleep-off-now = 睡眠定时已关闭
+player-sleep-done = 已由睡眠定时暂停
 player-next-stay = 留在此集
 player-next-go = 下一集
 player-jump-back = −10 秒
@@ -839,6 +865,9 @@ phone-cast-pause = 暂停
 phone-cast-mute = 静音
 player-cast-searching = 正在查找 Chromecast 和电视
 phone-player-cast-to = 投放到
+player-cast-none = 未找到 Chromecast 或电视
+player-cast-look-again = 重新查找
+player-cast-allow = 允许附近的设备
 phone-player-cast-tv = 电视
 phone-player-cast-loading = 加载中
 phone-player-cast-finished = 已结束
@@ -1218,6 +1247,18 @@ phone-feed-new-episodes = 本周有 { $count } 集新剧集。
 phone-feed-aired = { $ago }播出
 phone-feed-downloaded = { $ago }下载
 
+## Schedule (#1919)
+
+schedule-mine = 我的番剧
+schedule-everything = 全部在播
+schedule-month = 月
+schedule-later = 更晚
+schedule-not-on-computer = 尚未在电脑上
+schedule-nothing-month = 本月没有播出
+schedule-board = 看板
+schedule-notify = 有新剧集可播放时提醒我
+schedule-notify-channel = 新剧集
+
 ## Files and the file picker
 
 files-already-picking = 已有文件正在选择中。
@@ -1372,3 +1413,41 @@ client-key-changed = { $host } 返回的密钥与配对时不同，可能是另�
 client-cannot-pair = { $host } 运行的是 Anibeam { $version }，暂不支持配对。请更新那边的 Anibeam。
 client-pair-failed = 无法完成配对：{ $why }
 client-tailscale-only = 要下载到 { $host }，请连接它的 Tailscale 地址。
+
+## Downloads in the Compose app (#1919)
+
+find-nothing-asked = 请输入要搜索的内容。
+find-nothing-picked = 请先选择一个资源。
+find-search-gone = 该搜索结果已失效，请重新搜索。
+dl-open-show = 打开番剧
+dl-cancel = 停止并删除
+dl-roll-fewer = 少预留一集
+dl-roll-more-ahead = 多预留一集
+dl-get-count = 获取 { $count } 个
+repos-link-added = 已添加 { $name }。
+dl-no-feed = 它的来源没有订阅源
+dl-state-ahead = 已是最新
+
+## Library in the Compose app (#1919)
+
+lib-select = 选择番剧
+lib-delete-from = 可在 { $folder } 中释放 { $size }
+lib-deleted = 已删除 { $what }：《{ $title }》
+
+## Show info in the Compose app (#1919)
+
+info-scanning = 正在扫描
+
+## Settings in the Compose app (#1919)
+
+settings-computers = 你的电脑
+settings-watching = 观看
+settings-step-less = 减少
+settings-step-more = 增加
+settings-computer-online = 在线
+settings-computer-offline = 离线
+settings-computer-forget = 移除这台电脑
+settings-downloads-to-computer = 优先在我的电脑上获取剧集
+settings-about-save-log = 保存活动日志
+settings-log-saved = 已保存
+settings-computer-pair = 需要配对

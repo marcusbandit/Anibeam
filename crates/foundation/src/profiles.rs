@@ -128,7 +128,7 @@ mod tests {
 
     fn open() -> (tempfile::TempDir, std::sync::Arc<crate::store::Store>) {
         let dir = tempfile::tempdir().unwrap();
-        let store = crate::store::Store::open(&dir.path().join("anibeam.db")).unwrap();
+        let store = crate::store::Store::open(&dir.path().join("library.db")).unwrap();
         (dir, store)
     }
 

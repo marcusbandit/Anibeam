@@ -1243,6 +1243,11 @@ pub fn forget_series(services: &Services, series: u64) -> Result<Reply, CoreErro
                 reason: Refusal::OnDisk,
             });
         }
+        // The one way out that takes the hours along: the person asked for all of it to go.
+        tx.execute(
+            "DELETE FROM watch_log WHERE series_id = ?1",
+            params![series as i64],
+        )?;
         tx.execute("DELETE FROM series WHERE id = ?1", params![series as i64])?;
         Ok(name)
     })?;
@@ -1876,7 +1881,7 @@ mod tests {
     #[test]
     fn a_path_claimed_by_another_source_moves_and_counts_the_loser_changed() {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("anibeam.db")).unwrap();
+        let store = Store::open(&dir.path().join("library.db")).unwrap();
         let file = "/lib/A/ep01.mkv";
 
         let (show_id, inner_source) = store
@@ -1940,7 +1945,7 @@ mod tests {
     /// used to read it at, with an episode watched.
     fn store_with_matched_inner_show() -> (tempfile::TempDir, Arc<Store>, u64) {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("anibeam.db")).unwrap();
+        let store = Store::open(&dir.path().join("library.db")).unwrap();
         let id = store
             .tx(|tx| {
                 tx.execute(
@@ -2119,7 +2124,7 @@ mod tests {
     #[test]
     fn an_old_row_holding_a_sample_still_moves_up() {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("anibeam.db")).unwrap();
+        let store = Store::open(&dir.path().join("library.db")).unwrap();
         let sample = "/lib/Show/Show.S01E11-GRP/Sample/x-sample.mkv";
         let id = store
             .tx(|tx| {
@@ -2260,7 +2265,7 @@ mod tests {
 
     fn store_with_source() -> (tempfile::TempDir, Arc<Store>) {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("anibeam.db")).unwrap();
+        let store = Store::open(&dir.path().join("library.db")).unwrap();
         store
             .tx(|tx| {
                 tx.execute(
@@ -2486,7 +2491,7 @@ mod tests {
     #[test]
     fn a_rescan_merges_the_history_of_two_revisions_of_an_extra() {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("anibeam.db")).unwrap();
+        let store = Store::open(&dir.path().join("library.db")).unwrap();
         let series = store
             .tx(|tx| {
                 tx.execute(
@@ -2561,7 +2566,7 @@ mod tests {
         }
 
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("anibeam.db")).unwrap();
+        let store = Store::open(&dir.path().join("library.db")).unwrap();
         let series = store
             .tx(move |tx| {
                 tx.execute(
@@ -2647,7 +2652,7 @@ mod tests {
         put("Show - 01.mkv");
         put("Show - 02.mkv");
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("anibeam.db")).unwrap();
+        let store = Store::open(&dir.path().join("library.db")).unwrap();
         let reconcile = |now: i64| {
             let walked = walk::scan_source(lib.path()).unwrap();
             store
@@ -2717,7 +2722,7 @@ mod tests {
     #[test]
     fn a_record_reading_moves_the_history_and_counts_as_a_change() {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("anibeam.db")).unwrap();
+        let store = Store::open(&dir.path().join("library.db")).unwrap();
         let series = store
             .tx(|tx| {
                 tx.execute(
@@ -2804,7 +2809,7 @@ mod tests {
             }
         }
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("anibeam.db")).unwrap();
+        let store = Store::open(&dir.path().join("library.db")).unwrap();
         let series = store
             .tx(|tx| {
                 tx.execute(
@@ -2959,7 +2964,7 @@ mod tests {
             }
         };
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("anibeam.db")).unwrap();
+        let store = Store::open(&dir.path().join("library.db")).unwrap();
         let series = store
             .tx(move |tx| {
                 tx.execute(

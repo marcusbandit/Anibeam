@@ -59,7 +59,7 @@ mod tests {
     #[test]
     fn an_origin_older_than_its_file_is_not_current() {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("anibeam.db")).unwrap();
+        let store = Store::open(&dir.path().join("library.db")).unwrap();
         store
             .write(|c| {
                 c.execute_batch(

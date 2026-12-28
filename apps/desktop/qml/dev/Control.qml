@@ -49,13 +49,22 @@ QtObject {
         // A window just started by `ctl open` answers before its frame is built: the request
         // waits for it, up to 30 s
         var f = hostFrame.item
-        if (!f || !f.nav) {
+        var noFrame = !f || !f.nav
+        // A window whose library did not open (#2066) has no frame and will not get one
+        // until Try again works: it answers at once
+        var failed = noFrame && !!hostWindow.failedToOpen
+        if (noFrame && !failed) {
             if (!queue[0].since) queue[0].since = Date.now()
             if (Date.now() - queue[0].since < 30000) { startWait.start(); return }
         }
         var job = queue[0]
         queue = queue.slice(1)
-        if (!f || !f.nav) { reply(job.id, { ok: false, error: "the window did not finish starting", log: [] }); Qt.callLater(control.runNext); return }
+        if (failed && needsFrame(job.req.steps)) {
+            var why = hostWindow.startFailure.detail || hostWindow.startFailure.cause
+            reply(job.id, { ok: false, error: "the library did not open: " + why, log: [] })
+            Qt.callLater(control.runNext); return
+        }
+        if (noFrame && !failed) { reply(job.id, { ok: false, error: "the window did not finish starting", log: [] }); Qt.callLater(control.runNext); return }
         var steps
         try { steps = prepare(job.req.steps) } catch (e) { reply(job.id, { ok: false, error: e.message || String(e), log: [] }); Qt.callLater(control.runNext); return }
         var d = driverComponent.createObject(control, { hostWindow: hostWindow, hostFrame: hostFrame, evaluate: evaluate,
@@ -71,6 +80,17 @@ QtObject {
             Qt.callLater(control.runNext)
         }
         d.run(steps)
+    }
+
+    // Whether the steps open a page or read the frame. Clicks, keys, trees, shots and quit
+    // need only the window, so they still run on the start failure's screen.
+    function needsFrame(steps) {
+        if (!Array.isArray(steps)) return false
+        return steps.some(function(s) {
+            if (!s || typeof s !== "object") return false
+            if (s.page !== undefined) return true
+            return /\bframe\.|control\.(settled|where|pages)\b/.test(JSON.stringify(s))
+        })
     }
 
     // Checks the steps' outer shape and turns the shorthands into what the driver takes

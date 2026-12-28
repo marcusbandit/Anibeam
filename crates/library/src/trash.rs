@@ -120,9 +120,9 @@ pub const WHERE: &str = "to the trash";
 #[cfg(phone_os)]
 pub const WHERE: &str = "deleted";
 
-/// Moves the paths to the trash, all or as many as it can before the
-/// first failure, which it reports. Android and iOS have no trash, so a
-/// phone deletes them.
+/// Moves the paths to the trash, all or as many as it can before the first
+/// failure, which it reports. On Windows a failed path is tried again and keeps
+/// none of the others back. Android and iOS have no trash, so a phone deletes them.
 pub fn move_to_trash(paths: &[PathBuf]) -> Result<(), CoreError> {
     if paths.is_empty() {
         return Ok(());
@@ -130,7 +130,54 @@ pub fn move_to_trash(paths: &[PathBuf]) -> Result<(), CoreError> {
     #[cfg(phone_os)]
     return delete_outright(paths);
     #[cfg(not(phone_os))]
-    trash::delete_all(paths).map_err(|e| CoreError::service("trash", "failed", e.to_string()))
+    {
+        // Windows refuses a file that another program, a virus scanner say, has open for a
+        // moment. Elsewhere a refusal is an answer, and a Mac would ask for the password again.
+        let waits: &[u64] = if cfg!(windows) {
+            &[250, 750, 2000]
+        } else {
+            &[]
+        };
+        all_that_can(paths, waits, |p| trash::delete_all(p)).map_err(|(e, stayed)| {
+            let stayed: Vec<_> = stayed.iter().map(|p| p.display().to_string()).collect();
+            CoreError::service("trash", "failed", format!("{e}: {}", stayed.join(", ")))
+        })
+    }
+}
+
+/// Runs `go` on all the paths at once. When it fails, it runs again after each of `waits`
+/// milliseconds for every path still there, one at a time, so one that stays keeps none of
+/// the others back. Fails with the last error and the paths that stayed.
+#[cfg_attr(phone_os, allow(dead_code))]
+fn all_that_can<E>(
+    paths: &[PathBuf],
+    waits: &[u64],
+    go: impl Fn(&[PathBuf]) -> Result<(), E>,
+) -> Result<(), (E, Vec<PathBuf>)> {
+    // Only a path that is not there has gone: a drive that dropped out fails otherwise
+    let there = |p: &PathBuf| !matches!(std::fs::symlink_metadata(p), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+    let mut failed = match go(paths) {
+        Ok(()) => return Ok(()),
+        Err(e) => e,
+    };
+    let mut left = paths.to_vec();
+    left.retain(there);
+    for wait in waits {
+        std::thread::sleep(std::time::Duration::from_millis(*wait));
+        left.retain(there);
+        let mut still = Vec::new();
+        for p in left {
+            if let Err(e) = go(std::slice::from_ref(&p)) {
+                failed = e;
+                still.push(p);
+            }
+        }
+        if still.is_empty() {
+            return Ok(());
+        }
+        left = still;
+    }
+    Err((failed, left))
 }
 
 #[cfg_attr(not(phone_os), allow(dead_code))]
@@ -171,6 +218,41 @@ mod tests {
 
     fn s(d: &tempfile::TempDir, p: &str) -> String {
         d.path().join(p).to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn a_file_held_for_a_moment_goes_on_a_later_try_and_one_that_stays_keeps_none_back() {
+        let d = tempfile::tempdir().unwrap();
+        let paths: Vec<PathBuf> = ["1", "2", "3"].iter().map(|n| d.path().join(n)).collect();
+        // Stops at the first path it is refused, as Windows does
+        let held = |until: usize| {
+            let asked = std::cell::Cell::new(0);
+            move |ps: &[PathBuf]| {
+                for p in ps {
+                    if p.ends_with("2") {
+                        asked.set(asked.get() + 1);
+                        if asked.get() <= until {
+                            return Err("held");
+                        }
+                    }
+                    std::fs::remove_file(p).unwrap();
+                }
+                Ok(())
+            }
+        };
+        let fill = || paths.iter().for_each(|p| std::fs::write(p, b"x").unwrap());
+        fill();
+        assert_eq!(all_that_can(&paths, &[0, 0], held(2)), Ok(()));
+        assert!(paths.iter().all(|p| !p.exists()));
+        fill();
+        assert_eq!(
+            all_that_can(&paths, &[0, 0], held(9)),
+            Err(("held", vec![paths[1].clone()]))
+        );
+        assert_eq!(
+            paths.iter().map(|p| p.exists()).collect::<Vec<_>>(),
+            [false, true, false]
+        );
     }
 
     // /srv/gone is not an absolute path on Windows.

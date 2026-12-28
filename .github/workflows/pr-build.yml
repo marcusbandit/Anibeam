@@ -3,7 +3,7 @@ name: PR build
 # Installers for a pull request, so someone can try a branch before it merges. Put the
 # `test build` label on the PR: every platform builds the PR's head as 2.5.0-pr.280.3 (the
 # workspace version, the PR and this workflow's run number; the Android APK and the iPhone IPA
-# take the phone's own version, 3.0.0-pr.280.3), the files go on the one `pr-builds`
+# take the phone's own version, 2.7.0-pr.280.3), the files go on the one `pr-builds`
 # pre-release under that name, and a comment on the PR links them, saying so when the APK or
 # the IPA failed. The APK's versionCode sits below every nightly's (apps/android/scripts/
 # version.sh): it installs over a stable release, not over a nightly. A new push

@@ -1116,7 +1116,7 @@ mod tests {
         let hello = Hello {
             app: APP.into(),
             api: API_VERSION,
-            version: "3.0.0".into(),
+            version: "2.7.0".into(),
             host: "desk".into(),
             now: 1,
             features: vec![FEATURE_PROOF.into(), FEATURE_PAIR.into()],

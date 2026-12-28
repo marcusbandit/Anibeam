@@ -23,7 +23,7 @@ case "$app" in
     pattern='android-v[0-9]*.[0-9]*.[0-9]*'
     paths=(
       apps/phone crates i18n
-      apps/android
+      apps/android apps/desktop/src/problem.rs
       contract foundation net library releases metadata trackers downloads playback host core host-api room recs
     )
     ;;
