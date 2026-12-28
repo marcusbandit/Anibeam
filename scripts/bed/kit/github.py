@@ -203,6 +203,9 @@ class StandIn:
         if platform.system() == "Linux":
             _run(["sysctl", "-w", "net.ipv4.ip_unprivileged_port_start=0"], sudo=True)
         families = [(socket.AF_INET, "127.0.0.1")] + ([(socket.AF_INET6, "::1")] if socket.has_ipv6 else [])
+        if platform.system() == "Darwin":
+            # macOS lets a user bind a low port on every address, but not on one of them
+            families = [(socket.AF_INET, "0.0.0.0")] + ([(socket.AF_INET6, "::")] if socket.has_ipv6 else [])
         for family, address in families:
             try:
                 server = _Server((address, 443), Handler, context, family)
