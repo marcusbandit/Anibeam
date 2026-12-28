@@ -77,7 +77,7 @@ chmod -R u+rwX,go+rX,go-w "$tree"
 # file's version needs, so it follows the machine the build ran on with nothing to update.
 glibc="$(find "$app" -type f -print0 | while IFS= read -r -d '' f; do
   [ "$(head -c 4 "$f" | tr -d '\0')" = $'\x7fELF' ] || continue
-  readelf -V -W "$f" 2>/dev/null | awk '
+  LC_ALL=C readelf -V -W "$f" | awk '
     /Version needs section/ { needs = 1 }
     /Version definition section/ { needs = 0 }
     needs && match($0, /Name: GLIBC_[0-9]+(\.[0-9]+)+/) { print substr($0, RSTART + 12, RLENGTH - 12) }' || true
