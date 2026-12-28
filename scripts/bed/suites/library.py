@@ -555,6 +555,7 @@ def delete(bed):
         until("driver.item.findItem('series-page').deletePicked.length === 3"),
         {"shot": "delete-2-all-picked"},
         {"click": "delete-confirm"},
+        *gone_or_error(p('Beta Show/Beta Show - 01.mkv'), "Beta Show/Beta Show - 01.mkv", "delete-2-all-after"),
         until("vars.find('beta show') === null || vars.find('beta show').episodes_on_disk === 0", 60),
         jobs_done(),
         *hook("all"),
