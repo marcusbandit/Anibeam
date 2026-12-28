@@ -59,7 +59,9 @@ def blank_here(bed, name, t):
     path = bed.out / f"{name}-mpv.png"
     if not path.exists():
         return "mpv could not save its frame"
-    got = picture.second(path, aspect=clips.SIZE[0] / clips.SIZE[1])
+    # Its own shape: a cropped frame is saved cropped
+    img = picture.read(path)
+    got = picture.second(path, aspect=img.width / img.height)
     if got["ok"] and abs(got["second"] - math.floor(t + 0.02)) <= 1:
         return f"mpv's own frame shows {got['second']}"
     return None
@@ -727,12 +729,14 @@ def crop(bed):
     bed.note(f"crop {v.get('crop')}, video-crop {v.get('video-crop')!r}, aspect {v['cropped']['aspect']:.3f}, the next play knows {v['known']}")
     expect(v.get("found"), "no crop was found for a picture with bars above and below")
     expect(v.get("cropped"), f"the picture's shape stays {v['cropped']['aspect']:.3f} with the crop {v.get('crop')}")
+    blank = len(bed.blank)
     ok, said = seen_second(bed, "cropped", v["cropped"], aspect=v["cropped"]["aspect"], v=v)
     expect(ok, said)
-    img = picture.read(bed.out / "cropped.png")
-    fx, fy, fw, fh = picture.frame_box(img, v["cropped"]["aspect"])
-    edge = img.patch(fx + fw * 0.5, fy + 4)
-    expect(sum(edge) > 150, f"the top of the cropped picture is still black bar: {edge}")
+    if len(bed.blank) == blank:  # a blank window has no edge to read
+        img = picture.read(bed.out / "cropped.png")
+        fx, fy, fw, fh = picture.frame_box(img, v["cropped"]["aspect"])
+        edge = img.patch(fx + fw * 0.5, fy + 4)
+        expect(sum(edge) > 150, f"the top of the cropped picture is still black bar: {edge}")
     expect(v["known"][0] is not None, f"the next play did not know the crop before its first frame: {v['known']}")
     expect(not warnings(ran), "errors in the log:\n" + "\n".join(warnings(ran)[:10]))
 
