@@ -68,7 +68,7 @@ case "$1" in
       tail -n 60 "$files/iphone-build.log"
     fi
     # idb taps the native tab bar and menu by their accessibility labels
-    { brew tap -q facebook/fb && brew install -q idb-companion &&
+    { brew tap -q facebook/fb && { brew trust facebook/fb || true; } && brew install -q idb-companion &&
       python3 -m pip install -q --break-system-packages fb-idb; } || echo "::warning::idb did not install"
     app="" ;;
 esac

@@ -14,8 +14,9 @@ from kit.iphone import Sim, info, macho
 W = words()
 BUNDLE = "com.marcusrosado.anibeam.nightly"
 # The places in the menu, in Nav.swift's numbering, by the words the app shows
-PLACES = ["nav-home", "nav-schedule", "nav-library", "nav-discover", "nav-downloads", "nav-stats",
-          "more-activity", "more-settings"]
+# The words of the native menu, as apps/phone/ui/app.slint hands them to UIKit
+PLACES = ["phone-nav-home", "nav-schedule", "phone-nav-library", "nav-discover", "phone-nav-downloads",
+          "nav-stats", "more-activity", "nav-settings"]
 MAC_APP = pathlib.Path("/Applications/Anibeam.app/Contents/MacOS/anibeam")
 ARM64 = 0x0100000C
 
@@ -148,11 +149,11 @@ def pages(bed):
     sim = Sim.get(bed)
     fresh(sim, bed, onboarded=True)
     sim.launch(BUNDLE, "pages")
-    look(sim, bed, "start", [W["nav-home"]], 40)
+    look(sim, bed, "start", [W["phone-nav-home"]], 40)
     bed.note("labels: " + ", ".join(sim.labels()[:30]))
     problems, seen = [], {}
     for word in PLACES:
-        name = word.split("-", 1)[1]
+        name = word.rsplit("-", 1)[1]
         try:
             sim.tap(W["nav-menu"])
             time.sleep(1)
@@ -201,8 +202,8 @@ def host(bed):
         w.shot("mac-library")
         fresh(sim, bed, onboarded=True, address=f"127.0.0.1:{port}")
         sim.launch(BUNDLE, "host")
-        look(sim, bed, "home", [W["nav-home"]], 40)
-        sim.tap(W["nav-library"])
+        look(sim, bed, "home", [W["phone-nav-home"]], 40)
+        sim.tap(W["phone-nav-library"])
         time.sleep(3)
         text = look(sim, bed, "library", [t.split(":")[0] for t in titles], 60)
         on_phone = [t for t in titles if t.split(":")[0].split(" ")[0].lower() in text.lower()]
