@@ -64,7 +64,7 @@ Corner {
             if (frame.escapeStack.top()) { e.accepted = false; return }
             text = ""; focus = false; root.cleared()
         }
-        Text { anchors.fill: parent; verticalAlignment: Text.AlignVCenter; visible: !input.text; text: root.placeholder; color: theme.textFaint; font: input.font }
+        Text { anchors.fill: parent; verticalAlignment: Text.AlignVCenter; visible: !input.text; textFormat: Text.PlainText; text: root.placeholder; color: theme.textFaint; font: input.font }
     }
     Button {
         id: goButton

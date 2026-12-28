@@ -12,6 +12,8 @@ Text {
     property string msg: ""
     property var msgArgs: ({})
     text: msg ? words.t(msg, msgArgs) : ""
+    // Names, titles and errors come from other people's machines: a tag in one is shown, not drawn (#1889)
+    textFormat: Text.PlainText
     color: theme.text
     font.family: theme.roleFamily(role)
     font.pointSize: theme.roleSize(role)

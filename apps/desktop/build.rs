@@ -65,6 +65,7 @@ fn main() {
             .qml_file("qml/settings/SettingRow.qml")
             .qml_file("qml/ui/Panel.qml")
             .qml_file("qml/shell/Frame.qml")
+            .qml_file("qml/shell/StartFailed.qml")
             .qml_file("qml/shell/Nav.qml")
             .qml_file("qml/ui/Menu.qml")
             .qml_file("qml/ui/Tooltip.qml")
@@ -266,6 +267,16 @@ fn main() {
                     .file("cpp/nowplaying.mm")
                     .flag("-fobjc-arc")
                     .compile("anibeam_nowplaying");
+            })
+        };
+    }
+    // Without it MSVC turns a star or a Japanese letter in a literal into "?" on its way to
+    // UTF-16, since the machine's own code page has none.
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        // SAFETY: only adds a flag to cxx-qt's own cc::Build.
+        builder = unsafe {
+            builder.cc_builder(|cc| {
+                cc.flag("/utf-8");
             })
         };
     }

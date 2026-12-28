@@ -50,6 +50,9 @@ pub mod qobject {
         #[qml_element]
         #[qml_singleton]
         #[qproperty(bool, ready)]
+        /// Why the core did not open, while it has not: `cause` (a message ID) and
+        /// `detail` (the core's own line). Empty otherwise.
+        #[qproperty(QJsonObject, failure)]
         #[qproperty(bool, reveal_hidden)]
         #[qproperty(QJsonObject, preferences, READ = preferences, NOTIFY = preferences_changed)]
         #[qproperty(QJsonObject, settings, READ = settings, NOTIFY = settings_changed)]
@@ -69,6 +72,11 @@ pub mod qobject {
         fn settings(self: &Door) -> QJsonObject;
         fn trackers(self: &Door) -> QJsonObject;
         fn about(self: &Door) -> QJsonObject;
+
+        /// After a failed open: forgets it and opens the core again. `ready` or a new
+        /// `failure` tells how that went.
+        #[qinvokable]
+        fn try_open_again(self: Pin<&mut Door>);
 
         // Library
         /// What the first scan of the folder at `path` found (#206, scan_summary): shows,
@@ -424,6 +432,7 @@ pub mod qobject {
 #[derive(Default)]
 pub struct DoorRust {
     ready: bool,
+    failure: QJsonObject,
     reveal_hidden: bool,
     preferences: QJsonObject,
     settings: QJsonObject,
@@ -592,22 +601,47 @@ impl cxx_qt::Initialize for qobject::Door {
     /// The core may still be opening on its own thread (#1623), so the Door attaches once it
     /// is there and says so with `ready`; until then the window shows its logo.
     fn initialize(self: Pin<&mut Self>) {
+        self.wait_for_core();
+    }
+}
+
+impl qobject::Door {
+    /// Attaches once the core is open, or says why it did not: `main` already said it on
+    /// stderr, and the window shows `failure`.
+    fn wait_for_core(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         crate::runtime::when_core(move |opened| {
             qt.queue(move |door: Pin<&mut qobject::Door>| {
                 if opened {
                     door.attach();
                 } else {
-                    // `main` said why on stderr; the window has nothing to show
-                    crate::bridge::helpers::ffi::quit_app(2);
+                    door.show_failure();
                 }
             })
             .ok();
         });
     }
-}
 
-impl qobject::Door {
+    fn show_failure(self: Pin<&mut Self>) {
+        let Some(why) = crate::runtime::failure() else {
+            return;
+        };
+        let o = to_qjson_object(&json!({
+            "cause": why.cause,
+            "detail": why.detail,
+        }));
+        self.set_failure(o);
+    }
+
+    pub fn try_open_again(mut self: Pin<&mut Self>) {
+        if !crate::runtime::forget_failure() {
+            return;
+        }
+        self.as_mut().set_failure(QJsonObject::default());
+        self.wait_for_core();
+        crate::open_in_background();
+    }
+
     fn attach(mut self: Pin<&mut Self>) {
         crate::devstats::startup_mark("door attaching");
         let core = crate::runtime::core();

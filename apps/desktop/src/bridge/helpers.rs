@@ -23,9 +23,6 @@ pub mod ffi {
         /// QGuiApplication::setWindowIcon from a qrc path: every window's icon, and the
         /// Dock's on a Mac.
         fn set_window_icon(path: &QString);
-        /// QCoreApplication::exit(code), from the Qt thread: the app's event loop ends and
-        /// `main` runs its shutdown.
-        fn quit_app(code: i32);
         /// The two environment variables the spikes settled, before QGuiApplication reads them.
         fn set_render_loop_env();
         /// The GPU drivers and the fonts, loaded beside the Qt thread, once the app exists.

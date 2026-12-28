@@ -76,6 +76,7 @@ Column {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     // The language sets the order of the name and the amount
+                    textFormat: Text.PlainText
                     text: words.t("usage-bar-legend", { label: modelData.label, value: modelData.value })
                     color: theme.textDim
                     font.family: theme.fontSans
