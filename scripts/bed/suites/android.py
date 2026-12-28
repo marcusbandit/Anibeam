@@ -63,32 +63,35 @@ def go(phone, page):
         if phone.screen().has(W["nav-menu"]):
             break
         phone.back()
-    phone.tap(W["nav-menu"])
     want = W[PAGES[page]]
-    for _ in range(5):
-        s = phone.settle(quiet=0.5)
-        node = s.find(want)
-        w, h = phone.size()
-        if node and node.box[3] <= h:
-            phone.tap_at(*node.middle)
-            break
-        # A short screen holds part of the menu: it scrolls, as a list does
-        rows = [n for n in s if n.label in (W["nav-home"], W["nav-schedule"])]
-        x = rows[0].middle[0] if rows else w // 4
-        phone.swipe(x, int(h * 0.8), x, int(h * 0.3), 400)
-    else:
-        raise Failed(f"the menu has no {want!r}: {phone.screen().labels()[:20]}")
+    pick(phone, want)
     time.sleep(1.2)
     s = phone.settle()
     # A tab opens as it was left, with what was pushed over it; picked again, it opens on its
     # own first page (Nav.go)
     if page != "settings" and title(s) != want and s.has(W["common-back"]):
         go.left.append(f"{want} opened on {title(s)!r}, left there earlier")
-        phone.tap(W["nav-menu"])
-        phone.tap(want)
+        pick(phone, want)
         time.sleep(1.2)
         s = phone.settle()
     return s
+
+
+def pick(phone, want):
+    """Opens the menu and taps a place in it, scrolling the menu on a short screen."""
+    phone.tap(W["nav-menu"])
+    for _ in range(5):
+        s = phone.settle(quiet=0.5)
+        node = s.find(want)
+        w, h = phone.size()
+        if node and node.box[3] <= h:
+            phone.tap_at(*node.middle)
+            return
+        # A short screen holds part of the menu: it scrolls, as a list does
+        rows = [n for n in s if n.label in (W["nav-home"], W["nav-schedule"])]
+        x = rows[0].middle[0] if rows else w // 4
+        phone.swipe(x, int(h * 0.8), x, int(h * 0.3), 400)
+    raise Failed(f"the menu has no {want!r}: {phone.screen().labels()[:20]}")
 
 
 go.left = []
