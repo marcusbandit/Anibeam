@@ -11,6 +11,7 @@ import os
 import pathlib
 import platform
 import shutil
+import sqlite3
 import stat
 import subprocess
 import time
@@ -310,6 +311,33 @@ def gone(folder: pathlib.Path):
     raise Blocked(f"{folder} could not be emptied: {sorted(p.name for p in folder.rglob('*'))[:20]}")
 
 
+DAY = 86400
+
+
+def age(db: pathlib.Path) -> list:
+    """Moves the tracker caches' clocks a day back, as when the update is opened the day after the
+    old version last read the lists: a cache younger than five minutes is not read again at all.
+    Returns where each account's token went, as the file says."""
+    conn = sqlite3.connect(db)
+    try:
+        for (at,) in conn.execute("SELECT progress_fetched_at FROM tracker_accounts WHERE progress_fetched_at IS NOT NULL").fetchall():
+            back = DAY * (1000 if at > 10 ** 12 else 1)
+            conn.execute("UPDATE tracker_accounts SET progress_fetched_at = ? WHERE progress_fetched_at = ?", (at - back, at))
+        for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
+            cols = [r[1] for r in conn.execute(f'PRAGMA table_info("{table}")')]
+            if "key" in cols and "value" in cols:
+                for value, in conn.execute(f'SELECT value FROM "{table}" WHERE key = ?', ("watching_fetched_at",)).fetchall():
+                    if str(value).strip().isdigit():
+                        at = int(value)
+                        conn.execute(f'UPDATE "{table}" SET value = ? WHERE key = ?',
+                                     (str(at - DAY * (1000 if at > 10 ** 12 else 1)), "watching_fetched_at"))
+        conn.commit()
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        return conn.execute("SELECT tracker, secret_store FROM tracker_accounts").fetchall()
+    finally:
+        conn.close()
+
+
 def data_dir(folders) -> pathlib.Path:
     for f in folders:
         found = sorted(pathlib.Path(f).rglob("anibeam.db"))
@@ -360,6 +388,24 @@ def refreshes(stand: StandIn, since: int) -> int:
 def accounts(state) -> dict:
     keep = ("connected", "username", "user_id", "expires_at")
     return {t: {k: (state or {}).get(t, {}).get(k) for k in keep} for t in ("anilist", "mal")}
+
+
+# The clocks of a tracker read, which a read of the lists at the first start moves on. They may
+# only move forward; every other column stays as it was.
+READ_AGAIN = {("tracker_accounts", "progress_fetched_at"), ("tracker_entries", "fetched_at"),
+              ("tracker_lists", "fetched_at")}
+READ_AGAIN_KEYS = ("last_sync", "fetched_at", "progress_fetched_at")
+
+
+def read_again(line: str) -> bool:
+    path, _, rest = line.partition(": ")
+    if path.rsplit(".", 1)[-1] not in READ_AGAIN_KEYS or " became " not in rest:
+        return False
+    was, _, now = rest.partition(" became ")
+    try:
+        return float(now) >= float(was)
+    except ValueError:
+        return False
 
 
 def page_words(texts: dict, name: str) -> str:
@@ -434,6 +480,8 @@ class Update:
         self.data = data_dir(self.folders)
         expect((self.data / "anibeam.db").exists() and not (self.data / "library.db").exists(),
                f"{self.tag} left {sorted(p.name for p in self.data.iterdir())}")
+        stores = age(self.data / "anibeam.db")
+        bed.note(f"the tracker caches made a day old; the tokens are kept in {stores}")
         self.snap = fill.snapshot(self.data, bed.work / "snap")
         self.print_before = fill.digest(self.data)
         self.keyring = keyring_entries(bed)
@@ -496,7 +544,17 @@ class Update:
 
     def same(self, label, name, after):
         found, unread = fill.compare_reads(self.before, after)
-        rows, counts = fill.compare_rows(self.snap, self.data)
+        moved = [d for d in found if read_again(d)]
+        found = [d for d in found if not read_again(d)]
+        saved = set(fill.FRESH)
+        fill.FRESH |= READ_AGAIN
+        try:
+            rows, counts = fill.compare_rows(self.snap, self.data)
+        finally:
+            fill.FRESH.clear()
+            fill.FRESH |= saved
+        if moved:
+            self.bed.note(f"{label}: the lists were read again: {'; '.join(moved)[:600]}")
         kept = sum(k for _, k in counts.values())
         total = sum(n for n, _ in counts.values())
         self.bed.note(f"{label}: {kept} of {total} rows in {len(counts)} tables found as they were")
