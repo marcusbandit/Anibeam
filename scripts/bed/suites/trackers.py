@@ -50,25 +50,27 @@ def sid(title):
     return f"vars.ids[{json.dumps(title)}]"
 
 
-def play(title, number, seconds=15):
-    """Plays an episode through the core's session rules, a second a tick, to past the mark line,
-    as the player does: OpenPlayback, ReportChapters, Ticks, ClosePlayback."""
+def play(title, number, duration=1440):
+    """Plays an episode through the core's session rules as the player does: forty seconds at
+    real pace (a view), a jump past the mark line, a few seconds more, and the end of the file."""
     js = (
         "(function(){ var d = Door.call('GetSeries', {series: %s}).reply.detail;"
         " var ep = d.episodes.filter(function(e){ return e.number === %d })[0];"
         " if (!ep) return 'no episode %d';"
         " var s = Door.call('OpenPlayback', {file: ep.file}).reply.session.session;"
         " Door.call('ReportChapters', {session: s, chapters: [], duration: %d});"
-        " for (var p = 0; p < %d; p += 1) Door.call('Tick', {session: s, position: p, paused: false});"
+        " var p; for (p = 0; p <= 40; p += 1.25) Door.call('Tick', {session: s, position: p, paused: false});"
+        " for (p = %d; p <= %d; p += 1.25) Door.call('Tick', {session: s, position: p, paused: false});"
         " var r = Door.call('ClosePlayback', {session: s, position: %d, reason: 'Ended'});"
         " return r.error ? r.error : true })()"
-    ) % (sid(title), number, number, seconds, seconds, seconds - 1)
+    ) % (sid(title), number, number, duration, int(duration * 0.9), int(duration * 0.9) + 5, duration)
     return [{"eval": js, "expect": True}, jobs_done()]
 
 
 def cards(as_="cards"):
     return {"eval": "(function(){ var o = {}; %s.forEach(function(s){"
-                    " o[s.title] = {status: s.list_status, score: s.my_score, watched: s.watched} }); return o })()"
+                    " o[s.title] = {status: s.list_status, score: s.my_score, watched: s.watched, here: s.watched_on_disk} });"
+                    " return o })()"
                     % EVERY, "as": as_}
 
 
@@ -437,6 +439,13 @@ def offline(bed):
         bed.note(f"the library shows Lantern Harbor as {local} after the restart")
         state_out = (v3.get("state_out") or {}).get("anilist", {})
         bed.note(f"after the token was refused the account reads {state_out}")
+        newest = [(e.get("plain") or e.get("message") or "") for e in ((v3.get("events_out") or {}).get("events") or [])][-6:]
+        bed.note(f"the newest lines in Activity after the refusal: {newest}")
+        if 7 in sent:
+            problems.append("episode 7 was saved with a token AniList had taken back")
+        if state_out.get("connected") and not any("reconnect" in m.lower() for m in newest):
+            problems.append(f"AniList took the token back (401) and Anibeam still reads connected, and nothing says to "
+                            f"sign in again: {newest}")
         for name, vals in (("down", v.get("events_down")), ("signed out", v3.get("events_out"))):
             (bed.out / f"events-{name.replace(' ', '-')}.json").write_text(json.dumps(vals, indent=1), encoding="utf-8")
         no_leaks(s)
@@ -459,7 +468,7 @@ def limits(bed):
         bed.drive(burst, root=root, name="burst", timeout=600)
         normal = [r["at"] for r in s.requests("anilist", start) if not r.get("fault")]
         # AniList degraded: its headers say 30 a minute
-        s.anilist_limit = 30
+        s.set_limit(30)
         mid = s.mark()
         bed.drive([ids(), *[door("SetScore", f"{{series: {sid(t)}, score: {9 - i}}}", ok=False)
                             for i, t in enumerate(LIBRARY)], jobs_done(300)], root=root, name="degraded", timeout=600)
@@ -492,7 +501,7 @@ def local(bed):
             door("SetListStatus", f"{{series: {sid('Lantern Harbor')}, status: 'Watching'}}"), jobs_done(),
             door("SetScore", f"{{series: {sid('Lantern Harbor')}, score: 7.5}}"), jobs_done(),
             door("SetSeriesNotes", f"{{series: {sid('Lantern Harbor')}, notes: {json.dumps(NOTES)}}}", ok=False),
-            jobs_done(),
+            {"eval": "vars.last", "as": "notes_said"}, jobs_done(),
             door("SetProgress", f"{{series: {sid('Lantern Harbor')}, progress: 2}}"), jobs_done(),
             door("SetListStatus", f"{{series: {sid('Clockwork Meadow')}, status: 'Planning'}}"), jobs_done(),
             door("SetListStatus", f"{{series: {sid('Salt and Static')}, status: 'Dropped'}}"), jobs_done(),
@@ -503,19 +512,23 @@ def local(bed):
         again = [ids(), cards("second"),
                  {"eval": f"Door.call('GetSeries', {{series: {sid('Lantern Harbor')}}}).reply.detail.notes", "as": "notes"},
                  *series_shot("Lantern Harbor", "local-series"),
+                 # What the series page's More menu offers with no account
+                 {"eval": "frame.item.pageItem.moreItems().map(function(i){ return i.text })", "as": "more"},
                  {"page": "library", "shot": "local-library", "timeout": 30000}]
         ran2, v2 = run(bed, again, root, "second")
         problems = []
-        want = {"Lantern Harbor": {"status": "Watching", "score": 7.5, "watched": 2},
+        want = {"Lantern Harbor": {"status": "Watching", "score": 7.5, "here": 2},
                 "Clockwork Meadow": {"status": "Planning"},
-                "Salt and Static": {"status": "Dropped", "watched": 1}}
+                "Salt and Static": {"status": "Dropped", "here": 1}}
         for label, got in (("before the restart", v["first"]), ("after it", v2["second"])):
             for t, fields in want.items():
                 if not subset(got.get(t) or {}, fields):
                     problems.append(f"{t} {label}: {got.get(t)}, wanted {fields}")
-        bed.note(f"notes after the restart: {v2.get('notes')!r}")
+        bed.note(f"notes after the restart: {v2.get('notes')!r}; the series page's More menu: {v2.get('more')}")
         if v2.get("notes") != NOTES:
-            problems.append(f"the notes read {v2.get('notes')!r} after a restart")
+            offered = [t for t in v2.get("more") or [] if "note" in t.lower()]
+            problems.append(f"notes with no account: the series page offers {offered}, and saving them answers "
+                            f"{json.dumps(v.get('notes_said'))[:300]}; they read {v2.get('notes')!r} after a restart")
         authed = [f"{r['host']}{r['path']}" for r in s.log if r.get("token")]
         list_reads = [r for r in s.requests("anilist") if {"SaveMediaListEntry", "MediaList", "Viewer"} & set(r.get("ops", ()))]
         if authed or list_reads or s.requests("mal"):
@@ -550,6 +563,10 @@ def lists(bed):
             cards("held"),
             # A play of the show on hold brings it back to Watching
             *play("Lantern Harbor", 2),
+            door("RefreshWatching", "{force: true}", ok=False), jobs_done(),
+            {"eval": "Door.call('ListWatching', {}).reply.list.entries.map(function(e){"
+                     " return {id: e.anilist_id, title: e.title, progress: e.progress, owned: e.owned} })", "as": "watching2"},
+            {"page": "watching", "shot": "watching-back", "timeout": 30000},
             # A rewatch of a finished show, run to its end: counted once
             door("StartRewatch", f"{{series: {sid('Salt and Static')}, episode: 1}}"), jobs_done(),
             door("SetProgress", f"{{series: {sid('Salt and Static')}, progress: 13}}", ok=False), jobs_done(),
@@ -560,7 +577,12 @@ def lists(bed):
         problems = []
         watching = {e["title"]: e for e in v.get("watching") or []}
         planning = {e["title"]: e for e in v.get("planning") or []}
-        bed.note(f"Watching: {sorted(watching)}; Planning: {sorted(planning)}")
+        watching2 = {e["title"]: e for e in v.get("watching2") or []}
+        bed.note(f"Watching at first: {sorted(watching)}; after the play: {sorted(watching2)}; Planning: {sorted(planning)}")
+        if "Lantern Harbor" in watching:
+            problems.append("Lantern Harbor, untouched 45 days, was still on Watching after the refresh's On hold pass")
+        if (watching2.get("Lantern Harbor") or {}).get("progress") != 2 or not watching2["Lantern Harbor"]["owned"]:
+            problems.append(f"after a play Watching should hold Lantern Harbor at 2 from the library: {watching2}")
         if "Quiet Orbit" not in planning or planning["Quiet Orbit"]["owned"] is not None:
             problems.append(f"Planning should hold Quiet Orbit, not in the library: {planning.get('Quiet Orbit')}")
         if "Clockwork Meadow" not in planning or not planning["Clockwork Meadow"]["owned"]:

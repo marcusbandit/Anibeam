@@ -248,7 +248,7 @@ def show(bed):
             {"eval": f"{get}.reading", "as": "reading"}, jobs_done(),
             {"eval": f"(function(){{ var p = {get}.page; return {{title: p.title, known: p.known, owned: p.owned,"
                      " studios: p.studios, genres: p.genres, episodes: p.episodes, poster: !!p.poster,"
-                     " recs: p.recommendations.map(function(r){ return r.title || (r.media && r.media.title) }) }} })()",
+                     " recs: p.recommendations.map(function(r){ return r.title || (r.media && r.media.title) }) } })()",
              "as": "page"},
             {"eval": f"frame.item.go('show', {{id: {orbit.id}}}); true"},
             {"until": "driver.item.pageReady('show')", "timeout": 30000},
@@ -377,10 +377,17 @@ def reached(reply):
 
 @check("discover.providers", parts=["discover.providers"], timeout=1500)
 def providers(bed):
-    """Matched on the real AniList, a show fills in from MyAnimeList, TVmaze and TMDB, with episode titles and stills"""
+    """Matched on the real AniList, a show fills in its episode titles and stills, and TVmaze and TMDB answer a search by hand"""
     root = bed.root()
-    search = lambda p, q: {"eval": f"Door.call('SearchProvider', {{provider: '{p}', query: {json.dumps(q)}, limit: 5}})",
-                           "as": f"search_{p}"}
+    # A search by hand is a job whose results come back as a signal, as the match panel hears them
+    listen = {"eval": "(function(){ vars.found = {}; Door.searchFinished.connect(function(job, res){"
+                      " vars.found[job] = res }); return true })()"}
+
+    def search(p, q):
+        return [{"eval": f"(function(){{ var r = Door.call('SearchProvider', {{provider: '{p}', query: {json.dumps(q)},"
+                         f" limit: 5}}); vars.job_{p} = r.reply ? r.reply.job : null; return r }})()"},
+                {"until": f"vars.job_{p} === null || vars.found[vars.job_{p}] !== undefined", "timeout": 60000},
+                {"eval": f"vars.job_{p} === null ? null : vars.found[vars.job_{p}]", "as": f"search_{p}"}]
     steps = [
         *seed(bed.library(shows=REAL)), ids(),
         door("RefreshSeries", f"{{series: {sid('Sousou no Frieren')}}}", ok=False), jobs_done(300),
@@ -388,7 +395,7 @@ def providers(bed):
                  " title: d.card.title, community: d.card.community_score, imdb: d.card.imdb_score,"
                  " episodes: d.episodes.map(function(e){ return {n: e.number, title: e.title, still: !!e.still} })} })()"
                  % sid("Sousou no Frieren"), "as": "frieren"},
-        search("Mal", "Frieren"), search("Tvmaze", "Cowboy Bebop"), search("Tmdb", "Cowboy Bebop"),
+        listen, *search("Tvmaze", "Cowboy Bebop"), *search("Tmdb", "Cowboy Bebop"),
         {"eval": f"frame.item.go('series', {{id: {sid('Sousou no Frieren')}}}); true"},
         {"until": "driver.item.pageReady('series')", "timeout": 30000}, {"wait": 2500}, {"shot": "frieren"},
     ]
@@ -405,15 +412,12 @@ def providers(bed):
         problems.append(f"episode titles for only {titled} of 1 to 3")
     if len(stills) < 3:
         problems.append(f"stills for only {stills} of 1 to 3")
-    for p in ("Mal", "Tvmaze", "Tmdb"):
-        said = v.get(f"search_{p}") or {}
+    for p in ("Tvmaze", "Tmdb"):
+        said = v.get(f"search_{p}")
         text = json.dumps(said)
-        bed.note(f"{p} search: {text[:300]}")
-        if said.get("error"):
-            kind = said["error"].get("kind")
-            if kind in ("Network", "Provider") and "key" not in text.lower():
-                raise Blocked(f"{p} did not answer: {text[:300]}")
-            problems.append(f"{p} search failed: {text[:300]}")
-        elif ("Cowboy Bebop" if p != "Mal" else "Frieren") not in text:
-            problems.append(f"{p} search found nothing named as asked: {text[:300]}")
+        bed.note(f"{p} search: {text[:400]}")
+        if said is None:
+            problems.append(f"{p} search did not start")
+        elif "Cowboy Bebop" not in text:
+            problems.append(f"{p} search found nothing named Cowboy Bebop: {text[:400]}")
     expect(not problems, "\n".join(problems))

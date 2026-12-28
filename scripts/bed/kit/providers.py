@@ -227,7 +227,9 @@ class AniList:
         query, variables = body.get("query", ""), body.get("variables") or {}
         authed = token is not None and token in self.stand.tokens["anilist"]
         if token is not None and not authed:
-            return 400, {"data": None, "errors": [{"message": "Invalid token", "status": 400}]}, [], "query"
+            # A token AniList took back answers 401; one it never issued, 400
+            status = 401 if token in self.stand.revoked else 400
+            return status, {"data": None, "errors": [{"message": "Invalid token", "status": status}]}, [], "query"
 
         def need_user(args):
             if not authed:
@@ -387,7 +389,7 @@ class Mal:
 
     def api(self, method, path, query, form, token):
         if token not in self.stand.tokens["mal"]:
-            return 401, {"error": "invalid_token"}
+            return 401, {"error": "invalid_token", "message": "The access token is invalid"}
         parts = path.strip("/").split("/")  # v2, ...
         fields = query.get("fields", "")
         if parts[1:3] == ["users", "@me"] and len(parts) == 3:
@@ -522,6 +524,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 rec["status"] = 200
                 return self.send(200, "<html>{ this is not json", "application/json")
             elif mode == "signed_out":
+                stand.revoked |= stand.tokens[service]
                 stand.tokens[service].clear()
         else:
             stand.record(rec)
@@ -538,7 +541,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if service == "anilist" and host == "graphql.anilist.co" and self.command == "POST":
             body = rec.get("body") if isinstance(rec.get("body"), dict) else {}
             limit = stand.anilist_limit
-            recent = [r for r in stand.log if r["service"] == "anilist" and r["at"] > rec["at"] - 60 and not r.get("fault")]
+            since = max(rec["at"] - 60, stand.limit_since)
+            recent = [r for r in stand.log if r["service"] == "anilist" and r["at"] > since and not r.get("fault")]
             if len(recent) > limit:
                 stand.over_limit.append(rec["at"])
                 rec["over_limit"] = True
@@ -632,7 +636,12 @@ def _run(args, sudo=False, check=True, input=None):
     if sudo and platform.system() != "Windows":
         args = ["sudo", "-n", *args]
     env = dict(os.environ, MSYS_NO_PATHCONV="1", MSYS2_ARG_CONV_EXCL="*")
-    done = subprocess.run([str(a) for a in args], capture_output=True, text=True, input=input, env=env, timeout=120)
+    try:
+        done = subprocess.run([str(a) for a in args], capture_output=True, text=True, input=input, env=env, timeout=120)
+    except subprocess.TimeoutExpired:
+        if not check:
+            return None
+        raise Blocked(f"{' '.join(map(str, args))[:200]} did not finish in two minutes")
     if check and done.returncode:
         raise Blocked(f"{' '.join(map(str, args))[:200]} failed: {(done.stdout + done.stderr)[-800:]}")
     return done
@@ -726,9 +735,9 @@ class StandIn:
         self.log, self.problems, self.over_limit = [], [], []
         self.faults = {"anilist": [], "mal": [], "picture": [], "quiet": []}
         self.tokens = {"anilist": set(), "mal": set(), "picture": set(), "quiet": set()}
-        self.codes, self.refresh_tokens = {}, set()
+        self.codes, self.refresh_tokens, self.revoked = {}, set(), set()
         self.authorized = []
-        self.anilist_limit = 90
+        self.anilist_limit, self.limit_since = 90, 0.0
         # What MyAnimeList's token replies say about expiry, in turn; a month after these
         self.mal_expires_in = []
         self.anilist, self.mal = AniList(self), Mal(self)
@@ -869,6 +878,11 @@ class StandIn:
                 if f["left"] <= 0:
                     queue.pop(0)
             return dict(f)
+
+    def set_limit(self, per_minute):
+        """AniList's limit a minute from now on, as its headers will say: 90, or 30 degraded."""
+        with self.lock:
+            self.anilist_limit, self.limit_since = per_minute, time.monotonic()
 
     def clear(self):
         with self.lock:
