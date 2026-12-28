@@ -7,7 +7,7 @@ import time
 
 from kit import call, check, expect, jobs_done, until
 from kit import media
-from kit.scene import CUT, OVERLAP
+from kit.scene import CUT, OVERLAP, tap
 from kit.words import t
 
 WINDOWS = ("linux", "macos")
@@ -63,7 +63,7 @@ def navigation(bed):
     # Every settings tab by its own button
     steps += [{"click": "rail-settings"}, on_page("settings")]
     for tab in TABS:
-        steps += [{"click": f"settings-tabs-{tab}"}, until(f"frame.item.pageItem.current === {json.dumps(tab)}"), {"wait": 150}, {"shot": f"settings-{tab}"}]
+        steps += [*tap(f"settings-tabs-{tab}"), until(f"frame.item.pageItem.current === {json.dumps(tab)}"), {"wait": 150}, {"shot": f"settings-{tab}"}]
     # Ctrl+K from anywhere: the library with its search taking the keys
     steps += [{"key": "Ctrl+K"}, on_page("library"),
               until("String(window.activeFocusItem).indexOf('QQuickTextInput') === 0 || String(window.activeFocusItem).indexOf('TextInput') >= 0"),
@@ -304,9 +304,12 @@ MAGNET = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Alex%2
 REPO = "anibeam://add-repo?url=https%3A%2F%2Fexample.com%2Findex.min.json"
 
 
-@check("frame.instance", on=WINDOWS, parts=["frame.instance", "frame.links"], timeout=600)
+@check("frame.instance", on=("linux",), parts=["frame.instance", "frame.links"], timeout=600)
 def instance(bed):
-    """A second start hands its room, magnet and source list link to the open window and leaves"""
+    """A second start hands its room, magnet and source list link to the open window and leaves.
+    Linux only: the hand-off is D-Bus, which a Mac has only with Homebrew's dbus
+    (apps/desktop/src/dbus/instance.rs), and the link types are claimed only on Linux
+    (apps/desktop/src/scheme.rs)."""
     root = bed.root()
     with bed.window(root=root, name="first") as w:
         w.until("frame.item && frame.item.firstPagePainted", 60)

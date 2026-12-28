@@ -5,8 +5,7 @@ import time
 
 from kit import check, expect
 from kit.older import release
-from kit.scene import skip_onboarding, tap
-from kit.words import t
+from kit.scene import KIT, skip_onboarding, tap
 
 OB = "frame.item.onboardingPanel"
 TOUR = "frame.item.tourPanel"
@@ -189,7 +188,11 @@ def tour(bed):
             w.shot(f"stop-{i + 1:02d}-{page}{'-' + tab if tab else ''}")
             if i == 2:
                 # The card's own Back, then on again
-                w.run([{"click": t("action-back")}, {"until": f"{TOUR}.step === 1"}])
+                back = ("(function() { var c = (driver.item || control.running).findItem('tour-card');"
+                        " function walk(it) { if (it.msg === 'action-back') return it;"
+                        "  for (var i = 0; i < it.children.length; i++) { var r = walk(it.children[i]); if (r) return r } return null }"
+                        " return vars.press(walk(c)) })()")
+                w.run([{"eval": KIT}, {"eval": back, "expect": True}, {"wait": 40}, {"eval": "vars.release(); true"}, {"until": f"{TOUR}.step === 1"}])
                 w.run([{"click": "tour-next"}, {"until": f"{TOUR}.step === 2"}])
             w.run([{"click": "tour-next"}])
             moved = w.until(f"{TOUR}.step !== {i} || !{TOUR}.active ? [{TOUR}.step, {TOUR}.active, frame.item.nav.current.page] : false", 10)
