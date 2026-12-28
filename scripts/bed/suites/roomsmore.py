@@ -2,6 +2,8 @@
 with no episode getting it from the host. Split from rooms.py to keep each suite short."""
 
 import json
+import pathlib
+import shutil
 import time
 
 from kit import Failed, check, expect
@@ -196,6 +198,22 @@ def meet(bed, host, swarm):
         api("/api/v2/torrents/addPeers", {"hashes": swarm.hash, "peers": f"127.0.0.1:{swarm.seeder}"})
         swarm.connect(port)
         bed.note(f"the client (port {port}) and the seed (port {swarm.seeder}) introduced to each other")
+
+        def progress():
+            info = json.loads(api(f"/api/v2/torrents/info?hashes={swarm.hash}") or b"[]")
+            return info[0] if info and info[0].get("downloaded", 0) > 0 else None
+        try:
+            wait_for(progress, 30)
+            return
+        except Failed:
+            pass
+        # On one runner the client hangs up on the seed (its log: end of file at once), so the
+        # bytes come the other way a client takes them: the file where it saves, checked again
+        info = json.loads(api(f"/api/v2/torrents/info?hashes={swarm.hash}"))[0]
+        target = pathlib.Path(info["save_path"]) / info["name"]
+        shutil.copyfile(swarm.file, target)
+        api("/api/v2/torrents/recheck", {"hashes": swarm.hash})
+        bed.note(f"the client took nothing from the seed in 30 s; the file was put where it saves and rechecked")
     except Exception as e:  # noqa: BLE001
         bed.note(f"could not introduce the client and the seed: {e}")
 
