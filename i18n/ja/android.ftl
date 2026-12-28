@@ -79,6 +79,8 @@ onb-cap-off = オフ。端末がいっぱいになるまでダウンロードし
 onb-start = 始める
 onb-continue = 次へ
 onb-back = 戻る
+onb-computer-share = パソコンでAnibeamを開き、「設定」から「接続」へ進み、「他のデバイス向けにライブラリをホスト」をオンにしてください。そのあと、アドレスをここに入力してください。
+onb-computer-add = パソコンを接続
 
 ## Appearance
 
@@ -293,6 +295,8 @@ more-check-all-ok = すべてのチェックに成功しました。
 more-check-failed = { $total }件中{ $failed }件のチェックに失敗しました。この一覧のスクリーンショットで失敗した箇所が分かります。
 more-check-row = { $step }  { $ms } ms
 more-check-copied = コピーしました。メッセージに貼り付けてください。
+more-check-pass = 成功
+more-check-fail = 失敗
 more-version = Anibeam for Android { $version }（ビルド { $build }）
 dl-note-waiting = Wi-Fi接続を待っています。端末がWi-Fiにつながると、ダウンロードは自動で再開します。
 dl-note-nothing = ダウンロード中なし。
@@ -354,6 +358,8 @@ home-next-to-air = 次の放送
 home-after-that = その次
 home-coming-up = 近日放送
 home-nothing-week = 今後1週間の予定はありません。
+home-computer-away = { $device }はオフラインです
+home-computers-away = { $count }台のパソコンがオフラインです
 phone-home-empty-title = この端末にはまだ何もありません
 phone-home-empty-body = この端末にダウンロードした作品と、その放送予定がホームに表示されます。「ダウンロード」で作品を探してください。
 
@@ -534,6 +540,11 @@ show-format-film = 映画
 show-entry-get = エピソードを入手
 show-entry-open-anilist = AniListで開く
 show-entry-line = { $line }、{ $status }
+
+## The show page in Compose (#1919)
+
+show-season-n = シーズン{ $n }
+show-forget = Anibeamから削除
 
 ## Fix a wrong match
 
@@ -799,6 +810,21 @@ player-connecting = 接続中
 player-hold-speed = 2×速
 player-replay = もう一度
 player-unlock = ロック解除
+player-lock = ロック
+player-chrome-chapters = チャプター
+player-fill = 画面いっぱいに表示
+player-sub-size = 字幕サイズ
+player-more-sub-delay = 字幕の遅延
+player-more-audio-delay = 音声の遅延
+player-sub-size-smaller = 字幕を小さく
+player-sub-size-bigger = 字幕を大きく
+player-sub-size-now = 字幕サイズ { $value }
+player-sleep = スリープタイマー
+player-sleep-minutes = { $minutes }分
+player-sleep-end = エピソード終了時
+player-sleep-now = スリープタイマー: { $value }
+player-sleep-off-now = スリープタイマー オフ
+player-sleep-done = スリープタイマーで一時停止しました
 player-next-stay = 留まる
 player-next-go = 次へ
 player-jump-back = −10秒
@@ -840,6 +866,9 @@ phone-cast-pause = 一時停止
 phone-cast-mute = ミュート
 player-cast-searching = ChromecastとTVを探しています
 phone-player-cast-to = キャスト先
+player-cast-none = ChromecastやTVが見つかりませんでした
+player-cast-look-again = もう一度探す
+player-cast-allow = 付近のデバイスを許可
 phone-player-cast-tv = TV
 phone-player-cast-loading = 読み込み中
 phone-player-cast-finished = 終了
@@ -1222,6 +1251,18 @@ phone-feed-new-episodes = 今週の新エピソード: { $count }話
 phone-feed-aired = { $ago }に放送
 phone-feed-downloaded = { $ago }にダウンロード
 
+## Schedule (#1919)
+
+schedule-mine = マイ作品
+schedule-everything = 放送中のすべて
+schedule-month = 月
+schedule-later = 先へ
+schedule-not-on-computer = まだパソコンにありません
+schedule-nothing-month = 今月の放送はありません
+schedule-board = ボード
+schedule-notify = 新しいエピソードを再生できるときに通知
+schedule-notify-channel = 新着エピソード
+
 ## Files and the file picker
 
 files-already-picking = すでにファイルを選択中です。
@@ -1376,3 +1417,41 @@ client-key-changed = { $host }がペアリング時と異なる鍵で応答し�
 client-cannot-pair = { $host }のAnibeam { $version }はまだペアリングに対応していません。そちらのAnibeamを更新してください。
 client-pair-failed = ペアリングを完了できませんでした: { $why }
 client-tailscale-only = { $host }にダウンロードするには、そのTailscaleアドレスに接続してください。
+
+## Downloads in the Compose app (#1919)
+
+find-nothing-asked = 検索する言葉を入力してください。
+find-nothing-picked = 先にリリースを選んでください。
+find-search-gone = その検索結果はもうありません。もう一度検索してください。
+dl-open-show = 作品を開く
+dl-cancel = 停止して削除
+dl-roll-fewer = 先読みを1話減らす
+dl-roll-more-ahead = 先読みを1話増やす
+dl-get-count = { $count }件を入手
+repos-link-added = { $name }を追加しました。
+dl-no-feed = ソースにフィードがありません
+dl-state-ahead = 最新
+
+## Library in the Compose app (#1919)
+
+lib-select = 作品を選択
+lib-delete-from = { $folder }で{ $size }を解放
+lib-deleted = { $title }から{ $what }を削除しました
+
+## Show info in the Compose app (#1919)
+
+info-scanning = スキャン中
+
+## Settings in the Compose app (#1919)
+
+settings-computers = パソコン
+settings-watching = 視聴
+settings-step-less = 減らす
+settings-step-more = 増やす
+settings-computer-online = オンライン
+settings-computer-offline = オフライン
+settings-computer-forget = このパソコンを解除
+settings-downloads-to-computer = まずパソコンでエピソードを入手
+settings-about-save-log = 動作履歴を保存
+settings-log-saved = 保存しました
+settings-computer-pair = ペアリングが必要

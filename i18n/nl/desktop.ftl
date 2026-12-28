@@ -297,6 +297,15 @@ frame-report-untriaged = Het issue staat open in je browser, zonder triage. { $e
 frame-report-open = Het issue staat open in je browser, klaar om te versturen
 frame-downloads-not-read = Niet gelezen.
 
+## Main.qml
+start-failed-title = Je bibliotheek is niet geopend
+start-failed-locked = Anibeam mag niet naar zijn gegevensmap schrijven. Geef toestemming en probeer het opnieuw.
+start-failed-full = De schijf is vol. Maak wat ruimte vrij en probeer het opnieuw.
+start-failed-unreadable = { -app-name } kon zijn bibliotheek niet lezen. Probeer het opnieuw of meld de regel hieronder.
+start-failed-retry = Opnieuw
+start-failed-quit = Afsluiten
+start-failed-copy = Kopieer
+
 ## HomePage
 
 home-title = Start
@@ -3161,9 +3170,9 @@ feed-airing-now = Nu uitgezonden
 ## RecommendedPage
 
 recommended-title = Aanbevolen voor jou
-recommended-ranked-minutes = { $minutes } min geleden gerangschikt
-recommended-ranked-hours = { $hours } u geleden gerangschikt
-recommended-ranked-days = { $days } d geleden gerangschikt
+recommended-ranked-minutes = Geordend: { $minutes }m
+recommended-ranked-hours = Geordend: { $hours }u
+recommended-ranked-days = Geordend: { $days }d
 recommended-scope-name = Aanbevolen uit
 recommended-scope-all = Alles
 recommended-scope-library = In bibliotheek

@@ -299,6 +299,8 @@ core-jobs-test-torrent-client = Testando o app de download
     .stopped = O teste do app de download parou com um problema.
 core-jobs-remove-show = Removendo uma série
     .stopped = A remoção da série parou com um problema.
+core-jobs-keep-subscription = Mantendo uma série seguida
+    .stopped = Manter uma série seguida parou com um problema.
 core-jobs-repair-subscription = Consertando uma série seguida
     .stopped = O conserto da série seguida parou com um problema.
 core-jobs-check-endpoints = Verificando suas fontes de download
@@ -1135,6 +1137,8 @@ core-downloads-own-client-settings = não foi possível gravar as configuraçõe
 core-downloads-own-client-start-failed = { $command } não pôde iniciar: { $error }
 core-downloads-own-client-slow-start = O qBittorrent do Anibeam não iniciou
 core-downloads-own-client-slow-start-said = O qBittorrent do Anibeam não iniciou: { $said }
+core-downloads-own-client-fetching = Baixando qBittorrent: { $done } de { $total } MB
+core-downloads-own-client-fetch-failed = O Anibeam não conseguiu baixar o qBittorrent dele: { $error }
 core-downloads-not-ready = Os downloads não estão prontos. Confira Downloads nas Configurações.
 core-downloads-ready = Os downloads estão prontos.
 core-downloads-client-connected = O app de download está conectado.
@@ -1181,6 +1185,7 @@ core-downloads-removed-from-list =
 core-downloads-nothing-to-remove = nada para remover
 core-downloads-removed-show = { $title } removida dos seus downloads.
 core-downloads-removed-the-show = A série foi removida dos seus downloads.
+core-downloads-kept-subscription = { $title } mantém uma única regra.
 core-downloads-deleted-still-listed = Os arquivos excluídos ainda aparecem no app de download.
 core-downloads-feed-url = a URL do feed precisa começar com http:// ou https://
 core-downloads-rule-needs-name = o nome da regra não pode ficar vazio
@@ -1224,6 +1229,9 @@ core-downloads-name-not-folder = { $name } não é um nome de pasta
 
 core-downloads-pruned = Deixou de seguir { $title } (a exibição terminou).
 core-downloads-prune-failed = Não foi possível deixar de seguir { $title }. Confira Downloads nas Configurações.
+core-downloads-unfollowed = Deixou de seguir { $title }.
+core-downloads-unfollow-failed = Não foi possível deixar de seguir { $title }. Confira Downloads nas Configurações.
+core-downloads-not-stopped = Não foi possível parar o download de { $title }. Confira Downloads nas Configurações.
 
 ## library/src/trash.rs
 
@@ -1334,6 +1342,12 @@ core-releases-episodes-phrase =
        *[other] Episódios { $list }
     }
 core-releases-episode-range = { $from } a { $to }
+
+## foundation/src/usage.rs, core/src/usage.rs
+core-usage-bad-page = o identificador da página é um nome curto em minúsculas
+core-usage-unreachable = não foi possível acessar o ponto de coleta: { $error }
+core-usage-refused = o ponto de coleta recusou o registro (HTTP { $status })
+core-usage-not-a-log = isto não é um registro de uso: { $error }
 
 ## Names that stay the same in every language
 

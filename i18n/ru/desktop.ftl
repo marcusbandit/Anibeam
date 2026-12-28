@@ -343,6 +343,15 @@ frame-report-untriaged = Issue открыт в браузере без разб�
 frame-report-open = Issue открыт в браузере и готов к отправке
 frame-downloads-not-read = Не прочитано.
 
+## Main.qml
+start-failed-title = Библиотека не открылась
+start-failed-locked = У Anibeam нет прав на запись в папку данных. Выдайте права и повторите попытку.
+start-failed-full = На диске нет места. Освободите немного места и повторите попытку.
+start-failed-unreadable = { -app-name } не смог прочитать свою библиотеку. Повторите попытку или отправьте строку ниже.
+start-failed-retry = Повторить
+start-failed-quit = Выход
+start-failed-copy = Копировать
+
 ## HomePage
 
 home-title = Главная
@@ -727,7 +736,7 @@ library-tab-movies = Фильмы
 library-tab-watched = Просмотрено
 library-tab-hidden = Скрытые
 library-tab-on-my-list = В моём списке
-library-tab-health = Состояние библиотеки
+library-tab-health = Состояние
 library-tab-stats = Статистика
 library-tab-fix-matches = Исправить совпадения
 library-count-movies =
@@ -2596,7 +2605,7 @@ settings-section-connections = Подключения
 settings-section-plugins = Плагины
 settings-section-browse = Обзор
 settings-section-storage = Данные и хранилище
-settings-section-security = Безопасность и приватность
+settings-section-security = Защита и приватность
 settings-section-advanced = Дополнительно
 settings-section-about = О программе
 settings-section-supporters = Поддержка проекта

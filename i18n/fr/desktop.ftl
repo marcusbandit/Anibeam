@@ -297,6 +297,15 @@ frame-report-untriaged = Le ticket est ouvert dans votre navigateur, sans tri. {
 frame-report-open = Le ticket est ouvert dans votre navigateur, prêt à envoyer
 frame-downloads-not-read = Non lu.
 
+## Main.qml
+start-failed-title = Votre bibliothèque n'a pas pu s'ouvrir
+start-failed-locked = Anibeam n'est pas autorisé à écrire dans son dossier de données. Donnez-lui l'autorisation, puis réessayez.
+start-failed-full = Le disque est plein. Libérez de l'espace et réessayez.
+start-failed-unreadable = { -app-name } n'a pas pu lire sa bibliothèque. Réessayez ou signalez la ligne ci-dessous.
+start-failed-retry = Réessayer
+start-failed-quit = Quitter
+start-failed-copy = Copier
+
 ## HomePage
 
 home-title = Accueil
@@ -3166,9 +3175,9 @@ feed-airing-now = En diffusion
 ## RecommendedPage
 
 recommended-title = Recommandées pour vous
-recommended-ranked-minutes = Classées il y a { $minutes } min
-recommended-ranked-hours = Classées il y a { $hours } h
-recommended-ranked-days = Classées il y a { $days } j
+recommended-ranked-minutes = Trié il y a { $minutes }m
+recommended-ranked-hours = Trié il y a { $hours }h
+recommended-ranked-days = Trié il y a { $days }j
 recommended-scope-name = Recommandées depuis
 recommended-scope-all = Tout
 recommended-scope-library = Bibliothèque
