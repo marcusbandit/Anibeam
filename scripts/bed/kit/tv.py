@@ -574,19 +574,24 @@ class Dlna:
                     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
                 except OSError:
                     pass
-            s.bind(("", 1900))
+            try:
+                s.bind(("", 1900))
+            except OSError as e:
+                self.note("ssdp-error", error=f"bind: {e!r}")
+                return
             group = socket.inet_aton("239.255.255.250")
-            for iface in {"0.0.0.0", "127.0.0.1"}:
+            for iface in sorted(addresses()):
                 try:
                     s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, group + socket.inet_aton(iface))
-                except OSError:
-                    pass
+                    self.note("ssdp-joined", on=iface)
+                except OSError as e:
+                    self.note("ssdp-error", error=f"join on {iface}: {e!r}")
             while True:
                 data, addr = s.recvfrom(4096)
                 text = data.decode("utf-8", "replace")
                 if not text.startswith("M-SEARCH"):
                     continue
-                self.note("searched", by=addr[0], st=re.search(r"ST:\s*(\S+)", text, re.I).group(1) if "ST:" in text.upper() else "")
+                self.note("searched", by=addr[0], port=addr[1], st=re.search(r"ST:\s*(\S+)", text, re.I).group(1) if "ST:" in text.upper() else "")
                 reply = ("HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\n"
                          f"LOCATION: {self.location(local_ip(addr[0]))}\r\nSERVER: Example/1.0 UPnP/1.0\r\n"
                          "ST: urn:schemas-upnp-org:service:AVTransport:1\r\n"
@@ -597,6 +602,36 @@ class Dlna:
 
     def close(self):
         self.http.shutdown()
+
+
+def addresses() -> set:
+    """This machine's IPv4 addresses, the way out to a multicast group and to the world among them."""
+    found = {"0.0.0.0", "127.0.0.1"}
+    try:
+        found |= {a[4][0] for a in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)}
+    except OSError:
+        pass
+    for peer in ("239.255.255.250", "198.51.100.1"):
+        ip = local_ip(peer)
+        if ip:
+            found.add(ip)
+    return found
+
+
+def search_once():
+    """An SSDP search sent the way the app sends one: from any port, to the group, on the
+    default way out. Whether the stand-in hears it says whether this runner loops multicast back."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.bind(("0.0.0.0", 0))
+        port = s.getsockname()[1]
+        s.sendto(b"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\n"
+                 b"ST: urn:schemas-upnp-org:service:AVTransport:1\r\n\r\n", ("239.255.255.250", 1900))
+        return port, None
+    except OSError as e:
+        return None, repr(e)
+    finally:
+        s.close()
 
 
 def local_ip(peer: str) -> str:

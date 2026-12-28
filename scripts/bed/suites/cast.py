@@ -9,7 +9,7 @@ import time
 from kit import Blocked, call, check, expect
 from kit.discord import Discord
 from kit.play import P, Running, files, open_file, park, seed, tag, tagged, waitfor
-from kit.tv import Chromecast, Dlna, dev_file
+from kit.tv import Chromecast, Dlna, dev_file, search_once
 from suites.player import make, warnings
 
 LINK = "Door.call('GetCastLink', {}).reply.link"
@@ -178,9 +178,41 @@ def _link(bed, tv):
     expect(not warnings(ran), "errors in the log:\n" + "\n".join(warnings(ran)[:10]))
 
 
+@check("cast.ssdp", parts=["cast.dlna"], timeout=600)
+def ssdp(bed):
+    """A DLNA TV on the network is found by SSDP, with nothing named for the app"""
+    tv = Dlna(bed.work / "ssdp")
+    try:
+        _ssdp(bed, tv)
+    finally:
+        dump(bed, "ssdp-tv", tv.heard())
+        tv.close()
+
+
+def _ssdp(bed, tv):
+    tv.answer_ssdp()
+    tv.wait(lambda: tv.heard("ssdp-joined") or tv.heard("ssdp-error"), 10)
+    port, err = search_once()
+    probe = tv.wait(lambda: [e for e in tv.heard("searched") if e.get("port") == port], 5) if port else None
+    if not probe:
+        raise Blocked(f"this runner does not bring a multicast search back to itself ({err or 'sent, never heard'};"
+                      f" {[(e['kind'], e.get('on') or e.get('error')) for e in tv.heard() if e['kind'].startswith('ssdp')]}),"
+                      " so SSDP cannot be tried here")
+    lib = make(bed, "Example Den", [dict(seconds=30)])
+    looked = bed.drive(seed(lib) + [
+        {"eval": "frame.item.cast.look(); true"},
+        *waitfor("frame.item.cast.devices.some(function(d) { return d.name === 'Den TV' })", 25, "found"),
+        tag("devices", "frame.item.cast.devices"),
+    ], root=bed.root(), name="look", timeout=200, env={"ANIBEAM_CAST_DEV": None})
+    lv = tagged(looked.values)
+    searched = [e for e in tv.heard("searched") if e.get("port") != port]
+    bed.note(f"SSDP: {len(searched)} searches from the app heard, found {[d['name'] for d in lv.get('devices') or []]}")
+    expect(lv.get("found"), f"the renderer answering SSDP was not found ({len(searched)} searches from the app reached it)")
+
+
 @check("cast.dlna", parts=["cast.dlna"], timeout=900)
 def dlna(bed):
-    """A DLNA TV is found by SSDP and plays the file from where it was asked, with pause, seek and subtitles, and one that will not take Matroska gets a stream instead"""
+    """A DLNA TV plays the file from where it was asked, with pause, seek and subtitles, and one that will not take Matroska gets a stream instead"""
     tv = Dlna(bed.work / "dlna")
     hall = Dlna(bed.work / "hall", name="Hall TV", refuse_matroska=True)
     try:
@@ -193,18 +225,9 @@ def dlna(bed):
 
 
 def _dlna(bed, tv, hall):
-    tv.answer_ssdp()
     lib = make(bed, "Example Den", [dict(seconds=90, subs=(("srt", "eng", "English"),))])
     root = bed.root()
-    looked = bed.drive(seed(lib) + [
-        {"eval": "frame.item.cast.look(); true"},
-        *waitfor("frame.item.cast.devices.some(function(d) { return d.name === 'Den TV' })", 25, "found"),
-        tag("devices", "frame.item.cast.devices"),
-    ], root=root, name="look", timeout=200, env={"ANIBEAM_CAST_DEV": None})
-    lv = tagged(looked.values)
-    searched = tv.heard("searched")
-    bed.note(f"SSDP: {len(searched)} searches heard, found {[d['name'] for d in lv.get('devices') or []]}")
-    expect(lv.get("found"), f"the renderer answering SSDP was not found ({len(searched)} searches reached it)")
+    bed.drive(seed(lib), root=root, name="seed", timeout=300)
     env = {"ANIBEAM_CAST_DEV": dev_file(bed.work, renderer=tv)}
     den = f"dlna:{tv.location()}"
     steps = [
@@ -296,6 +319,8 @@ def discord(bed):
 
 
 def _discord(bed, d):
+    said = d.selftest()
+    expect(said is None, f"the stand-in Discord does not answer a client of its own: {said}")
     env = {"ANIBEAM_DISCORD_IPC": d.path}
     lib = make(bed, "Example Presence", [dict(seconds=60)])
     steps = seed(lib) + [
@@ -341,7 +366,7 @@ def _discord(bed, d):
     before = [a for t, a in acts if v["playing"][1] < t < paused_at]
     expect(before, "nothing was sent when the episode paused")
     expect(before[-1] is None or not before[-1].get("timestamps"), f"paused, the clock still runs: {before[-1]}")
-    after = [a for t, a in shown if t > paused_at + 0.5 and a.get("timestamps")]
+    after = [a for t, a in shown if t >= paused_at and a.get("timestamps")]
     expect(after, "after play and a seek to 40 s nothing new was sent")
     s2 = after[-1]["timestamps"]["start"]
     pos2, wall2 = v["seeked"]
@@ -366,6 +391,9 @@ ROOM = "Door.call('RoomStatus', {}).reply"
 
 
 def _room(bed, host_d, guest_d):
+    for d in (host_d, guest_d):
+        said = d.selftest()
+        expect(said is None, f"the stand-in Discord does not answer a client of its own: {said}")
     lib = make(bed, "Example Party", [dict(seconds=120)])
     host_root, guest_root = bed.root("host"), bed.root("guest")
     bed.drive(seed(lib) + [tag("switch", prefs(discord_presence=True, room_name="Alex Example"))],

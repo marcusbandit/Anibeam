@@ -13,6 +13,7 @@ import threading
 import time
 
 HANDSHAKE, FRAME, CLOSE, PING, PONG = 0, 1, 2, 3, 4
+SELFTEST = "bed-selftest"
 _names = itertools.count(1)
 
 
@@ -23,7 +24,9 @@ class Discord:
         self.handshakes = 0
         if sys.platform == "win32":
             self.path = rf"\\.\pipe\anibeam-bed-{os.getpid()}-{next(_names)}"
-            threading.Thread(target=self._pipes, daemon=True).start()
+            # The first instance is made here, so the pipe is there before the app looks
+            first = Pipe(self.path)
+            threading.Thread(target=self._pipes, args=(first,), daemon=True).start()
         else:
             # Short: a socket's path takes 104 characters on a Mac
             self.path = str(folder / f"d{next(_names)}")
@@ -64,11 +67,38 @@ class Discord:
             c, _ = self.server.accept()
             threading.Thread(target=self._serve, args=(Sock(c),), daemon=True).start()
 
-    def _pipes(self):
-        while True:
-            p = Pipe(self.path)
-            p.connect()
-            self._serve(p)
+    def _pipes(self, p):
+        try:
+            while True:
+                p.connect()
+                self._serve(p)
+                p = Pipe(self.path)
+        except OSError as e:
+            self.note("pipe-error", error=repr(e))
+
+    def selftest(self):
+        """A client of our own, before the app: the handshake answered with READY, or what broke."""
+        try:
+            body = json.dumps({"v": 1, "client_id": SELFTEST}).encode()
+            if sys.platform == "win32":
+                f = open(self.path, "r+b", buffering=0)
+                f.write(struct.pack("<II", HANDSHAKE, len(body)) + body)
+                head = f.read(8)
+                op, n = struct.unpack("<II", head)
+                reply = json.loads(f.read(n))
+                f.close()
+            else:
+                c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                c.settimeout(5)
+                c.connect(self.path)
+                c.sendall(struct.pack("<II", HANDSHAKE, len(body)) + body)
+                sock = Sock(c)
+                op, n = struct.unpack("<II", sock.read(8))
+                reply = json.loads(sock.read(n))
+                c.close()
+            return None if reply.get("evt") == "READY" else f"answered {reply}"
+        except (OSError, ValueError, struct.error, EOFError) as e:
+            return repr(e)
 
     def _send(self, op, value):
         c = self.conn
@@ -83,7 +113,10 @@ class Discord:
             while True:
                 op, n = struct.unpack("<II", c.read(8))
                 value = json.loads(c.read(n) or b"{}")
-                if op == HANDSHAKE:
+                if op == HANDSHAKE and value.get("client_id") == SELFTEST:
+                    ready = json.dumps({"cmd": "DISPATCH", "evt": "READY", "nonce": None, "data": {"v": 1}}).encode()
+                    c.write(struct.pack("<II", FRAME, len(ready)) + ready)
+                elif op == HANDSHAKE:
                     self.conn = c
                     self.handshakes += 1
                     self.note("handshake", client_id=value.get("client_id"), v=value.get("v"))

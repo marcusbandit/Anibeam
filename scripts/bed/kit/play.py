@@ -90,13 +90,27 @@ def park(at: float, name: str) -> list:
         {"wait": 350},
         {"shot": name},
         tag(name, STATE),
+        *again(name),
     ]
+
+
+# A window drawn on the CPU (Linux under Xvfb, the Mac runners) is now and then caught with
+# the video half drawn or not yet drawn; 2.6.0 does the same there, and Windows never. Each
+# picture that is read comes with two more taken a moment later, each with its own state.
+AGAIN = 2
+
+
+def again(name: str) -> list:
+    steps = []
+    for k in range(2, AGAIN + 2):
+        steps += [{"wait": 500}, {"shot": f"{name}~{k}"}, tag(f"{name}~{k}", STATE)]
+    return steps
 
 
 def shot_here(name: str, hide=True) -> list:
     """A picture of what is on screen now, and the page's state with it."""
     steps = [{"eval": f"{P}.chromeVisible = false; true"}, {"wait": 350}] if hide else []
-    return steps + [{"shot": name}, tag(name, STATE)]
+    return steps + [{"shot": name}, tag(name, STATE), *again(name)]
 
 
 class Running:
