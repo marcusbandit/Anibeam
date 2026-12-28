@@ -169,8 +169,13 @@ def appimage_fuse(bed):
     ran = app.drive([{"page": "home", "shot": "home"}, {"page": "settings", "shot": "settings"}], out=bed.out, root=bed.root(), name="fuse")
     expect(len(ran.shots) == 2, f"{len(ran.shots)} pictures of 2")
     expect(not ran.warnings, "errors in the log:\n" + "\n".join(ran.warnings[:10]))
-    mounts = subprocess.run(["mount"], capture_output=True, text=True).stdout
-    bed.note(f"{said}; left mounted after: {sum('Anibeam' in l for l in mounts.splitlines())}")
+    def left():
+        return [l for l in pathlib.Path("/proc/mounts").read_text().splitlines() if ".mount_Anibea" in l]
+    end = time.monotonic() + 15
+    while left() and time.monotonic() < end:
+        time.sleep(0.25)
+    bed.note(f"{said}; mounts it left: {left()}")
+    expect(not left(), f"the AppImage is still mounted after it ended: {left()}")
 
 
 @check("install.appimage.ubuntu-22.04", on="linux", parts=["install.linux.appimage"], timeout=1200)
