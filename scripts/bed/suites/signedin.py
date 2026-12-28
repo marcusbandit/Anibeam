@@ -211,6 +211,10 @@ def read(tag: str, prefix: str, texts=False) -> list:
     ]
     if texts:
         steps += [{"texts": "series"},
+                  # The notes open from the page's More menu, as "Your notes"
+                  {"eval": "(function(){ var i = frame.item.pageItem.moreItems().filter(function(m){ return m.icon === 'pencil' })[0];"
+                           " if (!i) return false; i.action(); return true })()", "expect": True},
+                  {"wait": 1200}, {"shot": f"{prefix}-notes"}, {"texts": "notes"}, {"key": "Escape"}, {"wait": 500},
                   {"page": "settings", "props": {"tab": "tracking"}, "shot": f"{prefix}-tracking", "timeout": 30000},
                   {"texts": "tracking"},
                   {"page": "watching", "shot": f"{prefix}-watching", "timeout": 30000}]
@@ -505,12 +509,12 @@ class Update:
             self.problem(f"{label}: {len(ours)} differences in the person's data:\n" + "\n".join(ours[:30]))
 
     def pages(self, label, texts):
-        series, tracking = page_words(texts, "series"), page_words(texts, "tracking")
+        notes, tracking = page_words(texts, "notes"), page_words(texts, "tracking")
         for who in ("Alex Example", "alex_example"):
             if who not in tracking:
                 self.problem(f"{label}: Settings, Tracking does not show the account {who}")
-        if self.v >= (2, 4, 0) and NOTE not in series:
-            self.problem(f"{label}: Lantern Harbor's page does not show its note")
+        if self.v >= (2, 4, 0) and NOTE not in notes:
+            self.problem(f"{label}: Lantern Harbor's notes do not show the note made in {self.tag}")
 
     def secrets(self, label):
         now = keyring_entries(self.bed)
