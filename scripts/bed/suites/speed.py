@@ -41,6 +41,22 @@ def tree_of(pid: int) -> list:
     return out
 
 
+def breakdown(pid: int) -> dict:
+    """Resident MB per process name in the tree, Linux only: which of them holds the memory."""
+    out = {}
+    if platform.system() != "Linux":
+        return out
+    for p in tree_of(pid):
+        try:
+            name = pathlib.Path(f"/proc/{p}/comm").read_text().strip()
+            for line in pathlib.Path(f"/proc/{p}/status").read_text().splitlines():
+                if line.startswith("VmRSS:"):
+                    out[name] = round(out.get(name, 0) + int(line.split()[1]) / 1024, 1)
+        except (OSError, IndexError, ValueError):
+            pass
+    return out
+
+
 def sample(pid: int):
     """Resident memory in MB and processor seconds used so far, over the process tree."""
     rss = cpu = 0.0
@@ -83,6 +99,7 @@ def measure(bed, app, root, label):
                 opens[p].append(ms)
             w.run([{"wait": 2000}])
             memory.append(sample(w.process.pid)[0])
+            bed.note(f"{label} start {n}: memory by process {breakdown(w.process.pid)}")
             if n == 0:
                 w.shot(f"{label}-library-page")
         log = (bed.out / f"{label}-{n}.log").read_text("utf-8", "replace")
