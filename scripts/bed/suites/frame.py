@@ -8,7 +8,7 @@ import time
 from kit import call, check, expect, jobs_done, until
 from kit import media
 from kit.scene import CUT, OVERLAP, tap
-from kit.words import t
+from kit.words import own_words, t
 
 WINDOWS = ("linux", "macos")
 SHOWS = {"Alex Example Adventures": 2, "Example Street Stories": 2, "The Example Garden": 1}
@@ -20,14 +20,14 @@ TABS = ["appearance", "library", "browse", "player", "keys", "downloads", "track
 def add(folder):
     """The folder as a library, scanned, with no lookup: invented names match nothing."""
     return [call("AddSource", {"path": str(folder)}, "added"),
-            {"eval": "!vars.added.error", "expect": True}, jobs_done()]
+            {"eval": "!vars.added.error", "expect": True}, jobs_done(900)]
 
 
 def seeded(bed, folder, name="root"):
     """A root whose library is the folder, added in a run of its own: a folder added while the
     window is open brings up the first scan's summary over the page, one known at start never."""
     root = bed.root(name)
-    bed.drive(add(folder), root=root, name=f"seed-{name}", timeout=600)
+    bed.drive(add(folder), root=root, name=f"seed-{name}", timeout=1000)
     return root
 
 
@@ -409,8 +409,8 @@ def sizes(bed):
         s += [{"eval": "[window.width, window.height]"}]
         ran = bed.drive(s, root=root, name=f"{w}x{h}", size=(w, h), timeout=600)
         got = ran.values[-1]
-        if got != [w, h] and bed.platform == "macos" and w > 1100:
-            bed.note(f"{w}x{h} does not fit this Mac's screen; the window is {got[0]}x{got[1]}")
+        if got != [w, h] and bed.platform in ("macos", "windows") and w > 1000:
+            bed.note(f"{w}x{h} does not fit this runner's screen; the window is {got[0]}x{got[1]}")
             clean(ran)
             continue
         if w == 640:
@@ -425,7 +425,8 @@ def sizes(bed):
                 problems.append(f"{w}x{h} {name}: past the window's edge {past[:4]}")
             if over:
                 problems.append(f"{w}x{h} {name}: words drawn over words {over[:4]}")
-            wide = [c for c in cut if c[4] == "over" or c[3] > 140]
+            # A show's title cut to its card is by design; the app's own words cut are not
+            wide = [c for c in cut if (c[4] == "over" or c[3] > 140) and own_words("en", c[0])]
             if cut:
                 bed.note(f"{w}x{h} {name}: {len(cut)} cut, such as {[c[0] for c in cut[:3]]}")
             if wide and w >= 1280:

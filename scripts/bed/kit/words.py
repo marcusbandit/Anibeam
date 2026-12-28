@@ -41,3 +41,22 @@ def t(id: str, lang: str = "en") -> str:
 def missing(lang: str) -> dict:
     """Per catalog file, the English ids the language lacks."""
     return {part: sorted(set(catalog("en", part)) - set(catalog(lang, part))) for part in ("desktop", "core")}
+
+
+@functools.lru_cache(maxsize=None)
+def fragments(lang: str) -> frozenset:
+    """The literal pieces of every message in the language, placeholders taken out."""
+    pieces = set()
+    for part in ("desktop", "core"):
+        for v in catalog(lang, part).values():
+            for f in re.split(r"\{[^}]*\}", v):
+                f = f.strip(" .,:;!?()")
+                if len(f) >= 4:
+                    pieces.add(f)
+    return frozenset(pieces)
+
+
+def own_words(lang: str, text: str) -> bool:
+    """True when the text holds the app's own words in that language rather than only a show's
+    title or synopsis, which are cut to fit by design."""
+    return any(f in text for f in fragments(lang))

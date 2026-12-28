@@ -7,7 +7,7 @@ import re
 
 from kit import check, expect, until
 from kit.scene import KIT
-from kit.words import LANGS, catalog, missing
+from kit.words import LANGS, catalog, missing, own_words
 from suites.pages import seed
 
 PAGES = ["home", "library", "airing", "feed", "watching", "stats", "metadata", "downloads", "recommended", "cast"]
@@ -34,29 +34,6 @@ ID_SHAPE = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+){2,}$")
 
 def placeholder_free(value: str) -> bool:
     return "{" not in value and len(value) >= 6 and any(c.isalpha() for c in value)
-
-
-def fragments(lang):
-    """The literal pieces of every message in the language, placeholders taken out."""
-    if lang not in FRAGMENTS:
-        pieces = set()
-        for part in ("desktop", "core"):
-            for v in catalog(lang, part).values():
-                for f in re.split(r"\{[^}]*\}", v):
-                    f = f.strip(" .,:;!?()")
-                    if len(f) >= 4:
-                        pieces.add(f)
-        FRAGMENTS[lang] = pieces
-    return FRAGMENTS[lang]
-
-
-FRAGMENTS = {}
-
-
-def own_words(lang, text):
-    """True when the text is the app's own words in that language rather than a show's title
-    or synopsis, which are cut to fit by design."""
-    return any(f in text for f in fragments(lang))
 
 
 @check("look.languages", parts=["look.languages"], timeout=1800)

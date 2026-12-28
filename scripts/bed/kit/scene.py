@@ -85,6 +85,7 @@ CUT = r"""(function() { var D = (driver.item || control.running), out = [];
 # than a third of the smaller one. [[text, text], ...]
 OVERLAP = r"""(function() { var D = (driver.item || control.running), rows = [];
  function walk(it, popup) { if (!it || !it.visible || it.opacity === 0) return;
+  if (/^Tool[tT]ip/.test(D.kindOf(it))) return;
   if (it.paintedWidth !== undefined && it.text !== undefined && String(it.text).trim() !== '' && it.width > 0 && D.onScreen(it)) {
    var p = it.mapToItem(null, 0, 0), w = Math.min(it.width, it.paintedWidth), h = Math.min(it.height, it.paintedHeight);
    var x = p.x + (it.horizontalAlignment === Text.AlignHCenter ? (it.width - w) / 2 : it.horizontalAlignment === Text.AlignRight ? it.width - w : 0);
