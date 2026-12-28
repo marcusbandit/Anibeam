@@ -76,6 +76,7 @@ Item {
                         id: pathText
                         width: Math.min(implicitWidth, root.pathRoom)
                         elide: Text.ElideMiddle
+                        textFormat: Text.PlainText
                         text: pathBlur.blurred ? pathBlur.mask(root.source.path || "") : (root.source.path || "")
                         color: root.available ? theme.text : theme.textDim
                         font.family: theme.fontUi
@@ -101,6 +102,7 @@ Item {
                 visible: root.meta !== ""
                 width: Math.min(implicitWidth, root.leadRoom)
                 elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: root.meta
                 color: theme.textDim
                 font.family: theme.fontSans

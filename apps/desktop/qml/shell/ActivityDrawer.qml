@@ -602,6 +602,7 @@ Item {
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         width: Math.min(implicitWidth, line.width - stamp.width - (stageChip.visible ? stageChip.width + line.spacing : 0) - line.spacing - (fold.visible ? fold.width + line.spacing : 0))
+                        textFormat: Text.PlainText
                         text: modelData.msg
                         color: root.levelColor(modelData.level)
                         elide: Text.ElideRight

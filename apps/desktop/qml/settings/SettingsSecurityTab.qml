@@ -37,6 +37,7 @@ SettingsTab {
                             Text {
                                 x: shown.u * 6.5
                                 anchors.verticalCenter: parent.verticalCenter
+                                textFormat: Text.PlainText
                                 text: fact.modelData[shown.hiding ? 2 : 1]
                                 color: shown.hiding ? theme.textFaint : theme.text
                                 font.family: theme.fontUi
