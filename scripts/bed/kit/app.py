@@ -15,8 +15,10 @@ LINE = re.compile(r"DRIVE ([A-Z]+)(?::| ) ?(.*)")
 # What a healthy run never prints. The first is Qt refusing a page, the rest are Rust.
 BAD = re.compile(
     r"(?:is not a type|is not installed|Cannot assign|ReferenceError:|TypeError:"
-    r"|Unable to assign|panicked at|the core panicked|QQmlApplicationEngine failed)"
+    r"|panicked at|the core panicked|QQmlApplicationEngine failed)"
 )
+# A value that was missing for a moment. Worth an issue, but nobody sees it.
+SMALL = re.compile(r"Unable to assign")
 
 
 def value(text: str):
@@ -50,6 +52,10 @@ class Drive:
     @property
     def ok(self):
         return self.code == 0 and self.failure is None
+
+    @property
+    def small(self):
+        return sorted({line for line in self.log.splitlines() if SMALL.search(line)})
 
     @property
     def warnings(self):

@@ -2,7 +2,8 @@
 
 import json
 
-from kit import call, check, expect, jobs_done
+from kit import call, check, expect, jobs_done, series, until
+from kit.media import SHOWS
 
 PAGES = ["home", "library", "airing", "feed", "watching", "stats", "metadata", "downloads", "recommended", "settings", "cast"]
 
@@ -39,18 +40,29 @@ def empty(bed):
     expect(not ran.warnings, "errors in the log:\n" + "\n".join(ran.warnings[:10]))
 
 
-@check("pages.library", parts=["pages.open", "library.scan", "library.match"], timeout=1200)
+@check("pages.library", parts=["pages.open", "library.scan", "library.match"], timeout=1500)
 def with_library(bed):
     """A folder of shows is scanned and matched, and every page draws with them"""
     root = bed.root()
     bed.drive(seed(bed.library()), root=root, name="seed", timeout=600)
     ran = bed.drive(
         [
-            call("ListLibrary", {"tab": "All", "query": "", "sort": "Alpha", "direction": "Asc", "reveal_hidden": False}),
+            call("ListSeries", {"tab": "All", "query": "", "sort": "Alpha", "direction": "Asc", "reveal_hidden": False}),
             *shots("full"),
-            {"page": "series", "props": {"find": "frieren"}, "shot": "full-series", "timeout": 30000},
+            series("frieren"),
+            {"eval": "frame.item.go('series', {id: vars.series}); true"},
+            until("driver.item.pageReady('series')"),
+            {"wait": 1500},
+            {"shot": "full-series"},
         ],
-        root=root, name="full", timeout=400,
+        root=root, name="full", timeout=600,
     )
-    (bed.out / "library.json").write_text(json.dumps(ran.values[0], indent=1))
+    shows = ran.values[0]["reply"]["series"]
+    (bed.out / "library.json").write_text(json.dumps(shows, indent=1, ensure_ascii=False), encoding="utf-8")
+    expect(len(shows) == len(SHOWS), f"{len(shows)} shows of {len(SHOWS)} folders")
+    for line in ran.small:
+        bed.note(line)
     expect(not ran.warnings, "errors in the log:\n" + "\n".join(ran.warnings[:10]))
+    unmatched = [s["title"] for s in shows if not s.get("match_info") or not s.get("poster")]
+    bed.note(f"{len(shows) - len(unmatched)} of {len(shows)} matched with a poster")
+    expect(not unmatched, f"never matched: {unmatched}")

@@ -58,5 +58,4 @@ __pycache__/
 !bucket/*.json
 
 # scripts/testbed and scripts/bed
-__pycache__/
 /testbed-*/

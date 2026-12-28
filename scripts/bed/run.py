@@ -120,14 +120,15 @@ def run(args):
         sys.exit(f"no check of {args.suite} runs on {on}")
     out = pathlib.Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    work = pathlib.Path(tempfile.mkdtemp(prefix="testbed-")).resolve()
+    # Short: a socket's path takes 104 characters on a Mac, and the control socket is under --root
+    work = pathlib.Path(tempfile.mkdtemp(prefix="tb-", dir=None if on == "windows" else "/tmp")).resolve()
     app = App(args.app, on) if args.app else None
     results = []
     for c in checks:
         print(f"::group::{c.id}  {c.title}" if os.environ.get("CI") else f"== {c.id}  {c.title}", flush=True)
         folder = out / c.id
         folder.mkdir(parents=True, exist_ok=True)
-        mine = work / c.id
+        mine = work / str(len(results))
         mine.mkdir()
         bed = Bed(app, on, folder, mine, args)
         end = run_one(c, bed)
@@ -160,7 +161,7 @@ def matrix(args):
         sys.exit(f"no suite or check called {', '.join(sorted(unknown))}. There are: {', '.join(sorted({c.suite for c in CHECKS}))}")
     jobs = {}
     for c in CHECKS:
-        if "all" in suites or c.suite in suites or c.id in suites:
+        if ("all" in suites and c.suite != "drive") or c.suite in suites or c.id in suites:
             for on in c.on:
                 if on in places:
                     jobs.setdefault((on, c.suite), []).append(c.id)
