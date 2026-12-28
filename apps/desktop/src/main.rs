@@ -252,15 +252,16 @@ fn main() {
         None => 1,
     };
     drop(engine);
-    // A window that said the library did not open ends as a failed start, however it closed
-    let code = if code == 0 && runtime::failure().is_some() {
+    // A window closed before the core finished opening still waits for it, so the store is
+    // closed properly; a core that never opened has nothing to close
+    runtime::join_openings();
+    // A window that said the library did not open ends as a failed start, however it closed,
+    // a Try again still under way included
+    let code = if code == 0 && runtime::opened_core().is_none() && runtime::failure().is_some() {
         2
     } else {
         code
     };
-    // A window closed before the core finished opening still waits for it, so the store is
-    // closed properly; a core that never opened has nothing to close
-    runtime::join_openings();
     if let Some(core) = runtime::opened_core() {
         core.shutdown();
     }
