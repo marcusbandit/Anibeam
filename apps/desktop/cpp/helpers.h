@@ -20,6 +20,10 @@ void set_render_loop_env();
 // Called once QGuiApplication exists; the threads read the environment, which Qt has finished
 // changing by then. Linux only, and nothing where the libraries are missing.
 void warm_up();
+// Deletes what Qt put off deleting, while the application still stands. A file dialog Qt drew
+// itself is one such thing: left for the end of the process, its window is torn down after
+// QtGui's own state is gone, and that is a crash (#2091).
+void delete_deferred();
 // Raises a window with the xdg-activation token a launcher or a second launch passed. The
 // token goes into the environment first, because that is where Qt's Wayland plugin reads it.
 void raise_window(QObject *window, const QString &token);
