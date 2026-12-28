@@ -96,7 +96,7 @@ def shot_here(name: str, hide=True) -> list:
 class Running:
     """A drive run left going in the background, to be killed in the middle like a crash."""
 
-    def __init__(self, app, steps, out: pathlib.Path, root, name):
+    def __init__(self, app, steps, out: pathlib.Path, root, name, env=None):
         out.mkdir(parents=True, exist_ok=True)
         script = out / f"{name}.json"
         script.write_text(json.dumps(steps, indent=1), encoding="utf-8")
@@ -105,7 +105,7 @@ class Running:
         self.process = subprocess.Popen(
             [str(app.exe), "--root", str(root), "--drive", str(script), "--out", str(out), "--width", "1600",
              "--height", "1000"],
-            env=app.env(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+            env=app.env(env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
             text=True, encoding="utf-8", errors="replace",
         )
         self.reader = threading.Thread(target=self._read, daemon=True)
