@@ -193,9 +193,10 @@ fn notes(dir: &Path, version: &str) -> Result<(Phone, bool), CoreError> {
     let used_before = crate_used_before(dir);
     let version = &noted(version);
     let mut phone = Phone(load(dir, "phone.json"));
-    if !version.is_empty()
-        && let Some(seen) = phone.seen(version).started(version, used_before)
-    {
+    // A version main has only just moved to has no lines yet. Counting it as read, or opening
+    // it, would keep its notes shut once they are written.
+    let written = changelog::has_lines(&changelog::parse(NOTES), version);
+    if written && let Some(seen) = phone.seen(version).started(version, used_before) {
         let _held = FILES.lock().unwrap_or_else(|e| e.into_inner());
         let mut kept = load(dir, "phone.json");
         kept.insert(
@@ -205,11 +206,7 @@ fn notes(dir: &Path, version: &str) -> Result<(Phone, bool), CoreError> {
         keep(dir, "phone.json", kept.clone())?;
         phone = Phone(kept);
     }
-    // A version main has only just moved to has no lines yet; opening it would mark it read
-    // before its notes are written.
-    let news = !version.is_empty()
-        && phone.seen(version).due(version, used_before)
-        && changelog::has_lines(&changelog::parse(NOTES), version);
+    let news = written && phone.seen(version).due(version, used_before);
     Ok((phone, news))
 }
 
@@ -661,6 +658,10 @@ mod tests {
         // A phone that ran a build numbered 3.0.0 (#2017): the notes open once, with only this
         // version's above the line, then stay closed
         for old in ["3.0.0-nightly.20261225.424", "3.0.0"] {
+            // The real 3.0.0 keeps its own record
+            if old == version {
+                continue;
+            }
             let phone = format!(r#"{{"notes":{{"from":"","version":"{old}"}}}}"#);
             std::fs::write(dir.join("phone.json"), phone).unwrap();
             assert!(news(&core, ask()).unwrap().news, "{old}");
@@ -704,6 +705,17 @@ mod tests {
         .unwrap();
         let kept = load(&dir, "phone.json");
         assert_eq!(kept["notes"]["version"].as_str(), Some("2.7.0"));
+
+        // A fresh install has not seen them either
+        std::fs::remove_file(dir.join("phone.json")).unwrap();
+        news(
+            &core,
+            Ask {
+                version: version.into(),
+            },
+        )
+        .unwrap();
+        assert!(load(&dir, "phone.json").get("notes").is_none());
     }
 
     #[test]

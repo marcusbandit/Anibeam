@@ -446,7 +446,7 @@ pub struct Seen {
 
 impl Seen {
     /// The record as a phone on `current` reads it, without a version that is not three
-    /// numbers or is the 3.0.0 two phone nightlies went out as before the train went back
+    /// numbers or is the 3.0.0 four phone nightlies went out as before the train went back
     /// to 2.7.0 (#2017). Either would keep the notes shut, or lit to the last one, until the
     /// real 3.0.0. An empty version counts as none kept, so the notes open once and the
     /// record is whole again.

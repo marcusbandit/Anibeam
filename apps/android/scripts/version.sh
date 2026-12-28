@@ -9,8 +9,8 @@
 # nightly, so it installs over a stable release and is replaced by the next one.
 #   2.7.0 local 307000000   2.7.0-pr.280.3 307000001   2.7.0-nightly.<day>.41 307000041
 #   2.7.0 stable 307009999
-# Every code starts from 100000000. The Compose app's first two nightlies went out numbered
-# 3.0.0, with the codes 300000416 and 300000424, and 2.7.0 has to install over them.
+# Every code starts from 100000000. The Compose app's first four nightlies went out numbered
+# 3.0.0, with codes from 300000416 to 300000433, and 2.7.0 has to install over them.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 crate=$(sed -n '0,/^version = "\(.*\)"/s//\1/p' rust/Cargo.toml)

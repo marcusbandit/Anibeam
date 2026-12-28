@@ -11,6 +11,12 @@ const NOTES: &str = include_str!("../../android/CHANGELOG.md");
 /// This build's version, the one its notes are for: the phone's release train's (build.rs).
 pub const VERSION: &str = env!("ANIBEAM_TRAIN");
 
+/// Whether this build's notes are written: main moves to the next version before they are,
+/// and one counted as read then would never open them.
+pub fn written() -> bool {
+    changelog::has_lines(&changelog::parse(NOTES), VERSION)
+}
+
 /// What's new for this build, given what the phone has read.
 pub fn view(seen: &Seen, used_before: bool) -> WhatsNew {
     changelog::whats_new(&changelog::parse(NOTES), VERSION, seen, used_before)
