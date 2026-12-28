@@ -197,7 +197,7 @@ class Member:
                                             "reveal_hidden": False})["series"]
         if not listed:
             return {}
-        detail = self.w.call("GetSeries", {"series": listed[0]["id"]})
+        detail = self.w.call("GetSeries", {"series": listed[0]["id"]})["detail"]
         return {int(e["number"]): e["file"] for e in detail["episodes"]}
 
     def matched(self):
@@ -275,6 +275,26 @@ def make_library(bed, name="library", episodes=EPISODES):
     return folder
 
 
+def tidy(fn):
+    """Stops the clients a check's roots started, however the check ends."""
+    import functools
+
+    @functools.wraps(fn)
+    def run(bed):
+        try:
+            return fn(bed)
+        finally:
+            stop_clients(bed.work)
+    return run
+
+
+def stop_clients(*roots):
+    """The qBittorrent each root's window starts outlives the window, as it does for a person.
+    A check stops the ones it started, so they do not eat the next check's CPU."""
+    for r in roots:
+        subprocess.run(["pkill", "-f", f"qbittorrent-nox.*{r}"], check=False)
+
+
 def seeded_roots(bed, names, library, empty=()):
     """One matched root, copied for every member: each copy then has the same show under the
     same AniList id, with no second match against AniList. Names in `empty` get a root with
@@ -291,12 +311,13 @@ def seeded_roots(bed, names, library, empty=()):
         if not listed or not listed[0].get("match_info"):
             raise Failed(f"the show was not matched on AniList: {json.dumps(listed)[:600]}")
         bed.note(f"matched {listed[0]['title']!r}, AniList {listed[0]['match_info']}"[:300])
+    stop_clients(template)
     roots = {}
     for n in names:
         if n in empty:
             roots[n] = bed.root(f"root-{n.lower()}")
             continue
         target = bed.work / f"root-{n.lower()}"
-        shutil.copytree(template, target, ignore=shutil.ignore_patterns("*.sock", "*.lock"))
+        shutil.copytree(template, target, ignore=shutil.ignore_patterns("*.sock", "*.lock", "qbittorrent", "ipc-socket"))
         roots[n] = target
     return roots

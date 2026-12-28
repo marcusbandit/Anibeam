@@ -14,7 +14,7 @@ from kit.hostnet import (DESK, HOME, HOME_OTHER, HOME_PHONE, LAPTOP, NOBODY, PHO
                          desk_status, laptop_status, network, refused, request, status, sudo, wait,
                          write_status)
 from kit import hostnet
-from kit.room import make_library
+from kit.room import make_library, tidy
 from kit.steps import jobs_done
 from kit.tools import quiet
 
@@ -34,18 +34,18 @@ def prefs(w, **changes):
         raise Failed(f"{w.name}: {changes} not saved: {r['error']}")
 
 
-def serving(w, url_part, timeout=40):
-    def up():
-        s = w.call("GetHost")["status"]
-        return s if any(url_part in u for u in s["urls"]) else None
-    return wait(up, timeout, f"{w.name} serving on {url_part}")
+def serving(w, at, timeout=40, source=None):
+    """The host status once a hello to `at` answers."""
+    wait(lambda: request("GET", at, PORT, "/api/v1/hello", source=source, timeout=5).status in (200, 403), timeout,
+         f"{w.name} answering on {at}")
+    return w.call("GetHost")["status"]
 
 
 def files_of(w):
     listed = w.call("ListSeries", {"tab": "All", "query": "", "sort": "Alpha", "direction": "Asc",
                                    "reveal_hidden": False})["series"]
     expect(listed, f"{w.name} lists no show")
-    detail = w.call("GetSeries", {"series": listed[0]["id"]})
+    detail = w.call("GetSeries", {"series": listed[0]["id"]})["detail"]
     return listed[0], {int(e["number"]): e for e in detail["episodes"]}
 
 
@@ -132,6 +132,7 @@ def pair(bed, w, phone, shot=None, trust_here=True, trust_there=True):
 
 
 @check("host.trust", on="linux", parts=["host.trust"], timeout=1200)
+@tidy
 def trust(bed):
     """A stranger, an unpaired key, a switched-off device, a friend and an unpaired phone get nothing on any route, and no replayed or edited proof opens one"""
     network()
@@ -283,6 +284,7 @@ def trust(bed):
 
 
 @check("host.pair", on="linux", parts=["host.pair"], timeout=900)
+@tidy
 def pairing(bed):
     """A phone on the tailnet pairs by the code both show, a refusal keeps nothing, and unpairing in the window forgets it"""
     network()
@@ -337,6 +339,7 @@ def ffprobe_seconds(path):
 
 
 @check("host.library", on="linux", parts=["host.library", "host.stream", "host.progress"], timeout=1500)
+@tidy
 def library(bed):
     """A second Anibeam lists the host's show, plays its episode from there with seeking, its progress lands once, the phone streams it whole and converted, and a show's edit from the second one changes the host"""
     network()
@@ -404,7 +407,7 @@ def library(bed):
             shows = wait(listed, 60, "the laptop listing the desk's show")
             bed.note(f"the laptop lists {[s['title'] for s in shows]}")
             lap.run([{"page": "library", "shot": "laptop-library", "timeout": 20000}])
-            remote = lap.call("GetSeries", {"series": shows[0]["id"]})
+            remote = lap.call("GetSeries", {"series": shows[0]["id"]})["detail"]
             reps = {int(e["number"]): e for e in remote["episodes"]}
             expect(set(reps) == {1, 2, 3}, f"the laptop sees episodes {sorted(reps)}")
             before = desk.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["episodes"]
@@ -455,7 +458,7 @@ def library(bed):
             # A show's edit from the laptop changes the desk
             lap.call("SetSeriesNotes", {"series": shows[0]["id"], "notes": "Alex Example's note"})
             time.sleep(2)
-            notes = desk.call("GetSeries", {"series": series["id"]}).get("notes")
+            notes = desk.call("GetSeries", {"series": series["id"]})["detail"].get("notes")
             bed.note(f"the desk's notes after the laptop wrote: {notes!r}")
             if notes != "Alex Example's note":
                 soft.append(f"a note written on the laptop reads {notes!r} on the desk")
@@ -465,6 +468,7 @@ def library(bed):
 
 
 @check("host.send", on="linux", parts=["host.send"], timeout=1200)
+@tidy
 def send(bed):
     """The laptop sends an episode only it has to the desk, file and history, and the desk takes it into its library"""
     network()
@@ -491,7 +495,7 @@ def send(bed):
                                              "reveal_hidden": False})["series"]
             mine = None
             for s in listed:
-                d = lap.call("GetSeries", {"series": s["id"]})
+                d = lap.call("GetSeries", {"series": s["id"]})["detail"]
                 for e in d["episodes"]:
                     if e["path"].startswith(str(lap_lib)):
                         mine = e
@@ -519,6 +523,7 @@ def send(bed):
 
 
 @check("host.home", on="linux", parts=["host.home"], timeout=900)
+@tidy
 def home(bed):
     """With no Tailscale at all, sharing on the home network lets a phone pair and stream, and nobody else in"""
     network()
@@ -642,6 +647,7 @@ class Watch:
 
 
 @check("host.service", on=("linux", "macos"), parts=["host.service", "cli.anibeam"], timeout=1200)
+@tidy
 def service(bed):
     """anibeam serve holds the library and the host, hands both to a window and takes them back, also after either is killed"""
     from kit.tools import Process, free_port

@@ -6,7 +6,7 @@ import pathlib
 import time
 
 from kit import check, expect
-from kit.room import anilist_up, make_library
+from kit.room import anilist_up, make_library, tidy
 from kit.tools import Cli, Process, quiet
 
 # Every proxy points at a port nobody listens on, so a command that should send nothing
@@ -33,6 +33,7 @@ def table(bed, rows, soft):
 
 
 @check("cli.versions", on="linux", parts=["cli.tool"], timeout=300)
+@tidy
 def versions(bed):
     """anibeam-cli and the app say the same version"""
     cli = Cli(bed, bed.root())
@@ -43,6 +44,7 @@ def versions(bed):
 
 
 @check("cli.anibeam", parts=["cli.anibeam"], timeout=900)
+@tidy
 def anibeam(bed):
     """anibeam --help, --version, its refusals, ctl against an open window and add answer as their help says"""
     soft, rows = [], []
@@ -97,6 +99,7 @@ def anibeam(bed):
 
 
 @check("cli.tool", on="linux", parts=["cli.tool"], timeout=900)
+@tidy
 def tool(bed):
     """Every anibeam-cli command that needs no account answers with the right exit code, a library round trips through export and import, and usage send never sends"""
     soft, rows = [], []

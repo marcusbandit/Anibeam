@@ -102,6 +102,9 @@ class Swarm:
         return self
 
     def stop(self):
-        self.server.shutdown()
+        if self.server is not None:
+            self.server.shutdown()
+            self.server = None
         if self.seeder:
-            del self.session
+            self.seeder = None
+            self.session = None

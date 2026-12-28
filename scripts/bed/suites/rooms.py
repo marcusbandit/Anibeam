@@ -9,7 +9,7 @@ import urllib.error
 import urllib.request
 
 from kit import Failed, check, expect
-from kit.room import Member, NativeRelay, WorkerRelay, make_library, parallel, seeded_roots, spread
+from kit.room import Member, NativeRelay, WorkerRelay, make_library, parallel, seeded_roots, spread, stop_clients, tidy
 
 # How far apart two players may be once the room has settled, in seconds. The core seeks
 # a player that is further off than this on a new play state (sync::STATE_SLACK) and
@@ -78,6 +78,7 @@ class Room:
                 if m.w.process is not None:
                     m.kill()
         self.relay.stop()
+        stop_clients(*self.roots.values())
 
     def start(self, people):
         parallel([p.start for p in people])
@@ -169,6 +170,7 @@ def finish(soft):
 
 
 @check("rooms.native", on="linux", parts=["rooms.native", "rooms.many"], timeout=1200)
+@tidy
 def native(bed):
     """A host and three members on the self-hosted relay stay within half a second through play, pause, seek, a late join and the next episode"""
     soft = []
@@ -179,6 +181,7 @@ def native(bed):
 
 
 @check("rooms.worker", on="linux", parts=["rooms.worker", "rooms.many"], timeout=1200)
+@tidy
 def worker(bed):
     """The same room through the Cloudflare Worker relay, which keeps the room when it restarts"""
     soft = []
@@ -206,6 +209,7 @@ def worker(bed):
 
 
 @check("rooms.control", on="linux", parts=["rooms.control", "rooms.native"], timeout=1200)
+@tidy
 def control(bed):
     """The host's control, a kick, leaving, a member killed and back, and the relay killed and back"""
     soft = []
@@ -308,6 +312,7 @@ def control(bed):
 
 
 @check("rooms.page", on="linux", parts=["rooms.page"], timeout=900)
+@tidy
 def page(bed):
     """The room link opens its page in a browser, the button points at the app, and the anibeam:// link joins a running window"""
     from kit.browser import Browser
@@ -378,6 +383,7 @@ def page(bed):
 
 
 @check("rooms.media", on="linux", parts=["rooms.media"], timeout=1800)
+@tidy
 def media(bed):
     """A member with nothing in its library asks for the room's episode, gets it from the host's own seed, and joins in step"""
     from kit.room import SHOW, seed_steps  # noqa: F401
@@ -473,6 +479,8 @@ def media(bed):
                 if m.w.process is not None:
                     m.kill()
         relay.stop()
+        swarm.stop()
+        stop_clients(*roots.values())
     finish(soft)
 
 
