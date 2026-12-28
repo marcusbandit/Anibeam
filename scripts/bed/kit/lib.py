@@ -43,7 +43,7 @@ vars.walk = function(test) { var stack = [window.contentItem], hits = []; while 
 vars.tag = function(test, name) { var hits = vars.walk(test); if (!hits.length) throw new Error('nothing on screen for ' + name); hits[0].objectName = name; return true };
 vars.same = function(a, b) { var n = function(p) { return String(p).replace(/\\/g, '/').replace(/^\/private\//, '/').toLowerCase() }; return n(a) === n(b) };
 vars.row = function(path) { return function(it) { return it.episode !== undefined && it.episode !== null && vars.same(it.episode.path, path) && String(it).indexOf('EpisodeRow') === 0 } };
-vars.reveal = function(name) { var it = driver.item.findItem(name); if (!it) return false; for (var p = it.parent; p; p = p.parent) { if (p.contentY === undefined || p.contentHeight === undefined || !(p.contentHeight > p.height)) continue; var y = it.mapToItem(p, 0, it.height / 2).y; if (y < p.height * 0.15 || y > p.height * 0.85) p.contentY = Math.max(0, Math.min(p.contentHeight - p.height, p.contentY + y - p.height / 2)) } return true };
+vars.reveal = function(name) { var it = driver.item.findItem(name), moved = false; if (!it) return false; for (var p = it.parent; p; p = p.parent) { if (p.contentY === undefined || p.contentHeight === undefined || !(p.contentHeight > p.height)) continue; var y = it.mapToItem(p, 0, it.height / 2).y; if (y < p.height * 0.1 || y > p.height * 0.9) { p.contentY = Math.max(0, Math.min(p.contentHeight - p.height, p.contentY + y - p.height / 2)); moved = true } } return moved };
 vars.fileOf = function(path) { var f = vars.files(); for (var k in f) if (vars.same(k, path)) return f[k].file; return null };
 vars.pickOf = function(path) { var r = vars.row(path); return function(it) { if (it.objectName !== 'episode-pick') return false; for (var p = it.parent; p; p = p.parent) if (r(p)) return true; return false } };
 true
@@ -58,7 +58,9 @@ def seen_first(steps) -> list:
     for step in steps:
         target = step.get("click", step.get("press")) if isinstance(step, dict) else None
         if isinstance(target, str) and target and " " not in target and target == target.lower() and "-" in target:
-            out += [{"eval": f"vars.reveal ? (vars.reveal({json.dumps(target)}), true) : true"}, {"wait": 250}]
+            # A scroll glides; the click waits it out only when there was one
+            out += [{"eval": f"vars.movedAt = Date.now(); vars.reveal ? vars.reveal({json.dumps(target)}) : false", "as": "moved"},
+                    until("!vars.moved || Date.now() - vars.movedAt > 900", 5)]
         out.append(step)
     return out
 

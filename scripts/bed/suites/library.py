@@ -363,7 +363,7 @@ def noticed(name: str, cond: str) -> list:
         {"eval": "vars.t0 = Date.now(); true"},
         until(f"({cond}) || Date.now() - vars.t0 > 90000", 100),
         keep(f"noticed {name}", f"({cond}) === true"),
-        {"eval": f"if (!({cond})) vars.c('Scan', {source: null}); true"},
+        {"eval": f"if (!({cond})) vars.c('Scan', {{source: null}}); true"},
         until(cond, 90),
     ]
 
