@@ -154,7 +154,13 @@ class Window:
         self.extra, self.size, self.process = env, size, None
 
     def __enter__(self):
-        self.start()
+        try:
+            self.start()
+        except BaseException:
+            # `with` never reaches __exit__ when __enter__ raises
+            if self.process is not None:
+                self.kill()
+            raise
         return self
 
     def __exit__(self, *exc):

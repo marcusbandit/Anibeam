@@ -35,6 +35,12 @@ def merged(folder: pathlib.Path, parts_file: pathlib.Path, *, whole: bool, check
         for job in json.loads(expected.read_text("utf-8"))["include"]:
             if (job["on"], job["suite"]) not in got:
                 lost.append(f"{job['suite']} on {job['on']} ended with no report")
+                continue
+            # One that was stopped half way has written down only the checks it got to
+            only = set(job["only"].split())
+            ran = {r["id"] for r in results if r["suite"] == job["suite"] and r["on"].split("-")[0] == job["on"]}
+            lost += [f"{c.id} on {job['on']} never ran: its job ended before it" for c in checks
+                     if c.suite == job["suite"] and job["on"] in c.on and (not only or c.id in only) and c.id not in ran]
 
     spec = toml(parts_file)
     parts = {}

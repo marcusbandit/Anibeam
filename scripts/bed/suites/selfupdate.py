@@ -6,6 +6,7 @@ import json
 import os
 import pathlib
 import platform
+import re
 import shutil
 import subprocess
 import time
@@ -275,8 +276,11 @@ def tracks(bed):
     """Stable hears of stable releases only and Nightly of both, in 2.6.0 and in this build"""
     real = github.releases([bed.build, FROM])
     nightly, stable = real
-    later_nightly = github.made_up("v2.7.0-nightly.20291231.999", nightly)
-    later_stable = github.made_up("v2.7.0", stable)
+    # The next minor version after this build's own, whatever that is by now
+    major, minor = re.search(r"(\d+)\.(\d+)\.\d+", bed.app.version()).groups()
+    later = f"{major}.{int(minor) + 1}.0"
+    later_nightly = github.made_up(f"v{later}-nightly.20291231.999", nightly)
+    later_stable = github.made_up(f"v{later}", stable)
     target = bed.build.lstrip("v")
     old_app = old.app(FROM, bed.platform, releases_cache(bed))
     # The .deb asks the apt repo, not GitHub; the AppImage is this build as it updates itself
@@ -299,10 +303,10 @@ def tracks(bed):
         stand.listed = [later_nightly, stable, nightly]
         ran = new_app.drive(script, out=bed.out, root=bed.root("a"), name="new-later-nightly", timeout=300)
         expect(offer(heard(ran, 0)) is None, f"this build on Stable was offered {offer(heard(ran, 0))} with only a newer nightly out")
-        expect(offer(heard(ran, 1)) == "2.7.0-nightly.20291231.999", f"this build on Nightly was offered {offer(heard(ran, 1))}")
+        expect(offer(heard(ran, 1)) == f"{later}-nightly.20291231.999", f"this build on Nightly was offered {offer(heard(ran, 1))}")
 
         stand.listed = [later_stable, later_nightly, stable, nightly]
         ran = new_app.drive(script, out=bed.out, root=bed.root("b"), name="new-later-stable", timeout=300)
-        expect(offer(heard(ran, 0)) == "2.7.0", f"this build on Stable was offered {offer(heard(ran, 0))}, not the stable 2.7.0")
-        expect(offer(heard(ran, 1)) == "2.7.0", f"this build on Nightly was offered {offer(heard(ran, 1))}, not 2.7.0, the newest of both")
+        expect(offer(heard(ran, 0)) == later, f"this build on Stable was offered {offer(heard(ran, 0))}, not the stable {later}")
+        expect(offer(heard(ran, 1)) == later, f"this build on Nightly was offered {offer(heard(ran, 1))}, not {later}, the newest of both")
         bed.note(f"asked: {len(stand.asked)} times")

@@ -281,7 +281,7 @@ def whatsnew(bed):
         frame_up(w)
         expect(stays(w, "!frame.item.notesPanel || !frame.item.notesPanel.visible"), "What's new opened again on the start after it was read")
     expect(opened, "What's new did not open by itself on the first start after updating from 2.6.0. "
-                   "apps/desktop/CHANGELOG.md has no lines under 2.7.0, and the shell opens it only for a version with lines")
+                   "apps/desktop/CHANGELOG.md has no lines under this version, and the shell opens it only for a version with lines")
 
 
 @check("first.whatsnew.hand", parts=["first.whatsnew"], timeout=300)

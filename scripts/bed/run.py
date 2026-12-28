@@ -6,8 +6,10 @@
     run.py --matrix "library player" --on "linux windows"       the workflow's jobs, as JSON
     run.py --merge <dir of outs>                                one report from many jobs
 
-It needs Python 3.9 and nothing else, so the same file runs on every runner and in every
-container. An out folder holds report.json and one folder a check, with its pictures, logs and
+It needs Python 3.11 and nothing else. Suites run on a machine that is thrown away after: some
+of them empty Anibeam's own folders, write to the hosts file or install and remove the app. So
+--suite refuses anywhere but a GitHub runner, unless ANIBEAM_TESTBED_THROWAWAY=1 says that
+nothing on this machine matters. An out folder holds report.json and one folder a check, with its pictures, logs and
 the scripts it ran.
 """
 
@@ -109,11 +111,18 @@ def run_one(check, bed):
     thread.start()
     thread.join(check.timeout)
     if thread.is_alive():
-        end = {"status": "fail", "why": f"still running after {check.timeout} s"}
+        end = {"status": "fail", "why": f"still running after {check.timeout} s", "hung": True}
     return {**end, "seconds": round(time.monotonic() - started, 1)}
 
 
+def thrown_away() -> bool:
+    return "true" == os.environ.get("GITHUB_ACTIONS") or os.environ.get("ANIBEAM_TESTBED_THROWAWAY") == "1"
+
+
 def run(args):
+    if not thrown_away():
+        sys.exit("the suites empty Anibeam's own folders on the machine they run on. Use scripts/testbed run, which "
+                 "runs them on GitHub's, or set ANIBEAM_TESTBED_THROWAWAY=1 in a machine nobody needs")
     on = args.platform or here()
     wanted = set(args.suite.replace(",", " ").split())
     only = set((args.only or "").replace(",", " ").split())
@@ -126,6 +135,7 @@ def run(args):
     work = pathlib.Path(tempfile.mkdtemp(prefix="tb-", dir=None if on == "windows" else "/tmp")).resolve()
     app = App(args.app, on) if args.app else None
     results = []
+    hung = ""
     for c in checks:
         print(f"::group::{c.id}  {c.title}" if os.environ.get("CI") else f"== {c.id}  {c.title}", flush=True)
         folder = out / c.id
@@ -133,7 +143,14 @@ def run(args):
         mine = work / str(len(results))
         mine.mkdir()
         bed = Bed(app, on, folder, mine, args)
-        end = run_one(c, bed)
+        # A check that hangs keeps its windows, servers and hosts lines, and the next ones would
+        # meet them. The machine is spent then.
+        if hung:
+            end = {"status": "blocked", "why": f"not run: {hung} never ended", "seconds": 0}
+        else:
+            end = run_one(c, bed)
+        if end.pop("hung", False):
+            hung = c.id
         shutil.rmtree(mine, ignore_errors=True)
         results.append({
             "id": c.id, "title": c.title, "suite": c.suite, "on": args.name or on, "parts": c.parts, **end,

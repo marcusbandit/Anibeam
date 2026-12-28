@@ -19,6 +19,7 @@ import json
 import os
 import pathlib
 import secrets
+import shutil
 import subprocess
 import sys
 import time
@@ -53,27 +54,39 @@ def start(args, **inputs) -> str:
 
 def finish(run: str, out) -> int:
     """Waits for the run, one line as each job ends, then fetches it."""
-    said = set()
+    said, misses = set(), 0
     while True:
-        state = json.loads(gh("run", "view", run, "--json", "status,jobs", check=False) or "{}")
+        # GitHub drops a request now and then; five in a row is a wrong number or no login
+        told = gh("run", "view", run, "--json", "status,jobs", check=misses >= 4)
+        misses = 0 if told else misses + 1
+        state = json.loads(told or "{}")
         for job in state.get("jobs", []):
             if job["status"] == "completed" and job["name"] not in said:
                 said.add(job["name"])
                 print(f"{job['conclusion']:9} {job['name']}", flush=True)
         if state.get("status") == "completed":
             return fetch(run, out)
-        time.sleep(20)
+        time.sleep(20 if told else 3)
 
 
 def fetch(run: str, out) -> int:
-    folder = pathlib.Path(out or REPO / f"testbed-{run}")
-    folder.mkdir(parents=True, exist_ok=True)
+    folder = pathlib.Path(out or REPO / f"testbed-{run}").resolve()
+    # gh does not write over a file that is there, so a second fetch lands beside the first
+    # and takes its place one job at a time
+    fresh = folder / ".fetching"
+    shutil.rmtree(fresh, ignore_errors=True)
+    fresh.mkdir(parents=True)
     where = json.loads(gh("repo", "view", "--json", "nameWithOwner"))["nameWithOwner"]
     # gh unpacks through the temporary folder, and /tmp is often memory and too small for it
-    got = subprocess.run(["gh", "run", "download", run, "-R", where], cwd=folder, capture_output=True, text=True,
-                         env={**os.environ, "TMPDIR": str(folder.resolve())})
+    got = subprocess.run(["gh", "run", "download", run, "-R", where], cwd=fresh, capture_output=True, text=True,
+                         env={**os.environ, "TMPDIR": str(fresh)})
     if got.returncode:
+        shutil.rmtree(fresh, ignore_errors=True)
         sys.exit(f"testbed: {got.stderr.strip()}")
+    for new in fresh.iterdir():
+        shutil.rmtree(folder / new.name, ignore_errors=True)
+        new.replace(folder / new.name)
+    fresh.rmdir()
     # The report's links are relative to the jobs' folders, so it goes beside them
     for file in (folder / "testbed-report").glob("*"):
         file.replace(folder / file.name)
