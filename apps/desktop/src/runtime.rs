@@ -26,7 +26,7 @@ static WAITERS: Mutex<Vec<Waiter>> = Mutex::new(Vec::new());
 /// Set when the core could not open; the Door then shows why and offers to try again.
 static FAILED: AtomicBool = AtomicBool::new(false);
 /// Why the core did not open, for the window to say, while FAILED holds.
-static FAILURE: Mutex<Option<StartFailure>> = Mutex::new(None);
+static FAILURE: Mutex<Option<crate::problem::StartFailure>> = Mutex::new(None);
 /// The threads that opened the core, one per try; the end of `main` waits for them all.
 static OPENINGS: Mutex<Vec<JoinHandle<()>>> = Mutex::new(Vec::new());
 /// Wakes a `core()` caller that came before the core opened.
@@ -66,20 +66,10 @@ pub fn install_core(core: Arc<Core>) {
     });
 }
 
-/// Why the core did not open, in the words the window shows: which cause, and the core's
-/// own line under it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StartFailure {
-    /// The message ID of the sentence that says what is wrong and what to do.
-    pub cause: &'static str,
-    /// The core's own message, word for word, for a bug report.
-    pub detail: String,
-}
-
 /// The core could not open: everything waiting for it hears so, and `when_core` answers
 /// false until a try again opens it. A core already open stays open: a panic in what runs
 /// after it opened is no failed start.
-pub fn fail_core(why: StartFailure) {
+pub fn fail_core(why: crate::problem::StartFailure) {
     if CORE.get().is_some() {
         return;
     }
@@ -90,7 +80,7 @@ pub fn fail_core(why: StartFailure) {
 }
 
 /// Why the core did not open, while it has not.
-pub fn failure() -> Option<StartFailure> {
+pub fn failure() -> Option<crate::problem::StartFailure> {
     FAILURE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
