@@ -122,12 +122,35 @@ def in_keyring(bed) -> str:
     return subprocess.run(["cmdkey", "/list"], capture_output=True, text=True, timeout=60).stdout
 
 
+def own_folders(bed):
+    """Where a run without --root keeps its files, and the env that puts them there. Only such
+    a run asks the system keyring: under --root secrets stay in the root's own file on purpose
+    (apps/desktop/src/runtime.rs, open_core). On Linux the XDG folders move into the work
+    folder; elsewhere they are the runner's own, emptied after."""
+    if bed.platform == "linux":
+        base = bed.work / "xdg"
+        env = {f"XDG_{k.upper()}_HOME": base / k for k in ("data", "config", "cache", "state")}
+        return env, [base]
+    home = pathlib.Path.home()
+    if bed.platform == "macos":
+        return {}, [home / "Library" / "Application Support" / "anibeam", home / "Library" / "Caches" / "anibeam"]
+    return {}, [pathlib.Path(os.environ["APPDATA"]) / "anibeam", pathlib.Path(os.environ["LOCALAPPDATA"]) / "anibeam"]
+
+
+def app_lines(text: str) -> str:
+    """A drive log without the driver's own lines, which echo the steps and their answers."""
+    return "\n".join(line for line in text.splitlines() if not line.startswith("DRIVE "))
+
+
 @check("privacy.secrets", parts=["privacy.secrets"], timeout=900)
 def secrets(bed):
     """A tracker secret, a torrent password and a fanart key go to the system keyring and into no file, log or export"""
     if bed.platform == "linux":
         keyring_up(bed)
-    root = bed.root()
+    env, folders = own_folders(bed)
+    if bed.platform != "linux":
+        for f in folders:
+            shutil.rmtree(f, ignore_errors=True)
     exports = bed.out / "exports"
     exports.mkdir(exist_ok=True)
     lib = bed.library(shows={"Mushishi": 1})
@@ -135,26 +158,41 @@ def secrets(bed):
          call("SetFanartKey", {"key": SECRETS["fanart"]}, "f"), {"eval": "!vars.f.error", "expect": True},
          call("SetTrackerCredentials", {"tracker": "Anilist", "client_id": "98765", "client_secret": SECRETS["tracker"]}, "t"),
          {"eval": "!vars.t.error", "expect": True},
+         # The user's own qBittorrent, the one kind of client with a password
          {"eval": f"(function() {{ var s = Door.call('GetDownloads', {{}}).reply.status.settings; s.torrent_mode = 'Existing'; s.torrent_url = 'http://localhost:8080'; s.torrent_username = 'alex'; return Door.call('SetDownloadSettings', {{settings: s, torrent_password: {json.dumps(SECRETS['torrent'])}}}) }})()", "as": "d"},
          {"eval": "!vars.d.error", "expect": True},
          {"eval": "Door.call('GetDownloads', {}).reply.status.settings.has_torrent_password", "expect": True},
          {"page": "settings", "props": {"tab": "appearance"}, "shot": "fanart-saved", "timeout": 20000},
          call("Export", {"path": str(exports / "backup.json"), "private": False}),
          call("Export", {"path": str(exports / "backup-private.json"), "private": True}),
-         call("ExportUsage", {"path": str(exports / "usage.json")}),
-         {"eval": "Door.call('GetFanartKey', {}).reply"}]
-    ran = bed.drive(s, root=root, name="secrets", timeout=400)
-    bed.note(f"GetFanartKey answered {json.dumps(ran.values[-1])[:200]}")
-    # A restart still has them, from wherever they went
-    again = bed.drive([{"eval": "Door.call('GetDownloads', {}).reply.status.settings.has_torrent_password"},
-                       {"eval": "JSON.stringify(Door.call('GetTrackers', {}).reply)"}], root=root, name="restart", timeout=200)
-    expect(again.values[0] is True, "the torrent password was gone after a restart")
-    held = files_holding(root, SECRETS.values())
-    held.update({f"export {k}": v for k, v in files_holding(exports, SECRETS.values()).items()})
-    held.update({f"log {k}": v for k, v in files_holding(bed.out, SECRETS.values()).items() if k.endswith(".log")})
-    keyring = in_keyring(bed)
+         call("ExportUsage", {"path": str(exports / "usage.json")})]
+    try:
+        bed.drive(s, name="secrets", env=env, timeout=400)
+        # A restart still has them, from wherever they went
+        again = bed.drive([{"eval": "Door.call('GetDownloads', {}).reply.status.settings.has_torrent_password"},
+                           {"eval": "Door.call('GetTrackers', {}).reply.state.anilist.has_client_secret"},
+                           {"eval": "JSON.stringify(Door.call('GetFanartKey', {}).reply)"}], name="restart", env=env, timeout=200)
+        bed.note(f"after a restart: password {again.values[0]}, tracker secret {again.values[1]}, fanart {again.values[2]}")
+        held = {}
+        for f in folders:
+            held.update({f"{f.name}/{k}": v for k, v in files_holding(f, SECRETS.values()).items()})
+        held.update({f"export {k}": v for k, v in files_holding(exports, SECRETS.values()).items()})
+        for log in bed.out.glob("*.log"):
+            hits = [v for v in SECRETS.values() if v in app_lines(log.read_text("utf-8", "replace"))]
+            if hits:
+                held[f"log {log.name}"] = hits
+        keyring = in_keyring(bed)
+        said = (bed.out / "secrets.log").read_text("utf-8", "replace")
+        if "keyring unavailable" in said and bed.platform != "linux":
+            raise Blocked("the runner's user has no keyring the app can reach, so secrets went to a file as designed")
+    finally:
+        if bed.platform != "linux":
+            for f in folders:
+                shutil.rmtree(f, ignore_errors=True)
     entries = keyring.count("anibeam")
     bed.note(f"the system keyring lists anibeam {entries} times")
+    expect(again.values[0] is True, "the torrent password was gone after a restart")
+    expect(again.values[1] is True, "the tracker secret was gone after a restart")
     expect(not held, f"secrets in plain files: {held}")
     expect(entries >= 3, f"the system keyring holds {entries} entries for anibeam, three secrets were saved:\n{keyring[-800:]}")
 

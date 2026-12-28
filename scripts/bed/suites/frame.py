@@ -86,7 +86,11 @@ def player_steps(file_id_js):
          {"wait": 500}]
 
     def press(key, js, expect_=True, timeout=5):
-        return [{"key": key}, {"until": js, "timeout": int(timeout * 1000)}, {"eval": f"[{json.dumps(key)}, !!({js})]"}]
+        # Waits for the key's effect up to its time, then says whether it came; one key that
+        # misses does not hide the rest
+        ms = int(timeout * 1000)
+        return [{"eval": "vars.k0 = Date.now(); true"}, {"key": key},
+                {"until": f"({js}) || Date.now() - vars.k0 > {ms}", "timeout": ms + 5000}, {"eval": f"[{json.dumps(key)}, !!({js})]"}]
 
     s += [{"eval": f"vars.p = {p}.paused; true"}]
     s += press("Space", f"{p}.paused !== vars.p")
@@ -97,8 +101,10 @@ def player_steps(file_id_js):
     s += [{"eval": f"vars.t = {p}.timePos; true"}]
     s += press("l", f"{p}.timePos >= vars.t + 9")
     s += press("j", f"{p}.timePos <= vars.t + 1")
-    s += [{"eval": f"{p}.paused || {p}.togglePause(); vars.f = {p}.timePos; true"}, until(f"{p}.paused")]
+    s += [{"eval": f"{p}.paused || {p}.togglePause(); true"}, until(f"{p}.paused"),
+          {"eval": f"vars.f = {p}.timePos; vars.n = {p}.frameNumber; true"}]
     s += press(".", f"{p}.timePos > vars.f")
+    s += [{"eval": f"['frame step', vars.f, {p}.timePos, vars.n, {p}.frameNumber, {p}.paused]"}]
     s += press(",", f"{p}.timePos < vars.f + 0.04")
     s += press("]", f"{p}.speed === 1.25")
     s += press("[", f"{p}.speed === 1")
@@ -183,7 +189,10 @@ def keyboard(bed):
                     root=root, name="keys", timeout=600, check=False)
     pressed = [v for v in ran.values if isinstance(v, list) and len(v) == 2 and isinstance(v[0], str)]
     bed.note("pressed: " + ", ".join(k for k, ok in pressed if ok))
+    bed.note(f"frame step (time before, after, frame before, after, paused): {[v for v in ran.values if isinstance(v, list) and v and v[0] == 'frame step']}")
+    missed = [k for k, ok in pressed if not ok]
     expect(ran.failure is None, f"a key did not do what it says: {ran.failure}")
+    expect(not missed, f"keys that did not do what Settings, Keyboard says: {missed}")
     expect("still open after Ctrl+Q" not in ran.log, "Ctrl+Q did not quit")
     expect(ran.code == 0, f"the app ended with {ran.code} after Ctrl+Q")
     clean(ran)
