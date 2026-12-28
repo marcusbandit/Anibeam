@@ -21,8 +21,10 @@ def filled(bed, tag, root, name="old"):
     bed.note(f"{tag} says {said.strip()[:80]}")
     lib = fill.library(bed.work / "library", bed.clips)
     ran = app.drive(fill.fill(tag, lib), out=bed.out, root=root, name=f"{name}-fill", timeout=1200)
-    no = fill.refused(ran.values)
+    no, account = fill.refused(ran.values)
     expect(not no, f"{tag} refused writes the fill makes, so the check is wrong for it:\n" + "\n".join(no))
+    if account:
+        bed.note(f"{tag} keeps these only on a tracker, and none is signed in: {', '.join(account)}")
     back = app.drive(fill.read(tag, name), out=bed.out, root=root, name=f"{name}-read", timeout=600)
     before = fill.the_read(back.values)
     (bed.out / f"{name}-read.json").write_text(json.dumps(before, indent=1, ensure_ascii=False), encoding="utf-8")

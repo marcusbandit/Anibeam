@@ -126,12 +126,13 @@ def fill(tag: str, lib: pathlib.Path) -> list:
         op("auto skip", "SetAutoSkip", "{intro: true, outro: true}"),
         play(LONG, 0, 60, "Stopped"),
         play(LONG, 1, 120, "Ended"),
+        play("Cowboy Bebop", 0, 15, "Ended"),
     ]
     if v >= (2, 2, 0):
         steps += [
             op("fix Bebop 3", "FixFiles",
                f"{{series: {ids('Cowboy Bebop')}, fixes: [{{file: {files('Cowboy Bebop', 2)}, reading: {{Episode: {{number: 5, season: null}}}}}}]}}"),
-            op("endpoint", "AddCustomEndpoint", "{name: 'Example feed', url: 'https://feeds.example.com/anime.xml', credentials: []}"),
+            op("endpoint", "AddCustomEndpoint", "{name: 'Example feed', url: 'https://feeds.example.com/search?q={query}', credentials: []}"),
         ]
     if v >= (2, 3, 1):
         steps += [
@@ -154,10 +155,18 @@ def fill(tag: str, lib: pathlib.Path) -> list:
     return jumps(steps + settle(tag))
 
 
-def refused(values) -> list:
-    """The writes of a fill that answered with an error."""
-    return [f"{v[0]}: {json.dumps(v[1].get('error'))[:300]}" for v in values
-            if isinstance(v, list) and len(v) == 2 and isinstance(v[1], dict) and v[1].get("error")]
+def refused(values) -> tuple:
+    """The writes of a fill that answered with an error: (refused, needing a tracker account).
+    The second kind is what the version keeps only on a tracker, and nobody is signed in."""
+    no, account = [], []
+    for v in values:
+        if isinstance(v, list) and len(v) == 2 and isinstance(v[1], dict) and v[1].get("error"):
+            e = v[1]["error"]
+            if isinstance(e, dict) and e.get("kind") == "NotConnected":
+                account.append(v[0])
+            else:
+                no.append(f"{v[0]}: {json.dumps(e)[:300]}")
+    return no, account
 
 
 READ = """(function(){
