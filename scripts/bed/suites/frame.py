@@ -187,7 +187,11 @@ def keyboard(bed):
     app += [{"eval": tile_focus, "expect": True}, until("window.activeFocusItem && /^tile-/.test(window.activeFocusItem.objectName)")]
     app += [{"key": "Ctrl+Space"}, until(f"{lp}.pickedIds().length === 1"), {"eval": "['Ctrl+Space', true]"}]
     app += [{"key": "Right"}, {"key": "Right"}, {"key": "Shift+Space"}, until(f"{lp}.pickedIds().length === 3"), {"eval": "['Shift+Space', true]"}]
-    app += [{"key": "Escape"}, until(f"{lp}.pickedIds().length === 0")]
+    picks = f"[{lp}.pickedIds().length, frame.item.escapeStack.entries.length, String(window.activeFocusItem).slice(0, 40)]"
+    app += [{"eval": f"['picks before Escape', {picks}]"}, {"eval": "vars.k0 = Date.now(); true"}, {"key": "Escape"},
+            {"until": f"{lp}.pickedIds().length === 0 || Date.now() - vars.k0 > 3000", "timeout": 8000},
+            {"eval": f"['picks after Escape', {picks}]"}, {"eval": f"['Escape clears the picks', {lp}.pickedIds().length === 0]"},
+            {"eval": f"{lp}.clearPicks(); true"}]
     app += [{"key": "Ctrl+A"}, until(f"{lp}.pickedIds().length >= 3"), {"eval": "['Ctrl+A', true]"}, {"wait": 300}, {"shot": "ctrl-a"},
             {"key": "Escape"}, until(f"{lp}.pickedIds().length === 0")]
     app += [{"eval": tile_focus, "expect": True}, until("window.activeFocusItem && /^tile-/.test(window.activeFocusItem.objectName)"),
@@ -199,6 +203,7 @@ def keyboard(bed):
                     root=root, name="keys", timeout=600, check=False)
     pressed = [v for v in ran.values if isinstance(v, list) and len(v) == 2 and isinstance(v[0], str)]
     bed.note("pressed: " + ", ".join(k for k, ok in pressed if ok))
+    bed.note(f"picked cards around Escape (picked, escape stack, focus): {[v for v in ran.values if isinstance(v, list) and v and str(v[0]).startswith('picks')]}")
     bed.note(f"frame step (mpv from, key from, key to, frame): {[v for v in ran.values if isinstance(v, list) and v and v[0] == 'frame step']}")
     missed = [k for k, ok in pressed if not ok]
     expect(ran.failure is None, f"a key did not do what it says: {ran.failure}")
