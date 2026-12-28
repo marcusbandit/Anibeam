@@ -44,19 +44,20 @@ def missing(lang: str) -> dict:
 
 
 @functools.lru_cache(maxsize=None)
-def fragments(lang: str) -> frozenset:
-    """The literal pieces of every message in the language, placeholders taken out."""
-    pieces = set()
+def patterns(lang: str) -> tuple:
+    """Every message in the language as a pattern, a placeholder matching any words."""
+    out = []
     for part in ("desktop", "core"):
         for v in catalog(lang, part).values():
-            for f in re.split(r"\{[^}]*\}", v):
-                f = f.strip(" .,:;!?()")
-                if len(f) >= 4:
-                    pieces.add(f)
-    return frozenset(pieces)
+            v = v.strip()
+            if len(re.sub(r"\{[^}]*\}", "", v).strip()) < 3:
+                continue
+            out.append(re.compile(".+?".join(re.escape(x) for x in re.split(r"\{[^}]*\}", v)), re.S))
+    return tuple(out)
 
 
 def own_words(lang: str, text: str) -> bool:
-    """True when the text holds the app's own words in that language rather than only a show's
-    title or synopsis, which are cut to fit by design."""
-    return any(f in text for f in fragments(lang))
+    """True when the text is one of the app's own messages in that language, placeholders
+    filled, rather than a show's title or synopsis, which are cut to fit by design."""
+    text = text.strip()
+    return any(p.fullmatch(text) for p in patterns(lang))

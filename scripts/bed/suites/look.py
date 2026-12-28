@@ -6,7 +6,7 @@ import pathlib
 import re
 
 from kit import check, expect, until
-from kit.scene import KIT
+from kit.scene import KIT, tap
 from kit.words import LANGS, catalog, missing, own_words
 from suites.pages import seed
 
@@ -250,7 +250,7 @@ def settings(bed):
                   {"eval": f"(function() {{ var c = vars.find({q}); return [{json.dumps(tab)}, {q}, vars.gone ? '(hidden)' : c ? c.state : null, vars.changed] }})()"}]
         if tab == "downloads":
             # This tab keeps edits as a draft until its Save
-            s += [{"wait": 400}, {"click": "downloads-save"}, until("!(driver.item || control.running).findItem('downloads-save').enabled", 10)]
+            s += [{"wait": 400}, *tap("downloads-save"), until("!(driver.item || control.running).findItem('downloads-save').enabled", 10)]
     ran = bed.drive(s, root=root, name="flip", timeout=1100, check=False)
     after = {}
     for v in ran.values:
@@ -302,12 +302,15 @@ def settings(bed):
 def text(bed):
     """Text size, density, motion, time and date formats and the title language each change what is drawn"""
     root = matched_root(bed)
-    label = "(driver.item || control.running).findWords(words.t('settings-appearance-text-size'))[0].item"
+    # The words on the Normal tile: a label that is there whatever the scroll
+    label = ("(function() { var t = (driver.item || control.running).findItem('text-size-normal');"
+             " function walk(it) { if (it.font !== undefined && it.text !== undefined && String(it.text) !== '') return it;"
+             "  for (var i = 0; i < it.children.length; i++) { var r = walk(it.children[i]); if (r) return r } return null }"
+             " return walk(t) })()")
     s = tab_steps("appearance") + [{"eval": KIT}]
     for size in ("smaller", "normal", "larger", "largest", "normal"):
         s += [{"eval": f"vars.scrollTo((driver.item || control.running).findItem('text-size-{size}')) || true"}, {"wait": 300},
               {"click": f"text-size-{size}"}, until(f"Theme.textSize === {json.dumps(size)}"), {"wait": 300},
-              {"eval": f"vars.scrollTo({label}) || true"}, {"wait": 200},
               {"eval": f"['size', {json.dumps(size)}, Theme.textScale, {label}.font.pixelSize > 0 ? {label}.font.pixelSize : {label}.font.pointSize, Math.round({label}.height)]"},
               {"shot": f"text-{size}"}]
     for density in ("compact", "comfortable", "normal"):
@@ -383,7 +386,7 @@ def motion_start(bed):
     """With reduced motion saved on, the next start opened plainly shows its page (#1821).
     A drive or a shot shows the frame whatever its fade says, so this reads the fade itself."""
     root = bed.root()
-    bed.drive([{"page": "settings", "props": {"tab": "appearance"}},
+    bed.drive([{"page": "settings", "props": {"tab": "appearance"}}, {"eval": KIT},
                until("(driver.item || control.running).findItem('motion-reduced') !== null", 15),
                {"eval": "vars.scrollTo((driver.item || control.running).findItem('motion-reduced')) || true"}, {"wait": 300},
                {"click": "motion-reduced"}, until("Theme.reducedMotion === true")], root=root, name="reduce")
