@@ -17,7 +17,27 @@ Write for people who use Anibeam, not as a commit log:
 The rules in full: CONTRIBUTING.md, under Patch notes.
 -->
 
-## 2.7.0 · 2026-12-01
+## 2.7.0 · Your devices, casting & Settings · 2026-12-29
+
+We're happy to bring your devices together in one library, full-quality casting, and redrawn Settings to Anibeam, along with faster launches, rewatches, and a new Watch together panel.
+
+- **Your devices together.** Pair two Anibeams by comparing a six-digit code, turn on hosting from one Host switch in Settings > Connections, and share over your home network without Tailscale. Shows on your other devices sit beside your own with a tag showing where their episodes live, and you can match, fix, and edit them from here. On Downloads, pick whether downloads and subscriptions go to this device or a host, follow that host's live transfers, or right-click a local episode to send it over.
+- **Linked, full-quality casting.** Your TV stays linked until you disconnect, so you can browse other pages, pick another episode, or control playback, volume, audio, and subtitles from the casting panel. Episodes start right away in original quality without waiting to prepare the whole file first, including episodes held on another computer.
+- **Redrawn Settings & custom themes.** Settings shows its choices as pictures, and your shortcuts as keys on one screen. In Appearance, pick themes from grouped families, try the quieter off-white Anibeam Light, or build your own light and dark themes live with Create your own. In Player settings, drag subtitles directly on the picture to set their position and size.
+- **Faster startup & page switching.** Anibeam starts faster, and every page opens at once with its posters already there.
+- **New Watch together panel.** Starting, joining, and running a room now share one panel where you can paste a six-letter code or a full room link to join. Room codes and QR codes stay hidden until you choose to show them, so you can copy an invite link while sharing your screen, and Privacy mode swaps the QR code for a placeholder link.
+- **Rewatches.** Playing an episode of a completed show now asks in the player if you are starting a rewatch, moving it to Rewatching from that episode on AniList, MyAnimeList, or your local list. While a rewatch is under way, Continue picks up from your rewatch progress, and Stop rewatching returns the show to Completed without adding to your rewatch count.
+- **Refreshed Home & Library.** Home adds a Coming up schedule with recently aired episodes and a Recently added row beside Start something new, On hold, and Recommended for you. Library gets a redesigned header, stacked franchise cards, and a Comfortable grid option in Settings > Appearance that puts titles below posters. Series pages now list the MyAnimeList score beside AniList and IMDb, and grab a frame from each episode's own file when it has no still.
+- **Black bar cropping & next-season playback.** The player detects black bars burned into a video and crops them automatically, with a switch in Settings > Player. Finishing a season now continues straight into the next season in your library from the player's Next button, the series page, and Home.
+- **Stats, all 13 languages & Windows installs.** Stats adds a Most watched row, color-coded monthly and ranked charts, and a Score distribution chart for the selected year. Every part of Settings, the tour, and Get show is now translated in all 13 languages. On Windows, you can now install Anibeam from a terminal using PowerShell or Scoop.
+
+### Heads up
+
+Your library, stats, and settings now live in three files instead of one: `library.db`, `stats.db`, and `settings.db`. Anibeam moves everything over by itself at first start and leaves the old `anibeam.db` where it is as a backup. An older version can still open that old file, though changes saved there will not carry into 2.7.0. On Linux x86_64 AppImage, `.deb`, and `.rpm` packages, the built-in qBittorrent client is no longer bundled inside the app. Instead, Anibeam downloads and verifies it once the first time the built-in client needs to start, unless `qbittorrent-nox` is already installed on your system or you use your own client.
+
+### Fixes & polish
+
+Films now finish once they reach their credits chapter or 90% when none is marked, films saved inside a show's folder no longer read as episode 1, and release group or codec numbers are no longer mistaken for episode numbers. External drives plugged in later are watched again automatically, subtitles added beside a video later appear without a full rescan, symlinked library folders work on macOS, and TVmaze shows now fetch logos, episode stills, and cast. Also fixed Windows download folder names, magnet link replacements trashing the old file, release searches missing episodes from a group, and HTML tags showing in TMDB synopses, while Downloads now names antivirus quarantines on Windows and explains what is blocking transfers in every state.
 
 ## 2.6.0 · Series pages, Home & artwork · 2026-11-22
 
