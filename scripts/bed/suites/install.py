@@ -477,7 +477,7 @@ def windows_script(bed):
 
 @check("install.macos.dmg", on="macos", parts=["install.macos.dmg", "install.start"], timeout=900)
 def mac_dmg(bed):
-    """The app copied out of the dmg into Applications starts, says its version and takes anibeam and magnet links"""
+    """The app copied out of the dmg into Applications starts, says its version and draws its pages"""
     bundle = pathlib.Path("/Applications/Anibeam.app")
     expect(bundle.exists(), "no /Applications/Anibeam.app")
     said = bed.app.version()
@@ -485,14 +485,14 @@ def mac_dmg(bed):
     plist = subprocess.run(["plutil", "-convert", "json", "-o", "-", str(bundle / "Contents" / "Info.plist")],
                            capture_output=True, text=True).stdout
     info = json.loads(plist or "{}")
+    # Links are registered on Linux and Android only (README, docs/safety-audit.md)
     schemes = [s for t in info.get("CFBundleURLTypes", []) for s in t.get("CFBundleURLSchemes", [])]
-    expect({"anibeam", "magnet"} <= set(schemes), f"the app takes these links: {schemes}")
     expect(wanted(bed).split("-")[0] in str(info.get("CFBundleShortVersionString")), f"Info.plist says {info.get('CFBundleShortVersionString')}")
     ran = bed.drive([{"page": "home", "shot": "home"}, {"page": "settings", "shot": "settings"}], root=bed.root(), name="dmg")
     expect(len(ran.shots) == 2, f"{len(ran.shots)} pictures of 2")
     expect(not ran.warnings, "errors in the log:\n" + "\n".join(ran.warnings[:10]))
     sign = subprocess.run(["codesign", "--verify", "--deep", "--strict", str(bundle)], capture_output=True, text=True)
-    bed.note(f"{said}; codesign --verify --deep --strict: {'ok' if sign.returncode == 0 else sign.stderr.strip()[-300:]}")
+    bed.note(f"{said}; links it takes: {schemes}; codesign --verify --deep --strict: {'ok' if sign.returncode == 0 else sign.stderr.strip()[-300:]}")
 
 
 @check("install.macos.cask", on="macos", parts=["install.macos.cask", "install.start"], timeout=1500)
