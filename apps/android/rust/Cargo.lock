@@ -244,7 +244,7 @@ dependencies = [
 
 [[package]]
 name = "anibeam-mobile"
-version = "2.7.0"
+version = "2.8.0"
 dependencies = [
  "anibeam-companion",
  "anibeam-core",
