@@ -28,7 +28,7 @@ on:
         type: string
         default: ''
   push:
-    branches: ['feat/2043-*']
+    branches: ['feat/2043-testbed']
 
 run-name: Testbed ${{ inputs.suites || 'pages' }} ${{ inputs.build }} ${{ inputs.ask }}
 

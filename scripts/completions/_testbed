@@ -1,0 +1,39 @@
+#compdef testbed
+# zsh completion for scripts/testbed. Install as _testbed on fpath.
+
+_testbed_checks() {
+    local -a checks=(${(f)"$(${words[1]:A} list 2>/dev/null | awk '{print $1; print $2}' | sort -u)"})
+    _describe -t checks 'suite or check' checks
+}
+
+_testbed_runs() {
+    local -a runs=(${(f)"$(gh run list --workflow testbed.yml --limit 15 --json databaseId,displayTitle --jq '.[] | "\(.databaseId):\(.displayTitle)"' 2>/dev/null)"})
+    _describe -t runs 'run' runs
+}
+
+_testbed() {
+    local curcontext="$curcontext" state line
+    typeset -A opt_args
+    local -a options=(
+        '--build[a release tag]:tag:'
+        '*--on[only these platforms]:platform:(linux windows macos android iphone)'
+        '--ref[the branch whose suites run]:branch:'
+        '--out[where the files go]:folder:_files -/'
+        '--no-wait[print the run and leave]'
+        '(- *)'{-h,--help}'[show help]'
+    )
+    _arguments -C \
+        '(- *)'{-h,--help}'[show help]' \
+        '1:command:((run\:"run suites or checks" drive\:"run your own drive script" get\:"wait for a run and fetch it" list\:"every check there is"))' \
+        '*::arg:->rest' && return
+
+    [[ $state == rest ]] || return
+    # The path of the script itself, for the list of checks
+    case $line[1] in
+    run) words[1]=${commands[testbed]:-scripts/testbed}; _arguments $options '*:suite or check:_testbed_checks' ;;
+    drive) _arguments $options '1:drive script:_files -g "*.json"' ;;
+    get) _arguments '--out[where the files go]:folder:_files -/' '1:run:_testbed_runs' ;;
+    esac
+}
+
+_testbed "$@"

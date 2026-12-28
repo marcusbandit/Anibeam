@@ -60,3 +60,13 @@ A check proves what a person would see. Assert on the outcome (the file is in th
 Everything is invented: made-up names, `example.com`, clips made by ffmpeg. No account, token or secret goes near it, and no download site is named (`scripts/ci/no-site-names.sh`). Services Anibeam talks to are either the public ones with nobody signed in, or stand-ins in `scripts/bed/kit/`.
 
 Try a check from its branch before it is merged: push, then `scripts/testbed run <suite> --ref <branch>`. The suites come from the branch and the app from the release.
+
+## Tab completion
+
+From the checkout you keep:
+
+```bash
+ln -sfn "$PWD/scripts/testbed" ~/.local/bin/testbed
+ln -sfn "$PWD/scripts/completions/_testbed" ~/.local/share/zsh/site-functions/_testbed
+ln -sfn "$PWD/scripts/completions/testbed.bash" ~/.local/share/bash-completion/completions/testbed
+```
