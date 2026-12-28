@@ -795,6 +795,30 @@ fn a_correction_that_fails_still_takes_a_kept_mark_back() {
     assert!(sent(&http).is_empty());
 }
 
+/// A higher count set by hand that fails too leaves the mark kept before it.
+#[test]
+fn a_higher_count_that_fails_leaves_a_kept_mark() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let series = watched_in_an_outage(&http, &core, &c, &[6.0]);
+    http.push_for("anilist", 502, "Bad Gateway");
+    let job = started(
+        &core,
+        Call::SetProgress {
+            series,
+            progress: 7,
+            season: None,
+        },
+    );
+    common::wait_job(&c, job);
+
+    whole_list(&http, 3, "CURRENT", 0);
+    entry(&http, 3, "CURRENT", 0);
+    saved(&http);
+    refresh(&core, &c);
+    assert_eq!(sent(&http), vec![6]);
+}
+
 /// A status set after the outage comes after the mark, as it was made, so
 /// the show ends dropped at the episode it was watched to.
 #[test]

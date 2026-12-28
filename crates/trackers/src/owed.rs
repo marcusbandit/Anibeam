@@ -265,16 +265,21 @@ pub(crate) async fn write(
                 return Err(e);
             }
         }
-        // A count set by hand is the person's last word even when it does
-        // not land: they see it fail, and must not find the mark they
+        // A lower count set by hand takes the mark back even when it does not
+        // land: the person sees it fail, and must not find what they
         // corrected on their list later.
-        if !covered || !matches!(action, Action::Mark { .. }) {
+        let corrects = matches!(action, Action::Progress { progress } if *progress < owed.episode);
+        if !covered || corrects {
             cross_off(trackers, t, target).await?;
             before = None;
         }
     }
     let &Action::Mark { episode, again, .. } = action else {
-        return tell(trackers, ctx, t, target, user, action).await;
+        let sent = tell(trackers, ctx, t, target, user, action).await;
+        if before.is_some() && !sent.as_ref().is_err_and(|e| !lasting(e)) {
+            cross_off(trackers, t, target).await?;
+        }
+        return sent;
     };
 
     // The same rewatch asked for twice is still the one the first try may
@@ -305,7 +310,10 @@ pub(crate) async fn write(
         again: again && kept.repeat.is_some(),
         kept,
     };
-    keep(trackers, mark).await?;
+    // A mark that cannot be written down is still worth sending
+    if let Err(e) = keep(trackers, mark).await {
+        tracing::warn!("a mark for {} could not be kept: {e}", t.as_str());
+    }
     let action = Action::Mark {
         episode,
         again,
@@ -317,8 +325,9 @@ pub(crate) async fn write(
     let sent = tell(trackers, ctx, t, target, user, &action).await;
     if sent.as_ref().is_err_and(|e| !lasting(e)) {
         set_alarm(trackers, true);
-    } else {
-        cross_off(trackers, t, target).await?;
+    } else if let Err(e) = cross_off(trackers, t, target).await {
+        // Left in the list, it is found to have landed the next time
+        tracing::warn!("a mark for {} could not be crossed off: {e}", t.as_str());
     }
     sent
 }
