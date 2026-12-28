@@ -187,13 +187,22 @@ Window {
                 } catch (e) {}
                 file = Shell.driveOut + "/" + name + ".png"
             }
-            window.contentItem.grabToImage(function(result) {
-                if (result.saveToFile(file) && Shell.driveOut !== "") Shell.driveLog("DRIVE SHOT: " + file) // i18n: none
+            var end = function() {
                 if (Shell.driveOut !== "") Shell.driveLog("DRIVE FAIL: the library did not open: " + why) // i18n: none
                 Qt.exit(2)
+            }
+            // A window that never paints a frame never calls back, so the run still ends
+            failedExitAnyway.end = end
+            failedExitAnyway.start()
+            var asked = window.contentItem.grabToImage(function(result) {
+                failedExitAnyway.stop()
+                if (result.saveToFile(file) && Shell.driveOut !== "") Shell.driveLog("DRIVE SHOT: " + file) // i18n: none
+                end()
             })
+            if (!asked) { failedExitAnyway.stop(); end() }
         }
     }
+    Timer { id: failedExitAnyway; interval: 5000; property var end: null; onTriggered: end() }
 
     property bool firstFrame: false
     property bool settled: false
