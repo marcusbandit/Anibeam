@@ -119,7 +119,15 @@ def measure(bed, app, root, label):
 
 
 def seed(bed, app, root, folder):
-    app.drive([call("AddSource", {"path": str(folder)}, "added"), {"eval": "!vars.added.error", "expect": True}, jobs_done(900),
+    # AniList is asked for one show at a time, at the speed it allows: forty minutes for a
+    # thousand invented names. That match is stopped whenever it starts, so what is waited for
+    # is the scan, over once no other job has run for three seconds
+    scanned = ("(function() { var other = 0; Door.call('ListJobs', {}).reply.jobs.forEach(function(j) {"
+               " if (j.kind === 'AutoMatch') Door.call('CancelJob', {job: j.id}); else other++ });"
+               " if (other || !vars.calm) { vars.calm = Date.now(); return false }"
+               " return Date.now() - vars.calm > 3000 })()")
+    app.drive([call("AddSource", {"path": str(folder)}, "added"), {"eval": "!vars.added.error", "expect": True},
+               {"until": scanned, "timeout": 900000}, jobs_done(60),
                {"eval": "Door.call('ListSeries', {tab: 'All', query: '', sort: 'Alpha', direction: 'Asc', reveal_hidden: false}).reply.series.length"}],
               out=bed.out, root=root, name=f"seed-{root.name}", timeout=1200)
 
