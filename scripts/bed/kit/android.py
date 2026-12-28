@@ -429,6 +429,22 @@ class Phone:
             raise Failed(f"held {how}, the app is no longer in front: {top or 'nothing'} is")
         return self.posture()
 
+    def hinge_seen(self, save=None) -> str:
+        """What the hinge sensor last said and whether the app listens to it, from the
+        sensor service: to tell an app that ignores a bend from one never told of it."""
+        out = self.sh("dumpsys sensorservice", check=False)
+        if save:
+            pathlib.Path(save).write_text(out, encoding="utf-8")
+        lines = out.splitlines()
+        said = []
+        for i, line in enumerate(lines):
+            if re.search(r"hinge", line, re.I) and re.search(r"last \d+ events", line, re.I):
+                said = [x.strip() for x in lines[i + 1:i + 4] if x.strip()]
+                break
+        listening = any(PKG in x and "hinge" in x.lower() for x in lines) or \
+            any(PKG in x for x in lines if "Connection Number" in x or "pid=" in x)
+        return f"hinge sensor last said {said[:2] or 'nothing'}; the app {'holds' if listening else 'holds no'} sensor connection"
+
     def hinge(self):
         """The hinge's box on the inner screen, from the AVD's own config, or None."""
         cfg = pathlib.Path(os.environ.get("ANDROID_AVD_HOME", pathlib.Path.home() / ".android/avd")) / f"{AVD}.avd/config.ini"

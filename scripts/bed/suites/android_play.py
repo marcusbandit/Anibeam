@@ -103,6 +103,8 @@ def on_phone(bed):
     problems = []
     for how in HELD:
         phone.hold(how)
+        if how == "half":
+            bed.note(f"half, the library pages: {phone.hinge_seen(bed.out / 'sensors-half-pages.txt')}")
         for page in ("home", "library"):
             s = go(phone, page)
             dump(bed, f"full-{how}-{page}", s)
@@ -114,6 +116,8 @@ def on_phone(bed):
     phone.shot(bed.out / "show.png")
     for how in ("fold", "half", "side"):
         phone.hold(how)
+        if how == "half":
+            bed.note(f"half, the show: {phone.hinge_seen(bed.out / 'sensors-half-show.txt')}")
         s = phone.settle()
         phone.shot(bed.out / f"show-{how}.png")
         problems += [f"show/{how}: {p}" for p in seam_trouble(phone, s)]
