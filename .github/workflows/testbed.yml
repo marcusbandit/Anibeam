@@ -104,14 +104,26 @@ jobs:
         uses: actions/cache@v4
         with:
           path: tools
-          key: testbed-tools-${{ needs.plan.outputs.sha }}
+          key: testbed-tools-2-${{ needs.plan.outputs.sha }}
+      # An older build (v2.6.0) has no toolchain script: the runner's own rustup then
       - if: steps.kept.outputs.cache-hit != 'true'
-        run: scripts/ci/rust-toolchain.sh
+        run: |
+          if [ -x scripts/ci/rust-toolchain.sh ]; then scripts/ci/rust-toolchain.sh wasm32-unknown-unknown
+          else rustup target add wasm32-unknown-unknown; fi
       - if: steps.kept.outputs.cache-hit != 'true'
         run: |
           cargo build --profile tester --locked -p anibeam-cli -p anibeam-relay
           mkdir -p tools
           cp target/tester/anibeam-cli target/tester/anibeam-relay tools/
+      # The Worker relay, which the rooms checks serve with wrangler dev on the runner. One
+      # that does not build leaves rooms.worker blocked, not the other suites
+      - if: steps.kept.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          cargo install --locked worker-build --version '^0.9'
+          (cd relay/worker && worker-build --release)
+          mkdir -p tools/worker
+          cp -r relay/worker/build tools/worker/
       - uses: actions/upload-artifact@v4
         with:
           name: tools
