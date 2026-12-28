@@ -7,6 +7,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -77,7 +78,8 @@ class NativeRelay:
     kind = "native"
 
     def __init__(self, bed):
-        self.exe = tool(bed, "anibeam-relay")
+        # The tools job builds it for Linux; elsewhere it is built here
+        self.exe = tool(bed, "anibeam-relay") if bed.platform == "linux" else built_relay(bed)
         self.port = free_port()
         self.url = f"http://127.0.0.1:{self.port}"
         self.proc = Process([self.exe, "--listen", f"127.0.0.1:{self.port}"], bed.out / "relay.log")
@@ -291,6 +293,11 @@ def tidy(fn):
 def stop_clients(*roots):
     """The qBittorrent each root's window starts outlives the window, as it does for a person.
     A check stops the ones it started, so they do not eat the next check's CPU."""
+    if sys.platform == "win32":
+        # No pkill: the check's own clients are the only ones on the runner
+        if roots:
+            subprocess.run(["taskkill", "/F", "/T", "/IM", "qbittorrent-nox.exe"], capture_output=True, check=False)
+        return
     for r in roots:
         subprocess.run(["pkill", "-f", f"qbittorrent-nox.*{r}"], check=False)
 
@@ -302,15 +309,20 @@ def seeded_roots(bed, names, library, empty=()):
     if not anilist_up():
         raise Blocked("AniList does not answer, and a room needs the show matched")
     template = bed.root("template")
-    w = bed.window(root=template, name="window-template")
-    with w:
-        quiet(w)
-        w.run(seed_steps(library), timeout=600)
-        listed = w.call("ListSeries", {"tab": "All", "query": "", "sort": "Alpha", "direction": "Asc",
-                                       "reveal_hidden": False})["series"]
-        if not listed or not listed[0].get("match_info"):
-            raise Failed(f"the show was not matched on AniList: {json.dumps(listed)[:600]}")
-        bed.note(f"matched {listed[0]['title']!r}, AniList {listed[0]['match_info']}"[:300])
+    listing = call("ListSeries", {"tab": "All", "query": "", "sort": "Alpha", "direction": "Asc", "reveal_hidden": False})
+    if bed.platform == "windows":
+        listed = bed.drive([*seed_steps(library), listing], root=template, name="template", timeout=900).values[-1]
+        listed = (listed.get("reply") or {}).get("series", []) if isinstance(listed, dict) else []
+    else:
+        w = bed.window(root=template, name="window-template")
+        with w:
+            quiet(w)
+            w.run(seed_steps(library), timeout=600)
+            listed = w.call("ListSeries", {"tab": "All", "query": "", "sort": "Alpha", "direction": "Asc",
+                                           "reveal_hidden": False})["series"]
+    if not listed or not listed[0].get("match_info"):
+        raise Failed(f"the show was not matched on AniList: {json.dumps(listed)[:600]}")
+    bed.note(f"matched {listed[0]['title']!r}, AniList {listed[0]['match_info']}"[:300])
     stop_clients(template)
     roots = {}
     for n in names:
@@ -476,8 +488,13 @@ def built_relay(bed):
     """anibeam-relay built from this checkout, where the tools job does not reach."""
     exe = bed.repo / "target" / "release" / ("anibeam-relay.exe" if bed.platform == "windows" else "anibeam-relay")
     if not exe.exists():
-        for cmd in (["bash", "scripts/ci/rust-toolchain.sh"], ["cargo", "build", "--release", "--locked", "-p", "anibeam-relay"]):
+        started = time.monotonic()
+        cmd = ["cargo", "build", "--release", "--locked", "-p", "anibeam-relay"]
+        try:
             done = subprocess.run(cmd, cwd=bed.repo, capture_output=True, text=True, timeout=1500)
-            if done.returncode:
-                raise Blocked(f"{' '.join(cmd)} failed here: {(done.stdout + done.stderr)[-1500:]}")
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise Blocked(f"building anibeam-relay here failed: {e}") from e
+        if done.returncode:
+            raise Blocked(f"building anibeam-relay here failed: {(done.stdout + done.stderr)[-1500:]}")
+        bed.note(f"anibeam-relay built from the checkout in {time.monotonic() - started:.0f} s")
     return exe

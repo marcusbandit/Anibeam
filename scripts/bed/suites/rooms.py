@@ -9,7 +9,8 @@ import urllib.error
 import urllib.request
 
 from kit import Failed, check, expect
-from kit.room import Member, NativeRelay, WorkerRelay, make_library, parallel, seeded_roots, spread, stop_clients, tidy
+from kit.room import (Board, Member, NativeRelay, WorkerRelay, apart, host_steps, make_library, member_steps, parallel,
+                      seeded_roots, spread, stop_clients, tidy)
 
 # How far apart two players may be once the room has settled, in seconds. The core seeks
 # a player that is further off than this on a new play state (sync::STATE_SLACK) and
@@ -309,6 +310,114 @@ def control(bed):
         ready(host, 2)
         bed.note(f"a new room {code} worked after the restart")
     finish(soft)
+
+
+# Every visible text that holds `want`, and whether it is drawn as typed
+SHOWN_AS = """(function(want){ var found = [];
+  function walk(it) { if (!it) return;
+    if (it.visible && typeof it.text === 'string' && it.text.indexOf(want) >= 0)
+      found.push({ plain: it.textFormat === Text.PlainText, format: it.textFormat, width: Math.round(it.implicitWidth),
+                   name: it.objectName || String(it).split('(')[0] });
+    var k = it.children || []; for (var i = 0; i < k.length; i++) walk(k[i]) }
+  walk(window.contentItem); walk(window.overlay); return found })(%s)"""
+
+
+@check("rooms.names", on="linux", parts=["rooms.native"], timeout=900)
+@tidy
+def names(bed):
+    """A member named <b>Alex</b> is shown as typed in the room panel, on the host's screen and on their own (#1889)"""
+    typed = "<b>Alex</b>"
+    library = make_library(bed)
+    roots = seeded_roots(bed, [HOST, "Alex"], library)
+    relay = NativeRelay(bed).start()
+    host, alex = Member(bed, HOST, roots[HOST]), Member(bed, "Alex", roots["Alex"])
+    try:
+        parallel([host.start, alex.start])
+        host.setup(relay.url)
+        alex.setup(relay.url)
+        expect(alex.js(f"frame.item.room.setName({json.dumps(typed)})") is True,
+               f"the name {typed} was not taken: {alex.js('frame.item.room.error')!r}")
+        files = host.episodes()
+        host.open(files[1])
+        code = host.create()
+        alex.join(code)
+        ready(host, 2)
+        seen = {}
+        for m in (host, alex):
+            m.js("frame.item.openRoom(); true")
+            m.until(f"{SHOWN_AS % json.dumps(typed)}.length > 0", 15, f"{typed} on screen")
+            seen[m.name] = m.js(SHOWN_AS % json.dumps(typed))
+            m.w.shot(f"{m.name.lower()}-room-panel")
+        bed.note(f"texts holding {typed}: {json.dumps(seen)}")
+        drawn = {n: [f["name"] for f in found if not f["plain"]] for n, found in seen.items()}
+        drawn = {n: v for n, v in drawn.items() if v}
+        expect(not drawn, f"{typed} is drawn as markup, not shown as typed, on: {drawn}")
+    finally:
+        for m in (host, alex):
+            try:
+                m.stop()
+            except Exception:  # noqa: BLE001
+                m.kill()
+        relay.stop()
+        stop_clients(*roots.values())
+
+
+@check("rooms.apart", on=("macos", "windows"), parts=["rooms.native", "rooms.many"], timeout=2700)
+@tidy
+def rooms_apart(bed):
+    """A host and a member, each its own window and root, on the self-hosted relay: the member follows the host's seek, play and pause within half a second"""
+    library = make_library(bed)
+    roots = seeded_roots(bed, ["Ada", "Grace"], library)
+    relay = NativeRelay(bed).start()
+    board = Board()
+    try:
+        host, member = parallel([
+            lambda: bed.drive(host_steps(board, relay.url), root=roots["Ada"], name="host", timeout=900,
+                              size=(1280, 800), check=False),
+            lambda: bed.drive(member_steps(board, relay.url), root=roots["Grace"], name="member", timeout=900,
+                              size=(1280, 800), check=False),
+        ])
+    finally:
+        board.stop()
+        relay.stop()
+        stop_clients(*roots.values())
+    expect(host.ok and member.ok, f"host: {host.failure or host.code}; member: {member.failure or member.code}")
+    worst, hs, ms = apart(host.values, member.values)
+    (bed.out / "positions.json").write_text(json.dumps({"host": hs, "member": ms}, indent=1), encoding="utf-8")
+    expect(worst is not None, f"no readings: host {len(hs)}, member {len(ms)}")
+    bed.note(f"the member from the host: playing {worst['playing']:.2f} s, paused {worst['paused']:.2f} s "
+             f"({len(ms)} readings)")
+    bad = {k: round(v, 2) for k, v in worst.items() if v > IN_STEP}
+    expect(not bad, f"more than {IN_STEP} s from the host: {bad}")
+
+
+@check("rooms.link", on=("macos", "windows"), parts=["rooms.page"], timeout=120)
+def link(bed):
+    """The installed app takes anibeam:// links, so the room page's Open in Anibeam reaches it"""
+    if bed.platform == "macos":
+        import plistlib
+
+        app = next((p for p in pathlib.Path(bed.app.exe).resolve().parents if p.suffix == ".app"), None)
+        expect(app is not None, f"no .app around {bed.app.exe}")
+        info = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
+        schemes = [s for t in info.get("CFBundleURLTypes", []) for s in t.get("CFBundleURLSchemes", [])]
+        bed.note(f"{app.name} declares URL schemes {schemes}")
+        expect("anibeam" in schemes, f"{app.name}'s Info.plist declares no anibeam scheme (it has {schemes})")
+    else:
+        import winreg
+
+        found = {}
+        for hive, name in ((winreg.HKEY_CURRENT_USER, "HKCU"), (winreg.HKEY_LOCAL_MACHINE, "HKLM")):
+            try:
+                with winreg.OpenKey(hive, r"Software\Classes\anibeam") as k:
+                    winreg.QueryValueEx(k, "URL Protocol")
+                    with winreg.OpenKey(k, r"shell\open\command") as c:
+                        found[name] = winreg.QueryValueEx(c, "")[0]
+            except OSError:
+                pass
+        bed.note(f"anibeam:// handlers in the registry: {found}")
+        expect(found, "no anibeam:// handler is registered (Software\\Classes\\anibeam with URL Protocol)")
+        expect(any("anibeam" in v.lower() for v in found.values()), f"the handler does not run Anibeam: {found}")
 
 
 @check("rooms.page", on="linux", parts=["rooms.page"], timeout=900)
