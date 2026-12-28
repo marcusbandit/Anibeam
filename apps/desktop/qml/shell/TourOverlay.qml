@@ -148,17 +148,17 @@ Item {
         }
         return !usedFallback
     }
-    // A page can take longer to draw than one look allows: the target is looked for until it
-    // is there. The rail's icon is lit meanwhile, from the fifth look on
+    // The first look lights the target, or the rail's icon where there is none. A page can take
+    // longer than that to draw, so the target is looked for a little longer
     Timer {
         id: pageSettle
         property int looks: 0
         interval: 90
         onTriggered: {
             looks++
-            var there = !!root.findByObjectName(frame, root.currentStop.target)
-            if (there || looks === 5) root.computeDestinations(false)
-            if (!there && looks < 30) restart()
+            var due = looks === 1 || !!root.findByObjectName(frame, root.currentStop.target)
+            if (due && root.computeDestinations(false)) return
+            if (looks < 16) restart()
         }
     }
 
