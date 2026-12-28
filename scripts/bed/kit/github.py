@@ -20,6 +20,7 @@ import socketserver
 import ssl
 import subprocess
 import threading
+import time
 
 from .checks import Blocked
 
@@ -137,6 +138,14 @@ def point(scratch: pathlib.Path, on: bool):
         _run(["killall", "-HUP", "mDNSResponder"], sudo=True, check=False)
 
 
+def resolves_here() -> bool:
+    try:
+        found = {a[4][0] for a in socket.getaddrinfo(HOST, 443, proto=socket.IPPROTO_TCP)}
+    except OSError:
+        return False
+    return bool(found) and found <= {"127.0.0.1", "::1"}
+
+
 class _Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
@@ -217,6 +226,14 @@ class StandIn:
             self.servers.append(server)
         trust(ca, True)
         point(self.folder / "hosts", True)
+        # The resolver takes the hosts file up a moment later on a Mac
+        end = time.monotonic() + 30
+        while time.monotonic() < end:
+            if resolves_here():
+                break
+            time.sleep(0.25)
+        else:
+            raise Blocked(f"{HOST} still resolves elsewhere after the hosts file points it here")
 
     def stop(self):
         for s in self.servers:

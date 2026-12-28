@@ -6,6 +6,7 @@ import os
 import platform
 import shutil
 import sqlite3
+import stat
 import subprocess
 import time
 
@@ -127,7 +128,11 @@ def unflushed(bed):
     snap = fill.snapshot(data, bed.work / "snap")
     after = opened(bed, root)
     expect(card(after, "frieren").get("my_score") == 3.5, f"the score 2.6.0 gave just before it was killed is {card(after, 'frieren').get('my_score')}, not 3.5")
-    expect(card(after, "bebop").get("hidden") is True, "the show 2.6.0 hid just before it was killed is not hidden")
+    # A hidden show leaves the list, so its row says it
+    db = sqlite3.connect(f"file:{(data / 'library.db').as_posix()}?mode=ro", uri=True)
+    hidden = db.execute("SELECT hidden FROM series WHERE folder_name = 'Cowboy Bebop'").fetchall()
+    db.close()
+    expect(hidden == [(1,)] and not card(after, "bebop"), f"the show 2.6.0 hid just before it was killed is not hidden: {hidden}")
     rows, counts = fill.compare_rows(snap, data)
     bed.note(f"{sum(k for _, k in counts.values())} of {sum(n for n, _ in counts.values())} rows found as they were")
     rows = [r for r in rows if not fill.provided(r)]
@@ -215,7 +220,9 @@ def full_disk(bed):
     try:
         sudo("chown", f"{os.getuid()}:{os.getgid()}", mount)
         small = mount / "root"
-        shutil.copytree(root, small, symlinks=True)
+        # Sockets the old run left are not copied; nothing reads them
+        shutil.copytree(root, small, symlinks=True, ignore=lambda d, names: [
+            n for n in names if stat.S_ISSOCK(os.lstat(os.path.join(d, n)).st_mode)])
         # Fill what is left but a little less than the move needs
         free = shutil.disk_usage(mount).free
         filler = mount / "filler"

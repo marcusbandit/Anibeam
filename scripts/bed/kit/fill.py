@@ -262,12 +262,20 @@ PROVIDED = (
     re.compile(r"\.(episodes|absent)\[\d+\]\.(air_date|title)$"),
     re.compile(r"\.detail\.synopsis$"),
     re.compile(r"^GetTrackers\.reply\.state\.\w+\.(client_id|bundled_credentials)$"),
+    # The downloads engine's state when an old event was logged: the row is kept as it was,
+    # and this build's reading of it has no fields for the sidecar it no longer has
+    re.compile(r"^RecentEvents\[seq \d+\]\.body\.DownloadsStatusChanged\.status\."),
+    # A newer matcher tries the unmatched shows again and says so
+    re.compile(r"^series\.(attempted_at|attempt_version)$"),
+    re.compile(r"^settings\.value$"),
 )
 CACHES = {"anilist_media"}
 
 
 def provided(line: str) -> bool:
     path, _, rest = line.partition(": ")
+    if path == "settings.value" and not (rest.startswith("changed in 1 of") and "{'key': 'auto_match_version'}" in rest):
+        return False
     if path.endswith(".watched_state") and rest.startswith('"Unknown" became'):
         return True
     if path.partition(".")[0] in CACHES or path.partition(":")[0] in CACHES:
@@ -369,7 +377,16 @@ FRESH = {("sources", "scanned_at"), ("files", "seen_at")}
 
 
 def forward(table, column, was, now) -> bool:
-    return (table, column) in FRESH and all(isinstance(v, (int, float)) for v in (was, now)) and now >= was
+    """A change that keeps what was there: a scan time moved on, or JSON written again with
+    its keys in another order."""
+    if (table, column) in FRESH and all(isinstance(v, (int, float)) for v in (was, now)):
+        return now >= was
+    if isinstance(was, str) and isinstance(now, str) and was[:1] in "{[" and now[:1] in "{[":
+        try:
+            return json.loads(was) == json.loads(now)
+        except ValueError:
+            return False
+    return False
 
 
 def key_of(conn, schema, table) -> list:

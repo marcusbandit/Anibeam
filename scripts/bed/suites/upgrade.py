@@ -38,7 +38,7 @@ def package_script(family, old_file, new_glob) -> str:
 {put_old}
 anibeam --version > /out/version-old.txt 2>&1
 useradd -m -d /srv/alex alex 2>/dev/null || true
-chmod -R a+rwX /lib
+chmod -R a+rwX /shows
 chown -R alex /out
 {drive_line('/out/fill.json', '/out/shots', '/out/old-fill.log')}
 {drive_line('/out/read-old.json', '/out/shots', '/out/old-read.log')}
@@ -66,11 +66,11 @@ def package_check(kind, image, family, pattern_old, pattern_new):
         lib = fill.library(bed.work / "library", bed.clips)
         out = bed.out / kind
         out.mkdir(parents=True, exist_ok=True)
-        for name, steps in (("fill", fill.fill(FROM, pathlib.Path("/lib"))), ("read-old", fill.read(FROM, "old")),
+        for name, steps in (("fill", fill.fill(FROM, pathlib.Path("/shows"))), ("read-old", fill.read(FROM, "old")),
                             ("read-new", fill.read("", "new"))):
             (out / f"{name}.json").write_text(json.dumps(steps), encoding="utf-8")
         script = package_script(family, old_file.name, f"/files/{new[0].name}")
-        extra = ["-v", f"{old_file.parent}:/old:ro", "-v", f"{lib}:/lib"]
+        extra = ["-v", f"{old_file.parent}:/old:ro", "-v", f"{lib}:/shows"]
         done = container(bed, image, script, kind, mounts=extra)
         expect("2.6.0" in read(done, "version-old.txt"), f"2.6.0's {kind} did not install: {read(done, 'install-old.log')[-800:]}")
         filled = drive_of(done, "old-fill.log")

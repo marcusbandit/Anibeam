@@ -86,13 +86,14 @@ def update_script(target: str) -> list:
 
 
 def running(root: pathlib.Path) -> bool:
-    """Whether an Anibeam runs on `root`."""
+    """Whether the updated app still runs: it was reopened with the update's own arguments."""
+    script = "update.json"
     if platform.system() == "Windows":
         done = subprocess.run(["powershell", "-NoProfile", "-Command",
-                               f"@(Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*{root.name}*' -and $_.Name -like 'anibeam*' }}).Count"],
+                               f"@(Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*{script}*' -and $_.Name -like 'anibeam*' }}).Count"],
                               capture_output=True, text=True)
         return done.stdout.strip() not in ("", "0")
-    done = subprocess.run(["pgrep", "-f", "--", f"--root {root}"], capture_output=True, text=True)
+    done = subprocess.run(["pgrep", "-f", "--", f"--root {root} --drive .*{script}"], capture_output=True, text=True)
     return done.returncode == 0
 
 

@@ -175,7 +175,18 @@ def appimage_fuse(bed):
     while left() and time.monotonic() < end:
         time.sleep(0.25)
     bed.note(f"{said}; mounts it left: {left()}")
-    expect(not left(), f"the AppImage is still mounted after it ended: {left()}")
+    if left():
+        users = []
+        for proc in pathlib.Path("/proc").glob("[0-9]*"):
+            try:
+                exe = os.readlink(proc / "exe")
+                cmd = (proc / "cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
+            except OSError:
+                continue
+            if ".mount_Anibea" in exe or "Anibeam.AppImage" in cmd:
+                users.append(f"{proc.name} {exe} | {cmd[:200]}")
+        (bed.out / "still-running.txt").write_text("\n".join(users) + "\n", encoding="utf-8")
+        raise Failed(f"the AppImage is still mounted after it ended: {left()}\nstill running:\n" + "\n".join(users))
 
 
 @check("install.appimage.ubuntu-22.04", on="linux", parts=["install.linux.appimage"], timeout=1200)
