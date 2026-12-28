@@ -1,0 +1,174 @@
+"""What the library and backup suites share: JS helpers for drive steps, invented trees of
+files, a drive that goes away and comes back on each system, and a look at AniList."""
+
+import json
+import os
+import pathlib
+import platform
+import shutil
+import stat
+import string
+import subprocess
+import unicodedata
+import urllib.request
+
+from .checks import Blocked, Failed
+from .steps import until
+
+# Helpers every library drive starts with, in vars: c (a call that throws on an error), all
+# (every card), find (the first card whose title or path holds the words), detail, files
+# (what every file in the library reads as, by path), tagged and tap (a real click on an item
+# found by a JS test rather than by a fixed name).
+JS = r"""
+vars.c = function(n, a) { var r = Door.call(n, a || {}); if (r.error) throw new Error(n + ': ' + JSON.stringify(r.error)); return r.reply };
+vars.all = function() { return vars.c('ListSeries', {tab: 'All', query: '', sort: 'Alpha', direction: 'Asc', reveal_hidden: true}).series };
+vars.find = function(w) { w = String(w).toLowerCase(); return vars.all().filter(function(s) { return s.title.toLowerCase().indexOf(w) >= 0 || s.path.toLowerCase().indexOf(w) >= 0 })[0] || null };
+vars.id = function(w) { var s = vars.find(w); if (!s) throw new Error('no show holds ' + w); return s.id };
+vars.detail = function(id) { return vars.c('GetSeries', {series: id}).detail };
+vars.files = function() {
+  var out = {};
+  vars.all().forEach(function(s) {
+    var d = vars.detail(s.id);
+    d.episodes.forEach(function(e) { out[e.path] = {series: s.title, sid: s.id, kind: s.kind, film: !!s.film, season: e.season, number: e.number, file: e.file, watched: e.watched, sidecars: e.sidecars.map(function(x) { return x.path }), versions: (e.versions || []).length} });
+    d.extras.forEach(function(e) { out[e.path] = {series: s.title, sid: s.id, extra: e.kind, index: e.index, file: e.file, sidecars: e.sidecars.map(function(x) { return x.path })} });
+    d.unmatched_files.forEach(function(e) { out[e.path] = {series: s.title, sid: s.id, unread: true, file: e.file} });
+  });
+  return out };
+vars.state = function() { return vars.all().map(function(s) { var d = vars.detail(s.id); return {title: s.title, path: s.path, missing: s.missing, hidden: s.hidden, anilist: s.match_info ? s.match_info.anilist_id : null, confirmed: s.match_info ? s.match_info.confirmed : null, on_disk: s.episodes_on_disk, watched: d.episodes.filter(function(e) { return e.watched }).map(function(e) { return e.number }), list: s.list_status, score: s.my_score, notes: d.notes || null} }) };
+vars.sources = function() { return vars.c('ListSources').sources };
+vars.walk = function(test) { var stack = [window.contentItem], hits = []; while (stack.length) { var it = stack.pop(); if (!it.visible) continue; try { if (test(it) && driver.item.shown(it)) hits.push(it) } catch (e) {} var k = it.children; for (var i = k.length - 1; i >= 0; i--) stack.push(k[i]) } return hits };
+vars.tag = function(test, name) { var hits = vars.walk(test); if (!hits.length) throw new Error('nothing on screen for ' + name); hits[0].objectName = name; return true };
+vars.row = function(path) { return function(it) { return it.episode !== undefined && it.episode !== null && it.episode.path === path && String(it).indexOf('EpisodeRow') === 0 } };
+true
+"""
+
+
+def prelude() -> dict:
+    return {"eval": " ".join(line.strip() for line in JS.strip().splitlines())}
+
+
+def tagged(test_js: str, name: str) -> list:
+    """Steps that wait for an item the JS test picks, give it `name`, and click it."""
+    return [until(f"vars.tag({test_js}, {json.dumps(name)})", 20), {"click": name}]
+
+
+def norm(path: str) -> str:
+    """A path as two systems may spell it, for comparing."""
+    return os.path.normcase(os.path.normpath(unicodedata.normalize("NFC", str(path))))
+
+
+def build(root: pathlib.Path, files, clip) -> pathlib.Path:
+    """`files` are paths below root; a video gets a real clip, anything else a few invented
+    bytes of its own (subtitles, pictures, notes)."""
+    for rel in files:
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if rel.endswith((".mkv", ".mp4")):
+            clip(target)
+        else:
+            target.write_text(f"1\n00:00:01,000 --> 00:00:02,000\n{rel}\n", encoding="utf-8")
+    return root
+
+
+def anilist(bed):
+    """Raises Blocked unless public AniList answers, with nobody signed in."""
+    body = json.dumps({"query": "{ Media(id: 457) { id } }"}).encode()
+    request = urllib.request.Request("https://graphql.anilist.co", data=body,
+                                     headers={"Content-Type": "application/json", "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as r:
+            said = json.loads(r.read())
+    except Exception as e:
+        raise Blocked(f"AniList did not answer: {e}")
+    if (said.get("data") or {}).get("Media", {}).get("id") != 457:
+        raise Blocked(f"AniList answered oddly: {str(said)[:300]}")
+
+
+def copy_root(seed: pathlib.Path, to: pathlib.Path) -> pathlib.Path:
+    """A copy of a closed window's --root, without its sockets."""
+    def skip(folder, names):
+        return [n for n in names if stat.S_ISSOCK(os.lstat(os.path.join(folder, n)).st_mode)]
+    if to.exists():
+        shutil.rmtree(to)
+    shutil.copytree(seed, to, ignore=skip, symlinks=True)
+    return to
+
+
+def run(*args, check=True, timeout=120):
+    done = subprocess.run([str(a) for a in args], capture_output=True, text=True, timeout=timeout)
+    if check and done.returncode:
+        raise Blocked(f"{' '.join(map(str, args))} failed: {(done.stdout + done.stderr)[-600:]}")
+    return done
+
+
+class Drive:
+    """A drive that can be pulled and plugged back in while Anibeam runs: a loop-mounted ext4
+    image on Linux, a disk image on a Mac, a subst drive letter on Windows. `where` is the
+    folder on it that holds the library."""
+
+    def __init__(self, work: pathlib.Path):
+        self.work = work
+        self.system = platform.system()
+        self.letter = None
+        self.mnt = work / "drive"
+        self.mnt.mkdir(parents=True, exist_ok=True)
+        if self.system == "Linux":
+            if not shutil.which("sudo"):
+                raise Blocked("no sudo to mount a disk image")
+            self.image = work / "drive.img"
+            run("truncate", "-s", "96M", self.image)
+            run("mkfs.ext4", "-q", "-F", self.image)
+        elif self.system == "Darwin":
+            self.image = work / "drive.dmg"
+            run("hdiutil", "create", "-quiet", "-size", "96m", "-fs", "HFS+", "-volname", "TBAway", self.image)
+        else:
+            used = set(_windows_letters())
+            free = [c for c in "PQRSTUVWXYJKLMNO" if c not in used]
+            if not free:
+                raise Blocked("no free drive letter for subst")
+            self.letter = free[0] + ":"
+        self.plugged = False
+        self.plug()
+        if self.system == "Linux":
+            run("sudo", "-n", "chown", f"{os.getuid()}:{os.getgid()}", self.mnt)
+
+    @property
+    def top(self) -> pathlib.Path:
+        return pathlib.Path(self.letter + "\\") if self.letter else self.mnt
+
+    @property
+    def where(self) -> pathlib.Path:
+        return self.top / "Anime"
+
+    def plug(self):
+        if self.system == "Linux":
+            run("sudo", "-n", "mount", "-o", "loop", self.image, self.mnt)
+        elif self.system == "Darwin":
+            run("hdiutil", "attach", "-quiet", "-nobrowse", "-mountpoint", self.mnt, self.image)
+        else:
+            run("subst", self.letter, self.mnt)
+        self.plugged = True
+
+    def pull(self):
+        """As a cable pulled: nothing waits for Anibeam to let go."""
+        if self.system == "Linux":
+            if run("sudo", "-n", "umount", self.mnt, check=False).returncode:
+                run("sudo", "-n", "umount", "-l", self.mnt)
+        elif self.system == "Darwin":
+            run("hdiutil", "detach", "-quiet", "-force", self.mnt)
+        else:
+            run("subst", self.letter, "/D")
+        self.plugged = False
+        if self.where.exists():
+            raise Failed(f"{self.where} is still there after the drive was pulled")
+
+    def close(self):
+        if self.plugged:
+            try:
+                self.pull()
+            except (Blocked, Failed):
+                pass
+
+
+def _windows_letters():
+    return [c for c in string.ascii_uppercase if os.path.exists(f"{c}:\\")]
