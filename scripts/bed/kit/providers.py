@@ -738,6 +738,10 @@ def write_hosts(text: str, scratch: pathlib.Path):
         return
     scratch.write_text(text, encoding="utf-8")
     _run(["cp", scratch, target], sudo=True)
+    flush_dns()
+
+
+def flush_dns():
     if platform.system() == "Darwin":
         _run(["dscacheutil", "-flushcache"], sudo=True, check=False)
         _run(["killall", "-HUP", "mDNSResponder"], sudo=True, check=False)
@@ -808,16 +812,23 @@ class StandIn:
         self.control = f"http://127.0.0.1:{control.server_address[1]}"
         point_hosts(self.folder / "hosts", True)
         self.pointed = True
-        deadline = time.monotonic() + 20
-        while time.monotonic() < deadline:
+        # macOS's resolver can take a while to read the hosts file again; ask it again every few seconds
+        began = time.monotonic()
+        nudged = began
+        while time.monotonic() < began + 90:
             try:
                 if socket.gethostbyname("graphql.anilist.co") == "127.0.0.1":
                     break
             except OSError:
                 pass
+            if time.monotonic() - nudged > 5:
+                flush_dns()
+                nudged = time.monotonic()
             time.sleep(0.5)
         else:
             raise Blocked("the hosts file did not take: graphql.anilist.co is not 127.0.0.1 here")
+        if time.monotonic() - began > 3:
+            self.bed.note(f"the hosts file took {time.monotonic() - began:.0f} s to take")
         if platform.system() == "Linux":
             # Python reads the same bundle as the app here, so this is the trust the app will meet
             try:
