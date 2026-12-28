@@ -149,9 +149,12 @@ Window {
     readonly property var startFailure: window.logoShown ? Door.failure : ({})
     readonly property bool failedToOpen: startFailure.cause !== undefined
     property bool retrying: false
+    // Kept while Try again runs, so the screen stays as it was under the spinning button
+    property var lastFailure: ({})
     readonly property bool headless: window.capturing || Qt.platform.pluginName === "offscreen" || Qt.platform.pluginName === "minimal" // i18n: none
     onFailedToOpenChanged: {
         if (!window.failedToOpen) return
+        window.lastFailure = window.startFailure
         window.retrying = false
         if (window.headless) failedExit.start()
     }
@@ -161,7 +164,7 @@ Window {
         anchors.fill: parent
         active: window.failedToOpen || window.retrying
         sourceComponent: StartFailed {
-            failure: window.failedToOpen ? window.startFailure : ({ retry: true })
+            failure: window.lastFailure
             trying: window.retrying
             onRetry: { window.retrying = true; Door.tryOpenAgain() }
             onQuit: Qt.quit()

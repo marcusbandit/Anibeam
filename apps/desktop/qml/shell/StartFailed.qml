@@ -1,13 +1,12 @@
 // The window when the library did not open at launch (#2066): what is wrong and what to do
-// in one sentence, the core's own line under it to copy into a report, Try again where that
-// can help, and Quit. There is no core behind it, so it reads nothing but Door.failure, the
+// in one sentence, the core's own line under it to copy into a report, Try again and Quit. There is no core behind it, so it reads nothing but Door.failure, the
 // theme and the words.
 import QtQuick
 import com.marcusrosado.Anibeam
 
 Item {
     id: root
-    // Door.failure: cause (a message ID), detail, retry
+    // Door.failure: cause (a message ID) and detail
     property var failure: ({})
     property bool trying: false
     signal retry()
@@ -15,8 +14,7 @@ Item {
 
     readonly property string glyph: ({
         "start-failed-locked": "folder-x",
-        "start-failed-full": "hard-drive",
-        "start-failed-newer": "circle-alert"
+        "start-failed-full": "hard-drive"
     })[failure.cause || ""] || "database"
 
     Column {
@@ -100,7 +98,6 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             Button {
                 objectName: "start-failed-retry"
-                visible: root.failure.retry === true || root.trying
                 primary: true
                 busy: root.trying
                 icon: "rotate-cw"

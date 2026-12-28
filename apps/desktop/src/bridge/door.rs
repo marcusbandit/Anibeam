@@ -50,8 +50,8 @@ pub mod qobject {
         #[qml_element]
         #[qml_singleton]
         #[qproperty(bool, ready)]
-        /// Why the core did not open, while it has not: `cause` (a message ID), `detail`
-        /// (the core's own line) and `retry`. Empty otherwise.
+        /// Why the core did not open, while it has not: `cause` (a message ID) and
+        /// `detail` (the core's own line). Empty otherwise.
         #[qproperty(QJsonObject, failure)]
         #[qproperty(bool, reveal_hidden)]
         #[qproperty(QJsonObject, preferences, READ = preferences, NOTIFY = preferences_changed)]
@@ -629,7 +629,6 @@ impl qobject::Door {
         let o = to_qjson_object(&json!({
             "cause": why.cause,
             "detail": why.detail,
-            "retry": why.retry,
         }));
         self.set_failure(o);
     }

@@ -66,15 +66,14 @@ pub fn install_core(core: Arc<Core>) {
     });
 }
 
-/// Why the core did not open, in the words the window shows: which cause, the core's own
-/// line under it, and whether trying again can help.
+/// Why the core did not open, in the words the window shows: which cause, and the core's
+/// own line under it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartFailure {
     /// The message ID of the sentence that says what is wrong and what to do.
     pub cause: &'static str,
     /// The core's own message, word for word, for a bug report.
     pub detail: String,
-    pub retry: bool,
 }
 
 /// The core could not open: everything waiting for it hears so, and `when_core` answers

@@ -277,10 +277,11 @@ pub fn plain(e: &CoreError) -> Problem {
     }
 }
 
-/// Why the library did not open at launch, as one of four causes the window can name: a
-/// folder Anibeam may not write to, a full disk, a library from a later build, or anything
-/// else that kept it from reading the library. Only the first two can be fixed while the
-/// window waits, so only they offer to try again; the core's message stays as the detail.
+/// Why the library did not open at launch, as one of three causes the window can name: a
+/// folder Anibeam may not write to, a full disk, or anything else that kept it from reading
+/// the library. A file from a later build is opened as it is, so it is no cause of its own.
+/// Each can change while the window waits, so each offers to try again; the core's message
+/// stays as the detail.
 pub fn cannot_open(e: &CoreError) -> crate::runtime::StartFailure {
     let detail = e.to_string();
     let message = match e {
@@ -288,9 +289,7 @@ pub fn cannot_open(e: &CoreError) -> crate::runtime::StartFailure {
         _ => String::new(),
     };
     let has = |words: &[&str]| words.iter().any(|w| message.contains(w));
-    let (cause, retry) = if matches!(e, CoreError::Version { .. }) {
-        ("start-failed-newer", false)
-    } else if has(&[
+    let cause = if has(&[
         "disk is full",
         "no space",
         "not enough space",
@@ -298,7 +297,7 @@ pub fn cannot_open(e: &CoreError) -> crate::runtime::StartFailure {
         "os error 112",
         "quota",
     ]) {
-        ("start-failed-full", true)
+        "start-failed-full"
     } else if has(&[
         "readonly",
         "read-only",
@@ -309,15 +308,11 @@ pub fn cannot_open(e: &CoreError) -> crate::runtime::StartFailure {
         "os error 30",
         "unable to open database file",
     ]) {
-        ("start-failed-locked", true)
+        "start-failed-locked"
     } else {
-        ("start-failed-unreadable", true)
+        "start-failed-unreadable"
     };
-    crate::runtime::StartFailure {
-        cause,
-        detail,
-        retry,
-    }
+    crate::runtime::StartFailure { cause, detail }
 }
 
 fn refused(reason: Refusal) -> Problem {
@@ -505,12 +500,6 @@ mod tests {
             cause(&storage("unable to open database file")),
             "start-failed-locked"
         );
-        let later = CoreError::Version {
-            found: 99,
-            supported: 41,
-        };
-        assert_eq!(cause(&later), "start-failed-newer");
-        assert!(!cannot_open(&later).retry);
         let damaged = storage("file is not a database");
         assert_eq!(cause(&damaged), "start-failed-unreadable");
         assert!(
