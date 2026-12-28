@@ -161,8 +161,8 @@ class Window:
         self.stop()
 
     def start(self, timeout: float = 60, wait: bool = True):
-        """Starts the window and waits until it answers `where`. `wait=False` returns once the
-        process runs, for a window that is not meant to reach its pages."""
+        """Starts the window and waits until it answers `where`. `wait=False` waits only until
+        its control socket answers at all, for a window that is not meant to reach its pages."""
         self.out.mkdir(parents=True, exist_ok=True)
         self.logfile = open(self.out / f"{self.name}.log", "ab")
         args = ["--width", self.size[0], "--height", self.size[1]]
@@ -172,13 +172,14 @@ class Window:
             [str(self.app.exe), *map(str, args)], env=self.app.env(self.extra),
             stdout=self.logfile, stderr=self.logfile, stdin=subprocess.DEVNULL,
         )
-        if not wait:
-            return
         end = time.monotonic() + timeout
         while time.monotonic() < end:
             if self.process.poll() is not None:
                 raise Failed(f"{self.name} closed at once, exit code {self.process.returncode}\n{self.log()[-2000:]}")
-            if self.ctl("where", check=False).returncode == 0:
+            # 3: no window answers on the socket yet
+            if wait and self.ctl("where", check=False).returncode == 0:
+                return
+            if not wait and self.ctl("eval", "true", check=False).returncode != 3:
                 return
             time.sleep(0.5)
         raise Failed(f"{self.name} did not open in {timeout:.0f} s\n{self.log()[-2000:]}")
