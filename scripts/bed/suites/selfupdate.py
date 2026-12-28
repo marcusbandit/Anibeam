@@ -278,6 +278,16 @@ def tracks(bed):
     later_stable = github.made_up("v2.7.0", stable)
     target = bed.build.lstrip("v")
     old_app = old.app(FROM, bed.platform, releases_cache(bed))
+    # The .deb asks the apt repo, not GitHub; the AppImage is this build as it updates itself
+    new_app = bed.app
+    if bed.platform == "linux":
+        image = sorted(bed.files.glob("*-x86_64.AppImage"))
+        if not image:
+            raise Blocked("the release's AppImage is not on this runner")
+        here = bed.work / "new"
+        here.mkdir(exist_ok=True)
+        shutil.copyfile(image[0], here / image[0].name)
+        new_app = App(old.unpack_appimage(here / image[0].name), "linux")
     script = [{"eval": LISTEN, "expect": True}, *ask("stable"), *ask("nightly")]
     with github.StandIn(bed, real) as stand:
         ran = old_app.drive(script, out=bed.out, root=bed.root("old"), name="old-2.6.0", timeout=300)
@@ -286,12 +296,12 @@ def tracks(bed):
         bed.note(f"2.6.0: stable {heard(ran, 0)}, nightly {heard(ran, 1)}")
 
         stand.listed = [later_nightly, stable, nightly]
-        ran = bed.drive(script, root=bed.root("a"), name="new-later-nightly", timeout=300)
+        ran = new_app.drive(script, out=bed.out, root=bed.root("a"), name="new-later-nightly", timeout=300)
         expect(offer(heard(ran, 0)) is None, f"this build on Stable was offered {offer(heard(ran, 0))} with only a newer nightly out")
         expect(offer(heard(ran, 1)) == "2.7.0-nightly.20291231.999", f"this build on Nightly was offered {offer(heard(ran, 1))}")
 
         stand.listed = [later_stable, later_nightly, stable, nightly]
-        ran = bed.drive(script, root=bed.root("b"), name="new-later-stable", timeout=300)
+        ran = new_app.drive(script, out=bed.out, root=bed.root("b"), name="new-later-stable", timeout=300)
         expect(offer(heard(ran, 0)) == "2.7.0", f"this build on Stable was offered {offer(heard(ran, 0))}, not the stable 2.7.0")
         expect(offer(heard(ran, 1)) == "2.7.0", f"this build on Nightly was offered {offer(heard(ran, 1))}, not 2.7.0, the newest of both")
         bed.note(f"asked: {len(stand.asked)} times")
