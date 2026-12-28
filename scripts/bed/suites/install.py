@@ -18,8 +18,9 @@ def picture(path: pathlib.Path) -> bool:
 
 
 def wanted(bed) -> str:
-    """The version the release says it is: 2.7.0-nightly.20261227.433 for v2.7.0-nightly..."""
-    return bed.build.lstrip("v")
+    """The version the release says it is: 2.7.0-nightly.20261227.433 for v2.7.0-nightly...
+    A branch's build has no release to compare with."""
+    return "" if bed.build.isdigit() else bed.build.lstrip("v")
 
 
 def release_file(bed, pattern) -> pathlib.Path:

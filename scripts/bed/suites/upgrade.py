@@ -80,7 +80,7 @@ def package_check(kind, image, family, pattern_old, pattern_new):
         before = fill.the_read(drive_of(done, "old-read.log").values)
         expect(read(done, "upgrade.code") == "0", f"the upgrade failed:\n{read(done, 'upgrade.log')[-2000:]}")
         said = read(done, "version-new.txt")
-        expect(bed.build.lstrip("v") in said, f"after the upgrade anibeam says {said!r}")
+        expect(bed.build.isdigit() or bed.build.lstrip("v") in said, f"after the upgrade anibeam says {said!r}")
         new_read = drive_of(done, "new-read.log")
         expect(new_read.ok, f"this build did not open the upgraded library: {new_read.failure}\n{new_read.log[-1500:]}")
         after = fill.the_read(new_read.values)
