@@ -5,8 +5,8 @@
 // The page's PageScroll hands out a budget of one viewport of card area each
 // frame: tiles created while it lasts build at once, synchronously, so the first frame
 // after a click, a search or a re-sort shows every card in view. The rest wait in the
-// PageScroll's list, which measures them only after a frame has painted (when the layout
-// is settled) and as the view scrolls, and builds those within a screen of the viewport:
+// PageScroll's list, which measures them only after a frame has painted and as the view
+// scrolls (TileReach.measure finishes the layout first), and builds those within a screen of the viewport:
 // synchronously when already in view, asynchronously ahead of it. A built card stays
 // built. Outside a PageScroll the tile builds at once, as a plain card would.
 //
