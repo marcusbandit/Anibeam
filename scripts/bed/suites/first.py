@@ -172,19 +172,25 @@ def tour(bed):
         w.until(f"!!{TOUR} && {TOUR}.active", 20)
         stops = w.eval(f"{TOUR}.stops.map(function(s) {{ return [s.page, s.tab, s.target] }})")
         bed.note(f"{len(stops)} stops")
-        seen = []
+        seen, covered = [], []
         for i, (page, tab, target) in enumerate(stops):
             w.until(f"{TOUR}.step === {i} && frame.item.nav.current.page === {json.dumps(page)}", 15)
             # The spotlight lands on its target, not the whole-screen fallback
             spot = w.until(f"{TOUR}.hasSpot ? [{TOUR}.spotX, {TOUR}.spotY, {TOUR}.spotW, {TOUR}.spotH] : false", 10)
             seen.append(f"{i + 1} {page}{'/' + tab if tab else ''} {target} at {[round(v) for v in spot]}")
+            # The picture and the click wait for the card and the spotlight to come to rest
+            w.until(f"Math.abs({TOUR}.cardX - {TOUR}.toCardX) < 1 && Math.abs({TOUR}.cardY - {TOUR}.toCardY) < 1 && Math.abs({TOUR}.spotY - {TOUR}.toSpotY) < 1", 10)
+            box = w.eval(f"(function() {{ var c = (driver.item || control.running).findItem('tour-card'), t = {TOUR};"
+                         f" return [t.cardX, t.cardY, c.width, c.height, t.spotX, t.spotY, t.spotW, t.spotH] }})()")
+            cx, cy, cw, ch, sx, sy, sw, sh = box
+            over_w, over_h = min(cx + cw, sx + sw) - max(cx, sx), min(cy + ch, sy + sh) - max(cy, sy)
+            if over_w > 4 and over_h > 4:
+                covered.append(f"stop {i + 1} ({target}): the card covers {round(over_w)}x{round(over_h)} px of its spotlight")
             w.shot(f"stop-{i + 1:02d}-{page}{'-' + tab if tab else ''}")
             if i == 2:
                 # The card's own Back, then on again
                 w.run([{"click": t("action-back")}, {"until": f"{TOUR}.step === 1"}])
                 w.run([{"click": "tour-next"}, {"until": f"{TOUR}.step === 2"}])
-            # Once the card has come to rest; then the click moves it on
-            w.until(f"Math.abs({TOUR}.cardX - {TOUR}.toCardX) < 1 && Math.abs({TOUR}.cardY - {TOUR}.toCardY) < 1", 10)
             w.run([{"click": "tour-next"}])
             moved = w.until(f"{TOUR}.step !== {i} || !{TOUR}.active ? [{TOUR}.step, {TOUR}.active, frame.item.nav.current.page] : false", 10)
             expect(moved[0] == i + 1 or (i == len(stops) - 1 and not moved[1]), f"Next on stop {i + 1} led to {moved}")
@@ -205,6 +211,7 @@ def tour(bed):
                *tap("about-run-tour"), {"until": f"{TOUR}.active && {TOUR}.step === 0", "timeout": 15000}])
         w.shot("from-settings")
         w.run([{"key": "Escape", "focus": True}, {"until": f"!{TOUR}.active"}])
+    expect(not covered, "\n".join(covered))
     wrong = [k for k in keys if k[1] != k[2]]
     expect(not wrong, f"the tour's arrow keys missed: {wrong} (key, step wanted, step it stood on)")
 
