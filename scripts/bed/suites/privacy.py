@@ -286,21 +286,51 @@ STRACE_CONNECT = re.compile(r'connect\(\d+, \{sa_family=AF_INET6?, sin6?_port=ht
 RESOLVE = re.compile(r'"name"\s*:\s*"([a-z0-9.-]+\.[a-z]{2,})"', re.I)
 
 
+EXECVE = re.compile(r'^execve\("([^"]+)".* = 0$')
+SPAWN = re.compile(r'^(?:clone3?|fork|vfork)\(.*\)\s+=\s+(\d+)$')
+
+
+def programs(folder: pathlib.Path) -> dict:
+    """Which program each traced thread belongs to: its own last execve, else its parent's.
+    Parents come from the clone and fork answers in each thread's own file (strace -ff)."""
+    own, parent = {}, {}
+    for f in folder.glob("trace.*"):
+        tid = f.suffix.lstrip(".")
+        for line in f.read_text("utf-8", "replace").splitlines():
+            e = EXECVE.match(line)
+            if e:
+                # -xx writes every string as hex escapes
+                path = re.sub(r"\\x([0-9a-f]{2})", lambda h: chr(int(h.group(1), 16)), e.group(1))
+                own[tid] = pathlib.Path(path).name
+            c = SPAWN.match(line)
+            if c:
+                parent[c.group(1)] = tid
+    def of(tid, depth=0):
+        if tid in own or depth > 50:
+            return own.get(tid, "?")
+        return of(parent[tid], depth + 1) if tid in parent else "?"
+    return {f.suffix.lstrip("."): of(f.suffix.lstrip(".")) for f in folder.glob("trace.*")}
+
+
 def read_trace(folder: pathlib.Path):
-    names, snis, addresses = set(), set(), set()
-    for f in folder.glob("trace*"):
+    """Host names looked up, TLS server names and addresses, each with the program that sent it."""
+    names, snis, addresses = {}, {}, {}
+    who = programs(folder)
+    for f in folder.glob("trace.*"):
+        prog = who.get(f.suffix.lstrip("."), "?")
         for line in f.read_text("utf-8", "replace").splitlines():
             c = STRACE_CONNECT.search(line)
             if c and c.group(1) not in ("53",):
-                addresses.add(f"{c.group(2) or c.group(3)}:{c.group(1)}")
+                addresses.setdefault(f"{c.group(2) or c.group(3)}:{c.group(1)}", set()).add(prog)
             m = STRACE_BUF.search(line)
             if m:
                 data = bytes.fromhex(m.group(2).replace("\\x", ""))
                 sni = sni_of(data)
                 if sni:
-                    snis.add(sni)
+                    snis.setdefault(sni, set()).add(prog)
                 if b'"name"' in data:
-                    names.update(RESOLVE.findall(data.decode("utf-8", "replace")))
+                    for n in RESOLVE.findall(data.decode("utf-8", "replace")):
+                        names.setdefault(n, set()).add(prog)
                 # A plain DNS query over UDP, in case resolved is not the way
                 if len(data) > 12 and data[2] & 0x80 == 0 and data[4:6] == b"\x00\x01":
                     i, parts = 12, []
@@ -308,7 +338,7 @@ def read_trace(folder: pathlib.Path):
                         parts.append(data[i + 1:i + 1 + data[i]].decode("ascii", "replace"))
                         i += 1 + data[i]
                     if len(parts) >= 2:
-                        names.add(".".join(parts))
+                        names.setdefault(".".join(parts), set()).add(prog)
     return names, snis, addresses
 
 
@@ -324,7 +354,7 @@ def network(bed):
     wrapper = bed.work / "anibeam-traced"
     wrapper.write_text("#!/bin/sh\n"
                        "if [ \"$1\" = ctl ]; then exec \"$REAL_APP\" \"$@\"; fi\n"
-                       f"exec strace -f -qq -s 700 -xx -e trace=connect,sendto,sendmsg,write,writev -o {traces}/trace \"$REAL_APP\" \"$@\"\n")
+                       f"exec strace -f -ff -qq -s 700 -xx -e trace=connect,sendto,sendmsg,write,writev,execve,clone,clone3,fork,vfork -o {traces}/trace \"$REAL_APP\" \"$@\"\n")
     wrapper.chmod(0o755)
     os.environ["REAL_APP"] = str(bed.app.exe)
     from kit.app import App
@@ -357,13 +387,26 @@ def network(bed):
         w.logfile.close()
     names, snis, addresses = read_trace(traces)
     allowed = allowed_hosts(bed.repo)
-    hosts = names | snis
-    (bed.out / "hosts.json").write_text(json.dumps({"names": sorted(names), "sni": sorted(snis), "addresses": sorted(addresses),
+    hosts = {}
+    for d in (names, snis):
+        for h, progs in d.items():
+            hosts.setdefault(h, set()).update(progs)
+    (bed.out / "hosts.json").write_text(json.dumps({"hosts": {h: sorted(p) for h, p in sorted(hosts.items())},
+                                                    "addresses": {a: sorted(p) for a, p in sorted(addresses.items())},
                                                     "allowed": sorted(allowed)}, indent=1), encoding="utf-8")
-    bed.note(f"looked up: {sorted(names)}")
-    bed.note(f"TLS to: {sorted(snis)}")
+    bed.note("hosts and who asked: " + "; ".join(f"{h} ({', '.join(sorted(p))})" for h, p in sorted(hosts.items())))
     expect(hosts, f"the trace caught no host at all, so nothing was tested ({len(addresses)} connections)")
-    local = {"localhost"}
-    strangers = sorted(h for h in hosts - local if h not in allowed and not any(h.endswith("." + a) for a in allowed))
+
+    def named(h):
+        # Multicast DNS on the local network: the cast discovery row of the safety guide
+        return h == "localhost" or h.endswith(".local") or h in allowed or any(h.endswith("." + a) for a in allowed)
+    engine = "qbittorrent-nox"
+    own = sorted(h for h, p in hosts.items() if not named(h) and p - {engine})
+    theirs = sorted(h for h, p in hosts.items() if not named(h) and p == {engine})
     expect("dev.anibeam.app" not in hosts, "the session reached dev.anibeam.app, where the usage log goes, with nobody pressing send")
-    expect(not strangers, f"hosts docs/safety-audit.md does not name: {strangers}")
+    problems = []
+    if own:
+        problems.append(f"Anibeam itself reached hosts docs/safety-audit.md does not name: {own}")
+    if theirs:
+        problems.append(f"the qbittorrent-nox Anibeam starts reached hosts docs/safety-audit.md does not name: {theirs}")
+    expect(not problems, "\n".join(problems))

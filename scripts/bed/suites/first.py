@@ -8,6 +8,8 @@ from kit.older import release
 from kit.scene import KIT, skip_onboarding, tap
 
 OB = "frame.item.onboardingPanel"
+# Skip setup is drawn a moment after onboarding shows
+SKIP_READY = {"until": "(driver.item || control.running).findItem('onboarding-skip-all') !== null", "timeout": 15000}
 TOUR = "frame.item.tourPanel"
 WINDOWS = ("linux", "macos")
 SHOWS = {"Alex Example Adventures": 2, "Example Street Stories": 2}
@@ -105,7 +107,7 @@ def onboarding(bed):
         w.run([{"page": "settings", "props": {"tab": "advanced"}}, {"until": "(driver.item || control.running).findItem('about-run-setup') !== null", "timeout": 15000},
                *tap("about-run-setup"), {"until": f"!!{OB} && {OB}.visible && {OB}.step === 0"}])
         w.shot("13-from-settings")
-        w.run([{"click": "onboarding-skip-all"}, {"until": f"!{OB}.visible"}])
+        w.run([SKIP_READY, {"click": "onboarding-skip-all"}, {"until": f"!{OB}.visible"}])
 
 
 @check("first.onboarding.skip", on=WINDOWS, parts=["first.onboarding"], timeout=600)
@@ -114,7 +116,7 @@ def onboarding_skip(bed):
     root = bed.root()
     with bed.window(root=root, name="first-start") as w:
         w.until(f"!!{OB} && {OB}.visible", 60)
-        w.run([{"click": "onboarding-skip-all"}, {"until": f"!{OB}.visible"}])
+        w.run([SKIP_READY, {"click": "onboarding-skip-all"}, {"until": f"!{OB}.visible"}])
         page = w.eval("frame.item.nav.current.page")
         expect(page == "home", f"Skip setup landed on {page}")
         w.shot("skipped")
@@ -167,7 +169,8 @@ def tour(bed):
     root = bed.root()
     with bed.window(root=root, name="tour") as w:
         w.until(f"!!{OB} && {OB}.visible", 60)
-        w.run([{"click": "onboarding-skip-all"}, {"until": f"!{OB}.visible"}])
+        w.run([{"until": "(driver.item || control.running).findItem('onboarding-skip-all') !== null", "timeout": 15000},
+               {"click": "onboarding-skip-all"}, {"until": f"!{OB}.visible"}])
         w.until(f"!!{TOUR} && {TOUR}.active", 20)
         stops = w.eval(f"{TOUR}.stops.map(function(s) {{ return [s.page, s.tab, s.target] }})")
         bed.note(f"{len(stops)} stops")
