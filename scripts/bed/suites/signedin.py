@@ -12,10 +12,12 @@ import json
 import os
 import pathlib
 import platform
+import re
 import shutil
 import sqlite3
 import stat
 import subprocess
+import threading
 import time
 
 from kit import Blocked, check, expect
@@ -209,7 +211,8 @@ def use(stand: StandIn, tag: str, lib: pathlib.Path) -> list:
 
 def read(tag: str, prefix: str, texts=False) -> list:
     """Everything the person's data shows up in, and the pages as pictures. `tag` "" is this build."""
-    steps = [*fill.settle(tag or "v9", 300), {"eval": IDS}, {"eval": READ}, {"page": "library", "shot": f"{prefix}-library"}]
+    first = fill.settle(tag, 300) if tag else quiet(150)
+    steps = [*first, {"eval": IDS}, {"eval": READ}, {"page": "library", "shot": f"{prefix}-library"}]
     if tag and old.version(tag) < (2, 2, 0):
         return fill.jumps(steps)
     steps += [
@@ -231,8 +234,23 @@ def read(tag: str, prefix: str, texts=False) -> list:
     return steps
 
 
+def quiet(seconds: int) -> list:
+    """Until the core has had no job for a second and a half, or `seconds` have gone by; then the
+    jobs still running, as "jobs left", for the check to name."""
+    k = f"vars.z{next(_turn)}"
+    js = (f"(function(){{ if (!{k}t) {k}t = Date.now(); if (Date.now() - {k}t > {seconds * 1000}) return true;"
+          f" var n = Door.call('ListJobs', {{}}).reply.jobs.length; if (n > 0) {{ {k} = 0; return false }}"
+          f" if (!{k}) {{ {k} = Date.now(); return false }} return Date.now() - {k} > 1500 }})()")
+    return [{"until": js, "timeout": (seconds + 30) * 1000},
+            tagged("jobs left", "Door.call('ListJobs', {}).reply.jobs")]
+
+
+def stuck(values) -> list:
+    return [j for v in values if isinstance(v, list) and len(v) == 2 and v[0] == "jobs left" for j in (v[1] or [])]
+
+
 def next_watch(episode: int) -> list:
-    return [*fill.settle("v9", 300), {"eval": IDS}, play("Lantern Harbor", episode), *fill.settle("v9", 300),
+    return [*quiet(150), {"eval": IDS}, play("Lantern Harbor", episode), *quiet(150),
             tagged("cards", "Door.call('GetSeries', {series: %s}).reply.detail.card" % sid("Lantern Harbor")),
             tagged("state", "Door.call('GetTrackers', {}).reply.state")]
 
@@ -409,17 +427,47 @@ def accounts(state) -> dict:
 READ_AGAIN = {("tracker_accounts", "progress_fetched_at"), ("tracker_entries", "fetched_at"),
               ("tracker_lists", "fetched_at")}
 READ_AGAIN_KEYS = ("last_sync", "fetched_at", "progress_fetched_at")
+# The tracker's own clock on an entry of Watching or Planning, read again
+LISTED_AGAIN = re.compile(r"^List(Watching|Planning)\.reply\.list\.entries\[\d+\]\.updated_at$")
 
 
 REFIT = {"tracker_entries", "rec_ranked", "rec_state"}
 
 
-def settings_read_again(line: str) -> bool:
-    """The one settings row a read of Watching moves on, moved forward and alone."""
-    head, _, rest = line.partition(" such as ")
-    if not head.startswith("settings.value: changed in 1 of") or not rest.startswith("{'key': 'watching_fetched_at'}: "):
+def by_id(read: dict) -> dict:
+    """Watching and Planning in the order of their shows, not of their last change on the tracker."""
+    read = copy.deepcopy(read)
+    for key in ("ListWatching", "ListPlanning"):
+        listed = (read.get(key) or {}).get("reply", {}).get("list") or {}
+        if isinstance(listed.get("entries"), list):
+            listed["entries"].sort(key=lambda e: e.get("anilist_id") or 0)
+    return read
+
+
+def settings_changes(snap: pathlib.Path, data: pathlib.Path, down: bool) -> list:
+    """The settings rows, key by key: the matcher's version may move on (fill.provided), and
+    with the trackers up the Watching clock may move forward. Nothing else changes."""
+    conn = sqlite3.connect(f"file:{snap.as_posix()}?mode=ro", uri=True)
+    old_ = dict(conn.execute("SELECT key, value FROM settings"))
+    conn.close()
+    conn = fill.open_three(data)
+    try:
+        where = next(s for s in ("main", "stats", "settings") if "settings" in fill.tables(conn, s))
+        new = dict(conn.execute(f"SELECT key, value FROM {where}.settings"))
+    finally:
+        conn.close()
+    out = []
+    for k, v in old_.items():
+        if k not in new:
+            out.append(f"settings: {k} is gone, it was {fill.short(v)}")
+        elif new[k] != v and k != "auto_match_version" and not forward_clock(k, v, new[k], down):
+            out.append(f"settings: {k} changed: {fill.short(v, 300)} -> {fill.short(new[k], 300)}")
+    return out
+
+
+def forward_clock(key, was, now, down) -> bool:
+    if key != "watching_fetched_at" or down:
         return False
-    was, _, now = rest.split("}: ", 1)[1].partition(" -> ")
     try:
         return float(json.loads(now)) >= float(json.loads(was))
     except ValueError:
@@ -440,7 +488,7 @@ def content(db: pathlib.Path) -> str:
 
 def read_again(line: str) -> bool:
     path, _, rest = line.partition(": ")
-    if path.rsplit(".", 1)[-1] not in READ_AGAIN_KEYS or " became " not in rest:
+    if (path.rsplit(".", 1)[-1] not in READ_AGAIN_KEYS and not LISTED_AGAIN.match(path)) or " became " not in rest:
         return False
     was, _, now = rest.partition(" became ")
     try:
@@ -557,10 +605,22 @@ class Update:
         """This build's first start on the old data. Fails nothing itself; collects problems."""
         bed, s = self.bed, self.s
         mark = s.mark()
-        ran = bed.drive(read("", name, texts=True), name=f"{name}-read", env=self.env, timeout=900)
+        # A system dialog is drawn on the runner's screen, not in the app's window
+        screen = None
+        if bed.platform == "macos":
+            screen = threading.Timer(60, lambda: run(["screencapture", "-x", bed.out / f"{name}-screen.png"]))
+            screen.start()
+        try:
+            ran = bed.drive(read("", name, texts=True), name=f"{name}-read", env=self.env, timeout=900)
+        finally:
+            if screen:
+                screen.cancel()
         after = fill.the_read(ran.values)
         (bed.out / f"{name}-read.json").write_text(json.dumps(after, indent=1, ensure_ascii=False), encoding="utf-8")
         label = "with the trackers down" if down else "with the trackers up"
+        left = stuck(ran.values)
+        if left:
+            self.problem(f"{label}: jobs still running after the first start's first 150 s: {json.dumps(left)[:800]}")
         if ran.warnings:
             self.problem(f"{label}: errors in the log:\n" + "\n".join(ran.warnings[:10]))
         was, now = accounts(self.before["GetTrackers"]["reply"]["state"]), accounts(after["GetTrackers"]["reply"]["state"])
@@ -588,7 +648,7 @@ class Update:
         self.secrets(label)
 
     def same(self, label, name, after, down):
-        found, unread = fill.compare_reads(self.before, after)
+        found, unread = fill.compare_reads(by_id(self.before), by_id(after))
         moved = [d for d in found if read_again(d)]
         found = [d for d in found if not read_again(d)]
         saved = set(fill.FRESH)
@@ -598,11 +658,12 @@ class Update:
         finally:
             fill.FRESH.clear()
             fill.FRESH |= saved
+        rows = [d for d in rows if not d.startswith("settings.value:")] + settings_changes(self.snap, self.data, down)
         if not down:
             # What the first start's read of the lists may change: the tracker's own entries as
             # this build reads them, and Recommended fitted again from them. The library's cards
             # (status, score, watched) and every other row are held to what they were.
-            again = [d for d in rows if d.split(".")[0].split(":")[0] in REFIT or settings_read_again(d)]
+            again = [d for d in rows if d.split(".")[0].split(":")[0] in REFIT]
             rows = [d for d in rows if d not in again]
             moved += again
         if moved:
@@ -643,6 +704,8 @@ class Update:
         lantern = s.world.show("Lantern Harbor")
         before = (copy.deepcopy(s.world.anilist[lantern.id]), copy.deepcopy(s.world.mal[lantern.mal]))
         ran = self.bed.drive(next_watch(n), name=name, env=self.env, timeout=600)
+        if stuck(ran.values):
+            self.problem(f"{name}: jobs that did not end: {json.dumps(stuck(ran.values))[:600]}")
         said = picked(ran.values, f"play Lantern Harbor {n}") or {}
         if said.get("error"):
             self.problem(f"{name}: playing episode {n} answered {json.dumps(said)[:300]}")
