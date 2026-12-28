@@ -503,7 +503,10 @@ def send(bed):
                     if e["path"].startswith(str(lap_lib)):
                         mine = e
             expect(mine, "the laptop's own episode is not listed")
-            target = targets[0].get("target") or targets[0]
+            host = targets[0]
+            if not host.get("receives"):
+                soft.append(f"the desk does not take episodes: {host}")
+            target = {"holder": "Host", "id": host["id"], "device": host["device"]}
             lap.call("SendToHost", {"file": mine["file"], "to": target, "copy": True})
 
             def arrived():
