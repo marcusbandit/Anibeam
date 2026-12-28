@@ -3,6 +3,7 @@ calls, read back from it and from its file, then read again through this build a
 from the three files it makes (#2026)."""
 
 import json
+import shutil
 
 from kit import Blocked, check, expect
 from kit import fill, old
@@ -50,8 +51,15 @@ def same(bed, before, after, snap, data):
     bed.note(f"{kept} of {total} rows in {len(counts)} tables found as they were")
     shows = len(before["ListSeries"]["reply"]["series"])
     bed.note(f"{shows} shows, {len(after['ListSeries']['reply']['series'])} after")
-    (bed.out / "differences.txt").write_text("\n".join(found + rows) + "\n", encoding="utf-8")
-    expect(not found and not rows, f"{len(found)} reads and {len(rows)} tables differ:\n" + "\n".join((rows + found)[:40]))
+    keep = bed.out / "db"
+    keep.mkdir(exist_ok=True)
+    shutil.copyfile(snap, keep / "old-anibeam.db")
+    for f in data.glob("*.db*"):
+        shutil.copyfile(f, keep / f.name)
+    ours, theirs = fill.verdict(bed.out, found, rows)
+    if theirs:
+        bed.note(f"{len(theirs)} differences in what providers gave, in provided.txt")
+    expect(not ours, f"{len(ours)} differences in the person's data:\n" + "\n".join(ours[:40]))
 
 
 def data_check(tag):

@@ -96,6 +96,34 @@ def running(root: pathlib.Path) -> bool:
     return done.returncode == 0
 
 
+def hung(bed, root: pathlib.Path) -> str:
+    """What still runs on `root`, its threads and where they wait, written to hang.txt, and
+    then ended."""
+    if platform.system() == "Windows":
+        said = subprocess.run(["powershell", "-NoProfile", "-Command",
+                               f"Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*{root.name}*' }}"
+                               " | Format-List ProcessId,ParentProcessId,CommandLine"], capture_output=True, text=True).stdout
+        subprocess.run(["powershell", "-NoProfile", "-Command",
+                        f"Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*{root.name}*' -and $_.Name -like 'anibeam*' }}"
+                        " | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"], capture_output=True)
+    else:
+        said = subprocess.run(["pgrep", "-af", "--", f"--root {root}"], capture_output=True, text=True).stdout
+        for line in said.splitlines():
+            pid = line.split()[0]
+            tasks = pathlib.Path(f"/proc/{pid}/task")
+            for t in sorted(tasks.glob("*")) if tasks.exists() else []:
+                try:
+                    said += f"  {t.name} {(t / 'comm').read_text().strip()} waits in {(t / 'wchan').read_text().strip()}\n"
+                except OSError:
+                    pass
+            if shutil.which("gdb"):
+                said += subprocess.run(["sudo", "gdb", "-p", pid, "-batch", "-ex", "thread apply all bt 12"],
+                                       capture_output=True, text=True, timeout=120).stdout[-20000:]
+            subprocess.run(["kill", "-9", pid], capture_output=True)
+    (bed.out / "hang.txt").write_text(said, encoding="utf-8")
+    return said[:1500]
+
+
 def wait_for(test, seconds: float, what: str):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
@@ -125,7 +153,10 @@ def take_update(bed, exe: pathlib.Path, root: pathlib.Path, env=None):
         expect(ran.failure is None, f"2.6.0's update stopped: {ran.failure}\n{ran.log[-2500:]}")
         wait_for(lambda: (bed.out / "4-after-settings.png").exists(), 300,
                  "the new version did not open after the update and draw its pages")
-        wait_for(lambda: not running(root), 120, "the new version did not finish")
+        try:
+            wait_for(lambda: not running(root), 120, "the new version did not finish")
+        except Failed as e:
+            raise Failed(f"{e}\n{hung(bed, root)}")
     new = App(exe, bed.platform)
     said = new.version()
     expect(target in said, f"after the update, {exe} says {said!r}, not {target}")
@@ -135,8 +166,10 @@ def take_update(bed, exe: pathlib.Path, root: pathlib.Path, env=None):
     found, _ = fill.compare_reads(before, after)
     rows, counts = fill.compare_rows(snap, root / "data")
     bed.note(f"{sum(k for _, k in counts.values())} of {sum(n for n, _ in counts.values())} rows found as they were")
-    (bed.out / "differences.txt").write_text("\n".join(found + rows) + "\n", encoding="utf-8")
-    expect(not found and not rows, f"{len(found)} reads and {len(rows)} tables differ after the update:\n" + "\n".join((rows + found)[:30]))
+    ours, theirs = fill.verdict(bed.out, found, rows)
+    if theirs:
+        bed.note(f"{len(theirs)} differences in what providers gave, in provided.txt")
+    expect(not ours, f"{len(ours)} differences in the person's data after the update:\n" + "\n".join(ours[:30]))
 
 
 def releases_cache(bed):

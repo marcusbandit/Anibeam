@@ -77,7 +77,7 @@ find /srv/alex/.local/share/anibeam /srv/alex/.config/anibeam -maxdepth 2 2>/dev
 """
 
 
-def container(bed, image: str, script: str, name: str, timeout=1500) -> pathlib.Path:
+def container(bed, image: str, script: str, name: str, timeout=1500, mounts=()) -> pathlib.Path:
     """Runs `script` as root in a fresh `image`, with the release's files at /files and its
     own out folder at /out. Returns the out folder."""
     if not shutil.which("docker"):
@@ -87,7 +87,7 @@ def container(bed, image: str, script: str, name: str, timeout=1500) -> pathlib.
     (out / "script.sh").write_text(script, encoding="utf-8")
     try:
         done = subprocess.run(
-            ["docker", "run", "--rm", "-v", f"{bed.files}:/files:ro", "-v", f"{out}:/out", image, "bash", "/out/script.sh"],
+            ["docker", "run", "--rm", "-v", f"{bed.files}:/files:ro", "-v", f"{out}:/out", *mounts, image, "bash", "/out/script.sh"],
             capture_output=True, text=True, timeout=timeout, encoding="utf-8", errors="replace",
         )
     except subprocess.TimeoutExpired:

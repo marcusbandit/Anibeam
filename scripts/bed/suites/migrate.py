@@ -11,7 +11,7 @@ import time
 
 from kit import Blocked, check, expect
 from kit import fill, old
-from kit.live import Live
+from kit.updating import Live
 from suites.update import filled, opened, same
 
 FROM = "v2.6.0"
@@ -130,6 +130,7 @@ def unflushed(bed):
     expect(card(after, "bebop").get("hidden") is True, "the show 2.6.0 hid just before it was killed is not hidden")
     rows, counts = fill.compare_rows(snap, data)
     bed.note(f"{sum(k for _, k in counts.values())} of {sum(n for n, _ in counts.values())} rows found as they were")
+    rows = [r for r in rows if not fill.provided(r)]
     expect(not rows, "rows differ:\n" + "\n".join(rows[:30]))
 
 

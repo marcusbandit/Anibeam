@@ -1,10 +1,12 @@
 """A library filled through a released version's own calls, read back through them, and the
 same read made of this build, for the update checks. Every name and note is invented."""
 
+import collections
 import hashlib
 import itertools
 import json
 import pathlib
+import re
 import shutil
 import sqlite3
 
@@ -249,14 +251,53 @@ def differences(old, new, path="", out=None, limit=200):
 
 
 def short(v, n=160):
-    s = json.dumps(v, ensure_ascii=False)
+    s = json.dumps(v, ensure_ascii=False, default=str)
     return s if len(s) <= n else s[:n] + "..."
+
+
+# Differences that are no person's data: facts a provider gave (fetched again, or filled in
+# where the old version had none), the app's own bundled client ids, and a watched state the
+# old version could not tell. Reported apart, never failed on.
+PROVIDED = (
+    re.compile(r"\.(episodes|absent)\[\d+\]\.(air_date|title)$"),
+    re.compile(r"\.detail\.synopsis$"),
+    re.compile(r"^GetTrackers\.reply\.state\.\w+\.(client_id|bundled_credentials)$"),
+)
+CACHES = {"anilist_media"}
+
+
+def provided(line: str) -> bool:
+    path, _, rest = line.partition(": ")
+    if path.endswith(".watched_state") and rest.startswith('"Unknown" became'):
+        return True
+    if path.partition(".")[0] in CACHES or path.partition(":")[0] in CACHES:
+        return True
+    return any(p.search(path) for p in PROVIDED)
+
+
+def verdict(out: pathlib.Path, found: list, rows: list) -> tuple:
+    """Splits differences into the person's data and what providers gave, writes both down
+    in `out`, and returns (person's, providers')."""
+    theirs = [d for d in found + rows if provided(d)]
+    ours = [d for d in rows + found if not provided(d)]
+    (out / "provided.txt").write_text("\n".join(theirs) + "\n", encoding="utf-8")
+    (out / "differences.txt").write_text("\n".join(ours) + "\n", encoding="utf-8")
+    return ours, theirs
 
 
 def compare_reads(old: dict, new: dict) -> tuple:
     """(differences, reads the old version did not have)."""
     found, missing = [], []
     for call, said in old.items():
+        if call == "RecentEvents" and not (isinstance(said, dict) and said.get("error")):
+            # The new build adds its own; every old one must still be there as it was
+            theirs = {e.get("seq"): e for e in (new.get(call) or {}).get("reply", {}).get("events", [])}
+            for e in said["reply"]["events"]:
+                if e.get("seq") not in theirs:
+                    found.append(f"RecentEvents: event {e.get('seq')} is gone: {short(e)}")
+                else:
+                    differences(e, theirs[e["seq"]], f"RecentEvents[seq {e['seq']}]", found)
+            continue
         if call == "GetSeries":
             for sid, detail in said.items():
                 if detail.get("error"):
@@ -323,9 +364,23 @@ def open_three(data: pathlib.Path):
     return conn
 
 
+# What the new build's launch scan writes again by itself, and may only move forward
+FRESH = {("sources", "scanned_at"), ("files", "seen_at")}
+
+
+def forward(table, column, was, now) -> bool:
+    return (table, column) in FRESH and all(isinstance(v, (int, float)) for v in (was, now)) and now >= was
+
+
+def key_of(conn, schema, table) -> list:
+    pk = sorted((r[5], r[1]) for r in conn.execute(f"PRAGMA {schema}.table_info({quote(table)})") if r[5])
+    return [c for _, c in pk]
+
+
 def compare_rows(old_db: pathlib.Path, data: pathlib.Path) -> tuple:
-    """Every row of the old file, column by column, against the three new ones. Returns
-    (problems, counts) where counts is {table: (old rows, rows found)}."""
+    """Every row of the old file, column by column, against the three new ones, matched by
+    primary key (or rowid). Returns (problems, counts) where counts is {table: (old rows,
+    rows found as they were)}."""
     old = sqlite3.connect(f"file:{old_db.as_posix()}?mode=ro", uri=True)
     new = open_three(data)
     where = {}
@@ -348,12 +403,42 @@ def compare_rows(old_db: pathlib.Path, data: pathlib.Path) -> tuple:
                         if old.execute(f"SELECT count(*) FROM {quote(t)} WHERE {quote(c)} IS NOT NULL").fetchone()[0]]
             if nonempty:
                 problems.append(f"{t}: columns {nonempty} are gone")
-        sel = ", ".join(quote(c) for c in common)
+        key = [c for c in key_of(old, "main", t) if c in theirs]
+        if not key:
+            # No key to match by: whole rows, as many of each as there were
+            sel = ", ".join(quote(c) for c in common)
+            have = collections.Counter(new.execute(f"SELECT {sel} FROM {where[t]}.{quote(t)}"))
+            a = old.execute(f"SELECT {sel} FROM {quote(t)}").fetchall()
+            lost = []
+            for r in a:
+                if have[r]:
+                    have[r] -= 1
+                else:
+                    lost.append(r)
+            counts[t] = (len(a), len(a) - len(lost))
+            if lost:
+                problems.append(f"{t}: {len(lost)} of {len(a)} rows are not there as they were, such as "
+                                f"{short(dict(zip(common, map(str, lost[0]))), 400)}")
+            continue
+        sel = ", ".join(quote(c) for c in key + common)
+        b = {r[:len(key)]: r[len(key):] for r in new.execute(f"SELECT {sel} FROM {where[t]}.{quote(t)}")}
         a = old.execute(f"SELECT {sel} FROM {quote(t)}").fetchall()
-        b = set(new.execute(f"SELECT {sel} FROM {where[t]}.{quote(t)}").fetchall())
-        lost = [r for r in a if r not in b]
-        counts[t] = (len(a), len(a) - len(lost))
-        if lost:
-            problems.append(f"{t}: {len(lost)} of {len(a)} rows are not there as they were, such as "
-                            f"{short(dict(zip(common, map(str, lost[0]))), 400)}")
+        gone, changed, same = [], {}, 0
+        for r in a:
+            k, vals = r[:len(key)], r[len(key):]
+            if k not in b:
+                gone.append(dict(zip(key + common, map(str, r))))
+                continue
+            moved = [(c, x, y) for c, x, y in zip(common, vals, b[k]) if x != y and not forward(t, c, x, y)]
+            if not moved:
+                same += 1
+            for c, x, y in moved:
+                changed.setdefault(c, []).append((dict(zip(key, k)), x, y))
+        counts[t] = (len(a), same)
+        if gone:
+            problems.append(f"{t}: {len(gone)} of {len(a)} rows are gone, such as {short(gone[0], 400)}")
+        for c, seen in changed.items():
+            k, x, y = seen[0]
+            problems.append(f"{t}.{c}: changed in {len(seen)} of {len(a)} rows, such as {k}: "
+                            f"{short(x, 160)} -> {short(y, 160)}")
     return problems, counts
