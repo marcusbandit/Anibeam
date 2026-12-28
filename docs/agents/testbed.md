@@ -7,6 +7,7 @@ scripts/testbed run                            # everything, against the newest 
 scripts/testbed run library player             # two suites
 scripts/testbed run pages.empty --on windows   # one check on one platform
 scripts/testbed run --build v2.6.0             # another release
+scripts/testbed run --build 52209206938 --on windows   # a branch: the run of windows.yml that built it
 scripts/testbed drive steps.json --on linux    # your own drive script, on invented shows
 scripts/testbed list                           # every check there is
 ```
@@ -14,6 +15,8 @@ scripts/testbed list                           # every check there is
 `run` waits for the end, puts everything in `testbed-<run>/` and exits 0 only when nothing failed. Open `index.html` there for every picture, or read `report.md`. `--no-wait` leaves at once and `scripts/testbed get <run>` fetches it later. One suite takes two to ten minutes.
 
 It runs when somebody asks. It is no pull request's check, and must not become one (#1848).
+
+To try a fix before a Nightly has it, build the branch with `gh workflow run linux.yml --ref <branch>` (or `windows.yml`, `macos.yml`) and give `--build` that run's number, with `--on` the same platform.
 
 ## Reading a result
 

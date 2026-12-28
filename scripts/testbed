@@ -102,7 +102,7 @@ def main():
             c.add_argument("what", nargs="*", help="suites or check ids; none for all")
         else:
             c.add_argument("script", type=pathlib.Path, help="a JSON list of drive steps")
-        c.add_argument("--build", default="", help="a release tag (the newest nightly)")
+        c.add_argument("--build", default="", help="a release tag, or a run of linux.yml, windows.yml or macos.yml (the newest nightly)")
         c.add_argument("--on", nargs="+", choices=["linux", "windows", "macos", "android", "iphone"])
         c.add_argument("--ref", default="main", help="the branch whose suites run (main)")
         c.add_argument("--out", help="where the files go (testbed-<run>/)")

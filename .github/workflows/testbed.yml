@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       build:
-        description: A release tag; empty for the newest desktop nightly
+        description: A release tag, or a run of linux.yml, windows.yml or macos.yml; empty for the newest desktop nightly
         type: string
         default: ''
       suites:
@@ -34,6 +34,7 @@ run-name: Testbed ${{ inputs.suites || 'pages' }} ${{ inputs.build }} ${{ inputs
 
 permissions:
   contents: read
+  actions: read # a branch's build is the artifact of another run
 
 concurrency:
   group: testbed-${{ inputs.ask || github.ref }}
@@ -64,8 +65,13 @@ jobs:
               --jq "[.[] | select(.tagName | test(\"$1\"))] | sort_by(.createdAt) | last // empty | .tagName"
           }
           build="${BUILD:-$(newest '^v[0-9.]+-nightly\\.')}"
-          [[ "$build" =~ ^(android-)?v[0-9A-Za-z.-]+$ ]] || { echo "::error::$build is no release tag"; exit 1; }
-          sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/$build" --jq .sha)"
+          if [[ "$build" =~ ^[0-9]+$ ]]; then
+            sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$build" --jq .head_sha)"
+          elif [[ "$build" =~ ^(android-)?v[0-9A-Za-z.-]+$ ]]; then
+            sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/$build" --jq .sha)"
+          else
+            echo "::error::$build is neither a release tag nor a run"; exit 1
+          fi
           # The phone's build of the same commit, else its newest
           phone="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/android-v" --paginate \
             --jq ".[] | select(.object.sha == \"$sha\") | .ref" | tail -n 1)"

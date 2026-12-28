@@ -5,7 +5,15 @@
 set -euo pipefail
 files="$PWD/testbed-files"
 mkdir -p "$files"
-fetch() { gh release download "$1" -R "$GITHUB_REPOSITORY" -D "$files" --clobber "${@:2}"; }
+fetch() {
+  if [[ "$1" =~ ^[0-9]+$ ]]; then
+    # The files a run of linux.yml, windows.yml or macos.yml made from a branch
+    gh run download "$1" -R "$GITHUB_REPOSITORY" -D "$files/run" -p 'anibeam-*'
+    find "$files/run" -type f -exec mv {} "$files/" \;
+  else
+    gh release download "$1" -R "$GITHUB_REPOSITORY" -D "$files" --clobber "${@:2}"
+  fi
+}
 
 case "$1" in
   linux)
