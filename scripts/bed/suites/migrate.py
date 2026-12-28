@@ -196,6 +196,13 @@ def readonly(bed):
                f"with the folder read-only the library shows {len(shows)} shows of {len(before['ListSeries']['reply']['series'])}, as if the rest were gone")
     after = opened(bed, root)
     same(bed, before, after, snap, data)
+    told(ran, "the data folder could not be written")
+
+
+def told(ran, what):
+    """Last, after the data is checked: a start that could not open the library showed why."""
+    expect(ran.ok or ran.shots, f"{what}, and the window closed (exit {ran.code}) with nothing on screen to say why;"
+                                f" only stderr did: {[l for l in ran.log.splitlines() if l.startswith('anibeam:')][:3]}")
 
 
 def sockets(folder, names):
@@ -251,6 +258,7 @@ def full_disk(bed):
         bed.note(f"{shutil.disk_usage(mount).free // 1024} KB free once there is room")
         after = opened(bed, small, "new-room")
         same(bed, before, after, snap, small / "data")
+        told(ran, "the disk was full")
     finally:
         sudo("umount", "-l", mount)
 
