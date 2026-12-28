@@ -14,7 +14,8 @@ name: CI
 #   desktop        the Qt shell, three jobs side by side: its tests, the app opening its pages,
 #                  and its clippy
 #   phone          the iPhone app on Linux, only when apps/phone/ changes
-#   kotlin         the Android app, only when apps/android/ changes
+#   kotlin         the Android app, only when apps/android/ or the problem.rs it shares with the
+#                  desktop changes
 #   ios            only when a file just the iPhone reads changes
 #   site           only when the website or a patch note changes
 # `ci` at the end is the check main's ruleset requires, and the only one automerge.yml reads.

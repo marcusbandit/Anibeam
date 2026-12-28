@@ -91,7 +91,7 @@ jobs:
           # from these (#974).
           desktop_paths=(crates i18n apps/desktop apps/cli Cargo.toml Cargo.lock rust-toolchain.toml)
           desktop_build=(.github/workflows/nightly.yml .github/workflows/macos.yml .github/workflows/linux.yml .github/workflows/windows.yml .github/workflows/arch.yml)
-          phone_paths=(apps/android apps/phone crates i18n Cargo.toml Cargo.lock rust-toolchain.toml)
+          phone_paths=(apps/android apps/phone apps/desktop/src/problem.rs crates i18n Cargo.toml Cargo.lock rust-toolchain.toml)
           phone_build=(.github/workflows/nightly.yml .github/workflows/android-apk.yml .github/workflows/ios-ipa.yml .github/workflows/phone.yml .github/workflows/kotlin.yml)
           sha="$(git rev-parse HEAD)"
           day="$(date -u +%Y%m%d)"

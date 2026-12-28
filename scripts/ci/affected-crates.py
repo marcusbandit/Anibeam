@@ -492,9 +492,10 @@ def main():
 
 
 # Paths spelled out in a crate's Rust: include_str!("..."), include_bytes!("..."), include!("...")
-# relative to the file, and env!("CARGO_MANIFEST_DIR")).join("...") relative to the crate. A path
+# and #[path = "..."] relative to the file, and env!("CARGO_MANIFEST_DIR")).join("...") relative to the crate. A path
 # built at run time cannot be seen here; declare those by hand.
 INCLUDE = re.compile(r'include(?:_str|_bytes)?!\(\s*"([^"]+)"\s*\)')
+PATH_ATTR = re.compile(r'^\s*#\[path\s*=\s*"([^"]+)"\s*\]', re.M)
 MANIFEST_JOIN = re.compile(r'env!\("CARGO_MANIFEST_DIR"\)\s*\)\s*\.join\(\s*"([^"]+)"\s*\)')
 
 
@@ -510,7 +511,7 @@ def named_paths(root, crate_dir):
             if not f.endswith(".rs"):
                 continue
             text = open(os.path.join(here, f), errors="replace").read()
-            found = [(os.path.join(here, m), m) for m in INCLUDE.findall(text)]
+            found = [(os.path.join(here, m), m) for m in INCLUDE.findall(text) + PATH_ATTR.findall(text)]
             found += [(os.path.join(top, m), m) for m in MANIFEST_JOIN.findall(text)]
             for target, spelled in found:
                 rel = os.path.relpath(os.path.normpath(target), root)
