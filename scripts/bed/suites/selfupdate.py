@@ -296,7 +296,9 @@ def tracks(bed):
     script = [{"eval": LISTEN, "expect": True}, *ask("stable"), *ask("nightly")]
     with github.StandIn(bed, real) as stand:
         ran = old_app.drive(script, out=bed.out, root=bed.root("old"), name="old-2.6.0", timeout=300)
-        expect(offer(heard(ran, 0)) is None, f"2.6.0 on Stable was offered {offer(heard(ran, 0))}, a nightly")
+        # A stable release under test is for both tracks, a nightly for Nightly only
+        on_stable = None if "-nightly." in target else target
+        expect(offer(heard(ran, 0)) == on_stable, f"2.6.0 on Stable was offered {offer(heard(ran, 0))}, not {on_stable}")
         expect(offer(heard(ran, 1)) == target, f"2.6.0 on Nightly was offered {offer(heard(ran, 1))}, not {target}")
         bed.note(f"2.6.0: stable {heard(ran, 0)}, nightly {heard(ran, 1)}")
 
