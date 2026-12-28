@@ -389,7 +389,7 @@ def entry_links(bed):
         query = lambda kind: subprocess.run(["xdg-mime", "query", "default", f"x-scheme-handler/{kind}"],
                                             capture_output=True, text=True, env=env).stdout.strip()
         before = {k: query(k) for k in ("anibeam", "magnet")}
-        with app.window(out=bed.out, root=None, name="first", env={"HOME": home}) as w:
+        with app.window(out=bed.out, root=None, name="first", env={"HOME": home, "APPIMAGE_EXTRACT_AND_RUN": 1}) as w:
             w.until("frame.item !== null", 60)
             w.shot("first")
         links = {k: query(k) for k in ("anibeam", "magnet")}
