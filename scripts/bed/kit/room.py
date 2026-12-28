@@ -500,16 +500,19 @@ def apart(host_values, member_values, settle=6.0):
         return [json.loads(v[len(tag) + 1:]) for v in values if isinstance(v, str) and v.startswith(tag + " ")]
     hs, ms = read(host_values, "HOST"), read(member_values, "MEMBER")
     hp = sorted(h["pos"] - h["t"] / 1000 for h in hs if not h["paused"])
-    hz = sorted(h["pos"] for h in hs if h["paused"])
     mp = [m for m in ms if not m["paused"]]
     if not hp or not mp:
         return None, hs, ms
+    # Paused means paused after playing: a reading from before play is another position
+    host_played = max(h["t"] for h in hs if not h["paused"])
+    hz = sorted(h["pos"] for h in hs if h["paused"] and h["t"] > host_played)
+    mz = [m for m in ms if m["paused"] and m["t"] > mp[-1]["t"]]
     line = hp[len(hp) // 2]
     first = mp[0]["t"]
     off = [(m["t"] - first, abs(m["pos"] - (line + m["t"] / 1000))) for m in mp]
     worst = {"playing": max((d for t, d in off if t >= settle * 1000), default=None),
              "first seconds": max((d for t, d in off if t < settle * 1000), default=0.0),
-             "paused": max((abs(m["pos"] - hz[len(hz) // 2]) for m in ms if m["paused"]), default=None) if hz else None}
+             "paused": max((abs(m["pos"] - hz[len(hz) // 2]) for m in mz), default=None) if hz else None}
     return worst, hs, ms
 
 

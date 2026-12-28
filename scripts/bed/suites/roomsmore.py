@@ -112,10 +112,20 @@ def media(bed):
         host.w.call("ListTorrents")
         kept = wait_for(lambda: sorted(p.name for p in roots[HOST].rglob(f"{swarm.hash}.torrent")), 60)
         bed.note(f"kept torrent: {kept}")
+        # Where the file came from is recorded while the client still lists the torrent;
+        # the room offers the torrent only for a file with a known origin
+        origin = ("(function(){ var s = Door.call('ListSeries', {tab: 'All', query: '', sort: 'Alpha', direction: 'Asc',"
+                  " reveal_hidden: false}).reply.series; Door.call('ListTorrents');"
+                  " var e = Door.call('GetSeries', {series: s[0].id}).reply.detail.episodes.filter(function(e){ return e.number === 1 });"
+                  " return e.length && e[0].torrent ? e[0].torrent : false })()")
+        try:
+            bed.note(f"the host knows episode 1 came from {host.w.until(origin, 120)!r}")
+        except Failed:
+            raise Failed("the host never recorded which torrent episode 1 came from while its client listed it")
         # The host's client lets the torrent go: only the room's own seed can hand it on now
         host.w.call("ControlTorrents", {"hashes": [swarm.hash], "action": {"Delete": {"files": False}}})
         swarm.stop()
-        time.sleep(3)
+        wait_for(lambda: client_api(host, f"/api/v2/torrents/info?hashes={swarm.hash}") == [], 60)
 
         host.open(ep1)
         host.js("if (!frame.item.pageItem.paused) frame.item.pageItem.togglePause(); true")
@@ -216,6 +226,17 @@ def meet(bed, host, swarm):
         bed.note(f"the client took nothing from the seed in 30 s; the file was put where it saves and rechecked")
     except Exception as e:  # noqa: BLE001
         bed.note(f"could not introduce the client and the seed: {e}")
+
+
+def client_api(host, path):
+    """The host's torrent client's answer on its Web API on loopback; None while unreached."""
+    import urllib.request
+    try:
+        base = host.w.call("GetDownloads")["status"]["settings"]["torrent_url"]
+        with urllib.request.urlopen(base + path, timeout=10) as r:
+            return json.loads(r.read() or b"null")
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def wait_for(fn, timeout):
