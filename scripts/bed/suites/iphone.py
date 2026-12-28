@@ -182,7 +182,8 @@ def pages(bed):
         except Failed as e:  # one slow look on a busy runner is not the app's fault
             bed.note(str(e))
         time.sleep(1)
-    bed.note(f"Home read {drawn:.0f} s after the start and its menu button seen after {time.monotonic() - started:.0f} s; "
+    button = "seen" if W["nav-menu"] in labels else "still not seen"
+    bed.note(f"Home read {drawn:.0f} s after the start and its menu button {button} after {time.monotonic() - started:.0f} s; "
              "labels: " + ", ".join(labels[:30]))
     try:
         before, since = sim.cpu(pid), time.monotonic()
@@ -195,9 +196,9 @@ def pages(bed):
     for word in PLACES:
         name = word.rsplit("-", 1)[1]
         try:
-            sim.tap(W["nav-menu"])
+            sim.tap(W["nav-menu"], timeout=90)
             sim.shot(bed.out / f"menu-{name}.png")
-            sim.tap(W[word])
+            sim.tap(W[word], timeout=90)
         except Exception as e:  # noqa: BLE001 - one place's failure must not hide the others
             problems.append(f"{name}: {e}")
             continue
@@ -217,7 +218,7 @@ def pages(bed):
     expect(not problems and not bad, "\n".join(problems + bad[:10]))
 
 
-@check("iphone.host", on="iphone", parts=["iphone.host"], timeout=1500)
+@check("iphone.host", on="iphone", parts=["iphone.host"], timeout=2100)
 def host(bed):
     """The iPhone app shows the library of an Anibeam on the same Mac"""
     sim = Sim.get(bed)

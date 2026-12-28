@@ -83,7 +83,8 @@ class Sim:
         run("xcrun", "simctl", "ui", self.udid, "appearance", "dark", check=False)
         run("xcrun", "simctl", "status_bar", self.udid, "override", "--time", "9:41", "--batteryLevel", "100", check=False)
         # idb's first look starts its companion, which can take a slow runner a minute or more. It
-        # is made here, at the home screen, so no check pays for it and no app is blamed for it.
+        # is made here, at the home screen, so no app is blamed for it. The first iPhone check of a
+        # run pays for the time, so each check's own limit has room for it.
         if shutil.which("idb"):
             started = time.monotonic()
             try:
@@ -181,18 +182,22 @@ class Sim:
     def labels(self) -> list:
         return [e.get("AXLabel") for e in self.tree() if e.get("AXLabel")]
 
-    def tap(self, label, timeout=60):
+    def tap(self, label, timeout=150):
         end = time.monotonic() + timeout
-        seen = []
+        seen, slow = [], ""
         while time.monotonic() < end:
-            seen = self.tree()
+            try:
+                seen, slow = self.tree(), ""
+            except Failed as e:  # one slow look on a busy runner is not the app's fault
+                slow = f"; the last look failed: {e}"
+                continue
             for e in seen:
                 if e.get("AXLabel") == label:
                     f = e["frame"]
                     self.tap_at(f["x"] + f["width"] / 2, f["y"] + f["height"] / 2)
                     return e
             time.sleep(1)
-        raise Failed(f"no {label!r} to tap; there is {[e.get('AXLabel') for e in seen if e.get('AXLabel')][:40]}")
+        raise Failed(f"no {label!r} to tap; there is {[e.get('AXLabel') for e in seen if e.get('AXLabel')][:40]}{slow}")
 
     def tap_at(self, x, y):
         self.idb("ui", "tap", str(int(x)), str(int(y)))

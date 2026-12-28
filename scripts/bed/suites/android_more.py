@@ -91,7 +91,7 @@ def killed_and_back(phone, bed, name):
     except Failed:
         states = phone.sh(f"dumpsys activity processes {PKG}", check=False)
         bed.note(f"{name}, still running: " + " / ".join(
-            line.strip() for line in states.splitlines() if re.search(r"procState|curAdj|oom_adj|ForegroundServices", line))[:600])
+            line.strip() for line in states.splitlines() if re.search(r"procstate|oom.adj|curadj|foregroundservices", line, re.I))[:600])
         raise
     phone.start()
     time.sleep(3)
