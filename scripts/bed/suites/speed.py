@@ -11,6 +11,7 @@ import time
 
 from kit import call, check, expect, jobs_done
 from kit import media
+from kit.scene import skip_onboarding
 from kit.older import release, this_appimage
 
 OLD = "v2.6.0"
@@ -74,8 +75,7 @@ def measure(bed, app, root, label):
     for n in range(3):
         with app.window(out=bed.out, root=root, name=f"{label}-{n}", env={"ANIBEAM_TIMING": "1"}) as w:
             w.until("frame.item && frame.item.firstPagePainted", 120)
-            if w.eval("!!frame.item.onboardingPanel && frame.item.onboardingPanel.visible"):
-                w.run([{"click": "onboarding-skip-all"}])
+            skip_onboarding(w)
             for p in PAGES:
                 ms = w.run([{"eval": f"vars.t0 = Date.now(); frame.item.go({json.dumps(p)}, {{}}); true"},
                             {"until": f"(driver.item || control.running).pageReady({json.dumps(p)})", "timeout": 60000},
@@ -154,8 +154,7 @@ def idle(bed):
             w.start()
             windows[label] = w
             w.until("frame.item && frame.item.firstPagePainted", 120)
-            if w.eval("!!frame.item.onboardingPanel && frame.item.onboardingPanel.visible"):
-                w.run([{"click": "onboarding-skip-all"}])
+            skip_onboarding(w)
             w.run([{"eval": "frame.item.go('home', {}); true"}, {"until": "(driver.item || control.running).pageReady('home')", "timeout": 30000}])
         # Settle a minute, then ten minutes of samples every 15 s. Nobody touches either window.
         time.sleep(60)

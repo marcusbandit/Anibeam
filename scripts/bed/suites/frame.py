@@ -190,7 +190,7 @@ def keyboard(bed):
 FOCUS = ("(function() { var f = window.activeFocusItem; if (!f) return null;"
          " var p = f.mapToItem(null, 0, 0);"
          " return [(driver.item || control.running).kindOf(f), f.objectName || '', Math.round(p.x), Math.round(p.y), Math.round(f.width), Math.round(f.height),"
-         " (driver.item || control.running).shown(f) && !!(driver.item || control.running).onScreen(f), (driver.item || control.running).wordsOf(f).slice(0, 40)] })()")
+         " ((driver.item || control.running).shown(f) ? 1 : 0) + ((driver.item || control.running).onScreen(f) ? 2 : 0), (driver.item || control.running).wordsOf(f).slice(0, 40)] })()")
 
 
 @check("frame.focus", parts=["frame.focus"], timeout=900)
@@ -224,9 +224,12 @@ def focus(bed):
         if not stops:
             problems.append(f"{name}: Tab never put the focus anywhere")
             continue
-        hidden = [w for w in stops if not w[6]]
+        hidden = [w for w in stops if not w[6] & 1]
         if hidden:
-            problems.append(f"{name}: Tab landed where nobody can see it: {[(w[0], w[1] or w[7], f'{w[4]}x{w[5]} at {w[2]},{w[3]}') for w in hidden[:4]]}")
+            problems.append(f"{name}: Tab landed on something with no size or not drawn: {[(w[0], w[1] or w[7], f'{w[4]}x{w[5]} at {w[2]},{w[3]}') for w in hidden[:4]]}")
+        away = [w for w in stops if w[6] & 1 and not w[6] & 2]
+        if away:
+            problems.append(f"{name}: Tab focused {len(away)} controls out of view and the page did not scroll to them: {[(w[0], w[1] or w[7], f'at {w[2]},{w[3]}') for w in away[:4]]}")
         seen = set()
         cycle = []
         for w in stops:
@@ -296,7 +299,8 @@ def instance(bed):
     root = bed.root()
     with bed.window(root=root, name="first") as w:
         w.until("frame.item && frame.item.firstPagePainted", 60)
-        w.run([{"click": "onboarding-skip-all"}] if w.eval("!!frame.item.onboardingPanel && frame.item.onboardingPanel.visible") else [{"eval": "true"}])
+        if w.eval("!!frame.item.onboardingPanel && frame.item.onboardingPanel.visible"):
+            w.run([{"until": "(driver.item || control.running).findItem('onboarding-skip-all') !== null", "timeout": 15000}, {"click": "onboarding-skip-all"}])
         w.until("!frame.item.onboardingPanel || !frame.item.onboardingPanel.visible", 10)
         results = []
         for link, js, shot in (
@@ -358,6 +362,10 @@ def sizes(bed):
         s += [{"eval": "[window.width, window.height]"}]
         ran = bed.drive(s, root=root, name=f"{w}x{h}", size=(w, h), timeout=600)
         got = ran.values[-1]
+        if got != [w, h] and bed.platform == "macos" and w > 1100:
+            bed.note(f"{w}x{h} does not fit this Mac's screen; the window is {got[0]}x{got[1]}")
+            clean(ran)
+            continue
         if w == 640:
             bed.note(f"the window's minimum size is {ran.values[0][1]}x{ran.values[0][2]}")
         if got != [w, h]:

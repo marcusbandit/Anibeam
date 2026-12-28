@@ -11,7 +11,7 @@ import socket
 import subprocess
 
 from kit import Blocked, call, check, expect, jobs_done, until
-from kit.scene import tap
+from kit.scene import skip_onboarding, tap
 from suites.pages import seed
 
 PERSON = "Alex Example"
@@ -295,8 +295,7 @@ def network(bed):
     lib = bed.library()
     with traced.window(out=bed.out, root=root, name="session", env={"ANIBEAM_SILENT": "1"}) as w:
         w.until("frame.item && frame.item.firstPagePainted", 120)
-        if w.eval("!!frame.item.onboardingPanel && frame.item.onboardingPanel.visible"):
-            w.run([{"click": "onboarding-skip-all"}])
+        skip_onboarding(w)
         w.run(seed(lib), timeout=600)
         w.run([{"pages": [{"page": p, "timeout": 30000, "settle": 1500} for p in ("home", "library", "airing", "feed", "watching", "stats", "metadata", "downloads", "recommended", "settings")]}], timeout=400)
         w.run([{"eval": "frame.item.go('series', {id: Door.call('ListSeries', {tab: 'All', query: 'frieren', sort: 'Alpha', direction: 'Asc', reveal_hidden: false}).reply.series[0].id}); true"},

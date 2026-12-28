@@ -5,7 +5,7 @@ import time
 
 from kit import check, expect
 from kit.older import release
-from kit.scene import tap
+from kit.scene import skip_onboarding, tap
 from kit.words import t
 
 OB = "frame.item.onboardingPanel"
@@ -170,8 +170,6 @@ def tour(bed):
         w.until(f"!!{OB} && {OB}.visible", 60)
         w.run([{"click": "onboarding-skip-all"}, {"until": f"!{OB}.visible"}])
         w.until(f"!!{TOUR} && {TOUR}.active", 20)
-        # The arrow keys while the tour has the keyboard, as it does when it opens
-        w.run([{"key": "Right", "focus": True}, {"until": f"{TOUR}.step === 1"}, {"key": "Left", "focus": True}, {"until": f"{TOUR}.step === 0"}])
         stops = w.eval(f"{TOUR}.stops.map(function(s) {{ return [s.page, s.tab, s.target] }})")
         bed.note(f"{len(stops)} stops")
         seen = []
@@ -188,6 +186,14 @@ def tour(bed):
             w.run([{"click": "tour-next"}])
         w.until(f"!{TOUR}.active && frame.item.nav.current.page === 'home'", 15)
         bed.note("; ".join(seen))
+        # Its keys: Right and Left move it, as the card says nothing of the mouse
+        w.run([{"eval": "frame.item.startTour(true); true"}, {"until": f"{TOUR}.active && {TOUR}.step === 0"}])
+        keys = []
+        for key, want in (("Right", 1), ("Right", 2), ("Left", 1), ("Left", 0)):
+            w.run([{"key": key, "focus": True}, {"wait": 600}])
+            keys.append((key, want, w.eval(f"{TOUR}.step")))
+        w.run([{"key": "Escape", "focus": True}, {"until": f"!{TOUR}.active"}])
+        bed.note(f"keys (pressed, wanted step, got step): {keys}")
     with bed.window(root=root, name="again") as w:
         frame_up(w)
         expect(stays(w, f"(!{TOUR} || !{TOUR}.active) && (!{OB} || !{OB}.visible)"), "the tour or onboarding came back on the next start")
@@ -195,6 +201,8 @@ def tour(bed):
                *tap("about-run-tour"), {"until": f"{TOUR}.active && {TOUR}.step === 0", "timeout": 15000}])
         w.shot("from-settings")
         w.run([{"key": "Escape", "focus": True}, {"until": f"!{TOUR}.active"}])
+    wrong = [k for k in keys if k[1] != k[2]]
+    expect(not wrong, f"the tour's arrow keys missed: {wrong} (key, step wanted, step it stood on)")
 
 
 def notes_open(w):
@@ -211,8 +219,7 @@ def whatsnew(bed):
     bed.note(f"before: {old.version()}")
     with old.window(out=bed.out, root=root, name="on-2.6.0") as w:
         w.until("frame.item && frame.item.nav && frame.item.nav.current", 90)
-        if w.eval("!!frame.item.onboardingPanel && frame.item.onboardingPanel.visible"):
-            w.run([{"click": "onboarding-skip-all"}])
+        skip_onboarding(w)
         w.call("AddSource", {"path": str(lib)})
         w.shot("on-2.6.0")
     with bed.window(root=root, name="updated") as w:

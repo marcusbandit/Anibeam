@@ -116,3 +116,10 @@ def into_view(name: str) -> dict:
 def tap(name: str) -> list:
     """Steps that bring the named item into view and click it, as a person scrolls to it."""
     return [into_view(name), {"wait": 350}, {"click": name}]
+
+
+def skip_onboarding(w):
+    """In a window on a fresh root: Skip setup, once onboarding is up and its button drawn."""
+    if w.eval("!!frame.item.onboardingPanel && frame.item.onboardingPanel.visible"):
+        w.run([{"until": "(driver.item || control.running).findItem('onboarding-skip-all') !== null", "timeout": 15000},
+               {"click": "onboarding-skip-all"}, {"until": "!frame.item.onboardingPanel.visible", "timeout": 10000}])
