@@ -440,12 +440,15 @@ def offline(bed):
         state_out = (v3.get("state_out") or {}).get("anilist", {})
         bed.note(f"after the token was refused the account reads {state_out}")
         newest = [(e.get("plain") or e.get("message") or "") for e in ((v3.get("events_out") or {}).get("events") or [])][-6:]
-        bed.note(f"the newest lines in Activity after the refusal: {newest}")
+        told = [o.get("message") for e in ((v3.get("events_out") or {}).get("events") or [])
+                if isinstance(e.get("body"), dict) for b in e["body"].values() if isinstance(b, dict)
+                for o in b.get("outcomes") or []]
+        bed.note(f"the newest lines in Activity after the refusal: {newest}; the outcomes carry {told}")
         if 7 in sent:
             problems.append("episode 7 was saved with a token AniList had taken back")
         if state_out.get("connected") and not any("reconnect" in m.lower() for m in newest):
-            problems.append(f"AniList took the token back (401) and Anibeam still reads connected, and nothing says to "
-                            f"sign in again: {newest}")
+            problems.append(f"AniList took the token back (401) and Anibeam still reads connected; the line shown says "
+                            f"{[m for m in newest if 'AniList' in m]}, and the outcome's {told} is not shown")
         for name, vals in (("down", v.get("events_down")), ("signed out", v3.get("events_out"))):
             (bed.out / f"events-{name.replace(' ', '-')}.json").write_text(json.dumps(vals, indent=1), encoding="utf-8")
         no_leaks(s)

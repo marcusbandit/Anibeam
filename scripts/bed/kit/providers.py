@@ -617,6 +617,12 @@ class TLSServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         self.context = context
         super().__init__(address, handler)
 
+    def server_bind(self):
+        if self.address_family == socket.AF_INET6:
+            # The IPv4 server holds the other half on a wildcard address
+            self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+        super().server_bind()
+
     def get_request(self):
         sock, addr = self.socket.accept()
         # The handshake runs in the request's own thread, so a client that stalls holds only that
@@ -763,9 +769,11 @@ class StandIn:
         handler = type("Bound", (Handler,), {"stand": self})
         if platform.system() == "Linux":
             _run(["sysctl", "-w", "net.ipv4.ip_unprivileged_port_start=0"], sudo=True)
-        families = [(socket.AF_INET, "127.0.0.1")]
+        # macOS lets a user take a low port only on the wildcard address
+        wild = platform.system() == "Darwin"
+        families = [(socket.AF_INET, "0.0.0.0" if wild else "127.0.0.1")]
         if socket.has_ipv6:
-            families.append((socket.AF_INET6, "::1"))
+            families.append((socket.AF_INET6, "::" if wild else "::1"))
         for family, address in families:
             try:
                 server = TLSServer((address, 443), handler, context, family)

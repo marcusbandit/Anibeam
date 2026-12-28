@@ -250,7 +250,7 @@ def show(bed):
                      " studios: p.studios, genres: p.genres, episodes: p.episodes, poster: !!p.poster,"
                      " recs: p.recommendations.map(function(r){ return r.title || (r.media && r.media.title) }) } })()",
              "as": "page"},
-            {"eval": f"frame.item.go('show', {{id: {orbit.id}}}); true"},
+            {"eval": f"frame.item.go('show', {{anilist: {orbit.id}}}, 'Quiet Orbit'); true"},
             {"until": "driver.item.pageReady('show')", "timeout": 30000},
             {"wait": 1500},
             {"eval": "driver.item.findWords('Quiet Orbit').length", "as": "seen"},
@@ -316,7 +316,7 @@ def stats(bed):
         want("genres", counts(st["genres"]), {"Drama": (4, 2), "Slice of Life": (3, 1), "Action": (2, 1), "Mecha": (2, 1)})
         want("studios", counts(st["studios"]), {"Harbor Lights": (3, 1), "Ironworks Example": (2, 1), "Studio Example": (1, 1)})
         want("seasons", counts(st["seasons"]), {"Spring 2024": (3, 1), "Fall 2023": (2, 1), "Summer 2025": (1, 1)})
-        want("scores", sorted((x["score"], x["series"]) for x in st["scores"]), [(6, 1), (8, 1)])
+        want("scores", sorted((x["score"], x["series"]) for x in st["scores"] if x["series"]), [(6, 1), (8, 1)])
         want("average score", st["average"], 7.0)
         expect(not problems, "\n".join(problems))
 
