@@ -211,7 +211,7 @@ def use(stand: StandIn, tag: str, lib: pathlib.Path) -> list:
 
 def read(tag: str, prefix: str, texts=False) -> list:
     """Everything the person's data shows up in, and the pages as pictures. `tag` "" is this build."""
-    first = fill.settle(tag, 300) if tag else quiet(150)
+    first = fill.settle(tag, 300) if tag else quiet(120)
     steps = [*first, {"eval": IDS}, {"eval": READ}, {"page": "library", "shot": f"{prefix}-library"}]
     if tag and old.version(tag) < (2, 2, 0):
         return fill.jumps(steps)
@@ -250,7 +250,7 @@ def stuck(values) -> list:
 
 
 def next_watch(episode: int) -> list:
-    return [*quiet(150), {"eval": IDS}, play("Lantern Harbor", episode), *quiet(150),
+    return [*quiet(120), {"eval": IDS}, play("Lantern Harbor", episode), *quiet(120),
             tagged("cards", "Door.call('GetSeries', {series: %s}).reply.detail.card" % sid("Lantern Harbor")),
             tagged("state", "Door.call('GetTrackers', {}).reply.state")]
 
@@ -507,6 +507,10 @@ def releases(bed):
     return bed.work.parent / "releases"
 
 
+class Halt(Exception):
+    """The rest of the check cannot run: a problem already says why."""
+
+
 class Update:
     """One release's data, made signed in, and this build's first starts on it."""
 
@@ -515,6 +519,7 @@ class Update:
         self.v = old.version(tag)
         self.env, self.folders = own_folders(bed)
         self.problems = []
+        self.halted = False
 
     def problem(self, text):
         self.problems.append(text)
@@ -620,7 +625,15 @@ class Update:
         label = "with the trackers down" if down else "with the trackers up"
         left = stuck(ran.values)
         if left:
-            self.problem(f"{label}: jobs still running after the first start's first 150 s: {json.dumps(left)[:800]}")
+            self.problem(f"{label}: jobs still running after the first start's first 120 s: {json.dumps(left)[:800]}")
+            asked = not [r for r in s.log[mark:] if r["service"] in ("anilist", "mal")]
+            if not down and asked:
+                # Every later start waits on the same thing, so the rest would only time out
+                self.halted = True
+                self.problem(f"{label}: this build never reached either tracker"
+                             + (f"; the system asks for the login keychain's password ({name}-screen.png)"
+                                if bed.platform == "macos" else "")
+                             + ". Every later start would wait the same, so the rest of the check did not run")
         if ran.warnings:
             self.problem(f"{label}: errors in the log:\n" + "\n".join(ran.warnings[:10]))
         was, now = accounts(self.before["GetTrackers"]["reply"]["state"]), accounts(after["GetTrackers"]["reply"]["state"])
@@ -749,6 +762,8 @@ def update_check(tag):
             try:
                 u.made()
                 u.first_start("new")
+                if u.halted:
+                    raise Halt()
                 u.watch_next("new-next")
                 # Once more from the same old data, with both trackers down for the first start
                 u.restore()
@@ -758,7 +773,7 @@ def update_check(tag):
                 s.fault("anilist", "ok")
                 s.fault("mal", "ok")
                 mark = s.mark()
-                up = bed.drive([*fill.settle("v9", 300), tagged("state", "Door.call('GetTrackers', {}).reply.state")],
+                up = bed.drive([*quiet(120), tagged("state", "Door.call('GetTrackers', {}).reply.state")],
                                name="down-back", env=u.env, timeout=600)
                 sent = writes(s, mark)
                 if sent:
@@ -768,6 +783,8 @@ def update_check(tag):
                 if accounts(state) != accounts(u.before["GetTrackers"]["reply"]["state"]):
                     u.problem(f"once the trackers were back the accounts read {accounts(state)}")
                 u.watch_next("down-next")
+            except Halt:
+                pass
             finally:
                 u.clean()
             expect(not u.problems, f"{len(u.problems)} problems:\n" + "\n\n".join(u.problems))
