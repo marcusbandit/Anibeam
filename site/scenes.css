@@ -61,15 +61,17 @@ main { --apart: 92px; }
 .lt-phone .lt-screen { container-type: inline-size; }
 .lt-lib { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 4.5cqi; padding: 15cqi 5cqi 0; background: #0d0e11; }
 .ph-cam { position: absolute; left: 50%; top: 4.5cqi; width: 5cqi; height: 5cqi; translate: -50% 0; border-radius: 50%; background: #000; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12); }
-.ph-search { display: flex; flex: none; align-items: center; gap: 4cqi; height: 14cqi; padding: 0 5cqi; border-radius: 4.6cqi; background: #23262d; }
+.ph-search { display: flex; flex: none; align-items: center; gap: 4cqi; height: 14cqi; padding: 0 5cqi; border-radius: 99px; background: #23262d; }
 .ph-search svg { width: 7.5cqi; fill: none; stroke: rgba(255, 255, 255, 0.72); stroke-width: 2.6; stroke-linecap: round; }
 .ph-search i { width: 34cqi; height: 2.8cqi; border-radius: 99px; background: rgba(255, 255, 255, 0.26); }
-.ph-title { flex: none; width: 40cqi; height: 6.5cqi; border-radius: 99px; background: rgba(255, 255, 255, 0.85); }
+.ph-chips { display: flex; flex: none; gap: 2.5cqi; margin-right: -5cqi; overflow: hidden; }
+.ph-chips i { flex: none; width: 25cqi; height: 9cqi; border-radius: 2.6cqi; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24); }
+.ph-chips i.on { width: 18cqi; background: var(--brand); box-shadow: none; }
 .ph-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.8cqi; }
 .ph-grid img { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 2.6cqi; }
-.ph-dock { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: space-between; height: 23cqi; padding: 0 4cqi 3cqi; background: #0d0e11; box-shadow: 0 -1px rgba(255, 255, 255, 0.08); }
-.ph-dock svg { box-sizing: content-box; width: 8cqi; height: 8cqi; padding: 3.5cqi; border-radius: 99px; fill: none; stroke: rgba(255, 255, 255, 0.66); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.ph-dock svg.on { background: #23262d; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18); stroke: #fff; }
+.ph-dock { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: space-between; height: 23cqi; padding: 0 9cqi 3cqi; background: #0d0e11; box-shadow: 0 -1px rgba(255, 255, 255, 0.08); }
+.ph-dock svg { box-sizing: content-box; width: 9cqi; height: 9cqi; padding: 2.5cqi 4cqi; border-radius: 99px; fill: none; stroke: rgba(255, 255, 255, 0.66); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ph-dock svg.on { background: rgba(255, 255, 255, 0.14); fill: #fff; stroke: none; }
 .tv-screen { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 5px solid var(--bezel, #2a2d34); border-radius: 10px; background: #000; }
 .tv-idle { position: absolute; left: 50%; top: 50%; width: 13%; translate: -50% -50%; filter: grayscale(1); opacity: 0.28; }
 .rx { position: absolute; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px 10px; padding: 34px 12px 12px; background: linear-gradient(transparent, rgba(0, 0, 0, 0.88)); }
