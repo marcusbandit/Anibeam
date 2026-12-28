@@ -128,12 +128,25 @@ def quiet_own(root: pathlib.Path):
     write_ini(_ini(root / "data" / "qbittorrent"), QUIET)
 
 
+def own_port(root: pathlib.Path) -> int | None:
+    """The Web UI port Anibeam wrote into its own client's profile under `root`."""
+    try:
+        text = _ini(root / "data" / "qbittorrent").read_text("utf-8")
+    except OSError:
+        return None
+    for line in text.splitlines():
+        if line.strip().startswith("WebUI\\Port="):
+            return int(line.split("=", 1)[1])
+    return None
+
+
 def stop_own():
     """Ends every qbittorrent-nox Anibeam left running: it outlives the app on purpose."""
     if platform.system() == "Windows":
         subprocess.run(["taskkill", "/F", "/T", "/IM", "qbittorrent-nox.exe"], capture_output=True)
     else:
-        subprocess.run(["pkill", "-9", "-f", "qbittorrent-nox"], capture_output=True)
+        # Anibeam's own only: its profile is <root>/data/qbittorrent, the person's is elsewhere
+        subprocess.run(["pkill", "-9", "-f", "qbittorrent-nox --profile=.*data/qbittorrent"], capture_output=True)
     time.sleep(1)
 
 

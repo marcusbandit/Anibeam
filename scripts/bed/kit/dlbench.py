@@ -4,6 +4,8 @@ releases of clips made here, and Anibeam's own qBittorrent kept to this runner."
 import json
 import pathlib
 import re
+import threading
+import time
 
 from . import media, qbt
 from .feeds import Feeds, Release
@@ -63,6 +65,35 @@ class Bench:
         if add:
             self.feeds.add(r)
         return r
+
+    def own(self, show: str, names) -> dict:
+        """Files the person had before Anibeam downloaded anything: `<library>/<show>/<name>`,
+        by path with their sha256."""
+        made = {}
+        for name in names:
+            f = self.file(name, folder=self.library / show)
+            made[f.relative_to(self.library).as_posix()] = sha256(f)
+        return made
+
+    def client(self) -> "qbt.Api | None":
+        """Anibeam's own client as its profile names it, once it has been set up."""
+        port = qbt.own_port(self.root)
+        return qbt.Api(f"http://127.0.0.1:{port}") if port else None
+
+    def later(self, when, then, timeout=600):
+        """Runs `then` in a thread of its own once `when` is true: something that happens in
+        the world while a drive runs, such as a new episode being posted."""
+        def wait():
+            end = time.monotonic() + timeout
+            while time.monotonic() < end:
+                try:
+                    if when():
+                        then()
+                        return
+                except OSError:
+                    pass
+                time.sleep(1)
+        threading.Thread(target=wait, daemon=True).start()
 
     # Drive steps
 
@@ -126,3 +157,44 @@ def files_under(folder: pathlib.Path) -> dict:
     """Every finished file under `folder`, by its path inside it, with its sha256."""
     return {p.relative_to(folder).as_posix(): sha256(p) for p in sorted(folder.rglob("*"))
             if p.is_file() and not re.search(r"\.(!qB|parts)$", p.name)}
+
+
+# JS over the library, for drive steps
+
+def series_js(words: str) -> str:
+    """The first library show whose title holds the words, or null."""
+    args = {"tab": "All", "query": words, "sort": "Alpha", "direction": "Asc", "reveal_hidden": False}
+    return f"(Door.call('ListSeries', {js(args)}).reply.series || [])[0] || null"
+
+
+def episodes_js(words: str) -> str:
+    """The episodes on disk of that show: [{file, number, path, watched}], or []."""
+    return (f"(function(){{ var s = {series_js(words)}; if (!s) return [];"
+            " var d = Door.call('GetSeries', {series: s.id}).reply.detail;"
+            " return (d.episodes || []).map(function(e) { return {file: e.file, number: e.number, path: e.path, watched: e.watched} }) })()")
+
+
+def watch_js(words: str, number: int, seconds: float = 12) -> str:
+    """Plays episode `number` to its end the way the player reports it: open, a scrub to the
+    credits, closed at the end. Returns what was recorded, or an error."""
+    return (f"(function(){{ var es = {episodes_js(words)}.filter(function(e) {{ return e.number === {number} }});"
+            f" if (!es.length) return 'no episode {number}';"
+            " var o = Door.call('OpenPlayback', {file: es[0].file}); if (o.error) return JSON.stringify(o.error);"
+            " var id = o.reply.session.session;"
+            f" Door.call('Tick', {{session: id, position: {seconds - 1}, paused: false}});"
+            f" var c = Door.call('ClosePlayback', {{session: id, position: {seconds}, reason: 'Ended'}});"
+            " return c.error ? JSON.stringify(c.error) : 'watched' })()")
+
+
+def tag_js(find: str, name: str) -> str:
+    """Gives the item `find` (a JS expression) an objectName, so a click step can press it."""
+    return f"(function(){{ var it = {find}; if (!it) return false; it.objectName = {js(name)}; return true }})()"
+
+
+def row_button_js(hash_: str, index: int) -> str:
+    """The `index`th button of the torrent row showing this hash: 0 Stop or Start, 1 Remove."""
+    return ("(function(){ var stack = [driver.item.hostWindow.contentItem]; while (stack.length) {"
+            " var it = stack.pop(); if (it.torrent && it.torrent.hash === " + js(hash_) + " && it.stop !== undefined) {"
+            " var row = null; for (var i = 0; i < it.children.length; i++) if (it.children[i].spacing !== undefined) row = it.children[i];"
+            f" if (row) return row.children[{index}]; }}"
+            " for (var k = 0; k < it.children.length; k++) stack.push(it.children[k]) } return null })()")
