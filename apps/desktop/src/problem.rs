@@ -282,37 +282,43 @@ pub fn plain(e: &CoreError) -> Problem {
 /// the library. A file from a later build is opened as it is, so it is no cause of its own.
 /// Each can change while the window waits, so each offers to try again; the core's message
 /// stays as the detail.
+///
+/// The cause never comes from words a system translates. A file error ends in the system's
+/// own number, `(os error N)`, which this platform's `io::ErrorKind` reads; SQLite's message
+/// is its fixed English text for its result code, never translated.
 pub fn cannot_open(e: &CoreError) -> crate::runtime::StartFailure {
+    use std::io::ErrorKind;
     let detail = e.to_string();
     let message = match e {
-        CoreError::Storage { message } | CoreError::Io { message, .. } => message.to_lowercase(),
-        _ => String::new(),
+        CoreError::Storage { message } | CoreError::Io { message, .. } => message.as_str(),
+        _ => "",
     };
-    let has = |words: &[&str]| words.iter().any(|w| message.contains(w));
-    let cause = if has(&[
-        "disk is full",
-        "no space",
-        "not enough space",
-        "os error 28",
-        "os error 112",
-        "quota",
-    ]) {
+    let kind = os_error(message).map(|n| std::io::Error::from_raw_os_error(n).kind());
+    // A failed migration quotes its whole SQL first: only SQLite's own message after it
+    let sqlite = message.rsplit("': ").next().unwrap_or(message);
+    let cause = if matches!(
+        kind,
+        Some(ErrorKind::StorageFull | ErrorKind::QuotaExceeded)
+    ) || sqlite.contains("database or disk is full")
+    {
         "start-failed-full"
-    } else if has(&[
-        "readonly",
-        "read-only",
-        "permission denied",
-        "access is denied",
-        "operation not permitted",
-        "os error 13",
-        "os error 30",
-        "unable to open database file",
-    ]) {
+    } else if matches!(
+        kind,
+        Some(ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem)
+    ) || sqlite.contains("attempt to write a readonly database")
+        || sqlite.contains("unable to open database file")
+    {
         "start-failed-locked"
     } else {
         "start-failed-unreadable"
     };
     crate::runtime::StartFailure { cause, detail }
+}
+
+/// The system's error number in an `io::Error`'s text: `... (os error 13)`.
+fn os_error(message: &str) -> Option<i32> {
+    let rest = &message[message.rfind("(os error ")? + "(os error ".len()..];
+    rest[..rest.find(')')?].parse().ok()
 }
 
 fn refused(reason: Refusal) -> Problem {
@@ -499,6 +505,43 @@ mod tests {
         assert_eq!(
             cause(&storage("unable to open database file")),
             "start-failed-locked"
+        );
+        // Another language's words, the same number: the number decides
+        #[cfg(unix)]
+        {
+            assert_eq!(
+                cause(&io("Keine Berechtigung (os error 13)")),
+                "start-failed-locked"
+            );
+            assert_eq!(
+                cause(&io("Schreibgeschütztes Dateisystem (os error 30)")),
+                "start-failed-locked"
+            );
+            assert_eq!(cause(&io("(os error 130)")), "start-failed-unreadable");
+        }
+        #[cfg(windows)]
+        {
+            assert_eq!(
+                cause(&io("Zugriff verweigert (os error 5)")),
+                "start-failed-locked"
+            );
+            assert_eq!(
+                cause(&io("Nicht genügend Speicherplatz (os error 112)")),
+                "start-failed-full"
+            );
+        }
+        // A migration's SQL may hold any word; only SQLite's message after it counts
+        assert_eq!(
+            cause(&storage(
+                "error while executing query '-- unable to open database file, readonly\nCREATE TABLE t (x)': file is not a database"
+            )),
+            "start-failed-unreadable"
+        );
+        assert_eq!(
+            cause(&storage(
+                "error while executing query 'CREATE TABLE t (x)': database or disk is full"
+            )),
+            "start-failed-full"
         );
         let damaged = storage("file is not a database");
         assert_eq!(cause(&damaged), "start-failed-unreadable");
