@@ -2918,9 +2918,9 @@ feed-airing-now = 방영 중
 ## RecommendedPage
 
 recommended-title = 추천 작품
-recommended-ranked-minutes = { $minutes }분 전 정렬
-recommended-ranked-hours = { $hours }시간 전 정렬
-recommended-ranked-days = { $days }일 전 정렬
+recommended-ranked-minutes = { $minutes }분 전 순위
+recommended-ranked-hours = { $hours }시간 전 순위
+recommended-ranked-days = { $days }일 전 순위
 recommended-scope-name = 추천 범위
 recommended-scope-all = 전체
 recommended-scope-library = 라이브러리

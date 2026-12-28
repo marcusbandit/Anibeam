@@ -3170,15 +3170,15 @@ feed-airing-now = Nu uitgezonden
 ## RecommendedPage
 
 recommended-title = Aanbevolen voor jou
-recommended-ranked-minutes = Geordend: { $minutes }m
-recommended-ranked-hours = Geordend: { $hours }u
-recommended-ranked-days = Geordend: { $days }d
+recommended-ranked-minutes = { $minutes }m geleden geordend
+recommended-ranked-hours = { $hours }u geleden geordend
+recommended-ranked-days = { $days }d geleden geordend
 recommended-scope-name = Aanbevolen uit
 recommended-scope-all = Alles
 recommended-scope-library = In bibliotheek
 recommended-scope-list = Op lijst
-recommended-ranking = Rangschikken
-recommended-rank-again = Opnieuw rangschikken
+recommended-ranking = Ordenen
+recommended-rank-again = Opnieuw ordenen
 recommended-no-scores-title = Geef eerst een paar series een score
 recommended-no-list-title = Nog niets om van te leren
 recommended-never-fitted-title = Je series rangschikken

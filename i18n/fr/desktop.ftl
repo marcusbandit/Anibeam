@@ -3175,9 +3175,9 @@ feed-airing-now = En diffusion
 ## RecommendedPage
 
 recommended-title = Recommandées pour vous
-recommended-ranked-minutes = Trié il y a { $minutes }m
-recommended-ranked-hours = Trié il y a { $hours }h
-recommended-ranked-days = Trié il y a { $days }j
+recommended-ranked-minutes = Classées il y a { $minutes }m
+recommended-ranked-hours = Classées il y a { $hours }h
+recommended-ranked-days = Classées il y a { $days }j
 recommended-scope-name = Recommandées depuis
 recommended-scope-all = Tout
 recommended-scope-library = Bibliothèque
