@@ -149,6 +149,11 @@ def search_on(name, query, into) -> list:
                        f" results: Object.keys({PAGE}.searchResults).map(function(k) {{ var r = {PAGE}.searchResults[k]; return [k, r.state, r.search ? r.search.items.length : -1] }})}}")]
 
 
+def found(said, id_):
+    """How many releases one source gave a search that asked every source; None if not asked."""
+    return next((n for k, state, n in said["results"] if k == id_), None)
+
+
 def hits(b, path, into) -> list:
     return fetch_js(b.feeds.control("hits", path=path), into) + [keep(into, f"vars[{js(into)}]")]
 
@@ -207,17 +212,17 @@ def sources(bed):
         names = {e["name"]: e for e in v["added"]}
         expect({"Bed RSS", "Bed Indexer", "Bed JSON"} <= set(names), f"installed after adding: {sorted(names)}")
         expect("bedkey" not in json.dumps(v["added"]), "the Torznab key is kept in the open in the source's address")
-        for key, label in (("rss", "RSS"), ("torznab", "Torznab"), ("json", "JSON")):
+        for key, label, id_ in (("rss", "RSS", "bed-rss"), ("torznab", "Torznab", "bed-indexer"), ("json", "JSON", "bed-json")):
             bed.note(f"{label} search: {v[key]}")
-            expect(v[key]["error"] == "" and v[key]["count"] == 2, f"the {label} source found {v[key]}, two were posted")
+            expect(v[key]["error"] == "" and found(v[key], id_) == 2, f"the {label} source found {v[key]}, two were posted")
         bed.note(f"with a wrong key: {v['torznab_wrong']}; the right one again: {v['torznab_right']}")
-        expect(v["torznab_wrong"]["count"] == 0, f"a wrong key still found releases: {v['torznab_wrong']}")
-        expect(v["torznab_right"]["count"] == 2, f"the right key back found {v['torznab_right']}")
+        expect(found(v["torznab_wrong"], "bed-indexer") == 0, f"a wrong key still found releases: {v['torznab_wrong']}")
+        expect(found(v["torznab_right"], "bed-indexer") == 2, f"the right key back found {v['torznab_right']}")
         off = {e["name"]: e["enabled"] for e in v["off"]}
         expect(off.get("Bed RSS") is False and off.get("Bed JSON") is False, f"after the switches: {off}")
         expect(v["rss_hits_2"] == v["rss_hits_1"] and v["json_hits_2"] == v["json_hits_1"],
                f"a search asked a source that is off: rss {v['rss_hits_1']} then {v['rss_hits_2']}, json {v['json_hits_1']} then {v['json_hits_2']}")
-        expect(v["after_off"]["count"] == 2, f"the source left on found {v['after_off']}")
+        expect(found(v["after_off"], "bed-indexer") == 2, f"the source left on found {v['after_off']}")
         expect(not v["removed"], f"still installed after removing all three: {v['removed']}")
         expect(not v["endpoints_gone"], f"Downloads still lists {v['endpoints_gone']}")
         expect(not ran.warnings, "errors in the log:\n" + "\n".join(ran.warnings[:10]))
@@ -272,10 +277,6 @@ def torznab_endpoint(id_, name, version=1):
             "auth": [{"key": "host", "label": "Address", "secret": False}]}
 
 
-def repo_call(name, url, into):
-    return [{"eval": f"(function(){{ var r = Door.call({js(name)}, {js({'url': url})}); return {js(into + '=')} + JSON.stringify(r.error ? {{error: r.error.message || r.error, code: r.error.code}} : r.reply) }})()"}]
-
-
 def repos_js():
     return "Door.call('ListRepoEndpoints', {}).reply.catalog"
 
@@ -295,6 +296,13 @@ def repos(bed):
         url = f"{b.feeds.base}/repo/list.json"
         serve = lambda which: fetch_js(b.feeds.control("serve", which=which), "served")
         b.feeds.serving = lists
+        lists["replayed"] = v1
+        refresh = [{"eval": "Door.call('RefreshEndpointRepos', {}).error || null", "as": "refreshed"}]
+
+        def refused(which):
+            """The good list taken again first, so the reason on the row is this one's."""
+            return (serve("v2") + refresh + [until(f"{repos_js()}.repos[0].error === null", 30)]
+                    + serve(which) + refresh + [until(f"!!{repos_js()}.repos[0].error", 30), keep(which, repos_js())])
         ran = bed.drive(
             [{"eval": "true"}] + TAB
             + [{"click": "source-attach-url"}, {"type": url}, {"click": "source-attach-add"},
@@ -307,11 +315,8 @@ def repos(bed):
             + [{"eval": tag_js(flip_button_js("Bed JSON", "Update"), "bed-update"), "expect": True}, {"click": "bed-update"},
                until(f"{repos_js()}.installed.filter(function(e) {{ return e.name === 'Bed JSON' }})[0].version === 2", 20),
                {"wait": 800}, {"shot": "repos-03-updated"}, keep("updated", repos_js())]
-            + serve("changed") + repo_call("RefreshEndpointRepos", url, "x") + [keep("changed", repos_js())]
-            + TAB + [{"wait": 800}, {"shot": "repos-04-changed-refused"}]
-            + serve("stranger") + repo_call("RefreshEndpointRepos", url, "x") + [keep("stranger", repos_js())]
-            + serve("posing") + repo_call("RefreshEndpointRepos", url, "x") + [keep("posing", repos_js())]
-            + serve("v1") + repo_call("RefreshEndpointRepos", url, "x") + [keep("replayed", repos_js())]
+            + refused("changed") + TAB + [{"wait": 800}, {"shot": "repos-04-changed-refused"}]
+            + refused("stranger") + refused("posing") + refused("replayed")
             + TAB + [{"wait": 800}, {"shot": "repos-05-replay-refused"}]
             + search_on("Bed JSON", "Mushishi", "search_after")
             # A list changed after it was signed, added fresh: the page says so and adds nothing
@@ -327,7 +332,7 @@ def repos(bed):
         repo1 = v["v1"]["repos"]
         bed.note(f"added: {json.dumps(repo1)[:300]}")
         expect(len(repo1) == 1 and repo1[0]["serial"] == 1, f"after adding: {repo1}")
-        expect(v["search_v1"]["count"] == 2, f"the list's JSON source found {v['search_v1']}")
+        expect(found(v["search_v1"], "bed-json") == 2, f"the list's JSON source found {v['search_v1']}")
         bed.note(f"v2 offered: {[(o['name'], o['version']) for o in v['v2']['offered']]}")
         inst = {e["name"]: e for e in v["updated"]["installed"]}
         expect(inst.get("Bed JSON", {}).get("version") == 2, f"after Update: {inst}")
@@ -338,7 +343,7 @@ def repos(bed):
             expect(r["serial"] == 2 and r.get("error"), f"{why} was taken: serial {r['serial']}, error {r.get('error')}")
             got = {e["name"]: e["version"] for e in v[case]["installed"]}
             expect(got.get("Bed JSON") == 2, f"{why} changed what is installed: {got}")
-        expect(v["search_after"]["count"] == 2, f"after the refused lists the JSON source found {v['search_after']}")
+        expect(found(v["search_after"], "bed-json") == 2, f"after the refused lists the JSON source found {v['search_after']}")
         bed.note(f"a changed list added fresh says: {v['fresh_error']!r}")
         expect(not v["fresh"]["repos"], f"a changed list was added: {v['fresh']['repos']}")
         expect(v["fresh_error"].strip() != "", "a changed list was refused with no words on the page")
