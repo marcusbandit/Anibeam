@@ -243,7 +243,7 @@ def differences(old, new, path="", out=None, limit=200):
             for i, (a, b) in enumerate(zip(old, new)):
                 differences(a, b, f"{path}[{i}]", out, limit)
     elif isinstance(old, float) or isinstance(new, float):
-        if not isinstance(new, (int, float)) or abs(float(old) - float(new)) > 1e-6:
+        if not all(isinstance(x, (int, float)) for x in (old, new)) or abs(float(old) - float(new)) > 1e-6:
             out.append(f"{path}: {short(old)} became {short(new)}")
     elif old != new:
         out.append(f"{path}: {short(old)} became {short(new)}")

@@ -107,11 +107,12 @@ COPY anibeam /opt/anibeam
 RUN chmod 755 /opt/anibeam
 """
 RUN_IN_DOCKER = """#!/bin/sh
-# 2.0.0 in its container, with the same paths as outside and this user's ids
+# 2.0.0 in its container, with the same paths as outside and this user's ids. ANIBEAM_DOCKER_ARGS
+# adds what a check needs, such as -e and --add-host
 home="${TMPDIR:-/tmp}/anibeam-200-home"; mkdir -p "$home"
 exec docker run --rm -i --network host -u "$(id -u):$(id -g)" -v /tmp:/tmp -v "$PWD:$PWD" -w "$PWD" \\
   -e HOME="$home" -e XDG_RUNTIME_DIR="$home" -e QT_FORCE_STDERR_LOGGING=1 -e ANIBEAM_SILENT=1 \\
-  -e QT_QUICK_BACKEND=software IMAGE \\
+  -e QT_QUICK_BACKEND=software $ANIBEAM_DOCKER_ARGS IMAGE \\
   xvfb-run -a -s "-screen 0 1920x1200x24" /opt/anibeam "$@"
 """
 
