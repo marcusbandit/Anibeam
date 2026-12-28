@@ -252,6 +252,7 @@ fn main() {
         None => 1,
     };
     drop(engine);
+    bridge::helpers::ffi::delete_deferred();
     // A window closed before the core finished opening still waits for it, so the store is
     // closed properly; a core that never opened has nothing to close
     runtime::join_openings();
