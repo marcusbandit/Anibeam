@@ -413,6 +413,17 @@ class Phone:
                 self.emu("sensor", "set", "hinge-angle0", str(a))
                 time.sleep(0.3)
         time.sleep(1.5)
+        if how in ("side", "fold-side"):
+            # The fold can undo a turn asked for while the screens switch: ask until it holds
+            end = time.monotonic() + 20
+            while True:
+                w, h = self.size()
+                if w > h:
+                    break
+                if time.monotonic() > end:
+                    raise Failed(f"held {how}, the screen stayed upright at {w}x{h}")
+                self.sh("wm user-rotation lock 1", check=False)
+                time.sleep(1.5)
         top = self.top()
         if was and top != PKG:
             raise Failed(f"held {how}, the app is no longer in front: {top or 'nothing'} is")
