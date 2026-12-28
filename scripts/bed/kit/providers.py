@@ -14,6 +14,7 @@ key are made on the runner, in the check's own folder, and taken out of the trus
 
 from __future__ import annotations
 
+import atexit
 import http.server
 import json
 import os
@@ -26,6 +27,7 @@ import socketserver
 import ssl
 import struct
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -686,6 +688,9 @@ def trust(ca: pathlib.Path):
         _run(["cp", ca, "/usr/local/share/ca-certificates/anibeam-testbed.crt"], sudo=True)
         _run(["update-ca-certificates"], sudo=True)
     elif system == "Darwin":
+        # Without this, changing trust settings waits for a password dialog nobody can answer
+        _run(["security", "authorizationdb", "write", "com.apple.trust-settings.admin", "allow"], sudo=True,
+             check=False)
         _run(["security", "add-trusted-cert", "-d", "-r", "trustRoot", "-k", "/Library/Keychains/System.keychain",
               ca], sudo=True)
     else:
@@ -703,6 +708,20 @@ def untrust(ca: pathlib.Path):
              check=False)
     else:
         _run(["certutil", "-delstore", "Root", CA_NAME], check=False)
+
+
+_runner_certs: tuple | None = None
+
+
+def runner_certs():
+    """One CA a runner, trusted once and taken back when the run ends: macOS is slow to change trust."""
+    global _runner_certs
+    if _runner_certs is None:
+        ca, cert, key = make_certs(pathlib.Path(tempfile.mkdtemp(prefix="anibeam-standin-")))
+        trust(ca)
+        atexit.register(untrust, ca)
+        _runner_certs = (ca, cert, key)
+    return _runner_certs
 
 
 def hosts_file() -> pathlib.Path:
@@ -762,8 +781,8 @@ class StandIn:
         self.stop()
 
     def start(self):
-        ca, cert, key = make_certs(self.folder)
-        self.ca = ca
+        self.folder.mkdir(parents=True, exist_ok=True)
+        ca, cert, key = runner_certs()
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(cert, key)
         handler = type("Bound", (Handler,), {"stand": self})
@@ -787,8 +806,6 @@ class StandIn:
         self.servers.append(control)
         threading.Thread(target=control.serve_forever, daemon=True).start()
         self.control = f"http://127.0.0.1:{control.server_address[1]}"
-        trust(ca)
-        self.trusted = True
         point_hosts(self.folder / "hosts", True)
         self.pointed = True
         deadline = time.monotonic() + 20
@@ -819,9 +836,6 @@ class StandIn:
         if getattr(self, "pointed", False):
             point_hosts(self.folder / "hosts", False)
             self.pointed = False
-        if getattr(self, "trusted", False):
-            untrust(self.ca)
-            self.trusted = False
         (self.bed.out / "standin.json").write_text(json.dumps(self.public_log(), indent=1, default=str),
                                                     encoding="utf-8")
 
