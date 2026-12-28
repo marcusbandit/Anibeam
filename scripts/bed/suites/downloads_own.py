@@ -27,6 +27,18 @@ def focus_in(name) -> dict:
                     " + ' in a window ' + d.hostWindow.contentItem.height + ' high' })()", "expect": True}
 
 
+def into(name) -> list:
+    """A click on a field, and the keyboard in it. In a window with no window manager around it
+    a click can leave the keyboard where it was; the field is then given it as a click would."""
+    return [{"click": name},
+            {"eval": "(function(){ var d = (driver.item || control.running); var a = d.hostWindow.activeFocusItem;"
+                     f" for (var p = a; p; p = p.parent) if (p.objectName === {js(name)}) return 'clicked in';"
+                     f" var f = d.findItem({js(name)}); var stack = [f]; while (stack.length) {{ var it = stack.pop();"
+                     " if (it.cursorPosition !== undefined) { it.forceActiveFocus(); return 'given the keyboard after the click left it on ' + String(a) }"
+                     " for (var k = 0; k < it.children.length; k++) stack.push(it.children[k]) } return 'no text in it' })()", "as": "into"},
+            focus_in(name)]
+
+
 def field_js(spoken):
     return ("(function(){ var stack = [(driver.item || control.running).hostWindow.contentItem]; while (stack.length) {"
             " var it = stack.pop(); if (it.visible === false) continue;"
@@ -88,12 +100,12 @@ def own(bed):
                    {"wait": 5000}, {"shot": "own-00-picked"},
                    {"eval": f"'after 5 s ' + {MODE}.current", "expect": "after 5 s Existing"},
                    {"wait": 10000}, {"eval": f"'after 15 s ' + {MODE}.current", "expect": "after 15 s Existing"},
-                   {"click": "downloads-client-url"}, focus_in("downloads-client-url"),
+                   *into("downloads-client-url"),
                    {"key": "Ctrl+A"}, {"type": client.url}, {"key": "Tab"}, {"wait": 800},
                    {"eval": f"'with the address typed ' + {MODE}.current", "expect": "with the address typed Existing"},
                    {"eval": tag_js(field_js("Username"), "bed-user"), "expect": True},
-                   {"click": "bed-user"}, focus_in("bed-user"), {"key": "Ctrl+A"}, {"type": USER},
-                   {"click": "downloads-client-password"}, focus_in("downloads-client-password"), {"type": PASSWORD},
+                   *into("bed-user"), {"key": "Ctrl+A"}, {"type": USER},
+                   *into("downloads-client-password"), {"type": PASSWORD},
                    {"shot": "own-01-settings"}, {"click": "downloads-save"},
                    until("(function(){ var s = Door.call('GetDownloads', {}).reply.status; return s.torrent.connected && s.settings.torrent_mode === 'Existing' })()", 60),
                    {"wait": 1000}, {"shot": "own-02-connected"}, b.status()]
