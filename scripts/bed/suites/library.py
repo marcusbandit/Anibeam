@@ -606,6 +606,10 @@ def delete(bed):
     try:
         ran = live.drive(bed, steps, root=bed.root(), name="delete", hooks=hooks, timeout=900)
     finally:
+        # What the folders and the trash went through since the last step looked, also when a
+        # step timed out
+        ch = fs.changes(state["tree"], fs.tree(top))
+        report.append({"step": "at the end", **ch, "trash": sorted(fs.came(state["trash"], trash.look())) if trash.readable else []})
         (bed.out / "steps.json").write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
     refused = ran.kept["refused"]
     expect(isinstance(refused, dict) and refused.get("error"), f"a file of another show was not refused: {refused}")
