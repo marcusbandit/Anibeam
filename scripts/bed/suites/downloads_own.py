@@ -50,13 +50,23 @@ def field_js(spoken):
             " for (var k = 0; k < it.children.length; k++) stack.push(it.children[k]) } return null })()")
 
 
+def held(state: str) -> str:
+    """Stopped or not. qBittorrent's own queue moves a seeding torrent between stalledUP,
+    uploading and queuedUP as other torrents come and go; only a stop is a change."""
+    if state.startswith(("paused", "stopped")):
+        return "stopped"
+    if state in ("error", "missingFiles"):
+        return state
+    return "running"
+
+
 def snapshot(api, hashes) -> dict:
     """What the client holds of torrents Anibeam never added: everything Anibeam could change."""
     out = {}
     for t in api.torrents():
         if t["hash"] in hashes:
             files = [(f["name"], f["priority"], round(f["progress"], 3)) for f in api.files(t["hash"])]
-            out[t["hash"]] = {k: t.get(k) for k in ("name", "state", "save_path", "tags", "category", "seq_dl",
+            out[t["hash"]] = {"held": held(t["state"])} | {k: t.get(k) for k in ("name", "save_path", "tags", "category", "seq_dl",
                                                      "f_l_piece_prio", "progress", "amount_left", "up_limit", "dl_limit",
                                                      "ratio_limit", "auto_tmm")} | {"files": files}
     return out
