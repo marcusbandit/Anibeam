@@ -49,6 +49,27 @@ def files_of(w):
     return listed[0], {int(e["number"]): e for e in detail["episodes"]}
 
 
+def logged(bed, phone, tag):
+    """How many finishes the host's history holds, as another Anibeam reads it: every entry
+    with a time in the history section. Kept in history-<tag>.json."""
+    a = phone.signed("GET", "/api/v1/history")
+    doc = a.json() if a.status == 200 else {}
+    hist = doc.get("history") or {}
+    (bed.out / f"history-{tag}.json").write_text(json.dumps(hist, indent=1)[:200000], encoding="utf-8")
+
+    def count(v):
+        if isinstance(v, list):
+            return sum(count(x) for x in v)
+        if isinstance(v, dict):
+            return (1 if "at" in v else 0) + sum(count(x) for x in v.values() if isinstance(x, (list, dict)))
+        return 0
+    return count(hist)
+
+
+def stats_of(w):
+    return w.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["stats"]["episodes"]
+
+
 def desk_window(bed, root, status_value=None, bind=f"[::]:{PORT}", name="desk"):
     """The host. One listener on every address stands in for the tailnet's and the home
     network's, so where a request comes from is all that tells them apart."""
@@ -427,7 +448,7 @@ def library(bed):
             remote = lap.call("GetSeries", {"series": shows[0]["id"]})["detail"]
             reps = {int(e["number"]): e for e in remote["episodes"]}
             expect(set(reps) == {1, 2, 3}, f"the laptop sees episodes {sorted(reps)}")
-            before = desk.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["stats"]["episodes"]
+            before, before_log = stats_of(desk), logged(bed, phone, "before")
 
             # It plays the host's episode from there, seeks, and watches it past the mark
             lap.eval(f"frame.item.go('player', {{file: {reps[1]['file']}}}); true")
@@ -439,48 +460,45 @@ def library(bed):
             lap.shot("laptop-playing-desk-episode")
             lap.eval("frame.item.pageItem.seekTo(140); true")
             lap.until("frame.item.pageItem.timePos > 141", 20)
-            time.sleep(3)
             lap.eval("frame.item.back(); true")
-            time.sleep(4)
-
-            def counted():
-                s = desk.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["stats"]["episodes"]
-                return s if s != before else None
             try:
-                now = wait(counted, 30, "the desk counting the episode")
+                wait(lambda: files_of(desk)[1][1]["watched"], 30, "the desk marking episode 1 watched")
+                wait(lambda: logged(bed, phone, "after") != before_log, 30, "a finish in the desk's history")
             except Failed as e:
-                now = before
                 soft.append(str(e))
-            time.sleep(5)
-            again = desk.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["stats"]["episodes"]
+            time.sleep(5)  # a second finish, if one comes, lands in this time
+            after_log, again = logged(bed, phone, "after"), stats_of(desk)
             _, deps = files_of(desk)
-            bed.note(f"the desk's watched episodes {before} -> {again}; episode 1 watched there: {deps[1]['watched']}")
+            bed.note(f"episode 1 watched from the laptop: finishes in the desk's history {before_log} -> {after_log}, "
+                     f"its stats {before} -> {again}, watched there {deps[1]['watched']}, the laptop's stats {stats_of(lap)}")
+            if after_log - before_log != 1:
+                soft.append(f"one episode watched from the laptop left {after_log - before_log} finishes in the desk's history")
             if again - before != 1:
-                soft.append(f"one episode watched from the laptop counted {again - before} times on the desk")
+                soft.append(f"one episode watched from the laptop counted {again - before} times in the desk's stats")
             if not deps[1]["watched"]:
                 soft.append("the desk does not show episode 1 watched")
-            lap_stats = lap.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["stats"]["episodes"]
-            bed.note(f"the laptop's own stats count {lap_stats}")
 
             # The same close sent twice with one id counts once, as the phone sends it again
             # when the first answer is lost
             once = "bed" + hashlib.sha1(str(time.time()).encode()).hexdigest()[:16]
             opened = phone.call({"OpenPlayback": {"file": deps[2]["file"]}})
             body = opened.json() if opened.status == 200 else {}
-            body = body.get("reply", body) if isinstance(body, dict) else {}
+            body = (body.get("Playback") or body.get("reply") or body) if isinstance(body, dict) else {}
             expect(isinstance(body.get("session"), dict), f"the phone opening episode 2: {opened.status} {opened.text[:300]}")
             session = body["session"]["session"]
             close = json.dumps({"ClosePlayback": {"session": session, "position": 149.0, "reason": "Ended"}}).encode()
             for _ in range(2):
                 a = phone.signed("POST", f"/api/v1/call?once={once}", close)
                 bed.note(f"the close with once={once}: {a.status} {a.text[:200]}")
-            wait(lambda: desk.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["stats"]["episodes"] != again,
-                 30, "the desk counting the phone's close")
-            time.sleep(5)  # a second count, if one comes, lands in this time
-            twice = desk.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["stats"]["episodes"]
-            bed.note(f"a mark sent twice with one id: {again} -> {twice}")
-            if twice - again != 1:
-                soft.append(f"a mark sent twice with one id counted {twice - again} times")
+            try:
+                wait(lambda: files_of(desk)[1][2]["watched"], 30, "the desk marking episode 2 watched")
+            except Failed as e:
+                soft.append(str(e))
+            time.sleep(5)  # a second finish, if one comes, lands in this time
+            twice_log, twice = logged(bed, phone, "twice"), stats_of(desk)
+            bed.note(f"a close sent twice with one id: history {after_log} -> {twice_log}, stats {again} -> {twice}")
+            if twice_log - after_log != 1:
+                soft.append(f"a close sent twice with one id left {twice_log - after_log} finishes in the history")
 
             # A show's edit from the laptop changes the desk
             lap.call("SetEpisodeCount", {"series": shows[0]["id"], "count": 24})

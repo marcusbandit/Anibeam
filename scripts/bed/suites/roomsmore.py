@@ -79,11 +79,15 @@ def media(bed):
                 " var e = Door.call('GetSeries', {series: s[0].id}).reply.detail.episodes.filter(function(e){ return e.number === 1 });"
                 " return e.length ? e[0].file : false })()", 300)
         except Failed as e:
-            try:
-                torrents = json.dumps(host.w.call("ListTorrents"))[:1500]
-            except Exception as x:  # noqa: BLE001
-                torrents = f"(ListTorrents failed: {x})"
-            (bed.out / "swarm.txt").write_text(f"announces {swarm.announces}\n{swarm.status()}\n{torrents}\n", encoding="utf-8")
+            said = {}
+            for name, args in (("ListTorrents", None), ("GetDownloads", None), ("RecentEvents", {"limit": 40})):
+                try:
+                    said[name] = host.w.call(name, args) if args else host.w.call(name)
+                except Exception as x:  # noqa: BLE001
+                    said[name] = f"failed: {x}"
+            torrents = json.dumps(said.get("ListTorrents"))[:1500]
+            (bed.out / "swarm.txt").write_text(f"announces {swarm.announces}\n{swarm.status()}\n"
+                                               f"{json.dumps(said, indent=1)[:60000]}\n", encoding="utf-8")
             raise Failed(f"the host never got episode 1 through its torrent client ({swarm.announces} announces; "
                          f"seed {swarm.status()}; the client lists {torrents[:600]}): {str(e)[:300]}")
         bed.note(f"the host had episode 1 from the swarm in {time.monotonic() - started:.0f} s")

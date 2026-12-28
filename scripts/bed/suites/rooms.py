@@ -475,8 +475,10 @@ def page(bed):
             p.goto(room.relay.url + "/")
             p.fill("input", room.code.lower())
             p.keyboard.press("Enter")
-            p.wait_for_load_state()
-            if not p.url.rstrip("/").endswith("/" + room.code):
+            # The page's script goes to /<CODE> itself after the submit
+            try:
+                p.wait_for_url(lambda u: u.rstrip("/").endswith("/" + room.code), timeout=10000)
+            except Exception:  # noqa: BLE001
                 soft.append(f"the find page went to {p.url} for {room.code.lower()}")
             p.screenshot(path=str(bed.out / "page-found.png"))
             try:
