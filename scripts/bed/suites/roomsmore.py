@@ -71,6 +71,7 @@ def media(bed):
         said = host.w.call("DownloadReleasesWith", {"items": [release], "name": SHOW,
                                                      "options": {"series": listed[0]["id"]}}, timeout=300)
         bed.note(f"the host's download: {json.dumps(said)[:300]}")
+        meet(bed, host, swarm)
         started = time.monotonic()
         try:
             ep1 = host.w.until(
@@ -167,6 +168,28 @@ def media(bed):
         swarm.stop()
         stop_clients(*roots.values())
     finish(soft)
+
+
+def meet(bed, host, swarm):
+    """Introduces the host's torrent client and the seed both ways on loopback, through the
+    client's Web API there: on one machine they do not find each other from the tracker."""
+    import urllib.parse
+    import urllib.request
+
+    base = host.w.call("GetDownloads")["status"]["settings"]["torrent_url"]
+
+    def api(path, form=None):
+        data = urllib.parse.urlencode(form).encode() if form else None
+        with urllib.request.urlopen(base + path, data=data, timeout=10) as r:
+            return r.read()
+    try:
+        wait_for(lambda: json.loads(api(f"/api/v2/torrents/info?hashes={swarm.hash}") or b"[]"), 60)
+        port = json.loads(api("/api/v2/app/preferences"))["listen_port"]
+        api("/api/v2/torrents/addPeers", {"hashes": swarm.hash, "peers": f"127.0.0.1:{swarm.seeder}"})
+        swarm.connect(port)
+        bed.note(f"the client (port {port}) and the seed (port {swarm.seeder}) introduced to each other")
+    except Exception as e:  # noqa: BLE001
+        bed.note(f"could not introduce the client and the seed: {e}")
 
 
 def wait_for(fn, timeout):

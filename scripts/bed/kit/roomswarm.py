@@ -95,6 +95,7 @@ class Swarm:
         self.session = lt.session({"listen_interfaces": f"127.0.0.1:{port}", "enable_dht": False,
                                    "enable_lsd": False, "enable_upnp": False, "enable_natpmp": False,
                                    "allow_multiple_connections_per_ip": True,
+                                   "enable_outgoing_utp": False, "enable_incoming_utp": False,
                                    # What the peers did, for a check that waits in vain
                                    "alert_mask": int(lt.alert.category_t.error_notification
                                                      | lt.alert.category_t.peer_notification
@@ -104,6 +105,11 @@ class Swarm:
                                                 "flags": lt.torrent_flags.seed_mode})
         self.seeder = port
         return self
+
+    def connect(self, port: int):
+        """Dials a client on loopback, for one that does not dial the seed itself."""
+        if self.seeder and getattr(self, "handle", None) is not None:
+            self.handle.connect_peer(("127.0.0.1", int(port)))
 
     def status(self) -> str:
         """What the seed and the tracker know, for a check that waits in vain."""
