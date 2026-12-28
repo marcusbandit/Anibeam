@@ -43,7 +43,12 @@ case "$1" in
     # The emulator needs KVM, which the runner has but keeps to root
     echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
     sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-    sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg sqlite3 > /dev/null
+    sudo apt-get update -qq
+    sudo apt-get install -y -qq ffmpeg sqlite3 aria2 xvfb xauth libgl1-mesa-dri fonts-dejavu-core dbus > /dev/null
+    # The desktop app of the same nightly, the computer the phone streams from
+    fetch "$BUILD" -p '*.deb'
+    sudo apt-get install -y -qq "$files"/anibeam_*_amd64.deb > /dev/null
+    echo "ANIBEAM_DESKTOP=/usr/bin/anibeam" >> "$GITHUB_ENV"
     scripts/bed/phone-avd.sh
     app="" ;;
   iphone)

@@ -478,3 +478,22 @@ def read_json(text):
         return json.loads(text)
     except ValueError:
         return None
+
+
+def picture(png: pathlib.Path) -> dict:
+    """How bright and how colourful a picture is on average (0 to 255), by ffmpeg."""
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-f", "lavfi", f"movie={png},signalstats", "-show_entries",
+         "frame_tags=lavfi.signalstats.YAVG,lavfi.signalstats.SATAVG", "-of", "json"],
+        capture_output=True, text=True, timeout=60,
+    ).stdout
+    tags = (read_json(out) or {}).get("frames", [{}])[0].get("tags", {})
+    return {"bright": float(tags.get("lavfi.signalstats.YAVG", 0)), "colour": float(tags.get("lavfi.signalstats.SATAVG", 0))}
+
+
+def alike(a: pathlib.Path, b: pathlib.Path) -> float:
+    """PSNR of two pictures of the same size: inf when they are the same."""
+    done = subprocess.run(["ffmpeg", "-nostdin", "-i", str(a), "-i", str(b), "-lavfi", "psnr", "-f", "null", "-"],
+                          capture_output=True, text=True, timeout=60)
+    m = re.search(r"average:(\S+)", done.stderr)
+    return float(m.group(1)) if m else 0.0

@@ -12,7 +12,7 @@ import time
 
 from kit import Blocked, Failed, check, expect
 from kit import media
-from kit.android import FILES, PKG, Phone, apk, words
+from kit.android import FILES, Phone, apk, words
 from suites.android import dump, no_trouble, nightly, through_intro
 
 W = words()

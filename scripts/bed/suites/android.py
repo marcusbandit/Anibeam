@@ -12,7 +12,7 @@ W = words()
 PAGES = {
     "home": "nav-home", "schedule": "nav-schedule", "library": "nav-library", "discover": "nav-discover",
     "downloads": "nav-downloads", "info": "nav-metadata", "stats": "nav-stats", "activity": "more-activity",
-    "settings": "more-settings",
+    "settings": "nav-settings",
 }
 HELD = ("open", "fold", "half", "side", "fold-side")
 
@@ -42,6 +42,8 @@ def through_intro(phone):
     """Skips every step of the introduction, as somebody in a hurry does."""
     for _ in range(12):
         s = phone.screen()
+        if not s.has(W["action-close"]) or not s.has([W["onboarding-skip-step"], W["onboarding-continue"], W["onboarding-get-started"]]):
+            return
         if s.has(W["onboarding-get-started"]):
             phone.tap(W["onboarding-get-started"])
             return
@@ -185,4 +187,74 @@ def pages(bed):
             problems += [f"{how}/{page}: {p}" for p in seam_trouble(phone, s)]
     phone.hold("open")
     expect(not problems, f"{len(problems)} problems:\n" + "\n".join(problems[:30]))
+    no_trouble(phone, bed)
+
+
+def at_home(phone):
+    s = phone.settle()
+    home = s.find(W["nav-home"])
+    return home is not None and home.selected, s
+
+
+@check("android.back", on="android", parts=["android.back"], timeout=1200)
+def back(bed):
+    """Back closes the menu, takes every page back to Home, a settings section back to Settings, and leaves the app only from Home"""
+    phone = Phone.get(bed)
+    fresh(phone, bed)
+    phone.hold("fold")
+    phone.start(wait_for=W["onboarding-continue"], timeout=90)
+    phone.tap(W["onboarding-continue"])
+    phone.wait_for(W["common-back"])
+    phone.back()
+    s = phone.settle()
+    expect(s.has(W["onboarding-continue"]) and not s.has(W["common-back"]), f"Back in the introduction did not go a step back: {s.labels()[:20]}")
+    through_intro(phone)
+    problems = []
+    phone.tap(W["nav-menu"])
+    phone.wait_for(W["nav-edit-tabs"])
+    phone.back()
+    s = phone.settle()
+    if s.has(W["nav-edit-tabs"]) or phone.top() != PKG:
+        problems.append(f"Back with the menu open did not just close it: {phone.top()} {s.labels()[:15]}")
+    for page in PAGES:
+        if page == "home":
+            continue
+        try:
+            go(phone, page)
+            phone.shot(bed.out / f"{page}.png")
+            phone.back()
+        except Exception as e:  # noqa: BLE001 - one page's failure must not hide the others
+            problems.append(f"{page}: {e}")
+            continue
+        if phone.top() != PKG:
+            problems.append(f"Back on {page} left the app")
+            phone.start()
+            continue
+        ok, s = at_home(phone)
+        if not ok:
+            problems.append(f"Back on {page} did not go to Home: {s.labels()[:15]}")
+            phone.shot(bed.out / f"{page}-after-back.png")
+    go(phone, "settings")
+    first = phone.screen()
+    section = next((W[k] for k in ("more-appearance", "more-storage", "more-about") if first.has(W[k])), None)
+    if section:
+        phone.tap(section)
+        time.sleep(1.5)
+        inside = phone.settle()
+        phone.shot(bed.out / "settings-section.png")
+        phone.back()
+        after = phone.settle()
+        if phone.top() != PKG or not after.has(section) or after.has(W["nav-home"]) and at_home(phone)[0]:
+            problems.append(f"Back from the {section} section did not return to Settings: {after.labels()[:15]}")
+        bed.note(f"section {section}: {inside.labels()[:8]}")
+    else:
+        problems.append(f"Settings shows none of its sections: {first.labels()[:20]}")
+    phone.back()
+    ok, s = at_home(phone)
+    expect(ok, f"not at Home before the last Back: {s.labels()[:15]}")
+    phone.back()
+    time.sleep(1)
+    left = phone.top()
+    expect(not problems, "\n".join(problems))
+    expect(left != PKG, "Back on Home with nothing open did not leave the app")
     no_trouble(phone, bed)
