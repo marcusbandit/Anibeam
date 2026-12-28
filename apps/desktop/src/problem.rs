@@ -277,6 +277,16 @@ pub fn plain(e: &CoreError) -> Problem {
     }
 }
 
+/// Why the core did not open, in the words the window shows: which cause, and the core's
+/// own line under it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartFailure {
+    /// The message ID of the sentence that says what is wrong and what to do.
+    pub cause: &'static str,
+    /// The core's own message, word for word, for a bug report.
+    pub detail: String,
+}
+
 /// Why the library did not open at launch, as one of three causes the window can name: a
 /// folder Anibeam may not write to, a full disk, or anything else that kept it from reading
 /// the library. A file from a later build is opened as it is, so it is no cause of its own.
@@ -286,7 +296,7 @@ pub fn plain(e: &CoreError) -> Problem {
 /// The cause never comes from words a system translates. A file error ends in the system's
 /// own number, `(os error N)`, which this platform's `io::ErrorKind` reads; SQLite's message
 /// is its fixed English text for its result code, never translated.
-pub fn cannot_open(e: &CoreError) -> crate::runtime::StartFailure {
+pub fn cannot_open(e: &CoreError) -> StartFailure {
     use std::io::ErrorKind;
     let detail = e.to_string();
     let message = match e {
@@ -312,7 +322,7 @@ pub fn cannot_open(e: &CoreError) -> crate::runtime::StartFailure {
     } else {
         "start-failed-unreadable"
     };
-    crate::runtime::StartFailure { cause, detail }
+    StartFailure { cause, detail }
 }
 
 /// The system's error number in an `io::Error`'s text: `... (os error 13)`.

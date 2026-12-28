@@ -35,6 +35,8 @@ areas() {
       apps/android/rust/Cargo.toml) phone=true kotlin=true ;;
       apps/desktop/CHANGELOG.md) site=true ;;
       apps/phone/*.md | apps/android/*.md) ;;
+      # The Android app compiles this one file of the desktop's (apps/android/rust/src/lib.rs)
+      apps/desktop/src/problem.rs) kotlin=true ;;
       apps/android/* | .github/workflows/kotlin.yml | .github/workflows/android-apk.yml) kotlin=true ;;
       apps/phone/* | .github/workflows/phone.yml) phone=true ;;
       # A new toolchain brings new lints, and the iPhone's own files are read by its clippy alone.
@@ -73,6 +75,7 @@ phone|.github/workflows/phone.yml
 none|apps/phone/README.md
 kotlin|apps/android/app/src/main/AndroidManifest.xml apps/android/README.md
 kotlin|apps/android/rust/src/lib.rs
+kotlin|apps/desktop/src/problem.rs
 CASES
   return $failed
 }
