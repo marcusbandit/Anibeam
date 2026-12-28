@@ -82,6 +82,15 @@ class Sim:
         # Light, English, and a status bar that does not change between pictures
         run("xcrun", "simctl", "ui", self.udid, "appearance", "dark", check=False)
         run("xcrun", "simctl", "status_bar", self.udid, "override", "--time", "9:41", "--batteryLevel", "100", check=False)
+        # idb's first look starts its companion, which can take a slow runner a minute or more. It
+        # is made here, at the home screen, so no check pays for it and no app is blamed for it.
+        if shutil.which("idb"):
+            started = time.monotonic()
+            try:
+                self.idb("ui", "describe-all", "--json", timeout=300, check=False)
+                self.about += f", idb ready after {time.monotonic() - started:.0f} s"
+            except Failed as e:
+                self.about += f", {e}"
 
     # The app
 
