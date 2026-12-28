@@ -8,10 +8,13 @@ image="system-images;android-36;google_apis;x86_64"
 name="${ANIBEAM_AVD:-bed_fold}"
 tools="$sdk/cmdline-tools/latest/bin"
 yes | "$tools/sdkmanager" --licenses > /dev/null || true
-"$tools/sdkmanager" --install emulator platform-tools "$image" > /dev/null
+# The runner's command line tools predate the Pixel Folds; the newest know them
+"$tools/sdkmanager" --install "cmdline-tools;latest" emulator platform-tools "$image" > /dev/null
 device=""
-for want in pixel_10_pro_fold pixel_9_pro_fold pixel_fold; do
-  if "$tools/avdmanager" list device -c | grep -qx "$want"; then device="$want"; break; fi
+for bin in $(ls -dt "$sdk"/cmdline-tools/*/bin); do
+  for want in pixel_10_pro_fold pixel_9_pro_fold pixel_fold; do
+    if "$bin/avdmanager" list device -c 2> /dev/null | grep -qx "$want"; then device="$want"; tools="$bin"; break 2; fi
+  done
 done
 [ -n "$device" ] || { echo "phone-avd.sh: no foldable device profile in this SDK" >&2; "$tools/avdmanager" list device -c >&2; exit 1; }
 echo no | "$tools/avdmanager" create avd -f -n "$name" -k "$image" -d "$device" > /dev/null
