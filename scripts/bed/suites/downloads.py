@@ -7,7 +7,7 @@ import subprocess
 import time
 
 from kit import check, expect
-from kit.dlbench import (window_run, PAGE, Bench, episodes_js, files_under, keep, kept, row_button_js, series_js,
+from kit.dlbench import (FIRST_RUN, window_run, PAGE, Bench, episodes_js, files_under, keep, kept, row_button_js, series_js,
                          tag_js, watch_js)
 from kit import qbt
 from kit.qbt import Api
@@ -146,10 +146,10 @@ def manage(bed):
             + [{"click": "remove-sheet-confirm"},
                b.torrents_where(f"return !ts.some(function(t) {{ return t.hash === '{h}' }})", 60),
                {"wait": 1500}, {"shot": "manage-05-removed"},
-               keep("series", f"{series_js('Mushishi')}.id"),
+               keep("series", f"({series_js('Mushishi')}).id"),
                {"eval": "Door.call('DownloadReleasesWith', {items: [{title: " + json.dumps(better.title)
-                        + ", link: " + json.dumps(b.feeds.link(better)) + "}], name: 'Mushishi', options: {series: "
-                        + series_js("Mushishi") + ".id, replace: [{item: 0, episodes: [1]}], provider: 'Bed RSS'}})", "as": "replace"},
+                        + ", link: " + json.dumps(b.feeds.link(better)) + "}], name: 'Mushishi', options: {series: ("
+                        + series_js("Mushishi") + ").id, replace: [{item: 0, episodes: [1]}], provider: 'Bed RSS'}})", "as": "replace"},
                keep("replace", "vars.replace"),
                b.torrents_where(f"return ts.some(function(t) {{ return t.hash === '{better.torrent.hash}' && t.progress >= 1 }})", 180),
                b.torrents_where(f"return !ts.some(function(t) {{ return t.hash === '{fast.torrent.hash}' }})", 120),
@@ -338,7 +338,7 @@ def rolling_watch(bed):
     with Bench(bed, natural=True) as b:
         own, rel = roll_bench(b)
         with bed.window(name="window", env=b.env) as w:
-            window_run(w, roll_start(b, rel), 600)
+            window_run(w, FIRST_RUN + roll_start(b, rel), 600)
             first = w.eval(HELD)
             w.shot("rolling-watch-01-two-ahead")
             watched = [w.eval(watch_js("Mushishi", n)) for n in (1, 2, 3)]

@@ -7,7 +7,7 @@ import json
 import time
 
 from kit import check, expect
-from kit.dlbench import PAGE, Bench, episodes_js, files_under, js, keep, kept, run_kept, tag_js, watch_js
+from kit.dlbench import FIRST_RUN, PAGE, Bench, episodes_js, files_under, js, keep, kept, run_kept, tag_js, watch_js
 from kit.qbt import PASSWORD, USER, OwnClient
 from kit.steps import call, until
 from kit.torrents import sha256
@@ -68,7 +68,7 @@ def own(bed):
             rel = {n: b.release(f"[Lumen] Mushishi - {n:02d} [1080p]") for n in (2, 3, 4, 5)}
             roll = {"big": True, "ahead": 2, "over": 3, "delete_watched": True, "keep_watched": 0}
             first = (
-                b.setup(connect=False)
+                FIRST_RUN + b.setup(connect=False)
                 + [call("SetRollingSettings", {"rolling": roll}, "rolled")]
                 + TAB
                 + [{"click": "downloads-client-Existing"}, {"wait": 500},

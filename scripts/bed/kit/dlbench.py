@@ -153,6 +153,14 @@ class Bench:
         return keep(name, "Door.call('GetDownloads', {}).reply.status")
 
 
+# A window with no --root is a first run: the walkthrough opens over everything, and Skip
+# setup on its Welcome is what a person in a hurry presses; the Home tour after it goes too
+FIRST_RUN = [until("frame.item.onboardingShown === true", 60), {"wait": 500}, {"click": "onboarding-skip-all"},
+             until("frame.item.onboardingShown === false", 15), {"wait": 2000},
+             {"eval": "(function(){ var t = (driver.item || control.running).findItem('tour-skip');"
+                      " if (t) { t.clicked(); return 'tour skipped' } return 'no tour' })()"}, {"wait": 500}]
+
+
 def keep(name: str, expr: str) -> dict:
     """An eval whose value `kept` (a drive) or `run_kept` (a window) finds again by name."""
     return {"eval": f"{js(name + '=')} + JSON.stringify({expr})", "as": f"kept_{re.sub(r'[^A-Za-z0-9_]', '_', name)}"}
