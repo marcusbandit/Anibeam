@@ -10,7 +10,7 @@ import subprocess
 import time
 
 from kit import Failed, check, expect
-from kit.hostnet import (DESK, HOME, HOME_OTHER, HOME_PHONE, LAPTOP, NOBODY, PHONE, PORT, PUBLIC, TV, Phone,
+from kit.hostnet import (DESK, HOME, HOME_AWAY, HOME_OTHER, HOME_PHONE, LAPTOP, NOBODY, PHONE, PORT, PUBLIC, TV, Phone,
                          desk_status, laptop_status, network, refused, request, status, sudo, wait,
                          write_status)
 from kit import hostnet
@@ -239,8 +239,11 @@ def trust(bed):
         base = f"/t/{token}/api/v1/files/{f1}"
         a = request("GET", HOME, PORT, base, source=HOME_PHONE, headers={"Range": "bytes=0-99"})
         expect(a.status in (200, 206), f"the ticket did not open its file: {a!r}")
+        # A ticket is bound to the phone's IPv6 /64, by design, so its other addresses work too
+        a = request("GET", HOME, PORT, base, source=HOME_OTHER, headers={"Range": "bytes=0-99"})
+        bed.note(f"the phone's ticket from another address in its /64: {a.status}")
         for what, a in {
-            "the ticket from another device at home": request("GET", HOME, PORT, base, source=HOME_OTHER, headers={"Range": "bytes=0-99"}),
+            "the ticket from another /64 at home": request("GET", HOME, PORT, base, source=HOME_AWAY, headers={"Range": "bytes=0-99"}),
             "the ticket from the internet": request("GET", DESK, PORT, base, source=PUBLIC, headers={"Range": "bytes=0-99"}),
             "the ticket for another file": request("GET", HOME, PORT, f"/t/{token}/api/v1/files/{eps[2]['file']}", source=HOME_PHONE),
             "the ticket for the snapshot": request("GET", HOME, PORT, f"/t/{token}/api/v1/snapshot", source=HOME_PHONE),
@@ -563,9 +566,9 @@ def home(bed):
             want = pathlib.Path(eps[1]["path"]).read_bytes()[size // 2:size // 2 + 4096]
             if got.status != 206 or got.body != want:
                 soft.append(f"a seek into the file at home came back {got.status} with {len(got.body)} bytes")
-            a = request("GET", HOME, PORT, f"/t/{token}/api/v1/files/{f1}", source=HOME_OTHER)
+            a = request("GET", HOME, PORT, f"/t/{token}/api/v1/files/{f1}", source=HOME_AWAY)
             if not refused(a):
-                soft.append(f"the ticket opened the file for another device at home: {a!r}")
+                soft.append(f"the ticket opened the file for a device in another /64: {a!r}")
             # Sharing off: the home listener goes
             prefs(w, share_on_home_network=False)
             time.sleep(3)

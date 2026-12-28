@@ -28,7 +28,8 @@ NOBODY = "100.64.0.77"   # a tailnet address the status does not name
 # The home network in a unique-local IPv6 prefix, private as a router's own LAN is
 HOME = "fd42:bed::1"     # the host on the home network
 HOME_PHONE = "fd42:bed::20"
-HOME_OTHER = "fd42:bed::21"
+HOME_OTHER = "fd42:bed::21"   # another device in the phone's /64
+HOME_AWAY = "fd42:bed:1::21"  # another device in another /64 of the home network
 PUBLIC = "198.51.100.7"  # somewhere on the internet
 
 _ready = False
@@ -49,7 +50,7 @@ def network():
     if not sys.platform.startswith("linux"):
         raise Blocked("the invented networks are made with Linux dummy interfaces")
     for name, addrs in (("tailscale0", [DESK, LAPTOP, PHONE, TV, NOBODY]),
-                        ("lan0", [HOME, HOME_PHONE, HOME_OTHER]),
+                        ("lan0", [HOME, HOME_PHONE, HOME_OTHER, HOME_AWAY]),
                         ("bedout0", [PUBLIC])):
         have = subprocess.run(["ip", "link", "show", name], capture_output=True).returncode == 0
         if not have:
@@ -270,5 +271,5 @@ def env_for(status_file=None, bind=None):
 
 
 __all__ = ["network", "Phone", "request", "refused", "wait", "write_status", "desk_status", "laptop_status",
-           "DESK", "LAPTOP", "PHONE", "TV", "NOBODY", "HOME", "HOME_PHONE", "HOME_OTHER", "PUBLIC", "PORT",
+           "DESK", "LAPTOP", "PHONE", "TV", "NOBODY", "HOME", "HOME_PHONE", "HOME_OTHER", "HOME_AWAY", "PUBLIC", "PORT",
            "env_for", "os"]
