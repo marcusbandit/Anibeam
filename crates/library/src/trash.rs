@@ -120,8 +120,9 @@ pub const WHERE: &str = "to the trash";
 #[cfg(phone_os)]
 pub const WHERE: &str = "deleted";
 
-/// Moves the paths to the trash. A path that fails is reported once the
-/// others have gone. Android and iOS have no trash, so a phone deletes them.
+/// Moves the paths to the trash, all or as many as it can before the first
+/// failure, which it reports. On Windows a failed path is tried again and keeps
+/// none of the others back. Android and iOS have no trash, so a phone deletes them.
 pub fn move_to_trash(paths: &[PathBuf]) -> Result<(), CoreError> {
     if paths.is_empty() {
         return Ok(());
@@ -137,28 +138,33 @@ pub fn move_to_trash(paths: &[PathBuf]) -> Result<(), CoreError> {
         } else {
             &[]
         };
-        all_that_can(paths, waits, |p| trash::delete_all(p))
-            .map_err(|e| CoreError::service("trash", "failed", e.to_string()))
+        all_that_can(paths, waits, |p| trash::delete_all(p)).map_err(|(e, stayed)| {
+            let stayed: Vec<_> = stayed.iter().map(|p| p.display().to_string()).collect();
+            CoreError::service("trash", "failed", format!("{e}: {}", stayed.join(", ")))
+        })
     }
 }
 
 /// Runs `go` on all the paths at once. When it fails, it runs again after each of `waits`
 /// milliseconds for every path still there, one at a time, so one that stays keeps none of
-/// the others back. The error is the last one of a path that stayed.
+/// the others back. Fails with the last error and the paths that stayed.
 #[cfg_attr(phone_os, allow(dead_code))]
 fn all_that_can<E>(
     paths: &[PathBuf],
     waits: &[u64],
     go: impl Fn(&[PathBuf]) -> Result<(), E>,
-) -> Result<(), E> {
+) -> Result<(), (E, Vec<PathBuf>)> {
+    // Only a path that is not there has gone: a drive that dropped out fails otherwise
+    let there = |p: &PathBuf| !matches!(std::fs::symlink_metadata(p), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
     let mut failed = match go(paths) {
         Ok(()) => return Ok(()),
         Err(e) => e,
     };
     let mut left = paths.to_vec();
+    left.retain(there);
     for wait in waits {
         std::thread::sleep(std::time::Duration::from_millis(*wait));
-        left.retain(|p| std::fs::symlink_metadata(p).is_ok());
+        left.retain(there);
         let mut still = Vec::new();
         for p in left {
             if let Err(e) = go(std::slice::from_ref(&p)) {
@@ -171,7 +177,7 @@ fn all_that_can<E>(
         }
         left = still;
     }
-    Err(failed)
+    Err((failed, left))
 }
 
 #[cfg_attr(not(phone_os), allow(dead_code))]
@@ -239,7 +245,10 @@ mod tests {
         assert_eq!(all_that_can(&paths, &[0, 0], held(2)), Ok(()));
         assert!(paths.iter().all(|p| !p.exists()));
         fill();
-        assert_eq!(all_that_can(&paths, &[0, 0], held(9)), Err("held"));
+        assert_eq!(
+            all_that_can(&paths, &[0, 0], held(9)),
+            Err(("held", vec![paths[1].clone()]))
+        );
         assert_eq!(
             paths.iter().map(|p| p.exists()).collect::<Vec<_>>(),
             [false, true, false]
