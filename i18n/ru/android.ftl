@@ -84,6 +84,8 @@ onb-cap-off = Выкл. Anibeam качает, пока память телефо
 onb-start = Начать
 onb-continue = Далее
 onb-back = Назад
+onb-computer-share = Откройте Anibeam на компьютере, перейдите в «Настройки», затем в «Подключения» и включите «Сделать этот компьютер хостом библиотеки». После этого введите его адрес здесь.
+onb-computer-add = Подключить компьютер
 
 ## Оформление
 
@@ -363,6 +365,8 @@ more-check-all-ok = Все проверки пройдены.
 more-check-failed = Не пройдено проверок: { $failed } из { $total }. По скриншоту этого списка будет видно, где.
 more-check-row = { $step }  { $ms } мс
 more-check-copied = Скопировано. Вставьте в сообщение.
+more-check-pass = Пройдена
+more-check-fail = Ошибка
 more-version = Anibeam для Android { $version } (сборка { $build })
 dl-note-waiting = Ждём Wi-Fi. Загрузки продолжатся сами, когда телефон подключится к Wi-Fi.
 dl-note-nothing = Ничего не скачивается.
@@ -424,6 +428,14 @@ home-next-to-air = Скоро выйдет
 home-after-that = Потом
 home-coming-up = Скоро
 home-nothing-week = На ближайшую неделю ничего нет.
+home-computer-away = { $device } не в сети
+home-computers-away =
+    { $count ->
+        [one] { $count } компьютер не в сети
+        [few] { $count } компьютера не в сети
+        [many] { $count } компьютеров не в сети
+       *[other] { $count } компьютера не в сети
+    }
 phone-home-empty-title = На телефоне пока ничего нет
 phone-home-empty-body = Скачанные здесь сериалы и их новые серии появятся на главной. Найдите сериал в разделе «Загрузки».
 
@@ -635,6 +647,11 @@ show-format-film = Фильм
 show-entry-get = Скачать серии
 show-entry-open-anilist = Открыть на AniList
 show-entry-line = { $line }, { $status }
+
+## The show page in Compose (#1919)
+
+show-season-n = Сезон { $n }
+show-forget = Удалить из Anibeam
 
 ## Исправить неверное совпадение
 
@@ -989,6 +1006,21 @@ player-connecting = Подключение
 player-hold-speed = Скорость 2×
 player-replay = Повтор
 player-unlock = Разблокировать
+player-lock = Заблокировать
+player-chrome-chapters = Главы
+player-fill = Заполнить экран
+player-sub-size = Размер субтитров
+player-more-sub-delay = Задержка субтитров
+player-more-audio-delay = Задержка аудио
+player-sub-size-smaller = Субтитры меньше
+player-sub-size-bigger = Субтитры больше
+player-sub-size-now = Размер субтитров { $value }
+player-sleep = Таймер сна
+player-sleep-minutes = { $minutes } мин
+player-sleep-end = Конец серии
+player-sleep-now = Таймер сна: { $value }
+player-sleep-off-now = Таймер сна выключен
+player-sleep-done = Пауза по таймеру сна
 player-next-stay = Остаться
 player-next-go = Далее
 player-jump-back = −10 с
@@ -1030,6 +1062,9 @@ phone-cast-pause = Пауза
 phone-cast-mute = Выключить звук
 player-cast-searching = Поиск Chromecast и ТВ
 phone-player-cast-to = Вывести на
+player-cast-none = Chromecast и ТВ не найдены
+player-cast-look-again = Искать снова
+player-cast-allow = Разрешить устройства рядом
 phone-player-cast-tv = ТВ
 phone-player-cast-loading = Загрузка
 phone-player-cast-finished = Завершено
@@ -1546,6 +1581,18 @@ phone-feed-new-episodes = { $count ->
 phone-feed-aired = вышло { $ago }
 phone-feed-downloaded = скачано { $ago }
 
+## Schedule (#1919)
+
+schedule-mine = Мои сериалы
+schedule-everything = Всё в эфире
+schedule-month = Месяц
+schedule-later = Позже
+schedule-not-on-computer = Ещё нет на компьютере
+schedule-nothing-month = В этом месяце ничего не выходит
+schedule-board = Доска
+schedule-notify = Сообщать, когда новую серию можно смотреть
+schedule-notify-channel = Новые серии
+
 ## Файлы и выбор файла
 
 files-already-picking = Файл уже выбирается.
@@ -1748,3 +1795,41 @@ client-key-changed = { $host } ответил с другим ключом, не
 client-cannot-pair = На { $host } работает Anibeam { $version }, который ещё не умеет связываться. Обновите Anibeam там.
 client-pair-failed = Не удалось завершить связывание: { $why }
 client-tailscale-only = Чтобы скачивать на { $host }, подключитесь к его адресу Tailscale.
+
+## Downloads in the Compose app (#1919)
+
+find-nothing-asked = Введите, что искать.
+find-nothing-picked = Сначала выберите релиз.
+find-search-gone = Этот поиск устарел. Поищите снова.
+dl-open-show = Открыть сериал
+dl-cancel = Остановить и удалить
+dl-roll-fewer = На одну меньше вперёд
+dl-roll-more-ahead = На одну больше вперёд
+dl-get-count = Скачать { $count }
+repos-link-added = Добавлено: { $name }.
+dl-no-feed = У источника нет ленты
+dl-state-ahead = Актуально
+
+## Library in the Compose app (#1919)
+
+lib-select = Выбрать сериалы
+lib-delete-from = Освободит { $size } в { $folder }
+lib-deleted = Удалено ({ $what }): { $title }
+
+## Show info in the Compose app (#1919)
+
+info-scanning = Сканирование
+
+## Settings in the Compose app (#1919)
+
+settings-computers = Ваши компьютеры
+settings-watching = Просмотр
+settings-step-less = Меньше
+settings-step-more = Больше
+settings-computer-online = В сети
+settings-computer-offline = Не в сети
+settings-computer-forget = Забыть этот компьютер
+settings-downloads-to-computer = Сначала скачивать серии на мой компьютер
+settings-about-save-log = Сохранить журнал событий
+settings-log-saved = Сохранено
+settings-computer-pair = Нужно связать

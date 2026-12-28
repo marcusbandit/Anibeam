@@ -297,6 +297,15 @@ frame-report-untriaged = Das Issue ist in deinem Browser offen, ohne Triage. { $
 frame-report-open = Das Issue ist in deinem Browser offen, bereit zum Absenden
 frame-downloads-not-read = Nicht gelesen.
 
+## Main.qml
+start-failed-title = Deine Bibliothek wurde nicht geöffnet
+start-failed-locked = Anibeam darf nicht in seinen Datenordner schreiben. Gib ihm Schreibrechte und versuch es nochmal.
+start-failed-full = Die Festplatte ist voll. Mach etwas Platz frei und versuch es nochmal.
+start-failed-unreadable = { -app-name } konnte seine Bibliothek nicht lesen. Versuch es nochmal oder melde die Zeile unten.
+start-failed-retry = Nochmal
+start-failed-quit = Beenden
+start-failed-copy = Kopieren
+
 ## HomePage
 
 home-title = Start
@@ -666,7 +675,7 @@ library-count-series =
 library-title = Bibliothek
 library-all-genres = Alle Genres
 library-all-library = Ganze Bibliothek
-library-search-placeholder = Titel oder Ordner suchen
+library-search-placeholder = Titel suchen
 library-sort = Sortieren
 library-group = Gruppieren
 library-display = Anzeige
@@ -2312,7 +2321,7 @@ settings-section-connections = Verbindungen
 settings-section-plugins = Plugins
 settings-section-browse = Stöbern
 settings-section-storage = Daten und Speicher
-settings-section-security = Sicherheit und Datenschutz
+settings-section-security = Sicherheit & Daten
 settings-section-advanced = Erweitert
 settings-section-about = Info
 settings-section-supporters = Unterstützer
@@ -2765,7 +2774,7 @@ settings-appearance-format-system = System
 settings-appearance-time-24h = 24-Stunden
 settings-appearance-time-12h = 12-Stunden
 settings-storage-title = Daten und Speicher
-settings-security-title = Sicherheit und Datenschutz
+settings-security-title = Sicherheit & Daten
 settings-advanced-title = Erweitert
 settings-advanced-tailnet = Tailnet
 settings-supporters-title = Unterstützer
