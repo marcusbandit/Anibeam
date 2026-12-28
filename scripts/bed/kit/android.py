@@ -316,27 +316,33 @@ class Phone:
         w, h = map(int, re.findall(r"(\d+)x(\d+)", self.sh("wm size"))[-1])
         return w, h
 
+    def keyboard_up(self) -> bool:
+        out = self.sh("dumpsys input_method", check=False)
+        return bool(re.search(r"mInputShown=true|mIsInputViewShown=true|isInputViewShown=true", out))
+
     def keyboard(self):
         """The top of the on-screen keyboard while it is up, else None: the IME's inset as
-        the window manager hands it to the app."""
-        out = self.sh("dumpsys window", check=False)
-        tops = [int(m.group(1)) for m in re.finditer(r"type=ime frame=\[\d+,(\d+)\]\[\d+,\d+\] visible=true", out)]
-        if tops:
-            return min(t for t in tops)
-        if "mInputShown=true" not in self.sh("dumpsys input_method", check=False):
+        the window manager hands it to the app. Android writes it either way round:
+        `type=ime frame=[..] visible=true` or `mType=ime, mFrame=[..], mVisible=true`."""
+        if not self.keyboard_up():
             return None
-        m = re.search(r"Window\{[^}]*InputMethod\}.*?mFrame=\[\d+,(\d+)\]", out, re.S)
-        return int(m.group(1)) if m else None
+        out = self.sh("dumpsys window", check=False)
+        pat = r"m?[Tt]ype=ime\b[^{}\n]{0,200}?m?[Ff]rame=\[\d+,(\d+)\]\[\d+,(\d+)\][^{}\n]{0,200}?m?[Vv]isible=true"
+        tops = [int(m.group(1)) for m in re.finditer(pat, out) if int(m.group(2)) > int(m.group(1)) > 0]
+        return min(tops) if tops else -1
 
     def typed_in(self, node_words, text, exact=False):
         """Types into a field, as a finger does, and says what the keyboard then hides: the
-        field itself or anything named in node_words, on the screen after typing."""
+        field itself or anything named in node_words, on the screen after typing. A top of -1
+        means the keyboard was up but its top could not be read."""
         field = self.tap(node_words[0], exact=exact)
         self.type(text)
         time.sleep(1)
         top = self.keyboard()
         hidden = []
-        if top:
+        if top == -1:
+            self.back()  # up, but where Android did not say: no finding either way
+        elif top:
             s = self.screen()
             for w in node_words[1:]:
                 n = s.find(w, exact=False)

@@ -175,6 +175,8 @@ def from_computer(bed):
         phone.tap(W["onboarding-continue"])
         phone.wait_for("my-computer:8790", 20)
         _, top, hidden = phone.typed_in(["my-computer:8790", W["pair-start"]], f"10.0.2.2:{PORT}")
+        if top == -1:
+            bed.note("the keyboard was up, but its top could not be read from dumpsys")
         if hidden:
             problems.append(f"typing the computer's address, the keyboard (from y {top}) hides {hidden}")
             phone.shot(bed.out / "keyboard-over-field.png")

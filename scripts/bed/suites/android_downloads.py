@@ -31,6 +31,8 @@ def downloads(bed):
             time.sleep(0.8)
         phone.wait_for("https://example.com/rss?q={query}")
         _, top, hidden = phone.typed_in(["https://example.com/rss?q={query}", W["common-add"]], swarm.feed_url() + "?q={query}")
+        if top == -1:
+            bed.note("the keyboard was up, but its top could not be read from dumpsys")
         if hidden:
             phone.shot(bed.out / "keyboard-over-field.png")
             bed.note(f"typing the feed, the keyboard (from y {top}) hid {hidden}")
