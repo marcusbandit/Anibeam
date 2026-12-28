@@ -300,7 +300,7 @@ frame-downloads-not-read = Not read.
 # The window when the library did not open at launch. One sentence a cause says what is
 # wrong and what to do; the core's own message is shown under it, word for word.
 start-failed-title = Your library did not open
-start-failed-locked = { -app-name } may not write to its data folder, so give it permission and try again.
+start-failed-locked = Anibeam is not allowed to write to its data folder. Give it permission, then try again.
 start-failed-full = The disk is full, so free up some space and try again.
 start-failed-unreadable = { -app-name } could not read its library, so try again or report the line below.
 start-failed-retry = Try again

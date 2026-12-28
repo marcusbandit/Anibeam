@@ -1,6 +1,6 @@
 // The window when the library did not open at launch (#2066): what is wrong and what to do
-// in one sentence, the core's own line under it to copy into a report, Try again and Quit. There is no core behind it, so it reads nothing but Door.failure, the
-// theme and the words.
+// in one sentence, the core's own line under it to copy into a report, Try again and Quit.
+// There is no core behind it, so it reads nothing but Door.failure, the theme and the words.
 import QtQuick
 import com.marcusrosado.Anibeam
 
