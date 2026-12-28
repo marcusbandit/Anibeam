@@ -104,7 +104,11 @@ def player_steps(file_id_js):
     s += [{"eval": f"{p}.paused || {p}.togglePause(); true"}, until(f"{p}.paused"),
           {"eval": f"vars.f = {p}.timePos; vars.n = {p}.frameNumber; true"}]
     s += press(".", f"{p}.timePos > vars.f")
-    s += [{"eval": f"['frame step', vars.f, {p}.timePos, vars.n, {p}.frameNumber, {p}.paused]"}]
+    s += [{"eval": f"['frame step', vars.f, {p}.timePos, vars.n, {p}.frameNumber, {p}.paused, {p}.video.getProperty('time-pos'), {p}.video.getProperty('estimated-frame-number'), {p}.stepping]"},
+          # mpv asked straight, past the key: tells the key from the player
+          {"eval": f"vars.k0 = Date.now(); vars.m = {p}.video.getProperty('time-pos'); {p}.video.command(['frame-step']); true"},
+          {"until": f"{p}.video.getProperty('time-pos') > vars.m || Date.now() - vars.k0 > 5000", "timeout": 10000},
+          {"eval": f"['frame step', 'mpv', vars.m, {p}.video.getProperty('time-pos'), {p}.video.getProperty('estimated-frame-number')]"}]
     s += press(",", f"{p}.timePos < vars.f + 0.04")
     s += press("]", f"{p}.speed === 1.25")
     s += press("[", f"{p}.speed === 1")
