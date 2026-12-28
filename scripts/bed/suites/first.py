@@ -181,7 +181,8 @@ def tour(bed):
             spot = w.until(f"{TOUR}.hasSpot ? [{TOUR}.spotX, {TOUR}.spotY, {TOUR}.spotW, {TOUR}.spotH] : false", 10)
             seen.append(f"{i + 1} {page}{'/' + tab if tab else ''} {target} at {[round(v) for v in spot]}")
             # The picture and the click wait for the card and the spotlight to come to rest
-            w.until(f"Math.abs({TOUR}.cardX - {TOUR}.toCardX) < 1 && Math.abs({TOUR}.cardY - {TOUR}.toCardY) < 1 && Math.abs({TOUR}.spotY - {TOUR}.toSpotY) < 1", 10)
+            rest = f"Math.abs({TOUR}.cardX - {TOUR}.toCardX) < 1 && Math.abs({TOUR}.cardY - {TOUR}.toCardY) < 1 && Math.abs({TOUR}.spotY - {TOUR}.toSpotY) < 1"
+            w.until(rest, 10)
             box = w.eval(f"(function() {{ var c = (driver.item || control.running).findItem('tour-card'), t = {TOUR};"
                          f" return [t.cardX, t.cardY, c.width, c.height, t.spotX, t.spotY, t.spotW, t.spotH] }})()")
             cx, cy, cw, ch, sx, sy, sw, sh = box
@@ -196,6 +197,7 @@ def tour(bed):
                         "  for (var i = 0; i < it.children.length; i++) { var r = walk(it.children[i]); if (r) return r } return null }"
                         " return vars.press(walk(c)) })()")
                 w.run([{"eval": KIT}, {"eval": back, "expect": True}, {"wait": 40}, {"eval": "vars.release(); true"}, {"until": f"{TOUR}.step === 1"}])
+                w.until(f"frame.item.nav.current.page === {json.dumps(stops[1][0])} && {rest}", 10)
                 w.run([{"click": "tour-next"}, {"until": f"{TOUR}.step === 2"}])
             w.run([{"click": "tour-next"}])
             moved = w.until(f"{TOUR}.step !== {i} || !{TOUR}.active ? [{TOUR}.step, {TOUR}.active, frame.item.nav.current.page] : false", 10)
