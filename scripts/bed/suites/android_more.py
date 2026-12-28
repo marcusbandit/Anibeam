@@ -1,9 +1,10 @@
 """The Android app in every language, and staying put through what the system does to it:
 killed in the background, offline, turned while it plays."""
 
+import re
 import time
 
-from kit import check, expect
+from kit import Failed, check, expect
 from kit.android import PKG, Phone, words
 from suites.android import PAGES, dump, fresh, go, no_trouble, seam_trouble, through_intro
 from suites.android_play import local_library, open_show, playing
@@ -78,8 +79,20 @@ def killed_and_back(phone, bed, name):
     before = phone.pid()
     phone.key("HOME")
     time.sleep(2)
-    phone.sh(f"am kill {PKG}")
-    phone.wait(lambda: phone.pid() != before, 20, "the process to end")
+
+    def ended():
+        # `am kill` leaves an app alone until the system counts it as in the background,
+        # which on a slow emulator comes later than Home does.
+        phone.sh(f"am kill {PKG}")
+        return phone.pid() != before
+
+    try:
+        phone.wait(ended, 60, "the process to end", every=2)
+    except Failed:
+        states = phone.sh(f"dumpsys activity processes {PKG}", check=False)
+        bed.note(f"{name}, still running: " + " / ".join(
+            line.strip() for line in states.splitlines() if re.search(r"procState|curAdj|oom_adj|ForegroundServices", line))[:600])
+        raise
     phone.start()
     time.sleep(3)
     s = phone.settle()

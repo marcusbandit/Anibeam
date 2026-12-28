@@ -181,7 +181,7 @@ class Sim:
     def labels(self) -> list:
         return [e.get("AXLabel") for e in self.tree() if e.get("AXLabel")]
 
-    def tap(self, label, timeout=15):
+    def tap(self, label, timeout=60):
         end = time.monotonic() + timeout
         seen = []
         while time.monotonic() < end:
