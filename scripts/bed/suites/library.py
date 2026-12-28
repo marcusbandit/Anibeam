@@ -612,11 +612,17 @@ def picked(path_js: str, name: str) -> list:
         {"wait": 1000},
         until(f"vars.tag(vars.pickOf({path_js}), {json.dumps(name)})", 20),
         # What lies under the pointer, and whose circle it is, in case the click picks nothing
-        keep(f"under {name}", f"(function() {{ var u = vars.under({json.dumps(name)}), it = driver.item.findItem({json.dumps(name)}), p = it.parent;"
-                              f" while (p && p.episode === undefined) p = p.parent; u.row = p ? {{file: p.episode.file, path: p.episode.path, playable: p.playable, picking: p.picking}} : null; return u }})()"),
+        # Whose circle it is, how often its row says pick, and every change to the picks, in
+        # case the click picks nothing
+        keep(f"under {name}", f"(function() {{ var it = driver.item.findItem({json.dumps(name)}), p = it.parent;"
+                              f" while (p && p.episode === undefined) p = p.parent; vars.pickSaid = 0; vars.pickSeen = [];"
+                              f" if (p) p.pick.connect(function() {{ vars.pickSaid++ }});"
+                              f" {sp}.deletePickedChanged.connect(function() {{ vars.pickSeen.push({sp}.deletePicked.slice()) }});"
+                              f" var c = it.mapToItem(null, it.width / 2, it.height / 2);"
+                              f" return {{x: c.x, y: c.y, w: window.width, h: window.height, row: p ? {{file: p.episode.file, path: p.episode.path, playable: p.playable, picking: p.picking, y: p.mapToItem(null, 0, 0).y, h: p.height}} : null}} }})()"),
         {"click": name},
         {"wait": 800}, {"shot": f"{name}-picked"},
-        keep(f"picked {name}", f"{{picked: {sp}.deletePicked.slice(), want: vars.fileOf({path_js})}}"),
+        keep(f"picked {name}", f"{{picked: {sp}.deletePicked.slice(), want: vars.fileOf({path_js}), said: vars.pickSaid, seen: vars.pickSeen}}"),
         until(f"{sp}.deletePicked.length === 1 && {sp}.deletePicked[0] == vars.fileOf({path_js})", 10),
     ]
 

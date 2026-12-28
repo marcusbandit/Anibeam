@@ -60,7 +60,10 @@ def seen_first(steps) -> list:
         target = step.get("click", step.get("press")) if isinstance(step, dict) else None
         if isinstance(target, str) and target and " " not in target and target == target.lower() and "-" in target:
             # A scroll glides; the click waits it out only when there was one
-            out += [{"eval": f"vars.movedAt = Date.now(); vars.reveal ? vars.reveal({json.dumps(target)}) : false", "as": "moved"},
+            t = json.dumps(target)
+            out += [{"eval": f"vars.movedAt = Date.now(); vars.moved = vars.reveal ? vars.reveal({t}) : false;"
+                             f" var it = driver.item.findItem({t}), c = it ? it.mapToItem(null, it.width / 2, it.height / 2) : null;"
+                             f" ({{moved: vars.moved, x: c ? Math.round(c.x) : null, y: c ? Math.round(c.y) : null, w: window.width, h: window.height}})"},
                     until("!vars.moved || Date.now() - vars.movedAt > 900", 5)]
         out.append(step)
     return out
