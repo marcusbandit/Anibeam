@@ -37,6 +37,8 @@ RUNNERS = {
     "android": "ubuntu-24.04",
     "iphone": "macos-26",
 }
+# Suites whose Linux checks need anibeam-cli or anibeam-relay, which take minutes to build
+TOOLS = {"rooms", "host", "cli"}
 
 
 def load():
@@ -165,7 +167,8 @@ def matrix(args):
             for on in c.on:
                 if on in places:
                     jobs.setdefault((on, c.suite), []).append(c.id)
-    rows = [{"on": on, "suite": s, "runner": RUNNERS[on], "only": "" if {"all", s} & suites else " ".join(ids)}
+    rows = [{"on": on, "suite": s, "runner": RUNNERS[on], "only": "" if {"all", s} & suites else " ".join(ids),
+             "tools": on == "linux" and s in TOOLS}
             for (on, s), ids in sorted(jobs.items())]
     if not rows:
         sys.exit("nothing to run there")

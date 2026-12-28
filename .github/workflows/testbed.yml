@@ -83,8 +83,37 @@ jobs:
           name: testbed-plan
           path: matrix.json
 
-  test:
+  # The command-line tool and the relay of the same commit, for the Linux checks: no release
+  # carries them.
+  tools:
     needs: plan
+    if: "contains(needs.plan.outputs.matrix, '\"tools\": true')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+      - id: kept
+        uses: actions/cache@v4
+        with:
+          path: tools
+          key: testbed-tools-${{ needs.plan.outputs.sha }}
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: scripts/ci/rust-toolchain.sh
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          cargo build --profile tester --locked -p anibeam-cli -p anibeam-relay
+          mkdir -p tools
+          cp target/tester/anibeam-cli target/tester/anibeam-relay tools/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tools
+          path: tools
+
+  test:
+    needs: [plan, tools]
+    if: "!cancelled() && needs.plan.result == 'success' && needs.tools.result != 'failure'"
     name: ${{ matrix.suite }} on ${{ matrix.on }}
     strategy:
       fail-fast: false
@@ -104,6 +133,11 @@ jobs:
       PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@v4
+      - if: matrix.tools
+        uses: actions/download-artifact@v4
+        with:
+          name: tools
+          path: testbed-tools
       - name: Install the build the way a person does
         id: install
         run: scripts/bed/install.sh "${{ matrix.on }}"
