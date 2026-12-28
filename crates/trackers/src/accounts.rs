@@ -470,6 +470,9 @@ pub async fn access_token_for(
     };
     match refresh_mal(trackers, &refresh, profile).await {
         Ok(fresh) => Ok(Some(fresh)),
+        // Only a refusal is a sign-in that has lapsed. MAL being out of reach
+        // is a failure like any other, and signing in again would not help.
+        Err(e) if !refused(&e) => Err(e),
         Err(e) => {
             tracing::debug!("the MAL refresh failed: {e}");
             // Another person's lapsed sign-in is theirs to redo on their
@@ -511,6 +514,17 @@ pub(crate) async fn token_for(
 /// than a refresh nothing asked for.
 fn due_for_refresh(expires_at: Option<SystemTime>, now: SystemTime) -> bool {
     expires_at.is_some_and(|at| at <= now + REFRESH_WINDOW)
+}
+
+/// Whether MAL itself turned a refresh down.
+fn refused(e: &CoreError) -> bool {
+    matches!(
+        e,
+        CoreError::Provider {
+            status: Some(400 | 401),
+            ..
+        }
+    )
 }
 
 /// The refresh grant. MAL hands back a whole new pair, so both tokens and

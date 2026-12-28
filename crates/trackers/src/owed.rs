@@ -13,6 +13,7 @@
 //! waits for the mark owed before it, so the two arrive in the order they
 //! were made; a count set by hand replaces it.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -26,6 +27,7 @@ use crate::{accounts, cache};
 use anibeam_contract::*;
 use anibeam_foundation::jobs::JobCtx;
 use anibeam_foundation::store::settings;
+use anibeam_foundation::sync::recover;
 use anibeam_foundation::time;
 use anibeam_foundation::trust::OWNER;
 use anibeam_metadata::apply::card_for;
@@ -119,8 +121,9 @@ fn save(tx: &Transaction, list: &[Owed]) -> Result<(), CoreError> {
     }
 }
 
-/// Writes a mark down, in place of one owed to the same entry.
-async fn keep(trackers: &Trackers, mark: Owed) -> Result<(), CoreError> {
+/// Writes a mark down, in place of one owed to the same entry, and tries it
+/// a minute from now however long the wait had grown.
+async fn keep(trackers: &Arc<Trackers>, mark: Owed) -> Result<(), CoreError> {
     trackers
         .services
         .store
@@ -132,6 +135,25 @@ async fn keep(trackers: &Trackers, mark: Owed) -> Result<(), CoreError> {
             let over = owed.len().saturating_sub(MOST);
             owed.drain(..over);
             save(tx, &owed)
+        })
+        .await?;
+    set_alarm(trackers, true);
+    Ok(())
+}
+
+/// Puts a mark that failed again behind the others, so one its tracker can
+/// never answer for does not keep the rest of the account's waiting.
+async fn put_last(trackers: &Trackers, mark: Owed) -> Result<(), CoreError> {
+    trackers
+        .services
+        .store
+        .tx_async(move |tx| {
+            let mut owed = list(tx)?;
+            if let Some(at) = owed.iter().position(|o| *o == mark) {
+                owed[at..].rotate_left(1);
+                save(tx, &owed)?;
+            }
+            Ok(())
         })
         .await
 }
@@ -155,8 +177,46 @@ async fn cross_off(trackers: &Trackers, t: Tracker, target: &Targets) -> Result<
 /// was too fast, garbage, and an account signed out, which can be signed in
 /// again.
 fn lasting(e: &CoreError) -> bool {
-    matches!(e, CoreError::Provider { status: Some(s), .. }
-        if (400..500).contains(s) && !matches!(s, 401 | 403 | 408 | 429))
+    !signed_out(e)
+        && matches!(e, CoreError::Provider { status: Some(s), .. }
+            if (400..500).contains(s) && !matches!(s, 403 | 408 | 429))
+}
+
+/// Whether a failure says the account has to sign in again: there is no
+/// token to send, or the tracker takes it no more. AniList says that with a
+/// 400.
+fn signed_out(e: &CoreError) -> bool {
+    match e {
+        CoreError::Provider {
+            status, message, ..
+        } => match status {
+            None => *message == crate::no_token(),
+            Some(400) => message.to_lowercase().contains("invalid token"),
+            Some(s) => *s == 401,
+        },
+        _ => false,
+    }
+}
+
+/// One write to one tracker, and whether it found the account signed out.
+async fn tell(
+    trackers: &Trackers,
+    ctx: &Arc<JobCtx>,
+    t: Tracker,
+    target: &Targets,
+    user: Option<u64>,
+    action: &Action,
+) -> Result<Option<TrackerOutcome>, CoreError> {
+    let sent = writes::write_one(trackers, ctx, t, target, user, action).await;
+    let account = (target.profile, t);
+    let mut out = recover(&trackers.signed_out);
+    if sent.as_ref().is_err_and(signed_out) {
+        out.insert(account);
+    } else {
+        out.remove(&account);
+    }
+    drop(out);
+    sent
 }
 
 /// The rewatches the list last read counts for this entry.
@@ -179,7 +239,7 @@ fn repeats(conn: &Connection, t: Tracker, target: &Targets) -> Result<Option<u32
 /// entry first, then the write itself, and a mark that fails is kept. The
 /// caller holds the entry's place in line.
 pub(crate) async fn write(
-    trackers: &Trackers,
+    trackers: &Arc<Trackers>,
     ctx: &Arc<JobCtx>,
     t: Tracker,
     target: &Targets,
@@ -195,7 +255,7 @@ pub(crate) async fn write(
     if let Some(owed) = &before
         && !owed.covered_by(action)
     {
-        let sent = writes::write_one(trackers, ctx, t, target, user, &owed.action()).await;
+        let sent = tell(trackers, ctx, t, target, user, &owed.action()).await;
         if let Err(e) = sent
             && !lasting(&e)
         {
@@ -203,13 +263,39 @@ pub(crate) async fn write(
         }
         cross_off(trackers, t, target).await?;
     }
-    let sent = writes::write_one(trackers, ctx, t, target, user, action).await;
-    match (&sent, action) {
+    // The same rewatch asked for twice is still the one the first try may
+    // have landed, so it goes with what was known then.
+    let mut action = action.clone();
+    if let (
+        Some(owed),
+        Action::Mark {
+            again: true, kept, ..
+        },
+    ) = (&before, &mut action)
+        && owed.again
+    {
+        *kept = Some(owed.kept);
+    }
+    let sent = tell(trackers, ctx, t, target, user, &action).await;
+    match (&sent, &action) {
         (Ok(_), _) if before.is_some() => cross_off(trackers, t, target).await?,
-        (Err(e), Action::Mark { episode, again, .. }) if !lasting(e) => {
-            let repeat = match again {
-                true => trackers.services.store.read(|c| repeats(c, t, target))?,
-                false => None,
+        (
+            Err(e),
+            Action::Mark {
+                episode,
+                again,
+                kept,
+            },
+        ) if !lasting(e) => {
+            let kept = match kept {
+                Some(kept) => *kept,
+                None => Kept {
+                    at: time::now_secs(),
+                    repeat: match again {
+                        true => trackers.services.store.read(|c| repeats(c, t, target))?,
+                        false => None,
+                    },
+                },
             };
             let mark = Owed {
                 profile: target.profile,
@@ -224,11 +310,8 @@ pub(crate) async fn write(
                 // Without the count there is no telling a rewatch that did
                 // land from one that did not, and one too few is the lesser
                 // harm.
-                again: *again && repeat.is_some(),
-                kept: Kept {
-                    at: time::now_secs(),
-                    repeat,
-                },
+                again: *again && kept.repeat.is_some(),
+                kept,
             };
             keep(trackers, mark).await?;
         }
@@ -237,15 +320,16 @@ pub(crate) async fn write(
     sent
 }
 
-/// Sends everything owed to one tracker, oldest first, and stops at the
-/// first sign that it is down again.
+/// Sends everything owed to one tracker, a profile's until the first one
+/// that fails: another profile's account may be fine.
 pub(crate) async fn send(
     trackers: &Arc<Trackers>,
     ctx: &Arc<JobCtx>,
     t: Tracker,
 ) -> Result<(), CoreError> {
+    let mut failing: HashSet<u64> = HashSet::new();
     for owed in trackers.services.store.read(list)? {
-        if owed.tracker != t {
+        if owed.tracker != t || failing.contains(&owed.profile) {
             continue;
         }
         ctx.checkpoint()?;
@@ -271,7 +355,7 @@ pub(crate) async fn send(
             cross_off(trackers, t, &target).await?;
             continue;
         }
-        let sent = writes::write_one(trackers, ctx, t, &target, row.user_id, &owed.action()).await;
+        let sent = tell(trackers, ctx, t, &target, row.user_id, &owed.action()).await;
         let landed = match sent {
             Ok(outcome) => outcome.is_some_and(|o| o.ok),
             Err(e) => {
@@ -287,7 +371,9 @@ pub(crate) async fn send(
                     EventBody::Notice,
                 );
                 if !lasting(&e) {
-                    return Ok(());
+                    failing.insert(owed.profile);
+                    put_last(trackers, owed).await?;
+                    continue;
                 }
                 false
             }
@@ -319,55 +405,77 @@ pub(crate) async fn send(
     Ok(())
 }
 
-/// After a write a person asked for: a tracker that just answered gets the
-/// rest of what it is owed, and anything still owed is tried later.
-pub(crate) async fn after(trackers: &Arc<Trackers>, outcomes: &[TrackerOutcome]) {
-    let Ok(owed) = trackers.services.store.read(list) else {
+/// The trackers with something owed to an account that can take it: still
+/// connected as it was, and not waiting for a sign-in.
+fn waiting(trackers: &Trackers) -> HashSet<Tracker> {
+    let out = recover(&trackers.signed_out).clone();
+    trackers
+        .services
+        .store
+        .read(|c| {
+            let mut found = HashSet::new();
+            for o in list(c)? {
+                if !out.contains(&(o.profile, o.tracker))
+                    && accounts::connected_for(c, o.tracker, o.profile)?
+                        .is_some_and(|row| row.user_id == o.user)
+                {
+                    found.insert(o.tracker);
+                }
+            }
+            Ok(found)
+        })
+        .unwrap_or_default()
+}
+
+/// After a write a person asked for: a tracker it landed on gets the rest of
+/// what it is owed.
+pub(crate) fn after(trackers: &Arc<Trackers>, landed: &[Tracker]) {
+    if landed.is_empty() {
         return;
-    };
-    let answered = outcomes
-        .iter()
-        .filter(|o| o.ok)
-        .any(|o| owed.iter().any(|m| m.tracker == o.tracker));
-    if answered {
+    }
+    let waiting = waiting(trackers);
+    if landed.iter().any(|t| waiting.contains(t)) {
         cache::start_refresh(trackers, None, false);
     }
-    try_later(trackers);
+}
+
+/// Keeps a wait going while anything is owed.
+pub(crate) fn try_later(trackers: &Arc<Trackers>) {
+    set_alarm(trackers, false);
 }
 
 /// While anything is owed, a list refresh every so often, whose end sends
 /// it: a minute from now, and then further and further apart. One wait at a
-/// time, and none once nothing is owed.
-pub(crate) fn try_later(trackers: &Arc<Trackers>) {
-    let any = |trackers: &Trackers| {
-        trackers
-            .services
-            .store
-            .read(|c| Ok(!list(c)?.is_empty()))
-            .unwrap_or(false)
-    };
-    if !any(trackers) || trackers.owed_waiting.swap(true, Ordering::SeqCst) {
+/// time, `anew` starting it over, and none once nothing is owed.
+fn set_alarm(trackers: &Arc<Trackers>, anew: bool) {
+    let mut alarm = recover(&trackers.owed_alarm);
+    if let Some(old) = alarm.as_ref()
+        && !old.is_finished()
+    {
+        if !anew {
+            return;
+        }
+        old.abort();
+    }
+    *alarm = None;
+    if waiting(trackers).is_empty() {
         return;
     }
     let mut wait = Duration::from_millis(trackers.owed_retry_ms.load(Ordering::SeqCst));
     let weak = Arc::downgrade(trackers);
-    trackers.services.handle.spawn(async move {
+    *alarm = Some(trackers.services.handle.spawn(async move {
         loop {
             tokio::time::sleep(wait).await;
             let Some(trackers) = weak.upgrade() else {
                 return;
             };
-            if !any(&trackers) {
-                trackers.owed_waiting.store(false, Ordering::SeqCst);
-                // One kept between the look and the store found the wait
-                // taken, so it is looked for once more.
-                try_later(&trackers);
+            if waiting(&trackers).is_empty() {
                 return;
             }
             cache::start_refresh(&trackers, None, false);
             wait = (wait * 5).min(LONGEST_WAIT);
         }
-    });
+    }));
 }
 
 #[cfg(test)]
@@ -457,6 +565,24 @@ mod tests {
         }
         for s in [400, 404, 422] {
             assert!(lasting(&said(Some(s))), "{s}");
+        }
+    }
+
+    /// AniList turns an expired token away with a 400, which a sign-in puts
+    /// right.
+    #[test]
+    fn a_lost_sign_in_is_not_final() {
+        let expired = CoreError::provider(Provider::Anilist, Some(400), "Invalid token");
+        for e in [
+            expired,
+            CoreError::provider(Provider::Mal, Some(401), "no"),
+            accounts::tracker_error(Tracker::Mal, crate::no_token()),
+        ] {
+            assert!(signed_out(&e) && !lasting(&e), "{e:?}");
+        }
+        for status in [None, Some(400), Some(403), Some(502)] {
+            let e = CoreError::provider(Provider::Anilist, status, "no");
+            assert!(!signed_out(&e), "{status:?}");
         }
     }
 }

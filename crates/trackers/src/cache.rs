@@ -483,9 +483,8 @@ async fn run(
     // A list inside the window is as good as one just fetched for On hold,
     // so a Sync pressed a minute after the launch's fetch still sweeps.
     let mut fresh = false;
-    let mut answering = wanted.clone();
 
-    for t in wanted {
+    for &t in &wanted {
         ctx.checkpoint()?;
         // Not connected is nothing to fetch, whether the tracker was asked
         // for by name or swept up by a refresh of everything.
@@ -526,7 +525,6 @@ async fn run(
                     EventBody::Notice,
                 );
                 failure = Some(e);
-                answering.retain(|other| *other != t);
             }
         }
     }
@@ -535,9 +533,10 @@ async fn run(
         let cards = matched_cards(&trackers.services, &refreshed).await?;
         ctx.changed_all(cards);
     }
-    // What a tracker could not be told of goes now that it answers (#2082),
-    // before On hold reads how far each show has got.
-    for t in answering {
+    // What a tracker could not be told of goes now (#2082), before On hold
+    // reads how far each show has got. A list that failed above is no reason
+    // to wait: it is the owner's, and another profile's account may be fine.
+    for t in wanted {
         owed::send(&trackers, &ctx, t).await?;
     }
     owed::try_later(&trackers);

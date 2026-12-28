@@ -613,13 +613,18 @@ fn a_failed_search_is_tried_again_next_time() {
 
 // Marks a tracker could not be told of (#2082) --------------------------------
 
-/// AniList's answer to a write's first read.
+/// AniList's answer to a write's first read, of an entry last changed long
+/// ago.
 fn entry(http: &FakeHttp, progress: u32, status: &str, repeat: u32) {
+    entry_changed(http, progress, status, repeat, 1);
+}
+
+fn entry_changed(http: &FakeHttp, progress: u32, status: &str, repeat: u32, at: i64) {
     http.push_for(
         "anilist",
         200,
         format!(
-            r#"{{"data":{{"MediaList":{{"progress":{progress},"status":"{status}","repeat":{repeat},"startedAt":{{"year":2025}},"completedAt":{{"year":2025}}}}}}}}"#
+            r#"{{"data":{{"MediaList":{{"progress":{progress},"status":"{status}","repeat":{repeat},"updatedAt":{at},"startedAt":{{"year":2025}},"completedAt":{{"year":2025}}}}}}}}"#
         ),
     );
 }
@@ -685,7 +690,8 @@ fn marks_made_in_an_outage_are_sent_once_it_is_over() {
     let (_dir, core, c) = common::open_core_with_http(http.clone());
     let series = watched_in_an_outage(&http, &core, &c, &[4.0, 5.0, 6.0]);
 
-    // Still down: nothing is lost by trying
+    // Still down, for the list and for the mark: nothing is lost by trying
+    http.push_for("anilist", 502, "Bad Gateway");
     http.push_for("anilist", 502, "Bad Gateway");
     refresh(&core, &c);
     assert!(sent(&http).is_empty());
@@ -804,6 +810,75 @@ fn a_kept_rewatch_is_counted_once() {
             false => assert_eq!(after[0]["repeat"], 1),
         }
     }
+}
+
+/// A show dropped on AniList's own site after the outage stays dropped,
+/// where one only put on hold long before is picked up again.
+#[test]
+fn a_kept_mark_gives_way_to_a_later_change() {
+    for (changed, expected) in [(i64::from(u32::MAX), vec![]), (1, vec![6])] {
+        let http = FakeHttp::new();
+        let (_dir, core, c) = common::open_core_with_http(http.clone());
+        watched_in_an_outage(&http, &core, &c, &[6.0]);
+
+        whole_list(&http, 3, "DROPPED", 0);
+        entry_changed(&http, 3, "DROPPED", 0, changed);
+        saved(&http);
+        refresh(&core, &c);
+        assert_eq!(sent(&http), expected);
+    }
+}
+
+/// A mark made after the sign-in ran out reaches the list once the account
+/// answers again.
+#[test]
+fn a_mark_waits_for_a_sign_in() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let series = library(&core);
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    http.push_for(
+        "anilist",
+        400,
+        r#"{"errors":[{"message":"Invalid token","status":400}],"data":null}"#,
+    );
+    mark(&core, &c, series, 6.0);
+
+    whole_list(&http, 3, "CURRENT", 0);
+    entry(&http, 3, "CURRENT", 0);
+    saved(&http);
+    refresh(&core, &c);
+    assert_eq!(sent(&http), vec![6]);
+}
+
+/// One mark AniList cannot answer for does not hold up the others for good.
+#[test]
+fn a_mark_that_keeps_failing_lets_the_others_past() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let first = library(&core);
+    let src = fixtures::insert_source(&core, "/other");
+    let second = fixtures::insert_series(&core, src, SeriesKind::Show, "/other/Trigun", "Trigun");
+    let now = anibeam_core::time::now_secs();
+    fixtures::insert_episode_file(&core, second, "/other/Trigun/01.mkv", 1.0, now);
+    fixtures::media(2, "Trigun").episodes(26).insert(&core);
+    fixtures::match_series(&core, second, Some(2), None);
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    for (series, episode) in [(first, 4.0), (second, 5.0)] {
+        http.push_for("anilist", 502, "Bad Gateway");
+        mark(&core, &c, series, episode);
+    }
+
+    // The list and the first mark fail; the second goes next time
+    http.push_for("anilist", 502, "Bad Gateway");
+    http.push_for("anilist", 500, "no");
+    refresh(&core, &c);
+    whole_list(&http, 3, "CURRENT", 0);
+    entry(&http, 3, "CURRENT", 0);
+    saved(&http);
+    http.push_for("anilist", 500, "no");
+    refresh(&core, &c);
+    assert_eq!(sent(&http), vec![5]);
 }
 
 /// A mark AniList turns down for good is not asked for again.

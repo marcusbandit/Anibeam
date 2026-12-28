@@ -1,9 +1,11 @@
 //! The trackers team (#854): AniList and MAL accounts, the list writes,
 //! Watching, on hold and plan to watch.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64};
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicU16, AtomicU64};
+use std::sync::{Arc, Mutex};
 
+use anibeam_contract::Tracker;
 use anibeam_foundation::services::Services;
 use anibeam_net::Net;
 
@@ -35,8 +37,11 @@ pub struct Trackers {
     /// The first wait, in milliseconds, before owed marks are tried again
     /// (#2082). A test shortens it.
     pub owed_retry_ms: AtomicU64,
-    /// Whether that wait is under way.
-    pub(crate) owed_waiting: AtomicBool,
+    /// The wait under way, if any.
+    pub(crate) owed_alarm: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// The profiles' accounts a write last found signed out. Nothing owed to
+    /// them is waited for: only a sign-in helps.
+    pub(crate) signed_out: Mutex<HashSet<(u64, Tracker)>>,
 }
 
 impl Trackers {
@@ -49,7 +54,8 @@ impl Trackers {
             rewatching: Default::default(),
             write_line: Default::default(),
             owed_retry_ms: AtomicU64::new(DEFAULT_OWED_RETRY_MS),
-            owed_waiting: AtomicBool::new(false),
+            owed_alarm: Default::default(),
+            signed_out: Default::default(),
         }
     }
 }

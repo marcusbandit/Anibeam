@@ -1210,6 +1210,7 @@ async fn run_many(
             ctx.changed(card);
         }
     }
+    owed::after(&trackers, &landed);
     let sites = sites_of(landed.into_iter());
     // One shown by name, or a count
     let (named, name) = match (done, named) {
@@ -1481,7 +1482,12 @@ async fn run(
     action: Action,
 ) -> Result<Finished, CoreError> {
     let outcomes = write_all(&trackers, &ctx, &target, &action, true).await?;
-    owed::after(&trackers, &outcomes).await;
+    let landed: Vec<Tracker> = outcomes
+        .iter()
+        .filter(|o| o.ok)
+        .map(|o| o.tracker)
+        .collect();
+    owed::after(&trackers, &landed);
     // The cache was patched by each write above, so the card built here
     // already carries the new number. The runner flushes this before the
     // terminal event. The card is the owner's, so another person's write
@@ -1511,7 +1517,7 @@ fn finished_quietly(done: Finished) -> Finished {
 /// for. `loud` says each tracker's failure in the plain log; a write over
 /// several series keeps them to the developer log and counts them instead.
 async fn write_all(
-    trackers: &Trackers,
+    trackers: &Arc<Trackers>,
     ctx: &Arc<JobCtx>,
     target: &Targets,
     action: &Action,
@@ -1821,7 +1827,15 @@ pub(crate) async fn attempt(
                 .is_some_and(|before| entry.repeat > before);
             let rewatch = again && !counted && entry.status == Some(ListStatus::Completed);
             let today = kept.map_or(today, |k| day_of(k.at));
-            if current >= episode && !rewatch {
+            // One sent late also gives way to a list changed since, by hand
+            // or on another device, to anything but watching.
+            let overtaken = !again
+                && kept.is_some_and(|k| entry.updated_at.is_some_and(|at| at > k.at))
+                && !matches!(
+                    entry.status,
+                    None | Some(ListStatus::Watching | ListStatus::Repeating)
+                );
+            if (current >= episode && !rewatch) || overtaken {
                 return Ok(outcome(false, Some(current), Some(Refusal::NotNewer), None));
             }
             let progress = current.max(episode);
@@ -1967,6 +1981,8 @@ struct Current {
     started: bool,
     finished: bool,
     repeat: u32,
+    /// When the entry last changed, in Unix seconds.
+    updated_at: Option<i64>,
 }
 
 /// A calendar day, year, month and day.
@@ -2181,11 +2197,12 @@ impl<'a> Remote<'a> {
                     started: fuzzy_dated(&entry["startedAt"]),
                     finished: fuzzy_dated(&entry["completedAt"]),
                     repeat: as_count(entry["repeat"].as_u64()),
+                    updated_at: entry["updatedAt"].as_i64().filter(|at| *at > 0),
                 })
             }
             Tracker::Mal => {
                 let body = self
-                    .mal_anime("my_list_status{status,num_episodes_watched,is_rewatching,num_times_rewatched,start_date,finish_date}")
+                    .mal_anime("my_list_status{status,num_episodes_watched,is_rewatching,num_times_rewatched,start_date,finish_date,updated_at}")
                     .await?
                     .unwrap_or_default();
                 let list = &body["my_list_status"];
@@ -2196,6 +2213,7 @@ impl<'a> Remote<'a> {
                     started: dated("start_date"),
                     finished: dated("finish_date"),
                     repeat: as_count(list["num_times_rewatched"].as_u64()),
+                    updated_at: list["updated_at"].as_str().and_then(cache::mal_instant),
                 })
             }
         }
@@ -2594,6 +2612,7 @@ mod tests {
             started: dated,
             finished: dated,
             repeat,
+            updated_at: None,
         }
     }
 
