@@ -103,17 +103,18 @@ class App:
         return self.run("--version").stdout.strip()
 
     def drive(self, steps, *, out: pathlib.Path, root=None, name="drive", timeout: float = 300,
-              size=(1600, 1000), env=None, check=True) -> Drive:
+              size=(1600, 1000), env=None, check=True, args=()) -> Drive:
         """Runs drive steps in an offscreen window of its own. Without `root` it is the user's
-        real folders, which on a runner are the runner's own."""
+        real folders, which on a runner are the runner's own. `args` go on the command line
+        too, such as a link the app is started with."""
         out.mkdir(parents=True, exist_ok=True)
         script = out / f"{name}.json"
         script.write_text(json.dumps(steps, ensure_ascii=False, indent=1), encoding="utf-8")
-        args = ["--drive", script, "--out", out, "--width", size[0], "--height", size[1]]
+        argv = ["--drive", script, "--out", out, "--width", size[0], "--height", size[1], *args]
         if root is not None:
-            args = ["--root", root, *args]
+            argv = ["--root", root, *argv]
         started = time.monotonic()
-        done = self.run(*args, timeout=timeout, env=env, check=False)
+        done = self.run(*argv, timeout=timeout, env=env, check=False)
         log = done.stderr + done.stdout
         (out / f"{name}.log").write_text(log, encoding="utf-8")
         result = Drive(done.returncode, log, time.monotonic() - started, out)
