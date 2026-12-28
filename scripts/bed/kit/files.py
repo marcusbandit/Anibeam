@@ -112,7 +112,8 @@ class Trash:
         out = {}
         folder = pathlib.Path.home() / ".Trash"
         for p in folder.iterdir():
-            out[p.name] = _what(p)
+            if p.name not in SYSTEM_FILES:
+                out[p.name] = _what(p)
         return out
 
     def _windows(self) -> dict:
