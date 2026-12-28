@@ -88,6 +88,9 @@ Item {
     }
     Component.onCompleted: decide()
     onParentChanged: decide()
+    // A sweep passes over a tile with no size yet (#2061), so its size asks for another
+    onWidthChanged: if (flick && !seen) flick.lazyDirty = true
+    onHeightChanged: if (flick && !seen) flick.lazyDirty = true
     Component.onDestruction: if (flick && !seen) flick.lazyRemove(root)
 
     Loader {
