@@ -118,8 +118,9 @@ VIEW = ("(function(){ var n = (driver.item || control.running).findItem('downloa
 def after_view(name) -> list:
     """What the page says, then the View a person presses to see more, and what it says then."""
     return [keep("needs", NEEDS), {"shot": f"{name}-01-page"},
-            {"eval": tag_js(VIEW, "bed-view"), "as": "viewed"}, keep("viewed", "vars.viewed"),
-            {"click": "bed-view"}, {"wait": 1500}, {"shot": f"{name}-02-view"}, page_words()]
+            # View when the page offers one; a page that offers nothing has nothing to press
+            {"eval": f"(function(){{ var b = {VIEW}; if (!b) return 'no View'; b.clicked(); return 'viewed' }})()", "as": "viewed"},
+            keep("viewed", "vars.viewed"), {"wait": 1500}, {"shot": f"{name}-02-view"}, page_words()]
 
 
 def reason_shown(v, words, what):

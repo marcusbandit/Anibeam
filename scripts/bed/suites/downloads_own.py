@@ -73,7 +73,10 @@ def own(bed):
                 FIRST_RUN + b.setup(connect=False)
                 + [call("SetRollingSettings", {"rolling": roll}, "rolled")]
                 + TAB
-                + [{"click": "downloads-client-Existing"}, until(f"{MODE}.current === 'Existing'", 10), {"wait": 500},
+                + [{"click": "downloads-client-Existing"}, until(f"{MODE}.current === 'Existing'", 10),
+                   # A pick has to stay picked while the person types the rest
+                   {"wait": 5000}, {"shot": "own-00-picked"},
+                   {"eval": f"'still ' + {MODE}.current", "expect": "still Existing"},
                    {"click": "downloads-client-url"}, {"key": "Ctrl+A"}, {"type": client.url},
                    {"eval": tag_js(field_js("Username"), "bed-user"), "expect": True},
                    {"click": "bed-user"}, {"key": "Ctrl+A"}, {"type": USER},
