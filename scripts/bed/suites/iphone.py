@@ -77,13 +77,13 @@ def go(sim, word):
     sim.tap(W[word])
 
 
-def turned_to(sim, bed, name, word, before, timeout=20):
-    """Reads the page until it shows the place's title, is no longer the page before, and
-    reads the same twice running, so the menu sliding away is not taken for the page."""
+def turned_to(sim, bed, name, word, timeout=30):
+    """Reads the page until its title heads it (the tab bar names places too, so only the
+    top counts) and it reads the same twice running, the menu gone."""
     end, last = time.monotonic() + timeout, None
     while True:
         text = look(sim, bed, name)
-        if (text == last and text != before and W[word].lower() in text.lower()) or time.monotonic() > end:
+        if (text == last and W[word].lower() in text[:40].lower()) or time.monotonic() > end:
             return text
         last = text
         time.sleep(1)
@@ -179,7 +179,6 @@ def pages(bed):
         time.sleep(1)
     bed.note(f"Home read and its menu button seen {time.monotonic() - started:.0f} s after the start; labels: " + ", ".join(labels[:30]))
     problems, seen = [], {}
-    before = ""
     for word in PLACES:
         name = word.rsplit("-", 1)[1]
         try:
@@ -189,13 +188,13 @@ def pages(bed):
         except Exception as e:  # noqa: BLE001 - one place's failure must not hide the others
             problems.append(f"{name}: {e}")
             continue
-        text = turned_to(sim, bed, name, word, before)
-        seen[name] = before = text
+        text = turned_to(sim, bed, name, word)
+        seen[name] = text
         if not sim.running(BUNDLE):
             problems.append(f"{name}: the app closed\n{sim.output()[-1200:]}")
             sim.launch(BUNDLE, "pages-again")
             look(sim, bed, "again", [W["phone-nav-home"]], 40)
-        elif W[word].lower() not in text.lower():
+        elif W[word].lower() not in text[:40].lower():
             problems.append(f"{name}: the page never showed its title {W[word]!r}: {text[:200]!r}")
         elif len(text.split()) < 3:
             problems.append(f"{name}: hardly any words on the page: {text!r}")

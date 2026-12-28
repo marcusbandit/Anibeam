@@ -336,8 +336,15 @@ class Phone:
         field itself or anything named in node_words, on the screen after typing. A top of -1
         means the keyboard was up but its top could not be read."""
         field = self.tap(node_words[0], exact=exact)
-        self.type(text)
-        time.sleep(1)
+        for _ in range(3):
+            self.type(text)
+            time.sleep(1)
+            # `input text` can drop a key on a busy emulator: what landed is checked
+            got = next((n.text for n in self.screen() if n.pkg == PKG and n.text and text[:12] in n.text), None)
+            if got is None or got.strip() == text:
+                break
+            self.sh("input keyevent KEYCODE_MOVE_END")
+            self.sh("input keyevent " + " ".join(["KEYCODE_DEL"] * (len(got) + 2)))
         top = self.keyboard()
         hidden = []
         if top == -1:
@@ -422,6 +429,9 @@ class Phone:
                     break
                 if time.monotonic() > end:
                     raise Failed(f"held {how}, the screen stayed upright at {w}x{h}")
+                # Asked both ways: the window manager's lock, and the setting it keeps
+                self.sh("settings put system accelerometer_rotation 0", check=False)
+                self.sh("settings put system user_rotation 1", check=False)
                 self.sh("wm user-rotation lock 1", check=False)
                 time.sleep(1.5)
         top = self.top()
@@ -439,11 +449,18 @@ class Phone:
         said = []
         for i, line in enumerate(lines):
             if re.search(r"hinge", line, re.I) and re.search(r"last \d+ events", line, re.I):
-                said = [x.strip() for x in lines[i + 1:i + 4] if x.strip()]
+                said = [x.strip() for x in lines[i + 1:i + 12] if re.match(r"\s+\d+ \(ts=", x)]
                 break
-        listening = any(PKG in x and "hinge" in x.lower() for x in lines) or \
-            any(PKG in x for x in lines if "Connection Number" in x or "pid=" in x)
-        return f"hinge sensor last said {said[:2] or 'nothing'}; the app {'holds' if listening else 'holds no'} sensor connection"
+        # The app's listener shows by its uid; its class name is shrunk in a release build
+        m = re.search(r"uid:(\d+)", self.sh(f"cmd package list packages -U {PKG}", check=False))
+        uid = m.group(1) if m else None
+        listening = False
+        for i, line in enumerate(lines):
+            if line.startswith("Connection Number") and uid:
+                block = lines[i + 1:i + 4]
+                if any(f"uid {uid}" in x for x in block) and any("hinge" in x.lower() for x in block):
+                    listening = True
+        return f"hinge sensor last said {[x.split(')')[-1].strip(' ,') for x in said[-3:]] or 'nothing'}; the app {'holds' if listening else 'holds no'} sensor connection"
 
     def hinge(self):
         """The hinge's box on the inner screen, from the AVD's own config, or None."""
