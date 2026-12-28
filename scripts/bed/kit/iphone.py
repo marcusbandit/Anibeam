@@ -120,6 +120,14 @@ class Sim:
         out = run("xcrun", "simctl", "spawn", self.udid, "launchctl", "list", check=False)
         return any(bundle in line and not line.split()[0] == "-" for line in out.splitlines())
 
+    def cpu(self, pid) -> float:
+        """The seconds of processor time an app has used: a simulator's apps are the Mac's own."""
+        said = run("ps", "-o", "time=", "-p", pid, check=False).strip()
+        total = 0.0
+        for part in said.replace("-", ":").split(":") if said else []:
+            total = total * 60 + float(part)
+        return total
+
     def container(self, bundle, kind="data") -> pathlib.Path:
         return pathlib.Path(run("xcrun", "simctl", "get_app_container", self.udid, bundle, kind).strip())
 

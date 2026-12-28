@@ -169,15 +169,20 @@ def pages(bed):
     """Every place in the iPhone app's menu opens and draws its page"""
     sim = Sim.get(bed)
     fresh(sim, bed, onboarded=True)
-    sim.launch(BUNDLE, "pages")
+    pid = sim.launch(BUNDLE, "pages")
     started = time.monotonic()
     text = look(sim, bed, "start", [W["phone-nav-home"]], 240)
+    drawn = time.monotonic() - started
     expect(W["phone-nav-home"].lower() in text.lower(), f"no Home after the start: {text[:200]!r}")
     labels = []
     while time.monotonic() - started < 300 and W["nav-menu"] not in labels:
         labels = sim.labels()
         time.sleep(1)
-    bed.note(f"Home read and its menu button seen {time.monotonic() - started:.0f} s after the start; labels: " + ", ".join(labels[:30]))
+    bed.note(f"Home read {drawn:.0f} s after the start and its menu button seen after {time.monotonic() - started:.0f} s; "
+             "labels: " + ", ".join(labels[:30]))
+    before, since = sim.cpu(pid), time.monotonic()
+    time.sleep(20)
+    bed.note(f"on Home with nothing touched the app used {100 * (sim.cpu(pid) - before) / (time.monotonic() - since):.0f}% of a core")
     problems, seen = [], {}
     for word in PLACES:
         name = word.rsplit("-", 1)[1]
