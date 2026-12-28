@@ -138,9 +138,22 @@ jobs:
         with:
           name: tools
           path: testbed-tools
+      # The iPhone app built for the simulator, kept by commit: no release carries one. Saved
+      # as soon as it is built, so a check that fails later does not throw it away.
+      - if: matrix.on == 'iphone'
+        id: iphone-kept
+        uses: actions/cache/restore@v4
+        with:
+          path: testbed-iphone
+          key: testbed-iphone-${{ needs.plan.outputs.sha }}
       - name: Install the build the way a person does
         id: install
         run: scripts/bed/install.sh "${{ matrix.on }}"
+      - if: matrix.on == 'iphone' && steps.iphone-kept.outputs.cache-hit != 'true' && hashFiles('testbed-iphone/Anibeam.app/Info.plist') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: testbed-iphone
+          key: testbed-iphone-${{ needs.plan.outputs.sha }}
       - name: Run
         run: scripts/bed/start.sh "${{ matrix.on }}"
       - uses: actions/upload-artifact@v4

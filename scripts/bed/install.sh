@@ -47,6 +47,24 @@ case "$1" in
     scripts/bed/phone-avd.sh
     app="" ;;
   iphone)
+    fetch "$PHONE" -p '*.ipa'
+    gh release download android-v2.5.1 -R "$GITHUB_REPOSITORY" -D "$files/android-v2.5.1" --clobber -p '*.ipa'
+    # The desktop app of the same nightly, whose library the iPhone shows
+    fetch "$BUILD" -p '*.dmg'
+    hdiutil attach -nobrowse -quiet -mountpoint /tmp/anibeam-dmg "$files"/*.dmg
+    ditto /tmp/anibeam-dmg/Anibeam.app /Applications/Anibeam.app
+    hdiutil detach -quiet /tmp/anibeam-dmg
+    xattr -dr com.apple.quarantine /Applications/Anibeam.app 2> /dev/null || true
+    command -v ffmpeg > /dev/null || brew install --quiet ffmpeg
+    # A build that fails is the install check's to report, so the IPA's check still runs
+    if scripts/bed/iphone-app.sh "$PWD/testbed-iphone" > "$files/iphone-build.log" 2>&1; then
+      ditto "$PWD/testbed-iphone/Anibeam.app" "$files/Anibeam-simulator.app"
+    else
+      tail -n 60 "$files/iphone-build.log"
+    fi
+    # idb taps the native tab bar and menu by their accessibility labels
+    { brew tap -q facebook/fb && brew install -q idb-companion &&
+      python3 -m pip install -q --break-system-packages fb-idb; } || echo "::warning::idb did not install"
     app="" ;;
 esac
 {
