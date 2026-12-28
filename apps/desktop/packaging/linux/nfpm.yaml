@@ -7,7 +7,10 @@
 # updater treats a binary under /usr or /opt as package-managed, so apt and dnf do the updating.
 #
 # Depends and Requires are the libraries linux.yml installs before the smoke tests on
-# Debian 13 and Fedora 41: everything the bundle leaves to the host.
+# Debian 13 and Fedora 41: everything the bundle leaves to the host. The C library comes
+# first: @GLIBC@ is the newest glibc symbol version anything in the bundle asks for, which
+# packages.sh reads from the unpacked image, so apt and dnf refuse a system too old to run
+# it (#2067) rather than installing an app that stops with "GLIBC_2.xx not found".
 name: anibeam
 arch: amd64
 platform: linux
@@ -43,6 +46,7 @@ contents:
 overrides:
   deb:
     depends:
+      - libc6 (>= @GLIBC@)
       - ca-certificates
       - libgl1-mesa-dri
       - libgl1
@@ -65,6 +69,7 @@ overrides:
       - libssl3t64 | libssl3
   rpm:
     depends:
+      - glibc >= @GLIBC@
       - ca-certificates
       - mesa-dri-drivers
       - mesa-libEGL

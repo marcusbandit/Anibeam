@@ -72,12 +72,27 @@ install -m 755 "$here/anibeam.sh" "$tree/usr/bin/anibeam"
 # squashfs-root comes out drwx------; every user has to read the install.
 chmod -R u+rwX,go+rX,go-w "$tree"
 
+# The newest glibc symbol version any program or library in the bundle needs: the oldest
+# C library it runs on, and so the floor both packages ask for (#2067). Read from each ELF
+# file's version needs, so it follows the machine the build ran on with nothing to update.
+glibc="$(find "$app" -type f -print0 | while IFS= read -r -d '' f; do
+  [ "$(head -c 4 "$f" | tr -d '\0')" = $'\x7fELF' ] || continue
+  readelf -V -W "$f" 2>/dev/null | awk '
+    /Version needs section/ { needs = 1 }
+    /Version definition section/ { needs = 0 }
+    needs && match($0, /Name: GLIBC_[0-9]+(\.[0-9]+)+/) { print substr($0, RSTART + 12, RLENGTH - 12) }' || true
+done | sort -uV | tail -n 1)"
+[ -n "$glibc" ] || { echo "found no glibc version the bundle needs" >&2; exit 1; }
+echo "== the bundle needs glibc $glibc"
+config="$work/nfpm.yaml"
+sed "s/@GLIBC@/$glibc/g" "$here/nfpm.yaml" > "$config"
+
 echo "== packages $pkgver"
 export ANIBEAM_PKG_VERSION="$pkgver"
 cd "$tree" # nfpm.yaml names the files relative to the tree
 rm -f "$out"/anibeam_*_amd64.deb "$out"/anibeam-*.x86_64.rpm
-ANIBEAM_PKG_RELEASE="" "$nfpm_dir/nfpm" package --config "$here/nfpm.yaml" --packager deb \
+ANIBEAM_PKG_RELEASE="" "$nfpm_dir/nfpm" package --config "$config" --packager deb \
   --target "$out/anibeam_${pkgver}_amd64.deb" > /dev/null
-ANIBEAM_PKG_RELEASE=1 "$nfpm_dir/nfpm" package --config "$here/nfpm.yaml" --packager rpm \
+ANIBEAM_PKG_RELEASE=1 "$nfpm_dir/nfpm" package --config "$config" --packager rpm \
   --target "$out/anibeam-${pkgver}-1.x86_64.rpm" > /dev/null
 ls -la "$out"/anibeam_"${pkgver}"_amd64.deb "$out/anibeam-${pkgver}-1.x86_64.rpm"
