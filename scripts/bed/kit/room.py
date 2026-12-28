@@ -14,7 +14,7 @@ import urllib.request
 
 from .checks import Blocked, Failed
 from .steps import call, jobs_done
-from .tools import Process, free_port, tool, wait_port
+from .tools import Process, free_port, quiet, tool, wait_port
 
 # A show AniList knows, so every member's copy is matched to the same id: a room finds the
 # episode in a member's library by that id.
@@ -174,6 +174,7 @@ class Member:
 
     def start(self):
         self.w.start(timeout=90)
+        quiet(self.w)
         return self
 
     def js(self, src, timeout=60):
@@ -283,6 +284,7 @@ def seeded_roots(bed, names, library, empty=()):
     template = bed.root("template")
     w = bed.window(root=template, name="window-template")
     with w:
+        quiet(w)
         w.run(seed_steps(library), timeout=600)
         listed = w.call("ListSeries", {"tab": "All", "query": "", "sort": "Alpha", "direction": "Asc",
                                        "reveal_hidden": False})["series"]

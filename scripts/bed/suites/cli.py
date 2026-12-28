@@ -7,7 +7,7 @@ import time
 
 from kit import check, expect
 from kit.room import anilist_up, make_library
-from kit.tools import Cli, Process
+from kit.tools import Cli, Process, quiet
 
 # Every proxy points at a port nobody listens on, so a command that should send nothing
 # could not reach the internet if it tried.
@@ -67,12 +67,13 @@ def anibeam(bed):
 
         w = bed.window(root=root, name="window")
         with w:
+            quiet(w)
             out = bed.out / "ctl-shot.png"
             for args, words in ((["where"], ["home"]), (["pages"], ["library", "settings"]),
                                 (["go", "settings", "appearance"], []), (["where"], ["settings"]),
                                 (["tree", "pair"], []), (["back"], []), (["eval", "1 + 2"], ["3"]),
                                 (["wait", "true"], []), (["key", "Ctrl+K"], []), (["type", "frieren"], []),
-                                (["key", "Escape"], []), (["go", "library"], []), (["shot", out], [str(out.name)]),
+                                (["key", "Escape"], []), (["go", "library"], []), (["where"], ["library"]), (["shot", out], [str(out.name)]),
                                 (["click", "no-such-thing-anywhere"], [])):
                 want = 1 if args[0] == "click" else 0
                 run("ctl", "--root", root, *args, want=want, words=words)

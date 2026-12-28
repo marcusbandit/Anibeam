@@ -105,3 +105,14 @@ class Process:
 
     def __exit__(self, *exc):
         self.stop()
+
+
+# A window started by hand on a fresh root opens on its first-run introduction, over
+# everything; a check that is about something else puts it away as the person's Skip would
+QUIET = ("(function(){ var o = frame.item.onboardingPanel; if (o && o.visible) { o.visible = false;"
+         " frame.item.escapeStack.pop(o) } return true })()")
+
+
+def quiet(w):
+    w.eval(QUIET)
+    return w

@@ -16,6 +16,7 @@ from kit.hostnet import (DESK, HOME, HOME_OTHER, HOME_PHONE, LAPTOP, NOBODY, PHO
 from kit import hostnet
 from kit.room import make_library
 from kit.steps import jobs_done
+from kit.tools import quiet
 
 FRIEND = "100.64.0.5"   # a friend's device on the same tailnet: another Tailscale user
 SHOW = "Sousou no Frieren"
@@ -137,6 +138,7 @@ def trust(bed):
     library = make_library(bed, episodes=2)
     holes = []
     with desk_window(bed, bed.root("desk"), tailnet_with_friend()) as w:
+        quiet(w)
         add_source(w, library)
         prefs(w, share_over_tailscale=True, share_on_home_network=False)
         serving(w, DESK)
@@ -286,6 +288,7 @@ def pairing(bed):
     network()
     soft = []
     with desk_window(bed, bed.root("desk")) as w:
+        quiet(w)
         prefs(w, share_over_tailscale=True)
         serving(w, DESK)
         phone = Phone(DESK, source=PHONE, name="Pixel Example")
@@ -340,6 +343,7 @@ def library(bed):
     soft = []
     library = make_library(bed, episodes=3)
     with desk_window(bed, bed.root("desk")) as desk:
+        quiet(desk)
         add_source(desk, library)
         prefs(desk, share_over_tailscale=True)
         serving(desk, DESK)
@@ -390,6 +394,7 @@ def library(bed):
         folder.mkdir(exist_ok=True)
         env = {"ANIBEAM_TAILSCALE_STATUS": str(write_status(folder, "laptop", laptop_status())), "ANIBEAM_HOST_BIND": None}
         with bed.window(root=lap_root, name="window-laptop", env=env, size=(1280, 800)) as lap:
+            quiet(lap)
             lap.call("LookAtHosts")
 
             def listed():
@@ -468,6 +473,7 @@ def send(bed):
     lap_lib = bed.work / "laptop-library"
     bed.clip(lap_lib / SHOW / f"{SHOW} - 02.mkv", seconds=150, size="320x180")
     with desk_window(bed, bed.root("desk")) as desk:
+        quiet(desk)
         add_source(desk, desk_lib)
         prefs(desk, share_over_tailscale=True)
         serving(desk, DESK)
@@ -475,6 +481,7 @@ def send(bed):
         folder.mkdir(exist_ok=True)
         env = {"ANIBEAM_TAILSCALE_STATUS": str(write_status(folder, "laptop", laptop_status())), "ANIBEAM_HOST_BIND": None}
         with bed.window(root=bed.root("laptop"), name="window-laptop", env=env, size=(1280, 800)) as lap:
+            quiet(lap)
             add_source(lap, lap_lib)
             lap.call("LookAtHosts")
             targets = wait(lambda: lap.call("ListTargets")["hosts"] or (lap.call("LookAtHosts") and None), 60,
@@ -523,6 +530,7 @@ def home(bed):
         w = bed.window(root=bed.root("desk"), name="window-desk",
                        env={"ANIBEAM_TAILSCALE_STATUS": None, "ANIBEAM_HOST_BIND": None}, size=(1280, 800))
         with w:
+            quiet(w)
             add_source(w, library)
             prefs(w, share_over_tailscale=True, share_on_home_network=True)
             status_ = serving(w, HOME, 60)
@@ -644,6 +652,7 @@ def service(bed):
     env = {"ANIBEAM_HOST_BIND": f"127.0.0.1:{port}", "ANIBEAM_TAILSCALE_STATUS": None}
     library = make_library(bed, episodes=1)
     with bed.window(root=root, name="window-setup", env=env) as w:
+        quiet(w)
         add_source(w, library)
         prefs(w, share_over_tailscale=True)
     run_env = dict(bed.app.env(env))
@@ -666,6 +675,7 @@ def service(bed):
             # A window takes over; the host keeps answering
             w = bed.window(root=root, name="window-1", env=env)
             w.start(90)
+            quiet(w)
             wait(lambda: service_state(root) == "waiting", 30, "the service stepping aside")
             series, eps = files_of(w)
             w.call("SetSeriesNotes", {"series": series["id"], "notes": "written in the window"})
