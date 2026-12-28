@@ -16,6 +16,7 @@ Nothing runs on this machine but gh. See docs/agents/testbed.md.
 
 import argparse
 import json
+import os
 import pathlib
 import secrets
 import subprocess
@@ -67,7 +68,9 @@ def finish(run: str, out) -> int:
 def fetch(run: str, out) -> int:
     folder = pathlib.Path(out or REPO / f"testbed-{run}")
     folder.mkdir(parents=True, exist_ok=True)
-    got = subprocess.run(["gh", "run", "download", run, "-D", str(folder)], cwd=REPO, capture_output=True, text=True)
+    # Relative to the checkout, so no home folder goes into what gh is asked
+    rel = os.path.relpath(folder.resolve(), REPO)
+    got = subprocess.run(["gh", "run", "download", run, "-D", rel], cwd=REPO, capture_output=True, text=True)
     if got.returncode:
         sys.exit(f"testbed: {got.stderr.strip()}")
     # The report's links are relative to the jobs' folders, so it goes beside them

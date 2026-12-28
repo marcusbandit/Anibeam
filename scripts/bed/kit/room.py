@@ -1,0 +1,291 @@
+"""Watch together on one machine: a relay of either kind, and members, each its own window,
+root and library, driven through the app's own room code (apps/desktop/qml/room/Room.qml)."""
+
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import threading
+import time
+import urllib.request
+
+from .checks import Blocked, Failed
+from .steps import call, jobs_done
+from .tools import Process, free_port, tool, wait_port
+
+# A show AniList knows, so every member's copy is matched to the same id: a room finds the
+# episode in a member's library by that id.
+SHOW = "Sousou no Frieren"
+EPISODES = 3
+SECONDS = 150
+
+
+def seed_steps(folder):
+    return [
+        call("AddSource", {"path": str(folder)}, "added"),
+        {"eval": "vars.added.error === undefined || vars.added.error === null", "expect": True},
+        jobs_done(),
+        call("AutoMatch"),
+        jobs_done(300),
+    ]
+
+
+def anilist_up() -> bool:
+    try:
+        req = urllib.request.Request("https://graphql.anilist.co", data=b'{"query":"{Media(id:1){id}}"}',
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
+def parallel(fns):
+    """Runs the functions at once and returns their results in order; the first error is raised."""
+    out, errors = [None] * len(fns), []
+
+    def one(i, fn):
+        try:
+            out[i] = fn()
+        except BaseException as e:  # noqa: BLE001
+            errors.append(e)
+
+    threads = [threading.Thread(target=one, args=(i, fn), daemon=True) for i, fn in enumerate(fns)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    if errors:
+        raise errors[0]
+    return out
+
+
+class NativeRelay:
+    """anibeam-relay, which keeps its rooms in memory."""
+
+    kind = "native"
+
+    def __init__(self, bed):
+        self.exe = tool(bed, "anibeam-relay")
+        self.port = free_port()
+        self.url = f"http://127.0.0.1:{self.port}"
+        self.proc = Process([self.exe, "--listen", f"127.0.0.1:{self.port}"], bed.out / "relay.log")
+
+    def start(self):
+        self.proc.start()
+        wait_port(self.port, process=self.proc.process)
+        return self
+
+    def kill(self):
+        self.proc.kill()
+
+    def stop(self):
+        self.proc.stop()
+
+    def health(self) -> bool:
+        try:
+            with urllib.request.urlopen(self.url + "/health", timeout=5) as r:
+                return r.status == 200
+        except Exception:
+            return False
+
+
+class WorkerRelay:
+    """The Cloudflare Worker relay under `wrangler dev --local`: Durable Objects kept on disk,
+    no Cloudflare account. The tools job builds it with worker-build."""
+
+    kind = "worker"
+    WRANGLER = "wrangler@4.161.0"
+
+    def __init__(self, bed):
+        built = tool(bed, "worker") / "build"
+        if not (built / "index.js").exists():
+            raise Blocked("the tools job left no built Worker")
+        if not shutil.which("npx"):
+            raise Blocked("this runner has no node to run wrangler with")
+        self.dir = bed.work / "worker"
+        shutil.copytree(built, self.dir / "build", dirs_exist_ok=True)
+        # The repository's config without the custom domain and the build command: the build
+        # is done, and a local run serves no domain
+        text = (bed.repo / "relay/worker/wrangler.toml").read_text("utf-8")
+        text = re.sub(r"(?m)^routes = .*\n", "", text)
+        text = re.sub(r"(?ms)^\[build\]\n.*?(?=^\[)", "", text)
+        (self.dir / "wrangler.toml").write_text(text, encoding="utf-8")
+        self.port = free_port()
+        self.url = f"http://127.0.0.1:{self.port}"
+        self.state = bed.work / "worker-state"
+        self.log = bed.out / "wrangler.log"
+        self.proc = None
+
+    def start(self, timeout=240):
+        self.proc = Process(
+            ["npx", "--yes", self.WRANGLER, "dev", "--local", "--ip", "127.0.0.1", "--port", self.port,
+             "--persist-to", self.state, "--show-interactive-dev-session=false"],
+            self.log, env={"WRANGLER_SEND_METRICS": "false", "CI": "1"}, cwd=self.dir,
+        ).start()
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if not self.proc.alive():
+                raise Failed(f"wrangler dev ended:\n{self.proc.log()[-2000:]}")
+            if self.health():
+                return self
+            time.sleep(1)
+        raise Failed(f"wrangler dev did not answer /health in {timeout} s:\n{self.proc.log()[-2000:]}")
+
+    def health(self) -> bool:
+        try:
+            with urllib.request.urlopen(self.url + "/health", timeout=5) as r:
+                return r.status == 200
+        except Exception:
+            return False
+
+    def kill(self):
+        # npx starts node, which starts workerd: the whole group goes
+        if self.proc and self.proc.process:
+            try:
+                os.killpg(os.getpgid(self.proc.process.pid), 9)
+            except (ProcessLookupError, PermissionError):
+                pass
+            self.proc.kill()
+        subprocess.run(["pkill", "-9", "-f", f"--port {self.port}"], check=False)
+        subprocess.run(["pkill", "-9", "-f", "workerd"], check=False)
+
+    def stop(self):
+        self.kill()
+
+
+class Member:
+    """One person in a room: a window with a root of its own."""
+
+    def __init__(self, bed, name, root, size=(1280, 800)):
+        self.bed, self.name, self.root = bed, name, root
+        self.w = bed.window(root=root, name=f"window-{name.lower()}", size=size)
+
+    def start(self):
+        self.w.start(timeout=90)
+        return self
+
+    def js(self, src, timeout=60):
+        return self.w.eval(src, timeout)
+
+    def until(self, src, timeout=30, what=""):
+        try:
+            return self.w.until(src, timeout)
+        except Failed as e:
+            raise Failed(f"{self.name}: {what or src} did not happen in {timeout} s ({e})")
+
+    def setup(self, relay_url):
+        ok = self.js(f"frame.item.room.setRelay({json.dumps(relay_url)}) && frame.item.room.setName({json.dumps(self.name)})")
+        if ok is not True:
+            raise Failed(f"{self.name}: the relay or the name was not taken: {self.js('frame.item.room.error')}")
+
+    def episodes(self):
+        """The file id of each episode, by number."""
+        listed = self.w.call("ListSeries", {"tab": "All", "query": "", "sort": "Alpha", "direction": "Asc",
+                                            "reveal_hidden": False})["series"]
+        if not listed:
+            return {}
+        detail = self.w.call("GetSeries", {"series": listed[0]["id"]})
+        return {int(e["number"]): e["file"] for e in detail["episodes"]}
+
+    def matched(self):
+        listed = self.w.call("ListSeries", {"tab": "All", "query": "", "sort": "Alpha", "direction": "Asc",
+                                            "reveal_hidden": False})["series"]
+        return bool(listed) and bool(listed[0].get("match_info"))
+
+    def open(self, file):
+        self.js(f"frame.item.go('player', {{file: {int(file)}}}); true")
+        self.until("driver.item.pageReady('player') && frame.item.pageItem.loaded === true "
+                   "&& frame.item.pageItem.duration > 100", 60, "the player opening")
+
+    def create(self):
+        self.js("frame.item.room.create(frame.item.pageItem.session.session); true")
+        self.until("frame.item.room.inRoom === true", 30, "the room starting")
+        return self.js("frame.item.room.info.code")
+
+    def join(self, code, timeout=60):
+        self.js(f"frame.item.room.join({json.dumps(code)}); true")
+        self.until("frame.item.room.inRoom === true", 30, "joining")
+        self.until("driver.item.pageReady('player') && frame.item.pageItem.loaded === true "
+                   "&& frame.item.pageItem.roomed === true", timeout, "the player opening in the room")
+
+    def state(self):
+        """Where this player is, read in one go with this machine's clock."""
+        return self.js(
+            "(function(){ var p = driver.item.pageReady('player') ? frame.item.pageItem : null;"
+            " var r = frame.item.room;"
+            " return { t: Date.now(), pos: p ? p.timePos : null, paused: p ? p.paused : null,"
+            " roomed: p ? p.roomed : false, inRoom: r.inRoom, code: r.inRoom ? r.info.code : '',"
+            " connected: r.inRoom ? r.info.connected : false, detached: r.inRoom ? r.info.detached : false,"
+            " members: r.inRoom ? r.info.members.map(function(m){ return m.name + ':' + m.ready }) : [],"
+            " error: r.error } })()"
+        )
+
+    def shot(self, name):
+        try:
+            self.js("if (driver.item.pageReady('player')) frame.item.pageItem.showChrome(); true")
+        except Failed:
+            pass
+        return self.w.shot(name)
+
+    def stop(self):
+        self.w.stop()
+
+    def kill(self):
+        self.w.kill()
+
+
+def spread(members, samples=3, gap=1.0):
+    """How far each member's player is from the first one's, in seconds, worst of a few
+    readings taken at once. Each reading carries its own clock, so the playing ones are
+    moved to one moment before they are compared."""
+    worst = {}
+    readings = []
+    for _ in range(samples):
+        got = parallel([m.state for m in members])
+        readings.append(got)
+        t0 = got[0]["t"]
+        for m, s in zip(members, got):
+            if s["pos"] is None:
+                raise Failed(f"{m.name} has no player open: {s}")
+        for m, s in zip(members[1:], got[1:]):
+            moved = lambda r: r["pos"] - (0 if r["paused"] else (r["t"] - t0) / 1000)  # noqa: E731
+            d = abs(moved(s) - moved(got[0]))
+            worst[m.name] = max(worst.get(m.name, 0), d)
+        time.sleep(gap)
+    return worst, readings
+
+
+def make_library(bed, name="library", episodes=EPISODES):
+    folder = bed.work / name
+    for n in range(1, episodes + 1):
+        bed.clip(folder / SHOW / f"{SHOW} - {n:02d}.mkv", seconds=SECONDS, size="320x180")
+    return folder
+
+
+def seeded_roots(bed, names, library, empty=()):
+    """One matched root, copied for every member: each copy then has the same show under the
+    same AniList id, with no second match against AniList. Names in `empty` get a root with
+    nothing in its library."""
+    if not anilist_up():
+        raise Blocked("AniList does not answer, and a room needs the show matched")
+    template = bed.root("template")
+    w = bed.window(root=template, name="window-template")
+    with w:
+        w.run(seed_steps(library), timeout=600)
+        listed = w.call("ListSeries", {"tab": "All", "query": "", "sort": "Alpha", "direction": "Asc",
+                                       "reveal_hidden": False})["series"]
+        if not listed or not listed[0].get("match_info"):
+            raise Failed(f"the show was not matched on AniList: {json.dumps(listed)[:600]}")
+        bed.note(f"matched {listed[0]['title']!r}, AniList {listed[0]['match_info']}"[:300])
+    roots = {}
+    for n in names:
+        if n in empty:
+            roots[n] = bed.root(f"root-{n.lower()}")
+            continue
+        target = bed.work / f"root-{n.lower()}"
+        shutil.copytree(template, target, ignore=shutil.ignore_patterns("*.sock", "*.lock"))
+        roots[n] = target
+    return roots
