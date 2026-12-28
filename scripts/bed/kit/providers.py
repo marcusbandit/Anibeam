@@ -741,6 +741,22 @@ def write_hosts(text: str, scratch: pathlib.Path):
     flush_dns()
 
 
+def resolver_state():
+    """What the resolver and the hosts file say, for a Blocked line."""
+    try:
+        said = socket.getaddrinfo("graphql.anilist.co", 443, type=socket.SOCK_STREAM)
+        said = sorted({a[4][0] for a in said})
+    except OSError as e:
+        said = str(e)
+    ours = [l for l in hosts_file().read_text("utf-8", "replace").splitlines() if l.endswith(MARK)]
+    text = f"getaddrinfo says {said}; the hosts file has {len(ours)} of our lines"
+    if platform.system() == "Darwin":
+        done = _run(["dscacheutil", "-q", "host", "-a", "name", "graphql.anilist.co"], check=False)
+        if done is not None:
+            text += f"; dscacheutil says {' '.join(done.stdout.split())[:200]}"
+    return text
+
+
 def flush_dns():
     if platform.system() == "Darwin":
         _run(["dscacheutil", "-flushcache"], sudo=True, check=False)
@@ -826,7 +842,7 @@ class StandIn:
                 nudged = time.monotonic()
             time.sleep(0.5)
         else:
-            raise Blocked("the hosts file did not take: graphql.anilist.co is not 127.0.0.1 here")
+            raise Blocked("the hosts file did not take: graphql.anilist.co is not 127.0.0.1 here; " + resolver_state())
         if time.monotonic() - began > 3:
             self.bed.note(f"the hosts file took {time.monotonic() - began:.0f} s to take")
         if platform.system() == "Linux":
