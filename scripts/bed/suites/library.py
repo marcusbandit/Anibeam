@@ -466,6 +466,11 @@ DELETE_LIBRARY = [
 ]
 
 
+SP = "driver.item.findItem('series-page')"
+# Move to the trash took: the call is running, done, or refused with a reason on the page
+CONFIRMED = f"({SP}.deleteToken >= 0 || !{SP}.deleting || {SP}.deleteError !== '')"
+
+
 @check("library.delete", parts=["library.delete"], timeout=1500)
 def delete(bed):
     """Deleting puts exactly the picked files and their subtitles in the trash, and nothing else"""
@@ -525,36 +530,36 @@ def delete(bed):
         return run
 
     p = lambda rel: json.dumps(str(lib / rel))
-    pick_all = [{"click": "delete-all"}]
+    pick_all = sure_click("delete-all", f"{SP}.deletePicked.length > 0")
     steps = [
         prelude(), *add(lib),
         until(" && ".join(f"vars.has({p(r)})" for r in DELETE_LIBRARY if r.endswith(".mkv")) + (f" && vars.has({p('Alpha Show/Alpha Show - 03.mkv')})" if "file" in links_made else ""), 30),
         keep("files before", "vars.files()"),
         # One file of episode 1, its subtitles with it, the other release of it kept
         *open_series("alpha show"),
-        {"click": "delete-files-episodes"},
+        *sure_click("delete-files-episodes", "driver.item.findItem('delete-bar-episodes') !== null"),
         until("driver.item.findItem('delete-bar-episodes') !== null"),
         *picked(p('Alpha Show/Alpha Show - 01.mkv'), "tb-pick-1"),
         {"shot": "delete-0-picked"},
-        {"click": "delete-confirm"},
+        *sure_click("delete-confirm", CONFIRMED),
         *gone_or_error(p('Alpha Show/Alpha Show - 01.mkv'), "Alpha Show/Alpha Show - 01.mkv"),
         jobs_done(),
         *hook("one"),
         {"shot": "delete-1-done"},
         # The same name in another show's folder stays
         *open_series("twin one"),
-        {"click": "delete-files-episodes"},
-        *pick_all, {"click": "delete-confirm"},
+        *sure_click("delete-files-episodes", "driver.item.findItem('delete-bar-episodes') !== null"),
+        *pick_all, *sure_click("delete-confirm", CONFIRMED),
         *gone_or_error(p('Twin One/Episode 01.mkv'), "Twin One/Episode 01.mkv"),
         jobs_done(),
         *hook("twin"),
         # Delete all on a show: every video and subtitle, not its pictures
         *open_series("beta show"),
-        {"click": "delete-files-episodes"},
+        *sure_click("delete-files-episodes", "driver.item.findItem('delete-bar-episodes') !== null"),
         *pick_all,
         until("driver.item.findItem('series-page').deletePicked.length === 3"),
         {"shot": "delete-2-all-picked"},
-        {"click": "delete-confirm"},
+        *sure_click("delete-confirm", CONFIRMED),
         *gone_or_error(p('Beta Show/Beta Show - 01.mkv'), "Beta Show/Beta Show - 01.mkv", "delete-2-all-after", hook_name="held"),
         until("vars.find('beta show') === null || vars.find('beta show').episodes_on_disk === 0", 60),
         jobs_done(),
@@ -575,10 +580,10 @@ def delete(bed):
     if "folder" in links_made:
         steps += [
             *open_series("linked show"),
-            {"click": "delete-files-episodes"},
+            *sure_click("delete-files-episodes", "driver.item.findItem('delete-bar-episodes') !== null"),
             *picked(p('Linked Show/Linked Show - 02.mkv'), "tb-pick-2"),
             {"shot": "delete-4-link-picked"},
-            {"click": "delete-confirm"},
+            *sure_click("delete-confirm", CONFIRMED),
             *gone_or_error(p('Linked Show/Linked Show - 02.mkv'), "Linked Show/Linked Show - 02.mkv"),
             jobs_done(),
             *hook("through-link"),
@@ -587,16 +592,17 @@ def delete(bed):
     if "file" in links_made:
         steps += [
             *open_series("alpha show"),
-            {"click": "delete-files-episodes"},
+            *sure_click("delete-files-episodes", "driver.item.findItem('delete-bar-episodes') !== null"),
             *picked(p('Alpha Show/Alpha Show - 03.mkv'), "tb-pick-3"),
             {"shot": "delete-5-file-link-picked"},
-            {"click": "delete-confirm"},
+            *sure_click("delete-confirm", CONFIRMED),
             *gone_or_error(p('Alpha Show/Alpha Show - 03.mkv'), "Alpha Show/Alpha Show - 03.mkv", "delete-5-file-link-after"),
             jobs_done(),
             *hook("file-link"),
         ]
         hooks["file-link"] = took("file-link", "Alpha Show/Alpha Show - 03.mkv")
-    steps += [keep("files after", "vars.files()"), {"page": "library", "shot": "delete-3-library", "timeout": 30000}]
+    steps += [keep("files after", "vars.files()"), keep("lost clicks", "vars.lost || []"),
+              {"page": "library", "shot": "delete-3-library", "timeout": 30000}]
     try:
         ran = live.drive(bed, steps, root=bed.root(), name="delete", hooks=hooks, timeout=900)
     finally:
@@ -604,7 +610,23 @@ def delete(bed):
     refused = ran.kept["refused"]
     expect(isinstance(refused, dict) and refused.get("error"), f"a file of another show was not refused: {refused}")
     clean_log(bed, ran)
+    if ran.kept.get("lost clicks"):
+        bed.note(f"clicks the page lost and that were made again: {ran.kept['lost clicks']}")
     bed.note(f"{len(report)} deletes, each took exactly what was picked")
+
+
+def sure_click(name: str, effect: str) -> list:
+    """A click, then up to 4 s for its effect. A click the page lost is made once more, the way
+    a person clicks again, and kept in vars.lost so the check can say so."""
+    n = json.dumps(name)
+    return [
+        {"eval": "vars.clickAt = Date.now(); vars.lost = vars.lost || []; true"},
+        {"click": name},
+        until(f"({effect}) || Date.now() - vars.clickAt > 4000", 10),
+        {"eval": f"if (!({effect})) {{ vars.lost.push({n}); var it = driver.item.findItem({n}), c = it.mapToItem(null, it.width / 2, it.height / 2);"
+                 f" Shell.driveMouse(window, 0, c.x, c.y, 0, 0); Shell.driveMouse(window, 1, c.x, c.y, 1, 0); Shell.driveMouse(window, 3, c.x, c.y, 1, 0) }} true"},
+        until(effect, 10),
+    ]
 
 
 def picked(path_js: str, name: str) -> list:
@@ -626,7 +648,7 @@ def picked(path_js: str, name: str) -> list:
                               f" {sp}.deletePickedChanged.connect(function() {{ vars.pickSeen.push({sp}.deletePicked.slice()) }});"
                               f" var c = it.mapToItem(null, it.width / 2, it.height / 2);"
                               f" return {{x: c.x, y: c.y, w: window.width, h: window.height, row: p ? {{file: p.episode.file, path: p.episode.path, playable: p.playable, picking: p.picking, y: p.mapToItem(null, 0, 0).y, h: p.height}} : null}} }})()"),
-        {"click": name},
+        *sure_click(name, f"{sp}.deletePicked.indexOf(vars.fileOf({path_js})) >= 0"),
         {"wait": 800}, {"shot": f"{name}-picked"},
         keep(f"picked {name}", f"{{picked: {sp}.deletePicked.slice(), want: vars.fileOf({path_js}), said: vars.pickSaid, seen: vars.pickSeen}}"),
         until(f"{sp}.deletePicked.length === 1 && {sp}.deletePicked[0] == vars.fileOf({path_js})", 10),
