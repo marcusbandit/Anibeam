@@ -176,14 +176,22 @@ def meet(bed, host, swarm):
     import urllib.parse
     import urllib.request
 
-    base = host.w.call("GetDownloads")["status"]["settings"]["torrent_url"]
+    where = {}
 
     def api(path, form=None):
         data = urllib.parse.urlencode(form).encode() if form else None
-        with urllib.request.urlopen(base + path, data=data, timeout=10) as r:
+        with urllib.request.urlopen(where["base"] + path, data=data, timeout=10) as r:
             return r.read()
+
+    def holds():
+        # The client may still be starting, on a port the settings name once it is up
+        try:
+            where["base"] = host.w.call("GetDownloads")["status"]["settings"]["torrent_url"]
+            return json.loads(api(f"/api/v2/torrents/info?hashes={swarm.hash}") or b"[]")
+        except Exception:  # noqa: BLE001
+            return None
     try:
-        wait_for(lambda: json.loads(api(f"/api/v2/torrents/info?hashes={swarm.hash}") or b"[]"), 60)
+        wait_for(holds, 90)
         port = json.loads(api("/api/v2/app/preferences"))["listen_port"]
         api("/api/v2/torrents/addPeers", {"hashes": swarm.hash, "peers": f"127.0.0.1:{swarm.seeder}"})
         swarm.connect(port)
