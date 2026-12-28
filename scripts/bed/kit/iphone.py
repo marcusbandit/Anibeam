@@ -87,7 +87,7 @@ class Sim:
         if shutil.which("idb"):
             started = time.monotonic()
             try:
-                self.idb("ui", "describe-all", "--json", timeout=300, check=False)
+                self.idb("ui", "describe-all", "--json", timeout=300)
                 self.about += f", idb ready after {time.monotonic() - started:.0f} s"
             except Failed as e:
                 self.about += f", {e}"
@@ -123,8 +123,10 @@ class Sim:
     def cpu(self, pid) -> float:
         """The seconds of processor time an app has used: a simulator's apps are the Mac's own."""
         said = run("ps", "-o", "time=", "-p", pid, check=False).strip()
+        if not said:
+            raise Failed("the app was gone while nobody touched it")
         total = 0.0
-        for part in said.replace("-", ":").split(":") if said else []:
+        for part in said.replace("-", ":").split(":"):
             total = total * 60 + float(part)
         return total
 

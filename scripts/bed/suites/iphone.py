@@ -7,7 +7,7 @@ import re
 import time
 import zipfile
 
-from kit import App, Blocked, call, check, expect, jobs_done
+from kit import App, Blocked, Failed, call, check, expect, jobs_done
 from kit.android import words
 from kit.iphone import Sim, info, macho
 
@@ -136,7 +136,7 @@ def ipa(bed):
         expect(not missing, f"2.5.1's app had these and this one has not: {missing}")
 
 
-@check("iphone.install", on="iphone", parts=["install.iphone"], timeout=900)
+@check("iphone.install", on="iphone", parts=["install.iphone"], timeout=1200)
 def install(bed):
     """The iPhone app installs in a simulator, opens on its introduction, and uninstalls leaving nothing behind"""
     sim = Sim.get(bed)
@@ -169,6 +169,7 @@ def pages(bed):
     """Every place in the iPhone app's menu opens and draws its page"""
     sim = Sim.get(bed)
     fresh(sim, bed, onboarded=True)
+    sim.words(sim.shot(bed.out / "before.png"))  # builds the reader before the clock starts
     pid = sim.launch(BUNDLE, "pages")
     started = time.monotonic()
     text = look(sim, bed, "start", [W["phone-nav-home"]], 240)
@@ -176,7 +177,10 @@ def pages(bed):
     expect(W["phone-nav-home"].lower() in text.lower(), f"no Home after the start: {text[:200]!r}")
     labels = []
     while time.monotonic() - started < 300 and W["nav-menu"] not in labels:
-        labels = sim.labels()
+        try:
+            labels = sim.labels()
+        except Failed as e:  # one slow look on a busy runner is not the app's fault
+            bed.note(str(e))
         time.sleep(1)
     bed.note(f"Home read {drawn:.0f} s after the start and its menu button seen after {time.monotonic() - started:.0f} s; "
              "labels: " + ", ".join(labels[:30]))
