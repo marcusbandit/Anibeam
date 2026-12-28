@@ -36,6 +36,15 @@ case "$1" in
     command -v ffmpeg > /dev/null || brew install --quiet ffmpeg ;;
   android)
     fetch "$PHONE" -p '*.apk'
+    # The released ones an update starts from, each in a folder of its own
+    for old in android-v2.5.1 android-v2.1.1; do
+      gh release download "$old" -R "$GITHUB_REPOSITORY" -D "$files/$old" --clobber -p '*.apk'
+    done
+    # The emulator needs KVM, which the runner has but keeps to root
+    echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+    sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+    sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg sqlite3 > /dev/null
+    scripts/bed/phone-avd.sh
     app="" ;;
   iphone)
     app="" ;;
