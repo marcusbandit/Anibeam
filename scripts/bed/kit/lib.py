@@ -41,7 +41,9 @@ vars.watch = function(id, number) { var e = vars.detail(id).episodes.filter(func
 vars.sources = function() { return vars.c('ListSources').sources };
 vars.walk = function(test) { var stack = [window.contentItem], hits = []; while (stack.length) { var it = stack.pop(); if (!it.visible) continue; try { if (test(it) && driver.item.shown(it)) hits.push(it) } catch (e) {} var k = it.children; for (var i = k.length - 1; i >= 0; i--) stack.push(k[i]) } return hits };
 vars.tag = function(test, name) { var hits = vars.walk(test); if (!hits.length) throw new Error('nothing on screen for ' + name); hits[0].objectName = name; return true };
-vars.row = function(path) { return function(it) { return it.episode !== undefined && it.episode !== null && it.episode.path === path && String(it).indexOf('EpisodeRow') === 0 } };
+vars.same = function(a, b) { var n = function(p) { return String(p).replace(/\\/g, '/').replace(/^\/private\//, '/').toLowerCase() }; return n(a) === n(b) };
+vars.row = function(path) { return function(it) { return it.episode !== undefined && it.episode !== null && vars.same(it.episode.path, path) && String(it).indexOf('EpisodeRow') === 0 } };
+vars.pickOf = function(path) { var r = vars.row(path); return function(it) { if (it.objectName !== 'episode-pick') return false; for (var p = it.parent; p; p = p.parent) if (r(p)) return true; return false } };
 true
 """
 
@@ -113,35 +115,60 @@ def run(*args, check=True, timeout=120):
 
 
 class Drive:
-    """A drive that can be pulled and plugged back in while Anibeam runs: a loop-mounted ext4
-    image on Linux, a disk image on a Mac, a subst drive letter on Windows. `where` is the
-    folder on it that holds the library."""
+    """A drive that can be pulled and plugged back in while Anibeam runs, as a person's own
+    drive comes and goes: a loop-mounted ext4 image on Linux, a disk image under /Volumes on a
+    Mac, an attached VHD with its own drive letter on Windows. `where` is the folder on it that
+    holds the library."""
 
     def __init__(self, work: pathlib.Path):
         self.work = work
         self.system = platform.system()
         self.letter = None
         self.mnt = work / "drive"
-        self.mnt.mkdir(parents=True, exist_ok=True)
         if self.system == "Linux":
             if not shutil.which("sudo"):
                 raise Blocked("no sudo to mount a disk image")
+            self.mnt.mkdir(parents=True, exist_ok=True)
             self.image = work / "drive.img"
             run("truncate", "-s", "96M", self.image)
             run("mkfs.ext4", "-q", "-F", self.image)
         elif self.system == "Darwin":
+            name = "TBAway" + os.urandom(3).hex()
+            self.mnt = pathlib.Path("/Volumes") / name
             self.image = work / "drive.dmg"
-            run("hdiutil", "create", "-quiet", "-size", "96m", "-fs", "HFS+", "-volname", "TBAway", self.image)
+            run("hdiutil", "create", "-quiet", "-size", "96m", "-fs", "HFS+", "-volname", name, self.image)
         else:
             used = set(_windows_letters())
             free = [c for c in "PQRSTUVWXYJKLMNO" if c not in used]
             if not free:
-                raise Blocked("no free drive letter for subst")
+                raise Blocked("no free drive letter for the VHD")
             self.letter = free[0] + ":"
+            self.image = work / "drive.vhdx"
+            self._diskpart(f'create vdisk file="{self.image}" maximum=96 type=expandable', f'select vdisk file="{self.image}"',
+                           "attach vdisk", "create partition primary", 'format fs=ntfs label="TBAway" quick',
+                           f"assign letter={self.letter[0]}")
+            self._wait(True)
+            self.plugged = True
+            return
         self.plugged = False
         self.plug()
         if self.system == "Linux":
             run("sudo", "-n", "chown", f"{os.getuid()}:{os.getgid()}", self.mnt)
+
+    def _diskpart(self, *lines):
+        script = self.work / "diskpart.txt"
+        script.write_text("\n".join(lines) + "\n", encoding="ascii")
+        done = run("diskpart", "/s", script, check=False, timeout=180)
+        if done.returncode:
+            raise Blocked(f"diskpart failed: {(done.stdout + done.stderr)[-600:]}")
+
+    def _wait(self, there: bool):
+        import time
+        deadline = time.monotonic() + 30
+        while os.path.exists(str(self.top)) != there:
+            if time.monotonic() > deadline:
+                raise Blocked(f"{self.top} {'never came' if there else 'never went'}")
+            time.sleep(0.25)
 
     @property
     def top(self) -> pathlib.Path:
@@ -155,9 +182,11 @@ class Drive:
         if self.system == "Linux":
             run("sudo", "-n", "mount", "-o", "loop", self.image, self.mnt)
         elif self.system == "Darwin":
-            run("hdiutil", "attach", "-quiet", "-nobrowse", "-mountpoint", self.mnt, self.image)
+            run("hdiutil", "attach", "-quiet", "-nobrowse", self.image)
         else:
-            run("subst", self.letter, self.mnt)
+            self._diskpart(f'select vdisk file="{self.image}"', "attach vdisk", "select partition 1",
+                           f"assign letter={self.letter[0]} noerr")
+        self._wait(True)
         self.plugged = True
 
     def pull(self):
@@ -168,7 +197,7 @@ class Drive:
         elif self.system == "Darwin":
             run("hdiutil", "detach", "-quiet", "-force", self.mnt)
         else:
-            run("subst", self.letter, "/D")
+            self._diskpart(f'select vdisk file="{self.image}"', "detach vdisk")
         self.plugged = False
         if self.where.exists():
             raise Failed(f"{self.where} is still there after the drive was pulled")

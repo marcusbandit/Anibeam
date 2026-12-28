@@ -25,6 +25,19 @@ def add(folder, timeout=300):
         call("AddSource", {"path": str(folder)}, "added"),
         {"eval": "vars.added.error === undefined || vars.added.error === null", "expect": True},
         jobs_done(timeout),
+        *summary_closed(),
+    ]
+
+
+def summary_closed():
+    """The Folder added summary opens a few seconds after a first scan settles, over whatever
+    is on screen; a person reads it and closes it before going on."""
+    up = "(frame.scanSummaryPanel && frame.scanSummaryPanel.visible)"
+    return [
+        {"eval": "vars.t0 = Date.now(); true"},
+        until(f"{up} || Date.now() - vars.t0 > 12000", 20),
+        {"eval": f"if ({up}) frame.scanSummaryPanel.close(); true"},
+        until(f"!{up}", 5),
     ]
 
 
@@ -86,10 +99,9 @@ SIDECARS = {
     "Dungeon Meshi/Dungeon Meshi - 01 [1080p].en.srt": "Dungeon Meshi/Dungeon Meshi - 01 [1080p].mkv",
     "Dungeon Meshi/Dungeon Meshi - 01 [1080p].ass": "Dungeon Meshi/Dungeon Meshi - 01 [1080p].mkv",
 }
-# The show a person would file each top folder under, by words in its title
-SHOWS = {"Mushishi": "mushishi", "One Piece": "one piece", "Kimetsu no Yaiba": "kimetsu", "Cowboy Bebop": "bebop",
-         "葬送のフリーレン": "葬送", "Café Ünïcode ✨": "ünïcode", "3x3 Eyes": "3x3", "86 Eighty-Six": "86",
-         "Dungeon Meshi": "dungeon"}
+# Top folders that each hold a show of their own
+SHOWS = ["Mushishi", "One Piece", "Kimetsu no Yaiba", "Cowboy Bebop", "葬送のフリーレン", "Café Ünïcode ✨", "3x3 Eyes",
+         "86 Eighty-Six", "Dungeon Meshi"]
 
 
 def reads_as(found: dict, want) -> tuple[bool, str]:
@@ -134,12 +146,12 @@ def names(bed):
         got = found.get(norm(lib / video)) or {}
         if norm(lib / rel) not in {norm(p) for p in got.get("sidecars", [])}:
             wrong.append(f"{rel} is not a subtitle of {video}: {got.get('sidecars')}")
-    # Every show under the title its folder gives, and no show twice
-    titles = [unicodedata.normalize("NFC", c["title"]).lower() for c in cards]
-    for folder, words in SHOWS.items():
-        holding = [t for t in titles if words in t]
+    # Every folder a show of its own. By folder, not title: a match may retitle it
+    for folder in SHOWS:
+        top = norm(lib / folder)
+        holding = [c for c in cards if norm(c["path"]) == top or norm(c["path"]).startswith(top + os.sep)]
         if not holding:
-            wrong.append(f"no show is titled like {folder!r}: {titles}")
+            wrong.append(f"no show holds the folder {folder!r}: {[c['path'] for c in cards]}")
     films = [c for c in cards if c["film"] or c["kind"] == "Movie"]
     bed.note(f"{len(cards)} shows and films from {len(NAMES)} videos; {len(films)} films")
     expect(len(films) == 2, f"2 films in the folder, the library holds {len(films)}: {[c['title'] for c in films]}")
@@ -445,7 +457,9 @@ DELETE_LIBRARY = [
 @check("library.delete", parts=["library.delete"], timeout=1500)
 def delete(bed):
     """Deleting puts exactly the picked files and their subtitles in the trash, and nothing else"""
-    top = bed.work / "del"
+    # Resolved, as the library keeps it: /private/tmp on macOS, long names on Windows
+    (bed.work / "del").mkdir(parents=True, exist_ok=True)
+    top = (bed.work / "del").resolve()
     lib = top / "library"
     outside = top / "outside"
     build(lib, DELETE_LIBRARY, bed.clip)
@@ -508,7 +522,7 @@ def delete(bed):
         *open_series("alpha show"),
         {"click": "delete-files-episodes"},
         until("driver.item.findItem('delete-bar-episodes') !== null"),
-        *tagged(f"vars.row({p('Alpha Show/Alpha Show - 01.mkv')})", "tb-pick-1"),
+        *tagged(f"vars.pickOf({p('Alpha Show/Alpha Show - 01.mkv')})", "tb-pick-1"),
         until("driver.item.findItem('series-page').deletePicked.length === 1"),
         {"shot": "delete-0-picked"},
         {"click": "delete-confirm"},
@@ -548,7 +562,9 @@ def delete(bed):
         steps += [
             *open_series("linked show"),
             {"click": "delete-files-episodes"},
-            *tagged(f"vars.row({p('Linked Show/Linked Show - 02.mkv')})", "tb-pick-2"),
+            *tagged(f"vars.pickOf({p('Linked Show/Linked Show - 02.mkv')})", "tb-pick-2"),
+            until("driver.item.findItem('series-page').deletePicked.length === 1"),
+            {"shot": "delete-4-link-picked"},
             {"click": "delete-confirm"},
             *gone_or_error(p('Linked Show/Linked Show - 02.mkv'), "Linked Show/Linked Show - 02.mkv"),
             jobs_done(),
@@ -559,9 +575,11 @@ def delete(bed):
         steps += [
             *open_series("alpha show"),
             {"click": "delete-files-episodes"},
-            *tagged(f"vars.row({p('Alpha Show/Alpha Show - 03.mkv')})", "tb-pick-3"),
+            *tagged(f"vars.pickOf({p('Alpha Show/Alpha Show - 03.mkv')})", "tb-pick-3"),
+            until("driver.item.findItem('series-page').deletePicked.length === 1"),
+            {"shot": "delete-5-file-link-picked"},
             {"click": "delete-confirm"},
-            *gone_or_error(p('Alpha Show/Alpha Show - 03.mkv'), "Alpha Show/Alpha Show - 03.mkv"),
+            *gone_or_error(p('Alpha Show/Alpha Show - 03.mkv'), "Alpha Show/Alpha Show - 03.mkv", "delete-5-file-link-after"),
             jobs_done(),
             *hook("file-link"),
         ]
@@ -577,10 +595,12 @@ def delete(bed):
     bed.note(f"{len(report)} deletes, each took exactly what was picked")
 
 
-def gone_or_error(path_js: str, what: str) -> list:
+def gone_or_error(path_js: str, what: str, shot: str = "") -> list:
     """After Move to the trash: the file leaves the library, or the page says why not."""
     sp = "driver.item.findItem('series-page')"
+    look = [{"wait": 3000}, {"shot": shot}] if shot else []
     return [
+        *look,
         until(f"!vars.has({path_js}) || ({sp} && {sp}.deleteError !== '')", 60),
         {"wait": 300},
         {"eval": f"{sp} ? {sp}.deleteError : ''", "expect": ""},
@@ -799,9 +819,10 @@ def view(bed):
     page = "driver.item.findItem('library-page')"
     prep = [
         prelude(),
-        # Some scores and a watched film, so the sorts and the Watched tab have something to show
+        # Some scores and a show marked Completed, so the sorts and the Watched tab have something
+        # to show. A film played to its end here reaches the Watched tab in library.view.watched
         {"eval": "vars.c('SetScore', {series: vars.id('mushishi'), score: 9}); vars.c('SetScore', {series: vars.id('cowboy bebop'), score: 7});"
-                 " vars.c('SetScore', {series: vars.id('dungeon meshi'), score: 8}); vars.watch(vars.id('kimi no na wa'), 1);"
+                 " vars.c('SetScore', {series: vars.id('dungeon meshi'), score: 8}); vars.c('SetListStatus', {series: vars.id('cowboy bebop'), status: 'Completed'});"
                  " vars.watch(vars.id('frieren'), 1); true"},
         jobs_done(),
         {"page": "library"},
@@ -896,8 +917,8 @@ def view(bed):
         problems.append(f"Movies tab shows {k['tab movies']}, the films are {sorted(films)}")
     if set(k["tab series"]) & films:
         problems.append(f"Series tab shows films: {set(k['tab series']) & films}")
-    if not any("Kimi" in t for t in k["tab watched"]):
-        problems.append(f"Watched tab does not hold the watched film: {k['tab watched']}")
+    if not any("Bebop" in t for t in k["tab watched"]):
+        problems.append(f"Watched tab does not hold the show marked Completed: {k['tab watched']}")
     if len(k["search"]) != 1 or "frieren" not in k["search"][0].lower():
         problems.append(f"a search for frieren shows {k['search']}")
     for cut in ["None", "Season", "Type", "Genre", "WatchState"]:
@@ -915,6 +936,29 @@ def view(bed):
         problems.append("an unhidden show did not come back")
     bed.note(f"{len(every)} shows; groups: " + "; ".join(f"{c}: {len(k[f'group {c}']['boxes'])}" for c in ["Season", "Type", "Genre", "WatchState"]))
     expect(not problems, "\n".join(problems))
+
+
+@check("library.view.watched", parts=["library.view"], timeout=900)
+def view_watched(bed):
+    """A film played to its end here, with nobody signed in, moves to the Watched tab"""
+    root, lib, cards = matched(bed)
+    page = "driver.item.findItem('library-page')"
+    ran = drive(bed, [
+        prelude(),
+        {"eval": "vars.watch(vars.id('kimi no na wa'), 1); true"},
+        jobs_done(),
+        keep("film", "(function() { var s = vars.find('kimi no na wa'); var d = vars.detail(s.id); return {watched_here: d.episodes.map(function(e) { return e.watched }), card_watched: s.watched, state: s.watched_state} })()"),
+        {"page": "library"},
+        until(f"driver.item.pageReady('library') && {page}.cardIds().length > 0", 30), {"wait": 800},
+        keep("tabs", f"{page}.tabNames"),
+        keep("movies", f"{page}.tabCounts"),
+        {"shot": "watched-0-library"},
+    ], root=root, name="watched", timeout=600)
+    k = ran.kept
+    (bed.out / "kept.json").write_text(json.dumps(k, indent=1, ensure_ascii=False), encoding="utf-8")
+    expect(k["film"]["watched_here"] == [True], f"the film played to its end is not watched on its page: {k['film']}")
+    expect("Watched" in k["tabs"], f"the film is watched on its own page, the Library has no Watched tab: tabs {k['tabs']},"
+                                   f" counts {k['movies']}, card {k['film']}")
 
 
 # ---- the series page --------------------------------------------------------------------------
@@ -936,12 +980,6 @@ def series_page(bed):
                         f" facts: ['series-facts', 'series-genres', 'series-episodes', 'series-head', 'fact-average', 'fact-details'].filter(function(n) {{ return driver.item.findItem(n) !== null }}),"
                         f" rows: vars.walk(function(it) {{ return String(it).indexOf('EpisodeRow') === 0 }}).length}} }})()"),
         {"shot": "series-0-frieren"},
-        # A note on the list entry, by the page's own sheet
-        {"click": "series-more"}, {"click": "Add notes"},
-        until("driver.item.findItem('notes-sheet') !== null && driver.item.findItem('notes-sheet').visible", 10),
-        {"click": "notes-input"}, {"type": note}, {"click": "notes-save"},
-        until(f"vars.detail(vars.id('frieren')).notes === {json.dumps(note)}", 15),
-        {"wait": 600}, {"shot": "series-2-note"},
         {"wheel": "series-page", "dy": -1200}, {"wait": 800}, {"shot": "series-1-frieren-lower"},
         # Seasons and relations
         *open_series("shingeki no kyojin season 2"),
@@ -955,8 +993,7 @@ def series_page(bed):
         keep("film", "driver.item.findItem('series-film') !== null"),
         {"shot": "series-4-film"},
     ], root=root, name="series", timeout=900)
-    again = drive(bed, [prelude(), {"wait": 1000}, keep("note", "vars.detail(vars.id('frieren')).notes")], root=root, name="restart")
-    k = {**ran.kept, **again.kept}
+    k = ran.kept
     (bed.out / "kept.json").write_text(json.dumps(k, indent=1, ensure_ascii=False), encoding="utf-8")
     clean_log(bed, ran)
     f = k["frieren"]
@@ -979,9 +1016,34 @@ def series_page(bed):
         problems.append(f"the Seasons tab of season 2 lacks season 1: {k['seasons']['nodes']}")
     if not k["film"]:
         problems.append("a film's page has no film section")
-    if k["note"] != note:
-        problems.append(f"the note after a restart is {k['note']!r}")
     expect(not problems, "\n".join(problems))
+
+
+@check("library.series.notes", parts=["library.series"], timeout=900)
+def series_notes(bed):
+    """A note written in the series page's own sheet is kept, through a restart, with nobody signed in"""
+    root, lib, cards = matched(bed)
+    note = "Alex Example liked the second half best."
+    sp = "driver.item.findItem('series-page')"
+    ran = drive(bed, [
+        prelude(),
+        # On a list here, as a person with no account puts it, so the menu offers notes
+        {"eval": "vars.c('SetListStatus', {series: vars.id('frieren'), status: 'Watching'}); true"},
+        jobs_done(),
+        *open_series("frieren"), until(f"{sp}.detail !== null", 20), {"wait": 800},
+        {"click": "series-more"}, {"wait": 300}, {"shot": "notes-0-menu"}, {"click": "Add notes"},
+        until("driver.item.findItem('notes-sheet') !== null && driver.item.findItem('notes-sheet').visible", 10),
+        {"click": "notes-input"}, {"type": note}, {"click": "notes-save"},
+        {"wait": 3000}, {"shot": "notes-1-saved"},
+        keep("after save", "vars.detail(vars.id('frieren')).notes || null"),
+        keep("why", f"(function() {{ var r = Door.call('SetSeriesNotes', {{series: vars.id('frieren'), notes: {json.dumps(note)}}}); return r.error || null }})()"),
+    ], root=root, name="notes", timeout=600)
+    again = drive(bed, [prelude(), {"wait": 1000}, keep("restarted", "vars.detail(vars.id('frieren')).notes || null")], root=root, name="restart")
+    k = {**ran.kept, **again.kept}
+    (bed.out / "kept.json").write_text(json.dumps(k, indent=1, ensure_ascii=False), encoding="utf-8")
+    expect(k["after save"] == note, f"the menu offers Add notes, the sheet's Save does not keep the note: {k['after save']!r};"
+                                    f" the call answers {k['why']}")
+    expect(k["restarted"] == note, f"the note after a restart is {k['restarted']!r}")
 
 
 @check("library.franchise", parts=["library.franchise"], timeout=1200)

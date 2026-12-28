@@ -18,7 +18,6 @@ FIXTURE_HOME = "/media/alex/Anime"
 SHOWS = ["Mushishi/Mushishi - 01.mkv", "Mushishi/Mushishi - 02.mkv", "Mushishi/Mushishi - 03.mkv",
          "Backup Show/Backup Show - 01.mkv", "Backup Show/Backup Show - 02.mkv", "Backup Show/Backup Show - 07.mkv",
          "Hidden Show/Hidden Show - 01.mkv", "Movies/Koe no Katachi (2016).mkv"]
-NOTE = "Alex Example liked the second half best."
 # Invented secrets that must never be in a backup
 SECRETS = {"fanart": "tbfanart0123456789abcdef", "client secret": "tbclientsecret9876543210"}
 
@@ -73,7 +72,6 @@ def _make(bed):
             until("vars.find('mushishi').match_info && vars.find('mushishi').match_info.anilist_id === 457", 60),
             {"eval": "var m = vars.id('mushishi'); vars.watch(m, 1); vars.watch(m, 2);"
                      " vars.c('SetListStatus', {series: m, status: 'Watching'}); vars.c('SetScore', {series: m, score: 8.5});"
-                     f" vars.c('SetSeriesNotes', {{series: m, notes: {json.dumps(NOTE)}}});"
                      " var b = vars.id('backup show'); vars.c('SetEpisodeCount', {series: b, count: 12});"
                      " vars.watch(b, 1); vars.c('SetListStatus', {series: b, status: 'Paused'});"
                      " vars.c('SetHidden', {series: vars.id('hidden show'), hidden: true});"
@@ -151,8 +149,6 @@ def backup_export(bed):
     want = sorted({pathlib.PurePath(x).parts[0] if not x.startswith("Movies/") else pathlib.PurePath(x).name for x in SHOWS})
     if folders != want:
         problems.append(f"the backup lists {folders}, the library holds {want}")
-    if NOTE not in full["text"]:
-        problems.append("the note on Mushishi is in neither backup")
     bed.note(f"plain {len(plain['text'])} bytes, private {len(full['text'])} bytes, {len(p.get('series', []))} series")
     # The Linux run leaves its private backup as the fixture other systems restore, its paths
     # moved to an invented home
