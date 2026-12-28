@@ -36,9 +36,11 @@ def seed(folder) -> list:
 
 def files(words: str, as_: str) -> dict:
     """vars[as_]: the files of the first show whose title holds the words, by episode number."""
-    args = {"tab": "All", "query": words, "sort": "Alpha", "direction": "Asc", "reveal_hidden": False}
+    args = {"query": words, "sort": "Alpha", "direction": "Asc", "reveal_hidden": False}
+    # A show watched to its end has moved from All to Watched
     js = (
-        f"(function(){{ var s = Door.call('ListSeries', {json.dumps(args)}).reply.series[0];"
+        f"(function(){{ var a = function(tab) {{ var q = {json.dumps(args)}; q.tab = tab; return Door.call('ListSeries', q).reply.series[0] }};"
+        " var s = a('All') || a('Watched');"
         " var d = Door.call('GetSeries', {series: s.id}).reply.detail;"
         " var all = d.episodes.concat(d.unmatched_files || []);"
         " all.sort(function(a, b) { return a.number - b.number });"

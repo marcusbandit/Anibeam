@@ -296,15 +296,16 @@ def subtitles(bed):
            f"the language order says Danish first and it picked {picked or v['picked']}")
     c = picture.box_colour(bed.out / "styled.png", clips.ASS_BOX)
     expect(all(x > 200 for x in c), f"the styled Danish file's box is not drawn: {c} where it should be white")
-    n1 = picture.bright(bed.out / "plain.png", (0.1, 0.6, 0.9, 1.0))
-    n2 = picture.bright(bed.out / "plain-larger.png", (0.1, 0.4, 0.9, 1.0))
+    n1 = picture.bright(bed.out / "plain.png", (0.1, 0.62, 0.9, 1.0))
+    n2 = picture.bright(bed.out / "plain-larger.png", (0.1, 0.62, 0.9, 1.0))
     bed.note(f"words at the foot: {n1} white pixels, {n2} at twice the size, sub-scale {v['scale']}, sub-color {v['colour']}")
     expect(n1 > 40, f"the English file beside it draws nothing ({n1} white pixels)")
     expect(n2 > n1 * 1.6, f"twice the size drew {n2} white pixels against {n1}")
     img = picture.read(bed.out / "plain-yellow.png")
     fx, fy, fw, fh = picture.frame_box(img)
-    yellow = img.count((fx + fw * 0.1, fy + fh * 0.4, fx + fw * 0.9, fy + fh), lambda r, g, b: r > 200 and g > 200 and b < 90)
-    white = img.count((fx + fw * 0.1, fy + fh * 0.4, fx + fw * 0.9, fy + fh), lambda r, g, b: r > 215 and g > 215 and b > 215)
+    foot = (fx + fw * 0.1, fy + fh * 0.62, fx + fw * 0.9, img.height)
+    yellow = img.count(foot, lambda r, g, b: r > 200 and g > 200 and b < 90)
+    white = img.count(foot, lambda r, g, b: r > 215 and g > 215 and b > 215)
     bed.note(f"yellow words: {yellow} yellow pixels, {white} white")
     expect(yellow > n1 and white < yellow / 3, f"the colour did not change the words: {yellow} yellow, {white} white pixels")
     expect(not warnings(ran), "errors in the log:\n" + "\n".join(warnings(ran)[:10]))
@@ -542,16 +543,20 @@ STATS = ("(function(){ var d = new Date(); return Door.call('GetStats', {year: d
          " utc_offset: -d.getTimezoneOffset() * 60, month_starts: []}).reply.stats.episodes })()")
 
 
+def find_series(words):
+    """The first show whose title holds the words, in All or, once watched out, in Watched."""
+    return ("(function(){ var a = function(tab) { return Door.call('ListSeries', {tab: tab, query: '" + words + "', sort: 'Alpha',"
+            " direction: 'Asc', reveal_hidden: false}).reply.series[0] }; return a('All') || a('Watched') })()")
+
+
 def episode(n):
-    return ("(function(){ var s = Door.call('ListSeries', {tab: 'All', query: 'Example Mark', sort: 'Alpha', direction: 'Asc',"
-            " reveal_hidden: false}).reply.series[0]; var d = Door.call('GetSeries', {series: s.id}).reply.detail;"
+    return ("(function(){ var s = " + find_series("Example Mark") + "; var d = Door.call('GetSeries', {series: s.id}).reply.detail;"
             f" var e = d.episodes.filter(function(e) {{ return e.file === vars.f[{n}] }})[0];"
             " return {watched: e ? e.watched : null, cube: e ? e.cube : null, asks: d.asks_rewatch, card: d.card.finished_watched} })()")
 
 
 def series_id(words):
-    return (f"Door.call('ListSeries', {{tab: 'All', query: '{words}', sort: 'Alpha', direction: 'Asc',"
-            " reveal_hidden: false}).reply.series[0].id")
+    return find_series(words) + ".id"
 
 
 # 240 s: the mark is at 204 s and the last 30 s start at 210, so a crossing is played
@@ -626,8 +631,7 @@ def fast(bed):
         {"key": "Escape"},
         {"wait": 800},
         tag("stats-1", STATS),
-        tag("ep", "(function(){ var s = Door.call('ListSeries', {tab: 'All', query: 'Example Fast', sort: 'Alpha', direction: 'Asc',"
-                  " reveal_hidden: false}).reply.series[0]; return Door.call('GetSeries', {series: s.id}).reply.detail.episodes[0].watched })()"),
+        tag("ep", "Door.call('GetSeries', {series: " + series_id("Example Fast") + "}).reply.detail.episodes[0].watched"),
     ]
     ran = bed.drive(steps, root=bed.root(), name="fast", timeout=300)
     v = tagged(ran.values)
@@ -715,7 +719,7 @@ def controls(bed):
         {"click": "player-next"},
         *waitfor(f"{P}.session && {P}.session.file === vars.f[1] && {P}.loaded", 20, "next-button"),
         {"key": "Escape"},
-        *waitfor("frame.item.nav.current.page !== 'player'", 10, "left"),
+        *waitfor("frame.item.nav.current.page !== 'player'", 10, "left-player"),
         tag("page", "frame.item.nav.current.page"),
         {"shot": "after-escape"},
     ]

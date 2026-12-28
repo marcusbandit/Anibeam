@@ -131,11 +131,12 @@ def box_colour(path, box, aspect=16 / 9):
 
 def bright(path, box, aspect=16 / 9) -> int:
     """How many nearly white pixels there are in a box given as fractions of the frame: the
-    clip's colours are never white outside the cells, so these are words drawn over it."""
+    clip's colours are never white outside the cells, so these are words drawn over it. A box
+    that reaches the frame's foot goes on to the window's, as mpv puts words in a black bar."""
     img = read(path)
     fx, fy, fw, fh = frame_box(img, aspect)
     x0, y0, x1, y1 = box
-    return img.count((fx + fw * x0, fy + fh * y0, fx + fw * x1, fy + fh * y1),
+    return img.count((fx + fw * x0, fy + fh * y0, fx + fw * x1, img.height if y1 >= 1 else fy + fh * y1),
                      lambda r, g, b: r > 215 and g > 215 and b > 215)
 
 
