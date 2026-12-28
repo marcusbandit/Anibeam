@@ -1,6 +1,6 @@
 cask "anibeam" do
-  version "2.5.0"
-  sha256 "6910e4864502dff24aaf2d4bce3899c240bb9d8c7d0085b649328eb228aef80e"
+  version "2.7.0"
+  sha256 "90ae47aa0776f34bdeabcee37ad1e4a08ce6903a31309cd12f87a2ce5c652fb5"
 
   url "https://github.com/marcusbandit/Anibeam/releases/download/v#{version}/Anibeam-#{version}-macos-arm64.dmg"
   name "Anibeam"
