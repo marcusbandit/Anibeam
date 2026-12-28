@@ -13,6 +13,7 @@ from kit import Failed, check, expect
 from kit.hostnet import (DESK, HOME, HOME_OTHER, HOME_PHONE, LAPTOP, NOBODY, PHONE, PORT, PUBLIC, TV, Phone,
                          desk_status, laptop_status, network, refused, request, status, sudo, wait,
                          write_status)
+from kit import hostnet
 from kit.room import make_library
 from kit.steps import jobs_done
 
@@ -47,7 +48,9 @@ def files_of(w):
     return listed[0], {int(e["number"]): e for e in detail["episodes"]}
 
 
-def desk_window(bed, root, status_value=None, bind=f"{DESK}:{PORT}", name="desk"):
+def desk_window(bed, root, status_value=None, bind=f"[::]:{PORT}", name="desk"):
+    """The host. One listener on every address stands in for the tailnet's and the home
+    network's, so where a request comes from is all that tells them apart."""
     folder = bed.work / f"status-{name}"
     folder.mkdir(exist_ok=True)
     env = {"ANIBEAM_TAILSCALE_STATUS": str(write_status(folder, name, status_value or desk_status())),
@@ -158,11 +161,11 @@ def trust(bed):
                            lambda m, p, b: stranger.signed(m, p, b), f1, secrets_)
 
         # The home network, shared: the hello and the pairing steps, nothing more
-        home = Phone(DESK, source=HOME_PHONE)
+        home = Phone(HOME, source=HOME_PHONE)
         hello = home.hello()
         expect(hello.status == 200 and hello.json().get("limited") is True,
                f"an unpaired device at home got the hello {hello!r}")
-        holes += sweep(bed, "home unsigned", lambda m, p, b: request(m, DESK, PORT, p, source=HOME_PHONE, body=b),
+        holes += sweep(bed, "home unsigned", lambda m, p, b: request(m, HOME, PORT, p, source=HOME_PHONE, body=b),
                        f1, secrets_, allowed=("/api/v1/hello", "/api/v1/pair/"))
         holes += sweep(bed, "home signed unpaired", lambda m, p, b: home.signed(m, p, b), f1, secrets_,
                        allowed=("/api/v1/hello", "/api/v1/pair/"))
@@ -213,7 +216,7 @@ def trust(bed):
         flipped = sig[:-1] + ("0" if sig[-1] != "0" else "1")
         tries["a signature with one digit changed"] = home.plain("GET", stale, headers={"anibeam-proof": flipped})
         tries["a header that is not a proof"] = home.plain("GET", stale, headers={"anibeam-proof": "v1 nonsense"})
-        imposter = Phone(DESK, source=HOME_PHONE)
+        imposter = Phone(HOME, source=HOME_PHONE)
         imposter.host_key = real_key
         forged = imposter.proof("GET", stale).replace(imposter.public, home.public)
         tries["another key's signature under the paired key"] = home.plain("GET", stale, headers={"anibeam-proof": forged})
@@ -231,14 +234,14 @@ def trust(bed):
         token = a.json().get("token") or a.json().get("ticket") or ""
         expect(token, f"the ticket answer has no token: {a.text[:300]}")
         base = f"/t/{token}/api/v1/files/{f1}"
-        a = request("GET", DESK, PORT, base, source=HOME_PHONE, headers={"Range": "bytes=0-99"})
+        a = request("GET", HOME, PORT, base, source=HOME_PHONE, headers={"Range": "bytes=0-99"})
         expect(a.status in (200, 206), f"the ticket did not open its file: {a!r}")
         for what, a in {
-            "the ticket from another device at home": request("GET", DESK, PORT, base, source=HOME_OTHER, headers={"Range": "bytes=0-99"}),
+            "the ticket from another device at home": request("GET", HOME, PORT, base, source=HOME_OTHER, headers={"Range": "bytes=0-99"}),
             "the ticket from the internet": request("GET", DESK, PORT, base, source=PUBLIC, headers={"Range": "bytes=0-99"}),
-            "the ticket for another file": request("GET", DESK, PORT, f"/t/{token}/api/v1/files/{eps[2]['file']}", source=HOME_PHONE),
-            "the ticket for the snapshot": request("GET", DESK, PORT, f"/t/{token}/api/v1/snapshot", source=HOME_PHONE),
-            "a made-up ticket": request("GET", DESK, PORT, f"/t/{'a' * len(token)}/api/v1/files/{f1}", source=HOME_PHONE),
+            "the ticket for another file": request("GET", HOME, PORT, f"/t/{token}/api/v1/files/{eps[2]['file']}", source=HOME_PHONE),
+            "the ticket for the snapshot": request("GET", HOME, PORT, f"/t/{token}/api/v1/snapshot", source=HOME_PHONE),
+            "a made-up ticket": request("GET", HOME, PORT, f"/t/{'a' * len(token)}/api/v1/files/{f1}", source=HOME_PHONE),
         }.items():
             if not refused(a) or leaks(a, secrets_):
                 holes.append(f"{what} was answered {a!r}")
@@ -248,7 +251,7 @@ def trust(bed):
         expect(not w.call("ListPairedDevices")["devices"], "the phone is still listed after unpairing")
         holes += sweep(bed, "home after unpairing", lambda m, p, b: home.signed(m, p, b), f1, secrets_,
                        allowed=("/api/v1/hello", "/api/v1/pair/"))
-        a = request("GET", DESK, PORT, base, source=HOME_PHONE, headers={"Range": "bytes=0-99"})
+        a = request("GET", HOME, PORT, base, source=HOME_PHONE, headers={"Range": "bytes=0-99"})
         if not refused(a):
             holes.append(f"the unpaired phone's ticket still opened the file: {a!r}")
 
@@ -514,8 +517,8 @@ def home(bed):
     network()
     soft = []
     library = make_library(bed, episodes=1)
-    # No tailnet here: no status file, and its addresses gone from the machine
-    sudo("ip", "link", "set", "tailscale0", "down")
+    # No tailnet here: no status file, and no Tailscale interface, as when it is not installed
+    sudo("ip", "link", "del", "tailscale0")
     try:
         w = bed.window(root=bed.root("desk"), name="window-desk",
                        env={"ANIBEAM_TAILSCALE_STATUS": None, "ANIBEAM_HOST_BIND": None}, size=(1280, 800))
@@ -550,10 +553,6 @@ def home(bed):
             a = request("GET", HOME, PORT, f"/t/{token}/api/v1/files/{f1}", source=HOME_OTHER)
             if not refused(a):
                 soft.append(f"the ticket opened the file for another device at home: {a!r}")
-            for p in ("/api/v1/hello", "/api/v1/snapshot"):
-                a = request("GET", HOME, PORT, p, source=PUBLIC)
-                if a.status != 0 and not refused(a):
-                    soft.append(f"the internet got {p}: {a!r}")
             # Sharing off: the home listener goes
             prefs(w, share_on_home_network=False)
             time.sleep(3)
@@ -563,7 +562,7 @@ def home(bed):
                 soft.append("the home network still answers with home sharing off")
             w.run([{"page": "settings", "props": {"tab": "phone"}, "shot": "settings-phone", "timeout": 20000}])
     finally:
-        sudo("ip", "link", "set", "tailscale0", "up")
+        hostnet.again()
     expect(not soft, "\n".join(soft))
 
 

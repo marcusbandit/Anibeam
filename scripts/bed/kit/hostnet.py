@@ -63,6 +63,13 @@ def network():
     _ready = True
 
 
+def again():
+    """Makes the interfaces anew, after a check took one away."""
+    global _ready
+    _ready = False
+    network()
+
+
 def status(self_ip, self_name, peers, user=100):
     """`tailscale status --json` as the host reads it. `peers` is (id, name, os, ip, online)."""
     return {
