@@ -555,7 +555,7 @@ def delete(bed):
         until("driver.item.findItem('series-page').deletePicked.length === 3"),
         {"shot": "delete-2-all-picked"},
         {"click": "delete-confirm"},
-        *gone_or_error(p('Beta Show/Beta Show - 01.mkv'), "Beta Show/Beta Show - 01.mkv", "delete-2-all-after"),
+        *gone_or_error(p('Beta Show/Beta Show - 01.mkv'), "Beta Show/Beta Show - 01.mkv", "delete-2-all-after", hook_name="held"),
         until("vars.find('beta show') === null || vars.find('beta show').episodes_on_disk === 0", 60),
         jobs_done(),
         *hook("all"),
@@ -569,6 +569,8 @@ def delete(bed):
         "twin": took("twin", "Twin One/Episode 01.mkv", "Twin One/Episode 01.srt"),
         "all": took("all", "Beta Show/Beta Show - 01.mkv", "Beta Show/Beta Show - 01.en.srt", "Beta Show/Beta Show - 02.mkv", "Beta Show/Beta Show - 03.mkv"),
         "refused": took("refused"),
+        "held": lambda: _held(lib, ["Beta Show/Beta Show - 01.mkv", "Beta Show/Beta Show - 01.en.srt", "Beta Show/Beta Show - 02.mkv",
+                                    "Beta Show/Beta Show - 03.mkv"], report),
     }
     if "folder" in links_made:
         steps += [
@@ -611,7 +613,11 @@ def picked(path_js: str, name: str) -> list:
     return [
         {"wait": 1000},
         until(f"vars.tag(vars.pickOf({path_js}), {json.dumps(name)})", 20),
-        # What lies under the pointer, and whose circle it is, in case the click picks nothing
+        # Stills come in one by one and each makes its row taller: the click waits until the
+        # circle has stayed put a moment, as a pointer on a moving list would
+        {"eval": "vars.lastY = null; true"},
+        until(f"(function() {{ var it = driver.item.findItem({json.dumps(name)}); if (!it) return false; var y = Math.round(it.mapToItem(null, 0, 0).y);"
+              f" if (vars.lastY !== y) {{ vars.lastY = y; vars.steadyAt = Date.now(); return false }} return Date.now() - vars.steadyAt > 1500 }})()", 60),
         # Whose circle it is, how often its row says pick, and every change to the picks, in
         # case the click picks nothing
         keep(f"under {name}", f"(function() {{ var it = driver.item.findItem({json.dumps(name)}), p = it.parent;"
@@ -627,16 +633,35 @@ def picked(path_js: str, name: str) -> list:
     ]
 
 
-def gone_or_error(path_js: str, what: str, shot: str = "") -> list:
-    """After Move to the trash: the file leaves the library, or the page says why not."""
+def gone_or_error(path_js: str, what: str, shot: str = "", hook_name: str = "") -> list:
+    """After Move to the trash: the file leaves the library, or the page says why not. With
+    `hook_name`, a hook then looks at what is still on disk."""
     sp = "driver.item.findItem('series-page')"
     look = [{"wait": 3000}, {"shot": shot}] if shot else []
     return [
         *look,
         until(f"!vars.has({path_js}) || ({sp} && {sp}.deleteError !== '')", 60),
+        *(hook(hook_name) if hook_name else []),
         {"wait": 300},
         {"eval": f"{sp} ? {sp}.deleteError : ''", "expect": ""},
     ]
+
+
+def _held(lib, rels, report):
+    """Which of these files are still there, and which a program holds open: Windows refuses to
+    rename a file another program has open."""
+    left, held = [], []
+    for rel in rels:
+        f = lib / rel
+        if not f.exists():
+            continue
+        left.append(rel)
+        try:
+            f.rename(f.with_name(f.name + ".tbx"))
+            f.with_name(f.name + ".tbx").rename(f)
+        except PermissionError:
+            held.append(rel)
+    report.append({"step": "held", "left": left, "held open": held})
 
 
 def _through_link(state, top, trash, report):

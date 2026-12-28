@@ -18,6 +18,9 @@ def sha(path) -> str:
     return h.hexdigest()
 
 
+SYSTEM_FILES = {".DS_Store", "Thumbs.db", "desktop.ini"}
+
+
 def tree(root) -> dict:
     """{path below root: what is there}, links not followed: ("file", sha, size), ("link", where
     it points) or ("dir",)."""
@@ -27,6 +30,8 @@ def tree(root) -> dict:
         # os.walk goes into a Windows junction as into a folder: not here
         linked = [d for d in dirs if _is_junction(pathlib.Path(here) / d)]
         dirs[:] = [d for d in dirs if d not in linked]
+        # What the system writes on its own beside a person's files
+        files = [n for n in files if n not in SYSTEM_FILES]
         for name in dirs + linked + files:
             p = pathlib.Path(here) / name
             rel = p.relative_to(root).as_posix()
