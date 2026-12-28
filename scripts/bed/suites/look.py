@@ -346,6 +346,24 @@ ACORN = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none
          '<circle cx="12" cy="13" r="7"/><path d="M5 9h14"/></svg>')
 
 
+@check("look.motion.start", on=("linux", "macos"), parts=["look.text"], timeout=300)
+def motion_start(bed):
+    """With reduced motion saved on, the next start opened plainly shows its page (#1821).
+    A drive or a shot shows the frame whatever its fade says, so this reads the fade itself."""
+    root = bed.root()
+    bed.drive([{"page": "settings", "props": {"tab": "appearance"}},
+               until("(driver.item || control.running).findItem('motion-reduced') !== null", 15),
+               {"eval": "vars.scrollTo((driver.item || control.running).findItem('motion-reduced')) || true"}, {"wait": 300},
+               {"click": "motion-reduced"}, until("Theme.reducedMotion === true")], root=root, name="reduce")
+    with bed.window(root=root, name="plain") as w:
+        w.until("frame.item && frame.item.firstPagePainted", 60)
+        w.run([{"wait": 3000}])
+        seen = w.eval("[Theme.reducedMotion, frame.opacity, window.revealed]")
+        bed.note(f"reduced motion, frame opacity, revealed: {seen}")
+        expect(seen[0] is True, "reduced motion was not kept")
+        expect(seen[1] > 0.99, f"with reduced motion on the window stays blank: the frame's opacity is {seen[1]} three seconds after its first page painted")
+
+
 @check("look.plugins", parts=["look.plugins"], timeout=600)
 def plugins(bed):
     """A translation, an icon pack and an add-on dropped on disk are picked up and used"""
