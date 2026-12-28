@@ -48,6 +48,7 @@ def words(text: str) -> list[str]:
 class Feeds:
     def __init__(self, tls=None):
         self.releases: list[Release] = []
+        self.known: dict[str, Release] = {}
         self.hits: list[tuple[str, str]] = []
         self.files: dict[str, bytes] = {}
         self.pending: dict[str, Release] = {}
@@ -111,7 +112,8 @@ class Feeds:
                     self.reply(feeds.json(feeds.find(q.get("q", ""))), "application/json")
                 elif url.path.startswith("/t/") and url.path.endswith(".torrent"):
                     h = url.path[3:-8]
-                    r = next((r for r in feeds.releases if r.hash == h and r.torrent), None)
+                    with feeds.lock:
+                        r = feeds.known.get(h) or next((r for r in feeds.releases if r.hash == h and r.torrent), None)
                     if r:
                         self.reply(r.torrent.meta, "application/x-bittorrent")
                     else:
@@ -143,6 +145,12 @@ class Feeds:
     @property
     def torznab_url(self):
         return f"{self.base}/torznab/api?t=search&apikey=bedkey&q={{query}}"
+
+    def know(self, r: Release):
+        """Serves the release's .torrent without posting it, for a link handed over directly."""
+        if r.torrent:
+            with self.lock:
+                self.known[r.hash] = r
 
     def add(self, *releases: Release):
         with self.lock:

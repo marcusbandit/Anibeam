@@ -81,6 +81,7 @@ class Bench:
         else:
             torrent = self.swarm.add(self.file(f"{title}.mkv"))
         r = Release(title, torrent, magnet=magnet, **more)
+        self.feeds.know(r)
         if add:
             self.feeds.add(r)
         return r
