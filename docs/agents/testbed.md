@@ -6,7 +6,7 @@ Takes a build people download and uses all of it, on GitHub's own machines: Linu
 scripts/testbed run                            # everything, against the newest nightly
 scripts/testbed run library player             # two suites
 scripts/testbed run pages.empty --on windows   # one check on one platform
-scripts/testbed run --build v2.6.0             # another release
+scripts/testbed run --build v2.6.0             # another release, the desktop's or the phone's (android-v2.7.0)
 scripts/testbed run --build 52209206938 --on windows   # a branch: the run of windows.yml that built it
 scripts/testbed drive steps.json --on linux    # your own drive script, on invented shows
 scripts/testbed list                           # every check there is

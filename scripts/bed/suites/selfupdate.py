@@ -274,6 +274,8 @@ def offer(answer: list):
 @check("update.tracks", parts=["update.tracks"], timeout=1800)
 def tracks(bed):
     """Stable hears of stable releases only and Nightly of both, in 2.6.0 and in this build"""
+    if bed.build == FROM:
+        raise Blocked(f"the build under test is {FROM}, which this check updates from")
     real = github.releases([bed.build, FROM])
     nightly, stable = real
     # The next minor version after this build's own, whatever that is by now

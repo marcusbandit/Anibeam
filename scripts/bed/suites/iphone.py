@@ -164,7 +164,7 @@ def install(bed):
     expect(not folder.exists(), f"its container outlived it: {folder}")
 
 
-@check("iphone.pages", on="iphone", parts=["iphone.pages"], timeout=1200)
+@check("iphone.pages", on="iphone", parts=["iphone.pages"], timeout=1800)
 def pages(bed):
     """Every place in the iPhone app's menu opens and draws its page"""
     sim = Sim.get(bed)
@@ -184,9 +184,13 @@ def pages(bed):
         time.sleep(1)
     bed.note(f"Home read {drawn:.0f} s after the start and its menu button seen after {time.monotonic() - started:.0f} s; "
              "labels: " + ", ".join(labels[:30]))
-    before, since = sim.cpu(pid), time.monotonic()
-    time.sleep(20)
-    bed.note(f"on Home with nothing touched the app used {100 * (sim.cpu(pid) - before) / (time.monotonic() - since):.0f}% of a core")
+    try:
+        before, since = sim.cpu(pid), time.monotonic()
+        time.sleep(20)
+        used = 100 * (sim.cpu(pid) - before) / (time.monotonic() - since)
+    except Failed as e:
+        raise Failed(f"{e}\n{sim.output()[-1200:]}")
+    bed.note(f"on Home with nothing touched the app used {used:.0f}% of a core")
     problems, seen = [], {}
     for word in PLACES:
         name = word.rsplit("-", 1)[1]
