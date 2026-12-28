@@ -387,7 +387,7 @@ def page(bed):
 def media(bed):
     """A member with nothing in its library asks for the room's episode, gets it from the host's own seed, and joins in step"""
     from kit.room import SHOW, seed_steps  # noqa: F401
-    from kit.swarm import Swarm
+    from kit.roomswarm import Swarm
 
     soft = []
     # The host's copy of episode 1 comes from a torrent, so the room can hand it on; the
