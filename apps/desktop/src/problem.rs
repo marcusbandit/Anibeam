@@ -486,12 +486,14 @@ mod tests {
             message: m.into(),
         };
         let cause = |e: &CoreError| cannot_open(e).cause;
+        // The system's own numbers for a full disk and for no permission
+        let (full, denied) = if cfg!(windows) { (112, 5) } else { (28, 13) };
         assert_eq!(
             cause(&storage("database or disk is full")),
             "start-failed-full"
         );
         assert_eq!(
-            cause(&io("No space left on device (os error 28)")),
+            cause(&io(&format!("No space left on device (os error {full})"))),
             "start-failed-full"
         );
         assert_eq!(
@@ -499,7 +501,7 @@ mod tests {
             "start-failed-locked"
         );
         assert_eq!(
-            cause(&io("Permission denied (os error 13)")),
+            cause(&io(&format!("Permission denied (os error {denied})"))),
             "start-failed-locked"
         );
         assert_eq!(
