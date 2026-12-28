@@ -121,7 +121,13 @@ def media(bed):
         try:
             bed.note(f"the host knows episode 1 came from {host.w.until(origin, 120)!r}")
         except Failed:
-            raise Failed("the host never recorded which torrent episode 1 came from while its client listed it")
+            said = {"episode": host.js(origin.replace("return e.length && e[0].torrent ? e[0].torrent : false",
+                                                      "return e"))}
+            for what in (f"/api/v2/torrents/info?hashes={swarm.hash}", f"/api/v2/torrents/files?hash={swarm.hash}"):
+                said[what] = client_api(host, what)
+            (bed.out / "origin.json").write_text(json.dumps(said, indent=1), encoding="utf-8")
+            raise Failed("the host never recorded which torrent episode 1 came from while its client listed it "
+                         "(origin.json has the episode and the client's word on the torrent)")
         # The host's client lets the torrent go: only the room's own seed can hand it on now
         host.w.call("ControlTorrents", {"hashes": [swarm.hash], "action": {"Delete": {"files": False}}})
         swarm.stop()
