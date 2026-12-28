@@ -153,6 +153,8 @@ class Phone:
         self.sh("settings put secure fold_lock_behavior_setting stay_awake_on_fold_key", check=False)
         self.sh("settings put secure immersive_mode_confirmations confirmed", check=False)
         self.sh("svc power stayon true", check=False)
+        # Folding a Pixel locks it, which would hide the app between two pictures
+        self.sh("locksettings set-disabled true", check=False)
         self.sh("input keyevent KEYCODE_WAKEUP", check=False)
         self.sh("wm dismiss-keyguard", check=False)
         self.logcat = subprocess.Popen(
@@ -355,6 +357,7 @@ class Phone:
         """`fold` (the outer screen), `open` (the inner one), `half` (bent like a laptop) or
         `side` (the open phone turned on its side), and `fold-side` for the slab sideways."""
         before = self.sh("wm size")
+        was = self.top() == PKG
         self.sh("wm user-rotation lock 0", check=False)
         if how in ("fold", "fold-side"):
             self.emu("fold")
@@ -366,7 +369,12 @@ class Phone:
         end = time.monotonic() + 15
         while time.monotonic() < end and how in ("fold", "open") and self.sh("wm size") == before:
             time.sleep(0.5)
+        self.sh("input keyevent KEYCODE_WAKEUP", check=False)
+        self.sh("wm dismiss-keyguard", check=False)
         time.sleep(1.5)
+        top = self.top()
+        if was and top != PKG:
+            raise Failed(f"held {how}, the app is no longer in front: {top or 'nothing'} is")
         return self.posture()
 
     def hinge(self):
