@@ -241,7 +241,10 @@ def next_watch(episode: int) -> list:
 
 def run(args, **more):
     env = dict(os.environ, MSYS_NO_PATHCONV="1")
-    return subprocess.run([str(a) for a in args], capture_output=True, text=True, timeout=60, env=env, **more)
+    try:
+        return subprocess.run([str(a) for a in args], capture_output=True, text=True, timeout=60, env=env, **more)
+    except subprocess.TimeoutExpired:
+        raise Blocked(f"{' '.join(map(str, args))[:120]} did not answer in a minute")
 
 
 KEYS = ("anilist.access_token", "mal.access_token", "mal.refresh_token")
@@ -258,10 +261,10 @@ def keyring_entries(bed) -> dict:
                     found[key] = said.stdout.strip()
                     break
     elif bed.platform == "macos":
+        # Without -w: reading the secret itself asks the person to allow it, on a dialog nobody answers
         for key in KEYS:
-            said = run(["security", "find-generic-password", "-s", "anibeam", "-a", key, "-w"])
-            if said.returncode == 0:
-                found[key] = said.stdout.strip()
+            if run(["security", "find-generic-password", "-s", "anibeam", "-a", key]).returncode == 0:
+                found[key] = None
     else:
         said = run(["cmdkey", "/list"])
         for line in said.stdout.splitlines():
@@ -416,7 +419,7 @@ def settings_read_again(line: str) -> bool:
     head, _, rest = line.partition(" such as ")
     if not head.startswith("settings.value: changed in 1 of") or not rest.startswith("{'key': 'watching_fetched_at'}: "):
         return False
-    was, _, now = rest.split(": ", 1)[1].partition(" -> ")
+    was, _, now = rest.split("}: ", 1)[1].partition(" -> ")
     try:
         return float(json.loads(now)) >= float(json.loads(was))
     except ValueError:
