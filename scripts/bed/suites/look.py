@@ -5,7 +5,7 @@ import json
 import pathlib
 import re
 
-from kit import check, expect, until
+from kit import call, check, expect, jobs_done, until
 from kit.scene import KIT, tap
 from kit.words import LANGS, catalog, missing, own_words
 from suites.pages import seed
@@ -250,7 +250,7 @@ def settings(bed):
                   {"eval": f"(function() {{ var c = vars.find({q}); return [{json.dumps(tab)}, {q}, vars.gone ? '(hidden)' : c ? c.state : null, vars.changed] }})()"}]
         if tab == "downloads":
             # This tab keeps edits as a draft until its Save
-            s += [{"wait": 400}, *tap("downloads-save"), until("!(driver.item || control.running).findItem('downloads-save').enabled", 10)]
+            s += [{"wait": 400}, *tap("downloads-save"), until("(function() { var b = (driver.item || control.running).findItem('downloads-save'); return !b || !b.enabled })()", 10)]
     ran = bed.drive(s, root=root, name="flip", timeout=1100, check=False)
     after = {}
     for v in ran.values:
@@ -302,6 +302,11 @@ def settings(bed):
 def text(bed):
     """Text size, density, motion, time and date formats and the title language each change what is drawn"""
     root = matched_root(bed)
+    # Something in Activity to read the times of: a folder that vanishes, found by a rescan
+    gone = bed.work / "Alex Example Gone"
+    gone.mkdir()
+    bed.drive([call("AddSource", {"path": str(gone)}), jobs_done()], root=root, name="gone", timeout=300)
+    gone.rmdir()
     # Appearance in the list of sections, on screen whatever the page's scroll
     label = "(driver.item || control.running).findWords(words.t('settings-section-appearance'))[0].item"
     s = tab_steps("appearance") + [{"eval": KIT}]
@@ -326,6 +331,7 @@ def text(bed):
           until("frame.item.prefs.timeFormat === '24h'"),
           {"eval": "vars.press((driver.item || control.running).findItem('date-format').cellItem(1))", "expect": True}, {"wait": 40}, {"eval": "vars.release()"},
           until("frame.item.prefs.dateFormat === 'ymd'"), {"shot": "formats"},
+          call("Rescan", {}), jobs_done(),
           {"key": "Ctrl+L"}, until("frame.item.drawerPanel.open === true"), {"wait": 600}, {"shot": "activity-24h"},
           {"eval": "(function() { var out = []; function walk(it) { if (!it || !it.visible) return; if (it.text !== undefined && /\\d{1,2}[:.]\\d{2}/.test(String(it.text))) out.push(String(it.text));"
                    " for (var i = 0; i < it.children.length; i++) walk(it.children[i]) } walk(frame.item.drawerPanel); return ['stamps', out.slice(0, 12)] })()"},
