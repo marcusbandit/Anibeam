@@ -828,7 +828,7 @@ class StandIn:
         self.control = f"http://127.0.0.1:{control.server_address[1]}"
         point_hosts(self.folder / "hosts", True)
         self.pointed = True
-        # macOS's resolver can take a while to read the hosts file again; ask it again every few seconds
+        # macOS's resolver can read the hosts file mid-write and keep that; write it again every few seconds
         began = time.monotonic()
         nudged = began
         while time.monotonic() < began + 90:
@@ -838,7 +838,7 @@ class StandIn:
             except OSError:
                 pass
             if time.monotonic() - nudged > 5:
-                flush_dns()
+                point_hosts(self.folder / "hosts", True)
                 nudged = time.monotonic()
             time.sleep(0.5)
         else:
