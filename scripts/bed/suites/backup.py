@@ -23,7 +23,8 @@ SECRETS = {"fanart": "tbfanart0123456789abcdef", "client secret": "tbclientsecre
 
 # What a person keeps of each show, read back field by field
 STATE = (
-    "vars.all().map(function(s) { var d = vars.detail(s.id); return {"
+    # Every series, those whose folder is not there too: Library health lists them, the tabs do not
+    "vars.c('ListMetadata', {filter: 'All', query: '', reveal_hidden: true}).rows.map(function(r) { return r.series }).map(function(s) { var d = vars.detail(s.id); return {"
     " folder: s.path.split(/[\\\\/]/).pop(), kind: s.kind, film: !!s.film, hidden: s.hidden,"
     " anilist: s.match_info ? s.match_info.anilist_id : null, provider: s.match_info ? s.match_info.provider : null, confirmed: s.match_info ? s.match_info.confirmed : null,"
     " list: s.list_status, score: s.my_score, notes: d.notes || null, set: s.episodes_set === undefined ? null : s.episodes_set,"

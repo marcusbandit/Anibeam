@@ -438,13 +438,14 @@ def _away(bed, drive):
         keep("cold", snap),
         {"page": "library", "shot": "away-4-opened-without", "timeout": 30000},
         *hook("plug"),
-        until(f"{available} === true", 90),
-        until("vars.find('away show').episodes_on_disk === 3", 90),
+        *noticed("cold plug", f"{available} === true && vars.find('away show').episodes_on_disk === 3"),
         jobs_done(),
         keep("cold back", snap),
     ]
     cold = live.drive(bed, steps, root=root, name="away-cold", hooks={"plug": drive.plug}, timeout=600)
     clean_log(bed, cold)
+    if not cold.kept["noticed cold plug"]:
+        problems.append("plugged in after an opening without it, the drive was not noticed in 90 s; a Rescan saw it")
     if not same_but_disk(before, cold.kept["cold"]):
         problems.append(f"opened with the drive away, the library changed:\nbefore {before}\nthen   {cold.kept['cold']}")
     if cold.kept["cold back"] != before:
@@ -608,7 +609,11 @@ def picked(path_js: str, name: str) -> list:
     sp = "driver.item.findItem('series-page')"
     return [
         {"wait": 1000},
-        *tagged(f"vars.pickOf({path_js})", name),
+        until(f"vars.tag(vars.pickOf({path_js}), {json.dumps(name)})", 20),
+        # What lies under the pointer, and whose circle it is, in case the click picks nothing
+        keep(f"under {name}", f"(function() {{ var u = vars.under({json.dumps(name)}), it = driver.item.findItem({json.dumps(name)}), p = it.parent;"
+                              f" while (p && p.episode === undefined) p = p.parent; u.row = p ? {{file: p.episode.file, path: p.episode.path, playable: p.playable, picking: p.picking}} : null; return u }})()"),
+        {"click": name},
         {"wait": 800}, {"shot": f"{name}-picked"},
         keep(f"picked {name}", f"{{picked: {sp}.deletePicked.slice(), want: vars.fileOf({path_js})}}"),
         until(f"{sp}.deletePicked.length === 1 && {sp}.deletePicked[0] == vars.fileOf({path_js})", 10),
