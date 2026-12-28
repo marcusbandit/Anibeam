@@ -12,6 +12,15 @@ W = words()
 LANGS = ["en", "da", "de", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt-BR", "ru", "zh-CN"]
 
 
+def english_left(labels, lang, mine):
+    """Words on screen that are English lines the language's catalog has no line for."""
+    if lang == "en":
+        return []
+    theirs = set(mine.values())
+    gone = {v for k, v in W.items() if k not in mine}
+    return sorted({x for x in labels if x in gone and x not in theirs})
+
+
 @check("android.languages", on="android", parts=["android.languages"], timeout=1500)
 def languages(bed):
     """Every language of the catalog shows on Android in its own words, folded and unfolded, none off the screen"""
@@ -54,6 +63,9 @@ def languages(bed):
             dump(bed, f"{lang}-{how}-settings", s)
             phone.shot(bed.out / f"{lang}-{how}-settings.png")
             problems += [f"{lang}/{how}/settings: {p}" for p in seam_trouble(phone, s)]
+            left = english_left(s.labels(), lang, mine)
+            if left:
+                problems.append(f"{lang}/{how}/settings: English with no {lang} line: {left}")
             phone.back()
     phone.sh("cmd locale set-app-locales com.marcusrosado.anibeam --locales en")
     phone.hold("open")
