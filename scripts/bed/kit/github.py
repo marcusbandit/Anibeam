@@ -138,12 +138,11 @@ def point(scratch: pathlib.Path, on: bool):
         _run(["killall", "-HUP", "mDNSResponder"], sudo=True, check=False)
 
 
-def resolves_here() -> bool:
+def resolved() -> set:
     try:
-        found = {a[4][0] for a in socket.getaddrinfo(HOST, 443, proto=socket.IPPROTO_TCP)}
-    except OSError:
-        return False
-    return bool(found) and found <= {"127.0.0.1", "::1"}
+        return {a[4][0] for a in socket.getaddrinfo(HOST, 443, proto=socket.IPPROTO_TCP)}
+    except OSError as e:
+        return {str(e)}
 
 
 class _Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
@@ -227,13 +226,15 @@ class StandIn:
         trust(ca, True)
         point(self.folder / "hosts", True)
         # The resolver takes the hosts file up a moment later on a Mac
-        end = time.monotonic() + 30
+        end = time.monotonic() + 90
         while time.monotonic() < end:
-            if resolves_here():
+            found = resolved()
+            if found and found <= {"127.0.0.1", "::1"}:
                 break
-            time.sleep(0.25)
+            time.sleep(0.5)
         else:
-            raise Blocked(f"{HOST} still resolves elsewhere after the hosts file points it here")
+            lines = [l for l in hosts_file().read_text("utf-8", "replace").splitlines() if HOST in l]
+            raise Blocked(f"{HOST} still resolves to {sorted(found)} after the hosts file points it here: {lines}")
 
     def stop(self):
         for s in self.servers:

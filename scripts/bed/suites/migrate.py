@@ -198,6 +198,11 @@ def readonly(bed):
     same(bed, before, after, snap, data)
 
 
+def sockets(folder, names):
+    """Sockets an old run left are not copied; nothing reads them."""
+    return [n for n in names if stat.S_ISSOCK(os.lstat(os.path.join(folder, n)).st_mode)]
+
+
 @check("update.fulldisk", on="linux", parts=["update.crash"], timeout=2400)
 def full_disk(bed):
     """A disk too full for the three new files loses nothing, and the update finishes once there is room"""
@@ -220,9 +225,7 @@ def full_disk(bed):
     try:
         sudo("chown", f"{os.getuid()}:{os.getgid()}", mount)
         small = mount / "root"
-        # Sockets the old run left are not copied; nothing reads them
-        shutil.copytree(root, small, symlinks=True, ignore=lambda d, names: [
-            n for n in names if stat.S_ISSOCK(os.lstat(os.path.join(d, n)).st_mode)])
+        shutil.copytree(root, small, symlinks=True, ignore=sockets)
         # Fill what is left but a little less than the move needs
         free = shutil.disk_usage(mount).free
         filler = mount / "filler"
@@ -238,7 +241,14 @@ def full_disk(bed):
         expect(fill.digest(small / "data") == print_old, "anibeam.db changed on the full disk")
         expect(not (small / "data" / "library.db").exists() or (small / "data" / "library.db").stat().st_size > 0,
                "an empty library.db was left on the full disk")
+        # Room on the same disk: the filler gone and the disk grown to three times the database
         filler.unlink()
+        loop = subprocess.run(["findmnt", "-no", "SOURCE", str(mount)], capture_output=True, text=True).stdout.strip()
+        subprocess.run(["truncate", "-s", f"{mb + 3 * db // 1048576}M", str(image)], check=True)
+        grown = sudo("losetup", "-c", loop).returncode == 0 and sudo("resize2fs", loop).returncode == 0
+        if not grown:
+            raise Blocked(f"the small disk at {loop} could not be grown")
+        bed.note(f"{shutil.disk_usage(mount).free // 1024} KB free once there is room")
         after = opened(bed, small, "new-room")
         same(bed, before, after, snap, small / "data")
     finally:
