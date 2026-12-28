@@ -158,7 +158,8 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 120
+    # The iPhone checks' own limits add up to 95 minutes, after a simulator build of up to half an hour
+    timeout-minutes: ${{ matrix.on == 'iphone' && 180 || 120 }}
     defaults:
       run:
         shell: bash
