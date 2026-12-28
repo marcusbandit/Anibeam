@@ -4,8 +4,9 @@ killed in the background, offline, turned while it plays."""
 import time
 
 from kit import check, expect
-from kit.android import Phone, words
-from suites.android import PAGES, dump, fresh, no_trouble, seam_trouble, through_intro
+from kit.android import PKG, Phone, words
+from suites.android import PAGES, dump, fresh, go, no_trouble, seam_trouble, through_intro
+from suites.android_play import local_library, open_show, playing
 
 W = words()
 LANGS = ["en", "da", "de", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt-BR", "ru", "zh-CN"]
@@ -57,4 +58,87 @@ def languages(bed):
     phone.sh("cmd locale set-app-locales com.marcusrosado.anibeam --locales en")
     phone.hold("open")
     expect(not problems, f"{len(problems)} problems:\n" + "\n".join(problems[:30]))
+    no_trouble(phone, bed)
+
+
+def killed_and_back(phone, bed, name):
+    """Home, the system ends the process to free memory, and the app is opened again."""
+    before = phone.pid()
+    phone.key("HOME")
+    time.sleep(2)
+    phone.sh(f"am kill {PKG}")
+    phone.wait(lambda: phone.pid() != before, 20, "the process to end")
+    phone.start()
+    time.sleep(3)
+    s = phone.settle()
+    dump(bed, f"{name}-back", s)
+    phone.shot(bed.out / f"{name}-back.png")
+    return s
+
+
+@check("android.stays", on="android", parts=["android.stays"], timeout=1500)
+def stays(bed):
+    """The app comes back where it was after the system ends it in the background, and works offline and back online"""
+    phone = Phone.get(bed)
+    fresh(phone, bed)
+    phone.hold("open")
+    phone.start(wait_for=W["onboarding-continue"], timeout=90)
+    through_intro(phone)
+    phone.stop()
+    local_library(phone, bed)
+    phone.start()
+    problems = []
+
+    open_show(phone, "Frieren")
+    phone.shot(bed.out / "show-before.png")
+    s = killed_and_back(phone, bed, "show")
+    if not s.has("Play episode", exact=False):
+        problems.append(f"after the system ended it on a show page, the app opened on {s.labels()[:15]}")
+
+    go(phone, "settings")
+    section = W["more-appearance"]
+    phone.tap(section)
+    time.sleep(1.5)
+    inside = phone.settle().labels()[:6]
+    s = killed_and_back(phone, bed, "settings")
+    if s.labels()[:6] != inside:
+        problems.append(f"after the system ended it in Settings > {section}, it showed {s.labels()[:10]}, not {inside}")
+    phone.back()
+
+    open_show(phone, "Frieren")
+    phone.tap("Play episode 1", timeout=30, exact=False)
+    time.sleep(6)
+    s = killed_and_back(phone, bed, "player")
+    stats = playing(phone, bed, "player-back")
+    bed.note(f"the player after the system ended it: {stats}, {s.labels()[:8]}")
+    if not (stats["psnr"] < 60 and stats["colour"] > 8) and not s.has("Play episode", exact=False):
+        problems.append(f"after the system ended it in the player, it neither plays nor shows the show: {s.labels()[:15]}")
+    phone.back()
+    phone.back()
+
+    phone.offline(True)
+    try:
+        for page in ("home", "schedule", "library", "discover", "downloads", "settings"):
+            try:
+                s = go(phone, page)
+                phone.shot(bed.out / f"offline-{page}.png")
+                dump(bed, f"offline-{page}", s)
+            except Exception as e:  # noqa: BLE001 - one page's failure must not hide the others
+                problems.append(f"offline {page}: {e}")
+        open_show(phone, "Mushishi")
+        phone.tap("Play episode 1", timeout=30, exact=False)
+        time.sleep(6)
+        stats = playing(phone, bed, "offline-player")
+        bed.note(f"offline, an episode on the phone: {stats}")
+        if not (stats["psnr"] < 60 and stats["colour"] > 8):
+            problems.append(f"offline, an episode on the phone does not play: {stats}")
+        phone.back()
+    finally:
+        phone.offline(False)
+    time.sleep(5)
+    s = go(phone, "home")
+    phone.shot(bed.out / "online-again.png")
+    if phone.top() != PKG:
+        problems.append("the app was not in front after going back online")
+    expect(not problems, "\n".join(problems))
     no_trouble(phone, bed)
