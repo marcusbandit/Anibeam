@@ -2,6 +2,7 @@
 // in one sentence, the core's own line under it to copy into a report, Try again and Quit.
 // There is no core behind it, so it reads nothing but Door.failure, the theme and the words.
 import QtQuick
+import QtQuick.Controls.Basic as QC
 import com.marcusrosado.Anibeam
 
 Item {
@@ -23,12 +24,14 @@ Item {
         spacing: theme.space(4)
 
         Icon {
+            id: glyphIcon
             glyph: root.glyph
             size: theme.space(12)
             color: theme.textFaint
             anchors.horizontalCenter: parent.horizontalCenter
         }
         Column {
+            id: heading
             width: parent.width
             spacing: theme.space(2)
             Label {
@@ -48,36 +51,50 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
             }
         }
-        // The core's own words, word for word: selectable, and copied whole by the button
+        // The core's own words, word for word: selectable, and copied whole by the button. A
+        // failed migration quotes its whole SQL, so the box scrolls within what the window
+        // has left and the buttons stay on screen.
         Rectangle {
             visible: (root.failure.detail || "") !== ""
             width: parent.width
-            height: detailText.implicitHeight + theme.space(6)
+            readonly property real room: root.height - theme.space(16) - glyphIcon.height - heading.height - buttons.height - 3 * parent.spacing
+            height: Math.min(detailText.implicitHeight + theme.space(6), Math.max(theme.space(20), room))
             radius: theme.radiusMd
             color: theme.surfaceSunken
             border.width: 1
             border.color: theme.line
-            TextEdit {
-                id: detailText
-                objectName: "start-failed-detail"
+            Flickable {
+                id: detailFlick
                 anchors.fill: parent
                 anchors.margins: theme.space(3)
                 anchors.rightMargin: copyButton.width + theme.space(4)
-                text: root.failure.detail || ""
-                readOnly: true
-                selectByMouse: true
-                wrapMode: TextEdit.Wrap
-                color: theme.textDim
-                selectionColor: theme.accentSoftHover
-                selectedTextColor: theme.text
-                font.family: theme.fontFamily
-                font.pointSize: theme.typeSmall
-                verticalAlignment: TextEdit.AlignVCenter
+                contentWidth: width
+                contentHeight: detailText.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                QC.ScrollBar.vertical: ThinScrollBar {}
+                WheelStep { flick: detailFlick }
+                TextEdit {
+                    id: detailText
+                    objectName: "start-failed-detail"
+                    width: detailFlick.width
+                    text: root.failure.detail || ""
+                    readOnly: true
+                    selectByMouse: true
+                    wrapMode: TextEdit.Wrap
+                    color: theme.textDim
+                    selectionColor: theme.accentSoftHover
+                    selectedTextColor: theme.text
+                    font.family: theme.fontFamily
+                    font.pointSize: theme.typeSmall
+                }
             }
             Button {
                 id: copyButton
                 objectName: "start-failed-copy"
                 property bool copied: false
+                // A second failure may have another line: the check mark is for the old one
+                Connections { target: root; function onFailureChanged() { copyButton.copied = false } }
                 anchors.right: parent.right
                 anchors.rightMargin: theme.space(2)
                 anchors.verticalCenter: parent.verticalCenter
@@ -94,6 +111,7 @@ Item {
             }
         }
         Row {
+            id: buttons
             spacing: theme.space(2)
             anchors.horizontalCenter: parent.horizontalCenter
             Button {
