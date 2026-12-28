@@ -455,6 +455,7 @@ dependencies = [
  "base64",
  "rand 0.10.3",
  "rusqlite",
+ "serde",
  "serde_json",
  "time",
  "tokio",

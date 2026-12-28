@@ -25,7 +25,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::Trackers;
 use crate::accounts;
-use crate::on_hold;
+use crate::owed;
 use crate::writes;
 use crate::{TRACKER_TIMEOUT, as_count, quiet};
 use anibeam_contract::*;
@@ -483,7 +483,7 @@ async fn run(
     // so a Sync pressed a minute after the launch's fetch still sweeps.
     let mut fresh = false;
 
-    for t in wanted {
+    for &t in &wanted {
         ctx.checkpoint()?;
         // Not connected is nothing to fetch, whether the tracker was asked
         // for by name or swept up by a refresh of everything.
@@ -532,11 +532,11 @@ async fn run(
         let cards = matched_cards(&trackers.services, &refreshed).await?;
         ctx.changed_all(cards);
     }
-    // A list just fetched, or one still inside the window, is the one On
-    // hold decides on.
-    if !refreshed.is_empty() || fresh {
-        on_hold::after_refresh(&trackers).await;
-    }
+    // What a tracker could not be told of goes now (#2082). A list that
+    // failed above is no reason to wait: it is the owner's, and another
+    // profile's account may be fine. Behind it comes On hold, which decides
+    // on a list just fetched, or one still inside the window.
+    owed::start(&trackers, wanted, !refreshed.is_empty() || fresh).await;
     // The list the recommender learns from just changed, so it fits again,
     // off the UI thread, reading AniList only for what it is missing.
     if !refreshed.is_empty() {
