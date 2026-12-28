@@ -198,7 +198,14 @@ def tour(bed):
                         " return vars.press(walk(c)) })()")
                 w.run([{"eval": KIT}, {"eval": back, "expect": True}, {"wait": 40}, {"eval": "vars.release(); true"}, {"until": f"{TOUR}.step === 1"}])
                 w.until(f"frame.item.nav.current.page === {json.dumps(stops[1][0])} && {rest}", 10)
-                w.run([{"click": "tour-next"}, {"until": f"{TOUR}.step === 2"}])
+                w.shot("after-back")
+                state = ("(function() { var b = (driver.item || control.running).findItem('tour-next'), p = b.mapToItem(null, b.width / 2, b.height / 2),"
+                         " h = window.contentItem.childAt(p.x, p.y); return [" + TOUR + ".step, " + TOUR + ".active, frame.item.nav.current.page,"
+                         " Math.round(p.x), Math.round(p.y), b.visible, b.enabled, String(h), String(window.activeFocusItem)] })()")
+                bed.note(f"after Back (step, active, page, Next at, visible, enabled, item there, focus): {w.eval(state)}")
+                w.run([{"click": "tour-next"}, {"wait": 500}])
+                bed.note(f"after Next: {w.eval(state)}")
+                w.run([{"until": f"{TOUR}.step === 2"}])
             w.run([{"click": "tour-next"}])
             moved = w.until(f"{TOUR}.step !== {i} || !{TOUR}.active ? [{TOUR}.step, {TOUR}.active, frame.item.nav.current.page] : false", 10)
             expect(moved[0] == i + 1 or (i == len(stops) - 1 and not moved[1]), f"Next on stop {i + 1} led to {moved}")
