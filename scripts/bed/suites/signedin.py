@@ -5,6 +5,7 @@ as it was, nothing sent to a tracker by the update itself, and the next watch wr
 the same first start once more with the trackers down."""
 
 import copy
+import gc
 import itertools
 import json
 import os
@@ -303,12 +304,14 @@ def sockets(folder, names):
 
 
 def gone(folder: pathlib.Path):
-    for _ in range(20):
+    gc.collect()  # a sqlite connection left to the collector keeps its file open on Windows
+    for _ in range(60):
         shutil.rmtree(folder, ignore_errors=True)
         if not folder.exists():
             return
         time.sleep(0.5)
-    raise Blocked(f"{folder} could not be emptied: {sorted(p.name for p in folder.rglob('*'))[:20]}")
+    running = run(["tasklist"] if platform.system() == "Windows" else ["ps", "-eo", "pid,comm"]).stdout
+    raise Blocked(f"{folder} could not be emptied: {sorted(p.name for p in folder.rglob('*'))[:20]}\n{running[-3000:]}")
 
 
 DAY = 86400
