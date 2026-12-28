@@ -326,14 +326,19 @@ def seeded_roots(bed, names, library, empty=()):
         raise Blocked("AniList does not answer, and a room needs the show matched")
     template = bed.root("template")
     listing = call("ListSeries", {"tab": "All", "query": "", "sort": "Alpha", "direction": "Asc", "reveal_hidden": False})
+    # Matched, however the jobs say it (an older build lists its jobs another way)
+    matched = {"until": "(function(){ var s = Door.call('ListSeries', {tab: 'All', query: '', sort: 'Alpha',"
+                        " direction: 'Asc', reveal_hidden: false}).reply.series; return s.length > 0 && !!s[0].match_info })()",
+               "timeout": 300000}
     if bed.platform == "windows":
-        listed = bed.drive([*seed_steps(library), listing], root=template, name="template", timeout=900).values[-1]
+        listed = bed.drive([*seed_steps(library), matched, listing], root=template, name="template",
+                           timeout=900, check=False).values[-1]
         listed = (listed.get("reply") or {}).get("series", []) if isinstance(listed, dict) else []
     else:
         w = bed.window(root=template, name="window-template")
         with w:
             quiet(w)
-            w.run(seed_steps(library), timeout=600)
+            w.run([*seed_steps(library), matched], timeout=700)
             listed = w.call("ListSeries", {"tab": "All", "query": "", "sort": "Alpha", "direction": "Asc",
                                            "reveal_hidden": False})["series"]
     if not listed or not listed[0].get("match_info"):
