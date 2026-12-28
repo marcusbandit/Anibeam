@@ -96,11 +96,11 @@ def player_steps(file_id_js):
     s += press("l", f"{p}.timePos >= vars.t + 9")
     s += press("j", f"{p}.timePos <= vars.t + 1")
     s += [{"eval": f"{p}.paused || {p}.togglePause(); vars.f = {p}.timePos; true"}, until(f"{p}.paused")]
-    s += press("period", f"{p}.timePos > vars.f")
-    s += press("comma", f"{p}.timePos < vars.f + 0.04")
-    s += press("bracketright", f"{p}.speed === 1.25")
-    s += press("bracketleft", f"{p}.speed === 1")
-    s += press("bracketright", f"{p}.speed === 1.25")
+    s += press(".", f"{p}.timePos > vars.f")
+    s += press(",", f"{p}.timePos < vars.f + 0.04")
+    s += press("]", f"{p}.speed === 1.25")
+    s += press("[", f"{p}.speed === 1")
+    s += press("]", f"{p}.speed === 1.25")
     s += press("Backspace", f"{p}.speed === 1")
     s += [{"eval": f"vars.v = {p}.volume; true"}]
     s += press("Down", f"{p}.volume === vars.v - 5")
@@ -115,14 +115,14 @@ def player_steps(file_id_js):
     s += press("a", f"Math.abs({p}.audioDelay + 0.1) < 0.001")
     s += press("Shift+A", f"Math.abs({p}.audioDelay) < 0.001")
     s += [{"eval": f"{p}.seekTo(2); true"}, until(f"{p}.timePos < 4")]
-    s += press("PgDown", f"{p}.timePos >= 18")
-    s += press("PgUp", f"{p}.timePos < 4")
+    s += press("PageDown", f"{p}.timePos >= 18")
+    s += press("PageUp", f"{p}.timePos < 4")
     s += [{"eval": f"{p}.seekTo(30); true"}, until(f"{p}.timePos > 28")]
     s += press("Home", f"{p}.timePos < 2")
     s += press("Ctrl+Right", f"{p}.timePos > 2")
-    s += press("question", "(driver.item || control.running).findItem('player-keys') !== null")
+    s += press("?", "(driver.item || control.running).findItem('player-keys') !== null")
     s += [{"wait": 300}, {"shot": "player-keys-list"}]
-    s += press("question", "(driver.item || control.running).findItem('player-keys') === null")
+    s += press("?", "(driver.item || control.running).findItem('player-keys') === null")
     s += press("f", "frame.hostWindow.visibility === Window.FullScreen")
     s += press("F11", "frame.hostWindow.visibility !== Window.FullScreen")
     s += [{"eval": "vars.file = frame.item.nav.current.props.file; true"}]
@@ -148,17 +148,17 @@ def keyboard(bed):
     # The frame's keys, on the library
     app = []
     app += [{"page": "library"}, on_page("library"), {"wait": 300}]
-    app += [{"key": "Ctrl+comma"}, on_page("settings"), {"eval": "['Ctrl+,', frame.item.nav.current.page === 'settings']"}]
+    app += [{"key": "Ctrl+,"}, on_page("settings"), {"eval": "['Ctrl+,', frame.item.nav.current.page === 'settings']"}]
     app += [{"key": "Alt+Left"}, on_page("library"), {"eval": "['Alt+Left', true]"}]
     app += [{"key": "Alt+Right"}, on_page("settings"), {"eval": "['Alt+Right', true]"}]
     app += [{"key": "Alt+Left"}, on_page("library")]
-    app += [{"key": "question"}, until("(driver.item || control.running).findItem('player-keys') !== null"), {"wait": 300}, {"shot": "frame-keys-list"},
+    app += [{"key": "?"}, until("(driver.item || control.running).findItem('player-keys') !== null"), {"wait": 300}, {"shot": "frame-keys-list"},
             {"eval": "['?', true]"}, {"key": "Escape"}, until("(driver.item || control.running).findItem('player-keys') === null"), {"eval": "['Escape closes it', true]"}]
     app += [{"key": "Ctrl+L"}, until("frame.item.drawerPanel.open === true"), {"eval": "['Ctrl+L', true]"},
             {"key": "Ctrl+L"}, until("frame.item.drawerPanel.open === false")]
     app += [{"key": "Ctrl+J"}, until("!!frame.item.roomSheetPanel && frame.item.roomSheetPanel.visible === true"), {"eval": "['Ctrl+J', true]"},
             {"wait": 300}, {"shot": "ctrl-j"}, {"key": "Escape"}, until("!frame.item.roomSheetPanel.visible")]
-    app += [{"key": "slash"}, until("String(window.activeFocusItem).indexOf('TextInput') >= 0"), {"eval": "['/', true]"},
+    app += [{"key": "/"}, until("String(window.activeFocusItem).indexOf('TextInput') >= 0"), {"eval": "['/', true]"},
             {"key": "Escape"}, {"key": "Escape"}, {"wait": 200}]
     app += [{"key": "Ctrl+F"}, until("String(window.activeFocusItem).indexOf('TextInput') >= 0"), {"eval": "['Ctrl+F', true]"},
             {"key": "Escape"}, {"key": "Escape"}, {"wait": 200}]
