@@ -178,13 +178,19 @@ def keyboard(bed):
             until("String(window.activeFocusItem).indexOf('TextInput') >= 0"), {"eval": "['Ctrl+K', true]"},
             {"key": "Escape"}, {"key": "Escape"}, {"wait": 200}]
     lp = "(driver.item || control.running).findItem('library-page')"
-    app += [{"key": "Down"}, until("window.activeFocusItem && /^tile-/.test(window.activeFocusItem.objectName)")]
+    # A card takes focus by Tab (frame.focus walks that); here the first one is given it
+    # straight, since what is tested is the keys that act on a focused card
+    tile_focus = ("(function() { var D = (driver.item || control.running), best = null;"
+                  " function walk(it) { if (!it || !it.visible) return; if (/^tile-/.test(it.objectName) && D.onScreen(it)) { if (!best) best = it; return }"
+                  "  for (var i = 0; i < it.children.length; i++) walk(it.children[i]) }"
+                  " walk(frame.item); if (best) best.forceActiveFocus(Qt.TabFocusReason); return !!best })()")
+    app += [{"eval": tile_focus, "expect": True}, until("window.activeFocusItem && /^tile-/.test(window.activeFocusItem.objectName)")]
     app += [{"key": "Ctrl+Space"}, until(f"{lp}.pickedIds().length === 1"), {"eval": "['Ctrl+Space', true]"}]
     app += [{"key": "Right"}, {"key": "Right"}, {"key": "Shift+Space"}, until(f"{lp}.pickedIds().length === 3"), {"eval": "['Shift+Space', true]"}]
     app += [{"key": "Escape"}, until(f"{lp}.pickedIds().length === 0")]
     app += [{"key": "Ctrl+A"}, until(f"{lp}.pickedIds().length >= 3"), {"eval": "['Ctrl+A', true]"}, {"wait": 300}, {"shot": "ctrl-a"},
             {"key": "Escape"}, until(f"{lp}.pickedIds().length === 0")]
-    app += [{"key": "Down"}, until("window.activeFocusItem && /^tile-/.test(window.activeFocusItem.objectName)"),
+    app += [{"eval": tile_focus, "expect": True}, until("window.activeFocusItem && /^tile-/.test(window.activeFocusItem.objectName)"),
             {"key": "Shift+F10"}, until("frame.item.escapeStack.entries.length === 1"), {"eval": "['Shift+F10', true]"}, {"wait": 200}, {"shot": "shift-f10"},
             {"key": "Escape"}, until("frame.item.escapeStack.entries.length === 0")]
     app += [{"key": "F11"}, until("window.visibility === Window.FullScreen"), {"eval": "['F11', true]"},
