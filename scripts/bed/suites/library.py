@@ -231,8 +231,6 @@ def links(bed):
 @check("library.watch", parts=["library.watch"], timeout=1200)
 def watch(bed):
     """Files added, renamed, moved, removed, half copied and subtitles put beside are noticed without a scan"""
-    from kit.lib import anilist
-    anilist(bed)
     lib = build(bed.work / "watch", ["Watch Show/Watch Show - 01.mkv", "Watch Show/Watch Show - 02.mkv",
                                      "Other Show/Other Show - 01.mkv"], bed.clip)
     show, other = lib / "Watch Show", lib / "Other Show"
@@ -261,11 +259,7 @@ def watch(bed):
     steps = [
         prelude(), *add(lib),
         until("vars.find('watch show') && vars.find('watch show').episodes_on_disk === 2", 30),
-        # Marks need a match: Mushishi's, whatever the folder is called
-        {"eval": "vars.c('ApplyMatch', {series: vars.id('watch show'), target: {Anilist: {id: 457, season: null}}}); true"},
-        jobs_done(300),
-        until("vars.find('watch show').match_info && vars.find('watch show').match_info.anilist_id === 457", 60),
-        {"eval": "vars.c('MarkEpisode', {series: vars.id('watch show'), episode: 1}); true"},
+        {"eval": "vars.watch(vars.id('watch show'), 1); true"},
         until(f"{on}.filter(function(e) {{ return e.number === 1 && e.watched }}).length === 1", 30),
         {"page": "library", "shot": "watch-0-start", "timeout": 30000},
 
@@ -362,7 +356,7 @@ def _away(bed, drive):
         {"eval": "vars.matched = vars.c('ApplyMatch', {series: vars.id('mushishi'), target: {Anilist: {id: 457, season: null}}}); true"},
         jobs_done(300),
         until("vars.find('mushishi').match_info && vars.find('mushishi').match_info.anilist_id === 457 && !!vars.find('mushishi').poster", 120),
-        {"eval": "vars.c('MarkEpisode', {series: vars.id('mushishi'), episode: 1}); vars.c('MarkEpisode', {series: vars.id('away show'), episode: 2}); true"},
+        {"eval": "vars.watch(vars.id('mushishi'), 1); vars.watch(vars.id('away show'), 2); true"},
         until("vars.detail(vars.id('away show')).episodes.filter(function(e) { return e.watched }).length > 0", 30),
         keep("before", snap),
         {"page": "library", "shot": "away-0-plugged", "timeout": 30000},
@@ -739,8 +733,6 @@ def match_hand(bed):
 @check("library.fixes", parts=["library.fixes"], timeout=900)
 def fixes(bed):
     """A quick fix changes what a file is, and its watch history moves with it through a rescan and a restart"""
-    from kit.lib import anilist
-    anilist(bed)
     lib = build(bed.work / "fixes", ["Fix Show/Fix Show - 07.mkv", "Fix Show/Fix Show - 08.mkv",
                                      "Fix Show/Fix Show - 09.mkv"], bed.clip)
     root = bed.root()
@@ -750,10 +742,7 @@ def fixes(bed):
     reading = f"(function() {{ var f = vars.files(); return {{seven: f[{seven}], nine: f[{nine}]}} }})()"
     ran = drive(bed, [
         prelude(), *add(lib),
-        {"eval": "vars.c('ApplyMatch', {series: vars.id('fix show'), target: {Anilist: {id: 457, season: null}}}); true"},
-        jobs_done(300),
-        until("vars.find('fix show').match_info && vars.find('fix show').match_info.anilist_id === 457", 60),
-        {"eval": "vars.c('MarkEpisode', {series: vars.id('fix show'), episode: 7}); true"},
+        {"eval": "vars.watch(vars.id('fix show'), 7); true"},
         until(f"vars.files()[{seven}].watched === true", 30),
         keep("before", reading),
         *open_series("fix show"),
@@ -801,8 +790,8 @@ def view(bed):
         prelude(),
         # Some scores and a watched film, so the sorts and the Watched tab have something to show
         {"eval": "vars.c('SetScore', {series: vars.id('mushishi'), score: 9}); vars.c('SetScore', {series: vars.id('cowboy bebop'), score: 7});"
-                 " vars.c('SetScore', {series: vars.id('dungeon meshi'), score: 8}); vars.c('MarkEpisode', {series: vars.id('kimi no na wa'), episode: 1});"
-                 " vars.c('MarkEpisode', {series: vars.id('frieren'), episode: 1}); true"},
+                 " vars.c('SetScore', {series: vars.id('dungeon meshi'), score: 8}); vars.watch(vars.id('kimi no na wa'), 1);"
+                 " vars.watch(vars.id('frieren'), 1); true"},
         jobs_done(),
         {"page": "library"},
         until(f"driver.item.pageReady('library') && {page}.cardIds().length > 0", 30),

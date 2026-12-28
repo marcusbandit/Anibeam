@@ -45,9 +45,22 @@ def library_with_everything(bed):
     once a job. Returns (folder, root, state)."""
     with _lock:
         if "error" in _made:
-            raise Blocked(_made["error"])
+            kind, why = _made["error"]
+            raise kind(why)
         if "root" in _made:
             return _made["lib"], _made["root"], _made["state"]
+        try:
+            return _make(bed)
+        except Blocked as e:
+            _made["error"] = (Blocked, str(e))
+            raise
+        except Failed as e:
+            _made["error"] = (Failed, f"the library to back up could not be made: {e}"[:3000])
+            raise
+
+
+def _make(bed):
+    if True:
         anilist(bed)
         home = bed.work.parent / "backup-made"
         lib = build(home / "Anime", SHOWS, bed.clip)
@@ -58,13 +71,13 @@ def library_with_everything(bed):
             {"eval": "vars.c('ApplyMatch', {series: vars.id('mushishi'), target: {Anilist: {id: 457, season: null}}}); true"},
             jobs_done(300),
             until("vars.find('mushishi').match_info && vars.find('mushishi').match_info.anilist_id === 457", 60),
-            {"eval": "var m = vars.id('mushishi'); vars.c('MarkEpisode', {series: m, episode: 1}); vars.c('MarkEpisode', {series: m, episode: 2});"
+            {"eval": "var m = vars.id('mushishi'); vars.watch(m, 1); vars.watch(m, 2);"
                      " vars.c('SetListStatus', {series: m, status: 'Watching'}); vars.c('SetScore', {series: m, score: 8.5});"
                      f" vars.c('SetSeriesNotes', {{series: m, notes: {json.dumps(NOTE)}}});"
                      " var b = vars.id('backup show'); vars.c('SetEpisodeCount', {series: b, count: 12});"
-                     " vars.c('MarkEpisode', {series: b, episode: 1}); vars.c('SetListStatus', {series: b, status: 'Paused'});"
+                     " vars.watch(b, 1); vars.c('SetListStatus', {series: b, status: 'Paused'});"
                      " vars.c('SetHidden', {series: vars.id('hidden show'), hidden: true});"
-                     " vars.c('MarkEpisode', {series: vars.id('koe no katachi'), episode: 1}); true"},
+                     " vars.watch(vars.id('koe no katachi'), 1); true"},
             jobs_done(),
             {"eval": f"vars.c('FixFiles', {{series: vars.id('backup show'), fixes: [{{file: vars.files()[{seven}].file, reading: {{Episode: {{number: 3, season: null}}}}}}]}}); true"},
             jobs_done(),

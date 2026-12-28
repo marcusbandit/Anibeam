@@ -36,6 +36,8 @@ vars.files = function() {
   return out };
 vars.state = function() { return vars.all().map(function(s) { var d = vars.detail(s.id); return {title: s.title, path: s.path, missing: s.missing, hidden: s.hidden, anilist: s.match_info ? s.match_info.anilist_id : null, confirmed: s.match_info ? s.match_info.confirmed : null, on_disk: s.episodes_on_disk, watched: d.episodes.filter(function(e) { return e.watched }).map(function(e) { return e.number }), list: s.list_status, score: s.my_score, notes: d.notes || null} }) };
 vars.has = function(p) { var r = vars.c('Lookup', {path: p}); return r.file !== null && r.file !== undefined };
+vars.play = function(file, upto) { var s = vars.c('OpenPlayback', {file: file}).session.session; vars.c('ReportChapters', {session: s, chapters: [], duration: 60}); var p = 0; for (; p <= upto; p += 1) vars.c('Tick', {session: s, position: p, paused: false}); vars.c('ClosePlayback', {session: s, position: p, reason: p >= 59 ? 'Ended' : 'Stopped'}); return true };
+vars.watch = function(id, number) { var e = vars.detail(id).episodes.filter(function(x) { return x.number === number })[0]; if (!e) throw new Error('no episode ' + number); return vars.play(e.file, 59) };
 vars.sources = function() { return vars.c('ListSources').sources };
 vars.walk = function(test) { var stack = [window.contentItem], hits = []; while (stack.length) { var it = stack.pop(); if (!it.visible) continue; try { if (test(it) && driver.item.shown(it)) hits.push(it) } catch (e) {} var k = it.children; for (var i = k.length - 1; i >= 0; i--) stack.push(k[i]) } return hits };
 vars.tag = function(test, name) { var hits = vars.walk(test); if (!hits.length) throw new Error('nothing on screen for ' + name); hits[0].objectName = name; return true };
