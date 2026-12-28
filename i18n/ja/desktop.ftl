@@ -243,6 +243,15 @@ frame-report-untriaged = Issueをトリアージなしでブラウザに開き�
 frame-report-open = Issueをブラウザに開きました。送信できます
 frame-downloads-not-read = 読み込まれていません。
 
+## Main.qml
+start-failed-title = ライブラリを開けませんでした
+start-failed-locked = Anibeamはデータフォルダに書き込む権限がありません。権限を与えてから再試行してください。
+start-failed-full = ディスクに空きがありません。空き容量を作ってから再試行してください。
+start-failed-unreadable = { -app-name }はライブラリを読み込めませんでした。再試行するか、下の内容を報告してください。
+start-failed-retry = 再試行
+start-failed-quit = 終了
+start-failed-copy = コピー
+
 ## HomePage
 
 home-title = ホーム
@@ -543,7 +552,7 @@ library-count-series = { $count }作品
 library-title = ライブラリ
 library-all-genres = すべてのジャンル
 library-all-library = ライブラリ全体
-library-search-placeholder = タイトルかフォルダを検索
+library-search-placeholder = ライブラリ検索
 library-sort = 並べ替え
 library-group = グループ
 library-display = 表示

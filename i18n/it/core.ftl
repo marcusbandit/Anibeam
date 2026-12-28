@@ -299,6 +299,8 @@ core-jobs-test-torrent-client = Prova dell'app di download
     .stopped = La prova dell'app di download si è fermata per un problema.
 core-jobs-remove-show = Rimozione di una serie
     .stopped = La rimozione di una serie si è fermata per un problema.
+core-jobs-keep-subscription = Mantenimento di un'iscrizione
+    .stopped = Il mantenimento di un'iscrizione si è fermato per un problema.
 core-jobs-repair-subscription = Riparazione di un'iscrizione
     .stopped = La riparazione di un'iscrizione si è fermata per un problema.
 core-jobs-check-endpoints = Controllo delle fonti di download
@@ -1124,6 +1126,8 @@ core-downloads-own-client-settings = impossibile scrivere le impostazioni di qBi
 core-downloads-own-client-start-failed = Impossibile avviare { $command }: { $error }
 core-downloads-own-client-slow-start = Il qBittorrent di Anibeam non è partito
 core-downloads-own-client-slow-start-said = Il qBittorrent di Anibeam non è partito: { $said }
+core-downloads-own-client-fetching = Download di qBittorrent: { $done } di { $total } MB
+core-downloads-own-client-fetch-failed = Anibeam non ha potuto scaricare il suo qBittorrent: { $error }
 core-downloads-not-ready = I download non sono pronti. Controlla Download nelle Impostazioni.
 core-downloads-ready = I download sono pronti.
 core-downloads-client-connected = L'app di download è collegata.
@@ -1170,6 +1174,7 @@ core-downloads-removed-from-list =
 core-downloads-nothing-to-remove = niente da rimuovere
 core-downloads-removed-show = { $title } rimossa dai tuoi download.
 core-downloads-removed-the-show = Serie rimossa dai tuoi download.
+core-downloads-kept-subscription = { $title } mantiene una sola iscrizione.
 core-downloads-deleted-still-listed = I file eliminati sono ancora elencati nell'app di download.
 core-downloads-feed-url = l'URL del feed deve iniziare con http:// o https://
 core-downloads-rule-needs-name = il nome della regola non può essere vuoto
@@ -1213,6 +1218,9 @@ core-downloads-name-not-folder = { $name } non è un nome di cartella
 
 core-downloads-pruned = Iscrizione a { $title } annullata (ha finito di andare in onda).
 core-downloads-prune-failed = Impossibile annullare l'iscrizione a { $title }. Controlla Download nelle Impostazioni.
+core-downloads-unfollowed = Hai smesso di seguire { $title }.
+core-downloads-unfollow-failed = Impossibile smettere di seguire { $title }. Controlla Download nelle Impostazioni.
+core-downloads-not-stopped = Impossibile fermare il download di { $title }. Controlla Download nelle Impostazioni.
 
 ## library/src/trash.rs
 
@@ -1323,6 +1331,12 @@ core-releases-episodes-phrase =
        *[other] Episodi { $list }
     }
 core-releases-episode-range = da { $from } a { $to }
+
+## foundation/src/usage.rs, core/src/usage.rs
+core-usage-bad-page = un ID di pagina è un nome corto in minuscolo
+core-usage-unreachable = impossibile raggiungere il punto di raccolta: { $error }
+core-usage-refused = il punto di raccolta non ha accettato il registro (HTTP { $status })
+core-usage-not-a-log = questo non è un registro di utilizzo: { $error }
 
 ## Names that stay the same in every language
 

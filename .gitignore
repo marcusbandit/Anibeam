@@ -56,3 +56,6 @@ __pycache__/
 /apps/linux/.qmlls.ini
 # The Scoop bucket, one manifest per app (apps/desktop/packaging/scoop/bump.sh)
 !bucket/*.json
+
+# scripts/testbed and scripts/bed
+/testbed-*/

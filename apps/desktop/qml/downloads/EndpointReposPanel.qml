@@ -288,12 +288,9 @@ Panel {
     // A source added by hand (AddCustomEndpoint, off the Qt thread): a name and an address
     // here, or with `fromHost` the address alone, named after its host, the way onboarding
     // asks for an RSS search feed, with a busy Add, the sources guide and a line once it is in.
-    // The name and address here count once edited, as the panel always has.
     component CustomAdd: Column {
         id: add
         property bool fromHost: false
-        property string name: ""
-        property string address: ""
         property bool busy: false
         property string error: ""
         property string addedName: ""
@@ -302,17 +299,17 @@ Panel {
         // The call could not start
         signal notStarted()
         function submit() {
-            var u = (fromHost ? url.text : address).trim()
-            if (fromHost && (u === "" || busy)) return
+            var u = url.text.trim()
+            if (u === "" || busy) return
             var host = u.match(/^https?:\/\/([^\/:?#]+)/i)
-            var n = !fromHost ? name.trim() : host ? host[1].replace(/^www\./i, "") : "RSS" // i18n: none
+            var n = !fromHost ? nameField.text.trim() : host ? host[1].replace(/^www\./i, "") : "RSS" // i18n: none
             error = ""
             addedName = ""
-            busy = fromHost
+            busy = true
             var t = frame.callAsync("AddCustomEndpoint", { name: n, url: u, credentials: [] }, function(reply) {
                 add.busy = false
                 if (reply && reply.kind === "EndpointCatalog") {
-                    nameField.text = ""; url.text = ""; add.name = ""; add.address = ""
+                    nameField.text = ""; url.text = ""
                     if (add.fromHost) add.addedName = n
                     add.added(reply.reply.catalog)
                 } else if (reply && reply.error) add.error = add.fromHost ? reply.error.plain || frame.errorText(reply.error) : frame.plainText(reply.error)
@@ -329,7 +326,7 @@ Panel {
             width: add.fromHost ? parent.width : undefined
             spacing: add.fromHost ? theme.space(2) : theme.space(1.5)
             readonly property real beside: width - addBtn.width - wikiBtn.width - spacing * 2
-            Field { id: nameField; visible: !add.fromHost; objectName: "custom-name"; width: theme.space(28); placeholder: words.t("endpoint-repos-panel-name"); onEdited: function(t) { add.name = t } }
+            Field { id: nameField; visible: !add.fromHost; objectName: "custom-name"; width: theme.space(28); placeholder: words.t("endpoint-repos-panel-name") }
             Field {
                 id: url
                 objectName: add.fromHost ? "onboarding-rss-url" : "custom-url"
@@ -337,7 +334,6 @@ Panel {
                 mono: true
                 placeholder: add.fromHost ? "https://example.com/rss?q={query}" : "http://...{query}..." // i18n: none
                 accessibleName: add.fromHost ? words.t("onboarding-search-tab-rss") : ""
-                onEdited: function(t) { add.address = t }
                 Keys.onReturnPressed: function(e) { if (add.fromHost) add.submit(); else e.accepted = false }
                 Keys.onEnterPressed: function(e) { if (add.fromHost) add.submit(); else e.accepted = false }
             }
@@ -348,7 +344,7 @@ Panel {
                 icon: "plus"
                 text: add.busy ? words.t("endpoint-repos-panel-checking") : words.t("endpoint-repos-panel-add")
                 busy: add.busy
-                enabled: add.fromHost ? !add.busy && url.text.trim() !== "" : add.name.trim() !== "" && add.address.trim() !== ""
+                enabled: !add.busy && url.text.trim() !== "" && (add.fromHost || nameField.text.trim() !== "")
                 onClicked: add.submit()
             }
             Button { id: wikiBtn; visible: add.fromHost; msg: "source-attach-what"; icon: "book-open"; flat: true; onClicked: frame.openLink("https://anibeam.app/wiki/sources/") } // i18n: none

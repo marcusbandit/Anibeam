@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Uses all of Anibeam on GitHub's machines and brings back pictures, logs and a pass or fail.
+
+    testbed run                            everything, against the newest nightly
+    testbed run library player             two suites
+    testbed run pages.empty --on windows   one check, on one platform
+    testbed run --build v2.6.0             another release
+    testbed drive steps.json --on linux    your own drive script, on a library of invented shows
+    testbed get RUN                        a finished run's report and files
+    testbed list                           every check there is
+
+`run` waits, puts everything in testbed-<run>/ (index.html has every picture) and exits 0 only
+when nothing failed. --ref takes the suites from a branch, for a check you are writing.
+Nothing runs on this machine but gh. See docs/agents/testbed.md.
+"""
+
+import argparse
+import json
+import os
+import pathlib
+import secrets
+import shutil
+import subprocess
+import sys
+import time
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+WORKFLOW = "testbed.yml"
+
+
+def gh(*args, check=True):
+    done = subprocess.run(["gh", *args], cwd=REPO, capture_output=True, text=True)
+    if check and done.returncode:
+        sys.exit(f"testbed: gh {' '.join(args[:3])}: {done.stderr.strip()}")
+    return done.stdout
+
+
+def start(args, **inputs) -> str:
+    """Starts the workflow and returns its run's id. GitHub answers a start with nothing, so the
+    run is found by a name made up here."""
+    ask = secrets.token_hex(4)
+    fields = {"build": args.build, "platforms": " ".join(args.on or []), "ask": ask, **inputs}
+    flags = [x for k, v in fields.items() if v for x in ("-f", f"{k}={v}")]
+    gh("workflow", "run", WORKFLOW, "--ref", args.ref, *flags)
+    for _ in range(30):
+        time.sleep(3)
+        runs = json.loads(gh("run", "list", "--workflow", WORKFLOW, "--limit", "20", "--json", "databaseId,displayTitle,url"))
+        for run in runs:
+            if ask in run["displayTitle"]:
+                print(run["url"], flush=True)
+                return str(run["databaseId"])
+    sys.exit("testbed: the run never showed up; look at gh run list --workflow testbed.yml")
+
+
+def finish(run: str, out) -> int:
+    """Waits for the run, one line as each job ends, then fetches it."""
+    said, misses = set(), 0
+    while True:
+        # GitHub drops a request now and then; five in a row is a wrong number or no login
+        told = gh("run", "view", run, "--json", "status,jobs", check=misses >= 4)
+        misses = 0 if told else misses + 1
+        state = json.loads(told or "{}")
+        for job in state.get("jobs", []):
+            if job["status"] == "completed" and job["name"] not in said:
+                said.add(job["name"])
+                print(f"{job['conclusion']:9} {job['name']}", flush=True)
+        if state.get("status") == "completed":
+            return fetch(run, out)
+        time.sleep(20 if told else 3)
+
+
+def fetch(run: str, out) -> int:
+    folder = pathlib.Path(out or REPO / f"testbed-{run}").resolve()
+    # gh does not write over a file that is there, so a second fetch lands beside the first
+    # and takes its place one job at a time
+    fresh = folder / ".fetching"
+    shutil.rmtree(fresh, ignore_errors=True)
+    fresh.mkdir(parents=True)
+    where = json.loads(gh("repo", "view", "--json", "nameWithOwner"))["nameWithOwner"]
+    # gh unpacks through the temporary folder, and /tmp is often memory and too small for it
+    got = subprocess.run(["gh", "run", "download", run, "-R", where], cwd=fresh, capture_output=True, text=True,
+                         env={**os.environ, "TMPDIR": str(fresh)})
+    if got.returncode:
+        shutil.rmtree(fresh, ignore_errors=True)
+        sys.exit(f"testbed: {got.stderr.strip()}")
+    for new in fresh.iterdir():
+        shutil.rmtree(folder / new.name, ignore_errors=True)
+        new.replace(folder / new.name)
+    fresh.rmdir()
+    # The report's links are relative to the jobs' folders, so it goes beside them
+    for file in (folder / "testbed-report").glob("*"):
+        file.replace(folder / file.name)
+    report = folder / "report.json"
+    if not report.exists():
+        print(f"no report; the run broke before one was written: gh run view {run} --log-failed")
+        return 1
+    s = json.loads(report.read_text("utf-8"))
+    for p in s["problems"]:
+        print(f"PROBLEM   {p}")
+    for r in s["checks"]:
+        if r["status"] != "pass":
+            print(f"{r['status'].upper():9} {r['id']} on {r['on']}: {r['title']}\n          {' '.join((r.get('why') or '').split())[:600]}")
+    c = s["count"]
+    print(f"{s['build']}: {c['pass']} passed, {c['fail']} failed, {c['blocked']} could not run there")
+    print(folder / "index.html")
+    return 0 if s["ok"] else 1
+
+
+def main():
+    p = argparse.ArgumentParser(prog="testbed", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="command", required=True)
+    for name, about in (("run", "run suites or checks"), ("drive", "run your own drive script")):
+        c = sub.add_parser(name, help=about)
+        if name == "run":
+            c.add_argument("what", nargs="*", help="suites or check ids; none for all")
+        else:
+            c.add_argument("script", type=pathlib.Path, help="a JSON list of drive steps")
+        c.add_argument("--build", default="", help="a release tag, or a run of linux.yml, windows.yml or macos.yml (the newest nightly)")
+        c.add_argument("--on", nargs="+", choices=["linux", "windows", "macos", "android", "iphone"])
+        c.add_argument("--ref", default="main", help="the branch whose suites run (main)")
+        c.add_argument("--out", help="where the files go (testbed-<run>/)")
+        c.add_argument("--no-wait", action="store_true", help="print the run and leave; testbed get RUN fetches it")
+    g = sub.add_parser("get", help="wait for a run and fetch it")
+    g.add_argument("run")
+    g.add_argument("--out")
+    sub.add_parser("list", help="every check there is")
+    args = p.parse_args()
+    if args.command == "list":
+        sys.exit(subprocess.run([sys.executable, REPO / "scripts/bed/run.py", "--list"]).returncode)
+    if args.command == "get":
+        sys.exit(finish(args.run, args.out))
+    if args.command == "drive":
+        steps = json.loads(args.script.read_text("utf-8"))
+        run = start(args, suites="drive", drive=json.dumps(steps, ensure_ascii=False))
+    else:
+        run = start(args, suites=" ".join(args.what) or "all")
+    if not args.no_wait:
+        sys.exit(finish(run, args.out))
+
+
+if __name__ == "__main__":
+    main()

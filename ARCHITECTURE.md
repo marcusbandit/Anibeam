@@ -111,6 +111,7 @@ Four directories intentionally define their own `[workspace]` and `Cargo.lock` s
 | Watch Together relay servers | `relay/server/` (self-hosted) and `relay/worker/` (Cloudflare Worker) |
 | Developer endpoints (`dev.anibeam.app`, usage log sends) | `relay/dev/` and [docs/agents/dev-endpoint.md](docs/agents/dev-endpoint.md) |
 | Website, wiki, or What's new pages | `site/` (`apps/desktop/CHANGELOG.md` and `apps/android/CHANGELOG.md` feed What's new) |
+| Testing the published build in the cloud | `scripts/testbed`, `scripts/bed/`, [docs/agents/testbed.md](docs/agents/testbed.md) |
 | Security and trust surface audit | [docs/safety-audit.md](docs/safety-audit.md) |
 
 ## Cross-cutting invariants

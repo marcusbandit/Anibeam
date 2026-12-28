@@ -1,0 +1,147 @@
+{
+  "format": "anibeam-export",
+  "version": 2,
+  "exportedAt": "2026-12-28T03:13:34Z",
+  "exportedBy": {
+    "app": "anibeam",
+    "line": "native",
+    "version": "2.7.0-nightly.20261227.433"
+  },
+  "private": true,
+  "sources": [
+    {
+      "path": "/media/alex/Anime"
+    }
+  ],
+  "series": [
+    {
+      "kind": "series",
+      "path": "/media/alex/Anime/Backup Show",
+      "id": "1",
+      "title": "Backup Show",
+      "hidden": false,
+      "match": null,
+      "episodesSet": 12,
+      "fixes": [
+        {
+          "path": "Backup Show - 07.mkv",
+          "reading": {
+            "Episode": {
+              "number": 3.0,
+              "season": null
+            }
+          },
+          "was": {
+            "Episode": {
+              "number": 7.0,
+              "season": null
+            }
+          }
+        }
+      ],
+      "list": {
+        "status": "paused"
+      }
+    },
+    {
+      "kind": "series",
+      "path": "/media/alex/Anime/Hidden Show",
+      "id": "2",
+      "title": "The Full Irish Hidden Camera Show",
+      "hidden": true,
+      "match": {
+        "provider": "tvmaze",
+        "tvmazeId": 76025
+      }
+    },
+    {
+      "kind": "movie",
+      "path": "/media/alex/Anime/Movies/Koe no Katachi (2016).mkv",
+      "id": "3",
+      "title": "Koe no Katachi",
+      "hidden": false,
+      "match": {
+        "provider": "anilist",
+        "anilistId": 20954,
+        "malId": 28851
+      }
+    },
+    {
+      "kind": "series",
+      "path": "/media/alex/Anime/Mushishi",
+      "id": "4",
+      "title": "Mushishi",
+      "hidden": false,
+      "match": {
+        "provider": "anilist",
+        "anilistId": 457,
+        "malId": 457
+      },
+      "list": {
+        "status": "watching",
+        "score": 8.5
+      }
+    }
+  ],
+  "accounts": {
+    "main": "anilist",
+    "anilist": null,
+    "mal": null
+  },
+  "keys": {},
+  "history": {
+    "views": [
+      {
+        "series": "/media/alex/Anime/Backup Show",
+        "lastEpisode": 1.0,
+        "at": "2026-12-28T03:13:11Z"
+      },
+      {
+        "series": "/media/alex/Anime/Movies/Koe no Katachi (2016).mkv",
+        "lastEpisode": 0.0,
+        "at": "2026-12-28T03:13:11Z"
+      },
+      {
+        "series": "/media/alex/Anime/Mushishi",
+        "lastEpisode": 1.0,
+        "at": "2026-12-28T03:13:11Z"
+      }
+    ],
+    "completed": [
+      {
+        "series": "/media/alex/Anime/Backup Show",
+        "episode": 1.0,
+        "at": "2026-12-28T03:13:11Z"
+      },
+      {
+        "series": "/media/alex/Anime/Movies/Koe no Katachi (2016).mkv",
+        "episode": 0.0,
+        "at": "2026-12-28T03:13:11Z"
+      },
+      {
+        "series": "/media/alex/Anime/Mushishi",
+        "episode": 1.0,
+        "at": "2026-12-28T03:13:11Z"
+      },
+      {
+        "series": "/media/alex/Anime/Mushishi",
+        "episode": 2.0,
+        "at": "2026-12-28T03:13:11Z"
+      }
+    ],
+    "resumePoints": []
+  },
+  "preferences": {
+    "titleLanguage": "romaji",
+    "libraryTab": "all",
+    "librarySort": {
+      "key": "alpha",
+      "direction": "asc"
+    },
+    "feedSort": "recent",
+    "autoSkip": {
+      "intro": false,
+      "outro": false
+    }
+  }
+}

@@ -82,6 +82,8 @@ onb-cap-off = Désactivée. Anibeam télécharge jusqu'à remplir le téléphone
 onb-start = Commencer
 onb-continue = Continuer
 onb-back = Retour
+onb-computer-share = Sur votre ordinateur, ouvrez Anibeam, allez dans Réglages, puis Connexions, et activez Héberger votre bibliothèque pour d'autres appareils. Saisissez ensuite son adresse ici.
+onb-computer-add = Connecter un ordinateur
 
 ## Appearance
 
@@ -336,6 +338,8 @@ more-check-all-ok = Toutes les vérifications ont réussi.
 more-check-failed = { $failed } vérifications sur { $total } en échec. Une capture de cette liste montre où.
 more-check-row = { $step }  { $ms } ms
 more-check-copied = Copié. Collez-le dans un message.
+more-check-pass = Réussie
+more-check-fail = Échec
 more-version = Anibeam pour Android { $version } (build { $build })
 dl-note-waiting = En attente du Wi-Fi. Les téléchargements reprennent seuls dès que le téléphone est en Wi-Fi.
 dl-note-nothing = Rien en cours.
@@ -397,6 +401,12 @@ home-next-to-air = Prochaine sortie
 home-after-that = Ensuite
 home-coming-up = À venir
 home-nothing-week = Rien la semaine prochaine.
+home-computer-away = { $device } est hors ligne
+home-computers-away =
+    { $count ->
+        [one] 1 ordinateur est hors ligne
+       *[other] { $count } ordinateurs sont hors ligne
+    }
 phone-home-empty-title = Rien sur ce téléphone
 phone-home-empty-body = Les séries que vous téléchargez ici, et ce qui sort pour elles, s'affichent dans Accueil. Trouvez-en une dans Téléchargements.
 
@@ -595,6 +605,11 @@ show-format-film = Film
 show-entry-get = Obtenir des épisodes
 show-entry-open-anilist = Ouvrir sur AniList
 show-entry-line = { $line }, { $status }
+
+## The show page in Compose (#1919)
+
+show-season-n = Saison { $n }
+show-forget = Retirer d'Anibeam
 
 ## Fix a wrong match
 
@@ -909,6 +924,21 @@ player-connecting = Connexion
 player-hold-speed = Vitesse 2×
 player-replay = Revoir
 player-unlock = Déverrouiller
+player-lock = Verrouiller
+player-chrome-chapters = Chapitres
+player-fill = Remplir l'écran
+player-sub-size = Taille des sous-titres
+player-more-sub-delay = Décalage des sous-titres
+player-more-audio-delay = Décalage audio
+player-sub-size-smaller = Sous-titres plus petits
+player-sub-size-bigger = Sous-titres plus grands
+player-sub-size-now = Taille des sous-titres { $value }
+player-sleep = Minuteur de veille
+player-sleep-minutes = { $minutes } min
+player-sleep-end = Fin de l'épisode
+player-sleep-now = Minuteur de veille : { $value }
+player-sleep-off-now = Minuteur de veille désactivé
+player-sleep-done = Mis en pause par le minuteur
 player-next-stay = Rester
 player-next-go = Suivant
 player-jump-back = −10 s
@@ -950,6 +980,9 @@ phone-cast-pause = Mettre en pause
 phone-cast-mute = Couper le son
 player-cast-searching = Recherche de Chromecast et de TV
 phone-player-cast-to = Diffuser vers
+player-cast-none = Aucun Chromecast ni TV trouvé
+player-cast-look-again = Chercher encore
+player-cast-allow = Autoriser les appareils à proximité
 phone-player-cast-tv = TV
 phone-player-cast-loading = Chargement
 phone-player-cast-finished = Terminé
@@ -1413,6 +1446,18 @@ phone-feed-new-episodes = { $count ->
 phone-feed-aired = diffusé { $ago }
 phone-feed-downloaded = téléchargé { $ago }
 
+## Schedule (#1919)
+
+schedule-mine = Mes séries
+schedule-everything = Tout en cours
+schedule-month = Mois
+schedule-later = Plus tard
+schedule-not-on-computer = Pas encore sur un ordinateur
+schedule-nothing-month = Rien n'est diffusé ce mois-ci
+schedule-board = Tableau
+schedule-notify = M'avertir quand un nouvel épisode peut être lu
+schedule-notify-channel = Nouveaux épisodes
+
 ## Files and the file picker
 
 files-already-picking = Un fichier est déjà en cours de sélection.
@@ -1593,3 +1638,41 @@ client-key-changed = { $host } a répondu avec une autre clé que lors de l'asso
 client-cannot-pair = { $host } exécute Anibeam { $version }, qui ne peut pas encore s'associer. Mettez Anibeam à jour dessus.
 client-pair-failed = L'association n'a pas pu aboutir : { $why }
 client-tailscale-only = Pour télécharger sur { $host }, connectez-vous à son adresse Tailscale.
+
+## Downloads in the Compose app (#1919)
+
+find-nothing-asked = Saisissez votre recherche.
+find-nothing-picked = Choisissez d'abord une release.
+find-search-gone = Cette recherche n'est plus là. Cherchez à nouveau.
+dl-open-show = Ouvrir la série
+dl-cancel = Arrêter et supprimer
+dl-roll-fewer = Un de moins d'avance
+dl-roll-more-ahead = Un de plus d'avance
+dl-get-count = Obtenir ({ $count })
+repos-link-added = { $name } ajoutée.
+dl-no-feed = Sa source n'a pas de flux
+dl-state-ahead = À jour
+
+## Library in the Compose app (#1919)
+
+lib-select = Sélectionner des séries
+lib-delete-from = Libère { $size } dans { $folder }
+lib-deleted = Supprimé ({ $what }) : { $title }
+
+## Show info in the Compose app (#1919)
+
+info-scanning = Analyse
+
+## Settings in the Compose app (#1919)
+
+settings-computers = Vos ordinateurs
+settings-watching = Lecture
+settings-step-less = Moins
+settings-step-more = Plus
+settings-computer-online = En ligne
+settings-computer-offline = Hors ligne
+settings-computer-forget = Oublier cet ordinateur
+settings-downloads-to-computer = Obtenir les épisodes d'abord sur mon ordinateur
+settings-about-save-log = Enregistrer le journal d'activité
+settings-log-saved = Enregistré
+settings-computer-pair = Association requise
