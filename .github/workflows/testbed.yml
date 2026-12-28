@@ -1,0 +1,214 @@
+name: Testbed
+
+# Takes a build people download and uses all of it, on GitHub's own machines: Linux, Windows,
+# macOS, an Android emulator and an iPhone simulator. It runs only when somebody asks, with
+# `scripts/testbed run` (docs/agents/testbed.md), and is no pull request's check. It holds no
+# secret, reads the repository and nothing more, and signs in nowhere.
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: A release tag, or a run of linux.yml, windows.yml or macos.yml; empty for the newest desktop nightly
+        type: string
+        default: ''
+      suites:
+        description: Suites or check ids, or all
+        type: string
+        default: all
+      platforms:
+        description: Of linux windows macos android iphone; empty for every one
+        type: string
+        default: ''
+      drive:
+        description: A drive script (JSON) to run instead, on a library of invented shows
+        type: string
+        default: ''
+      ask:
+        description: The name scripts/testbed finds its run by
+        type: string
+        default: ''
+
+run-name: Testbed ${{ inputs.suites || 'pages' }} ${{ inputs.build }} ${{ inputs.ask }}
+
+permissions:
+  contents: read
+  actions: read # a branch's build is the artifact of another run
+
+concurrency:
+  group: testbed-${{ inputs.ask || github.ref }}
+  cancel-in-progress: true
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  BUILD: ${{ inputs.build }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      sha: ${{ steps.plan.outputs.sha }}
+      phone: ${{ steps.plan.outputs.phone }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The build and the jobs
+        id: plan
+        env:
+          SUITES: ${{ inputs.suites || 'pages' }}
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          newest() {
+            gh release list --limit 100 --exclude-drafts --json tagName,createdAt \
+              --jq "[.[] | select(.tagName | test(\"$1\"))] | sort_by(.createdAt) | last // empty | .tagName"
+          }
+          build="${BUILD:-$(newest '^v[0-9.]+-nightly\\.')}"
+          if [[ "$build" =~ ^[0-9]+$ ]]; then
+            sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$build" --jq .head_sha)"
+          elif [[ "$build" =~ ^(android-)?v[0-9A-Za-z.-]+$ ]]; then
+            sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/$build" --jq .sha)"
+          else
+            echo "::error::$build is neither a release tag nor a run"; exit 1
+          fi
+          # The phone's build of the same commit, else its newest
+          phone="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/android-v" --paginate \
+            --jq ".[] | select(.object.sha == \"$sha\") | .ref" | tail -n 1)"
+          phone="${phone#refs/tags/}"
+          matrix="$(python3 scripts/bed/run.py --matrix "$SUITES" --on "$PLATFORMS")"
+          {
+            echo "build=$build"
+            echo "sha=$sha"
+            echo "phone=${phone:-$(newest '^android-v[0-9.]+-nightly\\.')}"
+            echo "matrix=$matrix"
+          } | tee -a "$GITHUB_OUTPUT"
+          echo "$matrix" > matrix.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: testbed-plan
+          path: matrix.json
+
+  # The command-line tool and the relay of the same commit, for the Linux checks: no release
+  # carries them.
+  tools:
+    needs: plan
+    if: "contains(needs.plan.outputs.matrix, '\"tools\": true')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+      - id: kept
+        uses: actions/cache/restore@v4
+        with:
+          path: tools
+          key: testbed-tools-3-${{ needs.plan.outputs.sha }}
+      # An older build (v2.6.0) has no toolchain script: the runner's own rustup then
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          if [ -x scripts/ci/rust-toolchain.sh ]; then scripts/ci/rust-toolchain.sh wasm32-unknown-unknown
+          else rustup target add wasm32-unknown-unknown; fi
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          cargo build --profile tester --locked -p anibeam-cli -p anibeam-relay
+          mkdir -p tools
+          cp target/tester/anibeam-cli target/tester/anibeam-relay tools/
+      # The Worker relay, which the rooms checks serve with wrangler dev on the runner. One
+      # that does not build leaves rooms.worker blocked, not the other suites
+      - if: steps.kept.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          cargo install --locked worker-build --version '^0.9'
+          (cd relay/worker && worker-build --release)
+          mkdir -p tools/worker
+          cp -r relay/worker/build tools/worker/
+      # Kept only whole, so a Worker that failed to build is tried again by the next run
+      - if: steps.kept.outputs.cache-hit != 'true' && hashFiles('tools/worker/build/**') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: tools
+          key: testbed-tools-3-${{ needs.plan.outputs.sha }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tools
+          path: tools
+
+  test:
+    needs: [plan, tools]
+    if: "!cancelled() && needs.plan.result == 'success' && needs.tools.result != 'failure'"
+    name: ${{ matrix.suite }} on ${{ matrix.on }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      BUILD: ${{ needs.plan.outputs.build }}
+      SHA: ${{ needs.plan.outputs.sha }}
+      PHONE: ${{ needs.plan.outputs.phone }}
+      SUITE: ${{ matrix.suite }}
+      ONLY: ${{ matrix.only }}
+      DRIVE: ${{ inputs.drive }}
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - if: matrix.tools
+        uses: actions/download-artifact@v4
+        with:
+          name: tools
+          path: testbed-tools
+      # The iPhone app built for the simulator, kept by commit: no release carries one. Saved
+      # as soon as it is built, so a check that fails later does not throw it away.
+      - if: matrix.on == 'iphone'
+        id: iphone-kept
+        uses: actions/cache/restore@v4
+        with:
+          path: testbed-iphone
+          key: testbed-iphone-${{ needs.plan.outputs.sha }}
+      - name: Install the build the way a person does
+        id: install
+        run: scripts/bed/install.sh "${{ matrix.on }}"
+      - if: matrix.on == 'iphone' && steps.iphone-kept.outputs.cache-hit != 'true' && hashFiles('testbed-iphone/Anibeam.app/Info.plist') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: testbed-iphone
+          key: testbed-iphone-${{ needs.plan.outputs.sha }}
+      - name: Run
+        run: scripts/bed/start.sh "${{ matrix.on }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: testbed-${{ matrix.on }}-${{ matrix.suite }}
+          path: testbed-out
+          if-no-files-found: ignore
+
+  report:
+    needs: [plan, test]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: testbed-*
+          path: all
+      - name: One report
+        env:
+          WHOLE: ${{ inputs.suites == 'all' && inputs.platforms == '' && '--whole' || '' }}
+        run: |
+          mv all/testbed-plan/matrix.json all/ && rmdir all/testbed-plan
+          code=0
+          python3 scripts/bed/run.py --merge all $WHOLE > summary.md || code=$?
+          head -c 1000000 summary.md >> "$GITHUB_STEP_SUMMARY"
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: testbed-report
+          path: |
+            all/report.json
+            all/report.md
+            all/index.html
