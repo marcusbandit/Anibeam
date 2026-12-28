@@ -397,7 +397,6 @@ class Phone:
             self.emu("fold")
         else:
             self.emu("unfold")
-            self.emu("sensor", "set", "hinge-angle0", "90" if how == "half" else "180")
         if how in ("side", "fold-side"):
             self.sh("wm user-rotation lock 1", check=False)
         end = time.monotonic() + 15
@@ -405,6 +404,14 @@ class Phone:
             time.sleep(0.5)
         self.sh("input keyevent KEYCODE_WAKEUP", check=False)
         self.sh("wm dismiss-keyguard", check=False)
+        if how not in ("fold", "fold-side"):
+            # The angle once the inner screen is on and the app in front, so the hinge sensor
+            # the app listens to while it shows gets the change; an app mid-restart misses it
+            time.sleep(1.5)
+            angle = 90 if how == "half" else 180
+            for a in (angle + 10 if angle < 180 else 170, angle):
+                self.emu("sensor", "set", "hinge-angle0", str(a))
+                time.sleep(0.3)
         time.sleep(1.5)
         top = self.top()
         if was and top != PKG:
