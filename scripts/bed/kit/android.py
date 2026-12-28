@@ -158,7 +158,7 @@ class Phone:
         self.sh("input keyevent KEYCODE_WAKEUP", check=False)
         self.sh("wm dismiss-keyguard", check=False)
         self.logcat = subprocess.Popen(
-            [self.adb_exe, "-s", self.serial, "logcat", "-v", "threadtime"],
+            [self.adb_exe, "-s", self.serial, "logcat", "-v", "threadtime", *QUIET],
             stdout=open(self.logcat_file, "ab"), stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
         )
         self.about = (
@@ -488,8 +488,16 @@ class Phone:
                 found.append("\n".join(lines[max(0, i - 2):i + 6]))
         return found
 
-    def save_log(self, file: pathlib.Path):
-        pathlib.Path(file).write_text(self.log_since(), encoding="utf-8")
+    def save_log(self, file: pathlib.Path, most=8 << 20):
+        """The log since the mark, its last 8 MB at most."""
+        text = self.log_since()
+        if len(text) > most:
+            text = "(earlier lines cut)\n" + text[-most:]
+        pathlib.Path(file).write_text(text, encoding="utf-8")
+
+
+# The emulator's own apps log millions of lines a run: silenced at the source
+QUIET = ["AiAiEcho:S", "DSRotLockSettingsMngr:S", "SsBaseTemplateCard:S", "PageIndicator:S"]
 
 
 def _shell_quote(s: str) -> str:
