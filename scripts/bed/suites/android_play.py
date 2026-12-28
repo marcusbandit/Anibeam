@@ -162,6 +162,7 @@ def host_on(w, bed):
 def from_computer(bed):
     """The phone links to a computer from the introduction, shows its library, and plays one of its episodes streamed"""
     phone = Phone.get(bed)
+    problems = []
     env = {"ANIBEAM_HOST_BIND": f"0.0.0.0:{PORT}"}
     with desktop(bed).window(out=bed.out, root=bed.root("computer"), name="computer", env=env) as w:
         titles = host_on(w, bed)
@@ -172,10 +173,11 @@ def from_computer(bed):
         phone.start(wait_for=W["onboarding-continue"], timeout=90)
         phone.tap(W["onboarding-continue"])
         phone.tap(W["onboarding-continue"])
-        field = phone.wait_for("my-computer:8790", 20)
-        phone.tap_at(*field.middle)
-        phone.type(f"10.0.2.2:{PORT}")
-        phone.key("ESCAPE")
+        phone.wait_for("my-computer:8790", 20)
+        _, top, hidden = phone.typed_in(["my-computer:8790", W["pair-start"]], f"10.0.2.2:{PORT}")
+        if hidden:
+            problems.append(f"typing the computer's address, the keyboard (from y {top}) hides {hidden}")
+            phone.shot(bed.out / "keyboard-over-field.png")
         phone.tap(W["pair-start"])
         end, state = time.monotonic() + 60, None
         while time.monotonic() < end:
@@ -220,4 +222,5 @@ def from_computer(bed):
         play_and_turn(phone, bed, "streamed")
         expect(phone.top() == PKG, "the app left the screen")
         w.shot("computer-after")
+    expect(not problems, "\n".join(problems))
     no_trouble(phone, bed)

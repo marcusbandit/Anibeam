@@ -28,7 +28,7 @@ def fresh(phone, bed):
 
 
 def dump(bed, name, screen):
-    rows = [{"label": n.label, "box": n.box, "click": n.clickable} for n in screen if n.label and n.pkg == PKG]
+    rows = [{"label": n.label, "box": n.box, "click": n.clickable, "picked": n.selected} for n in screen if n.pkg == PKG and (n.label or n.selected)]
     (bed.out / f"{name}.json").write_text(json.dumps(rows, ensure_ascii=False, indent=0), encoding="utf-8")
 
 
@@ -190,10 +190,33 @@ def pages(bed):
     no_trouble(phone, bed)
 
 
+def picked(screen, word):
+    """Whether a tab or menu row with this word is the one picked: Compose marks the row that
+    holds the word as selected, not the word itself."""
+    for n in screen:
+        if n.label != word:
+            continue
+        x, y = n.middle
+        if n.selected or any(o.selected and o.box[0] <= x <= o.box[2] and o.box[1] <= y <= o.box[3] for o in screen):
+            return True
+    return False
+
+
+def title(screen):
+    """The page's title: the first words after the menu button."""
+    labels = screen.labels() + ["", ""]
+    if W["nav-menu"] in labels:
+        i = labels.index(W["nav-menu"])
+        # With the rail beside the page its places come first, and say nothing of the page
+        if labels[i + 1] == W["nav-home"] and labels[i + 2] == W["nav-schedule"]:
+            return ""
+        return labels[i + 1]
+    return ""
+
+
 def at_home(phone):
     s = phone.settle()
-    home = s.find(W["nav-home"])
-    return home is not None and home.selected, s
+    return picked(s, W["nav-home"]) or title(s) == W["nav-home"], s
 
 
 @check("android.back", on="android", parts=["android.back"], timeout=1200)

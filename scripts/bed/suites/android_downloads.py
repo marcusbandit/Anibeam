@@ -29,10 +29,11 @@ def downloads(bed):
                 break
             phone.tap([W["onboarding-continue"], W["onboarding-skip-step"]])
             time.sleep(0.8)
-        field = phone.wait_for("https://example.com/rss?q={query}")
-        phone.tap_at(*field.middle)
-        phone.type(swarm.feed_url() + "?q={query}")
-        phone.key("ESCAPE")
+        phone.wait_for("https://example.com/rss?q={query}")
+        _, top, hidden = phone.typed_in(["https://example.com/rss?q={query}", W["common-add"]], swarm.feed_url() + "?q={query}")
+        if hidden:
+            phone.shot(bed.out / "keyboard-over-field.png")
+            bed.note(f"typing the feed, the keyboard (from y {top}) hid {hidden}")
         phone.tap(W["common-add"])
         added = phone.wait_for(W["onboarding-continue"], 30)
         s = phone.settle()
