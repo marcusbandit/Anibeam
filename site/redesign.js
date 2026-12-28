@@ -125,6 +125,13 @@
       img.src = img.getAttribute("src").replace(`posters/${k}.webp`, `posters/${swap.get(k)}.webp`);
       entry[0] = swap.get(k);
     }
+    // The hero's note names those artists too, in whichever language is on screen.
+    const names = ["Tyson Tan", ...new Set([...swap.values()].map((k) => by[k].by).filter((n) => n && n !== "Tyson Tan"))].join(", ");
+    const line = document.querySelector("#art-note b");
+    if (!line) return;
+    const say = () => { line.textContent = AB.t("Drawn by Tyson Tan").replace("Tyson Tan", () => names); };
+    say();
+    document.addEventListener("langchange", say);
   };
   artists("posters").then((by) => { promote(by); for (const [s, m] of marks) credit(m, by[s]); }).catch(() => {});
   // The tablet and TV take their pictures from open films (img/art/credits.json).

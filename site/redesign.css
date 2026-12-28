@@ -544,7 +544,7 @@ html[data-os="windows"] .endcard .get-term { display: none; }
 
   /* End card and credits */
   .endcard { padding: 120px var(--gutter) 120px; }
-  .endcard .get-term { width: min(100%, 560px); }
+  .endcard .get-term { width: min(100%, 580px); }
   .endcard .term-big { font-size: 15px; padding-left: 18px; }
 }
 
@@ -661,3 +661,11 @@ a.art-mark:hover { color: #fff; text-decoration: underline; }
 .rd .nav > .btn, .rd .nav .brand { flex: none; }
 @media (max-width: 400px) { .rd .nav { gap: 10px; } .rd .nav-links summary { padding-inline: 8px; } }
 @media (max-width: 379px) { .rd .nav .brand span { display: none; } }
+/* A longer word for Docs must not push Download off the screen, so translated bars show the book
+   on phones and tablets, and the language shows as its globe. Every link stays on one line. */
+.rd .nav-links > a { white-space: nowrap; }
+@media (max-width: 960px) {
+  html:not([lang="en"]) .nav-docs summary > svg { display: block; }
+  html:not([lang="en"]) .nav-docs summary > span,
+  .rd .nav-lang summary > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}

@@ -38,7 +38,11 @@ const onceInView = (els, threshold = 0.45) => {
     if (os === "ios") text = t("Coming to iPhone soon");
     else if (os === "android") text = t("Get the Android app");
     else if (want && !(os === "mac" && chip === false)) text = t("Download for {os}", { os: names[os] });
-    for (const m of mains) m.querySelector("span").textContent = text;
+    for (const m of mains) {
+      m.querySelector("span").textContent = m.classList.contains("started") ? t("Download started") : text;
+      const next = m.parentElement.querySelector(".dl-other.next");
+      if (next) next.textContent = t("Getting started");
+    }
   }
   function aim() {
     const sure = os !== "mac" || chip === true;
@@ -59,10 +63,10 @@ const onceInView = (els, threshold = 0.45) => {
     clearTimeout(m.timer);
     m.style.minWidth = `${m.offsetWidth}px`;
     m.classList.add("started");
-    m.querySelector("span").textContent = t("Download started");
-    m.timer = setTimeout(() => { m.classList.remove("started"); label(); }, 5000);
+    m.timer = setTimeout(() => { m.classList.remove("started"); m.style.minWidth = ""; label(); }, 5000);
     const next = m.parentElement.querySelector(".dl-other");
-    if (next) { next.textContent = t("Getting started"); next.href = `${AB.ROOT}wiki/${os === "android" ? "phone" : "getting-started"}/`; next.classList.add("next"); }
+    if (next) { next.href = `${AB.ROOT}wiki/${os === "android" ? "phone" : "getting-started"}/`; next.classList.add("next"); }
+    label();
   });
   label();
   aim();
