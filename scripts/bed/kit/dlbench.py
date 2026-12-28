@@ -242,7 +242,9 @@ def reveal(name: str) -> list:
     """Scrolls the page until the item named `name` is in the middle of its view, as a person
     scrolls to a row below the fold of a small window."""
     return [{"eval": "(function(){ var it = (driver.item || control.running).findItem(" + js(name) + "); if (!it) return 'none';"
-                     " for (var f = it.parent; f; f = f.parent) if (f.contentY !== undefined && f.contentHeight !== undefined && f.contentHeight > f.height) {"
+                     " var g = it.mapToItem(null, 0, 0), H = (driver.item || control.running).hostWindow.contentItem.height;"
+                     " if (g.y >= 0 && g.y + it.height <= H) return 'in view';"
+                     " for (var f = it.parent; f; f = f.parent) if (f.contentY !== undefined && f.contentHeight !== undefined && f.contentHeight > f.height && f.height > H / 3) {"
                      " var y = it.mapToItem(f.contentItem, 0, 0).y;"
                      " f.contentY = Math.max(0, Math.min(y - f.height / 2 + it.height / 2, f.contentHeight - f.height)); return 'scrolled' }"
                      " return 'in view' })()"}, {"wait": 600}]

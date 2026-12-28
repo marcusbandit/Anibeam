@@ -12,7 +12,9 @@ from kit.qbt import PASSWORD, USER, OwnClient
 from kit.steps import call, until
 from kit.torrents import sha256
 
-TAB = [{"page": "settings", "props": {"tab": "downloads"}}, until("(driver.item || control.running).findItem('downloads-client-mode') !== null", 20), {"wait": 800}]
+MODE = "(driver.item || control.running).findItem('downloads-client-mode')"
+# The tab once its settings are read: a pick before that is dropped (tab.draft is null)
+TAB = [{"page": "settings", "props": {"tab": "downloads"}}, until(f"{MODE} !== null && {MODE}.current !== ''", 60), {"wait": 800}]
 
 
 def field_js(spoken):
@@ -71,7 +73,7 @@ def own(bed):
                 FIRST_RUN + b.setup(connect=False)
                 + [call("SetRollingSettings", {"rolling": roll}, "rolled")]
                 + TAB
-                + [{"click": "downloads-client-Existing"}, {"wait": 500},
+                + [{"click": "downloads-client-Existing"}, until(f"{MODE}.current === 'Existing'", 10), {"wait": 500},
                    {"click": "downloads-client-url"}, {"key": "Ctrl+A"}, {"type": client.url},
                    {"eval": tag_js(field_js("Username"), "bed-user"), "expect": True},
                    {"click": "bed-user"}, {"key": "Ctrl+A"}, {"type": USER},

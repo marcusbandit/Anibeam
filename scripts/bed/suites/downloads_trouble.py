@@ -177,7 +177,7 @@ def drive_gone(bed):
                 b.setup() + Bench.search("Mushishi")
                 + [{"click": "downloads-download"},
                    b.torrents_where(f"var t = ts.filter(function(t) {{ return t.hash === '{r.torrent.hash}' }})[0]; return t && t.progress > 0.1", 120),
-                   b.torrents_where(f"var t = ts.filter(function(t) {{ return t.hash === '{r.torrent.hash}' }})[0]; return t && (t.state === 'error' || t.state === 'missingFiles')", 180),
+                   b.torrents_where(f"var t = ts.filter(function(t) {{ return t.hash === '{r.torrent.hash}' }})[0]; return t && (t.state === 'error' || t.state === 'missingFiles' || t.progress >= 1)", 240),
                    {"eval": f"{PAGE}.clearSearch(); true"}, {"wait": 4000},
                    keep("state", f"({hold} || {{}}).state")]
                 + after_view("trouble-drive"),
@@ -188,6 +188,8 @@ def drive_gone(bed):
                 raise Failed(f"drive: {ran.failure}")
             v = kept(ran)
             bed.note(f"the torrent is {v['state']}; the page says {v['needs']}")
+            expect(v["state"] in ("error", "missingFiles"),
+                   f"a download whose drive went read-only and failing went on to {v['state']}, as if its file were whole")
             expect(v["needs"], "the page shows nothing about a download whose drive went away")
             reason_shown(v, ("missing", "drive", "disk", "gone", "not found"), "that the drive or its files are gone")
         finally:
