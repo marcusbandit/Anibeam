@@ -70,10 +70,23 @@ jobs:
           else
             echo "::error::$build is neither a release tag nor a run"; exit 1
           fi
-          # The phone's build of the same commit, else its newest
-          phone="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/android-v" --paginate \
-            --jq ".[] | select(.object.sha == \"$sha\") | .ref" | tail -n 1)"
-          phone="${phone#refs/tags/}"
+          # The other app's build of the same commit, a release beside a release and a nightly
+          # beside a nightly, else its newest nightly. A phone's tag needs the desktop's build
+          # too: the phone checks pair with a computer.
+          beside() {
+            local tags
+            tags="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$1" --paginate \
+              --jq ".[] | select(.object.sha == \"$sha\") | .ref" | sed 's|^refs/tags/||')"
+            if [[ "$build" == *-nightly.* ]]; then grep -e -nightly <<< "$tags" || true
+            else { grep -v -e -nightly <<< "$tags" || echo "$tags"; }; fi | tail -n 1
+          }
+          if [[ "$build" == android-* ]]; then
+            phone="$build"
+            build="$(beside v)"
+            build="${build:-$(newest '^v[0-9.]+-nightly\\.')}"
+          else
+            phone="$(beside android-v)"
+          fi
           matrix="$(python3 scripts/bed/run.py --matrix "$SUITES" --on "$PLATFORMS")"
           {
             echo "build=$build"
