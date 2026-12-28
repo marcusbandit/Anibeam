@@ -375,3 +375,112 @@ def page(bed):
         if not handlers:
             soft.append("the installed package registers nothing for anibeam:// links")
     finish(soft)
+
+
+@check("rooms.media", on="linux", parts=["rooms.media"], timeout=1800)
+def media(bed):
+    """A member with nothing in its library asks for the room's episode, gets it from the host's own seed, and joins in step"""
+    from kit.room import SHOW, seed_steps  # noqa: F401
+    from kit.swarm import Swarm
+
+    soft = []
+    # The host's copy of episode 1 comes from a torrent, so the room can hand it on; the
+    # show is matched from episodes 2 and 3 first
+    library = make_library(bed, episodes=3)
+    (library / SHOW / f"{SHOW} - 01.mkv").unlink()
+    seeds = bed.work / "seeder"
+    episode = bed.clip(seeds / f"{SHOW} - 01.mkv", seconds=150, size="320x180")
+    swarm = Swarm(seeds, episode).seed()
+    roots = seeded_roots(bed, [HOST, "Grace"], library, empty=("Grace",))
+    relay = NativeRelay(bed).start()
+    host, grace = Member(bed, HOST, roots[HOST]), Member(bed, "Grace", roots["Grace"])
+    try:
+        host.start()
+        host.setup(relay.url)
+        listed = host.w.call("ListSeries", {"tab": "All", "query": "", "sort": "Alpha", "direction": "Asc",
+                                            "reveal_hidden": False})["series"]
+        release = {"title": f"{SHOW} - 01.mkv", "link": swarm.link, "seeders": 1, "leechers": 0, "downloads": 0,
+                   "size": "", "category": "", "page": "", "source": "", "resolution": "", "infomkv": "",
+                   "linktype": "torrent"}
+        said = host.w.call("DownloadReleasesWith", {"items": [release], "name": SHOW,
+                                                     "options": {"series": listed[0]["id"]}}, timeout=300)
+        bed.note(f"the host's download: {json.dumps(said)[:300]}")
+        started = time.monotonic()
+        try:
+            ep1 = host.w.until(
+                "(function(){ var s = Door.call('ListSeries', {tab: 'All', query: '', sort: 'Alpha', direction: 'Asc',"
+                " reveal_hidden: false}).reply.series; if (!s.length) return false;"
+                " var e = Door.call('GetSeries', {series: s[0].id}).reply.episodes.filter(function(e){ return e.number === 1 });"
+                " return e.length ? e[0].file : false })()", 300)
+        except Failed as e:
+            raise Failed(f"the host never got episode 1 through its torrent client ({swarm.announces} announces): {e}")
+        bed.note(f"the host had episode 1 from the swarm in {time.monotonic() - started:.0f} s")
+        # The client read once more, so where the file came from is known and its torrent kept
+        host.w.call("ListTorrents")
+        kept = wait_for(lambda: sorted(p.name for p in roots[HOST].rglob(f"{swarm.hash}.torrent")), 60)
+        bed.note(f"kept torrent: {kept}")
+        # The host's client lets the torrent go: only the room's own seed can hand it on now
+        host.w.call("ControlTorrents", {"hashes": [swarm.hash], "action": {"Delete": {"files": False}}})
+        swarm.stop()
+        time.sleep(3)
+
+        host.open(ep1)
+        host.js("if (!frame.item.pageItem.paused) frame.item.pageItem.togglePause(); true")
+        code = host.create()
+        grace.start()
+        grace.setup(relay.url)
+        grace.js(f"frame.item.room.join({json.dumps(code)}); true")
+        grace.until("frame.item.room.inRoom === true && frame.item.room.missing === true", 30,
+                    "seeing that its library lacks the episode")
+        grace.js("frame.item.openRoom(); true")
+        grace.shot("1-grace-lacks-it")
+        can = grace.js("frame.item.room.info.can_fetch")
+        expect(can is True, f"Get media cannot start: can_fetch {can}")
+        asked = time.monotonic()
+        grace.js("frame.item.room.getMedia({k: 'none'}); true")
+        seen_routes = set()
+        end = time.monotonic() + 600
+        while time.monotonic() < end:
+            s = grace.js("({ fetch: String(frame.item.room.info ? frame.item.room.info.fetch : ''),"
+                         " error: frame.item.room.error, roomed: driver.item.pageReady('player') && frame.item.pageItem.roomed === true })")
+            hs = host.js("frame.item.room.info.members.map(function(m){ return [m.name, m.ready, m.progress, m.route] })")
+            for name, ready_, progress, route in hs:
+                if name == "Grace" and route:
+                    seen_routes.add(str(route))
+            if s["roomed"]:
+                break
+            if s["fetch"] == "Failed":
+                soft.append(f"Get media failed: {s['error']!r}")
+                break
+            time.sleep(2)
+        else:
+            soft.append(f"the episode never opened for Grace in 600 s, last {s}, host sees {hs}")
+        took = time.monotonic() - asked
+        bed.note(f"Get media: {took:.0f} s from asking to playing in the room; routes the host saw: {sorted(seen_routes)}")
+        grace.shot("2-grace-has-it")
+        if not soft:
+            ready(host, 2)
+            toggle(host)
+            parallel([lambda m=m: playing(m, True) for m in (host, grace)])
+            time.sleep(5)
+            measure(bed, [host, grace], "after Get media", soft)
+            host.shot("3-host-with-grace")
+    finally:
+        for m in (host, grace):
+            try:
+                m.stop()
+            except Exception:  # noqa: BLE001
+                if m.w.process is not None:
+                    m.kill()
+        relay.stop()
+    finish(soft)
+
+
+def wait_for(fn, timeout):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        got = fn()
+        if got:
+            return got
+        time.sleep(1)
+    raise Failed(f"nothing after {timeout} s")

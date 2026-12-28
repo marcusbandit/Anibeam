@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import threading
 import time
+import urllib.error
 import urllib.request
 
 from .checks import Blocked, Failed
@@ -33,13 +34,21 @@ def seed_steps(folder):
 
 
 def anilist_up() -> bool:
-    try:
-        req = urllib.request.Request("https://graphql.anilist.co", data=b'{"query":"{Media(id:1){id}}"}',
-                                     headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=15) as r:
-            return r.status == 200
-    except Exception:
-        return False
+    req = urllib.request.Request(
+        "https://graphql.anilist.co",
+        data=b'{"query":"{Media(search:\\"Sousou no Frieren\\",type:ANIME){id}}"}',
+        headers={"Content-Type": "application/json", "Accept": "application/json"})
+    for _ in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return r.status == 200
+        except urllib.error.HTTPError as e:
+            if e.code < 500 and e.code != 429:
+                return True
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(5)
+    return False
 
 
 def parallel(fns):
