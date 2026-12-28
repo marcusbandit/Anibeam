@@ -27,6 +27,8 @@ pub mod ffi {
         fn set_render_loop_env();
         /// The GPU drivers and the fonts, loaded beside the Qt thread, once the app exists.
         fn warm_up();
+        /// Runs the deletions Qt put off, while QGuiApplication still stands (#2091).
+        fn delete_deferred();
         /// Shows, raises and activates a window, with the launcher's xdg-activation token
         /// in the environment first. The pointer is a QML Window, so it outlives the call.
         unsafe fn raise_window(window: *mut QObject, token: &QString);

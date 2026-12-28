@@ -115,6 +115,11 @@ void set_render_loop_env()
 #endif
 }
 
+void delete_deferred()
+{
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+}
+
 void raise_window(QObject *window, const QString &token)
 {
     auto *w = qobject_cast<QWindow *>(window);
