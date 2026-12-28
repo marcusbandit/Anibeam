@@ -85,7 +85,20 @@ def media(bed):
                     said[name] = host.w.call(name, args) if args else host.w.call(name)
                 except Exception as x:  # noqa: BLE001
                     said[name] = f"failed: {x}"
-            torrents = json.dumps(said.get("ListTorrents"))[:1500]
+            # The client's own word on the torrent, from its Web API on loopback
+            try:
+                import urllib.request
+                base = said["GetDownloads"]["status"]["settings"]["torrent_url"]
+                for what in (f"/api/v2/torrents/info?hashes={swarm.hash}", f"/api/v2/torrents/trackers?hash={swarm.hash}",
+                             f"/api/v2/sync/torrentPeers?hash={swarm.hash}", "/api/v2/app/preferences"):
+                    try:
+                        with urllib.request.urlopen(base + what, timeout=10) as r:
+                            said[what] = json.loads(r.read() or b"null")
+                    except Exception as x:  # noqa: BLE001
+                        said[what] = f"failed: {x}"
+            except Exception as x:  # noqa: BLE001
+                said["client"] = f"not read: {x}"
+            torrents = json.dumps(said.get(f"/api/v2/torrents/info?hashes={swarm.hash}"))[:1500]
             (bed.out / "swarm.txt").write_text(f"announces {swarm.announces}\n{swarm.status()}\n"
                                                f"{json.dumps(said, indent=1)[:60000]}\n", encoding="utf-8")
             raise Failed(f"the host never got episode 1 through its torrent client ({swarm.announces} announces; "

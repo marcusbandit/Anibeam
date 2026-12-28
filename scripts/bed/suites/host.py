@@ -500,6 +500,20 @@ def library(bed):
             if twice_log - after_log != 1:
                 soft.append(f"a close sent twice with one id left {twice_log - after_log} finishes in the history")
 
+            # Beside them, an episode watched on the desk itself: does its own count move, and by how much
+            desk.eval(f"frame.item.go('player', {{file: {deps[3]['file']}}}); true")
+            desk.until("(control.running || driver.item).pageReady('player') && frame.item.pageItem.loaded === true "
+                       "&& frame.item.pageItem.duration > 100", 60)
+            desk.eval("frame.item.pageItem.seekTo(140); true")
+            desk.until("frame.item.pageItem.timePos > 141", 20)
+            desk.eval("frame.item.back(); true")
+            try:
+                wait(lambda: stats_of(desk) != twice, 30, "the desk's stats counting its own episode")
+            except Failed:
+                pass
+            own = stats_of(desk)
+            bed.note(f"episode 3 watched on the desk itself: its stats {twice} -> {own}, history {logged(bed, phone, 'own')}")
+
             # A show's edit from the laptop changes the desk
             lap.call("SetEpisodeCount", {"series": shows[0]["id"], "count": 24})
             try:

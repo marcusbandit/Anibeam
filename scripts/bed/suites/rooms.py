@@ -494,14 +494,18 @@ def page(bed):
         # The link the page opens, given to the app as the desktop's handler gives it
         grace = room.members[0]
         handler = bed.app.run("--root", grace.root, f"anibeam://room/{room.code}", timeout=60, check=False)
-        bed.note(f"anibeam anibeam://room/{room.code} exited {handler.returncode}")
+        said = (handler.stdout + handler.stderr).strip()[-300:]
+        bed.note(f"anibeam anibeam://room/{room.code} exited {handler.returncode}: {said!r}")
         try:
             grace.until("frame.item.room.inRoom === true && (control.running || driver.item).pageReady('player') "
                         "&& frame.item.pageItem.roomed === true", 60, "joining from the anibeam:// link")
+            joined = True
         except Failed as e:
-            soft.append(str(e))
+            joined = False
+            soft.append(f"{e}; the window then: {grace.state()}")
         grace.shot("joined-from-link")
-        ready(room.host, 2)
+        if joined:
+            ready(room.host, 2)
         handlers = [f.name for f in pathlib.Path("/usr/share/applications").glob("*.desktop")
                     if "x-scheme-handler/anibeam" in f.read_text("utf-8", "replace")]
         bed.note(f"anibeam:// opens with {handlers or 'nothing'}")
