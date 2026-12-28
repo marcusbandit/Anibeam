@@ -434,8 +434,11 @@ pub fn change(core: &Core, c: Change) -> Result<(), CoreError> {
     );
     if let Some(version) = c.read_notes {
         let version = noted(&version);
-        let seen = Phone(phone.clone()).seen(&version).closed(&version);
-        put(&mut phone, "notes", serde_json::to_value(seen).ok());
+        // Opened by hand before its notes are written, a version is not read yet
+        if changelog::has_lines(&changelog::parse(NOTES), &version) {
+            let seen = Phone(phone.clone()).seen(&version).closed(&version);
+            put(&mut phone, "notes", serde_json::to_value(seen).ok());
+        }
     }
     if phone != before {
         keep(&dir, "phone.json", phone)?;
@@ -684,10 +687,23 @@ mod tests {
         let (core, dir) = core();
         let old = r#"{"notes":{"from":"","version":"2.7.0"}}"#;
         std::fs::write(dir.join("phone.json"), old).unwrap();
+        let version = "99.0.0-nightly.20270113.41";
         let ask = Ask {
-            version: "99.0.0-nightly.20270113.41".into(),
+            version: version.into(),
         };
         assert!(!news(&core, ask).unwrap().news);
+
+        // Nor does opening the page by hand mark it read, or they never would
+        change(
+            &core,
+            Change {
+                read_notes: Some(version.into()),
+                ..Change::default()
+            },
+        )
+        .unwrap();
+        let kept = load(&dir, "phone.json");
+        assert_eq!(kept["notes"]["version"].as_str(), Some("2.7.0"));
     }
 
     #[test]
