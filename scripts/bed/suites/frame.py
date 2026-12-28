@@ -143,7 +143,7 @@ def keyboard(bed):
     root = seeded(bed, lib)
     s = [{"page": "settings", "props": {"tab": "keys"}, "shot": "settings-keys"}]
     s += [{"eval": "Door.call('ListSeries', {tab: 'All', query: 'Adventures', sort: 'Alpha', direction: 'Asc', reveal_hidden: false}).reply.series[0].id", "as": "sid"},
-          {"eval": "(function() { var d = Door.call('GetSeries', {series: vars.sid}).reply; var e = d.episodes.concat(d.unmatched_files || []); e.sort(function(a, b) { return a.number - b.number }); return e.map(function(x) { return x.file }) })()", "as": "files"}]
+          {"eval": "(function() { var d = Door.call('GetSeries', {series: vars.sid}).reply.detail; var e = d.episodes.slice(); e.sort(function(a, b) { return a.number - b.number }); return e.map(function(x) { return x.file }) })()", "as": "files"}]
     s += player_steps("vars.files[0]")
     # The frame's keys, on the library
     app = []
@@ -388,9 +388,13 @@ def sizes(bed):
 
 
 # The scroll position of the list under the point the wheel turns at
-FLICK = ("(function(x, y) { var it = window.contentItem, last = null;"
-         " while (it) { var p = it.mapFromItem(null, x, y), c = it.childAt(p.x, p.y); if (!c) break;"
-         "  if (c.contentY !== undefined && c.contentHeight !== undefined && c.flicking !== undefined && c.contentHeight > c.height + 1) last = c; it = c }"
+FLICK = ("(function(x, y) { var last = null;"
+         " function walk(it) { if (!it || !it.visible || it.opacity === 0) return;"
+         "  var p = it.mapFromItem(null, x, y), inside = p.x >= 0 && p.y >= 0 && p.x < it.width && p.y < it.height;"
+         "  if (inside && it.contentY !== undefined && it.flicking !== undefined && it.contentHeight > it.height + 1) last = it;"
+         "  if (!inside && it.clip) return;"
+         "  for (var i = 0; i < it.children.length; i++) walk(it.children[i]) }"
+         " walk(window.contentItem);"
          " return last ? [Math.round(last.contentY), Math.round(last.contentHeight - last.height)] : null })(%d, %d)")
 
 

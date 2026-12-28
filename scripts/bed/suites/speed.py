@@ -74,7 +74,7 @@ def measure(bed, app, root, label):
     starts, opens, memory = [], {p: [] for p in PAGES}, []
     for n in range(3):
         with app.window(out=bed.out, root=root, name=f"{label}-{n}", env={"ANIBEAM_TIMING": "1"}) as w:
-            w.until("frame.item && frame.item.firstPagePainted", 120)
+            w.until("frame.item && frame.item.nav && frame.item.nav.current", 120)
             skip_onboarding(w)
             for p in PAGES:
                 ms = w.run([{"eval": f"vars.t0 = Date.now(); frame.item.go({json.dumps(p)}, {{}}); true"},
@@ -153,7 +153,7 @@ def idle(bed):
             w = app.window(out=bed.out, root=root, name=f"idle-{label}")
             w.start()
             windows[label] = w
-            w.until("frame.item && frame.item.firstPagePainted", 120)
+            w.until("frame.item && frame.item.nav && frame.item.nav.current", 120)
             skip_onboarding(w)
             w.run([{"eval": "frame.item.go('home', {}); true"}, {"until": "(driver.item || control.running).pageReady('home')", "timeout": 30000}])
         # Settle a minute, then ten minutes of samples every 15 s. Nobody touches either window.

@@ -209,7 +209,7 @@ def settings(bed):
     (bed.out / "controls.json").write_text(json.dumps(found, indent=1, ensure_ascii=False), encoding="utf-8")
     bed.note("controls per tab: " + ", ".join(f"{k} {len(v)}" for k, v in found.items()))
     state = ("JSON.stringify([Door.preferences, (Door.call('GetDownloads', {}).reply || {}).status ? Door.call('GetDownloads', {}).reply.status.settings : null,"
-             " frame.prefs, Theme.mode, Theme.density, Theme.textSize, Theme.reducedMotion, Theme.gridStyle, Theme.poster])")
+             " frame.item.prefs, Theme.mode, Theme.density, Theme.textSize, Theme.reducedMotion, Theme.gridStyle, Theme.poster])")
     flips, s = [], [{"eval": KIT}]
     for tab, rows in found.items():
         s += tab_steps(tab)
@@ -291,9 +291,9 @@ def text(bed):
     s += [{"eval": "vars.seg = function(name, i) { var g = (driver.item || control.running).findItem(name); vars.scrollTo(g); return g }; true"},
           {"eval": "vars.seg('time-format', 1) && true"}, {"wait": 300},
           {"eval": "vars.press((driver.item || control.running).findItem('time-format').cellItem(1))", "expect": True}, {"wait": 40}, {"eval": "vars.release()"},
-          until("frame.prefs.timeFormat === '24h'"),
+          until("frame.item.prefs.timeFormat === '24h'"),
           {"eval": "vars.press((driver.item || control.running).findItem('date-format').cellItem(1))", "expect": True}, {"wait": 40}, {"eval": "vars.release()"},
-          until("frame.prefs.dateFormat === 'ymd'"), {"shot": "formats"},
+          until("frame.item.prefs.dateFormat === 'ymd'"), {"shot": "formats"},
           {"key": "Ctrl+L"}, until("frame.item.drawerPanel.open === true"), {"wait": 600}, {"texts": "activity"}, {"shot": "activity-24h"},
           {"key": "Ctrl+L"}, until("frame.item.drawerPanel.open === false"),
           {"eval": "frame.item.go('series', {id: Door.call('ListSeries', {tab: 'All', query: 'frieren', sort: 'Alpha', direction: 'Asc', reveal_hidden: false}).reply.series[0].id}); true"},

@@ -135,7 +135,7 @@ def secrets(bed):
          call("SetFanartKey", {"key": SECRETS["fanart"]}, "f"), {"eval": "!vars.f.error", "expect": True},
          call("SetTrackerCredentials", {"tracker": "Anilist", "client_id": "98765", "client_secret": SECRETS["tracker"]}, "t"),
          {"eval": "!vars.t.error", "expect": True},
-         {"eval": f"(function() {{ var s = Door.call('GetDownloads', {{}}).reply.status.settings; return Door.call('SetDownloadSettings', {{settings: s, torrent_password: {json.dumps(SECRETS['torrent'])}}}) }})()", "as": "d"},
+         {"eval": f"(function() {{ var s = Door.call('GetDownloads', {{}}).reply.status.settings; s.torrent_mode = 'Existing'; s.torrent_url = 'http://localhost:8080'; s.torrent_username = 'alex'; return Door.call('SetDownloadSettings', {{settings: s, torrent_password: {json.dumps(SECRETS['torrent'])}}}) }})()", "as": "d"},
          {"eval": "!vars.d.error", "expect": True},
          {"eval": "Door.call('GetDownloads', {}).reply.status.settings.has_torrent_password", "expect": True},
          {"page": "settings", "props": {"tab": "appearance"}, "shot": "fanart-saved", "timeout": 20000},
@@ -181,7 +181,7 @@ def mode(bed):
         tag = "on" if on else "off"
         if on:
             s += [{"page": "settings", "props": {"tab": "security"}}, until("(driver.item || control.running).pageReady('settings')"), {"wait": 400},
-                  *tap("privacy-on"), until("frame.prefs.privacyMode === true"), {"wait": 300}, {"shot": "security-on"}]
+                  *tap("privacy-on"), until("frame.item.prefs.privacyMode === true"), {"wait": 300}, {"shot": "security-on"}]
         for name, page, props in places:
             s += [{"page": page, "props": props, "shot": f"{name}-{tag}", "timeout": 20000, "settle": 600}] + look(f"{name}-{tag}")
         s += [{"key": "Ctrl+J"}, until("!!frame.item.roomSheetPanel && frame.item.roomSheetPanel.visible"), {"wait": 500}, {"shot": f"room-{tag}"},
