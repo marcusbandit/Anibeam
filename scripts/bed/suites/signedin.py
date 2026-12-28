@@ -6,6 +6,7 @@ the same first start once more with the trackers down."""
 
 import copy
 import gc
+import hashlib
 import itertools
 import json
 import os
@@ -117,6 +118,12 @@ READ = """(function(){
 })()"""
 
 
+# Whether a visible item on screen, a text field too, holds the words
+SHOWN = ("(function(needle){ var found = false; function walk(it){ if (!it || !it.visible || it.opacity === 0 || found) return;"
+         " if (it.text !== undefined && String(it.text).indexOf(needle) >= 0) { found = true; return }"
+         " var k = it.children; for (var i = 0; i < k.length; i++) walk(k[i]) } walk(window.contentItem); return found })(%s)")
+
+
 def play(show: str, number: int) -> dict:
     """An episode played to its end as the player reports it: its length, then a tick every
     1.25 s of position (the session rules count only steps that small)."""
@@ -216,7 +223,8 @@ def read(tag: str, prefix: str, texts=False) -> list:
                   # The notes open from the page's More menu, as "Your notes"
                   {"eval": "(function(){ var i = frame.item.pageItem.moreItems().filter(function(m){ return m.icon === 'pencil' })[0];"
                            " if (!i) return false; i.action(); return true })()", "expect": True},
-                  {"wait": 1200}, {"shot": f"{prefix}-notes"}, {"texts": "notes"}, {"key": "Escape"}, {"wait": 500},
+                  {"wait": 1200}, {"shot": f"{prefix}-notes"}, tagged("notes shown", SHOWN % json.dumps(NOTE)),
+                  {"key": "Escape"}, {"wait": 500},
                   {"page": "settings", "props": {"tab": "tracking"}, "shot": f"{prefix}-tracking", "timeout": 30000},
                   {"texts": "tracking"},
                   {"page": "watching", "shot": f"{prefix}-watching", "timeout": 30000}]
@@ -400,6 +408,33 @@ READ_AGAIN = {("tracker_accounts", "progress_fetched_at"), ("tracker_entries", "
 READ_AGAIN_KEYS = ("last_sync", "fetched_at", "progress_fetched_at")
 
 
+REFIT = {"tracker_entries", "rec_ranked", "rec_state"}
+
+
+def settings_read_again(line: str) -> bool:
+    """The one settings row a read of Watching moves on, moved forward and alone."""
+    head, _, rest = line.partition(" such as ")
+    if not head.startswith("settings.value: changed in 1 of") or not rest.startswith("{'key': 'watching_fetched_at'}: "):
+        return False
+    was, _, now = rest.split(": ", 1)[1].partition(" -> ")
+    try:
+        return float(json.loads(now)) >= float(json.loads(was))
+    except ValueError:
+        return False
+
+
+def content(db: pathlib.Path) -> str:
+    """What a database holds, row by row, whatever its WAL and page layout."""
+    folder = db.parent.parent / f".{db.stem}-look"
+    shutil.rmtree(folder, ignore_errors=True)
+    conn = sqlite3.connect(fill.snapshot(db.parent, folder, db.name))
+    try:
+        return hashlib.sha256("\n".join(conn.iterdump()).encode()).hexdigest()
+    finally:
+        conn.close()
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def read_again(line: str) -> bool:
     path, _, rest = line.partition(": ")
     if path.rsplit(".", 1)[-1] not in READ_AGAIN_KEYS or " became " not in rest:
@@ -484,9 +519,13 @@ class Update:
         expect((self.data / "anibeam.db").exists() and not (self.data / "library.db").exists(),
                f"{self.tag} left {sorted(p.name for p in self.data.iterdir())}")
         stores = age(self.data / "anibeam.db")
+        for key in ("ListWatching", "ListPlanning"):
+            listed = (self.before.get(key) or {}).get("reply", {}).get("list") or {}
+            if isinstance(listed.get("fetched_at"), (int, float)):
+                listed["fetched_at"] -= DAY
         bed.note(f"the tracker caches made a day old; the tokens are kept in {stores}")
         self.snap = fill.snapshot(self.data, bed.work / "snap")
-        self.print_before = fill.digest(self.data)
+        self.print_before = content(self.data / "anibeam.db")
         self.keyring = keyring_entries(bed)
         bed.note(f"in the keyring after {self.tag}: {sorted(self.keyring)}")
         self.tokens = {t: set(s.tokens[t]) for t in ("anilist", "mal")}
@@ -539,13 +578,13 @@ class Update:
         if not (self.data / "library.db").exists():
             self.problem(f"{label}: the new build made no library.db in {self.data}")
             return
-        if fill.digest(self.data) != self.print_before:
+        if content(self.data / "anibeam.db") != self.print_before:
             self.problem(f"{label}: the new build changed anibeam.db, which it must only read")
-        self.same(label, name, after)
-        self.pages(label, ran.texts)
+        self.same(label, name, after, down)
+        self.pages(label, ran)
         self.secrets(label)
 
-    def same(self, label, name, after):
+    def same(self, label, name, after, down):
         found, unread = fill.compare_reads(self.before, after)
         moved = [d for d in found if read_again(d)]
         found = [d for d in found if not read_again(d)]
@@ -556,8 +595,15 @@ class Update:
         finally:
             fill.FRESH.clear()
             fill.FRESH |= saved
+        if not down:
+            # What the first start's read of the lists may change: the tracker's own entries as
+            # this build reads them, and Recommended fitted again from them. The library's cards
+            # (status, score, watched) and every other row are held to what they were.
+            again = [d for d in rows if d.split(".")[0].split(":")[0] in REFIT or settings_read_again(d)]
+            rows = [d for d in rows if d not in again]
+            moved += again
         if moved:
-            self.bed.note(f"{label}: the lists were read again: {'; '.join(moved)[:600]}")
+            self.bed.note(f"{label}: changed by reading the lists again: {'; '.join(moved)[:1500]}")
         kept = sum(k for _, k in counts.values())
         total = sum(n for n, _ in counts.values())
         self.bed.note(f"{label}: {kept} of {total} rows in {len(counts)} tables found as they were")
@@ -569,12 +615,12 @@ class Update:
         if ours:
             self.problem(f"{label}: {len(ours)} differences in the person's data:\n" + "\n".join(ours[:30]))
 
-    def pages(self, label, texts):
-        notes, tracking = page_words(texts, "notes"), page_words(texts, "tracking")
+    def pages(self, label, ran):
+        tracking = page_words(ran.texts, "tracking")
         for who in ("Alex Example", "alex_example"):
             if who not in tracking:
                 self.problem(f"{label}: Settings, Tracking does not show the account {who}")
-        if self.v >= (2, 4, 0) and NOTE not in notes:
+        if self.v >= (2, 4, 0) and picked(ran.values, "notes shown") is not True:
             self.problem(f"{label}: Lantern Harbor's notes do not show the note made in {self.tag}")
 
     def secrets(self, label):
