@@ -188,10 +188,24 @@ class Member:
         except Failed as e:
             raise Failed(f"{self.name}: {what or src} did not happen in {timeout} s ({e})")
 
-    def setup(self, relay_url):
-        ok = self.js(f"frame.item.room.setRelay({json.dumps(relay_url)}) && frame.item.room.setName({json.dumps(self.name)})")
-        if ok is not True:
-            raise Failed(f"{self.name}: the relay or the name was not taken: {self.js('frame.item.room.error')}")
+    def setup(self, relay_url, name=None):
+        """The local relay, then the name. Each setPrefs writes the whole preferences as the
+        window last heard them, so the name waits until the relay is heard, or it would put
+        the live relay back."""
+        self.relay_url = relay_url
+        if self.js(f"frame.item.room.setRelay({json.dumps(relay_url)})") is not True:
+            raise Failed(f"{self.name}: the relay was not taken: {self.js('frame.item.room.error')}")
+        self.until(f"Door.preferences.room_relay === {json.dumps(relay_url)}", 10, "the relay setting landing")
+        if self.js(f"frame.item.room.setName({json.dumps(name or self.name)})") is not True:
+            raise Failed(f"{self.name}: the name was not taken: {self.js('frame.item.room.error')}")
+        self.until(f"Door.preferences.room_name === {json.dumps(name or self.name)}", 10, "the name landing")
+        self.local()
+
+    def local(self):
+        """Never a room on the live relay: the check stops first."""
+        relay = self.js("Door.preferences.room_relay")
+        if relay != getattr(self, "relay_url", None) or not str(relay).startswith("http://127.0.0.1:"):
+            raise Failed(f"{self.name}: the relay setting is {relay!r}, not the check's own; stopped before any room")
 
     def episodes(self):
         """The file id of each episode, by number."""
@@ -213,11 +227,13 @@ class Member:
                    "&& frame.item.pageItem.duration > 100", 60, "the player opening")
 
     def create(self):
+        self.local()
         self.js("frame.item.room.create(frame.item.pageItem.session.session); true")
         self.until("frame.item.room.inRoom === true", 30, "the room starting")
         return self.js("frame.item.room.info.code")
 
     def join(self, code, timeout=60):
+        self.local()
         self.js(f"frame.item.room.join({json.dumps(code)}); true")
         self.until("frame.item.room.inRoom === true", 30, "joining")
         self.until("(control.running || driver.item).pageReady('player') && frame.item.pageItem.loaded === true "
@@ -368,9 +384,12 @@ class Board:
         self.url = f"http://127.0.0.1:{self.port}"
 
     def say(self, key, js_value):
-        """A step that leaves the value of the JS under `key`."""
-        return {"eval": f"(function(){{ var x = new XMLHttpRequest(); x.open('POST', '{self.url}/{key}');"
-                        f" x.send(String({js_value})); return true }})()"}
+        """Steps that leave the value of the JS under `key`, and wait until it is there, so a
+        drive that ends next does not take the word with it."""
+        return [{"eval": f"(function(){{ var x = new XMLHttpRequest(); x.onreadystatechange = function() {{"
+                         f" if (x.readyState === 4) vars.said_{key} = x.status }};"
+                         f" x.open('POST', '{self.url}/{key}'); x.send(String({js_value})); return true }})()"},
+                {"until": f"vars.said_{key} === 200", "timeout": 10000}]
 
     def hear(self, key, timeout=300):
         """A step that waits until `key` is on the board, then has it in vars.<key>."""
@@ -395,8 +414,14 @@ PLAYER_UP = ("(control.running || driver.item).pageReady('player') && frame.item
 
 
 def setup_steps(relay_url, name):
+    """As Member.setup: the relay, heard, then the name, then a stop unless it is the local relay."""
+    url = json.dumps(relay_url)
     return [{"eval": QUIET_JS},
-            {"eval": f"frame.item.room.setRelay({json.dumps(relay_url)}) && frame.item.room.setName({json.dumps(name)})",
+            {"eval": f"frame.item.room.setRelay({url})", "expect": True},
+            {"until": f"Door.preferences.room_relay === {url}", "timeout": 10000},
+            {"eval": f"frame.item.room.setName({json.dumps(name)})", "expect": True},
+            {"until": f"Door.preferences.room_name === {json.dumps(name)}", "timeout": 10000},
+            {"eval": f"Door.preferences.room_relay === {url} && Door.preferences.room_relay.indexOf('http://127.0.0.1:') === 0",
              "expect": True}]
 
 
@@ -420,7 +445,7 @@ def host_steps(board, relay_url):
         {"until": "frame.item.pageItem.paused === true"},
         {"eval": "frame.item.room.create(frame.item.pageItem.session.session); true"},
         {"until": "frame.item.room.inRoom === true", "timeout": 30000},
-        board.say("code", "frame.item.room.info.code"),
+        *board.say("code", "frame.item.room.info.code"),
         {"until": "frame.item.room.info.members.length === 2 && frame.item.room.info.members"
                   ".every(function(m) { return m.ready === 'Ready' })", "timeout": 180000},
         {"eval": "frame.item.pageItem.seekTo(30); true"},
@@ -457,7 +482,7 @@ def member_steps(board, relay_url):
         *samples(2, "MEMBER"),
         {"eval": "frame.item.room.leave(); true"},
         {"until": "frame.item.room.inRoom === false", "timeout": 10000},
-        board.say("bye", "'bye'"),
+        *board.say("bye", "'bye'"),
     ]
 
 

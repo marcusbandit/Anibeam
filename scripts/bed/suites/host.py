@@ -227,7 +227,7 @@ def trust(bed):
             if not refused(a) or leaks(a, secrets_):
                 holes.append(f"{what} was answered {a!r}")
         bed.note("refused as they should be: " + ", ".join(f"{k} ({v.status})" for k, v in tries.items() if refused(v)))
-        stats = w.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})
+        stats = w.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["stats"]
         if not pathlib.Path(eps[1]["path"]).exists():
             holes.append("the episode's file was deleted by a swapped body")
 
@@ -280,7 +280,7 @@ def trust(bed):
                     body=json.dumps({"MarkEpisode": {"series": series["id"], "episode": 2.0}}).encode())
         if a.status == 200:
             holes.append(f"a text/plain call was taken: {a!r}")
-        after = w.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})
+        after = w.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["stats"]
         bed.note(f"episodes in the stats before the tries {stats['episodes']}, after {after['episodes']}")
         w.shot("desk-after")
     expect(not holes, f"{len(holes)} holes:\n" + "\n".join(holes))
@@ -415,7 +415,7 @@ def library(bed):
             remote = lap.call("GetSeries", {"series": shows[0]["id"]})["detail"]
             reps = {int(e["number"]): e for e in remote["episodes"]}
             expect(set(reps) == {1, 2, 3}, f"the laptop sees episodes {sorted(reps)}")
-            before = desk.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["episodes"]
+            before = desk.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["stats"]["episodes"]
 
             # It plays the host's episode from there, seeks, and watches it past the mark
             lap.eval(f"frame.item.go('player', {{file: {reps[1]['file']}}}); true")
@@ -432,7 +432,7 @@ def library(bed):
             time.sleep(4)
 
             def counted():
-                s = desk.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["episodes"]
+                s = desk.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["stats"]["episodes"]
                 return s if s != before else None
             try:
                 now = wait(counted, 30, "the desk counting the episode")
@@ -440,14 +440,14 @@ def library(bed):
                 now = before
                 soft.append(str(e))
             time.sleep(5)
-            again = desk.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["episodes"]
+            again = desk.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["stats"]["episodes"]
             _, deps = files_of(desk)
             bed.note(f"the desk's watched episodes {before} -> {again}; episode 1 watched there: {deps[1]['watched']}")
             if again - before != 1:
                 soft.append(f"one episode watched from the laptop counted {again - before} times on the desk")
             if not deps[1]["watched"]:
                 soft.append("the desk does not show episode 1 watched")
-            lap_stats = lap.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["episodes"]
+            lap_stats = lap.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["stats"]["episodes"]
             bed.note(f"the laptop's own stats count {lap_stats}")
 
             # The same close sent twice with one id counts once, as the phone sends it again
@@ -460,10 +460,10 @@ def library(bed):
             for _ in range(2):
                 a = phone.signed("POST", f"/api/v1/call?once={once}", close)
                 bed.note(f"the close with once={once}: {a.status} {a.text[:200]}")
-            wait(lambda: desk.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["episodes"] != again,
+            wait(lambda: desk.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["stats"]["episodes"] != again,
                  30, "the desk counting the phone's close")
             time.sleep(5)  # a second count, if one comes, lands in this time
-            twice = desk.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["episodes"]
+            twice = desk.call("GetStats", {"year": None, "utc_offset": 0, "month_starts": []})["stats"]["episodes"]
             bed.note(f"a mark sent twice with one id: {again} -> {twice}")
             if twice - again != 1:
                 soft.append(f"a mark sent twice with one id counted {twice - again} times")

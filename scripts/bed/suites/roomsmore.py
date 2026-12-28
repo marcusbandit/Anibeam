@@ -6,7 +6,7 @@ import time
 
 from kit import Failed, check, expect
 from kit.room import Member, NativeRelay, make_library, parallel, seeded_roots, stop_clients, tidy
-from suites.rooms import HOST, Room, finish, measure, playing, ready, sync_story, toggle
+from suites.rooms import HOST, relay_gone, Room, finish, measure, playing, ready, sync_story, toggle
 
 
 @check("rooms.worker", on="linux", parts=["rooms.worker", "rooms.many"], timeout=1200)
@@ -18,9 +18,7 @@ def worker(bed):
         room.begin()
         people = sync_story(bed, room, soft)
         # The Worker keeps each room in a Durable Object's storage, so a restart loses nothing
-        room.relay.kill()
-        parallel([lambda m=m: m.until("frame.item.room.inRoom && frame.item.room.info.connected === false", 30,
-                                      "seeing the relay go") for m in people])
+        relay_gone(bed, room, people, "worker")
         room.relay.start()
         started = time.monotonic()
         parallel([lambda m=m: m.until("frame.item.room.inRoom && frame.item.room.info.connected === true", 90,
@@ -71,7 +69,7 @@ def media(bed):
             ep1 = host.w.until(
                 "(function(){ var s = Door.call('ListSeries', {tab: 'All', query: '', sort: 'Alpha', direction: 'Asc',"
                 " reveal_hidden: false}).reply.series; if (!s.length) return false;"
-                " var e = Door.call('GetSeries', {series: s[0].id}).reply.episodes.filter(function(e){ return e.number === 1 });"
+                " var e = Door.call('GetSeries', {series: s[0].id}).reply.detail.episodes.filter(function(e){ return e.number === 1 });"
                 " return e.length ? e[0].file : false })()", 300)
         except Failed as e:
             raise Failed(f"the host never got episode 1 through its torrent client ({swarm.announces} announces): {e}")
@@ -90,6 +88,7 @@ def media(bed):
         code = host.create()
         grace.start()
         grace.setup(relay.url)
+        grace.local()
         grace.js(f"frame.item.room.join({json.dumps(code)}); true")
         grace.until("frame.item.room.inRoom === true && frame.item.room.missing === true", 30,
                     "seeing that its library lacks the episode")

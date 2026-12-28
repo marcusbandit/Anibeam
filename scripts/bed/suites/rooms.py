@@ -166,6 +166,34 @@ def sync_story(bed, room, soft):
     return people
 
 
+def relay_gone(bed, room, people, tag, timeout=30):
+    """Kills the relay, proves it is gone, and waits for every member to see it, with what
+    each said second by second in relay-gone-<tag>.json."""
+    import socket
+    import subprocess
+
+    room.relay.kill()
+    with socket.socket() as s:
+        s.settimeout(2)
+        refused = s.connect_ex(("127.0.0.1", room.relay.port)) != 0
+    left = subprocess.run(["ss", "-tnp", f"( sport = :{room.relay.port} or dport = :{room.relay.port} )"],
+                          capture_output=True, text=True, check=False).stdout
+    bed.note(f"relay killed: port closed {refused}; sockets on it: {left.strip().splitlines()[1:]}"[:600])
+    timeline, end = [], time.monotonic() + timeout
+    while True:
+        got = parallel([m.state for m in people])
+        timeline.append({m.name: {k: g[k] for k in ("inRoom", "connected", "error")} for m, g in zip(people, got)})
+        if all(not g["inRoom"] or not g["connected"] for g in got) or time.monotonic() > end:
+            break
+        time.sleep(1)
+    (bed.out / f"relay-gone-{tag}.json").write_text(json.dumps(timeline, indent=1), encoding="utf-8")
+    still = [m.name for m, g in zip(people, got) if g["inRoom"] and g["connected"]]
+    if still:
+        raise Failed(f"{', '.join(still)} still connected {timeout} s after the relay was killed "
+                     f"(port closed: {refused})")
+    bed.note(f"everyone saw the relay go within {len(timeline)} readings")
+
+
 def finish(soft):
     expect(not soft, "\n".join(soft))
 
@@ -245,11 +273,18 @@ def control(bed):
         linus.until("frame.item.room.inRoom === false", 15, "being removed")
         host.until("frame.item.room.info.members.every(function(m){ return m.name !== 'Linus' })", 15,
                    "dropping Linus from the list")
-        said = linus.js("frame.item.room.error")
-        bed.note(f"Linus after the kick: {said!r}")
+        # Told on screen: the room's own error line, or the core's words anywhere visible
+        kicked_words = "words.t('core-room-kicked')"
+        try:
+            linus.until(f"frame.item.room.error !== '' || {SHOWN_AS % kicked_words}.length > 0", 10, "being told")
+            told = True
+        except Failed:
+            told = False
+        said = linus.js(f"frame.item.room.error || {kicked_words}")
+        bed.note(f"Linus after the kick: told {told}, {said!r}")
         linus.shot("3-linus-kicked")
-        if not said:
-            soft.append("the kicked member was not told why the room ended")
+        if not told:
+            soft.append(f"the kicked member was not told why the room ended (the words would be {said!r})")
 
         # Grace leaves on her own
         grace.js("frame.item.room.leave(); true")
@@ -261,9 +296,7 @@ def control(bed):
         # The relay dies. Rooms live in its memory, so after a restart the room is gone, and
         # everyone still in it has to be told so rather than wait for ever
         people = [host, alex]
-        room.relay.kill()
-        parallel([lambda m=m: m.until("!frame.item.room.inRoom || frame.item.room.info.connected === false", 30,
-                                      "seeing the relay go") for m in people])
+        relay_gone(bed, room, people, "native")
         room.relay.start()
         started = time.monotonic()
         ends = []
@@ -306,9 +339,7 @@ def names(bed):
     try:
         parallel([host.start, alex.start])
         host.setup(relay.url)
-        alex.setup(relay.url)
-        expect(alex.js(f"frame.item.room.setName({json.dumps(typed)})") is True,
-               f"the name {typed} was not taken: {alex.js('frame.item.room.error')!r}")
+        alex.setup(relay.url, name=typed)
         files = host.episodes()
         host.open(files[1])
         code = host.create()
