@@ -36,6 +36,29 @@ def placeholder_free(value: str) -> bool:
     return "{" not in value and len(value) >= 6 and any(c.isalpha() for c in value)
 
 
+def fragments(lang):
+    """The literal pieces of every message in the language, placeholders taken out."""
+    if lang not in FRAGMENTS:
+        pieces = set()
+        for part in ("desktop", "core"):
+            for v in catalog(lang, part).values():
+                for f in re.split(r"\{[^}]*\}", v):
+                    f = f.strip(" .,:;!?()")
+                    if len(f) >= 4:
+                        pieces.add(f)
+        FRAGMENTS[lang] = pieces
+    return FRAGMENTS[lang]
+
+
+FRAGMENTS = {}
+
+
+def own_words(lang, text):
+    """True when the text is the app's own words in that language rather than a show's title
+    or synopsis, which are cut to fit by design."""
+    return any(f in text for f in fragments(lang))
+
+
 @check("look.languages", parts=["look.languages"], timeout=1800)
 def languages(bed):
     """All 13 languages draw every page and settings tab with no missing words, no message ids and nothing cut where English is not"""
@@ -58,6 +81,12 @@ def languages(bed):
             if placeholder_free(v):
                 en_ids.setdefault(v, []).append((part, k))
     ids = set(catalog("en", "desktop")) | set(catalog("en", "core"))
+    # Theme names are names, kept as their authors wrote them
+    named = set()
+    for y in (bed.repo / "apps" / "desktop" / "themes").glob("*.yaml"):
+        m = re.search(r'^name:\s*"?([^"\n]+)', y.read_text("utf-8", "replace"), re.M)
+        if m:
+            named.update(m.group(1).split())
     measured = {}
     for lang in langs:
         out = bed.out / lang
@@ -76,11 +105,11 @@ def languages(bed):
                 total += len(r["t"])
                 if ID_SHAPE.match(r["t"]) and r["t"] in ids:
                     problems.append(f"{lang} {screen}: a message id on screen: {r['t']!r}")
-                if r["cut"] and not base.get(r["p"], {}).get("cut", False):
+                if r["cut"] and not base.get(r["p"], {}).get("cut", False) and own_words(lang, r["t"]):
                     problems.append(f"{lang} {screen}: cut where English is not: {r['t']!r} ({r['w']} px)")
                 # English words where the language has its own for that message
                 hits = en_ids.get(r["t"].strip(), []) if lang != "en" else []
-                if hits and all(catalog(lang, part).get(k, r["t"].strip()) != r["t"].strip() or k not in catalog(lang, part) for part, k in hits):
+                if hits and r["t"].strip() not in named and all(catalog(lang, part).get(k, r["t"].strip()) != r["t"].strip() or k not in catalog(lang, part) for part, k in hits):
                     problems.append(f"{lang} {screen}: English words shown: {r['t']!r}")
         sizes[lang] = total
     longest = sorted(sizes, key=sizes.get, reverse=True)[:3]
@@ -121,7 +150,10 @@ def themes(bed):
     for mode, stem in every:
         tile = f"theme-{mode}-{stem}"
         s += tab_steps("appearance")
-        s += [{"eval": f"vars.scrollTo((driver.item || control.running).findItem({json.dumps(tile)}))"}, {"wait": 300},
+        # On System a light theme is worn only when the desktop is light, so the mode comes first
+        s += [{"eval": "vars.scrollTo((driver.item || control.running).findItem('mode-" + mode + "'))"}, {"wait": 300},
+              {"click": f"mode-{mode}"}, until(f"Theme.mode === {json.dumps(mode)}", 10),
+              {"eval": f"vars.scrollTo((driver.item || control.running).findItem({json.dumps(tile)}))"}, {"wait": 300},
               {"click": tile},
               until(f"Theme.resolvedMode === {json.dumps(mode)} && (Theme.themeDark === {json.dumps(stem)} || Theme.themeLight === {json.dumps(stem)})", 10),
               {"wait": 400},
@@ -168,7 +200,7 @@ def own_theme(bed):
           until(f"{ed} === null || {ed}.shown === false"),
           {"eval": f"Theme.themes.filter(function(t) {{ return t.name === {json.dumps(name)} && t.mode === vars.mode }}).map(function(t) {{ return t.stem }})[0]", "as": "stem"},
           {"eval": "vars.mode === 'dark' ? Theme.themeDark === vars.stem : Theme.themeLight === vars.stem", "expect": True},
-          {"eval": "[vars.mode, vars.stem, String(theme.bg), String(theme.accent)]"},
+          {"eval": "['made', vars.mode, vars.stem, String(theme.bg), String(theme.accent)]"},
           {"wait": 300}, {"shot": "worn"},
           {"eval": "vars.tile = 'theme-' + vars.mode + '-' + vars.stem; vars.scrollTo((driver.item || control.running).findItem(vars.tile))"}, {"wait": 300},
           {"eval": "(function() { var t = (driver.item || control.running).findItem(vars.tile); var at = (driver.item || control.running).onScreen(t); Shell.driveMouse(window, 0, at.x, at.y, Qt.NoButton, 0); return true })()"},
@@ -177,10 +209,11 @@ def own_theme(bed):
           until(f"{ed} !== null && {ed}.shown === true")]
     s += code("base07", "#40a0e0")
     s += [{"click": "theme-editor-save"}, until(f"{ed} === null || {ed}.shown === false"),
-          {"eval": "[vars.mode, vars.stem, String(theme.bg), String(theme.accent)]"}, {"shot": "edited"}]
+          {"eval": "['edited', vars.mode, vars.stem, String(theme.bg), String(theme.accent)]"}, {"shot": "edited"}]
     ran = bed.drive(s, root=root, name="make", timeout=300)
-    mode, stem, bg, accent = ran.values[-1]
-    made = ran.values[-2]
+    tagged = {v[0]: v[1:] for v in ran.values if isinstance(v, list) and v and v[0] in ("made", "edited")}
+    made = tagged["made"]
+    mode, stem, bg, accent = tagged["edited"]
     bed.note(f"made {made}, edited to {ran.values[-1]}")
     expect(made[2] == "#1b2330", f"the new theme's background is {made[2]}, typed #1b2330")
     expect(accent != made[3], f"the edit left the accent at {accent}")
@@ -196,6 +229,13 @@ def own_theme(bed):
 
 
 # ---- every setting
+
+# Controls not meant to outlive the window, and why: showing hidden shows is for the session
+# (Door.revealHidden, an in-memory property); sign-ins in an export are asked per export
+# (SettingsStorageTab includePrivate); Auto is settled into Managed or Existing on the first
+# connect and saved as that (TorrentMode::Auto in crates/contract/src/downloads.rs).
+FOR_NOW = {("library", "Switch:Show hidden shows", True), ("storage", "Switch:Include sign-ins, saved as plain text", True),
+           ("downloads", "Choice:downloads-client-mode", "Auto")}
 
 @check("look.settings", parts=["look.settings"], timeout=1500)
 def settings(bed):
@@ -220,29 +260,38 @@ def settings(bed):
             index = None if kind == "Switch" else (nxt if kind == "Seg" else ids.index(nxt))
             flips.append((tab, cid, kind, cur, nxt))
             q = json.dumps(cid)
-            s += [{"eval": f"vars.before = {state}; vars.c = vars.find({q}); !!vars.c && vars.scrollTo(vars.targetOf(vars.c, {json.dumps(index)})) || true"},
+            back = (f"frame.item.nav.current.page === 'settings' && frame.item.pageItem.current === {json.dumps(tab)}"
+                    f" || (frame.item.go('settings', {{tab: {json.dumps(tab)}}}), true)")
+            s += [{"eval": f"vars.before = {state}; vars.c = vars.find({q}); vars.gone = !vars.c || !vars.c.visible; vars.gone || vars.scrollTo(vars.targetOf(vars.c, {json.dumps(index)})); true"},
                   {"wait": 350},
-                  {"eval": f"vars.c = vars.find({q}); !!vars.c && vars.press(vars.targetOf(vars.c, {json.dumps(index)}))"},
-                  {"wait": 40}, {"eval": "vars.release()"}, {"wait": 500},
-                  {"eval": f"(function() {{ var c = vars.find({q}); return [{json.dumps(tab)}, {q}, c ? c.state : null, {state} !== vars.before] }})()"},
-                  {"key": "Escape"}, {"wait": 150},
-                  {"eval": f"frame.item.nav.current.page === 'settings' && frame.item.pageItem.current === {json.dumps(tab)} || (frame.item.go('settings', {{tab: {json.dumps(tab)}}}), true)"},
-                  until("(driver.item || control.running).pageReady('settings')", 10)]
-        s += [{"shot": f"flipped-{tab}"}]
+                  {"eval": f"vars.gone || vars.press(vars.targetOf(vars.find({q}), {json.dumps(index)})); true"},
+                  {"wait": 40}, {"eval": "vars.gone || vars.release(); true"}, {"wait": 500},
+                  {"eval": f"vars.changed = {state} !== vars.before; true"},
+                  # A switch that opens a tab of its own (Experimental, Developer) is read back on its tab
+                  {"key": "Escape"}, {"wait": 150}, {"eval": back},
+                  until(f"(driver.item || control.running).pageReady('settings') && frame.item.pageItem.current === {json.dumps(tab)}", 10), {"wait": 300},
+                  {"eval": f"(function() {{ var c = vars.find({q}); return [{json.dumps(tab)}, {q}, vars.gone ? '(hidden)' : c ? c.state : null, vars.changed] }})()"}]
+        if tab == "downloads":
+            # This tab keeps edits as a draft until its Save
+            s += [{"wait": 400}, {"click": "downloads-save"}, until("!(driver.item || control.running).findItem('downloads-save').enabled", 10)]
     ran = bed.drive(s, root=root, name="flip", timeout=1100, check=False)
     after = {}
     for v in ran.values:
         if isinstance(v, list) and len(v) == 4 and isinstance(v[0], str) and v[0] in found:
             after[(v[0], v[1])] = (v[2], v[3])
-    problems, quiet = [], []
+    problems, quiet, hidden = [], [], []
     for tab, cid, kind, cur, nxt in flips:
         got = after.get((tab, cid))
-        if got is None:
+        if got and got[0] == "(hidden)":
+            hidden.append(f"{tab} {cid}")
+        elif got is None:
             problems.append(f"{tab} {cid}: not reached ({ran.failure or 'the run stopped'})")
         elif got[0] != nxt:
             problems.append(f"{tab} {cid}: a click left it at {got[0]!r}, wanted {nxt!r}")
         elif not got[1]:
             quiet.append(f"{tab} {cid}")
+    if hidden:
+        bed.note(f"hidden by a choice made before them, so not clicked: {hidden}")
     if quiet:
         bed.note(f"changed no preference the app exposes (kept in their own file, or only on screen): {quiet}")
     # A restart: what each control shows now
@@ -255,10 +304,16 @@ def settings(bed):
         if isinstance(v, list) and len(v) == 2 and isinstance(v[0], str) and isinstance(v[1], list):
             for row in v[1]:
                 now[(v[0], row[0])] = row[2]
+    session = []
     for tab, cid, kind, cur, nxt in flips:
         got = after.get((tab, cid))
         if got and got[0] == nxt and now.get((tab, cid), "gone") != nxt:
+            if (tab, cid, nxt) in FOR_NOW:
+                session.append(f"{tab} {cid}")
+                continue
             problems.append(f"{tab} {cid}: after a restart it shows {now.get((tab, cid), 'nothing')!r}, set to {nxt!r}")
+    if session:
+        bed.note(f"back to their start after a restart, as they are made to be: {session}")
     bed.note(f"{len(flips)} controls flipped")
     expect(not problems, f"{len(problems)} of {len(flips)} settings:\n" + "\n".join(problems[:50]))
     expect(not ran.warnings, "errors in the log:\n" + "\n".join(ran.warnings[:10]))
@@ -270,7 +325,7 @@ def settings(bed):
 def text(bed):
     """Text size, density, motion, time and date formats and the title language each change what is drawn"""
     root = matched_root(bed)
-    label = "(driver.item || control.running).findWords(words.t('settings-appearance-language'))[0].item"
+    label = "(driver.item || control.running).findWords(words.t('settings-appearance-text-size'))[0].item"
     s = tab_steps("appearance") + [{"eval": KIT}]
     for size in ("smaller", "normal", "larger", "largest", "normal"):
         s += [{"eval": f"vars.scrollTo((driver.item || control.running).findItem('text-size-{size}')) || true"}, {"wait": 300},
@@ -384,17 +439,18 @@ def plugins(bed):
     (pack / "LICENSE").write_text("Example licence\n", encoding="utf-8")
     (pack / "addon.toml").write_text('[addon]\nid = "example-icons"\nname = "Example icons"\napi = 1\n\n'
                                      '[[icon_provider]]\nprefix = "exi"\nfolder = "glyphs"\n', encoding="utf-8")
-    s = [{"eval": "Tr.plugins().map(function(p) { return [p.code, p.name, p.done, p.total, p.mistakes] })"},
+    s = [{"eval": "['listed', Tr.plugins().map(function(p) { return [p.code, p.name, p.done, p.total, p.mistakes] })]"},
          {"page": "settings", "props": {"tab": "plugins"}, "shot": "plugins-tab", "timeout": 20000},
          {"eval": "words.pick('eo'); true"}, {"wait": 300},
-         {"eval": "[words.t('rail-home'), words.t('rail-airing')]"},
+         {"eval": "['eo', words.t('rail-home'), words.t('rail-airing')]"},
          {"page": "home", "shot": "esperanto", "timeout": 20000},
          {"eval": "words.pick('de'); true"}, {"wait": 300},
-         {"eval": "[words.t('rail-library'), words.t('rail-home')]"},
+         {"eval": "['de', words.t('rail-library'), words.t('rail-home')]"},
          {"eval": "words.pick('en'); true"},
-         {"eval": "[Icons.source('mine:acorn', Icons.revision), Icons.source('exi:leaf', Icons.revision), Icons.source('mine:nothing-here', Icons.revision)]"}]
+         {"eval": "['icons', Icons.source('mine:acorn', Icons.revision), Icons.source('exi:leaf', Icons.revision), Icons.source('mine:nothing-here', Icons.revision)]"}]
     ran = bed.drive(s, root=root, name="plugins", timeout=200)
-    listed, eo, de, icons = ran.values[0], ran.values[1], ran.values[2], ran.values[3]
+    tagged = {v[0]: v[1:] for v in ran.values if isinstance(v, list) and v and v[0] in ("listed", "eo", "de", "icons")}
+    listed, eo, de, icons = tagged["listed"][0], tagged["eo"], tagged["de"], tagged["icons"]
     bed.note(f"plugins listed: {listed}; Esperanto {eo}; German {de}; icons {icons}")
     codes = {row[0]: row for row in listed}
     expect("eo" in codes and codes["eo"][2] == 2, f"the new language is listed as {codes.get('eo')}")
