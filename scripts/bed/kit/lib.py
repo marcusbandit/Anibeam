@@ -65,6 +65,10 @@ def seen_first(steps) -> list:
                              f" var it = driver.item.findItem({t}), c = it ? it.mapToItem(null, it.width / 2, it.height / 2) : null;"
                              f" ({{moved: vars.moved, x: c ? Math.round(c.x) : null, y: c ? Math.round(c.y) : null, w: window.width, h: window.height}})"},
                     until("!vars.moved || Date.now() - vars.movedAt > 900", 5)]
+            # A hand rests on a thing a moment before it clicks; a press 30 ms after the
+            # pointer came can be lost while the page is still taking in the move
+            if "click" in step:
+                out += [{"hover": target}, {"wait": 300}]
         out.append(step)
     return out
 
