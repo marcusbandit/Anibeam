@@ -1,0 +1,12 @@
+# Everything in Anibeam, one line a part. A check names the parts it covers (`parts=[...]` in
+# scripts/bed/suites/), and a run of everything fails while a part has no check. New feature, new
+# line. What no machine in the cloud can check goes under not_here with the reason, and the
+# report lists it: never as passed.
+
+[parts]
+"install.start" = "The installed app starts and says its version"
+"pages.open" = "Every page opens"
+"library.scan" = "Folders are scanned into shows and episodes"
+"library.match" = "Shows are matched on AniList by themselves"
+
+[not_here]

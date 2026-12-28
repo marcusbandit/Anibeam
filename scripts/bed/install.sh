@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# usage: install.sh linux|windows|macos|android|iphone
+# Puts the release $BUILD on this runner the way a person does, and what the checks need
+# beside it. Leaves the app's path in $ANIBEAM_APP and the release's files in $ANIBEAM_FILES.
+set -euo pipefail
+files="$PWD/testbed-files"
+mkdir -p "$files"
+fetch() { gh release download "$1" -R "$GITHUB_REPOSITORY" -D "$files" --clobber "${@:2}"; }
+
+case "$1" in
+  linux)
+    sudo apt-get update -qq
+    sudo apt-get install -y -qq xvfb xauth libgl1-mesa-dri ffmpeg fonts-dejavu-core fonts-noto-cjk dbus > /dev/null
+    fetch "$BUILD" -p '*.deb' -p '*.AppImage' -p '*.rpm'
+    sudo apt-get install -y -qq "$files"/anibeam_*_amd64.deb > /dev/null
+    app=/usr/bin/anibeam ;;
+  windows)
+    fetch "$BUILD" -p '*-setup.exe' -p '*.zip'
+    setup="$(ls "$files"/*-setup.exe)"
+    # Inno's own silent switches; the leading // keeps Git Bash from reading a path
+    MSYS_NO_PATHCONV=1 "$setup" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART "/LOG=$(cygpath -w "$files/setup.log")"
+    app="$(cygpath -m "$LOCALAPPDATA")/Programs/Anibeam/anibeam.exe"
+    command -v ffmpeg > /dev/null || {
+      curl -fsSL --retry 5 -o "$RUNNER_TEMP/ffmpeg.zip" \
+        https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip
+      7z x -y -bso0 -bsp0 "-o$(cygpath -w "$RUNNER_TEMP/ffmpeg")" "$(cygpath -w "$RUNNER_TEMP/ffmpeg.zip")"
+      cygpath -w "$(dirname "$(find "$RUNNER_TEMP/ffmpeg" -name ffmpeg.exe | head -1)")" >> "$GITHUB_PATH"
+    } ;;
+  macos)
+    fetch "$BUILD" -p '*.dmg'
+    hdiutil attach -nobrowse -quiet -mountpoint /tmp/anibeam-dmg "$files"/*.dmg
+    ditto /tmp/anibeam-dmg/Anibeam.app /Applications/Anibeam.app
+    hdiutil detach -quiet /tmp/anibeam-dmg
+    xattr -dr com.apple.quarantine /Applications/Anibeam.app 2> /dev/null || true
+    app=/Applications/Anibeam.app/Contents/MacOS/anibeam
+    command -v ffmpeg > /dev/null || brew install --quiet ffmpeg ;;
+  android)
+    fetch "$PHONE" -p '*.apk'
+    app="" ;;
+  iphone)
+    app="" ;;
+esac
+{
+  echo "ANIBEAM_APP=$app"
+  echo "ANIBEAM_FILES=$(command -v cygpath > /dev/null && cygpath -m "$files" || echo "$files")"
+} >> "$GITHUB_ENV"
+if [ -n "$app" ]; then "$app" --version; fi
