@@ -172,8 +172,10 @@ def secrets(bed):
         # A restart still has them, from wherever they went
         again = bed.drive([{"eval": "Door.call('GetDownloads', {}).reply.status.settings.has_torrent_password"},
                            {"eval": "Door.call('GetTrackers', {}).reply.state.anilist.has_client_secret"},
-                           {"eval": "JSON.stringify(Door.call('GetFanartKey', {}).reply)"}], name="restart", env=env, timeout=200)
-        bed.note(f"after a restart: password {again.values[0]}, tracker secret {again.values[1]}, fanart {again.values[2]}")
+                           {"eval": "JSON.stringify(Door.call('GetFanartKey', {}).reply)"},
+                           {"eval": "(function() { var s = Door.call('GetDownloads', {}).reply.status.settings; return JSON.stringify([s.torrent_mode, s.active_client, s.saved_clients]) })()"}],
+                          name="restart", env=env, timeout=200)
+        bed.note(f"after a restart: password {again.values[0]}, tracker secret {again.values[1]}, fanart {again.values[2]}, client {again.values[3]}")
         held = {}
         for f in folders:
             held.update({f"{f.name}/{k}": v for k, v in files_holding(f, SECRETS.values()).items()})
