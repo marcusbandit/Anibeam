@@ -3,6 +3,7 @@ switched off and removed on the Settings page, and signed source lists that are 
 updated and refused when tampered with. Every source is a server on loopback."""
 
 import json
+import re
 
 from kit import check, expect
 from kit.dlbench import PAGE, Bench, js, keep, kept, tag_js
@@ -113,14 +114,19 @@ def flip_button_js(label, tip):
 
 
 ADD_FORM = "(driver.item || control.running).findItem('custom-url').parent.parent"
+ADD_BUTTON = "(driver.item || control.running).findItem('bed-custom-add')"
 
 
 def add_by_hand(name, url) -> list:
     add_button = ("(function(){ var u = (driver.item || control.running).findItem('custom-url'); var kids = u.parent.children;"
                   " for (var i = 0; i < kids.length; i++) if (kids[i] !== u && kids[i].clicked && kids[i].visible && kids[i].busy !== undefined) return kids[i]; return null })()")
+    slug = re.sub(r"\W+", "_", name.lower())
     return [{"click": "custom-name"}, {"key": "Ctrl+A"}, {"type": name},
             {"click": "custom-url"}, {"key": "Ctrl+A"}, {"type": url},
-            {"eval": tag_js(add_button, "bed-custom-add"), "expect": True}, {"click": "bed-custom-add"},
+            {"eval": tag_js(add_button, "bed-custom-add"), "expect": True},
+            # Whether Add can be pressed with the address typed and the caret still in it
+            keep(f"add_ready_{slug}", f"{ADD_BUTTON}.enabled"), {"shot": f"sources-add-{slug}-typed"},
+            {"key": "Tab"}, {"wait": 300}, {"click": "bed-custom-add"},
             until(f"{flip_js(name)} !== null || {ADD_FORM}.error !== ''", 20), {"wait": 400},
             {"eval": f"{flip_js(name)} !== null ? 'added' : 'not added: ' + {ADD_FORM}.error"
                      f" + ' (name ' + {ADD_FORM}.name + ', address ' + {ADD_FORM}.address + ')'", "expect": "added"}]
@@ -217,6 +223,19 @@ def sources(bed):
         expect(not ran.warnings, "errors in the log:\n" + "\n".join(ran.warnings[:10]))
 
 
+@check("downloads.sources.add", parts=["downloads.sources"], timeout=600)
+def sources_add(bed):
+    """Add can be pressed once a name and an address are typed in, as a person types them"""
+    with Bench(bed) as b:
+        ran = bed.drive([{"eval": "true"}] + TAB + add_by_hand("Bed RSS", b.feeds.rss_url),
+                        root=b.root, name="add", timeout=300)
+        ready = kept(ran)["add_ready_bed_rss"]
+        bed.note(f"with the address typed and the caret still in it, Add is {'on' if ready else 'off'}; after Tab it added the source")
+        expect(ready is True, "Add stays off after typing a name and an address: the address only counts once its field "
+               "loses focus (Field.qml edited on editingFinished), and a click on the off button does not take focus, "
+               "so a person who types and clicks Add gets nothing (EndpointReposPanel.qml CustomAdd)")
+
+
 @check("downloads.sources.edit", parts=["downloads.sources"], timeout=600)
 def sources_edit(bed):
     """A source added by hand can have its name and address changed on the Settings page"""
@@ -265,7 +284,7 @@ def repos_js():
 def repos(bed):
     """A signed source list is added, updated, and refused when changed, signed by another key or replayed"""
     with Bench(bed, tls=trusted(str(bed.work.parent / "tls"))) as b:
-        b.feeds.add(Release("[Lumen] Mushishi - 01 [1080p]"), Release("[Kumo] Mushishi - 01 [720p]"))
+        b.feeds.add(Release("[Lumen] Mushishi - 01 [1080p]"), Release("[Kumo] Mushishi - 01 [1080p]"))
         alex, stranger = Signer(bytes(range(32))), Signer(bytes(range(1, 33)))
         v1 = alex.repo("Bed sources", 1, [json_endpoint(b, "bed-json", "Bed JSON")])
         v2 = alex.repo("Bed sources", 2, [json_endpoint(b, "bed-json", "Bed JSON", 2, ["Kumo"]),

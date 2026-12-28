@@ -7,7 +7,7 @@ import json
 import time
 
 from kit import check, expect
-from kit.dlbench import PAGE, Bench, episodes_js, files_under, js, keep, kept, tag_js, watch_js
+from kit.dlbench import PAGE, Bench, episodes_js, files_under, js, keep, kept, run_kept, tag_js, watch_js
 from kit.qbt import PASSWORD, USER, OwnClient
 from kit.steps import call, until
 from kit.torrents import sha256
@@ -37,7 +37,9 @@ def snapshot(api, hashes) -> dict:
 @check("downloads.own", on="linux", parts=["downloads.own"], timeout=1800)
 def own(bed):
     """The person's own qBittorrent is set up on the Settings page and downloads, rolls and follows through it"""
-    with Bench(bed) as b:
+    # A window as the person opens it, with no --root: Anibeam keeps its hands off a client in
+    # a sandbox, and this is about what it does when they are on
+    with Bench(bed, natural=True) as b:
         client = OwnClient(bed.work / "person-qbt", bed.work / "person-downloads").start()
         try:
             api = client.api()
@@ -65,7 +67,7 @@ def own(bed):
 
             rel = {n: b.release(f"[Lumen] Mushishi - {n:02d} [1080p]") for n in (2, 3, 4, 5)}
             roll = {"big": True, "ahead": 2, "over": 3, "delete_watched": True, "keep_watched": 0}
-            ran = bed.drive(
+            first = (
                 b.setup(connect=False)
                 + [call("SetRollingSettings", {"rolling": roll}, "rolled")]
                 + TAB
@@ -83,7 +85,10 @@ def own(bed):
                    {"click": "downloads-download"},
                    b.torrents_where("var want = " + json.dumps([rel[n].torrent.hash for n in (2, 3)])
                                     + "; return want.every(function(h) { return ts.some(function(t) { return t.hash === h && t.progress >= 1 }) })", 240),
-                   until(f"{episodes_js('Mushishi')}.length >= 3", 120),
+                   keep("saved", f"{PAGE}.torrents.map(function(t) {{ return [t.name, t.save_path, t.progress] }})"), {"wait": 3000},
+                   keep("library_then", episodes_js("Mushishi"))])
+            then = (
+                  [until(f"{episodes_js('Mushishi')}.length >= 3", 120),
                    keep("watch1", watch_js("Mushishi", 1)), keep("watch2", watch_js("Mushishi", 2)), keep("watch3", watch_js("Mushishi", 3)),
                    b.torrents_where(f"return ts.some(function(t) {{ return t.hash === '{rel[4].torrent.hash}' && t.progress >= 1 }})", 240),
                    b.torrents_where(f"return !ts.some(function(t) {{ return t.hash === '{rel[2].torrent.hash}' }})", 120),
@@ -94,10 +99,11 @@ def own(bed):
                    until(f"{PAGE}.acting === false && ({PAGE}.actionError !== '' || {PAGE}.rules.length > 1)", 60),
                    keep("action_error", f"{PAGE}.actionError"), {"wait": 3000},
                    keep("rules", f"{PAGE}.rules.map(function(r) {{ return r.name }})"),
-                   {"eval": f"{PAGE}.clearSearch(); true"}, {"wait": 1500}, {"shot": "own-05-shows"}],
-                root=b.root, name="own", timeout=1500,
-            )
-            v = kept(ran)
+                   {"eval": f"{PAGE}.clearSearch(); true"}, {"wait": 1500}, {"shot": "own-05-shows"}])
+            with bed.window(name="own", env=b.env) as w:
+                v = run_kept(w, first, 900)
+                bed.note(f"saved to {v['saved']}; the library then had {v['library_then']}")
+                v.update(run_kept(w, then, 1200))
             s = v["status"]["settings"]
             bed.note(f"Anibeam uses {s['torrent_mode']} at {s['torrent_url']} as {s['torrent_username']}; found {v['found']}")
             expect(s["torrent_mode"] == "Existing" and s["torrent_url"].rstrip("/") == client.url, f"saved settings: {s}")

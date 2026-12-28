@@ -154,8 +154,15 @@ class Bench:
 
 
 def keep(name: str, expr: str) -> dict:
-    """An eval whose value `kept` finds again by name."""
-    return {"eval": f"{js(name + '=')} + JSON.stringify({expr})"}
+    """An eval whose value `kept` (a drive) or `run_kept` (a window) finds again by name."""
+    return {"eval": f"{js(name + '=')} + JSON.stringify({expr})", "as": f"kept_{re.sub(r'[^A-Za-z0-9_]', '_', name)}"}
+
+
+def run_kept(w, steps, timeout=600) -> dict:
+    """Runs drive steps in a window that stays open and returns their `keep` values by name."""
+    gather = ("(function(){ var o = []; for (var k in vars) if (k.indexOf('kept_') === 0) o.push(vars[k]); return o })()")
+    said = w.run(list(steps) + [{"eval": gather}], timeout=timeout) or []
+    return kept(type("Ran", (), {"values": said})())
 
 
 def kept(ran) -> dict:
