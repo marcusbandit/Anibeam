@@ -74,7 +74,9 @@ class TileReach : public QObject
 public:
     explicit TileReach(QObject *parent = nullptr) : QObject(parent) {}
     // For each tile (in `tiles`), measured in `content`'s coordinates: 2 when it overlaps
-    // [viewTop, viewBottom], 1 when it overlaps [reachTop, reachBottom] only, 0 otherwise
+    // [viewTop, viewBottom], 1 when it overlaps [reachTop, reachBottom] only, 0 otherwise,
+    // and 0 for a tile with no size yet. It finishes the pending layouts the tiles sit in
+    // before it measures: without that, new tiles are all still at 0,0 (#2061)
     Q_INVOKABLE QList<int> measure(QQuickItem *content, const QVariantList &tiles, qreal viewTop, qreal viewBottom,
                                    qreal reachTop, qreal reachBottom) const;
 };

@@ -20,6 +20,7 @@
 #include <QtQuick/QSGTexture>
 #include <QtQuick/QSGTextureProvider>
 #include <QtGui/QMatrix4x4>
+#include <QtCore/QSet>
 
 // ---- CardStyle -------------------------------------------------------------------------
 
@@ -144,14 +145,47 @@ void CardStyle::set(const QVariantMap &t)
 
 // ---- TileReach ---------------------------------------------------------------------------
 
+namespace {
+// A Flow, Column, Row or Grid places its children in its polish, once a frame. Tiles a
+// Repeater made since then all sit at 0,0, and a sweep that ran before that frame measured
+// every one of them as in view and built a thousand cards at once (#2061). So every pending
+// layout between the tiles and `content` is done first, the innermost first, since an outer
+// one places what the inner ones have just sized.
+void settle(QQuickItem *content, const QVariantList &tiles)
+{
+    QList<QPair<int, QQuickItem *>> found;
+    QSet<QQuickItem *> seen;
+    for (const QVariant &v : tiles) {
+        auto *t = qobject_cast<QQuickItem *>(v.value<QObject *>());
+        for (QQuickItem *p = t ? t->parentItem() : nullptr; p && p != content; p = p->parentItem()) {
+            if (seen.contains(p))
+                break;
+            seen.insert(p);
+            if (p->metaObject()->indexOfMethod("forceLayout()") < 0)
+                continue;
+            int depth = 0;
+            for (QQuickItem *q = p; q && q != content; q = q->parentItem())
+                ++depth;
+            found.append({depth, p});
+        }
+    }
+    std::sort(found.begin(), found.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+    for (const auto &f : found)
+        QMetaObject::invokeMethod(f.second, "forceLayout", Qt::DirectConnection);
+}
+}
+
 QList<int> TileReach::measure(QQuickItem *content, const QVariantList &tiles, qreal viewTop, qreal viewBottom,
                               qreal reachTop, qreal reachBottom) const
 {
+    if (content)
+        settle(content, tiles);
     QList<int> out;
     out.reserve(tiles.size());
     for (const QVariant &v : tiles) {
         auto *t = qobject_cast<QQuickItem *>(v.value<QObject *>());
-        if (!t || !content) {
+        // A tile with no size yet has no place yet either: it waits for the sweep its size brings
+        if (!t || !content || t->width() <= 0 || t->height() <= 0) {
             out.push_back(0);
             continue;
         }
