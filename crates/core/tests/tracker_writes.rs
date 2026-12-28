@@ -699,7 +699,7 @@ fn marks_made_in_an_outage_are_sent_once_it_is_over() {
         .into_iter()
         .find(|card| card.id == series)
         .unwrap();
-    assert_eq!(card.progress.map(|p| p.watched), Some(6));
+    assert_eq!(card.watched, Some(6));
 
     // Nothing is owed any more: a list just read asks for nothing
     let requests = http.requests().len();
@@ -826,9 +826,7 @@ fn a_refused_mark_is_not_kept() {
 fn a_kept_mark_is_tried_again_by_itself() {
     let http = FakeHttp::new();
     let (_dir, core, c) = common::open_core_with_http(http.clone());
-    core.trackers()
-        .owed_retry_ms
-        .store(50, std::sync::atomic::Ordering::SeqCst);
+    core.set_owed_retry_ms(50);
     let series = library(&core);
     fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
     // The mark's own failure, then all three answers of the try after it
