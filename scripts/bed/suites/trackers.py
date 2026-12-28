@@ -439,7 +439,7 @@ def offline(bed):
         bed.note(f"the library shows Lantern Harbor as {local} after the restart")
         state_out = (v3.get("state_out") or {}).get("anilist", {})
         bed.note(f"after the token was refused the account reads {state_out}")
-        newest = [(e.get("plain") or e.get("message") or "") for e in ((v3.get("events_out") or {}).get("events") or [])][-6:]
+        newest = [(e.get("plain") or e.get("message") or "") for e in ((v3.get("events_out") or {}).get("events") or [])][-15:]
         told = [o.get("message") for e in ((v3.get("events_out") or {}).get("events") or [])
                 if isinstance(e.get("body"), dict) for b in e["body"].values() if isinstance(b, dict)
                 for o in b.get("outcomes") or []]
