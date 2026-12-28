@@ -331,8 +331,13 @@ def text(bed):
           until("frame.item.prefs.timeFormat === '24h'"),
           {"eval": "vars.press((driver.item || control.running).findItem('date-format').cellItem(1))", "expect": True}, {"wait": 40}, {"eval": "vars.release()"},
           until("frame.item.prefs.dateFormat === 'ymd'"), {"shot": "formats"},
-          call("Rescan", {}), jobs_done(),
-          {"key": "Ctrl+L"}, until("frame.item.drawerPanel.open === true"), {"wait": 600}, {"shot": "activity-24h"},
+          call("Rescan", {}), jobs_done()]
+    # Activity says times only on its Log tab, there with developer options on
+    s += tab_steps("advanced") + tap("data-developer") + [until("frame.item.devOn === true"),
+          {"key": "Ctrl+L"}, until("frame.item.drawerPanel.open === true"), {"wait": 600},
+          {"eval": "(function() { var seg = null; function walk(it) { if (!it || !it.visible || seg) return; if (typeof it.cellItem === 'function') { seg = it; return }"
+                   " for (var i = 0; i < it.children.length; i++) walk(it.children[i]) } walk(frame.item.drawerPanel); return seg ? vars.press(seg.cellItem(1)) : false })()", "expect": True},
+          {"wait": 40}, {"eval": "vars.release()"}, until("frame.item.drawerPanel.logging === true"), {"wait": 600}, {"shot": "activity-24h"},
           {"eval": "(function() { var out = []; function walk(it) { if (!it || !it.visible) return; if (it.text !== undefined && /\\d{1,2}[:.]\\d{2}/.test(String(it.text))) out.push(String(it.text));"
                    " for (var i = 0; i < it.children.length; i++) walk(it.children[i]) } walk(frame.item.drawerPanel); return ['stamps', out.slice(0, 12)] })()"},
           {"key": "Ctrl+L"}, until("frame.item.drawerPanel.open === false"),
