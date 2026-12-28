@@ -131,8 +131,8 @@ def player_steps(file_id_js):
     s += press("?", "(driver.item || control.running).findItem('player-keys') !== null")
     s += [{"wait": 300}, {"shot": "player-keys-list"}]
     s += press("?", "(driver.item || control.running).findItem('player-keys') === null")
-    s += press("f", "frame.hostWindow.visibility === Window.FullScreen")
-    s += press("F11", "frame.hostWindow.visibility !== Window.FullScreen")
+    s += press("f", "window.visibility === Window.FullScreen")
+    s += press("F11", "window.visibility !== Window.FullScreen")
     s += [{"eval": "vars.file = frame.item.nav.current.props.file; true"}]
     s += press("n", f"frame.item.nav.current.props.file !== vars.file && {p}.loaded === true", timeout=20)
     s += press("p", f"frame.item.nav.current.props.file === vars.file && {p}.loaded === true", timeout=20)
@@ -183,8 +183,8 @@ def keyboard(bed):
     app += [{"key": "Down"}, until("window.activeFocusItem && /^tile-/.test(window.activeFocusItem.objectName)"),
             {"key": "Shift+F10"}, until("frame.item.escapeStack.entries.length === 1"), {"eval": "['Shift+F10', true]"}, {"wait": 200}, {"shot": "shift-f10"},
             {"key": "Escape"}, until("frame.item.escapeStack.entries.length === 0")]
-    app += [{"key": "F11"}, until("frame.hostWindow.visibility === Window.FullScreen"), {"eval": "['F11', true]"},
-            {"key": "F11"}, until("frame.hostWindow.visibility !== Window.FullScreen")]
+    app += [{"key": "F11"}, until("window.visibility === Window.FullScreen"), {"eval": "['F11', true]"},
+            {"key": "F11"}, until("window.visibility !== Window.FullScreen")]
     ran = bed.drive(s + app + [{"key": "Ctrl+Q"}, {"wait": 5000}, {"log": "still open after Ctrl+Q"}],
                     root=root, name="keys", timeout=600, check=False)
     pressed = [v for v in ran.values if isinstance(v, list) and len(v) == 2 and isinstance(v[0], str)]
