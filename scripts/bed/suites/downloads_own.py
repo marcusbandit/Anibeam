@@ -64,7 +64,27 @@ def snapshot(api, hashes) -> dict:
 
 @check("downloads.own", on="linux", parts=["downloads.own"], timeout=1800)
 def own(bed):
-    """The person's own qBittorrent is set up on the Settings page and downloads, rolls and follows through it"""
+    """The person's own qBittorrent is set up on the Settings page, and a download for a show in the library lands in it"""
+    own_flow(bed, save_to=False)
+
+
+@check("downloads.own.rolling", on="linux", parts=["downloads.own"], timeout=1800)
+def own_rolling(bed):
+    """With the save folder in the library, the person's own qBittorrent rolls, prunes and follows, and keeps its own torrents"""
+    own_flow(bed, save_to=True)
+
+
+def untouched(api, foreign, before, mine_file, mine_hash):
+    after = snapshot(api, foreign)
+    changed = {h: {k: (before[h][k], after.get(h, {}).get(k)) for k in before[h] if before[h][k] != after.get(h, {}).get(k)}
+               for h in before}
+    changed = {h: c for h, c in changed.items() if c}
+    expect(not changed, f"BLOCKER: Anibeam changed torrents it never added: {json.dumps(changed)[:1500]}")
+    expect(mine_file.exists() and sha256(mine_file) == mine_hash,
+           "BLOCKER: the person's own episode 1, from their own torrent, was deleted or changed")
+
+
+def own_flow(bed, save_to):
     # A window as the person opens it, with no --root: Anibeam keeps its hands off a client in
     # a sandbox, and this is about what it does when they are on
     with Bench(bed, natural=True) as b:
@@ -98,6 +118,9 @@ def own(bed):
             first = (
                 FIRST_RUN + b.setup(connect=False)
                 + [call("SetRollingSettings", {"rolling": roll}, "rolled")]
+                # Settings' Save to, picked in a folder dialog no drive can reach
+                + ([call("SetSaveFolder", {"folder": str(b.library)}, "saved_to"),
+                    {"eval": "vars.saved_to.error ? JSON.stringify(vars.saved_to.error) : 'ok'", "expect": "ok"}] if save_to else [])
                 + TAB
                 + [{"click": "downloads-client-Existing"}, until(f"{MODE}.current === 'Existing'", 10),
                    # A pick has to stay picked while the person types the rest
@@ -141,6 +164,18 @@ def own(bed):
             with bed.window(name="own", env=b.env) as w:
                 v = run_kept(w, first, 900)
                 bed.note(f"saved to {v['saved']}; the library then had {v['library_then']}")
+                untouched(api, foreign, before, mine_file, mine_hash)
+                if not save_to:
+                    # What a person sees after downloading two episodes of a show they have
+                    count = 0
+                    end = time.monotonic() + 120
+                    while time.monotonic() < end and (count := len(w.eval(episodes_js("Mushishi")) or [])) < 3:
+                        time.sleep(3)
+                    w.shot("own-04-library")
+                    expect(count >= 3, f"episodes 2 and 3 of Mushishi, a show in the library, were saved to "
+                           f"{sorted({x[1] for x in v['saved'] if 'Lumen' in x[0]})}, outside it, and the library has {count} of its 3 episodes. "
+                           "Download all sends DownloadReleases with no series (DownloadsPage.qml downloadTo), so show_folder (lib.rs) never puts them in the show's folder")
+                    return
                 v.update(run_kept(w, then, 1200))
             s = v["status"]["settings"]
             bed.note(f"Anibeam uses {s['torrent_mode']} at {s['torrent_url']} as {s['torrent_username']}; found {v['found']}")
@@ -150,13 +185,7 @@ def own(bed):
             bed.note(f"the page lists {v['listed']}; rules {v['rules']}; subscribing said {v['action_error']!r}")
             # Wait for the follow rule's first read to settle before comparing
             time.sleep(10)
-            after = snapshot(api, foreign)
-            changed = {h: {k: (before[h][k], after.get(h, {}).get(k)) for k in before[h] if before[h][k] != after.get(h, {}).get(k)}
-                       for h in before}
-            changed = {h: c for h, c in changed.items() if c}
-            expect(not changed, f"BLOCKER: Anibeam changed torrents it never added: {json.dumps(changed)[:1500]}")
-            expect(mine_file.exists() and sha256(mine_file) == mine_hash,
-                   "BLOCKER: the person's own episode 1, from their own torrent, was deleted or changed after it was watched")
+            untouched(api, foreign, before, mine_file, mine_hash)
             rules_after = api.rules()
             expect("My garden rule" in rules_after and rules_after["My garden rule"] == rules_before["My garden rule"],
                    f"the person's own feed rule changed or went: {json.dumps(rules_after.get('My garden rule'))[:400]}")
