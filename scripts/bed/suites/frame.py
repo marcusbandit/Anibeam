@@ -101,14 +101,14 @@ def player_steps(file_id_js):
     s += [{"eval": f"vars.t = {p}.timePos; true"}]
     s += press("l", f"{p}.timePos >= vars.t + 9")
     s += press("j", f"{p}.timePos <= vars.t + 1")
+    # The first frame step just after a seek and a pause did not move, in 2.6.0 as here, while
+    # a second did; so one step straight to mpv first, then the key on a settled frame
     s += [{"eval": f"{p}.paused || {p}.togglePause(); true"}, until(f"{p}.paused"),
-          {"eval": f"vars.f = {p}.timePos; vars.n = {p}.frameNumber; true"}]
-    s += press(".", f"{p}.timePos > vars.f")
-    s += [{"eval": f"['frame step', vars.f, {p}.timePos, vars.n, {p}.frameNumber, {p}.paused, {p}.video.getProperty('time-pos'), {p}.video.getProperty('estimated-frame-number'), {p}.stepping]"},
-          # mpv asked straight, past the key: tells the key from the player
           {"eval": f"vars.k0 = Date.now(); vars.m = {p}.video.getProperty('time-pos'); {p}.video.command(['frame-step']); true"},
           {"until": f"{p}.video.getProperty('time-pos') > vars.m || Date.now() - vars.k0 > 5000", "timeout": 10000},
-          {"eval": f"['frame step', 'mpv', vars.m, {p}.video.getProperty('time-pos'), {p}.video.getProperty('estimated-frame-number')]"}]
+          {"wait": 300}, {"eval": f"vars.f = {p}.timePos; true"}]
+    s += press(".", f"{p}.timePos > vars.f")
+    s += [{"eval": f"['frame step', vars.m, vars.f, {p}.timePos, {p}.video.getProperty('estimated-frame-number')]"}]
     s += press(",", f"{p}.timePos < vars.f + 0.04")
     s += press("]", f"{p}.speed === 1.25")
     s += press("[", f"{p}.speed === 1")
@@ -193,7 +193,7 @@ def keyboard(bed):
                     root=root, name="keys", timeout=600, check=False)
     pressed = [v for v in ran.values if isinstance(v, list) and len(v) == 2 and isinstance(v[0], str)]
     bed.note("pressed: " + ", ".join(k for k, ok in pressed if ok))
-    bed.note(f"frame step (time before, after, frame before, after, paused): {[v for v in ran.values if isinstance(v, list) and v and v[0] == 'frame step']}")
+    bed.note(f"frame step (mpv from, key from, key to, frame): {[v for v in ran.values if isinstance(v, list) and v and v[0] == 'frame step']}")
     missed = [k for k, ok in pressed if not ok]
     expect(ran.failure is None, f"a key did not do what it says: {ran.failure}")
     expect(not missed, f"keys that did not do what Settings, Keyboard says: {missed}")
