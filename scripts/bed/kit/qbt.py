@@ -197,11 +197,27 @@ class OwnClient:
         write_ini(_ini(self.folder), sections)
         self.save.mkdir(parents=True, exist_ok=True)
         self.log = open(self.folder / "nox.log", "ab")
-        self.process = subprocess.Popen([self.exe, f"--profile={self.folder}", "--confirm-legal-notice"],
-                                        stdout=self.log, stderr=self.log, stdin=subprocess.DEVNULL)
+        args = [self.exe, f"--profile={self.folder}"]
+        helps = subprocess.run([self.exe, "--help"], capture_output=True, text=True, timeout=30)
+        if "--confirm-legal-notice" in helps.stdout + helps.stderr:
+            args.append("--confirm-legal-notice")
+        self.process = subprocess.Popen(args, stdout=self.log, stderr=self.log, stdin=subprocess.DEVNULL)
         api = self.api()
-        api.wait(api.up, 60, "the person's own qBittorrent")
+
+        def answers():
+            if self.process.poll() is not None:
+                raise Failed(f"qbittorrent-nox exited with {self.process.returncode}: {self.log_tail()}")
+            api.call("app/version")
+            return True
+        try:
+            api.wait(answers, 60, "the person's own qBittorrent")
+        except Failed as e:
+            raise Failed(f"{e} | log: {self.log_tail()}") from None
         return self
+
+    def log_tail(self) -> str:
+        self.log.flush()
+        return (self.folder / "nox.log").read_text(errors="replace")[-800:]
 
     def api(self) -> Api:
         return Api(self.url, USER, PASSWORD)

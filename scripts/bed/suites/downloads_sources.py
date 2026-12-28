@@ -112,13 +112,18 @@ def flip_button_js(label, tip):
             " for (var k = 0; k < it.children.length; k++) stack.push(it.children[k]) } return null })()")
 
 
+ADD_FORM = "driver.item.findItem('custom-url').parent.parent"
+
+
 def add_by_hand(name, url) -> list:
     add_button = ("(function(){ var u = driver.item.findItem('custom-url'); var kids = u.parent.children;"
                   " for (var i = 0; i < kids.length; i++) if (kids[i] !== u && kids[i].clicked && kids[i].visible && kids[i].busy !== undefined) return kids[i]; return null })()")
     return [{"click": "custom-name"}, {"key": "Ctrl+A"}, {"type": name},
             {"click": "custom-url"}, {"key": "Ctrl+A"}, {"type": url},
             {"eval": tag_js(add_button, "bed-custom-add"), "expect": True}, {"click": "bed-custom-add"},
-            until(f"{flip_js(name)} !== null", 20), {"wait": 400}]
+            until(f"{flip_js(name)} !== null || {ADD_FORM}.error !== ''", 20), {"wait": 400},
+            {"eval": f"{flip_js(name)} !== null ? 'added' : 'not added: ' + {ADD_FORM}.error"
+                     f" + ' (name ' + {ADD_FORM}.name + ', address ' + {ADD_FORM}.address + ')'", "expect": "added"}]
 
 
 def catalog_js():
@@ -272,7 +277,7 @@ def repos(bed):
         serve = lambda which: fetch_js(b.feeds.control("serve", which=which), "served")
         b.feeds.serving = lists
         ran = bed.drive(
-            b.setup(source=False, connect=False, library=False) + TAB
+            [{"eval": "true"}] + TAB
             + [{"click": "source-attach-url"}, {"type": url}, {"click": "source-attach-add"},
                until(f"{flip_js('Bed JSON')} !== null", 30), {"wait": 800}, {"shot": "repos-01-added"},
                keep("v1", repos_js())]
@@ -283,11 +288,11 @@ def repos(bed):
             + [{"eval": tag_js(flip_button_js("Bed JSON", "Update"), "bed-update"), "expect": True}, {"click": "bed-update"},
                until(f"{repos_js()}.installed.filter(function(e) {{ return e.name === 'Bed JSON' }})[0].version === 2", 20),
                {"wait": 800}, {"shot": "repos-03-updated"}, keep("updated", repos_js())]
-            + serve("changed") + repo_call("RefreshEndpointRepos", url, "x") + keep("changed", repos_js())
+            + serve("changed") + repo_call("RefreshEndpointRepos", url, "x") + [keep("changed", repos_js())]
             + TAB + [{"wait": 800}, {"shot": "repos-04-changed-refused"}]
-            + serve("stranger") + repo_call("RefreshEndpointRepos", url, "x") + keep("stranger", repos_js())
-            + serve("posing") + repo_call("RefreshEndpointRepos", url, "x") + keep("posing", repos_js())
-            + serve("v1") + repo_call("RefreshEndpointRepos", url, "x") + keep("replayed", repos_js())
+            + serve("stranger") + repo_call("RefreshEndpointRepos", url, "x") + [keep("stranger", repos_js())]
+            + serve("posing") + repo_call("RefreshEndpointRepos", url, "x") + [keep("posing", repos_js())]
+            + serve("v1") + repo_call("RefreshEndpointRepos", url, "x") + [keep("replayed", repos_js())]
             + TAB + [{"wait": 800}, {"shot": "repos-05-replay-refused"}]
             + search_on("Bed JSON", "Mushishi", "search_after")
             # A list changed after it was signed, added fresh: the page says so and adds nothing
