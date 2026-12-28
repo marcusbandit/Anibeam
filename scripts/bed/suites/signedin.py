@@ -11,7 +11,9 @@ import os
 import pathlib
 import platform
 import shutil
+import stat
 import subprocess
+import time
 
 from kit import Blocked, check, expect
 from kit import fill, media, old
@@ -114,15 +116,17 @@ READ = """(function(){
 
 
 def play(show: str, number: int) -> dict:
-    """An episode played to its end through the player's ticks, as fill.play does."""
+    """An episode played to its end as the player reports it: its length, then a tick every
+    1.25 s of position (the session rules count only steps that small)."""
     name = f"play {show} {number}"
     return tagged(name, (
         "(function(){ var d = Door.call('GetSeries', {series: %s}).reply.detail;"
         " var ep = d.episodes.filter(function(e){ return e.number === %d })[0];"
         " if (!ep) return {error: 'no episode %d'};"
         " var s = Door.call('OpenPlayback', {file: ep.file}); if (s.error) return s;"
-        " var id = s.reply.session.session, r = null;"
-        " for (var p = 0; p <= 120; p += 5) { r = Door.call('Tick', {session: id, position: p, paused: false}); if (r.error) return r }"
+        " var id = s.reply.session.session, r = Door.call('ReportChapters', {session: id, chapters: [], duration: 120});"
+        " if (r.error) return r;"
+        " for (var p = 0; p <= 120; p += 1.25) { r = Door.call('Tick', {session: id, position: p, paused: false}); if (r.error) return r }"
         " return Door.call('ClosePlayback', {session: id, position: 120, reason: 'Ended'}) })()"
     ) % (sid(show), number, number))
 
@@ -268,6 +272,40 @@ def keyring_clear(bed):
                 run(["cmdkey", f"/delete:{target.split('target=')[-1]}"])
 
 
+NAMES = ("anibeam", "qbittorrent")
+
+
+def leftovers(bed) -> list:
+    """Anibeam and the torrent client it started, still running when none should be, ended so
+    their files can go."""
+    if bed.platform == "windows":
+        rows = [line.strip('"').split('","') for line in run(["tasklist", "/FO", "CSV", "/NH"]).stdout.splitlines()]
+        found = [(r[1], r[0]) for r in rows if len(r) > 1 and any(n in r[0].lower() for n in NAMES)]
+        for pid, _ in found:
+            run(["taskkill", "/F", "/T", "/PID", pid])
+    else:
+        rows = [line.split(None, 1) for line in run(["ps", "-eo", "pid=,comm="]).stdout.splitlines()]
+        found = [(r[0], r[1]) for r in rows if len(r) == 2 and any(n in r[1].lower() for n in NAMES)]
+        for pid, _ in found:
+            run(["kill", "-9", pid])
+    return [name for _, name in found]
+
+
+def sockets(folder, names):
+    """What a copy of the app's folders leaves out: sockets and pipes, which cannot be copied."""
+    return [n for n in names if not (os.path.islink(os.path.join(folder, n)) or os.path.isdir(os.path.join(folder, n))
+                                     or stat.S_ISREG(os.stat(os.path.join(folder, n)).st_mode))]
+
+
+def gone(folder: pathlib.Path):
+    for _ in range(20):
+        shutil.rmtree(folder, ignore_errors=True)
+        if not folder.exists():
+            return
+        time.sleep(0.5)
+    raise Blocked(f"{folder} could not be emptied: {sorted(p.name for p in folder.rglob('*'))[:20]}")
+
+
 def data_dir(folders) -> pathlib.Path:
     for f in folders:
         found = sorted(pathlib.Path(f).rglob("anibeam.db"))
@@ -343,9 +381,10 @@ class Update:
         self.problems.append(text)
 
     def clean(self):
+        leftovers(self.bed)
         keyring_clear(self.bed)
         for f in self.folders:
-            shutil.rmtree(f, ignore_errors=True)
+            gone(pathlib.Path(f))
 
     def old_app(self):
         app = old.app(self.tag, self.bed.platform, releases(self.bed))
@@ -385,6 +424,9 @@ class Update:
         state = self.before["GetTrackers"]["reply"]["state"]
         for t in ("anilist", "mal"):
             expect(state[t]["connected"], f"{self.tag} is not signed in to {t} when started again: {state[t]}")
+        left = leftovers(bed)
+        if left:
+            bed.note(f"still running after {self.tag} closed: {left}")
         self.data = data_dir(self.folders)
         expect((self.data / "anibeam.db").exists() and not (self.data / "library.db").exists(),
                f"{self.tag} left {sorted(p.name for p in self.data.iterdir())}")
@@ -397,7 +439,7 @@ class Update:
         self.kept = bed.work / "kept"
         for i, f in enumerate(self.folders):
             if pathlib.Path(f).exists():
-                shutil.copytree(f, self.kept / str(i), symlinks=True)
+                shutil.copytree(f, self.kept / str(i), symlinks=True, ignore=sockets)
         lantern = next(c for c in self.before["ListSeries"]["reply"]["series"]
                        + self.before["ListSeriesWatched"]["reply"]["series"] if c["path"].endswith("Lantern Harbor"))
         self.watched = lantern.get("watched") or 0
@@ -405,8 +447,11 @@ class Update:
         bed.note(f"Lantern Harbor before the update: {self.watched} watched here, {listed} on AniList")
 
     def restore(self):
+        left = leftovers(self.bed)
+        if left:
+            self.bed.note(f"still running after the app closed, ended before the folders were put back: {left}")
         for i, f in enumerate(self.folders):
-            shutil.rmtree(f, ignore_errors=True)
+            gone(pathlib.Path(f))
             if (self.kept / str(i)).exists():
                 shutil.copytree(self.kept / str(i), f, symlinks=True)
         self.s.world.anilist, self.s.world.mal = copy.deepcopy(self.world[0]), copy.deepcopy(self.world[1])
