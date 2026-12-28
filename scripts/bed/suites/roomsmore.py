@@ -115,7 +115,7 @@ def media(bed):
         # Where the file came from is recorded while the client still lists the torrent;
         # the room offers the torrent only for a file with a known origin
         origin = ("(function(){ var s = Door.call('ListSeries', {tab: 'All', query: '', sort: 'Alpha', direction: 'Asc',"
-                  " reveal_hidden: false}).reply.series; Door.call('ListTorrents');"
+                  " reveal_hidden: false}).reply.series; Door.call('ListTorrents', {});"
                   " var e = Door.call('GetSeries', {series: s[0].id}).reply.detail.episodes.filter(function(e){ return e.number === 1 });"
                   " return e.length && e[0].torrent ? e[0].torrent : false })()")
         try:
