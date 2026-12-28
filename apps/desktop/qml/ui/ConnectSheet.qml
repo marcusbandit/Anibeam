@@ -140,6 +140,7 @@ Sheet {
                     visible: text !== ""
                     width: parent.width
                     wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
                     text: root.mode === "done"
                         ? words.t(root.anilist ? "connect-signed-in-anilist" : "connect-signed-in-mal", { account: root.connectedName })
                         : root.mode === "setup" ? ""
