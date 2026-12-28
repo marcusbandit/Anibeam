@@ -17,7 +17,7 @@ Write for people who use Anibeam, not as a commit log:
 The rules in full: CONTRIBUTING.md, under Patch notes.
 -->
 
-## 2.7.0 · Your devices, casting & Settings · 2026-12-29
+## 2.7.0 · Your devices, casting & Settings · 2026-12-28
 
 We're happy to bring your devices together in one library, full-quality casting, and redrawn Settings to Anibeam, along with faster launches, rewatches, and a new Watch together panel.
 
@@ -37,7 +37,7 @@ Your library, stats, and settings now live in three files instead of one: `libra
 
 ### Fixes & polish
 
-Films now finish once they reach their credits chapter or 90% when none is marked, films saved inside a show's folder no longer read as episode 1, and release group or codec numbers are no longer mistaken for episode numbers. External drives plugged in later are watched again automatically, subtitles added beside a video later appear without a full rescan, symlinked library folders work on macOS, and TVmaze shows now fetch logos, episode stills, and cast. Also fixed Windows download folder names, magnet link replacements trashing the old file, release searches missing episodes from a group, and HTML tags showing in TMDB synopses, while Downloads now names antivirus quarantines on Windows and explains what is blocking transfers in every state.
+Films now finish once they reach their credits chapter or 90% when none is marked, films saved inside a show's folder no longer read as episode 1, and release group or codec numbers are no longer mistaken for episode numbers. External drives plugged in later are watched again automatically, subtitles added beside a video later appear without a full rescan, symlinked library folders work on macOS, and TVmaze shows now fetch logos, episode stills, and cast. Also fixed Windows download folder names, magnet link replacements trashing the old file, release searches missing episodes from a group, HTML tags showing in TMDB synopses, deleting a show on Windows leaving an episode behind, and a crash when quitting on Linux after a file dialog, while Downloads now names antivirus quarantines on Windows and explains what is blocking transfers in every state.
 
 ## 2.6.0 · Series pages, Home & artwork · 2026-11-22
 
