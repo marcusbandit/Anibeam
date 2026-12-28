@@ -11,9 +11,9 @@
 # The simulator app lands in build/ios/Build/Products/<configuration>-iphonesimulator/Anibeam.app.
 # The IPA lands in build/ios/Anibeam.ipa, and carries no signature: AltStore and LiveContainer
 # sign it themselves when they install it. It is built as ANIBEAM_RELEASE_VERSION when CI
-# sets one (3.0.0 or 3.0.0-nightly.20270113.41), else as the phone's version, which the
+# sets one (2.7.0 or 2.7.0-nightly.20270113.41), else as the phone's version, which the
 # Android app keeps in apps/android/rust/Cargo.toml for both. The bundle's short version is
-# the base, 3.0.0, which is all iOS takes, and its build number the run
+# the base, 2.7.0, which is all iOS takes, and its build number the run
 # number of a nightly. ANIBEAM_NIGHTLY=1 builds it as Anibeam Nightly, bundle id
 # com.marcusrosado.anibeam.nightly, so a nightly installs beside the release (#944).
 set -euo pipefail

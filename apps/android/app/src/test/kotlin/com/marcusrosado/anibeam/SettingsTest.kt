@@ -36,7 +36,7 @@ const val SOME_HOSTS = """{"computers":[{"address":"den-pc:8790","name":"Den PC"
 "checked":1766000000,"answered":1766000000,"series":96,"episodes":1240},{"address":"198.51.100.7:8790","state":"offline",
 "checked":1766000000,"error":"No answer"}]}"""
 
-const val SOME_NOTES = """{"line":"","above":0,"versions":[{"version":"3.0.0","title":"Made new","day":"24 Dec 2026","lit":true,
+const val SOME_NOTES = """{"line":"","above":0,"versions":[{"version":"2.7.0","title":"Made new","day":"24 Dec 2026","lit":true,
 "blocks":[{"kind":"paragraph","text":"Everything you have, wherever it lives."},{"kind":"list","items":[
 {"lead":"Your computers first","body":"The library on them is the library here."},{"lead":"Schedule","body":"A tab of its own."}]}]}]}"""
 

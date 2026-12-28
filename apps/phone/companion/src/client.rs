@@ -1021,7 +1021,7 @@ mod proof_tests {
     /// #558: a computer on the home network answers a hello only as far as pairing.
     fn limited(key: &str, now: i64) -> String {
         serde_json::json!({
-            "app": "anibeam", "api": 1, "version": "3.0.0", "host": "desktop",
+            "app": "anibeam", "api": 1, "version": "2.7.0", "host": "desktop",
             "now": now, "features": [api::FEATURE_PROOF, api::FEATURE_PAIR], "key": key,
             "limited": true,
         })
