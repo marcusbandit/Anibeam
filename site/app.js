@@ -5,7 +5,8 @@ const motionGate = (el) => {
   if (!el || !("IntersectionObserver" in window)) return;
   // CSS reads --motion; an SVG's own animation (the cast arc's dot) is paused through its clock.
   const svgs = [...el.querySelectorAll("svg")].filter((svg) => svg.querySelector("animate, animateMotion, animateTransform"));
-  new IntersectionObserver(([e]) => {
+  new IntersectionObserver((es) => {
+    const e = es[es.length - 1];
     el.style.setProperty("--motion", e.isIntersecting ? "running" : "paused");
     svgs.forEach((svg) => (e.isIntersecting ? svg.unpauseAnimations() : svg.pauseAnimations()));
   }, { rootMargin: "50% 0px" }).observe(el);

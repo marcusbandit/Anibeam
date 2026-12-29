@@ -98,13 +98,13 @@ void main() {
   const order = [...rows].sort((a, b) => Math.round(a.depth * 10) - Math.round(b.depth * 10) || a.i - b.i);
 
   // ---- Sizes, read from the page's own layout ----
-  let W = 0, H = 0, X0 = 0, CH = 0, dpr = 1, zoom = 1, fade = null, stops = null;
+  let W = 0, H = 0, X0 = 0, CH = 0, dpr = 1, zoom = 1, refit = null, fade = null, stops = null;
   function measure() {
     W = lanes.clientWidth; H = lanes.clientHeight;
     if (!W || !H) return;
     // Big windows zoom the whole hero (--dz): sizes here are its own px, the pointer's are the page's.
     zoom = lanes.getBoundingClientRect().width / W || 1;
-    const ratio = Math.min((devicePixelRatio || 1) * zoom, 2);
+    const ratio = Math.min((devicePixelRatio || 1) * zoom, 3);
     if (matchMedia("(min-width: 761px)").matches) {
       const dx = Math.sin(Math.PI / 1.8), dy = -Math.cos(Math.PI / 1.8), len = W * dx + H * dy;
       fade = [dx / len, dy / len, 0.5 - (W * dx + H * dy) / 2 / len];
@@ -136,11 +136,14 @@ void main() {
     // On whole screen pixels, or the browser would soften the picture
     X0 = Math.floor(X0 * dpr) / dpr;
     const w = Math.ceil((W - X0) * dpr), h = Math.ceil(CH * dpr);
-    canvas.style.left = `${X0}px`;
-    canvas.style.width = `${w / dpr}px`;
-    canvas.style.height = `${h / dpr}px`;
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    gl.viewport(0, 0, w, h);
+    // A new size empties the canvas, so it waits for the frame that fills it again (draw)
+    refit = () => {
+      canvas.style.left = `${X0}px`;
+      canvas.style.width = `${w / dpr}px`;
+      canvas.style.height = `${h / dpr}px`;
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      gl.viewport(0, 0, w, h);
+    };
     for (const { p, u } of [cards, beam]) {
       gl.useProgram(p);
       gl.uniform2f(u.view, w / dpr, h / dpr);
@@ -265,6 +268,7 @@ void main() {
 
   function draw(t, dt, flow) {
     now = t;
+    if (refit) { refit(); refit = null; }
     // The entrance always plays to its end, also with nobody there
     if (clock < 2300) flow = dt;
     clock += flow;
@@ -329,6 +333,7 @@ void main() {
 
   // ---- The pointer: the credit under it is a real link, laid unseen over its picture, and a
   // poster can be caught and thrown ----
+  // `mouse` is in window px, so a scroll under a still pointer moves it over the lanes too
   let mouse = null, over = null, pinned = null, hover = null, armed = null, timer = 0, drag = null;
   const hovers = matchMedia("(hover: hover)").matches, narrow = matchMedia("(max-width: 760px)");
   // The nearest poster under a point, and whether the point is on its credit
@@ -346,7 +351,9 @@ void main() {
     return null;
   }
   const same = (a, b) => a?.r === b?.r && a?.j === b?.j;
-  const local = (e) => { const b = lanes.getBoundingClientRect(); return [(e.clientX - b.left) / zoom, (e.clientY - b.top) / zoom]; };
+  const local = ({ clientX: x, clientY: y }) => { const b = lanes.getBoundingClientRect(); return [(x - b.left) / zoom, (y - b.top) / zoom]; };
+  // Over the heading's buttons and the note the lanes are covered
+  const free = (el) => lanes.contains(el) || el === hero;
   // Where the posters have faded out behind the headline there is nothing to catch.
   const within = ([x, y]) => (narrow.matches ? y / H < 0.68 : x / W > 0.36);
   // Stopping the pointer on a credit stops that lane and the lean, so the name can be read and
@@ -359,10 +366,10 @@ void main() {
   };
   const held = () => rows.some((r) => r.held);
   function point(px) {
-    const at = mouse && !drag?.moved ? hit(...mouse, px) : null, was = over;
+    const xy = mouse && local(mouse), at = xy && !drag?.moved ? hit(...xy, px) : null, was = over;
     over = at || (mouse ? null : pinned);
     if (!same(over, was)) st.wake();
-    lanes.classList.toggle("reach", !!at && within(mouse));
+    lanes.classList.toggle("reach", !!at && within(xy));
     const on = at?.credit ? at : null;
     if (!same(on, hover) || on?.p !== hover?.p) {
       hover?.link.remove();
@@ -389,16 +396,15 @@ void main() {
   let asked = 0;
   hero.addEventListener("pointermove", (e) => {
     if (dead || e.pointerType === "touch" || drag?.moved) return;
-    // Over the heading's buttons and the note the lanes are covered
-    const b = hero.getBoundingClientRect(), free = lanes.contains(e.target) || e.target === hero;
+    const b = hero.getBoundingClientRect();
     if (fine && !held() && !asked) asked = requestAnimationFrame(() => {
       asked = 0;
       if (!held() && !drag?.moved) leanTo(((e.clientX - b.left) / b.width - 0.5) * 60, ((e.clientY - b.top) / b.height - 0.5) * 44);
     });
     pinned = null;
-    mouse = free ? local(e) : null;
-    if (armed && (!mouse || Math.hypot(mouse[0] - armed[0], mouse[1] - armed[1]) * zoom >= 4)) {
-      if (mouse && hit(...mouse, leaning())?.credit) arm(); else disarm();
+    mouse = free(e.target) ? { clientX: e.clientX, clientY: e.clientY } : null;
+    if (armed && (!mouse || Math.hypot(mouse.clientX - armed.clientX, mouse.clientY - armed.clientY) >= 4)) {
+      if (mouse && hit(...local(mouse), leaning())?.credit) arm(); else disarm();
     }
     point(leaning());
   });
@@ -409,6 +415,11 @@ void main() {
     point(leaning());
     if (fine) leanTo(0, 0);
   });
+  addEventListener("scroll", () => {
+    if (dead || !mouse) return;
+    if (!free(document.elementFromPoint(mouse.clientX, mouse.clientY))) { mouse = null; disarm(); }
+    point(leaning());
+  }, { passive: true });
   // A finger has no hover: a tap on a poster shows its credit, and a tap on a credit follows it.
   lanes.addEventListener("click", (e) => {
     if (dead || mouse || e.target.closest("a")) return;
