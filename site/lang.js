@@ -34,7 +34,7 @@
     return map;
   };
   const texts = (el) => [...el.childNodes].filter((n) => n.nodeType === 3);
-  const ATTRS = ["href", "src", "srcset", "alt", "aria-label", "title", "placeholder"];
+  const ATTRS = ["href", "src", "srcset", "poster", "alt", "aria-label", "title", "placeholder"];
 
   // The page's own kind, without the language: "" for home, "download/" for downloads.
   const kind = (url) => new URL(url, location.href).pathname.replace(/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?/, "");
@@ -45,8 +45,19 @@
     // The browser asks for the icon again the moment the address changes, so its links get their
     // full address first; a relative one would point into the wrong folder.
     document.head.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]').forEach((l) => l.setAttribute("href", l.href));
-    if (push) history.pushState({ lang: true }, "", target);
     const cur = index(now), tgt = index(next), live = index(document);
+    // Whatever the loop below does not rewrite (a poster a script has wrapped, swapped or copied)
+    // keeps pointing where it points now, so its full address is noted before the page moves.
+    const loose = [];
+    for (const el of document.body.querySelectorAll("[src], [poster], [href]")) {
+      if (el.closest("svg, .nav-lang")) continue;
+      for (const a of ["src", "poster", "href"]) {
+        const v = el.getAttribute(a);
+        if (v && !/^(#|[a-z][a-z0-9+.-]*:|\/)/i.test(v)) loose.push([el, a, new URL(v, shown).href]);
+      }
+    }
+    const kept = new Map();
+    if (push) history.pushState({ lang: true }, "", target);
 
     for (const [path, t] of tgt) {
       const l = live.get(path), c = cur.get(path);
@@ -58,9 +69,14 @@
       }
       for (const a of ATTRS) {
         const lv = l.getAttribute(a), cv = c.getAttribute(a), tv = t.getAttribute(a);
-        if (lv !== null && lv === cv && tv !== null && tv !== lv) l.setAttribute(a, tv);
+        if (lv === null || lv !== cv || tv === null) continue;
+        if (tv !== lv) l.setAttribute(a, tv);
+        if (!kept.has(l)) kept.set(l, new Set());
+        kept.get(l).add(a);
       }
     }
+
+    for (const [el, a, full] of loose) if (!kept.get(el)?.has(a)) el.setAttribute(a, full);
 
     // The head, the menu and the strings the scripts use.
     document.documentElement.lang = next.documentElement.lang;
@@ -93,17 +109,6 @@
       e.target.querySelectorAll(".lang-menu a").forEach((a) => { if (kind(a.href) === kind(location.href)) page(a.href).catch(() => {}); });
     }
   }, true);
-  // The menu closes on a click outside it and on Escape, which hands focus back to its button.
-  document.addEventListener("click", (e) => {
-    const open = document.querySelector(".nav-lang[open]");
-    if (open && !open.contains(e.target)) open.open = false;
-  });
-  document.addEventListener("keydown", (e) => {
-    const open = document.querySelector(".nav-lang[open]");
-    if (e.key !== "Escape" || !open) return;
-    open.open = false;
-    open.querySelector("summary").focus();
-  });
   // Back and forward over an in-page anchor or wiki soft-nav stay out of language switching.
   const bare = (url) => new URL(url, location.href).href.split("#")[0];
   addEventListener("popstate", (e) => {

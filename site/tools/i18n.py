@@ -22,11 +22,8 @@ from pathlib import Path
 I18N = Path(__file__).resolve().parent.parent / "i18n"  # site/i18n
 PAGES = ["index.html", "download/index.html", "art/index.html", "art/submit/index.html"]
 # Strings the scripts put on the page (app.js, download.js), so the page carries them translated.
-JS_STRINGS = ["Download for {os}", "Get the Android app", "Copy", "Copied", "What's new", "Download Anibeam",
-              "Coming to iPhone soon", "No nightly newer than {version} yet.", "Selected. Press Ctrl+C to copy.",
-              # the tour's screenshots, swapped by app.js
-              "Anibeam's Home: the show to pick up and the shows to continue",
-              "The Library grid with every show as a poster", "A show's page with its banner, details and episodes",
+JS_STRINGS = ["Download for {os}", "Get the Android app", "Copy", "Copied", "Download started", "Getting started", "What's new", "Download Anibeam",
+              "Coming to iPhone soon", "Drawn by Tyson Tan", "Episode 13 of Sprite Fright is out", "No nightly newer than {version} yet.", "Selected. Press Ctrl+C to copy.",
               # the poster form's messages (submit.js)
               "Sending", "Choose an image first", "Use a PNG, JPEG or WebP image", "The image is over 8 MB",
               "The poster needs to be portrait 2:3, at least 640 x 960 px", "Add a name for the credit",
@@ -38,15 +35,15 @@ JS_STRINGS = ["Download for {os}", "Get the Android app", "Copy", "Copied", "Wha
 TAG = {"zh": "zh-Hans"}
 SKIP = {"Anibeam", "GitHub", "Ko-fi", "Linux", "Mac", "Windows", "AUR", ".deb", ".rpm", "Homebrew",
         "$", "|", "English", "AppImage", "anibeam-bin", ".dmg", "brew", "Android", "APK", "IPA", "install.sh", "PowerShell", "Scoop", ">",
-        "Arch", "Debian, Ubuntu", "Fedora", "AniList", "MyAnimeList", "EP 7", "Wiki", "AltStore", "SideStore", "LiveContainer", "marcusbandit/Anibeam", "GPL 3.0", "Anibeam, GPL 3.0",
-        # show titles in the mock app screens are names, not text
-        "The Potion Contest", "Inner Light", "Sintel", "Season 2", "Season 3", "Season 4",
-        "Season 5", "Season 6", "Season 7", "Vertical cover, book four", "Rain City", "Cozy", "Enchanted Pages",
-        "Saffron, steampunk clothes", "Winter Fairies",
-        # the files the scan demo reads, the room code and the people in the room
-        "Vertical Cover Book Four - 05.mkv", "Rain City.mkv", "cozy_12.mkv", "Enchanted Pages.mkv",
-        "Saffron Steampunk Clothes 03.mkv", "Winter Fairies.mkv",
-        "K7QM2X", "Alex", "Sam", "Kai", "Linux, Windows, Mac, Android"}
+        "Arch", "Debian, Ubuntu", "Fedora", "AniList", "MyAnimeList", "EP 7", "AltStore", "SideStore", "LiveContainer", "marcusbandit/Anibeam", "GPL 3.0", "Anibeam, GPL 3.0",
+        # film titles in the demos are names, not text
+        "Spring", "Coffee Run", "Sprite Fright", "Wing It!", "Cosmos Laundromat", "Charge", "Sintel",
+        "Elephants Dream", "Big Buck Bunny", "Tears of Steel",
+        "Caminandes", "Llama Drama", "Gran Dillama", "Llamigos", "tysontan.com",
+        # the folders the scan demo reads, the room code and the people in the room
+        "Spring [1080p]", "[BD] Sprite Fright", "Wing It! - 01-12", "Cosmos Laundromat Season 2",
+        "Charge - 01-24 END",
+        "Alex", "Sam", "Kai", "Noor", "Linux, Windows, Mac, Android"}
 PROTECT = re.compile(r"<(script|style|code|svg)\b.*?</\1>", re.S | re.I)
 TEXT = re.compile(r"(>|\x00\d+\x00)([^<>\x00]+)(?=<|\x00)")
 ATTR = re.compile(r'\b(alt|aria-label|title|placeholder)="([^"]*)"')
@@ -87,9 +84,11 @@ def extract(site):
     for name in PAGES:
         page, _ = protected((site / name).read_text())
         for m in TITLE.finditer(page):
-            found.append(html.unescape(m.group(2)))
+            if wanted(m.group(2)):
+                found.append(html.unescape(m.group(2)))
         for m in META.finditer(page):
-            found.append(html.unescape(m.group(2)))
+            if wanted(m.group(2)):
+                found.append(html.unescape(m.group(2)))
         for m in ATTR.finditer(page):
             if wanted(m.group(2)):
                 found.append(html.unescape(m.group(2)))
@@ -124,7 +123,8 @@ def translate(page, table):
     return restore(page, blocks)
 
 
-ASSET = re.compile(r'\b(href|src)="(?!https?:|#|/|mailto:|data:)([^"]+)"')
+# Not data-src: the scripts read those from the site's root.
+ASSET = re.compile(r'(?<![\w-])(href|src|poster)="(?!https?:|#|/|mailto:|data:)([^"]+)"')
 SRCSET = re.compile(r'\bsrcset="([^"]+)"')
 
 
@@ -137,7 +137,8 @@ def deeper(page):
     links to the home page and the download page stay inside the language."""
     def fix(m):
         attr, url = m.groups()
-        is_page = url.endswith("/") or url in (".", "./")
+        path = re.split("[#?]", url)[0]
+        is_page = path.endswith("/") or path == "."
         if is_page and not any(p in url for p in ENGLISH_ONLY):
             return m.group(0)
         return f'{attr}="../{url}"'
