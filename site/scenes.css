@@ -168,6 +168,7 @@
 .scenes .mk-row.al { grid-template-columns: 28px minmax(0, 1fr) auto auto; }
 .scenes .mk-row .spin { display: block; opacity: 0; transition: opacity 0.2s ease; }
 .scenes .mk-row[data-st="syncing"] .spin { opacity: 1; }
+.scenes .mk-row:not([data-st="syncing"]) .spin { animation-play-state: paused; }
 .mk-mal { width: 22px; height: 22px; }
 .scenes .mk-watched { transition: opacity 0.3s ease, scale 0.3s var(--ease); }
 .scenes .mark[data-st=""] .mk-watched { opacity: 0; scale: 0.9; }
@@ -313,6 +314,8 @@
   .scenes [data-scene="tail"] { --len: 260svh; }
 }
 
+.beam-gl { position: absolute; left: -16px; top: -16px; z-index: 1; pointer-events: none; }
+
 /* The cast beams override the old dotted lines */
 .cast-lines path.beam-line { stroke-width: 2.5; stroke-dasharray: 1 1; animation: none; vector-effect: none; filter: drop-shadow(0 0 5px rgba(253, 201, 1, 0.55)); }
 .cast-lines path.beam-run { stroke-width: 4; stroke-dasharray: none; animation: none; vector-effect: none; filter: drop-shadow(0 0 6px rgba(255, 236, 160, 0.7)); }
@@ -367,13 +370,8 @@
 /* The spine (scenes.js): one beam from scene to scene down the page, behind every section, lit as
    far as the page has been scrolled. Phones leave it out: their sections fill the width. */
 main { position: relative; isolation: isolate; }
-.spine { display: none; position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; pointer-events: none; }
+.spine { display: none; position: fixed; top: 0; z-index: -1; height: 100%; pointer-events: none; }
 @media (min-width: 761px) { .spine { display: block; } }
-.spine path { fill: none; stroke-linecap: round; }
-.sp-track { stroke: rgba(253, 201, 1, 0.04); stroke-width: 1.5; }
-.sp-glow { stroke: rgba(253, 201, 1, 0.05); stroke-width: 10; }
-.sp-lit { stroke: rgba(253, 201, 1, 0.32); stroke-width: 1.5; }
-.sp-head { transition: opacity 0.3s ease; opacity: 0.45; }
 
 /* A scene that has played and been scrolled past lets go of the page (scenes.js): it is as tall as
    its content, holds nothing, and no longer overlaps its neighbours. scenes.js keeps the page still

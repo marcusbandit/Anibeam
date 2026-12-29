@@ -140,6 +140,12 @@ body.rd {
 .lanes .lane.ghost { z-index: 0; }
 .lanes .lane.ghost[data-k="0"], .lanes .lane.ghost[data-k="4"] { display: none; }
 .lanes .lane.cards::before, .lanes .lane.cards::after { display: none; }
+/* Drawn in one canvas (lanes.js): the markup keeps its place and sizes and paints nothing */
+.lanes.drawn { -webkit-mask-image: none !important; mask-image: none !important; }
+.lanes.drawn .lane { visibility: hidden; animation: none; transition: none; }
+.lanes.drawn .lane::after, .lanes.drawn .marquee-track { animation: none; }
+.lanes-gl { position: absolute; left: 0; top: 0; }
+.lanes.drawn .art-mark.hot { left: 0; top: 0; bottom: auto; z-index: 1; box-sizing: border-box; max-width: none; opacity: 0; backdrop-filter: none; }
 .lane-beam {
   position: absolute;
   left: 0;

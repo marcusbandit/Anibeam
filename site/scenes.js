@@ -245,9 +245,8 @@ const SPINE_AT = 0.75;
   };
   const fit = (svg, box) => svg.setAttribute("viewBox", `0 0 ${box.clientWidth} ${box.clientHeight}`);
 
-  // Light beams between two points: a line that fades out at both ends, drawn in with the scroll,
-  // and once drawn a short light that keeps running along it. Each end of each beam takes its
-  // gradient from the beam's own two points.
+  // Light beams between two points: a line that fades out at both ends, drawn in with the scroll.
+  // Each beam takes its gradient from its own two points.
   const NS = "http://www.w3.org/2000/svg";
   let gid = 0;
   const beams = (svg, n) => {
@@ -273,17 +272,9 @@ const SPINE_AT = 0.75;
       svg.append(path);
       return { path, g };
     };
-    // The running light is a soft band in its own gradient, slid along the beam: bright in the
-    // middle and fading to nothing on both sides, so it has no hard ends.
-    return Array.from({ length: n }, (_, i) => {
+    return Array.from({ length: n }, () => {
       const run = make("beam-run", [[0, 0], [0.38, 0], [0.47, 0.55], [0.5, 1], [0.53, 0.55], [0.62, 0], [1, 0]]);
-      const slide = document.createElementNS(NS, "animateTransform");
-      slide.setAttribute("attributeName", "gradientTransform");
-      slide.setAttribute("type", "translate");
-      slide.setAttribute("dur", `${(2.4 + (i % 3) * 0.35).toFixed(2)}s`);
-      slide.setAttribute("repeatCount", "indefinite");
-      run.g.append(slide);
-      return { line: make("beam-line", [[0, 0], [0.18, 0.75], [0.5, 1], [0.82, 0.75], [1, 0]]), run, slide };
+      return { run, line: make("beam-line", [[0, 0], [0.18, 0.75], [0.5, 1], [0.82, 0.75], [1, 0]]) };
     });
   };
   const aimBeam = (b, A, B, curve) => {
@@ -292,14 +283,107 @@ const SPINE_AT = 0.75;
       g.setAttribute("x1", A[0].toFixed(1)); g.setAttribute("y1", A[1].toFixed(1));
       g.setAttribute("x2", B[0].toFixed(1)); g.setAttribute("y2", B[1].toFixed(1));
     }
-    // The band slides from just before the start to just past the end of the beam.
-    const dx = (B[0] - A[0]) * 0.62, dy = (B[1] - A[1]) * 0.62;
-    const values = `${(-dx).toFixed(1)} ${(-dy).toFixed(1)}; ${dx.toFixed(1)} ${dy.toFixed(1)}`;
-    if (b.slide.getAttribute("values") !== values) b.slide.setAttribute("values", values);
+    const my = (A[1] + B[1]) / 2;
+    b.curve = curve ? [A, [A[0], my], [B[0], my], B] : [A, lerp2(A, B, 1 / 3), lerp2(A, B, 2 / 3), B];
   };
   const drawBeam = (b, k) => {
     b.line.path.style.strokeDashoffset = (1 - k).toFixed(4);
     b.run.path.classList.toggle("live", k >= 1);
+    b.live = k >= 1;
+  };
+  const lerp2 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
+
+  // The short light that keeps running along each finished beam: a soft band, bright in the middle
+  // and fading to nothing on both sides, slid from just before the start to just past the end. It is
+  // drawn in a canvas under the lines; without WebGL the beams stand still. Returns what to call
+  // when the beams have changed.
+  const runLight = (svg, box, lines) => {
+    if (reduced || !AB.light) return () => {};
+    const PAD = 16, STEPS = 28, WIDE = 13;
+    const canvas = document.createElement("canvas");
+    canvas.className = "beam-gl";
+    canvas.dataset.js = "";
+    let moved = true, w = 0, h = 0;
+    const st = AB.light.stage(canvas, box, draw);
+    if (!st) return () => {};
+    const { gl } = st;
+    // Each corner of the ribbon: its place, how far off the beam's middle, how far along the line
+    // between the beam's ends, and how far inside the nearer end.
+    const light = AB.light.program(gl, `attribute vec2 a; attribute vec4 b; uniform vec2 view; varying vec4 v;
+void main() { v = b; gl_Position = vec4(a.x / view.x * 2.0 - 1.0, 1.0 - a.y / view.y * 2.0, 0.0, 1.0); }`,
+    `uniform float slide; uniform float op; uniform float dpr; varying vec4 v; ${AB.light.BLUR}
+void main() {
+  float y = abs(v.x), d = abs(v.y - slide), end = min(v.z, v.w) + 2.0;
+  float a = d < 0.03 ? mix(1.0, 0.55, d / 0.03) : 0.55 * clamp((0.12 - d) / 0.09, 0.0, 1.0);
+  float core = a * clamp((2.0 - y) * dpr + 0.5, 0.0, 1.0) * clamp(end * dpr + 0.5, 0.0, 1.0);
+  float glow = 0.7 * a * soft(y, 2.0, 3.0) * (0.5 + 0.5 * erf(end / 4.243));
+  gl_FragColor = (vec4(1.0, 0.965, 0.816, 1.0) * core + vec4(1.0, 0.925, 0.627, 1.0) * glow * (1.0 - core)) * op;
+}`);
+    if (!light) { st.stop(); return () => {}; }
+    gl.useProgram(light.p);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    const at = gl.getAttribLocation(light.p, "b");
+    gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(at);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 24, 0);
+    gl.vertexAttribPointer(at, 4, gl.FLOAT, false, 24, 8);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    svg.before(canvas);
+    lines.forEach((l) => { l.run.path.remove(); l.op = 0; });
+
+    const ribbon = ({ curve: [a, b, c, d] }) => {
+      const on = [], out = [];
+      for (let i = 0; i <= STEPS; i++) {
+        const t = i / STEPS, p = lerp2(a, b, t), q = lerp2(b, c, t), r = lerp2(c, d, t);
+        on.push(lerp2(lerp2(p, q, t), lerp2(q, r, t), t));
+      }
+      // A little further at both ends, for the round cap and the glow
+      const past = (p, q) => { const l = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1; return [p[0] + (p[0] - q[0]) / l * 12, p[1] + (p[1] - q[1]) / l * 12]; };
+      on.unshift(past(on[0], on[1]));
+      on.push(past(on[on.length - 1], on[on.length - 2]));
+      const far = [-12];
+      for (let i = 1; i < on.length; i++) far.push(far[i - 1] + Math.hypot(on[i][0] - on[i - 1][0], on[i][1] - on[i - 1][1]));
+      const len = far[far.length - 2], ab = [d[0] - a[0], d[1] - a[1]], sq = ab[0] ** 2 + ab[1] ** 2 || 1;
+      on.forEach((p, i) => {
+        const u = on[Math.max(0, i - 1)], v = on[Math.min(on.length - 1, i + 1)], l = Math.hypot(v[0] - u[0], v[1] - u[1]) || 1;
+        for (const side of [-WIDE, WIDE]) {
+          const x = p[0] - (v[1] - u[1]) / l * side, y = p[1] + (v[0] - u[0]) / l * side;
+          out.push(x + PAD, y + PAD, side, ((x - a[0]) * ab[0] + (y - a[1]) * ab[1]) / sq, far[i], len - far[i]);
+        }
+      });
+      return out;
+    };
+    const COUNT = 2 * (STEPS + 3);
+    function draw(now, dt) {
+      if (moved) {
+        moved = false;
+        const dpr = Math.min(devicePixelRatio || 1, 2) * dz;
+        w = box.clientWidth + 2 * PAD; h = box.clientHeight + 2 * PAD;
+        const cw = Math.round(w * dpr), ch = Math.round(h * dpr);
+        if (canvas.width !== cw || canvas.height !== ch) {
+          canvas.width = cw; canvas.height = ch;
+          canvas.style.width = `${w}px`; canvas.style.height = `${h}px`;
+          gl.viewport(0, 0, cw, ch);
+        }
+        gl.uniform2f(light.u.view, w, h);
+        gl.uniform1f(light.u.dpr, dpr);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lines.flatMap(ribbon)), gl.DYNAMIC_DRAW);
+      }
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      let any = false;
+      lines.forEach((l, i) => {
+        l.op = clamp(l.op + (l.live ? dt : -dt) / 300);
+        any = any || l.live || l.op > 0;
+        if (!l.op) return;
+        const dur = 2400 + (i % 3) * 350;
+        gl.uniform1f(light.u.slide, -0.12 + 1.24 * ((now % dur) / dur));
+        gl.uniform1f(light.u.op, l.op);
+        gl.drawArrays(gl.TRIANGLE_STRIP, i * COUNT, COUNT);
+      });
+      return any;
+    }
+    st.lost(() => {});
+    return () => { moved = true; st.wake(); };
   };
 
   // ---- Tailscale: the computer with the library reaches the laptop, phone and tablet below it ----
@@ -311,6 +395,7 @@ const SPINE_AT = 0.75;
     const row = [laptop, phone, tablet];
     const hub = box.querySelector(".tn-hub");
     const lines = beams(svg, 5);
+    const light = runLight(svg, box, lines);
     const scr = (d) => d.querySelector(".tn-screen");
     return (p) => {
       fit(svg, box);
@@ -326,6 +411,7 @@ const SPINE_AT = 0.75;
       turn([host, ...row], p, 0.03, 0.05);
       hub.classList.toggle("in", p >= 0.2);
       lines.forEach((l, i) => drawBeam(l, seg(p, 0.26 + i * 0.06, 0.36 + i * 0.06)));
+      light();
       host.classList.add("lit");
       row.forEach((d, i) => d.classList.toggle("lit", p >= 0.36 + i * 0.06));
     };
@@ -488,16 +574,19 @@ const SPINE_AT = 0.75;
   const stops = [
     ...[...document.querySelectorAll(".rows-lead .row-vis, .tour-window, #features .row-vis")],
   ];
-  const NS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(NS, "svg");
-  svg.classList.add("spine");
-  svg.setAttribute("aria-hidden", "true");
-  svg.dataset.js = "";
-  svg.innerHTML = '<defs><radialGradient id="spine-head"><stop offset="0" stop-color="#fff6d0"/><stop offset="0.35" stop-color="#fdc901" stop-opacity="0.75"/><stop offset="1" stop-color="#fdc901" stop-opacity="0"/></radialGradient></defs>'
-    + '<path class="sp-track"/><path class="sp-glow"/><path class="sp-lit"/><circle class="sp-head" r="16" fill="url(#spine-head)"/>';
-  document.body.append(svg);
-  const [track, glow, lit] = svg.querySelectorAll("path");
-  const head = svg.querySelector("circle");
+  // A canvas, not an SVG: a browser makes a window-sized SVG anew on the processor for every frame
+  // of a scroll, which was most of what scrolling this page cost.
+  const canvas = document.createElement("canvas");
+  canvas.className = "spine";
+  canvas.setAttribute("aria-hidden", "true");
+  canvas.dataset.js = "";
+  document.body.append(canvas);
+  const ctx = canvas.getContext("2d");
+  const stroke = (path, width, alpha) => {
+    ctx.lineWidth = width;
+    ctx.strokeStyle = `rgba(253, 201, 1, ${alpha})`;
+    ctx.stroke(path);
+  };
   const lerp2 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
   // The bend between two points: it leaves the first going straight down and arrives at the
   // second going straight down.
@@ -516,10 +605,15 @@ const SPINE_AT = 0.75;
     frame = 0;
     if (!wide.matches) return;
     const H = innerHeight;
-    svg.setAttribute("viewBox", `0 0 ${innerWidth} ${H}`);
     const centre = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
     const pts = stops.map(centre);
     const curves = pts.slice(1).map((p, i) => bend(pts[i], p));
+    // The canvas is only as wide as the line wanders, with room for the bright point
+    const xs = pts.map((p) => p[0]), X = Math.floor(Math.min(...xs)) - 17, W = Math.ceil(Math.max(...xs)) + 17 - X;
+    const dpr = Math.min(devicePixelRatio || 1, 2), cw = Math.round(W * dpr), ch = Math.round(H * dpr);
+    if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+    canvas.style.left = `${X}px`;
+    canvas.style.width = `${W}px`;
     // How far the lit part reaches: the place where the beam crosses the line, never going back.
     const line = H * SPINE_AT;
     let u = 0;
@@ -531,16 +625,28 @@ const SPINE_AT = 0.75;
     }
     reach = Math.max(reach, u);
     const near = (c) => Math.max(c[0][1], c[3][1]) > -H && Math.min(c[0][1], c[3][1]) < 2 * H;
-    track.setAttribute("d", curves.filter(near).map(d).join(" "));
+    const track = new Path2D(curves.filter(near).map(d).join(" "));
     const whole = Math.floor(reach), part = reach - whole;
     const litPath = curves.slice(0, whole).filter(near).map(d);
     if (whole < curves.length && part > 0) litPath.push(d(split(curves[whole], part)));
-    lit.setAttribute("d", litPath.join(" "));
-    glow.setAttribute("d", litPath.join(" "));
+    const lit = new Path2D(litPath.join(" "));
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.setTransform(cw / W, 0, 0, ch / H, -X * cw / W, 0);
+    ctx.lineCap = "round";
+    stroke(track, 1.5, 0.04);
+    stroke(lit, 10, 0.05);
+    stroke(lit, 1.5, 0.32);
+    // The bright point where the lit part ends
     const tip = whole < curves.length ? at(curves[whole], part) : pts[pts.length - 1];
-    head.setAttribute("cx", f(tip[0]));
-    head.setAttribute("cy", f(tip[1]));
-    head.style.visibility = reach > 0 && reach < curves.length && tip[1] > 0 && tip[1] < H ? "visible" : "hidden";
+    if (reach > 0 && reach < curves.length && tip[1] > 0 && tip[1] < H) {
+      const head = ctx.createRadialGradient(...tip, 0, ...tip, 16);
+      head.addColorStop(0, "rgba(255, 246, 208, 0.45)");
+      head.addColorStop(0.35, "rgba(253, 201, 1, 0.3375)");
+      head.addColorStop(1, "rgba(253, 201, 1, 0)");
+      ctx.fillStyle = head;
+      ctx.fillRect(tip[0] - 16, tip[1] - 16, 32, 32);
+    }
   }
   const ask = () => { if (!frame) frame = requestAnimationFrame(draw); };
   addEventListener("scroll", ask, { passive: true });
@@ -562,13 +668,19 @@ const SPINE_AT = 0.75;
   const canvas = document.createElement("canvas");
   canvas.className = "finale-gl";
   canvas.dataset.js = "";
-  const gl = canvas.getContext("webgl", { premultipliedAlpha: true, alpha: true, antialias: false });
-  if (!gl) return;
-  const vs = "attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }";
+  const st = AB.light && AB.light.stage(canvas, fin, draw);
+  if (!st) return;
+  const { gl } = st;
+  // A quad: across the whole canvas, or `box` (middle and half size) turned with the beams.
+  const vs = `attribute vec2 a; uniform vec4 box; uniform vec2 view;
+void main() {
+  vec2 d = a * 2.0 - 1.0;
+  vec2 q = box.xy + d.x * box.z * vec2(0.8660254, -0.5) + d.y * box.w * vec2(0.5, 0.8660254);
+  gl_Position = box.z > 0.0 ? vec4(q.x / view.x * 2.0 - 1.0, 1.0 - q.y / view.y * 2.0, 0.0, 1.0) : vec4(d, 0.0, 1.0);
+}`;
   // Beams: offset across the beam (px), core width (px), brightness. The same seven as the CSS ones.
   const beams = [[0, 2.2, 1], [-46, 1.4, 0.7], [52, 1.7, 0.8], [-110, 9, 0.35], [120, 12, 0.3], [-190, 1.4, 0.5], [210, 1.7, 0.45]];
-  const fs = `precision highp float;
-uniform vec2 res; uniform vec2 c; uniform float glow; uniform float t; uniform float dpr;
+  const fs = `uniform vec2 res; uniform float run; uniform vec2 c; uniform float glow; uniform float t; uniform float dpr;
 const vec2 D = vec2(0.8660254, -0.5);
 const vec2 N = vec2(0.5, 0.8660254);
 float beam(vec2 p, float off, float w, float a, float i, float L) {
@@ -581,7 +693,7 @@ float beam(vec2 p, float off, float w, float a, float i, float L) {
   float halo = exp(-abs(across) / (w * 3.0 + 3.0)) * 0.1;
   float g = fract(t / (4.0 + i * 0.9) + i * 0.137);
   float gp = (g * 2.4 - 1.2) * reach;
-  float glint = exp(-pow((along - gp) / 90.0, 2.0)) * (core * 2.2 + halo * 1.5);
+  float glint = exp(-pow((along - gp) / 90.0, 2.0)) * (core * 2.2 + halo * 1.5) * run;
   return (core + halo + glint) * a * k * ends;
 }
 void main() {
@@ -602,21 +714,16 @@ ${beams.map(([o, w, a], i) => `  s += beam(p, ${o.toFixed(1)}, ${w.toFixed(1)}, 
   float a = clamp(max(col.r, max(col.g, col.b)), 0.0, 1.0);
   gl_FragColor = vec4(col, a);
 }`;
-  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null; };
-  const v = sh(gl.VERTEX_SHADER, vs), f = sh(gl.FRAGMENT_SHADER, fs);
-  if (!v || !f) return;
-  const prog = gl.createProgram();
-  gl.attachShader(prog, v); gl.attachShader(prog, f); gl.linkProgram(prog);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return;
-  gl.useProgram(prog);
-  const buf = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  const loc = gl.getAttribLocation(prog, "a");
-  gl.enableVertexAttribArray(loc);
-  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  const U = (n) => gl.getUniformLocation(prog, n);
-  const uRes = U("res"), uC = U("c"), uGlow = U("glow"), uT = U("t"), uDpr = U("dpr");
+  const lit = AB.light.program(gl, vs, fs);
+  const copy = AB.light.program(gl, "attribute vec2 a; varying vec2 uv; void main() { uv = a; gl_Position = vec4(a * 2.0 - 1.0, 0.0, 1.0); }",
+    "uniform sampler2D art; varying vec2 uv; void main() { gl_FragColor = texture2D(art, uv); }");
+  if (!lit || !copy) { st.stop(); return; }
+  AB.light.square(gl);
+  const U = lit.u;
+  // The light at rest, kept as a picture: once the card stands still only the glints are drawn anew.
+  const still = gl.createTexture(), desk = gl.createFramebuffer();
+  gl.bindTexture(gl.TEXTURE_2D, still);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
   fin.prepend(canvas);
   fin.classList.add("gl");
   let dpr = 1;
@@ -626,25 +733,57 @@ ${beams.map(([o, w, a], i) => `  s += beam(p, ${o.toFixed(1)}, ${w.toFixed(1)}, 
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); }
   };
   // It draws only while the finale is on screen and lit; off screen it sleeps.
-  let on = false, frame = 0;
   const t0 = performance.now();
+  let was = "", kept = "", bare = false;
   function draw(now) {
-    frame = 0;
-    if (!on) return;
     fit();
     const glow = parseFloat(end.style.getPropertyValue("--glow")) || 0;
     const cx = parseFloat(fin.style.getPropertyValue("--cx")) || fin.clientWidth / 2;
     const cy = parseFloat(fin.style.getPropertyValue("--cy")) || fin.clientHeight / 2;
-    gl.uniform2f(uRes, canvas.width, canvas.height);
-    gl.uniform2f(uC, cx, cy);
-    gl.uniform1f(uGlow, glow);
-    gl.uniform1f(uT, (now - t0) / 1000);
-    gl.uniform1f(uDpr, dpr);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    if (glow > 0) frame = requestAnimationFrame(draw);
+    const w = canvas.width / dpr, h = canvas.height / dpr, L = Math.hypot(w, h), t = (now - t0) / 1000;
+    const state = [glow, cx, cy, canvas.width, canvas.height].join();
+    gl.useProgram(lit.p);
+    gl.uniform2f(U.res, canvas.width, canvas.height);
+    gl.uniform2f(U.view, w, h);
+    gl.uniform2f(U.c, cx, cy);
+    gl.uniform1f(U.glow, glow);
+    gl.uniform1f(U.t, t);
+    gl.uniform1f(U.dpr, dpr);
+    gl.uniform4f(U.box, 0, 0, 0, 0);
+    gl.uniform1f(U.run, 1);
+    if (state !== was) {
+      // The card is moving, or its light still opening: all of it changes
+      was = state;
+      bare = false;
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      return glow > 0;
+    }
+    if (kept !== state) {
+      kept = state;
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, canvas.width, canvas.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, desk);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, still, 0);
+      gl.uniform1f(U.run, 0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.uniform1f(U.run, 1);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+    // Each glint as the shader places it, if any of it is on the canvas
+    const spots = beams.flatMap(([off, wide], i) => {
+      const k = Math.min(1, Math.max(0, glow * 1.8 - i * 0.12)), g = (t / (4 + i * 0.9) + i * 0.137) % 1, gp = (g * 2.4 - 1.2) * k * L;
+      const x = cx + gp * 0.8660254 + off * 0.5, y = cy - gp * 0.5 + off * 0.8660254, long = 270, tall = 4 * (wide * 3 + 3);
+      const rx = long * 0.8660254 + tall * 0.5, ry = long * 0.5 + tall * 0.8660254;
+      return k > 0 && x > -rx && x < w + rx && y > -ry && y < h + ry ? [[x, y, long, tall]] : [];
+    });
+    if (!spots.length && bare) return glow > 0;
+    bare = !spots.length;
+    gl.useProgram(copy.p);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.useProgram(lit.p);
+    for (const s of spots) { gl.uniform4f(U.box, ...s); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+    return glow > 0;
   }
-  const wake = () => { if (on && !frame) frame = requestAnimationFrame(draw); };
-  new IntersectionObserver(([e]) => { on = e.isIntersecting; wake(); }).observe(fin);
-  addEventListener("scroll", wake, { passive: true });
-  addEventListener("resize", wake);
+  addEventListener("scroll", st.wake, { passive: true });
+  addEventListener("resize", st.wake);
+  st.lost(() => fin.classList.remove("gl"));
 })();
