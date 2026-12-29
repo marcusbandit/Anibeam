@@ -1,6 +1,6 @@
 // The home page. Shared pieces (strings, the visitor's system, the release links, copy buttons)
 // come from common.js, which loads first.
-// Pauses infinite motion (the hero's lanes) while it is off screen.
+// Pauses infinite motion (the hero's lanes) while it is more than half a window off screen.
 const motionGate = (el) => {
   if (!el || !("IntersectionObserver" in window)) return;
   // CSS reads --motion; an SVG's own animation (the cast arc's dot) is paused through its clock.
@@ -8,7 +8,7 @@ const motionGate = (el) => {
   new IntersectionObserver(([e]) => {
     el.style.setProperty("--motion", e.isIntersecting ? "running" : "paused");
     svgs.forEach((svg) => (e.isIntersecting ? svg.unpauseAnimations() : svg.pauseAnimations()));
-  }).observe(el);
+  }, { rootMargin: "50% 0px" }).observe(el);
 };
 
 // Adds `in` the first time an element is mostly on screen, which plays its one action.

@@ -360,20 +360,29 @@
     frame = busy ? requestAnimationFrame(tick) : 0;
   };
   // A scene starts once nearly all of it is on screen, so nothing important happens before it can be
-  // seen, and it waits whenever a good part of it has left.
+  // seen. From then on it plays for as long as any of it shows, and waits only while all of it is gone.
   const steps = Array.from({ length: 41 }, (_, i) => i / 40);
   for (const s of scenes) {
-    const io = new IntersectionObserver(([e]) => {
-      const filled = e.intersectionRect.height / innerHeight;
-      s.on = s.on ? e.intersectionRatio >= 0.6 || filled >= 0.55 : e.intersectionRatio >= 0.75 || filled >= 0.75;
+    const vis = s.el.querySelector(".row-vis, .lt, .get-actions");
+    let begun = false, near = false;
+    const go = () => {
+      s.on = begun && near;
       if (s.on && s.p < 1 && !frame) { then = performance.now(); frame = requestAnimationFrame(tick); }
+    };
+    new IntersectionObserver((es) => { near = es[es.length - 1].isIntersecting; go(); }, { rootMargin: "10% 0px" }).observe(vis);
+    const start = new IntersectionObserver((es) => {
+      const e = es[es.length - 1];
+      if (e.intersectionRatio < 0.75 && e.intersectionRect.height / innerHeight < 0.75) return;
+      start.disconnect();
+      begun = true;
+      go();
     }, { threshold: steps, rootMargin: "-68px 0px 0px 0px" });
-    io.observe(s.el.querySelector(".row-vis, .lt, .get-actions"));
+    start.observe(vis);
   }
 })();
 
-// The films: each loads as its scene comes near and plays only while it is on screen, unless its
-// scene holds it (data-hold). With reduced motion they stay on their first picture.
+// The films: each loads as its scene comes near and plays only while it is on screen or within half
+// a window of it, unless its scene holds it (data-hold). With reduced motion they stay on their first picture.
 AB.film = (v) => { if (!v.src) v.src = AB.ROOT + v.dataset.film; };
 (() => {
   if (!("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -381,10 +390,11 @@ AB.film = (v) => { if (!v.src) v.src = AB.ROOT + v.dataset.film; };
     if (!isIntersecting) return;
     near.unobserve(v);
     AB.film(v);
-    new IntersectionObserver(([e]) => {
+    new IntersectionObserver((es) => {
+      const e = es[es.length - 1];
       if (e.isIntersecting) v.dataset.seen = "1"; else delete v.dataset.seen;
       if (e.isIntersecting && v.dataset.hold === undefined) v.play().catch(() => {}); else v.pause();
-    }).observe(v.closest(".seats") || v);
+    }, { rootMargin: "50% 0px" }).observe(v.closest(".seats") || v);
   }), { rootMargin: "100% 0px" });
   document.querySelectorAll("video[data-film]").forEach((v) => near.observe(v));
 })();
@@ -537,8 +547,8 @@ ${beams.map(([o, w, a], i) => `  s += beam(p, ${o.toFixed(1)}, ${w.toFixed(1)}, 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       bare = false;
     }
-    // Each glint where the shader puts it, if any of it is in the window
-    const page = fin.getBoundingClientRect(), top = Math.max(0, -page.top), foot = Math.min(h, innerHeight - page.top);
+    // Each glint where the shader puts it, if any of it is within half a window of the screen
+    const page = fin.getBoundingClientRect(), top = -page.top - innerHeight / 2, foot = Math.min(h, innerHeight * 1.5 - page.top);
     const a0 = lit.turn - Math.PI / 6, C = Math.cos(a0), S = Math.sin(a0);
     const spots = beams.flatMap(([off, wide], i) => {
       const k = Math.min(1, Math.max(0, glow * 1.8 - i * 0.12)), g = (t / (4 + i * 0.9) + i * 0.137) % 1, gp = (g * 2.4 - 1.2) * k * L;

@@ -26,7 +26,8 @@ AB.light = (() => {
   addEventListener("blur", () => { seenAt = performance.now(); check(); });
   check();
 
-  // A canvas over `box` that draws only while it is on screen. `draw(now, dt, flow)` gets how long
+  // A canvas over `box` that draws only while it is on screen or within half a window of it, so no
+  // scroll catches it standing still. `draw(now, dt, flow)` gets how long
   // the last frame lasted and how much of that its slow motion moves, which falls to nothing with
   // nobody there. It answers whether something quick is going on, and gets every frame if so.
   function stage(canvas, box, draw) {
@@ -49,7 +50,7 @@ AB.light = (() => {
       else if (pace) timer = setTimeout(next, SLOW - 7);
     };
     const wake = () => { if (on && live) next(); };
-    const seen = new IntersectionObserver((es) => { on = es[es.length - 1].isIntersecting; wake(); });
+    const seen = new IntersectionObserver((es) => { on = es[es.length - 1].isIntersecting; wake(); }, { rootMargin: "50% 0px" });
     seen.observe(box);
     stages.add(wake);
     const stop = () => { live = false; stages.delete(wake); seen.disconnect(); clearTimeout(timer); cancelAnimationFrame(frame); canvas.remove(); };
