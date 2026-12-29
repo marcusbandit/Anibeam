@@ -247,6 +247,7 @@ main { --apart: 92px; }
 .scenes .mk-row.al { grid-template-columns: 28px minmax(0, 1fr) auto auto; }
 .scenes .mk-row .spin { display: block; opacity: 0; transition: opacity 0.2s ease; }
 .scenes .mk-row[data-st="syncing"] .spin { opacity: 1; }
+.scenes .mk-row:not([data-st="syncing"]) .spin { animation-play-state: paused; }
 .mk-mal { width: 22px; height: 22px; }
 .scenes .mk-watched { transition: opacity 0.3s ease, scale 0.3s var(--ease); }
 .scenes .mark[data-st=""] .mk-watched { opacity: 0; scale: 0.9; }
@@ -290,6 +291,7 @@ main { --apart: 92px; }
 .scenes .seat:not(.ready) .seat-ok { opacity: 0; }
 .scenes .seat .seat-who { transition: opacity 0.35s ease; }
 .seat-wait .spin { display: block; width: 12px; height: 12px; }
+.scenes .seat:is(:not(.in), .ready) .spin { animation-play-state: paused; }
 
 /* The end card: beams of light burst out of the logo along the logo's own -30 degrees, one after
    another, and a bloom opens behind it. --glow runs 0 to 1 as the scene plays. */

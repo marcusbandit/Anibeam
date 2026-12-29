@@ -141,6 +141,14 @@ body.rd {
 .lanes .lane.ghost { z-index: 0; }
 .lanes .lane.ghost[data-k="0"], .lanes .lane.ghost[data-k="4"] { display: none; }
 .lanes .lane.cards::before, .lanes .lane.cards::after { display: none; }
+/* Drawn in one canvas (lanes.js): the markup keeps its place and sizes and paints nothing */
+.lanes.drawn { touch-action: pan-y pinch-zoom; -webkit-user-select: none; user-select: none; -webkit-mask-image: none !important; mask-image: none !important; }
+.lanes.drawn .lane { visibility: hidden; animation: none; transition: none; }
+.lanes.drawn .lane::after, .lanes.drawn .marquee-track { animation: none; }
+.lanes.drawn.reach { cursor: grab; }
+.lanes.drawn.dragging { cursor: grabbing; }
+.lanes-gl { position: absolute; left: 0; top: 0; }
+.lanes.drawn .art-mark.hot { left: 0; top: 0; bottom: auto; z-index: 1; box-sizing: border-box; max-width: none; opacity: 0; backdrop-filter: none; }
 .lane-beam {
   position: absolute;
   left: 0;
@@ -437,7 +445,7 @@ html[data-os="windows"] .endcard .get-term { display: none; }
 .seat-pause svg { width: 24px; height: 24px; fill: currentColor; }
 .seats.paused .seat-pause { opacity: 1; scale: 1; }
 .seat-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255, 255, 255, 0.18); }
-.seat-bar i { display: block; width: var(--at, 0%); height: 100%; background: var(--done); }
+.seat-bar i { display: block; height: 100%; translate: -100%; background: var(--done); }
 .seats.playing .seat-state, .seats.paused .seat-state { opacity: 0; }
 .seats > .art-mark.scene { right: 0; bottom: -28px; }
 @media (min-width: 761px) and (max-width: 1240px) {

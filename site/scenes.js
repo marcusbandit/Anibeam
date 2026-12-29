@@ -272,21 +272,24 @@
     const card = el, box = el.querySelector(".seats");
     const seats = [...el.querySelectorAll(".seat")];
     const film = box.querySelector(".film"), art = seats.map((s) => s.querySelector("canvas").getContext("2d"));
+    const bars = box.querySelectorAll(".seat-bar i");
     const cur = box.querySelector(".cursor"), ring = box.querySelector(".ring");
     const JOIN = [-1, 0.06, 0.13, 0.2], PLAY = 0.33, clicks = [0.57, 0.73];
     let choice = null, playing = false;
     // One film for all four screens: each picture is taken from it once and copied to the others,
     // since the film can move on a frame between two draws.
-    // "playing" can fire again while it plays, so one pending frame at most.
-    let frame = 0;
+    // "playing" can fire again while it plays, so one pending frame at most. The film has 24
+    // pictures a second, so nothing is copied until the next one is due.
+    let frame = 0, due = 0;
     const paint = () => {
       cancelAnimationFrame(frame);
+      clearTimeout(due);
       if (film.readyState > 1) {
         art[0].drawImage(film, 0, 0, 640, 360);
         for (const c of art.slice(1)) c.drawImage(art[0].canvas, 0, 0);
-        box.style.setProperty("--at", `${((film.currentTime / film.duration) * 100).toFixed(2)}%`);
+        for (const b of bars) b.style.translate = `${((film.currentTime / film.duration) * 100 - 100).toFixed(2)}%`;
       }
-      if (!film.paused) frame = requestAnimationFrame(paint);
+      if (!film.paused) due = setTimeout(() => { frame = requestAnimationFrame(paint); }, (1 / 24 - (film.currentTime % (1 / 24))) * 1000);
     };
     film.addEventListener("playing", paint);
     const play = (on) => {
@@ -357,20 +360,29 @@
     frame = busy ? requestAnimationFrame(tick) : 0;
   };
   // A scene starts once nearly all of it is on screen, so nothing important happens before it can be
-  // seen, and it waits whenever a good part of it has left.
+  // seen. From then on it plays for as long as any of it shows, and waits only while all of it is gone.
   const steps = Array.from({ length: 41 }, (_, i) => i / 40);
   for (const s of scenes) {
-    const io = new IntersectionObserver(([e]) => {
-      const filled = e.intersectionRect.height / innerHeight;
-      s.on = s.on ? e.intersectionRatio >= 0.6 || filled >= 0.55 : e.intersectionRatio >= 0.75 || filled >= 0.75;
+    const vis = s.el.querySelector(".row-vis, .lt, .get-actions");
+    let begun = false, near = false;
+    const go = () => {
+      s.on = begun && near;
       if (s.on && s.p < 1 && !frame) { then = performance.now(); frame = requestAnimationFrame(tick); }
+    };
+    new IntersectionObserver((es) => { near = es[es.length - 1].isIntersecting; go(); }, { rootMargin: "10% 0px" }).observe(vis);
+    const start = new IntersectionObserver((es) => {
+      const e = es[es.length - 1];
+      if (e.intersectionRatio < 0.75 && e.intersectionRect.height / innerHeight < 0.75) return;
+      start.disconnect();
+      begun = true;
+      go();
     }, { threshold: steps, rootMargin: "-68px 0px 0px 0px" });
-    io.observe(s.el.querySelector(".row-vis, .lt, .get-actions"));
+    start.observe(vis);
   }
 })();
 
-// The films: each loads as its scene comes near and plays only while it is on screen, unless its
-// scene holds it (data-hold). With reduced motion they stay on their first picture.
+// The films: each loads as its scene comes near and plays only while it is on screen or within half
+// a window of it, unless its scene holds it (data-hold). With reduced motion they stay on their first picture.
 AB.film = (v) => { if (!v.src) v.src = AB.ROOT + v.dataset.film; };
 (() => {
   if (!("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -378,10 +390,11 @@ AB.film = (v) => { if (!v.src) v.src = AB.ROOT + v.dataset.film; };
     if (!isIntersecting) return;
     near.unobserve(v);
     AB.film(v);
-    new IntersectionObserver(([e]) => {
+    new IntersectionObserver((es) => {
+      const e = es[es.length - 1];
       if (e.isIntersecting) v.dataset.seen = "1"; else delete v.dataset.seen;
       if (e.isIntersecting && v.dataset.hold === undefined) v.play().catch(() => {}); else v.pause();
-    }).observe(v.closest(".seats") || v);
+    }, { rootMargin: "50% 0px" }).observe(v.closest(".seats") || v);
   }), { rootMargin: "100% 0px" });
   document.querySelectorAll("video[data-film]").forEach((v) => near.observe(v));
 })();
@@ -399,13 +412,20 @@ AB.film = (v) => { if (!v.src) v.src = AB.ROOT + v.dataset.film; };
   const canvas = document.createElement("canvas");
   canvas.className = "finale-gl";
   canvas.dataset.js = "";
-  const gl = canvas.getContext("webgl", { premultipliedAlpha: true, alpha: true, antialias: false });
-  if (!gl) return;
-  const vs = "attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }";
+  const st = AB.light.stage(canvas, fin, draw);
+  if (!st) return;
+  const { gl } = st;
+  // A quad: across the whole canvas, or `box` (middle and half size) lying along the beams.
+  const vs = `attribute vec2 a; uniform vec4 box; uniform vec2 view; uniform float turn;
+void main() {
+  vec2 d = a * 2.0 - 1.0;
+  float a0 = -0.5235988 + turn;
+  vec2 q = box.xy + d.x * box.z * vec2(cos(a0), sin(a0)) + d.y * box.w * vec2(-sin(a0), cos(a0));
+  gl_Position = box.z > 0.0 ? vec4(q.x / view.x * 2.0 - 1.0, 1.0 - q.y / view.y * 2.0, 0.0, 1.0) : vec4(d, 0.0, 1.0);
+}`;
   // Beams: offset across the beam (px), core width (px), brightness. The same seven as the CSS ones.
   const beams = [[0, 2.2, 1], [-46, 1.4, 0.7], [52, 1.7, 0.8], [-110, 9, 0.35], [120, 12, 0.3], [-190, 1.4, 0.5], [210, 1.7, 0.45]];
-  const fs = `precision highp float;
-uniform vec2 res; uniform vec2 c; uniform float glow; uniform float t; uniform float dpr;
+  const fs = `uniform float run; uniform vec2 res; uniform vec2 c; uniform float glow; uniform float t; uniform float dpr;
 uniform float turn; uniform vec3 m; uniform float wave;
 vec2 D, N;
 float beam(vec2 p, float off, float w, float a, float i, float L) {
@@ -418,7 +438,7 @@ float beam(vec2 p, float off, float w, float a, float i, float L) {
   float halo = exp(-abs(across) / (w * 3.0 + 3.0)) * 0.1;
   float g = fract(t / (4.0 + i * 0.9) + i * 0.137);
   float gp = (g * 2.4 - 1.2) * reach;
-  float glint = exp(-pow((along - gp) / 90.0, 2.0)) * (core * 2.2 + halo * 1.5);
+  float glint = exp(-pow((along - gp) / 90.0, 2.0)) * (core * 2.2 + halo * 1.5) * run;
   return (core + halo + glint) * a * k * ends;
 }
 void main() {
@@ -446,22 +466,16 @@ ${beams.map(([o, w, a], i) => `  s += beam(p, ${o.toFixed(1)}, ${w.toFixed(1)}, 
   float a = clamp(max(col.r, max(col.g, col.b)), 0.0, 1.0);
   gl_FragColor = vec4(col, a);
 }`;
-  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null; };
-  const v = sh(gl.VERTEX_SHADER, vs), f = sh(gl.FRAGMENT_SHADER, fs);
-  if (!v || !f) return;
-  const prog = gl.createProgram();
-  gl.attachShader(prog, v); gl.attachShader(prog, f); gl.linkProgram(prog);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return;
-  gl.useProgram(prog);
-  const buf = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  const loc = gl.getAttribLocation(prog, "a");
-  gl.enableVertexAttribArray(loc);
-  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  const U = (n) => gl.getUniformLocation(prog, n);
-  const uRes = U("res"), uC = U("c"), uGlow = U("glow"), uT = U("t"), uDpr = U("dpr");
-  const uTurn = U("turn"), uM = U("m"), uWave = U("wave");
+  const lights = AB.light.program(gl, vs, fs);
+  const copy = AB.light.program(gl, "attribute vec2 a; varying vec2 uv; void main() { uv = a; gl_Position = vec4(a * 2.0 - 1.0, 0.0, 1.0); }",
+    "uniform sampler2D art; varying vec2 uv; void main() { gl_FragColor = texture2D(art, uv); }");
+  if (!lights || !copy) { st.stop(); return; }
+  AB.light.square(gl);
+  const U = lights.u;
+  // The light without its glints, kept as a picture: while nothing else moves only they are drawn anew.
+  const still = gl.createTexture(), desk = gl.createFramebuffer();
+  gl.bindTexture(gl.TEXTURE_2D, still);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
   fin.prepend(canvas);
   fin.classList.add("gl");
   let dpr = 1;
@@ -470,9 +484,6 @@ ${beams.map(([o, w, a], i) => `  s += beam(p, ${o.toFixed(1)}, ${w.toFixed(1)}, 
     const w = Math.round(fin.clientWidth * dpr), h = Math.round(fin.clientHeight * dpr);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); }
   };
-  // It draws only while the finale is on screen and lit; off screen it sleeps.
-  let on = false, frame = 0;
-  const t0 = performance.now();
   // The beams swing a little toward the pointer and brighten under it, and a click on the logo
   // sends a wave of light out along them.
   const aim = { x: 0, y: 0, k: 0 }, lit = { turn: 0, x: 0, y: 0, k: 0 };
@@ -484,34 +495,76 @@ ${beams.map(([o, w, a], i) => `  s += beam(p, ${o.toFixed(1)}, ${w.toFixed(1)}, 
     aim.y = (e.clientY - b.top) / z;
     if (!aim.k && lit.k < 0.02) { lit.x = aim.x; lit.y = aim.y; }
     aim.k = 1;
+    st.wake();
   });
-  end.addEventListener("pointerleave", () => { aim.k = 0; });
-  end.querySelector(".end-mark").addEventListener("click", () => { struck = performance.now(); });
-  function draw(now) {
-    frame = 0;
-    if (!on) return;
+  end.addEventListener("pointerleave", () => { aim.k = 0; st.wake(); });
+  end.querySelector(".end-mark").addEventListener("click", () => { struck = performance.now(); st.wake(); });
+  let t = 0, was = "", kept = "", bare = false;
+  function draw(now, dt, flow) {
     fit();
+    t += flow / 1000;
     const glow = parseFloat(end.style.getPropertyValue("--glow")) || 0;
     const cx = parseFloat(fin.style.getPropertyValue("--cx")) || fin.clientWidth / 2;
     const cy = parseFloat(fin.style.getPropertyValue("--cy")) || fin.clientHeight / 2;
-    gl.uniform2f(uRes, canvas.width, canvas.height);
-    gl.uniform2f(uC, cx, cy);
-    gl.uniform1f(uGlow, glow);
-    gl.uniform1f(uT, (now - t0) / 1000);
-    gl.uniform1f(uDpr, dpr);
+    const w = canvas.width / dpr, h = canvas.height / dpr, L = Math.hypot(w, h);
     // sin(2d) is the same for both ends of a beam, so it never jumps as the pointer goes round
     const dx = aim.x - cx, dy = aim.y - cy;
     const lean = aim.k * Math.min(1, Math.hypot(dx, dy) / 260) * 0.2 * Math.sin(2 * (Math.atan2(dy, dx) + Math.PI / 6));
-    lit.turn += (lean - lit.turn) * 0.06;
-    for (const k of ["x", "y", "k"]) lit[k] += (aim[k] - lit[k]) * 0.12;
-    gl.uniform1f(uTurn, lit.turn);
-    gl.uniform3f(uM, lit.x, lit.y, lit.k);
+    // Toward its aim by a share every 60th of a second, and all the way once nobody could tell
+    const near = (v, to, share, end_) => (Math.abs(to - v) < end_ ? to : to + (v - to) * (1 - share) ** (dt / 16.67));
+    lit.turn = near(lit.turn, lean, 0.06, 0.0002);
+    for (const k of ["x", "y", "k"]) lit[k] = near(lit[k], aim[k], 0.12, k === "k" ? 0.002 : 0.3);
     const wave = struck < 0 ? -1 : (now - struck) * 1.5;
     if (wave > 3600) struck = -1;
-    gl.uniform1f(uWave, Math.max(-1, wave));
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    frame = requestAnimationFrame(draw);
+    const state = [glow, cx, cy, canvas.width, canvas.height, lit.turn, lit.k && [lit.x, lit.y, lit.k], wave].join();
+    gl.useProgram(lights.p);
+    gl.uniform2f(U.res, canvas.width, canvas.height);
+    gl.uniform2f(U.view, w, h);
+    gl.uniform2f(U.c, cx, cy);
+    gl.uniform1f(U.glow, glow);
+    gl.uniform1f(U.t, t);
+    gl.uniform1f(U.dpr, dpr);
+    gl.uniform1f(U.turn, lit.turn);
+    gl.uniform3f(U.m, lit.x, lit.y, lit.k);
+    gl.uniform1f(U.wave, Math.max(-1, wave));
+    gl.uniform4f(U.box, 0, 0, 0, 0);
+    gl.uniform1f(U.run, 1);
+    if (state !== was) {
+      // The light is opening, or answering the visitor: all of it changes
+      was = state;
+      bare = false;
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      return true;
+    }
+    if (kept !== state) {
+      kept = state;
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, canvas.width, canvas.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, desk);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, still, 0);
+      gl.uniform1f(U.run, 0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.uniform1f(U.run, 1);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      bare = false;
+    }
+    // Each glint where the shader puts it, if any of it is within half a window of the screen
+    const page = fin.getBoundingClientRect(), top = -page.top - innerHeight / 2, foot = Math.min(h, innerHeight * 1.5 - page.top);
+    const a0 = lit.turn - Math.PI / 6, C = Math.cos(a0), S = Math.sin(a0);
+    const spots = beams.flatMap(([off, wide], i) => {
+      const k = Math.min(1, Math.max(0, glow * 1.8 - i * 0.12)), g = (t / (4 + i * 0.9) + i * 0.137) % 1, gp = (g * 2.4 - 1.2) * k * L;
+      const x = cx + gp * C - off * S, y = cy + gp * S + off * C, long = 270, tall = 4 * (wide * 3 + 3);
+      const rx = long * Math.abs(C) + tall * Math.abs(S), ry = long * Math.abs(S) + tall * Math.abs(C);
+      return k > 0 && Math.abs(gp) < k * L + long && x > -rx && x < w + rx && y > top - ry && y < foot + ry ? [[x, y, long, tall]] : [];
+    });
+    if (!spots.length && bare) return false;
+    bare = !spots.length;
+    gl.useProgram(copy.p);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.useProgram(lights.p);
+    for (const s of spots) { gl.uniform4f(U.box, ...s); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+    return false;
   }
-  const wake = () => { if (on && !frame) frame = requestAnimationFrame(draw); };
-  new IntersectionObserver(([e]) => { on = e.isIntersecting; wake(); }).observe(fin);
+  addEventListener("scroll", st.wake, { passive: true });
+  addEventListener("resize", st.wake);
+  st.lost(() => fin.classList.remove("gl"));
 })();
