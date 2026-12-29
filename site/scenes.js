@@ -1,12 +1,8 @@
-// Scroll scenes: the page plays like a product video, and the scroll bar is its timeline.
-// Each [data-scene] is a tall block whose .scene-pin sticks to the screen while the block scrolls
-// past; how far it has scrolled is the scene's progress p, from 0 to 1, and its render(p) sets
-// the frame. Every frame is a pure function of p, so scrolling back plays the scene backwards.
-// Nothing here takes over scrolling itself: the page scrolls natively, the scenes only follow.
-// With reduced motion the blocks are as tall as their content and show their last frame.
-// Where the page-long spine's lit part ends, as a share of the window height; the end card bursts
-// when its logo reaches this line.
-const SPINE_AT = 0.75;
+// The demos. Each [data-scene] is a small film with its own clock: it starts when most of it is on
+// the screen, plays once at its own pace, and stays on its last frame (sharing goes round). The page scrolls natively and
+// nothing here follows, slows or holds the scroll. A scene is a pure render(p), p from 0 to 1.
+// With reduced motion each one simply shows its last frame.
+// Most of them can be played with once the film is over; from then on the scene is the visitor's.
 
 (() => {
   if (!document.querySelector("[data-scene]")) return;
@@ -17,12 +13,10 @@ const SPINE_AT = 0.75;
   // 0 to 1 across [a, b], eased in and out
   const seg = (p, a, b) => { const t = clamp((p - a) / (b - a)); return t * t * (3 - 2 * t); };
   const lerp = (a, b, t) => a + (b - a) * t;
-  // How much the sections grow in a big window (scenes.css): the window against 1440 x 900.
+  // How much the sections grow in a big window, set by the script in the page's head.
+  const root = getComputedStyle(document.documentElement);
   let dz = 1;
-  const zoom = () => {
-    dz = clamp(Math.min(innerWidth / 1440, innerHeight / 900), 1, 1.6);
-    document.documentElement.style.setProperty("--dz", dz.toFixed(3));
-  };
+  const zoom = () => { dz = parseFloat(root.getPropertyValue("--dz")) || 1; };
   zoom();
   addEventListener("resize", zoom);
   // The point inside `box` at fx, fy of `el`, in the box's own pixels (page pixels divided by k).
@@ -45,10 +39,10 @@ const SPINE_AT = 0.75;
   };
   // A click: a ring grows out of the point and fades, over the stretch of scroll after each click.
   const CLICK = 0.045;
-  const ripple = (ring, xy, p, clicks) => {
-    const c = clicks.find((p0) => p >= p0 && p < p0 + CLICK);
+  const ripple = (ring, xy, p, clicks, len = CLICK) => {
+    const c = clicks.find((p0) => p >= p0 && p < p0 + len);
     if (c === undefined) { ring.style.opacity = 0; return; }
-    const t = (p - c) / CLICK;
+    const t = (p - c) / len;
     ring.style.translate = `${xy[0].toFixed(1)}px ${xy[1].toFixed(1)}px`;
     ring.style.scale = (0.35 + 1.25 * t).toFixed(3);
     ring.style.opacity = (0.9 * (1 - t)).toFixed(3);
@@ -56,162 +50,133 @@ const SPINE_AT = 0.75;
   // Shows each element of a list in turn, from `from`, one every `step`.
   const turn = (els, p, from, step, name = "in") => els.forEach((e, i) => e.classList.toggle(name, p >= from + i * step));
 
-  const scenes = [];
-  // A scene: `ease` is how much of the window the slowdown takes at each end of the hold, and a
-  // `live` scene renders on every scroll near it, before and after its hold too.
-  const scene = (name, setup, { ease = 0.32, live = false } = {}) => {
-    const el = document.querySelector(`[data-scene="${name}"]`);
-    if (!el) return;
-    const render = setup(el);
-    if (render) scenes.push({ el, render, last: -1, peak: 0, ease, live });
+  const inside = (e, box) => { const r = box.getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width); };
+  // Runs step(t) with t from 0 to 1 over ms, and hands back a way to stop it.
+  const tween = (ms, step) => {
+    if (reduced) { step(1); return () => {}; }
+    const t0 = performance.now();
+    let frame = requestAnimationFrame(function run(now) {
+      const t = clamp((now - t0) / ms);
+      step(t * t * (3 - 2 * t));
+      if (t < 1) frame = requestAnimationFrame(run);
+    });
+    return () => cancelAnimationFrame(frame);
   };
-  // Each feature's stage beams sweep in (redesign.css) the first time its scene is reached.
-  const stage = (el, p) => { if (p > 0) el.querySelector(".feat")?.classList.add("in"); };
 
-  // ---- The scan: each file is found, waits on a spinner, gets a blank card, then its show ----
-  scene("scan", (el) => {
+  const scenes = [];
+  // A scene, how many seconds it takes and, for one that goes round, the second it starts over from.
+  const scene = (name, secs, setup, again) => {
+    const el = document.querySelector(`[data-scene="${name}"]`);
+    if (el) scenes.push({ el, secs, again, render: setup(el), p: 0, on: false });
+  };
+
+  // ---- The scan: every file has a blank card, and one after another they turn into their show ----
+  scene("scan", 2.6, (el) => {
     const files = [...el.querySelectorAll(".sf")];
     const cards = [...el.querySelectorAll(".sp")];
-    return (p) => files.forEach((f, i) => {
-      const t0 = 0.06 + i * 0.12;
-      const st = p < t0 ? "" : p < t0 + 0.04 ? "found" : p < t0 + 0.1 ? "blank" : "done";
-      f.dataset.st = st;
-      cards[i].dataset.st = st;
-    });
-  });
-
-  // ---- The tour: Home, a click on Library, a click into a show, a click on Continue ----
-  scene("tour", (el) => {
-    const win = el.querySelector(".tour-window");
-    const [home, library, series] = [...el.querySelectorAll(".tw-shot")];
-    const tabs = [...el.querySelectorAll(".tour-tabs button")];
-    const rail = [...el.querySelectorAll(".tw-rail i[data-for]")];
-    const pick = el.querySelector(".tw-pick");
-    const cur = el.querySelector(".cursor");
-    const ring = el.querySelector(".ring");
-    const cone = document.getElementById("cone");
-    const libIcon = el.querySelector('.tw-rail i[data-for="library"]');
-    // Each screen fades in over a short stretch after its click; a heading on the left jumps there.
-    const clicks = [0.26, 0.54, 0.84];
-    const fade = (p, c) => seg(p, c + 0.01, c + 0.05);
-    const starts = { home: 0, library: clicks[0] + 0.03, series: clicks[1] + 0.03 };
-    let shown = "";
-
-    // The light runs from the lit heading's dot to the window's left edge. The stage is zoomed in
-    // a big window, so page pixels are turned back into its own.
-    function aim() {
-      const active = tabs.find((t) => t.hasAttribute("aria-current"));
-      if (!active || !cone || getComputedStyle(cone.parentElement).display === "none") return;
-      const box = cone.getBoundingClientRect(), t = active.getBoundingClientRect(), w = win.getBoundingClientRect();
-      const X = (v) => (v - box.left) / dz, Y = (v) => (v - box.top) / dz;
-      const x0 = X(t.right) + 14, y0 = Y(t.top + t.height / 2), x1 = X(w.left);
-      cone.style.clipPath = `polygon(${x0.toFixed(1)}px ${(y0 - 3).toFixed(1)}px, ${x1.toFixed(1)}px ${Y(w.top).toFixed(1)}px, ${x1.toFixed(1)}px ${Y(w.bottom).toFixed(1)}px, ${x0.toFixed(1)}px ${(y0 + 3).toFixed(1)}px)`;
-    }
-    function screen(key) {
-      if (key === shown) return;
-      shown = key;
-      tabs.forEach((b) => (b.dataset.screen === key ? b.setAttribute("aria-current", "step") : b.removeAttribute("aria-current")));
-      rail.forEach((i) => i.classList.toggle("on", i.dataset.for === (key === "series" ? "library" : key)));
-      aim();
-    }
-    // A click on a heading shows its screen at once and never moves the page; the pointer steps
-    // aside. If the screen clicked is the one the scroll is on anyway, the next scroll hands back
-    // to the scroll; otherwise the choice holds until the tour leaves the screen, and the tour is
-    // back on its scroll when it comes into view again.
-    let chosen = null, handBack = false, lastP = 0;
-    const scripted = (p) => (p < starts.library ? "home" : p < starts.series ? "library" : "series");
-    tabs.forEach((b) => b.addEventListener("click", () => {
-      chosen = b.dataset.screen;
-      handBack = chosen === scripted(lastP);
-      render(lastP, true);
+    const own = new Set(); // the pairs a click has started over
+    const set = (i, st) => { files[i].dataset.st = st; cards[i].dataset.st = st; };
+    // A file and its show light up together, and a click on either matches it again.
+    [files, cards].forEach((list) => list.forEach((e, i) => {
+      const twin = (on) => { files[i].classList.toggle("twin", on); cards[i].classList.toggle("twin", on); };
+      e.addEventListener("pointerenter", (ev) => { if (ev.pointerType === "mouse") twin(true); });
+      e.addEventListener("pointerleave", () => twin(false));
+      e.addEventListener("click", (ev) => {
+        if (ev.target.closest("a") || files[i].dataset.st !== "done") return;
+        own.add(i);
+        set(i, "");
+        setTimeout(() => set(i, "found"), 260);
+        setTimeout(() => set(i, "done"), 900);
+      });
     }));
-    if ("IntersectionObserver" in window) new IntersectionObserver(([e]) => {
-      if (!e.isIntersecting && chosen) { chosen = null; render(lastP); }
-    }).observe(el);
-    addEventListener("resize", aim);
-    document.fonts && document.fonts.ready.then(aim);
-
-    function render(p, clicked = false) {
-      if (!clicked && chosen && handBack && p !== lastP) chosen = null;
-      lastP = p;
-      stage(el, p);
-      if (chosen) {
-        library.style.opacity = chosen === "library" ? 1 : 0;
-        series.style.opacity = chosen === "series" ? 1 : 0;
-        pick.style.opacity = 0;
-        pick.classList.remove("down");
-        screen(chosen);
-        cur.style.opacity = 0;
-        ring.style.opacity = 0;
-        return;
-      }
-      const toLib = fade(p, clicks[0]), toShow = fade(p, clicks[1]);
-      library.style.opacity = toLib;
-      pick.style.opacity = toLib;
-      series.style.opacity = toShow;
-      screen(scripted(p));
-      pick.classList.toggle("down", p >= clicks[1] - 0.02 && p < starts.series);
-      if (!wide.matches || reduced) { cur.style.opacity = 0; ring.style.opacity = 0; return; }
-      const W = win.clientWidth, H = win.clientHeight;
-      const lib = at(win, libIcon, 0.5, 0.5, dz), tile = at(win, pick, 0.5, 0.45, dz);
-      const go = at(win, series, 0.27, 0.463, dz);
-      const xy = path([[0.03, W * 0.78, H * 0.92], [clicks[0] - 0.03, ...lib], [clicks[0] + 0.06, ...lib],
-        [clicks[1] - 0.03, ...tile], [clicks[1] + 0.06, ...tile], [clicks[2] - 0.03, ...go]], p);
-      place(cur, xy, p > 0.02);
-      ripple(ring, xy, p, clicks);
-    }
-    return render;
+    return (p) => files.forEach((f, i) => {
+      if (own.has(i)) return;
+      const t0 = 0.02 + i * 0.12;
+      set(i, p < t0 ? "" : p < t0 + 0.12 ? "found" : "done");
+    });
   });
 
-  // ---- The player: audio to Japanese, then subtitles on ----
-  scene("player", (el) => {
-    const player = el.querySelector(".player");
-    const stage = el.querySelector(".pl-stage");
-    const cur = stage.querySelector(".cursor"), ring = stage.querySelector(".ring");
-    const bAudio = stage.querySelector(".b-audio"), bSubs = stage.querySelector(".b-subs");
-    const mAudio = stage.querySelector(".t-audio"), mSubs = stage.querySelector(".t-subs");
-    const [jp, en] = mAudio.querySelectorAll(".tr");
-    const subs = [...mSubs.querySelectorAll(".tr")];
-    // Page pixels per stage pixel: the player's own scale times the big-window zoom.
-    const k = () => player.getBoundingClientRect().width / 960;
-    // Each menu opens right above its own button.
-    const anchor = () => [[mAudio, bAudio], [mSubs, bSubs]].forEach(([m, b]) => {
-      const [x] = at(stage, b, 1, 0, k());
-      m.style.left = `${(x - m.offsetWidth + 6).toFixed(1)}px`;
+  // ---- Sharing: the computer's light comes on and reaches the phone, the tablet and the TV in turn
+  // (the turns are CSS, from .on). The switch is the visitor's from the first click. ----
+  scene("serve", 2.4, (el) => {
+    const stage = el.querySelector(".lt"), button = el.querySelector(".lt-switch"), film = stage.querySelector(".tv-screen .film");
+    let chosen = null;
+    const light = (on) => { stage.classList.toggle("on", on); button.setAttribute("aria-checked", on); };
+    button.addEventListener("click", () => { chosen = !stage.classList.contains("on"); light(chosen); });
+    film.addEventListener("timeupdate", () => { if (film.duration) stage.style.setProperty("--at", `${((film.currentTime / film.duration) * 100).toFixed(1)}%`); });
+    return (p) => { if (chosen === null) light(p >= 0.2); };
+  });
+
+  // ---- The airing calendar: Monday to today, then the notification for what just came out ----
+  scene("week", 4.6, (el) => {
+    const week = el.querySelector(".week"), toast = el.querySelector(".wk-toast");
+    const days = [...el.querySelectorAll(".wk-day")], eps = [...el.querySelectorAll(".wk-ep")];
+    // Any day can be today: the light glides there and the newest episode of that day is announced.
+    const line = toast.querySelector("span"), OUT = "Episode 13 of Sprite Fright is out";
+    let picked = -1, last = 0, late = 0;
+    const say = () => {
+      if (picked < 0) return;
+      const ep = [...days[picked].querySelectorAll(".wk-ep")].pop();
+      const n = ep.querySelector("em").textContent.match(/\d+/)[0];
+      line.textContent = AB.t(OUT).replace("13", n).replace("Sprite Fright", () => ep.dataset.show);
+    };
+    const pick = (i) => {
+      if (i === picked) return;
+      picked = i;
+      week.classList.add("picked");
+      week.style.setProperty("--day", i);
+      days.forEach((d, k) => d.classList.toggle("today", k === i));
+      eps.forEach((e) => e.classList.toggle("lit", e.dataset.day <= i));
+      toast.classList.remove("on");
+      clearTimeout(late);
+      late = setTimeout(() => { say(); toast.classList.add("on"); }, reduced ? 0 : 320);
+    };
+    days.forEach((d, i) => {
+      d.addEventListener("click", (e) => { if (!e.target.closest("a")) pick(i); });
+      d.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" && last >= 1) pick(i); });
     });
-    anchor();
-    if ("ResizeObserver" in window) new ResizeObserver(anchor).observe(player);
-    // Clicks: audio button, Japanese, subtitle button, English full.
-    const clicks = [0.16, 0.32, 0.52, 0.68];
+    document.addEventListener("langchange", say);
     return (p) => {
-      stage.style.setProperty("--played", `${lerp(33.8, 35.2, p).toFixed(2)}%`);
-      const audioOpen = p >= clicks[0] + 0.02 && p < clicks[1] + 0.06, subsOpen = p >= clicks[2] + 0.02 && p < clicks[3] + 0.06;
-      const japanese = p >= clicks[1] + 0.01, subsOn = p >= clicks[3] + 0.01;
-      mAudio.classList.toggle("open", audioOpen);
-      mSubs.classList.toggle("open", subsOpen);
-      bAudio.classList.toggle("open", audioOpen);
-      bSubs.classList.toggle("open", subsOpen);
-      bSubs.classList.toggle("lit", subsOn);
-      jp.classList.toggle("is-on", japanese);
-      en.classList.toggle("is-on", !japanese);
-      subs[0].classList.toggle("is-on", subsOn);
-      subs[2].classList.toggle("is-on", !subsOn);
-      if (reduced) { cur.style.opacity = 0; ring.style.opacity = 0; return; }
-      const K = k();
-      const a = at(stage, bAudio, 0.5, 0.5, K), s = at(stage, bSubs, 0.5, 0.5, K);
-      const j = at(stage, jp, 0.3, 0.5, K), f = at(stage, subs[0], 0.3, 0.5, K);
-      const xy = path([[0.03, 640, 300], [clicks[0] - 0.02, ...a], [clicks[0] + 0.05, ...a], [clicks[1] - 0.02, ...j], [clicks[1] + 0.06, ...j],
-        [clicks[2] - 0.02, ...s], [clicks[2] + 0.05, ...s], [clicks[3] - 0.02, ...f], [clicks[3] + 0.08, ...f], [0.92, 700, 330]], p);
-      place(cur, xy, p > 0.02 && p < 0.9);
-      ripple(ring, xy, p, clicks);
+      last = p;
+      if (picked >= 0) return;
+      const day = seg(p, 0.12, 0.26) + seg(p, 0.34, 0.48) + seg(p, 0.56, 0.7);
+      week.style.setProperty("--day", day.toFixed(4));
+      days.forEach((d, i) => d.classList.toggle("today", i === Math.round(day)));
+      eps.forEach((e) => e.classList.toggle("lit", p > 0.03 && day >= e.dataset.day - 0.15));
+      toast.classList.toggle("on", p >= 0.8);
     };
   });
 
   // ---- Trackers: the episode plays past 85%, turns Watched, and each list counts it ----
-  scene("sync", (el) => {
+  scene("sync", 3.2, (el) => {
     const card = el.querySelector(".mark");
     const rows = [...el.querySelectorAll(".mk-row")];
+    // The bar is the visitor's to drag: past 85% the episode is watched and both lists count it.
+    const bar = card.querySelector(".mk-seek");
+    let mine = false, held = false, late = [];
+    const seek = (e) => {
+      const at = inside(e, bar), seen = at >= 0.85;
+      mine = true;
+      card.style.setProperty("--seek", `${(at * 100).toFixed(1)}%`);
+      if (seen === (card.dataset.st === "watched")) return;
+      late.forEach(clearTimeout);
+      card.dataset.st = seen ? "watched" : "";
+      rows.forEach((r) => { r.dataset.st = seen ? "syncing" : ""; });
+      late = seen ? rows.map((r, i) => setTimeout(() => { r.dataset.st = "synced"; }, 420 + i * 260)) : [];
+    };
+    bar.addEventListener("pointerdown", (e) => {
+      if (e.button) return;
+      held = true;
+      bar.setPointerCapture(e.pointerId);
+      card.classList.add("held");
+      // A scene still playing leaves its rows half way; the drag starts them clean.
+      if (!mine) rows.forEach((r) => { r.dataset.st = card.dataset.st === "watched" ? "synced" : ""; });
+      seek(e);
+    });
+    bar.addEventListener("pointermove", (e) => { if (held) seek(e); });
+    for (const end of ["pointerup", "pointercancel"]) bar.addEventListener(end, () => { held = false; card.classList.remove("held"); });
     return (p) => {
+      if (mine) return;
       card.style.setProperty("--seek", `${lerp(70, 100, seg(p, 0.05, 0.4)).toFixed(1)}%`);
       card.dataset.st = p < 0.22 ? "" : "watched";
       rows.forEach((r, i) => {
@@ -221,438 +186,207 @@ const SPINE_AT = 0.75;
     };
   });
 
-  // ---- Sequels: the seasons you have, then light runs down the line and wakes the rest ----
-  scene("chain", (el) => {
+  // ---- Sequels: the films you have, then light runs down the line and wakes the missing one ----
+  scene("chain", 4, (el) => {
     const line = el.querySelector(".bl");
     const have = [...el.querySelectorAll(".bl-stop:not(.missing)")];
     const missing = [...el.querySelectorAll(".bl-stop.missing")];
     const all = have.length + missing.length;
+    // Afterwards the light follows the mouse along the line, and each film rises as it goes by.
+    const stops = [...have, ...missing];
+    let last = 0, over = false, to = 0, x = 0, glow = 0, frame = 0;
+    const follow = () => {
+      x = lerp(x, to, reduced ? 1 : 0.16);
+      glow = lerp(glow, over ? 1 : 0, reduced ? 1 : 0.12);
+      const w = line.offsetWidth;
+      // .bl-glint is 120px wide and sits at -10% + 110% of --run (scenes.css)
+      line.style.setProperty("--run", (((x * w - 60) / w + 0.1) / 1.1).toFixed(4));
+      line.style.setProperty("--glow", glow.toFixed(3));
+      stops.forEach((s, i) => s.style.setProperty("--near", (glow * clamp(1 - Math.abs(x - (i + 0.5) / all) * all)).toFixed(3)));
+      frame = over ? (Math.abs(to - x) > 0.0005 || glow < 0.995 ? requestAnimationFrame(follow) : 0) : glow > 0.004 ? requestAnimationFrame(follow) : 0;
+    };
+    line.addEventListener("pointermove", (e) => {
+      if (e.pointerType !== "mouse" || last < 1) return;
+      to = inside(e, line);
+      if (!over && glow < 0.02) x = to;
+      over = true;
+      if (!frame) frame = requestAnimationFrame(follow);
+    });
+    line.addEventListener("pointerleave", () => { over = false; if (!frame && glow) frame = requestAnimationFrame(follow); });
     return (p) => {
-      turn(have, p, 0.04, 0.06);
-      const run = seg(p, 0.28, 0.8);
+      last = p;
+      if (over || frame) return;
+      turn(have, p, 0, 0);
+      const run = seg(p, 0.12, 0.8);
       line.style.setProperty("--run", run.toFixed(4));
       line.style.setProperty("--glow", Math.min(1, run * 12, (1 - run) * 12).toFixed(3));
-      missing.forEach((m) => m.classList.toggle("in", p >= 0.24));
-      // A season wakes as the light passes its place on the line.
+      missing.forEach((m) => m.classList.add("in"));
+      // A film wakes as the light passes its place on the line.
       missing.forEach((m, i) => m.classList.toggle("lit", run >= (have.length + i + 0.5) / all));
     };
   });
 
-  // Draws the line `path` from a to b, in the box's own pixels, as a curve or a straight line.
-  const wire = (path, [x1, y1], [x2, y2], curve) => {
-    const f = (v) => v.toFixed(1), my = (y1 + y2) / 2;
-    path.setAttribute("d", curve ? `M${f(x1)} ${f(y1)} C${f(x1)} ${f(my)}, ${f(x2)} ${f(my)}, ${f(x2)} ${f(y2)}` : `M${f(x1)} ${f(y1)} L${f(x2)} ${f(y2)}`);
-  };
-  const fit = (svg, box) => svg.setAttribute("viewBox", `0 0 ${box.clientWidth} ${box.clientHeight}`);
-
-  // Light beams between two points: a line that fades out at both ends, drawn in with the scroll.
-  // Each beam takes its gradient from its own two points.
-  const NS = "http://www.w3.org/2000/svg";
-  let gid = 0;
-  const beams = (svg, n) => {
-    svg.querySelectorAll("path").forEach((x) => x.remove());
-    const defs = document.createElementNS(NS, "defs");
-    svg.prepend(defs);
-    const make = (cls, stops) => {
-      const g = document.createElementNS(NS, "linearGradient");
-      g.id = `beam-${gid++}`;
-      g.setAttribute("gradientUnits", "userSpaceOnUse");
-      for (const [o, a] of stops) {
-        const st = document.createElementNS(NS, "stop");
-        st.setAttribute("offset", o);
-        st.setAttribute("stop-color", cls === "beam-run" ? "#fff6d0" : "#fdc901");
-        st.setAttribute("stop-opacity", a);
-        g.append(st);
-      }
-      defs.append(g);
-      const path = document.createElementNS(NS, "path");
-      path.setAttribute("class", cls);
-      path.setAttribute("pathLength", "1");
-      path.setAttribute("stroke", `url(#${g.id})`);
-      svg.append(path);
-      return { path, g };
+  // ---- The year: each month adds its hours to the count, then the busiest one and the shows you watched most ----
+  scene("year", 3.4, (el) => {
+    const bars = [...el.querySelectorAll(".yr-bars i")], tops = [...el.querySelectorAll(".yr-top")];
+    const nums = [...el.querySelectorAll("[data-n]")];
+    const hours = bars.map((b) => +b.dataset.h), total = hours.reduce((a, b) => a + b, 0);
+    const count = (sum) => nums.forEach((n) => { const v = String(Math.round((n.dataset.n * sum) / total)); if (n.textContent !== v) n.textContent = v; });
+    // A month under the pointer has the figures count to it; leaving counts back up to the year.
+    const box = el.querySelector(".yr-bars");
+    nums.forEach((n) => { n.style.minWidth = `${n.dataset.n.length}ch`; });
+    let last = 0, month = -1, shown = total, stop = () => {};
+    const pick = (i) => {
+      if (i === month || last < 1) return;
+      month = i;
+      box.classList.toggle("picking", i >= 0);
+      bars.forEach((b, k) => b.classList.toggle("pick", k === i));
+      const from = shown, to = i < 0 ? total : hours[i];
+      stop();
+      stop = tween(320, (t) => { shown = lerp(from, to, t); count(shown); });
     };
-    return Array.from({ length: n }, () => {
-      const run = make("beam-run", [[0, 0], [0.38, 0], [0.47, 0.55], [0.5, 1], [0.53, 0.55], [0.62, 0], [1, 0]]);
-      return { run, line: make("beam-line", [[0, 0], [0.18, 0.75], [0.5, 1], [0.82, 0.75], [1, 0]]) };
-    });
-  };
-  const aimBeam = (b, A, B, curve) => {
-    for (const { path, g } of [b.line, b.run]) {
-      wire(path, A, B, curve);
-      g.setAttribute("x1", A[0].toFixed(1)); g.setAttribute("y1", A[1].toFixed(1));
-      g.setAttribute("x2", B[0].toFixed(1)); g.setAttribute("y2", B[1].toFixed(1));
+    const under = (e) => Math.min(bars.length - 1, Math.floor(inside(e, box) * bars.length));
+    box.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") pick(under(e)); });
+    box.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") pick(-1); });
+    // A tap picks a month, and a second tap on it or one anywhere else lets go.
+    box.addEventListener("click", (e) => { if (e.pointerType !== "mouse") pick(under(e) === month ? -1 : under(e)); });
+    document.addEventListener("click", (e) => { if (month >= 0 && !box.contains(e.target)) pick(-1); });
+    return (p) => {
+      last = p;
+      if (month >= 0 || shown !== total) return;
+      let sum = 0;
+      bars.forEach((b, i) => {
+        const up = seg(p, 0.04 + i * 0.05, 0.16 + i * 0.05);
+        sum += hours[i] * up;
+        b.style.setProperty("--up", up.toFixed(4));
+      });
+      count(sum);
+      el.classList.toggle("told", p >= 0.74);
+      turn(tops, p, 0.74, 0.07);
+    };
+  });
+
+  // ---- Watch together: the code shows, each friend opens the episode, and once all are ready it
+  // plays for everyone. Sam pauses, everyone pauses. A click on any screen does the same. ----
+  scene("room", 10, (el) => {
+    const card = el, box = el.querySelector(".seats");
+    const seats = [...el.querySelectorAll(".seat")];
+    const film = box.querySelector(".film"), art = seats.map((s) => s.querySelector("canvas").getContext("2d"));
+    const bars = box.querySelectorAll(".seat-bar i");
+    const cur = box.querySelector(".cursor"), ring = box.querySelector(".ring");
+    const JOIN = [-1, 0.06, 0.13, 0.2], PLAY = 0.33, clicks = [0.57, 0.73];
+    let choice = null, playing = false;
+    // One film for all four screens: each picture is taken from it once and copied to the others,
+    // since the film can move on a frame between two draws.
+    // "playing" can fire again while it plays, so one pending frame at most. The film has 24
+    // pictures a second, so nothing is copied until the next one is due.
+    let frame = 0, due = 0;
+    const paint = () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(due);
+      if (film.readyState > 1) {
+        art[0].drawImage(film, 0, 0, 640, 360);
+        for (const c of art.slice(1)) c.drawImage(art[0].canvas, 0, 0);
+        for (const b of bars) b.style.translate = `${((film.currentTime / film.duration) * 100 - 100).toFixed(2)}%`;
+      }
+      if (!film.paused) due = setTimeout(() => { frame = requestAnimationFrame(paint); }, (1 / 24 - (film.currentTime % (1 / 24))) * 1000);
+    };
+    film.addEventListener("playing", paint);
+    const play = (on) => {
+      if (on === playing) return;
+      playing = on;
+      box.classList.toggle("playing", on);
+      if (on) { delete film.dataset.hold; if (film.dataset.seen) film.play().catch(() => {}); }
+      else { film.dataset.hold = ""; film.pause(); }
+    };
+    let last = 0;
+    seats.forEach((s) => s.addEventListener("click", (e) => {
+      if (e.detail && !reduced) {
+        const b = box.getBoundingClientRect(), to = `${(e.clientX - b.left) / dz}px ${(e.clientY - b.top) / dz}px`;
+        ring.animate([{ translate: to, scale: 0.35, opacity: 0.9 }, { translate: to, scale: 1.6, opacity: 0 }], 450);
+      }
+      choice = film.paused; if (choice) playing = false; AB.film(film); film.dataset.seen = "1"; render(last);
+    }));
+    function render(p) {
+      last = p;
+      const q = choice === null ? p : 1;
+      card.classList.toggle("shown", q >= 0.01);
+      seats.forEach((s, i) => { s.classList.toggle("in", q >= JOIN[i]); s.classList.toggle("ready", i === 0 || q >= JOIN[i] + 0.08); });
+      const on = choice === null ? p >= PLAY && !(p >= clicks[0] + 0.01 && p < clicks[1] + 0.01) : choice;
+      box.classList.toggle("paused", !on && q >= PLAY);
+      play(on);
+      if (choice !== null || !wide.matches || reduced) { cur.style.opacity = 0; ring.style.opacity = 0; return; }
+      const s = at(box, seats[1], 0.62, 0.55, dz);
+      const xy = path([[PLAY, s[0] + 40, s[1] + 330], [clicks[0] - 0.03, ...s], [1, ...s]], p);
+      place(cur, xy, p > PLAY && p < 0.95);
+      ripple(ring, xy, p, clicks);
     }
-    const my = (A[1] + B[1]) / 2;
-    b.curve = curve ? [A, [A[0], my], [B[0], my], B] : [A, lerp2(A, B, 1 / 3), lerp2(A, B, 2 / 3), B];
-  };
-  const drawBeam = (b, k) => {
-    b.line.path.style.strokeDashoffset = (1 - k).toFixed(4);
-    b.run.path.classList.toggle("live", k >= 1);
-    b.live = k >= 1;
-  };
-  const lerp2 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
-
-  // The short light that keeps running along each finished beam: a soft band, bright in the middle
-  // and fading to nothing on both sides, slid from just before the start to just past the end. It is
-  // drawn in a canvas under the lines; without WebGL the beams stand still. Returns what to call
-  // when the beams have changed.
-  const runLight = (svg, box, lines) => {
-    if (reduced || !AB.light) return () => {};
-    const PAD = 16, STEPS = 28, WIDE = 13;
-    const canvas = document.createElement("canvas");
-    canvas.className = "beam-gl";
-    canvas.dataset.js = "";
-    let moved = true, w = 0, h = 0;
-    const st = AB.light.stage(canvas, box, draw);
-    if (!st) return () => {};
-    const { gl } = st;
-    // Each corner of the ribbon: its place, how far off the beam's middle, how far along the line
-    // between the beam's ends, and how far inside the nearer end.
-    const light = AB.light.program(gl, `attribute vec2 a; attribute vec4 b; uniform vec2 view; varying vec4 v;
-void main() { v = b; gl_Position = vec4(a.x / view.x * 2.0 - 1.0, 1.0 - a.y / view.y * 2.0, 0.0, 1.0); }`,
-    `uniform float slide; uniform float op; uniform float dpr; varying vec4 v; ${AB.light.BLUR}
-void main() {
-  float y = abs(v.x), d = abs(v.y - slide), end = min(v.z, v.w) + 2.0;
-  float a = d < 0.03 ? mix(1.0, 0.55, d / 0.03) : 0.55 * clamp((0.12 - d) / 0.09, 0.0, 1.0);
-  float core = a * clamp((2.0 - y) * dpr + 0.5, 0.0, 1.0) * clamp(end * dpr + 0.5, 0.0, 1.0);
-  float glow = 0.7 * a * soft(y, 2.0, 3.0) * (0.5 + 0.5 * erf(end / 4.243));
-  gl_FragColor = (vec4(1.0, 0.965, 0.816, 1.0) * core + vec4(1.0, 0.925, 0.627, 1.0) * glow * (1.0 - core)) * op;
-}`);
-    if (!light) { st.stop(); return () => {}; }
-    gl.useProgram(light.p);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    const at = gl.getAttribLocation(light.p, "b");
-    gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(at);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 24, 0);
-    gl.vertexAttribPointer(at, 4, gl.FLOAT, false, 24, 8);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    svg.before(canvas);
-    lines.forEach((l) => { l.run.path.remove(); l.op = 0; });
-
-    const ribbon = ({ curve: [a, b, c, d] }) => {
-      const on = [], out = [];
-      for (let i = 0; i <= STEPS; i++) {
-        const t = i / STEPS, p = lerp2(a, b, t), q = lerp2(b, c, t), r = lerp2(c, d, t);
-        on.push(lerp2(lerp2(p, q, t), lerp2(q, r, t), t));
-      }
-      // A little further at both ends, for the round cap and the glow
-      const past = (p, q) => { const l = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1; return [p[0] + (p[0] - q[0]) / l * 12, p[1] + (p[1] - q[1]) / l * 12]; };
-      on.unshift(past(on[0], on[1]));
-      on.push(past(on[on.length - 1], on[on.length - 2]));
-      const far = [-12];
-      for (let i = 1; i < on.length; i++) far.push(far[i - 1] + Math.hypot(on[i][0] - on[i - 1][0], on[i][1] - on[i - 1][1]));
-      const len = far[far.length - 2], ab = [d[0] - a[0], d[1] - a[1]], sq = ab[0] ** 2 + ab[1] ** 2 || 1;
-      on.forEach((p, i) => {
-        const u = on[Math.max(0, i - 1)], v = on[Math.min(on.length - 1, i + 1)], l = Math.hypot(v[0] - u[0], v[1] - u[1]) || 1;
-        for (const side of [-WIDE, WIDE]) {
-          const x = p[0] - (v[1] - u[1]) / l * side, y = p[1] + (v[0] - u[0]) / l * side;
-          out.push(x + PAD, y + PAD, side, ((x - a[0]) * ab[0] + (y - a[1]) * ab[1]) / sq, far[i], len - far[i]);
-        }
-      });
-      return out;
-    };
-    const COUNT = 2 * (STEPS + 3);
-    function draw(now, dt) {
-      if (moved) {
-        moved = false;
-        const dpr = Math.min(devicePixelRatio || 1, 2) * dz;
-        w = box.clientWidth + 2 * PAD; h = box.clientHeight + 2 * PAD;
-        const cw = Math.round(w * dpr), ch = Math.round(h * dpr);
-        if (canvas.width !== cw || canvas.height !== ch) {
-          canvas.width = cw; canvas.height = ch;
-          canvas.style.width = `${w}px`; canvas.style.height = `${h}px`;
-          gl.viewport(0, 0, cw, ch);
-        }
-        gl.uniform2f(light.u.view, w, h);
-        gl.uniform1f(light.u.dpr, dpr);
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lines.flatMap(ribbon)), gl.DYNAMIC_DRAW);
-      }
-      gl.clear(gl.COLOR_BUFFER_BIT);
-      let any = false;
-      lines.forEach((l, i) => {
-        l.op = clamp(l.op + (l.live ? dt : -dt) / 300);
-        any = any || l.live || l.op > 0;
-        if (!l.op) return;
-        const dur = 2400 + (i % 3) * 350;
-        gl.uniform1f(light.u.slide, -0.12 + 1.24 * ((now % dur) / dur));
-        gl.uniform1f(light.u.op, l.op);
-        gl.drawArrays(gl.TRIANGLE_STRIP, i * COUNT, COUNT);
-      });
-      return any;
-    }
-    st.lost(() => {});
-    return () => { moved = true; st.wake(); };
-  };
-
-  // ---- Tailscale: the computer with the library reaches the laptop, phone and tablet below it ----
-  scene("tail", (el) => {
-    const box = el.querySelector(".tailnet");
-    const svg = box.querySelector(".tn-wires");
-    const devs = [...box.querySelectorAll(".tn-dev")];
-    const [host, laptop, tablet, phone] = devs;
-    const row = [laptop, phone, tablet];
-    const hub = box.querySelector(".tn-hub");
-    const lines = beams(svg, 5);
-    const light = runLight(svg, box, lines);
-    const scr = (d) => d.querySelector(".tn-screen");
-    return (p) => {
-      fit(svg, box);
-      // From the foot of the computer down to the top of each device, then along the row.
-      const [hx, hy] = at(box, host, 0.5, 1, dz);
-      row.forEach((d, i) => {
-        const [x, y] = at(box, scr(d), 0.5, 0, dz);
-        aimBeam(lines[i], [hx + (x - hx) * 0.12, hy + 2], [x, y - 4], true);
-      });
-      const y = box.clientHeight * 0.8;
-      aimBeam(lines[3], [at(box, scr(laptop), 1, 0, dz)[0] + 6, y], [at(box, scr(phone), 0, 0, dz)[0] - 6, y]);
-      aimBeam(lines[4], [at(box, scr(phone), 1, 0, dz)[0] + 6, y], [at(box, scr(tablet), 0, 0, dz)[0] - 6, y]);
-      turn([host, ...row], p, 0.03, 0.05);
-      hub.classList.toggle("in", p >= 0.2);
-      lines.forEach((l, i) => drawBeam(l, seg(p, 0.26 + i * 0.06, 0.36 + i * 0.06)));
-      light();
-      host.classList.add("lit");
-      row.forEach((d, i) => d.classList.toggle("lit", p >= 0.36 + i * 0.06));
-    };
+    return render;
   });
 
-  // ---- Casting: the devices come up, the beams reach the TV, and the TV plays ----
-  scene("cast", (el) => {
-    const devs = [...el.querySelectorAll(".dev")];
-    const box = el.querySelector(".cast-scene");
-    const svg = box.querySelector(".cast-lines");
-    const lines = beams(svg, devs.length);
-    const tv = box.querySelector(".tv");
-    return (p) => {
-      fit(svg, box);
-      const [tx, ty] = at(box, tv, 0.5, 1, dz);
-      devs.forEach((d, i) => {
-        const [x, y] = at(box, d.querySelector(".lp-screen"), 0.5, 0, dz);
-        aimBeam(lines[i], [x, y - 6], [tx + (x - tx) * 0.2, ty + 4], true);
-        drawBeam(lines[i], seg(p, 0.22 + i * 0.04, 0.34 + i * 0.04));
-      });
-      turn(devs, p, 0.04, 0.07);
-      box.style.setProperty("--tv", seg(p, 0.38, 0.52).toFixed(3));
-      box.style.setProperty("--rx", seg(p, 0.48, 0.58).toFixed(3));
-      box.style.setProperty("--at", `${lerp(30, 46, seg(p, 0.3, 1)).toFixed(1)}%`);
-    };
-  });
-
-  // ---- Where you stopped: the episodes you watched fill in, and Resume is pressed ----
-  scene("resume", (el) => {
-    const cubes = [...el.querySelectorAll(".cubes i")];
-    const seen = cubes.findIndex((c) => c.classList.contains("half"));
-    const card = el.querySelector(".pickup");
-    const btn = el.querySelector(".pk-resume");
-    return (p) => {
-      cubes.forEach((c, i) => {
-        const on = p >= 0.08 + i * 0.035;
-        c.classList.toggle("on", i < seen && on);
-        c.classList.toggle("half", i === seen && on);
-      });
-      card.style.setProperty("--zoom", (1.08 - 0.08 * seg(p, 0, 0.9)).toFixed(4));
-      btn.classList.toggle("press", p >= 0.66 && p < 0.74);
-    };
-  });
-
-  // ---- Watch together: the room connects and everyone comes in, Kai last ----
-  scene("room", (el) => {
-    const room = el.querySelector(".room2");
-    const people = [...el.querySelectorAll(".r2-people li")];
-    return (p) => {
-      room.classList.toggle("live", p >= 0.06);
-      room.classList.toggle("show", p >= 0.12);
-      turn(people, p, 0.2, 0.12);
-      people[people.length - 1].classList.toggle("ready", p >= 0.62);
-    };
-  });
-
-  // ---- The end card: the beams burst from the logo as it comes up to just under the middle ----
-  scene("end", (el) => {
+  // ---- The end card: the beams burst from the logo ----
+  scene("end", 1.6, (el) => {
     const fin = el.querySelector(".finale"), mark = el.querySelector(".end-mark");
-    // The burst starts as the logo reaches the spine's lit end (SPINE_AT) and builds over a stretch of
-    // scroll (about six wheel notches in a 1400 px window), not over how far the logo moves, since
-    // the logo slows down once the card holds the screen. Before the hold the logo moves with the
-    // page, so the scroll position where it passes the start line is worked out from there.
-    let start = null, shown = 0;
     return (p) => {
-      const r = mark.getBoundingClientRect(), my = r.top + r.height / 2;
-      // Arriving already past the start (a jump to the end, a reload further down), it is simply out.
-      if (start === null && (my < SPINE_AT * innerHeight || el.getBoundingClientRect().top <= 0)) shown = 1;
-      if (p >= 1) shown = 1;
-      if (start === null || el.getBoundingClientRect().top > 0) start = scrollY + my - SPINE_AT * innerHeight;
-      // Once out, the burst stays out: scrolling back up does not take it back.
-      shown = Math.max(shown, seg(scrollY - start, 0, 0.45 * innerHeight));
-      el.style.setProperty("--glow", shown.toFixed(3));
-      // The beams burst from the logo, wherever the drift has put it.
+      el.style.setProperty("--glow", seg(p, 0, 1).toFixed(3));
       const [x, y] = at(fin, mark);
       fin.style.setProperty("--cx", `${x.toFixed(1)}px`);
       fin.style.setProperty("--cy", `${y.toFixed(1)}px`);
     };
-  }, { ease: 0.2, live: true });
+  });
 
-  if (!scenes.length) return;
-  if (reduced) { scenes.forEach((s) => s.render(1)); return; }
-
-  // Easing into and out of a held screen. While a scene holds the screen its content's speed falls
-  // from the page's own (1 px per px scrolled) to a slow drift, over the first `E` pixels of the
-  // hold, and climbs back over the last `E`. The content is offset by how far it has travelled
-  // against the middle of the hold, so it sits at the same place on entry and exit as it would
-  // without easing, and nothing jumps when the hold starts or ends.
-  const DRIFT = 0.06;
-  const shift = (s, L, ease) => {
-    const E = Math.min(innerHeight * ease, L / 2);
-    const ramp = (x) => { const u = x / E; return x - (1 - DRIFT) * E * (u ** 3 - u ** 4 / 2); };
-    const dE = (E * (1 + DRIFT)) / 2, total = 2 * dE + DRIFT * (L - 2 * E);
-    const d = s <= E ? ramp(s) : s >= L - E ? total - ramp(L - s) : dE + DRIFT * (s - E);
-    return total / 2 - d;
-  };
-
-  // The page is held still by the scene under the middle of the window (not by something pinned
-  // inside it, which stays put while the page around it moves), or by `ref` when one is given.
-  const settle = (s, ref) => {
-    if (!ref) { const hit = document.elementFromPoint(innerWidth / 2, innerHeight / 2); ref = hit?.closest(".scroll-scene") || hit || document.body; }
-    const before = ref.getBoundingClientRect().top;
-    s.played = true;
-    s.el.classList.add("played");
-    s.el.style.removeProperty("--shift");
-    const moved = ref.getBoundingClientRect().top - before;
-    if (Math.abs(moved) > 0.5) scrollBy({ top: moved, behavior: "instant" });
-    if (s.live) s.render(1);
-  };
-
-  let frame = 0, all = true, lastY = scrollY;
-  function tick() {
-    frame = 0;
-    const up = scrollY < lastY;
-    lastY = scrollY;
-    for (const s of scenes) {
-      if (s.played) continue;
-      const r = s.el.getBoundingClientRect();
-      // A scene that has played to the end and is off the screen lets go of the page for good:
-      // it becomes as tall as its content and no longer holds or slows the scroll. The page is
-      // kept still around it, so nothing on screen moves when it shrinks.
-      if (r.bottom < 0) s.peak = 1;
-      if (s.peak >= 1 && (r.bottom < 0 || r.top > innerHeight)) { s.render(1); settle(s); continue; }
-      // The end card is the last thing on the page, so it can't be scrolled past; it lets go the
-      // first time the page is scrolled back up after it has played, with its logo held in place.
-      if (s.live && s.peak >= 1 && up) { settle(s, s.el.querySelector(".end-mark")); continue; }
-      if (!all && (r.bottom < -innerHeight || r.top > innerHeight * 2)) continue;
-      const L = Math.max(1, s.el.offsetHeight - innerHeight);
-      const p = clamp(-r.top / L);
-      if (!all && (s.live ? r.top === s.top : Math.abs(p - s.last) < 0.0005)) continue;
-      s.last = p;
-      s.top = r.top;
-      s.el.style.setProperty("--p", p.toFixed(4));
-      // The pinned content is zoomed by dz in a big window, so its offset is given in its own pixels.
-      s.el.style.setProperty("--shift", `${(shift(p * L, L, s.ease) / dz).toFixed(1)}px`);
-      // A scene plays once: scrolling back up leaves it where it got to, finished or not, and
-      // scrolling down again carries on from there.
-      s.peak = Math.max(s.peak, p);
-      s.render(s.peak);
-      stage(s.el, s.peak);
-    }
-    all = false;
+  const still = reduced || !("IntersectionObserver" in window);
+  for (const s of scenes) {
+    s.p = still ? 1 : 0;
+    s.render(s.p);
+    // Fonts, pictures and the window can move things; a scene measures again when its size changes.
+    if ("ResizeObserver" in window) new ResizeObserver(() => s.render(s.p)).observe(s.el);
   }
-  const ask = () => { if (!frame) frame = requestAnimationFrame(tick); };
-  addEventListener("scroll", ask, { passive: true });
-  addEventListener("resize", () => { all = true; ask(); });
-  wide.addEventListener("change", () => { scenes.forEach((s) => (s.last = -1)); ask(); });
-  tick();
+  if (still) return;
+
+  // One clock for all of them. A scene that leaves the screen waits, and carries on when it is back.
+  let frame = 0, then = 0;
+  const tick = (now) => {
+    const dt = Math.min(0.05, (now - then) / 1000);
+    then = now;
+    let busy = false;
+    for (const s of scenes) {
+      if (!s.on || s.p >= 1 || s.el.dataset.held !== undefined) continue;
+      s.p = Math.min(1, s.p + dt / s.secs);
+      if (s.p >= 1 && s.again !== undefined) s.p = s.again / s.secs;
+      s.render(s.p);
+      busy = true;
+    }
+    frame = busy ? requestAnimationFrame(tick) : 0;
+  };
+  // A scene starts once nearly all of it is on screen, so nothing important happens before it can be
+  // seen, and it waits whenever a good part of it has left.
+  const steps = Array.from({ length: 41 }, (_, i) => i / 40);
+  for (const s of scenes) {
+    const io = new IntersectionObserver(([e]) => {
+      const filled = e.intersectionRect.height / innerHeight;
+      s.on = s.on ? e.intersectionRatio >= 0.6 || filled >= 0.55 : e.intersectionRatio >= 0.75 || filled >= 0.75;
+      if (s.on && s.p < 1 && !frame) { then = performance.now(); frame = requestAnimationFrame(tick); }
+    }, { threshold: steps, rootMargin: "-68px 0px 0px 0px" });
+    io.observe(s.el.querySelector(".row-vis, .lt, .get-actions"));
+  }
 })();
 
-// The spine: one faint beam that runs from scene to scene down the page, curving from each demo to
-// the next and ending at the last one. It is drawn from the live positions of those pieces every
-// frame, so it moves exactly as the page does and slows when a scene holds the screen. Everything
-// above a line at SPINE_AT of the window is lit, and stays lit; the end card bursts when its logo
-// reaches the same line.
+// The films: each loads as its scene comes near and plays only while it is on screen, unless its
+// scene holds it (data-hold). With reduced motion they stay on their first picture.
+AB.film = (v) => { if (!v.src) v.src = AB.ROOT + v.dataset.film; };
 (() => {
-  const main = document.querySelector("main");
-  const wide = matchMedia("(min-width: 761px)");
-  if (!main || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const stops = [
-    ...[...document.querySelectorAll(".rows-lead .row-vis, .tour-window, #features .row-vis")],
-  ];
-  // A canvas, not an SVG: a browser makes a window-sized SVG anew on the processor for every frame
-  // of a scroll, which was most of what scrolling this page cost.
-  const canvas = document.createElement("canvas");
-  canvas.className = "spine";
-  canvas.setAttribute("aria-hidden", "true");
-  canvas.dataset.js = "";
-  document.body.append(canvas);
-  const ctx = canvas.getContext("2d");
-  const stroke = (path, width, alpha) => {
-    ctx.lineWidth = width;
-    ctx.strokeStyle = `rgba(253, 201, 1, ${alpha})`;
-    ctx.stroke(path);
-  };
-  const lerp2 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-  // The bend between two points: it leaves the first going straight down and arrives at the
-  // second going straight down.
-  const bend = (a, b) => { const h = (b[1] - a[1]) / 2; return [a, [a[0], a[1] + h], [b[0], b[1] - h], b]; };
-  const at = (c, t) => { const a = lerp2(c[0], c[1], t), b = lerp2(c[1], c[2], t), d = lerp2(c[2], c[3], t); return lerp2(lerp2(a, b, t), lerp2(b, d, t), t); };
-  const split = (c, t) => {
-    const a = lerp2(c[0], c[1], t), b = lerp2(c[1], c[2], t), d = lerp2(c[2], c[3], t);
-    const e = lerp2(a, b, t), f = lerp2(b, d, t);
-    return [c[0], a, e, lerp2(e, f, t)];
-  };
-  const tAtY = (c, y) => { let lo = 0, hi = 1; for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (at(c, m)[1] < y) lo = m; else hi = m; } return (lo + hi) / 2; };
-  const f = (v) => v.toFixed(1);
-  const d = (c) => `M${f(c[0][0])} ${f(c[0][1])} C${f(c[1][0])} ${f(c[1][1])}, ${f(c[2][0])} ${f(c[2][1])}, ${f(c[3][0])} ${f(c[3][1])}`;
-  let frame = 0, reach = 0;
-  function draw() {
-    frame = 0;
-    if (!wide.matches) return;
-    const H = innerHeight;
-    const centre = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
-    const pts = stops.map(centre);
-    const curves = pts.slice(1).map((p, i) => bend(pts[i], p));
-    // The canvas is only as wide as the line wanders, with room for the bright point
-    const xs = pts.map((p) => p[0]), X = Math.floor(Math.min(...xs)) - 17, W = Math.ceil(Math.max(...xs)) + 17 - X;
-    const dpr = Math.min(devicePixelRatio || 1, 2), cw = Math.round(W * dpr), ch = Math.round(H * dpr);
-    if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
-    canvas.style.left = `${X}px`;
-    canvas.style.width = `${W}px`;
-    // How far the lit part reaches: the place where the beam crosses the line, never going back.
-    const line = H * SPINE_AT;
-    let u = 0;
-    if (line >= pts[pts.length - 1][1]) u = curves.length;
-    else {
-      const i = curves.findIndex((c) => c[0][1] <= line && line < c[3][1]);
-      if (i >= 0) u = i + tAtY(curves[i], line);
-      else if (line >= pts[0][1]) u = 0;
-    }
-    reach = Math.max(reach, u);
-    const near = (c) => Math.max(c[0][1], c[3][1]) > -H && Math.min(c[0][1], c[3][1]) < 2 * H;
-    const track = new Path2D(curves.filter(near).map(d).join(" "));
-    const whole = Math.floor(reach), part = reach - whole;
-    const litPath = curves.slice(0, whole).filter(near).map(d);
-    if (whole < curves.length && part > 0) litPath.push(d(split(curves[whole], part)));
-    const lit = new Path2D(litPath.join(" "));
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, cw, ch);
-    ctx.setTransform(cw / W, 0, 0, ch / H, -X * cw / W, 0);
-    ctx.lineCap = "round";
-    stroke(track, 1.5, 0.04);
-    stroke(lit, 10, 0.05);
-    stroke(lit, 1.5, 0.32);
-    // The bright point where the lit part ends
-    const tip = whole < curves.length ? at(curves[whole], part) : pts[pts.length - 1];
-    if (reach > 0 && reach < curves.length && tip[1] > 0 && tip[1] < H) {
-      const head = ctx.createRadialGradient(...tip, 0, ...tip, 16);
-      head.addColorStop(0, "rgba(255, 246, 208, 0.45)");
-      head.addColorStop(0.35, "rgba(253, 201, 1, 0.3375)");
-      head.addColorStop(1, "rgba(253, 201, 1, 0)");
-      ctx.fillStyle = head;
-      ctx.fillRect(tip[0] - 16, tip[1] - 16, 32, 32);
-    }
-  }
-  const ask = () => { if (!frame) frame = requestAnimationFrame(draw); };
-  addEventListener("scroll", ask, { passive: true });
-  addEventListener("resize", ask);
-  wide.addEventListener("change", ask);
-  draw();
+  if (!("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const near = new IntersectionObserver((seen) => seen.forEach(({ target: v, isIntersecting }) => {
+    if (!isIntersecting) return;
+    near.unobserve(v);
+    AB.film(v);
+    new IntersectionObserver(([e]) => {
+      if (e.isIntersecting) v.dataset.seen = "1"; else delete v.dataset.seen;
+      if (e.isIntersecting && v.dataset.hold === undefined) v.play().catch(() => {}); else v.pause();
+    }).observe(v.closest(".seats") || v);
+  }), { rootMargin: "100% 0px" });
+  document.querySelectorAll("video[data-film]").forEach((v) => near.observe(v));
 })();
 
 // Prototype: the end card's light drawn by a shader instead of CSS. One canvas fills the finale and
@@ -668,21 +402,22 @@ void main() {
   const canvas = document.createElement("canvas");
   canvas.className = "finale-gl";
   canvas.dataset.js = "";
-  const st = AB.light && AB.light.stage(canvas, fin, draw);
+  const st = AB.light.stage(canvas, fin, draw);
   if (!st) return;
   const { gl } = st;
-  // A quad: across the whole canvas, or `box` (middle and half size) turned with the beams.
-  const vs = `attribute vec2 a; uniform vec4 box; uniform vec2 view;
+  // A quad: across the whole canvas, or `box` (middle and half size) lying along the beams.
+  const vs = `attribute vec2 a; uniform vec4 box; uniform vec2 view; uniform float turn;
 void main() {
   vec2 d = a * 2.0 - 1.0;
-  vec2 q = box.xy + d.x * box.z * vec2(0.8660254, -0.5) + d.y * box.w * vec2(0.5, 0.8660254);
+  float a0 = -0.5235988 + turn;
+  vec2 q = box.xy + d.x * box.z * vec2(cos(a0), sin(a0)) + d.y * box.w * vec2(-sin(a0), cos(a0));
   gl_Position = box.z > 0.0 ? vec4(q.x / view.x * 2.0 - 1.0, 1.0 - q.y / view.y * 2.0, 0.0, 1.0) : vec4(d, 0.0, 1.0);
 }`;
   // Beams: offset across the beam (px), core width (px), brightness. The same seven as the CSS ones.
   const beams = [[0, 2.2, 1], [-46, 1.4, 0.7], [52, 1.7, 0.8], [-110, 9, 0.35], [120, 12, 0.3], [-190, 1.4, 0.5], [210, 1.7, 0.45]];
-  const fs = `uniform vec2 res; uniform float run; uniform vec2 c; uniform float glow; uniform float t; uniform float dpr;
-const vec2 D = vec2(0.8660254, -0.5);
-const vec2 N = vec2(0.5, 0.8660254);
+  const fs = `uniform float run; uniform vec2 res; uniform vec2 c; uniform float glow; uniform float t; uniform float dpr;
+uniform float turn; uniform vec3 m; uniform float wave;
+vec2 D, N;
 float beam(vec2 p, float off, float w, float a, float i, float L) {
   float k = clamp(glow * 1.8 - i * 0.12, 0.0, 1.0);
   if (k <= 0.0) return 0.0;
@@ -697,12 +432,19 @@ float beam(vec2 p, float off, float w, float a, float i, float L) {
   return (core + halo + glint) * a * k * ends;
 }
 void main() {
+  float a0 = -0.5235988 + turn;
+  D = vec2(cos(a0), sin(a0));
+  N = vec2(-D.y, D.x);
   vec2 px = vec2(gl_FragCoord.x, res.y - gl_FragCoord.y) / dpr;
   vec2 size = res / dpr;
   vec2 p = px - c;
   float L = length(size);
   float s = 0.0;
 ${beams.map(([o, w, a], i) => `  s += beam(p, ${o.toFixed(1)}, ${w.toFixed(1)}, ${a.toFixed(2)}, ${i}.0, L);`).join("\n")}
+  // Brighter under the pointer, and where a click's wave is passing
+  s *= 1.0 + m.z * 1.4 * exp(-dot(px - m.xy, px - m.xy) / 26000.0);
+  float d = (length(p) - wave) / 70.0;
+  s *= 1.0 + 4.0 * exp(-d * d) * step(0.0, wave) * exp(-wave / 900.0);
   float R = 0.3 * min(size.x, size.y);
   float bloom = exp(-dot(p, p) / (R * R)) * 0.16 * glow;
   vec3 gold = vec3(1.0, 0.76, 0.02);
@@ -714,13 +456,13 @@ ${beams.map(([o, w, a], i) => `  s += beam(p, ${o.toFixed(1)}, ${w.toFixed(1)}, 
   float a = clamp(max(col.r, max(col.g, col.b)), 0.0, 1.0);
   gl_FragColor = vec4(col, a);
 }`;
-  const lit = AB.light.program(gl, vs, fs);
+  const lights = AB.light.program(gl, vs, fs);
   const copy = AB.light.program(gl, "attribute vec2 a; varying vec2 uv; void main() { uv = a; gl_Position = vec4(a * 2.0 - 1.0, 0.0, 1.0); }",
     "uniform sampler2D art; varying vec2 uv; void main() { gl_FragColor = texture2D(art, uv); }");
-  if (!lit || !copy) { st.stop(); return; }
+  if (!lights || !copy) { st.stop(); return; }
   AB.light.square(gl);
-  const U = lit.u;
-  // The light at rest, kept as a picture: once the card stands still only the glints are drawn anew.
+  const U = lights.u;
+  // The light without its glints, kept as a picture: while nothing else moves only they are drawn anew.
   const still = gl.createTexture(), desk = gl.createFramebuffer();
   gl.bindTexture(gl.TEXTURE_2D, still);
   for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
@@ -732,31 +474,57 @@ ${beams.map(([o, w, a], i) => `  s += beam(p, ${o.toFixed(1)}, ${w.toFixed(1)}, 
     const w = Math.round(fin.clientWidth * dpr), h = Math.round(fin.clientHeight * dpr);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); }
   };
-  // It draws only while the finale is on screen and lit; off screen it sleeps.
-  const t0 = performance.now();
-  let was = "", kept = "", bare = false;
-  function draw(now) {
+  // The beams swing a little toward the pointer and brighten under it, and a click on the logo
+  // sends a wave of light out along them.
+  const aim = { x: 0, y: 0, k: 0 }, lit = { turn: 0, x: 0, y: 0, k: 0 };
+  let struck = -1;
+  end.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse") return;
+    const b = fin.getBoundingClientRect(), z = b.width / fin.clientWidth || 1;
+    aim.x = (e.clientX - b.left) / z;
+    aim.y = (e.clientY - b.top) / z;
+    if (!aim.k && lit.k < 0.02) { lit.x = aim.x; lit.y = aim.y; }
+    aim.k = 1;
+    st.wake();
+  });
+  end.addEventListener("pointerleave", () => { aim.k = 0; st.wake(); });
+  end.querySelector(".end-mark").addEventListener("click", () => { struck = performance.now(); st.wake(); });
+  let t = 0, was = "", kept = "", bare = false;
+  function draw(now, dt, flow) {
     fit();
+    t += flow / 1000;
     const glow = parseFloat(end.style.getPropertyValue("--glow")) || 0;
     const cx = parseFloat(fin.style.getPropertyValue("--cx")) || fin.clientWidth / 2;
     const cy = parseFloat(fin.style.getPropertyValue("--cy")) || fin.clientHeight / 2;
-    const w = canvas.width / dpr, h = canvas.height / dpr, L = Math.hypot(w, h), t = (now - t0) / 1000;
-    const state = [glow, cx, cy, canvas.width, canvas.height].join();
-    gl.useProgram(lit.p);
+    const w = canvas.width / dpr, h = canvas.height / dpr, L = Math.hypot(w, h);
+    // sin(2d) is the same for both ends of a beam, so it never jumps as the pointer goes round
+    const dx = aim.x - cx, dy = aim.y - cy;
+    const lean = aim.k * Math.min(1, Math.hypot(dx, dy) / 260) * 0.2 * Math.sin(2 * (Math.atan2(dy, dx) + Math.PI / 6));
+    // Toward its aim by a share every 60th of a second, and all the way once nobody could tell
+    const near = (v, to, share, end_) => (Math.abs(to - v) < end_ ? to : to + (v - to) * (1 - share) ** (dt / 16.67));
+    lit.turn = near(lit.turn, lean, 0.06, 0.0002);
+    for (const k of ["x", "y", "k"]) lit[k] = near(lit[k], aim[k], 0.12, k === "k" ? 0.002 : 0.3);
+    const wave = struck < 0 ? -1 : (now - struck) * 1.5;
+    if (wave > 3600) struck = -1;
+    const state = [glow, cx, cy, canvas.width, canvas.height, lit.turn, lit.k && [lit.x, lit.y, lit.k], wave].join();
+    gl.useProgram(lights.p);
     gl.uniform2f(U.res, canvas.width, canvas.height);
     gl.uniform2f(U.view, w, h);
     gl.uniform2f(U.c, cx, cy);
     gl.uniform1f(U.glow, glow);
     gl.uniform1f(U.t, t);
     gl.uniform1f(U.dpr, dpr);
+    gl.uniform1f(U.turn, lit.turn);
+    gl.uniform3f(U.m, lit.x, lit.y, lit.k);
+    gl.uniform1f(U.wave, Math.max(-1, wave));
     gl.uniform4f(U.box, 0, 0, 0, 0);
     gl.uniform1f(U.run, 1);
     if (state !== was) {
-      // The card is moving, or its light still opening: all of it changes
+      // The light is opening, or answering the visitor: all of it changes
       was = state;
       bare = false;
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      return glow > 0;
+      return true;
     }
     if (kept !== state) {
       kept = state;
@@ -767,21 +535,24 @@ ${beams.map(([o, w, a], i) => `  s += beam(p, ${o.toFixed(1)}, ${w.toFixed(1)}, 
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.uniform1f(U.run, 1);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      bare = false;
     }
-    // Each glint as the shader places it, if any of it is on the canvas
+    // Each glint where the shader puts it, if any of it is in the window
+    const page = fin.getBoundingClientRect(), top = Math.max(0, -page.top), foot = Math.min(h, innerHeight - page.top);
+    const a0 = lit.turn - Math.PI / 6, C = Math.cos(a0), S = Math.sin(a0);
     const spots = beams.flatMap(([off, wide], i) => {
       const k = Math.min(1, Math.max(0, glow * 1.8 - i * 0.12)), g = (t / (4 + i * 0.9) + i * 0.137) % 1, gp = (g * 2.4 - 1.2) * k * L;
-      const x = cx + gp * 0.8660254 + off * 0.5, y = cy - gp * 0.5 + off * 0.8660254, long = 270, tall = 4 * (wide * 3 + 3);
-      const rx = long * 0.8660254 + tall * 0.5, ry = long * 0.5 + tall * 0.8660254;
-      return k > 0 && x > -rx && x < w + rx && y > -ry && y < h + ry ? [[x, y, long, tall]] : [];
+      const x = cx + gp * C - off * S, y = cy + gp * S + off * C, long = 270, tall = 4 * (wide * 3 + 3);
+      const rx = long * Math.abs(C) + tall * Math.abs(S), ry = long * Math.abs(S) + tall * Math.abs(C);
+      return k > 0 && Math.abs(gp) < k * L + long && x > -rx && x < w + rx && y > top - ry && y < foot + ry ? [[x, y, long, tall]] : [];
     });
-    if (!spots.length && bare) return glow > 0;
+    if (!spots.length && bare) return false;
     bare = !spots.length;
     gl.useProgram(copy.p);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    gl.useProgram(lit.p);
+    gl.useProgram(lights.p);
     for (const s of spots) { gl.uniform4f(U.box, ...s); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
-    return glow > 0;
+    return false;
   }
   addEventListener("scroll", st.wake, { passive: true });
   addEventListener("resize", st.wake);

@@ -3,26 +3,56 @@
 // frame, and that alone kept laptops' fans running (#2116). Here each picture is made once and a
 // frame only places it.
 AB.light = (() => {
-  // A canvas over `box` that draws only while it is on screen. `draw(now, dt)` returns false once
-  // there is nothing left to move, and the canvas then sleeps until wake().
+  // Every frame shown costs the browser the same, however little is in it, so the drawing below is
+  // not what counts: the number of frames is. Slow motion gets 30 a second and what answers the
+  // visitor gets 60. With nobody there (no pointer, key, touch or scroll for a while, or another
+  // window in front) the motion glides to a stop, and the first sign of a visitor sets it going.
+  const SLOW = 33, ALONE = 30000, AWAY = 4000;
+  const stages = new Set();
+  let seenAt = performance.now(), alarm = 0, resting = false;
+  const check = () => {
+    clearTimeout(alarm);
+    const left = seenAt + (document.hasFocus() ? ALONE : AWAY) - performance.now();
+    if (left > 0) alarm = setTimeout(check, left + 20); else resting = true;
+  };
+  const here = () => {
+    seenAt = performance.now();
+    if (!resting) return;
+    resting = false;
+    check();
+    stages.forEach((wake) => wake());
+  };
+  for (const type of ["pointermove", "pointerdown", "keydown", "scroll", "wheel", "touchstart", "focus"]) addEventListener(type, here, { passive: true, capture: true });
+  addEventListener("blur", () => { seenAt = performance.now(); check(); });
+  check();
+
+  // A canvas over `box` that draws only while it is on screen. `draw(now, dt, flow)` gets how long
+  // the last frame lasted and how much of that its slow motion moves, which falls to nothing with
+  // nobody there. It answers whether something quick is going on, and gets every frame if so.
   function stage(canvas, box, draw) {
     const gl = canvas.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, powerPreference: "low-power" });
     if (!gl) return null;
-    let on = false, frame = 0, last = 0, live = true;
+    let on = false, frame = 0, timer = 0, last = 0, live = true, pace = 1;
+    const next = () => { if (!frame) frame = requestAnimationFrame(tick); };
     const tick = (now) => {
       frame = 0;
+      clearTimeout(timer);
       if (!on || !live) return;
-      // Screens above 100 Hz get every second or third frame: 60 to 82 a second, and nothing here
-      // moves as much as a pixel between two of them but the glints, which are wider than a poster.
-      if (now - last < 9) { frame = requestAnimationFrame(tick); return; }
+      // Screens above 100 Hz get every second or third frame: 60 to 82 a second
+      if (now - last < 9) { next(); return; }
       const dt = Math.min(100, now - last);
       last = now;
-      if (draw(now, dt) !== false) frame = requestAnimationFrame(tick);
+      // Two seconds to glide to a stop, under one to set off again
+      pace = Math.min(1, Math.max(0, pace + (resting ? -dt / 2000 : dt / 800)));
+      if (draw(now, dt, dt * pace * pace * (3 - 2 * pace))) next();
+      // The timer ends a little early, and the frame then falls on the screen's own beat
+      else if (pace) timer = setTimeout(next, SLOW - 7);
     };
-    const wake = () => { if (on && live && !frame) frame = requestAnimationFrame(tick); };
+    const wake = () => { if (on && live) next(); };
     const seen = new IntersectionObserver((es) => { on = es[es.length - 1].isIntersecting; wake(); });
     seen.observe(box);
-    const stop = () => { live = false; seen.disconnect(); cancelAnimationFrame(frame); canvas.remove(); };
+    stages.add(wake);
+    const stop = () => { live = false; stages.delete(wake); seen.disconnect(); clearTimeout(timer); cancelAnimationFrame(frame); canvas.remove(); };
     return { gl, wake, stop, lost: (f) => canvas.addEventListener("webglcontextlost", () => { stop(); f(); }, { once: true }) };
   }
 
@@ -56,11 +86,5 @@ AB.light = (() => {
     return b;
   }
 
-  // How much of a line `half` px to each side of its middle is left at `y` after a blur of `s`.
-  const BLUR = `
-float erf(float x) { return sign(x) * sqrt(1.0 - exp(-1.2732 * x * x)); }
-float soft(float y, float half_, float s) { float k = 0.70711 / s; return 0.5 * (erf((y + half_) * k) - erf((y - half_) * k)); }
-`;
-
-  return { stage, program, square, BLUR };
+  return { stage, program, square };
 })();

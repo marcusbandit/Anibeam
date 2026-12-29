@@ -1,6 +1,6 @@
 // The home page. Shared pieces (strings, the visitor's system, the release links, copy buttons)
 // come from common.js, which loads first.
-// Pauses infinite motion (the hero's lanes, the cast lines) while it is off screen.
+// Pauses infinite motion (the hero's lanes) while it is off screen.
 const motionGate = (el) => {
   if (!el || !("IntersectionObserver" in window)) return;
   // CSS reads --motion; an SVG's own animation (the cast arc's dot) is paused through its clock.
@@ -28,7 +28,7 @@ const onceInView = (els, threshold = 0.45) => {
   const { t, names, os } = AB;
   const mains = [...document.querySelectorAll(".dl-auto")];
   const want = { linux: ["stable", "appimage"], windows: ["stable", "setup"], mac: ["stable", "dmg"], android: ["phone", "apk"] }[os];
-  let file = null;
+  let file = null, direct = false;
   let chip = os === "mac" ? undefined : null;
 
   // Rewritten whole each time, so a Mac found to be Intel goes back to the plain words, and a
@@ -38,7 +38,11 @@ const onceInView = (els, threshold = 0.45) => {
     if (os === "ios") text = t("Coming to iPhone soon");
     else if (os === "android") text = t("Get the Android app");
     else if (want && !(os === "mac" && chip === false)) text = t("Download for {os}", { os: names[os] });
-    for (const m of mains) m.querySelector("span").textContent = text;
+    for (const m of mains) {
+      m.querySelector("span").textContent = m.classList.contains("started") ? t("Download started") : text;
+      const next = m.parentElement.querySelector(".dl-other.next");
+      if (next) next.textContent = t("Getting started");
+    }
   }
   function aim() {
     const sure = os !== "mac" || chip === true;
@@ -52,6 +56,18 @@ const onceInView = (els, threshold = 0.45) => {
       else if (file && sure) m.href = file;
     }
   }
+  // A press that starts a download says so for a moment, and "Other platforms" beside it becomes the
+  // next step. A press that only opens a page changes nothing.
+  for (const m of mains) m.addEventListener("click", (e) => {
+    if (!direct || m.href !== file || e.defaultPrevented) return;
+    clearTimeout(m.timer);
+    m.style.minWidth = `${m.offsetWidth}px`;
+    m.classList.add("started");
+    m.timer = setTimeout(() => { m.classList.remove("started"); m.style.minWidth = ""; label(); }, 5000);
+    const next = m.parentElement.querySelector(".dl-other");
+    if (next) { next.href = `${AB.ROOT}wiki/${os === "android" ? "phone" : "getting-started"}/`; next.classList.add("next"); }
+    label();
+  });
   label();
   aim();
   document.addEventListener("langchange", label);
@@ -59,27 +75,17 @@ const onceInView = (els, threshold = 0.45) => {
   AB.macChip.then((c) => { chip = c; label(); aim(); });
   AB.releases().then((r) => {
     const from = r && r[want[0]];
-    file = from ? from.assets[want[1]] || from.url : null;
+    const asset = from && from.assets[want[1]];
+    file = asset || (from ? from.url : null);
+    direct = !!asset;
     aim();
   });
 })();
 
 motionGate(document.querySelector(".beams"));
-motionGate(document.querySelector(".cast-scene"));
 
 motionGate(document.getElementById("lanes"));
 
 // Each section plays its one action the first time it is mostly on screen.
 // A scene (scenes.js) plays from the scroll instead.
 onceInView([...document.querySelectorAll(".feat")].filter((f) => !f.closest("[data-scene]")), 0.4);
-
-// The player card is drawn at the app's own 960 x 540 and scaled to fit, so every size matches.
-(() => {
-  const player = document.querySelector(".player");
-  const stage = player && player.querySelector(".pl-stage");
-  if (!stage) return;
-  const fit = () => stage.style.setProperty("--k", (player.clientWidth / 960).toFixed(4));
-  fit();
-  if ("ResizeObserver" in window) new ResizeObserver(fit).observe(player);
-  else addEventListener("resize", fit);
-})();
