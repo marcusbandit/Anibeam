@@ -2,6 +2,7 @@
 // the screen, plays once at its own pace, and stays on its last frame (sharing goes round). The page scrolls natively and
 // nothing here follows, slows or holds the scroll. A scene is a pure render(p), p from 0 to 1.
 // With reduced motion each one simply shows its last frame.
+// Most of them can be played with once the film is over; from then on the scene is the visitor's.
 
 (() => {
   if (!document.querySelector("[data-scene]")) return;
@@ -49,6 +50,19 @@
   // Shows each element of a list in turn, from `from`, one every `step`.
   const turn = (els, p, from, step, name = "in") => els.forEach((e, i) => e.classList.toggle(name, p >= from + i * step));
 
+  const inside = (e, box) => { const r = box.getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width); };
+  // Runs step(t) with t from 0 to 1 over ms, and hands back a way to stop it.
+  const tween = (ms, step) => {
+    if (reduced) { step(1); return () => {}; }
+    const t0 = performance.now();
+    let frame = requestAnimationFrame(function run(now) {
+      const t = clamp((now - t0) / ms);
+      step(t * t * (3 - 2 * t));
+      if (t < 1) frame = requestAnimationFrame(run);
+    });
+    return () => cancelAnimationFrame(frame);
+  };
+
   const scenes = [];
   // A scene, how many seconds it takes and, for one that goes round, the second it starts over from.
   const scene = (name, secs, setup, again) => {
@@ -60,11 +74,25 @@
   scene("scan", 2.6, (el) => {
     const files = [...el.querySelectorAll(".sf")];
     const cards = [...el.querySelectorAll(".sp")];
+    const own = new Set(); // the pairs a click has started over
+    const set = (i, st) => { files[i].dataset.st = st; cards[i].dataset.st = st; };
+    // A file and its show light up together, and a click on either matches it again.
+    [files, cards].forEach((list) => list.forEach((e, i) => {
+      const twin = (on) => { files[i].classList.toggle("twin", on); cards[i].classList.toggle("twin", on); };
+      e.addEventListener("pointerenter", (ev) => { if (ev.pointerType === "mouse") twin(true); });
+      e.addEventListener("pointerleave", () => twin(false));
+      e.addEventListener("click", (ev) => {
+        if (ev.target.closest("a") || files[i].dataset.st !== "done") return;
+        own.add(i);
+        set(i, "");
+        setTimeout(() => set(i, "found"), 260);
+        setTimeout(() => set(i, "done"), 900);
+      });
+    }));
     return (p) => files.forEach((f, i) => {
+      if (own.has(i)) return;
       const t0 = 0.02 + i * 0.12;
-      const st = p < t0 ? "" : p < t0 + 0.12 ? "found" : "done";
-      f.dataset.st = st;
-      cards[i].dataset.st = st;
+      set(i, p < t0 ? "" : p < t0 + 0.12 ? "found" : "done");
     });
   });
 
@@ -83,7 +111,34 @@
   scene("week", 4.6, (el) => {
     const week = el.querySelector(".week"), toast = el.querySelector(".wk-toast");
     const days = [...el.querySelectorAll(".wk-day")], eps = [...el.querySelectorAll(".wk-ep")];
+    // Any day can be today: the light glides there and the newest episode of that day is announced.
+    const line = toast.querySelector("span"), OUT = "Episode 13 of Sprite Fright is out";
+    let picked = -1, last = 0, late = 0;
+    const say = () => {
+      if (picked < 0) return;
+      const ep = [...days[picked].querySelectorAll(".wk-ep")].pop();
+      const n = ep.querySelector("em").textContent.match(/\d+/)[0];
+      line.textContent = AB.t(OUT).replace("13", n).replace("Sprite Fright", () => ep.dataset.show);
+    };
+    const pick = (i) => {
+      if (i === picked) return;
+      picked = i;
+      week.classList.add("picked");
+      week.style.setProperty("--day", i);
+      days.forEach((d, k) => d.classList.toggle("today", k === i));
+      eps.forEach((e) => e.classList.toggle("lit", e.dataset.day <= i));
+      toast.classList.remove("on");
+      clearTimeout(late);
+      late = setTimeout(() => { say(); toast.classList.add("on"); }, reduced ? 0 : 320);
+    };
+    days.forEach((d, i) => {
+      d.addEventListener("click", (e) => { if (!e.target.closest("a")) pick(i); });
+      d.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" && last >= 1) pick(i); });
+    });
+    document.addEventListener("langchange", say);
     return (p) => {
+      last = p;
+      if (picked >= 0) return;
       const day = seg(p, 0.12, 0.26) + seg(p, 0.34, 0.48) + seg(p, 0.56, 0.7);
       week.style.setProperty("--day", day.toFixed(4));
       days.forEach((d, i) => d.classList.toggle("today", i === Math.round(day)));
@@ -96,7 +151,32 @@
   scene("sync", 3.2, (el) => {
     const card = el.querySelector(".mark");
     const rows = [...el.querySelectorAll(".mk-row")];
+    // The bar is the visitor's to drag: past 85% the episode is watched and both lists count it.
+    const bar = card.querySelector(".mk-seek");
+    let mine = false, held = false, late = [];
+    const seek = (e) => {
+      const at = inside(e, bar), seen = at >= 0.85;
+      mine = true;
+      card.style.setProperty("--seek", `${(at * 100).toFixed(1)}%`);
+      if (seen === (card.dataset.st === "watched")) return;
+      late.forEach(clearTimeout);
+      card.dataset.st = seen ? "watched" : "";
+      rows.forEach((r) => { r.dataset.st = seen ? "syncing" : ""; });
+      late = seen ? rows.map((r, i) => setTimeout(() => { r.dataset.st = "synced"; }, 420 + i * 260)) : [];
+    };
+    bar.addEventListener("pointerdown", (e) => {
+      if (e.button) return;
+      held = true;
+      bar.setPointerCapture(e.pointerId);
+      card.classList.add("held");
+      // A scene still playing leaves its rows half way; the drag starts them clean.
+      if (!mine) rows.forEach((r) => { r.dataset.st = card.dataset.st === "watched" ? "synced" : ""; });
+      seek(e);
+    });
+    bar.addEventListener("pointermove", (e) => { if (held) seek(e); });
+    for (const end of ["pointerup", "pointercancel"]) bar.addEventListener(end, () => { held = false; card.classList.remove("held"); });
     return (p) => {
+      if (mine) return;
       card.style.setProperty("--seek", `${lerp(70, 100, seg(p, 0.05, 0.4)).toFixed(1)}%`);
       card.dataset.st = p < 0.22 ? "" : "watched";
       rows.forEach((r, i) => {
@@ -112,7 +192,30 @@
     const have = [...el.querySelectorAll(".bl-stop:not(.missing)")];
     const missing = [...el.querySelectorAll(".bl-stop.missing")];
     const all = have.length + missing.length;
+    // Afterwards the light follows the mouse along the line, and each film rises as it goes by.
+    const stops = [...have, ...missing];
+    let last = 0, over = false, to = 0, x = 0, glow = 0, frame = 0;
+    const follow = () => {
+      x = lerp(x, to, reduced ? 1 : 0.16);
+      glow = lerp(glow, over ? 1 : 0, reduced ? 1 : 0.12);
+      const w = line.offsetWidth;
+      // .bl-glint is 120px wide and sits at -10% + 110% of --run (scenes.css)
+      line.style.setProperty("--run", (((x * w - 60) / w + 0.1) / 1.1).toFixed(4));
+      line.style.setProperty("--glow", glow.toFixed(3));
+      stops.forEach((s, i) => s.style.setProperty("--near", (glow * clamp(1 - Math.abs(x - (i + 0.5) / all) * all)).toFixed(3)));
+      frame = over ? (Math.abs(to - x) > 0.0005 || glow < 0.995 ? requestAnimationFrame(follow) : 0) : glow > 0.004 ? requestAnimationFrame(follow) : 0;
+    };
+    line.addEventListener("pointermove", (e) => {
+      if (e.pointerType !== "mouse" || last < 1) return;
+      to = inside(e, line);
+      if (!over && glow < 0.02) x = to;
+      over = true;
+      if (!frame) frame = requestAnimationFrame(follow);
+    });
+    line.addEventListener("pointerleave", () => { over = false; if (!frame && glow) frame = requestAnimationFrame(follow); });
     return (p) => {
+      last = p;
+      if (over || frame) return;
       turn(have, p, 0, 0);
       const run = seg(p, 0.12, 0.8);
       line.style.setProperty("--run", run.toFixed(4));
@@ -128,14 +231,36 @@
     const bars = [...el.querySelectorAll(".yr-bars i")], tops = [...el.querySelectorAll(".yr-top")];
     const nums = [...el.querySelectorAll("[data-n]")];
     const hours = bars.map((b) => +b.dataset.h), total = hours.reduce((a, b) => a + b, 0);
+    const count = (sum) => nums.forEach((n) => { const v = String(Math.round((n.dataset.n * sum) / total)); if (n.textContent !== v) n.textContent = v; });
+    // A month under the pointer has the figures count to it; leaving counts back up to the year.
+    const box = el.querySelector(".yr-bars");
+    nums.forEach((n) => { n.style.minWidth = `${n.dataset.n.length}ch`; });
+    let last = 0, month = -1, shown = total, stop = () => {};
+    const pick = (i) => {
+      if (i === month || last < 1) return;
+      month = i;
+      box.classList.toggle("picking", i >= 0);
+      bars.forEach((b, k) => b.classList.toggle("pick", k === i));
+      const from = shown, to = i < 0 ? total : hours[i];
+      stop();
+      stop = tween(320, (t) => { shown = lerp(from, to, t); count(shown); });
+    };
+    const under = (e) => Math.min(bars.length - 1, Math.floor(inside(e, box) * bars.length));
+    box.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") pick(under(e)); });
+    box.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") pick(-1); });
+    // A tap picks a month, and a second tap on it or one anywhere else lets go.
+    box.addEventListener("click", (e) => { if (e.pointerType !== "mouse") pick(under(e) === month ? -1 : under(e)); });
+    document.addEventListener("click", (e) => { if (month >= 0 && !box.contains(e.target)) pick(-1); });
     return (p) => {
+      last = p;
+      if (month >= 0 || shown !== total) return;
       let sum = 0;
       bars.forEach((b, i) => {
         const up = seg(p, 0.04 + i * 0.05, 0.16 + i * 0.05);
         sum += hours[i] * up;
         b.style.setProperty("--up", up.toFixed(4));
       });
-      nums.forEach((n) => { const v = String(Math.round((n.dataset.n * sum) / total)); if (n.textContent !== v) n.textContent = v; });
+      count(sum);
       el.classList.toggle("told", p >= 0.74);
       turn(tops, p, 0.74, 0.07);
     };
@@ -172,7 +297,13 @@
       else { film.dataset.hold = ""; film.pause(); }
     };
     let last = 0;
-    seats.forEach((s) => s.addEventListener("click", () => { choice = film.paused; if (choice) playing = false; AB.film(film); film.dataset.seen = "1"; render(last); }));
+    seats.forEach((s) => s.addEventListener("click", (e) => {
+      if (e.detail && !reduced) {
+        const b = box.getBoundingClientRect(), to = `${(e.clientX - b.left) / dz}px ${(e.clientY - b.top) / dz}px`;
+        ring.animate([{ translate: to, scale: 0.35, opacity: 0.9 }, { translate: to, scale: 1.6, opacity: 0 }], 450);
+      }
+      choice = film.paused; if (choice) playing = false; AB.film(film); film.dataset.seen = "1"; render(last);
+    }));
     function render(p) {
       last = p;
       const q = choice === null ? p : 1;
@@ -275,8 +406,8 @@ AB.film = (v) => { if (!v.src) v.src = AB.ROOT + v.dataset.film; };
   const beams = [[0, 2.2, 1], [-46, 1.4, 0.7], [52, 1.7, 0.8], [-110, 9, 0.35], [120, 12, 0.3], [-190, 1.4, 0.5], [210, 1.7, 0.45]];
   const fs = `precision highp float;
 uniform vec2 res; uniform vec2 c; uniform float glow; uniform float t; uniform float dpr;
-const vec2 D = vec2(0.8660254, -0.5);
-const vec2 N = vec2(0.5, 0.8660254);
+uniform float turn; uniform vec3 m; uniform float wave;
+vec2 D, N;
 float beam(vec2 p, float off, float w, float a, float i, float L) {
   float k = clamp(glow * 1.8 - i * 0.12, 0.0, 1.0);
   if (k <= 0.0) return 0.0;
@@ -291,12 +422,19 @@ float beam(vec2 p, float off, float w, float a, float i, float L) {
   return (core + halo + glint) * a * k * ends;
 }
 void main() {
+  float a0 = -0.5235988 + turn;
+  D = vec2(cos(a0), sin(a0));
+  N = vec2(-D.y, D.x);
   vec2 px = vec2(gl_FragCoord.x, res.y - gl_FragCoord.y) / dpr;
   vec2 size = res / dpr;
   vec2 p = px - c;
   float L = length(size);
   float s = 0.0;
 ${beams.map(([o, w, a], i) => `  s += beam(p, ${o.toFixed(1)}, ${w.toFixed(1)}, ${a.toFixed(2)}, ${i}.0, L);`).join("\n")}
+  // Brighter under the pointer, and where a click's wave is passing
+  s *= 1.0 + m.z * 1.4 * exp(-dot(px - m.xy, px - m.xy) / 26000.0);
+  float d = (length(p) - wave) / 70.0;
+  s *= 1.0 + 4.0 * exp(-d * d) * step(0.0, wave) * exp(-wave / 900.0);
   float R = 0.3 * min(size.x, size.y);
   float bloom = exp(-dot(p, p) / (R * R)) * 0.16 * glow;
   vec3 gold = vec3(1.0, 0.76, 0.02);
@@ -323,6 +461,7 @@ ${beams.map(([o, w, a], i) => `  s += beam(p, ${o.toFixed(1)}, ${w.toFixed(1)}, 
   gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   const U = (n) => gl.getUniformLocation(prog, n);
   const uRes = U("res"), uC = U("c"), uGlow = U("glow"), uT = U("t"), uDpr = U("dpr");
+  const uTurn = U("turn"), uM = U("m"), uWave = U("wave");
   fin.prepend(canvas);
   fin.classList.add("gl");
   let dpr = 1;
@@ -334,6 +473,20 @@ ${beams.map(([o, w, a], i) => `  s += beam(p, ${o.toFixed(1)}, ${w.toFixed(1)}, 
   // It draws only while the finale is on screen and lit; off screen it sleeps.
   let on = false, frame = 0;
   const t0 = performance.now();
+  // The beams swing a little toward the pointer and brighten under it, and a click on the logo
+  // sends a wave of light out along them.
+  const aim = { x: 0, y: 0, k: 0 }, lit = { turn: 0, x: 0, y: 0, k: 0 };
+  let struck = -1;
+  end.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse") return;
+    const b = fin.getBoundingClientRect(), z = b.width / fin.clientWidth || 1;
+    aim.x = (e.clientX - b.left) / z;
+    aim.y = (e.clientY - b.top) / z;
+    if (!aim.k && lit.k < 0.02) { lit.x = aim.x; lit.y = aim.y; }
+    aim.k = 1;
+  });
+  end.addEventListener("pointerleave", () => { aim.k = 0; });
+  end.querySelector(".end-mark").addEventListener("click", () => { struck = performance.now(); });
   function draw(now) {
     frame = 0;
     if (!on) return;
@@ -346,6 +499,16 @@ ${beams.map(([o, w, a], i) => `  s += beam(p, ${o.toFixed(1)}, ${w.toFixed(1)}, 
     gl.uniform1f(uGlow, glow);
     gl.uniform1f(uT, (now - t0) / 1000);
     gl.uniform1f(uDpr, dpr);
+    // sin(2d) is the same for both ends of a beam, so it never jumps as the pointer goes round
+    const dx = aim.x - cx, dy = aim.y - cy;
+    const lean = aim.k * Math.min(1, Math.hypot(dx, dy) / 260) * 0.2 * Math.sin(2 * (Math.atan2(dy, dx) + Math.PI / 6));
+    lit.turn += (lean - lit.turn) * 0.06;
+    for (const k of ["x", "y", "k"]) lit[k] += (aim[k] - lit[k]) * 0.12;
+    gl.uniform1f(uTurn, lit.turn);
+    gl.uniform3f(uM, lit.x, lit.y, lit.k);
+    const wave = struck < 0 ? -1 : (now - struck) * 1.5;
+    if (wave > 3600) struck = -1;
+    gl.uniform1f(uWave, Math.max(-1, wave));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     frame = requestAnimationFrame(draw);
   }

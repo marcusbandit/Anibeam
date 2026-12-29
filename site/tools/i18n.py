@@ -23,7 +23,7 @@ I18N = Path(__file__).resolve().parent.parent / "i18n"  # site/i18n
 PAGES = ["index.html", "download/index.html", "art/index.html", "art/submit/index.html"]
 # Strings the scripts put on the page (app.js, download.js), so the page carries them translated.
 JS_STRINGS = ["Download for {os}", "Get the Android app", "Copy", "Copied", "Download started", "Getting started", "What's new", "Download Anibeam",
-              "Coming to iPhone soon", "Drawn by Tyson Tan", "No nightly newer than {version} yet.", "Selected. Press Ctrl+C to copy.",
+              "Coming to iPhone soon", "Drawn by Tyson Tan", "Episode 13 of Sprite Fright is out", "No nightly newer than {version} yet.", "Selected. Press Ctrl+C to copy.",
               # the poster form's messages (submit.js)
               "Sending", "Choose an image first", "Use a PNG, JPEG or WebP image", "The image is over 8 MB",
               "The poster needs to be portrait 2:3, at least 640 x 960 px", "Add a name for the credit",

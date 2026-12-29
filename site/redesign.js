@@ -26,7 +26,7 @@
   if (hero && lanes && !reduced && matchMedia("(pointer: fine)").matches) {
     let frame = 0;
     hero.addEventListener("pointermove", (e) => {
-      if (frame || lanes.classList.contains("inspecting")) return;
+      if (frame || lanes.matches(".inspecting, .dragging")) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
         const r = hero.getBoundingClientRect();
@@ -76,6 +76,89 @@
     });
     hero.addEventListener("pointerleave", release);
   }
+})();
+
+// The posters can be caught and thrown: a lane follows the pointer along its beam, and once let go
+// it keeps the speed of the throw and eases back to its own.
+(() => {
+  const hero = document.querySelector(".bhero"), lanes = document.getElementById("lanes");
+  if (!hero || !lanes || !lanes.getAnimations || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const narrow = matchMedia("(max-width: 760px)");
+  // Where the posters have faded out behind the headline there is nothing to catch.
+  const seen = (e) => { const r = hero.getBoundingClientRect(); return narrow.matches ? (e.clientY - r.top) / r.height < 0.68 : (e.clientX - r.left) / r.width > 0.36; };
+  const gliding = new WeakMap();
+  let drag = null;
+
+  const glide = (anim, rate) => {
+    let then = performance.now();
+    const step = (now) => {
+      rate = 1 + (rate - 1) * Math.exp(-(now - then) / 650);
+      then = now;
+      if (Math.abs(rate - 1) < 0.05) { anim.playbackRate = 1; gliding.delete(anim); return; }
+      anim.playbackRate = rate;
+      gliding.set(anim, requestAnimationFrame(step));
+    };
+    gliding.set(anim, requestAnimationFrame(step));
+  };
+
+  lanes.addEventListener("pointerdown", (e) => {
+    const poster = e.target.closest(".poster");
+    if (!poster || e.button || drag || !seen(e)) return;
+    const lane = poster.closest(".lane"), track = poster.parentElement;
+    const anim = track.getAnimations()[0];
+    if (!anim) return;
+    if (e.pointerType === "mouse") e.preventDefault(); // no selecting, no dragging the picture out
+    // The loop repeats every third of the lane, so that is how far it travels in one round.
+    const all = track.querySelectorAll(".poster"), a = all[0].getBoundingClientRect(), b = all[all.length / 3].getBoundingClientRect();
+    const round = anim.effect.getComputedTiming().duration;
+    drag = { id: e.pointerId, anim, lane, x: e.clientX, y: e.clientY, moved: false, perPx: round / Math.hypot(b.left - a.left, b.top - a.top), round, trail: [] };
+  });
+  // How far a move goes along the beam, which runs up to the right at 30 degrees
+  const along = (dx, dy) => dx * 0.866 - dy * 0.5;
+  addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) {
+      if (e.pointerType === "mouse" && !drag) lanes.classList.toggle("reach", hero.contains(e.target) && seen(e));
+      return;
+    }
+    if (!drag.moved) {
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
+      drag.moved = true;
+      cancelAnimationFrame(gliding.get(drag.anim));
+      gliding.delete(drag.anim);
+      drag.anim.playbackRate = 0;
+      lanes.setPointerCapture(e.pointerId);
+      lanes.classList.add("dragging");
+      drag.line = lanes.querySelector(`.ghost[data-k="${[...lanes.children].indexOf(drag.lane)}"]`);
+      drag.line?.classList.add("caught");
+    }
+    const d = along(e.clientX - drag.x, e.clientY - drag.y);
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    // A thousand rounds in hand, so a lane thrown backwards never reaches the animation's start
+    drag.anim.currentTime = ((drag.anim.currentTime + d * drag.perPx) % drag.round + drag.round) % drag.round + 1000 * drag.round;
+    drag.trail.push([e.timeStamp, d]);
+  });
+  const drop = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const { anim, moved, trail, perPx, line } = drag;
+    drag = null;
+    if (!moved) return;
+    lanes.classList.remove("dragging");
+    line?.classList.remove("caught");
+    // The browser took the touch over to scroll the page: that was no throw.
+    if (e.type === "pointercancel") { anim.playbackRate = 1; return; }
+    // The speed over the last tenth of a second, at most 60 times the lane's own
+    const recent = trail.filter(([t]) => e.timeStamp - t < 100);
+    const speed = recent.reduce((n, [, d]) => n + d, 0) / 100;
+    glide(anim, Math.max(-60, Math.min(60, speed * perPx)));
+    // The click that ends a throw doesn't open the credit it lands on.
+    const eat = (c) => { c.preventDefault(); c.stopPropagation(); };
+    addEventListener("click", eat, { capture: true, once: true });
+    setTimeout(() => removeEventListener("click", eat, true), 0);
+  };
+  addEventListener("pointerup", drop);
+  addEventListener("pointercancel", drop);
+  lanes.addEventListener("dragstart", (e) => e.preventDefault());
 })();
 
 // Art marks: each poster carries its artist's credit from img/posters/credits.json, or "AI" without one.
