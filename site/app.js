@@ -26,7 +26,7 @@ const onceInView = (els, threshold = 0.45) => {
 // chip the browser keeps quiet goes there too, where the dmg says it is for Apple silicon; an
 // Intel Mac gets no file that will not run.
 (() => {
-  const { t, names, os } = AB;
+  const { t, os } = AB;
   const mains = [...document.querySelectorAll(".dl-auto")];
   const want = { linux: ["stable", "appimage"], windows: ["stable", "setup"], mac: ["stable", "dmg"], android: ["phone", "apk"] }[os];
   let file = null, direct = false;
@@ -35,27 +35,15 @@ const onceInView = (els, threshold = 0.45) => {
   // Rewritten whole each time, so a Mac found to be Intel goes back to the plain words, and a
   // new language gets them in its own.
   function label() {
-    let text = t("Download Anibeam");
-    if (os === "ios") text = t("Coming to iPhone soon");
-    else if (os === "android") text = t("Get the Android app");
-    else if (want && !(os === "mac" && chip === false)) text = t("Download for {os}", { os: names[os] });
+    AB.dressButtons(os === "mac" && chip === false);
     for (const m of mains) {
-      m.querySelector("span").textContent = m.classList.contains("started") ? t("Download started") : text;
       const next = m.parentElement.querySelector(".dl-other.next");
       if (next) next.textContent = t("Getting started");
     }
   }
   function aim() {
     const sure = os !== "mac" || chip === true;
-    for (const m of mains) {
-      if (os === "ios") {
-        m.removeAttribute("href");
-        m.setAttribute("aria-disabled", "true");
-        m.classList.replace("btn-primary", "btn-ghost");
-        m.classList.add("is-soon");
-      }
-      else if (file && sure) m.href = file;
-    }
+    if (file && sure) for (const m of mains) m.href = file;
   }
   // A press that starts a download says so for a moment, and "Other platforms" beside it becomes the
   // next step. A press that only opens a page changes nothing.
