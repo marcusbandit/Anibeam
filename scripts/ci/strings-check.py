@@ -14,11 +14,14 @@ Two checks:
 
 A line that really holds no words for a person, such as a format string or a brand name the
 check does not know, ends in `// i18n: none`.
+
+`--self-test` runs the raw string check over the lines in SELF_TEST.
 """
 
 import pathlib
 import re
 import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 BASELINE = ROOT / "scripts" / "ci" / "strings-baseline.txt"
@@ -49,12 +52,15 @@ CODE = UI + [
     "apps/android/rust/src/**/*.rs",
 ]
 
-# Properties that never hold words for a person, so a literal on their line is a code.
+# Properties that never hold words for a person, so a literal in their value is a code. The
+# rest of the line may still hold words: `icon: "x"; tip: "Back"`.
 NOT_TEXT = re.compile(
     r"^\s*(objectName|role|icon|actionIcon|glyph|color|[a-zA-Z]*Color|source|font\.[a-zA-Z]+"
     r"|border\.[a-zA-Z]+|state|name|id|kind|key|rkey|code|codes|progressCode|tag|category"
     r"|nameFilters|import|property\s+(?:color|url))\s*:"
 )
+# An objectName is a code wherever it stands: `Button { objectName: "player-back"; tip: ... }`.
+OBJECT_NAME = re.compile(r"\bobjectName\s*:")
 
 # Literals made only of these words stay as they are in every language.
 BRANDS = {
@@ -219,6 +225,43 @@ def raw_strings_slint(path):
     return hits
 
 
+def value_end(code, start):
+    """Where the property value that starts at `start` ends on its line: at the `;`, `,` or
+    closing bracket that is not inside a string or a bracket of the value's own."""
+    depth, quote, i = 0, None, start
+    while i < len(code):
+        ch = code[i]
+        if quote:
+            if ch == "\\":
+                i += 1
+            elif ch == quote:
+                quote = None
+        elif ch in "\"'`":
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            if depth == 0:
+                return i
+            depth -= 1
+        elif ch in ";," and depth == 0:
+            return i
+        i += 1
+    return len(code)
+
+
+def without_codes(code):
+    """A line with the values of its code properties blanked, so columns still line up."""
+    starts = [m.end() for m in OBJECT_NAME.finditer(code)]
+    leading = NOT_TEXT.match(code)
+    if leading:
+        starts.append(leading.end())
+    for start in starts:
+        end = value_end(code, start)
+        code = code[:start] + " " * (end - start) + code[end:]
+    return code
+
+
 def raw_strings(path):
     if path.suffix == ".slint":
         return raw_strings_slint(path)
@@ -226,10 +269,9 @@ def raw_strings(path):
     for n, line, code in code_lines(path, "\"'`"):
         if not code.strip() or code.lstrip().startswith("import "):
             continue
-        if line.rstrip().endswith("// i18n: none") or NOT_TEXT.match(code):
+        if line.rstrip().endswith("// i18n: none") or re.search(r"\bconsole\.\w+\(", code):
             continue
-        if re.search(r"\bconsole\.\w+\(|\bobjectName\b", code):
-            continue
+        code = without_codes(code)
         for m in STRING_QML.finditer(code):
             if COMPARED.search(code[: m.start()]) or COMPARED_AFTER.match(code[m.end() :]):
                 continue
@@ -268,7 +310,41 @@ def read_baseline():
     return base
 
 
+# A line of QML and the raw strings the check has to find in it.
+SELF_TEST = [
+    ('PlayerButton { objectName: "player-back"; glyph: "chevron-left"; tip: "Back" }', ["Back"]),
+    ('Button { tip: "Back"; objectName: "player-back" }', ["Back"]),
+    (
+        'PlayerButton { objectName: "player-prev"; tip: on ? "Previous episode" : "No previous episode" }',
+        ["Previous episode", "No previous episode"],
+    ),
+    ('PlayerButton { objectName: "player-play"; tip: paused ? "Play" : "Pause" }', ["Play", "Pause"]),
+    ('icon: muted ? "volume-x" : "volume-2"; tip: muted ? "Unmute" : "Mute"', ["Unmute", "Mute"]),
+    ('id: more; tip: "More"', ["More"]),
+    ('PlayerButton { objectName: "player-back"; tip: words.t("player-chrome-back") }', []),
+    ('objectName: "row " + pick("one; two", [1, 2]); tip: words.t("player-chrome-back")', []),
+    ('font.family: "Zen Maru Gothic"', []),
+    ('objectName: "player-back"; tip: "Back" // i18n: none', []),
+]
+
+
+def self_test():
+    failed = 0
+    with tempfile.TemporaryDirectory() as folder:
+        path = pathlib.Path(folder) / "Line.qml"
+        for line, want in SELF_TEST:
+            path.write_text(line + "\n", encoding="utf-8")
+            got = [literal for _, literal in raw_strings(path)]
+            if got != want:
+                failed += 1
+                print(f"{line}\n  found {got}, wanted {want}")
+    print(f"{len(SELF_TEST) - failed} of {len(SELF_TEST)} lines read right.")
+    return 1 if failed else 0
+
+
 def main():
+    if "--self-test" in sys.argv[1:]:
+        return self_test()
     update = "--update" in sys.argv[1:]
     counts = {}
     shown = {}

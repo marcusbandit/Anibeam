@@ -104,6 +104,7 @@ if [ $quick -eq 1 ]; then
   # origin/main.
   step changelog bash -c 'mb="$(git merge-base HEAD "$1")" && scripts/ci/changelog-newest.sh "$mb"' _ "${base:-origin/main}"
   step strings python3 scripts/ci/strings-check.py
+  step "strings self-test" python3 scripts/ci/strings-check.py --self-test
   step "no sites" scripts/ci/no-site-names.sh
   step "one spelling" scripts/ci/one-spelling.sh
   step "repo structure" python3 scripts/ci/check-structure.py
