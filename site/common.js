@@ -1,6 +1,8 @@
 // What every page shares, loaded before its own script: the translated strings, the site's root,
 // the visitor's system, the release links and the copy buttons. One copy of each, so the home
 // page and the download page cannot drift apart.
+// It loads in the head without defer, so the first paint already knows the visitor's system
+// (#1204). The body is not there yet while it runs.
 document.documentElement.classList.add("js");
 
 const AB = (() => {
@@ -31,6 +33,24 @@ const AB = (() => {
   const phone = os === "android" || os === "ios";
   document.documentElement.dataset.os = os || "other";
   if (phone) document.documentElement.dataset.device = "phone";
+
+  // The home page's main buttons in the words and the state of the visitor's system. The page calls
+  // this right after each group of buttons, so none is painted as another system's first; app.js
+  // calls it again when the language or what is known of a Mac's chip changes.
+  function dressButtons(intelMac = false) {
+    let text = t("Download Anibeam");
+    if (os === "ios") text = t("Coming to iPhone soon");
+    else if (os === "android") text = t("Get the Android app");
+    else if (os && !intelMac) text = t("Download for {os}", { os: names[os] });
+    for (const m of document.querySelectorAll(".dl-auto")) {
+      m.querySelector("span").textContent = m.classList.contains("started") ? t("Download started") : text;
+      if (os !== "ios") continue;
+      m.removeAttribute("href");
+      m.setAttribute("aria-disabled", "true");
+      m.classList.replace("btn-primary", "btn-ghost");
+      m.classList.add("is-soon");
+    }
+  }
 
   // Whether the Mac is Apple silicon: yes, no, or unknown (null) where the browser will not say.
   const macChip = (os !== "mac" || !(navigator.userAgentData && navigator.userAgentData.getHighEntropyValues))
@@ -152,7 +172,7 @@ const AB = (() => {
     }
   });
 
-  return { ROOT, t, locale, names, os, phone, macChip, releases: loadReleases, installLink, sourceLink };
+  return { ROOT, t, locale, names, os, phone, dressButtons, macChip, releases: loadReleases, installLink, sourceLink };
 })();
 
 // The bar's menus (the docs, the languages) close on a click outside them, on picking a guide (the
