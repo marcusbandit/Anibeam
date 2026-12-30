@@ -30,6 +30,9 @@ pub const DOWNLOADS: &str = "downloads";
 /// Set once the phone's subscriptions kept before #149 have had their secrets swapped for
 /// placeholders (`repos::rekeep_old_rules`), so the rewrite runs once.
 pub const PHONE_RULES_REKEPT: &str = "phone_rules_rekept";
+/// The addresses of the torrent clients whose old subscriptions have had their bracketed
+/// exclusions escaped (`downloads::native`, #1341), so the rewrite runs once on each.
+pub const EXCLUSIONS_ESCAPED: &str = "exclusions_escaped";
 /// Where the core's own downloads engine saves (`downloads::paths`): the
 /// folder each show's own goes under, the films' folder and the tags. Absent
 /// until something sets it.

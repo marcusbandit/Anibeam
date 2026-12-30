@@ -1608,7 +1608,7 @@ async fn rewire_subscription(
     .await?;
     result.feed_url = feed_url;
     result.must_contain = def["mustContain"].as_str().unwrap_or("").to_string();
-    result.must_not_contain = def["mustNotContain"].as_str().unwrap_or("").to_string();
+    result.must_not_contain = rewire::unescaped(def["mustNotContain"].as_str().unwrap_or(""));
     Ok(())
 }
 
@@ -3418,7 +3418,7 @@ pub fn read_rule(downloads: &Arc<Downloads>, name: String) -> Result<Reply, Core
                 name: name.clone(),
                 enabled: def["enabled"].as_bool().unwrap_or(true),
                 must_contain: text("mustContain"),
-                must_not_contain: text("mustNotContain"),
+                must_not_contain: rewire::unescaped(&text("mustNotContain")),
                 save_path: def["savePath"]
                     .as_str()
                     .filter(|s| !s.is_empty())

@@ -1431,16 +1431,8 @@ pub fn rekeep_old_rules(
     {
         return Ok(0);
     }
-    let installed = services.store.read(read_installed)?;
-    let fillers = fillers(services);
-    let mut ids: Vec<&str> = installed
-        .iter()
-        .filter(|r| crate::endpoints::VALID_KINDS.contains(&r.def.kind.as_str()))
-        .map(|r| r.def.id.as_str())
-        .collect();
-    ids.sort_unstable();
-    ids.dedup();
-    let complete = lifted && ids.len() == fillers.len();
+    let (fillers, every) = fillers_and_every(services);
+    let complete = lifted && every;
     let rewritten = store.edit(|rules| {
         let mut n = 0;
         for rule in rules.iter_mut().filter(|r| r.endpoint.is_empty()) {
@@ -1530,6 +1522,22 @@ pub fn runnable(services: &Services) -> Vec<Runnable> {
 /// subscription feed, which keeps being read while its endpoint is off for search.
 pub fn fillers(services: &Services) -> Vec<Runnable> {
     installed_runnable(services, true)
+}
+
+/// [`fillers`], and whether they are every installed endpoint: false when one is left out for
+/// want of its credentials, or the list could not be read.
+pub fn fillers_and_every(services: &Services) -> (Vec<Runnable>, bool) {
+    let fillers = fillers(services);
+    let Ok(installed) = services.store.read(read_installed) else {
+        return (fillers, false);
+    };
+    let ids: std::collections::BTreeSet<&str> = installed
+        .iter()
+        .filter(|r| crate::endpoints::VALID_KINDS.contains(&r.def.kind.as_str()))
+        .map(|r| r.def.id.as_str())
+        .collect();
+    let every = ids.len() == fillers.len();
+    (fillers, every)
 }
 
 fn installed_runnable(services: &Services, with_off: bool) -> Vec<Runnable> {

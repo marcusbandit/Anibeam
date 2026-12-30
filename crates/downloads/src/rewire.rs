@@ -105,9 +105,72 @@ pub fn local_terms(query: &str, wire: &str) -> LocalTerms {
     out
 }
 
+/// The sets that stand for one wildcard character itself. qBittorrent reads an excluded word
+/// as a wildcard, where `[JP]` is any title with a J or a P in it, and Qt's conversion takes
+/// a backslash as a plain character, so a set of one is the only escape it has. A `]` with no
+/// set open is itself already.
+const LITERALS: [(&str, char); 3] = [("[[]", '['), ("[*]", '*'), ("[?]", '?')];
+
+/// Excluded words (`|` between them) as a rule's `mustNotContain` says them, each matching
+/// only itself (#1341).
+pub fn escaped(words: &str) -> String {
+    let mut out = String::with_capacity(words.len());
+    for c in words.chars() {
+        match LITERALS.iter().find(|(_, literal)| *literal == c) {
+            Some((set, _)) => out.push_str(set),
+            None => out.push(c),
+        }
+    }
+    out
+}
+
+/// `escaped` undone, for showing: the words as they were typed. Anything else a rule holds
+/// stays as it is.
+pub fn unescaped(filter: &str) -> String {
+    let mut out = String::with_capacity(filter.len());
+    let mut rest = filter;
+    while let Some(c) = rest.chars().next() {
+        let (len, c) = LITERALS
+            .iter()
+            .find(|(set, _)| rest.starts_with(set))
+            .map_or((c.len_utf8(), c), |(set, literal)| (set.len(), *literal));
+        out.push(c);
+        rest = &rest[len..];
+    }
+    out
+}
+
+/// A rule written before #1341, its bracketed exclusions escaped: None when it has none, or
+/// has them escaped already. A word with only `*` or `?` stays, since it excludes what it
+/// names and may have been written as a wildcard.
+pub fn mended(def: &Value) -> Option<Value> {
+    if def["useRegex"].as_bool() == Some(true) {
+        return None;
+    }
+    let now = def["mustNotContain"].as_str()?;
+    let bare = |word: &str| {
+        LITERALS
+            .iter()
+            .fold(word.to_string(), |w, (set, _)| w.replace(set, ""))
+            .contains('[')
+    };
+    let new = now
+        .split('|')
+        .map(|w| if bare(w) { escaped(w) } else { w.to_string() })
+        .collect::<Vec<_>>()
+        .join("|");
+    if new == now {
+        return None;
+    }
+    let mut out = def.clone();
+    out["mustNotContain"] = Value::String(new);
+    Some(out)
+}
+
 /// The rule as qBittorrent holds it, reading `feed_url` and keeping the
 /// local terms: each must-word added to `mustContain` (space is qBittorrent's
-/// AND), each not-word to `mustNotContain` (`|` is its OR). Everything else
+/// AND), each not-word to `mustNotContain` (`|` is its OR), escaped, in place of
+/// the same word unescaped. Everything else
 /// in the rule (save path, tags, episode filter) stays as the engine wrote it.
 pub fn narrowed(def: &Value, terms: &LocalTerms, feed_url: &str) -> Value {
     let mut out = def.clone();
@@ -131,8 +194,10 @@ pub fn narrowed(def: &Value, terms: &LocalTerms, feed_url: &str) -> Value {
         .filter(|s| !s.is_empty())
         .collect();
     for w in &terms.not {
-        if !contains(&not, w) {
-            not.push(w.clone());
+        let word = escaped(w);
+        if !contains(&not, &word) {
+            not.retain(|kept| !kept.eq_ignore_ascii_case(w));
+            not.push(word);
         }
     }
     if let Some(map) = out.as_object_mut() {
@@ -365,6 +430,48 @@ mod tests {
         assert_eq!(out["savePath"], "/media/Helluva Boss");
         assert_eq!(out["torrentParams"]["tags"], json!(["TV"]));
         assert_eq!(out["enabled"], true);
+    }
+
+    /// `[JP]` as it is typed is a set to qBittorrent: any title with a J or a P (#1341).
+    #[test]
+    fn an_excluded_word_is_written_to_match_only_itself() {
+        assert_eq!(escaped("[Group-raws]|HEVC"), "[[]Group-raws]|HEVC");
+        assert_eq!(escaped("what?*"), "what[?][*]");
+        for typed in [
+            "[Group-raws]",
+            "[*]",
+            "[[]",
+            "[Some Group]|x?",
+            "ひ[JP]",
+            "a]b",
+        ] {
+            assert_eq!(unescaped(&escaped(typed)), typed);
+        }
+        assert_eq!(unescaped("[0-9]"), "[0-9]");
+
+        let def = json!({"mustContain": "", "mustNotContain": "HEVC|[jp]", "affectedFeeds": []});
+        let terms = local_terms("Show S03 -[JP]", "Show S03");
+        let once = narrowed(&def, &terms, "http://j/x?q=Show+S03");
+        assert_eq!(once["mustNotContain"], "HEVC|[[]JP]");
+        let twice = narrowed(&once, &terms, "http://j/x?q=Show+S03");
+        assert_eq!(twice["mustNotContain"], "HEVC|[[]JP]");
+    }
+
+    #[test]
+    fn an_old_rule_is_mended_once() {
+        let rule = |not: &str| json!({"mustNotContain": not, "savePath": "/x", "useRegex": false});
+        assert_eq!(
+            mended(&rule("HEVC|[Group-raws]|x26?")),
+            Some(rule("HEVC|[[]Group-raws]|x26?"))
+        );
+        for fine in ["", "HEVC|x26?", "HEVC|[[]Group-raws]", "[[]a[?][*]]"] {
+            assert_eq!(mended(&rule(fine)), None, "{fine}");
+        }
+        assert_eq!(mended(&json!({"savePath": "/x"})), None);
+        assert_eq!(
+            mended(&json!({"mustNotContain": "[JP]", "useRegex": true})),
+            None
+        );
     }
 
     #[test]

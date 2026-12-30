@@ -195,6 +195,79 @@ fn subscribe_writes_the_rule_and_feed_through_qbittorrent() {
     assert!(feed_at < rule_at, "{order:?}");
 }
 
+/// qBittorrent reads an excluded word as a wildcard, where `[Group-raws]` is any title with
+/// one of those letters, so the rule never took a release (#1341).
+#[test]
+fn an_excluded_group_in_brackets_excludes_only_that_group() {
+    let r = rig();
+    r.http.push_for("rss/rules", 200, "{}");
+    r.http.push_for("rss/addFeed", 200, "");
+    r.http.push_for("rss/setRule", 200, "");
+    let done = subscribe(&r, "Show -[Group-raws] -HEVC", vec![episode(1)], None);
+    assert_eq!(subscribed(&done).must_not_contain, "[Group-raws]|HEVC");
+    assert_eq!(
+        rules_set(&r.http),
+        [("Show".into(), "[[]Group-raws]|HEVC".into())]
+    );
+}
+
+/// Each `rss/setRule`: the rule and what it excludes.
+fn rules_set(http: &FakeHttp) -> Vec<(String, String)> {
+    qbt_calls(http)
+        .iter()
+        .filter(|(path, _)| path == "rss/setRule")
+        .map(|(_, req)| {
+            let def: Value = serde_json::from_str(&field(req, "ruleDef").unwrap()).unwrap();
+            let not = def["mustNotContain"].as_str().unwrap().to_string();
+            (field(req, "ruleName").unwrap(), not)
+        })
+        .collect()
+}
+
+/// Subscriptions made before #1341 are mended the first time they are read, and only then:
+/// a rule on a feed no source here has is someone's own, and so is a set written later.
+#[test]
+fn old_bracketed_exclusions_are_escaped_once() {
+    let r = rig();
+    let rules = |ours: &str| {
+        json!({
+            "Show": {"mustNotContain": ours, "savePath": "/srv/TV/Show",
+                     "affectedFeeds": ["https://feed.example/rss?q=Show"]},
+            "By hand": {"mustNotContain": "[0-9]v", "savePath": "/srv/TV/By hand",
+                        "affectedFeeds": ["https://other.example/feed"]},
+        })
+        .to_string()
+    };
+    let read = |reads: usize| {
+        r.http.push_for("torrents/info", 200, "[]");
+        assert_eq!(r.core.call(Call::ListSubscriptionRules).unwrap(), Reply::Ok);
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let read = || {
+            r.c.events()
+                .iter()
+                .filter(|e| matches!(e.body, EventBody::SubscriptionsRead { .. }))
+                .count()
+        };
+        while read() < reads {
+            assert!(std::time::Instant::now() < deadline, "{:?}", r.c.events());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    // Read for the list, then again before the write
+    r.http
+        .push_for("rss/rules", 200, rules("HEVC|[Group-raws]"));
+    r.http
+        .push_for("rss/rules", 200, rules("HEVC|[Group-raws]"));
+    r.http.push_for("rss/setRule", 200, "");
+    read(1);
+    let mended = [("Show".to_string(), "HEVC|[[]Group-raws]".to_string())];
+    assert_eq!(rules_set(&r.http), mended);
+
+    r.http.push_for("rss/rules", 200, rules("[0-9]v"));
+    read(2);
+    assert_eq!(rules_set(&r.http), mended);
+}
+
 /// A rule that saves into a library show's folder never takes its files
 /// along when it goes: the folder holds episodes it did not download.
 #[test]

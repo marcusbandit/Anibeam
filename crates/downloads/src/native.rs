@@ -16,11 +16,13 @@ use serde_json::{Value, json};
 use crate::Downloads;
 use anibeam_contract::*;
 use anibeam_foundation::services::Services;
+use anibeam_foundation::store::settings::{self as kv, EXCLUSIONS_ESCAPED};
 use anibeam_releases::native::Native;
 use anibeam_releases::stats;
 
 use super::paths::{self, SavePaths};
 use super::qbt::{self, QbtClient};
+use super::rewire;
 use super::settings;
 use anibeam_library::trash;
 
@@ -168,11 +170,12 @@ async fn unique_name(
 /// The rule exactly as anirss writes it. qBittorrent 4.6 learned tags
 /// through `torrentParams`, which then overrides the flat keys whole, so
 /// the save path is said again inside it; older builds ignore the block.
+/// The excluded words are escaped, since the client reads them as wildcards (#1341).
 pub(super) fn rule_def(spec: &SubscriptionSpec, save_path: &str, tags: &[String]) -> Value {
     let mut rule = json!({
         "enabled": true,
         "mustContain": spec.must_contain,
-        "mustNotContain": spec.must_not_contain,
+        "mustNotContain": rewire::escaped(&spec.must_not_contain),
         "useRegex": false,
         "episodeFilter": "",
         "smartFilter": false,
@@ -381,6 +384,9 @@ pub(super) async fn subscriptions_on(
     qbt: &QbtClient,
 ) -> Result<Vec<SubscriptionRule>, CoreError> {
     let rules = qbt.rules().await?;
+    if let Err(e) = mend_old_rules(downloads, qbt, &rules).await {
+        tracing::warn!("old exclusions not escaped: {e}");
+    }
     let rules: Vec<(String, Value)> = rules
         .as_object()
         .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
@@ -426,6 +432,65 @@ pub(super) async fn subscriptions_on(
         }
     }
     Ok(out)
+}
+
+/// Escapes the bracketed exclusions of the subscriptions written before #1341, which kept a
+/// rule from ever taking a release, once per client. `rules` is what the client holds. Only
+/// a rule on a feed of an installed source is changed: in one made by hand, `[0-9]` may be
+/// meant. Marked done only when every source could be filled in, or the rules of the one
+/// that could not would be passed over for good. A core on a copy of the library leaves the
+/// real client's rules as they are.
+async fn mend_old_rules(
+    downloads: &Downloads,
+    qbt: &QbtClient,
+    rules: &Value,
+) -> Result<(), CoreError> {
+    if !downloads.unattended_allowed() {
+        return Ok(());
+    }
+    let services = &downloads.services;
+    let mut done: Vec<String> = services
+        .store
+        .read(|c| kv::get_or_default(c, EXCLUSIONS_ESCAPED))?;
+    if done.iter().any(|client| client == qbt.address()) {
+        return Ok(());
+    }
+    let broken: Vec<&String> = rules
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, def)| rewire::mended(def).is_some())
+        .map(|(name, _)| name)
+        .collect();
+    if !broken.is_empty() {
+        let owner = services.clone();
+        let (sources, every) =
+            blocking(move || anibeam_releases::repos::fillers_and_every(&owner)).await?;
+        let sources: Vec<anibeam_releases::Endpoint> =
+            sources.into_iter().map(|r| r.endpoint).collect();
+        let _one = downloads.rules.lock().await;
+        // Read again under the lock: a subscribe or a removal may have come between
+        let now = qbt.rules().await?;
+        for name in broken {
+            let Some(def) = now.get(name.as_str()) else {
+                continue;
+            };
+            if anibeam_releases::endpoints::owner_of(&sources, &first_feed(def)).is_none() {
+                continue;
+            }
+            if let Some(def) = rewire::mended(def) {
+                qbt.set_rule(name, &def).await?;
+                tracing::info!("escaped the exclusions of the subscription {name}");
+            }
+        }
+        if !every {
+            return Ok(());
+        }
+    }
+    done.push(qbt.address().to_string());
+    services
+        .store
+        .write(|c| kv::set(c, EXCLUSIONS_ESCAPED, &done))
 }
 
 fn first_feed(rule: &Value) -> String {
