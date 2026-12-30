@@ -490,7 +490,7 @@ async fn mend_old_rules(
     done.push(qbt.address().to_string());
     services
         .store
-        .write(|c| kv::set(c, EXCLUSIONS_ESCAPED, &done))
+        .write(move |c| kv::set(c, EXCLUSIONS_ESCAPED, &done))
 }
 
 fn first_feed(rule: &Value) -> String {
