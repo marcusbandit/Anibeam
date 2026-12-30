@@ -180,7 +180,7 @@ def page(title, prefix, body, canonical, description, main_class="wiki"):
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="{prefix}style.css">
 <link rel="stylesheet" href="{prefix}redesign.css">
-<script src="{prefix}common.js" defer></script>
+<script src="{prefix}common.js"></script>
 <script src="{prefix}lang.js" defer></script>
 <script src="{prefix}redesign.js" defer></script>
 <script src="{prefix}wiki.js" defer></script>
