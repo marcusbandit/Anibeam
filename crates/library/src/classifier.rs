@@ -114,7 +114,7 @@ fn is_marker(token: &str) -> bool {
 static SEASON_EPISODE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\bS([0-9]+)E([0-9]+)\b").unwrap());
 static DECIMAL_EPISODE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)Episode\s*([0-9]+)\.([0-9]+)").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i)Episode\s*([0-9]+\.[0-9]+)").unwrap());
 static EPISODE_PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     vec![
         Regex::new(r"(?i)Episode\s*([0-9]+)").unwrap(),
@@ -378,9 +378,7 @@ fn read_episode(base: &str, number: &Number) -> Option<(Option<u32>, f64)> {
         return Some(finalize(m[1].parse().ok(), m[2].parse().unwrap_or(1.0)));
     }
     if let Some(m) = DECIMAL_EPISODE.captures(base) {
-        let whole: f64 = m[1].parse().unwrap_or(0.0);
-        let decimal: f64 = m[2].parse().unwrap_or(0.0);
-        return Some(finalize(None, whole + decimal / 10.0));
+        return Some(finalize(None, m[1].parse().unwrap_or(1.0)));
     }
     for re in EPISODE_PATTERNS.iter() {
         if let Some(m) = re.captures(base) {
@@ -1196,6 +1194,8 @@ mod tests {
     fn keys_titles_and_numbers() {
         for (name, key) in [
             ("Show Name Episode 6.5.mkv", "6.5"),
+            ("Show Name Episode 6.25.mkv", "6.25"),
+            ("Show Name Episode 6.05.mkv", "6.05"),
             ("Show - 12.mkv", "12"),
             ("Show OP1.mkv", "Show OP1.mkv"),
             // Two revisions of one extra share a key, the name without the
