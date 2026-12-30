@@ -16,7 +16,7 @@ use librqbit::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::storage::Shelf;
+use super::storage::{Adding, Shelf};
 use crate::rolling::{NORMAL, SKIP};
 use anibeam_contract::*;
 use anibeam_foundation::sync::recover;
@@ -1086,16 +1086,22 @@ impl Engine {
             .iter()
             .map(|(k, e)| (k.clone(), e.asks))
             .collect();
+        let adding = Arc::new(Adding::new(output.clone(), wanted));
         let added = within_a_minute(self.session.add_torrent(
             source,
             Some(AddTorrentOptions {
                 output_folder: Some(output.to_string_lossy().into_owned()),
                 overwrite: true,
-                storage_factory: Some(self.shelf.adding(output.clone(), wanted, self.root.clone())),
+                storage_factory: Some(self.shelf.adding(adding.clone(), self.root.clone())),
                 ..options
             }),
         ))
-        .await?;
+        .await
+        .inspect_err(|_| {
+            if let Some(hash) = adding.shelved() {
+                self.unshelve(hash);
+            }
+        })?;
         let handle = match added {
             AddTorrentResponse::Added(_, h) => h,
             // One the engine has already keeps its record: its files stay where they are.
@@ -1141,6 +1147,21 @@ impl Engine {
         self.nudge();
         self.save_entries();
         Ok((hash, true))
+    }
+
+    /// Takes what a failed add put on the shelf off it again, unless librqbit has the
+    /// torrent. librqbit makes a torrent's storage and lists the torrent under one lock,
+    /// which `with_torrents` holds too, so another add of it is either listed here or puts
+    /// its own files on the shelf after.
+    fn unshelve(&self, hash: &str) {
+        self.session.with_torrents(|it| {
+            let listed = it
+                .map(|(_, h)| h.info_hash().as_string())
+                .any(|k| k == hash);
+            if !listed {
+                self.shelf.retire(hash);
+            }
+        });
     }
 
     /// Every torrent as qBittorrent would list it. A finished one is paused here: a phone
@@ -1567,6 +1588,92 @@ mod tests {
         let again = engine.add(&r, "Show", Some(bytes)).await.unwrap();
         assert!(first.new && !again.new);
         assert_eq!(first.hash, again.hash);
+        engine.session.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_add_leaves_nothing_on_the_shelf() {
+        // What stayed there would be the folder and the selection of a download that is not
+        // here (#1294).
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = batch(dir.path()).await;
+        let root = dir.path().join("Anime");
+        let engine = Engine::open(&root, &dir.path().join("state"))
+            .await
+            .unwrap();
+        // A file where the show's folder should be made.
+        std::fs::write(root.join("Taken"), b"").unwrap();
+        let r = release("[G] Show (01-03) [Batch]");
+        let peeked = engine.peek(&r, Some(bytes.clone())).await.unwrap();
+        let hash = peeked.hash.clone();
+        let one = vec![NORMAL, SKIP, SKIP];
+        assert!(engine.add_peeked(&r, "Taken", peeked, one).await.is_err());
+        assert!(engine.shelf.get(&hash).is_none(), "left by add_peeked");
+        // The hash comes from the torrent itself here, not from a peek.
+        let again = engine.add(&r, "Taken", Some(bytes.clone())).await;
+        assert!(again.is_err());
+        assert!(engine.shelf.get(&hash).is_none(), "left by add");
+
+        engine.add(&r, "Show", Some(bytes)).await.unwrap();
+        assert!(engine.shelf.get(&hash).is_some());
+        assert!(!engine.shelf.is_retired(&hash));
+        engine.session.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_torrent_that_broke_before_the_hold_reached_it_is_still_added() {
+        // librqbit refuses to pause one in its error state; the add used to answer that
+        // refusal and leave the torrent in the engine without an entry (#1294).
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = batch(dir.path()).await;
+        let state = dir.path().join("state");
+        let engine = Engine::open(&dir.path().join("Anime"), &state)
+            .await
+            .unwrap();
+        assert!(engine.held());
+        let r = release("[G] Show (01-03) [Batch]");
+        let hash = engine.peek(&r, Some(bytes.clone())).await.unwrap().hash;
+        // A folder where librqbit keeps the torrent's pieces breaks its first check.
+        std::fs::create_dir_all(state.join("session").join(format!("{hash}.bitv"))).unwrap();
+        let turn = engine.wants.steering.lock().await;
+        let broke = async {
+            while engine
+                .handle(&hash)
+                .is_none_or(|h| h.stats().error.is_none())
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            let h = engine.handle(&hash).unwrap();
+            assert!(engine.session.pause(&h).await.is_err(), "it can be paused");
+            drop(turn);
+        };
+        let (added, ()) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            tokio::join!(engine.add(&r, "Show", Some(bytes)), broke)
+        })
+        .await
+        .expect("the check broke");
+        assert_eq!(added.unwrap().hash, hash);
+        let entry = recover(&engine.wants.entries).get(&hash).cloned().unwrap();
+        assert_eq!((entry.title, entry.folder), (r.title, "Show".to_string()));
+        engine.session.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pause_lands_on_the_torrents_entry_whatever_case_its_hash_came_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = batch(dir.path()).await;
+        let engine = Engine::open(&dir.path().join("Anime"), &dir.path().join("state"))
+            .await
+            .unwrap();
+        let r = release("[G] Show (01-03) [Batch]");
+        let hash = engine.add(&r, "Show", Some(bytes)).await.unwrap().hash;
+        engine
+            .control(&[hash.to_uppercase()], PhoneAction::Pause)
+            .await
+            .unwrap();
+        let entries = recover(&engine.wants.entries).clone();
+        assert_eq!(entries.len(), 1, "a second entry was made");
+        assert!(entries[&hash].paused_by_user);
         engine.session.stop().await;
     }
 
