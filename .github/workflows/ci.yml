@@ -17,7 +17,7 @@ name: CI
 #   kotlin         the Android app, only when apps/android/ or the problem.rs it shares with the
 #                  desktop changes
 #   ios            only when a file just the iPhone reads changes
-#   site           only when the website or a patch note changes
+#   site           only when the website or a file it is built from changes
 # `ci` at the end is the check main's ruleset requires, and the only one automerge.yml reads.
 # scripts/local-ci.sh runs the same checks on a machine. Runs on main too, so rust-cache keeps
 # caches every pull request can restore.

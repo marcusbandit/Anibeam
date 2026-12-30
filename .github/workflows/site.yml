@@ -16,6 +16,9 @@ on:
       - .github/workflows/site.yml
       - apps/desktop/CHANGELOG.md
       - apps/android/CHANGELOG.md
+      # altstore/source.json's lowest iOS version and privacy keys (site/tools/altstore.py)
+      - apps/phone/ios/project.yml
+      - apps/phone/ios/Info.plist
       - apps/desktop/packaging/linux/repos.sh
       - apps/desktop/packaging/linux/publish-repos.sh
   workflow_dispatch:

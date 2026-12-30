@@ -26,7 +26,9 @@ areas() {
   local f phone=false kotlin=false ios=false site=false
   while IFS= read -r f; do
     case "$f" in
-      # Files only the iPhone build reads; automerge.sh's ONLY is the same list.
+      # The AltStore source on the site is written from these two (site/tools/altstore.py).
+      apps/phone/ios/project.yml | apps/phone/ios/Info.plist) ios=true site=true ;;
+      # The rest of what only the iPhone build reads; automerge.sh's ONLY lists these and the two above.
       apps/phone/ios/* | apps/phone/scripts/*ios* | .github/workflows/ios.yml) ios=true ;;
       apps/phone/src/ios.rs | apps/phone/src/*/ios.rs | apps/phone/src/ios/* | apps/phone/src/*/ios/*) ios=true ;;
       apps/phone/src/metal.rs | apps/phone/src/*/metal.rs | apps/phone/src/metal/* | apps/phone/src/*/metal/*) ios=true ;;
@@ -62,7 +64,9 @@ phone|apps/phone/src/main.rs
 phone|apps/phone/ui/pages/find.slint crates/core/src/core.rs
 phone|apps/phone/Cargo.lock
 phone,kotlin,ios|rust-toolchain.toml
-ios|apps/phone/ios/project.yml
+ios,site|apps/phone/ios/project.yml
+ios,site|apps/phone/ios/Info.plist
+ios|apps/phone/ios/cargo.sh
 ios|apps/phone/src/platform/ios.rs
 ios|apps/phone/src/player/metal/view.rs
 ios|apps/phone/scripts/build-ios.sh
