@@ -46,8 +46,21 @@ Tile {
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         spacing: theme.space(2)
-        ConnectButton { objectName: "nudge-anilist"; tracker: "Anilist"; text: words.t("tracker-nudge-connect-anilist"); icon: "log-in"; primary: true; onClicked: frame.openConnect("Anilist") }
-        ConnectButton { objectName: "nudge-mal"; tracker: "Mal"; text: words.t("tracker-nudge-connect-mal"); icon: "log-in"; onClicked: frame.openConnect("Mal") }
+        ConnectButton {
+            objectName: "nudge-anilist"
+            tracker: "Anilist"
+            text: words.t("tracker-nudge-connect-anilist")
+            icon: "log-in"
+            primary: true
+            onClicked: frame.openConnect("Anilist")
+        }
+        ConnectButton {
+            objectName: "nudge-mal"
+            tracker: "Mal"
+            text: words.t("tracker-nudge-connect-mal")
+            icon: "log-in"
+            onClicked: frame.openConnect("Mal")
+        }
         Button { objectName: "nudge-dismiss"; msg: "tracker-nudge-not-now"; flat: true; onClicked: kept.trackerNudgeDismissed = true }
     }
 }
