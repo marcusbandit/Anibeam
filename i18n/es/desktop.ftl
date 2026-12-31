@@ -1358,6 +1358,7 @@ get-show-nothing-new = Nada nuevo que obtener
 get-show-pick-episode = Elige un episodio
 get-show-replace-off = Desactivado. Los archivos seleccionados para { $episodes } se omiten porque ya están en tu biblioteca. Actívalo para reemplazarlos.
 get-show-replace-on = Los archivos que ya tienes de { $episodes } se moverán a la papelera cuando terminen las nuevas descargas.
+get-show-replace-on-remote = Las nuevas descargas van a { $client }, en otro ordenador. Los archivos que ya tienes de { $episodes } solo se moverán a la papelera cuando los nuevos estén en la biblioteca aquí.
 get-show-replace-on-the-way =
     { $count ->
         [one] { $episodes } se está descargando ahora: esa descarga se cancelará y sus archivos parciales se moverán a la papelera.

@@ -167,6 +167,8 @@ fn after_scan(metadata: &Arc<Metadata>, trackers: &Arc<Trackers>, downloads: &Ar
     images::start_fill(&metadata.net);
     // The followed shows' next episodes, from the rules last read (#215)
     crate::downloads::watch::arm(downloads);
+    // Replaced episodes still waiting for a file from another machine (#2199)
+    crate::downloads::replace::resume(downloads);
 
     // The sweep is bookkeeping rather than a job: one transaction over the
     // rows and one walk of the image directory, so it goes on the runtime

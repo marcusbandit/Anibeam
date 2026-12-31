@@ -1358,6 +1358,7 @@ get-show-nothing-new = Niets nieuws op te halen
 get-show-pick-episode = Kies een aflevering
 get-show-replace-off = Uit. Geselecteerde bestanden voor { $episodes } worden overgeslagen, omdat ze al in je bibliotheek staan. Zet aan om ze te vervangen.
 get-show-replace-on = Bestaande bestanden voor { $episodes } worden naar de prullenbak verplaatst zodra de nieuwe downloads klaar zijn.
+get-show-replace-on-remote = Nieuwe downloads gaan naar { $client } op een andere computer. Bestaande bestanden voor { $episodes } worden pas naar de prullenbak verplaatst zodra de nieuwe hier in de bibliotheek staan.
 get-show-replace-on-the-way =
     { $count ->
         [one] { $episodes } wordt nu gedownload: die download wordt geannuleerd en de half gedownloade bestanden gaan naar de prullenbak.

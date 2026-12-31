@@ -1064,6 +1064,7 @@ get-show-pick-episode = エピソードを選択
 # $episodes is get-show-episodes-inline
 get-show-replace-off = オフ。選んだ{ $episodes }のファイルは、すでにライブラリにあるので除外しています。置き換えるにはオンにしてください。
 get-show-replace-on = 新しいダウンロードが完了すると、手元の{ $episodes }のファイルはゴミ箱に移動します。
+get-show-replace-on-remote = 新しいダウンロードは別のパソコンの{ $client }に送られます。手元の{ $episodes }のファイルは、新しいファイルがこちらのライブラリに入ってからゴミ箱に移動します。
 # $episodes is get-show-episodes
 get-show-replace-on-the-way = { $episodes }は現在ダウンロード中です: そのダウンロードはキャンセルされ、途中までのファイルはゴミ箱に移動します。
 get-show-kind-on-demand = 検索時に起動

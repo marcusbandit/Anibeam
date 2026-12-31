@@ -1458,6 +1458,7 @@ get-show-pick-episode = Pick an episode
 # $episodes is get-show-episodes-inline
 get-show-replace-off = Off. Selected files for { $episodes } are skipped since they are already in your library. Turn on to replace them.
 get-show-replace-on = Existing files for { $episodes } will be moved to the trash once the new downloads finish.
+get-show-replace-on-remote = New downloads go to { $client }, on another computer. Existing files for { $episodes } will be moved to the trash only once the new ones are in the library here.
 # $episodes is get-show-episodes
 get-show-replace-on-the-way =
     { $count ->

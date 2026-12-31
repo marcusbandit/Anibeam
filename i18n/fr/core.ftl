@@ -1271,6 +1271,7 @@ core-downloads-qbt-answered = qBittorrent a renvoyé HTTP { $status } : { $line 
 core-downloads-replace-bad-item = l'élément { $item } ne fait pas partie des { $count } releases
 core-downloads-not-replaced = L'épisode { $episode } n'a pas été remplacé.
 core-downloads-replaced = Épisode { $episode } remplacé par le nouveau téléchargement.
+core-downloads-replace-not-here = L'épisode { $episode } a fini de se télécharger sur { $client }, mais il n'est pas dans la bibliothèque ici. L'ancien fichier reste tant qu'il n'y est pas.
 core-downloads-no-video-moved = { $name } ne contient aucune vidéo, Anibeam ne peut donc pas le lire. Il se trouve maintenant dans { $folder }.
 core-downloads-no-video = { $name } ne contient aucune vidéo, Anibeam ne peut donc pas le lire.
 

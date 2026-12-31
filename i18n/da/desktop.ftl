@@ -1358,6 +1358,7 @@ get-show-nothing-new = Intet nyt at hente
 get-show-pick-episode = Vælg et afsnit
 get-show-replace-off = Fra. Valgte filer til { $episodes } springes over, da de allerede er i dit bibliotek. Slå til for at erstatte dem.
 get-show-replace-on = Eksisterende filer til { $episodes } flyttes til papirkurven, når de nye downloads er færdige.
+get-show-replace-on-remote = Nye downloads sendes til { $client } på en anden computer. Eksisterende filer til { $episodes } flyttes først til papirkurven, når de nye er i biblioteket her.
 get-show-replace-on-the-way =
     { $count ->
         [one] { $episodes } downloades nu: den download annulleres, og dens halvfærdige filer flyttes til papirkurven.

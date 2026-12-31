@@ -35,6 +35,9 @@ Item {
     // which episodes are had and which are gaps, and nothing there is replaced, so the plan
     // offers no Replace and sends no episodes to replace or torrents to cancel
     property string hostName: ""
+    // This device's torrent client while it runs on another computer, "" when it runs here:
+    // there a cancelled download's files are deleted for good
+    property string remoteClient: ""
     // What that host holds of this show: { read, series, episodes, downloading }
     property var held: null
     // The host was not read, so what it has is not known: nothing is picked and Get waits
@@ -871,7 +874,7 @@ Item {
         if (!hadPicked.length) return ""
         var eps = epsWords(hadPicked)
         if (!replaceOn) return words.t("get-show-replace-off", { episodes: eps })
-        var out = words.t("get-show-replace-on", { episodes: eps })
+        var out = words.t(remoteClient !== "" ? "get-show-replace-on-remote" : "get-show-replace-on", { episodes: eps, client: remoteClient })
         if (hadOnTheWay.length) out = [out, words.t("get-show-replace-on-the-way", { count: hadOnTheWay.length, episodes: episodesPhrase(hadOnTheWay) })].join(" ")
         return out
     }

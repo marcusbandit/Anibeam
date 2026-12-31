@@ -1548,6 +1548,7 @@ get-show-pick-episode = Выберите серию
 # $episodes is get-show-episodes-inline
 get-show-replace-off = Выкл. Выбранные файлы для { $episodes } пропущены, потому что они уже есть в библиотеке. Включите, чтобы заменить их.
 get-show-replace-on = Текущие файлы { $episodes } будут перемещены в корзину, когда новые скачаются.
+get-show-replace-on-remote = Новые загрузки отправятся в клиент «{ $client }» на другом компьютере. Текущие файлы { $episodes } будут перемещены в корзину, только когда новые будут в библиотеке здесь.
 # $episodes is get-show-episodes
 get-show-replace-on-the-way =
     { $count ->

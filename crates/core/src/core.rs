@@ -177,6 +177,7 @@ impl Core {
         library
             .incoming
             .set(Arc::downgrade(&downloads) as Weak<dyn crate::library::Incoming>);
+        let _ = downloads.library.set(Arc::downgrade(&library));
         library
             .hosts
             .set(Arc::downgrade(&host) as Weak<dyn crate::library::Hosts>);

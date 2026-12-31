@@ -1358,6 +1358,7 @@ get-show-nothing-new = Rien de nouveau à obtenir
 get-show-pick-episode = Choisissez un épisode
 get-show-replace-off = Désactivé. Les fichiers sélectionnés pour { $episodes } sont ignorés, car ils sont déjà dans votre bibliothèque. Activez pour les remplacer.
 get-show-replace-on = Les fichiers existants pour { $episodes } seront mis à la corbeille une fois les nouveaux téléchargements terminés.
+get-show-replace-on-remote = Les nouveaux téléchargements vont vers { $client }, sur un autre ordinateur. Les fichiers existants pour { $episodes } ne seront mis à la corbeille qu'une fois les nouveaux présents dans la bibliothèque ici.
 get-show-replace-on-the-way =
     { $count ->
         [one] { $episodes } est en téléchargement : ce téléchargement sera annulé et ses fichiers partiels seront mis à la corbeille.

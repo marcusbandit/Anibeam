@@ -1358,6 +1358,7 @@ get-show-nothing-new = Niente di nuovo da scaricare
 get-show-pick-episode = Scegli un episodio
 get-show-replace-off = Off. I file selezionati per { $episodes } vengono saltati perché sono già nella tua libreria. Attivalo per sostituirli.
 get-show-replace-on = I file esistenti per { $episodes } verranno spostati nel cestino quando i nuovi download saranno finiti.
+get-show-replace-on-remote = I nuovi download vanno a { $client }, su un altro computer. I file esistenti per { $episodes } verranno spostati nel cestino solo quando i nuovi saranno nella libreria qui.
 get-show-replace-on-the-way =
     { $count ->
         [one] { $episodes } è in download ora: quel download verrà annullato e i suoi file parziali spostati nel cestino.

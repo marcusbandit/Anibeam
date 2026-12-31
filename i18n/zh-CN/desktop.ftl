@@ -1026,6 +1026,7 @@ get-show-nothing-new = 没有新内容可获取
 get-show-pick-episode = 选择一集
 get-show-replace-off = 已关闭。{ $episodes }的选中文件会被跳过，因为媒体库中已有。开启后可以替换。
 get-show-replace-on = 新文件下载完成后，{ $episodes }的现有文件会移到回收站。
+get-show-replace-on-remote = 新下载会发送到另一台电脑上的 { $client }。只有在新文件进入这里的媒体库后，{ $episodes }的现有文件才会移到回收站。
 get-show-replace-on-the-way = { $episodes }正在下载：该下载会被取消，未完成的文件会移到回收站。
 get-show-kind-on-demand = 搜索需要时启动
 get-show-kind-rss-search = RSS 搜索

@@ -65,6 +65,9 @@ pub struct Downloads {
     #[cfg_attr(not(feature = "phone"), allow(dead_code))]
     pub(crate) phone: crate::phone::Phone,
     state: Mutex<State>,
+    /// The library these downloads land in, linked by `Core::open`; unset in a team's own
+    /// tests.
+    pub library: std::sync::OnceLock<std::sync::Weak<anibeam_library::Library>>,
     /// One at a time for settling the torrent client and starting Anibeam's own.
     torrent_setup: tokio::sync::Mutex<()>,
     /// One rule written or removed at a time on the core's own engine:
@@ -136,6 +139,7 @@ impl Downloads {
             net,
             phone: crate::phone::Phone::default(),
             state: Mutex::new(State::default()),
+            library: std::sync::OnceLock::new(),
             torrent_setup: tokio::sync::Mutex::new(()),
             rules: tokio::sync::Mutex::new(()),
             follows: tokio::sync::Mutex::new(()),
@@ -219,6 +223,14 @@ impl Downloads {
             report(at);
         }
         out
+    }
+
+    /// Walks the whole library once.
+    pub(crate) fn scan_library(&self) {
+        use anibeam_library::scan;
+        if let Some(library) = self.library.get().and_then(std::sync::Weak::upgrade) {
+            scan::start(&library, scan::ScanScope::All);
+        }
     }
 
     pub(crate) fn unattended_allowed(&self) -> bool {
@@ -2440,7 +2452,7 @@ pub async fn read_torrents(owner: &Arc<Downloads>, tend: bool) -> Result<Torrent
         }
         let transfer = client.transfer().await?;
         if tend && owner.unattended_allowed() {
-            replace::tick(&owner.services, &client, &torrents).await;
+            replace::tick(owner, &client, &torrents).await;
             rolling::tick(owner, client.as_ref(), &torrents).await;
         }
         Ok::<_, CoreError>((torrents, transfer))
@@ -3095,6 +3107,7 @@ impl anibeam_library::Incoming for Downloads {
 
     fn files_arrived(self: Arc<Self>) {
         origins::after_scan(&self);
+        replace::look_for_arrivals(&self);
     }
 }
 

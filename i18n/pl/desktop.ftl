@@ -1572,6 +1572,7 @@ get-show-pick-episode = Wybierz odcinek
 # $episodes is get-show-episodes-inline
 get-show-replace-off = Wyłączone. Wybrane pliki dla { $episodes } są pomijane, bo są już w Twojej bibliotece. Włącz, aby je zastąpić.
 get-show-replace-on = Obecne pliki dla { $episodes } zostaną przeniesione do kosza, gdy nowe pobrania się zakończą.
+get-show-replace-on-remote = Nowe pobrania trafią do klienta { $client } na innym komputerze. Obecne pliki dla { $episodes } zostaną przeniesione do kosza dopiero wtedy, gdy nowe będą tu w bibliotece.
 # $episodes is get-show-episodes
 get-show-replace-on-the-way =
     { $count ->
