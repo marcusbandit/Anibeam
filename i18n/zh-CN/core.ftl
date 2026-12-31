@@ -342,6 +342,7 @@ core-cast-device-gone = 该设备已不在网络中
 core-cast-not-a-playlist = 不是播放列表地址
 core-cast-nothing = 没有正在投屏的内容
 core-cast-still-starting = 设备仍在启动
+core-cast-subtitles-inside = 保存在这个文件里的字幕无法发送到电视。可以在这一集旁边放一个单独的字幕文件，或关闭字幕后再投屏。
 core-cast-no-route = 这台设备无法连到电视
 core-cast-no-control = 电视没有提供控制地址
 core-cast-not-handed = 另一台电脑无法发送这一集：{ $error }

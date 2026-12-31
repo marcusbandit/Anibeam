@@ -283,9 +283,7 @@ pub fn start_refresh(trackers: &Arc<Trackers>) -> Result<u64, CoreError> {
         .services
         .jobs
         .clone()
-        .start(JobKind::RefreshWatching, move |_| async move {
-            run(owner).await
-        }))
+        .start(JobKind::RefreshWatching, async move |_| run(owner).await))
 }
 
 async fn run(trackers: Arc<Trackers>) -> Result<Finished, CoreError> {

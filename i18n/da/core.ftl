@@ -352,6 +352,7 @@ core-cast-device-gone = Den enhed er ikke længere på netværket
 core-cast-not-a-playlist = ikke en playlisteadresse
 core-cast-nothing = Intet castes
 core-cast-still-starting = Enheden starter stadig
+core-cast-subtitles-inside = Undertekster gemt i denne fil kan ikke sendes til et tv. Brug en separat undertekstfil ved siden af afsnittet, eller cast med undertekster slået fra.
 core-cast-no-route = denne enhed har ingen rute til tv'et
 core-cast-no-control = tv'et gav ingen kontroladresse
 core-cast-not-handed = den anden computer kunne ikke sende afsnittet: { $error }

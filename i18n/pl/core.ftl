@@ -368,6 +368,7 @@ core-cast-device-gone = Tego urządzenia nie ma już w sieci
 core-cast-not-a-playlist = to nie jest adres playlisty
 core-cast-nothing = Nic nie jest przesyłane
 core-cast-still-starting = Urządzenie jeszcze się uruchamia
+core-cast-subtitles-inside = Napisów zapisanych w tym pliku nie da się wysłać na telewizor. Użyj osobnego pliku z napisami obok odcinka albo wyłącz napisy.
 core-cast-no-route = to urządzenie nie ma trasy do telewizora
 core-cast-no-control = telewizor nie podał adresu sterowania
 core-cast-not-handed = drugi komputer nie mógł wysłać odcinka: { $error }

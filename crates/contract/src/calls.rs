@@ -976,7 +976,8 @@ pub enum Call {
     CastDevices,
     /// Plays a file on a device from `start` seconds, with one audio track (a Matroska track
     /// number; the first when None) and the subtitles. Refused with the reason when the
-    /// device cannot decode the file.
+    /// device cannot decode the file, or a subtitle track is asked for out of a file that is
+    /// not Matroska.
     CastStart {
         device: String,
         file: u64,

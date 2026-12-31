@@ -1532,7 +1532,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
     let owner = library.clone();
     owner.services.jobs.clone().start_reporting(JobKind::Scan, {
         let library = owner.clone();
-        move |ctx| async move {
+        async move |ctx| {
             let (mut added, mut changed, mut removed) = (0u64, 0u64, 0u64);
             let mut reply_source = None;
             let mut scope = scope;
@@ -1585,7 +1585,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     // announced a drive as back and then gone again, twice
                     // a pass, for a drive that never came back.
                     if !Path::new(&path).is_dir() {
-                        away(&library, &ctx, &target).await?;
+                        away(&library, ctx, &target).await?;
                         continue;
                     }
 
@@ -1605,7 +1605,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     if let Some((e, there)) = watched {
                         // Ejected since the look above.
                         if !there {
-                            away(&library, &ctx, &target).await?;
+                            away(&library, ctx, &target).await?;
                             continue;
                         }
                         ctx.emit(
@@ -1624,7 +1624,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     // folder still being filled is an event that asks again.
                     let doubt = library.doubt(&path);
                     if doubt.is_some() && !whole && !holds_its_shows(&library, source_id).await? {
-                        refuse(&library, &ctx, &target).await?;
+                        refuse(&library, ctx, &target).await?;
                         continue;
                     }
 
@@ -1648,7 +1648,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     } = match walked {
                         Ok(walked) => walked,
                         Err((_, false)) => {
-                            away(&library, &ctx, &target).await?;
+                            away(&library, ctx, &target).await?;
                             continue;
                         }
                         Err((e, true)) => {
@@ -1662,8 +1662,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                                 EventBody::Notice,
                             );
                             if target.available {
-                                set_available(&library, &ctx, source_id, &path, false, None)
-                                    .await?;
+                                set_available(&library, ctx, source_id, &path, false, None).await?;
                             }
                             library.await_share(&path);
                             continue;
@@ -1704,15 +1703,14 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                             // Whatever lands in it next is not the source.
                             library.distrust(&path);
                             if target.available {
-                                set_available(&library, &ctx, source_id, &path, false, None)
-                                    .await?;
+                                set_available(&library, ctx, source_id, &path, false, None).await?;
                             }
                             continue;
                         }
                     }
                     // The read worked, so now the source really is back.
                     if !target.available {
-                        set_available(&library, &ctx, source_id, &path, true, None).await?;
+                        set_available(&library, ctx, source_id, &path, true, None).await?;
                     }
                     recover(&library.state.refused).remove(&source_id);
                     if !unread.is_empty() {

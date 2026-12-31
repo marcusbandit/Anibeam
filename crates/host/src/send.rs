@@ -255,7 +255,7 @@ pub fn start(host: &Arc<Host>, file: u64, to: Target, copy: bool) -> Result<u64,
         .services
         .jobs
         .clone()
-        .start(JobKind::SendToHost, move |ctx| async move {
+        .start(JobKind::SendToHost, async move |ctx| {
             let (library, base) = targets::locate(&owner, &to).await?;
             let device = library.name;
             if !library.features.iter().any(|f| f == wire::FEATURE_RECEIVE) {
@@ -296,7 +296,7 @@ pub fn start(host: &Arc<Host>, file: u64, to: Target, copy: bool) -> Result<u64,
             .await?;
             let mut copied = false;
             if let Some(token) = received.token.take() {
-                received = match put_file(&ctx, &http, &base, &token, &local, &device).await {
+                received = match put_file(ctx, &http, &base, &token, &local, &device).await {
                     Ok(received) => received,
                     Err(e) => {
                         // Stopped here or cut off: the host need not keep the piece it has.
@@ -342,7 +342,7 @@ fn overlay_id(id: u64) -> bool {
 /// Puts the file to the host chunk by chunk, saying how far it got, and returns the
 /// host's answer to the last chunk.
 async fn put_file(
-    ctx: &Arc<JobCtx>,
+    ctx: &JobCtx,
     http: &reqwest::Client,
     base: &str,
     token: &str,

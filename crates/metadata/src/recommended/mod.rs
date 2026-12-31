@@ -340,7 +340,7 @@ pub fn start(metadata: &Arc<Metadata>) -> u64 {
         .services
         .jobs
         .clone()
-        .start(JobKind::RefreshRecommended, move |ctx| async move {
+        .start(JobKind::RefreshRecommended, async move |ctx| {
             refresh(owner, ctx).await
         })
 }
@@ -388,7 +388,7 @@ fn finished(message: String) -> Finished {
     }
 }
 
-async fn refresh(metadata: Arc<Metadata>, ctx: Arc<JobCtx>) -> Result<Finished, CoreError> {
+async fn refresh(metadata: Arc<Metadata>, ctx: &JobCtx) -> Result<Finished, CoreError> {
     let mine = metadata.services.store.read(Mine::read)?;
     let now = time::now_secs();
     let empty = |state: RecommendedState| {
@@ -418,7 +418,7 @@ async fn refresh(metadata: Arc<Metadata>, ctx: Arc<JobCtx>) -> Result<Finished, 
         ));
     };
 
-    let mut net = sync::Net::new(metadata.clone(), ctx.clone());
+    let mut net = sync::Net::new(metadata.clone(), ctx);
     let mut whole = true;
     let found = match sync::read(&mut net, &mine, &signals, mean).await {
         Ok(found) => found,

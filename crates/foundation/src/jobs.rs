@@ -1,7 +1,10 @@
 use std::collections::HashMap;
-use std::future::Future;
+use std::future::{Future, poll_fn};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::pin::pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
+use std::task::Poll;
 use std::time::{Duration, Instant, SystemTime};
 
 use tokio::runtime::Handle;
@@ -56,14 +59,46 @@ pub struct Jobs {
     bus: Arc<EventBus>,
 }
 
-/// Handed to a job body. `progress` and `changed` are throttled to four
+/// Lent to a job body. `progress` and `changed` are throttled to four
 /// events a second; `checkpoint` is how a tight loop notices cancellation.
+///
+/// A body only ever borrows it, so nothing can push once the job is over: a
+/// task that could outlive the body cannot hold it (#1361).
+///
+/// ```no_run
+/// use anibeam_foundation::jobs::Jobs;
+/// use anibeam_contract::{CoreError, JobKind};
+///
+/// fn in_time(jobs: &std::sync::Arc<Jobs>) {
+///     jobs.start(JobKind::Scan, async move |ctx| {
+///         ctx.progress(1, None, "in time");
+///         Err(CoreError::internal("over"))
+///     });
+/// }
+/// ```
+///
+/// The same body with that push in a task of its own does not compile. Stable
+/// does not check the error's code, so the one above shows it is the task.
+///
+/// ```compile_fail,E0521
+/// use anibeam_foundation::jobs::Jobs;
+/// use anibeam_contract::{CoreError, JobKind};
+///
+/// fn late(jobs: &std::sync::Arc<Jobs>) {
+///     jobs.start(JobKind::Scan, async move |ctx| {
+///         tokio::spawn(async move { ctx.progress(1, None, "late") });
+///         Err(CoreError::internal("over"))
+///     });
+/// }
+/// ```
 pub struct JobCtx {
     pub id: u64,
     pub kind: JobKind,
     pub cancel: CancellationToken,
     bus: Arc<EventBus>,
     runtime: Handle,
+    /// Itself, for a scheduled flush to find while the job still runs.
+    me: Weak<JobCtx>,
     progress: Arc<Mutex<Option<Progress>>>,
     throttle: Mutex<Throttle>,
     changed: Mutex<ChangedThrottle>,
@@ -136,7 +171,7 @@ impl JobCtx {
     /// error into `JobCancelled`.
     pub fn checkpoint(&self) -> Result<(), CoreError> {
         if self.is_cancelled() {
-            Err(CoreError::internal("cancelled"))
+            Err(cancelled())
         } else {
             Ok(())
         }
@@ -144,7 +179,7 @@ impl JobCtx {
 
     /// At most four `JobProgress` events a second per job. A burst of calls
     /// keeps only the latest value, flushed 250 ms after the last emit.
-    pub fn progress(self: &Arc<Self>, done: u64, total: Option<u64>, label: &str) {
+    pub fn progress(&self, done: u64, total: Option<u64>, label: &str) {
         let p = Progress {
             done,
             total,
@@ -156,16 +191,20 @@ impl JobCtx {
         if due {
             t.last_emit = Some(Instant::now());
             t.pending = None;
-            drop(t);
+            // Emitted under the lock, as the scheduled flush does, so a newer
+            // value cannot overtake this one.
             self.emit_progress(p);
         } else {
             t.pending = Some(p);
             if !t.flush_scheduled {
                 t.flush_scheduled = true;
                 let wait = PROGRESS_INTERVAL.saturating_sub(t.last_emit.unwrap().elapsed());
-                let me = self.clone();
+                let me = self.me.clone();
                 self.runtime.spawn(async move {
                     tokio::time::sleep(wait).await;
+                    let Some(me) = me.upgrade() else {
+                        return;
+                    };
                     // Held for the whole check-drain-emit: whichever of this
                     // task and the runner's `flush_progress` reaches the
                     // lock first completes entirely, emit included, before
@@ -212,7 +251,7 @@ impl JobCtx {
     /// At most four `SeriesChanged` events a second per job, batching every
     /// card pushed in between. A card for the same series id pushed twice
     /// in one window keeps only the latest.
-    pub fn changed(self: &Arc<Self>, card: SeriesCard) {
+    pub fn changed(&self, card: SeriesCard) {
         self.changed_all(vec![card]);
     }
 
@@ -220,7 +259,7 @@ impl JobCtx {
     /// cards at once: they leave together as one event, rather than the
     /// first immediately and the rest on the next flush. Same window and
     /// same guarantees.
-    pub fn changed_all(self: &Arc<Self>, cards: Vec<SeriesCard>) {
+    pub fn changed_all(&self, cards: Vec<SeriesCard>) {
         if cards.is_empty() {
             return;
         }
@@ -236,7 +275,7 @@ impl JobCtx {
             for card in cards {
                 batch.insert(card.id, card);
             }
-            drop(t);
+            // Under the lock, for the same reason `progress` emits there.
             self.emit_changed(batch.into_values().collect());
         } else {
             for card in cards {
@@ -245,9 +284,12 @@ impl JobCtx {
             if !t.flush_scheduled {
                 t.flush_scheduled = true;
                 let wait = PROGRESS_INTERVAL.saturating_sub(t.last_emit.unwrap().elapsed());
-                let me = self.clone();
+                let me = self.me.clone();
                 self.runtime.spawn(async move {
                     tokio::time::sleep(wait).await;
+                    let Some(me) = me.upgrade() else {
+                        return;
+                    };
                     // Held for the whole check-drain-emit, for the same
                     // reason `progress`'s scheduled flush holds it.
                     let mut t = recover(&me.changed);
@@ -288,14 +330,16 @@ impl JobCtx {
         );
     }
 
-    /// Called once by the runner, after the job's own future has completed
-    /// or been dropped, and before the terminal event: marks the job
-    /// finished so no scheduled flush can land after it, then flushes
-    /// whatever is still buffered.
+    /// Called once, after the job's own future has completed or been dropped,
+    /// which ends every borrow a push could come through, and before the
+    /// terminal event: marks the job finished so no scheduled flush can land
+    /// after it, then flushes whatever is still buffered. A listener that
+    /// panics on one of those must not cost the job its terminal event, so
+    /// each flush is caught on its own.
     fn finish(&self) {
         self.finished.store(true, Ordering::SeqCst);
-        self.flush_progress();
-        self.flush_changed();
+        let _ = catch_unwind(AssertUnwindSafe(|| self.flush_progress()));
+        let _ = catch_unwind(AssertUnwindSafe(|| self.flush_changed()));
     }
 }
 
@@ -305,61 +349,43 @@ fn stopped_line(kind: JobKind) -> Option<Words> {
     (!kind.chore()).then(|| Words::new(format!("{}.stopped", kind.words_id())))
 }
 
-/// Guarantees a job's registry entry and terminal event are never lost to a
-/// panic in its body. Created before the body runs; the normal path (the
-/// `tokio::select!` resolving, whatever the outcome) disarms it by setting
-/// `done`. If it drops still armed, the body panicked: it removes the
-/// entry and emits `JobFailed` itself so the slot is never left wedged.
+/// Guarantees a job's registry entry, its last pushes and its terminal event
+/// are never lost to a runtime shutdown, which drops the job's task without
+/// running it to an end. Every other ending, a panic in the body included,
+/// comes back to the runner, which disarms this by setting `done`.
 struct JobGuard {
     jobs: Arc<Jobs>,
     ctx: Arc<JobCtx>,
-    id: u64,
-    kind: JobKind,
     done: bool,
 }
 
 impl Drop for JobGuard {
     fn drop(&mut self) {
-        if self.done {
-            return;
-        }
-        // No further scheduled flush should emit for a job ending this way
-        // either.
-        self.ctx.finished.store(true, Ordering::SeqCst);
-        recover(&self.jobs.running).remove(&self.id);
-        let finished = JobRef {
-            id: self.id,
-            kind: self.kind,
-            phase: JobPhase::Finished,
-        };
-        if std::thread::panicking() {
-            self.jobs.bus.emit_said(
-                Level::Error,
-                self.kind.stage(),
-                stopped_line(self.kind),
-                format!("{} panicked", self.kind.as_str()),
-                Some(finished),
-                EventBody::JobFailed {
-                    error: CoreError::internal("job panicked"),
-                },
-            );
-        } else {
-            // Still armed at drop but the thread is not unwinding: the
-            // body's future was dropped without running to completion,
-            // which is what a runtime shutdown produces (and, in
-            // principle, a `select!` whose cancelled arm won before this
-            // guard's `done` flag could be set). Either way the job did
-            // not fail, it was cancelled.
-            self.jobs.bus.emit_said(
-                Level::Info,
-                self.kind.stage(),
-                None,
-                format!("{} cancelled", self.kind.as_str()),
-                Some(finished),
-                EventBody::JobCancelled,
-            );
+        if !self.done {
+            self.jobs.end(&self.ctx, Some(Err(cancelled())));
         }
     }
+}
+
+/// What a body returns when `checkpoint` stops it, and what stands for one
+/// dropped because its job was cancelled.
+fn cancelled() -> CoreError {
+    CoreError::internal("cancelled")
+}
+
+/// What `Jobs::start` runs: `async move |ctx| { ... }`, lent its context for
+/// as long as it runs. `Run` is named here so it can be asked to be `Send`,
+/// which an `AsyncFnOnce` bound alone has no stable way to say.
+pub trait JobBody<'a>: FnOnce(&'a JobCtx) -> Self::Run + Send {
+    type Run: Future<Output = Result<Finished, CoreError>> + Send + 'a;
+}
+
+impl<'a, F, Run> JobBody<'a> for F
+where
+    F: FnOnce(&'a JobCtx) -> Run + Send,
+    Run: Future<Output = Result<Finished, CoreError>> + Send + 'a,
+{
+    type Run = Run;
 }
 
 impl Jobs {
@@ -382,10 +408,9 @@ impl Jobs {
     /// Starts `f` on the runtime under a fresh id, unless `kind` runs one at
     /// a time and one is already running, in which case that job's id comes
     /// back and nothing new starts.
-    pub fn start<F, Fut>(self: &Arc<Self>, kind: JobKind, f: F) -> u64
+    pub fn start<F>(self: &Arc<Self>, kind: JobKind, f: F) -> u64
     where
-        F: FnOnce(Arc<JobCtx>) -> Fut + Send + 'static,
-        Fut: Future<Output = Result<Finished, CoreError>> + Send + 'static,
+        F: AsyncFnOnce(&JobCtx) -> Result<Finished, CoreError> + for<'a> JobBody<'a> + 'static,
     {
         self.start_reporting(kind, f).0
     }
@@ -396,10 +421,9 @@ impl Jobs {
     /// request existed, so it is no promise that this request is covered.
     /// A caller that asked for something in particular keeps it and hands
     /// it to the running job.
-    pub fn start_reporting<F, Fut>(self: &Arc<Self>, kind: JobKind, f: F) -> (u64, bool)
+    pub fn start_reporting<F>(self: &Arc<Self>, kind: JobKind, f: F) -> (u64, bool)
     where
-        F: FnOnce(Arc<JobCtx>) -> Fut + Send + 'static,
-        Fut: Future<Output = Result<Finished, CoreError>> + Send + 'static,
+        F: AsyncFnOnce(&JobCtx) -> Result<Finished, CoreError> + for<'a> JobBody<'a> + 'static,
     {
         let mut running = recover(&self.running);
         if kind.one_at_a_time()
@@ -421,10 +445,11 @@ impl Jobs {
         );
         drop(running);
 
-        let ctx = Arc::new(JobCtx {
+        let ctx = Arc::new_cyclic(|me| JobCtx {
             id,
             kind,
-            cancel: cancel.clone(),
+            cancel,
+            me: me.clone(),
             bus: self.bus.clone(),
             runtime: self.runtime.clone(),
             progress,
@@ -446,73 +471,67 @@ impl Jobs {
 
         let jobs = self.clone();
         self.runtime.spawn(async move {
-            // Armed before the body runs; disarmed the instant `select!`
-            // resolves, whatever the outcome. If the body panics instead,
-            // this never gets to disarm and its `Drop` cleans up the
-            // registry and emits the terminal event itself.
+            // Armed before the body runs; disarmed the instant it ends,
+            // whatever the outcome.
             let mut guard = JobGuard {
                 jobs: jobs.clone(),
                 ctx: ctx.clone(),
-                id,
-                kind,
                 done: false,
             };
-            let outcome = tokio::select! {
-                _ = cancel.cancelled() => None,
-                r = f(ctx.clone()) => Some(r),
+            let outcome = {
+                let mut run = pin!(async {
+                    tokio::select! {
+                        _ = ctx.cancel.cancelled() => Err(cancelled()),
+                        r = f(&ctx) => r,
+                    }
+                });
+                // A panic is caught here, so the last pushes and the terminal
+                // event reach the bus after the unwind and not during it, where
+                // a listener that panics too would abort the app.
+                poll_fn(|cx| {
+                    catch_unwind(AssertUnwindSafe(|| run.as_mut().poll(cx)))
+                        .map_or(Poll::Ready(None), |poll| poll.map(Some))
+                })
+                .await
             };
             guard.done = true;
-            recover(&jobs.running).remove(&id);
-            ctx.finish();
-            let finished = JobRef {
-                id,
-                kind,
-                phase: JobPhase::Finished,
-            };
-            match outcome {
-                None => {
-                    jobs.bus.emit_said(
-                        Level::Info,
-                        kind.stage(),
-                        None,
-                        format!("{} cancelled", kind.as_str()),
-                        Some(finished),
-                        EventBody::JobCancelled,
-                    );
-                }
-                Some(Err(e)) if e == CoreError::internal("cancelled") => {
-                    jobs.bus.emit_said(
-                        Level::Info,
-                        kind.stage(),
-                        None,
-                        format!("{} cancelled", kind.as_str()),
-                        Some(finished),
-                        EventBody::JobCancelled,
-                    );
-                }
-                Some(Err(e)) => {
-                    jobs.bus.emit_said(
-                        Level::Error,
-                        kind.stage(),
-                        stopped_line(kind),
-                        format!("{} failed: {e}", kind.as_str()),
-                        Some(finished),
-                        EventBody::JobFailed { error: e },
-                    );
-                }
-                Some(Ok(done)) => {
-                    jobs.bus.emit_said(
-                        done.level,
-                        kind.stage(),
-                        done.plain,
-                        done.message,
-                        Some(finished),
-                        done.body,
-                    );
-                }
-            }
+            jobs.end(&ctx, outcome);
         });
         (id, true)
+    }
+
+    /// Frees the job's slot, delivers what it pushed last, and sends its
+    /// terminal event. No outcome means the body panicked.
+    fn end(&self, ctx: &JobCtx, outcome: Option<Result<Finished, CoreError>>) {
+        let kind = ctx.kind;
+        recover(&self.running).remove(&ctx.id);
+        ctx.finish();
+        let (level, plain, message, body) = match outcome {
+            Some(Ok(done)) => (done.level, done.plain, done.message, done.body),
+            Some(Err(e)) if e != cancelled() => (
+                Level::Error,
+                stopped_line(kind),
+                format!("{} failed: {e}", kind.as_str()),
+                EventBody::JobFailed { error: e },
+            ),
+            Some(Err(_)) => (
+                Level::Info,
+                None,
+                format!("{} cancelled", kind.as_str()),
+                EventBody::JobCancelled,
+            ),
+            None => (
+                Level::Error,
+                stopped_line(kind),
+                format!("{} panicked", kind.as_str()),
+                EventBody::JobFailed {
+                    error: CoreError::internal("job panicked"),
+                },
+            ),
+        };
+        let job = Some(ctx.job_ref(JobPhase::Finished));
+        self.bus
+            .emit_said(level, kind.stage(), plain, message, job, body);
     }
 
     pub fn cancel(&self, id: u64) -> Result<(), CoreError> {
@@ -661,7 +680,7 @@ mod tests {
     #[test]
     fn a_job_starts_runs_and_finishes_with_its_own_terminal_event() {
         let (_d, _rt, jobs, c) = setup();
-        let id = jobs.start(JobKind::Search, |ctx| async move {
+        let id = jobs.start(JobKind::Search, async move |ctx| {
             ctx.emit(Level::Debug, "half way", EventBody::Notice);
             Ok(Finished {
                 plain: None,
@@ -694,11 +713,11 @@ mod tests {
     #[test]
     fn a_failed_job_has_a_plain_line_and_a_cancelled_one_stays_quiet() {
         let (_d, _rt, jobs, c) = setup();
-        let failed = jobs.start(JobKind::Search, |_ctx| async move {
+        let failed = jobs.start(JobKind::Search, async move |_ctx| {
             Err(CoreError::internal("nope"))
         });
         wait_for_finished(&c, failed);
-        let cancelled = jobs.start(JobKind::Scan, |ctx| async move {
+        let cancelled = jobs.start(JobKind::Scan, async move |ctx| {
             loop {
                 ctx.checkpoint()?;
                 tokio::time::sleep(Duration::from_millis(5)).await;
@@ -733,7 +752,7 @@ mod tests {
     #[test]
     fn a_chore_that_fails_stays_in_the_developer_log() {
         let (_d, _rt, jobs, c) = setup();
-        let id = jobs.start(JobKind::FillImages, |ctx| async move {
+        let id = jobs.start(JobKind::FillImages, async move |ctx| {
             ctx.emit(Level::Warn, "one image failed", EventBody::Notice);
             Err(CoreError::internal("nope"))
         });
@@ -750,7 +769,7 @@ mod tests {
     #[test]
     fn one_at_a_time_kinds_return_the_running_id() {
         let (_d, _rt, jobs, c) = setup();
-        let first = jobs.start(JobKind::Scan, |ctx| async move {
+        let first = jobs.start(JobKind::Scan, async move |ctx| {
             while !ctx.is_cancelled() {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
@@ -766,9 +785,9 @@ mod tests {
                 },
             })
         });
-        let second = jobs.start(JobKind::Scan, |_ctx| async move { panic!("must not run") });
+        let second = jobs.start(JobKind::Scan, async move |_ctx| panic!("must not run"));
         assert_eq!(first, second);
-        let other = jobs.start(JobKind::Search, |_ctx| async move {
+        let other = jobs.start(JobKind::Search, async move |_ctx| {
             Ok(Finished {
                 plain: None,
                 level: Level::Debug,
@@ -784,7 +803,7 @@ mod tests {
     #[test]
     fn changed_batches_and_flushes_before_the_terminal_event() {
         let (_d, _rt, jobs, c) = setup();
-        let id = jobs.start(JobKind::Scan, |ctx| async move {
+        let id = jobs.start(JobKind::Scan, async move |ctx| {
             for i in 0..50u64 {
                 ctx.changed(card(i));
             }
@@ -838,7 +857,7 @@ mod tests {
     #[test]
     fn a_panicking_job_ends_in_job_failed_and_frees_the_slot() {
         let (_d, _rt, jobs, c) = setup();
-        let id = jobs.start(JobKind::Scan, |_ctx| async move {
+        let id = jobs.start(JobKind::Scan, async move |_ctx| {
             panic!("boom");
         });
         wait_for_finished(&c, id);
@@ -864,7 +883,7 @@ mod tests {
 
         // The slot is free: the same one-at-a-time kind starts a new job
         // under a new id rather than handing back the dead one.
-        let second = jobs.start(JobKind::Scan, |_ctx| async move {
+        let second = jobs.start(JobKind::Scan, async move |_ctx| {
             Ok(Finished {
                 plain: None,
                 level: Level::Info,
@@ -884,7 +903,7 @@ mod tests {
     #[test]
     fn a_job_dropped_by_runtime_shutdown_ends_cancelled_not_failed() {
         let (_d, rt, jobs, c) = setup();
-        let id = jobs.start(JobKind::Scan, |ctx| async move {
+        let id = jobs.start(JobKind::Scan, async move |ctx| {
             ctx.checkpoint()?;
             ctx.emit(Level::Debug, "about to hang", EventBody::Notice);
             // Never resolves: the only way this task ends is by being
@@ -915,8 +934,7 @@ mod tests {
 
         // Drops the still-pending task without ever resuming it: the
         // `JobGuard`'s `done` flag is never set on this path, so its
-        // `Drop` is what has to tell a runtime-shutdown drop apart from a
-        // real panic.
+        // `Drop` is what sends the terminal event.
         rt.shutdown_timeout(Duration::from_millis(100));
 
         // The store's writer thread is a plain OS thread independent of
@@ -949,5 +967,156 @@ mod tests {
             last.body
         );
         assert_eq!(last.level, Level::Info);
+    }
+
+    fn events_of(c: &Collector, id: u64) -> Vec<Event> {
+        c.events()
+            .into_iter()
+            .filter(|e| e.job.as_ref().is_some_and(|j| j.id == id))
+            .collect()
+    }
+
+    /// The first push of each kind goes out at once and the second waits in
+    /// the window, which is where a job that ends badly could lose it.
+    #[test]
+    fn what_a_job_pushed_last_is_delivered_however_it_ends() {
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        enum Ending {
+            Panic,
+            Cancel,
+            Shutdown,
+        }
+        for ending in [Ending::Panic, Ending::Cancel, Ending::Shutdown] {
+            let (_d, rt, jobs, c) = setup();
+            let id = jobs.start(JobKind::Scan, async move |ctx| {
+                for i in 1..=2 {
+                    ctx.progress(i, Some(2), "reading");
+                    ctx.changed(card(i));
+                }
+                if ending == Ending::Panic {
+                    panic!("boom");
+                }
+                ctx.emit(Level::Debug, "pushed", EventBody::Notice);
+                std::future::pending::<Result<Finished, CoreError>>().await
+            });
+            if ending != Ending::Panic {
+                assert!(c.wait_for(
+                    |events| events.iter().any(|e| matches!(e.body, EventBody::Notice)),
+                    Duration::from_secs(2),
+                ));
+            }
+            match ending {
+                Ending::Panic => {}
+                Ending::Cancel => jobs.cancel(id).unwrap(),
+                Ending::Shutdown => rt.shutdown_timeout(Duration::from_millis(100)),
+            }
+            wait_for_finished(&c, id);
+
+            let mine = events_of(&c, id);
+            let progress: Vec<u64> = mine
+                .iter()
+                .filter_map(|e| match e.body {
+                    EventBody::JobProgress { done, .. } => Some(done),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(progress, [1, 2], "{ending:?}");
+            let cards: Vec<u64> = mine
+                .iter()
+                .filter_map(|e| match &e.body {
+                    EventBody::SeriesChanged { series } => Some(series.iter().map(|c| c.id)),
+                    _ => None,
+                })
+                .flatten()
+                .collect();
+            assert_eq!(cards, [1, 2], "{ending:?}");
+            let last = &mine.last().unwrap().body;
+            let ended = match ending {
+                Ending::Panic => matches!(last, EventBody::JobFailed { .. }),
+                Ending::Cancel | Ending::Shutdown => matches!(last, EventBody::JobCancelled),
+            };
+            assert!(ended, "{ending:?}: {last:?}");
+        }
+    }
+
+    /// The last pushes go out before the terminal event, so a listener that
+    /// panics on one of them stands between the job and its end.
+    #[test]
+    fn a_listener_that_panics_on_the_last_pushes_does_not_cost_the_terminal_event() {
+        struct Fragile;
+        impl EventListener for Fragile {
+            fn on_event(&self, event: Event) {
+                match event.body {
+                    EventBody::JobProgress { done: 2, .. } => panic!("on the last progress"),
+                    EventBody::SeriesChanged { series } if series[0].id == 2 => {
+                        panic!("on the last card")
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let (_d, _rt, jobs, c) = setup();
+        jobs.bus.subscribe(Arc::new(Fragile));
+        let id = jobs.start(JobKind::Scan, async move |ctx| {
+            for i in 1..=2 {
+                ctx.progress(i, Some(2), "reading");
+                ctx.changed(card(i));
+            }
+            Err(cancelled())
+        });
+        wait_for_finished(&c, id);
+        let mine = events_of(&c, id);
+        assert!(
+            mine.iter().any(
+                |e| matches!(&e.body, EventBody::SeriesChanged { series } if series[0].id == 2)
+            )
+        );
+        assert!(matches!(mine.last().unwrap().body, EventBody::JobCancelled));
+    }
+
+    /// Several threads push until the body's last line, across a few windows,
+    /// so immediate and scheduled emits meet each other and the end.
+    #[test]
+    fn pushes_up_to_the_last_line_arrive_in_order_before_the_terminal_event() {
+        let (_d, _rt, jobs, c) = setup();
+        let last: Arc<[AtomicU64; 4]> = Arc::default();
+        let pushed = last.clone();
+        let id = jobs.start(JobKind::Scan, async move |ctx| {
+            let started = Instant::now();
+            std::thread::scope(|threads| {
+                for (id, last) in (0..).zip(pushed.iter()) {
+                    threads.spawn(move || {
+                        while started.elapsed() < PROGRESS_INTERVAL * 2 {
+                            ctx.changed(SeriesCard {
+                                bytes_on_disk: last.fetch_add(1, Ordering::SeqCst) + 1,
+                                ..card(id)
+                            });
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                    });
+                }
+            });
+            Err(CoreError::internal("cancelled"))
+        });
+        wait_for_finished(&c, id);
+        // Past the window, for a flush still scheduled when the job ended
+        std::thread::sleep(PROGRESS_INTERVAL * 2);
+
+        let mine = events_of(&c, id);
+        assert!(matches!(mine.last().unwrap().body, EventBody::JobCancelled));
+        for (id, last) in (0..).zip(last.iter()) {
+            let seen: Vec<u64> = mine
+                .iter()
+                .filter_map(|e| match &e.body {
+                    EventBody::SeriesChanged { series } => series
+                        .iter()
+                        .find(|card| card.id == id)
+                        .map(|card| card.bytes_on_disk),
+                    _ => None,
+                })
+                .collect();
+            assert!(seen.is_sorted(), "{seen:?}");
+            assert_eq!(seen.last(), Some(&last.load(Ordering::SeqCst)));
+        }
     }
 }

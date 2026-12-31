@@ -353,6 +353,7 @@ core-cast-device-gone = Dat apparaat is niet meer op het netwerk
 core-cast-not-a-playlist = geen afspeellijstadres
 core-cast-nothing = Er wordt niets gecast
 core-cast-still-starting = Het apparaat start nog
+core-cast-subtitles-inside = Ondertitels in dit bestand kunnen niet naar een tv worden gestuurd. Gebruik een los ondertitelbestand naast de aflevering, of cast met ondertitels uit.
 core-cast-no-route = dit apparaat heeft geen route naar de tv
 core-cast-no-control = de tv gaf geen besturingsadres
 core-cast-not-handed = de andere computer kon de aflevering niet sturen: { $error }

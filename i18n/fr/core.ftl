@@ -352,6 +352,7 @@ core-cast-device-gone = Cet appareil n'est plus sur le réseau
 core-cast-not-a-playlist = ce n'est pas une adresse de playlist
 core-cast-nothing = Aucune diffusion en cours
 core-cast-still-starting = L'appareil démarre encore
+core-cast-subtitles-inside = Les sous-titres stockés dans ce fichier ne peuvent pas être envoyés sur une TV. Utilisez un fichier de sous-titres séparé à côté de l'épisode, ou diffusez sans sous-titres.
 core-cast-no-route = cet appareil ne peut pas joindre la TV
 core-cast-no-control = la TV n'a donné aucune adresse de contrôle
 core-cast-not-handed = l'autre ordinateur n'a pas pu envoyer l'épisode : { $error }
