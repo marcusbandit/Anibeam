@@ -255,13 +255,14 @@ pub(crate) fn past_the_count(
     Ok((held > 1).then_some(total))
 }
 
-/// Whether every whole episode of `season` on disk is numbered past the
-/// published count, so no number of that season is the entry's.
+/// The first whole episode of `season` on disk and the published count, when
+/// every one of them is numbered past it, so no number of that season is the
+/// entry's.
 fn season_past_the_count(
     conn: &Connection,
     target: &Targets,
     season: u32,
-) -> Result<bool, CoreError> {
+) -> Result<Option<(u32, u32)>, CoreError> {
     let first: Option<f64> = conn.query_row(
         "SELECT MIN(number) FROM files
          WHERE series_id = ?1 AND kind = 'episode' AND COALESCE(season, 1) = ?2
@@ -269,10 +270,36 @@ fn season_past_the_count(
         params![target.series as i64, season],
         |r| r.get(0),
     )?;
-    match first {
-        Some(first) => Ok(past_the_count(conn, target, first as u32)?.is_some()),
-        None => Ok(false),
+    let Some(first) = first.map(|first| first as u32) else {
+        return Ok(None);
+    };
+    Ok(past_the_count(conn, target, first)?.map(|total| (first, total)))
+}
+
+/// Whether a rewatch kept here could never finish on a tracker (#2239): it has
+/// got past the entry's count, or the season it is of is all numbered past it.
+/// Says so in the activity log.
+pub(crate) fn rewatch_past_the_count(
+    services: &Services,
+    target: &Targets,
+    progress: u32,
+) -> Result<bool, CoreError> {
+    let past = services.store.read(|c| {
+        if let Some(total) = past_the_count(c, target, progress)? {
+            return Ok(Some((progress, total)));
+        }
+        let season: Option<u32> = c.query_row(
+            "SELECT MIN(COALESCE(season, 1)) FROM files
+             WHERE series_id = ?1 AND kind = 'episode' AND number > 0 AND COALESCE(season, 1) > 0",
+            params![target.series as i64],
+            |r| r.get(0),
+        )?;
+        season_past_the_count(c, target, season.unwrap_or(1))
+    })?;
+    if let Some((episode, total)) = past {
+        say_past_the_count(services, target, episode, total);
     }
+    Ok(past.is_some())
 }
 
 /// Says in the activity log why a number past the count went nowhere. The
@@ -646,9 +673,10 @@ pub fn set_progress_as(
         .read(|c| targets_for(c, series, profile))?;
     let pressed = episode.map(|e| e.floor() as u32);
     let (past, entrys) = trackers.services.store.read(|c| {
-        let past = past_the_count(c, &target, pressed.unwrap_or(progress).max(progress))?;
+        let past = past_the_count(c, &target, pressed.unwrap_or(progress))?;
         let entrys = past.is_none()
-            && (pressed.is_some() || !season_past_the_count(c, &target, season.unwrap_or(1))?);
+            && (pressed.is_some()
+                || season_past_the_count(c, &target, season.unwrap_or(1))?.is_none());
         Ok((past, entrys))
     })?;
     if kept_here(&trackers.services, &target, true)? {
@@ -700,6 +728,10 @@ pub fn set_progress_as(
             reason: Refusal::Unmatched,
         });
     }
+    let progress = trackers
+        .services
+        .store
+        .read(|c| of_the_entry(c, &target, pressed, progress))?;
     owed::keep_for_sign_in(trackers, &target, progress, true);
     start(
         trackers,
@@ -708,6 +740,30 @@ pub fn set_progress_as(
         Action::Progress { progress },
     )
     .map(Some)
+}
+
+/// What a count asked for by the box of `pressed` is on the entry. An Undo goes
+/// back to where the list stood, which an older version may have left past its
+/// count: that is the whole of it. The one file of an entry of one episode may
+/// be numbered 2, and taking it back asks for 1, which is none of it.
+fn of_the_entry(
+    conn: &Connection,
+    target: &Targets,
+    pressed: Option<u32>,
+    progress: u32,
+) -> Result<u32, CoreError> {
+    let Some(pressed) = pressed else {
+        return Ok(progress);
+    };
+    if let Some(total) = past_the_count(conn, target, progress)? {
+        return Ok(total);
+    }
+    let one = published(conn, target.anilist)?.is_some_and(|(total, _)| total == 1);
+    Ok(if one && progress + 1 == pressed {
+        0
+    } else {
+        progress
+    })
 }
 
 /// The local half of `set_progress`, within one season (a file naming none
@@ -1967,7 +2023,8 @@ pub(crate) async fn attempt(
                 .services
                 .store
                 .read(|c| past_the_count(c, target, episode))?;
-            if past.is_some() {
+            if let Some(total) = past {
+                say_past_the_count(&trackers.services, target, episode, total);
                 return Ok(outcome(
                     false,
                     Some(current),

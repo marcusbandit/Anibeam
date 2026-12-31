@@ -202,6 +202,9 @@ pub struct Snapshot {
     pub profile: u64,
     pub lang: TitleLanguage,
     pub main_tracker: Tracker,
+    /// Whether this profile has a tracker account connected, so a matched
+    /// show's marks go there and not to the list kept here.
+    pub(super) connected: bool,
     pub series: Vec<SeriesRow>,
     /// Series id to its position in `series`.
     pub(super) index: HashMap<u64, usize>,
@@ -487,6 +490,12 @@ impl Snapshot {
             profile,
             lang: prefs::load_preferences(conn)?.title_language,
             main_tracker: prefs::load_main_tracker(conn)?,
+            connected: conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM tracker_accounts
+                     WHERE profile_id = ?1 AND connected_at IS NOT NULL)",
+                [profile as i64],
+                |r| r.get(0),
+            )?,
             series: Vec::new(),
             index: HashMap::new(),
             files: HashMap::new(),

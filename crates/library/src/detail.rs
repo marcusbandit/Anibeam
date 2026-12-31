@@ -840,7 +840,7 @@ impl Snapshot {
             // A later season alone in its folder is the entry's, and still no
             // mark past the count lands to end its rewatch (#2239)
             .filter(|f| {
-                season.is_none()
+                !self.connected
                     || row.seasoned()
                     || total.is_none_or(|t| f.number.floor() <= f64::from(t))
             })

@@ -1347,6 +1347,13 @@ fn renumbered_files_mark_the_entry() {
             (&episode.into(), &status.into())
         );
     }
+    // Undo goes back to where the list stood, also past the count, where an
+    // older version left it: that is the whole of it
+    entry(&http, 0, "CURRENT", 0);
+    saved(&http);
+    let job = job_of(press(&core, series, 13, 1, Some(1.0)).unwrap());
+    common::wait_job(&c, job);
+    assert_eq!(sent(&http), [1, 12, 12]);
     assert!(said_past(&c).is_empty());
 }
 
@@ -1454,6 +1461,13 @@ fn one_file_is_the_whole_of_an_entry_of_one_episode() {
         .format("OVA")
         .insert(&core);
     fixtures::match_series(&core, ova, Some(1), None);
+    // Taking it back asks for 1, which is none of it
+    entry(&http, 1, "COMPLETED", 0);
+    saved(&http);
+    let job = job_of(press(&core, ova, 1, 1, Some(2.0)).unwrap());
+    common::wait_job(&c, job);
+    assert_eq!(sent(&http), [0]);
+
     // Taken on, then kept through an outage
     http.push_for("anilist", 502, "Bad Gateway");
     assert!(!mark(&core, &c, ova, 2.0)[0].ok);
@@ -1507,7 +1521,67 @@ fn a_season_numbered_on_starts_no_rewatch() {
         assert_eq!(started, Err(UNMATCHED));
         assert_eq!(said_past(&c), ["13"]);
         assert!(http.requests().is_empty(), "{:?}", http.requests());
+
+        // Nor asked about where the list does not have the show yet
+        core.store()
+            .write(|c| {
+                c.execute("DELETE FROM tracker_entries", [])?;
+                c.execute(
+                    "INSERT INTO local_entries (series_id, status, updated_at)
+                     SELECT id, 'completed', 1 FROM series",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series }).unwrap() else {
+            panic!("expected series detail");
+        };
+        assert_eq!(detail.card.list_status, Some(ListStatus::Completed));
+        assert!(detail.asks_rewatch.is_empty(), "{:?}", detail.asks_rewatch);
     }
+}
+
+/// A rewatch of such a season kept here stays here when the list moves up to a
+/// tracker, where nothing could end it.
+#[test]
+fn a_rewatch_past_the_count_does_not_move_up() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let (series, files) = numbered_on(&core, Some(2), 0, "watching");
+    for tracker in [Tracker::Anilist, Tracker::Mal] {
+        core.call(Call::DisconnectTracker { tracker }).unwrap();
+    }
+    core.store()
+        .write(|c| {
+            c.execute("DELETE FROM tracker_entries", [])?;
+            Ok(())
+        })
+        .unwrap();
+    let status = ListStatus::Completed;
+    core.call(Call::SetListStatus { series, status }).unwrap();
+    let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series }).unwrap() else {
+        panic!("expected series detail");
+    };
+    assert_eq!(detail.asks_rewatch, files, "the list kept here ends it");
+    core.call(Call::StartRewatch {
+        series,
+        episode: 13.0,
+        season: Some(2),
+    })
+    .unwrap();
+
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    let job = job_of(
+        core.call(Call::MoveLists {
+            tracker: Tracker::Anilist,
+            series: vec![series],
+        })
+        .unwrap(),
+    );
+    common::wait_job(&c, job);
+    assert_eq!(said_past(&c), ["13"]);
+    assert!(http.requests().is_empty(), "{:?}", http.requests());
 }
 
 /// A show whose count nobody publishes takes any number, also past the count
@@ -1559,6 +1633,7 @@ fn a_kept_mark_past_the_count_is_dropped() {
     refresh(&core, &c);
     assert!(sent(&http).is_empty());
     assert!(kept(&core).is_empty());
+    assert_eq!(said_past(&c), ["13"]);
 }
 
 /// One an older version kept for a MyAnimeList sign-in does not hide the marks

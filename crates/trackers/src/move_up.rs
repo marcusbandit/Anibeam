@@ -236,19 +236,26 @@ async fn run(
         {
             // A rewatch goes up with how far it has got here (#1915)
             let action = match status {
-                ListStatus::Repeating => writes::Action::Rewatch {
-                    season: None,
-                    progress: Some(
-                        trackers
-                            .services
-                            .store
-                            .write_async(move |c| local::rewatched(c, OWNER, series))
-                            .await?,
-                    ),
-                },
-                status => writes::Action::status(status),
+                ListStatus::Repeating => {
+                    let progress = trackers
+                        .services
+                        .store
+                        .write_async(move |c| local::rewatched(c, OWNER, series))
+                        .await?;
+                    let endless =
+                        writes::rewatch_past_the_count(&trackers.services, &target, progress)?;
+                    (!endless).then_some(writes::Action::Rewatch {
+                        season: None,
+                        progress: Some(progress),
+                    })
+                }
+                status => Some(writes::Action::status(status)),
             };
-            match sent(&trackers, ctx, t, &target, media_id, user_id, action).await {
+            let moved = match action {
+                Some(action) => sent(&trackers, ctx, t, &target, media_id, user_id, action).await,
+                None => false,
+            };
+            match moved {
                 true => landed = true,
                 false => refused = true,
             }
