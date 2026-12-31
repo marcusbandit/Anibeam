@@ -268,7 +268,15 @@ fn a_media_and_its_enrichment_become_a_row_its_stubs_its_recommendations_and_its
 
             // The reply as fetched, all four parts, so a later migration
             // can mine it without asking AniList again.
-            let raw = json(c, "SELECT raw FROM anilist_media WHERE id = 154587");
+            let raw: Vec<u8> = c
+                .query_row(
+                    "SELECT raw_packed FROM anilist_media WHERE id = 154587",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            let raw: serde_json::Value =
+                serde_json::from_str(&anibeam_core::store::packed::unpack(&raw).unwrap()).unwrap();
             assert_eq!(raw["media"]["id"], 154_587);
             assert!(raw["enrichment"].is_null());
             assert!(raw["schedule"].is_null());

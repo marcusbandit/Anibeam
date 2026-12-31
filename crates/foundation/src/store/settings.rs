@@ -23,6 +23,9 @@ pub const EPISODES_OUT_AT: &str = "episodes_out_at";
 /// `If-Modified-Since` so an unchanged dump costs a 304 rather than 8 MB.
 pub const IMDB_RATINGS_FETCHED_AT: &str = "imdb_ratings_fetched_at";
 pub const IMDB_RATINGS_LAST_MODIFIED: &str = "imdb_ratings_last_modified";
+/// When the dump was last asked for ahead of its week, for a title matched since, or could
+/// not be read.
+pub const IMDB_RATINGS_TRIED_AT: &str = "imdb_ratings_tried_at";
 /// When Wikidata's AniList and MAL to IMDb links were last fetched.
 pub const IMDB_LINKS_FETCHED_AT: &str = "imdb_links_fetched_at";
 /// The downloads settings (`downloads::settings`), secrets left out.
