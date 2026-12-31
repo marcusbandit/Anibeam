@@ -920,8 +920,9 @@ fn a_phone_that_pairs_while_the_tailnet_cannot_be_read_is_known_by_its_key() {
 #[test]
 fn a_paired_phone_is_known_by_its_key_while_another_device_is_switched_off() {
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let (_dir, core, _c) = common::open_core();
+    let (dir, core, c) = common::open_core();
     core.set_tailscale_status(Some(PEOPLE.to_vec()));
+    common::library_show(dir.path(), &core, &c);
     core.show_pairings(true);
     let phone = device(&rt, &serve_as(&rt, &core, "100.64.0.2"), 7);
     phone.pair(&rt, &core);
@@ -947,6 +948,21 @@ fn a_paired_phone_is_known_by_its_key_while_another_device_is_switched_off() {
     assert_eq!(phone.call(&rt, &asked, &asked), 200);
     let swapped = Call::OpenPlayback { file: 1 };
     assert_eq!(phone.call(&rt, &asked, &swapped), 403, "another body");
+    // Its video player signs nothing, so it plays under a ticket here too.
+    let hello = phone.hello(&rt);
+    assert!(hello.tickets && hello.features.iter().any(|f| f == wire::FEATURE_EDITS));
+    let (_, snapshot) = phone.get(&rt, wire::SNAPSHOT);
+    let snapshot: wire::Snapshot = serde_json::from_value(snapshot).unwrap();
+    let file = snapshot.series[0].episodes[0].file.unwrap();
+    let (status, ticket) = phone.post(&rt, &wire::tickets_query(file));
+    assert_eq!(status, 200, "{ticket}");
+    let ticket: wire::Ticket = serde_json::from_value(ticket).unwrap();
+    let plain = wire::file_path(file);
+    let under = format!("{}{plain}", wire::ticket_base(&ticket.token));
+    assert_eq!(get(&rt, &format!("{}{under}", phone.base)).0, 200);
+    assert_eq!(get(&rt, &format!("{}{plain}", phone.base)).0, 403);
+    assert_eq!(get(&rt, &format!("{}{under}", tablet.base)).0, 403);
+    assert_eq!(tablet.post(&rt, &wire::tickets_query(file)).0, 403);
     let (status, body) = tablet.get(&rt, wire::SNAPSHOT);
     assert_eq!(status, 403);
     assert!(error(&body).contains("switched off"), "{body}");
@@ -955,6 +971,13 @@ fn a_paired_phone_is_known_by_its_key_while_another_device_is_switched_off() {
         assert_eq!(status, 403, "{body}");
         assert_eq!(body["core"]["Service"]["code"], wire::UNDECIDED, "{body}");
     }
+    // Switched off itself, its ticket ends with it.
+    core.call(Call::SetTailnetDeviceTrust {
+        device: "nPhone".into(),
+        trusted: false,
+    })
+    .unwrap();
+    assert_eq!(get(&rt, &format!("{}{under}", phone.base)).0, 403);
 }
 
 #[test]

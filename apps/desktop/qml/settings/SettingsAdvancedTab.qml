@@ -72,6 +72,7 @@ SettingsTab {
     readonly property string ownerUser: Door.preferences.tailnet_owner || ""
     function takeUsers(b) { tagged = !!b.tagged; users = b.users || [] }
     function pickOwner(i) {
+        if (i === ownerPick.index) return
         var r = Door.call("SetTailnetOwner", { user: i === 0 ? "" : tab.users[i - 1].id })
         if (r.error) frame.fail(r.error, function() { tab.pickOwner(i) })
         reloadDevices()

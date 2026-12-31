@@ -131,9 +131,8 @@ pub struct Host {
     /// preference (#558). Shared with the supervisor, which reads it each time
     /// it looks at the interfaces.
     home_network: Arc<AtomicBool>,
-    /// Wakes the supervisor when `home_network` changes, so the listeners follow at
-    /// once rather than at the next check, and when an owner is picked, whose other
-    /// computers it then pulls from.
+    /// Wakes the supervisor when `home_network` changes, so the listeners
+    /// follow at once rather than at the next check.
     rebind: Arc<tokio::sync::Notify>,
     /// The ids of the tailnet devices the person switched off.
     off: Mutex<Vec<String>>,
@@ -299,24 +298,17 @@ impl Host {
     }
 
     /// Whose computer this is when it is tagged (#663), by Tailscale user id: the
-    /// tailnet as last read takes it at once, and every read after. Somebody new is owed
-    /// the history of their other computers, which nobody was asked for before.
+    /// tailnet as last read takes it at once, and every read after.
     pub fn set_owner_pick(&self, user: String) {
-        let (was, now) = {
+        let now = {
             let mut slot = recover(&self.tailnet);
-            let was = slot.1.take();
-            slot.1 = was
-                .as_ref()
-                .map(|t| Arc::new(trust::Tailnet::clone(t).owned_by(&user)));
-            (was, slot.1.clone())
+            if let Some(t) = slot.1.take() {
+                slot.1 = Some(Arc::new(trust::Tailnet::clone(&t).owned_by(&user)));
+            }
+            slot.1.clone()
         };
         *recover(&self.owner_pick) = user;
         self.see_owner(now.as_deref());
-        let owner = |t: &Option<Arc<trust::Tailnet>>| t.as_ref().and_then(|t| t.me_user.clone());
-        if owner(&now).is_some() && owner(&now) != owner(&was) {
-            self.history_owed.store(true, Ordering::SeqCst);
-            self.rebind.notify_one();
-        }
     }
 
     /// Keeps whose this machine is by `t`, when that is news.
@@ -433,7 +425,11 @@ impl Host {
         if first != trust::Verdict::Unknown {
             return first;
         }
-        trust::decide(from, &off, Some(&known(self.tailnet(true))))
+        match trust::decide(from, &off, Some(&known(self.tailnet(true)))) {
+            // A status need not list this machine's own addresses, as while Tailscale starts.
+            trust::Verdict::Unknown if self.is_here(from) => trust::Verdict::Serve,
+            verdict => verdict,
+        }
     }
 
     /// Whether `from` is this machine: loopback, or an address of its own, which is where
@@ -465,6 +461,10 @@ impl Host {
         };
         let first = self.tailnet(false);
         let asked = ask(&first);
+        // A status need not list this machine's own addresses, as while Tailscale starts.
+        if matches!(asked, Asker::Undecided | Asker::Unknown) && self.is_here(from) {
+            return (Asker::Owner, me(&first));
+        }
         if asked != Asker::Unknown {
             // One worker at a time: while one reads, the rest would only wait for it.
             if asked == Asker::Undecided && self.unsaid() && self.reading.try_lock().is_ok() {
@@ -729,20 +729,26 @@ fn say_devices(host: &Host) {
     );
 }
 
-/// The Tailscale users with a device that is not tagged.
+/// The Tailscale users with a device that is not tagged. With none, Tailscale's own user
+/// that the tagged ones are under: picked, it makes them the owner's (`trust::whose`), which
+/// nobody else could be there (#1830).
 fn to_pick(t: &trust::Tailnet) -> impl Iterator<Item = &TailnetUser> {
-    t.users.iter().filter(|u| {
+    let people = t
+        .peers
+        .iter()
+        .any(|p| !p.tagged && p.user.as_deref().is_some_and(|id| t.user(id).is_some()));
+    t.users.iter().filter(move |u| {
         t.peers
             .iter()
-            .any(|p| !p.tagged && p.user.as_deref() == Some(u.id.as_str()))
+            .any(|p| p.tagged != people && p.user.as_deref() == Some(u.id.as_str()))
     })
 }
 
 /// Whether this computer is tagged in the tailnet's ACLs, so its owner is picked
 /// (#663), and who could be picked: every Tailscale user with a device that is not
 /// tagged, by name, each with the devices `people` counts for them. Tailscale's own
-/// tagged-devices user owns tagged devices alone, so it is never offered. The owner
-/// picked is among them with no such device left too, since every other device is still
+/// tagged-devices user owns tagged devices alone, so it is offered only where there is
+/// nobody else ([`to_pick`]). The owner picked is among them with no such device left too, since every other device is still
 /// judged by that pick. As last read.
 fn owner_choices(host: &Host, people: &[TailnetPerson]) -> (bool, Vec<TailnetPerson>) {
     let Some(t) = host.tailnet_now() else {
@@ -1820,35 +1826,62 @@ mod tests {
         assert_eq!(listed(&unnamed), [("1".to_string(), true)]);
     }
 
-    /// Picking an owner makes the pull from their other computers that found nobody's
-    /// before, once per new owner.
+    /// #1830: where every device is tagged there is no person to pick, so Tailscale's user for
+    /// them can be, and its devices are the owner's then.
     #[test]
-    fn a_picked_owner_is_owed_the_history_of_their_computers() {
+    fn a_tailnet_of_tagged_devices_can_be_picked_as_the_owner() {
         let dir = tempfile::tempdir().unwrap();
         let teams = Teams::open(dir.path());
         let host = &teams.host;
-        let tailnet: SocketAddr = "100.64.0.1:8790".parse().unwrap();
-        let tagged = String::from_utf8(all_online()).unwrap().replacen(
-            r#""UserID": 1"#,
-            r#""Tags": ["tag:host"]"#,
-            1,
+        let tagged = r#"{"Self": {"ID": "nSelf", "UserID": 9, "Tags": ["tag:host"], "TailscaleIPs": ["100.64.0.1"]},
+            "Peer": {"a": {"ID": "nTv", "HostName": "tv", "UserID": 9, "Tags": ["tag:tv"], "TailscaleIPs": ["100.64.0.2"]}},
+            "User": {"1": {"ID": 1, "DisplayName": "Alex Example"}, "9": {"ID": 9, "LoginName": "tagged-devices"}}}"#;
+        let ids = || {
+            let (_, users) = owner_choices(host, &[]);
+            users.into_iter().map(|p| p.id).collect::<Vec<_>>()
+        };
+        let tv: std::net::IpAddr = "100.64.0.2".parse().unwrap();
+        host.set_status(Some(tagged.as_bytes().to_vec()));
+        host.tailnet(false);
+        assert_eq!(ids(), ["9"]);
+        assert_eq!(host.asker(tv).0, Asker::Undecided);
+        set_tailnet_owner(host, "9".into()).unwrap();
+        assert_eq!(host.asker(tv).0, Asker::Owner);
+
+        // Somebody joins with a device of their own: they can be picked, and are not the
+        // owner until then.
+        let joined = tagged.replace(
+            r#""Peer": {"#,
+            r#""Peer": {"b": {"ID": "nPhone", "HostName": "phone", "UserID": 1, "TailscaleIPs": ["100.64.0.3"]}, "#,
         );
-        host.set_status(Some(tagged.into_bytes()));
-        host.services.handle.clone().block_on(async {
-            let owners = stand_in(host, "100.64.0.2").await;
-            history::pull_all(host).await.unwrap();
-            assert!(recover(&owners).is_empty(), "{owners:?}");
-            assert!(pull_owed(host, &[tailnet]).is_none(), "nobody is picked");
-            host.set_owner_pick("1".into());
-            pull_owed(host, &[tailnet]).expect("owed").await.unwrap();
-            let history = anibeam_host_api::HISTORY.to_string();
-            assert!(recover(&owners).contains(&history), "{owners:?}");
-            host.set_owner_pick("1".into());
-            assert!(
-                pull_owed(host, &[tailnet]).is_none(),
-                "the same owner again"
-            );
-        });
+        host.set_status(Some(joined.into_bytes()));
+        host.tailnet(false);
+        assert_eq!(ids(), ["1", "9"]);
+        let phone = host.asker("100.64.0.3".parse().unwrap()).0;
+        assert!(matches!(phone, Asker::Person(u) if u.id == "1"));
+        set_tailnet_owner(host, String::new()).unwrap();
+        assert_eq!(ids(), ["1"]);
+    }
+
+    /// A request this machine makes to one of its own addresses is the owner's, whatever the
+    /// status leaves out.
+    #[test]
+    fn this_computer_is_the_owner_from_an_address_the_status_does_not_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let teams = Teams::open(dir.path());
+        let host = &teams.host;
+        let mine = anibeam_foundation::machine::local_addresses();
+        let Some(mine) = mine.into_iter().find(|ip| !ip.is_loopback()) else {
+            return;
+        };
+        for status in ["{\"Self\": {}}", "not json"] {
+            host.set_status(Some(status.as_bytes().to_vec()));
+            assert_eq!(host.asker(mine).0, Asker::Owner, "{status}");
+        }
+        assert_eq!(
+            host.asker("100.64.0.9".parse().unwrap()).0,
+            Asker::Undecided
+        );
     }
 
     /// #558: switching the home network wakes the supervisor once per change, so its

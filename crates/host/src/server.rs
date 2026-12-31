@@ -269,6 +269,9 @@ enum Way {
     Tailnet,
     /// The key it is signed with, on the tailnet, which cannot say whose it is (#1830).
     Key,
+    /// The same, from an address that could be a switched-off device's, so nothing it does
+    /// not sign is answered there without a ticket.
+    Unplaced,
     /// The key it is signed with, from off the tailnet.
     Outside,
 }
@@ -422,7 +425,7 @@ async fn trusted(
                 }
                 Some(PairedAs::Asker(who, me)) if who != Asker::Unknown => {
                     asker = Some((who, me));
-                    way = Way::Key;
+                    way = Way::Unplaced;
                 }
                 _ => {}
             }
@@ -542,6 +545,9 @@ async fn trusted(
                 }
                 request.extensions_mut().insert(OffTailnet);
             }
+            if way == Way::Unplaced {
+                request.extensions_mut().insert(Unplaced);
+            }
             // The key alone says who asks, so it has to have signed all of the request.
             if way != Way::Tailnet {
                 request = match signed_body(request).await {
@@ -616,8 +622,8 @@ async fn signed_body(
 
 /// A request under a ticket: answered as the ticket's profile when the ticket
 /// is good from this address and the path is a file route. A tailnet device
-/// switched off, or one the host cannot place, stays refused whatever it
-/// holds, as with a paired proof, and so does the ticket of a device switched
+/// switched off, or one the host cannot place on a tailnet it can read, stays
+/// refused whatever it holds, as with a paired proof, and so does the ticket of a device switched
 /// off since. The ticket counts as used until the answer is sent.
 async fn under_ticket(
     team: Arc<Host>,
@@ -631,7 +637,10 @@ async fn under_ticket(
     let weak = Arc::downgrade(&team);
     let opened = tokio::task::spawn_blocking(move || {
         let verdict = verdict_for(&team, from.ip(), home_listener);
-        if verdict != trust::Verdict::Outside && trust::refusal(&verdict).is_some() {
+        // An address nothing names while the tailnet cannot be read: the ticket's key says
+        // which device it was given to, as it did for the ticket itself (#1830).
+        let unplaced = verdict == trust::Verdict::Unknown && team.unsaid();
+        if verdict != trust::Verdict::Outside && !unplaced && trust::refusal(&verdict).is_some() {
             return None;
         }
         let mine = team.keys.mine(&team.services.paths.device_key_path())?;
@@ -642,7 +651,7 @@ async fn under_ticket(
             &path,
             Instant::now(),
             time::now_secs(),
-            |key| team.lets_in(key),
+            |key| team.lets_in(key) && (!unplaced || team.paired_placed(key).is_some()),
             |profile, file| {
                 let front = team.front.get();
                 front.is_some_and(|front| front.is_open(profile, file))
@@ -792,6 +801,11 @@ fn on_home_listener(request: &axum::extract::Request) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OffTailnet;
 
+/// Set by [`trusted`] on a request from a tailnet address nothing names while some device
+/// is switched off: its key let it in, which a video player's requests do not carry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unplaced;
+
 /// The verdict for a request from `from`, which arrived on a home network
 /// address when `home_listener`.
 fn verdict_for(team: &Host, from: std::net::IpAddr, home_listener: bool) -> trust::Verdict {
@@ -936,6 +950,7 @@ async fn hello(
     receives: Option<axum::Extension<Receives>>,
     limited: Option<axum::Extension<Limited>>,
     listening: Option<axum::Extension<Listening>>,
+    unplaced: Option<axum::Extension<Unplaced>>,
     uri: Uri,
 ) -> Response {
     let receives = receives.is_some_and(|r| r.0.0 == trust::Receives::Yes);
@@ -1001,7 +1016,7 @@ async fn hello(
         relayed,
         profile: named,
         limited: false,
-        tickets: away,
+        tickets: away || unplaced.is_some(),
         seal: String::new(),
     };
     send(&sealed(hello, key.as_deref(), &uri))
