@@ -1075,7 +1075,11 @@ pub async fn tick(downloads: &Arc<Downloads>, client: &QbtClient, torrents: &[To
                     waiting.push(entry);
                     continue;
                 }
-                let Some(file) = crate::pick::file_of(&entry, &t.name, &files) else {
+                let Ok(sources) = services.store.read(library_sources) else {
+                    waiting.push(entry);
+                    continue;
+                };
+                let Some(file) = crate::pick::file_of(&entry, &sources, &t.name, &files) else {
                     doubted.push(entry.episode);
                     continue;
                 };
@@ -1862,14 +1866,20 @@ mod tests {
         crate::set_settings(&teams.downloads, remote, None).unwrap();
         let entry = |episode| Replacement {
             episode,
-            old: vec![format!("/lib/{episode}.mkv")],
+            old: vec![format!("/lib/Show/{episode}.mkv")],
             ..Default::default()
         };
         let mut f = followup("[Kumo] Show (01-03)", now_secs());
         f.hash = "aa".into();
         f.replace = vec![entry(2), entry(3)];
         store
-            .write(move |c| settings::set(c, FOLLOWUPS, &vec![f]))
+            .write(move |c| {
+                c.execute(
+                    "INSERT INTO sources (path, available, added_at) VALUES ('/lib', 1, 0)",
+                    [],
+                )?;
+                settings::set(c, FOLLOWUPS, &vec![f])
+            })
             .unwrap();
         let client = QbtClient::new("http://192.0.2.10:8080", "me", "", http.clone());
         let mut t = torrent("aa", "[Kumo] Show (01-03)", now_secs());
