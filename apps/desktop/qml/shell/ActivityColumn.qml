@@ -143,12 +143,13 @@ Item {
 
     function showOf(t) { return t.series_id !== null && t.series_id !== undefined ? root.shows[t.series_id] || null : null }
     // A batch read file by file: one cube per episode, done ones on disk, the rest
-    // filling as they come; files with no episode number are left out
+    // filling as they come; files with no episode number are left out, and so is what a
+    // batch of several parts holds beside its seasons
     function mixed(t) { return (t.parts || []).length > 1 }
     function episodesOf(t) {
         var out = []
         if (root.mixed(t)) {
-            t.parts.forEach(function(p) { p.files.forEach(function(f) { var file = t.files[f.file]; if (file) out.push({ n: f.number || 0, p: file.progress || 0, skip: file.priority === 0 }) }) })
+            t.parts.forEach(function(p) { if (p.kind === "Episodes") p.files.forEach(function(f) { var file = t.files[f.file]; if (file) out.push({ n: f.number || 0, p: file.progress || 0, skip: file.priority === 0 }) }) })
             return out
         }
         var files = t.files || []
