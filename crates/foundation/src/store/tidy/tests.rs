@@ -150,7 +150,8 @@ fn a_damaged_page_in_a_cache_does_not_stop_the_library_from_opening() {
             .unwrap();
         c.query_row(
             "SELECT pageno, pgsize FROM dbstat
-              WHERE name = 'imdb_ratings' AND pagetype = 'internal' AND path <> '/' LIMIT 1",
+              WHERE name = 'imdb_ratings' AND pagetype = 'internal' AND path <> '/'
+              ORDER BY path LIMIT 1",
             [],
             |r| Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64)),
         )
@@ -166,9 +167,9 @@ fn a_damaged_page_in_a_cache_does_not_stop_the_library_from_opening() {
         assert_eq!(ids(&store, "SELECT id FROM series"), [1]);
         assert_eq!(ids(&store, "SELECT user_id FROM rec_lists"), [1]);
         assert_eq!(
-            ids(&store, "SELECT votes FROM imdb_ratings WHERE id = 1"),
-            [1],
-            "the ratings step failed and left them whole"
+            ids(&store, "SELECT votes FROM imdb_ratings WHERE id = 600000"),
+            [600_000],
+            "the ratings step fails and leaves them as they were"
         );
         store.close();
     }
