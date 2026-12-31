@@ -11,6 +11,9 @@
 //! record draws correctly with the network unplugged. ani.zip's episode
 //! details ride along as a side-fetch the way Jikan's titles do (#1036).
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::Metadata;
@@ -18,6 +21,7 @@ use crate::automatch::AUTO_MATCH_VERSION;
 use crate::record;
 use anibeam_contract::{CoreError, Provider, TmdbKind};
 use anibeam_foundation::store::sql::as_i64;
+use anibeam_foundation::sync::recover;
 use anibeam_net::anilist::{Enrichment, Media};
 use anibeam_net::jikan::JikanEpisodes;
 use anibeam_net::tmdb::Title;
@@ -28,9 +32,12 @@ use anibeam_net::tvmaze::Show;
 /// (#2238).
 #[derive(Clone, Debug)]
 pub enum Claim {
-    /// The user picked it over the match the series had: written, and confirmed, unless
-    /// they picked another or cleared that one meanwhile.
-    Picked(Had),
+    /// The user picked it: written, and confirmed, unless they picked another or cleared
+    /// the match since.
+    Picked(Pick),
+    /// A room plays the show by it: written the same, but never over a match the user
+    /// confirmed.
+    Offered(Pick),
     /// A search for this folder name found it: written while the series goes by
     /// that name and has no match.
     Found(String),
@@ -39,38 +46,40 @@ pub enum Claim {
     Kept,
 }
 
-/// The match a series had when the user picked another.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Had {
-    provider: Option<String>,
-    ids: String,
-    confirmed: bool,
-}
+/// How often the user picked or cleared the match of each series since the app started.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Picks(Arc<Mutex<HashMap<u64, u64>>>);
 
-impl Had {
-    /// None for a series that is gone.
-    pub fn of(conn: &Connection, series: u64) -> Result<Option<Had>, CoreError> {
-        Ok(conn
-            .query_row(
-                "SELECT provider, concat_ws(' ', provider, 'a', anilist_id, 'm', mal_id, 'v', tvmaze_id, 't', tmdb_kind, tmdb_id),
-                        confirmed
-                 FROM series WHERE id = ?1",
-                params![as_i64(series)],
-                |r| {
-                    Ok(Had {
-                        provider: r.get(0)?,
-                        ids: r.get(1)?,
-                        confirmed: r.get(2)?,
-                    })
-                },
-            )
-            .optional()?)
+impl Picks {
+    /// The user picks a match for the series, or clears it: what they picked before is
+    /// not written any more.
+    pub(crate) fn next(&self, series: u64) -> Pick {
+        *recover(&self.0).entry(series).or_default() += 1;
+        self.last(series)
     }
 
-    /// Whether the user changed it since. An automatic match, or a scan that takes one off,
-    /// does not stand in the way of a pick.
-    fn changed_by_the_user(&self, now: &Had) -> bool {
-        self.ids != now.ids && (now.confirmed || (now.provider.is_none() && self.confirmed))
+    pub(crate) fn last(&self, series: u64) -> Pick {
+        Pick {
+            picks: self.clone(),
+            nth: self.count(series),
+        }
+    }
+
+    fn count(&self, series: u64) -> u64 {
+        recover(&self.0).get(&series).copied().unwrap_or_default()
+    }
+}
+
+/// The user's last word on a series' match when a job started.
+#[derive(Clone, Debug)]
+pub struct Pick {
+    picks: Picks,
+    nth: u64,
+}
+
+impl Pick {
+    fn is_last(&self, series: u64) -> bool {
+        self.picks.count(series) == self.nth
     }
 }
 
@@ -83,15 +92,25 @@ pub(crate) fn holds(
     column: &str,
     id: u64,
 ) -> Result<Option<bool>, CoreError> {
-    let (id_of, series) = (series, as_i64(series));
-    Ok(match claim {
-        Claim::Picked(had) => {
-            let stands = Had::of(tx, id_of)?.is_some_and(|now| !had.changed_by_the_user(&now));
-            if stands {
-                made_for_what_is_there(tx, series)?;
-            }
-            stands.then_some(true)
+    if let Claim::Picked(pick) | Claim::Offered(pick) = claim {
+        let is_free = matches!(claim, Claim::Picked(_));
+        let stands = pick.is_last(series)
+            && tx.query_row(
+                &format!(
+                    "SELECT EXISTS (SELECT 1 FROM series WHERE id = ?1
+                                     AND (?3 OR confirmed = 0 OR {column} = ?2))"
+                ),
+                params![as_i64(series), as_i64(id), is_free],
+                |r| r.get(0),
+            )?;
+        if stands {
+            made_for_what_is_there(tx, as_i64(series))?;
         }
+        return Ok(stands.then_some(true));
+    }
+    let series = as_i64(series);
+    Ok(match claim {
+        Claim::Picked(_) | Claim::Offered(_) => None,
         Claim::Found(name) => tx
             .query_row(
                 "SELECT 0 FROM series WHERE id = ?1 AND folder_name = ?2 AND provider IS NULL",
@@ -889,7 +908,7 @@ mod tests {
             assert_eq!(folder(1).as_deref(), Some("/tv/A/First"));
         }
         for series in [1, 2] {
-            let picked = Claim::Picked(Had::of(&tx, series).unwrap().unwrap());
+            let picked = Claim::Picked(Picks::default().next(series));
             assert_eq!(
                 holds(&tx, series, &picked, "anilist_id", 10).unwrap(),
                 Some(true)

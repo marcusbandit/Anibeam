@@ -791,6 +791,7 @@ fn find_line(
 /// resets, unlike a miss, which always carries the version that made it.
 pub fn clear_match(metadata: &Metadata, series: u64) -> Result<Reply, CoreError> {
     let now = time::now_secs();
+    metadata.picks.next(series);
     let changed = metadata.services.store.write(move |c| {
         Ok(c.execute(
             "UPDATE series SET provider = NULL, anilist_id = NULL, mal_id = NULL, tmdb_id = NULL, tmdb_kind = NULL,

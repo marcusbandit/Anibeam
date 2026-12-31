@@ -15,7 +15,7 @@ use std::sync::Arc;
 use rusqlite::{OptionalExtension, params};
 
 use crate::Metadata;
-use crate::fetch::{self, Claim, Had, message_of};
+use crate::fetch::{self, Claim, message_of};
 use crate::link::{self, Link};
 use crate::record;
 use anibeam_contract::i18n::tr;
@@ -254,17 +254,36 @@ pub fn apply_match(
     series: u64,
     target: MatchTarget,
 ) -> Result<u64, CoreError> {
+    start_match(metadata, series, target, true)
+}
+
+/// The same for the match of the show a room plays, which gives way to one the
+/// user picks, also when theirs is still being fetched (#2238).
+pub fn offer_match(
+    metadata: &Arc<Metadata>,
+    series: u64,
+    target: MatchTarget,
+) -> Result<u64, CoreError> {
+    start_match(metadata, series, target, false)
+}
+
+fn start_match(
+    metadata: &Arc<Metadata>,
+    series: u64,
+    target: MatchTarget,
+    by_the_user: bool,
+) -> Result<u64, CoreError> {
     let folder = folder_name(&metadata.services, series)?;
-    let had = metadata.services.store.read(|c| Had::of(c, series))?;
-    let picked = Claim::Picked(had.ok_or(CoreError::NotFound {
-        what: Entity::Series,
-        id: series,
-    })?);
     if matches!(target, MatchTarget::Tmdb { .. }) && !metadata.net.tmdb.enabled() {
         return Err(CoreError::Unsupported {
             what: tr("core-metadata-apply-tmdb", &[]),
         });
     }
+    let picked = if by_the_user {
+        Claim::Picked(metadata.picks.next(series))
+    } else {
+        Claim::Offered(metadata.picks.last(series))
+    };
     let owner = metadata.clone();
     Ok(owner
         .services
@@ -583,7 +602,11 @@ pub fn refresh_series(metadata: &Arc<Metadata>, series: u64) -> Result<u64, Core
                     (_, 0) => format!("refreshed {folder}"),
                     _ => format!("refresh failed for {folder}"),
                 },
-                body: EventBody::RefreshFinished { refreshed, failed },
+                body: if refreshed + failed == 0 {
+                    EventBody::Notice
+                } else {
+                    EventBody::RefreshFinished { refreshed, failed }
+                },
             })
         }))
 }
