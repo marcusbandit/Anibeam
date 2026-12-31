@@ -153,7 +153,7 @@ mod tests {
             "Example Show/13.mkv",
             "Example Show/Extras/01.mkv",
         ]);
-        assert_eq!(in_folder(show.clone(), &own), [show.clone()]);
+        assert_eq!(in_folder(show.clone(), &own), std::slice::from_ref(&show));
         write(show.join("Extras/note.txt"));
         let mut left = in_folder(show, &own);
         left.sort();
