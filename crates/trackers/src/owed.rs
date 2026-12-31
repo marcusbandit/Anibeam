@@ -5,7 +5,10 @@
 //! tracker answers again: after the next list refresh, which is the
 //! launch's, a Sync's or a sign-in's, after the next write that lands, and on
 //! a timer while any are owed. Only marks are kept. A score, a status or a
-//! corrected count is set by hand, and the person sees it fail.
+//! corrected count is set by hand, and the person sees it fail. A
+//! MyAnimeList account a launch signed out (#1416) is the exception
+//! (`keep_for_sign_in`): how far the owner has got is kept for it, set by hand
+//! or not. A score or a status set meanwhile stays off that list.
 //!
 //! A kept mark goes through the same write as any other, so it only ever
 //! moves a list up, and one that did land before its answer was lost is
@@ -138,6 +141,92 @@ async fn keep(trackers: &Trackers, mark: Owed) -> Result<(), CoreError> {
             save(tx, &owed)
         })
         .await
+}
+
+/// How far the owner has got in a show, kept for the MyAnimeList account a
+/// launch signed them out of (#1416): they did not choose that, are being
+/// asked to sign in again, and nothing else would send it there. A mark leaves
+/// a further one already kept, and a count set `by_hand` replaces it, nought
+/// with nothing, unless it counts a rewatch. Once the notice is closed nothing
+/// new is kept, but a lower count still takes back what was. No rewatch is
+/// told apart, since the list that counted them went with the sign-in. What
+/// cannot be kept is still worth sending to the trackers that are connected,
+/// so a failure is only logged.
+pub(crate) fn keep_for_sign_in(trackers: &Trackers, target: &Targets, episode: u32, by_hand: bool) {
+    if let Err(e) = try_keep_for_sign_in(trackers, target, episode, by_hand) {
+        tracing::warn!("a mark for mal could not be kept: {e}");
+    }
+}
+
+fn try_keep_for_sign_in(
+    trackers: &Trackers,
+    target: &Targets,
+    episode: u32,
+    by_hand: bool,
+) -> Result<(), CoreError> {
+    let t = Tracker::Mal;
+    if target.profile != OWNER || (target.mal.is_none() && target.anilist.is_none()) {
+        return Ok(());
+    }
+    let target = target.clone();
+    let now = time::now_secs();
+    trackers.services.store.tx(move |tx| {
+        // A connected account hears of it from the write itself
+        if accounts::connected_for(tx, t, OWNER)?.is_some() || (by_hand && rewatching(tx, &target)?)
+        {
+            return Ok(());
+        }
+        let mut owed = list(tx)?;
+        let at = owed.iter().position(|o| o.is_for(t, &target));
+        let Some(waiting) = accounts::sign_in_again(tx)? else {
+            if let Some(at) = at.filter(|at| by_hand && owed[*at].episode > episode) {
+                let mut lower = owed.remove(at);
+                if episode > 0 {
+                    lower.episode = episode;
+                    lower.again = false;
+                    owed.push(lower);
+                }
+                save(tx, &owed)?;
+            }
+            return Ok(());
+        };
+        let before = at.map(|at| owed.remove(at));
+        let before = before.filter(|o| o.user == waiting.user);
+        match before {
+            Some(further) if !by_hand && further.episode >= episode => owed.push(further),
+            _ if episode == 0 => {}
+            before => owed.push(Owed {
+                profile: target.profile,
+                tracker: t,
+                user: waiting.user,
+                series: target.series,
+                anilist: target.anilist,
+                mal: target.mal,
+                total: target.total,
+                name: target.folder_name,
+                episode,
+                again: false,
+                kept: Kept {
+                    at: now,
+                    first: before.map_or(now, |o| o.kept.first),
+                    repeat: None,
+                },
+            }),
+        }
+        let over = owed.len().saturating_sub(MOST);
+        owed.drain(..over);
+        save(tx, &owed)
+    })
+}
+
+/// Whether AniList has the show on a rewatch, whose count says nothing about
+/// how far the first watch got.
+fn rewatching(conn: &Connection, target: &Targets) -> Result<bool, CoreError> {
+    let Some(id) = target.anilist else {
+        return Ok(false);
+    };
+    let entry = cache::cached(conn, target.profile, Tracker::Anilist, id)?;
+    Ok(entry.is_some_and(|e| e.status == Some(ListStatus::Repeating)))
 }
 
 /// Puts a mark that failed again behind the others, so one its tracker can

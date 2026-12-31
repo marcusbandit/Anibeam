@@ -478,6 +478,7 @@ core-pair-bad = No se pudo leer la solicitud de emparejamiento.
 core-pair-unsigned = Para emparejar hace falta un Anibeam más nuevo en ese dispositivo.
 core-host-pair-first = Empareja primero este dispositivo con ese ordenador.
 core-host-ticket-refused = Ese enlace al episodio ya no funciona. Abre el episodio de nuevo.
+core-host-through-proxy = Ese ordenador no responde a través de un proxy. Conéctate directamente a su dirección de Tailscale.
 core-host-starting = Iniciando
 core-host-serving = Sirviendo en { $addresses }
 core-host-no-tailscale = Tailscale no está conectado
@@ -598,6 +599,7 @@ core-presence-button-site = Obtener Anibeam
 
 core-trackers-no-client-id = No hay ID de cliente para { $tracker }.
 core-trackers-mal-reconnect = Vuelve a conectar MyAnimeList en Ajustes.
+core-trackers-mal-sign-in-again = Vuelve a iniciar sesión con MyAnimeList. El inicio de sesión de la versión anterior ya no funciona.
 core-trackers-mal-wants-secret = MyAnimeList requiere el secreto de cliente de esta app. Añádelo en Cuentas, en los ajustes de Anibeam, o registra la app con App Type "other".
 core-trackers-token-reply-unreadable = no se pudo leer la respuesta del token: { $error }
 core-trackers-token-reply-no-token = la respuesta del token no incluía un token de acceso

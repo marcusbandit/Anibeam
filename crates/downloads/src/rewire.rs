@@ -105,9 +105,92 @@ pub fn local_terms(query: &str, wire: &str) -> LocalTerms {
     out
 }
 
+/// The sets that stand for one wildcard character itself. qBittorrent reads an excluded word
+/// as a wildcard, where `[JP]` is any title with a J or a P in it, and Qt's conversion takes
+/// a backslash as a plain character, so a set of one is the only escape it has. A `]` with no
+/// set open is itself already.
+const LITERALS: [(&str, char); 3] = [("[[]", '['), ("[*]", '*'), ("[?]", '?')];
+
+/// Excluded words (`|` between them) as a rule's `mustNotContain` says them, each matching
+/// only itself (#1341).
+pub fn escaped(words: &str) -> String {
+    let mut out = String::with_capacity(words.len());
+    for c in words.chars() {
+        match LITERALS.iter().find(|(_, literal)| *literal == c) {
+            Some((set, _)) => out.push_str(set),
+            None => out.push(c),
+        }
+    }
+    out
+}
+
+/// `escaped` undone, for showing: the words as they were typed. Anything else a rule holds
+/// stays as it is.
+fn unescaped(filter: &str) -> String {
+    let mut out = String::with_capacity(filter.len());
+    let mut rest = filter;
+    while let Some(c) = rest.chars().next() {
+        let (len, c) = LITERALS
+            .iter()
+            .find(|(set, _)| rest.starts_with(set))
+            .map_or((c.len_utf8(), c), |(set, literal)| (set.len(), *literal));
+        out.push(c);
+        rest = &rest[len..];
+    }
+    out
+}
+
+/// What a rule leaves out, for showing. A rule read as regular expressions has no escape of
+/// ours to take off: `v2[?]` means that there.
+pub fn excluded(def: &Value) -> String {
+    let filter = def["mustNotContain"].as_str().unwrap_or("");
+    if def["useRegex"].as_bool() == Some(true) {
+        return filter.to_string();
+    }
+    unescaped(filter)
+}
+
+/// The words a rule leaves out that hold a `[` and no escape, as a rule written before #1341
+/// has them. The core wrote no escape until then, so a word with one was escaped by hand, a
+/// set beside it meant. A word with only `*` or `?` is none of them either, since it excludes
+/// what it names and may have been written as a wildcard.
+pub fn bare_sets(def: &Value) -> Vec<String> {
+    if def["useRegex"].as_bool() == Some(true) {
+        return Vec::new();
+    }
+    let bare =
+        |word: &&str| word.contains('[') && !LITERALS.iter().any(|(set, _)| word.contains(set));
+    def["mustNotContain"]
+        .as_str()
+        .unwrap_or("")
+        .split('|')
+        .filter(bare)
+        .map(str::to_string)
+        .collect()
+}
+
+/// The rule with those of `words` it still leaves out escaped, and nothing else touched:
+/// None when it holds none of them any more.
+pub fn mended(def: &Value, words: &[String]) -> Option<Value> {
+    let bare = bare_sets(def);
+    let ours = |word: &str| bare.iter().any(|w| w == word) && words.iter().any(|w| w == word);
+    let now = def["mustNotContain"].as_str()?;
+    if !now.split('|').any(ours) {
+        return None;
+    }
+    let new: Vec<String> = now
+        .split('|')
+        .map(|w| if ours(w) { escaped(w) } else { w.to_string() })
+        .collect();
+    let mut out = def.clone();
+    out["mustNotContain"] = Value::String(new.join("|"));
+    Some(out)
+}
+
 /// The rule as qBittorrent holds it, reading `feed_url` and keeping the
 /// local terms: each must-word added to `mustContain` (space is qBittorrent's
-/// AND), each not-word to `mustNotContain` (`|` is its OR). Everything else
+/// AND), each not-word to `mustNotContain` (`|` is its OR), escaped, in place of
+/// the same word unescaped. Everything else
 /// in the rule (save path, tags, episode filter) stays as the engine wrote it.
 pub fn narrowed(def: &Value, terms: &LocalTerms, feed_url: &str) -> Value {
     let mut out = def.clone();
@@ -131,8 +214,10 @@ pub fn narrowed(def: &Value, terms: &LocalTerms, feed_url: &str) -> Value {
         .filter(|s| !s.is_empty())
         .collect();
     for w in &terms.not {
-        if !contains(&not, w) {
-            not.push(w.clone());
+        let word = escaped(w);
+        if !contains(&not, &word) {
+            not.retain(|kept| !kept.eq_ignore_ascii_case(w));
+            not.push(word);
         }
     }
     if let Some(map) = out.as_object_mut() {
@@ -263,6 +348,15 @@ pub fn with_search(url: &str, key: &str, value: &str) -> String {
     format!("{base}?{}", parts.join("&"))
 }
 
+/// Whether Repair made `rule`, whose feed is `feed`: it leaves a search written by
+/// `with_search`, `%20` for a space where the engine writes `+`, and the words it dropped in
+/// `mustContain`. A search of one word has no space, so only those words tell.
+pub fn repaired(rule: &Value, feed: &str) -> bool {
+    let dropped = rule["mustContain"].as_str().unwrap_or("").trim();
+    !dropped.is_empty()
+        && search_param(feed).is_some_and(|(key, value)| with_search(feed, &key, &value) == feed)
+}
+
 /// The positive fields of a query as written (quotes kept), the order kept.
 pub fn positive_fields(query: &str) -> Vec<String> {
     FIELDS
@@ -365,6 +459,65 @@ mod tests {
         assert_eq!(out["savePath"], "/media/Helluva Boss");
         assert_eq!(out["torrentParams"]["tags"], json!(["TV"]));
         assert_eq!(out["enabled"], true);
+    }
+
+    /// `[JP]` as it is typed is a set to qBittorrent: any title with a J or a P (#1341).
+    #[test]
+    fn an_excluded_word_is_written_to_match_only_itself() {
+        assert_eq!(escaped("[Group-raws]|HEVC"), "[[]Group-raws]|HEVC");
+        assert_eq!(escaped("what?*"), "what[?][*]");
+        for typed in [
+            "[Group-raws]",
+            "[*]",
+            "[[]",
+            "[Some Group]|x?",
+            "ひ[JP]",
+            "a]b",
+        ] {
+            assert_eq!(unescaped(&escaped(typed)), typed);
+        }
+        assert_eq!(unescaped("[0-9]"), "[0-9]");
+        let shown = |regex: bool| excluded(&json!({"mustNotContain": "v2[?]", "useRegex": regex}));
+        assert_eq!(
+            (shown(false).as_str(), shown(true).as_str()),
+            ("v2?", "v2[?]")
+        );
+
+        let def = json!({"mustContain": "", "mustNotContain": "HEVC|[jp]", "affectedFeeds": []});
+        let terms = local_terms("Show S03 -[JP]", "Show S03");
+        let once = narrowed(&def, &terms, "http://j/x?q=Show+S03");
+        assert_eq!(once["mustNotContain"], "HEVC|[[]JP]");
+        let twice = narrowed(&once, &terms, "http://j/x?q=Show+S03");
+        assert_eq!(twice["mustNotContain"], "HEVC|[[]JP]");
+    }
+
+    #[test]
+    fn an_old_rules_own_words_are_escaped_and_no_others() {
+        let rule = |not: &str| json!({"mustNotContain": not, "savePath": "/x", "useRegex": false});
+        let old = rule("HEVC|[Group-raws]|x26?");
+        let words = bare_sets(&old);
+        assert_eq!(words, ["[Group-raws]"]);
+        assert_eq!(mended(&old, &words), Some(rule("HEVC|[[]Group-raws]|x26?")));
+        // A set written beside it since then stays, and one in its place leaves nothing to do
+        assert_eq!(
+            mended(&rule("[Group-raws]|[0-9]v"), &words),
+            Some(rule("[[]Group-raws]|[0-9]v"))
+        );
+        for later in ["[0-9]v", "[[]Group-raws]", ""] {
+            assert_eq!(mended(&rule(later), &words), None, "{later}");
+        }
+        for fine in [
+            "",
+            "HEVC|x26?",
+            "HEVC|[[]Group-raws]",
+            "[[]a[?][*]]",
+            "[[]Group]*[0-9]v",
+            "what[?][0-9]",
+        ] {
+            assert!(bare_sets(&rule(fine)).is_empty(), "{fine}");
+        }
+        assert!(bare_sets(&json!({"savePath": "/x"})).is_empty());
+        assert!(bare_sets(&json!({"mustNotContain": "[JP]", "useRegex": true})).is_empty());
     }
 
     #[test]

@@ -3,7 +3,8 @@
 
 Each fence names a pattern and the only paths allowed to contain it. Build scripts and
 integration tests (`*/tests/*`) are outside every fence. A hit anywhere else fails, with
-the module to use instead.
+the module to use instead. A workflow names an action that is not GitHub's own by its full
+commit, so what runs in a build changes only with a commit here.
 """
 
 import pathlib
@@ -90,8 +91,27 @@ def undocumented_unsafe() -> list[str]:
     return misses
 
 
+def unpinned_actions() -> list[str]:
+    """Every `uses:` that is neither GitHub's own action nor a file of this repo needs a full
+    commit hash; the version goes in a comment behind it."""
+    misses = []
+    for path in sorted((ROOT / ".github").rglob("*.y*ml")):
+        for n, line in enumerate(path.read_text().split("\n"), 1):
+            if line.lstrip().startswith("#"):
+                continue
+            used = re.search(r"""(?:^|[\s{,])["']?uses["']?\s*:\s*["']?([^\s"'#,}]+)""", line)
+            if not used or used[1].startswith(("actions/", "github/", "./")):
+                continue
+            if not re.search(r"@([0-9a-f]{40}|sha256:[0-9a-f]{64})$", used[1]):
+                misses.append(f"{path.relative_to(ROOT)}:{n}: {used[1]}")
+    return misses
+
+
 def main() -> int:
     failed = 0
+    for miss in unpinned_actions():
+        print(f"fences: {miss}\n  not pinned; name the action by its full commit hash", file=sys.stderr)
+        failed += 1
     for miss in undocumented_unsafe():
         print(f"fences: {miss}\n  unsafe without a // SAFETY: line above it", file=sys.stderr)
         failed += 1

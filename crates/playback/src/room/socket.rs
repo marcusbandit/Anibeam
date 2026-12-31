@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
+use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
 use reqwest::StatusCode;
 use reqwest::header::{CONNECTION, UPGRADE};
@@ -365,7 +366,7 @@ impl Link<'_> {
                         return End::Left;
                     }
                     if !sent {
-                        return End::Dropped { welcomed };
+                        return unsent(&mut stream, welcomed).await;
                     }
                 }
                 _ = cancel.cancelled() => {
@@ -383,7 +384,7 @@ impl Link<'_> {
                 _ = kick.notified() => return End::Dropped { welcomed },
                 _ = minute.tick() => {
                     if sink.send(text(&ping())).await.is_err() {
-                        return End::Dropped { welcomed };
+                        return unsent(&mut stream, welcomed).await;
                     }
                 }
                 frame = stream.next() => {
@@ -416,7 +417,7 @@ impl Link<'_> {
                             }
                             pings_left = CLOCK_PINGS - 1;
                             if sink.send(text(&ping())).await.is_err() {
-                                return End::Dropped { welcomed };
+                                return unsent(&mut stream, welcomed).await;
                             }
                         }
                         ServerMsg::Pong { c, s } => {
@@ -424,7 +425,7 @@ impl Link<'_> {
                             if pings_left > 0 {
                                 pings_left -= 1;
                                 if sink.send(text(&ping())).await.is_err() {
-                                    return End::Dropped { welcomed };
+                                    return unsent(&mut stream, welcomed).await;
                                 }
                             }
                         }
@@ -446,18 +447,7 @@ impl Link<'_> {
                             tracing::debug!("room: the relay ended the connection, {code:?}: {message}");
                             return End::Closed;
                         }
-                        ServerMsg::Closed { reason } => {
-                            if reason == CLOSED_BYE {
-                                return End::Left;
-                            }
-                            if reason == CLOSED_KICKED {
-                                return End::Removed;
-                            }
-                            if reason == CLOSED_REPLACED {
-                                tracing::debug!("room: another connection took this member's place");
-                            }
-                            return End::Closed;
-                        }
+                        ServerMsg::Closed { reason } => return ended(&reason),
                         other => {
                             if !super::on_message(&rooms, self.serial, other) {
                                 // The room was left while this frame was on
@@ -475,6 +465,45 @@ impl Link<'_> {
         }
     }
 }
+
+/// How a connection the relay closed with `reason` ended.
+fn ended(reason: &str) -> End {
+    match reason {
+        CLOSED_BYE => return End::Left,
+        CLOSED_KICKED => return End::Removed,
+        CLOSED_REPLACED => tracing::debug!("room: another connection took this member's place"),
+        _ => {}
+    }
+    End::Closed
+}
+
+/// How a connection that would not take a message ended. The relay may have
+/// ended it on purpose, with its reason still unread (#1737), so what already
+/// came is read before the connection counts as dropped. Anything else in there
+/// is left out: the next welcome brings the room as it is.
+async fn unsent(stream: &mut SplitStream<Ws>, welcomed: bool) -> End {
+    let said = tokio::time::timeout(LAST_WORDS_WAIT, async {
+        while let Some(Ok(frame)) = stream.next().await {
+            let Message::Text(body) = frame else {
+                continue;
+            };
+            match ServerMsg::parse(body.as_str()) {
+                Ok(ServerMsg::Closed { reason }) => return Some(ended(&reason)),
+                Ok(msg) if msg.ends_connection() => {
+                    tracing::debug!("room: the relay ended the connection: {msg:?}");
+                    return Some(End::Closed);
+                }
+                _ => {}
+            }
+        }
+        None
+    })
+    .await;
+    said.ok().flatten().unwrap_or(End::Dropped { welcomed })
+}
+
+/// How long [`unsent`] reads a connection that no longer takes messages.
+const LAST_WORDS_WAIT: Duration = Duration::from_secs(1);
 
 /// The error a refusing relay's code reads as.
 fn refused(code: ErrorCode, message: &str) -> CoreError {
@@ -495,10 +524,7 @@ fn ping() -> ClientMsg {
 /// After a `bye`: waits a moment for the relay's `closed`, then closes. Closing
 /// at once can make the relay fail a write to this socket and drop it before
 /// it reads the bye, which keeps the seat, and the host role, for the grace.
-async fn farewell(
-    sink: &mut futures_util::stream::SplitSink<Ws, Message>,
-    stream: &mut futures_util::stream::SplitStream<Ws>,
-) {
+async fn farewell(sink: &mut SplitSink<Ws, Message>, stream: &mut SplitStream<Ws>) {
     let _ = tokio::time::timeout(BYE_WAIT, async {
         while let Some(Ok(frame)) = stream.next().await {
             if let Message::Text(body) = frame

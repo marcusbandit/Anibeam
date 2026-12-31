@@ -480,6 +480,7 @@ core-pair-bad = Die Kopplungsanfrage konnte nicht gelesen werden.
 core-pair-unsigned = Für die Kopplung braucht das Gerät eine neuere Version von Anibeam.
 core-host-pair-first = Kopple dieses Gerät zuerst mit dem Computer.
 core-host-ticket-refused = Der Link zur Folge funktioniert nicht mehr. Öffne die Folge erneut.
+core-host-through-proxy = Der Computer antwortet nicht über einen Proxy. Verbinde dich direkt mit seiner Tailscale-Adresse.
 core-host-starting = Startet
 core-host-serving = Erreichbar unter { $addresses }
 core-host-no-tailscale = Tailscale ist nicht verbunden
@@ -600,6 +601,7 @@ core-presence-button-site = Anibeam holen
 
 core-trackers-no-client-id = Keine Client-ID für { $tracker } gesetzt.
 core-trackers-mal-reconnect = Verbinde MyAnimeList in den Einstellungen neu.
+core-trackers-mal-sign-in-again = Bitte melde dich erneut bei MyAnimeList an. Die Anmeldung aus der vorherigen Version funktioniert nicht mehr.
 core-trackers-mal-wants-secret = MyAnimeList verlangt das Client-Secret dieser App. Trag es in den Einstellungen von Anibeam unter Konten ein, oder registriere die App mit App Type "other".
 core-trackers-token-reply-unreadable = Token-Antwort nicht lesbar: { $error }
 core-trackers-token-reply-no-token = die Token-Antwort enthielt kein Access-Token

@@ -497,7 +497,7 @@ fn an_offer_is_taken_only_from_the_tailnet_and_a_given_up_copy_leaves_nothing() 
         // Answered in full, yet away from home it is offered neither downloads (#558) nor
         // this.
         assert!(!there.limited);
-        assert!(there.features.iter().any(|f| f == wire::FEATURE_HISTORY));
+        assert!(!there.features.iter().any(|f| f == wire::FEATURE_HISTORY));
         assert!(!there.features.iter().any(|f| f == wire::FEATURE_DOWNLOADS));
         assert!(!there.features.iter().any(|f| f == wire::FEATURE_RECEIVE));
         // Signed for this address and these very bytes, so nothing but the receive rule

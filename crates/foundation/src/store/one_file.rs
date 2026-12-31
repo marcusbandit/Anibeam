@@ -93,8 +93,8 @@ fn make(making: &Files) -> Result<(), CoreError> {
         tx.commit()?;
     }
     migrations::apply(&mut conn)?;
-    // The list does this for a file up to 37. One from a build with a 38 of its own, or past
-    // it, keeps its version, and what stays in the library would hide what moved out.
+    // The list does this for a file up to 37. One from a build with a 38 of its own is past
+    // that step, and what stays in the library would hide what moved out.
     conn.execute_batch(migrations::OWN_DATABASES_SQL)?;
     for schema in ["main", STATS.schema, SETTINGS.schema] {
         let said: String = conn.pragma_query_value(Some(schema), "quick_check", |r| r.get(0))?;

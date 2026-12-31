@@ -26,6 +26,7 @@ use crate::apply::{is_rate_limited, provider_unreachable};
 use anibeam_contract::*;
 use anibeam_foundation::jobs::JobCtx;
 use anibeam_foundation::services::Services;
+use anibeam_foundation::store::packed;
 use anibeam_foundation::time;
 
 const DAY: i64 = 86_400;
@@ -175,15 +176,11 @@ fn missing(
 
 /// Every show the cache holds that AniList still has, read for the models.
 pub fn catalog(conn: &Connection) -> Result<Catalog, CoreError> {
-    let mut stmt = conn.prepare("SELECT media FROM rec_shows WHERE media IS NOT NULL")?;
-    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    let mut stmt = conn.prepare("SELECT media FROM rec_media WHERE media IS NOT NULL")?;
+    let rows = stmt.query_map([], |r| r.get::<_, Vec<u8>>(0))?;
     let mut out = Catalog::new();
     for row in rows {
-        if let Some(show) = serde_json::from_str::<Value>(&row?)
-            .ok()
-            .as_ref()
-            .and_then(parse::show)
-        {
+        if let Some(show) = parse::packed(&row?).as_ref().and_then(parse::show) {
             out.insert(show.id, show);
         }
     }
@@ -216,14 +213,14 @@ fn raters(
 pub fn neighbours(conn: &Connection, ids: &[u64]) -> Result<Vec<Neighbor>, CoreError> {
     let mut out = Vec::new();
     for id in ids {
-        let text: Option<Option<String>> = conn
+        let list: Option<Option<Vec<u8>>> = conn
             .query_row(
-                "SELECT entries FROM rec_users WHERE user_id = ?1",
+                "SELECT entries FROM rec_lists WHERE user_id = ?1",
                 params![*id as i64],
                 |r| r.get(0),
             )
             .optional()?;
-        if let Some(Some(text)) = text {
+        if let Some(text) = list.flatten().and_then(|b| packed::unpack(&b)) {
             out.push(Neighbor {
                 user: *id,
                 entries: parse::unpack(&text),
@@ -258,7 +255,7 @@ fn similar(conn: &Connection, ids: &[u64]) -> Result<Vec<u64>, CoreError> {
 pub async fn shows(net: &mut Net<'_>, ids: &[u64], label: &str) -> Result<(), Halt> {
     let todo = missing(
         &net.metadata.services,
-        "SELECT fetched_at FROM rec_shows WHERE anilist_id = ?1",
+        "SELECT fetched_at FROM rec_media WHERE anilist_id = ?1",
         ids,
         SHOW_TTL,
     )?;
@@ -296,7 +293,7 @@ async fn fetch_shows(net: &mut Net<'_>, chunk: &[u64]) -> Result<(), Halt> {
             for m in &media {
                 if let Some(id) = m["id"].as_u64() {
                     got.insert(id);
-                    put_show(c, id, Some(&m.to_string()), now)?;
+                    put_show(c, id, Some(m), now)?;
                 }
             }
             // Gone from AniList: remembered, so it is not asked for again soon.
@@ -309,14 +306,20 @@ async fn fetch_shows(net: &mut Net<'_>, chunk: &[u64]) -> Result<(), Halt> {
     Ok(())
 }
 
-pub fn put_show(c: &Connection, id: u64, media: Option<&str>, now: i64) -> Result<(), CoreError> {
+pub fn put_show(c: &Connection, id: u64, media: Option<&Value>, now: i64) -> Result<(), CoreError> {
     // A show AniList no longer lists keeps the copy it had: a page drawn
     // from it beats a blank one.
     c.execute(
-        "INSERT INTO rec_shows (anilist_id, media, fetched_at) VALUES (?1, ?2, ?3)
-         ON CONFLICT(anilist_id) DO UPDATE SET media = COALESCE(excluded.media, rec_shows.media),
+        "INSERT INTO rec_media (anilist_id, mal_id, media, fetched_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(anilist_id) DO UPDATE SET media = COALESCE(excluded.media, rec_media.media),
+            mal_id = CASE WHEN excluded.media IS NULL THEN rec_media.mal_id ELSE excluded.mal_id END,
             fetched_at = excluded.fetched_at",
-        params![id as i64, media, now],
+        params![
+            id as i64,
+            media.and_then(|m| m["idMal"].as_i64()),
+            media.map(|m| packed::pack(&m.to_string())),
+            now
+        ],
     )?;
     Ok(())
 }
@@ -371,7 +374,7 @@ async fn fetch_raters(net: &mut Net<'_>, favourites: &[u64]) -> Result<(), Halt>
 async fn fetch_users(net: &mut Net<'_>, ids: &[u64]) -> Result<(), Halt> {
     let todo = missing(
         &net.metadata.services,
-        "SELECT fetched_at FROM rec_users WHERE user_id = ?1",
+        "SELECT fetched_at FROM rec_lists WHERE user_id = ?1",
         ids,
         PEOPLE_TTL,
     )?;
@@ -398,9 +401,10 @@ async fn fetch_user_chunk(net: &mut Net<'_>, chunk: &[u64]) -> Result<(), Halt> 
         .write_async(move |c| {
             for id in chunk {
                 let list = &v[format!("u{id}")];
-                let entries = (!list.is_null()).then(|| parse::pack(&parse::collection(list)));
+                let entries =
+                    (!list.is_null()).then(|| packed::pack(&parse::pack(&parse::collection(list))));
                 c.execute(
-                    "INSERT INTO rec_users (user_id, entries, fetched_at) VALUES (?1, ?2, ?3)
+                    "INSERT INTO rec_lists (user_id, entries, fetched_at) VALUES (?1, ?2, ?3)
                  ON CONFLICT(user_id) DO UPDATE SET entries = excluded.entries,
                     fetched_at = excluded.fetched_at",
                     params![id as i64, entries, now],
@@ -544,7 +548,7 @@ pub async fn read(
 
     let metadata = net.metadata.clone();
     let known: HashSet<ShowId> = metadata.services.store.read(|c| {
-        let mut stmt = c.prepare("SELECT anilist_id FROM rec_shows WHERE media IS NOT NULL")?;
+        let mut stmt = c.prepare("SELECT anilist_id FROM rec_media WHERE media IS NOT NULL")?;
         let rows = stmt.query_map([], |r| r.get::<_, i64>(0))?;
         Ok(rows.filter_map(Result::ok).map(|id| id as u64).collect())
     })?;
@@ -576,6 +580,19 @@ pub async fn read(
     })
 }
 
+/// Drops what no run asks for any more: people who left the ones read, and what was read
+/// of shows that are no favourite now. Only after a run that read everything it set out
+/// to, which has just renewed all it uses, so whatever is past its time is not used.
+pub fn prune(conn: &Connection, now: i64) -> Result<(), CoreError> {
+    for table in ["rec_lists", "rec_raters", "rec_similar"] {
+        conn.execute(
+            &format!("DELETE FROM {table} WHERE fetched_at <= ?1"),
+            params![now - PEOPLE_TTL],
+        )?;
+    }
+    Ok(())
+}
+
 /// What the last run found, for a run that reads nothing.
 pub fn saved(conn: &Connection) -> Result<Found, CoreError> {
     let row: Option<(String, String, String)> = conn
@@ -597,6 +614,66 @@ pub fn saved(conn: &Connection) -> Result<Found, CoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whole_run_drops_only_what_it_did_not_renew() {
+        let c = &anibeam_foundation::store::testing::conn();
+        let now = 100 * DAY;
+        let left = (|| -> Result<Vec<i64>, CoreError> {
+                for (id, at) in [(1, now), (2, now - PEOPLE_TTL + 1), (3, now - PEOPLE_TTL)] {
+                    c.execute(
+                        "INSERT INTO rec_lists (user_id, entries, fetched_at) VALUES (?1, NULL, ?2)",
+                        params![id, at],
+                    )?;
+                    c.execute(
+                        "INSERT INTO rec_raters (anilist_id, raters, fetched_at) VALUES (?1, '[]', ?2)",
+                        params![id, at],
+                    )?;
+                    c.execute(
+                        "INSERT INTO rec_similar (anilist_id, similar, fetched_at) VALUES (?1, '[]', ?2)",
+                        params![id, at],
+                    )?;
+                    put_show(c, id as u64, Some(&json!({ "id": id, "idMal": 7 })), 0)?;
+                }
+                prune(c, now)?;
+                let mut left = Vec::new();
+                for table in [
+                    "rec_lists", "rec_raters", "rec_similar", "rec_media",
+                ] {
+                    left.push(c.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| {
+                        r.get::<_, i64>(0)
+                    })?);
+                }
+                Ok(left)
+            })()
+            .unwrap();
+        assert_eq!(left, vec![2, 2, 2, 3]);
+    }
+
+    /// A show AniList dropped keeps its copy, its MAL id included, and both read back.
+    #[test]
+    fn a_show_reads_back_as_it_was_and_survives_anilist_dropping_it() {
+        let c = &anibeam_foundation::store::testing::conn();
+        let (shows, mal) = (|| -> Result<_, CoreError> {
+            put_show(
+                c,
+                5,
+                Some(&json!({ "id": 5, "idMal": 50, "format": "TV" })),
+                1,
+            )?;
+            put_show(c, 5, None, 2)?;
+            put_show(c, 6, None, 2)?;
+            let mal: Option<i64> = c.query_row(
+                "SELECT mal_id FROM rec_media WHERE anilist_id = 5 AND fetched_at = 2",
+                [],
+                |r| r.get(0),
+            )?;
+            Ok((catalog(c)?, mal))
+        })()
+        .unwrap();
+        assert_eq!(shows.keys().copied().collect::<Vec<_>>(), vec![5]);
+        assert_eq!(mal, Some(50));
+    }
 
     #[test]
     fn people_are_who_finished_most_favourites_and_never_the_user() {

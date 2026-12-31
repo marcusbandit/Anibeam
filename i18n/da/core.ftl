@@ -480,6 +480,7 @@ core-pair-bad = Parringsanmodningen kunne ikke læses.
 core-pair-unsigned = Parring kræver en nyere Anibeam på den enhed.
 core-host-pair-first = Par denne enhed med den computer først.
 core-host-ticket-refused = Linket til afsnittet virker ikke længere. Åbn afsnittet igen.
+core-host-through-proxy = Den computer svarer ikke gennem en proxy. Forbind direkte til dens Tailscale-adresse.
 core-host-starting = Starter
 core-host-serving = Deler på { $addresses }
 core-host-no-tailscale = Tailscale er ikke forbundet
@@ -600,6 +601,7 @@ core-presence-button-site = Hent Anibeam
 
 core-trackers-no-client-id = Intet klient-id sat for { $tracker }.
 core-trackers-mal-reconnect = Forbind MyAnimeList igen i Indstillinger.
+core-trackers-mal-sign-in-again = Log ind med MyAnimeList igen. Login fra den tidligere version virker ikke længere.
 core-trackers-mal-wants-secret = MyAnimeList kræver denne apps klienthemmelighed. Tilføj den under Konti i Anibeams indstillinger, eller registrer appen med App Type "other".
 core-trackers-token-reply-unreadable = kunne ikke læse svaret med token: { $error }
 core-trackers-token-reply-no-token = svaret indeholdt ingen adgangstoken

@@ -364,6 +364,11 @@ fn reading_or_repairing_a_feed_puts_no_login_or_key_in_an_event() {
     );
     http.push_for("q=Helluva+Boss+S03+TBK", 200, empty);
     http.push_for("q=Helluva%20Boss%20S03", 200, found);
+    http.push_for(
+        "rss/rules",
+        200,
+        json!({"Helluva Boss": {"enabled": true, "mustContain": "", "mustNotContain": "", "affectedFeeds": [feed]}}).to_string(),
+    );
     http.push_for("rss/setRule", 200, "");
     http.push_for(
         "rss/items",
@@ -743,13 +748,14 @@ fn repair_shortens_an_empty_feed_until_it_answers_and_keeps_the_words() {
         <item><title>Helluva.Boss.S03E01.1080p.WEB-DL-TBK</title><link>http://j/dl/1</link></item>
         <item><title>Helluva.Boss.S03E01.1080p.HEVC.x265-MeGusta</title><link>http://j/dl/2</link></item>
       </channel></rss>"#;
-    http.push_for(
-        "rss/rules",
-        200,
-        json!({"Helluva.Boss.": {"enabled": true, "mustContain": "", "mustNotContain": "", "affectedFeeds": [broken]}}).to_string(),
-    );
+    let rule = |not: &str| {
+        json!({"Helluva.Boss.": {"enabled": true, "mustContain": "", "mustNotContain": not, "affectedFeeds": [broken]}}).to_string()
+    };
+    http.push_for("rss/rules", 200, rule("[JP]"));
     http.push_for("q=Helluva.Boss.+S03+TBK", 200, empty);
     http.push_for("q=Helluva.Boss.%20S03", 200, six);
+    // The rule as it is by the time the searches are done, its exclusion escaped meanwhile
+    http.push_for("rss/rules", 200, rule("[[]JP]"));
     http.push_for("rss/setRule", 200, "");
     http.push_for(
         "rss/items",
@@ -787,6 +793,16 @@ fn repair_shortens_an_empty_feed_until_it_answers_and_keeps_the_words() {
         "{}",
         form_of(&added)
     );
+    let set = http
+        .requests()
+        .into_iter()
+        .find(|r| r.url.contains("rss/setRule"))
+        .unwrap();
+    assert!(
+        form_of(&set).contains(r#""mustNotContain":"[[]JP]""#),
+        "{}",
+        form_of(&set)
+    );
     let rss: Vec<String> = http
         .requests()
         .into_iter()
@@ -795,7 +811,14 @@ fn repair_shortens_an_empty_feed_until_it_answers_and_keeps_the_words() {
         .collect();
     assert_eq!(
         rss,
-        vec!["rules", "setRule", "items", "removeItem", "addFeed"]
+        vec![
+            "rules",
+            "rules",
+            "setRule",
+            "items",
+            "removeItem",
+            "addFeed"
+        ]
     );
 }
 
