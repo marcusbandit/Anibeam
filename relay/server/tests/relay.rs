@@ -245,6 +245,32 @@ async fn bye_and_a_dropped_socket_tell_the_others() {
     recv_until(&mut ann, count(1)).await;
 }
 
+/// What a removed member still sends must not reset the connection (#1737): a
+/// reset can take the `closed` with it before they read it.
+#[tokio::test]
+async fn a_removed_member_who_is_still_sending_hears_why() {
+    let addr = start().await;
+    let room = create(&addr).await;
+    let (mut ann, _) = join(&addr, &room.code, "Ann", Some(&room.host_key)).await;
+    let (mut bea, bea_id) = join(&addr, &room.code, "Bea", None).await;
+    send(&mut ann, &ClientMsg::Kick { member: bea_id }).await;
+    recv_until(
+        &mut ann,
+        |m| matches!(m, ServerMsg::Members { members } if members.len() == 1),
+    )
+    .await;
+
+    for c in 0..5 {
+        send(&mut bea, &ClientMsg::Ping { c }).await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    recv_until(
+        &mut bea,
+        |m| matches!(m, ServerMsg::Closed { reason } if reason == "kicked"),
+    )
+    .await;
+}
+
 #[tokio::test]
 async fn ten_creations_a_minute_per_address() {
     let addr = start().await;
