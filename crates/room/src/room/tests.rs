@@ -338,10 +338,10 @@ fn positions_must_be_finite_and_within_a_day() {
         assert_eq!(error_code(&outs), Some(ErrorCode::BadMessage), "{bad}");
     }
     assert_eq!(r.state().rev, 0);
-    r.handle(ConnId(1), cmd(Action::Seek, 0.0), 20);
-    r.handle(ConnId(1), cmd(Action::Seek, 86_400.0), 30);
+    r.handle(ConnId(1), cmd(Action::Seek, 86_400.0), 20);
+    r.handle(ConnId(1), cmd(Action::Seek, 0.0), 30);
     assert_eq!(r.state().rev, 2);
-    assert_eq!(r.state().position, 86_400.0);
+    assert_eq!(r.state().position, 0.0);
 }
 
 // Control (#1639)
@@ -692,6 +692,9 @@ fn a_room_survives_a_trip_through_json() {
     r.disconnect(ConnId(1), 20);
     let json = serde_json::to_string(&r).unwrap();
     let mut back: Room = serde_json::from_str(&json).unwrap();
+    // What there is to store is not stored itself
+    assert_eq!(r.take_change(), Change::People);
+    assert_eq!(back.take_change(), Change::Nothing);
     assert_eq!(back, r);
     // The restored room keeps working, rejoin keys included.
     let outs = back.handle(ConnId(7), hello("Ann", None, Some(&key)), 30);
@@ -712,6 +715,215 @@ fn a_room_stored_before_reads_back_and_keeps_counting() {
     assert_eq!(error_code(&outs), Some(ErrorCode::RateLimited));
     let outs = back.handle(ConnId(1), ClientMsg::Ping { c: 0 }, 2_500);
     assert_eq!(error_code(&outs), None, "a new second");
+}
+
+// What is sent on and what is worth storing
+
+fn status(ready: Ready, percent: Option<f64>) -> ClientMsg {
+    ClientMsg::Status {
+        ready,
+        progress: percent.map(|percent| Progress {
+            percent,
+            ..Default::default()
+        }),
+    }
+}
+
+/// The only message in `outs`, which goes to `conn` alone.
+fn only_to(outs: &[Out], conn: u64) -> &ServerMsg {
+    assert_eq!(outs.len(), 1, "{outs:?}");
+    assert_eq!(outs[0].to, To::One(ConnId(conn)));
+    &outs[0].msg
+}
+
+#[test]
+fn a_status_already_set_goes_nowhere_and_stores_nothing() {
+    let mut r = room();
+    join(&mut r, 1, "Ann", Some(KEY), 0);
+    r.take_change();
+    assert_eq!(r.handle(ConnId(1), status(Ready::Loading, None), 10), []);
+    assert_eq!(r.take_change(), Change::Nothing);
+    let outs = r.handle(ConnId(1), status(Ready::Missing, Some(4.0)), 20);
+    assert_eq!(outs[0].to, To::All);
+    assert_eq!(r.take_change(), Change::Status);
+    assert_eq!(
+        r.handle(ConnId(1), status(Ready::Missing, Some(4.0)), 30),
+        []
+    );
+    // Ready drops the progress, so this is the same status twice
+    r.handle(ConnId(1), status(Ready::Ready, None), 40);
+    r.take_change();
+    assert_eq!(r.handle(ConnId(1), status(Ready::Ready, Some(9.0)), 50), []);
+    assert_eq!(r.take_change(), Change::Nothing);
+}
+
+#[test]
+fn a_command_that_changes_nothing_is_answered_to_its_sender_alone() {
+    let mut r = room();
+    let (ann, _) = join(&mut r, 1, "Ann", Some(KEY), 0);
+    join(&mut r, 2, "Bea", None, 0);
+    r.handle(ConnId(1), cmd(Action::Pause, 60.0), 1_000);
+    r.take_change();
+    let state = r.state();
+    for action in [Action::Pause, Action::Seek] {
+        let outs = r.handle(ConnId(1), cmd(action, 60.0), 5_000);
+        assert_eq!(only_to(&outs, 1), &ServerMsg::State { state, by: ann });
+    }
+    assert_eq!(r.state(), state);
+    assert_eq!(r.take_change(), Change::Nothing);
+
+    // One frame on is a change, however short the frame
+    let outs = r.handle(ConnId(1), cmd(Action::Seek, 60.0 + 1.0 / 120.0), 5_000);
+    assert_eq!(outs[0].to, To::All);
+    assert_eq!(r.take_change(), Change::Play);
+
+    // While it plays, the place moves with the clock
+    r.handle(ConnId(1), cmd(Action::Play, 100.0), 10_000);
+    r.take_change();
+    let outs = r.handle(ConnId(2), cmd(Action::Play, 103.0), 13_000);
+    assert!(matches!(only_to(&outs, 2), ServerMsg::State { .. }));
+    let outs = r.handle(ConnId(2), cmd(Action::Play, 100.0), 13_000);
+    assert_eq!(outs[0].to, To::All, "back to where it started");
+}
+
+#[test]
+fn the_same_control_or_episode_again_is_answered_to_the_host_alone() {
+    let mut r = room();
+    join(&mut r, 1, "Ann", Some(KEY), 0);
+    join(&mut r, 2, "Bea", None, 0);
+    r.take_change();
+    let outs = r.handle(ConnId(1), control(Control::Everyone), 10);
+    assert!(matches!(only_to(&outs, 1), ServerMsg::Control { .. }));
+    let same = ClientMsg::Episode { episode: ep("e1") };
+    let outs = r.handle(ConnId(1), same.clone(), 20);
+    assert!(matches!(only_to(&outs, 1), ServerMsg::Episode { .. }));
+    assert_eq!(r.take_change(), Change::Nothing);
+
+    let outs = r.handle(ConnId(1), control(Control::Host), 30);
+    assert_eq!(outs[0].to, To::All);
+    assert_eq!(r.take_change(), Change::Play);
+    // The same episode from the start is a change once someone has it open
+    r.handle(ConnId(2), status(Ready::Ready, None), 40);
+    let outs = r.handle(ConnId(1), same, 50);
+    assert_eq!(outs[0].to, To::All);
+    assert!(r.members().iter().all(|m| m.ready == Ready::Loading));
+}
+
+#[test]
+fn each_change_says_what_it_is() {
+    let mut r = room();
+    let (_, ann) = join(&mut r, 1, "Ann", Some(KEY), 0);
+    assert_eq!(r.take_change(), Change::People, "a join");
+    join(&mut r, 2, "Bea", None, 0);
+    join(&mut r, 3, "Cid", None, 0);
+    r.take_change();
+    r.handle(ConnId(1), ClientMsg::Ping { c: 1 }, 10);
+    r.handle(ConnId(2), kick(3), 10);
+    r.handle_text(ConnId(2), "{nope", 10);
+    r.handle(ConnId(9), hello("", None, None), 10);
+    r.tick(20);
+    assert_eq!(r.take_change(), Change::Nothing, "pings and refusals");
+    r.handle(ConnId(1), kick(3), 30);
+    assert_eq!(r.take_change(), Change::Always, "a removal");
+    r.disconnect(ConnId(1), 40);
+    assert_eq!(r.take_change(), Change::Seat, "a drop");
+    r.handle(ConnId(4), hello("Ann", Some(KEY), Some(&ann)), 45);
+    assert_eq!(r.take_change(), Change::Seat, "back in their place");
+    r.disconnect(ConnId(4), 50);
+    r.handle(ConnId(2), cmd(Action::Play, 5.0), 50);
+    r.tick(50 + GRACE_MS);
+    assert_eq!(r.take_change(), Change::People, "a handover, over a play");
+    r.disconnect(ConnId(2), 60 + GRACE_MS);
+    r.handle(ConnId(5), hello("Dot", None, None), 70 + GRACE_MS);
+    r.take_change();
+    r.handle(ConnId(5), ClientMsg::Bye, 80 + GRACE_MS);
+    assert_eq!(r.take_change(), Change::People, "a bye");
+    r.tick(80 + GRACE_MS + EMPTY_MS);
+    assert_eq!(r.take_change(), Change::Always, "closed");
+}
+
+#[test]
+fn the_first_one_back_into_an_empty_room_is_worth_storing() {
+    let mut r = room();
+    let (_, ann) = join(&mut r, 1, "Ann", Some(KEY), 0);
+    r.disconnect(ConnId(1), 10);
+    r.take_change();
+    r.handle(ConnId(2), hello("Ann", None, Some(&ann)), 20);
+    assert_eq!(r.take_change(), Change::People);
+}
+
+/// `r` as storage or a socket gives it back.
+fn read_back(r: &Room) -> Room {
+    serde_json::from_str(&serde_json::to_string(r).unwrap()).unwrap()
+}
+
+#[test]
+fn a_room_read_back_beside_its_sockets_has_nothing_to_store() {
+    let mut r = room();
+    join(&mut r, 1, "Ann", Some(KEY), 0);
+    join(&mut r, 2, "Bea", None, 0);
+    r.handle(ConnId(1), cmd(Action::Play, 7.0), 10);
+    let mut back = read_back(&r);
+    // A socket that has not said hello changes nothing either
+    let outs = back.wake(&[ConnId(1), ConnId(2), ConnId(8)], 50_000);
+    assert_eq!(outs, []);
+    back.tick(50_000);
+    back.handle(ConnId(2), ClientMsg::Ping { c: 1 }, 50_000);
+    assert_eq!(back.take_change(), Change::Nothing);
+    assert_eq!(back.view(), r.view());
+}
+
+#[test]
+fn a_socket_that_went_while_the_room_slept_is_a_drop() {
+    let mut r = room();
+    join(&mut r, 1, "Ann", Some(KEY), 0);
+    let (bea, _) = join(&mut r, 2, "Bea", None, 0);
+    let mut back = read_back(&r);
+    let outs = back.wake(&[ConnId(2)], 50_000);
+    assert_eq!(outs[0].to, To::All);
+    assert_eq!(back.members().len(), 1);
+    assert_eq!(back.take_change(), Change::Seat);
+    assert_eq!(back.next_timer(), Some(50_000 + GRACE_MS));
+    back.tick(50_000 + GRACE_MS);
+    assert_eq!(back.host(), Some(bea));
+}
+
+#[test]
+fn after_a_restart_everyone_has_the_whole_grace() {
+    let mut r = room();
+    let (ann, ann_key) = join(&mut r, 1, "Ann", Some(KEY), 0);
+    let (bea, bea_key) = join(&mut r, 2, "Bea", None, 0);
+    // Stored while Ann was away. She came back, which is not stored by itself.
+    r.disconnect(ConnId(1), 1_000);
+    let mut back = read_back(&r);
+    let now = 3_600_000;
+    back.wake(&[], now);
+    back.tick(now);
+    back.handle(ConnId(11), hello("Bea", None, Some(&bea_key)), now + 1_000);
+    assert_eq!(back.host(), None, "Ann may still come");
+    let outs = back.handle(ConnId(12), hello("Ann", None, Some(&ann_key)), now + 2_000);
+    assert_eq!(welcome(&outs, 12).0, ann);
+    assert_eq!(back.host(), Some(ann));
+    assert!(back.members().iter().any(|m| m.id == bea));
+}
+
+#[test]
+fn the_next_timer_is_the_handover_or_the_empty_close() {
+    let mut r = room();
+    assert_eq!(r.next_timer(), Some(EMPTY_MS));
+    join(&mut r, 2, "Bea", None, 1_000);
+    assert_eq!(r.next_timer(), Some(GRACE_MS), "the host never came");
+    join(&mut r, 1, "Ann", Some(KEY), 2_000);
+    assert_eq!(r.next_timer(), None);
+    r.disconnect(ConnId(1), 3_000);
+    assert_eq!(r.next_timer(), Some(3_000 + GRACE_MS));
+    r.tick(3_000 + GRACE_MS);
+    assert_eq!(r.next_timer(), None, "Bea is the host");
+    r.disconnect(ConnId(2), 200_000);
+    assert_eq!(r.next_timer(), Some(200_000 + EMPTY_MS));
+    r.tick(200_000 + EMPTY_MS);
+    assert!(r.is_closed());
+    assert_eq!(r.next_timer(), None);
 }
 
 // Sealed payloads, keys and download progress (#889)
@@ -1022,6 +1234,8 @@ fn removals_survive_a_trip_through_json_and_old_rooms_read_with_none() {
     join(&mut r, 1, "Ann", Some(KEY), 0);
     let (_, key) = join(&mut r, 2, "Bea", None, 0);
     r.handle(ConnId(1), kick(2), 10);
+    // What there is to store is not stored itself
+    assert_eq!(r.take_change(), Change::Always);
     let mut back: Room = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
     assert_eq!(back, r);
     let outs = back.handle(ConnId(4), hello("Bea", None, Some(&key)), 20);

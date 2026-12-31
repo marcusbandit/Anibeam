@@ -8,6 +8,13 @@
 //! connection after sending it a message whose [`ServerMsg::ends_connection`] is
 //! true. The room serializes with serde, so the Worker can store it between
 //! messages.
+//!
+//! A message that changes nothing goes to nobody else: a status that is already
+//! set is dropped, and a command, control or episode that is already so is
+//! answered to its sender alone, who waits for that answer. A relay that stores
+//! its rooms asks [`Room::take_change`] what is worth storing, calls
+//! [`Room::wake`] on a room it reads back, and asks [`Room::next_timer`] when to
+//! call [`Room::tick`] next.
 
 use serde::{Deserialize, Serialize};
 
@@ -44,6 +51,31 @@ pub const CLOSED_KICKED: &str = "kicked";
 /// The most removals a room remembers. The oldest go first past it; each one
 /// took a place a joiner had to fill, so a room seldom comes near it.
 pub const MAX_KICKED: usize = 64;
+
+/// How near a command's position has to be to where the room already is to
+/// change nothing, in seconds. Shorter than one frame, so a step of one frame
+/// is always a change.
+const SAME_PLACE: f64 = 0.005;
+
+/// What changed since a relay last asked, the least important first.
+/// [`crate::limit::Budget`] says how soon each is stored.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Change {
+    /// Nothing a restart would lose.
+    #[default]
+    Nothing,
+    /// A member dropped, or came back to their place. [`Room::wake`] finds this
+    /// out again after a restart.
+    Seat,
+    /// A member's status, which their app sends again as it moves on.
+    Status,
+    /// The play state, the episode, or who controls it.
+    Play,
+    /// Someone new joined, someone left for good, or the host role moved.
+    People,
+    /// The host removed someone, or the room closed.
+    Always,
+}
 
 /// The transport's handle for one connection (a socket). The protocol never
 /// shows it; members are named by [`MemberId`].
@@ -138,6 +170,9 @@ pub struct Room {
     kicked_keys: Vec<String>,
     #[serde(default)]
     kicked_conns: Vec<ConnId>,
+    /// What changed since [`Room::take_change`]. Never stored.
+    #[serde(skip)]
+    change: Change,
 }
 
 impl Room {
@@ -169,7 +204,51 @@ impl Room {
             control: Control::Everyone,
             kicked_keys: Vec::new(),
             kicked_conns: Vec::new(),
+            change: Change::Nothing,
         }
+    }
+
+    /// What changed since the last call, by how soon it has to be stored.
+    pub fn take_change(&mut self) -> Change {
+        std::mem::take(&mut self.change)
+    }
+
+    fn changed(&mut self, change: Change) {
+        self.change = self.change.max(change);
+    }
+
+    /// When [`Room::tick`] next has something to do that others notice: the host
+    /// role passing on, or the empty room closing. `None` while nothing waits.
+    pub fn next_timer(&self) -> Option<u64> {
+        if self.closed {
+            None
+        } else if self.connected() == 0 {
+            self.empty_ms.map(|t| t + EMPTY_MS)
+        } else if self.host().is_none() {
+            Some(self.handover_ms.unwrap_or(0))
+        } else {
+            None
+        }
+    }
+
+    /// Puts a room read back from storage or a socket in step with the sockets
+    /// there are: a member whose connection is not among `live` dropped now.
+    /// When the room remembers people and none of them is left, the relay itself
+    /// restarted, and everyone who had a place, the host too, gets the whole
+    /// grace to come back.
+    pub fn wake(&mut self, live: &[ConnId], now_ms: u64) -> Vec<Out> {
+        let gone: Vec<ConnId> = self.conns().filter(|c| !live.contains(c)).collect();
+        let mut outs = Vec::new();
+        for conn in gone {
+            outs = self.disconnect(conn, now_ms);
+        }
+        if !outs.is_empty() && self.connected() == 0 {
+            for slot in &mut self.slots {
+                slot.left_ms = Some(now_ms);
+            }
+            self.handover_ms = Some(now_ms + GRACE_MS);
+        }
+        outs
     }
 
     pub fn code(&self) -> &str {
@@ -299,11 +378,24 @@ impl Room {
                 if self.control == Control::Host && self.host != Some(id) {
                     return vec![error(conn, ErrorCode::NotAllowed, HOST_CONTROLS)];
                 }
-                match action {
-                    Action::Play => self.state.playing = true,
-                    Action::Pause => self.state.playing = false,
-                    Action::Seek => {}
+                let playing = match action {
+                    Action::Play => true,
+                    Action::Pause => false,
+                    Action::Seek => self.state.playing,
+                };
+                if playing == self.state.playing
+                    && (position - self.position(now_ms)).abs() < SAME_PLACE
+                {
+                    return vec![one(
+                        conn,
+                        ServerMsg::State {
+                            state: self.state,
+                            by: id,
+                        },
+                    )];
                 }
+                self.changed(Change::Play);
+                self.state.playing = playing;
                 self.state.position = position;
                 self.state.at_ms = now_ms;
                 self.state.rev += 1;
@@ -320,6 +412,23 @@ impl Room {
                         "only the host changes the episode",
                     )];
                 }
+                let at_start = !self.state.playing
+                    && self.state.position == 0.0
+                    && self
+                        .slots
+                        .iter()
+                        .all(|s| s.ready == Ready::Loading && s.progress.is_none());
+                if at_start && self.episode.as_ref() == Some(&episode) {
+                    return vec![one(
+                        conn,
+                        ServerMsg::Episode {
+                            episode,
+                            state: self.state,
+                            by: id,
+                        },
+                    )];
+                }
+                self.changed(Change::Play);
                 self.episode = Some(episode.clone());
                 self.state = paused(now_ms, self.state.rev + 1);
                 for slot in &mut self.slots {
@@ -343,16 +452,26 @@ impl Room {
                         "only the host chooses who controls playback",
                     )];
                 }
+                let msg = ServerMsg::Control { control, by: id };
+                if self.control == control {
+                    return vec![one(conn, msg)];
+                }
+                self.changed(Change::Play);
                 self.control = control;
-                vec![all(ServerMsg::Control { control, by: id })]
+                vec![all(msg)]
             }
             ClientMsg::Status { ready, progress } => {
-                let slot = &mut self.slots[i];
-                slot.ready = ready;
                 // Only someone without the episode is fetching it
-                slot.progress = progress
+                let progress = progress
                     .filter(|_| ready != Ready::Ready)
                     .and_then(Progress::clean);
+                let slot = &mut self.slots[i];
+                if slot.ready == ready && slot.progress == progress {
+                    return Vec::new();
+                }
+                slot.ready = ready;
+                slot.progress = progress;
+                self.changed(Change::Status);
                 vec![all(self.members_msg())]
             }
             ClientMsg::Bye => self.bye(i, conn, now_ms),
@@ -374,6 +493,7 @@ impl Room {
             self.handover_ms = Some(now_ms + GRACE_MS);
         }
         self.note_if_empty(now_ms);
+        self.changed(Change::Seat);
         vec![all(self.members_msg())]
     }
 
@@ -391,6 +511,7 @@ impl Room {
         }
         if self.connected() == 0 && self.empty_ms.is_some_and(|t| now_ms >= t + EMPTY_MS) {
             self.closed = true;
+            self.changed(Change::Always);
         }
         outs
     }
@@ -463,6 +584,7 @@ impl Room {
                 slot.key = clean_key(key);
                 slot.window_ms = now_ms;
                 slot.window_count = 0;
+                self.changed(Change::Seat);
                 i
             }
             None => {
@@ -476,6 +598,7 @@ impl Room {
                 {
                     return vec![error(conn, ErrorCode::Full, "the room is full")];
                 }
+                self.changed(Change::People);
                 let id = MemberId(self.next_id);
                 self.next_id += 1;
                 let rejoin_key = self.make_key();
@@ -496,13 +619,17 @@ impl Room {
             }
         };
         let id = self.slots[i].id;
-        if host_key.is_some_and(|k| same(&self.host_key, &k)) {
+        if host_key.is_some_and(|k| same(&self.host_key, &k)) && self.host != Some(id) {
             self.host = Some(id);
+            self.changed(Change::People);
         }
         if self.host == Some(id) {
             self.handover_ms = None;
         }
-        self.empty_ms = None;
+        // A stored room that says it is empty would close on its timer
+        if self.empty_ms.take().is_some() {
+            self.changed(Change::People);
+        }
         self.hand_over_if_due(now_ms);
         outs.push(one(
             conn,
@@ -568,6 +695,7 @@ impl Room {
                 "nobody in the room has that id",
             )];
         };
+        self.changed(Change::Always);
         let slot = self.slots.remove(j);
         remember(&mut self.kicked_keys, slot.rejoin_key);
         let mut outs = Vec::new();
@@ -581,6 +709,7 @@ impl Room {
     }
 
     fn bye(&mut self, i: usize, conn: ConnId, now_ms: u64) -> Vec<Out> {
+        self.changed(Change::People);
         let slot = self.slots.remove(i);
         if self.host == Some(slot.id) {
             self.host = None;
@@ -617,6 +746,7 @@ impl Room {
         };
         self.host = Some(next);
         self.handover_ms = None;
+        self.changed(Change::People);
         true
     }
 
@@ -663,6 +793,16 @@ impl Room {
     fn note_if_empty(&mut self, now_ms: u64) {
         if self.connected() == 0 {
             self.empty_ms = Some(now_ms);
+        }
+    }
+
+    /// Where the room is at `now_ms`, on its own timeline.
+    fn position(&self, now_ms: u64) -> f64 {
+        let s = &self.state;
+        if s.playing {
+            s.position + now_ms.saturating_sub(s.at_ms) as f64 / 1000.0 * s.rate
+        } else {
+            s.position
         }
     }
 

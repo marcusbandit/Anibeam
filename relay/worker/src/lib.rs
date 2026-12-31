@@ -13,30 +13,44 @@
 //!
 //! Each room is one SQLite-backed Durable Object named by its code, holding one
 //! [`anibeam_room::Room`]. Sockets use the WebSocket Hibernation API, so a room
-//! nobody is talking in is evicted from memory and costs nothing. Because
-//! eviction loses memory, the room is written to storage after every change that
-//! others see, and each socket carries its [`ConnId`] as a tag. The room's
-//! timers (the 120 s grace and the 10 minute empty close) run on a Durable
-//! Object alarm that is only set while one of them is pending.
+//! nobody is talking in is evicted from memory and costs nothing. Eviction loses
+//! memory, so everything that changed is in one of two places before an event is
+//! over:
+//!
+//! - Storage, where every write is a row of the daily allowance.
+//!   [`anibeam_room::limit::Budget`] says which change is worth a row, and when.
+//! - The sockets' attachments ([`Note`]), which cost nothing and last as long as
+//!   the sockets do. Each carries the whole room as it is.
+//!
+//! Each socket carries its [`ConnId`] as a tag. The room's timers (the 120 s
+//! grace and the 10 minute empty close) run on a Durable Object alarm. Setting
+//! one is a row too, so an alarm is only ever moved forward: one that fires
+//! early finds nothing to do and sets the next.
 //!
 //! Each socket may send 20 messages a second, member or not; its counts live in
 //! memory only, since an object is evicted only when its sockets are quiet. A
 //! socket that has not said hello within 10 s is closed: each socket carries
-//! when it opened as a second tag, every message checks it, and the alarm
-//! sweeps the ones that never send anything.
+//! when it opened as a second tag, every message checks it, and an alarm set for
+//! those still silent after [`SILENT_MS`] sweeps the rest.
+//!
+//! What an address may use of the relay is in [`meter`].
+
+mod meter;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::net::IpAddr;
+use std::rc::Rc;
+use std::time::Duration;
 
-use anibeam_room::limit::{self, HELLO_MS, Verdict, Window};
+use anibeam_room::limit::{self, Budget, HELLO_MS, Step, Unsaved, Verdict, Window};
 use anibeam_room::proto::{CreateRoom, CreatedRoom, EpisodeRef, RoomView};
-use anibeam_room::room::{EMPTY_MS, GRACE_MS};
-use anibeam_room::{ConnId, Out, Room, To, code, page, stamp_seen};
+use anibeam_room::{Change, ConnId, Out, Room, code, page, stamp_seen};
+use meter::{DOORS, TALK};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 use worker::{
-    Context, Date, DurableObject, Env, Method, Request, RequestInit, Response, Result,
+    Context, Date, Delay, DurableObject, Env, Method, Request, RequestInit, Response, Result,
     ScheduledTime, State, WebSocket, WebSocketIncomingMessage, WebSocketPair, durable_object,
     event, js_sys,
 };
@@ -44,12 +58,9 @@ use worker::{
 /// The Durable Object namespace binding in `wrangler.toml`.
 const ROOMS: &str = "ROOMS";
 
-/// Rate limit bindings: room creations, WebSocket opens and join pages per
-/// address a minute (10, 30 and 60, set in `wrangler.toml`, as on the native
-/// relay).
+/// The rate limit binding for room creations, per address a minute. The others
+/// are in [`meter`].
 const CREATE_LIMIT: &str = "CREATE_LIMIT";
-const OPEN_LIMIT: &str = "OPEN_LIMIT";
-const PAGE_LIMIT: &str = "PAGE_LIMIT";
 
 /// The largest `POST /rooms` body and the largest WebSocket message.
 const MAX_BODY: usize = 16 * 1024;
@@ -60,9 +71,18 @@ const CODE_TRIES: usize = 32;
 /// The storage key the room lives under.
 const KEY: &str = "room";
 
-/// The most timer deadlines a room remembers. Past this, middle ones are
-/// dropped: a later deadline still runs everything that is overdue by then.
-const MAX_DEADLINES: usize = 32;
+/// The soonest an alarm is set for, so a timer that is already due runs once.
+const ALARM_MIN_MS: u64 = 1_000;
+
+/// How long a socket may be silent before an alarm is set for its hello
+/// deadline. The apps say hello as soon as they are connected.
+const SILENT_MS: u64 = 1_500;
+
+/// Set by `smoke.sh`, which counts the rows a room writes from the log.
+const COUNT_ROWS: &str = "COUNT_ROWS";
+
+/// `WebSocket.OPEN`.
+const WS_OPEN: u16 = 1;
 
 /// The host the Worker uses for its own requests to a room object.
 const INTERNAL: &str = "https://room.internal";
@@ -128,28 +148,20 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     text(404, "not found")
 }
 
-/// Counts one request from the caller's address against `binding`. A missing
-/// binding or a failed check lets the request through.
-async fn allowed(env: &Env, binding: &str, req: &Request) -> bool {
-    let Ok(limiter) = env.rate_limiter(binding) else {
+/// The address a request came from.
+fn address_of(req: &Request) -> Option<IpAddr> {
+    let ip = req.headers().get("CF-Connecting-IP").ok().flatten()?;
+    ip.parse().ok()
+}
+
+/// Whether an address may make one more room this minute. A missing binding or a
+/// failed check lets it through.
+async fn may_create(env: &Env, from: Option<IpAddr>) -> bool {
+    let Ok(limiter) = env.rate_limiter(CREATE_LIMIT) else {
         return true;
     };
-    let ip = req
-        .headers()
-        .get("CF-Connecting-IP")
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    // An IPv6 address counts by its /64, as on the native relay.
-    let key = match ip.parse::<IpAddr>() {
-        Ok(ip) => limit::limit_key(ip).to_string(),
-        Err(_) => ip,
-    };
-    limiter
-        .limit(key)
-        .await
-        .map(|outcome| outcome.success)
-        .unwrap_or(true)
+    let key = from.map_or("unknown".into(), |ip| limit::limit_key(ip).to_string());
+    limiter.limit(key).await.map_or(true, |o| o.success)
 }
 
 /// What the Worker hands a room object to set it up.
@@ -162,7 +174,8 @@ struct Init {
 }
 
 async fn create(mut req: Request, env: &Env) -> Result<Response> {
-    if !allowed(env, CREATE_LIMIT, &req).await {
+    let from = address_of(&req);
+    if !may_create(env, from).await || !DOORS.admits(env, from).await {
         return text(429, "too many rooms, try again in a minute");
     }
     let declared = req
@@ -171,7 +184,11 @@ async fn create(mut req: Request, env: &Env) -> Result<Response> {
         .ok()
         .flatten()
         .and_then(|len| len.parse::<usize>().ok());
-    if declared.is_some_and(|len| len > MAX_BODY) {
+    // The length is checked before the body is read.
+    let Some(declared) = declared else {
+        return text(411, "length required");
+    };
+    if declared > MAX_BODY {
         return text(413, "length limit exceeded");
     }
     let body = req.bytes().await?;
@@ -209,12 +226,12 @@ async fn create(mut req: Request, env: &Env) -> Result<Response> {
 }
 
 async fn join(req: Request, env: &Env, raw: &str) -> Result<Response> {
-    if !allowed(env, OPEN_LIMIT, &req).await {
-        return text(429, "too many connections");
-    }
     let Some(room_code) = code::normalize(raw) else {
         return text(404, "no such room");
     };
+    if !DOORS.admits(env, address_of(&req)).await {
+        return text(429, "too many connections");
+    }
     let stub = env
         .durable_object(ROOMS)?
         .id_from_name(&room_code)?
@@ -228,7 +245,8 @@ fn find_page(req: &Request) -> Result<Response> {
     match page::code_from_query(query.as_deref()) {
         Ok(Some(room_code)) => {
             let mut res = Response::empty()?.with_status(303);
-            res.headers_mut().set("Location", &format!("/{room_code}"))?;
+            res.headers_mut()
+                .set("Location", &format!("/{room_code}"))?;
             Ok(res)
         }
         Ok(None) => Response::from_html(page::find_html(None)),
@@ -237,12 +255,12 @@ fn find_page(req: &Request) -> Result<Response> {
 }
 
 async fn join_page(req: Request, env: &Env, raw: &str) -> Result<Response> {
-    // Only a path that reads as a code reaches the limiter, and only one within
-    // the limit wakes a room object.
+    // Only a path that reads as a code is counted, and only one within the
+    // limit wakes a room object.
     let Some(room_code) = code::normalize(raw) else {
         return text(404, "not found");
     };
-    if !allowed(env, PAGE_LIMIT, &req).await {
+    if !DOORS.admits(env, address_of(&req)).await {
         return text(429, "too many pages, try again in a minute");
     }
     let stub = env
@@ -263,25 +281,29 @@ async fn join_page(req: Request, env: &Env, raw: &str) -> Result<Response> {
 #[derive(Serialize, Deserialize)]
 struct Stored {
     room: Room,
-    /// When the room's timers may next have work, soonest first.
+    /// When the room's timer next has work. Only read by the version of this
+    /// Worker before the budget, which a rollback would bring back.
+    #[serde(default)]
     deadlines: Vec<u64>,
-    /// The alarm last set, so an unchanged one is not written again.
+    /// The alarm that is set, for that version too.
+    #[serde(default)]
     alarm: Option<u64>,
+    /// What the room may still write.
+    #[serde(default)]
+    budget: Budget,
+    /// Counts the stored rooms and the notes, so the latest of them is known.
+    #[serde(default)]
+    seq: u64,
 }
 
-impl Stored {
-    fn add_deadline(&mut self, at: u64) {
-        if let Err(i) = self.deadlines.binary_search(&at) {
-            self.deadlines.insert(i, at);
-        }
-        if self.deadlines.len() > MAX_DEADLINES {
-            self.deadlines.remove(MAX_DEADLINES / 2);
-        }
-    }
-
-    fn connected(&self) -> usize {
-        self.room.connected()
-    }
+/// What each socket carries of its room, for when the object wakes.
+#[derive(Serialize, Deserialize)]
+struct Note {
+    seq: u64,
+    budget: Budget,
+    room: Room,
+    /// What of it storage does not have.
+    unsaved: Unsaved,
 }
 
 #[derive(Default)]
@@ -290,32 +312,58 @@ struct Cache {
     loaded: bool,
     /// `None` for a code with no room.
     stored: Option<Stored>,
+    /// The alarm that is set.
+    alarm: Option<u64>,
+    /// What storage does not have yet.
+    unsaved: Unsaved,
+    /// The address the most important of that came from, which pays for it.
+    payer: Option<IpAddr>,
+    /// Until when a message is waiting to store the room.
+    waiting: Option<u64>,
     /// Each socket's message counts. Memory only: an object is evicted only
     /// once its sockets are quiet, and a fresh count then is harmless.
     windows: HashMap<ConnId, Window>,
 }
 
-/// One room. Its memory is a cache of what storage holds.
+impl Cache {
+    fn add(&mut self, change: Change, from: Option<IpAddr>) {
+        if change == Change::Play || (change != Change::Nothing && change >= self.unsaved.change())
+        {
+            self.payer = from;
+        }
+        self.unsaved.add(change);
+    }
+}
+
+/// One room. Its memory is a cache of what storage and the sockets hold.
 #[durable_object]
 pub struct RoomObject {
+    relay: Rc<Relay>,
+}
+
+struct Relay {
     state: State,
+    env: Env,
     cache: RefCell<Cache>,
 }
 
 impl DurableObject for RoomObject {
-    fn new(state: State, _env: Env) -> Self {
+    fn new(state: State, env: Env) -> Self {
         Self {
-            state,
-            cache: RefCell::new(Cache::default()),
+            relay: Rc::new(Relay {
+                state,
+                env,
+                cache: RefCell::new(Cache::default()),
+            }),
         }
     }
 
     async fn fetch(&self, req: Request) -> Result<Response> {
         let path = req.path();
         match (req.method(), path.as_str()) {
-            (Method::Post, "/init") => self.init(req).await,
-            (Method::Get, "/view") => self.view().await,
-            (Method::Get, p) if p.ends_with("/ws") => self.open(req).await,
+            (Method::Post, "/init") => self.relay.init(req).await,
+            (Method::Get, "/view") => self.relay.view().await,
+            (Method::Get, p) if p.ends_with("/ws") => self.relay.open(req).await,
             _ => text(404, "not found"),
         }
     }
@@ -325,67 +373,19 @@ impl DurableObject for RoomObject {
         ws: WebSocket,
         message: WebSocketIncomingMessage,
     ) -> Result<()> {
-        let Some(conn) = self.conn_of(&ws) else {
-            let _ = ws.close(Some(1011), Some("unknown socket"));
-            return Ok(());
-        };
-        let now = now_ms();
-        let verdict = self
-            .cache
-            .borrow_mut()
-            .windows
-            .entry(conn)
-            .or_insert_with(|| Window::new(now))
-            .hit(now);
-        match verdict {
-            Verdict::Pass => {}
-            Verdict::Refuse => {
-                let _ = ws.send_with_str(&limit::refusal().to_json());
-                return Ok(());
-            }
-            Verdict::Drop => return Ok(()),
-        }
-        // The protocol is text only; anything else gets bad_message.
-        let text = match message {
-            WebSocketIncomingMessage::String(text) => text,
-            WebSocketIncomingMessage::Binary(_) => String::new(),
-        };
-        if text.len() > MAX_BODY {
-            let _ = ws.close(Some(1009), Some("message too big"));
+        // Nothing is heard from a socket the relay has closed, even while its
+        // connection is still ending.
+        if ws.as_ref().ready_state() != WS_OPEN {
             return Ok(());
         }
-        self.load().await?;
-        let changed = {
-            let mut cache = self.cache.borrow_mut();
-            let Some(stored) = cache.stored.as_mut() else {
-                drop(cache);
-                let _ = ws.close(Some(1000), Some("closed"));
-                return Ok(());
-            };
-            if !stored.room.is_member(conn) && hello_overdue(&self.state, &ws, now) {
-                drop(cache);
-                refuse_late(&ws);
-                return Ok(());
-            }
-            let before = stored.connected();
-            let mut outs = stored.room.handle_text(conn, &text, now);
-            if let Some(seen) = seen_of(&self.state, &ws) {
-                stamp_seen(&mut outs, conn, seen);
-            }
-            if before > 0 && stored.connected() == 0 {
-                stored.add_deadline(now + EMPTY_MS);
-            }
-            // Only a message that others see changes what storage must hold.
-            // A ping or a refused message changes the rate counters alone,
-            // and losing those to an eviction is harmless.
-            let changed = outs.iter().any(|out| !matches!(out.to, To::One(_)));
-            self.send(&stored.room, outs);
-            changed
-        };
-        if changed {
-            self.save().await?;
+        // Heard before it is counted, so messages stay in order.
+        self.relay.hear(&ws, message).await?;
+        let from = seen_of(&self.relay.state, &ws);
+        if !TALK.hears(&self.relay.env, from).await {
+            let _ = ws.close(Some(1008), Some("too many messages"));
+            return self.relay.closed(ws).await;
         }
-        Ok(())
+        self.relay.settle().await
     }
 
     async fn websocket_close(
@@ -395,50 +395,29 @@ impl DurableObject for RoomObject {
         _reason: String,
         _was_clean: bool,
     ) -> Result<()> {
-        self.closed(ws).await
+        self.relay.closed(ws).await
     }
 
     async fn websocket_error(&self, ws: WebSocket, _error: worker::Error) -> Result<()> {
-        self.closed(ws).await
+        self.relay.closed(ws).await
     }
 
     async fn alarm(&self) -> Result<Response> {
-        self.load().await?;
-        let now = now_ms();
-        {
-            let mut cache = self.cache.borrow_mut();
-            let Some(stored) = cache.stored.as_mut() else {
-                return Response::ok("");
-            };
-            let outs = stored.room.tick(now);
-            stored.deadlines.retain(|at| *at > now);
-            // The alarm just fired, so none is set now.
-            stored.alarm = None;
-            self.send(&stored.room, outs);
-            // Sockets that never said hello, and never sent anything that
-            // would have caught it.
-            for ws in self.state.get_websockets() {
-                let late = self
-                    .conn_of(&ws)
-                    .is_some_and(|conn| !stored.room.is_member(conn))
-                    && hello_overdue(&self.state, &ws, now);
-                if late {
-                    refuse_late(&ws);
-                }
-            }
-        }
-        self.save().await?;
+        self.relay.ring().await?;
         Response::ok("")
     }
 }
 
-impl RoomObject {
-    /// Reads the room from storage once after the object wakes.
+impl Relay {
+    /// Reads the room once after the object wakes: what the sockets carry when
+    /// that is later than what is stored.
     async fn load(&self) -> Result<()> {
         if self.cache.borrow().loaded {
             return Ok(());
         }
-        let raw: Option<String> = self.state.storage().get(KEY).await?;
+        let storage = self.state.storage();
+        let raw: Option<String> = storage.get(KEY).await?;
+        self.log("read room");
         let stored = match raw {
             Some(raw) => match serde_json::from_str::<Stored>(&raw) {
                 Ok(stored) => Some(stored),
@@ -449,51 +428,372 @@ impl RoomObject {
             },
             None => None,
         };
-        let mut cache = self.cache.borrow_mut();
-        if !cache.loaded {
+        let alarm = match stored {
+            Some(_) => storage.get_alarm().await?,
+            None => None,
+        };
+        {
+            let mut cache = self.cache.borrow_mut();
+            let cache = &mut *cache;
+            if cache.loaded {
+                return Ok(());
+            }
             cache.loaded = true;
-            cache.stored = stored;
+            cache.alarm = alarm.and_then(|at| u64::try_from(at).ok());
+            let Some(mut stored) = stored else {
+                return Ok(());
+            };
+            let sockets = self.state.get_websockets();
+            let latest = sockets
+                .iter()
+                .filter_map(|ws| ws.deserialize_attachment::<String>().ok().flatten())
+                .filter_map(|raw| serde_json::from_str::<Note>(&raw).ok())
+                .max_by_key(|note| note.seq);
+            if let Some(note) = latest.filter(|note| note.seq > stored.seq) {
+                stored.seq = note.seq;
+                stored.budget = note.budget;
+                stored.room = note.room;
+                cache.unsaved = note.unsaved.read_back();
+            }
+            let live: Vec<ConnId> = sockets.iter().filter_map(|ws| self.conn_of(ws)).collect();
+            let outs = stored.room.wake(&live, now_ms());
+            self.send(&stored.room, outs);
+            let change = stored.room.take_change();
+            cache.stored = Some(stored);
+            if change == Change::Nothing {
+                return Ok(());
+            }
+            cache.add(change, None);
         }
+        self.arm().await?;
+        self.carry();
         Ok(())
     }
 
-    /// Writes the room to storage and sets the alarm for its next deadline. A
+    /// Takes one message in and sends what follows from it.
+    async fn hear(&self, ws: &WebSocket, message: WebSocketIncomingMessage) -> Result<()> {
+        let Some(conn) = self.conn_of(ws) else {
+            let _ = ws.close(Some(1011), Some("unknown socket"));
+            return Ok(());
+        };
+        // The protocol is text only; anything else gets bad_message.
+        let text = match message {
+            WebSocketIncomingMessage::String(text) => text,
+            WebSocketIncomingMessage::Binary(_) => String::new(),
+        };
+        let now = now_ms();
+        let verdict = self
+            .cache
+            .borrow_mut()
+            .windows
+            .entry(conn)
+            .or_insert_with(|| Window::new(now))
+            .hit(now);
+        if verdict != Verdict::Pass && !limit::is_bye(&text) {
+            if verdict == Verdict::Refuse {
+                let _ = ws.send_with_str(limit::refusal().to_json());
+            }
+            return Ok(());
+        }
+        if text.len() > MAX_BODY {
+            let _ = ws.close(Some(1009), Some("message too big"));
+            return Ok(());
+        }
+        self.load().await?;
+        let mut cache = self.cache.borrow_mut();
+        let Some(stored) = cache.stored.as_mut() else {
+            drop(cache);
+            let _ = ws.close(Some(1000), Some("closed"));
+            return Ok(());
+        };
+        if !stored.room.is_member(conn) && hello_overdue(&self.state, ws, now) {
+            drop(cache);
+            refuse_late(ws);
+            return Ok(());
+        }
+        let mut outs = stored.room.handle_text(conn, &text, now);
+        let from = seen_of(&self.state, ws);
+        if let Some(seen) = from {
+            stamp_seen(&mut outs, conn, seen);
+        }
+        self.send(&stored.room, outs);
+        let change = stored.room.take_change();
+        cache.add(change, from);
+        Ok(())
+    }
+
+    /// Has everything that changed stored or carried by the sockets before the
+    /// event ends, so the object may leave memory after it.
+    async fn settle(&self) -> Result<()> {
+        loop {
+            let now = now_ms();
+            let step = {
+                let mut cache = self.cache.borrow_mut();
+                let cache = &mut *cache;
+                let Some(stored) = cache.stored.as_mut() else {
+                    return Ok(());
+                };
+                let step = cache.unsaved.step(&mut stored.budget, now);
+                if let Step::Store(wait @ 1..) = step {
+                    // The message that waits already stores this too.
+                    if cache.waiting.is_some_and(|until| now < until) {
+                        return Ok(());
+                    }
+                    cache.waiting = Some(now + 2 * wait);
+                }
+                step
+            };
+            match step {
+                Step::Done => return Ok(()),
+                Step::Carry if self.carry() => return Ok(()),
+                // Only storage is left to hold it.
+                Step::Carry => {
+                    if self.paid().await {
+                        self.save().await?;
+                    }
+                    return Ok(());
+                }
+                Step::Store(0) => {
+                    if self.paid().await {
+                        return self.save().await;
+                    }
+                    self.carry();
+                    return Ok(());
+                }
+                Step::Store(wait) => {
+                    Delay::from(Duration::from_millis(wait)).await;
+                    self.cache.borrow_mut().waiting = None;
+                }
+            }
+        }
+    }
+
+    /// Counts a row against the address that caused it. False when it has none
+    /// left, unless the change cannot wait.
+    async fn paid(&self) -> bool {
+        let (change, payer) = {
+            let cache = self.cache.borrow();
+            (cache.unsaved.change(), cache.payer)
+        };
+        TALK.admits(&self.env, payer).await || change == Change::Always
+    }
+
+    /// Has every socket carry the room as it is. False when one could not.
+    fn carry(&self) -> bool {
+        let mut cache = self.cache.borrow_mut();
+        let cache = &mut *cache;
+        let Some(stored) = cache.stored.as_mut() else {
+            return true;
+        };
+        stored.seq += 1;
+        let note = Note {
+            seq: stored.seq,
+            budget: stored.budget,
+            room: stored.room.clone(),
+            unsaved: cache.unsaved,
+        };
+        let Ok(raw) = serde_json::to_string(&note) else {
+            return false;
+        };
+        // An attachment holds 16 KiB, and a string outside Latin-1 takes two
+        // bytes a character.
+        let raw = ascii(&raw);
+        let mut sockets = self.state.get_websockets();
+        sockets.retain(|ws| ws.as_ref().ready_state() == WS_OPEN);
+        let kept = if sockets.is_empty() {
+            // Nobody to carry it, which a drop can do without (`Room::wake`).
+            note.unsaved.change() <= Change::Seat
+        } else {
+            // Every socket takes it, whether or not an earlier one did.
+            sockets
+                .iter()
+                .filter(|ws| ws.serialize_attachment(&raw).is_err())
+                .count()
+                == 0
+        };
+        if kept {
+            cache.unsaved.carried();
+        }
+        kept
+    }
+
+    /// Writes the room to storage and sets the alarm for its next timer. A
     /// closed room is deleted instead, alarm included.
     async fn save(&self) -> Result<()> {
         let storage = self.state.storage();
-        let write = {
+        let now = now_ms();
+        let alarm = self.next_alarm(now);
+        let (raw, unsaved) = {
             let mut cache = self.cache.borrow_mut();
+            let cache = &mut *cache;
+            let unsaved = cache.unsaved;
             let Some(stored) = cache.stored.as_mut() else {
                 return Ok(());
             };
             if stored.room.is_closed() {
-                cache.stored = None;
-                None
+                *cache = Cache {
+                    loaded: true,
+                    ..Cache::default()
+                };
+                (None, unsaved)
             } else {
-                let next = stored.deadlines.first().copied();
-                let alarm = (stored.alarm != next).then_some(next);
-                stored.alarm = next;
-                Some((serde_json::to_string(stored)?, alarm))
+                // Another event stored it while this one was counted.
+                if unsaved.change() == Change::Nothing {
+                    return Ok(());
+                }
+                stored.seq += 1;
+                stored.budget.stored(unsaved.change(), now);
+                if alarm.is_some() {
+                    stored.budget.alarm();
+                    cache.alarm = alarm;
+                }
+                stored.deadlines = stored.room.next_timer().into_iter().collect();
+                stored.alarm = cache.alarm;
+                let raw = serde_json::to_string(stored)?;
+                cache.unsaved.stored();
+                (Some(raw), unsaved)
             }
         };
-        let Some((raw, alarm)) = write else {
+        let Some(raw) = raw else {
             for ws in self.state.get_websockets() {
                 let _ = ws.close(Some(1000), Some("closed"));
             }
-            storage.delete_alarm().await?;
-            storage.delete_all().await?;
+            // Takes the alarm along.
+            self.log("row delete");
+            return storage.delete_all().await;
+        };
+        self.log("row put");
+        if let Err(err) = storage.put(KEY, raw).await {
+            {
+                let mut cache = self.cache.borrow_mut();
+                cache.unsaved.restore(unsaved);
+                if alarm.is_some() {
+                    cache.alarm = None;
+                }
+            }
+            self.carry();
+            return Err(err);
+        }
+        match alarm {
+            Some(at) => self.set_alarm(at).await,
+            None => Ok(()),
+        }
+    }
+
+    /// When the alarm has to be set for, if not already: the room's next timer,
+    /// or the time a silent socket has left to say hello.
+    fn next_alarm(&self, now: u64) -> Option<u64> {
+        let mut cache = self.cache.borrow_mut();
+        let cache = &mut *cache;
+        let stored = cache.stored.as_mut()?;
+        let silent = stored.budget.has_alarm(now).then(|| {
+            self.state
+                .get_websockets()
+                .iter()
+                .filter(|ws| ws.as_ref().ready_state() == WS_OPEN)
+                .filter(|ws| {
+                    self.conn_of(ws)
+                        .is_some_and(|conn| !stored.room.is_member(conn))
+                })
+                .filter_map(|ws| opened_of(&self.state, ws))
+                .filter(|at| now >= at + SILENT_MS && now < at + HELLO_MS)
+                .map(|at| at + HELLO_MS)
+                .min()
+        });
+        let next = stored
+            .room
+            .next_timer()
+            .into_iter()
+            .chain(silent.flatten())
+            .min()?;
+        let at = next.max(now + ALARM_MIN_MS);
+        cache.alarm.is_none_or(|set| set > at).then_some(at)
+    }
+
+    /// Sets the alarm for the next timer. One that is set for sooner stays.
+    async fn arm(&self) -> Result<()> {
+        let Some(at) = self.next_alarm(now_ms()) else {
             return Ok(());
         };
-        storage.put(KEY, raw).await?;
-        match alarm {
-            Some(Some(at)) => {
-                let date = js_sys::Date::new(&JsValue::from_f64(at as f64));
-                storage.set_alarm(ScheduledTime::new(date)).await?;
+        {
+            let mut cache = self.cache.borrow_mut();
+            cache.alarm = Some(at);
+            if let Some(stored) = cache.stored.as_mut() {
+                stored.budget.alarm();
             }
-            Some(None) => storage.delete_alarm().await?,
-            None => {}
+            // The sockets take the budget along.
+            cache.add(Change::Seat, None);
+        }
+        self.set_alarm(at).await
+    }
+
+    async fn set_alarm(&self, at: u64) -> Result<()> {
+        self.log("row alarm");
+        let date = js_sys::Date::new(&JsValue::from_f64(at as f64));
+        let set = self
+            .state
+            .storage()
+            .set_alarm(ScheduledTime::new(date))
+            .await;
+        if set.is_err() {
+            self.cache.borrow_mut().alarm = None;
+        }
+        set
+    }
+
+    /// The alarm: runs the room's timers and closes the sockets that never said
+    /// hello.
+    async fn ring(&self) -> Result<()> {
+        // The alarm just fired, so none is set now.
+        self.cache.borrow_mut().alarm = None;
+        self.load().await?;
+        let now = now_ms();
+        {
+            let mut cache = self.cache.borrow_mut();
+            let Some(stored) = cache.stored.as_mut() else {
+                return Ok(());
+            };
+            let outs = stored.room.tick(now);
+            self.send(&stored.room, outs);
+            for ws in self.state.get_websockets() {
+                let late = self
+                    .conn_of(&ws)
+                    .is_some_and(|conn| !stored.room.is_member(conn))
+                    && hello_overdue(&self.state, &ws, now);
+                if late {
+                    refuse_late(&ws);
+                }
+            }
+            let change = stored.room.take_change();
+            cache.add(change, None);
+        }
+        self.settle().await?;
+        self.arm().await?;
+        self.settle().await
+    }
+
+    /// Sets the alarm for a socket that has said nothing yet.
+    async fn check_silent(&self, conn: ConnId) -> Result<()> {
+        self.load().await?;
+        let silent = self
+            .cache
+            .borrow()
+            .stored
+            .as_ref()
+            .is_some_and(|stored| !stored.room.is_member(conn));
+        if silent {
+            self.arm().await?;
+            self.settle().await?;
         }
         Ok(())
+    }
+
+    /// Logs a row about to be written, or the room read back, for the smoke
+    /// test to count.
+    fn log(&self, what: &str) {
+        if self.env.var(COUNT_ROWS).is_ok() {
+            worker::console_log!("{what}");
+        }
     }
 
     async fn init(&self, mut req: Request) -> Result<Response> {
@@ -505,15 +805,17 @@ impl RoomObject {
         let now = now_ms();
         let host_key = code::key(random());
         let room = Room::new(code.clone(), host_key.clone(), episode, now, random());
-        // The host role passes on if the host never comes, and an empty room closes.
-        let mut stored = Stored {
-            room,
-            deadlines: Vec::new(),
-            alarm: None,
-        };
-        stored.add_deadline(now + GRACE_MS);
-        stored.add_deadline(now + EMPTY_MS);
-        self.cache.borrow_mut().stored = Some(stored);
+        {
+            let mut cache = self.cache.borrow_mut();
+            cache.stored = Some(Stored {
+                room,
+                deadlines: Vec::new(),
+                alarm: None,
+                budget: Budget::default(),
+                seq: 0,
+            });
+            cache.add(Change::People, None);
+        }
         self.save().await?;
         Ok(Response::from_json(&CreatedRoom { code, host_key })?.with_status(201))
     }
@@ -532,7 +834,7 @@ impl RoomObject {
         }
     }
 
-    async fn open(&self, req: Request) -> Result<Response> {
+    async fn open(self: &Rc<Self>, req: Request) -> Result<Response> {
         self.load().await?;
         if self.cache.borrow().stored.is_none() {
             return text(404, "no such room");
@@ -541,6 +843,7 @@ impl RoomObject {
         if !upgrade.is_some_and(|u| u.eq_ignore_ascii_case("websocket")) {
             return text(426, "expected a websocket upgrade");
         }
+        let now = now_ms();
         let taken: Vec<u64> = self
             .state
             .get_websockets()
@@ -556,27 +859,23 @@ impl RoomObject {
             }
         };
         let pair = WebSocketPair::new()?;
-        let now = now_ms();
         let tag = tag(ConnId(conn));
         let opened = format!("{OPENED}{now}");
         // The caller's address, said back in its welcome (#1615)
-        let seen = req
-            .headers()
-            .get("CF-Connecting-IP")
-            .ok()
-            .flatten()
-            .and_then(|ip| ip.parse::<IpAddr>().ok())
-            .map(|ip| format!("{SEEN}{ip}"));
+        let seen = address_of(&req).map(|ip| format!("{SEEN}{ip}"));
         let mut tags = vec![tag.as_str(), opened.as_str()];
         if let Some(seen) = &seen {
             tags.push(seen.as_str());
         }
         self.state.accept_websocket_with_tags(&pair.server, &tags);
-        // The alarm closes the socket if it never says hello.
-        if let Some(stored) = self.cache.borrow_mut().stored.as_mut() {
-            stored.add_deadline(now + HELLO_MS);
-        }
-        self.save().await?;
+        // Opening writes nothing: the hello usually follows at once.
+        let relay = Rc::clone(self);
+        self.state.wait_until(async move {
+            Delay::from(Duration::from_millis(SILENT_MS)).await;
+            if let Err(err) = relay.check_silent(ConnId(conn)).await {
+                worker::console_error!("a silent socket was not checked: {err}");
+            }
+        });
         Response::from_websocket(pair.client)
     }
 
@@ -589,29 +888,30 @@ impl RoomObject {
         };
         self.cache.borrow_mut().windows.remove(&conn);
         self.load().await?;
-        let now = now_ms();
-        let changed = {
+        let last = {
             let mut cache = self.cache.borrow_mut();
             let Some(stored) = cache.stored.as_mut() else {
                 return Ok(());
             };
-            if !stored.room.is_member(conn) {
-                // Never said hello, said bye, or was replaced: nothing to tell.
-                false
-            } else {
-                let outs = stored.room.disconnect(conn, now);
-                stored.add_deadline(now + GRACE_MS);
-                if stored.connected() == 0 {
-                    stored.add_deadline(now + EMPTY_MS);
-                }
-                self.send(&stored.room, outs);
-                true
-            }
+            // Tells nobody when it never said hello, said bye, or was replaced.
+            let outs = stored.room.disconnect(conn, now_ms());
+            self.send(&stored.room, outs);
+            let change = stored.room.take_change();
+            cache.add(change, None);
+            // With the last socket goes what the sockets carry.
+            cache.unsaved.change() > Change::Seat
+                && self
+                    .state
+                    .get_websockets()
+                    .iter()
+                    .filter(|ws| ws.as_ref().ready_state() == WS_OPEN)
+                    .all(|ws| self.conn_of(ws) == Some(conn))
         };
-        if changed {
-            self.save().await?;
+        if last {
+            return self.save().await;
         }
-        Ok(())
+        self.arm().await?;
+        self.settle().await
     }
 
     fn conn_of(&self, ws: &WebSocket) -> Option<ConnId> {
@@ -650,6 +950,21 @@ impl RoomObject {
     }
 }
 
+/// JSON text with everything outside ASCII escaped.
+fn ascii(json: &str) -> String {
+    let mut out = String::with_capacity(json.len());
+    for c in json.chars() {
+        if c.is_ascii() {
+            out.push(c);
+        } else {
+            for unit in c.encode_utf16(&mut [0; 2]) {
+                out.push_str(&format!("\\u{unit:04x}"));
+            }
+        }
+    }
+    out
+}
+
 fn tag(conn: ConnId) -> String {
     format!("c{}", conn.0)
 }
@@ -668,18 +983,22 @@ fn seen_of(state: &State, ws: &WebSocket) -> Option<IpAddr> {
         .find_map(|t| t.strip_prefix(SEEN).and_then(|ip| ip.parse().ok()))
 }
 
+/// When `ws` opened, as its tag says.
+fn opened_of(state: &State, ws: &WebSocket) -> Option<u64> {
+    state
+        .get_tags(ws)
+        .iter()
+        .find_map(|t| t.strip_prefix(OPENED).and_then(|n| n.parse().ok()))
+}
+
 /// Whether `ws` has been open past the hello deadline at `now`. A socket with
 /// no open tag (from before the tag existed) counts as overdue.
 fn hello_overdue(state: &State, ws: &WebSocket, now: u64) -> bool {
-    let opened = state
-        .get_tags(ws)
-        .iter()
-        .find_map(|t| t.strip_prefix(OPENED).and_then(|n| n.parse::<u64>().ok()));
-    opened.is_none_or(|at| now >= at + HELLO_MS)
+    opened_of(state, ws).is_none_or(|at| now >= at + HELLO_MS)
 }
 
 /// Tells a socket it was too slow to say hello, and closes it.
 fn refuse_late(ws: &WebSocket) {
-    let _ = ws.send_with_str(&limit::no_hello().to_json());
+    let _ = ws.send_with_str(limit::no_hello().to_json());
     let _ = ws.close(Some(1008), Some("hello must come first"));
 }
