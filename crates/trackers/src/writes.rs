@@ -905,11 +905,12 @@ fn show_targets(conn: &Connection, anilist_id: u64) -> Result<Targets, CoreError
     let lang = prefs::load_preferences(conn)?.title_language;
     let media: Option<serde_json::Value> = conn
         .query_row(
-            "SELECT media FROM rec_shows WHERE anilist_id = ?1 AND media IS NOT NULL",
+            "SELECT media FROM rec_media WHERE anilist_id = ?1 AND media IS NOT NULL",
             params![anilist_id as i64],
-            |r| r.get::<_, String>(0),
+            |r| r.get::<_, Vec<u8>>(0),
         )
         .optional()?
+        .and_then(|b| anibeam_foundation::store::packed::unpack(&b))
         .and_then(|t| serde_json::from_str(&t).ok());
     let library: Option<LibraryMedia> = conn
         .query_row(

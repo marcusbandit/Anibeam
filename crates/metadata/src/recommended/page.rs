@@ -17,6 +17,7 @@ use crate::Metadata;
 use anibeam_contract::*;
 use anibeam_foundation::jobs::Finished;
 use anibeam_foundation::prefs;
+use anibeam_foundation::store::packed;
 use anibeam_foundation::sync::recover;
 use anibeam_foundation::time;
 
@@ -29,15 +30,15 @@ type Held = (Option<Value>, Option<Value>, Option<i64>);
 
 /// What the core holds for one show, best copy first.
 fn held(conn: &Connection, id: u64) -> Result<Held, CoreError> {
-    let row: Option<(Option<String>, Option<String>, Option<i64>)> = conn
+    let row: Option<(Option<Vec<u8>>, Option<Vec<u8>>, Option<i64>)> = conn
         .query_row(
-            "SELECT media, page, page_fetched_at FROM rec_shows WHERE anilist_id = ?1",
+            "SELECT media, page, page_fetched_at FROM rec_media WHERE anilist_id = ?1",
             params![id as i64],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?;
     let (media, page, at) = row.unwrap_or_default();
-    let json = |t: Option<String>| t.and_then(|t| serde_json::from_str::<Value>(&t).ok());
+    let json = |b: Option<Vec<u8>>| b.and_then(|b| parse::packed(&b));
     let media = match json(media) {
         Some(m) => Some(m),
         None => library_copy(conn, id)?,
@@ -413,15 +414,14 @@ async fn read_page(metadata: Arc<Metadata>, id: u64) -> Result<Finished, CoreErr
         );
     }
     let now = time::now_secs();
-    let text = media.to_string();
     metadata
         .services
         .store
         .write_async(move |c| {
-            sync::put_show(c, id, Some(&text), now)?;
+            sync::put_show(c, id, Some(&media), now)?;
             c.execute(
-                "UPDATE rec_shows SET page = ?2, page_fetched_at = ?3 WHERE anilist_id = ?1",
-                params![id as i64, text, now],
+                "UPDATE rec_media SET page = ?2, page_fetched_at = ?3 WHERE anilist_id = ?1",
+                params![id as i64, packed::pack(&media.to_string()), now],
             )?;
             Ok(())
         })

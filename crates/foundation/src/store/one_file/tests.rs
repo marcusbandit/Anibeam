@@ -120,12 +120,53 @@ fn old(dir: &Path, version: usize) {
 
 type Rows = BTreeMap<String, Vec<String>>;
 
+/// What the old one database never had.
+const NEW_TABLES: [&str; 3] = ["gone_shows", "rec_media", "rec_lists"];
+
+/// Every reply that is kept compressed since #2137, as text again: where it is, whose, and
+/// what it says.
+fn replies(c: &Connection, packed: bool) -> Vec<(String, i64, Option<String>)> {
+    let places = if packed {
+        [
+            ("rec_media", "anilist_id", "media"),
+            ("rec_media", "anilist_id", "page"),
+            ("rec_lists", "user_id", "entries"),
+            ("anilist_media", "id", "raw_packed"),
+        ]
+    } else {
+        [
+            ("rec_shows", "anilist_id", "media"),
+            ("rec_shows", "anilist_id", "page"),
+            ("rec_users", "user_id", "entries"),
+            ("anilist_media", "id", "raw"),
+        ]
+    };
+    let mut out = Vec::new();
+    for (place, (table, id, column)) in places.into_iter().enumerate() {
+        let mut stmt = c
+            .prepare(&format!("SELECT {id}, {column} FROM {table} ORDER BY {id}"))
+            .unwrap();
+        let mut rows = stmt.query([]).unwrap();
+        while let Some(r) = rows.next().unwrap() {
+            let text = if packed {
+                r.get::<_, Option<Vec<u8>>>(1)
+                    .unwrap()
+                    .map(|b| super::super::packed::unpack(&b).unwrap())
+            } else {
+                r.get(1).unwrap()
+            };
+            out.push((place.to_string(), r.get(0).unwrap(), text));
+        }
+    }
+    out
+}
+
 /// Every row of every table, as text. What the new schema adds to a table is left out.
 fn rows(c: &Connection, schemas: &[&str], expected: Option<&Connection>) -> Rows {
     let mut out = Rows::new();
     for schema in schemas {
         for table in tables(c, schema) {
-            if table == "gone_shows" {
+            if NEW_TABLES.contains(&table.as_str()) {
                 continue;
             }
             let columns: Vec<String> = expected
@@ -134,8 +175,11 @@ fn rows(c: &Connection, schemas: &[&str], expected: Option<&Connection>) -> Rows
                 .unwrap()
                 .query_map([&table], |r| r.get(0))
                 .unwrap()
-                .collect::<Result<_, _>>()
-                .unwrap();
+                .collect::<Result<Vec<String>, _>>()
+                .unwrap()
+                .into_iter()
+                .filter(|n| !(table == "anilist_media" && n == "raw"))
+                .collect();
             let line = columns
                 .iter()
                 .map(|n| format!("quote({n})"))
@@ -194,10 +238,33 @@ fn check_moved(dir: &Path, name: &str) {
             assert_eq!(got[table].len(), rows.len(), "{name}: {table}");
             continue;
         }
+        // Emptied into the compressed tables, which `replies` compares.
+        if ["rec_shows", "rec_users"].contains(&table.as_str()) {
+            assert!(got[table].is_empty(), "{name}: {table}");
+            continue;
+        }
+        // Only the wanted titles stay: each as it was, or without a rating where there was none.
+        if table == "imdb_ratings" {
+            let id = |row: &str| row.split('|').next().unwrap().to_string();
+            let had: HashMap<String, &String> = rows.iter().map(|r| (id(r), r)).collect();
+            for row in &got[table] {
+                match had.get(&id(row)) {
+                    Some(before) => assert_eq!(&row, before, "{name}: {table}"),
+                    None => assert!(row.ends_with("|NULL|NULL"), "{name}: {table}: {row}"),
+                }
+            }
+            let wanted: i64 = store
+                .read(|c| Ok(c.query_row("SELECT count(*) FROM imdb_wanted", [], |r| r.get(0))?))
+                .unwrap();
+            let expected = if rows.is_empty() { 0 } else { wanted };
+            assert_eq!(got[table].len() as i64, expected, "{name}: {table}");
+            continue;
+        }
         assert_eq!(&got[table], rows, "{name}: {table}");
     }
     store
         .read(|c| {
+            assert_eq!(replies(c, true), replies(&expected, false), "{name}");
             for schema in ["main", "stats", "settings"] {
                 let said: String =
                     c.pragma_query_value(Some(schema), "integrity_check", |r| r.get(0))?;
@@ -598,6 +665,12 @@ fn real_databases_move_with_every_row() {
         Store::open(&dir.path().join("library.db")).unwrap().close();
         let took = begun.elapsed();
         check_moved(dir.path(), &from.display().to_string());
-        println!("{} moved in {took:?}", from.display());
+        let size = |p: &Path| fs::metadata(p).unwrap().len();
+        println!(
+            "{} moved in {took:?}, {} to {} bytes",
+            from.display(),
+            size(&from),
+            size(&dir.path().join("library.db"))
+        );
     }
 }

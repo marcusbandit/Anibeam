@@ -251,7 +251,7 @@ fn first_run(http: &Arc<FakeHttp>, core: &Arc<Core>, c: &Collector) -> u64 {
     assert_eq!(done.level, Level::Info, "{done:?}");
     assert!(
         done.message
-            .starts_with("IMDb ratings updated, 100008 rows; IMDb links updated, 1009 rows"),
+            .starts_with("IMDb ratings updated, 8 rows; IMDb links updated, 1009 rows"),
         "{}",
         done.message
     );
@@ -266,7 +266,9 @@ fn a_first_run_fills_both_tables_stamps_them_and_resolves_every_card() {
     let before = time::now_secs();
     let job = first_run(&http, &core, &c);
 
-    assert_eq!(count(&core, "imdb_ratings"), 100_008);
+    // Of the 100,008 titles in the dump only those a match can lead to are kept, and the
+    // 1,001 linked ones the dump does not rate are known to have no rating.
+    assert_eq!(count(&core, "imdb_ratings"), 8 + 1_001);
     assert_eq!(count(&core, "imdb_links"), 1_009);
     assert!(stamp(&core, "imdb_ratings_fetched_at").unwrap() >= before);
     assert!(stamp(&core, "imdb_links_fetched_at").unwrap() >= before);
@@ -354,6 +356,56 @@ fn a_second_run_inside_the_week_asks_nobody() {
     assert_eq!(done.message, "IMDb ratings are current");
     assert_eq!(upstream_requests(&http).len(), 2);
     assert!(changed(&c, job).is_empty());
+}
+
+/// A show matched after the dump was read names a title nothing was kept for. The dump is
+/// read again for it at once, whole and with no date, and only once.
+#[test]
+fn a_title_matched_later_gets_its_rating_without_waiting_for_the_week() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let lib = library(&core);
+
+    // Before the first download there is nothing to fill: that is the launch's.
+    imdb::fill_gap(core.services());
+    assert_eq!(upstream_requests(&http).len(), 0);
+    first_run(&http, &core, &c);
+    imdb::fill_gap(core.services());
+    assert_eq!(upstream_requests(&http).len(), 2);
+
+    let film = lib.tmdb;
+    core.store()
+        .write(move |c| {
+            c.execute(
+                "INSERT INTO tmdb_titles (kind, id, imdb, fetched_at) VALUES ('movie', 5, 'tt5000007', 0)",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(imdb_of(&core, film), (Some("tt5000007".into()), None, None));
+
+    http.push_for_with_headers(
+        DUMP_HOST,
+        200,
+        dump(&RATED, FILLER),
+        vec![("Last-Modified".into(), LAST_MODIFIED.into())],
+    );
+    let (job, done) = run(&core, &c);
+    assert_eq!(done.level, Level::Info, "{done:?}");
+    assert_eq!(changed(&c, job), BTreeSet::from([film]));
+    assert_eq!(
+        imdb_of(&core, film),
+        (Some("tt5000007".into()), Some(7.0), Some(1))
+    );
+    let requests = http.requests();
+    let last = requests.last().unwrap();
+    assert!(last.url.contains(DUMP_HOST) && last.headers.is_empty());
+
+    imdb::fill_gap(core.services());
+    let (_, done) = run(&core, &c);
+    assert_eq!(done.message, "IMDb ratings are current");
+    assert_eq!(upstream_requests(&http).len(), 3);
 }
 
 /// Wikidata answering with a handful of rows is a query gone wrong rather

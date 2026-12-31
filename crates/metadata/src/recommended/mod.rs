@@ -122,17 +122,17 @@ impl Display<'_> {
     }
 }
 
-/// The cached reply for each show in `ids`, off `rec_shows`.
+/// The cached reply for each show in `ids`, off `rec_media`.
 pub(crate) fn media_of(conn: &Connection, ids: &[u64]) -> Result<HashMap<u64, Value>, CoreError> {
     let mut stmt = conn.prepare_cached(
-        "SELECT media FROM rec_shows WHERE anilist_id = ?1 AND media IS NOT NULL",
+        "SELECT media FROM rec_media WHERE anilist_id = ?1 AND media IS NOT NULL",
     )?;
     let mut out = HashMap::new();
     for id in ids {
-        let text: Option<String> = stmt
+        let reply: Option<Vec<u8>> = stmt
             .query_row(params![*id as i64], |r| r.get(0))
             .optional()?;
-        if let Some(v) = text.and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+        if let Some(v) = reply.and_then(|b| parse::packed(&b)) {
             out.insert(*id, v);
         }
     }
@@ -218,7 +218,7 @@ pub fn list(
     };
     let mut stmt = conn.prepare(
         "SELECT r.anilist_id, r.forecast, r.why, s.media FROM rec_ranked r
-           JOIN rec_shows s ON s.anilist_id = r.anilist_id
+           JOIN rec_media s ON s.anilist_id = r.anilist_id
           WHERE s.media IS NOT NULL
           ORDER BY r.rank",
     )?;
@@ -227,7 +227,7 @@ pub fn list(
             r.get::<_, i64>(0)? as u64,
             r.get::<_, i64>(1)?,
             r.get::<_, String>(2)?,
-            r.get::<_, String>(3)?,
+            r.get::<_, Vec<u8>>(3)?,
         ))
     })?;
     let mut counts = RecommendedCounts::default();
@@ -237,7 +237,7 @@ pub fn list(
         if not_interested.contains(&id) || mine.hidden.contains(&id) {
             continue;
         }
-        let Ok(media) = serde_json::from_str::<Value>(&media) else {
+        let Some(media) = parse::packed(&media) else {
             continue;
         };
         let d = Display { media: &media };
@@ -483,6 +483,9 @@ async fn refresh(metadata: Arc<Metadata>, ctx: Arc<JobCtx>) -> Result<Finished, 
                     f64::from(r.predicted),
                     serde_json::to_string(&r.why).unwrap_or_default(),
                 ])?;
+            }
+            if whole {
+                sync::prune(tx, now)?;
             }
             save_state(tx, RecommendedState::Ready, Some(&saved), rated, whole, now)
         })

@@ -1,11 +1,14 @@
 //! The IMDb refresh: IMDb's rating on every card whose match leads to an
-//! IMDb title, kept current by the launch and by nothing else.
+//! IMDb title, kept current by the launch.
 //!
-//! Two downloads, each on its own week. The ratings are IMDb's own dump,
-//! every rated title in it rather than the library's, so a series matched
-//! later already has its rating. The links are Wikidata's map from AniList
-//! and MAL ids to IMDb titles; a TVmaze match needs none, since TVmaze
-//! names the title itself. Each table is replaced whole in one transaction
+//! Two downloads, each on its own week. The links are Wikidata's map from
+//! AniList and MAL ids to IMDb titles; a TVmaze or a TMDB match needs none,
+//! since they name the title themselves. The ratings come from IMDb's own
+//! dump, read whole and kept for the titles the `imdb_wanted` view names
+//! (#2137): every linked one, so a series matched later already has its
+//! rating, and those TVmaze and TMDB named. One of theirs that is new since
+//! the dump was read has no row, and `fill_gap` reads the dump again for it.
+//! Each table is replaced whole in one transaction
 //! that also stamps it, so a stamp only ever lands beside the rows it
 //! vouches for. A download that fails, or that comes back too small to be
 //! the real thing, rolls back and leaves the old rows exactly as they were,
@@ -17,7 +20,7 @@
 //! there is while the network is away. A launch that reaches neither host
 //! writes one Warn line, never one per download.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -44,8 +47,9 @@ pub const RATINGS_TTL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 pub const LINKS_TTL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 /// Fewer titles than this is not IMDb's dump, whatever it parsed as: the
-/// real one holds about 1.7 million. Replacing the table with it would
-/// empty most cards' ratings for a week.
+/// real one holds about 1.7 million, and this counts what it held, not what
+/// was kept of it. Replacing the table with it would empty most cards'
+/// ratings for a week.
 const MIN_RATINGS: u64 = 100_000;
 
 /// Fewer links than this is a query that went wrong: the real answer is
@@ -66,8 +70,8 @@ enum Step {
     Failed(Fault),
 }
 
-/// Starts the RefreshImdb job. The launch is its only caller, and it runs
-/// one at a time besides.
+/// Starts the RefreshImdb job, one at a time. The launch calls it, and so
+/// does `fill_gap`.
 pub fn start_refresh(services: &Arc<Services>) -> u64 {
     let owner = services.clone();
     services
@@ -76,6 +80,31 @@ pub fn start_refresh(services: &Arc<Services>) -> u64 {
         .start(JobKind::RefreshImdb, move |ctx| async move {
             run(&owner, &ctx).await
         })
+}
+
+/// Reads the dump again when a match just named a title it was never read
+/// for, so the card has its rating now rather than after the next launch.
+/// A library that never read the dump is left to the launch.
+pub fn fill_gap(services: &Arc<Services>) {
+    let gap = services.store.read(|c| {
+        Ok(settings::get::<i64>(c, settings::IMDB_RATINGS_FETCHED_AT)?.is_some() && has_gap(c)?)
+    });
+    match gap {
+        Ok(true) => {
+            start_refresh(services);
+        }
+        Ok(false) => {}
+        Err(e) => tracing::warn!("whether an IMDb rating is missing could not be read: {e}"),
+    }
+}
+
+/// Whether a wanted title is one the dump was never read for.
+fn has_gap(conn: &Connection) -> Result<bool, CoreError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM imdb_wanted WHERE id NOT IN (SELECT id FROM imdb_ratings))",
+        [],
+        |r| r.get(0),
+    )?)
 }
 
 async fn run(services: &Services, ctx: &Arc<JobCtx>) -> Result<Finished, CoreError> {
@@ -102,14 +131,17 @@ async fn run(services: &Services, ctx: &Arc<JobCtx>) -> Result<Finished, CoreErr
     } else {
         Step::Fresh
     };
-    let ratings = if due(ratings_at, now, RATINGS_TTL) {
+    let gap = services.store.read(has_gap)?;
+    let ratings = if gap || due(ratings_at, now, RATINGS_TTL) {
         ctx.checkpoint()?;
         ctx.progress(
             0,
             None,
             &anibeam_contract::i18n::tr("core-metadata-progress-imdb-ratings", &[]),
         );
-        refresh_ratings(services, since, now).await?
+        // The stored date vouches for the titles read back then, so a new
+        // one needs the dump itself, changed or not.
+        refresh_ratings(services, since.filter(|_| !gap), now).await?
     } else {
         Step::Fresh
     };
@@ -251,9 +283,10 @@ async fn refresh_ratings(
     }
 }
 
-/// The dump into the table, decompressed and parsed row by row straight
-/// into the insert, so 1.7 million rows never sit in memory at once. It
-/// holds the writer for the second or two that takes, once a week.
+/// The dump into the table, decompressed and parsed row by row, so its 1.7
+/// million never sit in memory at once. Only the wanted titles are kept, and
+/// one the dump has no rating for gets a row that says so. It holds the
+/// writer for the second that takes, once a week.
 ///
 /// The transaction is opened here rather than through `Store::tx` because
 /// a dump that turns out wrong is an answer, not a storage failure: the
@@ -267,8 +300,12 @@ fn replace_ratings(
 ) -> Result<Step, CoreError> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let before = imdb_picks(&tx, None)?;
+    let mut wanted: HashSet<i64> = tx
+        .prepare("SELECT id FROM imdb_wanted")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
     tx.execute("DELETE FROM imdb_ratings", [])?;
-    let rows = {
+    let (held, rows) = {
         let ratings = match Ratings::new(gz) {
             Ok(ratings) => ratings,
             Err(fault) => return Ok(Step::Failed(fault)),
@@ -276,24 +313,27 @@ fn replace_ratings(
         let mut insert = tx.prepare(
             "INSERT OR REPLACE INTO imdb_ratings (id, rating, votes) VALUES (?1, ?2, ?3)",
         )?;
-        let mut rows = 0u64;
+        let (mut held, mut rows) = (0u64, 0u64);
         for rating in ratings {
             let rating = match rating {
                 Ok(rating) => rating,
                 Err(fault) => return Ok(Step::Failed(fault)),
             };
-            insert.execute(params![
-                as_i64(rating.id),
-                rating.tenths,
-                as_i64(rating.votes)
-            ])?;
-            rows += 1;
+            held += 1;
+            let id = as_i64(rating.id);
+            if wanted.remove(&id) {
+                insert.execute(params![id, rating.tenths, as_i64(rating.votes)])?;
+                rows += 1;
+            }
         }
-        rows
+        for unrated in wanted {
+            insert.execute(params![unrated, None::<i64>, None::<i64>])?;
+        }
+        (held, rows)
     };
-    if rows < MIN_RATINGS {
+    if held < MIN_RATINGS {
         return Ok(Step::Failed(Fault::Refused(format!(
-            "the IMDb dump held {rows} titles, short of the {MIN_RATINGS} a real one holds"
+            "the IMDb dump held {held} titles, short of the {MIN_RATINGS} a real one holds"
         ))));
     }
     settings::set(&tx, settings::IMDB_RATINGS_FETCHED_AT, &now)?;

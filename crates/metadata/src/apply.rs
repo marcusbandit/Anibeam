@@ -281,6 +281,7 @@ pub fn apply_match(
                 MatchTarget::Tvmaze { id } => {
                     fetch::fetch_and_write_tvmaze(&owner, series, id, true, time::now_secs())
                         .await?;
+                    crate::imdb::fill_gap(&owner.services);
                     if let Some(card) = card_for(&owner.services, series).await? {
                         ctx.changed(card);
                     }
@@ -299,6 +300,7 @@ pub fn apply_match(
                 MatchTarget::Tmdb { kind, id } => {
                     fetch::fetch_and_write_tmdb(&owner, series, kind, id, true, time::now_secs())
                         .await?;
+                    crate::imdb::fill_gap(&owner.services);
                     if let Some(card) = card_for(&owner.services, series).await? {
                         ctx.changed(card);
                     }
@@ -502,6 +504,7 @@ pub fn refresh_series(metadata: &Arc<Metadata>, series: u64) -> Result<u64, Core
                 }
             };
             images::sweep_after(&owner.net, "a refresh").await;
+            crate::imdb::fill_gap(&owner.services);
             Ok(Finished {
                 plain: Some(if failed == 0 {
                     anibeam_contract::words!("core-metadata-updated", show = &folder)
@@ -676,6 +679,7 @@ fn start_refresh_walk(
             // portraits in, and both owe the sweep that keeps the directory
             // from only ever growing.
             images::sweep_after(&owner.net, label).await;
+            crate::imdb::fill_gap(&owner.services);
             let said = match (refreshed, failed) {
                 (0, 0) => None,
                 (n, 0) => Some(anibeam_contract::words!(
