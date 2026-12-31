@@ -743,8 +743,6 @@ mod tests {
         what()
     }
 
-    /// Nothing says the file is there, as on a network share. It has not held still for long
-    /// enough to replace anything, and is not called missing.
     #[test]
     fn a_new_file_that_went_since_it_was_found_is_not_here() {
         let dir = tempfile::tempdir().unwrap();
@@ -757,6 +755,8 @@ mod tests {
         assert_eq!(left, [whole]);
     }
 
+    /// Nothing says the file is there, as on a network share. It has not held still for long
+    /// enough to replace anything, and is not called missing.
     #[test]
     fn a_file_nobody_announced_is_found() {
         let rig = Rig::open();

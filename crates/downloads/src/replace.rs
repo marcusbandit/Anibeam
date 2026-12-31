@@ -319,16 +319,18 @@ pub fn written_paths(t: &Torrent, files: &[TorrentFile]) -> Vec<String> {
 
 /// This torrent has finished the file of `episode`. A single-file torrent is
 /// its episode (unless its file name says another); a batch is read file
-/// by file, and a skipped file never counts.
+/// by file, and a skipped file never counts. The one video beside its subtitles is the
+/// episode's too when its name has no number.
 pub fn episode_ready(episode: u32, t: &Torrent, files: &[TorrentFile]) -> bool {
     if files.len() <= 1 {
         let name = files.first().map(|f| f.name.as_str()).unwrap_or(&t.name);
         let said = episode_of(name);
         return t.progress >= 1.0 && said.is_none_or(|n| n == episode);
     }
-    files
-        .iter()
-        .any(|f| f.priority > 0 && f.progress >= 1.0 && episode_of(&f.name) == Some(episode))
+    let done = |f: &TorrentFile| f.priority > 0 && f.progress >= 1.0;
+    let its = |f: &TorrentFile| done(f) && episode_of(&f.name) == Some(episode);
+    let only = || crate::pick::only_video(&t.name, files);
+    files.iter().any(its) || only().is_some_and(|f| done(f) && episode_of(&f.name).is_none())
 }
 
 /// The file as a client on another machine finished it.
@@ -1621,6 +1623,19 @@ mod tests {
             &t,
             &[file("[G] Show - 02 (1080p).mkv", 1.0, 1)]
         ));
+    }
+
+    #[test]
+    fn the_only_video_beside_its_subtitles_is_the_episode() {
+        let t = torrent("h", "Show", 0);
+        let subtitles = file("Show/Show 02.ass", 1.0, 1);
+        let ready = |video| episode_ready(2, &t, &[video, subtitles.clone()]);
+        assert!(ready(file("Show/Show 02.mkv", 1.0, 1)));
+        assert!(!ready(file("Show/Show 02.mkv", 0.9, 1)));
+        assert!(!ready(file("Show/Show 02.mkv", 1.0, 0)));
+        assert!(!ready(file("Show/Show - 03.mkv", 1.0, 1)));
+        let two = ["Show/Show 02.mkv", "Show/Show 03.mkv"].map(|n| file(n, 1.0, 1));
+        assert!(!episode_ready(2, &t, &two), "either could be it");
     }
 
     #[test]

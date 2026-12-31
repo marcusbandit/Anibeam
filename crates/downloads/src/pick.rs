@@ -51,6 +51,8 @@ struct Level {
     /// The show's name as `key` has it, empty for a folder that is only a part.
     show: String,
     year: Option<u32>,
+    /// The year stands without brackets, where a title's own number does too: `Show 2000`.
+    loose: bool,
     seasons: Vec<(u32, How)>,
     side: Option<Side>,
     /// It says it is a later part in a way that is no season's number.
@@ -64,6 +66,8 @@ struct Level {
 struct Label {
     show: String,
     year: Option<u32>,
+    /// Only names without brackets around it say the year.
+    loose: bool,
     season: Option<(u32, How)>,
     side: Option<Side>,
 }
@@ -79,8 +83,21 @@ macro_rules! pattern {
 pattern!(GROUP, r"^\s*\[([^\]]*)\]");
 pattern!(BRACKETS, r"\[([^\]]*)\]|\(([^()]*)\)");
 pattern!(PLURAL, r"(?i)\bseasons\b");
-// `{tvdb-1234}`, and a kind that stands beside a show's own name
-pattern!(IDS, r"\{[^}]*\}|\((?i:ONA|TV)\)");
+// What a first bracket says of the file, where a release group stands otherwise
+pattern!(
+    KIND,
+    r"(?i)\b(?:movies?|films?|extras?|bonus|recaps?|previews?|spin[ -]?offs?|shorts?|mini)\b"
+);
+pattern!(IDS, r"\{[^}]*\}");
+// A kind that stands beside a show's own name
+pattern!(SHOWN_AS, r"\((?i:ONA|TV)\)");
+pattern!(ONA, r"(?i)\bONAs?\b");
+// A word with a full stop after it, and those that are only short for something
+pattern!(STOPPED, r"(\w+)\.+(\s|$)");
+pattern!(
+    SHORT,
+    r"(?i)^(?:\d+|vol|ep|eps|episodes?|no|pt|part|disc|cd|season|s|vs)$"
+);
 pattern!(YEAR, r"[(\[]((?:19|20)\d\d)[)\]]");
 pattern!(LAST_YEAR, r"\S\s+((?:19|20)\d\d)$");
 // A batch's episodes at the end of a name: `01-12`, `01 ~ 12v2`, `Episodes 1-12`
@@ -127,25 +144,41 @@ pattern!(
 // One at the end of a name, before the resolution or the source
 pattern!(
     BEFORE_TAIL,
-    r"(?i)^(?:tv|bd|bdremux|remux|dvd|web|cr|nf|amzn|(?:dub|sub)bed|e?ac3|aac|flac|avc|hi10p?|\d+-?bits?|hdr(?:10)?)$"
+    r"(?i)^(?:tv|bd|bdremux|remux|dvd|web|cr|nf|amzn|dual|multi|proper|repack|remastered|eng(?:lish)?|jpn?|jap(?:anese)?|(?:dub|sub)bed|e?ac3|aac|flac|avc|hi10p?|\d+-?bits?|hdr(?:10)?)$"
 );
 // One at the end of a batch's name with nothing after it
 pattern!(LAST_TAG, r"(?i)^(?:tv|bd|bdremux|dvd|aac|flac|avc)$");
 pattern!(VOLUME, r"(?i)^(?:vol(?:ume)?|dis[ck]|cd|dvd|bd)\s*\d*$");
+// A folder that people sort their shows into
+pattern!(
+    SHELF,
+    r"(?i)^(?:(?:anime|tv|media|videos|hdd|nas)(?:\s*\d+)?|top\s*\d{2,3})$"
+);
+pattern!(VERSION, r"(?i)^v\d$");
 pattern!(CODE, r"(?i)\bS(\d{1,2})\s?E\d");
 pattern!(DASHED, r"\s-\s(\d{1,4})(?:v\d)?\b");
 pattern!(WORDED, r"(?i)\b(?:episode|ep|e)\s?(\d{1,4})(?:v\d)?\b");
 pattern!(NUMBER, r"\b(\d{1,4})(?:v\d)?\b");
 // The episode a folder of its own is named for: `Show - 12`
-pattern!(OWN_EPISODE, r"\s-\s\d{2,4}(?:v\d)?$");
+pattern!(OWN_EPISODE, r"\s-\s\d{2,4}(?:\s?v\d)?$");
+pattern!(OWN_TAGGED, r"\s-\s\d{2,4}(?:v\d)?\s*[(\[]");
+
+/// Stands for a full stop at the end of a word, once those between words are spaces.
+const STOP: char = '\u{2024}';
 
 /// A name's characters that tell one show from another: letters and digits, and marks such
-/// as `Show!!` and `Show'` have for a sequel.
+/// as `Show!!`, `Show+`, `Show.` and `Show'` have for a sequel.
 fn key(name: &str) -> String {
     let chars: Vec<char> = name.to_lowercase().chars().collect();
     let within = |i: usize| chars.get(i + 1).is_some_and(|c| c.is_alphanumeric());
     let says = |i: usize, c: char| match c {
         '\'' | '\u{2019}' => !within(i),
+        STOP => i + 1 == chars.len(),
+        // `Show ~Return~` has a pair of them around its second title
+        '~' => {
+            let one = chars.iter().filter(|c| **c == '~').count() == 1;
+            one && i > 0 && !chars[i - 1].is_whitespace() && !within(i)
+        }
         c => !c.is_whitespace() && !"-_.,:;~\"()&/\\\u{2013}".contains(c),
     };
     let kept = chars.iter().enumerate().filter(|(i, c)| says(*i, **c));
@@ -205,7 +238,11 @@ fn seasons_in(name: &str) -> (Vec<(u32, How)>, String) {
 /// name, since nothing but the two is in it.
 fn without_beside(name: &str) -> String {
     let mut left = name.to_string();
-    while let Some(m) = BESIDE.find(&left) {
+    // `Show+ OVA` is the OVA of `Show+`
+    let own = |name: &str, at: usize| {
+        name[at..].starts_with("+ ") && name[..at].ends_with(char::is_alphabetic)
+    };
+    while let Some(m) = BESIDE.find_iter(&left).find(|m| !own(&left, m.start())) {
         let before = left[..m.start()].trim();
         if before.is_empty() || SIDE.is_match(before) {
             break;
@@ -248,9 +285,14 @@ fn unread(inside: &str, tagged: bool) -> String {
     } else {
         tail.unwrap_or(words.len())
     });
-    let said: Vec<&str> = said.iter().filter(|w| !TAG.is_match(w)).copied().collect();
+    let mut said: Vec<&str> = said.iter().filter(|w| !TAG.is_match(w)).copied().collect();
+    let joins = |w: &&str| w.chars().all(|c| "-~+&,".contains(c));
+    while said.last().is_some_and(joins) {
+        said.pop();
+    }
     let said = said.join(" ");
-    let mut left = vec![without_range(said.trim_matches([' ', '-', '~', '+', '&', ','])).trim()];
+    let mut left =
+        vec![without_range(said.trim_start_matches([' ', '-', '~', '+', '&', ','])).trim()];
     let rest = rest.join(" ");
     left.extend(PART_WORD.find_iter(&rest).map(|m| m.as_str()));
     left.join(" ").trim().to_string()
@@ -259,7 +301,7 @@ fn unread(inside: &str, tagged: bool) -> String {
 /// The name with only what is unread of its brackets, and those of them in square ones.
 fn without_tags(name: &str) -> (String, Vec<(String, bool)>) {
     let (mut out, mut all) = (String::new(), Vec::new());
-    let (mut at, mut tagged) = (0, false);
+    let (mut at, mut tagged, mut ranged) = (0, false, false);
     for c in BRACKETS.captures_iter(name) {
         let Some(whole) = c.get(0) else { continue };
         let between = &name[at..whole.start()];
@@ -272,6 +314,14 @@ fn without_tags(name: &str) -> (String, Vec<(String, bool)>) {
         } else {
             unread(inside, tagged)
         };
+        // `Show (01-12) [v2]`
+        let left = if ranged && VERSION.is_match(&left) {
+            String::new()
+        } else {
+            left
+        };
+        let inside = inside.trim();
+        ranged |= without_range(inside) != inside;
         tagged |= has_tail(inside);
         out.push_str(&format!("{between} {left} "));
         if !left.is_empty() {
@@ -297,6 +347,28 @@ fn side_in(words: &str) -> Option<Side> {
     }
 }
 
+/// Whether a name's first bracket is its release group, which says nothing of the show. It
+/// is not when it names a part, or when nothing else names the show: `[Show II][02][1080p]`.
+fn is_group(inside: &str, rest: &str, episode: Option<u32>) -> bool {
+    let words = spaced(inside);
+    let says = |re: &Regex| re.is_match(&words);
+    let named = || before_episode(&without_tags(rest).0, episode).contains(char::is_alphanumeric);
+    let part = facts::season_word(&words).is_some() || says(&PART_WORD) || says(&KIND);
+    !part && words.contains(char::is_alphabetic) && named()
+}
+
+/// `text` without the separators at its end. A mark right after a word is the word's.
+fn ended(text: &str) -> &str {
+    let text = text.trim_end_matches([' ', '-']);
+    text.strip_suffix(" ~").map_or(text, ended)
+}
+
+/// Whether a number can be the year a show came out in.
+fn is_year(number: u32) -> bool {
+    let next = time::OffsetDateTime::now_utc().year() + 1;
+    i64::from(number) <= i64::from(next)
+}
+
 /// Reads one name. `file` has a file's episode and the side the library reads it as.
 fn read(name: &str, file: Option<(Option<u32>, Option<Side>)>) -> Level {
     let name = match name.rsplit_once('.') {
@@ -306,12 +378,33 @@ fn read(name: &str, file: Option<(Option<u32>, Option<Side>)>) -> Level {
     let episode = file.and_then(|(episode, _)| episode);
     let name = IDS.replace_all(name, " ");
     let mut year = YEAR.captures(&name).and_then(|c| c[1].parse().ok());
-    // The release group's own name says nothing
-    let name = GROUP.replace(&name, |c: &Captures| match facts::season_word(&c[1]) {
-        Some(_) => c[0].to_string(),
-        None => " ".to_string(),
+    let name = match GROUP.captures(&name) {
+        Some(c) => {
+            let rest = &name[c.get(0).map_or(0, |m| m.end())..];
+            if is_group(&c[1], rest, episode) {
+                rest.to_string()
+            } else {
+                format!("{} {rest}", &c[1])
+            }
+        }
+        None => name.into_owned(),
+    };
+    let name = PLURAL.replace_all(&name, "Season").replace('_', " ");
+    let name = STOPPED.replace_all(&name, |c: &Captures| {
+        if SHORT.is_match(&c[1]) {
+            c[0].to_string()
+        } else {
+            format!("{}{STOP}{}", &c[1], &c[2])
+        }
     });
-    let name = PLURAL.replace_all(&name, "Season").replace(['_', '.'], " ");
+    let name = name.replace('.', " ");
+    let name = name.trim();
+    let own = match file {
+        Some(_) => before_episode(name, episode).len(),
+        None => OWN_TAGGED.find(name).map_or(name.len(), |m| m.start()),
+    };
+    let (own, after) = name.split_at(own);
+    let name = format!("{}{after}", SHOWN_AS.replace_all(own, " "));
     let name = name.trim();
     let beside = |s: &str| match file {
         Some(_) => s.to_string(),
@@ -333,7 +426,13 @@ fn read(name: &str, file: Option<(Option<u32>, Option<Side>)>) -> Level {
     if file.is_some() {
         // `Show - 02 [OVA]`. In parentheses there it may be of the episode's own title
         let after = &name[before_episode(name, episode).len()..];
+        if ONA.is_match(&BRACKETS.replace_all(after, " ")) {
+            side = side.or(Some(Side::Ona));
+        }
         for (left, square) in without_tags(after).1 {
+            if VERSION.is_match(&left) {
+                continue;
+            }
             if SIDE.find(&left).is_some_and(|m| m.as_str() == left) {
                 side = side.or(side_in(&left));
             } else {
@@ -354,8 +453,7 @@ fn read(name: &str, file: Option<(Option<u32>, Option<Side>)>) -> Level {
     } else {
         text
     };
-    let ends = |text: &str| text.trim_end_matches([' ', '-', '~', '+', '&']).len();
-    let mut text = &text[..ends(&text)];
+    let mut text = ended(&text);
     loop {
         let tag =
             |w: &str| (tail && BEFORE_TAIL.is_match(w)) || (file.is_none() && LAST_TAG.is_match(w));
@@ -366,7 +464,7 @@ fn read(name: &str, file: Option<(Option<u32>, Option<Side>)>) -> Level {
         if file.is_none() || episode.is_none() {
             left = without_range(left);
         }
-        left = &left[..ends(left)];
+        left = ended(left);
         if left == text {
             break;
         }
@@ -384,12 +482,17 @@ fn read(name: &str, file: Option<(Option<u32>, Option<Side>)>) -> Level {
         text.to_string()
     };
     let mut text = text.trim();
-    // `Show.2019.S01E02`
-    if let Some(of) = LAST_YEAR.captures(text).and_then(|c| c.get(1)) {
-        year = year.or(of.as_str().parse().ok());
-        text = &text[..of.start()];
+    // `Show.2019.S01E02`. Beside a year in brackets it is the title's: `Show 2000 (2019)`
+    let mut loose = false;
+    if let (None, Some(of)) = (year, LAST_YEAR.captures(text).and_then(|c| c.get(1))) {
+        year = of.as_str().parse().ok().filter(|n| is_year(*n));
+        loose = year.is_some();
+        if loose {
+            text = ended(&text[..of.start()]);
+        }
     }
-    let show = if file.is_none() && VOLUME.is_match(text.trim()) {
+    let beside = |text: &str| VOLUME.is_match(text) || SHELF.is_match(text);
+    let show = if file.is_none() && beside(text.trim()) {
         String::new()
     } else {
         key(text)
@@ -401,6 +504,7 @@ fn read(name: &str, file: Option<(Option<u32>, Option<Side>)>) -> Level {
         sequel: grid::season_hint(text),
         show,
         year,
+        loose,
         seasons,
         side,
         unclear,
@@ -462,6 +566,7 @@ fn label(path: &str, episode: Option<u32>, side: Option<Side>) -> Option<Label> 
     Some(Label {
         show: show.clone(),
         year: agreed(all().filter_map(|l| l.year)).ok()?,
+        loose: !all().any(|l| l.year.is_some() && !l.loose),
         season: number.map(|n| (n, how)),
         side: side.or(special.then_some(Side::Special)),
     })
@@ -492,7 +597,12 @@ fn side_of(path: &str) -> Option<Option<Side>> {
 /// torrent has more than one of them: a name that says none is of the first otherwise.
 fn same(old: &Label, new: &Label, seasons: bool) -> bool {
     let shows = old.show == new.show && old.side == new.side;
-    let years = old.year.is_none() || new.year.is_none() || old.year == new.year;
+    let years = match (old.year, new.year) {
+        (Some(a), Some(b)) => a == b,
+        (Some(_), None) => !old.loose,
+        (None, Some(_)) => !new.loose,
+        (None, None) => true,
+    };
     let first = (1, How::Either);
     let seasons = match (old.season, new.season) {
         (None, None) => !seasons,
@@ -511,6 +621,15 @@ fn in_source(path: &str, sources: &[String]) -> Option<String> {
     let nearest = sources.iter().filter_map(inner);
     let nearest = nearest.min_by_key(|p| p.components().count())?;
     Some(nearest.to_string_lossy().into_owned())
+}
+
+/// The one video of a torrent that lists its files, whatever is beside it.
+pub(crate) fn only_video<'a>(torrent: &str, files: &'a [TorrentFile]) -> Option<&'a TorrentFile> {
+    let is =
+        |f: &&TorrentFile| is_video(&f.name) && side_of(&format!("{torrent}/{}", f.name)).is_some();
+    let mut videos = files.iter().filter(is);
+    let one = videos.next()?;
+    videos.next().is_none().then_some(one)
 }
 
 struct Video<'a> {
@@ -749,15 +868,138 @@ mod tests {
         let sequel = ["Show II - 02.mkv", "Show II - 03.mkv"];
         for old in [
             "Show II (2023)/Show II (2023) - S01E02.mkv",
-            "Show II/Show.II.2023.S01E02.1080p.WEB-DL.mkv",
+            "Show II (2023)/Show.II.2023.S01E02.1080p.WEB-DL.mkv",
         ] {
             let got = of_named("Show II", &[old], &sequel);
             assert_eq!(got.as_deref(), Some(sequel[0]), "{old}");
         }
+        let old = "Show II/Show.II.2023.S01E02.1080p.WEB-DL.mkv";
+        let got = |torrent: &str| of_named(torrent, &[old], &sequel);
+        assert!(got("[Kumo] Show II (2023)").is_some());
+        assert!(got("Show.II.2023.1080p.WEB-DL").is_some());
+        assert_eq!(got("Show II"), None);
         let old = ["Show (2003)/Show - 02.mkv"];
         let names = ["Show - 02.mkv", "Show - 03.mkv"];
         assert_eq!(of_named("[Kumo] Show (2019)", &old, &names), None);
         assert!(of_named("[Kumo] Show (2003)", &old, &names).is_some());
+    }
+
+    #[test]
+    fn a_titles_number_is_no_year() {
+        for show in [
+            "Show SAC_2045",
+            "Show 2045",
+            "Show 2000",
+            "Show 2000 (2019)",
+        ] {
+            let own = [format!("{show} - 02.mkv"), format!("{show} - 03.mkv")];
+            let own = own.each_ref().map(String::as_str);
+            for old in [
+                format!("{show}/{show} S01E02.mkv"),
+                format!("Show/{show} - 02.mkv"),
+            ] {
+                doubts(&old, &[PLAIN, NEXT]);
+                doubts(&old, &["Show SAC S01E02.mkv", "Show SAC S01E03.mkv"]);
+                assert_eq!(of_named("Show", &[PLAIN], &own), None, "{show}");
+            }
+            let old = format!("{show}/{show} S01E02.mkv");
+            let got = of_named(show, &[&old], &own);
+            assert_eq!(got.as_deref(), Some(own[0]), "{show}");
+        }
+    }
+
+    #[test]
+    fn a_mark_after_the_last_word_is_the_names() {
+        let coded = ["Show S01E02.mkv", "Show S02E02.mkv"];
+        for show in ["Show+", "Show.", "Show~", "Show..."] {
+            let own = [format!("{show} - 02.mkv"), format!("{show} - 03.mkv")];
+            let own = own.each_ref().map(String::as_str);
+            for old in [
+                format!("{show}/{show} S01E02.mkv"),
+                format!("Show/{show} - 02.mkv"),
+                format!("Show/[{show}][02][1080p].mkv"),
+                format!("Show/[Kumo] {show} - 02 [1080p].mkv"),
+                format!("{show}/02.mkv"),
+            ] {
+                doubts(&old, &coded);
+                doubts(&old, &[PLAIN, NEXT]);
+            }
+            assert_eq!(of_named(show, &[PLAIN], &own), None, "{show}");
+            let old = format!("{show}/{show} S01E02.mkv");
+            let batch = format!("[Kumo] {show} (01-12) [1080p]");
+            let got = of_named(&batch, &[&old], &own);
+            assert_eq!(got.as_deref(), Some(own[0]), "{show}");
+            let ova = format!("{show} OVA");
+            assert_eq!(of_named(&ova, &[PLAIN], &own), None, "{show}");
+        }
+        let names = ["Dr. Show ~Return~ - 02.mkv", "Dr. Show ~Return~ - 03.mkv"];
+        let old = ["Dr Show Return/Dr.Show.Return.S01E02.mkv"];
+        assert!(of_named("Dr. Show Return", &old, &names).is_some());
+    }
+
+    #[test]
+    fn a_first_bracket_can_be_more_than_a_group() {
+        for old in [
+            "Show/[OVA] Show - 02.mkv",
+            "Show/[Special] Show - 02.mkv",
+            "Show/[ONA] Show - 02.mkv",
+            "Show/[1080p OVA] Show - 02.mkv",
+            "Show/[Movie] Show - 02.mkv",
+            "[Part 2] Show/Show - 02.mkv",
+            "Show/[Show II][02][1080p].mkv",
+            "Show/[Show Returns][02][1080p].mkv",
+            "Show/[Show Returns] - 02.mkv",
+            "[Show Returns]/Show - 02.mkv",
+            "Show/[Kumo][Show Returns][02][1080p].mkv",
+        ] {
+            doubts(old, &[PLAIN, NEXT]);
+            doubts(PLAIN, &[old, NEXT]);
+        }
+        for old in [
+            "Show/[Show][02][1080p].mkv",
+            "Show/[Kumo][Show][02][1080p].mkv",
+            "Show/[Kumo] Show - 02.mkv",
+            "[Kumo] Show/[Kumo] Show [02].mkv",
+        ] {
+            takes(old, &[PLAIN, NEXT], PLAIN);
+        }
+        let grouped = "Show/[Kumo] Show - 02.mkv";
+        takes(PLAIN, &[grouped, NEXT], grouped);
+    }
+
+    #[test]
+    fn an_ona_can_say_so_after_its_number() {
+        for name in [
+            "Show - 02 (ONA)",
+            "Show - 02 ONA [1080p]",
+            "Show - 02 [ONA]",
+            "Show.S01E02.ONA.1080p.WEB-DL",
+        ] {
+            let ona = format!("Show/{name}.mkv");
+            doubts(&ona, &[PLAIN, NEXT]);
+            doubts(PLAIN, &[&ona, NEXT]);
+            takes(
+                &ona,
+                &["Show/ONA/Show - 02.mkv", PLAIN],
+                "Show/ONA/Show - 02.mkv",
+            );
+        }
+        doubts("Show/Show - 02 (ONA)/Show - 02.mkv", &[PLAIN, NEXT]);
+        takes("Show/Show (ONA) - 02.mkv", &[PLAIN, NEXT], PLAIN);
+    }
+
+    #[test]
+    fn a_folder_shows_are_sorted_into_is_no_show() {
+        for shelf in ["Anime", "Anime 2", "Top 100", "TV"] {
+            takes(
+                &format!("{shelf}/Show/Show - 02.mkv"),
+                &[PLAIN, NEXT],
+                PLAIN,
+            );
+            doubts(&format!("{shelf}/Show II/Show - 02.mkv"), &[PLAIN, NEXT]);
+            doubts(&format!("{shelf}/02.mkv"), &[PLAIN, NEXT]);
+        }
+        doubts("Another 2/Show/Show - 02.mkv", &[PLAIN, NEXT]);
     }
 
     #[test]
@@ -872,6 +1114,12 @@ mod tests {
             "Show (English Dub)",
             "Show (Weekly)",
             "Show CR WEB-DL 1080p",
+            "Show.S01.MULTi.1080p.BluRay.x265-KUMO",
+            "Show.S01.DUAL.1080p.WEB.H264-KUMO",
+            "Show.S01.PROPER.JAPANESE.1080p.WEB.H264-KUMO",
+            "Show Remastered 1080p",
+            "[Kumo] Show (01-12) [v2] [1080p]",
+            "[Kumo] Show - 01-12 [v2] [1080p]",
         ] {
             let got = of_named(torrent, &[PLAIN], &names);
             assert_eq!(got.as_deref(), Some(names[0]), "{torrent}");
@@ -912,6 +1160,7 @@ mod tests {
             "Show/[Kumo]_Show_-_02_[BD][0A1B2C3D].mkv",
             "Show/Show - S01E02 - The Start [Bluray-1080p][AAC 2.0]-Kumo.mkv",
             "Show/Show - 02 1080p [Kumo].mkv",
+            "Show/[Kumo] Show - 02 [v0][1080p].mkv",
         ] {
             takes(old, &[PLAIN, NEXT], PLAIN);
         }
@@ -921,6 +1170,8 @@ mod tests {
     fn a_number_at_the_end_of_a_title_is_no_version() {
         let third = ["Show V3 - 01.mkv", "Show V3 - 02.mkv"];
         assert_eq!(of_named("[Kumo] Show V3", &[PLAIN], &third), None);
+        doubts("Show/Show [V3] - 02 [v2].mkv", &[PLAIN, NEXT]);
+        doubts("Show [V3]/Show - 02.mkv", &[PLAIN, NEXT]);
         let old = ["Show V3/Show V3 - 02v2.mkv"];
         let got = of_named("[Kumo] Show V3 - 01-12v2 [1080p]", &old, &third);
         assert_eq!(got.as_deref(), Some(third[1]));
