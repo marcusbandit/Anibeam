@@ -111,11 +111,11 @@ fn waiting(services: &Services) -> Vec<(u64, Elsewhere)> {
     out
 }
 
-/// When each series is told about: once, an hour after the last of its files finished, so a
-/// season is one line.
+/// When each series is told about: once, an hour after the last of its torrents finished, so
+/// a season is one line.
 fn tell_at(waiting: &[(u64, Elsewhere)]) -> BTreeMap<u64, i64> {
     let mut out = BTreeMap::new();
-    for (series, there) in waiting.iter().filter(|(_, e)| !e.told) {
+    for (series, there) in waiting.iter().filter(|(_, e)| !e.told && !e.loading) {
         let at = out.entry(*series).or_insert(i64::MIN);
         *at = (*at).max(there.at + TELL_AFTER_SECS);
     }
@@ -155,8 +155,10 @@ struct Found {
     entry: Replacement,
     /// The library still has a file for it to replace.
     replaces: bool,
-    /// The disk does not answer for one of those, as with its drive out.
-    away: bool,
+    /// Those the disk does not answer for, as with their drive out.
+    away: Vec<String>,
+    /// The disk answers for one of them.
+    there: bool,
     whole: Vec<String>,
     changing: bool,
     stuck: bool,
@@ -277,23 +279,25 @@ impl Looks {
                 if !here.replaces {
                     continue;
                 }
-                if !here.whole.is_empty() && here.away {
-                    again.push(SLOW);
-                    left.push(entry);
-                    continue;
-                }
-                if !here.whole.is_empty() {
+                if !here.whole.is_empty() && here.there {
                     let carriers = client.as_ref().filter(|_| here.shared);
                     replace::replace_or_say(
                         services,
                         carriers.map(|(c, t)| (&**c, t.as_slice())),
-                        series,
                         &entry,
                         &here.whole,
                         &new_hashes,
                     )
                     .await;
                     replace::pass_on(&mut fus, id, series, &entry, &here.whole);
+                }
+                if !here.whole.is_empty() {
+                    // The rest goes once its drive is back
+                    entry.old.retain(|p| here.away.contains(p));
+                    if !entry.old.is_empty() {
+                        again.push(SLOW);
+                        left.push(entry);
+                    }
                     continue;
                 }
                 if let Some(there) = entry.elsewhere.as_mut().filter(|e| !e.told)
@@ -356,7 +360,8 @@ impl Seen {
     fn find(&mut self, w: Wanted, quiet: Duration) -> Found {
         let mut found = Found {
             replaces: !w.old.is_empty(),
-            away: false,
+            away: Vec::new(),
+            there: false,
             whole: Vec::new(),
             changing: false,
             stuck: false,
@@ -378,7 +383,9 @@ impl Seen {
         }
         if !found.whole.is_empty() {
             let gone = |p: &String| std::fs::symlink_metadata(p).is_err();
-            found.away = w.old.iter().any(gone);
+            let old = w.old.into_iter();
+            let (away, there): (Vec<_>, Vec<_>) = old.partition(gone);
+            (found.away, found.there) = (away, !there.is_empty());
         }
         found
     }
@@ -415,14 +422,16 @@ async fn reach(downloads: &Arc<Downloads>) -> Option<(Arc<QbtClient>, Vec<Torren
     Some((client, torrents))
 }
 
-/// Whether no other program has the file open. Windows gives a copy its full length and
-/// modified time at once, and holds the file until the data is in.
+/// Whether no other program can still write to the file. Windows gives a copy its full
+/// length and modified time at once, and holds the file until the data is in.
 #[cfg(windows)]
 fn closed(path: &str) -> bool {
     use std::os::windows::fs::OpenOptionsExt as _;
+    // A player or a client that seeds it only reads
+    const FILE_SHARE_READ: u32 = 1;
     std::fs::OpenOptions::new()
         .read(true)
-        .share_mode(0)
+        .share_mode(FILE_SHARE_READ)
         .open(path)
         .is_ok()
 }
@@ -459,18 +468,16 @@ fn written(path: &str) -> bool {
 fn wanted(c: &rusqlite::Connection, fus: Vec<Followup>) -> Result<Vec<Wanted>, CoreError> {
     let mut out = Vec::new();
     for f in fus {
-        let Some(series) = f.series else { continue };
         for entry in f.replace {
             let Some(there) = &entry.elsewhere else {
                 continue;
             };
             let listed = replace::files_of_size(c, entry.episode, there.size)?;
-            let old = replace::library_files(c, series, entry.episode)?;
             out.push(Wanted {
                 id: f.id,
                 asked_at: f.created_at,
                 listed,
-                old: replace::still_listed(&entry, &old),
+                old: replace::still_listed(c, &entry)?,
                 entry,
             });
         }
@@ -481,14 +488,15 @@ fn wanted(c: &rusqlite::Connection, fus: Vec<Followup>) -> Result<Vec<Wanted>, C
 /// The files of `listed` with the new one's exact size on disk. One that was here before the
 /// new one was done is it only at the new one's own path, or when it was written since
 /// `asked_at`: the same release got again has the size of the damaged one, and another
-/// folder can hold it too.
+/// folder can hold it too. The writer's clock may be behind this one.
 fn arrived(
     entry: &Replacement,
     there: &Elsewhere,
     listed: &[String],
     asked_at: i64,
 ) -> Vec<(String, Stamp)> {
-    let asked_at = SystemTime::UNIX_EPOCH + Duration::from_secs(asked_at.max(0) as u64);
+    let asked_at = (asked_at - replace::BIND_SLACK_SECS).max(0) as u64;
+    let asked_at = SystemTime::UNIX_EPOCH + Duration::from_secs(asked_at);
     let mut out = Vec::new();
     for path in listed {
         let Ok(meta) = std::fs::metadata(path) else {
@@ -711,7 +719,10 @@ mod tests {
         rig.finished(&[2], now_secs() - TELL_AFTER_SECS);
         look(&rig.teams.downloads);
         let store = &rig.teams.services.store;
-        let listed = || store.read(|c| replace::library_files(c, 1, 2)).unwrap();
+        let listed = || {
+            let found = store.read(|c| replace::files_of_size(c, 2, NEW as u64));
+            found.unwrap()
+        };
         assert!(within(|| listed().contains(&new)));
         std::thread::sleep(Duration::from_millis(500));
         assert!(rig.said().is_empty(), "{:?}", rig.said());
@@ -741,21 +752,28 @@ mod tests {
         let new = rig.at("[Kumo] Example Show - 02.mkv");
         std::fs::write(&new, vec![b'n'; NEW]).unwrap();
         let mut seen = Seen::default();
+        let both = [rig.old(1), rig.old(2)];
         let mut look = || {
             let w = Wanted {
                 id: 1,
-                entry: entry(2, vec![rig.old(2)], 0),
+                entry: entry(2, both.to_vec(), 0),
                 asked_at: 0,
                 listed: vec![new.clone()],
-                old: vec![rig.old(2)],
+                old: both.to_vec(),
             };
             seen.find(w, Duration::ZERO)
         };
         assert!(look().changing);
         let found = look();
-        assert!(found.replaces && !found.away && found.whole == [new.clone()]);
-        std::fs::remove_file(rig.old(2)).unwrap();
-        assert!(look().away);
+        assert!(found.there && found.away.is_empty() && found.whole == [new.clone()]);
+        std::fs::remove_file(&both[1]).unwrap();
+        let found = look();
+        assert!(
+            found.there && found.away == [both[1].clone()],
+            "the other goes"
+        );
+        std::fs::remove_file(&both[0]).unwrap();
+        assert!(!look().there);
         rig.teams.shutdown();
     }
 
@@ -802,6 +820,11 @@ mod tests {
             (1, there(900, true)),
             (2, there(20, false)),
             (3, there(30, true)),
+            (4, {
+                let mut e = there(40, false);
+                e.loading = true;
+                e
+            }),
         ];
         let want = [(1, 500 + TELL_AFTER_SECS), (2, 20 + TELL_AFTER_SECS)];
         assert_eq!(tell_at(&all), BTreeMap::from(want));
@@ -832,7 +855,7 @@ mod tests {
     fn a_new_file_is_listed_whole_and_not_the_one_it_replaces() {
         let rig = Rig::open();
         let old = rig.old(2);
-        let asked = now_secs() + 60;
+        let asked = now_secs() + replace::BIND_SLACK_SECS + 60;
         let listed = |size: usize| {
             let path = rig.old(2);
             let store = &rig.teams.services.store;

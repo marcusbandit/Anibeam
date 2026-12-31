@@ -1777,11 +1777,12 @@ pub fn download_telling(
     let owner = downloads.clone();
     // What rolls is held back before anything else is asked of it, so a
     // held episode gets no followup that would wait days for its torrent
-    let roll_settings = settings::read(&owner.services)?.rolling;
+    let set = settings::read(&owner.services)?;
+    let (roll_settings, here) = (&set.rolling, settings::files_here(&set));
     let plan = rolling::plan(
         &items,
         &options,
-        &roll_settings,
+        roll_settings,
         name.as_deref(),
         anibeam_foundation::time::now_secs(),
     );
@@ -1808,7 +1809,6 @@ pub fn download_telling(
                 .await?;
             // A client that ignored the save path put them under its own root
             move_home(&owner, &plan.now, &result, home.as_deref());
-            let here = settings::files_here(&settings::read(&owner.services)?);
             let mut extra = replace::describe(&options, &followups, here);
             extra.push_str(&rolling::describe(&plan));
             // A show new to the library rolls on into the folder its first episodes went to

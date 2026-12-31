@@ -74,7 +74,7 @@ const UNBOUND_AGE_SECS: i64 = 3 * 24 * 3600;
 const MAGNET_AGE_SECS: i64 = 3600;
 /// A torrent counts as added by this followup if the client stamped it up
 /// to this long before the followup was made (clock skew on a remote host).
-const BIND_SLACK_SECS: i64 = 300;
+pub(crate) const BIND_SLACK_SECS: i64 = 300;
 const MAX_SOURCES: usize = 400;
 /// How long after it finished a torrent outside its own folder still counts as one the
 /// client is about to move there.
@@ -98,8 +98,12 @@ pub struct Elsewhere {
     /// Its path there, which names nothing here unless the library lists the same one.
     pub path: String,
     pub size: u64,
-    /// When this core saw it finished.
+    /// When this core saw it finished, and then its torrent.
     pub at: i64,
+    /// Its torrent still downloads other files, and some copy a torrent over only once all
+    /// of it is there.
+    #[serde(default)]
+    pub loading: bool,
     /// The client's name, as the person knows it.
     #[serde(default)]
     pub client: String,
@@ -159,11 +163,29 @@ impl Followup {
             && self.replace.iter().all(|r| r.elsewhere.is_some())
     }
 
-    /// Its torrent left the client: only what the other machine finished goes on.
-    fn torrent_gone(&mut self) {
+    /// Its torrent left the client: only what the other machine finished goes on. Whether
+    /// that is waited for from `now`.
+    fn torrent_gone(&mut self, now: i64) -> bool {
         self.sequential = false;
         self.needs_video = false;
         self.replace.retain(|r| r.elsewhere.is_some());
+        self.torrent_done(now)
+    }
+
+    fn loading(&self) -> bool {
+        let mut there = self.replace.iter().filter_map(|r| r.elsewhere.as_ref());
+        there.any(|e| e.loading)
+    }
+
+    /// Nothing more of its torrent comes: what is waited for starts over at `now`.
+    fn torrent_done(&mut self, now: i64) -> bool {
+        let there = self.replace.iter_mut().filter_map(|r| r.elsewhere.as_mut());
+        let mut any = false;
+        for e in there.filter(|e| e.loading) {
+            (e.loading, e.at) = (false, now);
+            any = true;
+        }
+        any
     }
 }
 
@@ -298,30 +320,50 @@ pub fn episode_ready(episode: u32, t: &Torrent, files: &[TorrentFile]) -> bool {
         .any(|f| f.priority > 0 && f.progress >= 1.0 && episode_of(&f.name) == Some(episode))
 }
 
-/// The new file of `episode` as a client on another machine finished it. None while the
-/// client has not said which file that is.
+/// The season a file is of, by its name or the nearest of the two folders above it. One that
+/// names none is of the first, as everywhere.
+fn season_of(path: &str) -> u32 {
+    let mut parts = path.rsplit(['/', '\\']);
+    let name = parts.next().unwrap_or_default();
+    let said = read_name(name).season.or_else(|| facts::season_word(name));
+    let folder = |f: &str| match f.trim().to_lowercase().as_str() {
+        "special" | "specials" => Some(0),
+        _ => facts::season_word(f),
+    };
+    said.or_else(|| parts.take(2).find_map(folder)).unwrap_or(1)
+}
+
+/// The new file of the entry's episode as a client on another machine finished it. None
+/// while the client has not said which file that is, or when the torrent has the number in
+/// several seasons and the old files do not tell which is meant.
 fn finished_elsewhere(
-    episode: u32,
+    entry: &Replacement,
     t: &Torrent,
     files: &[TorrentFile],
     now: i64,
 ) -> Option<Elsewhere> {
     let file = match files {
         [one] => one,
-        many => many
-            .iter()
-            .filter(|f| {
-                f.priority > 0
-                    && f.progress >= 1.0
-                    && is_video(&f.name)
-                    && episode_of(&f.name) == Some(episode)
-            })
-            .max_by_key(|f| f.size)?,
+        many => {
+            let numbered = many.iter().filter(|f| {
+                f.priority > 0 && is_video(&f.name) && episode_of(&f.name) == Some(entry.episode)
+            });
+            let mut numbered: Vec<(u32, &TorrentFile)> =
+                numbered.map(|f| (season_of(&f.name), f)).collect();
+            let seasons: BTreeSet<u32> = numbered.iter().map(|(s, _)| *s).collect();
+            if seasons.len() > 1 {
+                let old: BTreeSet<u32> = entry.old.iter().map(|p| season_of(p)).collect();
+                numbered.retain(|(s, _)| old.len() == 1 && old.contains(s));
+            }
+            let done = numbered.into_iter().filter(|(_, f)| f.progress >= 1.0);
+            done.map(|(_, f)| f).max_by_key(|f| f.size)?
+        }
     };
     Some(Elsewhere {
         path: written_paths(t, std::slice::from_ref(file)).pop()?,
         size: file.size,
         at: now,
+        loading: t.progress < 1.0,
         ..Default::default()
     })
 }
@@ -490,7 +532,7 @@ pub fn cancel_plan(replace: &BTreeSet<u32>, t: &Torrent, files: &[TorrentFile]) 
 // The library -------------------------------------------------------------------
 
 /// The library's files for one episode of a series.
-pub(crate) fn library_files(
+fn library_files(
     c: &rusqlite::Connection,
     series: u64,
     episode: u32,
@@ -532,18 +574,29 @@ pub(crate) fn library_sources(c: &rusqlite::Connection) -> Result<Vec<String>, C
     Ok(out)
 }
 
-/// Which of the entry's old files the library still lists, out of `listed`, its files of
-/// that series and episode now.
-pub(crate) fn still_listed(entry: &Replacement, listed: &[String]) -> Vec<String> {
-    let asked = |p: &&String| entry.old.iter().any(|o| Path::new(o) == Path::new(*p));
-    listed.iter().filter(asked).cloned().collect()
+/// Which of the entry's old files the library still lists as that episode, in any series: one
+/// that a replacement before it brought can be in a folder of its own.
+pub(crate) fn still_listed(
+    c: &rusqlite::Connection,
+    entry: &Replacement,
+) -> Result<Vec<String>, CoreError> {
+    let mut stmt = c.prepare_cached(
+        "SELECT 1 FROM files WHERE path = ?1 AND kind = 'episode' AND number = ?2",
+    )?;
+    let mut out = Vec::new();
+    for path in &entry.old {
+        if stmt.exists(params![path, entry.episode as f64])? {
+            out.push(path.clone());
+        }
+    }
+    Ok(out)
 }
 
-/// What to trash for one replacement, out of the library's files of that series and episode
-/// as they are now: only paths that were asked for, that the new torrent did not write, and
-/// that are plain files. Reads the disk, so never inside a store read.
-pub fn trash_candidates(entry: &Replacement, listed: &[String], written: &[String]) -> Vec<String> {
-    old_to_trash(&still_listed(entry, listed), written)
+/// What to trash for one replacement, out of the old files the library still lists: only
+/// paths that the new torrent did not write and that are plain files. Reads the disk, so
+/// never inside a store read.
+pub fn trash_candidates(old: &[String], written: &[String]) -> Vec<String> {
+    old_to_trash(old, written)
         .into_iter()
         .filter(|p| {
             std::fs::symlink_metadata(p)
@@ -1020,6 +1073,9 @@ pub async fn tick(downloads: &Arc<Downloads>, client: &QbtClient, torrents: &[To
                 }
             }
         }
+        if t.progress >= 1.0 {
+            finished_there |= f.torrent_done(now);
+        }
         if f.replace.iter().all(|r| r.elsewhere.is_some()) {
             continue;
         }
@@ -1046,7 +1102,7 @@ pub async fn tick(downloads: &Arc<Downloads>, client: &QbtClient, torrents: &[To
                     waiting.push(entry);
                     continue;
                 }
-                entry.elsewhere = finished_elsewhere(entry.episode, t, &files, now);
+                entry.elsewhere = finished_elsewhere(&entry, t, &files, now);
                 if let Some(there) = &mut entry.elsewhere {
                     let (episode, size) = (entry.episode, there.size);
                     let others = services
@@ -1072,7 +1128,6 @@ pub async fn tick(downloads: &Arc<Downloads>, client: &QbtClient, torrents: &[To
                 replace_or_say(
                     services,
                     Some((client, torrents)),
-                    series,
                     &entry,
                     &written,
                     &new_hashes,
@@ -1090,6 +1145,8 @@ pub async fn tick(downloads: &Arc<Downloads>, client: &QbtClient, torrents: &[To
     // asked for again before it counts as removed
     let missing: Vec<String> = fus
         .iter()
+        // One that waits for no more than its file asks nothing of the torrent
+        .filter(|f| !f.only_waits() || f.loading())
         .map(|f| f.hash.to_lowercase())
         .filter(|h| !h.is_empty() && !live.contains(h))
         .collect();
@@ -1102,7 +1159,7 @@ pub async fn tick(downloads: &Arc<Downloads>, client: &QbtClient, torrents: &[To
     }
     for f in fus.iter_mut() {
         if !f.hash.is_empty() && !live.contains(&f.hash.to_lowercase()) {
-            f.torrent_gone();
+            finished_there |= f.torrent_gone(now);
         }
     }
     fus.retain(|f| {
@@ -1215,12 +1272,11 @@ async fn no_video(services: &Services, client: &QbtClient, t: &Torrent) {
 pub(crate) async fn replace_or_say(
     services: &Services,
     client: Option<(&QbtClient, &[Torrent])>,
-    series: u64,
     entry: &Replacement,
     written: &[String],
     new_hashes: &HashSet<String>,
 ) {
-    if let Err(e) = replace_episode(services, client, series, entry, written, new_hashes).await {
+    if let Err(e) = replace_episode(services, client, entry, written, new_hashes).await {
         tracing::warn!("episode {} not replaced: {e}", entry.episode);
         services.bus.say(
             Level::Warn,
@@ -1238,18 +1294,17 @@ pub(crate) async fn replace_or_say(
 async fn replace_episode(
     services: &Services,
     client: Option<(&QbtClient, &[Torrent])>,
-    series: u64,
     entry: &Replacement,
     written: &[String],
     new_hashes: &HashSet<String>,
 ) -> Result<(), CoreError> {
-    let episode = entry.episode;
-    let (listed, sources) = services
+    let entry_c = entry.clone();
+    let (old, sources) = services
         .store
-        .read(move |c| Ok((library_files(c, series, episode)?, library_sources(c)?)))?;
-    let (entry_c, written_c) = (entry.clone(), written.to_vec());
+        .read(move |c| Ok((still_listed(c, &entry_c)?, library_sources(c)?)))?;
+    let written_c = written.to_vec();
     let targets = tokio::task::spawn_blocking(move || {
-        let cands: Vec<trash::Candidate> = trash_candidates(&entry_c, &listed, &written_c)
+        let cands: Vec<trash::Candidate> = trash_candidates(&old, &written_c)
             .into_iter()
             .map(|path| trash::Candidate::Series { path })
             .collect();
@@ -1718,8 +1773,8 @@ mod tests {
             old: vec![paths[1].clone(), paths[3].clone(), "/etc/passwd".into()],
             elsewhere: None,
         };
-        let listed = store.read(|c| library_files(c, 1, 2)).unwrap();
-        let got = trash_candidates(&entry, &listed, &[]);
+        let old = store.read(move |c| still_listed(c, &entry)).unwrap();
+        let got = trash_candidates(&old, &[]);
         assert_eq!(
             got,
             vec![paths[1].clone()],
@@ -1743,13 +1798,46 @@ mod tests {
             finished("Show/Show - 02.ass", 1.0, 1, 9),
             finished("Show/Show - 03.mkv", 0.5, 1, 800),
         ];
-        let two = finished_elsewhere(2, &t, &files, 7).unwrap();
+        t.progress = 0.7;
+        let of = |episode, old: &str| Replacement {
+            episode,
+            old: vec![old.into()],
+            elsewhere: None,
+        };
+        let two = finished_elsewhere(&of(2, "/lib/a.mkv"), &t, &files, 7).unwrap();
         assert_eq!(
-            (two.path.as_str(), two.size, two.at, two.told),
-            ("/srv/TV/Show/Show - 02.mkv", 900, 7, false)
+            (two.path.as_str(), two.size, two.at, two.loading),
+            ("/srv/TV/Show/Show - 02.mkv", 900, 7, true)
         );
-        assert_eq!(finished_elsewhere(3, &t, &files, 7), None, "not done");
-        assert_eq!(finished_elsewhere(2, &t, &[], 7), None, "no list yet");
+        assert_eq!(
+            finished_elsewhere(&of(3, "/lib/a.mkv"), &t, &files, 7),
+            None,
+            "not done"
+        );
+        assert_eq!(
+            finished_elsewhere(&of(2, "/lib/a.mkv"), &t, &[], 7),
+            None,
+            "no list yet"
+        );
+
+        // One number in several seasons
+        let files = [
+            finished("Show/Season 1/Show - S01E02.mkv", 0.5, 1, 500),
+            finished("Show/Season 2/Show - 02.mkv", 1.0, 1, 900),
+            finished("Show/Specials/Show - 02.mkv", 1.0, 1, 300),
+        ];
+        let size = |old: &str| finished_elsewhere(&of(2, old), &t, &files, 7).map(|e| e.size);
+        assert_eq!(
+            size("/lib/Show/Show - 02.mkv"),
+            None,
+            "the first season's is not done"
+        );
+        assert_eq!(size("/lib/Show/Season 2/02.mkv"), Some(900));
+        assert_eq!(size("/lib/Show/Show S00E02.mkv"), Some(300));
+        assert_eq!(size("/lib/Show/Season 3/02.mkv"), None);
+        let mut both = of(2, "/lib/Show/Season 1/02.mkv");
+        both.old.push("/lib/Show/Season 2/02.mkv".into());
+        assert_eq!(finished_elsewhere(&both, &t, &files, 7), None, "in doubt");
     }
 
     fn elsewhere(at: i64) -> Option<Elsewhere> {
@@ -1836,8 +1924,14 @@ mod tests {
         t.content_path = "/srv/TV/Show".into();
         assert!(!run(vec![t.clone()]));
         assert_eq!(left(), [(2, true), (3, false)]);
+        let loading = || load(&teams.services).unwrap()[0].loading();
+        assert!(loading(), "the hour starts with the whole torrent");
         run(Vec::new());
         assert_eq!(left(), [(2, true)], "the torrent is gone");
+        assert!(!loading());
+        let asked = http.requests().len();
+        run(Vec::new());
+        assert_eq!(http.requests().len(), asked, "and not asked for again");
         let gone = ["AA".into()];
         teams
             .services
@@ -1931,9 +2025,9 @@ mod tests {
             old: vec![paths[2].clone()],
             elsewhere: None,
         };
-        let listed = store.read(|c| library_files(c, 1, 3)).unwrap();
-        assert_eq!(listed, [paths[2].clone()]);
-        assert!(trash_candidates(&entry, &listed, &[]).is_empty());
+        let old = store.read(move |c| still_listed(c, &entry)).unwrap();
+        assert_eq!(old, [paths[2].clone()]);
+        assert!(trash_candidates(&old, &[]).is_empty());
     }
 
     fn release(title: &str, link: &str) -> Release {
