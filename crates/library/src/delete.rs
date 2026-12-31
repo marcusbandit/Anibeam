@@ -5,6 +5,7 @@
 //! leaves the client with them (#266), and Delete watched does the same across the whole
 //! library at once.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -19,9 +20,18 @@ use anibeam_contract::*;
 struct Row {
     series: u64,
     path: String,
-    /// The episode number, for counting episodes rather than files.
-    number: Option<f64>,
+    /// The history key, for counting episodes rather than files: it tells two seasons
+    /// apart, and two releases of one episode share it.
+    episode_key: String,
+    is_episode: bool,
     sidecars: Vec<Sidecar>,
+}
+
+/// How many episodes `rows`, all of one series, are.
+fn count<'a>(rows: impl Iterator<Item = &'a Row>) -> usize {
+    rows.map(|r| r.episode_key.as_str())
+        .collect::<HashSet<_>>()
+        .len()
 }
 
 /// The paths to remove for `files`, every one checked: each must be a row of `series`, an
@@ -113,7 +123,7 @@ pub fn delete_episodes(
         for id in &files {
             let row = c
                 .query_row(
-                    "SELECT series_id, path, sidecars, number FROM files WHERE id = ?1",
+                    "SELECT series_id, path, sidecars, episode_key, kind = 'episode' FROM files WHERE id = ?1",
                     params![*id as i64],
                     |r| {
                         Ok(Row {
@@ -121,7 +131,8 @@ pub fn delete_episodes(
                             path: r.get(1)?,
                             sidecars: serde_json::from_str(&r.get::<_, String>(2)?)
                                 .unwrap_or_default(),
-                            number: r.get(3)?,
+                            episode_key: r.get(3)?,
+                            is_episode: r.get(4)?,
                         })
                     },
                 )
@@ -142,15 +153,7 @@ pub fn delete_episodes(
         Ok((rows, sources, title))
     })?;
     let targets = paths(&rows, series, &sources)?;
-    // Episodes, not files: two releases of one episode are one episode deleted.
-    let mut numbers: Vec<String> = rows
-        .iter()
-        .filter_map(|(_, r)| r.as_ref())
-        .map(|r| r.number.map_or_else(|| r.path.clone(), |n| n.to_string()))
-        .collect();
-    numbers.sort();
-    numbers.dedup();
-    let n = numbers.len();
+    let n = count(rows.iter().filter_map(|(_, r)| r.as_ref()));
     // A trash that fails part way has still moved what it moved: the library is read again
     // either way, and the failure is reported after.
     let moved = super::trash::move_to_trash(&targets);
@@ -248,7 +251,8 @@ pub fn delete_watched(library: &Arc<Library>, finished_shows: bool) -> Result<Re
                     Some(Row {
                         series: row.id,
                         path: f.path.clone(),
-                        number: f.is_episode.then_some(f.number),
+                        episode_key: f.episode_key.clone(),
+                        is_episode: f.is_episode,
                         sidecars: f.sidecars.clone(),
                     }),
                 ));
@@ -268,14 +272,8 @@ pub fn delete_watched(library: &Arc<Library>, finished_shows: bool) -> Result<Re
     let mut bytes = 0u64;
     for (series, rows, b) in &picked {
         targets.extend(paths(rows, *series, &sources)?);
-        let mut numbers: Vec<String> = rows
-            .iter()
-            .filter_map(|(_, r)| r.as_ref())
-            .filter_map(|r| r.number.map(|n| n.to_string()))
-            .collect();
-        numbers.sort();
-        numbers.dedup();
-        episodes += numbers.len() as u64;
+        let watched = rows.iter().filter_map(|(_, r)| r.as_ref());
+        episodes += count(watched.filter(|r| r.is_episode)) as u64;
         bytes += b;
     }
     if targets.is_empty() {
@@ -350,7 +348,8 @@ mod tests {
         Some(Row {
             series,
             path: path.into(),
-            number: Some(1.0),
+            episode_key: "1".into(),
+            is_episode: true,
             sidecars: Vec::new(),
         })
     }
