@@ -198,6 +198,12 @@ fn the_page_paints_the_cache_and_the_refresh_fills_it_behind() {
     // the second list never displaces the first.
     assert_eq!(frieren_entry.title, "Sousou no Frieren");
     assert_eq!(frieren_entry.total, Some(30));
+    assert!(
+        c.events().iter().any(|e| matches!(&e.body,
+            EventBody::SeriesChanged { series }
+                if series.iter().any(|s| s.id == frieren && s.total_episodes == Some(30)))),
+        "the library's card has it too"
+    );
     assert_eq!(frieren_entry.progress, 5);
     assert_eq!(frieren_entry.score, Some(8.5));
     assert!(!frieren_entry.repeating);

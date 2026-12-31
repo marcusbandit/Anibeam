@@ -470,16 +470,21 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary], finished
     let ours = detail.episodes.iter().map(|e| (e.season, e.number));
     let host_rows = theirs.iter().flat_map(|(_, s)| &s.episodes);
     let all = ours.chain(host_rows.map(|e| (e.season, e.number)));
+    let all: Vec<(u32, f64)> = all.map(|(season, n)| (season.unwrap_or(1), n)).collect();
+    let total = card.total_episodes.filter(|_| !card.total_is_estimate);
+    let one = cards::is_the_one(total, card.format.as_deref(), all.iter().copied());
     let tracked = Tracked {
         progress: card.watched,
-        film: card.kind == SeriesKind::Movie,
-        total: card.total_episodes.filter(|_| !card.total_is_estimate),
-        seasons: cards::counted_seasons(all.map(|(season, n)| (season.unwrap_or(1), n))),
+        film: card.kind == SeriesKind::Movie || one,
+        total,
+        seasons: cards::counted_seasons(all.into_iter()),
     };
     let mut unticked = false;
     for e in &mut detail.episodes {
-        // A host holds the season before this one, so the tracker's progress is not for it
-        if e.cube == "w" && !tracked.covers(e.season.unwrap_or(1), e.number) {
+        // A host holds the season before this one, so the tracker's progress is not for it.
+        // Everything else `ticks_of` has read off more than the card says
+        let counted = tracked.film || tracked.seasons.contains(&e.season.unwrap_or(1));
+        if e.cube == "w" && !counted {
             e.watched = finished.contains(&e.file);
             e.cube = if e.watched { "l" } else { "d" }.to_string();
             unticked |= !e.watched;

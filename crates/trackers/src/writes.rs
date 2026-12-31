@@ -182,7 +182,9 @@ pub fn targets_for(conn: &Connection, series: u64, profile: u64) -> Result<Targe
         (None, Some(a)) => mal_lookup::saved(conn, a)?.flatten(),
         (None, None) => None,
     };
-    let total = published(conn, anilist)?.map(|(total, _)| total);
+    let total = published(conn, anilist)?
+        .filter(|count| !count.open)
+        .map(|count| count.total);
     // A show no provider here knows the length of has the one it was completed
     // at, noted when a rewatch lowered its count (#1915)
     let total = match total {
@@ -199,27 +201,64 @@ pub fn targets_for(conn: &Connection, series: u64, profile: u64) -> Result<Targe
     })
 }
 
-/// The episode count AniList publishes for an entry, and its format. A count
-/// of nought is AniList saying it does not know yet, the same as a NULL, so it
-/// must never complete a list on the first episode.
-fn published(
-    conn: &Connection,
-    anilist: Option<u64>,
-) -> Result<Option<(u32, Option<String>)>, CoreError> {
+/// How many episodes AniList publishes for an entry.
+struct Count {
+    total: u32,
+    film: bool,
+    /// More are out than the count said and the show is not over, so how many
+    /// it will have is not known.
+    open: bool,
+}
+
+impl Count {
+    fn completes(&self, progress: u32) -> bool {
+        !self.open && progress >= self.total
+    }
+}
+
+/// The count AniList publishes for an entry. One of nought is AniList saying it
+/// does not know yet, the same as a NULL, so it must never complete a list on
+/// the first episode.
+///
+/// An episode of the entry's own that is out proves a lower count old, and
+/// raises it: with only MyAnimeList connected nothing asks for it again. The
+/// table holds MyAnimeList's episodes too, and an entry there may be two of
+/// AniList's, so its rows prove nothing. Jikan dates them to the day, at
+/// midnight UTC, where AniList says the minute. The pages tick by the same
+/// rule (`raised_count` in the library's `cards`).
+fn published(conn: &Connection, anilist: Option<u64>) -> Result<Option<Count>, CoreError> {
     let Some(id) = anilist else {
         return Ok(None);
     };
-    let row: Option<(Option<i64>, Option<String>)> = conn
+    type Row = (Option<i64>, Option<String>, Option<String>, Option<i64>);
+    let row: Option<Row> = conn
         .query_row(
-            "SELECT episodes, format FROM anilist_media WHERE id = ?1",
-            params![id as i64],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            "SELECT m.episodes, m.format, m.status,
+                    (SELECT MAX(e.number) FROM anilist_episodes e
+                      WHERE e.anilist_id = m.id AND e.number > m.episodes
+                        AND e.aired_at <= ?2 AND e.aired_at % 86400 <> 0)
+             FROM anilist_media m WHERE m.id = ?1",
+            params![id as i64, time::now_secs()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .optional()?;
-    Ok(row.and_then(|(episodes, format)| {
+    Ok(row.and_then(|(episodes, format, status, out)| {
         let total = u32::try_from(episodes?).ok().filter(|total| *total > 0)?;
-        Some((total, format))
+        let out = out.and_then(|n| u32::try_from(n).ok());
+        let over =
+            status.as_deref().and_then(AiringStatus::from_provider) == Some(AiringStatus::Finished);
+        Some(Count {
+            total: out.unwrap_or(total),
+            film: format.as_deref() == Some("MOVIE"),
+            open: out.is_some() && !over,
+        })
     }))
+}
+
+/// What a list is told for `episode`: the one episode of a film or an OVA may
+/// be numbered 2, and is the first and last of its entry.
+fn on_the_entry(conn: &Connection, target: &Targets, episode: u32) -> Result<u32, CoreError> {
+    Ok(published(conn, target.anilist)?.map_or(episode, |count| episode.min(count.total)))
 }
 
 /// The published count when `episode` is numbered past it, as in a second
@@ -237,25 +276,10 @@ pub(crate) fn past_the_count(
     target: &Targets,
     episode: u32,
 ) -> Result<Option<u32>, CoreError> {
-    let Some((total, format)) = published(conn, target.anilist)? else {
+    let Some(Count { total, film, .. }) = published(conn, target.anilist)? else {
         return Ok(None);
     };
-    if episode <= total || format.as_deref() == Some("MOVIE") {
-        return Ok(None);
-    }
-    // An episode of the entry's own that is out proves the count old: only an
-    // airing show's is asked for again
-    let out: bool = conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM anilist_episodes
-             WHERE anilist_id = ?1 AND number >= ?2 AND aired_at <= ?3)",
-        params![
-            target.anilist.map(|id| id as i64),
-            episode,
-            time::now_secs()
-        ],
-        |r| r.get(0),
-    )?;
-    if out {
+    if episode <= total || film {
         return Ok(None);
     }
     if total > 1 {
@@ -397,13 +421,15 @@ pub fn mark_as(
         ));
     }
     let episode = episode.floor() as u32;
-    let past = trackers
-        .services
-        .store
-        .read(|c| past_the_count(c, &target, episode))?;
+    let (past, counted) = trackers.services.store.read(|c| {
+        Ok((
+            past_the_count(c, &target, episode)?,
+            on_the_entry(c, &target, episode)?,
+        ))
+    })?;
     let guarded = guard_reach(&trackers.services, &target, true);
     if past.is_none() && matches!(guarded, Ok(_) | Err(CoreError::NotConnected { .. })) {
-        owed::keep_for_sign_in(trackers, &target, episode, false);
+        owed::keep_for_sign_in(trackers, &target, counted, false);
     }
     let (main, reach) = guarded?;
     if let Some(total) = past {
@@ -412,6 +438,7 @@ pub fn mark_as(
             reason: Refusal::Unmatched,
         });
     }
+    let episode = counted;
     // A completed show finished again is a rewatch, which is the one mark
     // the list may already cover. A second mark of the same finish finds
     // the slot taken and answers with the first mark's job, so the shell
@@ -786,25 +813,19 @@ pub fn set_progress_as(
 /// What a count asked for by the box of `pressed` is on the entry. An Undo goes
 /// back to where the list stood, which an older version may have left past its
 /// count: that is the whole of it. The one file of an entry of one episode may
-/// be numbered 2, and taking it back asks for 1, which is none of it.
+/// be numbered 2: ticking it is the whole too, and taking it back, which asks
+/// for 1, is none of it.
 fn of_the_entry(
     conn: &Connection,
     target: &Targets,
     pressed: Option<u32>,
     progress: u32,
 ) -> Result<u32, CoreError> {
-    let Some(pressed) = pressed else {
-        return Ok(progress);
-    };
-    if let Some(total) = past_the_count(conn, target, progress)? {
-        return Ok(total);
+    let taken_back = pressed.is_some_and(|pressed| progress + 1 == pressed);
+    if taken_back && published(conn, target.anilist)?.is_some_and(|count| count.total == 1) {
+        return Ok(0);
     }
-    let one = published(conn, target.anilist)?.is_some_and(|(total, _)| total == 1);
-    Ok(if one && progress + 1 == pressed {
-        0
-    } else {
-        progress
-    })
+    on_the_entry(conn, target, progress)
 }
 
 /// The local half of `set_progress`, within one season (a file naming none
@@ -1105,23 +1126,25 @@ pub fn stop_rewatch_as(
         .services
         .store
         .read(|c| targets_for(c, series, profile))?;
-    let listed = trackers.services.store.read(|c| {
+    let (listed, here) = trackers.services.store.read(|c| {
         for t in [Tracker::Anilist, Tracker::Mal] {
             if let Some(id) = target.id_for(t)
                 && let Some(entry) = cache::cached(c, profile, t, id)?
                 && entry.status == Some(ListStatus::Repeating)
             {
-                return Ok(entry.status);
+                return Ok((entry.status, false));
             }
         }
-        local::status(c, profile, series)
+        Ok((local::status(c, profile, series)?, true))
     })?;
     if listed == Some(ListStatus::Repeating) {
+        // One kept here may have started without a search for the show's
+        // MyAnimeList id, and ends without one
         return set_status_of(
             trackers,
             target,
             Action::status(ListStatus::Completed),
-            true,
+            !here,
         );
     }
     let now = time::now_secs();
@@ -1626,7 +1649,7 @@ pub(crate) fn covered(
     Ok(!reach.is_empty())
 }
 
-fn other(t: Tracker) -> Tracker {
+pub(crate) fn other(t: Tracker) -> Tracker {
     match t {
         Tracker::Anilist => Tracker::Mal,
         Tracker::Mal => Tracker::Anilist,
@@ -2067,10 +2090,11 @@ pub(crate) async fn attempt(
         } => {
             // One kept from before the count was known, or by a version that
             // did not ask (#2239)
-            let (past, now, both) = trackers.services.store.read(|c| {
+            let (past, now, counted, both) = trackers.services.store.read(|c| {
                 Ok((
                     past_the_count(c, target, episode)?,
                     published(c, target.anilist)?,
+                    on_the_entry(c, target, episode)?,
                     owed::elsewhere(c, t, target, episode)?,
                 ))
             })?;
@@ -2086,6 +2110,7 @@ pub(crate) async fn attempt(
                     None,
                 ));
             }
+            let episode = counted;
             // The monotonic rule, decided against the tracker itself: a
             // mark only ever moves progress up, and a list already past
             // this episode is not wrong, it is ahead. A completed show
@@ -2105,10 +2130,11 @@ pub(crate) async fn attempt(
                 return Ok(outcome(false, Some(current), Some(Refusal::NotNewer), None));
             }
             let progress = current.max(episode);
-            // The count may have been raised since one sent late was made
+            // The count may have been raised since one sent late was made. A
+            // rewatch finished what there was then, and the show stays Completed
             let completes = match now {
-                Some((total, _)) => progress >= total,
-                None => target.completes(progress),
+                Some(count) if !rewatch => count.completes(progress),
+                _ => target.completes(progress),
             };
             let status = watched_status(&entry, completes);
             let mut extras = plan(&entry, status, true, rewatch, today);

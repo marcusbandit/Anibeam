@@ -284,6 +284,8 @@ async fn run(
             // The tracker now has the newer word, whether or not its reply
             // carried a stamp, so the preview never offers this row again.
             let now = anibeam_foundation::time::now_secs();
+            let other = writes::other(t);
+            let elsewhere = target.id_for(other);
             trackers
                 .services
                 .store
@@ -293,11 +295,26 @@ async fn run(
                          WHERE tracker = ?1 AND media_id = ?2 AND profile_id = ?4",
                         params![t.as_str(), media_id as i64, now, OWNER as i64],
                     )?;
-                    // What was held back is still on offer, its status alone
+                    // What was held back is still on offer, its status alone.
+                    // The list kept here has one stamp for both trackers, so
+                    // it stays as it is where the other one has the newer word
                     if held {
                         c.execute(
-                            "UPDATE local_entries SET updated_at = ?2 WHERE series_id = ?1",
-                            params![series as i64, now + 1],
+                            "UPDATE local_entries SET updated_at = 1 +
+                                 (SELECT updated_at FROM tracker_entries
+                                   WHERE tracker = ?2 AND media_id = ?3 AND profile_id = ?6)
+                             WHERE series_id = ?1 AND NOT EXISTS
+                                 (SELECT 1 FROM tracker_entries
+                                   WHERE tracker = ?4 AND media_id = ?5 AND profile_id = ?6
+                                     AND updated_at >= local_entries.updated_at)",
+                            params![
+                                series as i64,
+                                t.as_str(),
+                                media_id as i64,
+                                other.as_str(),
+                                elsewhere.map(|id| id as i64),
+                                OWNER as i64
+                            ],
                         )?;
                     }
                     Ok(())

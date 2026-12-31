@@ -50,6 +50,30 @@ pub(crate) fn counted_seasons(episodes: impl Iterator<Item = (u32, f64)>) -> BTr
     counted
 }
 
+/// The provider's count, raised to the last episode on its own schedule that is out: that
+/// proves a lower one old. The same rule as `published` in the trackers crate, which decides
+/// what a mark sends. Jikan's rows are dated at midnight UTC and are MyAnimeList's, whose entry
+/// may be two of AniList's, so they prove nothing.
+fn raised_count(total: u32, airing: &[AiringRow], now: i64) -> u32 {
+    let out = |a: &&AiringRow| a.aired_at.is_some_and(|at| at <= now && at % 86_400 != 0);
+    let last = airing.iter().filter(out).map(|a| a.number).max();
+    total.max(last.unwrap_or(0))
+}
+
+/// Whether the episodes on disk, given as season and number, are the one of a film or of an
+/// entry of one episode: it may be numbered as the second of its kind (#2239).
+pub(crate) fn is_the_one(
+    total: Option<u32>,
+    format: Option<&str>,
+    episodes: impl Iterator<Item = (u32, f64)>,
+) -> bool {
+    if total != Some(1) && format != Some("MOVIE") {
+        return false;
+    }
+    let held: BTreeSet<(u32, u32)> = episodes.map(|(season, n)| (season, n as u32)).collect();
+    held.len() == 1 && held.iter().all(|(_, n)| *n >= 1)
+}
+
 /// Which episodes a tracker's progress says are watched: those of the seasons it counts, from
 /// episode 1 and never past the provider's own count (#2155). Any progress at all covers a
 /// film, whatever number its file reads as.
@@ -758,12 +782,22 @@ impl Snapshot {
 
     fn watched_in(&self, row: &SeriesRow, seasons: BTreeSet<u32>) -> Watched<'_> {
         let media = row.media.as_ref();
+        let total = media.and_then(|m| m.episodes).filter(|t| *t > 0);
+        let format = media.and_then(|m| m.format.as_deref());
+        let episodes = self.files_of(row.id).iter().filter(|f| f.is_episode);
+        let one = is_the_one(total, format, episodes.map(|f| (season_of(f), f.number)));
+        let now = time::to_secs(self.now);
+        // A schedule with seasons is no AniList one, and its count is the season's
+        let airing = match row.anilist_id {
+            Some(_) if self.card_season(row).is_none() => self.airing_of(row),
+            _ => &[],
+        };
         Watched {
             done: self.done_keys(row),
             tracked: Tracked {
                 progress: self.tracker(row).map(|e| e.progress),
-                film: row.kind == SeriesKind::Movie,
-                total: media.and_then(|m| m.episodes).filter(|t| *t > 0),
+                film: row.kind == SeriesKind::Movie || one,
+                total: total.map(|t| raised_count(t, airing, now)),
                 seasons,
             },
         }

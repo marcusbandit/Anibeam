@@ -126,19 +126,26 @@ fn save(tx: &Transaction, list: &[Owed]) -> Result<(), CoreError> {
     }
 }
 
-/// Whether the other tracker is owed this same mark.
+/// Whether the other tracker is owed this same mark, by the account connected
+/// there now: one that waits for a sign-in may never be sent.
 pub(crate) fn elsewhere(
     conn: &Connection,
     t: Tracker,
     target: &Targets,
     episode: u32,
 ) -> Result<bool, CoreError> {
-    Ok(list(conn)?.iter().any(|o| {
-        o.tracker != t
+    for o in list(conn)? {
+        if o.tracker != t
             && o.profile == target.profile
             && o.series == target.series
             && o.episode == episode
-    }))
+            && accounts::connected_for(conn, o.tracker, o.profile)?
+                .is_some_and(|row| row.user_id == o.user)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Writes a mark down, in place of one owed to the same entry.
