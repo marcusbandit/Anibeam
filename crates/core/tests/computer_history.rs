@@ -1,6 +1,7 @@
 //! Two Anibeam computers merge their watch history, resume points and
 //! matches (#561): two cores with the same show in different folders, one
-//! serving its real router on loopback and the other pulling from it.
+//! serving its real router on loopback and the other pulling from it. Only
+//! computers of one person do so, by what the tailnet says of each.
 
 mod common;
 
@@ -21,10 +22,11 @@ fn serve(rt: &tokio::runtime::Runtime, core: &Arc<Core>) -> String {
     })
 }
 
-fn exec(core: &Core, sql: &'static str) {
+fn exec(core: &Core, sql: &str) {
+    let sql = sql.to_string();
     core.store()
         .write(move |c| {
-            c.execute_batch(sql)?;
+            c.execute_batch(&sql)?;
             Ok(())
         })
         .unwrap();
@@ -92,10 +94,10 @@ fn history_from_another_computer_lands_on_the_same_show_here() {
     // On the other computer: episode 1 done, episode 2 half watched.
     exec(
         &b,
-        "INSERT INTO completed (series_id, episode_key, at) VALUES (1, '1', 1800000100);
-         INSERT INTO views (series_id, episode_key, at) VALUES (1, '2', 1800000200);
+        "INSERT INTO completed (series_id, episode_key, at) VALUES (1, '1', 1700000100);
+         INSERT INTO views (series_id, episode_key, at) VALUES (1, '2', 1700000200);
          INSERT INTO resume_points (series_id, episode_key, position, duration, at)
-             VALUES (1, '2', 600, 1400, 1800000200);",
+             VALUES (1, '2', 600, 1400, 1700000200);",
     );
     let base = serve(&rt, &b);
 
@@ -104,8 +106,8 @@ fn history_from_another_computer_lands_on_the_same_show_here() {
         (merged.views, merged.completed, merged.resume_points),
         (1, 1, 1)
     );
-    assert_eq!(completed(&a), [("1".to_string(), 1800000100)]);
-    assert_eq!(views(&a), [("2".to_string(), 1800000200)]);
+    assert_eq!(completed(&a), [("1".to_string(), 1700000100)]);
+    assert_eq!(views(&a), [("2".to_string(), 1700000200)]);
     assert_eq!(resume(&a), [("2".to_string(), 600)]);
 
     // The same history again changes nothing.
@@ -121,19 +123,19 @@ fn what_this_computer_watched_later_stays() {
     common::library_show(b_dir.path(), &b, &b_c);
     exec(
         &a,
-        "INSERT INTO views (series_id, episode_key, at) VALUES (1, '2', 1800000900);
+        "INSERT INTO views (series_id, episode_key, at) VALUES (1, '2', 1700000900);
          INSERT INTO resume_points (series_id, episode_key, position, duration, at)
-             VALUES (1, '2', 900, 1400, 1800000900);",
+             VALUES (1, '2', 900, 1400, 1700000900);",
     );
     exec(
         &b,
-        "INSERT INTO views (series_id, episode_key, at) VALUES (1, '1', 1800000200);
+        "INSERT INTO views (series_id, episode_key, at) VALUES (1, '1', 1700000200);
          INSERT INTO resume_points (series_id, episode_key, position, duration, at)
-             VALUES (1, '2', 300, 1400, 1800000200);",
+             VALUES (1, '2', 300, 1400, 1700000200);",
     );
     let base = serve(&rt, &b);
     pull(&rt, &a, &base);
-    assert_eq!(views(&a), [("2".to_string(), 1800000900)]);
+    assert_eq!(views(&a), [("2".to_string(), 1700000900)]);
     assert_eq!(resume(&a), [("2".to_string(), 900)]);
 }
 
@@ -147,7 +149,7 @@ fn a_match_comes_over_only_onto_a_show_with_none_confirmed() {
     exec(
         &b,
         "UPDATE series SET provider = 'tvmaze', tvmaze_id = 21, confirmed = 1;
-         INSERT INTO completed (series_id, episode_key, at) VALUES (1, '1', 1800000100);",
+         INSERT INTO completed (series_id, episode_key, at) VALUES (1, '1', 1700000100);",
     );
     let base = serve(&rt, &b);
     let merged = pull(&rt, &a, &base);
@@ -179,7 +181,7 @@ fn a_show_only_the_other_computer_has_is_left_there() {
     exec(
         &b,
         "UPDATE series SET path = path || ' Elsewhere';
-         INSERT INTO completed (series_id, episode_key, at) VALUES (1, '1', 1800000100);",
+         INSERT INTO completed (series_id, episode_key, at) VALUES (1, '1', 1700000100);",
     );
     let base = serve(&rt, &b);
     assert!(!pull(&rt, &a, &base).any());
@@ -225,11 +227,11 @@ fn a_resume_point_for_an_episode_finished_here_later_stays_gone() {
     exec(
         &b,
         "INSERT INTO resume_points (series_id, episode_key, position, duration, at)
-             VALUES (1, '2', 600, 1400, 1800000200);",
+             VALUES (1, '2', 600, 1400, 1700000200);",
     );
     exec(
         &a,
-        "INSERT INTO completed (series_id, episode_key, at) VALUES (1, '2', 1800000900);",
+        "INSERT INTO completed (series_id, episode_key, at) VALUES (1, '2', 1700000900);",
     );
     let base = serve(&rt, &b);
     pull(&rt, &a, &base);
@@ -301,15 +303,16 @@ fn lowered_progress_stays_lowered_after_both_pull() {
     assert!(!pull(&rt, &b, &base_a).any());
 
     // Watched again there, later: the finish comes back here and clears the take-back.
+    let later = anibeam_core::time::now_secs() + 60;
     exec(
         &b,
-        "INSERT INTO completed (series_id, episode_key, at) VALUES (1, '2', 1900000000);",
+        &format!("INSERT INTO completed (series_id, episode_key, at) VALUES (1, '2', {later});"),
     );
     assert!(removed(&b).is_empty());
     pull(&rt, &a, &base_b);
     assert_eq!(
         completed(&a),
-        [("1".to_string(), 1700000100), ("2".to_string(), 1900000000)]
+        [("1".to_string(), 1700000100), ("2".to_string(), later)]
     );
     assert!(removed(&a).is_empty());
 }
@@ -335,4 +338,202 @@ fn a_count_takes_back_only_finishes_this_computer_has() {
     assert_eq!(completed(&a), [("1".to_string(), 1700000100)]);
     let keys: Vec<String> = removed(&a).into_iter().map(|r| r.0).collect();
     assert_eq!(keys, ["3"]);
+}
+
+/// The owner (user 100) has this computer, a laptop and a phone. Sam (user 200) has a
+/// computer and a phone on the same tailnet. The server is tagged, and the box names no
+/// user.
+const STATUS: &str = r#"{
+    "BackendState": "Running",
+    "Self": {"ID": "nSelf", "HostName": "desk", "UserID": 100, "TailscaleIPs": ["100.64.0.1"]},
+    "Peer": {
+        "a": {"ID": "nLaptop", "HostName": "laptop", "UserID": 100, "Online": true, "TailscaleIPs": ["100.64.0.2"]},
+        "b": {"ID": "nPhone", "HostName": "phone", "UserID": 100, "Online": true, "TailscaleIPs": ["100.64.0.3"]},
+        "c": {"ID": "nSamsDesk", "HostName": "sams-desk", "UserID": 200, "Online": true, "TailscaleIPs": ["100.64.0.4"]},
+        "d": {"ID": "nSamsPhone", "HostName": "sams-phone", "UserID": 200, "Online": true, "TailscaleIPs": ["100.64.0.5"]},
+        "e": {"ID": "nServer", "HostName": "server", "UserID": 900, "Tags": ["tag:server"], "Online": true, "TailscaleIPs": ["100.64.0.6"]},
+        "f": {"ID": "nBox", "HostName": "box", "Online": true, "TailscaleIPs": ["100.64.0.7"]}
+    },
+    "User": {
+        "100": {"ID": 100, "LoginName": "alex@example.com", "DisplayName": "Alex"},
+        "200": {"ID": 200, "LoginName": "sam@example.com", "DisplayName": "Sam"}
+    }
+}"#;
+
+const LAPTOP: &str = "100.64.0.2";
+const PHONE: &str = "100.64.0.3";
+const SAMS_DESK: &str = "100.64.0.4";
+const SAMS_PHONE: &str = "100.64.0.5";
+const SERVER: &str = "100.64.0.6";
+const BOX: &str = "100.64.0.7";
+
+/// The status of the same computer when it is tagged, so it names nobody as its owner.
+fn tagged_here() -> String {
+    STATUS.replace(
+        r#""UserID": 100, "TailscaleIPs": ["100.64.0.1"]"#,
+        r#""UserID": 900, "Tags": ["tag:desk"], "TailscaleIPs": ["100.64.0.1"]"#,
+    )
+}
+
+/// Whether the device at `from` is offered the history of `core`, and how its ask for it
+/// is answered.
+fn asks(rt: &tokio::runtime::Runtime, core: &Arc<Core>, from: &str) -> (bool, u16) {
+    use anibeam_host_api as wire;
+    let base = common::serve_host(rt, core, from, false);
+    rt.block_on(async {
+        let hello = reqwest::get(format!("{base}{}", wire::HELLO))
+            .await
+            .unwrap();
+        // A device the host ties to nobody gets no hello either.
+        let offered = match hello.json::<wire::Hello>().await {
+            Ok(hello) => hello.features.iter().any(|f| f == wire::FEATURE_HISTORY),
+            Err(_) => false,
+        };
+        let answer = reqwest::get(format!("{base}{}", wire::HISTORY)).await;
+        (offered, answer.unwrap().status().as_u16())
+    })
+}
+
+/// The names of the devices `core` would pull from.
+fn pulls_from(core: &Core) -> Option<Vec<String>> {
+    let found = anibeam_core::host::history::owners_devices(core.host())?;
+    Some(found.into_iter().map(|(name, _)| name).collect())
+}
+
+fn takes_from(core: &Core, ip: &str) -> bool {
+    anibeam_core::host::history::takes_from(core.host(), &format!("http://{ip}:8790"))
+}
+
+#[test]
+fn history_is_given_only_to_the_owners_devices() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    core.set_tailscale_status(Some(STATUS.into()));
+    for from in ["127.0.0.1", "100.64.0.1", LAPTOP, PHONE] {
+        assert_eq!(asks(&rt, &core, from), (true, 200), "{from}");
+    }
+    for from in [SAMS_DESK, SAMS_PHONE, SERVER, BOX] {
+        assert_eq!(asks(&rt, &core, from), (false, 403), "{from}");
+    }
+
+    // Tagged itself, it gives its history to nobody else until its owner is picked.
+    core.set_tailscale_status(Some(tagged_here().into()));
+    for from in [LAPTOP, SAMS_DESK, SERVER] {
+        assert_eq!(asks(&rt, &core, from), (false, 403), "{from}");
+    }
+    core.call(Call::SetTailnetOwner { user: "100".into() })
+        .unwrap();
+    assert_eq!(asks(&rt, &core, LAPTOP), (true, 200));
+    assert_eq!(asks(&rt, &core, SAMS_DESK), (false, 403));
+}
+
+#[test]
+fn history_is_taken_only_from_the_owners_devices() {
+    let (_dir, core, _c) = common::open_core();
+    core.set_tailscale_status(Some(STATUS.into()));
+    let both = vec!["laptop".to_string(), "phone".to_string()];
+    assert_eq!(pulls_from(&core), Some(both));
+    for ip in [LAPTOP, PHONE] {
+        assert!(takes_from(&core, ip), "{ip}");
+    }
+    for ip in [
+        SAMS_DESK,
+        SAMS_PHONE,
+        SERVER,
+        BOX,
+        "100.64.0.99",
+        "198.51.100.9",
+    ] {
+        assert!(!takes_from(&core, ip), "{ip}");
+    }
+
+    // One the person switched off is not asked.
+    core.host().set_switched_off(vec!["nPhone".into()]);
+    assert_eq!(pulls_from(&core), Some(vec!["laptop".to_string()]));
+
+    // Tagged here with nobody picked: known, and nobody's.
+    core.set_tailscale_status(Some(tagged_here().into()));
+    assert_eq!(pulls_from(&core), Some(vec![]));
+    assert!(!takes_from(&core, LAPTOP));
+}
+
+/// Before Tailscale has answered nobody is known to be the owner, so nothing is given or
+/// taken, and the pull is still owed rather than done.
+#[test]
+fn a_tailnet_that_cannot_be_read_exchanges_nothing_until_it_can() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    let starting = r#"{"BackendState": "Starting", "Self": {"UserID": 0}}"#;
+    for unread in ["not json", starting] {
+        core.set_tailscale_status(Some(unread.into()));
+        assert_eq!(asks(&rt, &core, LAPTOP), (false, 403), "{unread}");
+        assert_eq!(pulls_from(&core), None, "{unread}");
+        assert!(!takes_from(&core, LAPTOP), "{unread}");
+    }
+
+    core.set_tailscale_status(Some(STATUS.into()));
+    assert!(pulls_from(&core).is_some());
+    assert!(takes_from(&core, LAPTOP));
+    assert_eq!(asks(&rt, &core, LAPTOP), (true, 200));
+}
+
+/// The whole pull, as the owner's laptop and as Sam's computer make it.
+#[test]
+fn the_owners_second_computer_merges_and_another_persons_does_not() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (a_dir, a, a_c) = common::open_core();
+    let (b_dir, b, b_c) = common::open_core();
+    common::library_show(a_dir.path(), &a, &a_c);
+    common::library_show(b_dir.path(), &b, &b_c);
+    exec(
+        &b,
+        "INSERT INTO completed (series_id, episode_key, at) VALUES (1, '1', 1700000100);",
+    );
+    b.set_tailscale_status(Some(STATUS.into()));
+
+    let sams = common::serve_host(&rt, &b, SAMS_DESK, false);
+    let refused = rt.block_on(anibeam_core::host::history::pull(a.services(), &sams));
+    assert!(refused.is_err(), "still due, not merged: {refused:?}");
+    assert!(completed(&a).is_empty());
+
+    let laptop = common::serve_host(&rt, &b, LAPTOP, false);
+    assert_eq!(pull(&rt, &a, &laptop).completed, 1);
+    assert_eq!(completed(&a), [("1".to_string(), 1700000100)]);
+}
+
+/// A clock a little ahead is fine. What is dated later than that is left out, a
+/// take-back as much as a finish, and changes nothing here.
+#[test]
+fn what_is_dated_in_the_future_is_not_merged() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (a_dir, a, a_c) = common::open_core();
+    let (b_dir, b, b_c) = common::open_core();
+    common::library_show(a_dir.path(), &a, &a_c);
+    common::library_show(b_dir.path(), &b, &b_c);
+    exec(
+        &a,
+        "INSERT INTO completed (series_id, episode_key, at) VALUES (1, '1', 1700000100);",
+    );
+    let now = anibeam_core::time::now_secs();
+    let day = now + 24 * 60 * 60;
+    exec(
+        &b,
+        &format!(
+            "INSERT INTO completed (series_id, episode_key, at) VALUES (1, '2', {day});
+             INSERT INTO views (series_id, episode_key, at) VALUES (1, '2', {day});
+             INSERT INTO resume_points (series_id, episode_key, position, duration, at)
+                 VALUES (1, '2', 600, 1400, {day});
+             INSERT INTO history_removed (series_id, episode_key, at) VALUES (1, '1', {day});"
+        ),
+    );
+    let base = serve(&rt, &b);
+    let merged = pull(&rt, &a, &base);
+    assert!(!merged.any(), "{merged:?}");
+    assert_eq!(completed(&a), [("1".to_string(), 1700000100)]);
+    assert!(views(&a).is_empty() && resume(&a).is_empty() && removed(&a).is_empty());
+
+    let soon = now + 60;
+    exec(&b, &format!("UPDATE completed SET at = {soon};"));
+    assert_eq!(pull(&rt, &a, &base).completed, 1);
+    assert_eq!(completed(&a)[1], ("2".to_string(), soon));
 }

@@ -138,9 +138,10 @@ pub fn whose(t: &Tailnet, peer: Option<&Peer>) -> Asker {
     }
 }
 
-/// Whether an episode is taken from a device (#1779), and why not. Taking one writes a
-/// file, so unlike [`asker`], which counts every trusted device as the owner's while the
-/// host cannot tell people apart, this takes only what is known to be the owner's.
+/// Whether a device is known to be the owner's, and why not. An episode it sends (#1779)
+/// writes a file, and the watch history computers exchange (#561) is the owner's own, so
+/// unlike [`asker`], which counts every trusted device as the owner's while the host
+/// cannot tell people apart, this takes only what the tailnet says is theirs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Receives {
     /// This machine, or a device of the person it belongs to.
@@ -156,7 +157,13 @@ pub enum Receives {
     Outside,
 }
 
-/// Whether an episode is taken from `from`, by the tailnet as last read.
+/// Whether the tailnet has `peer` as a device of the person this machine belongs to: never
+/// a tagged one, and none while nobody is known to own this machine.
+pub fn owners(t: &Tailnet, peer: &Peer) -> bool {
+    !peer.tagged && t.me_user.is_some() && peer.user == t.me_user
+}
+
+/// Whether `from` is known to be the owner's, by the tailnet as last read.
 pub fn receives(from: IpAddr, tailnet: Option<&Tailnet>) -> Receives {
     let from = canonical(from);
     if from.is_loopback() {
@@ -171,11 +178,11 @@ pub fn receives(from: IpAddr, tailnet: Option<&Tailnet>) -> Receives {
     if t.me.contains(&from) {
         return Receives::Yes;
     }
-    let Some(me) = t.me_user.as_deref() else {
+    if t.me_user.is_none() {
         return Receives::NoOwner;
-    };
+    }
     match t.peer(from) {
-        Some(p) if !p.tagged && p.user.as_deref() == Some(me) => Receives::Yes,
+        Some(p) if owners(t, p) => Receives::Yes,
         _ => Receives::NotOwners,
     }
 }

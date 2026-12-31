@@ -315,7 +315,7 @@ fn a_phone_pairs_over_the_home_network_and_its_signed_hello_is_the_full_one() {
     assert!(hello.tickets);
     for feature in [
         wire::FEATURE_PEERS,
-        wire::FEATURE_HISTORY,
+        wire::FEATURE_LIBRARY,
         wire::FEATURE_STREAM,
     ] {
         assert!(hello.features.iter().any(|f| f == feature), "{feature}");

@@ -155,6 +155,9 @@ pub struct Host {
     dns_name: Mutex<Option<String>>,
     /// When each other computer's history was last pulled, by its base URL.
     pub(crate) pulled: Mutex<std::collections::HashMap<String, Instant>>,
+    /// The tailnet did not say whose this computer is when the owner's other computers
+    /// were to be pulled from, so the supervisor tries again at its next look.
+    pub(crate) history_owed: AtomicBool,
     /// This machine's key and the keys it is paired with (#555).
     pub keys: keys::Keys,
     /// The device pairing with this one right now, if any (#557).
@@ -248,6 +251,7 @@ impl Host {
             reading: Mutex::new(()),
             fixed_status: Mutex::new(None),
             pulled: Mutex::new(std::collections::HashMap::new()),
+            history_owed: AtomicBool::new(false),
             keys: keys::Keys::new(),
             pairing: pairing::Pairing::default(),
             tickets: tickets::Tickets::default(),
@@ -1133,7 +1137,7 @@ async fn supervise(
                 {
                     status.put(Some(&cancel), s.status());
                     // Serving on the tailnet: learn the name and catch up
-                    // with every trusted Anibeam that is up. Not on an
+                    // with the owner's other Anibeams that are up. Not on an
                     // address a test or the env var chose, which is no
                     // tailnet.
                     if tailnet_added && bind.is_none() {
@@ -1160,6 +1164,12 @@ async fn supervise(
                     }
                 }
             }
+        }
+        if serving.is_some()
+            && let Some(host) = host.upgrade()
+            && host.history_owed.swap(false, Ordering::SeqCst)
+        {
+            history::pull_all(&host);
         }
         tokio::select! {
             _ = cancel.cancelled() => break,
