@@ -186,7 +186,7 @@ def own_flow(bed, save_to):
                     w.shot("own-04-library")
                     expect(count >= 3, f"episodes 2 and 3 of Mushishi, a show in the library, were saved to "
                            f"{sorted({x[1] for x in v['saved'] if 'Lumen' in x[0]})}, outside it, and the library has {count} of its 3 episodes. "
-                           "Download all sends DownloadReleases with no series (DownloadsPage.qml downloadTo), so show_folder (lib.rs) never puts them in the show's folder")
+                           "Download all sends DownloadReleases with no series (DownloadsPage.qml download), so show_folder (lib.rs) never puts them in the show's folder")
                     return
                 v.update(run_kept(w, then, 1200))
                 # The roll's prune, read before following can fetch anything again
