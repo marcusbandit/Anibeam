@@ -1808,10 +1808,11 @@ pub fn download_telling(
                 .await?;
             // A client that ignored the save path put them under its own root
             move_home(&owner, &plan.now, &result, home.as_deref());
-            let mut extra = replace::describe(&options, &followups);
+            let here = settings::files_here(&settings::read(&owner.services)?);
+            let mut extra = replace::describe(&options, &followups, here);
             extra.push_str(&rolling::describe(&plan));
             // A show new to the library rolls on into the folder its first episodes went to
-            if home.is_none() && settings::files_here(&settings::read(&owner.services)?) {
+            if home.is_none() && here {
                 for roll in &mut plan.rolls {
                     roll.home = Some(result.save_path.clone());
                 }

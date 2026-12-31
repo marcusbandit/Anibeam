@@ -13,7 +13,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
-use rusqlite::params;
 use tokio::sync::Notify;
 
 use crate::Downloads;
@@ -31,8 +30,13 @@ use anibeam_library::{Library, scan};
 const QUIET: Duration = Duration::from_secs(60);
 /// How long a file has to turn up before the person is told it has not.
 const TELL_AFTER_SECS: i64 = 3600;
-/// How much of the end of a new file is read, to see that it was written.
-const END: u64 = 64 * 1024;
+/// How often a file that is here and yet not whole is looked at once the person was told,
+/// and one that is whole while the drive of the old one is out.
+const SLOW: Duration = Duration::from_secs(600);
+/// How much of a new file is read to see that it was written: this many blocks of this size
+/// spread over it, the first and the last at its ends. A smaller block could be silence.
+const BLOCKS: u64 = 32;
+const BLOCK: u64 = 64 * 1024;
 
 pub(crate) struct Arrivals {
     /// The library the files land in, linked by `Core::open`.
@@ -142,14 +146,17 @@ struct Wanted {
     asked_at: i64,
     /// The library's files with the new one's episode and size.
     listed: Vec<String>,
-    /// Whether the library still has a file for it to replace.
-    replaces: bool,
+    /// The files it replaces, those the library still has.
+    old: Vec<String>,
 }
 
 /// What of a waiting replacement is here.
 struct Found {
     entry: Replacement,
+    /// The library still has a file for it to replace.
     replaces: bool,
+    /// The disk does not answer for one of those, as with its drive out.
+    away: bool,
     whole: Vec<String>,
     changing: bool,
     stuck: bool,
@@ -162,6 +169,8 @@ struct Looks {
     seen: Seen,
     /// The last finish a scan was made for.
     scanned: i64,
+    /// Each series and time to tell of it that a scan was made for.
+    called: HashSet<(u64, i64)>,
 }
 
 impl Looks {
@@ -176,21 +185,27 @@ impl Looks {
             .filter(|(_, e)| !e.told)
             .map(|(_, e)| e.at)
             .max();
-        let due: BTreeSet<u64> = tell_at(&before)
+        let due: BTreeMap<u64, i64> = tell_at(&before)
             .into_iter()
             .filter(|(_, at)| *at <= now)
-            .map(|(series, _)| series)
             .collect();
         let rested = newest.filter(|at| *at > self.scanned && now - at >= settle);
-        if rested.is_some() || !due.is_empty() {
+        let called = self.called.len();
+        self.called.extend(due.clone());
+        if rested.is_some() || self.called.len() > called {
             scan_library(downloads).await;
             self.scanned = rested.unwrap_or(self.scanned);
         }
-        let settling = !before.is_empty() && self.pass(downloads, &due, quiet).await;
+        let again = if before.is_empty() {
+            None
+        } else {
+            self.pass(downloads, &due, quiet).await
+        };
 
         let after = waiting(&downloads.services);
         if after.is_empty() {
             self.seen.0.clear();
+            self.called.clear();
             return None;
         }
         let now = now_secs();
@@ -199,26 +214,28 @@ impl Looks {
             .filter(|(_, e)| !e.told && e.at > self.scanned)
             .map(|(_, e)| e.at + settle)
             .max();
-        let next = tell_at(&after).into_values().chain(scan_at).min();
+        let tell = tell_at(&after).into_iter();
+        let tell = tell.filter(|t| !self.called.contains(t)).map(|(_, at)| at);
+        let next = tell.chain(scan_at).min();
         let wait = next.map(|at| Duration::from_secs((at - now).max(0) as u64).max(quiet));
-        if settling { Some(quiet) } else { wait }
+        [again, wait].into_iter().flatten().min()
     }
 
     /// Replaces what has arrived and settled, and tells the person of the series in `due`
-    /// what has not. Whether a file is here and still settling.
+    /// what has not. How long until a file that is here is worth another look.
     async fn pass(
         &mut self,
         downloads: &Arc<Downloads>,
-        due: &BTreeSet<u64>,
+        due: &BTreeMap<u64, i64>,
         quiet: Duration,
-    ) -> bool {
+    ) -> Option<Duration> {
         let services: &Services = &downloads.services;
         // The disk and the client answer when they like, so both are asked before the lock
         let found = match self.find(services, quiet).await {
             Ok(f) => f,
             Err(e) => {
                 tracing::warn!("new files not looked for: {e}");
-                return false;
+                return Some(SLOW);
             }
         };
         // The client's paths are this machine's only when its new file is at the very path
@@ -233,7 +250,7 @@ impl Looks {
             Ok(f) => f,
             Err(e) => {
                 tracing::warn!("download followups not read: {e}");
-                return false;
+                return Some(SLOW);
             }
         };
         let new_hashes: HashSet<String> = before
@@ -242,20 +259,27 @@ impl Looks {
             .map(|f| f.hash.clone())
             .collect();
         let mut fus = before.clone();
-        let mut settling = false;
-        let mut missing: BTreeMap<u64, BTreeSet<u32>> = BTreeMap::new();
-        for f in fus.iter_mut() {
-            let Some(series) = f.series else { continue };
+        let mut again: Vec<Duration> = Vec::new();
+        let mut missing: BTreeMap<(u64, String), BTreeSet<u32>> = BTreeMap::new();
+        for i in 0..fus.len() {
+            let (id, Some(series)) = (fus[i].id, fus[i].series) else {
+                continue;
+            };
             let mut left = Vec::new();
-            for mut entry in std::mem::take(&mut f.replace) {
+            for mut entry in std::mem::take(&mut fus[i].replace) {
                 let here = found
-                    .get(&(f.id, entry.episode))
-                    .filter(|h| h.entry == entry);
+                    .get(&(id, entry.episode))
+                    .filter(|h| h.entry.elsewhere == entry.elsewhere);
                 let Some(here) = here else {
                     left.push(entry);
                     continue;
                 };
                 if !here.replaces {
+                    continue;
+                }
+                if !here.whole.is_empty() && here.away {
+                    again.push(SLOW);
+                    left.push(entry);
                     continue;
                 }
                 if !here.whole.is_empty() {
@@ -269,30 +293,37 @@ impl Looks {
                         &new_hashes,
                     )
                     .await;
+                    replace::pass_on(&mut fus, id, series, &entry, &here.whole);
                     continue;
                 }
-                if let Some(there) = entry.elsewhere.as_mut().filter(|e| !e.told) {
-                    if due.contains(&series) && !here.changing {
-                        there.told = true;
-                        missing.entry(series).or_default().insert(entry.episode);
-                    } else {
-                        settling |= here.stuck;
-                    }
+                if let Some(there) = entry.elsewhere.as_mut().filter(|e| !e.told)
+                    && due.contains_key(&series)
+                    && !here.changing
+                {
+                    there.told = true;
+                    let of = (series, there.client.clone());
+                    missing.entry(of).or_default().insert(entry.episode);
                 }
-                settling |= here.changing;
+                let told = entry.elsewhere.as_ref().is_some_and(|e| e.told);
+                if here.changing || (here.stuck && !told) {
+                    again.push(quiet);
+                } else if here.stuck {
+                    again.push(SLOW);
+                }
                 left.push(entry);
             }
-            f.replace = left;
+            fus[i].replace = left;
         }
-        for (series, episodes) in missing {
-            say_missing(services, series, episodes.into_iter().collect());
+        for ((series, client), episodes) in missing {
+            let episodes: Vec<u32> = episodes.into_iter().collect();
+            say_missing(services, series, &client, &episodes);
         }
         let now = now_secs();
         fus.retain(|f| !f.is_done() && !f.is_expired(now));
         if let Err(e) = replace::save_changes(services, &before, &fus) {
             tracing::warn!("download followups not saved: {e}");
         }
-        settling
+        again.into_iter().min()
     }
 
     /// What of every waiting replacement is here, by followup and episode. The library is
@@ -324,7 +355,8 @@ impl Looks {
 impl Seen {
     fn find(&mut self, w: Wanted, quiet: Duration) -> Found {
         let mut found = Found {
-            replaces: w.replaces,
+            replaces: !w.old.is_empty(),
+            away: false,
             whole: Vec::new(),
             changing: false,
             stuck: false,
@@ -344,6 +376,10 @@ impl Seen {
                 Copied::Stuck => found.stuck = true,
             }
         }
+        if !found.whole.is_empty() {
+            let gone = |p: &String| std::fs::symlink_metadata(p).is_err();
+            found.away = w.old.iter().any(gone);
+        }
         found
     }
 
@@ -354,7 +390,7 @@ impl Seen {
             Some((last, since)) if *last == stamp => {
                 if since.elapsed() < quiet {
                     Copied::Changing
-                } else if closed(path) && written_to_the_end(path) {
+                } else if closed(path) && written(path) {
                     Copied::Whole
                 } else {
                     Copied::Stuck
@@ -396,29 +432,31 @@ fn closed(_: &str) -> bool {
     true
 }
 
-/// Whether the end of the file holds anything. A copy onto a Windows share has its full
-/// length from the start and says when it was modified only once it is done, so an empty end
-/// is all that shows it is under way, or broke off.
-fn written_to_the_end(path: &str) -> bool {
+/// Whether something was written all over the file, judged by blocks spread over it. A copy
+/// onto a Windows share has its full length from the start and says when it was modified only
+/// once it is done, and a file fetched in several parts can have its end first. An empty
+/// block is all that shows such a one is under way, or broke off.
+fn written(path: &str) -> bool {
     use std::io::{Read as _, Seek as _, SeekFrom};
-    let end = || {
+    let all = || {
         let mut file = std::fs::File::open(path)?;
-        let len = file.metadata()?.len();
-        file.seek(SeekFrom::Start(len.saturating_sub(END)))?;
-        let mut end = Vec::new();
-        file.take(END).read_to_end(&mut end)?;
-        std::io::Result::Ok(end)
+        let last = file.metadata()?.len().saturating_sub(BLOCK);
+        let mut block = Vec::new();
+        for i in 0..BLOCKS {
+            file.seek(SeekFrom::Start(last * i / (BLOCKS - 1)))?;
+            block.clear();
+            (&mut file).take(BLOCK).read_to_end(&mut block)?;
+            if block.iter().all(|b| *b == 0) {
+                return Ok(false);
+            }
+        }
+        std::io::Result::Ok(true)
     };
-    end().is_ok_and(|end| end.iter().any(|b| *b != 0))
+    all().unwrap_or(false)
 }
 
-/// Every replacement in `fus` that waits, with what the library lists for it now. The new
-/// file is looked for in any series: a client on another machine names the show's folder
-/// its own way.
+/// Every replacement in `fus` that waits, with what the library lists for it now.
 fn wanted(c: &rusqlite::Connection, fus: Vec<Followup>) -> Result<Vec<Wanted>, CoreError> {
-    let mut stmt = c.prepare(
-        "SELECT path FROM files WHERE kind = 'episode' AND number = ?1 AND size = ?2 ORDER BY path",
-    )?;
     let mut out = Vec::new();
     for f in fus {
         let Some(series) = f.series else { continue };
@@ -426,16 +464,13 @@ fn wanted(c: &rusqlite::Connection, fus: Vec<Followup>) -> Result<Vec<Wanted>, C
             let Some(there) = &entry.elsewhere else {
                 continue;
             };
-            let rows = stmt.query_map(params![entry.episode as f64, there.size as i64], |r| {
-                r.get::<_, String>(0)
-            })?;
-            let listed = rows.collect::<Result<_, _>>()?;
+            let listed = replace::files_of_size(c, entry.episode, there.size)?;
             let old = replace::library_files(c, series, entry.episode)?;
             out.push(Wanted {
                 id: f.id,
                 asked_at: f.created_at,
                 listed,
-                replaces: !replace::still_listed(&entry, &old).is_empty(),
+                old: replace::still_listed(&entry, &old),
                 entry,
             });
         }
@@ -443,9 +478,10 @@ fn wanted(c: &rusqlite::Connection, fus: Vec<Followup>) -> Result<Vec<Wanted>, C
     Ok(out)
 }
 
-/// The files of `listed` with the new one's exact size on disk. One of the old files is the
-/// new one only at the new one's own path, or when it was written since `asked_at`: the
-/// same release got again has the size of the damaged one.
+/// The files of `listed` with the new one's exact size on disk. One that was here before the
+/// new one was done is it only at the new one's own path, or when it was written since
+/// `asked_at`: the same release got again has the size of the damaged one, and another
+/// folder can hold it too.
 fn arrived(
     entry: &Replacement,
     there: &Elsewhere,
@@ -462,7 +498,7 @@ fn arrived(
             continue;
         }
         let modified = meta.modified().ok();
-        let was_here = entry.old.contains(path)
+        let was_here = (entry.old.contains(path) || there.others.contains(path))
             && !replace::same_file(path, &there.path)
             && modified.is_none_or(|m| m < asked_at);
         if !was_here {
@@ -491,19 +527,11 @@ async fn scan_library(downloads: &Arc<Downloads>) {
     }
 }
 
-/// Says once that the episodes finished on another machine are not in the library here.
-fn say_missing(services: &Services, series: u64, episodes: Vec<u32>) {
-    let client = crate::settings::read(services)
-        .ok()
-        .and_then(|s| {
-            let active = s.active_client;
-            s.saved_clients.into_iter().find(|c| c.id == active)
-        })
-        .map(|c| c.name)
-        .filter(|n| !n.trim().is_empty())
-        .unwrap_or_else(|| TorrentClient::Qbittorrent.as_str().to_string());
+/// Says once that the episodes `client` finished on another machine are not in the library
+/// here.
+fn say_missing(services: &Services, series: u64, client: &str, episodes: &[u32]) {
     let title = title_of(services, series);
-    let list = anibeam_releases::grid::runs(&episodes);
+    let list = anibeam_releases::grid::runs(episodes);
     services.bus.say(
         Level::Warn,
         Stage::Downloads,
@@ -512,7 +540,7 @@ fn say_missing(services: &Services, series: u64, episodes: Vec<u32>) {
             count = episodes.len() as u64,
             episodes = list.as_str(),
             title = title.as_str(),
-            client = client.as_str()
+            client = client
         ),
         format!(
             "{title}: {list} finished on {client} but not in the library here, so the old files stay"
@@ -545,6 +573,7 @@ mod tests {
     use crate::testing::Teams;
     use anibeam_foundation::events::Collector;
     use anibeam_foundation::store::settings;
+    use rusqlite::params;
     use std::path::{Path, PathBuf};
 
     const NEW: usize = 900;
@@ -656,7 +685,8 @@ mod tests {
                 path: format!("/srv/TV/Example Show - {episode:02}.mkv"),
                 size: NEW as u64,
                 at,
-                told: false,
+                client: "qBittorrent".into(),
+                ..Default::default()
             }),
         }
     }
@@ -690,17 +720,42 @@ mod tests {
         rig.teams.shutdown();
     }
 
-    /// A copy that broke off has the size and none of the end.
+    /// A copy that broke off has the size and a part with nothing in it.
     #[test]
     fn a_copy_that_broke_off_is_called_missing() {
         let rig = Rig::open();
-        let mut half = vec![0; NEW + END as usize];
-        half[..NEW].fill(b'n');
+        let mut half = vec![b'n'; 8 * BLOCK as usize];
+        half[2 * BLOCK as usize..5 * BLOCK as usize].fill(0);
         std::fs::write(rig.at("[Kumo] Example Show - 02.mkv"), &half).unwrap();
         rig.finished_sized(&[2], now_secs() - TELL_AFTER_SECS, half.len());
         look(&rig.teams.downloads);
         assert!(within(|| rig.said().len() == 1));
         assert!(Path::new(&rig.old(2)).exists());
+        rig.teams.shutdown();
+    }
+
+    /// The library lists the old file, and the disk has nothing there, as with its drive out.
+    #[test]
+    fn a_new_file_waits_for_the_drive_of_the_old_one() {
+        let rig = Rig::open();
+        let new = rig.at("[Kumo] Example Show - 02.mkv");
+        std::fs::write(&new, vec![b'n'; NEW]).unwrap();
+        let mut seen = Seen::default();
+        let mut look = || {
+            let w = Wanted {
+                id: 1,
+                entry: entry(2, vec![rig.old(2)], 0),
+                asked_at: 0,
+                listed: vec![new.clone()],
+                old: vec![rig.old(2)],
+            };
+            seen.find(w, Duration::ZERO)
+        };
+        assert!(look().changing);
+        let found = look();
+        assert!(found.replaces && !found.away && found.whole == [new.clone()]);
+        std::fs::remove_file(rig.old(2)).unwrap();
+        assert!(look().away);
         rig.teams.shutdown();
     }
 
@@ -821,6 +876,9 @@ mod tests {
             std::slice::from_ref(&old)
         );
         assert!(found(entry(3, Vec::new(), 0), asked).is_empty());
+        let mut twice = entry(2, vec![rig.old(1)], 0);
+        twice.elsewhere.as_mut().unwrap().others = vec![old.clone()];
+        assert!(found(twice, asked).is_empty(), "in another folder already");
         std::fs::write(&old, vec![b'o'; NEW / 2]).unwrap();
         assert!(
             found(entry(2, Vec::new(), 0), asked).is_empty(),

@@ -93,13 +93,20 @@ pub struct Replacement {
 }
 
 /// The new file as a client on another machine finished it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Elsewhere {
     /// Its path there, which names nothing here unless the library lists the same one.
     pub path: String,
     pub size: u64,
     /// When this core saw it finished.
     pub at: i64,
+    /// The client's name, as the person knows it.
+    #[serde(default)]
+    pub client: String,
+    /// The library's files of any series with its episode and size by then: the same release
+    /// in another folder, unless one is written later.
+    #[serde(default)]
+    pub others: Vec<String>,
     /// The person was told it is not here.
     #[serde(default)]
     pub told: bool,
@@ -315,7 +322,7 @@ fn finished_elsewhere(
         path: written_paths(t, std::slice::from_ref(file)).pop()?,
         size: file.size,
         at: now,
-        told: false,
+        ..Default::default()
     })
 }
 
@@ -501,6 +508,20 @@ pub(crate) fn library_files(
     Ok(out)
 }
 
+/// The library's files of `episode` and `size` in any series: a client on another machine
+/// names the show's folder its own way.
+pub(crate) fn files_of_size(
+    c: &rusqlite::Connection,
+    episode: u32,
+    size: u64,
+) -> Result<Vec<String>, CoreError> {
+    let mut stmt = c.prepare_cached(
+        "SELECT path FROM files WHERE kind = 'episode' AND number = ?1 AND size = ?2 ORDER BY path",
+    )?;
+    let rows = stmt.query_map(params![episode as f64, size as i64], |r| r.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 pub(crate) fn library_sources(c: &rusqlite::Connection) -> Result<Vec<String>, CoreError> {
     let mut stmt = c.prepare("SELECT path FROM sources")?;
     let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
@@ -669,28 +690,41 @@ pub fn video_followup(link: &str, added: &AddedTorrents) -> Option<Followup> {
     })
 }
 
-/// The new download `f` takes over from the ones before it that wait for the same episode's
-/// file from another machine: that file, should it come, is one more to replace.
-fn take_over(cur: &mut Vec<Followup>, f: &mut Followup) {
-    for before in cur.iter_mut().filter(|b| b.series == f.series) {
-        before.replace.retain(|r| {
-            let Some(there) = &r.elsewhere else {
+/// The episode of the followup `id` was just replaced by `new`, the files of its new one here
+/// (none when a client on this machine wrote them). A replacement asked for before it waits
+/// for nothing the person still wants, and one asked for after it has `new` to replace too,
+/// or is done when the same file is what it waits for.
+pub(crate) fn pass_on(
+    fus: &mut [Followup],
+    id: u64,
+    series: u64,
+    done: &Replacement,
+    new: &[String],
+) {
+    for f in fus.iter_mut().filter(|f| f.series == Some(series)) {
+        let before = f.id < id;
+        f.replace.retain_mut(|r| {
+            if f.id == id || r.episode != done.episode {
                 return true;
-            };
-            let Some(mine) = f.replace.iter_mut().find(|m| m.episode == r.episode) else {
-                return true;
-            };
-            if !mine.old.contains(&there.path) {
-                mine.old.push(there.path.clone());
             }
-            false
+            if before {
+                return r.elsewhere.is_none();
+            }
+            let size = |r: &Replacement| r.elsewhere.as_ref().map(|e| e.size);
+            if !new.is_empty() && size(r).is_some() && size(r) == size(done) {
+                return false;
+            }
+            let more = new.iter().filter(|p| !r.old.contains(p));
+            let more: Vec<String> = more.cloned().collect();
+            r.old.extend(more);
+            true
         });
     }
-    cur.retain(|b| !b.is_done());
 }
 
-/// A line for the job's message: what the download will also do.
-pub fn describe(options: &DownloadOptions, followups: &[Followup]) -> String {
+/// A line for the job's message: what the download will also do. `here` is whether the client
+/// saves on this machine.
+pub fn describe(options: &DownloadOptions, followups: &[Followup], here: bool) -> String {
     let mut bits = Vec::new();
     if options.sequential {
         bits.push("in order".to_string());
@@ -698,8 +732,13 @@ pub fn describe(options: &DownloadOptions, followups: &[Followup]) -> String {
     let n: usize = followups.iter().map(|f| f.replace.len()).sum();
     if n > 0 {
         bits.push(format!(
-            "replacing {n} {} once the new files finish",
-            anibeam_foundation::words::pick(n, "episode", "episodes")
+            "replacing {n} {} once the new files {}",
+            anibeam_foundation::words::pick(n, "episode", "episodes"),
+            if here {
+                "finish"
+            } else {
+                "are in the library here"
+            }
         ));
     }
     if bits.is_empty() {
@@ -745,7 +784,6 @@ pub async fn after_add(
         for mut f in followups {
             next += 1;
             f.id = next;
-            take_over(&mut cur, &mut f);
             ids.push(next);
             cur.push(f);
         }
@@ -941,6 +979,7 @@ pub async fn tick(downloads: &Arc<Downloads>, client: &QbtClient, torrents: &[To
     // A client on another machine finished a file in this pass
     let mut finished_there = false;
     let mut moving = false;
+    let mut replaced = Vec::new();
     let mut live: HashSet<String> = torrents.iter().map(|t| t.hash.to_lowercase()).collect();
     let new_hashes: HashSet<String> = fus
         .iter()
@@ -996,7 +1035,8 @@ pub async fn tick(downloads: &Arc<Downloads>, client: &QbtClient, torrents: &[To
                 waiting.push(entry);
                 continue;
             }
-            if !crate::settings::read(services).is_ok_and(|s| crate::settings::files_here(&s)) {
+            let set = crate::settings::read(services).ok();
+            if !set.as_ref().is_some_and(crate::settings::files_here) {
                 // Done, and still to leave the client's folder for unfinished ones
                 let whole = t.progress >= 1.0;
                 let apart = outside_its_folder(t) && (!whole || now - t.completion_on < MOVE_SECS);
@@ -1007,6 +1047,22 @@ pub async fn tick(downloads: &Arc<Downloads>, client: &QbtClient, torrents: &[To
                     continue;
                 }
                 entry.elsewhere = finished_elsewhere(entry.episode, t, &files, now);
+                if let Some(there) = &mut entry.elsewhere {
+                    let (episode, size) = (entry.episode, there.size);
+                    let others = services
+                        .store
+                        .read(move |c| files_of_size(c, episode, size));
+                    match others {
+                        Ok(others) => there.others = others,
+                        Err(e) => {
+                            tracing::warn!("files like the new one not read: {e}");
+                            entry.elsewhere = None;
+                            waiting.push(entry);
+                            continue;
+                        }
+                    }
+                    there.client = set.as_ref().map(client_name).unwrap_or_default();
+                }
                 finished_there |= entry.elsewhere.is_some();
                 waiting.push(entry);
                 continue;
@@ -1022,9 +1078,13 @@ pub async fn tick(downloads: &Arc<Downloads>, client: &QbtClient, torrents: &[To
                     &new_hashes,
                 )
                 .await;
+                replaced.push((f.id, series, entry));
             }
         }
         f.replace = waiting;
+    }
+    for (id, series, entry) in &replaced {
+        pass_on(&mut fus, *id, *series, entry, &[]);
     }
     // `torrents` may have been read before another tick bound a followup, so one it misses is
     // asked for again before it counts as removed
@@ -1066,6 +1126,15 @@ pub async fn tick(downloads: &Arc<Downloads>, client: &QbtClient, torrents: &[To
         crate::arrivals::look(downloads);
     }
     moving
+}
+
+/// The name of the client in use, as the person gave it.
+fn client_name(s: &DownloadSettings) -> String {
+    let saved = s.saved_clients.iter().find(|c| c.id == s.active_client);
+    saved
+        .map(|c| c.name.clone())
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| TorrentClient::Qbittorrent.as_str().to_string())
 }
 
 /// The torrents left the client with their files: nothing comes of what was asked of them.
@@ -1688,7 +1757,7 @@ mod tests {
             path: "/srv/TV/Show - 02.mkv".into(),
             size: 900,
             at,
-            told: false,
+            ..Default::default()
         })
     }
 
@@ -1811,29 +1880,45 @@ mod tests {
     }
 
     #[test]
-    fn a_second_replacement_takes_over_from_one_still_waiting() {
+    fn what_one_replacement_brought_is_the_next_ones_to_replace() {
         let entry = |episode, elsewhere| Replacement {
             episode,
             old: vec![format!("/lib/{episode}.mkv")],
             elsewhere,
         };
-        let mut waits = followup("[Kumo] Show", 0);
-        waits.replace = vec![entry(1, elsewhere(5)), entry(2, elsewhere(5))];
-        let mut other = followup("[Kumo] Other", 0);
-        other.series = Some(2);
-        other.replace = vec![entry(2, elsewhere(5))];
-        let mut loads = followup("[Kumo] Show", 0);
-        loads.replace = vec![entry(2, None)];
-        let mut cur = vec![waits, other.clone(), loads.clone()];
-        let mut new = followup("[Lumen] Show", 9);
-        new.replace = vec![entry(2, None)];
-        take_over(&mut cur, &mut new);
-        assert_eq!(cur[0].replace, [entry(1, elsewhere(5))]);
-        assert_eq!(cur[1..], [other, loads]);
-        assert_eq!(new.replace[0].old, ["/lib/2.mkv", "/srv/TV/Show - 02.mkv"]);
-        new.replace = vec![entry(1, None)];
-        take_over(&mut cur, &mut new);
-        assert_eq!(cur.len(), 2, "nothing is left of the first");
+        let asked = |id, series, replace| Followup {
+            id,
+            series: Some(series),
+            replace,
+            ..followup("[Kumo] Show", 0)
+        };
+        let sized = |size| elsewhere(5).map(|e| Elsewhere { size, ..e });
+        let all = || {
+            vec![
+                asked(1, 1, vec![entry(1, elsewhere(5)), entry(2, elsewhere(5))]),
+                asked(2, 2, vec![entry(2, elsewhere(5))]),
+                asked(3, 1, vec![entry(2, None)]),
+                asked(4, 1, vec![entry(2, sized(700))]),
+            ]
+        };
+        let new = ["/lib/new.mkv".to_string()];
+        let had = |f: &Followup| f.replace.iter().map(|r| r.old.len()).collect::<Vec<_>>();
+
+        let mut fus = all();
+        fus[0].replace.pop();
+        pass_on(&mut fus, 1, 1, &entry(2, elsewhere(5)), &new);
+        let left: Vec<_> = fus.iter().map(had).collect();
+        assert_eq!(left, [vec![1], vec![1], vec![2], vec![2]]);
+
+        let mut fus = all();
+        fus[2].replace.pop();
+        pass_on(&mut fus, 3, 1, &entry(2, sized(700)), &new);
+        let left: Vec<_> = fus.iter().map(had).collect();
+        assert_eq!(
+            left,
+            [vec![1], vec![1], vec![], vec![]],
+            "one file for both"
+        );
     }
 
     #[test]
