@@ -1067,6 +1067,7 @@ core-library-source-back = La carpeta { $folder } ha vuelto.
 core-library-source-unavailable = La carpeta { $folder } no está disponible. Comprueba que su disco esté conectado.
 core-library-source-unreadable = No se pudo leer la carpeta { $folder }. Comprueba que su disco esté conectado.
 core-library-source-looks-empty = La carpeta { $folder } parece vacía, así que tus series se dejaron como estaban.
+core-library-source-other-folder = La carpeta { $folder } está ahí, pero tus series no están dentro, así que no se cambió nada. Comprueba que el disco correcto esté conectado o revisa la biblioteca para usar lo que hay ahora.
 core-library-source-reconcile-failed = No se pudieron actualizar las series de { $folder }.
 core-library-scan-done =
     Carpetas revisadas: { $added ->
@@ -1178,6 +1179,11 @@ core-downloads-resumed =
     { $count ->
         [one] { $count } descarga reanudada.
        *[other] { $count } descargas reanudadas.
+    }
+core-downloads-seeding =
+    { $count ->
+        [one] Compartiendo { $count } descarga.
+       *[other] Compartiendo { $count } descargas.
     }
 core-downloads-deleted-with-files =
     { $count ->

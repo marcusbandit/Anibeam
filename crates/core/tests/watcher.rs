@@ -1,0 +1,344 @@
+//! A library source on a drive that comes and goes while Anibeam runs (#1191, #1691), with
+//! real mounts. Mounting takes root, so a test that mounts runs itself again in a user
+//! namespace where it is root. On a machine that allows none it passes untried, except in CI,
+//! where the workflow allows them.
+#![cfg(target_os = "linux")]
+
+mod common;
+use anibeam_core::events::Collector;
+use anibeam_core::*;
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+use std::sync::Arc;
+use std::time::Duration;
+
+const INSIDE: &str = "ANIBEAM_TEST_MAY_MOUNT";
+
+/// Whether the test may mount. When not, it has just run where it may.
+fn may_mount(test: &str) -> bool {
+    if std::env::var_os(INSIDE).is_some() {
+        return true;
+    }
+    let allowed = Command::new("unshare")
+        .args(["-rm", "mount", "-t", "tmpfs", "drive", "/tmp"])
+        .output()
+        .is_ok_and(|out| out.status.success());
+    if !allowed {
+        assert!(std::env::var_os("CI").is_none(), "CI allows no mounts");
+        eprintln!("skipped: no user namespace to mount in");
+        return false;
+    }
+    let status = Command::new("unshare")
+        .arg("-rm")
+        .arg(std::env::current_exe().unwrap())
+        .args(["--exact", "--nocapture", test])
+        .env(INSIDE, "1")
+        .status()
+        .unwrap();
+    assert!(status.success());
+    false
+}
+
+fn run(program: &str, args: &[&str]) {
+    let out = Command::new(program).args(args).output().unwrap();
+    assert!(out.status.success(), "{program} {args:?}: {out:?}");
+}
+
+/// Mounts a drive at `at` with `fill` already on it: filled out of sight and moved into
+/// place, so the mount is the only thing there is to notice. `-n` keeps `mount` from its
+/// own list in `/run/mount`, which root in a user namespace may not write.
+fn plug(at: &Path, fill: impl Fn(&Path)) {
+    let staging = tempfile::tempdir().unwrap();
+    let from = staging.path().to_str().unwrap();
+    run("mount", &["-n", "-t", "tmpfs", "drive", from]);
+    fill(staging.path());
+    run("mount", &["-n", "--move", from, at.to_str().unwrap()]);
+}
+
+fn unplug(at: &Path) {
+    run("umount", &["-n", "--lazy", at.to_str().unwrap()]);
+}
+
+fn episode(show: &Path, number: u32) {
+    fs::create_dir_all(show).unwrap();
+    let name = show.file_name().unwrap().to_str().unwrap();
+    fs::write(show.join(format!("{name} - {number:02}.mkv")), b"x").unwrap();
+}
+
+/// Waits for an event that came after the first `from` of them.
+fn then(c: &Collector, from: usize, what: &str, pred: impl Fn(&EventBody) -> bool) {
+    let came = c.wait_for(
+        |events| events.iter().skip(from).any(|e| pred(&e.body)),
+        Duration::from_secs(20),
+    );
+    assert!(came, "{what}; saw {:#?}", &c.events()[from..]);
+}
+
+fn holds(title: &'static str, episodes: u64) -> impl Fn(&EventBody) -> bool {
+    move |body| {
+        matches!(body, EventBody::SeriesChanged { series }
+            if series.iter().any(|s| s.title == title && s.episodes_on_disk == episodes))
+    }
+}
+
+fn source_is(available: bool) -> impl Fn(&EventBody) -> bool {
+    move |body| matches!(body, EventBody::SourceChanged { source } if source.available == available)
+}
+
+/// A core whose one source is `lib`, and its launch scan done.
+fn running(lib: impl Fn(&Path) -> std::path::PathBuf) -> Opened {
+    let http = anibeam_core::net::FakeHttp::new();
+    for _ in 0..6 {
+        let empty = serde_json::json!({ "data": { "Page": { "media": [] } } });
+        http.push_for("graphql.anilist.co", 200, empty.to_string());
+    }
+    let (dir, core, events) = common::open_core_with_http(http);
+    let lib = lib(&dir.path().canonicalize().unwrap());
+    let path = lib.to_string_lossy().into_owned();
+    core.call(Call::AddSource { path }).unwrap();
+    let scanned = |b: &EventBody| matches!(b, EventBody::ScanFinished { .. });
+    then(&events, 0, "no first scan", scanned);
+    let from = events.events().len();
+    core.start().unwrap();
+    then(&events, from, "no launch scan", scanned);
+    Opened {
+        lib,
+        core,
+        events,
+        _dir: dir,
+    }
+}
+
+struct Opened {
+    lib: std::path::PathBuf,
+    core: Arc<Core>,
+    events: Arc<Collector>,
+    _dir: common::Dir,
+}
+
+impl Opened {
+    fn now(&self) -> usize {
+        self.events.events().len()
+    }
+
+    fn then(&self, from: usize, what: &str, pred: impl Fn(&EventBody) -> bool) {
+        then(&self.events, from, what, pred);
+    }
+
+    /// Long enough for every scan the last change asked for, so that only a
+    /// watch can find what comes next.
+    fn settle(&self) {
+        std::thread::sleep(Duration::from_millis(1500));
+    }
+
+    fn nothing_went_missing(&self) {
+        let missing = |b: &EventBody| {
+            matches!(b, EventBody::SeriesRemoved { .. })
+                || matches!(b, EventBody::SeriesChanged { series } if series.iter().any(|s| s.missing))
+        };
+        let seen = self.events.events();
+        assert!(!seen.iter().any(|e| missing(&e.body)), "{seen:#?}");
+    }
+}
+
+impl Drop for Opened {
+    fn drop(&mut self) {
+        self.core.shutdown();
+        // A folder with a drive on it cannot be deleted.
+        let table = fs::read_to_string("/proc/self/mounts").unwrap_or_default();
+        let points = table.lines().filter_map(|line| line.split(' ').nth(1));
+        let dir = self._dir.path().canonicalize().unwrap_or_default();
+        let drives: Vec<&str> = points
+            .filter(|at| Path::new(at).starts_with(&dir))
+            .collect();
+        for at in drives.into_iter().rev() {
+            let _ = Command::new("umount").args(["-n", "--lazy", at]).status();
+        }
+    }
+}
+
+/// On a folder that is there all along, as an fstab entry's is: nothing in any folder
+/// changes, only the mount table does.
+#[test]
+fn a_drive_that_comes_and_goes_is_read_watched_and_left_alone() {
+    if !may_mount("a_drive_that_comes_and_goes_is_read_watched_and_left_alone") {
+        return;
+    }
+    let a = running(|root| {
+        fs::create_dir(root.join("drive")).unwrap();
+        root.join("drive/Anime")
+    });
+    let drive = a.lib.parent().unwrap();
+    for round in 1..=2 {
+        let from = a.now();
+        plug(drive, |d| episode(&d.join("Anime/Show"), 1));
+        a.then(from, &format!("never back, round {round}"), source_is(true));
+        a.settle();
+        let from = a.now();
+        episode(&a.lib.join("Show"), 2);
+        a.then(from, "not watched", holds("Show", 2));
+        a.settle();
+
+        // One saved in the bare mount point while the drive is out is not the library, and
+        // the log says why the folder stays away.
+        let from = a.now();
+        unplug(drive);
+        a.then(from, "never away", source_is(false));
+        a.settle();
+        let from = a.now();
+        episode(&a.lib.join("Stray"), 1);
+        let reason = |b: &EventBody| matches!(b, EventBody::Notice);
+        a.then(from, "no reason given", reason);
+        a.settle();
+        fs::remove_dir_all(&a.lib).unwrap();
+        a.settle();
+        let said: Vec<Event> = a.events.events().split_off(from);
+        let reasons = said.iter().filter_map(|e| e.plain.as_deref());
+        let reasons: Vec<&str> = reasons.filter(|p| p.contains("is there")).collect();
+        assert_eq!(reasons.len(), 1, "{said:#?}");
+        a.nothing_went_missing();
+    }
+    let seen = a.events.events();
+    for line in seen.iter().filter_map(|e| e.plain.as_deref()) {
+        assert!(!line.contains("wrong with your library"), "{seen:#?}");
+    }
+}
+
+#[test]
+fn a_drive_mounted_on_a_folder_inside_a_source_is_read_and_watched() {
+    if !may_mount("a_drive_mounted_on_a_folder_inside_a_source_is_read_and_watched") {
+        return;
+    }
+    let a = running(|root| {
+        episode(&root.join("lib/Show"), 1);
+        fs::create_dir(root.join("lib/Other")).unwrap();
+        root.join("lib")
+    });
+    let other = a.lib.join("Other");
+    let from = a.now();
+    plug(&other, |d| {
+        fs::write(d.join("Other - 01.mkv"), b"x").unwrap()
+    });
+    a.then(from, "never noticed", holds("Other", 1));
+    a.settle();
+    let from = a.now();
+    episode(&other, 2);
+    a.then(from, "not watched", holds("Other", 2));
+    // What was watched before still is.
+    let from = a.now();
+    episode(&a.lib.join("Show"), 2);
+    a.then(from, "no longer watched", holds("Show", 2));
+    a.settle();
+
+    // Another drive in its place is not the one whose shows are on record.
+    unplug(&other);
+    a.settle();
+    let from = a.now();
+    plug(&other, |d| episode(&d.join("Stray"), 1));
+    let said = |e: &Event| {
+        let words = e.plain.as_deref().unwrap_or_default();
+        words.contains("Other") && words.contains("is there")
+    };
+    let came = a.events.wait_for(
+        |events| events.iter().skip(from).any(said),
+        Duration::from_secs(20),
+    );
+    assert!(came, "no reason given");
+    a.nothing_went_missing();
+    // Unless a person says that it is.
+    let from = a.now();
+    a.core.call(Call::Scan { source: None }).unwrap();
+    a.then(from, "never taken", holds("Other", 1));
+}
+
+/// The way a desktop does it: a folder first, then the drive on it, and the folder goes
+/// after the drive.
+#[test]
+fn a_mount_point_made_for_its_drive_is_not_a_drive_without_shows() {
+    if !may_mount("a_mount_point_made_for_its_drive_is_not_a_drive_without_shows") {
+        return;
+    }
+    let a = running(|root| root.join("Drive"));
+    let from = a.now();
+    fs::create_dir(&a.lib).unwrap();
+    plug(&a.lib, |d| episode(&d.join("Show"), 1));
+    a.then(from, "never read", holds("Show", 1));
+    a.settle();
+    let from = a.now();
+    unplug(&a.lib);
+    std::thread::sleep(Duration::from_millis(300));
+    fs::remove_dir(&a.lib).unwrap();
+    a.then(from, "never away", source_is(false));
+    a.settle();
+    let back = a.now();
+    fs::create_dir(&a.lib).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    plug(&a.lib, |d| episode(&d.join("Show"), 1));
+    a.then(back, "never back", source_is(true));
+    let said = a.events.events().split_off(from);
+    let wrong = |e: &Event| e.plain.as_deref().is_some_and(|p| p.contains("is there"));
+    assert!(!said.iter().any(wrong), "{said:#?}");
+    a.nothing_went_missing();
+}
+
+#[test]
+fn a_folder_renamed_above_a_source_takes_it_away_and_back() {
+    let a = running(|root| {
+        episode(&root.join("disk/media/Anime/Show"), 1);
+        root.join("disk/media/Anime")
+    });
+    let disk = a.lib.ancestors().nth(2).unwrap();
+    let elsewhere = disk.with_file_name("elsewhere");
+    for round in 1..=2 {
+        let from = a.now();
+        fs::rename(disk, &elsewhere).unwrap();
+        a.then(
+            from,
+            &format!("never away, round {round}"),
+            source_is(false),
+        );
+        let from = a.now();
+        fs::rename(&elsewhere, disk).unwrap();
+        a.then(from, &format!("never back, round {round}"), source_is(true));
+    }
+    a.settle();
+    let from = a.now();
+    episode(&a.lib.join("Show"), 2);
+    a.then(from, "not watched", holds("Show", 2));
+    a.nothing_went_missing();
+}
+
+/// A source on one drive with a second drive mounted inside it, both pulled at once.
+#[test]
+fn a_drive_inside_a_drive_keeps_its_shows_while_only_the_outer_one_is_back() {
+    if !may_mount("a_drive_inside_a_drive_keeps_its_shows_while_only_the_outer_one_is_back") {
+        return;
+    }
+    let a = running(|root| {
+        fs::create_dir(root.join("lib")).unwrap();
+        root.join("lib")
+    });
+    let disk = a.lib.join("disk");
+    let outer = |d: &Path| {
+        (1..=3).for_each(|n| episode(&d.join("Show"), n));
+        fs::create_dir(d.join("disk")).unwrap();
+    };
+    let from = a.now();
+    plug(&a.lib, outer);
+    a.then(from, "outer drive never read", holds("Show", 3));
+    a.settle();
+    let from = a.now();
+    plug(&disk, |d| fs::write(d.join("disk - 01.mkv"), b"x").unwrap());
+    a.then(from, "inner drive never read", holds("disk", 1));
+    a.settle();
+    let from = a.now();
+    unplug(&a.lib);
+    a.then(from, "never away", source_is(false));
+    a.settle();
+    let from = a.now();
+    plug(&a.lib, outer);
+    a.then(from, "never back", source_is(true));
+    std::thread::sleep(Duration::from_secs(4));
+    a.nothing_went_missing();
+}

@@ -905,6 +905,7 @@ core-library-source-back = 文件夹 { $folder } 已恢复。
 core-library-source-unavailable = 文件夹 { $folder } 不可用。请检查所在磁盘是否已连接。
 core-library-source-unreadable = 无法读取文件夹 { $folder }。请检查所在磁盘是否已连接。
 core-library-source-looks-empty = 文件夹 { $folder } 看起来是空的，你的番剧保持不变。
+core-library-source-other-folder = 文件夹 { $folder } 存在，但里面没有你的番剧，所以没有做任何更改。请检查是否连接了正确的磁盘，或扫描媒体库以使用里面现有的内容。
 core-library-source-reconcile-failed = 无法更新 { $folder } 中的番剧。
 core-library-scan-done =
     已检查文件夹：{ $added ->
@@ -988,6 +989,7 @@ core-downloads-library-folder = { $folder } 是《{ $name }》的媒体库文件
 core-downloads-no-torrents-named = 没有指定种子
 core-downloads-paused = 已暂停 { $count } 个下载。
 core-downloads-resumed = 已继续 { $count } 个下载。
+core-downloads-seeding = 正在为 { $count } 个下载做种。
 core-downloads-deleted-with-files = 已删除 { $count } 个下载及其文件。
 core-downloads-removed-from-list = 已从列表移除 { $count } 个下载。
 core-downloads-nothing-to-remove = 没有可移除的内容

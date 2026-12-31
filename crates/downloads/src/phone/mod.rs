@@ -764,6 +764,16 @@ impl crate::rolling::RollClient for PhoneRolls<'_> {
         Ok(())
     }
 
+    /// The phone's engine runs a torrent again by itself once it wants more files.
+    async fn wake(
+        &self,
+        _: &std::sync::Arc<Downloads>,
+        _: &Torrent,
+        _: &crate::rolling::Roll,
+    ) -> Result<(), CoreError> {
+        Ok(())
+    }
+
     fn files_here(&self, _: &Services) -> bool {
         true
     }
@@ -772,7 +782,7 @@ impl crate::rolling::RollClient for PhoneRolls<'_> {
         &self,
         _: &std::sync::Arc<Downloads>,
         items: &[Release],
-        roll: &crate::rolling::Roll,
+        roll: &mut crate::rolling::Roll,
     ) -> Vec<Result<String, CoreError>> {
         let folder = match name_for(roll.name.as_deref(), items, "Downloads") {
             Ok(f) => f,

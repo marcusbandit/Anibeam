@@ -1214,6 +1214,7 @@ core-library-source-back = The folder { $folder } is back.
 core-library-source-unavailable = The folder { $folder } is not available. Check that its drive is connected.
 core-library-source-unreadable = Could not read the folder { $folder }. Check that its drive is connected.
 core-library-source-looks-empty = The folder { $folder } looks empty, so your shows were left as they were.
+core-library-source-other-folder = The folder { $folder } is there, but your shows are not in it, so nothing was changed. Check that the right drive is connected, or scan to use what is there now.
 core-library-source-reconcile-failed = Could not update the shows in { $folder }.
 # What a scan found: the parts below that are not nought, in order, the ones after the
 # first set off by a comma. $first names the part that leads.
@@ -1338,6 +1339,11 @@ core-downloads-resumed =
     { $count ->
         [one] Resumed { $count } download.
        *[other] Resumed { $count } downloads.
+    }
+core-downloads-seeding =
+    { $count ->
+        [one] Seeding { $count } download.
+       *[other] Seeding { $count } downloads.
     }
 core-downloads-deleted-with-files =
     { $count ->

@@ -1057,6 +1057,7 @@ core-library-source-back = Le dossier { $folder } est de retour.
 core-library-source-unavailable = Le dossier { $folder } n'est pas disponible. Vérifiez que son disque est branché.
 core-library-source-unreadable = Impossible de lire le dossier { $folder }. Vérifiez que son disque est branché.
 core-library-source-looks-empty = Le dossier { $folder } semble vide, donc vos séries sont restées telles quelles.
+core-library-source-other-folder = Le dossier { $folder } est là, mais vos séries n'y sont pas, donc rien n'a été modifié. Vérifiez que le bon disque est branché, ou analysez la bibliothèque pour utiliser ce qui s'y trouve maintenant.
 core-library-source-reconcile-failed = Impossible de mettre à jour les séries de { $folder }.
 core-library-scan-done =
     Dossiers vérifiés : { $added ->
@@ -1168,6 +1169,11 @@ core-downloads-resumed =
     { $count ->
         [one] { $count } téléchargement repris.
        *[other] { $count } téléchargements repris.
+    }
+core-downloads-seeding =
+    { $count ->
+        [one] { $count } téléchargement en partage.
+       *[other] { $count } téléchargements en partage.
     }
 core-downloads-deleted-with-files =
     { $count ->

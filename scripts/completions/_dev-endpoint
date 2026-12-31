@@ -47,8 +47,8 @@ _dev-endpoint() {
                 local -a cmds=(
                     'list:one line per submission, newest first'
                     'pull:save the images and a JSON of their details'
-                    'keep:mark a submission kept'
-                    'reject:mark a submission rejected'
+                    'keep:mark submissions kept'
+                    'reject:mark submissions rejected'
                     'add:put a submission on the site and mark it kept'
                     'delete:remove a submission and its image'
                 )
@@ -60,7 +60,9 @@ _dev-endpoint() {
             case $line[2] in
             list) _arguments '(- *)'{-h,--help}'[show help]' '--status[only submissions with this status]:status:(new kept rejected)' ;;
             pull) _arguments '(- *)'{-h,--help}'[show help]' '--status[only submissions with this status]:status:(new kept rejected)' '1:folder:_files -/' ;;
-            keep|reject|delete) _arguments '(- *)'{-h,--help}'[show help]' '1:poster id:_dev-endpoint_poster_ids' ;;
+            keep) _arguments '(- *)'{-h,--help}'[show help]' '*:poster id:_dev-endpoint_poster_ids' ;;
+            reject) _arguments '(- *)'{-h,--help}'[show help]' '(*)--all[every submission that is still new]' '(--all)*:poster id:_dev-endpoint_poster_ids' ;;
+            delete) _arguments '(- *)'{-h,--help}'[show help]' '1:poster id:_dev-endpoint_poster_ids' ;;
             add) _arguments '(- *)'{-h,--help}'[show help]' '--slug[the file and credit name]:slug' '1:poster id:_dev-endpoint_poster_ids' ;;
             esac
             ;;
