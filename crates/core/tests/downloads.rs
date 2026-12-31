@@ -970,7 +970,7 @@ fn replacing_an_episode_never_touches_the_other_seasons() {
         }
     }
     let get = |id: u32, title: &str, episode: u32, seasons: &[u32]| {
-        let mut item = release(id.into(), Value::Null);
+        let mut item = release(id, Value::Null);
         item.title = title.to_string();
         http.push_for("app/defaultSavePath", 200, "/dl");
         http.push_for("app/version", 200, "v5.2.4");
