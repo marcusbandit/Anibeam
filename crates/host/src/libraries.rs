@@ -1208,21 +1208,29 @@ const SESSIONS_KEPT: usize = 64;
 /// The error of a call the computer did not answer in time: it may have taken it.
 const LATE: &str = "late";
 
+fn timed_out() -> CoreError {
+    CoreError::service(
+        "host",
+        LATE,
+        anibeam_contract::i18n::tr(
+            "core-host-library-unreachable",
+            &[("error", "timed out".into())],
+        ),
+    )
+}
+
 /// Whether an error says the computer was not reached, rather than that it refused or
 /// answered [`LATE`].
 fn unreached(e: &CoreError) -> bool {
     matches!(e, CoreError::Service { code, .. } if code == "unreachable")
 }
 
-/// Whether an error is the computer's own answer: a refusal, or trouble of its own such as a
-/// torrent client that is down.
+/// Whether the computer sent something back, though it was an error: a refusal, trouble of
+/// its own such as a torrent client that is down, or an answer that could not be read.
 pub(crate) fn answered(e: &CoreError) -> bool {
-    match e {
-        CoreError::Service { service, .. } if service == "host" => !unreached(e) && !late(e),
-        // No such computer any more, or an answer that could not be read.
-        CoreError::NotFound { .. } | CoreError::Internal { .. } => false,
-        _ => true,
-    }
+    // Its own torrent client may be the one that could not be reached.
+    let of_host = matches!(e, CoreError::Service { service, .. } if service == "host");
+    !(of_host && (unreached(e) || late(e)))
 }
 
 /// Whether an error says the computer took too long to answer: it may have taken the call.
@@ -2235,10 +2243,10 @@ pub(crate) async fn post_path(
             )
         })?;
     let status = answer.status();
-    let body: serde_json::Value = answer
-        .json()
-        .await
-        .map_err(|_| CoreError::internal(format!("host {index} answered {status}")))?;
+    let body: serde_json::Value = answer.json().await.map_err(|e| match e.is_timeout() {
+        true => timed_out(),
+        false => CoreError::internal(format!("host {index} answered {status}")),
+    })?;
     if !status.is_success() {
         if let Ok(error) = serde_json::from_value::<CoreError>(body["core"].clone()) {
             return Err(error);
@@ -2265,16 +2273,7 @@ async fn post_through(
     // for, as a plain request's timeout would not.
     let (status, body) = tokio::time::timeout(wait, sent)
         .await
-        .map_err(|_| {
-            CoreError::service(
-                "host",
-                LATE,
-                anibeam_contract::i18n::tr(
-                    "core-host-library-unreachable",
-                    &[("error", "timed out".into())],
-                ),
-            )
-        })?
+        .map_err(|_| timed_out())?
         .map_err(|e| CoreError::internal(format!("host call: {e}")))??;
     let body: serde_json::Value = serde_json::from_slice(&body)
         .map_err(|_| CoreError::internal(format!("host {index} answered {status}")))?;

@@ -120,33 +120,37 @@ Item {
     // found, or has not said since it was picked what it is downloading (#1829): what it has
     // is not known, and nothing is picked or sent until it is
     property var held: null
-    // Whether the last read found the host, so one that is only slow is not said to be away
+    // Whether the last read found the host, so one still being asked is not said to be away
     property bool heldFound: false
     readonly property bool heldUnread: held !== null && !held.read
     property bool heldAway: false
     onHeldUnreadChanged: { heldAway = false; if (!heldUnread) readTargets() }
     // Asking has the core look for the host again
-    Timer { interval: 2000; repeat: true; running: page.visible && page.heldUnread; onTriggered: { page.pollHost(); page.readHeld(); page.heldAway = page.heldUnread && !page.heldFound } }
+    Timer { interval: 2000; repeat: true; running: page.visible && page.heldUnread; onTriggered: { page.pollHost(); page.readHeld(); page.heldAway = page.heldUnread && (!page.heldFound || page.hostSilent) } }
     function readHeld() {
         var next = null, show = page.getShow
         if (page.target && show) {
             var names = show.names && show.names.length ? show.names : (show.queries || []).concat([show.title || ""])
-            var r = Door.call("TargetHas", { to: page.taker().to[0], series: show.seriesId >= 0 ? show.seriesId : null, anilist: show.anilistId > 0 ? show.anilistId : null, names: names.filter(function(n) { return !!n }).map(String), total: show.total > 0 ? show.total : null })
+            var r = Door.call("TargetHas", { to: page.taker().to[0], series: show.seriesId >= 0 ? show.seriesId : null, anilist: show.anilistId > 0 ? show.anilistId : null, names: names.filter(function(n) { return !!n }).map(String), total: show.total > 0 ? show.total : null, format: show.format || null, seasoned: show.seasoned === true })
             page.heldFound = !r.error && !!r.reply && r.reply.read
-            next = page.heldFound ? { read: page.hostTold && r.reply.asked, series: r.reply.series, episodes: r.reply.episodes || [], downloading: r.reply.downloading || [] } : { read: false, series: null, episodes: [], downloading: [] }
+            next = page.heldFound ? { read: page.hostAnswered && r.reply.asked, series: r.reply.series, episodes: r.reply.episodes || [], downloading: r.reply.downloading || [] } : { read: false, series: null, episodes: [], downloading: [] }
         }
         if (JSON.stringify(next) !== JSON.stringify(page.held)) page.held = next
     }
     onTargetChanged: readHeld()
     // By its id: each read of the hosts makes the same one anew, and what it said still holds
     readonly property string targetId: target ? target.id : ""
-    onTargetIdChanged: { hostNow = null; hostTold = false; hostAsked = ""; readHeld(); pollHost() }
+    onTargetIdChanged: { hostNow = null; hostTold = false; hostAnswered = false; hostSilent = false; hostAsked = ""; readHeld(); pollHost() }
     onGetShowChanged: readHeld()
     // What the picked host is downloading (#1978), for Activity: { torrents, transfer, shows
     // by series id }, or null while it has not said
     property var hostNow: null
-    // Whether it answered at all since it was picked: until then nothing is said of it
+    // Whether an ask has ended since it was picked: until then nothing is said of it
     property bool hostTold: false
+    // Whether it answered one of them, so what it is downloading is not from an earlier pick
+    property bool hostAnswered: false
+    // Whether nothing came back from it the last time, though it was found
+    property bool hostSilent: false
     // The host a read is out to, so a slow one is not asked twice over
     property string hostAsked: ""
     function pollHost() {
@@ -159,6 +163,8 @@ Item {
         if (!page.target || told.target !== page.target.id) return
         page.hostAsked = ""
         page.hostTold = true
+        if (told.answered) page.hostAnswered = true
+        page.hostSilent = !told.answered
         page.readHeld()
         if (!told.now) { page.hostNow = null; return }
         var m = {}
@@ -659,8 +665,10 @@ Item {
         var queries = page.queriesOf(page.namesOfCard(c), t.romaji || c.title)
         return { title: page.nameOfCard(c, typed || ""), query: queries[0], queries: queries, poster: c.poster || "", cubes: c.cubes || "", here: c.episodes_here || null, total: c.total_episodes || 0,
                  names: page.namesOfCard(c), anilistId: c.match_info && c.match_info.anilist_id ? c.match_info.anilist_id : 0, seriesId: c.id, status: c.status || "", format: c.format || "", year: c.year || 0, nextAiring: c.next_airing || null,
-                 airing: c.status === "Releasing" || !!c.next_airing, folderName: Fmt.baseName(c.path || "") }
+                 airing: c.status === "Releasing" || !!c.next_airing, folderName: Fmt.baseName(c.path || ""), seasoned: page.isSeasoned(c.match_info) }
     }
+    // Whether a match numbers its episodes within seasons, as `SeriesRow::seasoned` says it
+    function isSeasoned(m) { return !!m && (m.provider === "Tvmaze" || (m.provider === "Tmdb" && m.tmdb_kind === "Tv" && !m.anilist_id)) }
     function showFromHit(h, typed) {
         var queries = page.queriesOf(page.namesOfHit(h), h.romaji || h.title)
         var title = page.nameOfHit(h, typed || "")

@@ -443,12 +443,16 @@ pub enum Call {
     // its library and the last `ListTargetTorrents`: replies `TargetShow`. One the last
     // read did not find is looked for again, so a page that waits asks again. `series` is
     // the show's id here, when this library has it, and `total` how many episodes it runs to.
+    // `format` is AniList's word for what it is (`OVA`), and `seasoned` whether its episodes
+    // are numbered within seasons, as TVmaze and TMDB do.
     TargetHas {
         to: Target,
         series: Option<u64>,
         anilist: Option<u64>,
         names: Vec<String>,
         total: Option<u32>,
+        format: Option<String>,
+        seasoned: bool,
     },
     // What a host's torrent client is doing, asked of the host now (#1978). Replies `Ok` at
     // once and always ends in one `TargetTorrentsRead`. Not a job: the page polls it while

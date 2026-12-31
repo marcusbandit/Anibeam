@@ -299,13 +299,18 @@ pub fn another_season(show: &Show, title: &str, theirs: u32, in_words: bool) -> 
     if let Some(ours) = stated_season(show) {
         return in_words && theirs != ours;
     }
-    let names = own_names(show);
     theirs != 1
         && show.anilist
         && (1..=ONE_SEASON).contains(&show.total)
-        && !names.iter().any(|n| season_hint(n))
-        && !names_a_part(&names)
-        && carries_a_name(&words_of(names), title)
+        && !may_be_later(show)
+        && carries_a_name(&words_of(own_names(show)), title)
+}
+
+/// Whether the show's names leave open that it is a later season, by an arc's name or a
+/// mark of a season `own_season` cannot number: `The Final Season`.
+pub fn may_be_later(show: &Show) -> bool {
+    let names = own_names(show);
+    names.iter().any(|n| season_hint(n)) || names_a_part(&names)
 }
 
 /// A release title's words: lower case, without the leading `[group]`, one space between

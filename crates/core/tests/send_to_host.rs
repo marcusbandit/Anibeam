@@ -1418,6 +1418,8 @@ fn what_the_host_holds_of_a_show_is_told_by_its_own_library() {
                 anilist: None,
                 names: names.iter().map(|n| n.to_string()).collect(),
                 total: None,
+                format: None,
+                seasoned: false,
             })
             .unwrap()
         else {
@@ -1463,7 +1465,7 @@ fn progress(core: &Core, c: &anibeam_core::events::Collector, to: Target) -> Opt
     let until = std::time::Instant::now() + Duration::from_secs(10);
     loop {
         let told = c.events().into_iter().filter(|e| read(e)).nth(before);
-        if let Some(EventBody::TargetTorrentsRead { target, now }) = told.map(|e| e.body) {
+        if let Some(EventBody::TargetTorrentsRead { target, now, .. }) = told.map(|e| e.body) {
             assert_eq!(target, id);
             return now;
         }
@@ -1624,6 +1626,8 @@ fn what_a_host_is_downloading_of_a_show_is_told_with_what_it_holds() {
                 anilist: None,
                 names: vec![name.into()],
                 total: None,
+                format: None,
+                seasoned: false,
             })
             .unwrap()
         else {
@@ -1782,12 +1786,14 @@ fn ask_once(core: &Core, to: &Target, asks: &AtomicUsize) {
 }
 
 /// How far the third episode is each time a host's torrents were told, None when they were
-/// not, once `n` asks have ended.
-fn told(c: &anibeam_core::events::Collector, n: usize) -> Vec<Option<f64>> {
+/// not, and whether the host answered, once `n` asks have ended.
+fn told(c: &anibeam_core::events::Collector, n: usize) -> Vec<(Option<f64>, bool)> {
     let until = std::time::Instant::now() + Duration::from_secs(5);
     loop {
         let now = |e: Event| match e.body {
-            EventBody::TargetTorrentsRead { now, .. } => Some(now.map(|n| n.torrents[0].progress)),
+            EventBody::TargetTorrentsRead { now, answered, .. } => {
+                Some((now.map(|n| n.torrents[0].progress), answered))
+            }
             _ => None,
         };
         let all: Vec<_> = c.events().into_iter().filter_map(now).collect();
@@ -1807,6 +1813,8 @@ fn garden(core: &Core, to: &Target) -> (bool, Vec<f64>) {
         anilist: None,
         names: vec!["Moon Garden".into()],
         total: None,
+        format: None,
+        seasoned: false,
     });
     let Ok(Reply::TargetShow {
         downloading, asked, ..
@@ -1833,7 +1841,7 @@ fn the_newest_ask_of_a_hosts_torrents_stands() {
     let to = aimed(&the_host(&a));
     ask_once(&a, &to, &asks);
     ask_once(&a, &to, &asks);
-    assert_eq!(told(&a_c, 2), [Some(0.9), Some(0.9)]);
+    assert_eq!(told(&a_c, 2), [(Some(0.9), true), (Some(0.9), true)]);
     assert_eq!(garden(&a, &to), (true, vec![0.9]));
 }
 
@@ -1854,21 +1862,25 @@ fn an_ask_a_host_did_not_answer_tells_nothing() {
                 tokio::time::sleep(Duration::from_millis(700)).await;
                 the_third_at(0.4)
             }
-            _ => (StatusCode::BAD_GATEWAY, "cut sh".into()),
+            4 => (StatusCode::OK, "{\"Later\": {}}".into()),
+            _ => panic!("hangs up"),
         }
     });
     let (_dir, a, a_c) = common::open_core();
     a.read_host_libraries(vec![base]);
     let to = aimed(&the_host(&a));
     ask_once(&a, &to, &asks);
-    assert_eq!(told(&a_c, 1), [None]);
+    assert_eq!(told(&a_c, 1), [(None, false)]);
     assert_eq!(garden(&a, &to), (false, vec![]));
     // Its torrent client is down: it has answered, and a download may start the client.
     ask_once(&a, &to, &asks);
-    assert_eq!(told(&a_c, 2), [None, None]);
+    assert_eq!(told(&a_c, 2)[1], (None, true));
     assert_eq!(garden(&a, &to), (true, vec![]));
     ask_once(&a, &to, &asks);
     ask_once(&a, &to, &asks);
-    assert_eq!(told(&a_c, 4)[2..], [None, Some(0.4)]);
+    assert_eq!(told(&a_c, 4)[2..], [(None, false), (Some(0.4), true)]);
     assert_eq!(garden(&a, &to), (true, vec![0.4]));
+    // Something this version cannot read is an answer all the same.
+    ask_once(&a, &to, &asks);
+    assert_eq!(told(&a_c, 5)[4], (None, true));
 }
