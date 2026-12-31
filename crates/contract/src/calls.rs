@@ -434,7 +434,8 @@ pub enum Call {
     // host libraries: replies `Targets`. Only the owner's own devices. Starts a read when
     // the last is a minute old, as `LookAtHosts` does. Empty while no host is read.
     ListTargets,
-    // What a host holds of a show, from the last read: replies `TargetShow`. One the last
+    // What a host holds of a show and what it is downloading of it, from the last read of
+    // its library and the last `ListTargetTorrents`: replies `TargetShow`. One the last
     // read did not find is looked for again, so a page that waits asks again. `series` is
     // the show's id here, when this library has it.
     TargetHas {
@@ -1401,11 +1402,14 @@ pub enum Reply {
     /// What `TargetHas` found: the host's series for the show, as an id a download names
     /// it by, and the episodes it has. None and empty when the host does not hold it, and
     /// when `read` is false: the last read did not find the host, so what it has is not
-    /// known.
+    /// known. `downloading` is the episodes in its unfinished torrents, by the last
+    /// `ListTargetTorrents` (#1829); one that has just landed stays in it at 1 until the
+    /// host's library is read with it. Empty before the first such read.
     TargetShow {
         read: bool,
         series: Option<u64>,
         episodes: Vec<u32>,
+        downloading: Vec<EpisodeDownload>,
     },
     /// `ListTorrents` answered to another of the owner's devices, which hears no events.
     Torrents {
