@@ -58,7 +58,7 @@ pub fn start(core: &Core, slot: &Arc<Slot>) -> Result<(), CoreError> {
         listener.clone(),
     ));
     core.downloads.library_walked();
-    listener.latch(scan::start(&core.library, ScanScope::All));
+    listener.latch(scan::start(&core.library, ScanScope::Launch));
     Ok(())
 }
 

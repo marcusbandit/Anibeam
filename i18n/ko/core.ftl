@@ -966,6 +966,7 @@ core-library-source-back = { $folder } 폴더가 다시 연결됐어요.
 core-library-source-unavailable = { $folder } 폴더를 사용할 수 없어요. 드라이브가 연결돼 있는지 확인하세요.
 core-library-source-unreadable = { $folder } 폴더를 읽지 못했어요. 드라이브가 연결돼 있는지 확인하세요.
 core-library-source-looks-empty = { $folder } 폴더가 비어 있는 것 같아서 작품은 그대로 두었어요.
+core-library-source-other-folder = { $folder } 폴더는 있지만 작품이 들어 있지 않아서 아무것도 바꾸지 않았어요. 올바른 드라이브가 연결돼 있는지 확인하거나, 지금 있는 내용을 쓰려면 라이브러리를 스캔하세요.
 core-library-source-reconcile-failed = { $folder }의 작품을 업데이트하지 못했어요.
 core-library-scan-done =
     폴더를 확인했어요: { $added ->

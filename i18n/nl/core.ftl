@@ -1049,6 +1049,7 @@ core-library-source-back = De map { $folder } is terug.
 core-library-source-unavailable = De map { $folder } is niet beschikbaar. Controleer of de schijf aangesloten is.
 core-library-source-unreadable = Kon de map { $folder } niet lezen. Controleer of de schijf aangesloten is.
 core-library-source-looks-empty = De map { $folder } lijkt leeg, dus je series zijn gelaten zoals ze waren.
+core-library-source-other-folder = De map { $folder } is er wel, maar je series staan er niet in, dus er is niets veranderd. Controleer of de juiste schijf aangesloten is, of scan om te gebruiken wat er nu in staat.
 core-library-source-reconcile-failed = Kon de series in { $folder } niet bijwerken.
 core-library-scan-done =
     Mappen gecontroleerd: { $added ->

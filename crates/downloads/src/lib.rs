@@ -2115,6 +2115,12 @@ pub fn control(
                     "Seeding"
                 }
                 TorrentAction::Delete { files } => {
+                    // With the drive out the files would stay, and be back with it
+                    if *files && settings::files_here(&load_settings(&owner.services).await?) {
+                        for t in client.torrents_named(&hashes).await? {
+                            reachable(&owner.services, Some(&t.save_path))?;
+                        }
+                    }
                     client.delete(&hashes, *files).await?;
                     if *files {
                         replace::forget(&owner.services, &hashes).await;
@@ -2856,6 +2862,16 @@ pub fn stop_downloading(
                 batches.push(t.hash.to_ascii_lowercase());
                 let save = std::path::Path::new(&t.save_path);
                 files.extend(mine.iter().map(|f| save.join(&f.name)));
+            }
+            // With its drive out a file would stay, and be back with it
+            if here {
+                let goes = |t: &&Torrent| {
+                    let hash = t.hash.to_ascii_lowercase();
+                    whole.contains(&hash) || batches.contains(&hash)
+                };
+                for t in torrents.iter().filter(goes) {
+                    reachable(&owner.services, Some(&t.save_path))?;
+                }
             }
             if !whole.is_empty() {
                 client.delete(&whole, true).await?;

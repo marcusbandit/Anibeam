@@ -1048,6 +1048,7 @@ core-library-source-back = Der Ordner { $folder } ist wieder da.
 core-library-source-unavailable = Der Ordner { $folder } ist nicht verfügbar. Prüfe, ob sein Laufwerk angeschlossen ist.
 core-library-source-unreadable = Der Ordner { $folder } konnte nicht gelesen werden. Prüfe, ob sein Laufwerk angeschlossen ist.
 core-library-source-looks-empty = Der Ordner { $folder } sieht leer aus, also bleiben deine Serien, wie sie waren.
+core-library-source-other-folder = Der Ordner { $folder } ist da, aber deine Serien sind nicht darin, also wurde nichts geändert. Prüfe, ob das richtige Laufwerk angeschlossen ist, oder scanne neu, um zu übernehmen, was jetzt dort liegt.
 core-library-source-reconcile-failed = Die Serien in { $folder } konnten nicht aktualisiert werden.
 core-library-scan-done =
     Ordner geprüft: { $added ->
