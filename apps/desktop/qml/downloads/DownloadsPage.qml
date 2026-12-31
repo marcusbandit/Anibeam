@@ -131,7 +131,7 @@ Item {
         var next = null, show = page.getShow
         if (page.target && show) {
             var names = show.names && show.names.length ? show.names : (show.queries || []).concat([show.title || ""])
-            var r = Door.call("TargetHas", { to: page.taker().to[0], series: show.seriesId >= 0 ? show.seriesId : null, anilist: show.anilistId > 0 ? show.anilistId : null, names: names.filter(function(n) { return !!n }).map(String), total: show.total > 0 ? show.total : null, format: show.format || null, seasoned: show.seasoned === true })
+            var r = Door.call("TargetHas", { to: page.taker().to[0], series: show.seriesId >= 0 ? show.seriesId : null, anilist: show.anilistId > 0 ? show.anilistId : null, names: names.filter(function(n) { return !!n }).map(String), total: show.total >= 1 ? Math.floor(show.total) : null, format: show.format || null, seasoned: show.seasoned === true })
             page.heldFound = !r.error && !!r.reply && r.reply.read
             next = page.heldFound ? { read: page.hostAnswered && r.reply.asked, series: r.reply.series, episodes: r.reply.episodes || [], downloading: r.reply.downloading || [] } : { read: false, series: null, episodes: [], downloading: [] }
         }
@@ -164,7 +164,8 @@ Item {
         page.hostAsked = ""
         page.hostTold = true
         if (told.answered) page.hostAnswered = true
-        page.hostSilent = !told.answered
+        // An ask while it was not found says nothing of how it answers
+        page.hostSilent = !told.answered && page.heldFound
         page.readHeld()
         if (!told.now) { page.hostNow = null; return }
         var m = {}

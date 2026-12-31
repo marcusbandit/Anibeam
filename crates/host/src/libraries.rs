@@ -94,6 +94,9 @@ pub(crate) struct CardsHere {
     pub(crate) ids: HashMap<(u16, u64), Option<u64>>,
 }
 
+/// How long what a host told of its torrents stands while it cannot say: a few polls.
+const TOLD_FOR: Duration = Duration::from_secs(30);
+
 /// What a host's torrent client was doing when last asked. There is one once the host has
 /// answered, if only that it cannot say.
 #[derive(Default)]
@@ -102,6 +105,20 @@ pub(crate) struct TorrentsThere {
     pub(crate) ask: u64,
     /// None when the host has not told what it is doing.
     pub(crate) now: Option<Arc<TorrentsNow>>,
+    /// When it told `now`.
+    pub(crate) at: Option<Instant>,
+}
+
+impl TorrentsThere {
+    /// The host answered at `at` that it cannot say. What it told just before still stands,
+    /// as its torrent client may only be starting again.
+    pub(crate) fn cannot_say(&mut self, at: Instant) {
+        let old = |told: Instant| at.saturating_duration_since(told) > TOLD_FOR;
+        if self.at.is_some_and(old) {
+            self.now = None;
+            self.at = None;
+        }
+    }
 }
 
 /// What this core has read of the other Anibeams.
