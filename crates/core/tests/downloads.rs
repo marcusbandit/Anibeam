@@ -854,6 +854,63 @@ fn cancelling_a_download_still_being_checked_keeps_the_file_that_was_there() {
     }
 }
 
+/// The same for a batch: what the check has matched so far was there before it.
+#[test]
+fn cancelling_a_batch_still_being_checked_keeps_the_episodes_that_were_there() {
+    let http = FakeHttp::new();
+    let (dir, core, c) = common::open_core_with_http(http.clone());
+    unsafe { std::env::set_var("XDG_DATA_HOME", dir.path().join("share")) };
+    save(&core, settings(), Some("pw"));
+    let lib = std::fs::canonicalize(dir.path()).unwrap().join("lib");
+    let show = lib.join("Example Show");
+    std::fs::create_dir_all(&show).unwrap();
+    let names: Vec<String> = (1..=3)
+        .map(|n| format!("Example Show - {n:02}.mkv"))
+        .collect();
+    for name in &names {
+        std::fs::write(show.join(name), b"x").unwrap();
+    }
+    http.push_for(
+        "torrents/info",
+        200,
+        json!([{"hash": "aa", "name": "Example Show", "state": "checkingDL", "progress": 0.5,
+                "completion_on": -1, "save_path": lib.to_string_lossy(),
+                "content_path": show.to_string_lossy()}])
+        .to_string(),
+    );
+    let listed: Vec<_> = names
+        .iter()
+        .zip([1.0, 0.5, 0.0])
+        .map(|(name, progress)| {
+            json!({"name": format!("Example Show/{name}"), "size": 1, "progress": progress,
+                   "priority": 1})
+        })
+        .collect();
+    http.push_for(
+        "torrents/files?hash=aa",
+        200,
+        serde_json::Value::from(listed).to_string(),
+    );
+    http.push_for("torrents/delete", 200, "");
+    let job = started(
+        &core,
+        Call::RemoveShow {
+            title: "Example Show".to_string(),
+            rule: None,
+            hashes: vec!["aa".to_string()],
+            torrents: true,
+            files: true,
+            series: None,
+        },
+    );
+    let event = common::wait_job(&c, job);
+    let EventBody::ShowRemoved { trashed, .. } = &event.body else {
+        panic!("{:?}", event.body)
+    };
+    assert!(trashed.is_empty(), "{trashed:?}");
+    assert!(names.iter().all(|name| show.join(name).exists()));
+}
+
 /// The words the endpoint can answer go back into the feed's search: the
 /// feed holds what was picked, not every release of the show. A word stays
 /// only when the feed still holds every picked release and gets smaller;

@@ -1000,6 +1000,9 @@ Item {
     readonly property string rulesError: frame.downloadsRulesError
     property var torrents: []
     property var transfer: null
+    // The last read while a removal's question is open, kept off the page until it closes: a
+    // fresh list would rebuild what the question was opened from
+    property var heldTorrents: []
     // Series id to the ShowLink the last torrents read named
     property var shows: ({})
     property bool torrentsRead: false
@@ -1533,9 +1536,9 @@ Item {
         ;["nofeed", "complete", "incomplete", "missing"].forEach(function(k) { by[k].items.sort(function(a, b) { return page.titleOf(a).localeCompare(page.titleOf(b)) }) })
         return defs.filter(function(d) { return d.items.length > 0 })
     }
-    // The core counts what is in the rule's folder; with no show yet, only what the rule's page
-    // lists is its own
-    function ruleCount(r) { return r.show || !page.torrents.length ? r.torrent_count || 0 : page.torrentsForRule(r).length }
+    // What the rule's page lists and Unsubscribe offers. Until the torrents are read, the core's
+    // count of what is in the rule's folder
+    function ruleCount(r) { return !page.torrents.length ? r.torrent_count || 0 : page.torrentsForRule(r).length }
     // What a rule's card and row say
     function ruleLedger(r) {
         var s = r.show
@@ -1917,6 +1920,7 @@ Item {
         var whole = list.filter(page.finished)
         var part = list.filter(function(t) { return !page.finished(t) })
         var base = ask.base(part.length)
+        page.heldTorrents = []
         if (whole.length) base = words.t("downloads-cancel-many-finished", { base: base, count: whole.length, client: page.clientName })
         frame.askRemoval(anchor, {
             heading: ask.heading, base: page.subscriptionStays(base, ask.stays === true),
@@ -1926,7 +1930,7 @@ Item {
         }, function(choice) {
             // One can have finished while the question was open
             var now = {}
-            page.torrents.forEach(function(t) { now[t.hash] = t })
+            page.heldTorrents.forEach(function(t) { now[t.hash] = t })
             var asked = list.map(function(t) { return now[t.hash] || t })
             var stop = page.targetsForTorrents(ask.title, asked.filter(function(t) { return !page.finished(t) }))
             var rest = page.targetsForTorrents(ask.title, asked.filter(page.finished))
@@ -2166,7 +2170,7 @@ Item {
         // Whichever send it was, a picked host has more on the way than it last said
         function onTorrentsAdded() { page.pollHostNow() }
         function onTorrentsRead(torrents, transfer, shows) {
-            if (frame.removalOpen) return
+            if (frame.removalOpen) { page.heldTorrents = torrents; return }
             var m = {}
             for (var i = 0; i < shows.length; i++) m[shows[i].series_id] = shows[i]
             page.shows = m
@@ -2248,9 +2252,8 @@ Item {
         }
     }
     // The one poll in the app: the transfers, while this page is up; quick only while
-    // something moves and the client answers, held while the removal sheet is open (a fresh list would rebuild
-    // what it was opened from).
-    Timer { interval: page.torrentOn && (page.activeTorrents.length || page.watching) ? 2000 : 15000; running: page.visible && Door.ready && (page.torrentOn || (page.clientLost && !page.connecting)) && !frame.removalOpen; repeat: true; onTriggered: page.pollTorrents() }
+    // something moves and the client answers.
+    Timer { interval: page.torrentOn && (page.activeTorrents.length || page.watching) ? 2000 : 15000; running: page.visible && Door.ready && (page.torrentOn || (page.clientLost && !page.connecting)); repeat: true; onTriggered: page.pollTorrents() }
     Component.onCompleted: {
         frame.downloadSends.page = page
         reload()

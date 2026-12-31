@@ -795,7 +795,13 @@ async fn cancel_whole(
         &t.name
     };
     if !crate::settings::files_here(&crate::settings::read(services)?) {
-        client.delete(std::slice::from_ref(&t.hash), true).await?;
+        // One still being checked wrote nothing yet, and what it is checked against may have
+        // been there before it
+        let wrote = !t.state.starts_with("checking");
+        client.delete(std::slice::from_ref(&t.hash), wrote).await?;
+        if !wrote {
+            return Ok(format!("Cancelled {name}"));
+        }
         return Ok(format!(
             "Cancelled {name}, its files deleted on the torrent client"
         ));

@@ -56,8 +56,8 @@
   "wait": 350
  },
  {
-  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.torrents = p.torrents.map(function(t) { return t.hash === 'a2' ? Object.assign({}, t, { progress: 1, state: 'uploading' }) : t }); frame.item.removalOpen",
-  "expect": true
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; Door.torrentsRead(p.torrents.map(function(t) { return t.hash === 'a2' ? Object.assign({}, t, { progress: 1, state: 'uploading' }) : t }), {}, []); JSON.stringify([frame.item.removalOpen, p.torrents.filter(function(t) { return t.hash === 'a2' })[0].progress])",
+  "expect": "[true,0.4]"
  },
  {
   "click": "remove-sheet-confirm"
@@ -71,7 +71,7 @@
   "expect": "[[\"a1 a2\",false]]"
  },
  {
-  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var had = p.running; p.openGroup(p.showGroups.filter(function(g) { return g.key === 's1' })[0]); var said = [p.detail.key, p.isRemoving('g:s1')]; p.running = p.queue[0]; p.queue = []; p.finishRunning(true); said.push(p.detail === null); p.running = had; p.removing = ({}); p.torrents = p.torrents.map(function(t) { return t.hash === 'a2' ? Object.assign({}, t, { progress: 0.4, state: 'downloading' }) : t }); JSON.stringify(said)",
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var had = p.running; p.openGroup(p.showGroups.filter(function(g) { return g.key === 's1' })[0]); var said = [p.detail.key, p.isRemoving('g:s1')]; p.running = p.queue[0]; p.queue = []; p.finishRunning(true); said.push(p.detail === null); p.running = had; p.removing = ({}); JSON.stringify(said)",
   "expect": "[\"s1\",true,true]"
  },
  {
@@ -135,8 +135,8 @@
   "expect": "n1"
  },
  {
-  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.closeDetail(); JSON.stringify([p.targetsForRule({ name: 'x', save_path: '/media/films', show: null })[0].hashes, p.targetsForRule({ name: 'x', save_path: '/media/anime', show: null })[0].hashes, p.ruleCount({ name: 'x', save_path: '/media/anime', show: null, torrent_count: 12 })])",
-  "expect": "[[],[],0]"
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.closeDetail(); JSON.stringify([p.targetsForRule({ name: 'x', save_path: '/media/films', show: null })[0].hashes, p.targetsForRule({ name: 'x', save_path: '/media/anime', show: null })[0].hashes, p.ruleCount({ name: 'x', save_path: '/media/anime', show: null, torrent_count: 12 }), p.ruleCount(p.followed.filter(function(r) { return r.name === 'Example Show' })[0])])",
+  "expect": "[[],[],0,2]"
  },
  {
   "log": "3: a client on another computer deletes for good, says so, and is never ticked on arrival"
@@ -274,6 +274,14 @@
  {
   "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var A = { title: 'Example Show', query: 'Example Show', seriesId: 1, anilistId: 0, cubes: '', total: 12, folderName: 'Example Show' }, B = Object.assign({}, A, { title: 'Other Show', seriesId: 9, folderName: 'Other Show' }); function away(job, s) { s = Object.assign({ added: null, subscribed: null, error: null, download: null, follow: null, taker: { to: [], name: 'Far client' } }, s); sends.live = sends.live.concat([s]); var j = Object.assign({}, sends.jobs); j[job] = s; sends.jobs = j } var no = { code: 'service', message: 'made up', plain: 'It did not answer.', next: '', fix: 'retry' }; p.openGet(A); away(90001, { title: A.title, key: p.getKey, download: { items: [{ title: 'x', link: 'x' }], name: 'x', options: {} } }); var first = p.getActing; p.openGet(B); JSON.stringify([first, p.getActing])",
   "expect": "[true,false]"
+ },
+ {
+  "until": "driver.item.findItem('downloads-get') !== null",
+  "timeout": 8000
+ },
+ {
+  "eval": "var g = driver.item.findItem('downloads-get'); function t(state, done) { return { state: state, progress: 0.4, completion_on: done } } JSON.stringify([t('checkingUP', -1), t('checkingDL', 1700000000), t('checkingDL', -1), t('missingFiles', 1700000000), t('downloading', 1700000000)].map(function(x) { return g.gotAll(x) }))",
+  "expect": "[true,true,false,false,false]"
  },
  {
   "eval": "Door.torrentsAdded(90001, { count: 1, pending: false }); 1",

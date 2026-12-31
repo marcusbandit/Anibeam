@@ -20,21 +20,20 @@ const UNFINISHED: &str = ".!qB";
 pub async fn candidates(client: &QbtClient, t: &Torrent) -> Result<Vec<Candidate>, CoreError> {
     let content = PathBuf::from(&t.content_path);
     let unread = unread(&t.state, t.completion_on);
-    let was_whole = was_whole(&t.state, t.completion_on);
     let folder = {
         let content = content.clone();
         blocking(move || content.is_dir()).await?
     };
     let paths = if folder {
         let mut files = client.files(&t.hash).await?;
-        if was_whole {
-            for f in files.iter_mut().filter(|f| f.priority != 0) {
-                f.progress = 1.0;
-            }
+        let was_whole = was_whole(&t.state, t.completion_on);
+        // One it skipped was not wanted when it had all it wanted
+        for f in files.iter_mut().filter(|f| !was_whole || f.priority != 0) {
+            f.progress = fetched(f.progress, &t.state, t.completion_on);
         }
         blocking(move || in_folder(content, &files, unread)).await?
     } else {
-        let progress = fetched(&t.state, t.progress, was_whole);
+        let progress = fetched(t.progress, &t.state, t.completion_on);
         blocking(move || on_disk(content, progress, unread).into_iter().collect()).await?
     };
     Ok(paths
@@ -67,7 +66,9 @@ fn in_folder(content: PathBuf, files: &[TorrentFile], unread: bool) -> Vec<PathB
         // those lie in the client's `.parts`: until it is whole, what has its name can be
         // another download's
         .filter(|f| f.priority != 0 || f.progress >= 1.0)
-        .filter_map(|f| on_disk(base.join(&f.name), f.progress, unread))
+        .filter_map(|f| {
+            on_disk(base.join(&f.name), f.progress, unread).filter(|p| could_be(p, f.size))
+        })
         .collect();
     if has_own && holds_only(&content, &own) {
         return vec![content];
@@ -88,12 +89,12 @@ fn was_whole(state: &str, completed_on: i64) -> bool {
     state == "checkingUP" || (state == "missingFiles" && completed_on > 0)
 }
 
-/// How much of a torrent of one file was fetched. While the client checks it, its `progress`
-/// is how far the check is, whatever lay there before.
-fn fetched(state: &str, progress: f64, was_whole: bool) -> f64 {
-    if was_whole {
+/// How much was fetched of a torrent, or of a file it was asked for. While the client checks it,
+/// `progress` is how far the check is, whatever lay there before.
+fn fetched(progress: f64, state: &str, completed_on: i64) -> f64 {
+    if was_whole(state, completed_on) {
         1.0
-    } else if state.starts_with("checking") {
+    } else if state.starts_with("checking") && !unread(state, completed_on) {
         0.0
     } else {
         progress
@@ -132,6 +133,15 @@ fn as_it_lies(path: PathBuf) -> Option<PathBuf> {
     }
     let finished = PathBuf::from(path.to_str()?.strip_suffix(UNFINISHED)?);
     (!gone(&finished)).then_some(finished)
+}
+
+/// Whether what lies at `path` can be a torrent's file of `size`. An empty one reads as whole at
+/// once, and the client leaves a folder or a fuller file of its name as it is.
+fn could_be(path: &Path, size: u64) -> bool {
+    match std::fs::symlink_metadata(path) {
+        Ok(there) => !there.is_dir() && (size > 0 || there.len() == 0),
+        Err(_) => true,
+    }
 }
 
 /// Whether every file under `dir` is one of `own`, what the client keeps beside them, or what
@@ -303,10 +313,34 @@ mod tests {
 
     #[test]
     fn how_far_a_check_is_says_nothing_of_what_was_fetched() {
-        assert_eq!(fetched("checkingDL", 0.4, false), 0.0);
-        assert_eq!(fetched("checkingDL", 1.0, false), 0.0);
-        assert_eq!(fetched("checkingUP", 0.4, true), 1.0);
-        assert_eq!(fetched("downloading", 0.4, false), 0.4);
+        assert_eq!(fetched(0.4, "checkingDL", -1), 0.0);
+        assert_eq!(fetched(1.0, "checkingDL", -1), 0.0);
+        assert_eq!(fetched(0.4, "checkingDL", 1700000000), 0.4);
+        assert_eq!(fetched(0.4, "checkingUP", -1), 1.0);
+        assert_eq!(fetched(0.4, "downloading", -1), 0.4);
+    }
+
+    #[test]
+    fn an_empty_file_listed_by_the_name_of_something_there_takes_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let show = d.path().join("Example Show");
+        write(show.join("Season 1/01.mkv"));
+        write(show.join("02.mkv"));
+        let own = write(show.join("03.mkv"));
+        let empty = show.join("04.txt");
+        std::fs::write(&empty, b"").unwrap();
+        let mut listed = files(&[
+            ("Season 1", 1.0),
+            ("02.mkv", 1.0),
+            ("03.mkv", 1.0),
+            ("04.txt", 1.0),
+        ]);
+        for i in [0, 1, 3] {
+            listed[i].size = 0;
+        }
+        let mut goes = in_folder(show, &listed, false);
+        goes.sort();
+        assert_eq!(goes, [own, empty]);
     }
 
     #[test]

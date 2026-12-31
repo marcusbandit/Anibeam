@@ -149,7 +149,7 @@ Item {
         }
         for (var i = 0; i < torrents.length; i++) {
             var t = torrents[i]
-            if ((t.progress || 0) >= 1) continue
+            if (root.gotAll(t)) continue
             var files = t.files || []
             if (files.length) {
                 for (var j = 0; j < files.length; j++) {
@@ -161,9 +161,11 @@ Item {
         }
         return out
     }
+    // Whether a torrent had it all. One checked again reads as less
+    function gotAll(t) { var st = String(t.state || ""); return (t.progress || 0) >= 1 || st === "checkingUP" || (st.indexOf("checking") === 0 && (t.completion_on || 0) > 0) }
     // The torrents of this show that have not finished, in episode order
     function stoppedState(t) { var st = String(t.state || ""); return st.indexOf("paused") === 0 || st.indexOf("stopped") === 0 }
-    readonly property var activeTorrents: torrents.filter(function(t) { return (t.progress || 0) < 1 })
+    readonly property var activeTorrents: torrents.filter(function(t) { return !root.gotAll(t) })
         .sort(function(a, b) { return root.firstEpisode(a) - root.firstEpisode(b) || String(a.name || "").localeCompare(String(b.name || "")) })
     // The lowest episode a torrent carries, from the page, so Activity orders the same way
     property var firstEpisode: function(t) { return 1e9 }
