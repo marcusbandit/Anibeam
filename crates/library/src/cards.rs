@@ -27,38 +27,54 @@ pub const UNKNOWN_TAIL: f64 = 0.15;
 /// The most cubes a row draws: past this a count says more than a row.
 pub const CUBES_MAX: u32 = 400;
 
-/// What decides whether a file of one series is watched (#266), the way the series page
-/// marks its episodes: within the tracker's progress, or played to the end here. The
-/// tracker's progress counts one season, so it only applies to a folder holding one, and
-/// never past the provider's own count. A film once watched in either. An extra never is.
+/// Which episodes a tracker's progress says are watched. It counts one season, the first on
+/// disk, from episode 1 and never past the provider's own count (#2155). Any progress at all
+/// covers a film, whatever number its file reads as.
+pub(crate) struct Tracked {
+    pub progress: Option<u32>,
+    pub film: bool,
+    /// The provider's count, never a guessed one.
+    pub total: Option<u32>,
+    /// The first season on disk.
+    pub season: u32,
+}
+
+impl Tracked {
+    pub(crate) fn covers(&self, season: u32, number: f64) -> bool {
+        let Some(progress) = self.progress else {
+            return false;
+        };
+        if self.film {
+            return progress >= 1;
+        }
+        season == self.season
+            && number >= 1.0
+            && number <= f64::from(progress)
+            && self.total.is_none_or(|t| number <= f64::from(t))
+    }
+}
+
+/// What decides whether a file of one series is watched (#266), for the series page, the
+/// host's reads, the disk counts and the deletes alike: played to the end here, whichever
+/// season it is, or covered by the tracker's progress. An extra never is.
 pub struct Watched<'a> {
     done: HashSet<&'a str>,
-    progress: Option<u32>,
-    film: bool,
-    total: Option<u32>,
-    one_season: bool,
+    tracked: Tracked,
 }
 
 impl Watched<'_> {
-    /// Whether the tracker's progress covers episode `n`.
-    fn tracked(&self, n: f64) -> bool {
-        self.one_season
-            && n >= 1.0
-            && self.progress.is_some_and(|w| n <= f64::from(w))
-            && self.total.is_none_or(|t| n <= f64::from(t))
+    /// Whether the episode was played to the end here.
+    pub(crate) fn here(&self, f: &FileRow) -> bool {
+        f.is_episode && self.done.contains(f.episode_key.as_str())
+    }
+
+    /// Whether the tracker's progress covers the episode.
+    pub(crate) fn tracked(&self, f: &FileRow) -> bool {
+        f.is_episode && self.tracked.covers(season_of(f), f.number)
     }
 
     pub(crate) fn file(&self, f: &FileRow) -> bool {
-        if !f.is_episode {
-            return false;
-        }
-        if self.done.contains(f.episode_key.as_str()) {
-            return true;
-        }
-        if self.film {
-            return self.progress.is_some_and(|w| w >= 1);
-        }
-        self.tracked(f.number)
+        self.here(f) || self.tracked(f)
     }
 }
 
@@ -690,19 +706,15 @@ impl Snapshot {
 
     /// What decides whether a file of `row` is watched (#266), read once per series.
     pub fn watched_of(&self, row: &SeriesRow) -> Watched<'_> {
-        let files = self.files_of(row.id);
-        let seasons: BTreeSet<u32> = files
-            .iter()
-            .filter(|f| f.is_episode)
-            .map(|f| f.season.unwrap_or(1))
-            .collect();
         let media = row.media.as_ref();
         Watched {
             done: self.done_keys(row),
-            progress: self.tracker(row).map(|e| e.progress),
-            film: row.kind == SeriesKind::Movie,
-            total: media.and_then(|m| m.episodes).filter(|t| *t > 0),
-            one_season: seasons.len() <= 1,
+            tracked: Tracked {
+                progress: self.tracker(row).map(|e| e.progress),
+                film: row.kind == SeriesKind::Movie,
+                total: media.and_then(|m| m.episodes).filter(|t| *t > 0),
+                season: self.first_season(row.id),
+            },
         }
     }
 
@@ -734,7 +746,9 @@ impl Snapshot {
 
     /// Confirmed done with: the provider says Finished, and every episode of the provider's
     /// own count is watched. A guessed or hand-set count never counts, nor does a show still
-    /// airing, on hiatus or with no status at all.
+    /// airing, on hiatus or with no status at all. The count is the first season on disk's, so
+    /// only that season's episodes add up to it, and a later season with an episode still to
+    /// watch keeps the show from being done with (#2136).
     pub fn finished_watched(&self, row: &SeriesRow, w: &Watched) -> bool {
         let finished = row
             .media
@@ -746,18 +760,24 @@ impl Snapshot {
             return false;
         }
         let files = self.files_of(row.id);
-        if w.film {
+        if w.tracked.film {
             return files.iter().any(|f| w.file(f));
         }
-        let Some(total) = w.total else {
+        let Some(total) = w.tracked.total else {
             return false;
         };
+        let season = w.tracked.season;
+        let later = |f: &&FileRow| f.is_episode && season_of(f) > season;
+        if files.iter().filter(later).any(|f| !w.file(f)) {
+            return false;
+        }
         let watched_here: HashSet<u32> = files
             .iter()
-            .filter(|f| f.number >= 1.0 && f.number.fract() == 0.0 && w.file(f))
+            .filter(|f| season_of(f) == season && f.number >= 1.0 && f.number.fract() == 0.0)
+            .filter(|f| w.file(f))
             .map(|f| f.number as u32)
             .collect();
-        (1..=total).all(|n| w.tracked(f64::from(n)) || watched_here.contains(&n))
+        (1..=total).all(|n| w.tracked.covers(season, f64::from(n)) || watched_here.contains(&n))
     }
 
     pub fn card(&self, id: u64) -> Option<SeriesCard> {

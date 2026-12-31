@@ -285,7 +285,7 @@ impl Snapshot {
             _ => HashSet::new(),
         };
 
-        let completed_keys = self.done_keys(row);
+        let seen = self.watched_of(row);
         let versions = episode_versions(&episodes);
         let zip = self.anizip_of(conn, row)?;
         // The torrent's name is a nicety: a read that fails leaves it out
@@ -298,8 +298,7 @@ impl Snapshot {
         let episode = |f: &FileRow| {
             let air = self.episode_airing(row, f);
             let detail = zip.episode(f.season, f.number);
-            let tracked = card.watched.is_some_and(|w| f.number <= f64::from(w));
-            let here = completed_keys.contains(f.episode_key.as_str());
+            let (tracked, here) = (seen.tracked(f), seen.here(f));
             Episode {
                 places: Vec::new(),
                 file: f.id,

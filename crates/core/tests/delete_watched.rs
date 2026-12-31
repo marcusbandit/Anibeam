@@ -5,7 +5,7 @@
 mod common;
 mod fixtures;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use anibeam_core::*;
@@ -122,34 +122,173 @@ fn usage_counts_watched_files_and_only_a_confirmed_end_is_finished() {
     );
 }
 
-/// Tracker progress counts one season: a folder that also holds a second season's files,
-/// numbered from 1 again, does not get them marked watched by the first season's progress.
+/// `show`, with every file of season 1 or 2 as `(season, number)` says. Returns the files'
+/// ids and paths in the same order.
+#[allow(clippy::too_many_arguments)]
+fn seasons(
+    core: &Core,
+    src: u64,
+    lib: &Path,
+    name: &str,
+    anilist: u64,
+    total: u32,
+    progress: Option<u32>,
+    files: &[(u32, u32)],
+) -> (u64, Vec<u64>, Vec<PathBuf>) {
+    let id = show(
+        core,
+        src,
+        lib,
+        name,
+        anilist,
+        "FINISHED",
+        Some(total),
+        0,
+        progress,
+    );
+    let (mut ids, mut paths) = (Vec::new(), Vec::new());
+    for &(season, n) in files {
+        let p = lib
+            .join(name)
+            .join(format!("{name} S{season:02}E{n:02}.mkv"));
+        std::fs::write(&p, vec![0u8; 100]).unwrap();
+        let at = p.to_string_lossy();
+        let f = fixtures::insert_file(core, id, &at, f64::from(n), Some(season), "episode", 0);
+        set_size(core, f, 100);
+        ids.push(f);
+        paths.push(p);
+    }
+    (id, ids, paths)
+}
+
+/// The files the series page ticks, which are the ones its Delete watched sends.
+fn ticked(core: &Core, series: u64) -> Vec<u64> {
+    match core.call(Call::GetSeries { series }).unwrap() {
+        Reply::SeriesDetail { detail } => {
+            let watched = detail.episodes.iter().filter(|e| e.watched);
+            watched.map(|e| e.file).collect()
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The files a host's read says are watched.
+fn on_the_wire(core: &Core, series: u64) -> Vec<u64> {
+    let images = core.services().paths.images_dir();
+    let now = std::time::SystemTime::now();
+    let all = core
+        .store()
+        .read(|c| {
+            let snap = anibeam_core::library::snapshot::Snapshot::load(c, &images, now, None)?;
+            Ok(snap.host_series())
+        })
+        .unwrap();
+    let s = all.iter().find(|s| s.series.id == series).unwrap();
+    let watched = s.series.episodes.iter().filter(|e| e.watched);
+    watched.filter_map(|e| e.file).collect()
+}
+
+/// A tracker's progress counts the first season on disk, from episode 1. The page, the
+/// host's read and the disk counts agree on it, and an episode finished here counts in any
+/// season (#2155).
 #[test]
-fn progress_does_not_mark_another_seasons_files_watched() {
+fn progress_covers_the_first_season_on_disk_only() {
     let (dir, core, _c) = common::open_core();
     let lib = dir.path().join("lib");
     let src = fixtures::insert_source(&core, &lib.to_string_lossy());
-    let id = show(&core, src, &lib, "Two", 5, "FINISHED", Some(2), 2, Some(2));
-    for n in 1..=2u32 {
-        let p = lib.join("Two").join(format!("Two S02E{n:02}.mkv"));
-        std::fs::write(&p, vec![0u8; 100]).unwrap();
-        let f = fixtures::insert_file(
-            &core,
-            id,
-            &p.to_string_lossy(),
-            f64::from(n),
-            Some(2),
-            "episode",
-            0,
-        );
-        set_size(&core, f, 100);
-    }
-    // Played to the end here still counts, whichever season
-    fixtures::insert_completed(&core, id, "1", 0);
+    let two = [(1, 0), (1, 1), (1, 2), (2, 1), (2, 2)];
+    let (id, files, _) = seasons(&core, src, &lib, "Two", 5, 2, Some(2), &two);
+    assert_eq!(ticked(&core, id), files[1..3]);
+    assert_eq!(on_the_wire(&core, id), files[1..3]);
     let c = card(&core, id);
-    assert_eq!(c.bytes_on_disk, 400);
-    assert!(c.watched_bytes < 400, "the second season is not watched");
-    assert!(!c.finished_watched);
+    assert_eq!((c.watched_bytes, c.watched_on_disk), (200, 2));
+
+    fixtures::insert_completed(&core, id, "S02E02", 0);
+    let seen = [files[1], files[2], files[4]];
+    assert_eq!(ticked(&core, id), seen);
+    assert_eq!(on_the_wire(&core, id), seen);
+    assert_eq!(card(&core, id).watched_on_disk, 3);
+
+    // A folder of season 2 alone is matched to season 2's own entry
+    let (id, files, _) = seasons(&core, src, &lib, "Later", 6, 2, Some(1), &[(2, 1), (2, 2)]);
+    assert_eq!(ticked(&core, id), files[..1]);
+    assert_eq!(on_the_wire(&core, id), files[..1]);
+}
+
+/// A show's own Delete watched sends what its page ticks (#2155).
+#[test]
+fn a_shows_delete_watched_leaves_the_season_nobody_has_watched() {
+    let (dir, core, _c) = common::open_core();
+    let _turn = own_trash(dir.path());
+    let lib = dir.path().join("lib");
+    let src = fixtures::insert_source(&core, &lib.to_string_lossy());
+    let two = [(1, 1), (1, 2), (2, 1), (2, 2)];
+    let (series, _, paths) = seasons(&core, src, &lib, "Two", 5, 2, Some(2), &two);
+    core.call(Call::DeleteEpisodes {
+        series,
+        files: ticked(&core, series),
+        stop_following: false,
+        stop_downloading: Vec::new(),
+    })
+    .unwrap();
+    let left: Vec<_> = paths.iter().map(|p| p.exists()).collect();
+    assert_eq!(left, [false, false, true, true]);
+    core.shutdown();
+}
+
+/// Delete watched across the library leaves the season nobody has watched, and Delete
+/// finished shows leaves a show with one alone (#2155, #2136).
+#[test]
+fn library_deletes_leave_the_season_nobody_has_watched() {
+    let (dir, core, _c) = common::open_core();
+    let _turn = own_trash(dir.path());
+    let lib = dir.path().join("lib");
+    let src = fixtures::insert_source(&core, &lib.to_string_lossy());
+    let two = [(1, 1), (1, 2), (2, 1), (2, 2)];
+    let on_disk = |paths: &[PathBuf]| paths.iter().map(|p| p.exists()).collect::<Vec<_>>();
+
+    // Season 1 watched on the tracker, and in another show season 2 alone, finished here
+    let (first, _, first_paths) = seasons(&core, src, &lib, "First", 5, 2, Some(2), &two);
+    let (second, _, second_paths) = seasons(&core, src, &lib, "Second", 6, 2, None, &two);
+    fixtures::insert_completed(&core, second, "S02E01", 0);
+    fixtures::insert_completed(&core, second, "S02E02", 0);
+    // Season 1 finished here
+    let (here, _, here_paths) = seasons(&core, src, &lib, "Here", 7, 2, None, &two);
+    fixtures::insert_completed(&core, here, "1", 0);
+    fixtures::insert_completed(&core, here, "2", 0);
+    for id in [first, second, here] {
+        assert!(!card(&core, id).finished_watched);
+    }
+    let delete = |finished_shows| match core.call(Call::DeleteWatched { finished_shows }) {
+        Ok(Reply::Deleted {
+            series, episodes, ..
+        }) => (series, episodes),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(delete(true), (0, 0));
+    for paths in [&first_paths, &second_paths, &here_paths] {
+        assert_eq!(on_disk(paths), [true; 4]);
+    }
+
+    assert_eq!(delete(false), (3, 6));
+    assert_eq!(on_disk(&first_paths), [false, false, true, true]);
+    assert_eq!(on_disk(&second_paths), [true, true, false, false]);
+    assert_eq!(on_disk(&here_paths), [false, false, true, true]);
+    core.shutdown();
+}
+
+/// With both seasons watched the show is done with, whichever way each was.
+#[test]
+fn a_show_with_every_season_watched_is_finished() {
+    let (dir, core, _c) = common::open_core();
+    let lib = dir.path().join("lib");
+    let src = fixtures::insert_source(&core, &lib.to_string_lossy());
+    let two = [(1, 1), (1, 2), (2, 1), (2, 2)];
+    let (id, ..) = seasons(&core, src, &lib, "Two", 5, 2, Some(2), &two);
+    fixtures::insert_completed(&core, id, "S02E01", 0);
+    assert!(!card(&core, id).finished_watched);
+    fixtures::insert_completed(&core, id, "S02E02", 0);
+    assert!(card(&core, id).finished_watched);
 }
 
 #[test]

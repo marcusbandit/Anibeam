@@ -17,7 +17,7 @@ use anibeam_contract::*;
 use anibeam_foundation::time;
 use anibeam_host_api as wire;
 
-use crate::cards::{self, CubeFacts};
+use crate::cards::{self, CubeFacts, Tracked};
 use crate::labels;
 
 /// The first id of the remote range. Local ids are SQLite row ids, far below it, and the
@@ -140,6 +140,17 @@ pub fn same_series(card: &SeriesCard, s: &wire::Series) -> bool {
 /// number.
 fn slot(season: Option<u32>, number: f64) -> (u32, u64) {
     (season.unwrap_or(1), number.to_bits())
+}
+
+/// The first season among these episodes, the one a tracker's progress counts, as
+/// `Snapshot::first_season` reads it off the files.
+fn first_season(episodes: impl Iterator<Item = (Option<u32>, f64)>) -> u32 {
+    episodes
+        .filter(|(_, number)| *number > 0.0)
+        .map(|(season, _)| season.unwrap_or(1))
+        .filter(|season| *season > 0)
+        .min()
+        .unwrap_or(1)
 }
 
 fn distinct(episodes: &[wire::Episode]) -> u32 {
@@ -462,7 +473,17 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary]) {
     for e in &mut detail.episodes {
         e.places = vec![here(1)];
     }
+    let card = &detail.card;
+    let mut tracked = Tracked {
+        progress: card.watched,
+        film: card.kind == SeriesKind::Movie,
+        total: card.total_episodes.filter(|_| !card.total_is_estimate),
+        season: 1,
+    };
     for (host, s) in host_series(&detail.card, hosts) {
+        // The first season either of them holds: the record both are matched to counts that one
+        let rows = detail.episodes.iter().map(|e| (e.season, e.number));
+        tracked.season = first_season(rows.chain(s.episodes.iter().map(|e| (e.season, e.number))));
         let mut seen: HashSet<(u32, u64)> = HashSet::new();
         for e in &s.episodes {
             let key = slot(e.season, e.number);
@@ -488,11 +509,7 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary]) {
             }
             let mut row = host_episode(host, e);
             // The local record knows what is watched as well as the host does.
-            let n = e.number;
-            row.watched |= detail
-                .card
-                .watched
-                .is_some_and(|w| n >= 1.0 && n <= f64::from(w));
+            row.watched |= tracked.covers(key.0, e.number);
             if row.watched {
                 row.cube = "w".to_string();
             }
@@ -998,6 +1015,40 @@ mod tests {
         assert!(detail.absent.is_empty(), "episode 2 is on the host now");
         // Nothing watched yet: this device's own episode 1 stays next.
         assert_eq!(detail.next_up, None);
+    }
+
+    /// This device's list is at the end of season 1. A host's rows of season 2 are not
+    /// covered by it, nor is an episode 0 (#2155).
+    #[test]
+    fn progress_covers_the_first_season_of_a_hosts_rows() {
+        let mut theirs = wire_series(10, "Show", Some(5), &[0.0, 1.0, 2.0, 1.0, 2.0]);
+        for (e, season) in theirs.episodes.iter_mut().zip([1, 1, 1, 2, 2]) {
+            e.season = Some(season);
+        }
+        theirs.episodes[4].watched = true;
+        let hosts = [host(1, "desk", vec![theirs])];
+        let mut detail =
+            host_detail(remote(1, 10).unwrap(), &hosts, SystemTime::UNIX_EPOCH).unwrap();
+        detail.card = local(1, "Show", Some(5), 0);
+        detail.card.watched = Some(12);
+        detail.episodes = Vec::new();
+        overlay_detail(&mut detail, &hosts);
+        let rows: Vec<_> = detail
+            .episodes
+            .iter()
+            .map(|e| (e.season, e.number, e.watched))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (Some(1), 0.0, false),
+                (Some(1), 1.0, true),
+                (Some(1), 2.0, true),
+                (Some(2), 1.0, false),
+                // Watched on the host
+                (Some(2), 2.0, true),
+            ]
+        );
     }
 
     #[test]
