@@ -1369,6 +1369,13 @@ core-downloads-resumed =
         [many] Wznowiono { $count } pobrań.
        *[other] Wznowiono { $count } pobrania.
     }
+core-downloads-seeding =
+    { $count ->
+        [one] Wysyłanie { $count } pobrania.
+        [few] Wysyłanie { $count } pobrań.
+        [many] Wysyłanie { $count } pobrań.
+       *[other] Wysyłanie { $count } pobrania.
+    }
 core-downloads-deleted-with-files =
     { $count ->
         [one] Usunięto { $count } pobranie razem z plikami.

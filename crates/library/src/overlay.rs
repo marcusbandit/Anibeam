@@ -142,6 +142,21 @@ fn slot(season: Option<u32>, number: f64) -> (u32, u64) {
     (season.unwrap_or(1), number.to_bits())
 }
 
+/// Whether the host's tick stands on its own: finished there, or from an older host one that
+/// its tracker's progress does not explain. A tick the progress explains is worked out again
+/// here, since the host saw only its own seasons (#2155).
+fn finished_there(s: &wire::Series, e: &wire::Episode) -> bool {
+    let film = s.kind == wire::Kind::Movie;
+    let explained = |p: u32| {
+        if film {
+            p >= 1
+        } else {
+            e.number <= f64::from(p)
+        }
+    };
+    e.finished || (e.watched && !s.progress.is_some_and(explained))
+}
+
 fn distinct(episodes: &[wire::Episode]) -> u32 {
     episodes
         .iter()
@@ -470,11 +485,14 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary], finished
     let ours = detail.episodes.iter().map(|e| (e.season, e.number));
     let host_rows = theirs.iter().flat_map(|(_, s)| &s.episodes);
     let all = ours.chain(host_rows.map(|e| (e.season, e.number)));
-    let tracked = Tracked {
+    let mut tracked = Tracked {
         progress: card.watched,
         film: card.kind == SeriesKind::Movie,
         total: card.total_episodes.filter(|_| !card.total_is_estimate),
-        seasons: cards::counted_seasons(all.map(|(season, n)| (season.unwrap_or(1), n))),
+        seasons: cards::counted_seasons(
+            all.map(|(season, n)| (season.unwrap_or(1), n)),
+            card.format.as_deref(),
+        ),
     };
     let mut unticked = false;
     for e in &mut detail.episodes {
@@ -485,7 +503,11 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary], finished
             unticked |= !e.watched;
         }
     }
+    let progress = tracked.progress;
     for (host, s) in theirs {
+        // A host may know a newer count than this device, or the only one. It is for the
+        // episodes that host holds: another's may be older than either.
+        tracked.progress = progress.max(s.progress);
         let mut seen: HashSet<(u32, u64)> = HashSet::new();
         for e in &s.episodes {
             let key = slot(e.season, e.number);
@@ -499,6 +521,12 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary], finished
                 .peekable();
             if mine.peek().is_some() {
                 for l in mine {
+                    // Another host's row, which this one says is watched
+                    let own = l.places.iter().any(|p| p.holder == Holder::Here);
+                    if !own && (finished_there(s, e) || tracked.covers(key.0, e.number)) {
+                        l.watched = true;
+                        l.cube = "w".to_string();
+                    }
                     if !l
                         .places
                         .iter()
@@ -510,11 +538,8 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary], finished
                 continue;
             }
             let mut row = host_episode(host, e);
-            // The local record knows what is watched as well as the host does.
-            row.watched |= tracked.covers(key.0, e.number);
-            if row.watched {
-                row.cube = "w".to_string();
-            }
+            row.watched = finished_there(s, e) || tracked.covers(key.0, e.number);
+            row.cube = if row.watched { "w" } else { "d" }.to_string();
             detail
                 .absent
                 .retain(|a| slot(a.season, f64::from(a.number)) != key);
@@ -854,6 +879,7 @@ mod tests {
             code: labels::episode_code(None, number),
             title: None,
             watched: false,
+            finished: false,
             aired_at: None,
             versions: Vec::new(),
             resume: None,
@@ -1056,9 +1082,9 @@ mod tests {
         );
     }
 
-    /// This device holds season 2 alone and ticked it by the tracker's progress. One host
-    /// holds season 2 as well and the other both seasons, so the progress is season 1's
-    /// whichever host is read first, and only what was finished here keeps its tick (#2155).
+    /// This device and one host hold season 2 alone and ticked it by the tracker's progress.
+    /// The other host holds both seasons, so the progress is season 1's whichever host is read
+    /// first, and only what was finished here or on a host keeps its tick (#2155).
     #[test]
     fn the_order_the_hosts_are_read_in_does_not_move_the_ticks() {
         let held = |id, rows: &[(u32, f64)]| {
@@ -1069,8 +1095,17 @@ mod tests {
             }
             s
         };
-        let later = host(1, "desk", vec![held(10, &[(2, 1.0), (2, 2.0), (2, 3.0)])]);
-        let both = held(20, &[(1, 1.0), (1, 2.0), (2, 1.0)]);
+        let mut later = held(10, &[(2, 1.0), (2, 2.0), (2, 3.0), (2, 4.0), (2, 5.0)]);
+        later.progress = Some(12);
+        later.episodes.iter_mut().for_each(|e| e.watched = true);
+        later.episodes[2].finished = true;
+        let later = host(1, "desk", vec![later]);
+        let mut both = held(20, &[(1, 1.0), (1, 2.0), (2, 1.0), (2, 4.0), (2, 5.0)]);
+        both.progress = Some(12);
+        for at in [0, 1, 3] {
+            both.episodes[at].watched = true;
+        }
+        both.episodes[3].finished = true;
         let both = host(2, "laptop", vec![both]);
         let page = |hosts: &[HostLibrary]| {
             let index = hosts.iter().find(|h| h.id == "desk").unwrap().index;
@@ -1089,7 +1124,8 @@ mod tests {
                 .iter()
                 .map(|e| (e.season, e.number, e.watched, e.cube.clone()))
                 .collect();
-            (rows, detail.next_up)
+            let next = detail.episodes.iter().find(|e| e.next_up);
+            (rows, next.map(|e| (e.season, e.number)))
         };
         let row = |season, n, watched, cube: &str| (Some(season), n, watched, cube.to_string());
         let want = (
@@ -1098,12 +1134,84 @@ mod tests {
                 row(1, 2.0, true, "w"),
                 row(2, 1.0, true, "l"),
                 row(2, 2.0, false, "d"),
-                row(2, 3.0, false, "d"),
+                row(2, 3.0, true, "w"),
+                row(2, 4.0, true, "w"),
+                row(2, 5.0, false, "d"),
             ],
-            Some(8),
+            Some((Some(2), 5.0)),
         );
         assert_eq!(page(&[later.clone(), both.clone()]), want);
         assert_eq!(page(&[both, later]), want);
+    }
+
+    /// With no list on this device, a host's own progress ticks its rows, and a host older
+    /// than `finished` keeps a tick its progress does not explain (#2155).
+    #[test]
+    fn a_hosts_progress_counts_where_this_device_has_none() {
+        let mut theirs = wire_series(10, "Show", Some(5), &[1.0, 2.0, 3.0, 4.0]);
+        theirs.progress = Some(2);
+        for at in [0, 1, 3] {
+            theirs.episodes[at].watched = true;
+        }
+        let hosts = [host(1, "desk", vec![theirs])];
+        let mut detail =
+            host_detail(remote(1, 10).unwrap(), &hosts, SystemTime::UNIX_EPOCH).unwrap();
+        detail.card = local(1, "Show", Some(5), 0);
+        detail.episodes = Vec::new();
+        for (progress, want) in [
+            (None, [true, true, false, true]),
+            (Some(1), [true, true, false, true]),
+            (Some(3), [true, true, true, true]),
+        ] {
+            let mut detail = detail.clone();
+            detail.card.watched = progress;
+            overlay_detail(&mut detail, &hosts, &HashSet::new());
+            let ticks: Vec<bool> = detail.episodes.iter().map(|e| e.watched).collect();
+            assert_eq!(ticks, want, "{progress:?}");
+        }
+    }
+
+    /// A host's count is for the episodes it holds, and a host that names no files, one older
+    /// than streaming, takes another's finish like any other (#2155). Neither goes by which
+    /// host is read first.
+    #[test]
+    fn a_hosts_count_stays_with_the_episodes_it_holds() {
+        let mut behind = wire_series(10, "Show", Some(5), &[2.0, 3.0, 4.0, 5.0]);
+        behind.progress = Some(3);
+        for e in &mut behind.episodes {
+            e.file = None;
+        }
+        let mut stale = wire_series(20, "Show", Some(5), &[2.0, 4.0, 13.0]);
+        stale.progress = Some(12);
+        stale.episodes[2].finished = true;
+        let mut finished = wire_series(30, "Show", Some(5), &[13.0]);
+        finished.episodes[0].file = None;
+        let hosts = [
+            host(1, "desk", vec![behind]),
+            host(2, "laptop", vec![stale]),
+            host(3, "shelf", vec![finished]),
+        ];
+        let page = |order: [usize; 3]| {
+            let hosts = order.map(|at| hosts[at].clone());
+            let mut detail =
+                host_detail(remote(1, 10).unwrap(), &hosts, SystemTime::UNIX_EPOCH).unwrap();
+            detail.card = local(1, "Show", Some(5), 0);
+            detail.card.watched = Some(3);
+            detail.episodes = Vec::new();
+            overlay_detail(&mut detail, &hosts, &HashSet::new());
+            let rows = detail.episodes.iter().map(|e| (e.number, e.watched));
+            rows.collect::<Vec<_>>()
+        };
+        let want = [
+            (2.0, true),
+            (3.0, true),
+            (4.0, true),
+            (5.0, false),
+            (13.0, true),
+        ];
+        for order in [[0, 1, 2], [2, 1, 0], [1, 0, 2]] {
+            assert_eq!(page(order), want, "{order:?}");
+        }
     }
 
     #[test]

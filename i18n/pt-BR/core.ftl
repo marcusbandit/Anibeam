@@ -1176,6 +1176,11 @@ core-downloads-resumed =
         [one] { $count } download retomado.
        *[other] { $count } downloads retomados.
     }
+core-downloads-seeding =
+    { $count ->
+        [one] Semeando { $count } download.
+       *[other] Semeando { $count } downloads.
+    }
 core-downloads-deleted-with-files =
     { $count ->
         [one] { $count } download excluído com os arquivos.

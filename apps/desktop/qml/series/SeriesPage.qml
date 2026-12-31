@@ -64,7 +64,7 @@ Item {
     property bool tagsOpen: false
     property real nowMs: Date.now()
     property real optimisticProgress: -1
-    property int optimisticSeason: 1
+    property var optimisticSeasons: [1]
     property var optimisticFile: -1
     property bool optimisticWatched: false
     // A film by our own kind or the provider's format; the core decides (card.film)
@@ -455,12 +455,28 @@ Item {
         if (r.error) frame.fail(r.error, page.retry(run, said))
         else { var line = said(r); if (line) frame.toast(line) }
     }
+    // The seasons a mark in `season` moves: that one, and with a tracker behind the show every
+    // season its one count goes through, when this is one of them. The core's `counted_seasons`:
+    // the first, and a later one whose numbers run on from all before it, specials aside
+    function seasonsMarked(season, tracked) {
+        var spans = {}, last = 0
+        episodes.forEach(function(e) {
+            var s = e.season ?? 1, span = spans[s] || [e.number, e.number]
+            if (e.number > 0 && s > 0) spans[s] = [Math.min(span[0], e.number), Math.max(span[1], e.number)]
+        })
+        var counted = Object.keys(spans).map(Number).sort(function(a, b) { return a - b }).filter(function(s) {
+            var on = spans[s][0] > last
+            last = Math.max(last, spans[s][1])
+            return on
+        })
+        return tracked && counted.indexOf(season) >= 0 ? counted : [season]
+    }
     function marker(ep) {
         var watched = !!ep.watched
         var target = watched ? Math.max(0, Math.floor(ep.number) - 1) : Math.floor(ep.number)
         var before = card.watched !== null && card.watched !== undefined ? card.watched : -1
         optimisticProgress = target
-        optimisticSeason = ep.season || 1
+        optimisticSeasons = seasonsMarked(ep.season ?? 1, before >= 0)
         // An absent episode has no file; its integral number reads the target on its own
         optimisticFile = ep.file !== undefined ? ep.file : -1
         optimisticWatched = !watched
@@ -476,8 +492,7 @@ Item {
     function watchedWithOptimism(ep) {
         if (optimisticProgress < 0) return !!ep.watched
         if (ep.file !== undefined && ep.file === optimisticFile) return optimisticWatched
-        // A mark is within its own season
-        if ((ep.season || 1) !== optimisticSeason) return !!ep.watched
+        if (optimisticSeasons.indexOf(ep.season ?? 1) < 0) return !!ep.watched
         return ep.number <= optimisticProgress
     }
 

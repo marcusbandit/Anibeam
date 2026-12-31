@@ -1408,6 +1408,7 @@ torrent-row-seeders =
     }
 torrent-row-rolling = 미리 받기, { $total }화 중 { $next }~{ $through }화
 torrent-row-stop = 중지
+torrent-row-seed = 시딩
 
 ## SourceRow
 
@@ -2204,6 +2205,8 @@ settings-find-torrent-client =
     .words = qbittorrent 비밀번호 사용자 이름 주소 webui 시드박스 토렌트 클라이언트
 settings-find-next-few =
     .words = 미리 받기 롤링 에피소드 앞 삭제 시청 보관 디스크 공간
+settings-find-seeding =
+    .words = 시드 시딩 업로드 비율 토렌트 방 seed
 settings-find-unsubscribe =
     .words = 정리 피드 완결 구독 해지
 settings-find-delete-watched =
@@ -2308,6 +2311,8 @@ settings-downloads-roll-over = 이보다 긴 작품 미리 받기
 settings-downloads-roll-watched = 시청한 에피소드
 settings-downloads-roll-delete = 시청한 에피소드 삭제
 settings-downloads-keep-behind = 남겨 둘 시청 에피소드
+settings-downloads-seeding-title = 시딩
+settings-downloads-seeding-rooms = 함께 보기 방
 settings-downloads-disk-title = 디스크 공간
 settings-downloads-watched-on-disk = 디스크의 시청한 에피소드
 settings-downloads-watched-none = 없음

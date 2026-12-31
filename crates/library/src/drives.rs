@@ -151,24 +151,30 @@ pub fn set_picks(conn: &Connection, picks: Vec<Pick>) -> Result<(), CoreError> {
     kv::set(conn, kv::SAVE_FOLDERS_PICKED, &all)
 }
 
-/// A download goes to the picked `folder`: the pick as it is now, when a drive was mounted
-/// there since, for `take_picks`. Looked up with the store let go: a mount that hangs would
-/// hold it.
+/// A download goes to the picked `folder`: the pick as it is now, for `take_picks`, when its
+/// mount was not known or a drive was mounted there since. Looked up with the store let go: a
+/// mount that hangs would hold it.
 pub fn pick_used(store: &Store, folder: &str) -> Result<Option<Pick>, CoreError> {
     let folder = normalise(folder);
     let kept = store.read(picks)?.into_iter().rfind(|p| p.folder == folder);
+    let was = kept.and_then(|p| p.mount).map(PathBuf::from);
     let now = Pick::of(&folder);
-    let on = |p: &Pick| PathBuf::from(p.mount.as_deref().unwrap_or(SYSTEM_DISK));
-    let deeper = kept.is_some_and(|was| on(&now) != on(&was) && on(&now).starts_with(on(&was)));
-    Ok(deeper.then_some(now))
+    let on = PathBuf::from(now.mount.as_deref().unwrap_or(SYSTEM_DISK));
+    let news = was.is_none_or(|was| on != was && on.starts_with(was));
+    Ok(news.then_some(now))
 }
 
-/// Keeps each of `now` in place of what was kept of the same folder.
+/// Keeps each of `now` in place of what was kept of the same folder, if anything was.
 pub fn take_picks(conn: &Connection, now: &[Pick]) -> Result<(), CoreError> {
     let mut all = picks(conn)?;
-    for pick in &mut all {
-        if let Some(now) = now.iter().find(|n| n.folder == pick.folder) {
+    for now in now {
+        let mut known = false;
+        for pick in all.iter_mut().filter(|p| p.folder == now.folder) {
             *pick = now.clone();
+            known = true;
+        }
+        if !known {
+            all.push(now.clone());
         }
     }
     set_picks(conn, all)
@@ -219,11 +225,26 @@ impl Drives {
             return false;
         }
         let (real, _) = mounts::locate(Path::new(folder), &mounts::asleep());
-        self.0
-            .values()
-            .filter(|mount| real.starts_with(mount))
-            .max_by_key(|mount| mount.components().count())
-            .is_some_and(|mount| left(&real, mount))
+        self.above(&real).is_some_and(|mount| left(&real, mount))
+    }
+
+    /// Whether `folder`, inside `outer`, belongs on one of these drives and `outer` does not:
+    /// the drive was mounted between them, or a link in `outer` leads to it.
+    pub fn between(&self, outer: &str, folder: &str) -> bool {
+        if self.0.is_empty() {
+            return false;
+        }
+        let asleep = mounts::asleep();
+        let (real, _) = mounts::locate(Path::new(folder), &asleep);
+        let (outer, _) = mounts::locate(Path::new(outer), &asleep);
+        self.above(&real)
+            .is_some_and(|mount| !outer.starts_with(mount))
+    }
+
+    /// The nearest of these mount points that `real` is under.
+    fn above(&self, real: &Path) -> Option<&PathBuf> {
+        let above = self.0.values().filter(|mount| real.starts_with(mount));
+        above.max_by_key(|mount| mount.components().count())
     }
 }
 
