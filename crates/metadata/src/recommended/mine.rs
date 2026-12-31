@@ -79,9 +79,8 @@ impl Mine {
             Some(
                 "SELECT COALESCE(
                           (SELECT m.id FROM anilist_media m WHERE m.mal_id = t.media_id LIMIT 1),
-                          (SELECT r.anilist_id FROM rec_shows r
-                            WHERE r.media IS NOT NULL
-                              AND json_extract(r.media, '$.idMal') = t.media_id LIMIT 1)),
+                          (SELECT r.anilist_id FROM rec_media r
+                            WHERE r.media IS NOT NULL AND r.mal_id = t.media_id LIMIT 1)),
                         t.status, t.score, t.repeat, t.progress
                    FROM tracker_entries t
                   WHERE t.tracker = 'mal' AND t.profile_id = 1",

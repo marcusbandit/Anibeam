@@ -548,6 +548,7 @@ pub fn start(metadata: &Arc<Metadata>) -> u64 {
         }
 
         images::sweep_after(&owner.net, "auto-match").await;
+        crate::imdb::fill_gap(&owner.services);
 
         let said = match (matched, unmatched) {
             (0, 0) => None,
@@ -665,6 +666,7 @@ pub fn start_for(metadata: &Arc<Metadata>, series: Vec<u64>) -> u64 {
         }
         if matched > 0 {
             images::sweep_after(&owner.net, "match").await;
+            crate::imdb::fill_gap(&owner.services);
         }
         Ok(Finished {
             plain: Some(find_line(matched, unmatched, failed, had, busy.len() as u64, hit_pair, miss_name)),
