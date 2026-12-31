@@ -359,7 +359,10 @@ fn a_drive_inside_a_source_that_went_while_closed_keeps_its_shows() {
         }
         plug(&root.join("old"), drive(&["Blue Lantern", "Old Mill"]));
         plug(&lib.join("bare"), drive(&["Moon Garden", "Night Train"]));
-        plug(&lib.join("removed"), drive(&["Rain City", "Slow River"]));
+        plug(
+            &lib.join("removed"),
+            drive(&["Rain City", "Silver Mask", "Slow River"]),
+        );
         plug(
             &root.join("usb"),
             drive(&["Gone", "Quiet Harbor", "Tea House"]),
@@ -387,6 +390,7 @@ fn a_drive_inside_a_source_that_went_while_closed_keeps_its_shows() {
         "Quiet Harbor",
         "Rain City",
         "Show",
+        "Silver Mask",
         "Slow River",
         "Tea House",
     ];
@@ -486,7 +490,7 @@ fn a_drive_inside_a_source_that_went_while_closed_keeps_its_shows() {
     scanned(&core, &|| {
         core.call(Call::Scan { source: None }).unwrap();
     });
-    let taken = of(&["Show", "Slow River", "bare", "replaced"]);
+    let taken = of(&["Show", "Silver Mask", "Slow River", "bare", "replaced"]);
     assert_eq!(titles(&core), taken);
     core.shutdown();
 }

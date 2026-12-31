@@ -487,7 +487,13 @@ pub fn reconcile_source(
     };
     let in_scope_series: Vec<&ScannedSeries> =
         scanned.iter().filter(|s| in_scope(&s.path)).collect();
-    let may_move = |p: &str, missing: bool| in_scope(p) && !(missing && touches(p, unread));
+    let may_move = |p: &str, missing: bool| {
+        if missing {
+            return in_scope(p) && !touches(p, unread);
+        }
+        // One outside the scope goes along when a show in it takes its files.
+        in_scope(p) || in_scope_series.iter().any(|s| under(p, &s.path))
+    };
     let (moved, deleted) = repoint_moved_shows(tx, &in_scope_series, &may_move, &mut existing)?;
     out.deleted = deleted;
 
@@ -4102,6 +4108,44 @@ mod tests {
         start(&library, ScanScope::All);
         finish(&library);
         assert_eq!(files_of(&store).len(), 2);
+        library.stop_watcher();
+        running.shutdown();
+    }
+
+    /// Two shows in one folder, which reads as the show that is left once the other is gone.
+    #[test]
+    fn a_show_deleted_beside_one_other_leaves_that_one_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let (running, library) = library_with_a_show(dir.path());
+        let store = running.services.store.clone();
+        let shelf = dir.path().join("lib/Shelf");
+        for name in ["Rain City", "Slow River"] {
+            std::fs::create_dir_all(shelf.join(name)).unwrap();
+            std::fs::write(shelf.join(format!("{name}/{name} - 01.mkv")), b"x").unwrap();
+        }
+        start(&library, ScanScope::All);
+        finish(&library);
+        matched_and_listed(&store);
+        let id = |end: &str| {
+            let all = shows(&store);
+            all.iter().find(|s| s.1.ends_with(end)).map(|s| s.0)
+        };
+        let (gone, left) = (id("Rain City").unwrap(), id("Slow River").unwrap());
+        let mut want = shows(&store);
+        want.retain(|s| s.0 != gone);
+
+        std::fs::remove_dir_all(shelf.join("Rain City")).unwrap();
+        for scope in [ScanScope::Series(gone), ScanScope::All] {
+            start(&library, scope);
+            finish(&library);
+            let now = shows(&store);
+            let matches = |all: &[(u64, String, Option<String>, bool)]| -> Vec<_> {
+                all.iter().map(|s| (s.0, s.2.clone(), s.3)).collect()
+            };
+            assert_eq!(matches(&now), matches(&want));
+            let path = now.iter().find(|s| s.0 == left).unwrap().1.clone();
+            assert!(files_of(&store).iter().any(|f| f.0 == path));
+        }
         library.stop_watcher();
         running.shutdown();
     }
