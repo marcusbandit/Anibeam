@@ -996,3 +996,109 @@ fn deleting_the_second_season_keeps_the_first_ones_match_and_history() {
         core.shutdown();
     }
 }
+
+/// A file with a size of its own, as a video has.
+fn video(p: &Path, size: usize) {
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    fs::write(p, vec![0; size]).unwrap();
+}
+
+/// What a person gave or made with each series, and where it is now.
+fn held(core: &Core) -> Vec<String> {
+    core.store()
+        .read(|c| {
+            let mut stmt = c.prepare(
+                "SELECT s.id || ' ' || s.folder_name || ' ' || s.anilist_id || ' ' || s.track_choice
+                     || ' ' || s.episodes_set || ' ' || (s.missing_since IS NULL)
+                     || ' ' || (SELECT count(*) FROM resume_points r JOIN files f
+                                  ON f.series_id = r.series_id AND f.episode_key = r.episode_key
+                                 WHERE r.series_id = s.id)
+                     || ' ' || (SELECT count(*) FROM file_fixes x JOIN files f ON f.path = x.path
+                                 WHERE f.series_id = s.id)
+                 FROM series s ORDER BY s.kind DESC",
+            )?;
+            let rows = stmt.query_map([], |r| r.get(0))?;
+            Ok(rows.collect::<Result<_, _>>()?)
+        })
+        .unwrap()
+}
+
+/// A show's folder and a film's file under new names stay the show and the film they were
+/// (#2146), on a tracker list or not, by a full scan and by the watcher's scan of the paths
+/// it was told of: the folder's new name, and the folder a film is in.
+#[test]
+fn a_renamed_show_and_film_keep_their_match_and_history() {
+    for listed in [false, true] {
+        for by_watcher in [false, true] {
+            let (dir, core, c) = common::open_core();
+            let lib = dir.path().join("lib");
+            let old = lib.join("Rain City [BD 1080p]");
+            let film = lib.join("Movies").join("Harbor.2001.1080p.mkv");
+            for n in 1..=3 {
+                video(&old.join(format!("Rain City - {n:02}.mkv")), 100 + n);
+            }
+            video(&film, 200);
+            core.call(Call::AddSource {
+                path: lib.to_string_lossy().into_owned(),
+            })
+            .unwrap();
+            let first = first_scan(&c);
+            common::wait_job(&c, first);
+            core.store()
+                .write(move |c| {
+                    c.execute_batch(
+                        "INSERT INTO anilist_media (id, fetched_at) VALUES (11, 1), (12, 1);
+                         UPDATE series SET provider = 'anilist', confirmed = 1, track_choice = '{}',
+                             episodes_set = 12, anilist_id = CASE kind WHEN 'show' THEN 11 ELSE 12 END;
+                         INSERT INTO resume_points (series_id, episode_key, position, duration, at)
+                             SELECT series_id, episode_key, 5, 9, 1 FROM files
+                              WHERE path LIKE '%02.mkv' OR path LIKE '%Harbor%';
+                         INSERT INTO file_fixes (path, reading, was, fixed_at)
+                             SELECT path, '{\"type\":\"none\"}', '{}', 1 FROM files
+                              WHERE path LIKE '%03.mkv' OR path LIKE '%Harbor%';",
+                    )?;
+                    if listed {
+                        c.execute_batch(
+                            "INSERT INTO tracker_entries (profile_id, tracker, media_id, status, progress, fetched_at)
+                             VALUES (1, 'anilist', 11, 'CURRENT', 1, 1), (1, 'anilist', 12, 'CURRENT', 0, 1)",
+                        )?;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            let before = held(&core);
+
+            let new = lib.join("Rain City");
+            fs::rename(&old, &new).unwrap();
+            fs::rename(&film, film.with_file_name("Harbor.mkv")).unwrap();
+            let scope = if by_watcher {
+                library::scan::ScanScope::Paths(vec![
+                    new.to_string_lossy().into_owned(),
+                    lib.join("Movies").to_string_lossy().into_owned(),
+                ])
+            } else {
+                library::scan::ScanScope::All
+            };
+            let done = common::wait_job(&c, library::scan::start(core.library(), scope));
+            assert!(
+                matches!(
+                    done.body,
+                    EventBody::ScanFinished {
+                        added: 0,
+                        changed: 2,
+                        removed: 0,
+                        ..
+                    }
+                ),
+                "{done:?}"
+            );
+            let after = held(&core);
+            assert_eq!(before[0].replace(" [BD 1080p]", ""), after[0]);
+            assert!(after[0].ends_with(" Rain City 11 {} 12 1 1 1"), "{after:?}");
+            assert_eq!(before[1], after[1]);
+            assert!(after[1].ends_with(" Harbor 12 {} 12 1 1 1"), "{after:?}");
+            assert_eq!(after.len(), 2);
+            core.shutdown();
+        }
+    }
+}

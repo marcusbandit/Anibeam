@@ -139,7 +139,7 @@ The order the auto-match tries the match providers in, and the one the match pan
 _Avoid_: provider priority, fallback list
 
 **Missing**:
-A series whose path is gone while its source is available. It keeps its match, its flags and its history, leaves every list but the Metadata table, and attaches again when the path returns. An import creates a missing series for a path it cannot find.
+A series whose path is gone while its source is available. It keeps its match, its flags and its history, leaves every list but the Metadata table, and attaches again when the path returns. An import creates a missing series for a path it cannot find. A series whose folder or film file got a new name is not missing: it goes on at the new path when all its files are there, unchanged.
 _Avoid_: orphaned, stale, deleted, dead
 
 **Forget**:
