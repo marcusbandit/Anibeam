@@ -256,6 +256,8 @@ enum Judged {
     Limited,
     /// Answered as this profile, for this person as the tailnet names them.
     Answered(u64, Option<TailnetUser>, Way),
+    /// Refused until the tailnet can be read, and what the device is told (#1830).
+    Waits(String),
     /// Trusted, but the host cannot tell whose device it is.
     Nobody,
 }
@@ -387,8 +389,9 @@ async fn trusted(
             }
             // Nothing on a computer whose Tailscale cannot be read says whose a device
             // is: one that pairs is then taken as on the home network, until the tailnet
-            // says more. Only its pairing goes by this, so it is not kept above.
-            if whose.is_none() && sent_here && team.unsaid() {
+            // says more. Only its pairing goes by this, so it is not kept above. Not where
+            // an owner was ever named: the tailnet will say whose the device is.
+            if whose.is_none() && sent_here && team.unsaid() && team.owner_id().is_none() {
                 whose = Some(keys::Whose::default());
             }
             // The tailnet does not say whose device this is or whose this machine is, but
@@ -404,13 +407,36 @@ async fn trusted(
                 asker = Some((who, me));
                 way = Way::Key;
             }
+        } else if let (trust::Verdict::Unknown, keys::Proof::Paired { key, .. }) =
+            (&verdict, &proof)
+            && sent_here
+            && by_key
+        {
+            // Some device is switched off, and the tailnet cannot say which this is. A key
+            // it was once seen with there can (#1830).
+            match team.paired_placed(key) {
+                Some(PairedAs::SwitchedOff) => {
+                    let off = trust::Verdict::SwitchedOff(String::new());
+                    let why = trust::refusal(&off).unwrap_or_default().to_string();
+                    return Ok((proof, whose, Judged::Refused(why)));
+                }
+                Some(PairedAs::Asker(who, me)) if who != Asker::Unknown => {
+                    asker = Some((who, me));
+                    way = Way::Key;
+                }
+                _ => {}
+            }
         }
-        // A paired proof opens only an address off the tailnet. One the host
-        // cannot place there might be the device the person switched off, so it
-        // stays refused whatever key it holds.
+        // A paired proof opens only an address off the tailnet, or one on it while the
+        // tailnet cannot be read. One the host cannot place there otherwise might be the
+        // device the person switched off, so it stays refused whatever key it holds.
         let refused = match (&verdict, &proof) {
             (_, keys::Proof::Refused(why)) => Some((*why).to_string()),
-            (trust::Verdict::Outside, keys::Proof::Paired { .. }) if asker.is_some() => None,
+            (trust::Verdict::Outside | trust::Verdict::Unknown, keys::Proof::Paired { .. })
+                if asker.is_some() =>
+            {
+                None
+            }
             // The home network, shared, reaches pairing and nothing else (#558).
             _ if trust::limited(from.ip(), &verdict, home) => {
                 let judged = if trust::limited_route(&route) {
@@ -424,7 +450,17 @@ async fn trusted(
         };
         if let Some(why) = refused {
             tracing::debug!("host refused {from}: {verdict:?}, {proof:?}");
-            return Ok((proof, whose, Judged::Refused(why)));
+            // Which device it is comes with the next read of the tailnet, so it keeps what
+            // it sent for then.
+            let waits = by_key
+                && verdict == trust::Verdict::Unknown
+                && !matches!(proof, keys::Proof::Refused(_));
+            let judged = if waits {
+                Judged::Waits(why)
+            } else {
+                Judged::Refused(why)
+            };
+            return Ok((proof, whose, judged));
         }
         // Who asks (#631): a tailnet device is its Tailscale user's, on the tailnet
         // and, once paired, off it too.
@@ -484,12 +520,13 @@ async fn trusted(
     let mut request = request;
     match judged {
         Judged::Refused(why) => return error(StatusCode::FORBIDDEN, &why),
+        Judged::Waits(why) => return wait_for_owner(why),
         Judged::Nobody => {
             tracing::debug!("host refused {from}: no person for it on the tailnet");
             // Not while this computer cannot tell its own owner either: a device paired
             // while nobody was picked is somebody's once one is (#1830).
             if host.owner_id().is_none() {
-                return undecided(&host);
+                return wait_for_owner(trust::UNKNOWN_PERSON.to_string());
             }
             return error(StatusCode::FORBIDDEN, trust::UNKNOWN_PERSON);
         }
@@ -839,8 +876,12 @@ pub(crate) fn error(status: StatusCode, message: &str) -> Response {
 /// The answer to a request for more than the library, while this host does not know whose
 /// computer it is (#1830).
 pub(super) fn undecided(team: &Host) -> Response {
-    let why = trust::undecided(team.tailnet_now().as_deref());
-    // Under a code of its own, so a device keeps what it sent for later.
+    wait_for_owner(trust::undecided(team.tailnet_now().as_deref()))
+}
+
+/// A refusal, as `why`, that ends once this host knows whose computer it is or which
+/// device asks: under a code of its own, so a device keeps what it sent for later.
+fn wait_for_owner(why: String) -> Response {
     let core = CoreError::service("host", wire::UNDECIDED, why.clone());
     let body = serde_json::json!({ "error": why, "core": core }).to_string();
     (

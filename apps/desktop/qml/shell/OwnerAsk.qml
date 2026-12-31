@@ -3,6 +3,7 @@
 // no more. One island at the top centre, like a pairing, with a button per person the tailnet
 // names. The x puts it away for good: Settings, Advanced holds the same pick.
 import QtQuick
+import QtQuick.Controls.Basic as QC
 import QtCore
 import com.marcusrosado.Anibeam
 
@@ -84,21 +85,43 @@ Frost {
             id: veil
             objectName: "owner-ask-names"
             width: body.width
-            height: people.implicitHeight
-            Flow {
-                id: people
+            height: list.height
+            // A big tailnet names more people than the window has room for
+            Flickable {
+                id: list
+                objectName: "owner-ask-list"
                 width: veil.width
-                spacing: theme.space(2)
-                Repeater {
-                    model: root.users
-                    Button {
-                        required property var modelData
-                        required property int index
-                        readonly property string name: root.names[index] || ""
-                        objectName: "owner-ask-user"
-                        icon: "user"
-                        text: veil.blurred ? veil.mask(name) : name
-                        onClicked: root.pick(modelData.id)
+                height: Math.min(contentHeight, root.parent ? root.parent.height / 2 : contentHeight)
+                contentWidth: width
+                contentHeight: people.implicitHeight
+                interactive: contentHeight > height
+                clip: interactive
+                boundsBehavior: Flickable.StopAtBounds
+                QC.ScrollBar.vertical: ThinScrollBar {}
+                WheelStep { id: wheel; flick: list }
+                // Tab may land on a name out of view
+                function reveal(it) {
+                    var top = it.y, bottom = it.y + it.height
+                    if (top < wheel.target) wheel.scrollTo(top)
+                    else if (bottom > wheel.target + height) wheel.scrollTo(bottom - height)
+                }
+                Flow {
+                    id: people
+                    // Clear of the scroll bar
+                    width: list.width - theme.space(3)
+                    spacing: theme.space(2)
+                    Repeater {
+                        model: root.users
+                        Button {
+                            required property var modelData
+                            required property int index
+                            readonly property string name: root.names[index] || ""
+                            objectName: "owner-ask-user"
+                            icon: "user"
+                            text: veil.blurred ? veil.mask(name) : name
+                            onActiveFocusChanged: if (activeFocus) list.reveal(this)
+                            onClicked: root.pick(modelData.id)
+                        }
                     }
                 }
             }

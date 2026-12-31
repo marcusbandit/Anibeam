@@ -174,7 +174,7 @@ SettingsTab {
             PrivacyBlur {
                 id: ownerBlur
                 // The list opens outside the pill, so the pointer leaves it to pick
-                held: ownerPick.opened
+                held: ownerPick.pop !== null && ownerPick.pop.visible
                 width: ownerPick.width
                 height: ownerPick.height
                 Dropdown {

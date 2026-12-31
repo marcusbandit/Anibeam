@@ -754,7 +754,10 @@ pub fn pull_all(host: &Arc<Host>) -> JoinHandle<()> {
             .await
             .ok()
             .flatten();
-        host.history_owed.store(asked.is_none(), Ordering::SeqCst);
+        // Only ever set here: an owner picked while this one asked is owed a pull too.
+        if asked.is_none() {
+            host.history_owed.store(true, Ordering::SeqCst);
+        }
         let found = peers::find_at(asked.unwrap_or_default(), |base| host.reach(base));
         for found in found.await {
             pull_if_due(&host, &found.url).await;

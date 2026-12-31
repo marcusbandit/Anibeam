@@ -1078,7 +1078,11 @@ mod proof_tests {
         let now = crate::now();
         let nobodys = hello(&[api::FEATURE_PROOF], &host_key, now);
         let owners = hello(
-            &[api::FEATURE_PROOF, api::FEATURE_TRACKERS, api::FEATURE_EDITS],
+            &[
+                api::FEATURE_PROOF,
+                api::FEATURE_TRACKERS,
+                api::FEATURE_EDITS,
+            ],
             &host_key,
             now,
         );
@@ -1087,7 +1091,11 @@ mod proof_tests {
         pin_host_key(&address, Some(&host_key));
         let client = HostClient::new(agent(), address).with_key(phone.clone());
         assert!(edits(&client.hello().unwrap()));
-        assert_eq!(seen.recv().unwrap().1, None, "the first hello goes unsigned");
+        assert_eq!(
+            seen.recv().unwrap().1,
+            None,
+            "the first hello goes unsigned"
+        );
         assert!(seen.recv().unwrap().1.is_some());
 
         // One that knows whose this phone is hears one hello, and so does one it is not

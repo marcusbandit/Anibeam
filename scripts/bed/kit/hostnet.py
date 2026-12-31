@@ -23,6 +23,7 @@ DESK = "100.64.0.1"      # the host
 LAPTOP = "100.64.0.3"    # a second Anibeam on the tailnet
 PHONE = "100.64.0.2"     # the phone, on the tailnet
 TV = "100.64.0.9"        # another device on the tailnet, switched off later
+FRIEND = "100.64.0.5"    # another person's device on the tailnet
 NOBODY = "100.64.0.77"   # a tailnet address the status does not name
 # The home network in a unique-local IPv6 prefix, private as a router's own LAN is
 HOME = "fd42:bed::1"     # the host on the home network
@@ -48,7 +49,7 @@ def network():
         return
     if not sys.platform.startswith("linux"):
         raise Blocked("the invented networks are made with Linux dummy interfaces")
-    for name, addrs in (("tailscale0", [DESK, LAPTOP, PHONE, TV, NOBODY]),
+    for name, addrs in (("tailscale0", [DESK, LAPTOP, PHONE, TV, FRIEND, NOBODY]),
                         ("lan0", [HOME, HOME_PHONE, HOME_OTHER, HOME_AWAY]),
                         ("bedout0", [PUBLIC])):
         have = subprocess.run(["ip", "link", "show", name], capture_output=True).returncode == 0
@@ -270,5 +271,5 @@ def env_for(status_file=None, bind=None):
 
 
 __all__ = ["network", "Phone", "request", "refused", "wait", "write_status", "desk_status", "laptop_status",
-           "DESK", "LAPTOP", "PHONE", "TV", "NOBODY", "HOME", "HOME_PHONE", "HOME_OTHER", "HOME_AWAY", "PUBLIC", "PORT",
+           "DESK", "LAPTOP", "PHONE", "TV", "FRIEND", "NOBODY", "HOME", "HOME_PHONE", "HOME_OTHER", "HOME_AWAY", "PUBLIC", "PORT",
            "env_for", "os"]

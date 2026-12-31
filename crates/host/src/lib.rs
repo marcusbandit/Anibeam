@@ -131,8 +131,9 @@ pub struct Host {
     /// preference (#558). Shared with the supervisor, which reads it each time
     /// it looks at the interfaces.
     home_network: Arc<AtomicBool>,
-    /// Wakes the supervisor when `home_network` changes, so the listeners
-    /// follow at once rather than at the next check.
+    /// Wakes the supervisor when `home_network` changes, so the listeners follow at
+    /// once rather than at the next check, and when an owner is picked, whose other
+    /// computers it then pulls from.
     rebind: Arc<tokio::sync::Notify>,
     /// The ids of the tailnet devices the person switched off.
     off: Mutex<Vec<String>>,
@@ -298,17 +299,24 @@ impl Host {
     }
 
     /// Whose computer this is when it is tagged (#663), by Tailscale user id: the
-    /// tailnet as last read takes it at once, and every read after.
+    /// tailnet as last read takes it at once, and every read after. Somebody new is owed
+    /// the history of their other computers, which nobody was asked for before.
     pub fn set_owner_pick(&self, user: String) {
-        let now = {
+        let (was, now) = {
             let mut slot = recover(&self.tailnet);
-            if let Some(t) = slot.1.take() {
-                slot.1 = Some(Arc::new(trust::Tailnet::clone(&t).owned_by(&user)));
-            }
-            slot.1.clone()
+            let was = slot.1.take();
+            slot.1 = was
+                .as_ref()
+                .map(|t| Arc::new(trust::Tailnet::clone(t).owned_by(&user)));
+            (was, slot.1.clone())
         };
         *recover(&self.owner_pick) = user;
         self.see_owner(now.as_deref());
+        let owner = |t: &Option<Arc<trust::Tailnet>>| t.as_ref().and_then(|t| t.me_user.clone());
+        if owner(&now).is_some() && owner(&now) != owner(&was) {
+            self.history_owed.store(true, Ordering::SeqCst);
+            self.rebind.notify_one();
+        }
     }
 
     /// Keeps whose this machine is by `t`, when that is news.
@@ -531,6 +539,14 @@ impl Host {
         })
     }
 
+    /// How the paired device with `key` is answered from a tailnet address nothing names
+    /// while some device is switched off (#1830): as [`Host::paired_as`] has it, for one
+    /// that was once seen on the tailnet. One that never was may be the device that is off.
+    pub fn paired_placed(&self, key: &str) -> Option<PairedAs> {
+        self.keys.whose(key).filter(|w| w.node.is_some())?;
+        self.paired_as(key)
+    }
+
     /// Whether the paired device with `key` is answered off the tailnet.
     pub fn lets_in(&self, key: &str) -> bool {
         matches!(self.paired_as(key), Some(PairedAs::Asker(who, _)) if who != Asker::Unknown)
@@ -725,13 +741,24 @@ fn to_pick(t: &trust::Tailnet) -> impl Iterator<Item = &TailnetUser> {
 /// Whether this computer is tagged in the tailnet's ACLs, so its owner is picked
 /// (#663), and who could be picked: every Tailscale user with a device that is not
 /// tagged, by name, each with the devices `people` counts for them. Tailscale's own
-/// tagged-devices user owns tagged devices alone, so it is never offered. As last
-/// read.
+/// tagged-devices user owns tagged devices alone, so it is never offered. The owner
+/// picked is among them with no such device left too, since every other device is still
+/// judged by that pick. As last read.
 fn owner_choices(host: &Host, people: &[TailnetPerson]) -> (bool, Vec<TailnetPerson>) {
     let Some(t) = host.tailnet_now() else {
         return (false, Vec::new());
     };
-    let mut users: Vec<TailnetPerson> = to_pick(&t)
+    let mut could: Vec<TailnetUser> = to_pick(&t).cloned().collect();
+    if let Some(me) = t.me_user.as_deref().filter(|_| t.me_tagged)
+        && could.iter().all(|u| u.id != me)
+    {
+        could.push(t.user(me).cloned().unwrap_or(TailnetUser {
+            id: me.to_string(),
+            ..TailnetUser::default()
+        }));
+    }
+    let mut users: Vec<TailnetPerson> = could
+        .iter()
         .map(|u| {
             let mut p = person(u, t.me_user.as_deref() == Some(u.id.as_str()));
             p.devices = people
@@ -1766,6 +1793,62 @@ mod tests {
         // Its tag gone, the question goes too.
         read(status);
         assert_eq!(asked().last(), Some(&(false, 3)));
+    }
+
+    /// The person picked stays in the list with no device of their own left that is not
+    /// tagged, or the pick would show as nobody while every device is judged by it.
+    #[test]
+    fn the_picked_owner_is_listed_with_no_device_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let teams = Teams::open(dir.path());
+        let host = &teams.host;
+        let alone = r#"{"Self": {"ID": "nSelf", "Tags": ["tag:host"], "TailscaleIPs": ["100.64.0.1"]},
+            "User": {"1": {"ID": 1, "DisplayName": "Alex Example"}}}"#;
+        let listed = |status: &str| {
+            host.set_status(Some(status.as_bytes().to_vec()));
+            host.tailnet(false);
+            let (tagged, users) = owner_choices(host, &[]);
+            assert!(tagged);
+            let one = |p: TailnetPerson| (p.id, p.owner);
+            users.into_iter().map(one).collect::<Vec<_>>()
+        };
+        assert!(listed(alone).is_empty(), "nobody is picked");
+        host.set_owner_pick("1".into());
+        assert_eq!(listed(alone), [("1".to_string(), true)]);
+        // Nor does a status that names them no more hide the pick.
+        let unnamed = alone.replace(r#""1": {"ID": 1, "DisplayName": "Alex Example"}"#, "");
+        assert_eq!(listed(&unnamed), [("1".to_string(), true)]);
+    }
+
+    /// Picking an owner makes the pull from their other computers that found nobody's
+    /// before, once per new owner.
+    #[test]
+    fn a_picked_owner_is_owed_the_history_of_their_computers() {
+        let dir = tempfile::tempdir().unwrap();
+        let teams = Teams::open(dir.path());
+        let host = &teams.host;
+        let tailnet: SocketAddr = "100.64.0.1:8790".parse().unwrap();
+        let tagged = String::from_utf8(all_online()).unwrap().replacen(
+            r#""UserID": 1"#,
+            r#""Tags": ["tag:host"]"#,
+            1,
+        );
+        host.set_status(Some(tagged.into_bytes()));
+        host.services.handle.clone().block_on(async {
+            let owners = stand_in(host, "100.64.0.2").await;
+            history::pull_all(host).await.unwrap();
+            assert!(recover(&owners).is_empty(), "{owners:?}");
+            assert!(pull_owed(host, &[tailnet]).is_none(), "nobody is picked");
+            host.set_owner_pick("1".into());
+            pull_owed(host, &[tailnet]).expect("owed").await.unwrap();
+            let history = anibeam_host_api::HISTORY.to_string();
+            assert!(recover(&owners).contains(&history), "{owners:?}");
+            host.set_owner_pick("1".into());
+            assert!(
+                pull_owed(host, &[tailnet]).is_none(),
+                "the same owner again"
+            );
+        });
     }
 
     /// #558: switching the home network wakes the supervisor once per change, so its

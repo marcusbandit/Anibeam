@@ -10,7 +10,7 @@ import subprocess
 import time
 
 from kit import Blocked, Failed, check, expect
-from kit.hostnet import (DESK, HOME, HOME_AWAY, HOME_OTHER, HOME_PHONE, NOBODY, PHONE, PORT, PUBLIC, TV, Phone,
+from kit.hostnet import (DESK, FRIEND, HOME, HOME_AWAY, HOME_OTHER, HOME_PHONE, NOBODY, PHONE, PORT, PUBLIC, TV, Phone,
                          desk_status, laptop_status, network, refused, request, sudo, wait,
                          write_status)
 from kit import hostnet
@@ -18,7 +18,6 @@ from kit.room import anilist_up, make_library, seed_steps, tidy
 from kit.steps import jobs_done
 from kit.tools import quiet
 
-FRIEND = "100.64.0.5"   # a friend's device on the same tailnet: another Tailscale user
 SHOW = "Sousou no Frieren"
 
 

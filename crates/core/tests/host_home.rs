@@ -802,6 +802,8 @@ fn a_friends_device_is_not_kept_as_the_owners_while_nobody_is_picked() {
     assert_eq!(status, 403, "{body}");
     // Under the code that has a phone keep what it sent until somebody is picked.
     assert_eq!(body["core"]["Service"]["code"], wire::UNDECIDED, "{body}");
+    // It is not promised the library, which it does not get either.
+    assert_eq!(error(&body), anibeam_core::host::trust::UNKNOWN_PERSON);
     core.call(Call::SetTailnetOwner { user: "100".into() })
         .unwrap();
     let hello = home.hello(&rt);
@@ -907,6 +909,52 @@ fn a_phone_that_pairs_while_the_tailnet_cannot_be_read_is_known_by_its_key() {
     };
     anibeam_core::host::keys::pair(core.host(), &third.key.public(), "third", None).unwrap();
     assert_eq!(third.call(&rt, &asked, &asked), 403);
+    // Nor is one that pairs now, here or on the home network, until the tailnet says.
+    third.pair(&rt, &core);
+    assert_eq!(third.call(&rt, &asked, &asked), 403);
+    assert!(core.host().keys.whose(&third.key.public()).is_none());
+}
+
+/// #1830: with a device switched off, an address the tailnet cannot name might be that one.
+/// A paired phone is still known by its key, and any other device is told to wait.
+#[test]
+fn a_paired_phone_is_known_by_its_key_while_another_device_is_switched_off() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    core.set_tailscale_status(Some(PEOPLE.to_vec()));
+    core.show_pairings(true);
+    let phone = device(&rt, &serve_as(&rt, &core, "100.64.0.2"), 7);
+    phone.pair(&rt, &core);
+    let tablet = device(&rt, &serve_as(&rt, &core, "100.64.0.3"), 5);
+    tablet.pair(&rt, &core);
+    // Paired where the tailnet said nothing of it: it could be the tablet.
+    let unplaced = Device {
+        key: DeviceKey::from_seed([9; 32]),
+        ..phone.at(&phone.base)
+    };
+    let home = Some(anibeam_core::host::keys::Whose::default());
+    anibeam_core::host::keys::pair(core.host(), &unplaced.key.public(), "old", home).unwrap();
+    core.call(Call::SetTailnetDeviceTrust {
+        device: "nTablet".into(),
+        trusted: false,
+    })
+    .unwrap();
+    let stopped = br#"{"BackendState": "Stopped", "Self": {"ID": "", "UserID": 0}}"#;
+    core.set_tailscale_status(Some(stopped.to_vec()));
+    core.host().tailnet(true);
+
+    let asked = Call::ListNotInterested;
+    assert_eq!(phone.call(&rt, &asked, &asked), 200);
+    let swapped = Call::OpenPlayback { file: 1 };
+    assert_eq!(phone.call(&rt, &asked, &swapped), 403, "another body");
+    let (status, body) = tablet.get(&rt, wire::SNAPSHOT);
+    assert_eq!(status, 403);
+    assert!(error(&body).contains("switched off"), "{body}");
+    let bare = get(&rt, &format!("{}{}", phone.base, wire::SNAPSHOT));
+    for (status, body) in [unplaced.get(&rt, wire::SNAPSHOT), bare] {
+        assert_eq!(status, 403, "{body}");
+        assert_eq!(body["core"]["Service"]["code"], wire::UNDECIDED, "{body}");
+    }
 }
 
 #[test]
