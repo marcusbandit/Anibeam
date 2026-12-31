@@ -454,13 +454,16 @@ FocusScope {
         anchors.bottom: content.bottom; anchors.bottomMargin: strip.height + castBar.height + theme.space(2)
         z: 450
     }
+    // In the window itself, over the popup layer Controls keeps at z 1000001, so an open
+    // dropdown's rows are boxed too
     Loader {
         id: hitboxLoader
+        parent: frame.hostWindow ? frame.hostWindow.contentItem : frame
         anchors.fill: parent
-        z: 9999
-        active: devKept.hitboxes
+        z: 1000002
+        active: frame.devOn && devKept.hitboxes
         source: "../dev/HitboxOverlay.qml"
-        onLoaded: item.targetRoot = frame
+        onLoaded: item.targetRoot = Qt.binding(function() { return hitboxLoader.parent })
     }
     // A click beside the panel closes it too
     MouseArea {
@@ -1965,5 +1968,6 @@ FocusScope {
     // ? anywhere outside the player, which keeps its own list
     Shortcut { sequence: "?"; enabled: !frame.fullWindow; onActivated: frameKeys.item && frameKeys.item.open ? frameKeys.close() : frameKeys.need().show() }
     Shortcut { sequence: "F11"; onActivated: frame.hostWindow.visibility = frame.hostWindow.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen }
-    Shortcut { sequence: "F3, G"; onActivated: devKept.hitboxes = !devKept.hitboxes } // i18n: none
+    // A sequence of two keys: while it is enabled Qt takes every F3 and the key after it
+    Shortcut { sequence: "F3, G"; enabled: frame.devOn; onActivated: devKept.hitboxes = !devKept.hitboxes } // i18n: none
 }
