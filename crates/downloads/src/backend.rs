@@ -259,19 +259,21 @@ impl DownloadsBackend {
     }
 
     /// Adds the releases now, into the show's folder: `save_path` when
-    /// given, the folder of a show already in the library.
+    /// given, the folder of a show already in the library. `provider` is the
+    /// source they were found on, empty for none.
     pub async fn download(
         &self,
         items: &[Release],
         name: Option<&str>,
         save_path: Option<&str>,
+        provider: &str,
     ) -> Result<AddedTorrents, CoreError> {
-        on_qbt::download(&self.downloads, items, name, save_path).await
+        on_qbt::download(&self.downloads, items, name, save_path, provider).await
     }
 
     /// Adds one film into the films' folder.
-    pub async fn movie(&self, link: &str) -> Result<AddedTorrents, CoreError> {
-        on_qbt::movie(&self.downloads, link).await
+    pub async fn movie(&self, link: &str, provider: &str) -> Result<AddedTorrents, CoreError> {
+        on_qbt::movie(&self.downloads, link, provider).await
     }
 
     /// An endpoint whose subscription is narrowed on this side, where a

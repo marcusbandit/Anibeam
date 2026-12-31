@@ -115,28 +115,32 @@ Item {
         return page.target ? { to: [{ holder: "Host", id: page.target.id, device: page.target.device }], name: page.target.device }
                            : { to: [], name: page.clientName }
     }
-    // What the picked host holds of the open show, from the last read of it: { read, series,
-    // episodes }, or null for this device. `read` is false when that read did not find the
-    // host: what it has is not known, and nothing is picked or sent until it is
+    // What the picked host holds of the open show, from the last reads of it: { read, series,
+    // episodes, downloading }, or null for this device. `read` is false when the host was not
+    // found, or has not said yet what it is downloading (#1829): what it has is not known, and
+    // nothing is picked or sent until it is
     property var held: null
+    // Whether the last read found the host, so one that is only slow is not said to be away
+    property bool heldFound: false
     readonly property bool heldUnread: held !== null && !held.read
     property bool heldAway: false
     onHeldUnreadChanged: { heldAway = false; if (!heldUnread) readTargets() }
     // Asking has the core look for the host again
-    Timer { interval: 2000; repeat: true; running: page.visible && page.heldUnread; onTriggered: { page.readHeld(); page.heldAway = page.heldUnread } }
+    Timer { interval: 2000; repeat: true; running: page.visible && page.heldUnread; onTriggered: { page.readHeld(); page.heldAway = page.heldUnread && !page.heldFound } }
     function readHeld() {
         var next = null, show = page.getShow
         if (page.target && show) {
             var names = show.names && show.names.length ? show.names : (show.queries || []).concat([show.title || ""])
             var r = Door.call("TargetHas", { to: page.taker().to[0], series: show.seriesId >= 0 ? show.seriesId : null, anilist: show.anilistId > 0 ? show.anilistId : null, names: names.filter(function(n) { return !!n }).map(String) })
-            next = r.error || !r.reply ? { read: false, series: null, episodes: [] } : { read: r.reply.read, series: r.reply.series, episodes: r.reply.episodes || [] }
+            page.heldFound = !r.error && !!r.reply && r.reply.read
+            next = page.heldFound ? { read: page.hostTold, series: r.reply.series, episodes: r.reply.episodes || [], downloading: r.reply.downloading || [] } : { read: false, series: null, episodes: [], downloading: [] }
         }
         if (JSON.stringify(next) !== JSON.stringify(page.held)) page.held = next
     }
     onTargetChanged: readHeld()
     // By its id: each read of the hosts makes the same one anew, and what it said still holds
     readonly property string targetId: target ? target.id : ""
-    onTargetIdChanged: { hostNow = null; hostTold = false; hostAsked = ""; pollHost() }
+    onTargetIdChanged: { hostNow = null; hostTold = false; hostAsked = ""; readHeld(); pollHost() }
     onGetShowChanged: readHeld()
     // What the picked host is downloading (#1978), for Activity: { torrents, transfer, shows
     // by series id }, or null while it has not said
@@ -155,13 +159,16 @@ Item {
         if (!page.target || told.target !== page.target.id) return
         page.hostAsked = ""
         page.hostTold = true
+        page.readHeld()
         if (!told.now) { page.hostNow = null; return }
         var m = {}
         told.now.shows.forEach(function(s) { m[s.series_id] = s })
         page.hostNow = { torrents: told.now.torrents, transfer: told.now.transfer, shows: m }
     }
+    // Asks again though a read is out: what was just sent is not in that one
+    function pollHostNow() { page.hostAsked = ""; page.pollHost() }
     readonly property bool hostMoving: hostNow !== null && hostNow.torrents.some(function(t) { return activity.moving(t) && !activity.isBroken(t) })
-    Timer { interval: page.hostMoving ? 2000 : 5000; repeat: true; running: page.visible && Door.ready && page.target !== null; onTriggered: page.pollHost() }
+    Timer { interval: page.hostMoving ? 2000 : 5000; repeat: true; triggeredOnStart: true; running: page.visible && Door.ready && page.target !== null; onTriggered: page.pollHost() }
     Connections {
         target: Door
         function onEvent(envelope) { if (envelope.kind === "TargetTorrentsRead") page.hostRead(envelope.body) }
@@ -1274,11 +1281,11 @@ Item {
         var wire = state.wireQuery && state.wireQuery !== state.query ? state.wireQuery : ""
         act(Door.subscribe(state.query, state.endpoint, state.items, name, wire, -1, taker.to))
     }
-    function download(items) { if (items.length) page.downloadTo(items, page.nameText, page.taker()) }
-    function downloadTo(items, name, taker) {
-        page.actionRetry = function() { page.downloadTo(items, name, taker) }
+    function download(items) { if (items.length) page.downloadTo(items, page.nameText, page.state ? page.state.endpoint : "", page.taker()) }
+    function downloadTo(items, name, source, taker) {
+        page.actionRetry = function() { page.downloadTo(items, name, source, taker) }
         page.actionTaker = taker.name
-        act(taker.to.length ? Door.downloadReleasesWith(items, name, { to: taker.to }) : Door.downloadReleases(items, name))
+        act(Door.downloadReleasesWith(items, name, { provider: source, to: taker.to }))
     }
     function movie() {
         var one = selectedItems()
@@ -1288,7 +1295,7 @@ Item {
     function movieTo(link, taker) {
         page.actionRetry = function() { page.movieTo(link, taker) }
         page.actionTaker = taker.name
-        act(Door.call("DownloadMovie", { link: link, to: taker.to }))
+        act(Door.call("DownloadMovie", { link: link, provider: page.state ? page.state.endpoint : "", to: taker.to }))
     }
     function previewSubscription() {
         if (!page.state) return
@@ -1586,12 +1593,14 @@ Item {
     function downloadEntry(e) {
         var name = page.detailRule ? page.detailRule.name : Fmt.baseName(page.detail.folder || "")
         var item = { title: e.title, link: e.link, seeders: e.seeders, leechers: e.leechers, downloads: e.downloads, size: e.size, page: e.page }
-        page.sendEntry(item, name, page.detailShow ? page.detailShow.series_id : null, page.taker())
+        page.sendEntry(item, name, page.detailShow ? page.detailShow.series_id : null, page.detailRule ? page.endpointFor(page.detailRule.feed_url) : "", page.taker())
     }
     // Said to be sent once the client or the host took it, and a failure shows over the show
-    function sendEntry(item, name, series, taker) {
-        var r = taker.to.length ? Door.downloadReleasesWith([item], name, { to: taker.to, series: series }) : Door.downloadReleases([item], name)
-        page.awaitSent(r, item.title, taker, function() { page.sendEntry(item, name, series, taker) })
+    function sendEntry(item, name, series, source, taker) {
+        var options = { provider: source, to: taker.to }
+        if (taker.to.length) options.series = series
+        var r = Door.downloadReleasesWith([item], name, options)
+        page.awaitSent(r, item.title, taker, function() { page.sendEntry(item, name, series, source, taker) })
     }
     function control(hash, action) { controlMany([hash], action) }
     // The lowest episode a torrent carries, skipped files aside, so the show view and
@@ -1623,7 +1632,7 @@ Item {
     function stoppedNow(t) { var st = String(t.state || ""); return st.indexOf("paused") === 0 || st.indexOf("stopped") === 0 }
     function landed(action, t) {
         if (action === "Stop") return page.stoppedNow(t)
-        if (action === "Start") return !page.stoppedNow(t)
+        if (action === "Start" || action === "Seed") return !page.stoppedNow(t)
         if (action === "Sequential" || action === "Unsequential") return !!t.seq_dl === (action === "Sequential")
         if (action === "FirstLast" || action === "UnFirstLast") return !!t.f_l_piece_prio === (action === "FirstLast")
         return true
@@ -2030,6 +2039,7 @@ Item {
                 page.getJob = -1
                 page.getLine = words.t(result.pending ? "downloads-sent-torrents-adding" : "downloads-sent-torrents", { count: result.count, client: page.getTaker })
                 page.pollTorrents()
+                page.pollHostNow()
                 if (page.pendingFollow) page.follow(page.pendingFollow)
                 else page.getActing = false
                 return
@@ -2039,6 +2049,7 @@ Item {
             page.actionLine = result.pending ? words.t("downloads-sent-torrents-adding", { count: result.count, client: page.actionTaker }) : words.t("downloads-added-torrents", { count: result.count })
             page.selected = {}
             page.pollTorrents()
+            page.pollHostNow()
         }
         function onTorrentsRead(torrents, transfer, shows) {
             if (frame.removalOpen) return

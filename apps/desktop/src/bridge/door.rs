@@ -148,11 +148,9 @@ pub mod qobject {
             series: f64,
             to: &QJsonArray,
         ) -> QJsonObject;
-        #[qinvokable]
-        fn download_releases(self: &Door, items: &QJsonArray, name: &QString) -> QJsonObject;
-        /// `download_releases` plus `{ sequential, provider, series, replace: [{ item,
-        /// episodes }], cancel: [hash] }`: read in order, and the episodes the new torrents
-        /// replace.
+        /// An empty `name` names the folder off the first release. `options` is
+        /// `{ sequential, provider, series, to, replace: [{ item, episodes }], cancel: [hash] }`:
+        /// read in order, the source they were found on, and the episodes they replace.
         #[qinvokable]
         fn download_releases_with(
             self: &Door,
@@ -1455,6 +1453,7 @@ impl qobject::Door {
                 let word = match action {
                     TorrentAction::Stop => "Stop",
                     TorrentAction::Start => "Start",
+                    TorrentAction::Seed => "Seed",
                     TorrentAction::Delete { .. } => "Delete",
                     TorrentAction::Sequential { on: true } => "Sequential",
                     TorrentAction::Sequential { on: false } => "Unsequential",
@@ -1777,12 +1776,6 @@ impl qobject::Door {
             })
         }))
     }
-    pub fn download_releases(&self, items: &QJsonArray, name: &QString) -> QJsonObject {
-        self.dispatch(releases(items).map(|items| Call::DownloadReleases {
-            items,
-            name: non_empty(name),
-        }))
-    }
     pub fn download_releases_with(
         &self,
         items: &QJsonArray,
@@ -1812,6 +1805,7 @@ impl qobject::Door {
         let action = match action.to_string().as_str() {
             "Stop" => Ok(TorrentAction::Stop),
             "Start" => Ok(TorrentAction::Start),
+            "Seed" => Ok(TorrentAction::Seed),
             "Delete" => Ok(TorrentAction::Delete { files }),
             "Sequential" => Ok(TorrentAction::Sequential { on: true }),
             "Unsequential" => Ok(TorrentAction::Sequential { on: false }),

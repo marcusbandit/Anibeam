@@ -17,7 +17,7 @@ use anibeam_contract::*;
 use anibeam_foundation::time;
 use anibeam_host_api as wire;
 
-use crate::cards::{self, CubeFacts};
+use crate::cards::{self, CubeFacts, Tracked};
 use crate::labels;
 
 /// The first id of the remote range. Local ids are SQLite row ids, far below it, and the
@@ -453,8 +453,9 @@ fn host_series<'a>(
 
 /// Lays the host libraries over one local series' page: each episode says where it
 /// lives, and an episode only a host holds joins the rows in its place, out of the
-/// aired episodes with no file.
-pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary]) {
+/// aired episodes with no file. `finished` is this device's files that were played to the end
+/// here.
+pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary], finished: &HashSet<u64>) {
     if hosts.is_empty() {
         return;
     }
@@ -462,7 +463,29 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary]) {
     for e in &mut detail.episodes {
         e.places = vec![here(1)];
     }
-    for (host, s) in host_series(&detail.card, hosts) {
+    let card = &detail.card;
+    let theirs = host_series(card, hosts);
+    // The seasons the tracker counts are read over every device's episodes, so the ticks are
+    // the same whichever host is read first (#2155)
+    let ours = detail.episodes.iter().map(|e| (e.season, e.number));
+    let host_rows = theirs.iter().flat_map(|(_, s)| &s.episodes);
+    let all = ours.chain(host_rows.map(|e| (e.season, e.number)));
+    let tracked = Tracked {
+        progress: card.watched,
+        film: card.kind == SeriesKind::Movie,
+        total: card.total_episodes.filter(|_| !card.total_is_estimate),
+        seasons: cards::counted_seasons(all.map(|(season, n)| (season.unwrap_or(1), n))),
+    };
+    let mut unticked = false;
+    for e in &mut detail.episodes {
+        // A host holds the season before this one, so the tracker's progress is not for it
+        if e.cube == "w" && !tracked.covers(e.season.unwrap_or(1), e.number) {
+            e.watched = finished.contains(&e.file);
+            e.cube = if e.watched { "l" } else { "d" }.to_string();
+            unticked |= !e.watched;
+        }
+    }
+    for (host, s) in theirs {
         let mut seen: HashSet<(u32, u64)> = HashSet::new();
         for e in &s.episodes {
             let key = slot(e.season, e.number);
@@ -488,11 +511,7 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary]) {
             }
             let mut row = host_episode(host, e);
             // The local record knows what is watched as well as the host does.
-            let n = e.number;
-            row.watched |= detail
-                .card
-                .watched
-                .is_some_and(|w| n >= 1.0 && n <= f64::from(w));
+            row.watched |= tracked.covers(key.0, e.number);
             if row.watched {
                 row.cube = "w".to_string();
             }
@@ -508,19 +527,22 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary]) {
             .cmp(&slot(b.season, b.number).0)
             .then(a.number.total_cmp(&b.number))
     });
-    next_across(detail);
+    next_across(detail, unticked);
 }
 
 /// What plays next once a host's rows are in: the first unwatched row that plays after
 /// the last one watched, when that is a host's row ahead of what this device's own read
-/// picked. Episode 1 watched here and 2 on the host plays 2, not 1 again.
-fn next_across(detail: &mut SeriesDetail) {
+/// picked. Episode 1 watched here and 2 on the host plays 2, not 1 again. With `unticked`
+/// this device's own pick was made from ticks that are gone, so its own row may be next too.
+fn next_across(detail: &mut SeriesDetail, unticked: bool) {
     let rows = &detail.episodes;
     let after = rows.iter().rposition(|e| e.watched).map_or(0, |i| i + 1);
-    let Some(at) = (after..rows.len()).find(|&i| !rows[i].watched && rows[i].file != 0) else {
+    // A pick made again skips a file still being written, as the first one did
+    let plays = |e: &Episode| e.file != 0 && !(unticked && e.downloading.is_some());
+    let Some(at) = (after..rows.len()).find(|&i| !rows[i].watched && plays(&rows[i])) else {
         return;
     };
-    if split(rows[at].file).is_none() {
+    if split(rows[at].file).is_none() && !unticked {
         return;
     }
     let local = detail
@@ -981,7 +1003,7 @@ mod tests {
             synopsis: None,
         }];
         detail.next_up = None;
-        overlay_detail(&mut detail, &hosts);
+        overlay_detail(&mut detail, &hosts, &HashSet::new());
         let rows: Vec<(u64, Vec<Holder>)> = detail
             .episodes
             .iter()
@@ -1000,6 +1022,90 @@ mod tests {
         assert_eq!(detail.next_up, None);
     }
 
+    /// This device's list is at the end of season 1. A host's rows of season 2 are not
+    /// covered by it, nor is an episode 0 (#2155).
+    #[test]
+    fn progress_covers_the_first_season_of_a_hosts_rows() {
+        let mut theirs = wire_series(10, "Show", Some(5), &[0.0, 1.0, 2.0, 1.0, 2.0]);
+        for (e, season) in theirs.episodes.iter_mut().zip([1, 1, 1, 2, 2]) {
+            e.season = Some(season);
+        }
+        theirs.episodes[4].watched = true;
+        let hosts = [host(1, "desk", vec![theirs])];
+        let mut detail =
+            host_detail(remote(1, 10).unwrap(), &hosts, SystemTime::UNIX_EPOCH).unwrap();
+        detail.card = local(1, "Show", Some(5), 0);
+        detail.card.watched = Some(12);
+        detail.episodes = Vec::new();
+        overlay_detail(&mut detail, &hosts, &HashSet::new());
+        let rows: Vec<_> = detail
+            .episodes
+            .iter()
+            .map(|e| (e.season, e.number, e.watched))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (Some(1), 0.0, false),
+                (Some(1), 1.0, true),
+                (Some(1), 2.0, true),
+                (Some(2), 1.0, false),
+                // Watched on the host
+                (Some(2), 2.0, true),
+            ]
+        );
+    }
+
+    /// This device holds season 2 alone and ticked it by the tracker's progress. One host
+    /// holds season 2 as well and the other both seasons, so the progress is season 1's
+    /// whichever host is read first, and only what was finished here keeps its tick (#2155).
+    #[test]
+    fn the_order_the_hosts_are_read_in_does_not_move_the_ticks() {
+        let held = |id, rows: &[(u32, f64)]| {
+            let numbers: Vec<f64> = rows.iter().map(|(_, n)| *n).collect();
+            let mut s = wire_series(id, "Show", Some(5), &numbers);
+            for (e, (season, _)) in s.episodes.iter_mut().zip(rows) {
+                e.season = Some(*season);
+            }
+            s
+        };
+        let later = host(1, "desk", vec![held(10, &[(2, 1.0), (2, 2.0), (2, 3.0)])]);
+        let both = held(20, &[(1, 1.0), (1, 2.0), (2, 1.0)]);
+        let both = host(2, "laptop", vec![both]);
+        let page = |hosts: &[HostLibrary]| {
+            let index = hosts.iter().find(|h| h.id == "desk").unwrap().index;
+            let mut detail =
+                host_detail(remote(index, 10).unwrap(), hosts, SystemTime::UNIX_EPOCH).unwrap();
+            detail.card = local(1, "Show", Some(5), 2);
+            detail.card.watched = Some(12);
+            detail.episodes.truncate(2);
+            for (e, file) in detail.episodes.iter_mut().zip([7, 8]) {
+                (e.file, e.watched, e.cube) = (file, true, "w".into());
+            }
+            detail.next_up = None;
+            overlay_detail(&mut detail, hosts, &HashSet::from([7]));
+            let rows: Vec<_> = detail
+                .episodes
+                .iter()
+                .map(|e| (e.season, e.number, e.watched, e.cube.clone()))
+                .collect();
+            (rows, detail.next_up)
+        };
+        let row = |season, n, watched, cube: &str| (Some(season), n, watched, cube.to_string());
+        let want = (
+            vec![
+                row(1, 1.0, true, "w"),
+                row(1, 2.0, true, "w"),
+                row(2, 1.0, true, "l"),
+                row(2, 2.0, false, "d"),
+                row(2, 3.0, false, "d"),
+            ],
+            Some(8),
+        );
+        assert_eq!(page(&[later.clone(), both.clone()]), want);
+        assert_eq!(page(&[both, later]), want);
+    }
+
     #[test]
     fn a_followed_record_with_nothing_on_the_host_hides_none_of_its_folder() {
         let hosts = [host(
@@ -1015,7 +1121,7 @@ mod tests {
         detail.card = local(1, "Show", Some(5), 0);
         detail.episodes = Vec::new();
         detail.next_up = None;
-        overlay_detail(&mut detail, &hosts);
+        overlay_detail(&mut detail, &hosts, &HashSet::new());
         let files: Vec<u64> = detail.episodes.iter().map(|e| e.file).collect();
         assert_eq!(files, [remote(1, 100).unwrap(), remote(1, 101).unwrap()]);
     }
@@ -1037,7 +1143,7 @@ mod tests {
             ..detail.episodes[0].clone()
         }];
         detail.next_up = None;
-        overlay_detail(&mut detail, &hosts);
+        overlay_detail(&mut detail, &hosts, &HashSet::new());
         let two = remote(1, 101).unwrap();
         assert_eq!(detail.next_up, Some(two));
         assert!(detail.episodes.iter().all(|e| e.next_up == (e.file == two)));

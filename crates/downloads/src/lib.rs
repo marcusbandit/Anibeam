@@ -33,6 +33,7 @@ pub mod replace;
 pub mod rewire;
 pub mod rolling;
 pub mod seed;
+pub mod seeding;
 pub mod settings;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -378,6 +379,14 @@ async fn ensure_torrent(downloads: &Downloads) -> Result<DownloadSettings, CoreE
     }
     if s.torrent_mode == TorrentMode::Managed {
         start_managed(downloads, &s).await?;
+        // Also one that was up already, started by a build that let it seed for ever (#2286)
+        if downloads.unattended_allowed() {
+            let http = downloads.services.http.clone();
+            let own = QbtClient::new(&s.torrent_url, managed::USERNAME, "", http);
+            if let Err(e) = own.seed_nothing().await {
+                tracing::warn!("Anibeam's qBittorrent was not told to stop finished torrents: {e}");
+            }
+        }
     }
     Ok(s)
 }
@@ -665,6 +674,9 @@ async fn run_connect(downloads: Arc<Downloads>, ctx: &JobCtx) -> Result<Finished
     read_native_endpoints(&downloads).await?;
     // A first connect may fetch Anibeam's own qbittorrent-nox: the page shows how far
     downloads.watch_setup(ctx, probe_torrent(&downloads)).await;
+    if downloads.unattended_allowed() {
+        settle_seeding(&downloads).await;
+    }
     let status = status_async(&downloads).await?;
     let level = if status.torrent.connected == before {
         Level::Debug
@@ -684,6 +696,16 @@ async fn run_connect(downloads: Arc<Downloads>, ctx: &JobCtx) -> Result<Finished
         message: describe(&status),
         body: EventBody::DownloadsStatusChanged { status },
     })
+}
+
+/// Has the subscriptions seed or not as their sources are set, on a client already reached.
+async fn settle_seeding(downloads: &Arc<Downloads>) {
+    if downloads.state().torrent.connected
+        && let Some(qbt) = running_qbt(downloads)
+        && let Err(e) = seeding::settle_rules(downloads, &qbt).await
+    {
+        tracing::warn!("the subscriptions were not told whether to seed: {e}");
+    }
 }
 
 /// What the releases below ask of the downloads (#854).
@@ -708,6 +730,15 @@ pub(crate) fn repo_endpoints_changed(downloads: &Arc<Downloads>) {
             );
         }
     });
+}
+
+/// The person turned a source's seeding on or off (#2286): the subscriptions on it follow now.
+pub fn source_seeds_changed(downloads: &Arc<Downloads>) {
+    let owner = downloads.clone();
+    downloads
+        .services
+        .handle
+        .spawn(async move { settle_seeding(&owner).await });
 }
 
 /// The core's own sources as the downloads page lists them, keys masked, into the state
@@ -1295,11 +1326,12 @@ pub fn subscribe(
     series: Option<u64>,
 ) -> Result<u64, CoreError> {
     let owner = downloads.clone();
-    let home = show_folder(&owner.services, series)?;
+    let home = show_folder(&owner.services, series);
     Ok(owner
         .services.jobs
         .clone()
         .start(JobKind::Subscribe, async move |ctx| {
+            let home = home?;
             let backend = DownloadsBackend::open(&owner).await?;
             let _one = owner.follows.lock().await;
             let mut result = backend
@@ -1750,24 +1782,36 @@ pub fn download_telling(
         anibeam_foundation::time::now_secs(),
     );
     let followups = replace::prepare(&owner.services.store, &plan.now, &options)?;
-    let home = show_folder(&owner.services, options.series)?;
+    let home = show_folder(&owner.services, options.series);
     let mut plan = plan;
     for roll in &mut plan.rolls {
-        roll.home = home.clone();
+        roll.home = home.clone().ok().flatten();
     }
     Ok(owner
         .services
         .jobs
         .clone()
         .start(JobKind::Download, async move |_| {
+            let home = home?;
             let backend = DownloadsBackend::open(&owner).await?;
             let result = backend
-                .download(&plan.now, name.as_deref(), home.as_deref())
+                .download(
+                    &plan.now,
+                    name.as_deref(),
+                    home.as_deref(),
+                    options.provider.trim(),
+                )
                 .await?;
             // A client that ignored the save path put them under its own root
             move_home(&owner, &plan.now, &result, home.as_deref());
             let mut extra = replace::describe(&options, &followups);
             extra.push_str(&rolling::describe(&plan));
+            // A show new to the library rolls on into the folder its first episodes went to
+            if home.is_none() && settings::files_here(&settings::read(&owner.services)?) {
+                for roll in &mut plan.rolls {
+                    roll.home = Some(result.save_path.clone());
+                }
+            }
             rolling::after_add(&owner, plan.rolls, &plan.now, &result.hashes).await;
             if let Some(tell) = tell {
                 let _ = tell.send(result.clone());
@@ -1799,21 +1843,41 @@ pub fn download_telling(
 /// are saved straight into: the show is already on disk, so its episodes go
 /// where it is, never under the save root as a second folder. None when the
 /// download is for no library show, the folder is gone, or the client keeps
-/// its files on another machine, whose paths are its own.
+/// its files on another machine, whose paths are its own. An error while the show's drive is
+/// out: the episode waits for it.
 fn show_folder(services: &Services, series: Option<u64>) -> Result<Option<String>, CoreError> {
     let Some(id) = series else { return Ok(None) };
     let home = AnirssHome::of(&services.paths);
     let (path, s) = services.store.read(move |c| {
         let path = c
             .query_row(
-                "SELECT path FROM series WHERE id = ?1 AND kind = 'show' AND missing_since IS NULL",
+                "SELECT path, missing_since IS NOT NULL FROM series WHERE id = ?1 AND kind = 'show'",
                 [id as i64],
-                |r| r.get::<_, String>(0),
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)),
             )
             .ok();
         Ok((path, settings::load_stored(c, &home)?))
     })?;
-    Ok(path.filter(|p| settings::files_here(&s) && still_there(Some(p)).is_some()))
+    let Some((path, missing)) = path.filter(|_| settings::files_here(&s)) else {
+        return Ok(None);
+    };
+    // A show marked missing may be so because its drive is out
+    let there = reachable(services, Some(&path))?;
+    Ok(there.filter(|_| !missing).map(str::to_string))
+}
+
+/// `still_there`, refused while the folder is on a library drive that is out: another folder
+/// would split the show over two drives (#1690).
+pub(crate) fn reachable<'a>(
+    services: &Services,
+    path: Option<&'a str>,
+) -> Result<Option<&'a str>, CoreError> {
+    if let Some(p) = path
+        && let Some(path) = paths::drive_away(services, p)?
+    {
+        return Err(CoreError::Unavailable { path });
+    }
+    Ok(still_there(path))
 }
 
 /// A show folder the client will take as a save path: still on disk, and a name
@@ -1895,11 +1959,13 @@ pub(crate) fn move_home(
 
 /// A link into the films' folder. With `needs_video` it is checked for a
 /// video once the client knows its files, as a download with
-/// `DownloadOptions::needs_video` is (`replace`).
+/// `DownloadOptions::needs_video` is (`replace`). `provider` is the source it was
+/// found on, empty for a pasted link.
 pub fn movie(
     downloads: &Arc<Downloads>,
     link: String,
     needs_video: bool,
+    provider: String,
 ) -> Result<u64, CoreError> {
     let link = anibeam_foundation::magnet::normalize(&link);
     let scheme = |s: &str| {
@@ -1919,7 +1985,7 @@ pub fn movie(
         .clone()
         .start(JobKind::Download, async move |_| {
             let backend = DownloadsBackend::open(&owner).await?;
-            let result = backend.movie(&link).await?;
+            let result = backend.movie(&link, provider.trim()).await?;
             if needs_video {
                 match (
                     replace::video_followup(&link, &result),
@@ -2017,14 +2083,30 @@ pub fn control(
         .clone()
         .start(JobKind::ControlTorrents, async move |_| {
             let client = qbt_client(&owner).await?;
+            let mut hashes = hashes;
             let verb = match &action {
                 TorrentAction::Stop => {
                     client.stop(&hashes).await?;
                     "Stopped"
                 }
                 TorrentAction::Start => {
-                    client.start(&hashes).await?;
+                    // One that is all there would only seed, which is `Seed`'s to ask for
+                    let done: std::collections::HashSet<String> = client
+                        .torrents_named(&hashes)
+                        .await?
+                        .iter()
+                        .filter(|t| seeding::only_seeds(t))
+                        .map(|t| t.hash.to_ascii_lowercase())
+                        .collect();
+                    hashes.retain(|h| !done.contains(&h.to_ascii_lowercase()));
+                    if !hashes.is_empty() {
+                        client.start(&hashes).await?;
+                    }
                     "Started"
+                }
+                TorrentAction::Seed => {
+                    client.seed(&hashes).await?;
+                    "Seeding"
                 }
                 TorrentAction::Delete { files } => {
                     client.delete(&hashes, *files).await?;
@@ -2053,11 +2135,16 @@ pub fn control(
             };
             let n = hashes.len() as u64;
             let said = match &action {
+                _ if n == 0 => None,
                 TorrentAction::Stop => {
                     Some(anibeam_contract::words!("core-downloads-paused", count = n))
                 }
                 TorrentAction::Start => Some(anibeam_contract::words!(
                     "core-downloads-resumed",
+                    count = n
+                )),
+                TorrentAction::Seed => Some(anibeam_contract::words!(
+                    "core-downloads-seeding",
                     count = n
                 )),
                 TorrentAction::Delete { files: true } => Some(anibeam_contract::words!(
@@ -2072,7 +2159,7 @@ pub fn control(
             };
             Ok(Finished {
                 plain: said,
-                level: Level::Info,
+                level: if n == 0 { Level::Debug } else { Level::Info },
                 message: format!(
                     "{verb} {}",
                     plural(hashes.len() as u64, "torrent", "torrents")
@@ -2163,6 +2250,15 @@ pub fn remove_show(
                     candidates.push(trash::Candidate::Series { path });
                 }
                 sources = all_sources;
+            }
+            // With the drive out nothing would reach the trash, and the files would come back
+            // with it (#1690)
+            for candidate in &candidates {
+                let at = match candidate {
+                    trash::Candidate::Torrent { save_path, .. } => save_path,
+                    trash::Candidate::Series { path } => path,
+                };
+                reachable(&owner.services, Some(at))?;
             }
             let home = std::env::home_dir();
             let targets = if takes_files {

@@ -103,6 +103,14 @@ pub trait RollClient: Sync {
     /// Files of the torrent were deleted underneath it: the client checks
     /// what it still has.
     fn recheck(&self, hashes: &[String]) -> impl Future<Output = Result<(), CoreError>> + Send;
+    /// Has `torrent`, one of `roll`'s, fetch what it lacks when it has stopped for having all
+    /// it was asked for (#2286). It stops again once it is done.
+    fn wake(
+        &self,
+        downloads: &Arc<Downloads>,
+        torrent: &Torrent,
+        roll: &Roll,
+    ) -> impl Future<Output = Result<(), CoreError>> + Send;
     /// Whether the client's files are on this machine, so a batch file can
     /// be deleted from the disk here.
     fn files_here(&self, services: &Services) -> bool;
@@ -149,6 +157,21 @@ impl RollClient for QbtClient {
     fn recheck(&self, hashes: &[String]) -> impl Future<Output = Result<(), CoreError>> + Send {
         QbtClient::recheck(self, hashes)
     }
+    async fn wake(
+        &self,
+        downloads: &Arc<Downloads>,
+        torrent: &Torrent,
+        roll: &Roll,
+    ) -> Result<(), CoreError> {
+        let hash = std::slice::from_ref(&torrent.hash);
+        // One from before the limits, stopped by hand, would seed on after this
+        if crate::seeding::is_stopped(&torrent.state) {
+            let seeds = crate::native::seeds(&downloads.services, &roll.provider);
+            let share = self.share(seeds).await?;
+            self.set_share(hash, share).await?;
+        }
+        self.start(hash).await
+    }
     fn files_here(&self, services: &Services) -> bool {
         settings::read(services)
             .map(|s| settings::files_here(&s))
@@ -176,8 +199,12 @@ impl RollClient for QbtClient {
                     .filter(|n| !n.is_empty())
             });
         let (name, home) = (name.as_deref(), roll.home.as_deref());
-        let save_path = super::still_there(home);
-        let e = match backend.download(items, name, save_path).await {
+        let save_path = match super::reachable(&downloads.services, home) {
+            Ok(path) => path,
+            Err(e) => return items.iter().map(|_| Err(e.clone())).collect(),
+        };
+        let from = roll.provider.as_str();
+        let e = match backend.download(items, name, save_path, from).await {
             Ok(added) => {
                 super::move_home(downloads, items, &added, home);
                 let hash = |i: usize| {
@@ -201,10 +228,13 @@ impl RollClient for QbtClient {
                 continue;
             }
             let one = std::slice::from_ref(item);
-            let answer = backend.download(one, name, save_path).await.map(|added| {
-                super::move_home(downloads, one, &added, home);
-                added.hashes.into_iter().next().unwrap_or_default()
-            });
+            let answer = backend
+                .download(one, name, save_path, from)
+                .await
+                .map(|added| {
+                    super::move_home(downloads, one, &added, home);
+                    added.hashes.into_iter().next().unwrap_or_default()
+                });
             if let Err(e) = &answer
                 && client_down(e)
             {
@@ -261,10 +291,15 @@ pub struct Roll {
     /// the held singles added later included.
     #[serde(default)]
     pub sequential: bool,
-    /// The library show's folder, which the held singles added later are
-    /// saved into (`downloads::show_folder`).
+    /// The library show's folder (`downloads::show_folder`), or the one the
+    /// first episodes went to, which the held singles added later are saved
+    /// into.
     #[serde(default)]
     pub home: Option<String>,
+    /// The source the releases were found on (`DownloadOptions::provider`), for the held
+    /// singles added later.
+    #[serde(default)]
+    pub provider: String,
     pub parts: Vec<Part>,
 }
 
@@ -299,6 +334,10 @@ pub struct Part {
     /// The torrent left the client: the user removed it, or the roll did.
     #[serde(default)]
     pub gone: bool,
+    /// The torrent lacks something it is to have, and has not been started for it yet: one
+    /// that is done stops (#2286).
+    #[serde(default)]
+    pub wake: bool,
 }
 
 /// One episode of a part.
@@ -359,6 +398,7 @@ pub fn plan(
         released: false,
         sequential: options.sequential,
         home: None,
+        provider: options.provider.trim().to_string(),
         parts,
     };
     let (singles, others): (Vec<usize>, Vec<usize>) =
@@ -383,6 +423,7 @@ pub fn plan(
                 counted: false,
                 seen: false,
                 gone: false,
+                wake: false,
             };
             let title = name
                 .map(str::to_string)
@@ -428,6 +469,7 @@ pub fn plan(
                 counted: true,
                 seen: false,
                 gone: false,
+                wake: false,
             }
         })
         .collect();
@@ -1178,12 +1220,15 @@ async fn step<C: RollClient>(
             continue;
         };
         let hash = roll.parts[*part].hash.clone();
+        let wakes = listed_as(torrents, &hash).is_some_and(crate::seeding::to_wake);
         for (priority, ids) in priority_changes(wish, files) {
             match client.set_file_priority(&hash, &ids, priority).await {
                 Ok(()) => {
                     *changed = true;
                     for &i in &ids {
                         if let Some(f) = files.get_mut(i) {
+                            let wanted_now = f.priority == SKIP && priority != SKIP;
+                            roll.parts[*part].wake |= wanted_now && wakes;
                             f.priority = priority;
                         }
                     }
@@ -1288,6 +1333,28 @@ async fn step<C: RollClient>(
             Err(e) => tracing::warn!("{} not deleted: {e}", path.display()),
         }
     }
+    // Started before its check: one that is stopped is checked and then stopped again,
+    // whatever start comes after. The check can also fail a piece an episode still here shared
+    // with a deleted one, which only a running torrent fetches again.
+    for &p in &recheck {
+        roll.parts[p].wake |=
+            listed_as(torrents, &roll.parts[p].hash).is_some_and(crate::seeding::to_wake);
+    }
+    for p in 0..roll.parts.len() {
+        if !roll.parts[p].wake || roll.parts[p].gone {
+            continue;
+        }
+        let Some(t) = listed_as(torrents, &roll.parts[p].hash) else {
+            continue;
+        };
+        match client.wake(downloads, t, roll).await {
+            Ok(()) => roll.parts[p].wake = false,
+            Err(e) => {
+                all_set = false;
+                tracing::warn!("{}: not started for what it lacks: {e}", roll.title);
+            }
+        }
+    }
     for p in recheck {
         let hash = roll.parts[p].hash.clone();
         if let Err(e) = client.recheck(std::slice::from_ref(&hash)).await {
@@ -1332,6 +1399,11 @@ async fn step<C: RollClient>(
         return Step::Drop;
     }
     Step::Keep
+}
+
+/// The torrent `hash` as the client listed it.
+fn listed_as<'a>(torrents: &'a [Torrent], hash: &str) -> Option<&'a Torrent> {
+    torrents.iter().find(|t| t.hash.eq_ignore_ascii_case(hash))
 }
 
 fn one() -> u32 {
@@ -1589,6 +1661,7 @@ mod tests {
             until: None,
             released: false,
             sequential: false,
+            provider: String::new(),
             home: None,
             parts: vec![Part {
                 release: release("[G] Show (01-170) [Batch]"),
@@ -1600,6 +1673,7 @@ mod tests {
                 counted: true,
                 seen: true,
                 gone: false,
+                wake: false,
             }],
         }
     }
@@ -1992,6 +2066,9 @@ mod tests {
         async fn recheck(&self, _: &[String]) -> Result<(), CoreError> {
             Ok(())
         }
+        async fn wake(&self, _: &Arc<Downloads>, _: &Torrent, _: &Roll) -> Result<(), CoreError> {
+            Ok(())
+        }
         fn files_here(&self, _: &Services) -> bool {
             false
         }
@@ -2043,5 +2120,190 @@ mod tests {
         assert!(!r.parts[13].added, "held for the next pass");
         assert!(r.parts[13].hash.is_empty());
         teams.shutdown();
+    }
+    /// A client with one batch torrent in it, whose first start fails.
+    #[derive(Default)]
+    struct Holds {
+        files: std::sync::Mutex<Vec<TorrentFile>>,
+        /// The starts and checks, in order.
+        asked: std::sync::Mutex<Vec<&'static str>>,
+        here: bool,
+    }
+
+    impl RollClient for Holds {
+        async fn files(&self, _: &str) -> Result<Vec<TorrentFile>, CoreError> {
+            Ok(self.files.lock().unwrap().clone())
+        }
+        async fn set_file_priority(&self, _: &str, ids: &[usize], n: i64) -> Result<(), CoreError> {
+            let mut files = self.files.lock().unwrap();
+            for &i in ids {
+                files[i].priority = n;
+            }
+            Ok(())
+        }
+        async fn set_sequential(&self, _: &[String], _: bool) -> Result<(), CoreError> {
+            Ok(())
+        }
+        async fn delete(&self, _: &[String], _: bool) -> Result<(), CoreError> {
+            Ok(())
+        }
+        async fn recheck(&self, _: &[String]) -> Result<(), CoreError> {
+            self.asked.lock().unwrap().push("check");
+            Ok(())
+        }
+        async fn wake(&self, _: &Arc<Downloads>, _: &Torrent, _: &Roll) -> Result<(), CoreError> {
+            let mut asked = self.asked.lock().unwrap();
+            asked.push("start");
+            if asked.len() == 1 {
+                return Err(CoreError::internal("busy"));
+            }
+            Ok(())
+        }
+        fn files_here(&self, _: &Services) -> bool {
+            self.here
+        }
+        async fn add(
+            &self,
+            _: &Arc<Downloads>,
+            _: &[Release],
+            _: &Roll,
+        ) -> Vec<Result<String, CoreError>> {
+            Vec::new()
+        }
+    }
+
+    /// A batch stops once it has the episodes it was asked for (#2286), so it is started again
+    /// when the window reaches more, until the client has done it, and one the person stopped
+    /// halfway is not.
+    #[test]
+    fn a_batch_that_stopped_is_started_for_its_next_episodes() {
+        for (state, progress, starts) in [("stoppedUP", 1.0, 2), ("stoppedDL", 0.4, 0)] {
+            let dir = tempfile::tempdir().unwrap();
+            let teams = crate::testing::Teams::open(dir.path(), anibeam_net::FakeHttp::new());
+            let mut r = batch(40, 12);
+            r.created_at = now_secs();
+            let files = (1..=40)
+                .map(|i| {
+                    file(
+                        &format!("Show/Show - {i:03} [1080p].mkv"),
+                        i64::from(i <= 12),
+                    )
+                })
+                .collect();
+            let torrent = Torrent {
+                state: state.into(),
+                progress,
+                ..listed(&r.parts[0])
+            };
+            let client = Holds {
+                files: std::sync::Mutex::new(files),
+                ..Default::default()
+            };
+            teams.services.handle.block_on(async {
+                add_rolls(&teams.services, vec![r]).await.unwrap();
+                let all = std::slice::from_ref(&torrent);
+                tick(&teams.downloads, &client, all).await;
+                assert!(
+                    client.asked.lock().unwrap().is_empty(),
+                    "it has all it was asked for"
+                );
+                let mut rolls = load(&teams.services).unwrap();
+                rolls[0].ahead = 14;
+                teams
+                    .services
+                    .store
+                    .write_async(move |c| kv::set(c, ROLLS, &rolls))
+                    .await
+                    .unwrap();
+                for _ in 0..3 {
+                    tick(&teams.downloads, &client, all).await;
+                }
+            });
+            assert_eq!(client.files.lock().unwrap()[13].priority, 1, "{state}");
+            assert_eq!(client.asked.lock().unwrap().len(), starts, "{state}");
+            teams.shutdown();
+        }
+    }
+
+    /// A torrent from before the limits that the person stopped would seed on once it is
+    /// started again, so it is given one. One that runs is left as it is.
+    #[test]
+    fn a_stopped_torrent_is_given_its_limit_before_it_is_started() {
+        for (state, limited) in [("stoppedUP", true), ("stalledUP", false)] {
+            let dir = tempfile::tempdir().unwrap();
+            let http = anibeam_net::FakeHttp::new();
+            let teams = crate::testing::Teams::open(dir.path(), http.clone());
+            http.push_for("app/version", 200, "v5.1.2");
+            http.push_for("torrents/setShareLimits", 200, "");
+            http.push_for("torrents/start", 200, "");
+            let qbt = QbtClient::new("http://localhost:9090", "me", "pw", http.clone());
+            let roll = batch(12, 12);
+            let torrent = Torrent {
+                state: state.into(),
+                progress: 1.0,
+                ..listed(&roll.parts[0])
+            };
+            teams
+                .services
+                .handle
+                .block_on(RollClient::wake(&qbt, &teams.downloads, &torrent, &roll))
+                .unwrap();
+            let asked = http.requests();
+            let limits = asked
+                .iter()
+                .find(|q| q.url.ends_with("torrents/setShareLimits"));
+            assert_eq!(limits.is_some(), limited, "{state}");
+            if let Some(q) = limits {
+                let said = format!("{:?}", q.body);
+                assert!(said.contains(r#"("ratioLimit", "0")"#), "{said}");
+            }
+            assert!(asked.last().unwrap().url.ends_with("torrents/start"));
+            teams.shutdown();
+        }
+    }
+
+    /// Deleting a watched episode has the batch checked. A stopped one is started first, or the
+    /// client stops it again after the check, with a piece the next episode shared with the
+    /// deleted one gone. One the person stopped halfway is only checked.
+    #[test]
+    fn a_stopped_batch_is_started_before_it_is_checked() {
+        for (state, progress, asked) in [
+            // The first start fails
+            ("stoppedUP", 1.0, &["start", "check", "start"][..]),
+            ("stoppedDL", 0.4, &["check"][..]),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let teams = crate::testing::Teams::open(dir.path(), anibeam_net::FakeHttp::new());
+            let mut r = batch(12, 12);
+            r.created_at = now_secs();
+            watch(&mut r, 2);
+            let mut files: Vec<TorrentFile> = (1..=12)
+                .map(|i| file(&format!("Show/Show - {i:03} [1080p].mkv"), 1))
+                .collect();
+            files[0].priority = SKIP;
+            let first = dir.path().join(&files[0].name);
+            std::fs::create_dir_all(first.parent().unwrap()).unwrap();
+            std::fs::write(&first, "x").unwrap();
+            let torrent = Torrent {
+                state: state.into(),
+                progress,
+                save_path: dir.path().to_string_lossy().into_owned(),
+                ..listed(&r.parts[0])
+            };
+            let client = Holds {
+                files: std::sync::Mutex::new(files),
+                here: true,
+                ..Default::default()
+            };
+            teams.services.handle.block_on(async {
+                add_rolls(&teams.services, vec![r]).await.unwrap();
+                for _ in 0..3 {
+                    tick(&teams.downloads, &client, std::slice::from_ref(&torrent)).await;
+                }
+            });
+            assert!(!first.exists(), "{state}");
+            assert_eq!(*client.asked.lock().unwrap(), asked, "{state}");
+            teams.shutdown();
+        }
     }
 }

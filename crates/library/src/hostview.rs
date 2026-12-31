@@ -3,7 +3,7 @@
 //! cards are, so the phone and the desktop page can never disagree about
 //! what is on disk, what is watched or when the next episode airs.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use anibeam_host_api as wire;
 
@@ -53,13 +53,13 @@ impl Snapshot {
         let card = self.card_of(row);
         let m = card.match_info.as_ref();
         let upcoming = self.upcoming(row, now);
-        let completed = self.done_keys(row);
+        let watched = self.ticks_of(row);
         let files = self.episodes_on_disk(row.id);
         let versions = episode_versions(&files);
         let episodes = files
             .into_iter()
             .map(|f| {
-                let mut e = self.host_episode(row, f, &completed, card.watched);
+                let mut e = self.host_episode(row, f, watched.file(f));
                 e.versions = versions
                     .get(&version_key(f))
                     .map(|list| list.iter().map(wire_version).collect())
@@ -148,15 +148,8 @@ impl Snapshot {
         out
     }
 
-    /// One file on disk. `watched` is the series page's rule: a completed
-    /// view of the episode, or the tracker's progress reaching its number.
-    fn host_episode(
-        &self,
-        row: &SeriesRow,
-        f: &FileRow,
-        completed: &HashSet<&str>,
-        tracked: Option<u32>,
-    ) -> wire::Episode {
+    /// One file on disk. `watched` is the series page's rule, `cards::Watched`.
+    fn host_episode(&self, row: &SeriesRow, f: &FileRow, watched: bool) -> wire::Episode {
         let air = self.episode_airing(row, f);
         // An empty key would be left off the wire, and a client older than #1919 refuses
         // a snapshot with an episode that has none
@@ -172,8 +165,7 @@ impl Snapshot {
             code: episode_code(f.season, f.number),
             file: Some(f.id),
             title: air.and_then(|a| a.title.clone()),
-            watched: completed.contains(f.episode_key.as_str())
-                || tracked.is_some_and(|w| f.number <= f64::from(w)),
+            watched,
             aired_at: air.and_then(|a| a.aired_at),
             versions: Vec::new(),
             resume: self

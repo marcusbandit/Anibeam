@@ -28,6 +28,7 @@ fn settings(prune: bool) -> DownloadSettings {
         active_client: String::new(),
         prune_finished_feeds: prune,
         rolling: Default::default(),
+        seed_rooms: false,
     }
 }
 

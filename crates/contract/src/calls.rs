@@ -439,7 +439,8 @@ pub enum Call {
     // host libraries: replies `Targets`. Only the owner's own devices. Starts a read when
     // the last is a minute old, as `LookAtHosts` does. Empty while no host is read.
     ListTargets,
-    // What a host holds of a show, from the last read: replies `TargetShow`. One the last
+    // What a host holds of a show and what it is downloading of it, from the last read of
+    // its library and the last `ListTargetTorrents`: replies `TargetShow`. One the last
     // read did not find is looked for again, so a page that waits asks again. `series` is
     // the show's id here, when this library has it.
     TargetHas {
@@ -642,6 +643,9 @@ pub enum Call {
         link: String,
         #[serde(default)]
         needs_video: bool,
+        // The source it was found on, as `DownloadOptions::provider`.
+        #[serde(default)]
+        provider: String,
         // Where the film goes, as `DownloadOptions::to`.
         #[serde(default)]
         to: Vec<Target>,
@@ -958,6 +962,11 @@ pub enum Call {
     SetEndpointEnabled {
         install: String,
         enabled: bool,
+    },
+    /// Whether what is downloaded from it from now on seeds once it is done (#2286).
+    SetEndpointSeeds {
+        install: String,
+        seeds: bool,
     },
     /// Adds an endpoint by hand, outside any repo: a name, and an address with `{query}`
     /// where the search goes. A secret in the address (a
@@ -1315,6 +1324,7 @@ impl Call {
             Call::RemoveEndpoint { .. } => "RemoveEndpoint",
             Call::SetEndpointCredentials { .. } => "SetEndpointCredentials",
             Call::SetEndpointEnabled { .. } => "SetEndpointEnabled",
+            Call::SetEndpointSeeds { .. } => "SetEndpointSeeds",
             Call::AddCustomEndpoint { .. } => "AddCustomEndpoint",
             Call::EditCustomEndpoint { .. } => "EditCustomEndpoint",
             Call::CastDevices => "CastDevices",
@@ -1408,11 +1418,14 @@ pub enum Reply {
     /// What `TargetHas` found: the host's series for the show, as an id a download names
     /// it by, and the episodes it has. None and empty when the host does not hold it, and
     /// when `read` is false: the last read did not find the host, so what it has is not
-    /// known.
+    /// known. `downloading` is the episodes in its unfinished torrents, by the last
+    /// `ListTargetTorrents` (#1829); one that has just landed stays in it at 1 until the
+    /// host's library is read with it. Empty before the first such read.
     TargetShow {
         read: bool,
         series: Option<u64>,
         episodes: Vec<u32>,
+        downloading: Vec<EpisodeDownload>,
     },
     /// `ListTorrents` answered to another of the owner's devices, which hears no events.
     Torrents {

@@ -1064,6 +1064,10 @@ core-downloads-resumed =
     { $count ->
        *[other] 다운로드 { $count }개를 재개했어요.
     }
+core-downloads-seeding =
+    { $count ->
+       *[other] 다운로드 { $count }개를 시딩하고 있어요.
+    }
 core-downloads-deleted-with-files =
     { $count ->
        *[other] 다운로드 { $count }개와 파일을 삭제했어요.
