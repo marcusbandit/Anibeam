@@ -139,7 +139,7 @@ The order the auto-match tries the match providers in, and the one the match pan
 _Avoid_: provider priority, fallback list
 
 **Missing**:
-A series whose path is gone while its source is available. It leaves every list but the Metadata table, and attaches again when the path returns. A scan keeps one, with its match, its flags and its history, only when Anibeam alone tracked it: it has history or a status on the list kept here, and no tracker list holds it. Any other is removed with its folder. An import creates a missing series for a path it cannot find, and that one is kept, whatever tracks it, until a scan has found it once.
+A series whose path is gone while its source is available. It leaves every list but the Metadata table, and attaches again when the path returns. A scan keeps one, with its match, its flags and its history, only when Anibeam alone tracked it: it has history or a status on the list kept here, and no tracker list holds it. Any other is removed with its folder. An import creates a missing series for a path it cannot find, and that one is kept, whatever tracks it, until a scan has found it once. A series whose folder or film file got a new name is not missing: it goes on at the new path when all its files are there, unchanged.
 _Avoid_: orphaned, stale, deleted, dead
 
 **Forget**:

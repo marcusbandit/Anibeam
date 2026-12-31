@@ -779,9 +779,13 @@ fn scan_all(core: &Core, c: &Collector) {
     common::wait_job(c, job);
 }
 
+/// Each show's file has a size of its own, as files do: one that goes while another show has
+/// the same file would be that show under a new name (#2146).
 fn put_episode(lib: &Path, show: &str) {
     fs::create_dir_all(lib.join(show)).unwrap();
-    fs::write(lib.join(show).join(format!("{show} - 01.mkv")), b"x").unwrap();
+    let size = show.bytes().map(usize::from).sum();
+    let file = lib.join(show).join(format!("{show} - 01.mkv"));
+    fs::write(file, vec![b'x'; size]).unwrap();
 }
 
 /// #2238: an import before the videos are in place. Until a show's folder has been found

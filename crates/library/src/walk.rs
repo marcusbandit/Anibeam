@@ -45,10 +45,15 @@ pub struct ScannedSeries {
     pub files: Vec<ScannedFile>,
 }
 
-/// Dot entries and the names a downloader gives an unfinished file.
+/// The folders Windows, Synology and QNAP keep deleted files in. The bins of
+/// Linux, a Mac and Samba start with a dot.
+const RECYCLE_BINS: [&str; 3] = ["$recycle.bin", "#recycle", "@recycle"];
+
+/// Dot entries, recycle bins and the names a downloader gives an unfinished file.
 pub fn is_ignored_name(name: &str) -> bool {
     let lower = name.to_lowercase();
     name.starts_with('.')
+        || RECYCLE_BINS.contains(&lower.as_str())
         || lower.ends_with(".part")
         || lower.ends_with(".crdownload")
         || lower.ends_with(".tmp")
@@ -1765,6 +1770,9 @@ mod tests {
         assert!(!is_video("a.srt"));
         assert!(is_ignored_name(".stfolder"));
         assert!(is_ignored_name("ep01.mkv.part"));
+        assert!(is_ignored_name("$RECYCLE.BIN"));
+        assert!(is_ignored_name("#recycle"));
+        assert!(!is_ignored_name("Recycler"));
         // An episode titled like a special is never a side folder.
         assert!(is_side_folder("Specials"));
         assert!(is_side_folder("Season 2"));

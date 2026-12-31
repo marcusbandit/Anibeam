@@ -27,6 +27,7 @@ mod mounts;
 pub mod overlay;
 pub mod readings;
 pub mod reads;
+mod renames;
 pub mod report;
 pub mod scan;
 pub mod schedule;

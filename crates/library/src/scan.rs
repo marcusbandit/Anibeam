@@ -18,6 +18,7 @@ use crate::drives;
 use crate::history;
 use crate::mounts;
 use crate::readings;
+use crate::renames;
 use crate::sidecar::sidecars_of;
 use crate::walk::{self, ScannedSeries};
 use crate::watcher::Trigger;
@@ -249,28 +250,30 @@ pub struct Reconciled {
     pub forgotten: Vec<u64>,
 }
 
-struct Existing {
-    id: u64,
-    missing: bool,
+pub(crate) struct Existing {
+    pub(crate) id: u64,
+    pub(crate) missing: bool,
     /// An import stored it and no scan has found it since in the folder its match was made
     /// with (#2238).
     awaits_files: bool,
     /// The folder its files were in when its match and history were made
     /// (#2238). None until a scan has written it.
-    files_folder: Option<String>,
+    pub(crate) files_folder: Option<String>,
     name: String,
 }
 
 /// True when a series row carries nothing the user gave it: no match, not
-/// hidden, no track choice, no episode count set by hand, nothing on the
-/// list kept here and no history.
-fn is_blank(tx: &Transaction, id: u64) -> Result<bool, CoreError> {
+/// hidden, no track choice, no episode count set by hand, no list entry, no
+/// schedule note and no history.
+pub(crate) fn is_blank(tx: &Transaction, id: u64) -> Result<bool, CoreError> {
     Ok(tx.query_row(
         "SELECT provider IS NULL AND confirmed = 0 AND anilist_id IS NULL AND mal_id IS NULL
             AND tmdb_id IS NULL AND tvmaze_id IS NULL AND hidden = 0 AND track_choice IS NULL
             AND episodes_set IS NULL AND episodes_set_season IS NULL
             AND NOT EXISTS (SELECT 1 FROM local_lists WHERE series_id = ?1
                              AND (status IS NOT NULL OR score IS NOT NULL))
+            AND NOT EXISTS (SELECT 1 FROM schedule_notes WHERE series_id = ?1)
+            AND NOT EXISTS (SELECT 1 FROM watch_log WHERE series_id = ?1)
             AND NOT EXISTS (SELECT 1 FROM views WHERE series_id = ?1)
             AND NOT EXISTS (SELECT 1 FROM completed WHERE series_id = ?1)
             AND NOT EXISTS (SELECT 1 FROM resume_points WHERE series_id = ?1)
@@ -469,7 +472,7 @@ fn is_in_its_folder(s: &ScannedSeries, folder: &str) -> bool {
 }
 
 /// The folder that has all of a show's files, the show's own or one in it.
-fn folder_with_all<'a>(files: impl IntoIterator<Item = &'a str>, show: &str) -> String {
+pub(crate) fn folder_with_all<'a>(files: impl IntoIterator<Item = &'a str>, show: &str) -> String {
     let mut files = files.into_iter();
     let mut folder = files
         .next()
@@ -791,7 +794,9 @@ fn has_one_of(tx: &Transaction, series: u64, files: &HashSet<&str>) -> Result<bo
 /// Writes one source's walk into the tables. `only_under` limits the work to
 /// series whose path equals or lies under one of the given paths: a series
 /// inside that scope the walk did not produce is marked missing exactly as
-/// a full scan would mark it, and only series outside it are left alone.
+/// a full scan would mark it, and only series outside it are left alone. A
+/// renamed series is the exception: it moves when either of its two paths is
+/// in the scope.
 /// The containment is tested both ways: a file path deep inside a series
 /// folder still reaches the series row, and a series-level path still
 /// reaches a loose film by its file path. A show in scope takes in the rows and
@@ -841,6 +846,7 @@ pub fn reconcile_source(
         filled = as_on_record(tx, scanned, &unseen)?;
         &filled
     };
+    let renamed = renames::follow(tx, source_id, scanned, &unseen, &in_scope, &mut existing)?;
     let scanned_keys: HashSet<(&str, &str)> = scanned
         .iter()
         .map(|s| (s.kind.as_str(), s.path.as_str()))
@@ -857,14 +863,25 @@ pub fn reconcile_source(
         })
         .map(|((_, path), _)| path.as_str())
         .collect();
+    // A series renamed out of the scope is written like one in it.
+    let followed = |s: &ScannedSeries| {
+        !renamed.moved.is_empty()
+            && existing
+                .get(&(s.kind.as_str().to_string(), s.path.clone()))
+                .is_some_and(|e| renamed.moved.contains(&e.id))
+    };
     let in_scope_series: Vec<&ScannedSeries> = scanned
         .iter()
-        .filter(|s| in_scope(&s.path) || split.iter().any(|path| under(&s.path, path)))
+        .filter(|s| {
+            in_scope(&s.path) || followed(s) || split.iter().any(|path| under(&s.path, path))
+        })
         .collect();
     let is_unsure = |p: &str| touches(p, unknown);
-    let (moved, deleted) =
+    let (mut moved, deleted) =
         repoint_moved_shows(tx, &in_scope_series, &in_scope, &is_unsure, &mut existing)?;
-    out.deleted = deleted;
+    moved.extend(renamed.moved);
+    out.deleted = renamed.deleted;
+    out.deleted.extend(deleted);
     // A blank film an import stored whose file now reads as an episode has been
     // found, as part of that show. One with anything the user gave it waits on:
     // a film copied before the show beside it reads as an episode until then.
