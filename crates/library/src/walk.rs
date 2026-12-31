@@ -328,16 +328,39 @@ struct Listing {
     subtitles: Vec<String>,
 }
 
-fn list(dir: &Path) -> Listing {
+/// Whether a read failed because of the drive or the server, as when it is
+/// pulled, and not because of what is there.
+fn drive_failed(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{NotADirectory, NotFound, PermissionDenied};
+    // Links in a loop have no stable `ErrorKind`.
+    let looped = if cfg!(windows) {
+        1921
+    } else if cfg!(target_vendor = "apple") {
+        62
+    } else {
+        40
+    };
+    !matches!(e.kind(), NotFound | PermissionDenied | NotADirectory)
+        && e.raw_os_error() != Some(looped)
+}
+
+/// What is in a folder. What the drive did not give goes in `unread`.
+fn list(dir: &Path, unread: &mut Vec<String>) -> Listing {
     let mut out = Listing {
         dirs: Vec::new(),
         videos: Vec::new(),
         subtitles: Vec::new(),
     };
-    let Ok(entries) = fs::read_dir(dir) else {
-        return out;
-    };
-    let mut entries: Vec<PathBuf> = entries.filter_map(|e| e.ok()).map(|e| e.path()).collect();
+    let mut entries: Vec<PathBuf> = Vec::new();
+    let read = fs::read_dir(dir).and_then(|all| {
+        for entry in all {
+            entries.push(entry?.path());
+        }
+        Ok(())
+    });
+    if read.is_err_and(|e| drive_failed(&e)) {
+        unread.push(dir.to_string_lossy().into_owned());
+    }
     entries.sort();
     for p in entries {
         let name = p
@@ -347,7 +370,15 @@ fn list(dir: &Path) -> Listing {
         if is_ignored_name(&name) {
             continue;
         }
-        let Ok(meta) = fs::metadata(&p) else { continue };
+        let meta = match fs::metadata(&p) {
+            Ok(meta) => meta,
+            Err(e) => {
+                if drive_failed(&e) {
+                    unread.push(p.to_string_lossy().into_owned());
+                }
+                continue;
+            }
+        };
         if meta.is_dir() {
             if !is_sample_dir(&name) {
                 out.dirs.push(p);
@@ -388,6 +419,8 @@ fn canonical_path(p: &Path) -> PathBuf {
 struct WalkState {
     listings: HashMap<PathBuf, Rc<Listing>>,
     visited: HashSet<PathBuf>,
+    /// The paths below it that the drive did not give.
+    unread: Vec<String>,
     /// A video read as if it were there already ([`scan_with`]).
     planned: Option<PathBuf>,
 }
@@ -399,6 +432,7 @@ impl WalkState {
         Self {
             listings: HashMap::new(),
             visited,
+            unread: Vec::new(),
             planned: None,
         }
     }
@@ -407,7 +441,7 @@ impl WalkState {
         if let Some(l) = self.listings.get(dir) {
             return Rc::clone(l);
         }
-        let mut raw = list(dir);
+        let mut raw = list(dir, &mut self.unread);
         if let Some(rest) = self
             .planned
             .as_deref()
@@ -834,9 +868,50 @@ pub fn scan_source(root: &Path) -> Result<Vec<ScannedSeries>, CoreError> {
     scan_with(root, None)
 }
 
+/// What the scan job makes of a source.
+pub(crate) struct Walked {
+    pub series: Vec<ScannedSeries>,
+    /// Folders and files the drive or the server failed to give. What is in
+    /// them is not known, which is not the same as gone.
+    pub unread: Vec<String>,
+    /// Another folder was at the root by the end, as when a drive is unmounted
+    /// under the walk: some of this is from one and some from the other.
+    pub swapped: bool,
+}
+
+/// [`scan_source`], and how far to trust it.
+pub(crate) fn read_source(root: &Path) -> Result<Walked, CoreError> {
+    let before = folder_id(root);
+    let (series, unread) = scan(root, None)?;
+    Ok(Walked {
+        series,
+        unread,
+        swapped: folder_id(root) != before,
+    })
+}
+
+/// What tells a folder from another one put at its path.
+#[cfg(unix)]
+fn folder_id(dir: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    fs::metadata(dir).ok().map(|m| (m.dev(), m.ino()))
+}
+
+#[cfg(not(unix))]
+fn folder_id(dir: &Path) -> Option<()> {
+    dir.is_dir().then_some(())
+}
+
 /// The walk of one source as it would be with the video `planned` in it: what a file about
 /// to land there would be read as, and what it would make of the folders around it.
 pub fn scan_with(root: &Path, planned: Option<&Path>) -> Result<Vec<ScannedSeries>, CoreError> {
+    scan(root, planned).map(|(series, _)| series)
+}
+
+fn scan(
+    root: &Path,
+    planned: Option<&Path>,
+) -> Result<(Vec<ScannedSeries>, Vec<String>), CoreError> {
     let meta = fs::metadata(root).map_err(|e| CoreError::io_at(root.to_string_lossy(), e))?;
     if !meta.is_dir() {
         return Err(CoreError::Io {
@@ -849,7 +924,20 @@ pub fn scan_with(root: &Path, planned: Option<&Path>) -> Result<Vec<ScannedSerie
     let mut state = WalkState::new(root);
     state.planned = planned.map(Path::to_path_buf);
     collect(&mut state, root, &mut results, true, false, None, None);
-    Ok(results)
+    Ok((results, state.unread))
+}
+
+/// The names in a folder, each with something behind it: a link to a drive that
+/// is out is not there. One listing, with no look at the files themselves.
+pub(crate) fn names(dir: &Path) -> HashSet<std::ffi::OsString> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return HashSet::new();
+    };
+    entries
+        .filter_map(|e| e.ok())
+        .filter(|e| !e.file_type().is_ok_and(|t| t.is_symlink()) || e.path().exists())
+        .map(|e| e.file_name())
+        .collect()
 }
 
 /// The path, and the size and modified time, of every video the walk would
@@ -870,7 +958,7 @@ pub(crate) fn videos(show: &Path) -> Vec<(String, (u64, i64))> {
 /// recursed into forever.
 pub fn find_movie_folders(root: &Path) -> Vec<String> {
     fn walk(dir: &Path, found: &mut Vec<String>, visited: &mut HashSet<PathBuf>) {
-        for d in list(dir).dirs {
+        for d in list(dir, &mut Vec::new()).dirs {
             if !visited.insert(canonical_path(&d)) {
                 continue;
             }
@@ -923,6 +1011,25 @@ mod tests {
         assert_eq!(part_named("2nd Season"), Some(Part::Season(2)));
         assert_eq!(part_named("Season 0"), Some(Part::Special));
         assert_eq!(part_named("Moon Garden"), None);
+    }
+
+    /// What is there and leads nowhere is not a drive that failed.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_leads_nowhere_is_not_left_unread() {
+        let tmp = tempfile::tempdir().unwrap();
+        let show = tmp.path().join("Show");
+        fs::create_dir(&show).unwrap();
+        fs::write(show.join("Show - 01.mkv"), b"x").unwrap();
+        std::os::unix::fs::symlink("loop", show.join("loop")).unwrap();
+        std::os::unix::fs::symlink("nowhere", show.join("dead")).unwrap();
+        let walked = read_source(tmp.path()).unwrap();
+        assert_eq!(walked.series.len(), 1);
+        assert_eq!(walked.unread, Vec::<String>::new());
+        assert!(!walked.swapped);
+        let names = names(&show);
+        assert!(!names.contains(std::ffi::OsStr::new("dead")));
+        assert_eq!(names.len(), 1);
     }
 
     #[test]

@@ -4,6 +4,10 @@
 //! watch on the folders [`above`] a source does.
 
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::time::Duration;
 
 /// Where a source that is not there will be once its drive is, links followed, and the nearest
 /// folder above it that is there now. Nothing is looked for on the mount points in `asleep`
@@ -64,11 +68,12 @@ pub fn locate(source: &Path, asleep: &[PathBuf]) -> (PathBuf, PathBuf) {
     (real, near)
 }
 
-/// The folders whose events say that the source at `real` came or went: for
-/// a missing one the folder `near` above it, and on a Mac the one every
-/// volume is mounted in, since a source's own watch is silent about its
-/// unmount.
-pub fn above(real: &Path, near: Option<&Path>) -> Vec<PathBuf> {
+/// The folders whose events say that `source`, which is really at `real`,
+/// came or went. For a missing one that is the folder `near` above it. For one
+/// that is there it is, on Linux, every folder above it, since its own watch is
+/// silent about a rename further up. On a Mac it is the one every volume is
+/// mounted in, since a source's own watch is silent about its unmount.
+pub fn above(source: &Path, real: &Path, near: Option<&Path>) -> Vec<PathBuf> {
     // A watch there holds a folder open, which keeps a USB stick from being ejected (#1688).
     if cfg!(windows) {
         return Vec::new();
@@ -86,11 +91,88 @@ pub fn above(real: &Path, near: Option<&Path>) -> Vec<PathBuf> {
     {
         dirs.push(near.to_path_buf());
     }
+    if cfg!(target_os = "linux") && near.is_none() {
+        // Nothing renames `/`, and the watch on a folder says when it moves.
+        let up = |p: &'_ Path| -> Vec<PathBuf> {
+            let folders = p.ancestors().skip(1).filter(|a| a.parent().is_some());
+            folders.map(Path::to_path_buf).collect()
+        };
+        dirs.extend(up(real));
+        for dir in up(source) {
+            if !dirs.contains(&dir) {
+                dirs.push(dir);
+            }
+        }
+    }
     dirs
 }
 
+/// How often a source that is away on a mounted network share is looked for.
+const LOOK: Duration = Duration::from_secs(60);
+
+/// A look now and then at one source that is away on a mounted network share:
+/// nothing says that a server is back, or that another computer made a folder
+/// on it. On a thread of its own that nobody waits for, since a look can take
+/// as long as the server is gone.
+pub struct ShareWait {
+    /// Dropped with this, which ends the thread after the look it is in.
+    _stop: Sender<()>,
+    over: Arc<AtomicBool>,
+}
+
+impl ShareWait {
+    /// Calls `back` once, when `source` can be read. The first look is at once,
+    /// or after a wait when it has only just failed.
+    pub fn new(source: PathBuf, just_failed: bool, back: impl FnOnce() + Send + 'static) -> Self {
+        let read = move || std::fs::read_dir(&source).is_ok();
+        Self::looking(read, just_failed, LOOK, back)
+    }
+
+    fn looking(
+        read: impl Fn() -> bool + Send + 'static,
+        just_failed: bool,
+        every: Duration,
+        back: impl FnOnce() + Send + 'static,
+    ) -> Self {
+        let (stop, stopped) = channel::<()>();
+        let over = Arc::new(AtomicBool::new(false));
+        let ended = over.clone();
+        let wait = move || {
+            let mut found = !just_failed && read();
+            // Asked after each look too: it may have outlived the one who asked.
+            while let Err(RecvTimeoutError::Timeout) =
+                stopped.recv_timeout(if found { Duration::ZERO } else { every })
+            {
+                if found {
+                    // First, so that whoever `back` wakes starts a new wait.
+                    ended.store(true, Ordering::SeqCst);
+                    return back();
+                }
+                found = read();
+            }
+        };
+        let name = "network share".to_string();
+        if let Err(e) = std::thread::Builder::new().name(name).spawn(wait) {
+            tracing::warn!("a network share cannot be waited for: {e}");
+            over.store(true, Ordering::SeqCst);
+        }
+        ShareWait { _stop: stop, over }
+    }
+
+    /// Whether it has found the source, and looks no more.
+    pub fn is_over(&self) -> bool {
+        self.over.load(Ordering::SeqCst)
+    }
+}
+
 #[cfg(target_os = "linux")]
-pub use table::{MountWatch, asleep};
+pub use table::{MountWatch, asleep, on_share};
+
+/// Whether `path` is on a mounted network share.
+#[cfg(not(target_os = "linux"))]
+pub fn on_share(_path: &Path) -> bool {
+    false
+}
 
 /// The mount points a missing source is not looked for on: an automount with nothing mounted
 /// on it, and a network share. A look there can wait for a drive or a server that is not there.
@@ -117,20 +199,40 @@ mod table {
     #[derive(Clone, Debug, PartialEq, Eq, Hash)]
     struct Mount {
         id: Vec<u8>,
+        /// The `id` of the mount this one is on.
+        parent: Vec<u8>,
         device: Vec<u8>,
         root: Vec<u8>,
         at: PathBuf,
         /// An automount, which mounts the real thing once it is looked at.
         auto: bool,
-        /// A network share, which mounts the shares inside it the same way.
-        share: bool,
+        /// A network share, which mounts the shares inside it the same way:
+        /// its kind, and for NFS the server too.
+        share: Option<Vec<u8>>,
+    }
+
+    /// A mount point where something changed, and whether something is mounted
+    /// there now that was not before.
+    #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+    pub struct Moved {
+        pub at: PathBuf,
+        pub came: bool,
+    }
+
+    fn read() -> HashSet<Mount> {
+        parse(&std::fs::read(TABLE).unwrap_or_default())
+    }
+
+    /// Whether `path` is on a mounted network share.
+    pub fn on_share(path: &Path) -> bool {
+        nearest(&read(), path).is_some_and(|m| m.share.is_some())
     }
 
     /// The automounts with nothing mounted on them now, and the network shares.
     pub fn asleep() -> Vec<PathBuf> {
-        let now = parse(&std::fs::read(TABLE).unwrap_or_default());
+        let now = read();
         let used = |at: &Path| now.iter().any(|m| !m.auto && m.at.starts_with(at));
-        let idle = |m: &&Mount| m.share || m.auto && !used(&m.at);
+        let idle = |m: &&Mount| m.share.is_some() || m.auto && !used(&m.at);
         now.iter().filter(idle).map(|m| m.at.clone()).collect()
     }
 
@@ -148,9 +250,9 @@ mod table {
     }
 
     impl MountWatch {
-        /// Hands `changed` the mount points that came or went, each time
-        /// some do.
-        pub fn new(changed: impl Fn(Vec<PathBuf>) + Send + 'static) -> io::Result<MountWatch> {
+        /// Hands `changed` the mount points where something came or went, each
+        /// time it does.
+        pub fn new(changed: impl Fn(Vec<Moved>) + Send + 'static) -> io::Result<MountWatch> {
             // Opened before it is first read, so no change falls between.
             let table = File::open(TABLE)?;
             let mut before = parse(&std::fs::read(TABLE)?);
@@ -178,10 +280,10 @@ mod table {
                             continue;
                         }
                         let now = parse(&now);
-                        let points = difference(&before, &now);
+                        let moved = difference(&before, &now);
                         before = now;
-                        if !points.is_empty() {
-                            changed(points);
+                        if !moved.is_empty() {
+                            changed(moved);
                         }
                     }
                 })?;
@@ -203,22 +305,36 @@ mod table {
             .filter_map(|line| {
                 let mut fields = line.split(|b| *b == b' ');
                 let id = fields.next()?.to_vec();
-                let device = fields.nth(1)?.to_vec();
+                let parent = fields.next()?.to_vec();
+                let device = fields.next()?.to_vec();
                 let root = fields.next()?.to_vec();
                 let at = std::ffi::OsString::from_vec(unescape(fields.next()?)).into();
-                let kind = fields.skip_while(|f| *f != b"-").nth(1)?;
+                let mut after = fields.skip_while(|f| *f != b"-").skip(1);
+                let kind = after.next()?;
+                let from = after.next().unwrap_or_default();
                 Some(Mount {
                     id,
+                    parent,
                     device,
                     root,
                     at,
                     auto: kind == b"autofs",
-                    share: [&b"nfs"[..], b"cifs", b"smb3", b"fuse.sshfs", b"fuse.rclone"]
-                        .iter()
-                        .any(|s| kind.starts_with(s)),
+                    share: share(kind, from),
                 })
             })
             .collect()
+    }
+
+    fn share(kind: &[u8], from: &[u8]) -> Option<Vec<u8>> {
+        if kind.starts_with(b"nfs") {
+            // `server:/export`, the server alone in brackets when it is an IPv6 address
+            let end = from.windows(2).position(|w| w == b":/");
+            return Some([b"nfs ", &from[..end.unwrap_or(from.len())]].concat());
+        }
+        [&b"cifs"[..], b"smb3", b"fuse.sshfs", b"fuse.rclone"]
+            .iter()
+            .find(|s| kind.starts_with(s))
+            .map(|s| s.to_vec())
     }
 
     /// The table writes a space, a tab, a newline and a backslash in octal.
@@ -236,19 +352,41 @@ mod table {
         out
     }
 
+    /// Whether `gone` was let go for being idle, by the automount or the share
+    /// that had mounted it. One mounted by hand further down is on another mount.
+    fn idle(before: &HashSet<Mount>, now: &HashSet<Mount>, gone: &Mount) -> bool {
+        let mut on = gone;
+        while let Some(under) = before.iter().find(|m| m.id == on.parent && *m != on) {
+            let same_share = gone.share.is_some() && under.share == gone.share;
+            if !(under.auto || same_share) {
+                return false;
+            }
+            if now.contains(under) {
+                return true;
+            }
+            on = under;
+        }
+        false
+    }
+
     /// The mount points that differ between two readings of the table. Not
     /// those an automount has only let go idle: looking at one would mount
     /// it again, and its drive would never spin down.
-    fn difference(before: &HashSet<Mount>, now: &HashSet<Mount>) -> Vec<PathBuf> {
-        let idle = |m: &Mount| nearest(now, &m.at).is_some_and(|n| n.auto || n.share && m.share);
-        let mut points: Vec<PathBuf> = before
-            .symmetric_difference(now)
-            .filter(|m| now.contains(*m) || !(m.auto || idle(m)))
-            .map(|m| m.at.clone())
+    fn difference(before: &HashSet<Mount>, now: &HashSet<Mount>) -> Vec<Moved> {
+        let came = now.difference(before).map(|m| (m, true));
+        let gone = before.difference(now).map(|m| (m, false));
+        let mut moved: Vec<Moved> = came
+            .chain(gone.filter(|(m, _)| !(m.auto || idle(before, now, m))))
+            .map(|(m, came)| Moved {
+                at: m.at.clone(),
+                came,
+            })
             .collect();
-        points.sort_unstable();
-        points.dedup();
-        points
+        // Backwards, so that of those at one place the one that came is kept.
+        moved.sort_unstable_by(|a, b| b.cmp(a));
+        moved.dedup_by(|b, a| a.at == b.at);
+        moved.reverse();
+        moved
     }
 
     #[cfg(test)]
@@ -257,8 +395,13 @@ mod table {
 
         const ROOT: &str = "29 1 0:26 / / rw,noatime shared:1 - btrfs /dev/sda2 rw\n";
 
-        fn points(before: &str, now: &str) -> Vec<PathBuf> {
-            difference(&parse(before.as_bytes()), &parse(now.as_bytes()))
+        fn points(before: &str, now: &str) -> Vec<(PathBuf, bool)> {
+            let moved = difference(&parse(before.as_bytes()), &parse(now.as_bytes()));
+            moved.into_iter().map(|m| (m.at, m.came)).collect()
+        }
+
+        fn at(place: &str, came: bool) -> Vec<(PathBuf, bool)> {
+            vec![(place.into(), came)]
         }
 
         #[test]
@@ -266,9 +409,12 @@ mod table {
             let with = format!(
                 "{ROOT}90 29 8:17 / /run/media/me/My\\040Drive rw shared:7 master:2 - ext4 /dev/sdb1 rw\n"
             );
-            let drive = vec![PathBuf::from("/run/media/me/My Drive")];
-            assert_eq!(points(ROOT, &with), drive);
-            assert_eq!(points(&with, ROOT), drive);
+            let drive = "/run/media/me/My Drive";
+            assert_eq!(points(ROOT, &with), at(drive, true));
+            assert_eq!(points(&with, ROOT), at(drive, false));
+            // Another drive in its place, between two readings
+            let other = with.replace("8:17", "8:33");
+            assert_eq!(points(&with, &other), at(drive, true));
         }
 
         #[test]
@@ -282,9 +428,29 @@ mod table {
         fn an_automount_is_seen_mounting_but_left_alone_once_idle() {
             let idle = format!("{ROOT}80 29 0:50 / /mnt/drive rw - autofs systemd-1 rw\n");
             let busy = format!("{idle}90 80 8:17 / /mnt/drive rw - ext4 /dev/sdb1 rw\n");
-            assert_eq!(points(ROOT, &idle), vec![PathBuf::from("/mnt/drive")]);
-            assert_eq!(points(&idle, &busy), vec![PathBuf::from("/mnt/drive")]);
+            assert_eq!(points(ROOT, &idle), at("/mnt/drive", true));
+            assert_eq!(points(&idle, &busy), at("/mnt/drive", true));
             assert!(points(&busy, &idle).is_empty());
+        }
+
+        /// `/homes` is an automount of network homes, and a share is mounted by
+        /// hand on a folder in one of them.
+        #[test]
+        fn a_share_mounted_by_hand_below_an_automount_is_seen_going() {
+            let auto = format!("{ROOT}80 29 0:50 / /homes rw - autofs auto.homes rw\n");
+            let home = format!("{auto}90 80 0:60 / /homes/sam rw - nfs4 nas:/sam rw\n");
+            for share in ["cifs //nas/anime", "nfs4 other:/anime"] {
+                let line = format!("95 90 0:70 / /homes/sam/Anime rw - {share} rw\n");
+                let with = format!("{home}{line}");
+                assert_eq!(points(&with, &home), at("/homes/sam/Anime", false));
+                // Both at once: the home was idle, the share was not
+                assert_eq!(points(&with, &auto), at("/homes/sam/Anime", false));
+            }
+            // One the server's own share mounted, let go alone or with it
+            let inner =
+                format!("{home}95 90 0:70 / /homes/sam/Anime rw - nfs4 nas:/sam/Anime rw\n");
+            assert!(points(&inner, &home).is_empty());
+            assert!(points(&inner, &auto).is_empty());
         }
     }
 }
@@ -320,7 +486,42 @@ mod tests {
         );
         // An automount with its drive out is never looked through
         assert_eq!(locate(&drive, &[top.join("media")]), missing);
-        assert!(above(&drive, None).is_empty());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_source_that_is_there_has_every_folder_above_it_watched() {
+        let dirs = above(
+            Path::new("/homes/sam/Anime"),
+            Path::new("/mnt/drive/Anime"),
+            None,
+        );
+        let want = ["/mnt/drive", "/mnt", "/homes/sam", "/homes"];
+        assert_eq!(dirs, want.map(PathBuf::from));
+    }
+
+    #[test]
+    fn a_share_is_looked_at_until_it_can_be_read_or_nobody_waits() {
+        let tick = Duration::from_millis(5);
+        let looks = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let read = |from: u32| {
+            let looks = looks.clone();
+            move || looks.fetch_add(1, Ordering::SeqCst) + 1 >= from
+        };
+        let (back, came) = channel();
+        let told = back.clone();
+        let wait = ShareWait::looking(read(3), false, tick, move || told.send(()).unwrap());
+        came.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(looks.load(Ordering::SeqCst), 3);
+        assert!(wait.is_over());
+
+        // Dropped while it waits: the sender goes with the thread, unused
+        drop(ShareWait::looking(read(0), true, LOOK, move || {
+            back.send(()).unwrap()
+        }));
+        let ended = came.recv_timeout(Duration::from_secs(10));
+        assert_eq!(ended, Err(RecvTimeoutError::Disconnected));
+        assert_eq!(looks.load(Ordering::SeqCst), 3);
     }
 
     #[test]

@@ -149,11 +149,24 @@ impl Library {
         Ok(())
     }
 
+    /// A source's folder is there and cannot be read. On a network share that
+    /// may be the server, and nothing says when that answers again.
+    pub(crate) fn await_share(&self, path: &str) {
+        if let Some(watcher) = self.watcher().clone() {
+            watcher.await_share(path, true);
+        }
+    }
+
     /// Whether the folder at a source's path came or went since a scan last
-    /// asked.
-    pub(crate) fn take_doubt(&self, path: &str) -> bool {
-        let watcher = self.watcher().clone();
-        watcher.is_some_and(|w| w.take_doubt(path))
+    /// read it: see `Watcher::doubt`.
+    pub(crate) fn doubt(&self, path: &str) -> Option<u64> {
+        self.watcher().as_ref()?.doubt(path)
+    }
+
+    pub(crate) fn settle_doubt(&self, path: &str, doubt: u64) {
+        if let Some(watcher) = self.watcher().as_ref() {
+            watcher.settle_doubt(path, doubt);
+        }
     }
 
     pub(crate) fn distrust(&self, path: &str) {
@@ -192,10 +205,15 @@ impl Library {
             return;
         }
         let mut paths: Vec<String> = Vec::new();
-        let mut rescan = false;
         for trigger in triggers {
             match trigger {
-                Trigger::Rescan => rescan = true,
+                // Each source by its path rather than a full scan, which is
+                // what a person asks for and takes whatever folder is there.
+                Trigger::Rescan => {
+                    if let Some(watcher) = self.watcher().as_ref() {
+                        paths.extend(watcher.sources());
+                    }
+                }
                 // A file speaks for the folder it is in: that is the series
                 // the reconcile has to look at, whether the file arrived or
                 // went away.
@@ -209,22 +227,21 @@ impl Library {
                     }
                     paths.push(p);
                 }
+                Trigger::Mounted { source, at } => {
+                    if let Some(watcher) = self.watcher().as_ref() {
+                        watcher.mounted_inside(&source, &at);
+                    }
+                    paths.push(at);
+                }
                 // Comes back through here as an Ingest once it is written.
                 Trigger::Settling(p) => self.settle_file(p),
             }
         }
-        if paths.is_empty() && !rescan {
+        if paths.is_empty() {
             return;
         }
         self.state.push_pending(paths);
-        // A full scan covers every queued path, so the job takes them off
-        // the queue itself rather than being asked for them twice.
-        let scope = if rescan {
-            ScanScope::All
-        } else {
-            ScanScope::Paths(Vec::new())
-        };
-        scan::start(self, scope);
+        scan::start(self, ScanScope::Paths(Vec::new()));
     }
 
     /// Waits, on the runtime, for a file a backend without close-write

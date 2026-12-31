@@ -1063,6 +1063,7 @@ core-library-source-back = A pasta { $folder } voltou.
 core-library-source-unavailable = A pasta { $folder } não está disponível. Confira se o disco dela está conectado.
 core-library-source-unreadable = Não foi possível ler a pasta { $folder }. Confira se o disco dela está conectado.
 core-library-source-looks-empty = A pasta { $folder } parece vazia, então suas séries ficaram como estavam.
+core-library-source-other-folder = A pasta { $folder } está lá, mas suas séries não estão nela, então nada foi alterado. Confira se o disco certo está conectado ou verifique a biblioteca para usar o que está lá agora.
 core-library-source-reconcile-failed = Não foi possível atualizar as séries em { $folder }.
 core-library-scan-done =
     Pastas verificadas: { $added ->

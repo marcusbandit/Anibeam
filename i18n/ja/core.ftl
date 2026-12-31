@@ -991,6 +991,7 @@ core-library-source-back = フォルダ{ $folder }が戻りました。
 core-library-source-unavailable = フォルダ{ $folder }を利用できません。ドライブが接続されているか確認してください。
 core-library-source-unreadable = フォルダ{ $folder }を読み込めませんでした。ドライブが接続されているか確認してください。
 core-library-source-looks-empty = フォルダ{ $folder }が空のようなので、作品はそのままにしました。
+core-library-source-other-folder = フォルダ{ $folder }はありますが、作品が入っていないので、何も変更していません。正しいドライブが接続されているか確認するか、今の内容を使う場合はライブラリをスキャンしてください。
 core-library-source-reconcile-failed = { $folder }の作品を更新できませんでした。
 # What a scan found: the parts below that are not nought, in order, the ones after the
 # first set off by a comma. $first names the part that leads.

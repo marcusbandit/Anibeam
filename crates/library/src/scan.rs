@@ -4,7 +4,8 @@
 //! forgets it.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -51,6 +52,9 @@ pub struct LibraryState {
     /// job resolved its targets before the request existed: without this
     /// the request is simply lost. The drain loop takes them.
     pending_scopes: Mutex<PendingScopes>,
+    /// Sources whose folder is there without their shows, and the activity log
+    /// says so already.
+    refused: Mutex<HashSet<u64>>,
 }
 
 /// A whole library, whole sources and single series, in the order the drain
@@ -78,6 +82,7 @@ impl LibraryState {
 
     fn forget_source(&self, source: u64) {
         self.folders().remove(&source);
+        recover(&self.refused).remove(&source);
     }
 
     pub(crate) fn push_pending(&self, paths: Vec<String>) {
@@ -347,17 +352,20 @@ fn repoint_moved_shows(
 /// a full scan would mark it, and only series outside it are left alone.
 /// The containment is tested both ways: a file path deep inside a series
 /// folder still reaches the series row, and a series-level path still
-/// reaches a loose film by its file path.
+/// reaches a loose film by its file path. A series that one of the `unread`
+/// paths reaches in the same way is left as it was: the walk did not see it.
 pub fn reconcile_source(
     tx: &Transaction,
     source_id: u64,
     scanned: &[ScannedSeries],
+    unread: &[String],
     only_under: Option<&[String]>,
     now: i64,
 ) -> Result<Reconciled, CoreError> {
     let mut out = Reconciled::default();
+    let touches = |p: &str, all: &[String]| all.iter().any(|r| under(p, r) || under(r, p));
     let in_scope =
-        |p: &str| only_under.is_none_or(|roots| roots.iter().any(|r| under(p, r) || under(r, p)));
+        |p: &str| only_under.is_none_or(|roots| touches(p, roots)) && !touches(p, unread);
 
     let mut existing: HashMap<(String, String), Existing> = HashMap::new();
     {
@@ -883,26 +891,49 @@ fn known_series(conn: &Connection, source: u64) -> Result<Vec<KnownSeries>, Core
     Ok(shows)
 }
 
-/// Whether at least as many episodes are there as are not. A show marked
-/// missing has none on record, so its folder counts as one: the videos in it
-/// may all be new.
+/// Whether at least as many episodes are there as are not, asked of no more
+/// shows than it takes to know: on a network share each folder is a wait. A
+/// show marked missing has none on record, so its folder counts as one: the
+/// videos in it may all be new.
 fn mostly_there(shows: &[KnownSeries]) -> bool {
-    let (mut found, mut lost) = (0, 0);
+    let mut names = HashMap::new();
+    let mut found = 0;
+    // Every episode that has not been found, looked for or not.
+    let mut lost: usize = shows.iter().map(|(_, files)| files.len()).sum();
     for (path, files) in shows {
+        if found >= lost {
+            return true;
+        }
         if files.is_empty() {
             found += usize::from(Path::new(path).exists());
             continue;
         }
-        let there = videos_there(Path::new(path), files);
+        let there = videos_there(Path::new(path), files, &mut names);
         found += there;
-        lost += files.len() - there;
+        lost -= there;
     }
     found >= lost
 }
 
 /// How many of a show's files are there, under their old name or any other: a
 /// renamed file keeps its size and modified time, and a download has its own.
-fn videos_there(show: &Path, files: &[(String, (u64, i64))]) -> usize {
+/// `names` keeps the folders already listed; the files are only looked at when
+/// some of them are not there by name.
+fn videos_there(
+    show: &Path,
+    files: &[(String, (u64, i64))],
+    names: &mut HashMap<PathBuf, HashSet<OsString>>,
+) -> usize {
+    let mut named = |file: &Path| {
+        let (Some(dir), Some(name)) = (file.parent(), file.file_name()) else {
+            return false;
+        };
+        let listed = names.entry(dir.to_path_buf());
+        listed.or_insert_with(|| walk::names(dir)).contains(name)
+    };
+    if files.iter().all(|(path, _)| named(Path::new(path))) {
+        return files.len();
+    }
     let mut videos = walk::videos(show);
     let known = files.iter().filter(|(path, stamp)| {
         let at = videos
@@ -1339,15 +1370,16 @@ pub fn rescan_many(library: &Arc<Library>, series: &[u64]) -> Result<Reply, Core
 
 // The job ---------------------------------------------------------------
 
-/// Writes a source's availability and says so once. Called when the flag
-/// actually turns over, so the log line is a state change rather than a
-/// report of every pass.
+/// Writes a source's availability and says so once, in the words given or the
+/// usual ones. Called when the flag actually turns over, so the log line is a
+/// state change rather than a report of every pass.
 async fn set_available(
     library: &Library,
     ctx: &JobCtx,
     source_id: u64,
     path: &str,
     available: bool,
+    said: Option<Words>,
 ) -> Result<(), CoreError> {
     library
         .services
@@ -1386,17 +1418,63 @@ async fn set_available(
         format!("source unavailable: {path}")
     };
     let folder = folder_of(path);
-    let said = if available {
-        anibeam_contract::words!("core-library-source-back", folder = &folder)
-    } else {
-        anibeam_contract::words!("core-library-source-unavailable", folder = &folder)
-    };
+    let said = said.unwrap_or_else(|| {
+        if available {
+            anibeam_contract::words!("core-library-source-back", folder = &folder)
+        } else {
+            anibeam_contract::words!("core-library-source-unavailable", folder = &folder)
+        }
+    });
     ctx.say(
         if available { Level::Info } else { Level::Warn },
         said,
         message,
         EventBody::SourceChanged { source },
     );
+    Ok(())
+}
+
+/// A source whose folder is not there: unavailable, and waited for. A drive
+/// plugged in later is seen from here, with no restart (#1191).
+async fn away(library: &Arc<Library>, ctx: &JobCtx, target: &Target) -> Result<(), CoreError> {
+    let path = &target.path;
+    recover(&library.state.refused).remove(&target.id);
+    if target.available {
+        set_available(library, ctx, target.id, path, false, None).await?;
+    }
+    let owner = library.clone();
+    let root = path.clone();
+    let awaited = tokio::task::spawn_blocking(move || owner.await_source(&root))
+        .await
+        .map_err(|e| CoreError::internal(e.to_string()))?;
+    if let Err(e) = awaited {
+        // Nothing the user can act on: a rescan finds it.
+        ctx.emit(
+            Level::Info,
+            format!("cannot watch for {path} to come back: {e}"),
+            EventBody::Notice,
+        );
+    }
+    Ok(())
+}
+
+/// A source whose folder is there without its shows: unavailable, with the
+/// reason said once for as long as it stays so.
+async fn refuse(library: &Arc<Library>, ctx: &JobCtx, target: &Target) -> Result<(), CoreError> {
+    let path = &target.path;
+    let new = recover(&library.state.refused).insert(target.id);
+    let words =
+        anibeam_contract::words!("core-library-source-other-folder", folder = folder_of(path));
+    if target.available {
+        set_available(library, ctx, target.id, path, false, Some(words)).await?;
+    } else if new {
+        ctx.say(
+            Level::Warn,
+            words,
+            format!("{path} is there without the shows it held"),
+            EventBody::Notice,
+        );
+    }
     Ok(())
 }
 
@@ -1472,7 +1550,6 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     all.dedup();
                     scope = ScanScope::Paths(all);
                 }
-                let by_watcher = matches!(scope, ScanScope::Paths(_));
                 let plan = resolve(&library.services, &scope).await?;
                 // Any other scope takes off the queue only what its own walk
                 // covers anyway, so a scan of a source does not leave a
@@ -1498,7 +1575,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     ctx.progress(i as u64, Some(total), &target.path);
 
                     let source_id = target.id;
-                    let path = target.path;
+                    let path = target.path.clone();
                     // The cheap half of the question, and only the cheap
                     // half: a path that is not a directory at all is gone,
                     // and there is nothing to read. Whether a directory
@@ -1508,25 +1585,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     // announced a drive as back and then gone again, twice
                     // a pass, for a drive that never came back.
                     if !Path::new(&path).is_dir() {
-                        if target.available {
-                            set_available(&library, &ctx, source_id, &path, false).await?;
-                        }
-                        // A drive plugged in later is seen from here, with no
-                        // restart and no poll (#1191).
-                        let owner = library.clone();
-                        let root = path.clone();
-                        let awaited =
-                            tokio::task::spawn_blocking(move || owner.await_source(&root))
-                                .await
-                                .map_err(|e| CoreError::internal(e.to_string()))?;
-                        if let Err(e) = awaited {
-                            // Nothing the user can act on: a rescan finds it.
-                            ctx.emit(
-                                Level::Info,
-                                format!("cannot watch for {path} to come back: {e}"),
-                                EventBody::Notice,
-                            );
-                        }
+                        away(&library, &ctx, &target).await?;
                         continue;
                     }
 
@@ -1537,10 +1596,18 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     // later scan asking again costs a string compare.
                     let owner = library.clone();
                     let root = path.clone();
-                    let watched = tokio::task::spawn_blocking(move || owner.install_watch(&root))
-                        .await
-                        .map_err(|e| CoreError::internal(e.to_string()))?;
-                    if let Err(e) = watched {
+                    let watched = tokio::task::spawn_blocking(move || {
+                        let failed = owner.install_watch(&root).err()?;
+                        Some((failed, Path::new(&root).is_dir()))
+                    })
+                    .await
+                    .map_err(|e| CoreError::internal(e.to_string()))?;
+                    if let Some((e, there)) = watched {
+                        // Ejected since the look above.
+                        if !there {
+                            away(&library, &ctx, &target).await?;
+                            continue;
+                        }
                         ctx.emit(
                             Level::Warn,
                             format!("cannot watch {path}: {e}"),
@@ -1552,15 +1619,12 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     // shows are there. It may be the bare mount point of an
                     // unmounted drive, or another drive with the same name,
                     // and reading that would mark every show missing. A scan
-                    // the user asks for takes what is there. Asked after the
-                    // watch is in, so the rest of a folder still being
-                    // filled is an event that asks again.
-                    let doubted = (by_watcher || whole) && library.take_doubt(&path);
-                    if doubted && by_watcher && !holds_its_shows(&library, source_id).await? {
-                        library.distrust(&path);
-                        if target.available {
-                            set_available(&library, &ctx, source_id, &path, false).await?;
-                        }
+                    // of the whole source that the user asks for takes what is
+                    // there. Asked after the watch is in, so the rest of a
+                    // folder still being filled is an event that asks again.
+                    let doubt = library.doubt(&path);
+                    if doubt.is_some() && !whole && !holds_its_shows(&library, source_id).await? {
+                        refuse(&library, &ctx, &target).await?;
                         continue;
                     }
 
@@ -1571,13 +1635,23 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     // unavailable for this pass and every series it owns
                     // is left exactly as it was.
                     let root = path.clone();
-                    let walked =
-                        tokio::task::spawn_blocking(move || walk::scan_source(Path::new(&root)))
-                            .await
-                            .map_err(|e| CoreError::internal(e.to_string()))?;
-                    let scanned = match walked {
-                        Ok(scanned) => scanned,
-                        Err(e) => {
+                    let walked = tokio::task::spawn_blocking(move || {
+                        let root = Path::new(&root);
+                        walk::read_source(root).map_err(|e| (e, root.is_dir()))
+                    })
+                    .await
+                    .map_err(|e| CoreError::internal(e.to_string()))?;
+                    let walk::Walked {
+                        series: scanned,
+                        unread,
+                        swapped,
+                    } = match walked {
+                        Ok(walked) => walked,
+                        Err((_, false)) => {
+                            away(&library, &ctx, &target).await?;
+                            continue;
+                        }
+                        Err((e, true)) => {
                             ctx.say(
                                 Level::Warn,
                                 anibeam_contract::words!(
@@ -1588,11 +1662,23 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                                 EventBody::Notice,
                             );
                             if target.available {
-                                set_available(&library, &ctx, source_id, &path, false).await?;
+                                set_available(&library, &ctx, source_id, &path, false, None)
+                                    .await?;
                             }
+                            library.await_share(&path);
                             continue;
                         }
                     };
+                    // The drive came or went under the walk, so what it saw is
+                    // not the source, or not all of it. The queue holds the
+                    // source again, from here or from whoever saw it go.
+                    if swapped {
+                        library.distrust(&path);
+                        library.state.push_pending(vec![path.clone()]);
+                    }
+                    if swapped || library.doubt(&path) != doubt {
+                        continue;
+                    }
                     // A root that reads as empty is the same story when the
                     // source held series a moment ago: an empty listing and
                     // a filesystem that answered nothing look identical
@@ -1618,14 +1704,23 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                             // Whatever lands in it next is not the source.
                             library.distrust(&path);
                             if target.available {
-                                set_available(&library, &ctx, source_id, &path, false).await?;
+                                set_available(&library, &ctx, source_id, &path, false, None)
+                                    .await?;
                             }
                             continue;
                         }
                     }
                     // The read worked, so now the source really is back.
                     if !target.available {
-                        set_available(&library, &ctx, source_id, &path, true).await?;
+                        set_available(&library, &ctx, source_id, &path, true, None).await?;
+                    }
+                    recover(&library.state.refused).remove(&source_id);
+                    if !unread.is_empty() {
+                        ctx.emit(
+                            Level::Info,
+                            format!("{path} failed to give {} paths", unread.len()),
+                            EventBody::Notice,
+                        );
                     }
                     let root = path.clone();
                     let movie_folders = tokio::task::spawn_blocking(move || {
@@ -1636,7 +1731,9 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     library.state.set_movie_folders(source_id, movie_folders);
 
                     // A source that is back is read whole, whatever event said so.
-                    let only = only_under.clone().filter(|_| !doubted);
+                    let only = only_under
+                        .clone()
+                        .filter(|paths| doubt.is_none() && !paths.contains(&path));
                     let now = time::now_secs();
                     // One source failing to reconcile is one source's
                     // problem: the pass carries on to the next rather than
@@ -1645,7 +1742,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                         .services
                         .store
                         .tx_async(move |tx| {
-                            reconcile_source(tx, source_id, &scanned, only.as_deref(), now)
+                            reconcile_source(tx, source_id, &scanned, &unread, only.as_deref(), now)
                         })
                         .await
                     {
@@ -1663,6 +1760,10 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                             continue;
                         }
                     };
+                    // Not before: a scan cancelled on the way has not read it.
+                    if let Some(doubt) = doubt {
+                        library.settle_doubt(&path, doubt);
+                    }
                     if !r.forgotten.is_empty() {
                         ctx.emit(
                             Level::Debug,
@@ -1900,6 +2001,7 @@ mod tests {
                     tx,
                     outer_source,
                     &[scanned(SeriesKind::Show, "/lib/A", "A", &[file])],
+                    &[],
                     None,
                     10,
                 )?;
@@ -1913,6 +2015,7 @@ mod tests {
                     tx,
                     inner_source,
                     &[scanned(SeriesKind::Movie, file, "ep01", &[file])],
+                    &[],
                     None,
                     20,
                 )
@@ -1956,6 +2059,7 @@ mod tests {
                     tx,
                     1,
                     &[scanned(SeriesKind::Show, INNER, "Show", &[EP11])],
+                    &[],
                     None,
                     10,
                 )?;
@@ -2023,6 +2127,7 @@ mod tests {
                         "Show",
                         &[EP11, EP12],
                     )],
+                    &[],
                     None,
                     20,
                 )
@@ -2066,6 +2171,7 @@ mod tests {
                         "Show",
                         &[EP11, EP12],
                     )],
+                    &[],
                     None,
                     20,
                 )
@@ -2114,6 +2220,7 @@ mod tests {
                     tx,
                     1,
                     &[scanned(SeriesKind::Show, "/lib/Show", "Show", files)],
+                    &[],
                     None,
                     20,
                 )
@@ -2136,6 +2243,7 @@ mod tests {
                     tx,
                     1,
                     &[scanned(SeriesKind::Show, INNER, "Show", &[EP11, sample])],
+                    &[],
                     None,
                     10,
                 )?;
@@ -2157,6 +2265,7 @@ mod tests {
                         "Show",
                         &[EP11, EP12],
                     )],
+                    &[],
                     None,
                     20,
                 )
@@ -2357,7 +2466,7 @@ mod tests {
 
     fn reconcile_empty(store: &Store) -> Reconciled {
         store
-            .tx(|tx| reconcile_source(tx, 1, &[], None, 20))
+            .tx(|tx| reconcile_source(tx, 1, &[], &[], None, 20))
             .unwrap()
     }
 
@@ -2415,6 +2524,7 @@ mod tests {
                         "Show",
                         &[EP11, EP12],
                     )],
+                    &[],
                     Some(&["/lib/Show/Show.S01E12-GRP".to_string()]),
                     20,
                 )
@@ -2498,7 +2608,7 @@ mod tests {
                     "INSERT INTO sources (path, available, added_at) VALUES ('/lib', 1, 0)",
                     [],
                 )?;
-                let r = reconcile_source(tx, 1, &[special_releases(true)], None, 10)?;
+                let r = reconcile_source(tx, 1, &[special_releases(true)], &[], None, 10)?;
                 Ok(r.added[0] as i64)
             })
             .unwrap();
@@ -2516,7 +2626,7 @@ mod tests {
             })
             .unwrap();
         store
-            .tx(|tx| reconcile_source(tx, 1, &[special_releases(false)], None, 20))
+            .tx(|tx| reconcile_source(tx, 1, &[special_releases(false)], &[], None, 20))
             .unwrap();
         // Each row as "key at" text, which the three tables share a shape for.
         let rows = |sql: &'static str| -> Vec<String> {
@@ -2573,7 +2683,7 @@ mod tests {
                     "INSERT INTO sources (path, available, added_at) VALUES ('/lib', 1, 0)",
                     [],
                 )?;
-                let r = reconcile_source(tx, 1, &before, None, 10)?;
+                let r = reconcile_source(tx, 1, &before, &[], None, 10)?;
                 tx.execute(
                     "INSERT INTO completed (series_id, episode_key, at) VALUES (?1, 'NCOP1.mkv', 5)",
                     params![r.added[0] as i64],
@@ -2582,7 +2692,7 @@ mod tests {
             })
             .unwrap();
         store
-            .tx(move |tx| reconcile_source(tx, 1, &walked, None, 20))
+            .tx(move |tx| reconcile_source(tx, 1, &walked, &[], None, 20))
             .unwrap();
         let rows = |sql: &'static str| -> Vec<String> {
             store
@@ -2623,7 +2733,7 @@ mod tests {
         std::fs::remove_file(show.join("Season 1").join("NCOP1.mkv")).unwrap();
         let walked = walk::scan_source(lib.path()).unwrap();
         store
-            .tx(move |tx| reconcile_source(tx, 1, &walked, None, 40))
+            .tx(move |tx| reconcile_source(tx, 1, &walked, &[], None, 40))
             .unwrap();
         assert_eq!(
             rows("SELECT episode_key FROM files WHERE kind = 'extra'"),
@@ -2656,7 +2766,7 @@ mod tests {
         let reconcile = |now: i64| {
             let walked = walk::scan_source(lib.path()).unwrap();
             store
-                .tx(move |tx| reconcile_source(tx, 1, &walked, None, now))
+                .tx(move |tx| reconcile_source(tx, 1, &walked, &[], None, now))
                 .unwrap()
         };
         store
@@ -2729,7 +2839,7 @@ mod tests {
                     "INSERT INTO sources (path, available, added_at) VALUES ('/lib', 1, 0)",
                     [],
                 )?;
-                let r = reconcile_source(tx, 1, &[ova_folder()], None, 10)?;
+                let r = reconcile_source(tx, 1, &[ova_folder()], &[], None, 10)?;
                 Ok(r.added[0])
             })
             .unwrap();
@@ -2752,7 +2862,7 @@ mod tests {
             })
             .unwrap();
         let r = store
-            .tx(|tx| reconcile_source(tx, 1, &[ova_folder()], None, 20))
+            .tx(|tx| reconcile_source(tx, 1, &[ova_folder()], &[], None, 20))
             .unwrap();
         assert_eq!(r.changed, vec![series]);
         let (kinds, completed): (Vec<(String, String)>, String) = store
@@ -2777,7 +2887,7 @@ mod tests {
         assert_eq!(completed, "1");
         // A reconcile with nothing new to say says nothing.
         let r = store
-            .tx(|tx| reconcile_source(tx, 1, &[ova_folder()], None, 30))
+            .tx(|tx| reconcile_source(tx, 1, &[ova_folder()], &[], None, 30))
             .unwrap();
         assert!(r.changed.is_empty());
         store.close();
@@ -2816,7 +2926,7 @@ mod tests {
                     "INSERT INTO sources (path, available, added_at) VALUES ('/lib', 1, 0)",
                     [],
                 )?;
-                let r = reconcile_source(tx, 1, &[film()], None, 10)?;
+                let r = reconcile_source(tx, 1, &[film()], &[], None, 10)?;
                 Ok(r.added[0])
             })
             .unwrap();
@@ -2850,7 +2960,7 @@ mod tests {
             .unwrap();
         assert!(matters(&store), "the new match asks for a scan");
         let r = store
-            .tx(|tx| reconcile_source(tx, 1, &[film()], None, 20))
+            .tx(|tx| reconcile_source(tx, 1, &[film()], &[], None, 20))
             .unwrap();
         assert_eq!(r.changed, vec![series]);
         assert_eq!(reading(&store), ("1".to_string(), 1.0));
@@ -2868,7 +2978,7 @@ mod tests {
             .unwrap();
         assert!(matters(&store));
         store
-            .tx(|tx| reconcile_source(tx, 1, &[film()], None, 30))
+            .tx(|tx| reconcile_source(tx, 1, &[film()], &[], None, 30))
             .unwrap();
         assert_eq!(reading(&store).1, 63.0);
         assert!(!matters(&store));
@@ -2895,7 +3005,7 @@ mod tests {
             })
             .unwrap();
         store
-            .tx(|tx| reconcile_source(tx, 1, &[film()], None, 40))
+            .tx(|tx| reconcile_source(tx, 1, &[film()], &[], None, 40))
             .unwrap();
         assert!(!matters(&store), "a fixed film file asks for no scan");
         store.close();
@@ -2910,7 +3020,7 @@ mod tests {
         let film = |name| scanned(SeriesKind::Movie, "/lib/film.mkv", name, &["/lib/film.mkv"]);
         let scan = |name: &'static str| {
             store
-                .tx(move |tx| reconcile_source(tx, 1, &[film(name)], None, 20))
+                .tx(move |tx| reconcile_source(tx, 1, &[film(name)], &[], None, 20))
                 .unwrap()
         };
         let id = scan("Some Film 1080p").added[0];
@@ -2971,7 +3081,7 @@ mod tests {
                     "INSERT INTO sources (path, available, added_at) VALUES ('/lib', 1, 0)",
                     [],
                 )?;
-                Ok(reconcile_source(tx, 1, &[film()], None, 10)?.added[0])
+                Ok(reconcile_source(tx, 1, &[film()], &[], None, 10)?.added[0])
             })
             .unwrap();
         let number = |store: &Store| -> f64 {
@@ -3003,7 +3113,7 @@ mod tests {
         match_to(&store, "movie");
         assert!(matters(&store), "the TMDB film match asks for a scan");
         let r = store
-            .tx(move |tx| reconcile_source(tx, 1, &[film()], None, 20))
+            .tx(move |tx| reconcile_source(tx, 1, &[film()], &[], None, 20))
             .unwrap();
         assert_eq!(r.changed, vec![series]);
         assert_eq!(number(&store), 1.0);
@@ -3018,5 +3128,98 @@ mod tests {
         assert!(under("/lib/Show A/ep.mkv", "/lib/Show A"));
         assert!(!under("/library/Show A", "/lib"));
         assert!(under("/lib/Show A", "/lib/"));
+    }
+
+    /// A library over `dir/lib`, which holds one episode of Show, with a
+    /// watcher that reports to nobody: each test says what was seen.
+    fn library_with_a_show(dir: &Path) -> (anibeam_foundation::testing::Running, Arc<Library>) {
+        let http = anibeam_net::FakeHttp::new();
+        let running = anibeam_foundation::testing::Running::open(dir, http);
+        let services = running.services.clone();
+        let net = Arc::new(anibeam_net::Net::new(services.clone(), cards::cards_for));
+        let library = Arc::new(Library::new(services, net, Arc::default()));
+        let watcher = crate::watcher::Watcher::new(std::sync::Weak::new()).unwrap();
+        library.set_watcher(watcher);
+        let lib = dir.join("lib");
+        std::fs::create_dir_all(lib.join("Show")).unwrap();
+        std::fs::write(lib.join("Show/Show - 01.mkv"), b"x").unwrap();
+        add_source(&library, &lib.to_string_lossy()).unwrap();
+        finish(&library);
+        (running, library)
+    }
+
+    fn finish(library: &Library) {
+        let until = std::time::Instant::now() + Duration::from_secs(20);
+        while library.services.jobs.running(JobKind::Scan).is_some() {
+            assert!(std::time::Instant::now() < until, "the scan never ended");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Only a scan of the whole source that a person asked for takes another
+    /// folder at a source's path for the source.
+    #[test]
+    fn a_folder_without_the_shows_is_only_read_when_a_person_asks() {
+        let dir = tempfile::tempdir().unwrap();
+        let (running, library) = library_with_a_show(dir.path());
+        let store = running.services.store.clone();
+        let path = dir.path().join("lib").to_string_lossy().into_owned();
+        let show = shows(&store)[0].0;
+
+        std::fs::rename(&path, dir.path().join("away")).unwrap();
+        std::fs::create_dir_all(dir.path().join("lib/Stray")).unwrap();
+        std::fs::write(dir.path().join("lib/Stray/Stray - 01.mkv"), b"x").unwrap();
+        library.distrust(&path);
+        let doubt = library.doubt(&path);
+        start(&library, ScanScope::Series(show));
+        finish(&library);
+        assert_eq!(shows(&store).len(), 1, "after a rescan of one show");
+        assert_eq!(library.doubt(&path), doubt, "the doubt is still open");
+
+        library.on_watch_triggers(vec![crate::watcher::Trigger::Rescan]);
+        finish(&library);
+        assert_eq!(shows(&store).len(), 1, "after lost events");
+
+        start(&library, ScanScope::Source(1));
+        finish(&library);
+        let paths: Vec<String> = shows(&store).into_iter().map(|s| s.1).collect();
+        assert_eq!(paths, [format!("{path}/Stray")]);
+        assert_eq!(library.doubt(&path), None);
+        library.stop_watcher();
+        running.shutdown();
+    }
+
+    #[test]
+    fn a_doubt_raised_while_a_source_is_read_outlives_the_scan() {
+        let watcher = crate::watcher::Watcher::new(std::sync::Weak::new()).unwrap();
+        watcher.distrust("/lib");
+        let first = watcher.doubt("/lib").unwrap();
+        watcher.distrust("/lib");
+        watcher.settle_doubt("/lib", first);
+        let second = watcher.doubt("/lib").unwrap();
+        assert_ne!(first, second);
+        watcher.settle_doubt("/lib", second);
+        assert_eq!(watcher.doubt("/lib"), None);
+        watcher.stop();
+    }
+
+    /// A drive pulled under the walk: nothing is known of what it did not give.
+    #[test]
+    fn a_show_the_drive_did_not_give_is_left_as_it_was() {
+        let (_dir, store) = store_with_source();
+        for (path, file) in [
+            ("/lib/Read", "/lib/Read/01.mkv"),
+            ("/lib/Wrapper/Unread", "/lib/Wrapper/Unread/01.mkv"),
+            ("/lib/Half", "/lib/Half/01.mkv"),
+        ] {
+            old_row(&store, path, Some(file), "");
+        }
+        let unread = ["/lib/Wrapper", "/lib/Half/Season 2"].map(String::from);
+        let r = store
+            .tx(move |tx| reconcile_source(tx, 1, &[], &unread, None, 20))
+            .unwrap();
+        assert_eq!(r.forgotten.len(), 1);
+        let left: Vec<String> = paths_of(&store).into_iter().map(|(_, p)| p).collect();
+        assert_eq!(left, ["/lib/Wrapper/Unread", "/lib/Half"]);
     }
 }

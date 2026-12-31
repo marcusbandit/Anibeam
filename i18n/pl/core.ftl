@@ -1228,6 +1228,7 @@ core-library-source-back = Folder { $folder } wrócił.
 core-library-source-unavailable = Folder { $folder } jest niedostępny. Sprawdź, czy jego dysk jest podłączony.
 core-library-source-unreadable = Nie udało się odczytać folderu { $folder }. Sprawdź, czy jego dysk jest podłączony.
 core-library-source-looks-empty = Folder { $folder } wygląda na pusty, więc seriale zostały bez zmian.
+core-library-source-other-folder = Folder { $folder } jest na miejscu, ale nie ma w nim Twoich seriali, więc nic nie zmieniono. Sprawdź, czy właściwy dysk jest podłączony, albo przeskanuj bibliotekę, aby użyć tego, co tam teraz jest.
 core-library-source-reconcile-failed = Nie udało się zaktualizować seriali w { $folder }.
 # What a scan found: the parts below that are not nought, in order, the ones after the
 # first set off by a comma. $first names the part that leads.

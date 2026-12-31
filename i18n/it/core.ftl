@@ -1052,6 +1052,7 @@ core-library-source-back = La cartella { $folder } è tornata.
 core-library-source-unavailable = La cartella { $folder } non è disponibile. Controlla che il suo disco sia collegato.
 core-library-source-unreadable = Impossibile leggere la cartella { $folder }. Controlla che il suo disco sia collegato.
 core-library-source-looks-empty = La cartella { $folder } sembra vuota, quindi le tue serie sono rimaste com'erano.
+core-library-source-other-folder = La cartella { $folder } c'è, ma le tue serie non ci sono, quindi non è stato modificato nulla. Controlla che il disco giusto sia collegato, oppure scansiona la libreria per usare quello che c'è ora.
 core-library-source-reconcile-failed = Impossibile aggiornare le serie in { $folder }.
 core-library-scan-done =
     Cartelle controllate: { $added ->

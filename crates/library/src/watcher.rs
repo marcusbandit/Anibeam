@@ -8,18 +8,19 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, TryLockError, Weak};
 use std::time::Duration;
 
 use notify::event::{AccessKind, AccessMode, CreateKind, EventKind, Flag, ModifyKind, RenameMode};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher as NotifyWatcher};
 use notify_debouncer_full::{
-    DebounceEventHandler, DebounceEventResult, DebouncedEvent, Debouncer, FileIdCache, NoCache,
-    RecommendedCache, new_debouncer_opt,
+    DebounceEventHandler, DebounceEventResult, DebouncedEvent, Debouncer, RecommendedCache,
+    new_debouncer_opt,
 };
 
 use crate::Library;
-use crate::mounts;
+use crate::mounts::{self, ShareWait};
 use crate::sidecar::is_subtitle;
 use crate::walk::is_ignored_name;
 use anibeam_contract::*;
@@ -40,7 +41,7 @@ pub enum Trigger {
     /// A directory appeared: walk it, since the files already inside it may
     /// have landed before notify had a watch on it.
     NewDirectory(String),
-    /// Events were missed, or the OS ran out of watches. Scan everything.
+    /// Events were missed, or the OS ran out of watches. Every source is read.
     Rescan,
     /// One of them is being written by a backend that never says a write is
     /// finished (FSEvents on a Mac): it becomes an `Ingest` once its size
@@ -50,6 +51,9 @@ pub enum Trigger {
     /// drive is plugged in or pulled: scan it, which settles whether it is
     /// available, and watch it afresh.
     Source(String),
+    /// Something was mounted on the folder `at` inside a source: watch what is
+    /// there now, and walk it.
+    Mounted { source: String, at: String },
 }
 
 /// How often a settling file's size is looked at, and how long it has to
@@ -102,9 +106,9 @@ fn gone(p: &Path, roots: &[String]) -> Option<Trigger> {
     (is_read(p) || p.extension().is_none()).then(|| Trigger::Removed(text(p)))
 }
 
-/// Whether an event is about the source at `real`, or a folder above it,
+/// Whether an event is about the source at `path`, or a folder above it,
 /// coming or going. Not merely being opened, which is what a scan does to it.
-fn came_or_went(event: &DebouncedEvent, real: &Path) -> bool {
+fn came_or_went(event: &notify::Event, path: &Path) -> bool {
     event.need_rescan()
         || matches!(
             event.kind,
@@ -112,7 +116,7 @@ fn came_or_went(event: &DebouncedEvent, real: &Path) -> bool {
                 | EventKind::Create(_)
                 | EventKind::Remove(_)
                 | EventKind::Modify(ModifyKind::Name(_))
-        ) && event.paths.iter().any(|p| real.starts_with(p))
+        ) && event.paths.iter().any(|p| path.starts_with(p))
 }
 
 /// A watched source: its path as the library holds it, and where that leads
@@ -320,17 +324,15 @@ impl<W: NotifyWatcher> NotifyWatcher for WithoutStaleCreates<W> {
 }
 
 type Watch = Debouncer<Backend, RecommendedCache>;
-/// Without the cache that pairs renames: it looks into every folder beside
-/// the source, and one of those may be a share that hangs.
-type WatchAbove = Debouncer<Backend, NoCache>;
 
 /// new_debouncer() with the backend named, so a Mac gets the filter.
-fn debounced<C: FileIdCache + Send + 'static>(
-    handler: impl DebounceEventHandler,
-    cache: C,
-) -> Result<Debouncer<Backend, C>, CoreError> {
-    new_debouncer_opt(DEBOUNCE, None, handler, cache, notify::Config::default())
-        .map_err(|e| CoreError::internal(format!("watcher: {e}")))
+fn debounced(handler: impl DebounceEventHandler) -> Result<Watch, CoreError> {
+    let cache = RecommendedCache::new();
+    new_debouncer_opt(DEBOUNCE, None, handler, cache, notify::Config::default()).map_err(no_watcher)
+}
+
+fn no_watcher(e: notify::Error) -> CoreError {
+    CoreError::internal(format!("watcher: {e}"))
 }
 
 fn cannot_watch(path: &str, e: notify::Error) -> CoreError {
@@ -347,7 +349,11 @@ struct Place {
     /// them. Its own rather than the library's, so that neither can take a
     /// directory out of the other's hands.
     above: Vec<PathBuf>,
-    watch: Option<WatchAbove>,
+    /// With no debouncer: that reads a folder deleted and made again on a Mac
+    /// as nothing at all, and takes a moment to stop.
+    watch: Option<RecommendedWatcher>,
+    /// While it is away on a mounted network share.
+    share: Option<ShareWait>,
 }
 
 /// One debouncer and the roots it watches. Dropping this stops the watch.
@@ -376,10 +382,14 @@ pub struct Watcher {
     /// Roots whose watch may be on a folder that is no longer the one at
     /// that path. The next `watch` installs theirs again.
     stale: Mutex<HashSet<String>>,
-    /// The same roots, until a scan has asked whether the folder there now is
-    /// the source. Its own set, so that a watch installed in between does not
-    /// answer for the scan.
-    doubted: Mutex<HashSet<String>>,
+    /// The same roots, until a scan has read the folder there now as the
+    /// source, each with the number of the time it was last doubted. Its own
+    /// list, so that a watch installed in between does not answer for the scan.
+    doubted: Mutex<HashMap<String, u64>>,
+    doubts: AtomicU64,
+    /// By source, the folders inside it that something was mounted on. The next
+    /// `watch` of the source goes into them.
+    inner: Mutex<HashMap<String, HashSet<String>>>,
     /// By source. Never held across a call into notify.
     places: Arc<Mutex<HashMap<String, Place>>>,
 
@@ -408,19 +418,30 @@ fn drop_watch(debouncer: Option<&mut Watch>, path: &str) {
     }
 }
 
-/// A source at or below a mount point that came or went is looked at again.
-/// Nothing here touches a disk, so a share that hangs holds nothing up.
+/// A source at or below a mount point that came or went is looked at again, and
+/// so is a folder inside a source that something was mounted on. Nothing here
+/// touches a disk, so a share that hangs holds nothing up.
 #[cfg(target_os = "linux")]
 fn watch_mounts(
     library: Weak<Library>,
     places: Arc<Mutex<HashMap<String, Place>>>,
 ) -> Option<mounts::MountWatch> {
     mounts::MountWatch::new(move |points| {
-        let moved: Vec<Trigger> = recover(&places)
-            .iter()
-            .filter(|(_, place)| points.iter().any(|at| place.real.starts_with(at)))
-            .map(|(source, _)| Trigger::Source(source.clone()))
-            .collect();
+        let mut moved: Vec<Trigger> = Vec::new();
+        for (source, place) in recover(&places).iter() {
+            if points.iter().any(|m| place.real.starts_with(&m.at)) {
+                moved.push(Trigger::Source(source.clone()));
+                continue;
+            }
+            for m in points.iter().filter(|m| m.came) {
+                if let Ok(rest) = m.at.strip_prefix(&place.real) {
+                    moved.push(Trigger::Mounted {
+                        source: source.clone(),
+                        at: text(&Path::new(source).join(rest)),
+                    });
+                }
+            }
+        }
         if !moved.is_empty()
             && let Some(library) = library.upgrade()
         {
@@ -461,22 +482,26 @@ impl Watcher {
                 }
                 Err(errors) => {
                     for e in errors {
-                        library.services.bus.warn(
-                            Stage::Library,
-                            format!("watcher error: {e}"),
-                            EventBody::Notice,
-                        );
                         // Out of inotify watches: what is watched from here
                         // on is arbitrary, so the library is re-read once
-                        // and the user has the warning above to act on.
-                        if matches!(e.kind, notify::ErrorKind::MaxFilesWatch) {
+                        // and the user has a warning to act on. Any other is
+                        // for the developer log, as when a drive is ejected.
+                        let full = matches!(e.kind, notify::ErrorKind::MaxFilesWatch);
+                        library.services.bus.emit(
+                            if full { Level::Warn } else { Level::Info },
+                            Stage::Library,
+                            format!("watcher error: {e}"),
+                            None,
+                            EventBody::Notice,
+                        );
+                        if full {
                             library.on_watch_triggers(vec![Trigger::Rescan]);
                         }
                     }
                 }
             }
         };
-        let debouncer = debounced(handler, RecommendedCache::new())?;
+        let debouncer = debounced(handler)?;
         let places: Arc<Mutex<HashMap<String, Place>>> = Arc::default();
 
         Ok(Watcher {
@@ -485,6 +510,8 @@ impl Watcher {
             pending_unwatch: Mutex::new(Vec::new()),
             stale: Mutex::default(),
             doubted: Mutex::default(),
+            doubts: AtomicU64::new(0),
+            inner: Mutex::default(),
             #[cfg(target_os = "linux")]
             mounts: Mutex::new(watch_mounts(owner.clone(), places.clone())),
             places,
@@ -499,8 +526,9 @@ impl Watcher {
         // it is stale again and not forgotten.
         let stale = recover(&self.stale).remove(path);
         let known = recover(&self.roots).iter().any(|r| r.path == path);
+        let inner = recover(&self.inner).remove(path).unwrap_or_default();
         if known && !stale {
-            return Ok(());
+            return self.watch_inner(&inner);
         }
         {
             let mut held = self.debouncer();
@@ -527,16 +555,57 @@ impl Watcher {
         Ok(())
     }
 
+    /// The watch on a source does not reach into what was mounted inside it
+    /// since, so each of those folders gets the same again.
+    fn watch_inner(&self, inner: &HashSet<String>) -> Result<(), CoreError> {
+        let mut held = self.debouncer();
+        let Some(debouncer) = held.as_mut().filter(|_| !inner.is_empty()) else {
+            return Ok(());
+        };
+        for at in inner {
+            let installed = debouncer.watch(Path::new(at), RecursiveMode::Recursive);
+            // One that is gone again has nothing to watch.
+            if let Err(e) = installed
+                && Path::new(at).is_dir()
+            {
+                return Err(cannot_watch(at, e));
+            }
+        }
+        Ok(())
+    }
+
+    /// Something was mounted on the folder `at` inside a source.
+    pub fn mounted_inside(&self, source: &str, at: &str) {
+        let mut inner = recover(&self.inner);
+        let folders = inner.entry(source.to_string()).or_default();
+        folders.insert(at.to_string());
+    }
+
+    /// Every source a scan has looked for, there or not.
+    pub fn sources(&self) -> Vec<String> {
+        recover(&self.places).keys().cloned().collect()
+    }
+
     /// The folder at `path` may not be the one that was watched there.
     pub fn distrust(&self, path: &str) {
         recover(&self.stale).insert(path.to_string());
-        recover(&self.doubted).insert(path.to_string());
+        let nth = self.doubts.fetch_add(1, Ordering::SeqCst);
+        recover(&self.doubted).insert(path.to_string(), nth);
     }
 
     /// Whether what is at `path` now may be another folder than the one that
-    /// was there. Answers once for each time it came or went.
-    pub fn take_doubt(&self, path: &str) -> bool {
-        recover(&self.doubted).remove(path)
+    /// was there: a number of its own for each time it came or went.
+    pub fn doubt(&self, path: &str) -> Option<u64> {
+        recover(&self.doubted).get(path).copied()
+    }
+
+    /// The folder at `path` has been read as the source. A doubt raised since
+    /// `doubt` stays.
+    pub fn settle_doubt(&self, path: &str, doubt: u64) {
+        let mut doubted = recover(&self.doubted);
+        if doubted.get(path) == Some(&doubt) {
+            doubted.remove(path);
+        }
     }
 
     /// Notes where a source is, and watches above it for that to change.
@@ -558,18 +627,22 @@ impl Watcher {
                 (real.unwrap_or_else(|_| source.to_path_buf()), None)
             };
             let watched = near.as_deref().filter(|n| !asleep.iter().any(|a| a == n));
-            let above = mounts::above(&real, watched);
-            let same = |p: &Place| p.real == real && p.above == above;
-            // A missing source's watch is always renewed: the folder it is
-            // on may have been deleted and created again.
-            if !missing && recover(&self.places).get(path).is_some_and(same) {
-                return Ok(false);
+            let above = mounts::above(source, &real, watched);
+            // The watch is renewed for a missing source, and for one that came
+            // or went: the folders it is on may have been made again.
+            if !missing && !recover(&self.stale).contains(path) {
+                let mut places = recover(&self.places);
+                let same = |p: &&mut Place| p.real == real && p.above == above;
+                if let Some(place) = places.get_mut(path).filter(same) {
+                    place.share = None;
+                    return Ok(false);
+                }
             }
-            let (watch, failed) = match self.watch_above(path, &real, &above) {
+            let (watch, failed) = match self.watch_above(path, &real, &above, missing) {
                 Ok(watch) => (watch, None),
                 Err(e) => (None, Some(e)),
             };
-            let place = Place {
+            let mut place = Place {
                 real: real.clone(),
                 // A watch that failed is tried again by the next scan.
                 above: if failed.is_none() {
@@ -578,8 +651,16 @@ impl Watcher {
                     Vec::new()
                 },
                 watch,
+                share: None,
             };
-            let old = recover(&self.places).insert(path.to_string(), place);
+            let old = {
+                let mut places = recover(&self.places);
+                if missing {
+                    // A look can hang, so a source never has two at a time.
+                    place.share = places.get_mut(path).and_then(|p| p.share.take());
+                }
+                places.insert(path.to_string(), place)
+            };
             drop(old);
             // Anything from here on is an event. What happened before it is
             // looked for once more, and only past the first folder that was
@@ -601,34 +682,62 @@ impl Watcher {
                 if (more || failed.is_some()) && mounts::locate(source, &asleep) != (real, near) {
                     continue;
                 }
+                self.await_share(path, false);
             }
             return failed.map_or(Ok(false), Err);
         }
     }
 
+    /// Looks now and then for a source on a mounted network share, which no
+    /// event says is back. `just_failed` when it could not be read a moment ago.
+    pub fn await_share(&self, path: &str, just_failed: bool) {
+        let mut places = recover(&self.places);
+        let Some(place) = places.get_mut(path) else {
+            return;
+        };
+        let looking = place.share.as_ref().is_some_and(|s| !s.is_over());
+        if looking || !mounts::on_share(&place.real) {
+            return;
+        }
+        let library = self.library.clone();
+        let source = path.to_string();
+        let back = move || {
+            if let Some(library) = library.upgrade() {
+                library.on_watch_triggers(vec![Trigger::Source(source)]);
+            }
+        };
+        place.share = Some(ShareWait::new(PathBuf::from(path), just_failed, back));
+    }
+
+    /// Watches the folders above a source. All of them must take a watch when
+    /// the source is `missing`, since they are all that says it is back.
     fn watch_above(
         &self,
         path: &str,
         real: &Path,
         above: &[PathBuf],
-    ) -> Result<Option<WatchAbove>, CoreError> {
+        missing: bool,
+    ) -> Result<Option<RecommendedWatcher>, CoreError> {
         if above.is_empty() {
             return Ok(None);
         }
         let library = self.library.clone();
         let (source, real) = (path.to_string(), real.to_path_buf());
-        let handler = move |result: DebounceEventResult| {
-            if result.is_ok_and(|events| events.iter().any(|e| came_or_went(e, &real)))
+        let handler = move |result: notify::Result<notify::Event>| {
+            let ways = [real.as_path(), Path::new(&source)];
+            if result.is_ok_and(|e| ways.iter().any(|w| came_or_went(&e, w)))
                 && let Some(library) = library.upgrade()
             {
                 library.on_watch_triggers(vec![Trigger::Source(source.clone())]);
             }
         };
-        let mut watch = debounced(handler, NoCache)?;
+        let mut watch =
+            RecommendedWatcher::new(handler, notify::Config::default()).map_err(no_watcher)?;
         for dir in above {
-            watch
-                .watch(dir, RecursiveMode::NonRecursive)
-                .map_err(|e| cannot_watch(&text(dir), e))?;
+            let installed = watch.watch(dir, RecursiveMode::NonRecursive);
+            if missing {
+                installed.map_err(|e| cannot_watch(&text(dir), e))?;
+            }
         }
         Ok(Some(watch))
     }
@@ -648,6 +757,7 @@ impl Watcher {
         recover(&self.roots).retain(|r| r.path != path);
         recover(&self.stale).remove(path);
         recover(&self.doubted).remove(path);
+        recover(&self.inner).remove(path);
         let place = recover(&self.places).remove(path);
         drop(place);
         match self.debouncer.try_lock() {
@@ -668,9 +778,7 @@ impl Watcher {
             mounts.stop();
         }
         let places = std::mem::take(&mut *recover(&self.places));
-        for watch in places.into_values().filter_map(|p| p.watch) {
-            watch.stop();
-        }
+        drop(places);
         let debouncer = self.debouncer().take();
         if let Some(mut debouncer) = debouncer {
             drain_unwatches(&self.pending_unwatch, &mut debouncer, None);
