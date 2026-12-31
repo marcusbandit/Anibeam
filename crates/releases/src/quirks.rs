@@ -487,6 +487,43 @@ mod tests {
         (url, calls.into_inner().unwrap())
     }
 
+    #[test]
+    fn a_feed_is_known_by_its_endpoints_address_and_parameters() {
+        let ep = keyed_ep();
+        let own = per_show_feed_url(&ep, ep.quirks.show_feed.as_ref().unwrap(), "gaikotsu");
+        assert!(!ep.owns_url(&own), "{own}");
+        let search = ep.url.replace("{query}", "Show+S01");
+        let kept = own.replace("res=1080p", "res=720p").replace("TOK", "OLD");
+        for made in [&own, &search, &kept, &search.replace("TOK", "OLD")] {
+            assert!(ep.made_feed(made), "{made}");
+        }
+        for other in [
+            // On an endpoint's address, asking for something else
+            "https://www.keyed.example/episodes/feed/?user=someone",
+            "https://www.keyed.example/anime-list/gaikotsu/feed/",
+            &own.replace("/gaikotsu/", "/gaikotsu/extras/"),
+            &own.replace("/feed/", "/comments/"),
+            &search.replace("/feed/", "/feed/more"),
+            &search.replace("www.", "other."),
+            "",
+        ] {
+            assert!(!ep.made_feed(other), "{other}");
+        }
+
+        let ep = Endpoint::new("bare", "rss", "https://feed.example/rss?{query}&k=T");
+        assert!(ep.made_feed("https://feed.example/rss?Show+S01&k=T"));
+        for other in ["rss?user=someone&k=T", "rss?k=T", "rss?Show+S01"] {
+            let other = format!("https://feed.example/{other}");
+            assert!(!ep.made_feed(&other), "{other}");
+        }
+
+        let ep = Endpoint::new("path", "rss", "https://feed.example/{query}/rss");
+        assert!(ep.made_feed("https://feed.example/Show+S01/rss"));
+        for other in ["https://feed.example/Show", "https://feed.example/a/b/rss"] {
+            assert!(!ep.made_feed(other), "{other}");
+        }
+    }
+
     #[tokio::test]
     async fn resolve_show_feed_falls_back_on_an_empty_probe_or_a_fetch_error() {
         assert_eq!(resolve(&keyed_items(), Ok(vec![])).await.0, None);

@@ -281,6 +281,30 @@ fn age_entry(core: &Core, tracker: &str, media_id: u64, secs: i64) {
         .unwrap();
 }
 
+/// With MyAnimeList the main tracker and signed out, a rewatch is judged by
+/// the list the mark reaches (#1416).
+#[test]
+fn a_rewatch_counts_on_anilist_while_the_main_tracker_is_signed_out() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let series = library(&core);
+    core.call(Call::SetMainTracker {
+        tracker: Tracker::Mal,
+    })
+    .unwrap();
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    fixtures::insert_tracker_entry(&core, "anilist", 1, 12, "completed", None);
+    age_entry(&core, "anilist", 1, 30 * 86_400);
+    fixtures::insert_completed(&core, series, "1", anibeam_core::time::now_secs());
+    entry(&http, 12, "COMPLETED", 0);
+    saved(&http);
+
+    let outcomes = mark(&core, &c, series, 12.0);
+    assert!(outcome(&outcomes, Tracker::Anilist).ok, "{outcomes:?}");
+    let sent = graphql_variables(&http, "SaveMediaListEntry");
+    assert_eq!(sent[0]["repeat"], 1, "{sent:?}");
+}
+
 /// Two marks of one rewatch finish (the rule at the end and the player's
 /// button, say) count one rewatch: the second finds the first still writing
 /// and answers with its job, or, once that job is done, finds the list
@@ -978,4 +1002,173 @@ fn a_kept_mark_is_tried_again_by_itself() {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     assert_eq!(sent(&http), vec![6]);
+}
+
+/// Episodes watched between a launch that signed 2.5.0's MyAnimeList app out
+/// (#1416) and the sign-in it asks for reach the list once that is done,
+/// whether or not AniList took them meanwhile.
+#[test]
+fn marks_made_while_mal_waits_for_a_new_sign_in_are_kept_for_it() {
+    // The app id every fixture account signs in with
+    let app = "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3";
+    for with_anilist in [true, false] {
+        let http = FakeHttp::new();
+        let (_dir, core, c) = common::open_core_with_http(http.clone());
+        let series = library(&core);
+        fixtures::connect_tracker(&core, Tracker::Mal, 7, "retired");
+        let launch = || {
+            anibeam_core::trackers::accounts::retire_mal_app_matching(core.services(), app).unwrap()
+        };
+        assert!(launch());
+
+        if with_anilist {
+            fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+            fixtures::insert_tracker_entry(&core, "anilist", 1, 3, "watching", None);
+            entry(&http, 3, "CURRENT", 0);
+            saved(&http);
+            let outcomes = mark(&core, &c, series, 4.0);
+            assert_eq!(outcomes.len(), 1, "{outcomes:?}");
+            assert!(outcome(&outcomes, Tracker::Anilist).ok);
+        }
+        // Refused here, the first by a list that has it already
+        for episode in [4.0, 2.0] {
+            let marked = core.call(Call::MarkEpisode { series, episode });
+            assert!(marked.is_err());
+        }
+        // Un-watched by hand, then ticked again on the series page: the last
+        // count is what MyAnimeList is told.
+        // Kept here, a count is within its season, and the second one's says
+        // nothing about the entry.
+        fixtures::insert_file(
+            &core,
+            series,
+            "/lib/Bebop/S02E01.mkv",
+            1.0,
+            Some(2),
+            "episode",
+            1_700_000_000,
+        );
+        let counts = [(0, 1), (5, 1), (3, 1), (6, 2), (0, 2)];
+        let here = if with_anilist { 3 } else { 5 };
+        for (progress, season) in counts.into_iter().take(here) {
+            let set = Call::SetProgress {
+                series,
+                progress,
+                season: Some(season),
+            };
+            if with_anilist {
+                entry(&http, 4, "CURRENT", 0);
+                saved(&http);
+                common::wait_job(&c, started(&core, set));
+            } else {
+                core.call(set).unwrap();
+            }
+        }
+        assert!(mal_forms(&http).is_empty());
+
+        // The new sign-in, with an app of its own
+        fixtures::connect_tracker(&core, Tracker::Mal, 7, "mtok");
+        core.store()
+            .write(|c| {
+                c.execute(
+                    "UPDATE tracker_accounts SET client_id = 'new' WHERE tracker = 'mal'",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        assert!(!launch());
+        http.push_for("users/@me/animelist", 200, r#"{"data":[],"paging":{}}"#);
+        http.push_for(
+            "/anime/21",
+            200,
+            r#"{"my_list_status":{"status":"watching","num_episodes_watched":2}}"#,
+        );
+        http.push_for("/anime/21", 200, r#"{"status":"watching"}"#);
+        let tracker = Some(Tracker::Mal);
+        let job = started(&core, Call::RefreshProgress { tracker });
+        common::wait_job(&c, job);
+        sending_done(&c);
+        let forms = mal_forms(&http);
+        assert_eq!(forms.len(), 1, "{forms:?}");
+        let watched = ("num_watched_episodes".to_string(), "3".to_string());
+        assert!(forms[0].contains(&watched), "{forms:?}");
+    }
+}
+
+/// The episodes kept for MyAnimeList, by the order they were kept in.
+fn kept(core: &Core) -> Vec<u64> {
+    use anibeam_core::store::settings;
+    let owed = core
+        .store()
+        .read(|c| settings::get_or_default::<Vec<serde_json::Value>>(c, settings::TRACKER_OWED));
+    let episode = |o: &serde_json::Value| o["episode"].as_u64().unwrap();
+    owed.unwrap().iter().map(episode).collect()
+}
+
+/// A count set by hand is the last word on what is kept, but for one that
+/// counts another season or a rewatch (#1416).
+#[test]
+fn a_count_set_by_hand_changes_what_is_kept_for_mal() {
+    // The app id every fixture account signs in with
+    let app = "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3";
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let series = library(&core);
+    fixtures::connect_tracker(&core, Tracker::Mal, 7, "retired");
+    assert!(
+        anibeam_core::trackers::accounts::retire_mal_app_matching(core.services(), app).unwrap()
+    );
+    let file = |path: &str, number: f64| {
+        fixtures::insert_file(&core, series, path, number, Some(2), "episode", 0);
+    };
+    let set = |progress: u32, season: u32| {
+        core.call(Call::SetProgress {
+            series,
+            progress,
+            season: Some(season),
+        })
+        .unwrap()
+    };
+    let play = |episode: f64| {
+        let marked = core.call(Call::MarkEpisode { series, episode });
+        assert!(marked.is_err(), "nothing is connected");
+    };
+
+    // A second season whose numbers run on counts the same entry
+    file("/lib/Bebop/S2/02.mkv", 2.0);
+    play(2.0);
+    set(1, 2);
+    assert_eq!(kept(&core), [1]);
+    set(2, 2);
+    assert_eq!(kept(&core), [2]);
+    // One that starts over does not
+    file("/lib/Bebop/S2/01.mkv", 1.0);
+    set(1, 2);
+    assert_eq!(kept(&core), [2]);
+
+    // AniList has it on a rewatch, whose count is not the first watch's
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    fixtures::insert_tracker_entry(&core, "anilist", 1, 0, "repeating", None);
+    entry(&http, 0, "REPEATING", 0);
+    saved(&http);
+    let Reply::Started { job } = set(1, 1) else {
+        panic!("AniList is told")
+    };
+    common::wait_job(&c, job);
+    assert_eq!(kept(&core), [2]);
+    core.call(Call::DisconnectTracker {
+        tracker: Tracker::Anilist,
+    })
+    .unwrap();
+
+    // The notice closed: nothing new is kept, and less still takes it back
+    core.call(Call::DismissTrackerNotice).unwrap();
+    play(5.0);
+    set(5, 1);
+    assert_eq!(kept(&core), [2]);
+    set(1, 1);
+    assert_eq!(kept(&core), [1]);
+    set(0, 1);
+    assert!(kept(&core).is_empty());
 }

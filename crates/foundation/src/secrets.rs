@@ -258,6 +258,30 @@ impl Secrets {
         }
     }
 
+    /// What one store alone holds under `key`. Unlike [`Secrets::get`] a
+    /// keyring that cannot be read is a failure here, so a caller can tell it
+    /// from one that holds nothing. A machine with no keyring holds nothing
+    /// in it.
+    pub fn get_from(&self, key: &str, kind: StoreKind) -> Result<Option<String>, CoreError> {
+        match self.store(kind) {
+            Some(store) => read_in(store, key).map_err(|e| keyring_error(key, e)),
+            None => Ok(None),
+        }
+    }
+
+    /// Takes a secret out of one store and leaves the other's copy. False
+    /// when this machine has no such store to ask.
+    pub fn delete_from(&self, key: &str, kind: StoreKind) -> Result<bool, CoreError> {
+        let Some(store) = self.store(kind) else {
+            return Ok(false);
+        };
+        delete_in(store, key).map_err(|e| keyring_error(key, e))?;
+        if !matches!(read_in(self.file.as_ref(), key), Ok(Some(_))) {
+            self.known().remove(key);
+        }
+        Ok(true)
+    }
+
     /// The keyring store, probing for it on the first call. Every caller
     /// after the first finds the answer already there, and callers racing
     /// the first wait on it rather than opening a second session bus.

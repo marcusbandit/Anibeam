@@ -33,6 +33,10 @@ pub const DOWNLOADS: &str = "downloads";
 /// Set once the phone's subscriptions kept before #149 have had their secrets swapped for
 /// placeholders (`repos::rekeep_old_rules`), so the rewrite runs once.
 pub const PHONE_RULES_REKEPT: &str = "phone_rules_rekept";
+/// The bracketed exclusions still to be escaped, by subscription under their torrent
+/// client's address, normalized (`downloads::native`, #1341). An empty map is a client that
+/// is done, so the rewrite runs once on each.
+pub const EXCLUSIONS_OWED: &str = "exclusions_owed";
 /// Where the core's own downloads engine saves (`downloads::paths`): the
 /// folder each show's own goes under, the films' folder and the tags. Absent
 /// until something sets it.
@@ -48,6 +52,14 @@ pub const JIKAN_OWED: &str = "jikan_owed";
 /// The marks a tracker could not be told of (#2082), sent when it answers again
 /// (`trackers::owed`). Per machine, like the accounts they go to.
 pub const TRACKER_OWED: &str = "tracker_owed";
+/// The MyAnimeList account a launch signed the owner out of because it used
+/// 2.5.0's app id (#1416), until they close the notice about it, sign in
+/// again or sign out on purpose (`trackers::accounts`). Per machine.
+pub const MAL_SIGN_IN_AGAIN: &str = "mal_sign_in_again";
+/// The secrets of that account the keyring may still hold
+/// (`trackers::accounts`): never read from it, and deleted at launch. Per
+/// machine.
+pub const MAL_RETIRED_SECRETS: &str = "mal_retired_secrets";
 
 pub fn get<T: DeserializeOwned>(conn: &Connection, key: &str) -> Result<Option<T>, CoreError> {
     let raw: Option<String> = conn
