@@ -7,7 +7,7 @@ import json
 import time
 
 from kit import check, expect
-from kit.dlbench import drive, FIRST_RUN, PAGE, Bench, episodes_js, files_under, js, keep, kept, run_kept, tag_js, watch_js
+from kit.dlbench import drive, FAILED, FIRST_RUN, PAGE, Bench, episodes_js, files_under, js, keep, kept, run_kept, tag_js, watch_js
 from kit.qbt import PASSWORD, USER, OwnClient
 from kit.steps import call, until
 from kit.torrents import sha256
@@ -169,8 +169,8 @@ def own_flow(bed, save_to):
             follow = (
                   [{"eval": f"{PAGE}.clearSearch(); true"}] + Bench.search("Mushishi")
                 + [{"click": "downloads-subscribe"},
-                   until(f"{PAGE}.acting === false && ({PAGE}.actionError !== '' || {PAGE}.rules.length > 1)", 60),
-                   keep("action_error", f"{PAGE}.actionError"), {"wait": 3000},
+                   until(f"{PAGE}.acting === false && ({FAILED} !== '' || {PAGE}.rules.length > 1)", 60),
+                   keep("action_error", FAILED), {"wait": 3000},
                    keep("rules", f"{PAGE}.rules.map(function(r) {{ return r.name }})"),
                    {"eval": f"{PAGE}.clearSearch(); true"}, {"wait": 1500}, {"shot": "own-05-shows"}])
             with bed.window(name="own", env=b.env) as w:

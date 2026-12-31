@@ -15,6 +15,8 @@ from .steps import call, jobs_done, until
 from .torrents import Swarm, sha256
 
 PAGE = "frame.item.pageItem"
+# What the release list says of the sends that failed, "" for none
+FAILED = f"({PAGE}.listEnds.filter(function(e) {{ return !e.ok }}).map(function(e) {{ return (e.text + ' ' + e.detail).trim() }}).join(' '))"
 
 
 def js(v) -> str:
