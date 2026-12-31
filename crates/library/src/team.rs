@@ -184,19 +184,14 @@ impl Library {
         }
     }
 
-    /// The same for a source where these paths failed to read and nothing else
+    /// The same for a source where some of it failed to read and nothing else
     /// is there.
-    pub(crate) fn await_paths(&self, path: &str, unread: Vec<String>) {
+    pub(crate) fn await_a_video(self: &Arc<Self>, path: &str, source: u64) {
         if let Some(watcher) = self.watcher().clone() {
-            let given = |p: &String| {
-                let p = std::path::Path::new(p);
-                match p.metadata() {
-                    Ok(meta) => !meta.is_dir() || mounts::readable(p),
-                    // Gone is an answer too.
-                    Err(e) => e.kind() == std::io::ErrorKind::NotFound,
-                }
-            };
-            watcher.await_share(path, true, move || unread.iter().all(given));
+            let library = Arc::downgrade(self);
+            let root = path.to_string();
+            let back = move || scan::gives_a_video(&library, source, &root);
+            watcher.await_share(path, true, back);
         }
     }
 
