@@ -346,14 +346,19 @@ pub enum CancelPlan {
 /// a finished file inside an unfinished batch: the batch goes whole only
 /// when none of its files is done, a skipped one included, since a client on
 /// another machine deletes them all. A file whose episode cannot be read
-/// counts as one that is not being replaced, and a torrent whose progress
-/// the client has not read again as a finished one.
+/// counts as one that is not being replaced. While the client has not read
+/// the progress again, a batch can hold finished files, so it only loses
+/// the replaced ones. A torrent of one file goes when that file is missing,
+/// and stays when it is only being checked.
 pub fn cancel_plan(replace: &BTreeSet<u32>, t: &Torrent, files: &[TorrentFile]) -> CancelPlan {
     let unread = crate::wrote::unread(&t.state, t.completion_on);
-    if t.progress >= 1.0 || unread || replace.is_empty() {
+    if t.progress >= 1.0 || t.state == "checkingUP" || replace.is_empty() {
         return CancelPlan::Nothing;
     }
     if files.len() <= 1 {
+        if unread && t.state != "missingFiles" {
+            return CancelPlan::Nothing;
+        }
         let name = files.first().map(|f| f.name.as_str()).unwrap_or(&t.name);
         let ep = episode_of(name).or_else(|| episode_of(&t.name));
         return match ep {
@@ -369,7 +374,8 @@ pub fn cancel_plan(replace: &BTreeSet<u32>, t: &Torrent, files: &[TorrentFile]) 
         .collect();
     // Whole only while nothing of it is finished: a done episode is a playable file, which
     // goes to the trash once its replacement finishes, never before
-    if !wanted.is_empty()
+    if !unread
+        && !wanted.is_empty()
         && files.iter().all(|f| f.progress < 1.0)
         && wanted
             .iter()
@@ -1407,11 +1413,20 @@ mod tests {
             ),
             CancelPlan::Skip(vec![0])
         );
-        // Checked again, a finished batch reads as nothing done
+        // With a file missing, a finished batch reads as nothing done
         let mut again = t.clone();
         again.state = "missingFiles".to_string();
+        let unread = [
+            file("S/[G] Show - 01.mkv", 0.0, 1),
+            file("S/[G] Show - 02.mkv", 0.0, 1),
+        ];
         assert_eq!(
-            cancel_plan(&eps(&[2]), &again, &files[1..2]),
+            cancel_plan(&eps(&[1, 2]), &again, &unread),
+            CancelPlan::Skip(vec![0, 1])
+        );
+        again.state = "checkingUP".to_string();
+        assert_eq!(
+            cancel_plan(&eps(&[1, 2]), &again, &unread),
             CancelPlan::Nothing
         );
         // Replacing only 2: the rest of the batch goes on, file 2 stops
@@ -1440,6 +1455,16 @@ mod tests {
         assert_eq!(cancel_plan(&eps(&[5]), &t, &[]), CancelPlan::Whole);
         assert_eq!(cancel_plan(&eps(&[4]), &t, &[]), CancelPlan::Nothing);
         assert_eq!(cancel_plan(&eps(&[]), &t, &[]), CancelPlan::Nothing);
+        // Its file is gone, so nothing of it is left to keep
+        t.progress = 0.0;
+        t.completion_on = 1_700_000_000;
+        t.state = "missingFiles".to_string();
+        assert_eq!(cancel_plan(&eps(&[5]), &t, &[]), CancelPlan::Whole);
+        for checking in ["checkingUP", "checkingDL"] {
+            t.state = checking.to_string();
+            assert_eq!(cancel_plan(&eps(&[5]), &t, &[]), CancelPlan::Nothing);
+        }
+        t.state = String::new();
         t.progress = 1.0;
         assert_eq!(cancel_plan(&eps(&[5]), &t, &[]), CancelPlan::Nothing);
         // A name that says no episode is never cancelled

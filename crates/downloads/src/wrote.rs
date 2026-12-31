@@ -20,16 +20,22 @@ const UNFINISHED: &str = ".!qB";
 pub async fn candidates(client: &QbtClient, t: &Torrent) -> Result<Vec<Candidate>, CoreError> {
     let content = PathBuf::from(&t.content_path);
     let unread = unread(&t.state, t.completion_on);
+    let was_whole = was_whole(&t.state, t.completion_on);
     let folder = {
         let content = content.clone();
         blocking(move || content.is_dir()).await?
     };
     let paths = if folder {
-        let files = client.files(&t.hash).await?;
+        let mut files = client.files(&t.hash).await?;
+        if was_whole {
+            for f in files.iter_mut().filter(|f| f.priority != 0) {
+                f.progress = 1.0;
+            }
+        }
         blocking(move || in_folder(content, &files, unread)).await?
     } else {
-        let begun = unread || t.progress > 0.0;
-        blocking(move || on_disk(content, begun).into_iter().collect()).await?
+        let progress = if was_whole { 1.0 } else { t.progress };
+        blocking(move || on_disk(content, progress, unread).into_iter().collect()).await?
     };
     Ok(paths
         .iter()
@@ -57,21 +63,16 @@ fn in_folder(content: PathBuf, files: &[TorrentFile], unread: bool) -> Vec<PathB
     };
     let own: HashSet<PathBuf> = files
         .iter()
-        // What it skips and has nothing of can be another download's, unfinished name and all
-        .filter(|f| f.priority != 0 || f.progress > 0.0)
-        .filter_map(|f| on_disk(base.join(&f.name), begun(f, unread)))
+        // A skipped file shows progress for the pieces it shares with the files beside it, and
+        // those lie in the client's `.parts`: until it is whole, what has its name can be
+        // another download's
+        .filter(|f| f.priority != 0 || f.progress >= 1.0)
+        .filter_map(|f| on_disk(base.join(&f.name), f.progress, unread))
         .collect();
     if has_own && holds_only(&content, &own) {
         return vec![content];
     }
     own.into_iter().collect()
-}
-
-/// Whether the client wrote `f`. A skipped file shows progress for the pieces it shares with
-/// the files beside it, and those lie in the client's `.parts`, so only a whole one counts.
-/// With the progress `unread`, every file that was asked for is taken for the client's.
-fn begun(f: &TorrentFile, unread: bool) -> bool {
-    f.progress >= 1.0 || (f.priority != 0 && (unread || f.progress > 0.0))
 }
 
 /// Whether the progress of `t` says nothing yet: while it checks its files, or after it found
@@ -82,17 +83,26 @@ pub(crate) fn unread(state: &str, completed_on: i64) -> bool {
         || (state.starts_with("checking") && completed_on > 0)
 }
 
-/// A torrent's file as it is now: under its unfinished name while there is one, with a file by
-/// the finished name beside it from elsewhere. None when nothing was fetched of it, skipped or
-/// not begun: a file there by its name was there before.
-fn on_disk(finished: PathBuf, begun: bool) -> Option<PathBuf> {
+/// Whether a torrent whose progress is unread had all it wants. `checkingUP` says so itself.
+fn was_whole(state: &str, completed_on: i64) -> bool {
+    state == "checkingUP" || (state == "missingFiles" && completed_on > 0)
+}
+
+/// What the client wrote of a file it calls `finished`, or None. A whole one has that name, so
+/// an unfinished one beside it is another download's. One still going has its unfinished name
+/// while there is one, and with nothing fetched a file by the finished name was there before.
+/// With the progress `unread`, that one is taken for the client's.
+fn on_disk(finished: PathBuf, progress: f64, unread: bool) -> Option<PathBuf> {
+    if progress >= 1.0 {
+        return Some(finished);
+    }
     let mut unfinished = finished.clone().into_os_string();
     unfinished.push(UNFINISHED);
     let unfinished = PathBuf::from(unfinished);
     if unfinished.exists() {
         Some(unfinished)
     } else {
-        begun.then_some(finished)
+        (unread || progress > 0.0).then_some(finished)
     }
 }
 
@@ -275,6 +285,8 @@ mod tests {
         assert!(!unread("checkingResumeData", -1) && !unread("downloading", 1700000000));
         assert!(unread("checkingDL", 1700000000) && unread("checkingUP", -1));
         assert!(unread("missingFiles", -1));
+        assert!(was_whole("missingFiles", 1700000000) && was_whole("checkingUP", -1));
+        assert!(!was_whole("missingFiles", -1) && !was_whole("checkingDL", 1700000000));
     }
 
     #[test]
@@ -285,11 +297,16 @@ mod tests {
         write(show.join("05.mkv.!qB"));
         let mut listed = files(&[("04.mkv", 0.5), ("05.mkv", 0.0)]);
         listed[1].priority = 0;
-        assert_eq!(
-            in_folder(show.clone(), &listed, false),
-            std::slice::from_ref(&own)
-        );
-        assert_eq!(in_folder(show, &listed, true), [own]);
+        // 0.003 is what it shows for a piece it shares with 4
+        for progress in [0.0, 0.003] {
+            listed[1].progress = progress;
+            for unread in [false, true] {
+                assert_eq!(
+                    in_folder(show.clone(), &listed, unread),
+                    std::slice::from_ref(&own)
+                );
+            }
+        }
     }
 
     #[test]
@@ -306,13 +323,21 @@ mod tests {
     fn an_unfinished_file_goes_and_the_finished_one_beside_it_stays() {
         let d = tempfile::tempdir().unwrap();
         let finished = write(d.path().join("12.mkv"));
-        assert_eq!(on_disk(finished.clone(), true), Some(finished.clone()));
         assert_eq!(
-            on_disk(finished.clone(), false),
+            on_disk(finished.clone(), 0.5, false),
+            Some(finished.clone())
+        );
+        assert_eq!(
+            on_disk(finished.clone(), 0.0, false),
             None,
             "it was there before"
         );
         let part = write(d.path().join("12.mkv.!qB"));
-        assert_eq!(on_disk(finished, false), Some(part));
+        assert_eq!(on_disk(finished.clone(), 0.0, false), Some(part));
+        assert_eq!(
+            on_disk(finished.clone(), 1.0, false),
+            Some(finished),
+            "the unfinished one is another download's"
+        );
     }
 }

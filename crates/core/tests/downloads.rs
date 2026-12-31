@@ -706,6 +706,9 @@ fn cancelling_a_download_keeps_the_rest_of_the_shows_folder() {
         }
         let unfinished = show.join("Example Show - 13.mkv.!qB");
         std::fs::write(&unfinished, b"x").unwrap();
+        // Another download is fetching the episode this one skips
+        let others = show.join("Example Show - 03.mkv.!qB");
+        std::fs::write(&others, b"x").unwrap();
         http.push_for(
             "torrents/info",
             200,
@@ -719,6 +722,7 @@ fn cancelling_a_download_keeps_the_rest_of_the_shows_folder() {
             200,
             json!([
                 file(folder, 2, 0.0, 0),
+                file(folder, 3, 0.003, 0),
                 file(folder, 12, 0.5, 1),
                 file(folder, 13, 0.1, 1),
                 // One a person has deleted since keeps none of the others
@@ -746,11 +750,12 @@ fn cancelling_a_download_keeps_the_rest_of_the_shows_folder() {
         assert!(!ep(12).exists() && !unfinished.exists());
         assert!(ep(1).exists(), "the older episode stays");
         assert!(ep(2).exists(), "the skipped file was never the torrent's");
+        assert!(others.exists(), "nor was what another download has of one");
     }
 }
 
 /// A download of one file the client has not finished is on the disk under another name than
-/// the client says (#2252): cancelling it takes that file.
+/// the client says (#2252): cancelling it takes that file, and never one that is not its own.
 #[test]
 fn cancelling_an_unfinished_file_takes_what_there_is_of_it() {
     let http = FakeHttp::new();
@@ -766,32 +771,41 @@ fn cancelling_an_unfinished_file_takes_what_there_is_of_it() {
     for f in [&older, &unfinished] {
         std::fs::write(f, b"x").unwrap();
     }
-    http.push_for(
-        "torrents/info",
-        200,
-        json!([{"hash": "aa", "name": "Example Show - 02", "state": "downloading",
-                "progress": 0.5, "save_path": show.to_string_lossy(),
-                "content_path": show.join("Example Show - 02.mkv").to_string_lossy()}])
-        .to_string(),
-    );
-    http.push_for("torrents/delete", 200, "");
-    let job = started(
-        &core,
-        Call::RemoveShow {
-            title: "Example Show".to_string(),
-            rule: None,
-            hashes: vec!["aa".to_string()],
-            torrents: true,
-            files: true,
-            series: None,
-        },
-    );
-    let event = common::wait_job(&c, job);
-    let EventBody::ShowRemoved { trashed, .. } = &event.body else {
-        panic!("{:?}", event.body)
-    };
-    assert_eq!(trashed.len(), 1, "{trashed:?}");
-    assert!(!unfinished.exists() && older.exists());
+    // The second lost its finished file, and another download is fetching one of that name
+    for (state, progress, completed, goes) in [
+        ("downloading", 0.5, -1, 1),
+        ("missingFiles", 0.0, 1_700_000_000, 0),
+    ] {
+        std::fs::write(&unfinished, b"x").unwrap();
+        http.push_for(
+            "torrents/info",
+            200,
+            json!([{"hash": "aa", "name": "Example Show - 02", "state": state,
+                    "progress": progress, "completion_on": completed,
+                    "save_path": show.to_string_lossy(),
+                    "content_path": show.join("Example Show - 02.mkv").to_string_lossy()}])
+            .to_string(),
+        );
+        http.push_for("torrents/delete", 200, "");
+        let job = started(
+            &core,
+            Call::RemoveShow {
+                title: "Example Show".to_string(),
+                rule: None,
+                hashes: vec!["aa".to_string()],
+                torrents: true,
+                files: true,
+                series: None,
+            },
+        );
+        let event = common::wait_job(&c, job);
+        let EventBody::ShowRemoved { trashed, .. } = &event.body else {
+            panic!("{:?}", event.body)
+        };
+        assert_eq!(trashed.len(), goes, "{trashed:?}");
+        assert_eq!(unfinished.exists(), goes == 0);
+        assert!(older.exists());
+    }
 }
 
 /// The words the endpoint can answer go back into the feed's search: the
