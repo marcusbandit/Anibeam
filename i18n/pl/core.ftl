@@ -1117,6 +1117,7 @@ core-library-episodes-removed =
        *[other] { $count } odcinków
     } { $place ->
         [deleted] usunięto
+        [library] usunięto z biblioteki
        *[trash] przeniesiono do kosza
     }.
 core-library-finished-removed =

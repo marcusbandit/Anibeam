@@ -952,10 +952,12 @@ core-library-episodes-removed =
     { $count ->
         [one] { $count } episodio di { $title } { $place ->
             [deleted] eliminato
+            [library] rimosso dalla tua libreria
            *[trash] spostato nel cestino
         }
        *[other] { $count } episodi di { $title } { $place ->
             [deleted] eliminati
+            [library] rimossi dalla tua libreria
            *[trash] spostati nel cestino
         }
     }.

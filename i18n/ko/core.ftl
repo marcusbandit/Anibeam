@@ -890,6 +890,7 @@ core-library-file-outside = { $path }은(는) 라이브러리 폴더 안의 파�
 core-library-episodes-removed =
     { $title } 에피소드 { $count }개를 { $place ->
         [deleted] 삭제했어요
+        [library] 라이브러리에서 제거했어요
        *[trash] 휴지통으로 옮겼어요
     }.
 core-library-finished-removed =

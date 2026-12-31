@@ -179,7 +179,7 @@ impl Library {
         if let Some(watcher) = self.watcher().clone() {
             let library = Arc::downgrade(self);
             let root = path.to_string();
-            let back = move || scan::shows_are_back(&library, source, &root);
+            let back = move || scan::shows_are_back(&library, source, std::slice::from_ref(&root));
             watcher.await_share(path, true, back);
         }
     }
@@ -200,10 +200,7 @@ impl Library {
         if let Some(watcher) = self.watcher().clone() {
             let library = Arc::downgrade(self);
             let looked = inside.clone();
-            let back = move || {
-                let mut inside = looked.iter();
-                inside.any(|at| scan::shows_are_back(&library, source, at))
-            };
+            let back = move || scan::shows_are_back(&library, source, &looked);
             watcher.await_inside(path, &inside, back);
         }
     }

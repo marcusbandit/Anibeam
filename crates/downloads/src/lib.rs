@@ -2259,13 +2259,28 @@ pub fn remove_show(
             }
             // With the drive out nothing would reach the trash, and the files would come back
             // with it (#1690)
+            let mut looked_for = Vec::new();
             for candidate in &candidates {
-                let at = match candidate {
-                    trash::Candidate::Torrent { save_path, .. } => save_path,
-                    trash::Candidate::Series { path } => path,
+                let (at, files) = match candidate {
+                    trash::Candidate::Torrent { content, save_path } => (save_path, content),
+                    trash::Candidate::Series { path } => (path, path),
                 };
                 reachable(&owner.services, Some(at))?;
+                looked_for.push(files.clone());
             }
+            // The same for a drive inside a source (#2142), and the show would stay. A look at
+            // an automount can wait for its drive.
+            let services = owner.services.clone();
+            let away = tokio::task::spawn_blocking(move || {
+                for files in &looked_for {
+                    if let Some(path) = anibeam_library::delete::drive_away(&services, files)? {
+                        return Err(CoreError::Unavailable { path });
+                    }
+                }
+                Ok(())
+            });
+            away.await
+                .map_err(|e| CoreError::internal(e.to_string()))??;
             let home = std::env::home_dir();
             let targets = if takes_files {
                 trash::targets(&candidates, &sources, home.as_deref())?

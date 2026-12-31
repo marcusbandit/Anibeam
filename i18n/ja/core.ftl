@@ -919,6 +919,7 @@ core-library-file-outside = { $path }はライブラリフォルダ内のファ�
 core-library-episodes-removed =
     { $title }のエピソード{ $count }話を{ $place ->
         [deleted] 削除しました
+        [library] ライブラリから削除しました
        *[trash] ゴミ箱に移動しました
     }。
 core-library-finished-removed =

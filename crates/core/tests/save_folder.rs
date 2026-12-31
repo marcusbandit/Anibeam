@@ -1129,11 +1129,29 @@ fn removing_a_show_with_its_files_changes_nothing_while_its_drive_is_out() {
     let r = managed();
     let show = common::library_show(r.dir.path(), &r.core, &r.c);
     let path = r.dir.path().join("lib").to_string_lossy().into_owned();
-    drive_gone_from(&r, &path, &path);
     r.http.push_for("app/version", 200, "v5.0.0");
-    let saves = format!("{path}/New");
-    // By its torrent, then by the library's own show
-    for (hashes, series) in [(vec!["cc".to_string()], None), (vec![], Some(1))] {
+    let saves = format!("{show}/New");
+    let by_torrent = || (vec!["cc".to_string()], None);
+    let by_show = || (vec![], Some(1));
+    for (out, (hashes, series)) in [
+        (&path, by_torrent()),
+        (&path, by_show()),
+        // The drive is one inside the source (#2142)
+        (&show, by_torrent()),
+        (&show, by_show()),
+    ] {
+        if *out == path {
+            drive_gone_from(&r, &path, &path);
+        } else {
+            let inside = json!({ &path: { &show: &show } });
+            r.core
+                .store()
+                .write(move |c| {
+                    kv::set(c, kv::LIBRARY_DRIVES, &json!({}))?;
+                    kv::set(c, kv::DRIVES_INSIDE, &inside)
+                })
+                .unwrap();
+        }
         let torrents = json!([{
             "hash": "cc", "name": "x", "state": "uploading", "progress": 1.0,
             "save_path": saves, "content_path": format!("{saves}/x.mkv"),
@@ -1147,7 +1165,7 @@ fn removing_a_show_with_its_files_changes_nothing_while_its_drive_is_out() {
             files: true,
             series,
         };
-        assert_eq!(refused_over(&r, remove), path);
+        assert_eq!(refused_over(&r, remove), *out);
     }
     let asked = r.http.requests();
     let changed = ["torrents/delete", "rss/removeRule", "rss/removeItem"];

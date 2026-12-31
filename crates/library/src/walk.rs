@@ -487,13 +487,22 @@ impl WalkState {
         files
     }
 
+    /// Whether this is in a folder that is left alone. No look goes there: on an automount
+    /// each one would wait for a drive that is not plugged in.
+    fn is_alone(&self, path: &Path) -> bool {
+        !self.alone.is_empty() && {
+            let path = path.to_string_lossy();
+            self.alone.iter().any(|a| under(&path, a))
+        }
+    }
+
     fn list(&mut self, dir: &Path) -> Rc<Listing> {
         if let Some(l) = self.listings.get(dir) {
             return Rc::clone(l);
         }
         let text = dir.to_string_lossy();
         let (unread, closed) = (self.hidden.unread.len(), self.hidden.closed.len());
-        let mut raw = if self.alone.iter().any(|a| under(&text, a)) {
+        let mut raw = if self.is_alone(dir) {
             Listing::default()
         } else {
             list(dir, &mut self.hidden)
@@ -533,11 +542,18 @@ impl WalkState {
         let dirs: Vec<PathBuf> = raw
             .dirs
             .into_iter()
-            .filter(|d| match self.visited.entry(canonical_path(d)) {
-                Entry::Occupied(_) => false,
-                Entry::Vacant(new) => {
-                    new.insert(d.clone());
-                    true
+            .filter(|d| {
+                let real = if self.is_alone(d) {
+                    d.clone()
+                } else {
+                    canonical_path(d)
+                };
+                match self.visited.entry(real) {
+                    Entry::Occupied(_) => false,
+                    Entry::Vacant(new) => {
+                        new.insert(d.clone());
+                        true
+                    }
                 }
             })
             .collect();
@@ -669,7 +685,12 @@ fn file_meta(p: &Path) -> (u64, i64) {
         .unwrap_or((0, 0))
 }
 
-fn scanned_file(p: &Path, folder_season: Option<u32>, subtitles: &[String]) -> ScannedFile {
+fn scanned_file(
+    state: &WalkState,
+    p: &Path,
+    folder_season: Option<u32>,
+    subtitles: &[String],
+) -> ScannedFile {
     let name = p
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -697,7 +718,12 @@ fn scanned_file(p: &Path, folder_season: Option<u32>, subtitles: &[String]) -> S
         ),
         None => clean_episode_title(&name),
     };
-    let (size, mtime) = file_meta(p);
+    // The record has them for a file that is not looked at.
+    let (size, mtime) = if state.is_alone(p) {
+        (0, 0)
+    } else {
+        file_meta(p)
+    };
     ScannedFile {
         path: p.to_string_lossy().into_owned(),
         size,
@@ -732,7 +758,7 @@ fn film(state: &mut WalkState, p: &Path, use_folder_title: bool, in_movies: bool
         .as_deref()
         .map(|l| l.subtitles.as_slice())
         .unwrap_or(&[]);
-    let mut f = scanned_file(p, None, subtitles);
+    let mut f = scanned_file(state, p, None, subtitles);
     f.classified.season = None;
     // A film in a Movies folder is its one file, so a number its name happens to
     // carry is no episode of it: it reads as episode 1, the way a film record reads
@@ -777,7 +803,7 @@ fn collect_videos_in_subtree(
         let season_here = extract_season_number(&name).or(parent_season);
         let l = state.list(dir);
         for v in &l.videos {
-            let f = scanned_file(v, season_here, &l.subtitles);
+            let f = scanned_file(state, v, season_here, &l.subtitles);
             if seen.insert(f.path.clone()) {
                 out.push(f);
             }

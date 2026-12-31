@@ -13,11 +13,12 @@ use rusqlite::{OptionalExtension, params};
 
 use crate::Incoming;
 use crate::Library;
-use crate::inner_drives;
+use crate::inner_drives::{self, Away};
 use crate::mounts::Table;
 use anibeam_contract::i18n::tr;
 use anibeam_contract::*;
 use anibeam_foundation::paths::under;
+use anibeam_foundation::services::Services;
 
 /// One file row as the delete needs it.
 struct Row {
@@ -39,11 +40,13 @@ fn count<'a>(rows: impl Iterator<Item = &'a Row>) -> usize {
 
 /// The paths to remove for `files`, every one checked: each must be a row of `series`, an
 /// absolute plain path, and sit strictly inside a library source. One that fails refuses the
-/// whole request, as the trash does for a show.
+/// whole request, as the trash does for a show. What a drive that is `away` took with it is
+/// not looked for.
 fn paths(
     rows: &[(u64, Option<Row>)],
     series: u64,
     sources: &[String],
+    away: &Away,
 ) -> Result<Vec<PathBuf>, CoreError> {
     let sources: Vec<PathBuf> = sources
         .iter()
@@ -86,6 +89,9 @@ fn paths(
                         &[("path", p.display().to_string().into())],
                     ),
                 ));
+            }
+            if away.took(&p.to_string_lossy()) {
+                continue;
             }
             match p.try_exists() {
                 Ok(true) => out.push(p),
@@ -157,8 +163,10 @@ pub fn delete_episodes(
             .unwrap_or_default();
         Ok((rows, sources, title))
     })?;
-    let targets = paths(&rows, series, &sources)?;
-    let n = count(rows.iter().filter_map(|(_, r)| r.as_ref()));
+    let away = look_for(library, rows.iter().filter_map(|(_, r)| r.as_ref()))?;
+    let targets = paths(&rows, series, &sources, &away)?;
+    let went = |r: &&Row| targets.iter().any(|t| *t == Path::new(&r.path));
+    let n = count(rows.iter().filter_map(|(_, r)| r.as_ref()).filter(went));
     // A trash that fails part way has still moved what it moved: the library is read again
     // either way, and the failure is reported after.
     let moved = super::trash::move_to_trash(&targets);
@@ -198,7 +206,7 @@ pub fn delete_episodes(
         );
     }
     let dropped = if moved.is_ok() {
-        drop_out_of_reach(library, series, rows)
+        drop_out_of_reach(library, series, &title, rows, &away)
     } else {
         Ok(())
     };
@@ -208,45 +216,62 @@ pub fn delete_episodes(
     scan
 }
 
+/// The drives that are not there of those these files are on record on.
+fn look_for<'a>(library: &Library, rows: impl Iterator<Item = &'a Row>) -> Result<Away, CoreError> {
+    let paths: Vec<&str> = rows.map(|r| r.path.as_str()).collect();
+    let drives = library
+        .services
+        .store
+        .read(|c| inner_drives::holding(c, &paths))?;
+    Ok(Away::look(&drives, Table::read))
+}
+
+/// The folder at or above `path` whose drive is not there, for one inside a source.
+pub fn drive_away(services: &Services, path: &str) -> Result<Option<String>, CoreError> {
+    let drives = services.store.read(|c| inner_drives::holding(c, &[path]))?;
+    Ok(Away::look(&drives, Table::read).out.into_iter().next())
+}
+
 /// Takes the deleted files that no scan can look for off the record, as on a drive that is
 /// out (#2142). A scan leaves those as they were, so this is the way to let go of the shows of
 /// a drive that never comes back.
 fn drop_out_of_reach(
     library: &Library,
     series: u64,
+    title: &str,
     rows: Vec<(u64, Option<Row>)>,
+    away: &Away,
 ) -> Result<(), CoreError> {
     let source = library.services.store.read(move |c| {
-        let source: Option<(u64, String)> = c
+        let source: Option<i64> = c
             .query_row(
-                "SELECT src.id, src.path FROM series s JOIN sources src ON src.id = s.source_id
+                "SELECT src.id FROM series s JOIN sources src ON src.id = s.source_id
                  WHERE s.id = ?1 AND src.available = 1",
                 params![series as i64],
-                |r| Ok((r.get::<_, i64>(0)? as u64, r.get(1)?)),
+                |r| r.get(0),
             )
             .optional()?;
-        source
-            .map(|(id, path)| Ok((id, inner_drives::kept(c, &path)?)))
-            .transpose()
+        Ok(source)
     })?;
-    let Some((source, drives)) = source else {
+    let Some(source) = source else {
         return Ok(());
     };
     // One may have gone since the last scan, which an unmount does not start.
-    let out = inner_drives::out(&drives, &Table::read().points());
-    let hidden =
-        |path: &str| library.state.is_hidden(source, path) || out.iter().any(|at| under(path, at));
+    let hidden = |path: &str| {
+        library.state.is_hidden(source as u64, path) || away.out.iter().any(|at| under(path, at))
+    };
     // One in a folder that may not be read is still there.
-    let gone = |path: &str| matches!(Path::new(path).try_exists(), Ok(false));
-    let ids: Vec<u64> = rows
+    let gone = |path: &str| away.took(path) || matches!(Path::new(path).try_exists(), Ok(false));
+    let rows: Vec<(u64, Row)> = rows
         .into_iter()
-        .filter_map(|(id, row)| Some((id, row?.path)))
-        .filter(|(_, path)| hidden(path) && gone(path))
-        .map(|(id, _)| id)
+        .filter_map(|(id, row)| Some((id, row?)))
+        .filter(|(_, row)| hidden(&row.path) && gone(&row.path))
         .collect();
-    if ids.is_empty() {
+    if rows.is_empty() {
         return Ok(());
     }
+    let n = count(rows.iter().map(|(_, row)| row));
+    let ids: Vec<u64> = rows.iter().map(|(id, _)| *id).collect();
     let dir = library.services.paths.images_dir();
     let cards = library.services.store.tx(move |tx| {
         for id in &ids {
@@ -254,6 +279,21 @@ fn drop_out_of_reach(
         }
         super::cards::cards_for(tx, &dir, &[series])
     })?;
+    library.services.bus.say(
+        Level::Info,
+        Stage::Library,
+        anibeam_contract::words!(
+            "core-library-episodes-removed",
+            count = n,
+            title = title,
+            place = "library"
+        ),
+        format!(
+            "{n} {} of {title} out of reach, taken out of the library",
+            anibeam_foundation::words::pick(n, "episode", "episodes")
+        ),
+        EventBody::Notice,
+    );
     // The scan that follows sees no change in it.
     library.services.bus.debug(
         Stage::Library,
@@ -337,7 +377,7 @@ pub fn delete_watched(library: &Arc<Library>, finished_shows: bool) -> Result<Re
     let mut episodes = 0u64;
     let mut bytes = 0u64;
     for (series, rows, b) in &picked {
-        targets.extend(paths(rows, *series, &sources)?);
+        targets.extend(paths(rows, *series, &sources, &Away::default())?);
         let watched = rows.iter().filter_map(|(_, r)| r.as_ref());
         episodes += count(watched.filter(|r| r.is_episode)) as u64;
         bytes += b;
@@ -430,15 +470,21 @@ mod tests {
         std::fs::create_dir(&show).unwrap();
         let file = show.join("01.mkv").to_string_lossy().into_owned();
         let sources = [dir.path().to_string_lossy().into_owned()];
-        let targets = || paths(&[(1, row(7, &file))], 7, &sources);
-        assert!(targets().unwrap().is_empty(), "gone already");
+        let targets = |away| paths(&[(1, row(7, &file))], 7, &sources, away);
+        let here = &Away::default();
+        assert!(targets(here).unwrap().is_empty(), "gone already");
         let may = |mode| {
             std::fs::set_permissions(&show, std::fs::Permissions::from_mode(mode)).unwrap();
         };
         may(0o000);
         // Nothing refuses root.
         if std::fs::read_dir(&show).is_err() {
-            assert!(matches!(targets(), Err(CoreError::Io { path: Some(p), .. }) if p == file));
+            assert!(matches!(targets(here), Err(CoreError::Io { path: Some(p), .. }) if p == file));
+            // Nor is an automount whose drive is gone, and there the file went with it.
+            let at = show.to_string_lossy().into_owned();
+            let drives = inner_drives::Drives::from([(at.clone(), at)]);
+            let away = Away::look(&drives, Table::read);
+            assert!(targets(&away).unwrap().is_empty(), "on a drive that is out");
         }
         may(0o755);
     }
@@ -452,28 +498,30 @@ mod tests {
         std::fs::write(&ep, b"x").unwrap();
         let outside = dir.path().join("01.mkv");
         std::fs::write(&outside, b"x").unwrap();
+        let here = &Away::default();
         let sources = vec![lib.to_string_lossy().into_owned()];
         let p = |s: &std::path::Path| s.to_string_lossy().into_owned();
         assert_eq!(
-            paths(&[(1, row(7, &p(&ep)))], 7, &sources).unwrap(),
+            paths(&[(1, row(7, &p(&ep)))], 7, &sources, here).unwrap(),
             vec![ep.clone()]
         );
-        assert!(paths(&[(1, row(8, &p(&ep)))], 7, &sources).is_err());
-        assert!(paths(&[(1, row(7, &p(&outside)))], 7, &sources).is_err());
-        assert!(paths(&[(1, row(7, &p(&lib)))], 7, &sources).is_err());
+        assert!(paths(&[(1, row(8, &p(&ep)))], 7, &sources, here).is_err());
+        assert!(paths(&[(1, row(7, &p(&outside)))], 7, &sources, here).is_err());
+        assert!(paths(&[(1, row(7, &p(&lib)))], 7, &sources, here).is_err());
         assert!(
             paths(
                 &[(1, row(7, &format!("{}/Show/../../01.mkv", p(&lib))))],
                 7,
-                &sources
+                &sources,
+                here
             )
             .is_err()
         );
-        assert!(paths(&[(1, None)], 7, &sources).is_err());
+        assert!(paths(&[(1, None)], 7, &sources, here).is_err());
         // A file the library still lists but that is already gone is left to the rescan.
         let gone = lib.join("Show/02.mkv");
         assert!(
-            paths(&[(2, row(7, &p(&gone)))], 7, &sources)
+            paths(&[(2, row(7, &p(&gone)))], 7, &sources, here)
                 .unwrap()
                 .is_empty()
         );

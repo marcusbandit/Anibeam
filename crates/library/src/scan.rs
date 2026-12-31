@@ -416,28 +416,39 @@ fn repoint_moved_shows(
 
 /// The walk with what is known of each `unknown` file put in from its row. One
 /// without a row is left out until it can be read. A subtitle that failed, or that
-/// a folder that failed did not name, stays with its video.
+/// a folder that failed did not name, stays with its video. Where nothing was read, a
+/// show further in is left out as well, which keeps it at its own path: the folder may only
+/// read as that one show because another in it was deleted while the drive was out.
 fn as_on_record(
     tx: &Transaction,
     scanned: &[ScannedSeries],
     unknown: &HashSet<&str>,
 ) -> Result<Vec<ScannedSeries>, CoreError> {
-    let mut row = tx.prepare_cached("SELECT size, mtime, sidecars FROM files WHERE path = ?1")?;
+    let mut row = tx.prepare_cached(
+        "SELECT f.size, f.mtime, f.sidecars, s.path
+         FROM files f JOIN series s ON s.id = f.series_id WHERE f.path = ?1",
+    )?;
     let mut out = Vec::with_capacity(scanned.len());
     for s in scanned {
         let mut s = s.clone();
+        let nothing_read = s.files.iter().all(|f| unknown.contains(f.path.as_str()));
         let mut files = Vec::with_capacity(s.files.len());
         for mut f in std::mem::take(&mut s.files) {
-            let known: Option<(i64, i64, String)> = row
-                .query_row([&f.path], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            let known: Option<(i64, i64, String, String)> = row
+                .query_row([&f.path], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                })
                 .optional()?;
             let unseen = unknown.contains(f.path.as_str());
-            let Some((size, mtime, sidecars)) = known else {
+            let Some((size, mtime, sidecars, show)) = known else {
                 if !unseen {
                     files.push(f);
                 }
                 continue;
             };
+            if nothing_read && show != s.path && under(&show, &s.path) {
+                continue;
+            }
             let mut sidecars = sidecars_of(&sidecars);
             if unseen {
                 (f.size, f.mtime, f.sidecars) = (size as u64, mtime, sidecars);
@@ -1022,25 +1033,35 @@ async fn holds_its_shows(
         .map(|(at, _)| at)
         .collect();
     let holds = tokio::task::spawn_blocking(move || {
-        Ok(OnRecord::load(&services, id, &at, &out)?.is_at(&at))
+        Ok(OnRecord::of(&Known::read(&services, id)?, &at, &out).is_at(&at))
     });
     holds
         .await
         .map_err(|e| CoreError::internal(e.to_string()))?
 }
 
-/// The same question from a thread that may wait as long as it takes, with
-/// nothing of the library held while it does.
-pub(crate) fn shows_are_back(library: &Weak<Library>, source: u64, path: &str) -> bool {
-    let known = library.upgrade().map(|library| {
-        let out = library.doubts_inside(path).into_iter().map(|(at, _)| at);
-        OnRecord::load(&library.services, source, path, &out.collect::<Vec<_>>())
+/// The same question for any of these folders, from a thread that may wait as long as it
+/// takes, with nothing of the library held while it does. What is on record is read once,
+/// since there can be a link for every show.
+pub(crate) fn shows_are_back(library: &Weak<Library>, source: u64, folders: &[String]) -> bool {
+    let known = library.upgrade().and_then(|library| {
+        let known = Known::read(&library.services, source).ok()?;
+        let on_record = |at: &String| {
+            let out = library.doubts_inside(at).into_iter().map(|(at, _)| at);
+            (
+                at.clone(),
+                OnRecord::of(&known, at, &out.collect::<Vec<_>>()),
+            )
+        };
+        Some(folders.iter().map(on_record).collect::<Vec<_>>())
     });
     // Named is not enough to start a scan: a file that gives a permission error is
     // one the walk leaves out.
     let opens = |(show, _): &KnownSeries| !walk::videos(Path::new(show)).is_empty();
-    matches!(known, Some(Ok(known))
-        if known.is_at(path) && (known.shows.is_empty() || known.shows.iter().any(opens)))
+    let back = |(at, known): &(String, OnRecord)| {
+        known.is_at(at) && (known.shows.is_empty() || known.shows.iter().any(opens))
+    };
+    known.is_some_and(|known| known.iter().any(back))
 }
 
 /// Whether a scan would see anything there, from the same kind of thread: for a
@@ -1060,16 +1081,10 @@ struct OnRecord {
 }
 
 impl OnRecord {
-    fn load(
-        services: &Services,
-        source: u64,
-        at: &str,
-        out: &[String],
-    ) -> Result<OnRecord, CoreError> {
-        let known = Known::read(services, source)?;
+    fn of(known: &Known, at: &str, out: &[String]) -> OnRecord {
         let shows = known.there(at, out);
         let all_out = shows.is_empty() && !known.all(at).is_empty();
-        Ok(OnRecord { shows, all_out })
+        OnRecord { shows, all_out }
     }
 
     /// Whether they are there. When all of them are in the folders left out, `at` only
@@ -1131,7 +1146,7 @@ struct Inside {
 }
 
 /// Looks in the folders of a source whose drives are out, but for those `left_alone`
-/// already. A person who `asked` gets what is there, when there is a video. What is on
+/// already and those with nothing on record in them, which have nothing to lose. A person who `asked` gets what is there, when there is a video. What is on
 /// record is read once, since there can be a link for every show.
 async fn drives_inside(
     library: &Arc<Library>,
@@ -1153,13 +1168,12 @@ async fn drives_inside(
                 let doubts = library.doubts_inside(at).into_iter().map(|(at, _)| at);
                 let shows = known.there(at, &doubts.collect::<Vec<_>>());
                 // Without a show to look for, nothing says it is the drive.
-                if shows.is_empty() {
-                    known.all(at).is_empty()
-                } else {
-                    mostly_there(&shows)
-                }
+                !shows.is_empty() && mostly_there(&shows)
             };
             for at in out.iter().filter(|at| !left_alone.contains(at)) {
+                if known.all(at).is_empty() {
+                    continue;
+                }
                 if walk::videos(Path::new(at)).is_empty() {
                     alone.push((at.clone(), false));
                 } else if !asked && !holds(at) {
@@ -4388,6 +4402,37 @@ mod tests {
         assert_eq!(look(String::new()), (vec![at.clone()], vec![(at, true)]));
         let mounted = format!("90 80 8:17 / {} rw - ext4 /dev/sdb1 rw\n", real.display());
         assert_eq!(look(mounted), (Vec::new(), Vec::new()));
+        library.stop_watcher();
+        running.shutdown();
+    }
+
+    /// Once a person deleted the last show of a drive that is out there is nothing to keep, and
+    /// a folder left alone for ever would have its share looked at for ever.
+    #[test]
+    fn a_drive_that_is_out_is_forgotten_with_its_last_show() {
+        let dir = tempfile::tempdir().unwrap();
+        let (running, library) = library_with_a_show(dir.path());
+        let store = running.services.store.clone();
+        let (path, usb) = (dir.path().join("lib"), dir.path().join("lib/usb"));
+        let path = path.to_string_lossy().into_owned();
+        std::fs::create_dir_all(usb.join("Rain City")).unwrap();
+        std::fs::write(usb.join("Rain City/Rain City - 01.mkv"), b"x").unwrap();
+        start(&library, ScanScope::All);
+        finish(&library);
+        keep_drive(&store, &path, &usb);
+        std::fs::remove_dir_all(usb.join("Rain City")).unwrap();
+        let on_record = |shows: usize, drives: usize| {
+            start(&library, ScanScope::Launch);
+            finish(&library);
+            let of = path.clone();
+            let kept = store.read(move |c| inner_drives::kept(c, &of)).unwrap();
+            assert_eq!((files_of(&store).len(), kept.len()), (shows, drives));
+        };
+        on_record(2, 1);
+        store
+            .tx(|tx| Ok(tx.execute("DELETE FROM files WHERE path LIKE '%Rain City%'", [])?))
+            .unwrap();
+        on_record(1, 0);
         library.stop_watcher();
         running.shutdown();
     }

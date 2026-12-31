@@ -540,30 +540,38 @@ fn a_drive_that_gave_nothing_before_it_was_unplugged_keeps_its_shows() {
     core.shutdown();
 }
 
-/// Nothing was scanned since the drive went, and the first delete lets go of the show.
+/// Nothing was scanned since the drive went, and the first delete lets go of the show. The one
+/// left beside it is the same show when the drive is back, though its folder reads as that
+/// one show meanwhile.
 #[test]
 fn a_show_of_a_drive_that_just_went_is_deleted_at_once() {
     if !may_mount("a_show_of_a_drive_that_just_went_is_deleted_at_once") {
         return;
     }
+    let drive = |d: &Path| {
+        for show in ["Moon Garden", "Night Train"] {
+            episode(&d.join(show), 1);
+        }
+    };
     let a = running(|root| {
         let lib = root.join("lib");
         episode(&lib.join("Show"), 1);
         fs::create_dir(lib.join("usb")).unwrap();
-        plug(&lib.join("usb"), |d| {
-            // Two are left, since one alone would be named for the folder it is mounted on.
-            for show in ["Moon Garden", "Night Train", "Rain City"] {
-                episode(&d.join(show), 1);
-            }
-        });
+        plug(&lib.join("usb"), drive);
         lib
     });
+    let shows = || -> Vec<(String, u64)> {
+        let cards = common::cards(&a.core, Tab::All, true).into_iter();
+        let mut shows: Vec<_> = cards.map(|s| (s.title, s.id)).collect();
+        shows.sort();
+        shows
+    };
+    let done = |b: &EventBody| matches!(b, EventBody::ScanFinished { .. });
     a.settle();
     unplug(&a.lib.join("usb"));
     a.settle();
-    let cards = common::cards(&a.core, Tab::All, true);
-    assert_eq!(cards.len(), 4);
-    let series = cards.iter().find(|s| s.title == "Moon Garden").unwrap().id;
+    let mut left = shows();
+    let (_, series) = left.remove(0);
     let Reply::SeriesDetail { detail } = a.core.call(Call::GetSeries { series }).unwrap() else {
         panic!("no show");
     };
@@ -576,12 +584,29 @@ fn a_show_of_a_drive_that_just_went_is_deleted_at_once() {
         stop_downloading: Vec::new(),
     };
     a.core.call(delete).unwrap();
-    let done = |b: &EventBody| matches!(b, EventBody::ScanFinished { .. });
     a.then(from, "no scan", done);
-    let mut left: Vec<String> = common::cards(&a.core, Tab::All, true)
+    assert_eq!(shows(), left);
+    let events = a.events.events().split_off(from);
+    let said: Vec<&str> = events.iter().filter_map(|e| e.plain.as_deref()).collect();
+    assert!(
+        said.iter()
+            .any(|p| p.contains("Moon Garden") && p.contains("library"))
+            && !said.iter().any(|p| p.contains("trash")),
+        "{said:?}"
+    );
+
+    // A person who asks gets no other reading either.
+    let from = a.now();
+    a.core.call(Call::Scan { source: None }).unwrap();
+    a.then(from, "no scan by hand", done);
+    assert_eq!(shows(), left);
+    a.settle();
+    let from = a.now();
+    plug(&a.lib.join("usb"), drive);
+    a.then(from, "never back", holds("Moon Garden", 1));
+    let back: Vec<_> = shows()
         .into_iter()
-        .map(|s| s.title)
+        .filter(|s| s.0 != "Moon Garden")
         .collect();
-    left.sort();
-    assert_eq!(left, ["Night Train", "Rain City", "Show"]);
+    assert_eq!(back, left);
 }

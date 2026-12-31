@@ -9,9 +9,10 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 
 use anibeam_contract::CoreError;
+use anibeam_foundation::paths::under;
 use anibeam_foundation::store::settings as kv;
 
-use crate::mounts::{self, Points};
+use crate::mounts::{self, Points, Table};
 
 /// The folders of one source that were on a drive of their own, each with the mount point
 /// of that drive.
@@ -22,6 +23,14 @@ type BySource = BTreeMap<String, Drives>;
 pub(crate) fn kept(conn: &Connection, source: &str) -> Result<Drives, CoreError> {
     let mut all: BySource = kv::get_or_default(conn, kv::DRIVES_INSIDE)?;
     Ok(all.remove(source).unwrap_or_default())
+}
+
+/// Those of every source that hold one of these paths.
+pub(crate) fn holding(conn: &Connection, paths: &[&str]) -> Result<Drives, CoreError> {
+    let all: BySource = kv::get_or_default(conn, kv::DRIVES_INSIDE)?;
+    let holds = |at: &str| paths.iter().any(|path| under(path, at));
+    let all = all.into_values().flatten();
+    Ok(all.filter(|(at, _)| holds(at)).collect())
 }
 
 pub(crate) fn keep(conn: &Connection, source: &str, drives: Drives) -> Result<(), CoreError> {
@@ -71,6 +80,37 @@ pub(crate) fn out(drives: &Drives, now: &Points) -> Vec<String> {
     };
     let drives = drives.iter().filter(away);
     drives.map(|(at, _)| at.clone()).collect()
+}
+
+/// The folders whose drive is not there even for somebody who looks.
+#[derive(Default)]
+pub(crate) struct Away {
+    pub out: Vec<String>,
+    /// Those of them that cannot be listed, so there is nothing in the drive's place. Each
+    /// further look at an automount among them would wait for the drive again.
+    nothing: Vec<String>,
+}
+
+impl Away {
+    /// Looks once in each folder whose drive is out, which mounts one that an automount had
+    /// let go.
+    pub(crate) fn look(drives: &Drives, table: impl Fn() -> Table) -> Away {
+        let mut out = out(drives, &table().points());
+        if out.is_empty() {
+            return Away::default();
+        }
+        let shut = |at: &&String| std::fs::read_dir(at).is_err();
+        let mut nothing: Vec<String> = out.iter().filter(shut).cloned().collect();
+        let still = self::out(drives, &table().points());
+        out.retain(|at| still.contains(at));
+        nothing.retain(|at| still.contains(at));
+        Away { out, nothing }
+    }
+
+    /// Whether `path` was on one of those drives, and nothing else can be there now.
+    pub(crate) fn took(&self, path: &str) -> bool {
+        self.nothing.iter().any(|at| under(path, at))
+    }
 }
 
 /// The drives a walk came upon, from the `folders` it looked in: each that is on another
@@ -179,6 +219,28 @@ mod tests {
         }
     }
 
+    /// The look mounts a drive that an automount had let go. One that stays out leaves
+    /// nothing behind, or a folder somebody can save in.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_look_tells_a_drive_that_is_out_from_one_that_was_idle() {
+        let dir = tempfile::tempdir().unwrap();
+        let top = dir.path().canonicalize().unwrap();
+        let [bare, gone, idle] = ["bare", "gone", "idle"].map(|at| top.join(at));
+        fs::create_dir(&bare).unwrap();
+        let all = drives(&[(&bare, &bare), (&gone, &gone), (&idle, &idle)]);
+        let reads = std::cell::Cell::new(0);
+        let away = Away::look(&all, || {
+            reads.set(reads.get() + 1);
+            let mounted = format!("90 80 8:17 / {} rw - ext4 /dev/sdb1 rw\n", idle.display());
+            Table::of(if reads.get() == 1 { "" } else { &mounted })
+        });
+        let text = |p: &Path| p.to_string_lossy().into_owned();
+        assert_eq!(away.out, [text(&bare), text(&gone)]);
+        let took = [&bare, &gone, &idle].map(|at| away.took(&text(&at.join("Show/01.mkv"))));
+        assert_eq!(took, [false, true, false]);
+    }
+
     #[test]
     fn the_drives_of_a_source_move_and_go_with_it() {
         let c = &conn();
@@ -196,6 +258,11 @@ mod tests {
             (path("/new/place/usb"), path("/mnt/usb")),
         ]);
         assert_eq!(kept(c, "/new/place").unwrap(), moved);
+        let holding = holding(c, &["/new/place/disk/Show/01.mkv", "/lib2/usb2/01.mkv"]);
+        assert_eq!(
+            holding.unwrap().into_keys().collect::<Vec<_>>(),
+            ["/new/place/disk"]
+        );
         keep(c, "/new/place", Drives::new()).unwrap();
         assert!(kept(c, "/new/place").unwrap().is_empty());
         assert_eq!(kept(c, "/lib2").unwrap(), one);
