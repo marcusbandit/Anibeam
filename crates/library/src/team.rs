@@ -180,9 +180,28 @@ impl Library {
     pub(crate) fn await_shows(self: &Arc<Self>, path: &str, source: u64) {
         if let Some(watcher) = self.watcher().clone() {
             let library = Arc::downgrade(self);
-            let back = move || scan::shows_are_back(&library, source);
+            let root = path.to_string();
+            let back = move || scan::shows_are_back(&library, source, &root);
             watcher.await_share(path, true, back);
         }
+    }
+
+    /// The same for a source where these paths failed to read and nothing else
+    /// is there.
+    pub(crate) fn await_paths(&self, path: &str, unread: Vec<String>) {
+        if let Some(watcher) = self.watcher().clone() {
+            let given = |p: &String| {
+                let p = std::path::Path::new(p);
+                p.metadata()
+                    .is_ok_and(|m| !m.is_dir() || mounts::readable(p))
+            };
+            watcher.await_share(path, true, move || unread.iter().all(given));
+        }
+    }
+
+    /// Whether a source is looked for now and then, on a network share.
+    pub(crate) fn awaits(&self, path: &str) -> bool {
+        self.watcher().as_ref().is_some_and(|w| w.awaits(path))
     }
 
     /// Whether the folder at a source's path came or went since a scan last

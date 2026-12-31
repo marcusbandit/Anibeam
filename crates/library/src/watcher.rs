@@ -414,16 +414,20 @@ fn drain_unwatches(pending: &Mutex<Vec<String>>, debouncer: &mut Watch, installe
     }
 }
 
+/// Whether the watch failed on a folder that nobody but its owner may read.
+fn refused(e: &notify::Error) -> bool {
+    match &e.kind {
+        notify::ErrorKind::Io(io) => io.kind() == std::io::ErrorKind::PermissionDenied,
+        _ => false,
+    }
+}
+
 /// Watches a folder and everything in it. notify stops at the first folder it may
 /// not read, as the `lost+found` of an ext4 drive is, so when it does, each folder
 /// in this one is asked for on its own. `seen` ends a loop of links.
 fn watch_all(debouncer: &mut Watch, dir: &Path, seen: &mut HashSet<PathBuf>) -> notify::Result<()> {
     let Err(e) = debouncer.watch(dir, RecursiveMode::Recursive) else {
         return Ok(());
-    };
-    let refused = |e: &notify::Error| match &e.kind {
-        notify::ErrorKind::Io(io) => io.kind() == std::io::ErrorKind::PermissionDenied,
-        _ => false,
     };
     let real = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
     if !refused(&e) || !seen.insert(real) {
@@ -452,6 +456,35 @@ fn drop_watch(debouncer: Option<&mut Watch>, path: &str) {
     }
 }
 
+/// What a change of the mount table means to one source, really at `real`.
+#[cfg(target_os = "linux")]
+fn moves(source: &str, real: &Path, points: &[mounts::Moved]) -> Vec<Trigger> {
+    let mut moved = Vec::new();
+    if points.iter().any(|m| real.starts_with(&m.at)) {
+        moved.push(Trigger::Source(source.to_string()));
+    }
+    // Those inside it as well: they can go with the source and stay out when it
+    // comes back.
+    for m in points.iter().filter(|m| m.at != real) {
+        let Ok(rest) = m.at.strip_prefix(real) else {
+            continue;
+        };
+        let at = Path::new(source).join(rest);
+        // The walk goes into no hidden folder.
+        if ignored(&at, &[source.to_string()]) {
+            continue;
+        }
+        let at = text(&at);
+        let source = source.to_string();
+        moved.push(if m.came {
+            Trigger::Mounted { source, at }
+        } else {
+            Trigger::Unmounted(at)
+        });
+    }
+    moved
+}
+
 /// A source at or below a mount point that came or went is looked at again, and
 /// so is a folder inside a source that something was mounted on. Nothing here
 /// touches a disk, so a share that hangs holds nothing up.
@@ -463,21 +496,7 @@ fn watch_mounts(
     mounts::MountWatch::new(move |points| {
         let mut moved: Vec<Trigger> = Vec::new();
         for (source, place) in recover(&places).iter() {
-            if points.iter().any(|m| place.real.starts_with(&m.at)) {
-                moved.push(Trigger::Source(source.clone()));
-                continue;
-            }
-            for m in &points {
-                if let Ok(rest) = m.at.strip_prefix(&place.real) {
-                    let at = text(&Path::new(source).join(rest));
-                    let source = source.clone();
-                    moved.push(if m.came {
-                        Trigger::Mounted { source, at }
-                    } else {
-                        Trigger::Unmounted(at)
-                    });
-                }
-            }
+            moved.extend(moves(source, &place.real, &points));
         }
         if !moved.is_empty()
             && let Some(library) = library.upgrade()
@@ -602,8 +621,10 @@ impl Watcher {
         let mut failed = Ok(());
         for at in inner {
             let installed = watch_all(debouncer, Path::new(&at), &mut HashSet::new());
-            // One that is gone again has nothing to watch.
+            // One that is gone again has nothing to watch, and one that refuses
+            // always will: the walk finds nothing in it either.
             if let Err(e) = installed
+                && !refused(&e)
                 && Path::new(&at).is_dir()
             {
                 failed = failed.and(Err(cannot_watch(&at, e)));
@@ -772,6 +793,13 @@ impl Watcher {
             }
         };
         place.share = Some(ShareWait::new(ready, just_failed, back));
+    }
+
+    /// Whether a source is looked for now and then.
+    pub fn awaits(&self, path: &str) -> bool {
+        let places = recover(&self.places);
+        let share = places.get(path).and_then(|p| p.share.as_ref());
+        share.is_some_and(|s| !s.is_over())
     }
 
     /// Watches the folders above a source. All of them must take a watch when
@@ -1082,9 +1110,40 @@ mod tests {
                 }
             }
         }
-        // A folder that refuses its own watch is still an error.
+        // A folder that refuses its own watch is still an error, but not one to
+        // meet again at every scan when it is a drive inside a source.
         assert!(watch_all(&mut watch, &refused[0], &mut HashSet::new()).is_err());
+        let watcher = Watcher::new(Weak::new()).unwrap();
+        let source = text(dir.path());
+        watcher.watch(&source).unwrap();
+        watcher.mounted_inside(&source, &text(&refused[0]));
+        watcher.watch(&source).unwrap();
+        assert!(recover(&watcher.inner).get(&source).is_none());
+        watcher.stop();
         mode(0o755);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_mount_that_takes_a_source_says_so_of_the_folders_inside_it_too() {
+        let point = |at: &str, came| mounts::Moved {
+            at: at.into(),
+            came,
+        };
+        let said = |points: &[mounts::Moved]| moves("/lib", Path::new("/mnt/media"), points);
+        let source = || Trigger::Source("/lib".into());
+        let gone = [point("/mnt/media", false), point("/mnt/media/disk", false)];
+        assert_eq!(
+            said(&gone),
+            [source(), Trigger::Unmounted("/lib/disk".into())]
+        );
+        let came = [point("/mnt/media/disk", true), point("/mnt/other", true)];
+        let mounted = Trigger::Mounted {
+            source: "/lib".into(),
+            at: "/lib/disk".into(),
+        };
+        assert_eq!(said(&came), [mounted]);
+        assert!(said(&[point("/mnt/media/.snapshots/1", true)]).is_empty());
     }
 
     /// Every one is watched for, and none of them is waited for.

@@ -60,14 +60,23 @@ pub struct LibraryState {
     owed: Mutex<HashMap<u64, Owed>>,
 }
 
-/// Folders and files a drive or a server failed to give.
+/// Folders and files a drive or a server failed to give, all of them since the
+/// source was last read without a failure.
 #[derive(Default)]
 struct Owed {
     paths: HashSet<String>,
     /// How often they have been asked for again.
     tries: u32,
-    /// A timer is running that will.
-    waiting: bool,
+    /// What will ask next.
+    timer: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl Drop for Owed {
+    fn drop(&mut self) {
+        if let Some(timer) = &self.timer {
+            timer.abort();
+        }
+    }
 }
 
 /// A whole library, whole sources and single series, in the order the drain
@@ -371,25 +380,10 @@ fn repoint_moved_shows(
     Ok((moved, deleted))
 }
 
-/// The folders right in the source that hold something `unread`: the walk reads
-/// each of them on its own.
-fn around(tx: &Transaction, source: u64, unread: &[String]) -> Result<Vec<String>, CoreError> {
-    if unread.is_empty() {
-        return Ok(Vec::new());
-    }
-    let root: String = tx.query_row(
-        "SELECT path FROM sources WHERE id = ?1",
-        params![source as i64],
-        |r| r.get(0),
-    )?;
-    let root = Path::new(&root);
-    let top = |path: &String| {
-        let below = Path::new(path).strip_prefix(root).ok()?;
-        let first = below.components().next();
-        let top = first.map_or_else(|| root.to_path_buf(), |first| root.join(first));
-        Some(top.to_string_lossy().into_owned())
-    };
-    Ok(unread.iter().filter_map(top).collect())
+fn files_on_record(tx: &Transaction, series: u64) -> Result<Vec<String>, CoreError> {
+    let mut files = tx.prepare_cached("SELECT path FROM files WHERE series_id = ?1")?;
+    let files = files.query_map([series as i64], |r| r.get(0))?;
+    Ok(files.collect::<Result<_, _>>()?)
 }
 
 /// Whether taking `s` in would split, join or take files from a series that is
@@ -424,8 +418,9 @@ fn takes_from_another(
 ///
 /// What is at or below an `unread` path is not known, and a folder is read by
 /// what is beside it: a season folder that fails to read makes its wrapper look
-/// like one show. So nothing in the same folder of the source goes, or changes
-/// hands, while what was read there is still added and updated.
+/// like one show. So with something unread, a series only goes when its files
+/// were looked for and are not there, and one read around the unread path takes
+/// nothing from another.
 pub fn reconcile_source(
     tx: &Transaction,
     source_id: u64,
@@ -437,9 +432,7 @@ pub fn reconcile_source(
     let mut out = Reconciled::default();
     let touches = |p: &str, all: &[String]| all.iter().any(|r| under(p, r) || under(r, p));
     let in_scope = |p: &str| only_under.is_none_or(|roots| touches(p, roots));
-    let unsure = around(tx, source_id, unread)?;
-    let unsure = |p: &str| unsure.iter().any(|top| under(p, top));
-    let may_go = |p: &str| in_scope(p) && !unsure(p);
+    let may_go = |p: &str| in_scope(p) && !touches(p, unread);
 
     let mut existing: HashMap<(String, String), Existing> = HashMap::new();
     {
@@ -463,15 +456,21 @@ pub fn reconcile_source(
     }
     let mut in_scope_series: Vec<&ScannedSeries> = Vec::new();
     for s in scanned.iter().filter(|s| in_scope(&s.path)) {
-        if !unsure(&s.path) || !takes_from_another(tx, s, &existing)? {
+        // Read around what failed: a series at or above it, or one inside a
+        // folder that is a single series on record.
+        let split =
+            |(_, r): &(String, String)| under(&s.path, r) && unread.iter().any(|u| under(u, r));
+        let doubtful = touches(&s.path, unread) || existing.keys().any(split);
+        if !doubtful || !takes_from_another(tx, s, &existing)? {
             in_scope_series.push(s);
         }
     }
     let on_disk: HashSet<&str> = scanned
         .iter()
-        .filter(|s| unsure(&s.path))
+        .filter(|_| !unread.is_empty())
         .flat_map(|s| s.files.iter().map(|f| f.path.as_str()))
         .collect();
+    let still_there = |p: &str| on_disk.contains(p) || unread.iter().any(|u| under(p, u));
     let (moved, deleted) = repoint_moved_shows(tx, &in_scope_series, &may_go, &mut existing)?;
     out.deleted = deleted;
 
@@ -559,8 +558,7 @@ pub fn reconcile_source(
         let mut adopted: Vec<history::Move> = Vec::new();
         let new_paths: HashSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
         for (path, row) in &old {
-            let kept = on_disk.contains(path.as_str()) || unread.iter().any(|u| under(path, u));
-            if !new_paths.contains(path.as_str()) && !kept {
+            if !new_paths.contains(path.as_str()) && !still_there(path) {
                 tx.execute("DELETE FROM files WHERE id = ?1", params![row.id as i64])?;
                 file_changed = true;
             }
@@ -701,6 +699,10 @@ pub fn reconcile_source(
         .collect();
     vanished.sort_unstable();
     for id in vanished {
+        // Under another reading, which was not taken.
+        if !unread.is_empty() && files_on_record(tx, id)?.iter().any(|f| still_there(f)) {
+            continue;
+        }
         if previously_tracked(tx, id)? {
             tx.execute(
                 "UPDATE series SET missing_since = ?2 WHERE id = ?1",
@@ -942,24 +944,22 @@ fn all_targets(conn: &Connection) -> Result<Vec<Target>, CoreError> {
 /// of each of its files.
 type KnownSeries = (String, Vec<(String, (u64, i64))>);
 
-/// Whether a folder that came or went is the source (#1701), or for one `inside`
-/// the source, whether it still holds what is on record there.
+/// Whether a folder that came or went is the source (#1701), or for one inside
+/// the source, whether it still holds what is on record there. A folder further
+/// in that is in doubt itself says nothing about this one: its drive may be out.
 async fn holds_its_shows(
     library: &Arc<Library>,
-    source: u64,
-    inside: Option<&str>,
+    source: &Target,
+    folder: &str,
 ) -> Result<bool, CoreError> {
-    let services = library.services.clone();
-    let inside = inside.map(str::to_string);
+    let (services, id, at) = (library.services.clone(), source.id, folder.to_string());
+    let out: Vec<String> = library
+        .doubts_inside(folder)
+        .into_iter()
+        .map(|(at, _)| at)
+        .collect();
     let holds = tokio::task::spawn_blocking(move || {
-        let mut shows = services.store.read(move |c| known_series(c, source))?;
-        if let Some(at) = inside {
-            for (_, files) in &mut shows {
-                files.retain(|(file, _)| under(file, &at));
-            }
-            shows.retain(|(show, files)| !files.is_empty() || under(show, &at));
-        }
-        Ok(mostly_there(&shows))
+        Ok(mostly_there(&known_there(&services, id, &at, &out)?))
     });
     holds
         .await
@@ -968,12 +968,71 @@ async fn holds_its_shows(
 
 /// The same question from a thread that may wait as long as it takes, with
 /// nothing of the library held while it does.
-pub(crate) fn shows_are_back(library: &Weak<Library>, source: u64) -> bool {
+pub(crate) fn shows_are_back(library: &Weak<Library>, source: u64, path: &str) -> bool {
     let known = library.upgrade().map(|library| {
-        let store = &library.services.store;
-        store.read(move |c| known_series(c, source))
+        let out = library.doubts_inside(path).into_iter().map(|(at, _)| at);
+        known_there(&library.services, source, path, &out.collect::<Vec<_>>())
     });
     matches!(known, Some(Ok(shows)) if mostly_there(&shows))
+}
+
+/// What is on record at or below `at`, leaving `out` what is below those folders.
+fn known_there(
+    services: &Services,
+    source: u64,
+    at: &str,
+    out: &[String],
+) -> Result<Vec<KnownSeries>, CoreError> {
+    let mut shows = services.store.read(move |c| known_series(c, source))?;
+    let there = |p: &str| under(p, at) && !out.iter().any(|o| under(p, o));
+    shows.retain_mut(|(show, files)| {
+        if files.is_empty() {
+            return there(show);
+        }
+        files.retain(|(file, _)| there(file));
+        !files.is_empty()
+    });
+    Ok(shows)
+}
+
+/// What came of looking for the shows of a folder that is in doubt.
+enum Found {
+    Shows,
+    /// The folder is there, and they are not in it.
+    Other,
+    /// The folder is gone, or something came or went while it was looked at.
+    Moved,
+}
+
+/// Looks for the shows on record at `folder`, a source's own or one inside it.
+/// The first time they are not there it looks twice: a desktop makes the folder
+/// it mounts a drive on first, and removes it after the drive.
+async fn look_for_shows(
+    library: &Arc<Library>,
+    ctx: &JobCtx,
+    source: &Target,
+    folder: &str,
+) -> Result<Found, CoreError> {
+    let doubt = library.doubt(folder);
+    if holds_its_shows(library, source, folder).await? {
+        return Ok(Found::Shows);
+    }
+    if !Path::new(folder).is_dir() {
+        return Ok(Found::Moved);
+    }
+    if recover(&library.state.refused).contains(folder) {
+        return Ok(Found::Other);
+    }
+    tokio::time::sleep(MOUNTING).await;
+    ctx.checkpoint()?;
+    if library.doubt(folder) != doubt || !Path::new(folder).is_dir() {
+        return Ok(Found::Moved);
+    }
+    Ok(if holds_its_shows(library, source, folder).await? {
+        Found::Shows
+    } else {
+        Found::Other
+    })
 }
 
 fn known_series(conn: &Connection, source: u64) -> Result<Vec<KnownSeries>, CoreError> {
@@ -1595,8 +1654,7 @@ fn say_refused(library: &Library, ctx: &JobCtx, path: &str) {
     }
 }
 
-/// How long a folder without its shows gets before that is said. A desktop makes
-/// the folder it mounts a drive on first, and removes it after the drive.
+/// How long a folder without its shows gets before that is said.
 const MOUNTING: Duration = Duration::from_secs(2);
 
 /// How often in one job a source that will not hold still is read.
@@ -1608,44 +1666,64 @@ const READS: u32 = 3;
 const ASK_AGAIN: Duration = Duration::from_secs(60);
 const ASKS: u32 = 3;
 
-/// Asks later for what the drive failed to give, and says whether it will. Any
-/// path that was not owed before starts the count again.
-fn ask_again(library: &Arc<Library>, source: u64, unread: &[String]) -> bool {
+/// Asks later for what the drive failed to give, by reading the whole source: what
+/// is beside a failed folder was held back too. Says whether it will, and whether
+/// anything failed that had not before.
+fn ask_again(library: &Arc<Library>, source: u64, path: &str, unread: &[String]) -> (bool, bool) {
     let mut all = recover(&library.state.owed);
     if unread.is_empty() {
         all.remove(&source);
-        return false;
+        return (false, false);
     }
+    // The count goes on until a scan reads everything. A failing disk fails
+    // somewhere else each time, and each try reads all of it.
     let owed = all.entry(source).or_default();
-    if unread.iter().any(|p| !owed.paths.contains(p)) {
-        owed.tries = 0;
-    }
-    owed.paths = unread.iter().cloned().collect();
-    if owed.waiting {
-        return true;
+    let known = owed.paths.len();
+    owed.paths.extend(unread.iter().cloned());
+    let news = owed.paths.len() > known;
+    if owed.timer.is_some() {
+        return (true, news);
     }
     if owed.tries == ASKS {
-        return false;
+        return (false, news);
     }
     let after = ASK_AGAIN * 5u32.pow(owed.tries);
     owed.tries += 1;
-    owed.waiting = true;
     let weak = Arc::downgrade(library);
-    library.services.handle.spawn(async move {
+    let path = path.to_string();
+    owed.timer = Some(library.services.handle.spawn(async move {
         tokio::time::sleep(after).await;
         let Some(library) = weak.upgrade() else {
             return;
         };
-        let paths = match recover(&library.state.owed).get_mut(&source) {
-            Some(owed) => {
-                owed.waiting = false;
-                owed.paths.clone()
+        // `abort` cannot reach a timer that is past its sleep.
+        match recover(&library.state.owed).get_mut(&source) {
+            Some(owed) if owed.timer.as_ref().map(|t| t.id()) == tokio::task::try_id() => {
+                owed.timer = None;
             }
-            None => return,
-        };
-        library.on_watch_triggers(paths.into_iter().map(Trigger::NewDirectory).collect());
-    });
-    true
+            _ => return,
+        }
+        library.on_watch_triggers(vec![Trigger::NewDirectory(path)]);
+    }));
+    (true, news)
+}
+
+/// The scan of a source that was looked for now and then on its share. The scan
+/// ends that look, so one that is cancelled or gives up starts it again.
+struct Waited<'a> {
+    library: &'a Arc<Library>,
+    path: &'a str,
+    source: u64,
+    /// It has been read, or nothing was looking.
+    over: bool,
+}
+
+impl Drop for Waited<'_> {
+    fn drop(&mut self) {
+        if !self.over {
+            self.library.await_shows(self.path, self.source);
+        }
+    }
 }
 
 /// Takes what is in these folders out of a walk.
@@ -1772,6 +1850,13 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                         continue;
                     }
 
+                    let mut waited = Waited {
+                        library: &library,
+                        path: &path,
+                        source: source_id,
+                        over: !library.awaits(&path),
+                    };
+
                     // The recursive watch is installed here rather than by
                     // `AddSource`, because notify installs one by walking every
                     // directory under the root: that is disk work at library
@@ -1806,32 +1891,43 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     // there. Asked after the watch is in, so the rest of a
                     // folder still being filled is an event that asks again.
                     let doubt = library.doubt(&path);
-                    let guarded = doubt.is_some() && !asked;
-                    if guarded && !holds_its_shows(&library, source_id, None).await? {
-                        if !recover(&library.state.refused).contains(&path) {
-                            tokio::time::sleep(MOUNTING).await;
-                            ctx.checkpoint()?;
-                        }
-                        // Whoever saw it go or be mounted has queued it.
-                        if library.doubt(&path) != doubt {
-                            continue;
-                        }
-                        if !Path::new(&path).is_dir() {
-                            away(&library, ctx, &target).await?;
-                            continue;
-                        }
-                        if !holds_its_shows(&library, source_id, None).await? {
-                            refuse(&library, ctx, &target).await?;
-                            continue;
+                    if doubt.is_some() && !asked {
+                        match look_for_shows(&library, ctx, &target, &path).await? {
+                            Found::Shows => {}
+                            Found::Other => {
+                                refuse(&library, ctx, &target).await?;
+                                continue;
+                            }
+                            // Whoever saw it go or be mounted has queued it.
+                            Found::Moved => {
+                                if !Path::new(&path).is_dir() {
+                                    away(&library, ctx, &target).await?;
+                                }
+                                continue;
+                            }
                         }
                     }
                     // The same for each folder inside it where a drive came or
-                    // went, and only what is in that folder is left alone.
+                    // went, and only what is in that folder is left alone. A
+                    // person who asks gets what is there, when anything is.
                     let inside = library.doubts_inside(&path);
                     let mut left_alone: Vec<String> = Vec::new();
-                    for (at, _) in inside.iter().filter(|_| !asked) {
-                        if !holds_its_shows(&library, source_id, Some(at)).await? {
-                            say_refused(&library, ctx, at);
+                    for (at, _) in &inside {
+                        let leave = if asked {
+                            let at = at.clone();
+                            tokio::task::spawn_blocking(move || {
+                                walk::names(Path::new(&at)).is_empty()
+                            })
+                            .await
+                            .map_err(|e| CoreError::internal(e.to_string()))?
+                        } else {
+                            let found = look_for_shows(&library, ctx, &target, at).await?;
+                            if matches!(found, Found::Other) {
+                                say_refused(&library, ctx, at);
+                            }
+                            !matches!(found, Found::Shows)
+                        };
+                        if leave {
                             left_alone.push(at.clone());
                         }
                     }
@@ -1899,12 +1995,24 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                         }
                         continue;
                     }
-                    // One mounted during the walk has queued its own folder.
+                    // One mounted during the walk has queued its own folder, for
+                    // a guarded pass.
                     for new in library.doubts_inside(&path) {
-                        if !inside.contains(&new) && !left_alone.contains(&new.0) {
+                        if inside.contains(&new) {
+                            continue;
+                        }
+                        let nth = reads.entry(source_id).or_default();
+                        *nth += 1;
+                        if asked && *nth < READS {
+                            library.state.remember_scope(ScanScope::Source(source_id));
+                        }
+                        if !left_alone.contains(&new.0) {
                             left_alone.push(new.0);
                         }
                     }
+                    // Before this pass is counted in.
+                    let owed = recover(&library.state.owed).contains_key(&source_id);
+                    let (more, news) = ask_again(&library, source_id, &path, &unread);
                     // A root that reads as empty is the same story when the
                     // source held series a moment ago: an empty listing and
                     // a filesystem that answered nothing look identical
@@ -1912,11 +2020,34 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     // far more expensive way to be wrong. An emptied source
                     // is emptied by Forget or by RemoveSource.
                     if scanned.is_empty() {
-                        let held = library
-                            .services
-                            .store
-                            .write_async(move |c| series_count(c, source_id))
-                            .await?;
+                        // Those in a folder left alone are looked after already.
+                        let (owner, root, out) =
+                            (library.clone(), path.clone(), left_alone.clone());
+                        let held = tokio::task::spawn_blocking(move || {
+                            let shows = known_there(&owner.services, source_id, &root, &out)?;
+                            Ok::<_, CoreError>(shows.iter().filter(|s| !s.1.is_empty()).count())
+                        });
+                        let held = held
+                            .await
+                            .map_err(|e| CoreError::internal(e.to_string()))??;
+                        if held > 0 && !unread.is_empty() {
+                            if news || target.available {
+                                ctx.say(
+                                    Level::Warn,
+                                    anibeam_contract::words!(
+                                        "core-library-source-unreadable",
+                                        folder = folder_of(&path)
+                                    ),
+                                    format!("cannot read anything in {path}"),
+                                    EventBody::Notice,
+                                );
+                            }
+                            if target.available {
+                                set_available(&library, ctx, source_id, &path, false, None).await?;
+                            }
+                            library.await_paths(&path, unread);
+                            continue;
+                        }
                         if held > 0 {
                             ctx.say(
                                 Level::Warn,
@@ -1941,14 +2072,13 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                         set_available(&library, ctx, source_id, &path, true, None).await?;
                     }
                     recover(&library.state.refused).remove(&path);
-                    if !unread.is_empty() {
+                    if news {
                         ctx.emit(
                             Level::Info,
                             format!("{path} failed to give {} paths", unread.len()),
                             EventBody::Notice,
                         );
                     }
-                    let more = ask_again(&library, source_id, &unread);
                     leave_out(&mut scanned, &left_alone);
                     unread.extend(left_alone.iter().cloned());
                     let root = path.clone();
@@ -1960,9 +2090,12 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     library.state.set_movie_folders(source_id, movie_folders);
 
                     // A source that is back is read whole, whatever event said so.
+                    // So is one where something was left out of an earlier pass:
+                    // nothing else would ever write it.
+                    let settled = doubt.is_none() && inside.is_empty() && !owed;
                     let only = only_under
                         .clone()
-                        .filter(|paths| doubt.is_none() && !paths.contains(&path));
+                        .filter(|paths| settled && !paths.contains(&path));
                     let now = time::now_secs();
                     // One source failing to reconcile is one source's
                     // problem: the pass carries on to the next rather than
@@ -1989,6 +2122,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                             continue;
                         }
                     };
+                    waited.over = true;
                     // Not before: a scan cancelled on the way has not read it,
                     // and neither has one that is still owed a part of it.
                     if !more {
@@ -2103,17 +2237,14 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
 }
 
 /// Whether this run is going to look at `path` anyway: some target contains
-/// it, and either the run is a full walk of that source or the path is in
-/// its scope both ways round, the same test `reconcile_source` applies.
+/// it, and either the run is a full walk of that source or the path is at or
+/// below one in its scope. A folder above one of those holds more than is written.
 fn covered_by(plan: &Plan, path: &str) -> bool {
     plan.targets.iter().any(|t| under(path, &t.path))
-        && plan.only_under.as_ref().is_none_or(|roots| {
-            // Only a scan of the whole source answers for its own path.
-            let whole = plan.targets.iter().any(|t| t.path == path);
-            roots
-                .iter()
-                .any(|r| under(path, r) || (under(r, path) && !whole))
-        })
+        && plan
+            .only_under
+            .as_ref()
+            .is_none_or(|roots| roots.iter().any(|r| under(path, r)))
 }
 
 /// Turns a scope into the sources to walk and the paths to limit the work
@@ -3509,6 +3640,109 @@ mod tests {
         assert!(r.added.is_empty() && r.removed.is_empty() && r.forgotten.is_empty());
     }
 
+    /// However the source is laid out: every show here is in one folder of it.
+    #[test]
+    fn a_show_deleted_beside_a_damaged_file_still_goes() {
+        let (_dir, store) = store_with_source();
+        old_row(&store, "/lib/Anime/A", Some("/lib/Anime/A/01.mkv"), "");
+        old_row(&store, "/lib/Anime/B", Some("/lib/Anime/B/01.mkv"), "");
+        let bad = ["/lib/Anime/A/01.mkv".to_string()];
+        let r = store
+            .tx(move |tx| reconcile_source(tx, 1, &[], &bad, None, 20))
+            .unwrap();
+        assert_eq!(r.forgotten.len(), 1);
+        let left = (
+            "/lib/Anime/A".to_string(),
+            "/lib/Anime/A/01.mkv".to_string(),
+        );
+        assert_eq!(files_of(&store), [left]);
+    }
+
+    /// Anything left out of one pass is written by the next, whatever that is for.
+    #[test]
+    fn a_scan_of_one_show_reads_the_rest_while_something_is_owed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (running, library) = library_with_a_show(dir.path());
+        let store = running.services.store.clone();
+        let path = dir.path().join("lib").to_string_lossy().into_owned();
+        let add = |name: &str| {
+            let show = dir.path().join("lib").join(name);
+            std::fs::create_dir_all(&show).unwrap();
+            std::fs::write(show.join(format!("{name} - 01.mkv")), b"x").unwrap();
+        };
+        let rescan = || {
+            start(&library, ScanScope::Series(1));
+            finish(&library);
+            shows(&store).len()
+        };
+        add("New");
+        assert_eq!(rescan(), 1);
+        ask_again(&library, 1, &path, &[format!("{path}/New")]);
+        assert_eq!(rescan(), 2);
+        add("Newer");
+        assert_eq!(rescan(), 2);
+        library.on_watch_triggers(vec![Trigger::Unmounted(format!("{path}/Newer"))]);
+        assert_eq!(rescan(), 3);
+        library.stop_watcher();
+        running.shutdown();
+    }
+
+    /// Two drives in one source: the one that is out does not count against the
+    /// other, and nothing takes its shows while there is nothing in its place.
+    #[test]
+    fn a_drive_that_is_out_keeps_its_shows_and_stops_no_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let (running, library) = library_with_a_show(dir.path());
+        let store = running.services.store.clone();
+        let lib = dir.path().join("lib");
+        let path = lib.to_string_lossy().into_owned();
+        let one = lib.join("One");
+        std::fs::create_dir(&one).unwrap();
+        for n in 1..=3 {
+            std::fs::write(one.join(format!("One - 0{n}.mkv")), b"x").unwrap();
+        }
+        start(&library, ScanScope::Source(1));
+        finish(&library);
+        let before = files_of(&store);
+        assert_eq!(before.len(), 4);
+
+        std::fs::remove_dir_all(&one).unwrap();
+        library.on_watch_triggers(vec![
+            Trigger::Unmounted(one.to_string_lossy().into_owned()),
+            Trigger::Source(path.clone()),
+        ]);
+        finish(&library);
+        assert_eq!(library.doubt(&path), None, "the source was read");
+        assert_eq!(files_of(&store), before);
+        assert!(recover(&library.state.refused).is_empty());
+
+        std::fs::create_dir(&one).unwrap();
+        start(&library, ScanScope::All);
+        finish(&library);
+        assert_eq!(files_of(&store), before, "nothing is in its place");
+        std::fs::write(one.join("One - 09.mkv"), b"xyz").unwrap();
+        start(&library, ScanScope::All);
+        finish(&library);
+        assert_eq!(files_of(&store).len(), 2);
+        library.stop_watcher();
+        running.shutdown();
+    }
+
+    #[test]
+    fn a_rescan_of_a_show_does_not_answer_for_the_folder_it_is_in() {
+        let plan = Plan {
+            targets: vec![Target {
+                id: 1,
+                path: "/lib".into(),
+                available: true,
+            }],
+            only_under: Some(vec!["/lib/Other/Old".into()]),
+            reply_source: None,
+        };
+        assert!(covered_by(&plan, "/lib/Other/Old/Season 1"));
+        assert!(!covered_by(&plan, "/lib/Other"));
+    }
+
     #[test]
     fn one_damaged_file_holds_back_nothing_else() {
         let (_dir, store) = store_with_source();
@@ -3570,17 +3804,21 @@ mod tests {
         let (bad, other) = (["/lib/bad".to_string()], ["/lib/other".to_string()]);
         let fired = || {
             let mut all = recover(&library.state.owed);
-            all.get_mut(&1).unwrap().waiting = false;
+            all.get_mut(&1).unwrap().timer = None;
         };
-        for _ in 0..ASKS {
-            assert!(ask_again(&library, 1, &bad));
-            assert!(ask_again(&library, 1, &bad), "while it waits");
-            fired();
-        }
-        assert!(!ask_again(&library, 1, &bad));
-        assert!(ask_again(&library, 1, &other), "another folder");
-        assert!(!ask_again(&library, 1, &[]));
+        let ask = |unread: &[String]| ask_again(&library, 1, "/lib", unread);
+        // A failing disk fails somewhere else each time
+        assert_eq!(ask(&bad), (true, true));
+        assert_eq!(ask(&bad), (true, false), "while it waits");
+        fired();
+        assert_eq!(ask(&other), (true, true));
+        fired();
+        assert_eq!(ask(&bad), (true, false));
+        fired();
+        assert_eq!(ask(&other), (false, false));
+        assert_eq!(ask(&[]), (false, false));
         assert!(recover(&library.state.owed).is_empty());
+        assert_eq!(ask(&bad), (true, true), "from the start again");
         library.stop_watcher();
         running.shutdown();
     }

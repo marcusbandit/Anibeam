@@ -226,16 +226,15 @@ fn a_drive_mounted_on_a_folder_inside_a_source_is_read_and_watched() {
     a.settle();
     let from = a.now();
     plug(&other, |d| episode(&d.join("Stray"), 1));
-    let reason = |b: &EventBody| matches!(b, EventBody::Notice);
-    a.then(from, "no reason given", reason);
-    a.settle();
-    let said = a.events.events().split_off(from);
-    assert!(
-        said.iter()
-            .filter_map(|e| e.plain.as_deref())
-            .any(|p| p.contains("Other") && p.contains("is there")),
-        "{said:#?}"
+    let said = |e: &Event| {
+        let words = e.plain.as_deref().unwrap_or_default();
+        words.contains("Other") && words.contains("is there")
+    };
+    let came = a.events.wait_for(
+        |events| events.iter().skip(from).any(said),
+        Duration::from_secs(20),
     );
+    assert!(came, "no reason given");
     a.nothing_went_missing();
     // Unless a person says that it is.
     let from = a.now();
@@ -297,5 +296,39 @@ fn a_folder_renamed_above_a_source_takes_it_away_and_back() {
     let from = a.now();
     episode(&a.lib.join("Show"), 2);
     a.then(from, "not watched", holds("Show", 2));
+    a.nothing_went_missing();
+}
+
+/// A source on one drive with a second drive mounted inside it, both pulled at once.
+#[test]
+fn a_drive_inside_a_drive_keeps_its_shows_while_only_the_outer_one_is_back() {
+    if !may_mount("a_drive_inside_a_drive_keeps_its_shows_while_only_the_outer_one_is_back") {
+        return;
+    }
+    let a = running(|root| {
+        fs::create_dir(root.join("lib")).unwrap();
+        root.join("lib")
+    });
+    let disk = a.lib.join("disk");
+    let outer = |d: &Path| {
+        (1..=3).for_each(|n| episode(&d.join("Show"), n));
+        fs::create_dir(d.join("disk")).unwrap();
+    };
+    let from = a.now();
+    plug(&a.lib, outer);
+    a.then(from, "outer drive never read", holds("Show", 3));
+    a.settle();
+    let from = a.now();
+    plug(&disk, |d| fs::write(d.join("disk - 01.mkv"), b"x").unwrap());
+    a.then(from, "inner drive never read", holds("disk", 1));
+    a.settle();
+    let from = a.now();
+    unplug(&a.lib);
+    a.then(from, "never away", source_is(false));
+    a.settle();
+    let from = a.now();
+    plug(&a.lib, outer);
+    a.then(from, "never back", source_is(true));
+    std::thread::sleep(Duration::from_secs(4));
     a.nothing_went_missing();
 }

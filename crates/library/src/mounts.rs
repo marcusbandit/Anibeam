@@ -175,7 +175,7 @@ impl ShareWait {
 }
 
 #[cfg(target_os = "linux")]
-pub use table::{MountWatch, asleep, on_share};
+pub use table::{MountWatch, Moved, asleep, on_share};
 
 /// Whether `path` is on a mounted network share.
 #[cfg(not(target_os = "linux"))]
