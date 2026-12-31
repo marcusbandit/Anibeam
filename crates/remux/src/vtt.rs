@@ -27,7 +27,7 @@ pub fn ass_line(block: &str) -> Option<(u64, String)> {
 
 /// SRT words: its tags gone.
 pub fn plain(text: &str) -> String {
-    let lines: Vec<String> = text.lines().map(strip_html).collect();
+    let lines: Vec<String> = text.lines().map(strip_srt_tags).collect();
     lines
         .iter()
         .map(|l| l.trim())
@@ -262,16 +262,26 @@ fn parse_srt(text: &str) -> Vec<Line> {
             });
         }
     }
+    out.sort();
     out
 }
 
-fn strip_html(line: &str) -> String {
+fn strip_srt_tags(line: &str) -> String {
     let mut out = String::new();
     let mut in_tag = false;
-    for c in line.chars() {
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
         match c {
             '<' => in_tag = true,
             '>' if in_tag => in_tag = false,
+            // SRT can carry ASS overrides like {\an8}. Other braces are words.
+            '{' if !in_tag && chars.as_str().starts_with('\\') => {
+                if let Some((_, rest)) = chars.as_str().split_once('}') {
+                    chars = rest.chars();
+                } else {
+                    out.push(c);
+                }
+            }
             _ if !in_tag => out.push(c),
             _ => {}
         }
@@ -313,6 +323,28 @@ mod tests {
             render(&lines),
             "WEBVTT\n\n00:00:01.000 --> 00:00:02.500\na &lt; b\n\n00:00:03.000 --> 00:00:04.000\na &lt; b\n\n"
         );
+    }
+
+    #[test]
+    fn srt_loses_override_tags_and_keeps_braces_in_the_words() {
+        let srt = "1\n00:00:01,000 --> 00:00:02,000\n{\\an8}<i>Hello</i>\n{\\b1}Set {A}{\\b0}\n";
+        assert_eq!(parse_file(srt), [line(1000, 0, 2000, "Hello\nSet {A}")]);
+        assert_eq!(plain(r"{\an8}Hi {\unfinished"), r"Hi {\unfinished");
+    }
+
+    #[test]
+    fn srt_sorts_before_merging_repeated_words() {
+        let srt = "1\n00:00:03,000 --> 00:00:04,000\nAgain\n\n2\n00:00:01,000 --> 00:00:02,000\nAgain\n\n3\n00:00:01,000 --> 00:00:01,500\nAlso\n";
+        let lines = parse_file(srt);
+        assert_eq!(
+            lines,
+            [
+                line(1000, 1, 2000, "Again"),
+                line(1000, 2, 1500, "Also"),
+                line(3000, 0, 4000, "Again")
+            ]
+        );
+        assert_eq!(render(&lines).matches("Again").count(), 2);
     }
 
     #[test]
