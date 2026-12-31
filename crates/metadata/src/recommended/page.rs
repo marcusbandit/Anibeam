@@ -28,9 +28,12 @@ pub const PAGE_TTL: i64 = 7 * 86_400;
 /// read was made.
 type Held = (Option<Value>, Option<Value>, Option<i64>);
 
+/// `Held` as it is stored: the two replies compressed.
+type Stored = (Option<Vec<u8>>, Option<Vec<u8>>, Option<i64>);
+
 /// What the core holds for one show, best copy first.
 fn held(conn: &Connection, id: u64) -> Result<Held, CoreError> {
-    let row: Option<(Option<Vec<u8>>, Option<Vec<u8>>, Option<i64>)> = conn
+    let row: Option<Stored> = conn
         .query_row(
             "SELECT media, page, page_fetched_at FROM rec_media WHERE anilist_id = ?1",
             params![id as i64],
