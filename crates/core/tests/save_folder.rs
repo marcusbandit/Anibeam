@@ -634,6 +634,7 @@ fn a_rolling_download_of_a_new_show_keeps_the_folder_it_started_in() {
     let r = managed();
     let lib = add_library(&r, "Anime");
     r.http.push_for("app/version", 200, "v5.0.0");
+    r.http.push_for("app/version", 200, "v5.0.0");
     r.http.push_for("torrents/add", 200, "Ok.");
     let rolling = Call::DownloadReleasesWith {
         items: (1..=24).map(episode).collect(),
