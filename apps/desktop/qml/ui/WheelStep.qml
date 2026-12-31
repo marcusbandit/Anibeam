@@ -70,7 +70,8 @@ WheelHandler {
         var fresh = samples.filter(function(s) { return now - s.at < 100 })
         var v = fresh.reduce(function(sum, s) { return sum + s.v }, 0) / Math.max(1, fresh.length)
         forget()
-        if (Math.abs(v) <= 0.5) return    // apz.fling_min_velocity_threshold
+        // apz.fling_min_velocity_threshold, which Firefox counts in the screen's own pixels
+        if (Math.abs(v) * Keyboard.wheelScale() <= 0.5) return
         fling.velocity = v
         fling.at = currentPos()
         fling.restart()
@@ -140,7 +141,7 @@ WheelHandler {
         }
     }
     // A press or a new scroll over the content stops it, whichever item inside answers that,
-    // and so does a key that moves the focus, or the card it lands on would slide away
+    // and so does a key that moves the focus or opens a menu, or its card would slide away
     property Connections handHook: Connections {
         target: Keyboard
         enabled: root.fling.running

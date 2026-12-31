@@ -10,15 +10,16 @@
 //
 // And it sees each press and scroll before any item does, for WheelStep's momentum (#2019):
 // `touched` says where, so a glide stops under a hand that some other item answers,
-// `steered` is a key that moves the focus or the page, so what it lands on stays put, and
-// `wheelTime` and `swipe` are the event's own time and the swipe it belongs to, which QML's
-// WheelEvent leaves out.
+// `steered` is a key that moves the focus or the page or acts on a card, so the card stays
+// put, and `wheelTime`, `swipe` and `wheelScale` are the event's own time, the swipe it
+// belongs to and its window's scale, which QML's WheelEvent leaves out.
 #pragma once
 
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
 
 class QSinglePointEvent;
+class QWindow;
 
 class Keyboard : public QObject
 {
@@ -34,6 +35,7 @@ public:
     int tab() const { return m_tab; }
     Q_INVOKABLE double wheelTime() const { return m_wheelTime; }
     Q_INVOKABLE int swipe() const { return m_swipe; }
+    Q_INVOKABLE double wheelScale() const { return m_wheelScale; }
 
 signals:
     void ctrlChanged();
@@ -45,11 +47,12 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
-    void hand(QSinglePointEvent *event);
+    void hand(QWindow *window, QSinglePointEvent *event);
     void set(bool ctrl);
     void setTab(int tab);
     bool m_ctrl = false;
     int m_tab = 0;
     double m_wheelTime = 0;
     int m_swipe = 0;
+    double m_wheelScale = 1;
 };

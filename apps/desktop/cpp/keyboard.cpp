@@ -5,6 +5,7 @@
 #include <QMetaObject>
 #include <QTouchEvent>
 #include <QWheelEvent>
+#include <QWindow>
 
 Keyboard::Keyboard(QObject *parent) : QObject(parent)
 {
@@ -30,6 +31,7 @@ bool Keyboard::eventFilter(QObject *watched, QEvent *event)
             case Qt::Key_Left: case Qt::Key_Right: case Qt::Key_Up: case Qt::Key_Down:
             case Qt::Key_Tab: case Qt::Key_Backtab: case Qt::Key_Space:
             case Qt::Key_PageUp: case Qt::Key_PageDown: case Qt::Key_Home: case Qt::Key_End:
+            case Qt::Key_Return: case Qt::Key_Enter: case Qt::Key_Menu: case Qt::Key_F10:
                 emit steered();
                 break;
             default:
@@ -51,7 +53,7 @@ bool Keyboard::eventFilter(QObject *watched, QEvent *event)
     case QEvent::MouseButtonPress:
     case QEvent::Wheel:
         if (watched->isWindowType())
-            hand(static_cast<QSinglePointEvent *>(event));
+            hand(static_cast<QWindow *>(watched), static_cast<QSinglePointEvent *>(event));
         Q_FALLTHROUGH();
     case QEvent::MouseMove:
     case QEvent::HoverMove:
@@ -68,11 +70,12 @@ bool Keyboard::eventFilter(QObject *watched, QEvent *event)
     return QObject::eventFilter(watched, event);
 }
 
-void Keyboard::hand(QSinglePointEvent *event)
+void Keyboard::hand(QWindow *window, QSinglePointEvent *event)
 {
     if (event->type() == QEvent::Wheel) {
         const auto phase = static_cast<QWheelEvent *>(event)->phase();
         m_wheelTime = double(event->timestamp());
+        m_wheelScale = window->devicePixelRatio();
         if (phase == Qt::ScrollBegin)
             ++m_swipe;
         // The lift starts a glide, and the system's own momentum is no hand
