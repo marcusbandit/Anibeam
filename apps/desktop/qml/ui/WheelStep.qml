@@ -144,7 +144,7 @@ WheelHandler {
         }
     }
     // A press or a new scroll over the content stops it, whichever item inside answers that,
-    // and so does a key that moves the focus or opens a menu, or its card would slide away
+    // and so does a key, or the card or the cursor it acts on would slide away
     property Connections handHook: Connections {
         target: Keyboard
         enabled: root.fling.running

@@ -10,7 +10,7 @@
 //
 // And it sees each press and scroll before any item does, for WheelStep's momentum (#2019):
 // `touched` says where, so a glide stops under a hand that some other item answers,
-// `steered` is a key that moves the focus or the page or acts on a card, so the card stays
+// `steered` is any key but a bare modifier, so the card or the cursor it acts on stays
 // put, and `wheelTime`, `swipe` and `wheelScale` are the event's own time, the swipe it
 // belongs to and its window's scale, which QML's WheelEvent leaves out.
 #pragma once

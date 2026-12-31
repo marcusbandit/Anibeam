@@ -82,15 +82,13 @@ void Keyboard::hand(QWindow *window, QSinglePointEvent *event)
 void Keyboard::steer(int key)
 {
     switch (key) {
-    case Qt::Key_Left: case Qt::Key_Right: case Qt::Key_Up: case Qt::Key_Down:
-    case Qt::Key_Tab: case Qt::Key_Backtab: case Qt::Key_Space:
-    case Qt::Key_PageUp: case Qt::Key_PageDown: case Qt::Key_Home: case Qt::Key_End:
-    case Qt::Key_Return: case Qt::Key_Enter: case Qt::Key_Menu: case Qt::Key_F10:
-    case Qt::Key_Delete:
-        emit steered();
+    // Held for what comes next, and Ctrl alone only previews a click
+    case Qt::Key_Control: case Qt::Key_Shift: case Qt::Key_Alt: case Qt::Key_AltGr:
+    case Qt::Key_Meta: case Qt::Key_Super_L: case Qt::Key_Super_R:
+    case Qt::Key_CapsLock: case Qt::Key_NumLock:
         break;
     default:
-        break;
+        emit steered();
     }
 }
 
