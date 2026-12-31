@@ -856,7 +856,7 @@ fn torrent(v: &Value) -> Torrent {
         save_path: text(&v["save_path"]),
         content_path: text(&v["content_path"]),
         added_on: int(&v["added_on"]),
-        completion_on: int(&v["completion_on"]),
+        completion_on: finished_on(int(&v["completion_on"]), int(&v["added_on"])),
         tags: text(&v["tags"]),
         category: text(&v["category"]),
         series_id: None,
@@ -870,6 +870,17 @@ fn torrent(v: &Value) -> Torrent {
         resolution: String::new(),
         provider: String::new(),
         roll: None,
+    }
+}
+
+/// When a torrent finished, -1 for one that never has. Before 5.0 the client gives the clock's
+/// distance from UTC for that, and before 4.2 the largest 32-bit number, so a time ahead of the
+/// add is none.
+fn finished_on(at: i64, added: i64) -> i64 {
+    if at <= 0 || at < added || at == i64::from(u32::MAX) {
+        -1
+    } else {
+        at
     }
 }
 
@@ -1016,6 +1027,19 @@ mod tests {
 
     /// The HTTP client reads a backslash in an http(s) URL as a slash, so the tracker is
     /// the host it would announce to, never its path and passkey (#493).
+    #[test]
+    fn a_torrent_that_never_finished_has_no_finish_time_on_any_version() {
+        let at = |done: i64| {
+            torrent(&serde_json::json!({"added_on": 1_700_000_000, "completion_on": done}))
+                .completion_on
+        };
+        // 5.0, east and west of UTC before it, and 4.1
+        for never in [-1, -7200, 0, 21600, 4_294_967_295] {
+            assert_eq!(at(never), -1, "{never}");
+        }
+        assert_eq!(at(1_700_000_600), 1_700_000_600);
+    }
+
     #[test]
     fn a_tracker_written_with_backslashes_is_its_host() {
         assert_eq!(
