@@ -1,8 +1,9 @@
-//! The drives inside a library folder (#2142): one mounted on a folder in it, or behind a
+//! The drives inside a source (#2142): one mounted on a folder in it, or behind a
 //! link in it. What such a drive leaves behind when it is out may be an empty folder or no
 //! folder at all, and only the mount table tells that from shows that were deleted. Which
 //! drives there were is kept, since one may go while Anibeam is closed.
 
+use std::cell::LazyCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -54,14 +55,14 @@ pub(crate) fn follow(conn: &Connection, from: &str, to: &str) -> Result<(), Core
     keep(conn, to, moved.collect())
 }
 
-/// The folders whose drive is not among the `mounted`. One that is gone itself counts only
-/// where its drive was mounted, since a desktop removes that folder with the drive: a link
-/// that is gone was removed by somebody.
+/// The folders whose drive is not among the `mounted`. Only those that still lead to where
+/// it was mounted, there or not, since a desktop removes that folder with the drive: a link
+/// that is gone or leads elsewhere was changed by somebody.
 pub(crate) fn out(drives: &Drives, mounted: &HashSet<PathBuf>) -> Vec<String> {
+    let asleep = LazyCell::new(mounts::asleep);
     let away = |(at, mount): &(&String, &String)| {
-        let (at, mount) = (Path::new(at), Path::new(mount));
-        !mounted.contains(mount)
-            && (at.symlink_metadata().is_ok() || mounts::locate(at, &mounts::asleep()).0 == mount)
+        let mount = Path::new(mount);
+        !mounted.contains(mount) && mounts::locate(Path::new(at), &asleep).0.starts_with(mount)
     };
     let drives = drives.iter().filter(away);
     drives.map(|(at, _)| at.clone()).collect()
@@ -134,14 +135,20 @@ mod tests {
         let top = dir.path().canonicalize().unwrap();
         let (bare, gone) = (top.join("lib/bare"), top.join("lib/gone"));
         let (link, removed) = (top.join("lib/link"), top.join("lib/removed"));
+        let (moved, folder) = (top.join("lib/moved"), top.join("lib/folder"));
         let usb = top.join("usb");
         fs::create_dir_all(&bare).unwrap();
-        symlink(&usb, &link).unwrap();
+        // One link leads to another place now, and one is a plain folder.
+        fs::create_dir_all(&folder).unwrap();
+        symlink(top.join("other"), &moved).unwrap();
+        symlink(usb.join("Anime"), &link).unwrap();
         let all = drives(&[
             (&bare, &bare),
             (&gone, &gone),
             (&link, &usb),
             (&removed, &usb),
+            (&moved, &usb),
+            (&folder, &usb),
         ]);
         let want = [&bare, &gone, &link].map(|p| p.to_string_lossy().into_owned());
         assert_eq!(out(&all, &HashSet::new()), want);

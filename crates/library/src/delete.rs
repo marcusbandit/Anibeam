@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 
 use crate::Incoming;
 use crate::Library;
@@ -192,9 +192,59 @@ pub fn delete_episodes(
             EventBody::Notice,
         );
     }
+    if moved.is_ok() {
+        drop_out_of_reach(library, series, rows)?;
+    }
     let scan = super::scan::rescan_series(library, series);
     moved?;
     scan
+}
+
+/// Takes the deleted files that no scan can look for off the record, as on a drive that is
+/// out (#2142). A scan leaves those as they were, so this is the way to let go of the shows of
+/// a drive that never comes back.
+fn drop_out_of_reach(
+    library: &Library,
+    series: u64,
+    rows: Vec<(u64, Option<Row>)>,
+) -> Result<(), CoreError> {
+    let source: Option<u64> = library.services.store.read(move |c| {
+        Ok(c.query_row(
+            "SELECT src.id FROM series s JOIN sources src ON src.id = s.source_id
+             WHERE s.id = ?1 AND src.available = 1",
+            params![series as i64],
+            |r| r.get::<_, i64>(0).map(|id| id as u64),
+        )
+        .optional()?)
+    })?;
+    let Some(source) = source else {
+        return Ok(());
+    };
+    // One in a folder that may not be read is still there.
+    let gone = |path: &str| matches!(Path::new(path).try_exists(), Ok(false));
+    let ids: Vec<u64> = rows
+        .into_iter()
+        .filter_map(|(id, row)| Some((id, row?.path)))
+        .filter(|(_, path)| library.state.is_hidden(source, path) && gone(path))
+        .map(|(id, _)| id)
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let dir = library.services.paths.images_dir();
+    let cards = library.services.store.tx(move |tx| {
+        for id in &ids {
+            tx.execute("DELETE FROM files WHERE id = ?1", params![*id as i64])?;
+        }
+        super::cards::cards_for(tx, &dir, &[series])
+    })?;
+    // The scan that follows sees no change in it.
+    library.services.bus.debug(
+        Stage::Library,
+        format!("series {series} let go of files out of reach"),
+        EventBody::SeriesChanged { series: cards },
+    );
+    Ok(())
 }
 
 /// Where removed files went, as the catalog's `$place` names it: `deleted` where the

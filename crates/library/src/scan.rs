@@ -115,6 +115,14 @@ impl LibraryState {
         recover(&self.hidden).remove(&source);
     }
 
+    /// Whether the last scan of a source left what is on record at `path` as it was,
+    /// since it could not look there.
+    pub(crate) fn is_hidden(&self, source: u64, path: &str) -> bool {
+        let hidden = recover(&self.hidden);
+        let hidden = hidden.get(&source);
+        hidden.is_some_and(|all| all.iter().any(|at| under(path, at)))
+    }
+
     pub(crate) fn push_pending(&self, paths: Vec<String>) {
         recover(&self.pending_paths).extend(paths);
     }
@@ -239,6 +247,8 @@ pub struct Reconciled {
 struct Existing {
     id: u64,
     missing: bool,
+    /// None of its files is on record.
+    empty: bool,
     name: String,
 }
 
@@ -426,7 +436,8 @@ fn takes_from_another(
 /// what is beside it: a season folder that fails to read makes its wrapper look
 /// like one show. So with something unread, a series only goes when its files
 /// were looked for and are not there, and one read around the unread path takes
-/// nothing from another.
+/// nothing from another. A series with no file on record holds nothing back: its files
+/// were deleted by a person while they could not be looked for.
 pub fn reconcile_source(
     tx: &Transaction,
     source_id: u64,
@@ -443,7 +454,9 @@ pub fn reconcile_source(
     let mut existing: HashMap<(String, String), Existing> = HashMap::new();
     {
         let mut stmt = tx.prepare(
-            "SELECT id, kind, path, missing_since, folder_name FROM series WHERE source_id = ?1",
+            "SELECT id, kind, path, missing_since, folder_name,
+                    NOT EXISTS (SELECT 1 FROM files WHERE series_id = series.id)
+             FROM series WHERE source_id = ?1",
         )?;
         let rows = stmt.query_map(params![source_id as i64], |r| {
             Ok((
@@ -452,6 +465,7 @@ pub fn reconcile_source(
                     id: r.get::<_, i64>(0)? as u64,
                     missing: r.get::<_, Option<i64>>(3)?.is_some(),
                     name: r.get(4)?,
+                    empty: r.get(5)?,
                 },
             ))
         })?;
@@ -698,9 +712,10 @@ pub fn reconcile_source(
     // exactly as a full scan would mark it. Series outside the scope are
     // the ones it says nothing about. Sorted so the terminal event's order
     // does not depend on a hash map's.
+    let gone = |path: &str, e: &Existing| may_go(path) || e.empty && in_scope(path);
     let mut vanished: Vec<u64> = existing
         .iter()
-        .filter(|((_, path), e)| !e.missing && !seen.contains(&e.id) && may_go(path))
+        .filter(|((_, path), e)| !e.missing && !seen.contains(&e.id) && gone(path, e))
         .map(|(_, e)| e.id)
         .collect();
     vanished.sort_unstable();
@@ -982,28 +997,70 @@ pub(crate) fn shows_are_back(library: &Weak<Library>, source: u64, path: &str) -
     matches!(known, Some(Ok(shows)) if mostly_there(&shows))
 }
 
-/// What is on record at or below `at`, leaving `out` what is below those folders
-/// and what is on a drive further in that is not mounted.
+/// Which of these folders in a source, whose drives are out, do not hold what is on
+/// record there. All of it is read once, since there can be a link for every show.
+async fn without_their_shows(
+    library: &Arc<Library>,
+    source: &Target,
+    folders: Vec<String>,
+) -> Result<Vec<String>, CoreError> {
+    if folders.is_empty() {
+        return Ok(folders);
+    }
+    let (library, id) = (library.clone(), source.id);
+    let look = tokio::task::spawn_blocking(move || {
+        let known = Known::read(&library.services, id)?;
+        let without = |at: &String| {
+            let out = library.doubts_inside(at).into_iter().map(|(at, _)| at);
+            !mostly_there(&known.there(at, &out.collect::<Vec<_>>()))
+        };
+        Ok(folders.into_iter().filter(without).collect())
+    });
+    look.await.map_err(|e| CoreError::internal(e.to_string()))?
+}
+
+/// What is on record in a source, and the folders of any whose drive is out.
+struct Known {
+    shows: Vec<KnownSeries>,
+    away: Vec<String>,
+}
+
+impl Known {
+    fn read(services: &Services, source: u64) -> Result<Known, CoreError> {
+        let (shows, drives) = services
+            .store
+            .read(move |c| Ok((known_series(c, source)?, inner_drives::all_kept(c)?)))?;
+        let away = inner_drives::out(&drives, &mounts::mounted());
+        Ok(Known { shows, away })
+    }
+
+    /// Those at or below `at`, leaving `out` what is below those folders and what is
+    /// on a drive further in that is out.
+    fn there(&self, at: &str, out: &[String]) -> Vec<KnownSeries> {
+        let further_in = |o: &&String| *o != at && under(o, at);
+        let out: Vec<&String> = out
+            .iter()
+            .chain(self.away.iter().filter(further_in))
+            .collect();
+        let there = |p: &str| under(p, at) && !out.iter().any(|o| under(p, o));
+        let part = |(show, files): &KnownSeries| {
+            if files.is_empty() {
+                return there(show).then(|| (show.clone(), Vec::new()));
+            }
+            let files: Vec<_> = files.iter().filter(|f| there(&f.0)).cloned().collect();
+            (!files.is_empty()).then(|| (show.clone(), files))
+        };
+        self.shows.iter().filter_map(part).collect()
+    }
+}
+
 fn known_there(
     services: &Services,
     source: u64,
     at: &str,
     out: &[String],
 ) -> Result<Vec<KnownSeries>, CoreError> {
-    let (mut shows, mut drives) = services
-        .store
-        .read(move |c| Ok((known_series(c, source)?, inner_drives::all_kept(c)?)))?;
-    drives.retain(|folder, _| folder != at && under(folder, at));
-    let away = inner_drives::out(&drives, &mounts::mounted());
-    let there = |p: &str| under(p, at) && !out.iter().chain(&away).any(|o| under(p, o));
-    shows.retain_mut(|(show, files)| {
-        if files.is_empty() {
-            return there(show);
-        }
-        files.retain(|(file, _)| there(file));
-        !files.is_empty()
-    });
-    Ok(shows)
+    Ok(Known::read(services, source)?.there(at, out))
 }
 
 /// What came of looking for the shows of a folder that is in doubt.
@@ -1982,12 +2039,12 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     })
                     .await
                     .map_err(|e| CoreError::internal(e.to_string()))??;
-                    for at in out_before.iter().filter(|_| !asked) {
-                        if !left_alone.contains(at)
-                            && !holds_its_shows(&library, &target, at).await?
-                        {
-                            left_alone.push(at.clone());
-                        }
+                    let mut in_their_place: Vec<String> = Vec::new();
+                    if !asked {
+                        let look = out_before.iter().filter(|at| !left_alone.contains(at));
+                        let look = look.cloned().collect();
+                        in_their_place = without_their_shows(&library, &target, look).await?;
+                        left_alone.extend(in_their_place.iter().cloned());
                     }
 
                     // A drive that is not mounted still answers `is_dir`
@@ -2088,6 +2145,13 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                             left_alone.push(at.clone());
                         }
                     }
+                    // Said only of videos that are passed over: an empty folder is
+                    // just what its drive left behind.
+                    for at in in_their_place.iter().filter(|at| videos(at)) {
+                        say_refused(&library, ctx, at);
+                    }
+                    recover(&library.state.refused)
+                        .retain(|at| !drives.contains_key(at) || left_alone.contains(at));
                     let closed = library
                         .services
                         .store

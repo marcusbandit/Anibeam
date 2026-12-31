@@ -964,14 +964,16 @@ pub(crate) fn names(dir: &Path) -> HashSet<std::ffi::OsString> {
         .collect()
 }
 
-/// Whether nothing can be said of a file that was not found: a folder above it may
+/// Whether nothing can be said of a file that was not listed: a folder above it may
 /// not be read, or a link on the way leads nowhere.
 pub(crate) fn out_of_sight(file: &Path) -> bool {
     let denied = |e: &std::io::Error| e.kind() == std::io::ErrorKind::PermissionDenied;
     for at in file.ancestors() {
         match fs::symlink_metadata(at) {
             Ok(m) if m.is_symlink() && fs::metadata(at).is_err() => return true,
-            Ok(_) => return at != file && fs::read_dir(at).is_err_and(|e| denied(&e)),
+            // Its folder can be entered, and may still not be listed.
+            Ok(_) if at == file => {}
+            Ok(_) => return fs::read_dir(at).is_err_and(|e| denied(&e)),
             Err(e) if denied(&e) => return true,
             Err(_) => {}
         }
@@ -1026,6 +1028,22 @@ mod tests {
     use super::*;
     use std::fs;
     use std::path::Path;
+
+    /// Such a folder can be entered, so what is in it is there for whoever knows its name.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_in_a_folder_that_may_not_be_listed_is_out_of_sight() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let show = tmp.path().join("Show");
+        let file = show.join("Show - 01.mkv");
+        fs::create_dir(&show).unwrap();
+        fs::write(&file, b"x").unwrap();
+        assert!(!out_of_sight(&file));
+        fs::set_permissions(&show, fs::Permissions::from_mode(0o311)).unwrap();
+        assert!(out_of_sight(&file));
+        fs::set_permissions(&show, fs::Permissions::from_mode(0o755)).unwrap();
+    }
 
     #[test]
     fn a_part_of_a_show_is_told_from_a_show_named_like_one() {

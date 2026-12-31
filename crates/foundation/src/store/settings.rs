@@ -34,7 +34,7 @@ pub const PHONE_RULES_REKEPT: &str = "phone_rules_rekept";
 /// folder each show's own goes under, the films' folder and the tags. Absent
 /// until something sets it.
 pub const DOWNLOAD_PATHS: &str = "download_paths";
-/// By library folder, the folders in it that were on another drive when it was last scanned,
+/// By source, the folders in it that were on another drive when it was last scanned,
 /// each with that drive's mount point (`library::inner_drives`, #2142). Per machine.
 pub const DRIVES_INSIDE: &str = "drives_inside";
 /// Each file's watch together offset in seconds, by file id (#846). Per machine.
