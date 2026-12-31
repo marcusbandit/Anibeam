@@ -1,9 +1,10 @@
 """An invented tailnet and home network on one Linux runner, and a phone that speaks the host's
 protocol (crates/host-api) from any of their addresses.
 
-Addresses live on dummy interfaces: `tailscale0` holds the tailnet's, which the host finds on
-its own as it finds Tailscale's, `lan0` the home network's, and `bedout0` a public address no
-tailnet or home network owns. A request picks where it comes from with its source address.
+Addresses live on dummy interfaces: `tailscale0` holds the tailnet's of the Anibeams here, which
+the host finds on its own as it finds Tailscale's, `lan0` the home network's, and `bedout0` a
+public address no tailnet or home network owns. The other tailnet devices' are routed here and on
+no interface, since a host takes an address on one for its own computer. A request picks where it comes from with its source address.
 `ANIBEAM_TAILSCALE_STATUS` names a file that stands in for `tailscale status --json`."""
 
 import hashlib
@@ -49,7 +50,9 @@ def network():
         return
     if not sys.platform.startswith("linux"):
         raise Blocked("the invented networks are made with Linux dummy interfaces")
-    for name, addrs in (("tailscale0", [DESK, LAPTOP, PHONE, TV, FRIEND, NOBODY]),
+    for a in (PHONE, TV, FRIEND, NOBODY):
+        sudo("ip", "route", "replace", "local", f"{a}/32", "dev", "lo")
+    for name, addrs in (("tailscale0", [DESK, LAPTOP]),
                         ("lan0", [HOME, HOME_PHONE, HOME_OTHER, HOME_AWAY]),
                         ("bedout0", [PUBLIC])):
         have = subprocess.run(["ip", "link", "show", name], capture_output=True).returncode == 0

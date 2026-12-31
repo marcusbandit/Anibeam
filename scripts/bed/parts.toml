@@ -124,6 +124,7 @@
 "host.progress" = "Progress made on one device reaches the other once"
 "host.send" = "An episode is sent to the host, and a download goes to the host"
 "host.owner" = "A computer nobody owns asks who it belongs to, and other devices only read it until then"
+"host.unread" = "A host that cannot read Tailscale's status says so, and a normal launch does not"
 "host.home" = "Sharing on the home network works with no Tailscale"
 "host.service" = "anibeam serve hands the library to a window and takes it back"
 "backup.export" = "A backup is written, with and without private data"

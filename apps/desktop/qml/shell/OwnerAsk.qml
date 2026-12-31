@@ -13,7 +13,7 @@ Frost {
     id: root
     objectName: "owner-ask"
     readonly property bool asking: sharing && tagged && users.length > 0 && !Door.preferences.tailnet_owner && !kept.putAway
-    readonly property bool telling: !asking && unread !== "" && !told
+    readonly property bool telling: !asking && unread !== "" && !kept.told
     visible: !held && (asking || telling)
     radius: theme.radiusTile
     readonly property real pad: theme.space(4)
@@ -26,7 +26,6 @@ Frost {
     property bool tagged: false
     // What the host says while the status cannot be read
     property string unread: ""
-    property bool told: false
     // Each a TailnetPerson: { id, name, login, ... }
     property var users: []
 
@@ -35,9 +34,15 @@ Frost {
         location: Shell.settingsUrl
         category: "owner-ask"
         property bool putAway: false
+        property bool told: false
     }
 
-    function take(b) { tagged = !!b.tagged; users = b.users || [] }
+    function take(b) {
+        tagged = !!b.tagged
+        users = b.users || []
+        // The status was read, so the next time it cannot be is news
+        if ((b.devices || []).length > 0) kept.told = false
+    }
     // The tailnet is asked only while this computer shares; the fresh read comes as an event.
     // Tailscale may start after Anibeam, so it is asked again with each change to the sharing
     // until it says the computer is tagged
@@ -48,7 +53,6 @@ Frost {
         }
         sharing = status.enabled
         unread = status.unread ? status.message : ""
-        if (!status.unread) told = false
     }
     readonly property var names: frame.userNames(users)
     function pick(id) {
@@ -85,7 +89,7 @@ Frost {
                 anchors.right: parent.right
                 flat: true
                 icon: "x"
-                onClicked: if (root.telling) root.told = true; else kept.putAway = true
+                onClicked: if (root.telling) kept.told = true; else kept.putAway = true
                 Tooltip { msg: "action-close" }
             }
         }

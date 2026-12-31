@@ -409,6 +409,40 @@ def owner(bed):
         w.run([{"page": "settings", "props": {"tab": "advanced"}, "shot": "3-settings", "timeout": 20000}])
 
 
+@check("host.unread", on="linux", parts=["host.unread"], timeout=600)
+@tidy
+def unread(bed):
+    """A host that cannot read Tailscale's status says so on Home until it can, and a launch with the home network shared too does not"""
+    network()
+    said = "(function(){ var s = Door.call('GetHost', {}).reply.status; return s.enabled && s.urls.length > 0 && !!s.unread })()"
+    told = "(control.running || driver.item).findItem('owner-ask-text')"
+    root = bed.root("desk")
+    with desk_window(bed, root) as w:
+        quiet(w)
+        prefs(w, share_over_tailscale=True, share_on_home_network=True)
+        serving(w, DESK)
+    with desk_window(bed, root) as w:
+        quiet(w)
+        serving(w, DESK)
+        # Two looks come at once at such a launch, before the first read is back
+        for _ in range(20):
+            expect(not w.eval(said), "a launch says that a status it can read is unread")
+            time.sleep(0.5)
+        w.run([{"page": "home", "timeout": 20000}])
+        w.until(f"{told} === null || !{told}.visible", 5)
+    # The host looks once a minute
+    with desk_window(bed, root, status_value="not a status") as w:
+        quiet(w)
+        serving(w, DESK)
+        w.run([{"page": "home", "timeout": 20000}])
+        w.until(said, 90)
+        w.until(f"{told} !== null && {told}.visible", 15)
+        w.shot("1-unread")
+        write_status(bed.work / "status-desk", "desk", desk_status())
+        w.until(f"!{said}", 90)
+        w.until(f"{told} === null || !{told}.visible", 15)
+
+
 def ffprobe_seconds(path):
     out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
                          capture_output=True, text=True)

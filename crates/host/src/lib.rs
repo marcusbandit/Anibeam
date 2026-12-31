@@ -66,9 +66,6 @@ use anibeam_foundation::trust::{Asker, TailnetUser};
 /// How often the supervisor looks again: for Tailscale when it was not
 /// there, for a changed address when it was.
 const RECHECK: Duration = Duration::from_secs(60);
-/// How many looks in a row may find the tailnet not saying whose this machine is before the
-/// host says so: Tailscale may still be starting at the first.
-const UNREAD_LOOKS: u32 = 2;
 /// How long a stopping server gets to finish its answers before it is cut.
 const GRACE: Duration = Duration::from_secs(2);
 /// A port the stopped servers still hold is tried this often, this far
@@ -213,9 +210,18 @@ impl Status {
         }
         *now = next.clone();
         drop(now);
-        self.bus.info(
+        // A host with no window prints its warnings alone.
+        let level = if next.unread {
+            Level::Warn
+        } else {
+            Level::Info
+        };
+        self.bus.emit_said(
+            level,
             Stage::System,
+            None,
             format!("Tailnet host: {}", next.message),
+            None,
             EventBody::HostChanged { status: next },
         );
     }
@@ -393,6 +399,11 @@ impl Host {
         };
         self.see_owner();
         drop(reading);
+        let says = |t: &Option<Arc<trust::Tailnet>>| t.as_ref().is_some_and(|t| t.says_whose());
+        if says(&now) != says(&was) {
+            // The supervisor says whether the status can be read.
+            self.rebind.notify_one();
+        }
         say_ownerless(self, was.as_deref(), now.as_deref());
         now
     }
@@ -428,7 +439,7 @@ impl Host {
                 ))
             })
         };
-        let first = trust::decide(from, &off, Some(&known(self.tailnet(false))));
+        let first = trust::decide(from, &off, Some(&known(self.tailnet_asked())));
         if first != trust::Verdict::Unknown {
             return first;
         }
@@ -437,16 +448,30 @@ impl Host {
             return trust::Verdict::Serve;
         }
         if self.unsaid() {
-            self.read_aside();
             return first;
         }
         trust::decide(from, &off, Some(&known(self.tailnet(true))))
     }
 
-    /// Reads the tailnet again on a worker, for the next request: nobody waits for a
-    /// `tailscale` that may be hanging. One at a time, since the rest would only wait too.
+    /// The tailnet for a request that came in. Once a read was tried and it does not say
+    /// whose this machine is, a worker reads it again for the next request and this one goes
+    /// by what there is: `tailscale` may be hanging.
+    fn tailnet_asked(self: &Arc<Self>) -> Option<Arc<trust::Tailnet>> {
+        let tried = recover(&self.tailnet).0;
+        if tried.is_none() || !self.unsaid() {
+            return self.tailnet(false);
+        }
+        self.read_aside();
+        self.tailnet_now()
+    }
+
+    /// Reads the tailnet again on a worker. One at a time, since the rest would only wait
+    /// too, and none while the last read is as new as [`Host::tailnet`] would take.
     fn read_aside(self: &Arc<Self>) {
-        if self.reading.try_lock().is_ok() {
+        let old = recover(&self.tailnet)
+            .0
+            .is_none_or(|at| at.elapsed() >= TAILNET_AGAIN);
+        if old && self.reading.try_lock().is_ok() {
             let host = self.clone();
             self.services.handle.spawn_blocking(move || {
                 host.tailnet(true);
@@ -481,16 +506,13 @@ impl Host {
                 trust::asker(from, Some(&trust::local_tailnet(&mine)))
             }
         };
-        let first = self.tailnet(false);
+        let first = self.tailnet_asked();
         let asked = ask(&first);
         // A status need not list this machine's own addresses, as while Tailscale starts.
         if matches!(asked, Asker::Undecided | Asker::Unknown) && self.is_here(from) {
             return (Asker::Owner, me(&first));
         }
         if asked != Asker::Unknown {
-            if asked == Asker::Undecided && self.unsaid() {
-                self.read_aside();
-            }
             return (asked, me(&first));
         }
         let again = self.tailnet(true);
@@ -732,14 +754,24 @@ pub fn sync(host: &Arc<Host>) {
 
 /// The devices on the tailnet for Settings, each with whether it is trusted and
 /// whose profile it gets, and the people they belong to, as last read. It never
-/// waits: a fresh read runs on a worker and arrives as `TailnetDevicesChanged`.
+/// waits: a fresh read runs on a worker and arrives as `TailnetDevicesChanged` when it says
+/// anything else, since a shell may answer that event by asking here again.
 pub fn devices(host: &Arc<Host>) -> (Vec<TailnetDevice>, Vec<TailnetPerson>) {
+    let all = |host: &Host| {
+        let (devices, people) = listed(host);
+        let choices = owner_choices(host, &people);
+        (devices, people, choices)
+    };
+    let was = all(host);
+    let (devices, people) = (was.0.clone(), was.1.clone());
     let arc = host.clone();
     host.services.handle.spawn_blocking(move || {
         arc.tailnet(true);
-        say_devices(&arc);
+        if all(&arc) != was {
+            say_devices(&arc);
+        }
     });
-    listed(host)
+    (devices, people)
 }
 
 /// Tells the shells the devices and people of the tailnet as last read.
@@ -1195,12 +1227,11 @@ impl Serving {
         }
     }
 
-    /// [`Serving::status`], or once `looks` in a row found the tailnet not saying whose this
-    /// machine is, that its status cannot be read (#1830): the owner's devices are answered
-    /// as anybody's then, and nothing else here would say so.
-    fn status_after(&self, looks: u32) -> HostStatus {
+    /// [`Serving::status`], or with `unread` that Tailscale's status cannot be read (#1830):
+    /// the owner's devices are answered as anybody's then, and nothing else would say so.
+    fn status_as(&self, unread: bool) -> HostStatus {
         let status = self.status();
-        if looks < UNREAD_LOOKS {
+        if !unread {
             return status;
         }
         HostStatus {
@@ -1241,6 +1272,22 @@ struct Home {
     changed: Arc<tokio::sync::Notify>,
 }
 
+/// Whether the status has gone unread long enough to say so: Tailscale may still be
+/// starting, and the looks come as close together as they are woken.
+fn lasts(unsaid: Option<Instant>) -> bool {
+    unsaid.is_some_and(|since| since.elapsed() >= RECHECK)
+}
+
+/// Whether a tailnet device reaches one of `served`: a tailnet address, or every address of
+/// a machine that has one.
+fn on_tailnet(served: &[SocketAddr]) -> bool {
+    let local = anibeam_foundation::machine::local_addresses;
+    served.iter().any(|at| {
+        addr::is_tailscale(&at.ip())
+            || (at.ip().is_unspecified() && local().iter().any(addr::is_tailscale))
+    })
+}
+
 async fn supervise(
     host: Weak<Host>,
     status: Arc<Status>,
@@ -1254,8 +1301,8 @@ async fn supervise(
         ..HostStatus::default()
     };
     let mut serving: Option<Serving> = None;
-    // Looks in a row that found the tailnet not saying whose this machine is.
-    let mut unread = 0;
+    // Since when it serves on a tailnet that does not say whose this machine is.
+    let mut unsaid: Option<Instant> = None;
     // Reads of the MagicDNS name that found none since a tailnet address took.
     let mut nameless = 0;
     loop {
@@ -1311,7 +1358,7 @@ async fn supervise(
                 if let Some(tailnet_added) = news
                     && let Some(s) = serving.as_mut()
                 {
-                    status.put(Some(&cancel), s.status());
+                    status.put(Some(&cancel), s.status_as(lasts(unsaid)));
                     // Serving on the tailnet: learn the name and catch up
                     // with the owner's other Anibeams that are up. Not on an
                     // address a test or the env var chose, which is no
@@ -1319,7 +1366,7 @@ async fn supervise(
                     if tailnet_added && bind.is_none() {
                         nameless = 0;
                         if name_it(&host, s).await {
-                            status.put(Some(&cancel), s.status());
+                            status.put(Some(&cancel), s.status_as(lasts(unsaid)));
                         } else {
                             nameless = 1;
                         }
@@ -1334,7 +1381,7 @@ async fn supervise(
                     // phone that uses one outside `.ts.net` is refused as unknown.
                     if name_it(&host, s).await {
                         nameless = 0;
-                        status.put(Some(&cancel), s.status());
+                        status.put(Some(&cancel), s.status_as(lasts(unsaid)));
                     } else {
                         nameless += 1;
                     }
@@ -1346,13 +1393,15 @@ async fn supervise(
         {
             let served: Vec<SocketAddr> = s.listeners.iter().map(|l| l.at).collect();
             pull_owed(&host, &served);
-            unread = if host.unsaid() && served.iter().any(|at| addr::is_tailscale(&at.ip())) {
+            unsaid = if host.unsaid() && on_tailnet(&served) {
                 host.read_aside();
-                unread + 1
+                unsaid.or_else(|| Some(Instant::now()))
             } else {
-                0
+                None
             };
-            status.put(Some(&cancel), s.status_after(unread));
+            status.put(Some(&cancel), s.status_as(lasts(unsaid)));
+        } else {
+            unsaid = None;
         }
         tokio::select! {
             _ = cancel.cancelled() => break,
@@ -1979,10 +2028,13 @@ mod tests {
         };
         let plain = serving.status();
         assert!(!plain.unread);
-        assert_eq!(serving.status_after(UNREAD_LOOKS - 1), plain);
-        let said = serving.status_after(UNREAD_LOOKS);
+        assert_eq!(serving.status_as(false), plain);
+        let said = serving.status_as(true);
         assert!(said.unread && said.enabled && said.message != plain.message);
         assert_eq!(said.urls, plain.urls);
+        // Not at the first looks, however close together they come.
+        assert!(!lasts(None) && !lasts(Some(Instant::now())));
+        assert!(lasts(Instant::now().checked_sub(RECHECK)));
     }
 
     /// A request this machine makes to one of its own addresses is the owner's, whatever the
