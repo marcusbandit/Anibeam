@@ -241,6 +241,7 @@ fn progress_set_by_hand_stays_out_of_the_hours() {
         series: loose,
         progress: 3,
         season: None,
+        episode: None,
     })
     .unwrap();
 
@@ -286,6 +287,7 @@ fn progress_set_by_hand_stays_out_of_the_hours() {
         series: loose,
         progress: 1,
         season: None,
+        episode: None,
     })
     .unwrap();
     let left: i64 = core

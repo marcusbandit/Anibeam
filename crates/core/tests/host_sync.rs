@@ -602,6 +602,7 @@ fn tick(p: &Pair, season: u32, progress: u32) -> Reply {
         series: p.mine,
         progress,
         season: Some(season),
+        episode: None,
     };
     p.phone.call(call).unwrap()
 }
@@ -653,6 +654,7 @@ fn a_tick_says_so_of_an_episode_only_the_computer_holds() {
             series,
             progress,
             season,
+            episode: None,
         })
     };
     let said = |set: Result<Reply, CoreError>| match set {
@@ -688,6 +690,7 @@ fn a_tick_says_so_of_an_episode_only_the_computer_holds() {
         series: p.theirs,
         progress: 5,
         season: Some(2),
+        episode: None,
     };
     p.computer.call(there).unwrap();
     read(&p.phone, &p.heard);
@@ -708,12 +711,50 @@ fn a_tick_says_so_of_an_episode_only_the_computer_holds() {
                 series: p.theirs,
                 progress: 5,
                 season: Some(2),
+                episode: None,
             })
             .unwrap();
         read(&p.phone, &p.heard);
         assert!(seen(&p.phone, p.mine, 2).ends_with(&[5]));
         assert!(said(set(&p, progress)));
     }
+
+    // Unticking episode 5 there sends the count a tick on 4 here does, so the page names it
+    let mine = [run(1, 1..=12), run(2, 1..=4)].concat();
+    let p = pair(&mine, &run(2, 5..=5));
+    let there = Call::SetProgress {
+        series: p.theirs,
+        progress: 5,
+        season: Some(2),
+        episode: None,
+    };
+    p.computer.call(there).unwrap();
+    read(&p.phone, &p.heard);
+    let on = |episode| {
+        p.phone.call(Call::SetProgress {
+            series: p.mine,
+            progress: 4,
+            season: Some(2),
+            episode: Some(episode),
+        })
+    };
+    assert_eq!(on(4.0).unwrap(), Reply::Ok);
+    assert!(said(set(&p, 3)));
+    assert_eq!(seen(&p.phone, p.mine, 2), [1, 2, 3, 5]);
+    assert!(said(on(5.0)));
+}
+
+/// With no match an episode has the season it is listed under, so the computer's takes the
+/// place of the one missing here.
+#[test]
+fn an_episode_the_computer_holds_of_an_unmatched_show_is_listed_once() {
+    let mine = [run(1, 1..=2), run(2, 1..=4), run(2, 6..=6)].concat();
+    let p = pair(&mine, &run(2, 5..=5));
+    fixtures::match_series(&p.phone, p.mine, None, None);
+    let detail = page(&p.phone, p.mine);
+    let there = |e: &&Episode| (e.season, e.number) == (Some(2), 5.0);
+    assert_eq!(detail.episodes.iter().filter(there).count(), 1);
+    assert_eq!(detail.absent, []);
 }
 
 /// Which season the entry holds is read over every device's episodes: season 1 on the computer
@@ -833,6 +874,7 @@ fn with_no_tracker_the_button_reaches_the_computer_and_a_special_moves_no_rewatc
         series: p.mine,
         progress: 2,
         season: Some(0),
+        episode: None,
     };
     assert!(p.phone.call(special).is_err());
     assert_eq!(seen(&p.phone, p.mine, 1).len(), 8);

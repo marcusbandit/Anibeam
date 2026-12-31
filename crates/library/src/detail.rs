@@ -365,7 +365,7 @@ impl Snapshot {
         let season = self
             .card_season(row)
             .or_else(|| episodes.last().and_then(|f| f.season));
-        let counts_in = (!row.seasoned())
+        let counts_in = cards::has_entry(&card)
             .then(|| cards::counts_in(&self.counted_seasons(row), season))
             .flatten();
         let airing = self.airing_of(row);
@@ -384,8 +384,8 @@ impl Snapshot {
                 let detail = zip.episode(season, f64::from(number));
                 AbsentEpisode {
                     number,
-                    season,
-                    counts_in,
+                    season: counts_in.or(season),
+                    listed_in: counts_in.and(season),
                     code: labels::episode_code(season, f64::from(number)),
                     title: detail
                         .and_then(|d| d.title.clone())

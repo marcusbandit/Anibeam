@@ -736,6 +736,7 @@ impl Core {
                 series,
                 progress,
                 season,
+                ..
             } => {
                 return writes::set_progress_as(
                     &self.trackers,
@@ -1113,11 +1114,14 @@ impl Core {
                 series,
                 progress,
                 season,
+                episode,
             } => {
                 // A count kept off the list is saved for the files here. One that was to
-                // change an episode only another device holds says so (#2165)
+                // change an episode only another device holds says so (#2165), to a page
+                // of this device: another's shows none of a third one's episodes
                 let mut missed = None;
                 if let Some(season) = season
+                    && here
                     && crate::host::libraries::any(&self.host)
                     && !writes::counts(&self.trackers, series, season)?
                 {
@@ -1125,7 +1129,8 @@ impl Core {
                     let Reply::SeriesDetail { detail } = page else {
                         return Err(CoreError::internal("the page's reply was not one"));
                     };
-                    missed = crate::host::libraries::beyond_reach(&detail, season, progress);
+                    missed =
+                        crate::host::libraries::beyond_reach(&detail, season, progress, episode);
                 }
                 let set = writes::set_progress(&self.trackers, series, progress, season)?;
                 missed.map_or_else(|| Ok(started_or_ok(set)), Err)

@@ -506,10 +506,11 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary], finished
     };
     let first = tracked.seasons.first().copied();
     // The rows with no file go by the same seasons, where the match has a list entry
-    let m = card.match_info.as_ref();
-    if m.is_some_and(|m| m.anilist_id.is_some() || m.mal_id.is_some()) {
+    if cards::has_entry(card) {
         for a in &mut detail.absent {
-            a.counts_in = cards::counts_in(&tracked.seasons, a.season);
+            let listed = a.listed_in.or(a.season);
+            let counts_in = cards::counts_in(&tracked.seasons, listed);
+            (a.season, a.listed_in) = (counts_in.or(listed), counts_in.and(listed));
         }
     }
     // Rows there with no season are drawn as season 1's, and a mark on them goes to the entry
@@ -593,7 +594,7 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary], finished
             row.cube = if row.watched { "w" } else { "d" }.to_string();
             detail
                 .absent
-                .retain(|a| slot(a.counts_in.or(a.season), f64::from(a.number)) != key);
+                .retain(|a| slot(a.season, f64::from(a.number)) != key);
             detail.episodes.push(row);
         }
     }
@@ -1096,7 +1097,7 @@ mod tests {
         detail.absent = vec![AbsentEpisode {
             number: 2,
             season: None,
-            counts_in: None,
+            listed_in: None,
             code: "EP 2".into(),
             title: None,
             air_date: None,
@@ -1142,7 +1143,7 @@ mod tests {
         let absent = |number| AbsentEpisode {
             number,
             season: Some(2),
-            counts_in: None,
+            listed_in: None,
             code: format!("S02E{number}"),
             title: None,
             air_date: None,
@@ -1154,7 +1155,8 @@ mod tests {
         overlay_detail(&mut detail, &hosts, &HashSet::new());
         let left: Vec<_> = detail.absent.iter().collect();
         assert_eq!(left.len(), 1, "the host holds S01E11");
-        assert_eq!((left[0].number, left[0].counts_in), (12, Some(1)));
+        let (season, listed_in) = (left[0].season, left[0].listed_in);
+        assert_eq!((left[0].number, season, listed_in), (12, Some(1), Some(2)));
     }
 
     /// This device's list is at the end of season 1. A host's rows of season 2 are not

@@ -132,7 +132,7 @@ Item {
             known[Math.floor(n)] = { at: at, guess: !!guess }
         }
         ;(page.detail ? page.detail.episodes : []).forEach(function(e) { if (season === null || (e.season || 1) === season) mark(e.number, e.air_date, false) })
-        ;(page.detail && page.detail.absent ? page.detail.absent : []).forEach(function(e) { if (season === null || (e.season || 1) === season) mark(e.number, e.air_date, false) })
+        ;(page.detail && page.detail.absent ? page.detail.absent : []).forEach(function(e) { if (season === null || (e.listed_in || e.season || 1) === season) mark(e.number, e.air_date, false) })
         ;(page.detail && page.detail.upcoming ? page.detail.upcoming : []).forEach(function(e) { if (season === null || (e.season || 1) === season) mark(e.number, e.at, e.predicted) })
         var endAt = card.episodes_set === undefined || card.episodes_set === null ? 0 : card.episodes_set
         scheduleSheet.need().openFor(page.props.id, page.title, season, page.scheduleNotes, Math.max(upTo, endAt + 2), out, endAt, known, page.siteName)
@@ -458,9 +458,8 @@ Item {
     // Whether a mark in `season` goes to the list entry. Any other is kept on this device, and
     // the entry's count is no way back for it (#2165)
     function onTheEntry(season) { return (detail.on_entry || []).indexOf(season) >= 0 }
-    // The season a mark on a row goes with: a row with no file may carry a number of the list
-    // entry's under the newest season's name
-    function markSeason(ep) { return ep.counts_in ?? ep.season ?? 1 }
+    // The season a mark on a row goes with: a row with no file may be listed under another
+    function markSeason(ep) { return ep.mark_season ?? ep.season ?? 1 }
     function marker(ep) {
         var watched = !!ep.watched
         var target = watched ? Math.max(0, Math.floor(ep.number) - 1) : Math.floor(ep.number)
@@ -472,9 +471,11 @@ Item {
         // An absent episode has no file; its integral number reads the target on its own
         optimisticFile = ep.file !== undefined ? ep.file : -1
         optimisticWatched = !watched
-        // The season goes along: a list entry holds one, and marks kept here are kept per season
-        var r = Door.call("SetProgress", { series: id, progress: Math.max(0, target), season })
-        if (r.error) { optimisticProgress = -1; optimisticFile = -1; frame.fail(r.error, page.retry(function() { return Door.call("SetProgress", { series: id, progress: Math.max(0, target), season }) }, "")); return }
+        // The season goes along: a list entry holds one, and marks kept here are kept per season.
+        // The episode tells an untick from a tick
+        var call = { series: id, progress: Math.max(0, target), season, episode: ep.number }
+        var r = Door.call("SetProgress", call)
+        if (r.error) { optimisticProgress = -1; optimisticFile = -1; frame.fail(r.error, page.retry(function() { return Door.call("SetProgress", call) }, "")); return }
         // A mark that moves more than one episode says so, with the way back
         if (before >= 0 && onTheEntry(season) && Math.abs(target - before) > 1)
             frame.toast(target > before ? words.t("series-watched-up-to", { episode: words.episodeName("", target) }) : words.t("series-unwatched-from", { episode: words.episodeName("", target + 1) }), 8, words.t("series-undo"),
@@ -494,7 +495,7 @@ Item {
     readonly property var episodeRows: {
         if (!detail) return []
         var absent = (detail.absent || []).map(function(a) {
-            return { number: a.number, season: a.season, counts_in: a.counts_in, code: a.code, title: a.title, air_date: a.air_date, cube: a.cube, absent: true, watched: false, next_up: false,
+            return { number: a.number, season: a.listed_in ?? a.season, mark_season: a.season, code: a.code, title: a.title, air_date: a.air_date, cube: a.cube, absent: true, watched: false, next_up: false,
                      still: a.still || null, synopsis: a.synopsis || "" }
         })
         var ahead = (detail.upcoming || []).map(function(u) {

@@ -1049,16 +1049,15 @@ fn list(detail: &SeriesDetail) -> Listed {
     }
     for a in &detail.absent {
         let number_f = f64::from(a.number);
-        let counts_in = a.counts_in.or(a.season);
+        let listed = a.listed_in.or(a.season);
         keyed.push((
-            (order(a.season), number_f),
-            a.season,
+            (order(listed), number_f),
+            listed,
             Row {
                 k: 'a',
                 file: 0,
                 n: a.number.to_string(),
-                mark: (tracked && countable(number_f, counts_in))
-                    .then(|| whole(number_f, counts_in)),
+                mark: (tracked && countable(number_f, a.season)).then(|| whole(number_f, a.season)),
                 title: a
                     .title
                     .clone()

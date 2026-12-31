@@ -590,7 +590,7 @@ pub fn series(
     }
     for a in &detail.absent {
         lines.push((
-            (a.season.unwrap_or(1), f64::from(a.number)),
+            (a.listed_in.or(a.season).unwrap_or(1), f64::from(a.number)),
             EpisodeLine {
                 code: a.code.clone().into(),
                 title: a
@@ -619,10 +619,10 @@ pub fn series(
                 remote: false,
                 versions: Default::default(),
                 // Not on the phone: only a tracker keeps the mark.
-                markable: tracked && countable(f64::from(a.number), a.counts_in.or(a.season)),
+                markable: tracked && countable(f64::from(a.number), a.season),
                 watched: matches!(a.cube.as_str(), "w" | "l"),
                 number: a.number as f32,
-                season: a.counts_in.or(a.season).unwrap_or(1) as i32,
+                season: a.season.unwrap_or(1) as i32,
                 place: Default::default(),
                 downloading: false,
             },

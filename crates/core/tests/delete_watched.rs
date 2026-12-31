@@ -339,6 +339,10 @@ fn no_delete_takes_the_specials_a_shows_count_does_not_reach() {
     let lib = dir.path().join("lib");
     let src = fixtures::insert_source(&core, &lib.to_string_lossy());
     let left = [(0, 1), (0, 2), (0, 3)];
+    // Nor beside an entry of one, whose page ticks them for the person to look at
+    let (web, _, web_paths) = seasons(&core, src, &lib, "Web", 6, 12, Some(12), &left);
+    entry_format(&core, 6, "ONA");
+    assert_eq!(card(&core, web).watched_on_disk, 0);
     let (id, files, paths) = seasons(&core, src, &lib, "Left", 5, 12, Some(12), &left);
     fixtures::insert_completed(&core, id, "S00E02", 0);
     assert_eq!(ticked(&core, id), files[1..2]);
@@ -348,6 +352,7 @@ fn no_delete_takes_the_specials_a_shows_count_does_not_reach() {
         core.call(Call::DeleteWatched { finished_shows }).unwrap();
         let there: Vec<_> = paths.iter().map(|p| p.exists()).collect();
         assert_eq!(there, [true, false, true]);
+        assert!(web_paths.iter().all(|p| p.exists()));
     }
     core.shutdown();
 }

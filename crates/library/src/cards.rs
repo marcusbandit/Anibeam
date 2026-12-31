@@ -9,6 +9,7 @@ use std::path::Path;
 use rusqlite::Connection;
 
 use crate::labels;
+use crate::readings::specials_are_episodes;
 use crate::schedule::{NoteRow, When};
 use crate::snapshot::{AiringRow, FileRow, NextEpisode, SeriesRow, Snapshot, season_of};
 use anibeam_contract::*;
@@ -89,7 +90,7 @@ pub fn on_every_device(
 /// [`SeriesDetail::on_entry`] of a page whose show has `episodes`, over every device.
 pub(crate) fn seasons_on_entry(detail: &SeriesDetail, episodes: &[(u32, f64)]) -> Vec<u32> {
     let files = detail.episodes.iter().chain(&detail.unmatched_files);
-    let absent = detail.absent.iter().map(|a| a.counts_in.or(a.season));
+    let absent = detail.absent.iter().map(|a| a.season);
     let rows: BTreeSet<u32> = (files.map(|e| e.season).chain(absent))
         .map(|season| season.unwrap_or(1))
         .collect();
@@ -97,6 +98,12 @@ pub(crate) fn seasons_on_entry(detail: &SeriesDetail, episodes: &[(u32, f64)]) -
     rows.into_iter()
         .filter(|season| on_the_entry(episodes, format, *season))
         .collect()
+}
+
+/// Whether the card's match has an entry on a tracker's list.
+pub(crate) fn has_entry(card: &SeriesCard) -> bool {
+    let m = card.match_info.as_ref();
+    m.is_some_and(|m| m.anilist_id.is_some() || m.mal_id.is_some())
 }
 
 /// The season a mark on an episode with no file goes with, where that is not `season`: its
@@ -791,11 +798,13 @@ impl Snapshot {
     /// What counts as watched for the disk counts and the deletes across the library, where
     /// nobody has looked at the ticks first. A folder with more than one season may be matched
     /// to any of them, so there the tracker's progress counts for nothing and only what was
-    /// finished here does.
+    /// finished here does. So it is with specials alone, but for an entry of specials or OVAs.
     pub fn watched_of(&self, row: &SeriesRow) -> Watched<'_> {
         let episodes = self.files_of(row.id).iter().filter(|f| f.is_episode);
         let on_disk: BTreeSet<u32> = episodes.map(season_of).collect();
-        let sure = on_disk.len() <= 1;
+        let format = row.media.as_ref().and_then(|m| m.format.as_deref());
+        let specials = on_disk.contains(&0);
+        let sure = on_disk.len() <= 1 && (!specials || specials_are_episodes(format));
         let seasons = sure.then(|| self.counted_seasons(row));
         self.watched_in(row, seasons.unwrap_or_default())
     }

@@ -1042,16 +1042,23 @@ pub fn any(host: &Host) -> bool {
 
 /// What to say of a count set in `season` of this device's own show and kept off every list,
 /// when it was to change an episode only another device holds: that one is saved nowhere
-/// (#2165). `page` is as it was drawn when the count was set.
-pub fn beyond_reach(page: &SeriesDetail, season: u32, progress: u32) -> Option<CoreError> {
+/// (#2165). `page` is as it was drawn when the count was set, on `episode` where that is known.
+pub fn beyond_reach(
+    page: &SeriesDetail,
+    season: u32,
+    progress: u32,
+    episode: Option<f64>,
+) -> Option<CoreError> {
     let past = f64::from(progress) + 1.0;
     let rows = page.episodes.iter();
     let rows = rows.filter(|e| e.season.unwrap_or(1) == season && e.number >= 1.0);
-    // The page sends a tick as its own episode's number, and an untick as the one before: so a
-    // count that ends on an unwatched episode is a tick, which leaves what was watched
-    // elsewhere after it alone
+    // A tick leaves what was watched elsewhere after it alone. From a page that does not say
+    // which episode it was set on, a count that ends on an unwatched one is a tick
     let mut last = rows.clone().filter(|e| e.number.floor() == past - 1.0);
-    let ticked = last.any(|e| !e.watched);
+    let ticked = match episode {
+        Some(episode) => episode < past,
+        None => last.any(|e| !e.watched),
+    };
     let changed = rows.filter(|e| match ticked {
         true => e.number < past && !e.watched,
         false => e.number >= past && e.watched,

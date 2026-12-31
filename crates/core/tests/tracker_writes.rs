@@ -109,6 +109,7 @@ fn a_hidden_series_is_refused() {
             series,
             progress: 3,
             season: None,
+            episode: None,
         },
         Call::SetScore {
             series,
@@ -158,6 +159,7 @@ fn an_unmatched_series_is_refused() {
             series,
             progress: 1,
             season: None,
+            episode: None,
         })
         .unwrap(),
         Reply::Ok
@@ -196,6 +198,7 @@ fn set_progress_marks_locally_when_no_tracker_is_connected() {
             series,
             progress: 2,
             season: None,
+            episode: None,
         })
         .unwrap(),
         Reply::Ok
@@ -216,6 +219,7 @@ fn set_progress_marks_locally_when_no_tracker_is_connected() {
             series,
             progress: 0,
             season: None,
+            episode: None,
         })
         .unwrap(),
         Reply::Ok
@@ -805,6 +809,7 @@ fn a_count_set_by_hand_replaces_a_kept_mark() {
             series,
             progress: 4,
             season: None,
+            episode: None,
         },
     );
     common::wait_job(&c, job);
@@ -829,6 +834,7 @@ fn a_correction_that_fails_still_takes_a_kept_mark_back() {
             series,
             progress: 4,
             season: None,
+            episode: None,
         },
     );
     common::wait_job(&c, job);
@@ -851,6 +857,7 @@ fn a_higher_count_that_fails_leaves_a_kept_mark() {
             series,
             progress: 7,
             season: None,
+            episode: None,
         },
     );
     common::wait_job(&c, job);
@@ -1078,6 +1085,7 @@ fn marks_made_while_mal_waits_for_a_new_sign_in_are_kept_for_it() {
                 series,
                 progress,
                 season: Some(season),
+                episode: None,
             };
             if with_anilist {
                 entry(&http, 4, "CURRENT", 0);
@@ -1150,6 +1158,7 @@ fn a_count_set_by_hand_changes_what_is_kept_for_mal() {
             series,
             progress,
             season: Some(season),
+            episode: None,
         })
         .unwrap()
     };
@@ -1245,6 +1254,7 @@ fn tick(series: u64, progress: u32, season: Option<u32>) -> Call {
         series,
         progress,
         season,
+        episode: None,
     }
 }
 
@@ -1358,12 +1368,12 @@ fn a_tick_on_an_episode_not_here_reaches_the_list() {
         panic!("expected series detail");
     };
     let absent = detail.absent.iter();
-    let rows: Vec<_> = absent.map(|a| (a.number, a.season, a.counts_in)).collect();
-    assert_eq!(rows, [(11, Some(2), Some(1)), (12, Some(2), Some(1))]);
+    let rows: Vec<_> = absent.map(|a| (a.number, a.season, a.listed_in)).collect();
+    assert_eq!(rows, [(11, Some(1), Some(2)), (12, Some(1), Some(2))]);
 
     entry(&http, 10, "CURRENT", 0);
     saved(&http);
-    common::wait_job(&c, started(&core, tick(series, 11, rows[0].2)));
+    common::wait_job(&c, started(&core, tick(series, 11, rows[0].1)));
     assert_eq!(sent(&http), [11]);
 }
 

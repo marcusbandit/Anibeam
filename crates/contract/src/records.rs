@@ -443,11 +443,12 @@ pub struct EpisodeVersion {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct AbsentEpisode {
     pub number: u32,
+    /// The season a mark on it goes with.
     pub season: Option<u32>,
-    /// The season a mark on it goes with, where that is not `season`: the number
-    /// is the list entry's, which holds another one (#2165).
+    /// The season it is listed under, where that is not `season`: the newest one on
+    /// disk, beside a list entry that holds another (#2165).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub counts_in: Option<u32>,
+    pub listed_in: Option<u32>,
     pub code: String,
     pub title: Option<String>,
     pub air_date: Option<SystemTime>,

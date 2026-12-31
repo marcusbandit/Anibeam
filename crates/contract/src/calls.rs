@@ -255,6 +255,10 @@ pub enum Call {
         /// (#2165). None is the entry's own season, or season 1 with no tracker.
         #[serde(default)]
         season: Option<u32>,
+        /// The episode it was set on, on a page: a count below it is an untick, of
+        /// that one and all after it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        episode: Option<f64>,
     },
     SetScore {
         series: u64,

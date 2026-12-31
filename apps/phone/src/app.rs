@@ -1905,7 +1905,8 @@ impl App {
             .detail
             .as_ref()
             .and_then(|d| d.card.watched.filter(|_| d.on_entry.contains(&season)));
-        self.set_progress(core, series, target, season, before);
+        let set_on = Some(f64::from(number));
+        self.set_progress(core, series, target, season, set_on, before);
     }
 
     fn set_progress(
@@ -1914,6 +1915,7 @@ impl App {
         series: u64,
         target: u32,
         season: u32,
+        set_on: Option<f64>,
         before: Option<u32>,
     ) {
         if self.mark_busy {
@@ -1927,6 +1929,7 @@ impl App {
                     series,
                     progress: target,
                     season: Some(season),
+                    episode: set_on,
                 });
                 let _ = slint::invoke_from_event_loop(move || {
                     with_app(|app| {
@@ -1963,7 +1966,7 @@ impl App {
         };
         self.show_mark();
         if let Some(core) = crate::local::core() {
-            self.set_progress(core, series, before, season, None);
+            self.set_progress(core, series, before, season, None, None);
         }
     }
 
