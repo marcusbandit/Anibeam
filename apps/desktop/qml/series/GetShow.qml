@@ -1072,7 +1072,7 @@ Item {
                         msg: "get-show-cancel-all"
                         icon: "x"
                         onClicked: root.cancelAll(cancelAllButton, root.activeTorrents)
-                        Tooltip { text: words.t(root.remoteClient !== "" ? "get-show-cancel-all-tip-remote" : "get-show-cancel-all-tip", { client: root.remoteClient }) }
+                        Tooltip { text: words.t(root.remoteClient !== "" ? "activity-column-cancel-all-tip" : "get-show-cancel-all-tip") }
                     }
                 }
             }
@@ -1685,7 +1685,7 @@ Item {
                             text: busy ? words.t("get-show-cancelling") : words.t("action-cancel")
                             icon: "x"
                             onClicked: root.cancelTorrent(cancelButton, card.t)
-                            Tooltip { text: words.t(root.remoteClient !== "" ? "get-show-cancel-tip-remote" : "get-show-cancel-tip", { client: root.remoteClient }) }
+                            Tooltip { text: words.t(root.remoteClient !== "" ? "activity-column-cancel-tip" : "get-show-cancel-tip") }
                         }
                     }
                     // The client's own option, per torrent

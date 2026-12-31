@@ -524,8 +524,8 @@ Item {
     }
     readonly property var suggestKeys: ["search"].concat(suggestRows.map(function(r) { return r.key }), magnetOk ? ["film"] : [])
     // The row Return takes for a magnet nobody has stepped from: the show of its exact name,
-    // or Film once AniList has had its say and the name is no show's. 0 is none: a name that
-    // only overlaps is a person's to pick
+    // or Film once AniList has answered and the name is no show's. 0 is none: a name that only
+    // overlaps, and Film while AniList cannot be reached, are a person's to pick
     readonly property int magnetPick: {
         var film = suggestRows.length + 1
         for (var i = 0; i < suggestRows.length; i++) {
@@ -534,7 +534,7 @@ Item {
             if (magnetNumbered || (r.lib ? r.lib.kind !== "Movie" : String(r.ani.format).toUpperCase() !== "MOVIE")) return i + 1
             break
         }
-        return magnetOk && !magnetNumbered && aniState !== "out" ? film : 0
+        return magnetOk && !magnetNumbered && aniState === "done" ? film : 0
     }
     // Every row a key can step to: the shows, and for a magnet Film after them
     readonly property int suggestCount: suggestRows.length + (magnetOk ? 1 : 0)
@@ -650,7 +650,7 @@ Item {
             page.selected = left
         }
         page.listEnd(s.title, s.error, s.added && !s.added.pending && !s.follow ? words.t("downloads-added-torrents", { count: s.added.count }) : frame.downloadSends.said(s),
-                     function() { frame.downloadSends.again(s) })
+                     function() { frame.downloadSends.again(s) }, s.of)
         // A host's rule lives there: its result names no folder, and there is nothing here to
         // open. A failure told on the list keeps it up
         if (s.subscribed && s.subscribed.save_path && page.listEnds.every(function(e) { return e.ok })) page.watchSubscription(s.subscribed)
@@ -888,21 +888,24 @@ Item {
     property var preview: null
     property real previewJob: -1
     // How each thing sent from this list ended, and a preview that failed:
-    // { title, ok, text, detail, label, act }
+    // { of, title, ok, text, detail, label, act }, `of` what was sent and "" for a preview
     property var listEnds: []
     readonly property bool acting: pendingFor(listKey)
-    function listEnd(title, error, text, retry) {
-        var end = { title: title, ok: !error, text: error ? page.errorWords(error) : text, detail: error ? page.detailOf(error) : "" }
+    function listEnd(title, error, text, retry, of) {
+        var end = { of: of || "", title: title, ok: !error, text: error ? page.errorWords(error) : text, detail: error ? page.detailOf(error) : "" }
         var fix = error ? page.fixOf(error, retry ? function() { page.dropEnd(end); retry() } : null) : ({})
         end.label = fix.label || ""
         end.act = fix.act || null
         page.listEnds = page.listEnds.concat([end])
     }
+    function dropNotes() { page.listEnds = page.listEnds.filter(function(e) { return e.of !== "" }) }
     function dropEnd(end) { page.listEnds = page.listEnds.filter(function(e) { return e !== end }) }
-    // Sent from the list. What went well before is old news by now, and so is the last try of
-    // the same thing; another one's failure stays until it is tried again
+    // Sent from the list. What went well before is old news by now, and so are a preview that
+    // failed and the last try of the same thing; another one's failure stays until it is tried
+    // again
     function sendFromList(what) {
-        if (!page.acting) page.listEnds = page.listEnds.filter(function(e) { return !e.ok && e.title !== what.title })
+        what.of = what.follow ? "follow:" + what.title : (what.download.film ? "film:" : "get:") + what.links.join(" ")
+        page.listEnds = page.listEnds.filter(function(e) { return e.of !== "" && (page.acting || (!e.ok && e.of !== what.of)) })
         frame.downloadSends.send(Object.assign({ key: page.listKey, taker: page.taker(), download: null, follow: null }, what))
     }
     // The button an error offers, read the way frame.fail reads it (#538): a settings fix
@@ -1102,12 +1105,7 @@ Item {
             return
         }
         page.closeGet()
-        // The same search again, or on another source, is still the same show's list
-        if (q !== page.listQuery) { page.gridReturn = null; page.startList(q, true) }
-        else if (!only) page.showDismissed = false
         page.suggestClosed = true
-        page.dropSearches()
-        page.searchJob = -1
         var jobs = {}, results = {}, failed = []
         for (var i = 0; i < names.length; i++) {
             var r = Door.searchReleases(q, names[i])
@@ -1115,9 +1113,17 @@ Item {
             jobs[r.reply.job] = names[i]
             results[names[i]] = { state: "searching" }
         }
-        page.searchJobs = jobs
-        page.searchResults = results
-        if (!Object.keys(jobs).length) {
+        // The same search again, or on another source, is still the same show's list. Another
+        // one that no source took leaves the list on screen as it is
+        var started = Object.keys(jobs).length > 0, same = q === page.listQuery
+        if (started || same) {
+            if (!same) { page.gridReturn = null; page.startList(q, true) }
+            else if (!only) page.showDismissed = false
+            page.dropSearches()
+            page.searchJobs = jobs
+            page.searchResults = results
+        }
+        if (!started) {
             if (failed.length === 1) page.failSearch(failed[0], function() { page.runSearch(only) })
             else page.sayOnSearch(words.t("downloads-search-none-started"),
                 failed.map(function(e) { return String(e.message || "") }).join("\n"), words.t("action-try-again"), function() { page.runSearch(only) })
@@ -1316,11 +1322,12 @@ Item {
     }
     function movie() {
         var one = selectedItems()
-        if (one.length !== 1) { page.listEnds = page.listEnds.concat([{ title: "", ok: false, text: words.t("downloads-movie-tick-one"), detail: "", label: "", act: null }]); return }
+        if (one.length !== 1) { page.dropNotes(); page.listEnds = page.listEnds.concat([{ of: "", title: "", ok: false, text: words.t("downloads-movie-tick-one"), detail: "", label: "", act: null }]); return }
         page.sendFromList({ title: one[0].title, links: [one[0].link], download: { film: one[0].link, provider: page.state.endpoint } })
     }
     function previewSubscription() {
         if (!page.state) return
+        page.dropNotes()
         var r = Door.call("PreviewSubscription", { query: page.state.query, endpoint: page.state.endpoint, items: page.state.items })
         if (r.error) { page.listEnd("", r.error, "", page.previewSubscription); return }
         page.previewJob = r.reply.job
@@ -1335,8 +1342,8 @@ Item {
     function titleOf(r) { return r.show ? r.show.title : r.name }
     function ruleForSeries(id) { for (var i = 0; i < followed.length; i++) if (followed[i].show && followed[i].show.series_id === id) return followed[i]; return null }
     // Folders that are no single show's own (#2252): the one downloads go to, a library
-    // folder, one that holds other shows' folders, and one the torrents or the rules of
-    // several shows, or any film, save into. A torrent or a rule is never told to be a show's
+    // folder, one that holds the folders of several shows, and one the torrents or the rules
+    // of several shows, or any film, save into. A torrent or a rule is never told to be a show's
     // by such a folder alone.
     readonly property var sharedFolders: {
         var shared = { "": true }, used = {}, rulesIn = {}
@@ -1356,10 +1363,22 @@ Item {
                 rulesIn[f] = i
             })
         })
+        // What each folder holds, itself included, as shows. A season's folder is its show's
+        var holds = {}, linked = {}
+        rules.forEach(function(r) { if (r.show) linked[page.showFolder(page.folderOf(r.save_path))] = "s" + r.show.series_id })
+        for (var u in used) if (used[u].charAt(0) === "s") linked[page.showFolder(u)] = used[u]
         Object.keys(used).concat(Object.keys(rulesIn)).forEach(function(f) {
-            for (var at = page.above(f); at !== ""; at = page.above(at)) { if (shared[at] === "walked") break; shared[at] = shared[at] || "walked" }
+            var home = page.showFolder(f), key = used[f] !== undefined && used[f].charAt(0) === "s" ? used[f] : linked[home] || "p" + home
+            for (var at = f; at !== ""; at = page.above(at)) {
+                if (holds[at] !== undefined && holds[at] !== key) shared[at] = true
+                holds[at] = key
+            }
         })
         return shared
+    }
+    // The show's folder for the folder of one of its seasons, else the folder itself
+    function showFolder(folder) {
+        return /^(season|series|saison|staffel|temporada|stagione|cour|part|s)[ ._-]*\d+$|^(specials?|extras?)$/i.test(Fmt.baseName(folder)) && page.above(folder) !== "" ? page.above(folder) : folder
     }
     // The folder a folder is in, "" at the top
     function above(folder) { return folder.replace(/[\\/]*[^\\/]*$/, "") }

@@ -9,6 +9,8 @@
 //   key       the show or the list it was sent from, or "" for one no page tells
 //   taker     { to, name }: who takes it, as the page's taker() says it
 //   download  { items, name, options } or { film: link, provider, needsVideo }, or null
+//   links     the releases of a list's download, unticked there once it is taken
+//   of        what a list's send is, so another try of it takes the last one's place
 //   follow    { query, endpoint, items, name, wire, series }, or null: asked once the download
 //             is taken
 // At its end a send also carries `added` and `subscribed`, the core's results, and `error`.
@@ -73,9 +75,13 @@ Item {
     function tellNext() {
         if (sends.toastUp || !sends.untold.length) return
         var s = sends.untold.shift()
-        if (s.error) frame.fail(s.error, function() { sends.again(s) }, s.title)
+        if (s.error) frame.fail(sends.half(s), function() { sends.again(s) }, s.title)
         else if (s.key === "") frame.toast(words.t(s.added.pending ? "downloads-sent-to-client-adding" : "downloads-sent-to-client", { title: s.title, client: s.taker.name }))
         else frame.toast(words.t("downloads-send-said", { title: s.title, text: sends.said(s) }), 6)
+    }
+    // The error of a subscription whose download went through says that first
+    function half(s) {
+        return s.added ? Object.assign({}, s.error, { plain: sends.said(s) + " " + (s.error.plain || frame.errorText(s.error)) }) : s.error
     }
     // What went through, in words
     function said(s) {
