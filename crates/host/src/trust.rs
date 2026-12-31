@@ -18,11 +18,17 @@
 //! forwards other traffic onto the tailnet (a subnet router that rewrites the source, a
 //! proxy on a trusted device) makes that traffic look like its own, so it is trusted as
 //! that device is.
+//!
+//! No proxy may sit in front of the host port on this machine: what it passes on arrives
+//! from this machine, which is the owner, whoever sent it (#1835). A request from here that
+//! says it was passed on ([`forwarded`]) is refused. A proxy that says nothing, such as a
+//! plain TCP forward, cannot be told from the app or the CLI here.
 
 use std::net::IpAddr;
 
 use super::addr;
 use anibeam_foundation::trust::{Asker, TailnetUser};
+use axum::http::HeaderMap;
 
 /// A device on the tailnet, as `tailscale status --json` names it.
 #[derive(Clone, Debug, PartialEq)]
@@ -344,6 +350,19 @@ pub fn needs_tailnet(from: IpAddr, off: &[String]) -> bool {
     !off.is_empty() && !from.is_loopback() && addr::is_tailscale(&from)
 }
 
+/// Whether a proxy says it passed the request on, by a header it adds: the standard
+/// `Forwarded` and `Via`, the `X-Forwarded-*` family and `X-Real-IP` that reverse proxies
+/// send, and the `Tailscale-*` ones of `tailscale serve` and `funnel`. No Anibeam sends any.
+pub fn forwarded(headers: &HeaderMap) -> bool {
+    // A `HeaderName` is always lower case.
+    headers.keys().any(|name| {
+        let name = name.as_str();
+        ["forwarded", "via", "x-real-ip"].contains(&name)
+            || name.starts_with("x-forwarded-")
+            || name.starts_with("tailscale-")
+    })
+}
+
 /// An IPv4 address that arrived mapped into IPv6 (`::ffff:100.64.0.1`), as itself.
 pub(crate) fn canonical(ip: IpAddr) -> IpAddr {
     match ip {
@@ -525,6 +544,32 @@ mod tests {
             receives(ip("100.64.0.102"), Some(&picked)),
             Receives::NotOwners
         );
+    }
+
+    #[test]
+    fn a_proxy_is_known_by_the_headers_it_adds() {
+        let with = |name: &'static str| {
+            let mut headers = HeaderMap::new();
+            headers.insert("host", "desk:8790".parse().unwrap());
+            headers.insert(name, "x".parse().unwrap());
+            forwarded(&headers)
+        };
+        for name in [
+            "forwarded",
+            "via",
+            "x-real-ip",
+            "x-forwarded-for",
+            "x-forwarded-host",
+            "x-forwarded-proto",
+            "tailscale-user-login",
+            "tailscale-funnel-request",
+        ] {
+            assert!(with(name), "{name}");
+        }
+        for name in ["user-agent", "range", "x-forward", "x-viable", "accept"] {
+            assert!(!with(name), "{name}");
+        }
+        assert!(!forwarded(&HeaderMap::new()));
     }
 
     const STATUS: &[u8] = br#"{

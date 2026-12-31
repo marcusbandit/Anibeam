@@ -188,6 +188,76 @@ fn nothing_off_the_tailnet_is_answered_but_this_machine() {
     }
 }
 
+/// #1835: what a proxy on this machine passes on arrives from this machine, whoever sent
+/// it, so it is not answered as the owner's. A proxy pointed at the tailnet address
+/// arrives from that address.
+#[test]
+fn a_request_passed_on_by_a_proxy_here_is_not_this_machines_own() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    core.set_tailscale_status(Some(STATUS.to_vec()));
+    // The tailnet as read is what names this machine's own address.
+    devices(&core);
+    let ask = |method: &str, url: String, header: Option<(&str, &str)>| {
+        let method = reqwest::Method::from_bytes(method.as_bytes()).unwrap();
+        let mut request = reqwest::Client::new().request(method, url);
+        if let Some((name, value)) = header {
+            request = request.header(name, value);
+        }
+        rt.block_on(async {
+            let r = request.send().await.unwrap();
+            let status = r.status().as_u16();
+            let body: serde_json::Value = r.json().await.unwrap_or_default();
+            (
+                status,
+                body["error"].as_str().unwrap_or_default().to_string(),
+            )
+        })
+    };
+    let refused = (
+        403,
+        anibeam_core::i18n::tr("core-host-through-proxy", &[]).to_string(),
+    );
+    let file = anibeam_host_api::file_path(1);
+    let ticketed = format!("{}token{file}", anibeam_host_api::TICKET_PREFIX);
+    let routes = [
+        ("GET", anibeam_host_api::HELLO),
+        ("GET", anibeam_host_api::SNAPSHOT),
+        ("GET", file.as_str()),
+        ("GET", ticketed.as_str()),
+        ("POST", anibeam_host_api::CALL),
+        ("POST", anibeam_host_api::RECEIVE),
+    ];
+    for from in ["127.0.0.1", "::1", "::ffff:127.0.0.1", "100.64.0.1"] {
+        let base = serve_as(&rt, &core, from);
+        for header in [
+            ("Forwarded", "for=198.51.100.7"),
+            ("Via", "1.1 proxy.example.com"),
+            ("X-Forwarded-For", "198.51.100.7"),
+            ("X-Real-IP", "198.51.100.7"),
+            ("Tailscale-User-Login", "friend@example.com"),
+        ] {
+            for (method, route) in routes {
+                assert_eq!(
+                    ask(method, format!("{base}{route}"), Some(header)),
+                    refused,
+                    "{method} {route} from {from} with {}",
+                    header.0
+                );
+            }
+        }
+        // The app and the CLI here send none of them.
+        for route in [anibeam_host_api::HELLO, anibeam_host_api::SNAPSHOT] {
+            assert_eq!(ask("GET", format!("{base}{route}"), None).0, 200, "{from}");
+        }
+    }
+    // Another device is answered as itself, whatever passed its request on.
+    let laptop = serve_as(&rt, &core, "100.64.0.6");
+    let hello = format!("{laptop}{}", anibeam_host_api::HELLO);
+    let header = ("X-Forwarded-For", "198.51.100.7");
+    assert_eq!(ask("GET", hello, Some(header)).0, 200);
+}
+
 /// A tailnet that cannot be read is no list, not an empty one, so the phone
 /// keeps what it had; and that answer is not kept, so the next ask reads again.
 #[test]

@@ -404,6 +404,15 @@ impl Host {
         trust::decide(from, &off, Some(&known(self.tailnet(true))))
     }
 
+    /// Whether `from` is this machine: loopback, or an address of its own, which is where
+    /// a connection it makes to that address comes from.
+    pub fn is_here(&self, from: std::net::IpAddr) -> bool {
+        let from = trust::canonical(from);
+        from.is_loopback()
+            || self.tailnet_now().is_some_and(|t| t.me.contains(&from))
+            || anibeam_foundation::machine::local_addresses().contains(&from)
+    }
+
     /// Whose request it is (`trust::asker`), and this machine's own Tailscale user when
     /// the tailnet names one. A device the last read cannot place reads the tailnet
     /// again first: it may have just joined. This machine is the owner without a read.

@@ -521,6 +521,7 @@ core-pair-bad = The pairing request could not be read.
 core-pair-unsigned = Pairing needs a newer Anibeam on that device.
 core-host-pair-first = Pair this device with that computer first.
 core-host-ticket-refused = That link to the episode no longer works. Open the episode again.
+core-host-through-proxy = That computer does not answer through a proxy. Connect directly to its Tailscale address.
 core-host-starting = Starting
 # $addresses is a list of address:port, joined with commas.
 core-host-serving = Serving on { $addresses }
