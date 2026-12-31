@@ -46,17 +46,18 @@ fn run(program: &str, args: &[&str]) {
 }
 
 /// Mounts a drive at `at` with `fill` already on it: filled out of sight and moved into
-/// place, so the mount is the only thing there is to notice.
+/// place, so the mount is the only thing there is to notice. `-n` keeps `mount` from its
+/// own list in `/run/mount`, which root in a user namespace may not write.
 fn plug(at: &Path, fill: impl Fn(&Path)) {
     let staging = tempfile::tempdir().unwrap();
     let from = staging.path().to_str().unwrap();
-    run("mount", &["-t", "tmpfs", "drive", from]);
+    run("mount", &["-n", "-t", "tmpfs", "drive", from]);
     fill(staging.path());
-    run("mount", &["--move", from, at.to_str().unwrap()]);
+    run("mount", &["-n", "--move", from, at.to_str().unwrap()]);
 }
 
 fn unplug(at: &Path) {
-    run("umount", &["--lazy", at.to_str().unwrap()]);
+    run("umount", &["-n", "--lazy", at.to_str().unwrap()]);
 }
 
 fn episode(show: &Path, number: u32) {
