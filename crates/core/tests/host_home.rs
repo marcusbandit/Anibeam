@@ -813,6 +813,7 @@ fn a_paired_phone_is_known_by_its_key_while_the_tailnet_names_nobody() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let (_dir, core, _c) = common::open_core();
     core.set_tailscale_status(Some(PEOPLE.to_vec()));
+    core.show_pairings(true);
     let mut paired = Vec::new();
     for (at, seed) in [("100.64.0.2", 7), ("100.64.0.3", 5)] {
         let one = device(&rt, &serve_as(&rt, &core, at), seed);

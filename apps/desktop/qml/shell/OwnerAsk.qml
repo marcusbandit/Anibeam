@@ -9,12 +9,14 @@ import com.marcusrosado.Anibeam
 Frost {
     id: root
     objectName: "owner-ask"
-    visible: sharing && tagged && users.length > 0 && !Door.preferences.tailnet_owner && !kept.putAway
+    visible: !held && sharing && tagged && users.length > 0 && !Door.preferences.tailnet_owner && !kept.putAway
     radius: theme.radiusTile
     readonly property real pad: theme.space(4)
     width: Math.min(parent ? parent.width - theme.space(8) : theme.space(120), theme.space(104))
     height: body.implicitHeight + pad * 2
 
+    // Something on screen it should wait for
+    property bool held: false
     property bool sharing: false
     property bool tagged: false
     // Each a TailnetPerson: { id, name, login, ... }

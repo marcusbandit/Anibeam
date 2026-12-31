@@ -967,9 +967,10 @@ FocusScope {
             covered: frame.onboardingShown && frame.onboarding.steps[frame.onboarding.step].key === "devices"
         }
         // Whose computer this is, on one tagged in the tailnet (#1830): under the asks a
-        // person waits on
+        // person waits on, never over an episode, nor over Settings, which has the same pick
         OwnerAsk {
             z: 22
+            held: ["player", "settings"].indexOf(nav.current.page) >= 0
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: pairAsk.visible ? pairAsk.bottom : discordAsk.visible ? discordAsk.bottom : parent.top
             anchors.topMargin: theme.space(4)
