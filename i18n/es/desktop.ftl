@@ -2437,6 +2437,8 @@ settings-find-devices =
     .words = confianza de confianza desactivar bloquear dispositivo tailscale
 settings-find-paired =
     .words = emparejar emparejamiento emparejado desemparejar móvil dispositivo quitar código
+settings-find-tailnet-owner =
+    .words = dueño propietario pertenece persona tailscale tailnet etiqueta ordenador
 settings-find-back-up =
     .words = exportar copia respaldo archivo json
 settings-find-restore =
@@ -2781,6 +2783,8 @@ settings-storage-title = Datos y almacenamiento
 settings-security-title = Seguridad y privacidad
 settings-advanced-title = Avanzado
 settings-advanced-tailnet = Tailnet
+settings-tailnet-owner = Este ordenador es de
+settings-tailnet-owner-nobody = Nadie seleccionado
 settings-supporters-title = Colaboradores
 settings-supporters-ways = Apoyar a Anibeam
 settings-supporters-coming-soon = Próximamente
@@ -3805,6 +3809,7 @@ pair-ask-trust = Confiar
 pair-ask-refuse = Rechazar
 pair-ask-waiting = Esperando a { $name }. Toca Confiar allí.
 pair-ask-paired = Emparejado con { $name }
+owner-ask-question = ¿De quién es este ordenador?
 settings-paired-title = Dispositivos emparejados
 settings-paired-none = Aún no hay dispositivos emparejados
 settings-paired-since = Emparejado desde { $date }
@@ -3831,8 +3836,6 @@ settings-experimental-profile-devices =
        *[other] { $count } dispositivos
     }
 settings-experimental-profile-no-trackers = Sin trackers
-settings-experimental-owner = Este ordenador es de
-settings-experimental-owner-nobody = Nadie seleccionado
 settings-find-experimental =
     .words = experimental perfiles personas
 

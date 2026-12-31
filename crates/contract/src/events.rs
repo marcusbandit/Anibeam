@@ -247,6 +247,11 @@ pub enum EventBody {
         devices: Vec<TailnetDevice>,
         #[serde(default)]
         people: Vec<TailnetPerson>,
+        /// As in `Reply::TailnetDevices`.
+        #[serde(default)]
+        tagged: bool,
+        #[serde(default)]
+        users: Vec<TailnetPerson>,
     },
     /// A read of the computers a shell named is done (#1919): how each went is new, so
     /// a page that lists them reads them again. What they hold comes as `SeriesChanged`.

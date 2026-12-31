@@ -1306,7 +1306,7 @@ fn at(tailnet: &trust::Tailnet, base: String) -> Option<Found> {
     Some(Found {
         id: peer.id.clone(),
         // A machine that cannot say whose it is has no devices of the same person.
-        own: tailnet.me_user.is_some() && trust::whose(tailnet, Some(peer)) == Asker::Owner,
+        own: trust::whose(tailnet, Some(peer)) == Asker::Owner,
         base,
     })
 }

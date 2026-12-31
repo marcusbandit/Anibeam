@@ -65,12 +65,23 @@ SettingsTab {
     property string service: ""
     property var devices: []
     property var people: []
+    // Tagged in the tailnet's ACLs, so whose computer this is comes from a pick (#663) among
+    // the people the tailnet names
+    property bool tagged: false
+    property var users: []
+    readonly property string ownerUser: Door.preferences.tailnet_owner || ""
+    function takeUsers(b) { tagged = !!b.tagged; users = b.users || [] }
+    function pickOwner(i) {
+        var r = Door.call("SetTailnetOwner", { user: i === 0 ? "" : tab.users[i - 1].id })
+        if (r.error) frame.fail(r.error, function() { tab.pickOwner(i) })
+    }
     function reloadHost() { var r = Door.call("GetHost", {}); if (r.error) frame.fail(r.error, tab.reloadHost); else host = r.reply.status }
     function reloadDevices() {
         var r = Door.call("ListTailnetDevices", {})
         if (r.error) return
         devices = r.reply.devices
         people = r.reply.people || []
+        takeUsers(r.reply)
     }
     function setTrusted(device, on) {
         var r = Door.call("SetTailnetDeviceTrust", { device: device, trusted: on })
@@ -116,7 +127,10 @@ SettingsTab {
         target: Door
         function onTailnetDevicesChanged(devices, people) { tab.devices = devices; tab.people = people }
         function onHostChanged(status) { tab.host = status }
-        function onEvent(envelope) { if (envelope.kind === "PairedDevicesChanged") tab.paired = envelope.body.devices }
+        function onEvent(envelope) {
+            if (envelope.kind === "PairedDevicesChanged") tab.paired = envelope.body.devices
+            else if (envelope.kind === "TailnetDevicesChanged") tab.takeUsers(envelope.body)
+        }
     }
 
     Panel {
@@ -152,6 +166,17 @@ SettingsTab {
     Panel {
         objectName: "settings-tailnet"
         title: words.t("settings-advanced-tailnet")
+        SettingRow {
+            objectName: "tailnet-owner"
+            visible: tab.tagged
+            label: words.t("settings-tailnet-owner")
+            Dropdown {
+                objectName: "tailnet-owner-pick"
+                options: [words.t("settings-tailnet-owner-nobody")].concat(tab.users.map(function(u) { return u.name }))
+                index: 1 + tab.users.map(function(u) { return u.id }).indexOf(tab.ownerUser)
+                onPicked: function(i) { tab.pickOwner(i) }
+            }
+        }
         SettingGrid {
             SettingFlip { objectName: "share-home-network"; icon: "house"; label: words.t("settings-tailnet-home-network"); checked: !!Door.preferences.share_on_home_network; onToggled: function(on) { frame.setPrefs({ share_on_home_network: on }, true) } }
             SettingAct {

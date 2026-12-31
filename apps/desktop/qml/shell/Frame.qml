@@ -961,6 +961,14 @@ FocusScope {
             // the island through
             covered: frame.onboardingShown && frame.onboarding.steps[frame.onboarding.step].key === "devices"
         }
+        // Whose computer this is, on one tagged in the tailnet (#1830): under the asks a
+        // person waits on
+        OwnerAsk {
+            z: 22
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: pairAsk.visible ? pairAsk.bottom : discordAsk.visible ? discordAsk.bottom : parent.top
+            anchors.topMargin: theme.space(4)
+        }
         UpdateNotice {
             id: updateNotice
             covered: frame.fullWindow || whatsNew.visible || removeSheet.visible || connectSheet.visible || roomSheet.visible || frame.onboardingShown || scanSummary.visible

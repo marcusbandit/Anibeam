@@ -8,7 +8,8 @@
 //!
 //! Who asks follows the device too (#631): a device belongs to a Tailscale user, and the
 //! host answers that person's own profile ([`asker`]). This machine and the devices of the
-//! person it belongs to are the owner's.
+//! person it belongs to are the owner's. While the host does not know whose this machine
+//! is, no other device is taken for the owner's (#1830): it reads the library and no more.
 //!
 //! With "Share on home network" on (#558), a device on this machine's home network is
 //! answered as far as pairing and no further ([`limited`]): its hello and the pairing
@@ -91,7 +92,7 @@ impl Tailnet {
     /// This tailnet with a tagged machine's owner taken from `picked`, the Tailscale
     /// user id the person named as theirs (#663), so profiles work there as on an
     /// untagged one. An untagged machine reads its user from the status and keeps it;
-    /// an empty pick leaves a tagged one with nobody, so every device is the owner's.
+    /// an empty pick leaves a tagged one with nobody.
     pub fn owned_by(mut self, picked: &str) -> Tailnet {
         if self.me_tagged {
             self.me_user = Some(picked.to_string()).filter(|id| !id.is_empty());
@@ -101,16 +102,15 @@ impl Tailnet {
 }
 
 /// Who is asking from `from`. `tailnet` is None when `tailscale status` has never been
-/// read: the host then cannot tell anyone apart, so every device it trusts is the
-/// owner's, as before there were profiles. The same goes for a status that names no
-/// user for this machine.
+/// read: the host then does not know whose computer it is, so nobody but this machine is
+/// the owner. The same goes for a status that names no user for this machine.
 pub fn asker(from: IpAddr, tailnet: Option<&Tailnet>) -> Asker {
     let from = canonical(from);
     if from.is_loopback() {
         return Asker::Owner;
     }
     let Some(t) = tailnet else {
-        return Asker::Owner;
+        return Asker::Undecided;
     };
     if t.me.contains(&from) {
         return Asker::Owner;
@@ -122,7 +122,7 @@ pub fn asker(from: IpAddr, tailnet: Option<&Tailnet>) -> Asker {
 /// rules of [`asker`]. Settings lists each device under that person (#633).
 pub fn whose(t: &Tailnet, peer: Option<&Peer>) -> Asker {
     let Some(me) = t.me_user.as_deref() else {
-        return Asker::Owner;
+        return Asker::Undecided;
     };
     // A tagged device belongs to the tailnet rather than to anyone: the owner's.
     if peer.is_some_and(|p| p.tagged) {
@@ -139,8 +139,8 @@ pub fn whose(t: &Tailnet, peer: Option<&Peer>) -> Asker {
 }
 
 /// Whether an episode is taken from a device (#1779), and why not. Taking one writes a
-/// file, so unlike [`asker`], which counts every trusted device as the owner's while the
-/// host cannot tell people apart, this takes only what is known to be the owner's.
+/// file, so unlike [`asker`], which counts a tagged device as the owner's, this takes only
+/// what is known to be a device of their own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Receives {
     /// This machine, or a device of the person it belongs to.
@@ -178,6 +178,18 @@ pub fn receives(from: IpAddr, tailnet: Option<&Tailnet>) -> Receives {
         Some(p) if !p.tagged && p.user.as_deref() == Some(me) => Receives::Yes,
         _ => Receives::NotOwners,
     }
+}
+
+/// What a device is told that asks for more than the library while the host does not know
+/// whose computer it is (#1830): a tagged one waits for its owner to be picked, and any
+/// other for its tailnet to be read.
+pub fn undecided(tailnet: Option<&Tailnet>) -> String {
+    let id = if tailnet.is_some_and(|t| t.me_tagged) {
+        "core-host-no-owner"
+    } else {
+        "core-host-owner-unread"
+    };
+    anibeam_contract::i18n::tr(id, &[])
 }
 
 /// What a device the host cannot tie to a person is told.
@@ -398,6 +410,12 @@ mod tests {
         s.parse().unwrap()
     }
 
+    fn words(id: &str) -> String {
+        let said = anibeam_contract::i18n::tr(id, &[]);
+        assert_ne!(said, id, "no such message");
+        said
+    }
+
     /// #631: a status with people in it. The phone is the owner's, the tablet a
     /// friend's, and the laptop names no user.
     const PEOPLE: &[u8] = br#"{
@@ -449,10 +467,10 @@ mod tests {
     }
 
     /// Review of #661: a tagged machine reports Tailscale's tagged-devices user as its
-    /// own, which is nobody, so the host cannot tell whose computer it is and every
-    /// device is the owner's, as before profiles. A tagged peer is the owner's too.
+    /// own, which is nobody, so the host cannot tell whose computer it is and takes no
+    /// device for the owner's (#1830). On a machine with an owner a tagged peer is theirs.
     #[test]
-    fn a_tagged_machine_cannot_tell_people_apart() {
+    fn a_machine_that_does_not_know_its_owner_takes_no_device_for_theirs() {
         let status = br#"{
             "Self": {"ID": "nSelf", "UserID": 9, "Tags": ["tag:server"], "TailscaleIPs": ["100.64.0.1"]},
             "Peer": {
@@ -462,9 +480,17 @@ mod tests {
         }"#;
         let t = read_status(status).unwrap();
         assert_eq!(t.me_user, None);
-        assert_eq!(asker(ip("100.64.0.102"), Some(&t)), Asker::Owner);
-        // Never read: as before profiles.
-        assert_eq!(asker(ip("100.64.0.103"), None), Asker::Owner);
+        for from in ["100.64.0.102", "100.64.0.105", "100.64.0.199"] {
+            assert_eq!(asker(ip(from), Some(&t)), Asker::Undecided, "{from}");
+        }
+        for from in ["127.0.0.1", "100.64.0.1", "::ffff:100.64.0.1"] {
+            assert_eq!(asker(ip(from), Some(&t)), Asker::Owner, "{from}");
+        }
+        // Never read.
+        assert_eq!(asker(ip("100.64.0.103"), None), Asker::Undecided);
+        assert_eq!(asker(ip("127.0.0.1"), None), Asker::Owner);
+        assert_eq!(undecided(Some(&t)), words("core-host-no-owner"));
+        assert_eq!(undecided(None), words("core-host-owner-unread"));
         let t = read_status(PEOPLE).unwrap();
         let mut t = t;
         t.peers.push(Peer {
@@ -485,8 +511,7 @@ mod tests {
         );
     }
 
-    /// An episode is taken only from a device known to be the owner's, where [`asker`]
-    /// counts every device as theirs while nobody is known.
+    /// An episode is taken only from a device known to be the owner's.
     #[test]
     fn an_episode_is_taken_only_from_a_known_owner() {
         let t = read_status(PEOPLE).unwrap();
@@ -514,7 +539,7 @@ mod tests {
             .owned_by(picked)
         };
         let nobody = tagged("");
-        assert_eq!(asker(ip("100.64.0.103"), Some(&nobody)), Asker::Owner);
+        assert_eq!(asker(ip("100.64.0.103"), Some(&nobody)), Asker::Undecided);
         for from in ["100.64.0.102", "100.64.0.103", "100.64.0.104"] {
             assert_eq!(receives(ip(from), Some(&nobody)), Receives::NoOwner);
         }

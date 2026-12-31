@@ -185,6 +185,7 @@ FocusScope {
         ["storage", words.t("settings-data-files"), words.t("settings-find-files.words")],
         ["security", words.t("settings-privacy-mode"), words.t("settings-find-privacy.words")],
         ["advanced", words.t("settings-about-usage"), words.t("settings-find-usage.words")],
+        ["advanced", words.t("settings-tailnet-owner"), words.t("settings-find-tailnet-owner.words"), words.t("settings-advanced-tailnet")],
         ["advanced", words.t("settings-phone-devices"), words.t("settings-find-devices.words")],
         ["advanced", words.t("settings-paired-title"), words.t("settings-find-paired.words")],
         ["advanced", words.t("settings-playback-room-relay"), words.t("settings-find-room-relay.words")],

@@ -93,7 +93,7 @@ The outcome of the end rule: the episode played into its known outro, or past 85
 _Avoid_: finished, done, watched to the end
 
 **Profile**:
-One person's own progress on a computer they share over the tailnet: their history, resume points and tracker accounts. A profile is the Tailscale user a device belongs to, so nobody signs in. The first profile is the person the computer belongs to. The library and the metadata are everyone's.
+One person's own progress on a computer they share over the tailnet: their history, resume points and tracker accounts. A profile is the Tailscale user a device belongs to, so nobody signs in. The first profile is the person the computer belongs to. On a computer tagged in the tailnet that person is picked in Settings, Advanced; until then, and while Tailscale cannot say whose the computer is, a device has no profile (#1830). The library and the metadata are everyone's.
 _Avoid_: account, user, login
 
 **Watch log**:
@@ -374,7 +374,7 @@ _Avoid_: changelog dialog, update popup, splash
 ### Devices
 
 **Tailnet host**:
-The core serving its library, downloads and episodes to the person's other devices on Tailscale while Share over Tailscale is on.
+The core serving its library, downloads and episodes to the person's other devices on Tailscale while Share over Tailscale is on. While it does not know who the computer belongs to, a device reads the library and its files and gets nothing that changes something or shows a person's own records (#1830).
 _Avoid_: server, sync server
 
 **Host service**:

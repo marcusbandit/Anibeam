@@ -58,6 +58,9 @@
 //! sets their progress, score and list status, which land on their own lists
 //! and never on the owner's.
 //!
+//! A host that does not know whose computer it is lists neither that nor
+//! [`FEATURE_HISTORY`], and refuses every [`CALL`] with a sentence that says why (#1830).
+//!
 //! A host that lists [`FEATURE_PEERS`] answers [`PEERS`]: the other Anibeams
 //! it sees on the tailnet ([`Peers`]), for a phone, which cannot list tailnet
 //! devices itself.

@@ -2436,6 +2436,8 @@ settings-find-devices =
     .words = vertrouwen vertrouwd uitzetten blokkeren apparaat tailscale
 settings-find-paired =
     .words = koppelen koppeling gekoppeld ontkoppelen telefoon apparaat verwijderen code
+settings-find-tailnet-owner =
+    .words = eigenaar van persoon tailscale tailnet tag computer
 settings-find-back-up =
     .words = exporteren back-up bestand json
 settings-find-restore =
@@ -2776,6 +2778,8 @@ settings-storage-title = Gegevens en opslag
 settings-security-title = Beveiliging en privacy
 settings-advanced-title = Geavanceerd
 settings-advanced-tailnet = Tailnet
+settings-tailnet-owner = Deze computer is van
+settings-tailnet-owner-nobody = Niemand gekozen
 settings-supporters-title = Supporters
 settings-supporters-ways = Steun Anibeam
 settings-supporters-coming-soon = Binnenkort
@@ -3800,6 +3804,7 @@ pair-ask-trust = Vertrouwen
 pair-ask-refuse = Weigeren
 pair-ask-waiting = Wachten op { $name }. Tik daar op Vertrouwen.
 pair-ask-paired = Gekoppeld met { $name }
+owner-ask-question = Van wie is deze computer?
 settings-paired-title = Gekoppelde apparaten
 settings-paired-none = Nog geen gekoppelde apparaten
 settings-paired-since = Gekoppeld sinds { $date }
@@ -3826,8 +3831,6 @@ settings-experimental-profile-devices =
        *[other] { $count } apparaten
     }
 settings-experimental-profile-no-trackers = Geen trackers
-settings-experimental-owner = Deze computer is van
-settings-experimental-owner-nobody = Niemand gekozen
 settings-find-experimental =
     .words = experimenteel profielen personen
 

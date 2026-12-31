@@ -520,6 +520,8 @@ core-pair-bad = The pairing request could not be read.
 core-pair-unsigned = Pairing needs a newer Anibeam on that device.
 core-host-pair-first = Pair this device with that computer first.
 core-host-ticket-refused = That link to the episode no longer works. Open the episode again.
+core-host-no-owner = That computer does not know who it belongs to, so from this device you can only look through its library. Set "This computer belongs to" in Settings on that computer.
+core-host-owner-unread = That computer cannot read its Tailscale status right now, so it cannot tell whose device this is. Until it can, from this device you can only look through its library.
 core-host-starting = Starting
 # $addresses is a list of address:port, joined with commas.
 core-host-serving = Serving on { $addresses }

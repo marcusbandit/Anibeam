@@ -513,6 +513,8 @@ core-pair-bad = Nie udało się odczytać prośby o parowanie.
 core-pair-unsigned = Parowanie wymaga nowszego Anibeam na tamtym urządzeniu.
 core-host-pair-first = Najpierw sparuj to urządzenie z tamtym komputerem.
 core-host-ticket-refused = Ten link do odcinka już nie działa. Otwórz odcinek ponownie.
+core-host-no-owner = Tamten komputer nie wie, do kogo należy, więc z tego urządzenia możesz tylko przeglądać jego bibliotekę. Ustaw opcję „Ten komputer należy do” w Ustawieniach na tamtym komputerze.
+core-host-owner-unread = Tamten komputer nie może teraz odczytać swojego stanu Tailscale, więc nie wie, do kogo należy to urządzenie. Dopóki nie będzie mógł go odczytać, z tego urządzenia możesz tylko przeglądać jego bibliotekę.
 core-host-starting = Uruchamianie
 # $addresses is a list of address:port, joined with commas.
 core-host-serving = Udostępnia na { $addresses }

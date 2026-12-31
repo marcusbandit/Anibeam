@@ -16,9 +16,9 @@ use anibeam_host_api::proof::DeviceKey;
 use anibeam_host_api::{self as wire, HELLO, Hello, pair};
 
 const STATUS: &[u8] = br#"{
-    "Self": {"ID": "nSelf", "HostName": "desk", "TailscaleIPs": ["100.64.0.1"]},
+    "Self": {"ID": "nSelf", "HostName": "desk", "UserID": 100, "TailscaleIPs": ["100.64.0.1"]},
     "Peer": {
-        "nodekey:aa": {"ID": "nPhone", "HostName": "pixel", "OS": "android", "Online": true,
+        "nodekey:aa": {"ID": "nPhone", "HostName": "pixel", "OS": "android", "Online": true, "UserID": 100,
                        "TailscaleIPs": ["100.64.0.2"]}
     }
 }"#;
@@ -778,16 +778,21 @@ fn a_request_passed_on_to_the_tailnet_address_from_the_home_network_is_refused()
 fn a_friends_device_is_not_kept_as_the_owners_while_nobody_is_picked() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let (_dir, core, _c) = common::open_core();
-    // The computer is tagged, so until somebody is picked every device is the owner's.
+    // The computer is tagged, so until somebody is picked no device is anybody's.
     let people = String::from_utf8(PEOPLE.to_vec()).unwrap();
     let tagged = people.replacen("\"UserID\": 100", "\"Tags\": [\"tag:host\"]", 1);
     core.set_tailscale_status(Some(tagged.clone().into_bytes()));
     share_home(&core, true);
     let tablet = device(&rt, &serve_as(&rt, &core, "100.64.0.3"), 5);
     tablet.pair(&rt, &core);
-    assert!(is_owners(&tablet.hello(&rt)));
+    let nobodys = |hello: Hello| {
+        assert!(!hello.limited && hello.profile.is_none(), "{hello:?}");
+        assert!(!hello.features.iter().any(|f| f == wire::FEATURE_HISTORY));
+    };
+    nobodys(tablet.hello(&rt));
     let home = tablet.at(&serve_home(&rt, &core, OTHER));
-    assert!(is_owners(&home.hello(&rt)), "as on the tailnet");
+    nobodys(home.hello(&rt));
+    assert_eq!(home.get(&rt, wire::HISTORY).0, 403, "as on the tailnet");
 
     // The tablet left the tailnet: only what was kept says whose it is.
     let gone = tagged.replace("nTablet", "nOther");
@@ -799,6 +804,34 @@ fn a_friends_device_is_not_kept_as_the_owners_while_nobody_is_picked() {
         .unwrap();
     let hello = home.hello(&rt);
     assert_eq!(hello.profile.unwrap().name, "Friend");
+}
+
+/// #1830: a computer whose tailnet names nobody knows a paired device by its key, so the
+/// person's own phone is not locked out of it.
+#[test]
+fn a_paired_phone_is_known_by_its_key_while_the_tailnet_names_nobody() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    core.set_tailscale_status(Some(PEOPLE.to_vec()));
+    let mut paired = Vec::new();
+    for (at, seed) in [("100.64.0.2", 7), ("100.64.0.3", 5)] {
+        let one = device(&rt, &serve_as(&rt, &core, at), seed);
+        one.pair(&rt, &core);
+        paired.push(one);
+    }
+    let [phone, tablet] = &paired[..] else {
+        unreachable!()
+    };
+    let stopped = br#"{"BackendState": "Stopped", "Self": {"ID": "", "UserID": 0}}"#;
+    core.set_tailscale_status(Some(stopped.to_vec()));
+    core.host().tailnet(true);
+    let mine = phone.hello(&rt);
+    assert!(mine.features.iter().any(|f| f == wire::FEATURE_EDITS));
+    assert_eq!(phone.get(&rt, wire::HISTORY).0, 200);
+    assert_eq!(tablet.hello(&rt).profile.unwrap().name, "Friend");
+    // Without its key it is a device like any other.
+    let bare = get(&rt, &format!("{}{}", phone.base, wire::HISTORY));
+    assert_eq!(bare.0, 403);
 }
 
 #[test]

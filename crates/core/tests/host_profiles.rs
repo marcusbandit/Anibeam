@@ -29,6 +29,14 @@ const STATUS: &[u8] = br#"{
     }
 }"#;
 
+/// [`STATUS`] on a computer tagged in the tailnet's ACLs, which so names no person.
+fn tagged() -> String {
+    String::from_utf8(STATUS.to_vec()).unwrap().replace(
+        r#""UserID": 100, "TailscaleIPs": ["100.64.0.1"]"#,
+        r#""UserID": 900, "Tags": ["tag:server"], "TailscaleIPs": ["100.64.0.1"]"#,
+    )
+}
+
 const PHONE: &str = "100.70.1.2";
 const TABLET: &str = "100.70.1.3";
 const LAPTOP: &str = "100.70.1.4";
@@ -310,29 +318,26 @@ fn only_the_owners_devices_download_to_the_host() {
 }
 
 /// #663: the host runs on a computer tagged in the tailnet's ACLs, which reports no
-/// person as its own. Until the person names their Tailscale user, every device is the
-/// owner's, as before profiles; once they do, profile 1 takes that user and a friend's
-/// tablet gets its own progress, as on an untagged computer.
+/// person as its own. Until the person names their Tailscale user, no device is taken for
+/// theirs (#1830); once they do, profile 1 takes that user and a friend's tablet gets its
+/// own progress, as on an untagged computer.
 #[test]
 fn on_a_tagged_computer_the_person_picks_which_user_is_theirs() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let (_dir, core, _c) = common::open_core();
-    let tagged = String::from_utf8(STATUS.to_vec()).unwrap().replace(
-        r#""UserID": 100, "TailscaleIPs": ["100.64.0.1"]"#,
-        r#""UserID": 900, "Tags": ["tag:server"], "TailscaleIPs": ["100.64.0.1"]"#,
-    );
-    core.set_tailscale_status(Some(tagged.into_bytes()));
+    core.set_tailscale_status(Some(tagged().into_bytes()));
     let src = fixtures::insert_source(&core, "/lib");
     let series = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Show", "Show");
     let now = anibeam_core::time::now_secs();
     fixtures::insert_episode_file(&core, series, "/lib/Show/Episode 1.mkv", 1.0, now);
     fixtures::insert_completed(&core, series, "1", now - 60);
 
-    assert_eq!(
-        watched(&rt, &serve_as(&rt, &core, TABLET)),
-        vec!["1"],
-        "nobody picked: the tablet is answered as the owner"
-    );
+    for from in [PHONE, TABLET] {
+        assert!(
+            watched(&rt, &serve_as(&rt, &core, from)).is_empty(),
+            "nobody picked: {from} is not shown the owner's progress"
+        );
+    }
     // A pick the page saved from a stale copy of the preferences never undoes it.
     let Reply::Preferences { preferences: stale } = core.call(Call::GetPreferences).unwrap() else {
         panic!()
@@ -473,21 +478,16 @@ fn a_person_on_the_tailnet_connects_their_own_tracker() {
     assert_eq!(reply["Trackers"]["state"]["anilist"]["connected"], false);
 }
 
-fn profiles(core: &Arc<Core>) -> (Vec<ProfileEntry>, bool, Vec<TailnetPerson>, String) {
-    match core.call(Call::ListProfiles).unwrap() {
-        Reply::Profiles {
-            profiles,
-            tagged,
-            users,
-            owner_user,
-        } => (profiles, tagged, users, owner_user),
+/// Whether the computer is tagged, and the people who could own it.
+fn choices(core: &Arc<Core>) -> (bool, Vec<TailnetPerson>) {
+    match core.call(Call::ListTailnetDevices).unwrap() {
+        Reply::TailnetDevices { tagged, users, .. } => (tagged, users),
         other => panic!("{other:?}"),
     }
 }
 
 /// #1785: Settings lists every profile, the owner's first, with the devices the host
-/// serves each and the trackers they connected; on a tagged computer it also offers
-/// the people who could own it, Tailscale's tagged-devices user left out.
+/// serves each and the trackers they connected.
 #[test]
 fn settings_lists_each_profile_with_its_devices() {
     let rt = tokio::runtime::Runtime::new().unwrap();
@@ -495,7 +495,10 @@ fn settings_lists_each_profile_with_its_devices() {
     core.set_tailscale_status(Some(STATUS.to_vec()));
     // The friend's tablet asks once, which makes their profile.
     watched(&rt, &serve_as(&rt, &core, TABLET));
-    let (list, tagged, users, picked) = profiles(&core);
+    let list = match core.call(Call::ListProfiles).unwrap() {
+        Reply::Profiles { profiles } => profiles,
+        other => panic!("{other:?}"),
+    };
     let shown: Vec<(u64, &str, bool, u32, bool)> = list
         .iter()
         .map(|p| {
@@ -512,35 +515,150 @@ fn settings_lists_each_profile_with_its_devices() {
         shown,
         [(1, "Owner", true, 1, false), (2, "Friend", false, 1, false)]
     );
-    assert!(!tagged);
-    assert_eq!(picked, "");
-    let names: Vec<&str> = users.iter().map(|u| u.name.as_str()).collect();
-    assert_eq!(names, ["Friend", "Owner"]);
+}
 
-    let tagged_status = String::from_utf8(STATUS.to_vec()).unwrap().replace(
-        r#""UserID": 100, "TailscaleIPs": ["100.64.0.1"]"#,
-        r#""UserID": 900, "Tags": ["tag:server"], "TailscaleIPs": ["100.64.0.1"]"#,
-    );
-    let tagged_users = tagged_status.replace(
+/// On a tagged computer Settings offers the people who could own it, Tailscale's
+/// tagged-devices user left out, and a fresh read says so too.
+#[test]
+fn a_tagged_computer_offers_the_people_who_could_own_it() {
+    let (_dir, core, c) = common::open_core();
+    core.set_tailscale_status(Some(STATUS.to_vec()));
+    core.host().tailnet(true);
+    assert!(!choices(&core).0);
+
+    let tagged_users = tagged().replace(
         r#""User": {"#,
         r#""User": {"900": {"ID": 900, "LoginName": "tagged-devices", "DisplayName": "Tagged Devices"},"#,
     );
     core.set_tailscale_status(Some(tagged_users.into_bytes()));
     core.call(Call::ListTailnetDevices).unwrap();
-    // The read runs on a worker; the next list sees it.
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    while !profiles(&core).1 {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the tagged read never landed"
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    // The read runs on a worker and arrives as an event.
+    common::wait_for(
+        &c,
+        |e| matches!(&e.body, EventBody::TailnetDevicesChanged { tagged: true, users, .. } if users.len() == 2),
+        Duration::from_secs(10),
+    );
     core.call(Call::SetTailnetOwner { user: "100".into() })
         .unwrap();
-    let (_, tagged, users, picked) = profiles(&core);
+    let (tagged, users) = choices(&core);
     assert!(tagged);
-    assert_eq!(picked, "100");
     let names: Vec<(&str, bool)> = users.iter().map(|u| (u.name.as_str(), u.owner)).collect();
     assert_eq!(names, [("Friend", false), ("Owner", true)]);
+}
+
+/// What a device gets on each route, by status, and the words it is refused with.
+struct Answers {
+    features: Vec<String>,
+    named: bool,
+    open: Vec<(String, u16)>,
+    kept: Vec<(String, u16, String)>,
+}
+
+/// Asks every route from `from`: those that only read the library, and those that show
+/// the owner's records or change something.
+fn ask(rt: &tokio::runtime::Runtime, core: &Arc<Core>, from: &str, series: u64) -> Answers {
+    use anibeam_host_api as wire;
+    let base = serve_as(rt, core, from);
+    let (status, hello) = get(rt, &format!("{base}{}", wire::HELLO));
+    assert_eq!(status, 200, "{hello}");
+    let open = [wire::SNAPSHOT.to_string(), wire::LIBRARY.to_string()]
+        .into_iter()
+        .map(|path| {
+            let status = get(rt, &format!("{base}{path}")).0;
+            (path, status)
+        })
+        .collect();
+    let said = |body: &serde_json::Value| body["error"].as_str().unwrap_or_default().to_string();
+    let (status, body) = get(rt, &format!("{base}{}", wire::HISTORY));
+    let mut kept = vec![("history".to_string(), status, said(&body))];
+    let calls = [
+        Call::OpenPlayback { file: 999 },
+        Call::MarkEpisode {
+            series,
+            episode: 1.0,
+        },
+        Call::ListNotInterested,
+        Call::GetTrackers,
+        Call::DisconnectTracker {
+            tracker: Tracker::Anilist,
+        },
+        Call::ListTorrents,
+        Call::StopRewatch { series },
+    ];
+    for c in calls {
+        let (status, body) = call(rt, &base, &c);
+        kept.push((format!("{c:?}"), status, said(&body)));
+    }
+    Answers {
+        features: serde_json::from_value(hello["features"].clone()).unwrap(),
+        named: !hello["profile"].is_null(),
+        open,
+        kept,
+    }
+}
+
+/// #1830: while the host does not know whose computer it is, a device reads the library
+/// and no more, whoever's it is. That is so on a tagged computer with nobody picked, and on
+/// one whose tailnet cannot be read. This machine is the owner's all along.
+#[test]
+fn no_device_is_the_owners_while_the_owner_is_unknown() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    let src = fixtures::insert_source(&core, "/lib");
+    let series = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Show", "Show");
+    let words = |id: &str| anibeam_core::i18n::tr(id, &[]);
+    let cases = [
+        (b"not a status".to_vec(), "core-host-owner-unread"),
+        (tagged().into_bytes(), "core-host-no-owner"),
+    ];
+    for (status, why) in cases {
+        core.set_tailscale_status(Some(status));
+        core.host().tailnet(true);
+        for from in [PHONE, TABLET, LAPTOP] {
+            let got = ask(&rt, &core, from, series);
+            assert!(!got.named, "{why} {from}");
+            for gone in [
+                "history",
+                "trackers",
+                "downloads",
+                "receive",
+                "edits",
+                "pictures",
+            ] {
+                assert!(
+                    !got.features.iter().any(|f| f == gone),
+                    "{why} {from} {gone}"
+                );
+            }
+            assert!(got.features.iter().any(|f| f == "stream"), "{why} {from}");
+            for (path, status) in got.open {
+                assert_eq!(status, 200, "{why} {from} {path}");
+            }
+            for (route, status, said) in got.kept {
+                assert_eq!((status, said), (403, words(why)), "{why} {from} {route}");
+            }
+        }
+        for (route, status, _) in ask(&rt, &core, "127.0.0.1", series).kept {
+            assert_ne!(status, 403, "{why} {route}");
+        }
+    }
+    let profiles: i64 = core
+        .store()
+        .read(|c| Ok(c.query_row("SELECT count(*) FROM profiles", [], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(profiles, 1, "nobody was given a profile");
+
+    // Once somebody is picked, their phone is the owner's and the friend is a friend.
+    core.set_tailscale_status(Some(tagged().into_bytes()));
+    core.host().tailnet(true);
+    core.call(Call::SetTailnetOwner { user: "100".into() })
+        .unwrap();
+    let phone = ask(&rt, &core, PHONE, series);
+    assert!(phone.features.iter().any(|f| f == "edits"));
+    for (route, status, _) in phone.kept {
+        assert_ne!(status, 403, "{route}");
+    }
+    let tablet = ask(&rt, &core, TABLET, series);
+    assert!(tablet.named && tablet.features.iter().any(|f| f == "trackers"));
+    assert!(!tablet.features.iter().any(|f| f == "edits"));
 }

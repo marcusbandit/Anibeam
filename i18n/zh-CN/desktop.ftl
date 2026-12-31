@@ -1936,6 +1936,8 @@ settings-find-devices =
     .words = 信任 关闭 屏蔽 设备 tailscale
 settings-find-paired =
     .words = 配对 已配对 取消配对 手机 设备 移除 代码
+settings-find-tailnet-owner =
+    .words = 所有者 属于 谁 人 tailscale tailnet 标签 电脑
 settings-find-back-up =
     .words = 导出 备份 文件 json
 settings-find-restore =
@@ -2268,6 +2270,8 @@ settings-storage-title = 数据与存储
 settings-security-title = 安全与隐私
 settings-advanced-title = 高级
 settings-advanced-tailnet = Tailnet
+settings-tailnet-owner = 这台电脑属于
+settings-tailnet-owner-nobody = 未选择
 settings-supporters-title = 支持者
 settings-supporters-ways = 支持 Anibeam
 settings-supporters-coming-soon = 即将推出
@@ -3173,6 +3177,7 @@ pair-ask-trust = 信任
 pair-ask-refuse = 拒绝
 pair-ask-waiting = 等待 { $name } 确认。请在那边点“信任”。
 pair-ask-paired = 已与 { $name } 配对
+owner-ask-question = 这台电脑属于谁？
 settings-paired-title = 已配对的设备
 settings-paired-none = 还没有已配对的设备
 settings-paired-since = 配对于 { $date }
@@ -3198,8 +3203,6 @@ settings-experimental-profile-devices =
        *[other] { $count } 台设备
     }
 settings-experimental-profile-no-trackers = 无追踪服务
-settings-experimental-owner = 这台电脑属于
-settings-experimental-owner-nobody = 未选择
 settings-find-experimental =
     .words = 实验 个人资料
 

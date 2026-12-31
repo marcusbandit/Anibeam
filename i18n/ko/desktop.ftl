@@ -2222,6 +2222,8 @@ settings-find-devices =
     .words = 신뢰 신뢰함 끄기 차단 기기 tailscale
 settings-find-paired =
     .words = 페어링 페어링됨 페어링된 해제 휴대전화 기기 제거 코드
+settings-find-tailnet-owner =
+    .words = 소유자 주인 사람 tailscale tailnet 태그 컴퓨터
 settings-find-back-up =
     .words = 내보내기 백업 파일 json
 settings-find-restore =
@@ -2554,6 +2556,8 @@ settings-storage-title = 데이터 및 저장 공간
 settings-security-title = 보안 및 개인정보
 settings-advanced-title = 고급
 settings-advanced-tailnet = Tailnet
+settings-tailnet-owner = 이 컴퓨터의 소유자
+settings-tailnet-owner-nobody = 선택 안 함
 settings-supporters-title = 후원자
 settings-supporters-ways = Anibeam 후원
 settings-supporters-coming-soon = 준비 중
@@ -3522,6 +3526,7 @@ pair-ask-trust = 신뢰
 pair-ask-refuse = 거절
 pair-ask-waiting = { $name }의 응답을 기다리는 중이에요. 그 기기에서 신뢰를 누르세요.
 pair-ask-paired = { $name } 기기와 페어링했어요
+owner-ask-question = 이 컴퓨터는 누구의 것인가요?
 settings-paired-title = 페어링된 기기
 settings-paired-none = 페어링된 기기가 아직 없어요
 settings-paired-since = { $date }에 페어링됨
@@ -3547,8 +3552,6 @@ settings-experimental-profile-devices =
        *[other] 기기 { $count }대
     }
 settings-experimental-profile-no-trackers = 트래커 없음
-settings-experimental-owner = 이 컴퓨터의 소유자
-settings-experimental-owner-nobody = 선택 안 함
 settings-find-experimental =
     .words = 실험 프로필
 

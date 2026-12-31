@@ -5,6 +5,11 @@
 /// The profile of the person the computer belongs to.
 pub const OWNER: u64 = 1;
 
+/// The profile a device is answered as while the computer does not know whose it is
+/// itself (#1830). No row has this id, so it reads the library with nobody's progress,
+/// and nothing can be written for it.
+pub const NOBODY: u64 = 0;
+
 /// A person on the tailnet: the Tailscale user a device belongs to.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TailnetUser {
@@ -35,4 +40,7 @@ pub enum Asker {
     Person(TailnetUser),
     /// A tailnet device the host cannot tie to a person.
     Unknown,
+    /// Any other device, while the host does not know whose computer it is: tagged with
+    /// no owner picked, or a tailnet never read (#1830). It may be the owner's or not.
+    Undecided,
 }

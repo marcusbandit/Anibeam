@@ -1,7 +1,6 @@
 // Experimental: features that work but are not finished, shown once "Experimental features"
 // is on in Advanced. Profiles (#562): every person the host answers with a profile of their
-// own, with the devices it serves them and the trackers they connected, and on a computer
-// tagged in the tailnet's ACLs the pick of whose computer this is (#663).
+// own, with the devices it serves them and the trackers they connected.
 //
 // The devices are tailnet devices. LAN-paired devices (#557, #558) count here once a paired
 // device carries a profile: the core adds them to `devices` in `ListProfiles`, and this tab
@@ -14,22 +13,10 @@ SettingsTab {
     title: words.t("settings-section-experimental")
 
     property var profiles: []
-    property bool tagged: false
-    property var users: []
-    property string ownerUser: ""
     function reload() {
         var r = Door.call("ListProfiles", {})
         if (r.error) { frame.fail(r.error, tab.reload); return }
         profiles = r.reply.profiles
-        tagged = r.reply.tagged
-        users = r.reply.users
-        ownerUser = r.reply.owner_user
-    }
-    function pickOwner(i) {
-        var user = i === 0 ? "" : tab.users[i - 1].id
-        var r = Door.call("SetTailnetOwner", { user: user })
-        if (r.error) frame.fail(r.error, function() { tab.pickOwner(i) })
-        tab.reload()
     }
     function profileLine(p) {
         var parts = []
@@ -53,17 +40,6 @@ SettingsTab {
     Panel {
         objectName: "experimental-profiles"
         title: words.t("settings-experimental-profiles")
-        SettingRow {
-            objectName: "experimental-owner"
-            visible: tab.tagged
-            label: words.t("settings-experimental-owner")
-            Dropdown {
-                objectName: "experimental-owner-pick"
-                options: [words.t("settings-experimental-owner-nobody")].concat(tab.users.map(function(u) { return u.name }))
-                index: 1 + tab.users.map(function(u) { return u.id }).indexOf(tab.ownerUser)
-                onPicked: function(i) { tab.pickOwner(i) }
-            }
-        }
         SettingGrid {
             Repeater {
                 model: tab.profiles

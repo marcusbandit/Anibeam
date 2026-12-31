@@ -26,7 +26,7 @@ use anibeam_contract::CoreError;
 use anibeam_foundation::machine::hostname;
 use anibeam_foundation::sync::recover;
 use anibeam_foundation::time;
-use anibeam_foundation::trust::{Asker, TailnetUser};
+use anibeam_foundation::trust::{Asker, NOBODY, TailnetUser};
 
 /// How long a built snapshot answers every request.
 pub const CACHE_FOR: Duration = Duration::from_secs(30);
@@ -217,7 +217,8 @@ async fn known_host(
 type SnapshotSlot = tokio::sync::Mutex<Option<(Instant, Bytes)>>;
 
 /// The profile a request is answered as (#631), set by [`trusted`] before any
-/// route runs.
+/// route runs. [`NOBODY`] while the host does not know whose computer it is (#1830): a
+/// route that shows the owner's own records or changes anything refuses it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Profile(pub u64);
 
@@ -359,6 +360,16 @@ async fn trusted(
                     tracing::warn!("host: whose device a paired key is was not kept: {e}");
                 }
             }
+            // The tailnet does not say whose device this is or whose this machine is, but
+            // a paired one that signed this request for here is who its key says, as off
+            // the tailnet (#1830). On a tagged machine nobody owns yet that says no more.
+            if let (Some((Asker::Undecided, _)), keys::Proof::Paired { key, .. }) = (&asker, &proof)
+                && sent_here
+                && let Some(PairedAs::Asker(who, me)) = team.paired_as(key)
+                && who != Asker::Unknown
+            {
+                asker = Some((who, me));
+            }
         }
         // A paired proof opens only an address off the tailnet. One the host
         // cannot place there might be the device the person switched off, so it
@@ -389,11 +400,14 @@ async fn trusted(
         let who = match &asker {
             Asker::Owner => me.clone(),
             Asker::Person(user) => Some(user.clone()),
-            Asker::Unknown => None,
+            Asker::Unknown | Asker::Undecided => None,
         };
         let key = match &asker {
             Asker::Owner => String::new(),
             Asker::Person(user) => user.id.clone(),
+            Asker::Undecided => {
+                return Ok((proof, whose, Judged::Answered(NOBODY, None, outside)));
+            }
             Asker::Unknown => return Ok((proof, whose, Judged::Nobody)),
         };
         let known = recover(&served.profiles).get(&key).copied();
@@ -778,6 +792,13 @@ pub(crate) fn error(status: StatusCode, message: &str) -> Response {
     (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
 }
 
+/// The answer to a request for more than the library, while this host does not know whose
+/// computer it is (#1830).
+pub(super) fn undecided(team: &Host) -> Response {
+    let why = trust::undecided(team.tailnet_now().as_deref());
+    error(StatusCode::FORBIDDEN, &why)
+}
+
 async fn not_found() -> Response {
     error(StatusCode::NOT_FOUND, "not found")
 }
@@ -830,6 +851,7 @@ async fn hello(
     let owner = profile
         .as_ref()
         .is_some_and(|p| p.0.0 == anibeam_foundation::trust::OWNER);
+    let known = profile.as_ref().is_some_and(|p| p.0.0 != NOBODY);
     let team = st.live();
     // `trusted` read the key before this route, so this only takes it.
     let key = team
@@ -873,13 +895,14 @@ async fn hello(
         version: anibeam_net::VERSION.to_string(),
         host: st.host.clone(),
         now: time::now_secs(),
-        features: features(
+        features: features(Offers {
             streaming,
-            key.is_some(),
+            keyed: key.is_some(),
+            known,
             owner,
             away,
-            owner && receives && !away,
-        ),
+            receives: owner && receives && !away,
+        }),
         key: key.as_ref().map(|k| k.public()).unwrap_or_default(),
         streaming_off: !streaming,
         relayed,
@@ -1008,23 +1031,48 @@ fn ticket_file(query: Option<&str>) -> Option<u64> {
     files.next().is_none().then_some(file)
 }
 
-/// What this host serves past the snapshot: the list of other Anibeams and
-/// this one's history always, since neither is streaming; downloads to the
+/// What [`features`] goes by.
+struct Offers {
+    streaming: bool,
+    /// Whether this machine has its key.
+    keyed: bool,
+    /// Whether the device is answered as somebody, not as [`NOBODY`].
+    known: bool,
+    /// Whether that is the owner.
+    owner: bool,
+    /// Whether it asks from off the tailnet.
+    away: bool,
+    receives: bool,
+}
+
+/// What this host serves past the snapshot: the list of other Anibeams always and
+/// this one's history to a device it can place, since neither is streaming; downloads to the
 /// owner's devices, the only ones that may send them, and episodes sent here to
 /// those the tailnet says are the owner's ([`Receives`]); request proofs while it has its key; streaming while its switch is on;
 /// converting too when ffmpeg and an encoder work here, which the first
 /// hello starts finding out rather than waits for, so hello stays quick.
 /// Downloads and trackers are left out off the tailnet (`away`), where the call
 /// route refuses them. A show's edits go to the owner's devices, paired ones off the
-/// tailnet too, since they carry no keys (#1979).
-fn features(streaming: bool, keyed: bool, owner: bool, away: bool, receives: bool) -> Vec<String> {
+/// tailnet too, since they carry no keys (#1979). A device answered as nobody is offered
+/// neither history nor trackers, which it would be refused (#1830).
+fn features(to: Offers) -> Vec<String> {
+    let Offers {
+        streaming,
+        keyed,
+        known,
+        owner,
+        away,
+        receives,
+    } = to;
     let mut out = vec![
         wire::FEATURE_PEERS.to_string(),
-        wire::FEATURE_HISTORY.to_string(),
         wire::FEATURE_LIBRARY.to_string(),
         wire::FEATURE_ONCE.to_string(),
     ];
-    if !away {
+    if known {
+        out.push(wire::FEATURE_HISTORY.to_string());
+    }
+    if known && !away {
         out.push(wire::FEATURE_TRACKERS.to_string());
     }
     if owner {
@@ -1355,14 +1403,19 @@ pub fn content_type(path: &FsPath, bytes: &[u8]) -> &'static str {
 
 /// This computer's series and history, for another Anibeam to merge
 /// (`history`). The asker is pulled from in turn, so two computers that
-/// see each other both end up with everything.
+/// see each other both end up with everything. Not while this one does not know whose it
+/// is: the history is the owner's (#1830).
 async fn history_document(
     State(st): State<Arc<Served>>,
+    axum::Extension(Profile(profile)): axum::Extension<Profile>,
     ConnectInfo(from): ConnectInfo<std::net::SocketAddr>,
 ) -> Response {
     let Some(team) = st.live() else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "core is shutting down");
     };
+    if profile == NOBODY {
+        return undecided(&team);
+    }
     let built = tokio::task::spawn_blocking(move || {
         let doc = history::document(&team.services);
         history::pull_back(&team, from.ip());

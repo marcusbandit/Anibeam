@@ -406,19 +406,30 @@ impl Host {
 
     /// Whose request it is (`trust::asker`), and this machine's own Tailscale user when
     /// the tailnet names one. A device the last read cannot place reads the tailnet
-    /// again first: it may have just joined. This machine is the owner without a read.
+    /// again first: it may have just joined. So does any device while the tailnet does
+    /// not say whose machine this is, unless it is tagged, which reading again does not
+    /// change. This machine is the owner without a read.
     pub fn asker(&self, from: std::net::IpAddr) -> (Asker, Option<TailnetUser>) {
         let me = |t: &Option<Arc<trust::Tailnet>>| t.as_ref().and_then(|t| t.owner().cloned());
         if from.is_loopback() {
             return (Asker::Owner, me(&self.tailnet_now()));
         }
+        let ask = |t: &Option<Arc<trust::Tailnet>>| match t {
+            Some(t) => trust::asker(from, Some(t)),
+            // Never read: this machine still knows its own addresses from its interfaces.
+            None => {
+                let mine = anibeam_foundation::machine::local_addresses();
+                trust::asker(from, Some(&trust::local_tailnet(&mine)))
+            }
+        };
         let first = self.tailnet(false);
-        let asked = trust::asker(from, first.as_deref());
-        if asked != Asker::Unknown {
+        let asked = ask(&first);
+        let says = first.as_ref().is_some_and(|t| t.says_whose());
+        if asked == Asker::Owner || (says && asked != Asker::Unknown) {
             return (asked, me(&first));
         }
         let again = self.tailnet(true);
-        (trust::asker(from, again.as_deref()), me(&again))
+        (ask(&again), me(&again))
     }
 
     /// Whose device sent a request from the tailnet address `from`, to keep beside
@@ -430,7 +441,7 @@ impl Host {
         let t = self.tailnet_now()?;
         let peer = t.peer(from)?;
         let was = match trust::whose(&t, Some(peer)) {
-            Asker::Owner if t.me_user.is_none() => keys::Was::Undecided,
+            Asker::Undecided => keys::Was::Undecided,
             Asker::Owner => keys::Was::Owner,
             Asker::Person(_) => keys::Was::Other,
             Asker::Unknown => return None,
@@ -487,6 +498,8 @@ impl Host {
         let asker = match (peer, &t) {
             (Some(peer), Some(t)) => match trust::whose(t, Some(peer)) {
                 Asker::Unknown => by_key(),
+                // Stopped or signed out, it says nothing new of whose this machine is.
+                Asker::Undecided if !t.me_tagged => by_key(),
                 known => known,
             },
             _ => by_key(),
@@ -620,10 +633,16 @@ pub fn devices(host: &Arc<Host>) -> (Vec<TailnetDevice>, Vec<TailnetPerson>) {
     host.services.handle.spawn_blocking(move || {
         arc.tailnet(true);
         let (devices, people) = listed(&arc);
+        let (tagged, users) = owner_choices(&arc, &people);
         arc.services.bus.debug(
             Stage::System,
             "tailnet devices",
-            EventBody::TailnetDevicesChanged { devices, people },
+            EventBody::TailnetDevicesChanged {
+                devices,
+                people,
+                tagged,
+                users,
+            },
         );
     });
     listed(host)
@@ -633,8 +652,8 @@ pub fn devices(host: &Arc<Host>) -> (Vec<TailnetDevice>, Vec<TailnetPerson>) {
 /// (#663), and who could be picked: every Tailscale user with a device that is not
 /// tagged, by name, each with the devices `people` counts for them. Tailscale's own
 /// tagged-devices user owns tagged devices alone, so it is never offered. As last
-/// read: pass the people from [`devices`], which starts a fresh read.
-pub fn owner_choices(host: &Host, people: &[TailnetPerson]) -> (bool, Vec<TailnetPerson>) {
+/// read.
+fn owner_choices(host: &Host, people: &[TailnetPerson]) -> (bool, Vec<TailnetPerson>) {
     let Some(t) = host.tailnet_now() else {
         return (false, Vec::new());
     };
@@ -669,7 +688,13 @@ pub fn status_call(host: &Host) -> Result<Reply, CoreError> {
 /// `ListTailnetDevices`: [`devices`] as the call's reply.
 pub fn devices_call(host: &Arc<Host>) -> Result<Reply, CoreError> {
     let (devices, people) = devices(host);
-    Ok(Reply::TailnetDevices { devices, people })
+    let (tagged, users) = owner_choices(host, &people);
+    Ok(Reply::TailnetDevices {
+        devices,
+        people,
+        tagged,
+        users,
+    })
 }
 
 /// `SetTailnetDeviceTrust`: switches one device off or back on, the only
@@ -845,7 +870,7 @@ fn listed(host: &Host) -> (Vec<TailnetDevice>, Vec<TailnetPerson>) {
 /// is the owner's, as it is answered; one the tailnet ties to nobody is refused, and says
 /// so. A person's count is of the devices the host serves, switched-off ones left out. A
 /// tailnet that names no person for this machine lists no people, since the host then
-/// cannot tell anyone apart.
+/// answers nobody with a profile (#1830).
 fn listing(t: &trust::Tailnet, off: &[String]) -> (Vec<TailnetDevice>, Vec<TailnetPerson>) {
     // The owner, also when the status has no entry for their user.
     let owner = t.me_user.as_deref().map(|id| {
@@ -1144,6 +1169,7 @@ async fn supervise(
                             nameless = 1;
                         }
                         if let Some(host) = host.upgrade() {
+                            say_ownerless(&host);
                             history::pull_all(&host);
                         }
                     }
@@ -1171,6 +1197,27 @@ async fn supervise(
         old.stop().await;
     }
 }
+
+/// Says when this machine is tagged and nobody is picked as its owner (#1830). A window
+/// asks who; a host with none has only its log to say it in.
+fn say_ownerless(host: &Arc<Host>) {
+    let host = host.clone();
+    let handle = host.services.handle.clone();
+    handle.spawn_blocking(move || {
+        let ownerless = |t: Arc<trust::Tailnet>| t.me_tagged && t.me_user.is_none();
+        if host.tailnet(false).is_some_and(ownerless) {
+            host.services
+                .bus
+                .warn(Stage::System, OWNERLESS, EventBody::Notice);
+        }
+    });
+}
+
+/// What [`say_ownerless`] says.
+const OWNERLESS: &str = "This computer is tagged in the tailnet and nobody is picked as its \
+    owner, so other devices only read its library. Pick one in Settings, Advanced, or run \
+    anibeam-cli call SetTailnetOwner --json '{\"user\":\"<id>\"}', with an id from the users \
+    that anibeam-cli call ListTailnetDevices lists.";
 
 /// Reads this machine's MagicDNS name into `serving` and the host. False when
 /// Tailscale gave none.
@@ -1416,7 +1463,7 @@ mod tests {
 
     /// #663: on a tagged computer the person names the Tailscale user that is theirs,
     /// and from then on the host tells people apart as on an untagged one. A pick made
-    /// after the read applies to it at once; forgetting it makes everyone the owner's.
+    /// after the read applies to it at once; forgetting it leaves the computer nobody's.
     #[test]
     fn a_tagged_computer_belongs_to_the_user_picked_for_it() {
         let tagged = String::from_utf8(STATUS.to_vec()).unwrap().replace(
@@ -1432,7 +1479,7 @@ mod tests {
         assert_eq!(t.me_user, None);
         let phone: std::net::IpAddr = "100.64.0.2".parse().unwrap();
         let tablet: std::net::IpAddr = "100.64.0.3".parse().unwrap();
-        assert_eq!(host.asker(tablet).0, Asker::Owner, "nobody picked yet");
+        assert_eq!(host.asker(tablet).0, Asker::Undecided, "nobody picked yet");
 
         assert!(
             set_tailnet_owner(host, "42".into()).is_err(),
@@ -1459,8 +1506,8 @@ mod tests {
         set_tailnet_owner(host, String::new()).unwrap();
         assert_eq!(
             host.asker(phone).0,
-            Asker::Owner,
-            "forgotten: everyone is the owner's"
+            Asker::Undecided,
+            "forgotten: nobody but this machine is the owner"
         );
     }
 

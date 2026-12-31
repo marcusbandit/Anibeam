@@ -2437,6 +2437,8 @@ settings-find-devices =
     .words = vertrauen vertraut ausschalten sperren gerät tailscale
 settings-find-paired =
     .words = koppeln kopplung gekoppelt entkoppeln handy gerät entfernen code
+settings-find-tailnet-owner =
+    .words = besitzer gehört person tailscale tailnet tag computer
 settings-find-back-up =
     .words = export backup sichern datei json
 settings-find-restore =
@@ -2777,6 +2779,8 @@ settings-storage-title = Daten und Speicher
 settings-security-title = Sicherheit & Daten
 settings-advanced-title = Erweitert
 settings-advanced-tailnet = Tailnet
+settings-tailnet-owner = Besitzer dieses Computers
+settings-tailnet-owner-nobody = Niemand ausgewählt
 settings-supporters-title = Unterstützer
 settings-supporters-ways = Anibeam unterstützen
 settings-supporters-coming-soon = Demnächst
@@ -3803,6 +3807,7 @@ pair-ask-trust = Vertrauen
 pair-ask-refuse = Ablehnen
 pair-ask-waiting = Warte auf { $name }. Tippe dort auf Vertrauen.
 pair-ask-paired = Mit { $name } gekoppelt
+owner-ask-question = Wem gehört dieser Computer?
 settings-paired-title = Gekoppelte Geräte
 settings-paired-none = Noch keine gekoppelten Geräte
 settings-paired-since = Gekoppelt seit { $date }
@@ -3829,8 +3834,6 @@ settings-experimental-profile-devices =
        *[other] { $count } Geräte
     }
 settings-experimental-profile-no-trackers = Keine Tracker
-settings-experimental-owner = Besitzer dieses Computers
-settings-experimental-owner-nobody = Niemand ausgewählt
 settings-find-experimental =
     .words = experimentell profile personen
 

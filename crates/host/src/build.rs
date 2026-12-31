@@ -204,7 +204,8 @@ pub fn torrents(list: Vec<anibeam_contract::Torrent>) -> Vec<wire::Torrent> {
 
 /// The snapshot, built fresh. The library read and the two Downloads reads
 /// run side by side; a Downloads half that fails becomes a sentence in
-/// `problems` and the snapshot goes out without it.
+/// `problems` and the snapshot goes out without it. What is downloading is the owner's, so
+/// a device answered as nobody gets the library alone (#1830).
 pub async fn snapshot(
     host: &Arc<Host>,
     hostname: &str,
@@ -216,10 +217,13 @@ pub async fn snapshot(
             .await
             .map_err(|e| CoreError::internal(format!("library read: {e}")))?
     };
-    let (library, (rules, list)) = tokio::join!(
-        library,
-        downloads::host_read(&host.downloads, DOWNLOADS_LIMIT)
-    );
+    let downloads = async {
+        if profile == anibeam_foundation::trust::NOBODY {
+            return (Ok(Vec::new()), Ok(Vec::new()));
+        }
+        downloads::host_read(&host.downloads, DOWNLOADS_LIMIT).await
+    };
+    let (library, (rules, list)) = tokio::join!(library, downloads);
     let library = library?;
     let mut problems = Vec::new();
     let subscriptions = match rules {

@@ -2437,6 +2437,8 @@ settings-find-devices =
     .words = stol betroet slå fra bloker enhed enheder tailscale
 settings-find-paired =
     .words = par parring parret parrede telefon enhed fjern kode
+settings-find-tailnet-owner =
+    .words = ejer tilhører person tailscale tailnet tagget computer
 settings-find-back-up =
     .words = eksport backup sikkerhedskopi fil json
 settings-find-restore =
@@ -2777,6 +2779,8 @@ settings-storage-title = Data og lagring
 settings-security-title = Sikkerhed og privatliv
 settings-advanced-title = Avanceret
 settings-advanced-tailnet = Tailnet
+settings-tailnet-owner = Denne computer tilhører
+settings-tailnet-owner-nobody = Ingen valgt
 settings-supporters-title = Støtter
 settings-supporters-ways = Støt Anibeam
 settings-supporters-coming-soon = Kommer snart
@@ -3803,6 +3807,7 @@ pair-ask-trust = Stol på
 pair-ask-refuse = Afvis
 pair-ask-waiting = Venter på { $name }. Tryk på Stol på dér.
 pair-ask-paired = Parret med { $name }
+owner-ask-question = Hvem tilhører denne computer?
 settings-paired-title = Parrede enheder
 settings-paired-none = Ingen parrede enheder endnu
 settings-paired-since = Parret siden { $date }
@@ -3829,8 +3834,6 @@ settings-experimental-profile-devices =
        *[other] { $count } enheder
     }
 settings-experimental-profile-no-trackers = Ingen trackere
-settings-experimental-owner = Denne computer tilhører
-settings-experimental-owner-nobody = Ingen valgt
 settings-find-experimental =
     .words = eksperimentel profiler personer
 
