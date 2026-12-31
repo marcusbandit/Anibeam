@@ -106,14 +106,29 @@ impl Chosen {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Pick {
     folder: String,
-    /// None on the system disk, and for a folder picked before this was kept.
+    /// `SYSTEM_DISK` on the system disk. None when it is not known: the folder was picked
+    /// before this was kept, and was not there when it was looked up.
     #[serde(default)]
     mount: Option<String>,
 }
 
+/// The mount of a pick that was on no drive of its own.
+const SYSTEM_DISK: &str = "/";
+
 impl Pick {
+    /// A folder that is there now, with the mount it is on.
+    fn of(folder: &str) -> Pick {
+        let mount = drives::mount_of(Path::new(folder));
+        Pick {
+            folder: normalise(folder),
+            mount: Some(mount.map_or(SYSTEM_DISK.to_string(), |m| {
+                m.to_string_lossy().into_owned()
+            })),
+        }
+    }
+
     fn out(&self) -> bool {
-        let mount = self.mount.as_deref();
+        let mount = self.mount.as_deref().filter(|m| *m != SYSTEM_DISK);
         mount.is_some_and(|m| drives::left(Path::new(&self.folder), Path::new(m)))
     }
 }
@@ -254,18 +269,19 @@ impl Whereabouts {
         {
             return Some(source.clone());
         }
-        // The nearest pick speaks for the folder: one above it may be on a drive long retired.
-        // In a library folder that is there, whose scans know its drive better than an old
-        // pick does, only a drive mounted further in is news.
+        // The nearest pick whose mount is known speaks for the folder: one above it, or a
+        // library folder that was beside it, may be on a drive long retired. In a library
+        // folder that is there, whose scans know its drive better than an old pick does, only
+        // a drive mounted further in is news.
         let picks = self.picks.iter().filter(|p| under(folder, &p.folder));
-        let pick = picks.max_by_key(|p| p.folder.len()).filter(|p| {
-            let mount = p.mount.as_deref().map(Path::new);
-            source.is_none_or(|s| mount.is_some_and(|m| drives::below(m, Path::new(s))))
-        });
-        if let Some(pick) = pick.filter(|p| p.out()) {
-            return Some(pick.folder.clone());
+        let known = picks.filter_map(|p| Some((p, Path::new(p.mount.as_deref()?))));
+        let pick = known
+            .max_by_key(|(p, _)| p.folder.len())
+            .filter(|(_, mount)| source.is_none_or(|s| drives::below(mount, Path::new(s))));
+        match pick {
+            Some((pick, _)) => pick.out().then(|| pick.folder.clone()),
+            None => (source.is_none() && self.drives.out(folder)).then(|| folder.to_string()),
         }
-        (source.is_none() && self.drives.out(folder)).then(|| folder.to_string())
     }
 }
 
@@ -288,7 +304,7 @@ fn on_this_machine(config: Chosen, known: &Whereabouts) -> Chosen {
         let at = Path::new(&films);
         match &save_base {
             _ if here(&films) => films,
-            Some(base) if at.starts_with(base) => films,
+            Some(base) if at.starts_with(base) && known.away(&films).is_none() => films,
             Some(base) => join(base, MOVIES),
             None => MOVIES.to_string(),
         }
@@ -420,22 +436,29 @@ pub fn set_save_folder(services: &Services, folder: Option<&str>) -> Result<(), 
             ),
         ));
     }
-    let picked = folder.map(|f| Pick {
-        folder: normalise(f),
-        mount: drives::mount_of(Path::new(f)).map(|m| m.to_string_lossy().into_owned()),
-    });
+    let picked = folder.map(Pick::of);
+    // One picked before the list was kept: its drive is looked up while it may still be there
+    let (stored, known) = services.store.read(|c| {
+        let stored: Chosen = kv::get_or_default(c, KEY)?;
+        Ok((stored, Whereabouts::load(c)?))
+    })?;
+    let before = stored.save_base.map(|b| normalise(&b));
+    let before = before
+        .filter(|b| b != "/" && !known.picks.iter().any(|p| p.folder == *b))
+        .map(
+            |b| match Path::new(&b).is_dir() && known.away(&b).is_none() {
+                true => Pick::of(&b),
+                false => Pick {
+                    folder: b,
+                    mount: None,
+                },
+            },
+        );
     services.store.write(move |c| {
         let mut blob: Chosen = kv::get(c, KEY)?.unwrap_or_default();
         let mut picks: Vec<Pick> = kv::get_or_default(c, kv::SAVE_FOLDERS_PICKED)?;
-        // One picked before the list was kept
-        if let Some(before) = blob.save_base.take().filter(|b| !b.trim().is_empty())
-            && !picks.iter().any(|p| p.folder == before)
-        {
-            picks.push(Pick {
-                folder: before,
-                mount: None,
-            });
-        }
+        blob.save_base = None;
+        picks.extend(before);
         if let Some(picked) = picked {
             picks.retain(|p| p.folder != picked.folder);
             blob.save_base = Some(picked.folder.clone());

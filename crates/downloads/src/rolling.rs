@@ -264,8 +264,9 @@ pub struct Roll {
     /// the held singles added later included.
     #[serde(default)]
     pub sequential: bool,
-    /// The library show's folder, which the held singles added later are
-    /// saved into (`downloads::show_folder`).
+    /// The library show's folder (`downloads::show_folder`), or the one the
+    /// first episodes went to, which the held singles added later are saved
+    /// into.
     #[serde(default)]
     pub home: Option<String>,
     pub parts: Vec<Part>,

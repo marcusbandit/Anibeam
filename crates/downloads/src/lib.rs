@@ -1770,6 +1770,12 @@ pub fn download_telling(
             move_home(&owner, &plan.now, &result, home.as_deref());
             let mut extra = replace::describe(&options, &followups);
             extra.push_str(&rolling::describe(&plan));
+            // A show new to the library rolls on into the folder its first episodes went to
+            if home.is_none() && settings::files_here(&settings::read(&owner.services)?) {
+                for roll in &mut plan.rolls {
+                    roll.home = Some(result.save_path.clone());
+                }
+            }
             rolling::after_add(&owner, plan.rolls, &plan.now, &result.hashes).await;
             if let Some(tell) = tell {
                 let _ = tell.send(result.clone());
@@ -2185,6 +2191,15 @@ pub fn remove_show(
                     candidates.push(trash::Candidate::Series { path });
                 }
                 sources = all_sources;
+            }
+            // With the drive out nothing would reach the trash, and the files would come back
+            // with it (#1690)
+            for candidate in &candidates {
+                let at = match candidate {
+                    trash::Candidate::Torrent { save_path, .. } => save_path,
+                    trash::Candidate::Series { path } => path,
+                };
+                reachable(&owner.services, Some(at))?;
             }
             let home = std::env::home_dir();
             let targets = if takes_files {

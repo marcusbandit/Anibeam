@@ -65,13 +65,15 @@ pub(crate) fn on_record(conn: &Connection, source: u64) -> Result<u64, CoreError
 /// Remembers the drive a full scan of the library folder `source` read, `videos` files on
 /// `mount`. With the drive it was on before gone, a few files are a bare mount point's strays
 /// and change nothing; most of the videos are the library, moved to another disk. `held` is
-/// how many were on record before this scan: downloads came in since the last full one.
+/// how many were on record before this scan: downloads came in since the last full one. A scan
+/// a person `asked` for takes the videos that are there for the library, however few.
 pub(crate) fn remember(
     conn: &Connection,
     source: &str,
     mount: Option<&Path>,
     videos: u64,
     held: u64,
+    asked: bool,
 ) -> Result<(), CoreError> {
     let mut all: Remembered = kv::get_or_default(conn, kv::LIBRARY_DRIVES)?;
     let before = all.get(source).cloned();
@@ -80,7 +82,7 @@ pub(crate) fn remember(
         .filter(|(was, _)| mount.is_none_or(|now| !now.starts_with(was)));
     let now = match gone {
         // Kept, with the larger count: the scan of the strays may take the rest off record
-        Some((was, count)) if videos * 2 <= held.max(*count) => {
+        Some((was, count)) if !(asked && videos > 0) && videos * 2 <= held.max(*count) => {
             Some((was.clone(), held.max(*count)))
         }
         _ => mount.map(|m| (m.to_string_lossy().into_owned(), videos)),
@@ -190,26 +192,33 @@ mod tests {
     fn a_few_files_on_the_bare_mount_point_do_not_replace_the_drive() {
         let c = &conn();
         let (drive, lib) = (Path::new("/mnt/drive"), "/mnt/drive/Anime");
-        remember(c, lib, Some(drive), 40, 0).unwrap();
+        remember(c, lib, Some(drive), 40, 0, false).unwrap();
         for strays in [0, 3, 20] {
-            remember(c, lib, None, strays, 40).unwrap();
+            remember(c, lib, None, strays, 40, false).unwrap();
             assert_eq!(mounts(c), [drive]);
         }
         // The library itself, now on the system disk
-        remember(c, lib, None, 30, 40).unwrap();
+        remember(c, lib, None, 30, 40, false).unwrap();
         assert!(mounts(c).is_empty());
 
         // On a drive again, with everything deleted there
-        remember(c, lib, Some(drive), 40, 40).unwrap();
-        remember(c, lib, Some(drive), 0, 40).unwrap();
-        remember(c, lib, None, 0, 0).unwrap();
+        remember(c, lib, Some(drive), 40, 40, false).unwrap();
+        remember(c, lib, Some(drive), 0, 40, false).unwrap();
+        remember(c, lib, None, 0, 0, false).unwrap();
         assert_eq!(mounts(c), [drive]);
 
         // Twelve came in since that scan. The one that reads a stray may take them off record,
         // and the stray still is not the library the next time.
-        remember(c, lib, None, 1, 12).unwrap();
-        remember(c, lib, None, 1, 1).unwrap();
+        remember(c, lib, None, 1, 12, false).unwrap();
+        remember(c, lib, None, 1, 1, false).unwrap();
         assert_eq!(mounts(c), [drive]);
+
+        // Asked for by hand, a folder started anew is the library, and an empty one is not
+        remember(c, lib, None, 0, 1, true).unwrap();
+        assert_eq!(mounts(c), [drive]);
+        remember(c, lib, None, 1, 1, true).unwrap();
+        assert!(mounts(c).is_empty());
+        remember(c, lib, Some(drive), 40, 40, false).unwrap();
         forget(c, lib).unwrap();
         assert!(mounts(c).is_empty());
     }

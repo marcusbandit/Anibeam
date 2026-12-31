@@ -47,6 +47,9 @@ pub struct LibraryState {
     /// settle timer is never armed for one of these: the match it would ask
     /// for is already under way.
     pub match_in_flight: Mutex<HashSet<u64>>,
+    /// Sources a person asked to scan, until a whole scan has read them: what is there then
+    /// is the library, also with the drive it was on before gone (`drives::remember`).
+    asked: Mutex<HashSet<u64>>,
     /// Scopes asked for while a scan was already walking. Scan runs one at
     /// a time, so those calls were handed the running job's id, and that
     /// job resolved its targets before the request existed: without this
@@ -1267,6 +1270,14 @@ pub fn forget_series(services: &Services, series: u64) -> Result<Reply, CoreErro
 }
 
 pub fn scan(library: &Arc<Library>, source: Option<u64>) -> Result<Reply, CoreError> {
+    let asked = match source {
+        Some(id) => vec![id],
+        None => {
+            let all = library.services.store.read(all_targets)?;
+            all.into_iter().map(|t| t.id).collect()
+        }
+    };
+    recover(&library.state.asked).extend(asked);
     let scope = match source {
         Some(id) => ScanScope::Source(id),
         None => ScanScope::All,
@@ -1504,6 +1515,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
 
                     let source_id = target.id;
                     let path = target.path;
+                    let asked = whole && recover(&library.state.asked).remove(&source_id);
                     // The cheap half of the question, and only the cheap
                     // half: a path that is not a directory at all is gone,
                     // and there is nothing to read. Whether a directory
@@ -1662,7 +1674,8 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                             let still = source_row(tx, source_id)?.is_some_and(|(p, _)| p == root);
                             if only.is_none() && still {
                                 let videos = scanned.iter().map(|s| s.files.len() as u64).sum();
-                                drives::remember(tx, &root, mount.as_deref(), videos, held)?;
+                                let mount = mount.as_deref();
+                                drives::remember(tx, &root, mount, videos, held, asked)?;
                             }
                             Ok(r)
                         })
