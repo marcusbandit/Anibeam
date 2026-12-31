@@ -37,7 +37,7 @@ use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
 use crate::Metadata;
 use crate::apply::provider_stopped;
-use crate::fetch::{self, message_of};
+use crate::fetch::{self, Claim, message_of};
 use crate::similarity::best_title_score;
 use anibeam_contract::*;
 use anibeam_foundation::jobs::Finished;
@@ -316,8 +316,33 @@ async fn stamp_attempt(
         .await
 }
 
-/// What one candidate's turn produced: the provider, the score and the
-/// title, or nothing at all because no hit cleared the bar.
+/// The name of a series that has no match and is still on disk.
+async fn unmatched_name(services: &Services, series: u64) -> Result<Option<String>, CoreError> {
+    services
+        .store
+        .write_async(move |c| {
+            Ok(c.query_row(
+                "SELECT folder_name FROM series
+                 WHERE id = ?1 AND provider IS NULL AND missing_since IS NULL",
+                params![series as i64],
+                |r| r.get(0),
+            )
+            .optional()?)
+        })
+        .await
+}
+
+/// How one candidate's turn went.
+enum Turn {
+    Matched(Hit),
+    /// No hit cleared the bar.
+    Missed,
+    /// There was a hit, but by the time its record was in the series had
+    /// another name, or a match already (#2238).
+    Overtaken,
+}
+
+/// The match one turn made: the provider, the score and the title.
 struct Hit {
     provider: Provider,
     score: f64,
@@ -328,28 +353,26 @@ struct Hit {
 /// Any error ends the walk for this series: handing the series on to the
 /// next provider would let it claim a series the first one may well have
 /// matched, so TVmaze never grabs an anime during a brief AniList outage.
-/// Only `Ok(None)` means every provider answered with a miss, or that a scan
-/// gave the series another name before its match was written, which
-/// `stamp_attempt` tells apart.
+/// Only `Missed` means every provider answered with a miss.
 async fn attempt(
     metadata: &Metadata,
     series: u64,
     folder: &str,
     kind: SeriesKind,
     order: &[Provider],
-) -> Result<Option<Hit>, (Provider, CoreError)> {
+) -> Result<Turn, (Provider, CoreError)> {
     for &provider in order {
         let outcome = match provider {
             Provider::Tvmaze => attempt_tvmaze(metadata, series, folder).await,
             _ => attempt_anilist(metadata, series, folder, kind).await,
         };
         match outcome {
-            Ok(Some(hit)) => return Ok(Some(hit)),
-            Ok(None) => continue,
+            Ok(Turn::Missed) => continue,
+            Ok(turn) => return Ok(turn),
             Err(e) => return Err((provider, e)),
         }
     }
-    Ok(None)
+    Ok(Turn::Missed)
 }
 
 /// A film title with a trailing standalone `1` or `01` dropped. AniList
@@ -376,7 +399,7 @@ async fn attempt_anilist(
     series: u64,
     folder: &str,
     kind: SeriesKind,
-) -> Result<Option<Hit>, CoreError> {
+) -> Result<Turn, CoreError> {
     let mut results = metadata.net.anilist.search(folder, RESULTS).await?;
     let mut query = folder.to_string();
     // A first film searched with its number either finds nothing or a later film of
@@ -389,7 +412,7 @@ async fn attempt_anilist(
         query = stripped;
     }
     let Some((media, score)) = pick(&query, kind, &results) else {
-        return Ok(None);
+        return Ok(Turn::Missed);
     };
     let title = matched_title(media);
     let anilist_id = media.id;
@@ -401,11 +424,14 @@ async fn attempt_anilist(
         series,
         anilist_id,
         Some(media),
-        Some(folder),
+        Claim::Found(folder.to_string()),
         time::now_secs(),
     )
     .await?;
-    Ok(written.then_some(Hit {
+    if !written {
+        return Ok(Turn::Overtaken);
+    }
+    Ok(Turn::Matched(Hit {
         provider: Provider::Anilist,
         score,
         title,
@@ -414,20 +440,19 @@ async fn attempt_anilist(
 
 /// TVmaze's turn. The search hit carries no episodes or images, so a hit
 /// costs one more request for the show itself.
-async fn attempt_tvmaze(
-    metadata: &Metadata,
-    series: u64,
-    folder: &str,
-) -> Result<Option<Hit>, CoreError> {
+async fn attempt_tvmaze(metadata: &Metadata, series: u64, folder: &str) -> Result<Turn, CoreError> {
     let results = metadata.net.tvmaze.search(folder).await?;
     let Some((show, score)) = pick_show(folder, &results) else {
-        return Ok(None);
+        return Ok(Turn::Missed);
     };
     let title = show.name.clone().unwrap_or_else(|| "?".to_string());
+    let claim = Claim::Found(folder.to_string());
     let written =
-        fetch::fetch_and_write_tvmaze(metadata, series, show.id, Some(folder), time::now_secs())
-            .await?;
-    Ok(written.then_some(Hit {
+        fetch::fetch_and_write_tvmaze(metadata, series, show.id, claim, time::now_secs()).await?;
+    if !written {
+        return Ok(Turn::Overtaken);
+    }
+    Ok(Turn::Matched(Hit {
         provider: Provider::Tvmaze,
         score,
         title,
@@ -502,7 +527,7 @@ pub fn start(metadata: &Arc<Metadata>) -> u64 {
                 attempt(&owner, series, &folder, kind, &order).await
             };
             match outcome {
-                Ok(Some(hit)) => {
+                Ok(Turn::Matched(hit)) => {
                     matched += 1;
                     let score = hit.score;
                     let title = hit.title;
@@ -514,7 +539,11 @@ pub fn start(metadata: &Arc<Metadata>) -> u64 {
                         ctx.changed(card);
                     }
                 }
-                Ok(None) => {
+                // It comes round again, unless it has a match by now
+                Ok(Turn::Overtaken) => {
+                    seen.remove(&series);
+                }
+                Ok(Turn::Missed) => {
                     if !stamp_attempt(&owner.services, series, &folder, time::now_secs()).await? {
                         // Renamed under the search: it comes round again by its new name
                         seen.remove(&series);
@@ -611,7 +640,7 @@ pub fn start_for(metadata: &Arc<Metadata>, series: Vec<u64>) -> u64 {
             .await?;
         let mut rows = rows;
         rows.sort_by_key(|row| series.iter().position(|s| *s == row.0));
-        let had = rows.iter().filter(|r| r.3).count() as u64;
+        let mut had = rows.iter().filter(|r| r.3).count() as u64;
         let busy: Vec<u64> = rows
             .iter()
             .filter(|r| !r.3 && !r.4 && owner.library.state.is_matching(r.0))
@@ -629,12 +658,24 @@ pub fn start_for(metadata: &Arc<Metadata>, series: Vec<u64>) -> u64 {
         for (series, folder, kind, _, _, cleared) in todo {
             ctx.checkpoint()?;
             ctx.progress(matched + unmatched + failed, Some(total), &folder);
-            let outcome = {
-                let _in_flight = InFlight::begin(&owner.library.state, series);
-                attempt(&owner, series, &folder, kind, &order).await
+            // Named anew by a scan meanwhile, it is searched by that name
+            let mut folder = folder;
+            let outcome = loop {
+                let turn = {
+                    let _in_flight = InFlight::begin(&owner.library.state, series);
+                    attempt(&owner, series, &folder, kind, &order).await
+                };
+                if !matches!(turn, Ok(Turn::Missed | Turn::Overtaken)) {
+                    break turn;
+                }
+                match unmatched_name(&owner.services, series).await? {
+                    Some(name) if name != folder => folder = name,
+                    _ => break turn,
+                }
+                ctx.checkpoint()?;
             };
             match outcome {
-                Ok(Some(hit)) => {
+                Ok(Turn::Matched(hit)) => {
                     matched += 1;
                     let label = hit.provider.label();
                     ctx.emit(Level::Debug, format!("Match ({label} {:.2}): {folder} -> {}", hit.score, hit.title), EventBody::Notice);
@@ -645,7 +686,9 @@ pub fn start_for(metadata: &Arc<Metadata>, series: Vec<u64>) -> u64 {
                         ctx.changed(card);
                     }
                 }
-                Ok(None) => {
+                // Matched by someone else meanwhile, or gone
+                Ok(Turn::Overtaken) => had += 1,
+                Ok(Turn::Missed) => {
                     unmatched += 1;
                     // A cleared match keeps its versionless stamp: a miss
                     // stamped with the version would let the next version's

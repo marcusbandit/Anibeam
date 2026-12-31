@@ -1,6 +1,7 @@
 mod common;
 use common::started;
 mod fixtures;
+use anibeam_core::events::Collector;
 use anibeam_core::net::{BoxFuture, FakeHttp, Http, HttpError, HttpRequest, HttpResponse};
 use anibeam_core::store::Store;
 use anibeam_core::*;
@@ -91,36 +92,36 @@ fn an_error_from_the_last_provider_leaves_the_series_unstamped() {
     core.shutdown();
 }
 
-/// Gives the series the name `Some Film` and takes its match, as a scan does, once
-/// `after` requests have gone out.
-struct Renames {
+/// Changes the series with `sql` once `after` requests have gone out, as a scan or the
+/// user may at any moment.
+struct Meanwhile {
     inner: Arc<FakeHttp>,
     after: usize,
+    sql: &'static str,
     series: OnceLock<(Arc<Store>, u64)>,
 }
 
-impl Renames {
-    fn new(inner: &Arc<FakeHttp>, after: usize) -> Arc<Renames> {
-        Arc::new(Renames {
+const RENAMED: &str = "UPDATE series SET folder_name = 'Some Film' WHERE id = ?1";
+
+impl Meanwhile {
+    fn new(inner: &Arc<FakeHttp>, after: usize, sql: &'static str) -> Arc<Meanwhile> {
+        Arc::new(Meanwhile {
             inner: inner.clone(),
             after,
+            sql,
             series: OnceLock::new(),
         })
     }
 }
 
-impl Http for Renames {
+impl Http for Meanwhile {
     fn send(&self, req: HttpRequest) -> BoxFuture<'_, Result<HttpResponse, HttpError>> {
         if self.inner.requests().len() == self.after {
             let (store, id) = self.series.get().unwrap();
-            let id = *id as i64;
+            let (id, sql) = (*id as i64, self.sql);
             store
                 .tx(move |tx| {
-                    tx.execute(
-                        "UPDATE series SET folder_name = 'Some Film', provider = NULL, tvmaze_id = NULL
-                         WHERE id = ?1",
-                        params![id],
-                    )?;
+                    tx.execute(sql, params![id])?;
                     Ok(())
                 })
                 .unwrap();
@@ -143,7 +144,7 @@ fn a_film_renamed_during_its_search_is_searched_by_the_new_name() {
         );
         fake.push_for(&format!("search/shows?q={query}"), 200, "[]");
     }
-    let http = Renames::new(&fake, 0);
+    let http = Meanwhile::new(&fake, 0, RENAMED);
     let (_dir, core, c) = common::open_core_with_http(http.clone());
     let src = fixtures::insert_source(&core, "/lib");
     let film = fixtures::insert_series(
@@ -206,18 +207,13 @@ fn a_match_that_lands_after_a_rename_is_not_written() {
             fake.push_for("graphql.anilist.co", 200, page(serde_json::json!([])));
             2
         };
-        // The old name at TVmaze, then the new one at both
+        // Overtaken, the old name goes to no other provider
         let found = serde_json::json!([{ "score": 1.0, "show": show.clone() }]);
-        let found = if by == Provider::Tvmaze {
-            found.to_string()
-        } else {
-            "[]".to_string()
-        };
-        fake.push_for("search/shows?q=Wing", 200, found);
+        fake.push_for("search/shows?q=Wing", 200, found.to_string());
         fake.push_for("api.tvmaze.com/shows/7?embed", 200, show.to_string());
         fake.push_for("graphql.anilist.co", 200, page(serde_json::json!([])));
         fake.push_for("search/shows?q=Some%20Film", 200, "[]");
-        let http = Renames::new(&fake, after);
+        let http = Meanwhile::new(&fake, after, RENAMED);
         let (_dir, core, c) = common::open_core_with_http(http.clone());
         let src = fixtures::insert_source(&core, "/lib");
         let series = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Wing", "Wing");
@@ -247,40 +243,130 @@ fn a_match_that_lands_after_a_rename_is_not_written() {
         };
         assert_eq!(asked("graphql.anilist.co"), records, "{urls:#?}");
         assert_eq!(asked("shows/7?embed"), shows, "{urls:#?}");
+        assert_eq!(asked("q=Wing"), shows, "{urls:#?}");
         let last = urls.last().unwrap();
         assert!(last.ends_with("q=Some%20Film"), "{by:?}: {last}");
         core.shutdown();
     }
 }
 
-/// A refresh of an automatic match does not bring back the one a scan took meanwhile
-/// (#2238).
-#[test]
-fn a_refresh_does_not_bring_back_a_match_a_scan_took() {
-    let fake = FakeHttp::new();
-    let show = serde_json::json!({ "id": 7, "name": "Wing" });
-    fake.push_for("api.tvmaze.com/shows/7?embed", 200, show.to_string());
-    let http = Renames::new(&fake, 0);
-    let (_dir, core, c) = common::open_core_with_http(http.clone());
+/// TVmaze's search reply and record for a show of this name.
+fn push_tvmaze(fake: &FakeHttp, query: &str, id: u64, name: &str) {
+    let show = serde_json::json!({
+        "id": id, "name": name, "image": { "original": "https://img/7.jpg" }
+    });
+    let found = serde_json::json!([{ "score": 1.0, "show": show.clone() }]);
+    fake.push_for(
+        "graphql.anilist.co",
+        200,
+        serde_json::json!({ "data": { "Page": { "media": [] } } }).to_string(),
+    );
+    fake.push_for(&format!("search/shows?q={query}"), 200, found.to_string());
+    fake.push_for(
+        &format!("api.tvmaze.com/shows/{id}?embed"),
+        200,
+        show.to_string(),
+    );
+}
+
+fn tvmaze_match(core: &Core, series: u64) -> (Option<i64>, bool) {
+    core.store()
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT tvmaze_id, confirmed FROM series WHERE id = ?1",
+                params![series as i64],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?)
+        })
+        .unwrap()
+}
+
+/// A show called Wing, changed with `sql` once `after` requests have gone out.
+fn wing(
+    fake: &Arc<FakeHttp>,
+    after: usize,
+    sql: &'static str,
+) -> (common::Dir, Arc<Core>, Arc<Collector>, u64) {
+    let http = Meanwhile::new(fake, after, sql);
+    let (dir, core, c) = common::open_core_with_http(http.clone());
     let src = fixtures::insert_source(&core, "/lib");
     let series = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Wing", "Wing");
-    core.store()
-        .write(move |c| {
-            c.execute(
-                "UPDATE series SET provider = 'tvmaze', tvmaze_id = 7 WHERE id = ?1",
-                params![series as i64],
-            )?;
-            Ok(())
-        })
-        .unwrap();
+    fixtures::insert_episode_file(&core, series, "/lib/Wing/01.mkv", 1.0, 1);
     let _ = http.series.set((core.store().clone(), series));
+    (dir, core, c, series)
+}
 
-    let job = started(&core, Call::RefreshSeries { series });
+/// The user's own pick stands when the automatic match it overtook comes in (#2238).
+#[test]
+fn a_match_the_user_picks_during_the_search_stands() {
+    const PICKED: &str =
+        "UPDATE series SET provider = 'tvmaze', tvmaze_id = 9, confirmed = 1 WHERE id = ?1";
+    let fake = FakeHttp::new();
+    push_tvmaze(&fake, "Wing", 7, "Wing");
+    let (_dir, core, c, series) = wing(&fake, 2, PICKED);
+    let job = started(&core, Call::AutoMatch);
     let done = common::wait_job(&c, job);
     assert!(
-        matches!(done.body, EventBody::RefreshFinished { refreshed: 1, .. }),
+        matches!(
+            done.body,
+            EventBody::AutoMatchFinished {
+                matched: 0,
+                unmatched: 0,
+                ..
+            }
+        ),
         "{done:?}"
     );
-    assert_eq!(provider(&core, series), None);
+    assert_eq!(tvmaze_match(&core, series), (Some(9), true));
     core.shutdown();
+}
+
+/// Find a match searches a show a scan names anew meanwhile by its new name (#2238).
+#[test]
+fn find_a_match_goes_on_with_the_new_name() {
+    let fake = FakeHttp::new();
+    push_tvmaze(&fake, "Wing", 7, "Wing");
+    push_tvmaze(&fake, "Some%20Film", 8, "Some Film");
+    let (_dir, core, c, series) = wing(&fake, 2, RENAMED);
+    let action = SeriesAction::FindMatch;
+    let job = started(
+        &core,
+        Call::ActOnSeries {
+            series: vec![series],
+            action,
+        },
+    );
+    common::wait_job(&c, job);
+    assert_eq!(tvmaze_match(&core, series), (Some(8), false));
+    core.shutdown();
+}
+
+/// A refresh is written while the series has the match it is for, whatever a scan calls the
+/// show by then, and never brings back a match that is gone (#2238).
+#[test]
+fn a_refresh_is_written_only_to_the_match_it_is_for() {
+    const TAKEN: &str = "UPDATE series SET provider = NULL, tvmaze_id = NULL WHERE id = ?1";
+    for (sql, kept) in [(RENAMED, true), (TAKEN, false)] {
+        let fake = FakeHttp::new();
+        push_tvmaze(&fake, "Wing", 7, "Wing");
+        let (_dir, core, c, series) = wing(&fake, 0, sql);
+        core.store()
+            .write(move |c| {
+                c.execute(
+                    "UPDATE series SET provider = 'tvmaze', tvmaze_id = 7 WHERE id = ?1",
+                    params![series as i64],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let job = started(&core, Call::RefreshSeries { series });
+        let done = common::wait_job(&c, job);
+        let expected = u64::from(kept);
+        assert!(
+            matches!(done.body, EventBody::RefreshFinished { refreshed, failed: 0 } if refreshed == expected),
+            "{done:?}"
+        );
+        assert_eq!(tvmaze_match(&core, series), (kept.then_some(7), false));
+        core.shutdown();
+    }
 }

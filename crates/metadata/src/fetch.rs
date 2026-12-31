@@ -11,7 +11,7 @@
 //! record draws correctly with the network unplugged. ani.zip's episode
 //! details ride along as a side-fetch the way Jikan's titles do (#1036).
 
-use rusqlite::{Connection, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::Metadata;
 use crate::automatch::AUTO_MATCH_VERSION;
@@ -22,6 +22,50 @@ use anibeam_net::anilist::{Enrichment, Media};
 use anibeam_net::jikan::JikanEpisodes;
 use anibeam_net::tmdb::Title;
 use anibeam_net::tvmaze::Show;
+
+/// Why a series is given a match. The record takes several requests to fetch,
+/// and the series can change under them, so it is asked again before the write
+/// (#2238).
+#[derive(Clone, Debug)]
+pub enum Claim {
+    /// The user picked it: always written, and confirmed.
+    Picked,
+    /// A search for this folder name found it: written while the series goes by
+    /// that name and has no match.
+    Found(String),
+    /// A refresh of the match the series has: written while it still has it,
+    /// confirmed or not as it is.
+    Kept,
+}
+
+/// Whether the match is confirmed, or None when the claim no longer holds.
+/// `column` is where the series keeps the provider's `id`.
+fn holds(
+    tx: &Transaction,
+    series: u64,
+    claim: &Claim,
+    column: &str,
+    id: u64,
+) -> Result<Option<bool>, CoreError> {
+    let series = as_i64(series);
+    Ok(match claim {
+        Claim::Picked => Some(true),
+        Claim::Found(name) => tx
+            .query_row(
+                "SELECT 0 FROM series WHERE id = ?1 AND folder_name = ?2 AND provider IS NULL",
+                params![series, name],
+                |r| r.get(0),
+            )
+            .optional()?,
+        Claim::Kept => tx
+            .query_row(
+                &format!("SELECT confirmed FROM series WHERE id = ?1 AND {column} = ?2"),
+                params![series, as_i64(id)],
+                |r| r.get(0),
+            )
+            .optional()?,
+    })
+}
 
 /// The whole record behind `anilist_id`, written against `series`.
 ///
@@ -49,19 +93,15 @@ use anibeam_net::tvmaze::Show;
 /// enrichment would empty both tables for this series; an enrichment that
 /// cannot be had fails the whole call instead.
 ///
-/// `unconfirmed` is the folder name of a match nobody confirmed, which was
-/// made for that name alone. False, with nothing written, when a scan gave the
-/// series another name while the record was fetched (#2238). A match the user
-/// made passes none and is always written.
+/// False, with nothing written, when `claim` no longer holds.
 pub async fn fetch_and_write(
     metadata: &Metadata,
     series: u64,
     anilist_id: u64,
     media: Option<Media>,
-    unconfirmed: Option<&str>,
+    claim: Claim,
     now: i64,
 ) -> Result<bool, CoreError> {
-    let unconfirmed = unconfirmed.map(str::to_string);
     let (media, media_raw) = match media {
         Some(media) => (media, None),
         None => {
@@ -136,9 +176,9 @@ pub async fn fetch_and_write(
         .services
         .store
         .tx_async(move |tx| {
-            if !still_named(tx, series, unconfirmed.as_deref())? {
+            let Some(confirmed) = holds(tx, series, &claim, "anilist_id", anilist_id)? else {
                 return Ok(false);
-            }
+            };
             record::write_media(tx, &write, &raw, now)?;
             // The schedule was just fetched, so the airing refresh has
             // nothing left to owe this row either.
@@ -162,7 +202,7 @@ pub async fn fetch_and_write(
                 Provider::Anilist,
                 Some(anilist_id),
                 row_mal_id,
-                unconfirmed.is_none(),
+                confirmed,
                 now,
             )?;
             Ok(true)
@@ -198,23 +238,6 @@ pub async fn fetch_and_write(
     crate::fallback::follow_up(metadata, anilist_id);
     reread_after_record(metadata, series).await;
     Ok(true)
-}
-
-/// Whether a series still goes by the name an unconfirmed match was made for.
-/// Always true for a match the user made, which has no such name.
-fn still_named(
-    tx: &Transaction,
-    series: u64,
-    unconfirmed: Option<&str>,
-) -> Result<bool, CoreError> {
-    let Some(name) = unconfirmed else {
-        return Ok(true);
-    };
-    Ok(tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM series WHERE id = ?1 AND folder_name = ?2)",
-        params![as_i64(series), name],
-        |r| r.get(0),
-    )?)
 }
 
 /// A record of specials or OVAs reads a series' numbered specials as its
@@ -287,10 +310,9 @@ pub async fn fetch_and_write_tvmaze(
     metadata: &Metadata,
     series: u64,
     show_id: u64,
-    unconfirmed: Option<&str>,
+    claim: Claim,
     now: i64,
 ) -> Result<bool, CoreError> {
-    let unconfirmed = unconfirmed.map(str::to_string);
     let show = match fetch_show(metadata, show_id).await {
         Ok(show) => show,
         Err(e) => {
@@ -311,11 +333,18 @@ pub async fn fetch_and_write_tvmaze(
         .services
         .store
         .tx_async(move |tx| {
-            if !still_named(tx, series, unconfirmed.as_deref())? {
+            let Some(confirmed) = holds(
+                tx,
+                series,
+                &claim,
+                "provider = 'tvmaze' AND tvmaze_id",
+                show_id,
+            )?
+            else {
                 return Ok(false);
-            }
+            };
             write_show(tx, &show, now)?;
-            write_tvmaze_match(tx, series, show_id, unconfirmed.is_none(), now)?;
+            write_tvmaze_match(tx, series, show_id, confirmed, now)?;
             Ok(true)
         })
         .await?;
@@ -501,21 +530,30 @@ pub async fn fetch_and_write_tmdb(
     series: u64,
     kind: TmdbKind,
     id: u64,
-    unconfirmed: Option<&str>,
+    claim: Claim,
     now: i64,
 ) -> Result<bool, CoreError> {
-    let unconfirmed = unconfirmed.map(str::to_string);
     let title = fetch_tmdb_title(metadata, kind, id).await?;
     let urls = title.image_urls();
     let written = metadata
         .services
         .store
         .tx_async(move |tx| {
-            if !still_named(tx, series, unconfirmed.as_deref())? {
+            let Some(confirmed) = holds(
+                tx,
+                series,
+                &claim,
+                match kind {
+                    TmdbKind::Movie => "tmdb_kind = 'movie' AND tmdb_id",
+                    TmdbKind::Tv => "tmdb_kind = 'tv' AND tmdb_id",
+                },
+                id,
+            )?
+            else {
                 return Ok(false);
-            }
+            };
             write_title(tx, &title, now)?;
-            write_tmdb_match(tx, series, kind, id, unconfirmed.is_none(), now)?;
+            write_tmdb_match(tx, series, kind, id, confirmed, now)?;
             Ok(true)
         })
         .await?;
