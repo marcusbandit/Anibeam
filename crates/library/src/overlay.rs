@@ -467,13 +467,14 @@ fn host_series<'a>(
 }
 
 /// The season and number of every episode of this card's series that a host holds, on
-/// whichever: what [`cards::on_the_entry`] reads beside this device's own.
-pub fn held_elsewhere(card: &SeriesCard, hosts: &[HostLibrary]) -> Vec<(u32, f64)> {
+/// whichever: what [`cards::on_the_entry`] reads beside this device's own. The season is None
+/// where the file there names none.
+pub fn held_elsewhere(card: &SeriesCard, hosts: &[HostLibrary]) -> Vec<(Option<u32>, f64)> {
     let theirs = host_series(card, hosts);
     theirs
         .iter()
         .flat_map(|(_, s)| &s.episodes)
-        .map(|e| (e.season.unwrap_or(1), e.number))
+        .map(|e| (e.season, e.number))
         .collect()
 }
 

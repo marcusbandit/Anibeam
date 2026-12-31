@@ -261,7 +261,7 @@ pub fn mark_as(
         if !matches!(guarded, Err(CoreError::NotConnected { .. })) {
             guarded?;
         }
-        finish_here(&trackers.services, profile, series, season, episode)?;
+        finish_here(trackers, profile, series, season, episode)?;
         return Ok(None);
     }
     let episode = episode.floor() as u32;
@@ -333,6 +333,8 @@ type Numbered = Vec<(u32, f64)>;
 
 /// The season and number of every episode of a series on every device whose
 /// library is read, as the pages tick them, and the format of its match.
+/// Another device's file that names no season may be of any, so it says
+/// nothing beside this device's own episodes.
 fn held(trackers: &Trackers, series: u64) -> Result<(Numbered, Option<String>), CoreError> {
     let images = trackers.services.paths.images_dir();
     let (mut episodes, card) = trackers.services.store.read(|c| {
@@ -340,9 +342,25 @@ fn held(trackers: &Trackers, series: u64) -> Result<(Numbered, Option<String>), 
         Ok((local::episodes(c, series)?, card))
     })?;
     if let (Some(card), Some(hosts)) = (&card, trackers.hosts.get()) {
-        episodes.extend(overlay::held_elsewhere(card, &hosts.libraries()));
+        let real = numbered(&episodes);
+        let theirs = overlay::held_elsewhere(card, &hosts.libraries());
+        let placed = |(season, n): (Option<u32>, f64)| {
+            let season = season.or((!real).then_some(1))?;
+            Some((season, n))
+        };
+        episodes.extend(theirs.into_iter().filter_map(placed));
     }
     Ok((episodes, card.and_then(|c| c.format)))
+}
+
+/// Whether any of these is an episode of a season and not a special.
+fn numbered(episodes: &[(u32, f64)]) -> bool {
+    episodes.iter().any(|(s, n)| *s > 0 && *n > 0.0)
+}
+
+/// Whether specials are all that any device has of a series.
+pub fn specials_alone(trackers: &Trackers, series: u64) -> Result<bool, CoreError> {
+    Ok(!numbered(&held(trackers, series)?.0))
 }
 
 /// Whether a write within `season` is about the season the list entry holds.
@@ -354,14 +372,16 @@ pub fn counts(trackers: &Trackers, series: u64, season: u32) -> Result<bool, Cor
 /// One episode finished on this device and nowhere else, as [`mark_here`]
 /// finishes several.
 fn finish_here(
-    services: &Services,
+    trackers: &Trackers,
     profile: u64,
     series: u64,
     season: u32,
     episode: f64,
 ) -> Result<(), CoreError> {
+    let services = &trackers.services;
     let now = time::now_secs();
     let key = number_key(Some(season), episode);
+    let alone = season == 0 && specials_alone(trackers, series)?;
     services.store.tx(move |tx| {
         let who = params![profile as i64, series as i64, key];
         let before: bool = tx.query_row(
@@ -378,7 +398,7 @@ fn finish_here(
              ON CONFLICT(profile_id, series_id, episode_key) DO UPDATE SET at = excluded.at",
             params![profile as i64, series as i64, key, now],
         )?;
-        local::finish_rewatch(tx, profile, series, &key, now)?;
+        local::finish_rewatch(tx, profile, series, &key, alone, now)?;
         Ok(())
     })?;
     if profile == OWNER {
@@ -639,16 +659,19 @@ pub fn set_progress_as(
             .read(|c| local::status(c, profile, series))?
             == Some(ListStatus::Repeating);
         // A special beside the seasons is no place in them
-        let special = season == Some(0) && {
-            let (all, _) = held(trackers, series)?;
-            all.iter().any(|(s, n)| *s > 0 && *n > 0.0)
-        };
+        let special = season == Some(0) && !specials_alone(trackers, series)?;
         if rewatching && !special {
             let now = time::now_secs();
             trackers.services.store.tx(move |tx| {
                 local::begin_rewatch(tx, profile, series, season, progress, now)?;
                 let whole = f64::from(progress);
-                let status = match local::is_last(tx, series, season.unwrap_or(1), whole)? {
+                let status = match local::is_last(
+                    tx,
+                    series,
+                    season.unwrap_or(1),
+                    whole,
+                    season == Some(0),
+                )? {
                     true => ListStatus::Completed,
                     false => ListStatus::Repeating,
                 };

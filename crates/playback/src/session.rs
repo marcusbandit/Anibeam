@@ -1010,6 +1010,7 @@ fn complete(playback: &Playback, s: &Session) -> Result<(), CoreError> {
     // seconds of forward play, the view rule. A scrub to the credits or a file
     // that ends at once still completes the episode, but adds no finish.
     let watched = s.viewed;
+    let alone = record && s.season == 0 && writes::specials_alone(&playback.trackers, series)?;
     playback.services.store.tx(move |tx| {
         tx.execute(
             "DELETE FROM resume_points WHERE profile_id = ?3 AND series_id = ?1 AND episode_key = ?2",
@@ -1021,7 +1022,7 @@ fn complete(playback: &Playback, s: &Session) -> Result<(), CoreError> {
                  ON CONFLICT(profile_id, series_id, episode_key) DO UPDATE SET at = excluded.at",
                 params![series as i64, key, now, profile as i64],
             )?;
-            anibeam_trackers::local::finish_rewatch(tx, profile, series, &key, now)?;
+            anibeam_trackers::local::finish_rewatch(tx, profile, series, &key, alone, now)?;
         }
         if record && watched {
             anibeam_library::history::log_finish(

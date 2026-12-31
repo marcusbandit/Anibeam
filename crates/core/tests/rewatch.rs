@@ -408,7 +408,7 @@ fn the_list_kept_here_holds_a_rewatch() {
     for (key, status) in [("11", ListStatus::Repeating), ("12", ListStatus::Completed)] {
         core.store()
             .write(move |c| {
-                anibeam_core::trackers::local::finish_rewatch(c, 1, series, key, now + 9)
+                anibeam_core::trackers::local::finish_rewatch(c, 1, series, key, false, now + 9)
             })
             .unwrap();
         assert_eq!(detail(&core, series).card.list_status, Some(status));
@@ -534,7 +534,7 @@ fn a_show_partly_on_disk_is_not_over_at_its_newest_file() {
     }
     let last = |number: f64| {
         core.store()
-            .read(|c| anibeam_core::trackers::local::is_last(c, series, 1, number))
+            .read(|c| anibeam_core::trackers::local::is_last(c, series, 1, number, false))
             .unwrap()
     };
     assert!(last(5.0));

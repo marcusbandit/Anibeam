@@ -516,6 +516,9 @@ struct Pair {
     _rt: tokio::runtime::Runtime,
 }
 
+/// For [`pair`]: files whose names say no season.
+const NO_SEASON: u32 = 99;
+
 /// The two holding these episodes, given as season and number, with the computer read.
 fn pair(on_phone: &[(u32, u32)], on_computer: &[(u32, u32)]) -> Pair {
     pair_with(on_phone, on_computer, true)
@@ -534,7 +537,10 @@ fn pair_with(on_phone: &[(u32, u32)], on_computer: &[(u32, u32)], tracker: bool)
         let folder = dir.path().join("lib").join("Lumo Vante");
         std::fs::create_dir_all(&folder).unwrap();
         for (season, n) in held {
-            let name = format!("Lumo Vante S{season:02}E{n:02}.mkv");
+            let name = match *season {
+                NO_SEASON => format!("Lumo Vante - {n:02}.mkv"),
+                season => format!("Lumo Vante S{season:02}E{n:02}.mkv"),
+            };
             std::fs::write(folder.join(name), b"x").unwrap();
         }
         show(dir.path(), core, c, &[]);
@@ -668,6 +674,23 @@ fn a_tick_says_so_of_an_episode_only_the_computer_holds() {
     assert_eq!(seen(&p.phone, p.mine, 2), [1, 2, 3]);
     assert!(seen(&p.computer, p.theirs, 2).is_empty());
     assert_eq!(seen(&p.phone, p.mine, 1).len(), 12);
+
+    // One watched there after the episode ticked here is not touched, and unticking it is not
+    // done from here
+    let there = Call::SetProgress {
+        series: p.theirs,
+        progress: 5,
+        season: Some(2),
+    };
+    p.computer.call(there).unwrap();
+    read(&p.phone, &p.heard);
+    assert_eq!(seen(&p.phone, p.mine, 2), [1, 2, 3, 4, 5]);
+    assert!(said(set(&p, 0)));
+    for progress in 1..=3 {
+        assert_eq!(set(&p, progress).unwrap(), Reply::Ok);
+    }
+    assert_eq!(seen(&p.phone, p.mine, 2), [1, 2, 3, 4, 5]);
+    assert!(said(set(&p, 4)));
     assert!(!wrote(&p.http));
 }
 
@@ -682,6 +705,11 @@ fn the_entrys_season_is_read_over_every_device() {
 
     let p = pair(&run(1, 1..=12), &run(2, 13..=24));
     let set = tick(&p, 2, 13);
+    assert!(matches!(set, Reply::Started { .. }), "{set:?}");
+
+    // Files there that name no season do not make this device's own a later one
+    let p = pair(&run(2, 1..=12), &run(NO_SEASON, 1..=12));
+    let set = tick(&p, 2, 4);
     assert!(matches!(set, Reply::Started { .. }), "{set:?}");
 }
 
@@ -757,4 +785,29 @@ fn with_no_tracker_the_button_reaches_the_computer_and_a_special_moves_no_rewatc
     };
     assert!(p.phone.call(special).is_err());
     assert_eq!(seen(&p.phone, p.mine, 1).len(), 8);
+}
+
+/// The last special here is not the end of a rewatch of a show whose seasons are on the computer.
+#[test]
+fn the_last_special_ends_no_rewatch_of_a_season_held_elsewhere() {
+    let p = pair_with(&run(0, 1..=2), &run(1, 1..=3), false);
+    let series = p.mine;
+    let status = |status| Call::SetListStatus { series, status };
+    for call in [
+        status(ListStatus::Completed),
+        status(ListStatus::Repeating),
+        Call::MarkEpisode {
+            series,
+            episode: 2.0,
+            season: Some(0),
+        },
+    ] {
+        p.phone.call(call).unwrap();
+    }
+    assert_eq!(seen(&p.phone, series, 0), [2]);
+    let page = Call::GetSeries { series };
+    let Reply::SeriesDetail { detail } = p.phone.call(page).unwrap() else {
+        panic!()
+    };
+    assert_eq!(detail.card.list_status, Some(ListStatus::Repeating));
 }

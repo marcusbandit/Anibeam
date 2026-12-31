@@ -505,7 +505,7 @@ Item {
     }
     function watchedWithOptimism(ep) {
         if (optimisticProgress < 0) return !!ep.watched
-        if (ep.file !== undefined && ep.file === optimisticFile) return optimisticWatched
+        if (ep.file > 0 && ep.file === optimisticFile) return optimisticWatched
         if (optimisticSeasons.indexOf(markSeason(ep)) < 0) return !!ep.watched
         return ep.number <= optimisticProgress
     }
@@ -535,7 +535,8 @@ Item {
     // each can be picked.
     function versionKey(e) {
         var v = e.versions || []
-        return v.length > 1 ? "v" + v[0].file : "f" + e.file
+        // An episode on a computer that does not stream has no file id
+        return v.length > 1 ? "v" + v[0].file : e.file > 0 ? "f" + e.file : "n" + [e.season, e.number, e.code].join(" ")
     }
     // How many files are second copies of an episode
     readonly property int extraVersions: {

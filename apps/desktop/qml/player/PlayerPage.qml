@@ -843,7 +843,7 @@ FocusScope {
         page.say(outcomeLine(list), words.t("action-try-again"), failed ? function() { page.markEpisode(again.series, again.episode, again.season) } : null)
         // The episode before can be tracked once this one is already open (a skipped ending
         // opens the next in seconds), and its outcome says nothing about this one
-        if (episode !== Math.floor(fileNumber)) return
+        if (episode !== Math.floor(fileNumber) || (again.season ?? null) !== (episodeSeason ?? null)) return
         markJob = -1
         if (!list.some(function(o) { return o.ok })) return
         tracked = true

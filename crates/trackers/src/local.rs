@@ -163,12 +163,15 @@ pub fn status(
 /// Whether an episode is the show's last. A folder holding one season goes by
 /// the provider's length where it has one, so one only partly on disk is not
 /// over at its newest file; numbers that all run past it count a longer run.
-/// Anything else goes by the last whole-numbered file.
+/// Anything else goes by the last whole-numbered file. A special is only the
+/// last where `alone` says that no device has anything else
+/// ([`super::writes::specials_alone`]).
 pub fn is_last(
     conn: &Connection,
     series: u64,
     season: u32,
     number: f64,
+    alone: bool,
 ) -> Result<bool, CoreError> {
     let total: Option<u32> = conn
         .query_row(
@@ -188,8 +191,7 @@ pub fn is_last(
     let mut disk: Vec<(u32, f64)> = stmt
         .query_map(params![series as i64], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
-    // Specials are the show's end only where there is nothing else
-    if disk.last().is_some_and(|(season, _)| *season > 0) {
+    if !alone {
         disk.retain(|(season, _)| *season > 0);
     }
     let (Some(first), Some(last)) = (disk.first(), disk.last()) else {
@@ -203,12 +205,14 @@ pub fn is_last(
 }
 
 /// An episode was finished here. The show's last one ends a rewatch on the
-/// list kept here, the way a mark ends one on a tracker.
+/// list kept here, the way a mark ends one on a tracker. `alone` is as for
+/// [`is_last`].
 pub fn finish_rewatch(
     conn: &Connection,
     profile: u64,
     series: u64,
     episode_key: &str,
+    alone: bool,
     now: i64,
 ) -> Result<(), CoreError> {
     if status(conn, profile, series)? != Some(ListStatus::Repeating) {
@@ -217,7 +221,7 @@ pub fn finish_rewatch(
     let Some((season, number)) = parse_episode_key(episode_key) else {
         return Ok(());
     };
-    if is_last(conn, series, season, number)? {
+    if is_last(conn, series, season, number, alone)? {
         set_status(conn, profile, series, ListStatus::Completed, now)?;
     }
     Ok(())

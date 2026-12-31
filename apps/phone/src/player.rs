@@ -1858,10 +1858,11 @@ impl Player {
                 });
             }
             None => {
-                if let Some(core) = crate::local::core()
-                    && let Err(e) = core.call(call)
-                {
-                    self.flash(&refused(&e), None);
+                match crate::local::core().map(|core| core.call(call)) {
+                    Some(Err(e)) => self.flash(&refused(&e), None),
+                    // Finished on this phone, with no job to say so later (#2165)
+                    Some(Ok(Reply::Ok)) => self.flash(&tr!("player-marked-watched"), None),
+                    _ => {}
                 }
             }
         }

@@ -1045,11 +1045,15 @@ pub fn any(host: &Host) -> bool {
 /// (#2165). `page` is as it was drawn when the count was set.
 pub fn beyond_reach(page: &SeriesDetail, season: u32, progress: u32) -> Option<CoreError> {
     let past = f64::from(progress) + 1.0;
-    let changed = page
-        .episodes
-        .iter()
-        .filter(|e| e.season.unwrap_or(1) == season && e.number >= 1.0)
-        .filter(|e| e.watched != (e.number < past));
+    let rows = page.episodes.iter();
+    let rows = rows.filter(|e| e.season.unwrap_or(1) == season && e.number >= 1.0);
+    // A count that ticks an episode leaves what was watched elsewhere after it alone
+    let ticks = |e: &&Episode| e.number < past && !e.watched;
+    let up = rows.clone().any(|e| ticks(&e));
+    let changed = rows.filter(|e| match up {
+        true => ticks(e),
+        false => e.number >= past && e.watched,
+    });
     // By its places: an episode on a computer that does not stream has no file id
     let away = changed
         .filter(|e| e.places.iter().all(|p| p.holder != Holder::Here))
