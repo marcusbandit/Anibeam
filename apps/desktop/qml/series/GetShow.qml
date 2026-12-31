@@ -202,8 +202,8 @@ Item {
         var read = current && current.items ? readSeasons(current.items.map(function(it) { return String(it.title || "") }), []) : null
         return read ? read.titles : null
     }
-    // "season|episode" of every file here, and of every episode a torrent still brings to the
-    // hash of that torrent. A batch's finished file is here before the library lists it. Read
+    // By episode and then season: every file here, and every episode a torrent still brings, with
+    // the hash of that torrent. A batch's finished file is here before the library lists it. Read
     // again with the torrents, since one that lands leaves a file
     readonly property var seasoned: {
         var carried = [], disk = {}, coming = {}
@@ -214,27 +214,24 @@ Item {
                 if (files[j].priority !== 0) carried.push({ hash: t.hash, n: files[j].episode, path: String(files[j].name || ""), torrent: String(t.name || ""), done: (files[j].progress || 0) >= 1 })
         }
         carried = carried.filter(function(c) { return c.n !== null && c.n !== undefined })
+        function at(all, n) { return all[n] || (all[n] = {}) }
         var read = readSeasons([], carried.map(function(c) { return { path: c.path, torrent: c.torrent } }))
         if (!read) return null
-        read.here.forEach(function(s) { s.episodes.forEach(function(n) { disk[s.season + "|" + n] = true }) })
+        read.here.forEach(function(s) { s.episodes.forEach(function(n) { at(disk, n)[s.season] = true }) })
         carried.forEach(function(c, k) {
             // One whose season is in doubt is no episode a release can replace
-            if (read.files[k] === null) return
-            var key = read.files[k] + "|" + c.n
-            if (c.done) disk[key] = true
-            else coming[key] = (coming[key] || []).concat([c.hash])
+            var season = read.files[k]
+            if (season === null) return
+            if (c.done) at(disk, c.n)[season] = true
+            else at(coming, c.n)[season] = (at(coming, c.n)[season] || []).concat([c.hash])
         })
         return { disk: disk, coming: coming }
     }
     readonly property bool seasonsRead: releaseSeasons !== null && seasoned !== null
     // The seasons a pick replaces: the ones its release does, that `from` has the episode in
     function seasonsIn(from, p) {
-        var own = releaseSeasons[p.i], out = []
-        for (var key in from) {
-            var at = key.split("|")
-            if (Number(at[1]) === p.n && (own === null || own.indexOf(at[0]) >= 0)) out.push(at[0])
-        }
-        return out
+        var own = releaseSeasons[p.i]
+        return Object.keys(from[p.n] || {}).filter(function(season) { return own === null || own.indexOf(season) >= 0 })
     }
     function pickOnTheWay(p) { return seasonsRead && seasonsIn(seasoned.coming, p).length > 0 }
     // To a host only what it has counts, by number: nothing there is replaced
@@ -839,7 +836,7 @@ Item {
         var out = []
         hadOnTheWay.forEach(function(p) {
             seasonsIn(seasoned.coming, p).forEach(function(season) {
-                seasoned.coming[season + "|" + p.n].forEach(function(hash) { if (out.indexOf(hash) < 0) out.push(hash) })
+                seasoned.coming[p.n][season].forEach(function(hash) { if (out.indexOf(hash) < 0) out.push(hash) })
             })
         })
         return out

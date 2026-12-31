@@ -56,6 +56,7 @@ use anibeam_foundation::services::Services;
 use anibeam_foundation::store::{Store, settings};
 use anibeam_foundation::time::now_secs;
 use anibeam_library::trash;
+use anibeam_library::walk::is_sample;
 use anibeam_releases::episode_season::{OnDisk, Reader, Said, Season, Titles};
 use anibeam_releases::facts;
 
@@ -251,8 +252,13 @@ fn carries(
             .is_some_and(|s| s.same(season))
 }
 
-/// This torrent has finished the video of an episode. A batch is read file by file, and
-/// neither a skipped file nor a subtitle beside the video counts.
+/// An episode, and not its subtitle or a sample.
+fn plays(path: &str) -> bool {
+    is_video(path) && !is_sample(path)
+}
+
+/// This torrent has finished the video of an episode. A batch is read file by file, and a
+/// skipped file never counts.
 pub fn episode_ready(
     wanted: (Season, u32),
     show: &Reader,
@@ -263,12 +269,12 @@ pub fn episode_ready(
     match files {
         [] => t.progress >= 1.0 && carries(&t.name, wanted, show, title, t, true),
         [f] => {
-            t.progress >= 1.0 && is_video(&f.name) && carries(&f.name, wanted, show, title, t, true)
+            t.progress >= 1.0 && plays(&f.name) && carries(&f.name, wanted, show, title, t, true)
         }
         _ => files.iter().any(|f| {
             f.priority > 0
                 && f.progress >= 1.0
-                && is_video(&f.name)
+                && plays(&f.name)
                 && carries(&f.name, wanted, show, title, t, false)
         }),
     }
@@ -284,7 +290,7 @@ fn left_out(
 ) -> bool {
     files.iter().any(|f| {
         f.priority == 0
-            && is_video(&f.name)
+            && plays(&f.name)
             && carries(&f.name, wanted, show, title, t, files.len() == 1)
     })
 }
@@ -496,11 +502,20 @@ impl Show {
             });
         };
         let mut titles = Titles {
-            own: others.into_iter().flatten().collect(),
-            before: Vec::new(),
+            // These list every season under one name
+            whole: others.into_iter().flatten().collect(),
+            ..Titles::default()
         };
         if let Some(anilist) = anilist {
-            titles.own.extend(anilist_titles(c, "SELECT ?1", anilist)?);
+            titles.own = anilist_titles(c, "SELECT ?1", anilist)?;
+            titles.year = c
+                .query_row(
+                    "SELECT year FROM anilist_media WHERE id = ?1",
+                    [anilist],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .flatten();
             // A film or an OVA before a show makes it no later season
             titles.before = anilist_titles(
                 c,
@@ -1050,7 +1065,13 @@ async fn cancel_in_flight(
         }
     };
     for t in known {
-        let files = client.files(&t.hash).await.unwrap_or_default();
+        let files = match client.files(&t.hash).await {
+            Ok(files) => files,
+            Err(e) => {
+                tracing::warn!("{} not cancelled, its files are not read: {e}", t.name);
+                continue;
+            }
+        };
         let plan = cancel_plan(asks, show, &t, &files);
         let done = match &plan {
             CancelPlan::Nothing => continue,
@@ -1174,7 +1195,14 @@ pub async fn tick(services: &Services, client: &QbtClient, torrents: &[Torrent])
             continue;
         }
         let files = if t.files.is_empty() {
-            client.files(&t.hash).await.unwrap_or_default()
+            match client.files(&t.hash).await {
+                Ok(files) => files,
+                // Without them its name would speak for every episode
+                Err(e) => {
+                    tracing::warn!("{} replaces nothing yet: {e}", t.name);
+                    continue;
+                }
+            }
         } else {
             t.files.clone()
         };
@@ -2272,6 +2300,17 @@ mod tests {
         };
         assert!(!ready(0.4, &t));
         assert!(ready(1.0, &t));
+        // Nor is a sample
+        for sample in [
+            "Sample/example.show.s02e03.mkv",
+            "Example Show S02E03-sample.mkv",
+        ] {
+            let files = [
+                file(&format!("Example Show S02/{sample}"), 1.0, 1),
+                file("Example Show S02/Example Show S02E03.mkv", 0.4, 1),
+            ];
+            assert!(!episode_ready((Code(2), 3), &plain(), "", &t, &files));
+        }
         let only = [file("Example Show S02E03.ass", 1.0, 1)];
         let whole = done("Example Show S02E03.ass");
         assert!(!episode_ready((Code(2), 3), &plain(), "", &whole, &only));
