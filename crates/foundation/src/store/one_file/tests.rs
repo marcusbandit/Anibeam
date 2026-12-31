@@ -470,6 +470,11 @@ fn later(version: usize) {
             }
             let settings: i64 = c.query_row("SELECT count(*) FROM settings", [], |r| r.get(0))?;
             assert_eq!(settings, ROWS);
+            // Brought up to this build's version, or left at its own when it is past that.
+            assert_eq!(
+                migrations::user_version(c, "main")?,
+                version.max(SCHEMA_VERSION) as i64
+            );
             Ok(())
         })
         .unwrap();
