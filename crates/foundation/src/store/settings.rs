@@ -47,6 +47,8 @@ pub const SAVE_FOLDERS_PICKED: &str = "save_folders_picked";
 /// The mount point each library folder was on at its last full scan (`library::drives`,
 /// #1690). Per machine.
 pub const LIBRARY_DRIVES: &str = "library_drives";
+/// The installed endpoints whose downloads seed (#2286), a JSON list of install ids.
+pub const SEEDING_ENDPOINTS: &str = "seeding_endpoints";
 /// Each file's watch together offset in seconds, by file id (#846). Per machine.
 pub const ROOM_OFFSETS: &str = "room_offsets";
 /// The people told no when they asked on Discord to join (#966), newest first.

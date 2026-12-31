@@ -1163,6 +1163,11 @@ core-downloads-resumed =
         [one] { $count } download hervat.
        *[other] { $count } downloads hervat.
     }
+core-downloads-seeding =
+    { $count ->
+        [one] { $count } download wordt geseed.
+       *[other] { $count } downloads worden geseed.
+    }
 core-downloads-deleted-with-files =
     { $count ->
         [one] { $count } download en de bestanden gewist.

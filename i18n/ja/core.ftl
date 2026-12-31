@@ -1093,6 +1093,7 @@ core-downloads-library-folder = { $folder }は{ $name }のライブラリフォ�
 core-downloads-no-torrents-named = トレントが指定されていません
 core-downloads-paused = ダウンロード{ $count }件を一時停止しました。
 core-downloads-resumed = ダウンロード{ $count }件を再開しました。
+core-downloads-seeding = ダウンロード{ $count }件をシードしています。
 core-downloads-deleted-with-files = ダウンロード{ $count }件をファイルごと削除しました。
 core-downloads-removed-from-list = ダウンロード{ $count }件を一覧から削除しました。
 core-downloads-nothing-to-remove = 削除するものはありません

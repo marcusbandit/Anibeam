@@ -1,9 +1,9 @@
 //! The host seeds its own file to a member when the torrent's swarm is gone
-//! (#1615).
+//! (#1615), once the host has turned that on in Settings (#2286).
 //!
 //! A member's ask carries the addresses it can be reached at: the one the
 //! relay saw it connect from, and its own interfaces'. When the host's torrent
-//! client no longer holds the torrent, the core kept its `.torrent`
+//! client no longer seeds the torrent, the core kept its `.torrent`
 //! (`downloads::kept`), and a scrape of its trackers finds no seeder, the host
 //! starts a seed of its own (`downloads::seed`): no DHT, no
 //! trackers, and an allowlist of the member's addresses, so nobody else can
@@ -156,6 +156,8 @@ pub fn admit(at: &[IpAddr], host_seen: Option<IpAddr>, member_seen: Option<IpAdd
 /// Why the host runs no seed of its own for an ask (#1637), as its log says it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoSeed {
+    /// The host has not turned seeding to rooms on (#2286).
+    Off,
     /// The offer names no public torrent: nothing to seed.
     NoTorrent,
     /// The torrent is a private tracker's, never handed on.
@@ -175,6 +177,7 @@ pub enum NoSeed {
 impl std::fmt::Display for NoSeed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            NoSeed::Off => write!(f, "seeding to rooms is off"),
             NoSeed::NoTorrent => write!(f, "no public torrent to seed"),
             NoSeed::Private => write!(f, "the torrent is private"),
             NoSeed::NotKept => write!(f, "no copy of its torrent was kept"),
@@ -222,11 +225,11 @@ fn library_files(rooms: &Rooms, hash: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Seeds the host's file `path` to member `to` through the room's seed,
-/// reachable only from the room's members' addresses, `at` among them, when the torrent is the host's to hand on and its swarm is gone. The
-/// caller has made sure the host's client does not hold the torrent: then it
-/// seeds it already, the way the person set it to. The
-/// seed's addresses for the offer; why none runs when it does not.
+/// Seeds the host's file `path` to member `to` through the room's seed, reachable only from
+/// the room's members' addresses, `at` among them, when the host turned that on, the torrent
+/// is theirs to hand on and its swarm is gone. The caller has made sure the host's client
+/// does not seed the torrent already. The seed's addresses for the offer; why none runs when
+/// it does not.
 pub async fn seed_for(
     rooms: &Arc<Rooms>,
     serial: u64,
@@ -236,6 +239,9 @@ pub async fn seed_for(
     at: &[IpAddr],
     member_seen: Option<IpAddr>,
 ) -> Result<Vec<String>, NoSeed> {
+    if !downloads::settings::read(&rooms.services).is_ok_and(|s| s.seed_rooms) {
+        return Err(NoSeed::Off);
+    }
     let Some(hash) = offer.hash.clone() else {
         return Err(NoSeed::NoTorrent);
     };

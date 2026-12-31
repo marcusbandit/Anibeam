@@ -14,6 +14,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::Downloads;
+use crate::seeding::Share;
 use anibeam_contract::*;
 use anibeam_foundation::services::Services;
 use anibeam_foundation::store::settings::{self as kv, EXCLUSIONS_OWED};
@@ -110,6 +111,7 @@ pub(super) async fn subscribe(
         None => paths::join(saving.for_shows()?, &name),
     };
     let tags = qbt::clean_tags(&saving.tags);
+    let share = qbt.share(seeds(&downloads.services, endpoint)).await?;
     if !qbt.add_feed(&spec.feed_url, &name).await?
         && !qbt
             .feeds()
@@ -126,7 +128,7 @@ pub(super) async fn subscribe(
             ),
         ));
     }
-    qbt.set_rule(&name, &rule_def(&spec, &save_path, &tags))
+    qbt.set_rule(&name, &rule_def(&spec, &save_path, &tags, share))
         .await?;
     Ok(Subscribed {
         name,
@@ -169,11 +171,17 @@ async fn unique_name(
         .expect("an unbounded range finds a free name"))
 }
 
-/// The rule exactly as anirss writes it. qBittorrent 4.6 learned tags
-/// through `torrentParams`, which then overrides the flat keys whole, so
-/// the save path is said again inside it; older builds ignore the block.
-/// The excluded words are escaped, since the client reads them as wildcards (#1341).
-pub(super) fn rule_def(spec: &SubscriptionSpec, save_path: &str, tags: &[String]) -> Value {
+/// The rule as anirss writes it, and how its torrents share (`seeding`).
+/// qBittorrent 4.6 learned tags and limits through `torrentParams`, which then
+/// overrides the flat keys whole, so the save path is said again inside it;
+/// older builds ignore the block. The excluded words are escaped, since the client
+/// reads them as wildcards (#1341).
+pub(super) fn rule_def(
+    spec: &SubscriptionSpec,
+    save_path: &str,
+    tags: &[String],
+    share: Share,
+) -> Value {
     let mut rule = json!({
         "enabled": true,
         "mustContain": spec.must_contain,
@@ -189,26 +197,37 @@ pub(super) fn rule_def(spec: &SubscriptionSpec, save_path: &str, tags: &[String]
         "assignedCategory": "",
         "savePath": save_path,
     });
-    if !tags.is_empty() {
-        rule["torrentParams"] = json!({
-            "save_path": save_path,
-            "use_auto_tmm": false,
-            "tags": tags,
-        });
+    if !tags.is_empty() || share != Share::Client {
+        let mut params = serde_json::Map::new();
+        params.insert("save_path".to_string(), json!(save_path));
+        params.insert("use_auto_tmm".to_string(), json!(false));
+        if !tags.is_empty() {
+            params.insert("tags".to_string(), json!(tags));
+        }
+        if share != Share::Client {
+            share.write_params(&mut params);
+        }
+        rule["torrentParams"] = Value::Object(params);
     }
     rule
+}
+
+/// Whether the person turned seeding on for the source `endpoint`. A pasted link has none.
+pub(super) fn seeds(services: &Services, endpoint: &str) -> bool {
+    !endpoint.is_empty() && anibeam_releases::repos::seeding(services).contains(endpoint)
 }
 
 // Adding torrents ----------------------------------------------------------------
 
 /// The releases into `save_base/<name>`, or straight into `save_path` when
 /// given: the folder of a show already in the library (anirss
-/// `download_items`).
+/// `download_items`). `provider` is the source they were found on.
 pub(super) async fn download(
     downloads: &Downloads,
     items: &[Release],
     name: Option<&str>,
     save_path: Option<&str>,
+    provider: &str,
 ) -> Result<AddedTorrents, CoreError> {
     if items.is_empty() {
         return Err(CoreError::invalid(
@@ -224,12 +243,24 @@ pub(super) async fn download(
         Some(p) => p.to_string(),
         None => paths::join(saving.for_shows()?, &name),
     };
-    add_links(&downloads.services, &qbt, &links, &save_path, &saving).await
+    add_links(
+        &downloads.services,
+        &qbt,
+        &links,
+        &save_path,
+        &saving,
+        provider,
+    )
+    .await
 }
 
 /// One torrent straight into the films' folder, with no folder of its own
 /// (anirss `movie`).
-pub(super) async fn movie(downloads: &Downloads, link: &str) -> Result<AddedTorrents, CoreError> {
+pub(super) async fn movie(
+    downloads: &Downloads,
+    link: &str,
+    provider: &str,
+) -> Result<AddedTorrents, CoreError> {
     let links = checked_links([link])?;
     let qbt = super::qbt_client(downloads).await?;
     let saving = paths::resolve(&downloads.services, &qbt).await?;
@@ -239,6 +270,7 @@ pub(super) async fn movie(downloads: &Downloads, link: &str) -> Result<AddedTorr
         &links,
         saving.for_films()?,
         &saving,
+        provider,
     )
     .await
 }
@@ -308,7 +340,9 @@ async fn add_links(
     links: &[String],
     save_path: &str,
     saving: &SavePaths,
+    provider: &str,
 ) -> Result<AddedTorrents, CoreError> {
+    let share = qbt.share(seeds(services, provider)).await?;
     let web: Vec<String> = links
         .iter()
         .filter(|l| l.starts_with("http://") || l.starts_with("https://"))
@@ -339,7 +373,7 @@ async fn add_links(
             None => urls.push(link.clone()),
             Some(hash) if !have.contains(hash) => {
                 let bytes = fetched.remove(link).unwrap_or_default();
-                qbt.add_file(bytes, &link_file_name(link), save_path, &saving.tags)
+                qbt.add_file(bytes, &link_file_name(link), save_path, &saving.tags, share)
                     .await?;
                 have.insert(hash.clone());
             }
@@ -347,7 +381,7 @@ async fn add_links(
         }
     }
     if !urls.is_empty() {
-        qbt.add_urls(&urls, save_path, &saving.tags).await?;
+        qbt.add_urls(&urls, save_path, &saving.tags, share).await?;
     }
     let hashes = links
         .iter()

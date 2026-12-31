@@ -1589,6 +1589,7 @@ torrent-row-seeders =
     }
 torrent-row-rolling = contínuo, episódios { $next } a { $through } de { $total }
 torrent-row-stop = Parar
+torrent-row-seed = Semear
 
 ## SourceRow
 
@@ -2422,6 +2423,8 @@ settings-find-torrent-client =
     .words = qbittorrent senha usuário endereço webui seedbox cliente torrent
 settings-find-next-few =
     .words = contínuo episódios à frente excluir assistidos manter disco espaço
+settings-find-seeding =
+    .words = semear semeadura seed seeding upload envio proporção ratio torrent salas
 settings-find-unsubscribe =
     .words = deixar de seguir feeds concluídas
 settings-find-delete-watched =
@@ -2526,6 +2529,8 @@ settings-downloads-roll-over = Contínuo para séries com mais de
 settings-downloads-roll-watched = Episódios assistidos
 settings-downloads-roll-delete = Excluir episódios assistidos
 settings-downloads-keep-behind = Episódios assistidos a manter
+settings-downloads-seeding-title = Semeadura
+settings-downloads-seeding-rooms = Salas de assistir juntos
 settings-downloads-disk-title = Espaço em disco
 settings-downloads-watched-on-disk = Episódios assistidos no disco
 settings-downloads-watched-none = Nenhum
