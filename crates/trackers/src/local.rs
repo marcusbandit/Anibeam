@@ -13,7 +13,6 @@ use rusqlite::{Connection, OptionalExtension, params};
 use anibeam_contract::*;
 use anibeam_foundation::trust::OWNER;
 use anibeam_library::classifier::parse_episode_key;
-use anibeam_library::readings::specials_are_episodes;
 
 /// A status on the list kept here. The score stays as it was.
 pub fn set_status(
@@ -91,35 +90,13 @@ pub(crate) fn kept_total(
         .filter(|total| *total > 0))
 }
 
-/// Whether a count within `season` is also the one a match's list entry holds:
-/// it is for the first season on disk, and for a later one whose numbers run
-/// on from the seasons before it. Specials are only in a folder of nothing
-/// else, matched to a special's own entry. The rule of `counted_seasons` in
-/// the library crate, which decides what a count ticks.
-pub fn counts_the_entry(conn: &Connection, series: u64, season: u32) -> Result<bool, CoreError> {
-    if season == 0 {
-        let (alone, format) = conn.query_row(
-            "SELECT NOT EXISTS (SELECT 1 FROM files
-                 WHERE series_id = ?1 AND kind = 'episode' AND number > 0
-                   AND COALESCE(season, 1) > 0),
-               (SELECT m.format FROM series s JOIN anilist_media m ON m.id = s.anilist_id
-                WHERE s.id = ?1)",
-            params![series as i64],
-            |r| Ok((r.get::<_, bool>(0)?, r.get::<_, Option<String>>(1)?)),
-        )?;
-        return Ok(alone && specials_are_episodes(format.as_deref()));
-    }
-    Ok(conn.query_row(
-        "SELECT NOT EXISTS (
-             SELECT 1 FROM files
-             WHERE series_id = ?1 AND kind = 'episode' AND number > 0
-               AND COALESCE(season, 1) > 0 AND COALESCE(season, 1) < ?2
-               AND number >= (SELECT COALESCE(MIN(number), 0) FROM files
-                              WHERE series_id = ?1 AND kind = 'episode' AND number > 0
-                                AND COALESCE(season, 1) = ?2))",
-        params![series as i64, season],
-        |r| r.get(0),
-    )?)
+/// The season and number of every episode of a series on this device.
+pub(crate) fn episodes(conn: &Connection, series: u64) -> Result<Vec<(u32, f64)>, CoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT COALESCE(season, 1), number FROM files WHERE series_id = ?1 AND kind = 'episode'",
+    )?;
+    let rows = stmt.query_map([series as i64], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// How many episodes of the first season on disk the rewatch on the list kept

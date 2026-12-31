@@ -256,6 +256,14 @@ pub enum Call {
         #[serde(default)]
         season: Option<u32>,
     },
+    /// The watched episodes of one season set on this device and on no list, sent
+    /// by another of the owner's devices that knows the list entry holds a
+    /// different season (#2165). A device that holds only this one cannot tell.
+    KeepProgress {
+        series: u64,
+        progress: u32,
+        season: u32,
+    },
     SetScore {
         series: u64,
         score: Option<f64>,
@@ -1205,6 +1213,7 @@ impl Call {
             Call::DismissTrackerNotice => "DismissTrackerNotice",
             Call::MarkEpisode { .. } => "MarkEpisode",
             Call::SetProgress { .. } => "SetProgress",
+            Call::KeepProgress { .. } => "KeepProgress",
             Call::SetScore { .. } => "SetScore",
             Call::SetListStatus { .. } => "SetListStatus",
             Call::StartRewatch { .. } => "StartRewatch",

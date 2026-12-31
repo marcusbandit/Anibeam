@@ -475,11 +475,11 @@ Item {
         var counted = countedSeasons()
         return tracked && counted.indexOf(season) >= 0 ? counted : [season]
     }
-    // Whether a mark in `season` goes to the list entry, the core's `counts_the_entry`. Any
+    // Whether a mark in `season` goes to the list entry, the core's `on_the_entry`. Any
     // other is kept on this device, and the entry's count is no way back for it (#2165)
     function onTheEntry(season) {
         var counted = countedSeasons()
-        if (season === 0) return counted.length === 0 && ["SPECIAL", "OVA"].indexOf(card.format) >= 0
+        if (season === 0) return counted.length === 0 && card.format !== "TV"
         return counted.length === 0 || counted.indexOf(season) >= 0 || season < counted[0]
     }
     // The season a mark on a row goes with: a row with no file may carry a number of the list

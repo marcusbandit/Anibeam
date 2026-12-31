@@ -466,6 +466,17 @@ fn host_series<'a>(
         .collect()
 }
 
+/// The season and number of every episode of this card's series that a host holds, on
+/// whichever: what [`cards::on_the_entry`] reads beside this device's own.
+pub fn held_elsewhere(card: &SeriesCard, hosts: &[HostLibrary]) -> Vec<(u32, f64)> {
+    let theirs = host_series(card, hosts);
+    theirs
+        .iter()
+        .flat_map(|(_, s)| &s.episodes)
+        .map(|e| (e.season.unwrap_or(1), e.number))
+        .collect()
+}
+
 /// Lays the host libraries over one local series' page: each episode says where it
 /// lives, and an episode only a host holds joins the rows in its place, out of the
 /// aired episodes with no file. `finished` is this device's files that were played to the end
@@ -494,6 +505,13 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary], finished
             card.format.as_deref(),
         ),
     };
+    // The rows with no file go by the same seasons, where the match has a list entry
+    let m = card.match_info.as_ref();
+    if m.is_some_and(|m| m.anilist_id.is_some() || m.mal_id.is_some()) {
+        for a in &mut detail.absent {
+            a.counts_in = cards::counts_in(&tracked.seasons, a.season);
+        }
+    }
     let mut unticked = false;
     for e in &mut detail.episodes {
         // A host holds the season before this one, so the tracker's progress is not for it
@@ -542,7 +560,7 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary], finished
             row.cube = if row.watched { "w" } else { "d" }.to_string();
             detail
                 .absent
-                .retain(|a| slot(a.season, f64::from(a.number)) != key);
+                .retain(|a| slot(a.counts_in.or(a.season), f64::from(a.number)) != key);
             detail.episodes.push(row);
         }
     }
@@ -1051,6 +1069,39 @@ mod tests {
 
     /// This device's list is at the end of season 1. A host's rows of season 2 are not
     /// covered by it, nor is an episode 0 (#2155).
+    #[test]
+    fn a_row_with_no_file_is_the_entrys_season_whoever_holds_it() {
+        // Season 2 here and season 1 on the host, on one entry: 11 is of season 1
+        let mut theirs = wire_series(10, "Show", Some(5), &[1.0, 11.0]);
+        theirs.episodes.iter_mut().for_each(|e| e.season = Some(1));
+        let hosts = [host(1, "desk", vec![theirs])];
+        let mut detail =
+            host_detail(remote(1, 10).unwrap(), &hosts, SystemTime::UNIX_EPOCH).unwrap();
+        detail.card = local(1, "Show", Some(5), 1);
+        detail.episodes = vec![Episode {
+            file: 7,
+            season: Some(2),
+            places: Vec::new(),
+            ..detail.episodes[0].clone()
+        }];
+        let absent = |number| AbsentEpisode {
+            number,
+            season: Some(2),
+            counts_in: None,
+            code: format!("S02E{number}"),
+            title: None,
+            air_date: None,
+            cube: "g".into(),
+            still: None,
+            synopsis: None,
+        };
+        detail.absent = vec![absent(11), absent(12)];
+        overlay_detail(&mut detail, &hosts, &HashSet::new());
+        let left: Vec<_> = detail.absent.iter().collect();
+        assert_eq!(left.len(), 1, "the host holds S01E11");
+        assert_eq!((left[0].number, left[0].counts_in), (12, Some(1)));
+    }
+
     #[test]
     fn progress_covers_the_first_season_of_a_hosts_rows() {
         let mut theirs = wire_series(10, "Show", Some(5), &[0.0, 1.0, 2.0, 1.0, 2.0]);

@@ -180,6 +180,9 @@ impl Core {
         library
             .hosts
             .set(Arc::downgrade(&host) as Weak<dyn crate::library::Hosts>);
+        trackers
+            .hosts
+            .set(Arc::downgrade(&host) as Weak<dyn crate::library::Hosts>);
         releases
             .searcher
             .set(Arc::downgrade(&downloads) as Weak<dyn crate::releases::Searcher>);
@@ -1110,7 +1113,23 @@ impl Core {
                 series,
                 progress,
                 season,
-            } => writes::set_progress(&self.trackers, series, progress, season).map(started_or_ok),
+            } => {
+                let set = writes::set_progress(&self.trackers, series, progress, season)?;
+                // Kept off the list, it goes to the devices that hold the season (#2165)
+                if let (None, Some(season)) = (set, season)
+                    && writes::kept_apart(&self.trackers, series, season).unwrap_or(false)
+                {
+                    crate::host::libraries::kept_progress(&self.host, series, season, progress);
+                }
+                Ok(started_or_ok(set))
+            }
+            Call::KeepProgress {
+                series,
+                progress,
+                season,
+            } => {
+                writes::keep_progress(&self.trackers, series, progress, season).map(|()| Reply::Ok)
+            }
             Call::SetScore { series, score } => {
                 writes::set_score(&self.trackers, series, score).map(started_or_ok)
             }

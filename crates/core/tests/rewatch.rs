@@ -233,6 +233,57 @@ fn a_show_first_watched_elsewhere_goes_on_where_the_rewatch_is() {
     assert!(http.requests().is_empty());
 }
 
+/// A special beside the seasons is no place in a rewatch kept here: ticking
+/// one leaves the rewatch where it is, and one watched before stays watched.
+#[test]
+fn a_special_leaves_the_rewatch_kept_here_where_it_is() {
+    let (_dir, core, _c) = common::open_core_with_http(FakeHttp::new());
+    let (series, files) = library(&core);
+    for n in 1..=3 {
+        let path = format!("/lib/Bebop/S00E{n:02}.mkv");
+        fixtures::insert_file(&core, series, &path, f64::from(n), Some(0), "episode", 0);
+    }
+    let long_ago = anibeam_core::time::now_secs() - 30 * DAY;
+    for n in 1..=12 {
+        fixtures::insert_completed(&core, series, &n.to_string(), long_ago);
+    }
+    fixtures::insert_completed(&core, series, "S00E01", long_ago);
+    for call in [
+        Call::SetListStatus {
+            series,
+            status: ListStatus::Completed,
+        },
+        Call::StartRewatch {
+            series,
+            episode: 9.0,
+            season: None,
+        },
+    ] {
+        core.call(call).unwrap();
+    }
+    let seen = || {
+        let d = detail(&core, series);
+        let special = |e: &&Episode| e.season == Some(0) && e.watched;
+        let specials = d.episodes.iter().filter(special).count();
+        (specials, watched(&d) - specials, d.next_up)
+    };
+    assert_eq!(seen(), (1, 8, Some(files[8])));
+    for (progress, specials) in [(2, 2), (3, 3), (0, 0)] {
+        core.call(Call::SetProgress {
+            series,
+            progress,
+            season: Some(0),
+        })
+        .unwrap();
+        let (ticked, place, _) = seen();
+        assert_eq!((ticked, place), (specials, 8));
+    }
+    assert_eq!(
+        detail(&core, series).card.list_status,
+        Some(ListStatus::Repeating)
+    );
+}
+
 /// With no tracker the list kept here holds the rewatch: where it began, what
 /// is finished from then on, and a count set by hand, which leaves the first
 /// watch's history alone. The last episode completes the show again.

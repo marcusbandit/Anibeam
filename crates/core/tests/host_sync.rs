@@ -504,55 +504,137 @@ fn a_finish_or_a_mark_of_a_copy_here_reaches_the_computer_holding_the_show() {
     assert!(sent[0].contains("once="), "{sent:?}");
 }
 
-/// The player's button on a later season writes no list, so the computer hears of it from this
-/// device, a tracker connected here or not (#2165).
-#[test]
-fn the_button_on_a_later_season_reaches_the_computer_with_a_tracker_connected() {
+/// A phone with AniList connected and a computer, one show of theirs matched to one entry.
+struct Pair {
+    http: Arc<FakeHttp>,
+    phone: Arc<Core>,
+    computer: Arc<Core>,
+    mine: u64,
+    theirs: u64,
+    _dirs: [common::Dir; 2],
+    _rt: tokio::runtime::Runtime,
+}
+
+/// The two holding these episodes, given as season and number, with the computer read.
+fn pair(on_phone: &[(u32, u32)], on_computer: &[(u32, u32)]) -> Pair {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let http = FakeHttp::new();
     let (a_dir, a, a_c) = common::open_core_with_http(http.clone());
     let (b_dir, b, b_c) = common::open_core();
-    for (dir, core, c) in [(&b_dir, &b, &b_c), (&a_dir, &a, &a_c)] {
+    for (dir, core, c, held) in [
+        (&b_dir, &b, &b_c, on_computer),
+        (&a_dir, &a, &a_c, on_phone),
+    ] {
         let folder = dir.path().join("lib").join("Lumo Vante");
         std::fs::create_dir_all(&folder).unwrap();
-        for n in 1..=3 {
-            std::fs::write(folder.join(format!("Lumo Vante S02E{n:02}.mkv")), b"x").unwrap();
+        for (season, n) in held {
+            let name = format!("Lumo Vante S{season:02}E{n:02}.mkv");
+            std::fs::write(folder.join(name), b"x").unwrap();
         }
-        show(dir.path(), core, c, &["Lumo Vante"]);
-        fixtures::media(4242, "Lumo Vante").episodes(3).insert(core);
+        show(dir.path(), core, c, &[]);
+        fixtures::media(4242, "Lumo Vante")
+            .episodes(24)
+            .insert(core);
         fixtures::match_series(core, id_of(core, "Lumo Vante"), Some(4242), None);
     }
     let (theirs, mine) = (id_of(&b, "Lumo Vante"), id_of(&a, "Lumo Vante"));
     fixtures::connect_tracker(&a, Tracker::Anilist, 42, "atok");
-    let address = serve(&rt, &b);
-    let stand = Stand::new(&rt);
+    fixtures::insert_tracker_entry(&a, "anilist", 4242, 12, "watching", None);
     a.set_tailscale_status(Some(ALONE.to_vec()));
-    a.set_host_reach(stand.clone());
+    a.set_host_reach(Stand::new(&rt));
     a.set_host_libraries(true);
     a.set_host_computers(vec![Computer {
-        address: address.clone(),
+        address: serve(&rt, &b),
         key: "ab12".into(),
     }]);
     read(&a, &a_c);
+    Pair {
+        http,
+        phone: a,
+        computer: b,
+        mine,
+        theirs,
+        _dirs: [a_dir, b_dir],
+        _rt: rt,
+    }
+}
 
-    let marked = a.call(Call::MarkEpisode {
-        series: mine,
+/// These numbers of a season.
+fn run(season: u32, numbers: std::ops::RangeInclusive<u32>) -> Vec<(u32, u32)> {
+    numbers.map(|n| (season, n)).collect()
+}
+
+/// The watched episodes of a season on a core's page.
+fn seen(core: &Core, series: u64, season: u32) -> Vec<u32> {
+    let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series }).unwrap() else {
+        panic!()
+    };
+    let rows = detail.episodes.iter();
+    rows.filter(|e| e.watched && e.season == Some(season))
+        .map(|e| e.number as u32)
+        .collect()
+}
+
+fn tick(p: &Pair, season: u32, progress: u32) -> Reply {
+    let call = Call::SetProgress {
+        series: p.mine,
+        progress,
+        season: Some(season),
+    };
+    p.phone.call(call).unwrap()
+}
+
+fn wrote(http: &FakeHttp) -> bool {
+    http.requests().into_iter().any(
+        |r| matches!(&r.body, Some(Body::Json(v)) if v.to_string().contains("SaveMediaListEntry")),
+    )
+}
+
+/// The player's button on a later season writes no list, so the computer hears of it from this
+/// device, a tracker connected here or not (#2165).
+#[test]
+fn the_button_on_a_later_season_reaches_the_computer_with_a_tracker_connected() {
+    let both = [run(1, 1..=3), run(2, 1..=3)].concat();
+    let p = pair(&both, &both);
+    let marked = p.phone.call(Call::MarkEpisode {
+        series: p.mine,
         episode: 2.0,
         season: Some(2),
     });
     assert!(matches!(marked, Ok(Reply::Ok)), "{marked:?}");
-    let seen = || {
-        let Reply::SeriesDetail { detail } = b.call(Call::GetSeries { series: theirs }).unwrap()
-        else {
-            panic!()
-        };
-        let watched = detail.episodes.iter().filter(|e| e.watched);
-        watched.map(|e| (e.season, e.number)).collect::<Vec<_>>()
-    };
-    until(Duration::from_secs(10), || seen() == [(Some(2), 2.0)])
-        .expect("the finish never reached the computer");
-    let wrote = http.requests().into_iter().any(
-        |r| matches!(&r.body, Some(Body::Json(v)) if v.to_string().contains("SaveMediaListEntry")),
-    );
-    assert!(!wrote);
+    until(Duration::from_secs(10), || {
+        seen(&p.computer, p.theirs, 2) == [2]
+    })
+    .expect("the finish never reached the computer");
+    assert!(!wrote(&p.http));
+}
+
+/// A tick on a later season that only the computer holds is kept there, though the computer
+/// alone would take the season for the entry's own, and shows on the page here (#2165).
+#[test]
+fn a_tick_on_a_season_only_the_computer_holds_is_kept_there() {
+    let p = pair(&run(1, 1..=12), &run(2, 1..=5));
+    for (progress, there) in [(3, vec![1, 2, 3]), (1, vec![1])] {
+        assert_eq!(tick(&p, 2, progress), Reply::Ok);
+        for (core, series) in [(&p.computer, p.theirs), (&p.phone, p.mine)] {
+            until(Duration::from_secs(10), || seen(core, series, 2) == there)
+                .expect("the tick never showed");
+        }
+    }
+    assert_eq!(seen(&p.phone, p.mine, 1).len(), 12);
+    assert!(!wrote(&p.http));
+}
+
+/// Which season the entry holds is read over every device's episodes: season 1 on the computer
+/// keeps season 2 here off the list, and a season numbered on from it goes there.
+#[test]
+fn the_entrys_season_is_read_over_every_device() {
+    let p = pair(&run(2, 1..=12), &run(1, 1..=12));
+    assert_eq!(tick(&p, 2, 4), Reply::Ok);
+    assert_eq!(seen(&p.phone, p.mine, 2), [1, 2, 3, 4]);
+    assert!(!wrote(&p.http));
+
+    let p = pair(&run(1, 1..=12), &run(2, 13..=24));
+    let set = tick(&p, 2, 13);
+    assert!(matches!(set, Reply::Started { .. }), "{set:?}");
 }

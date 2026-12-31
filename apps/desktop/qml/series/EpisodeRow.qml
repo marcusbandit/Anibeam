@@ -120,10 +120,10 @@ Corner {
     readonly property bool playable: !downloading && !absent && !upcoming
         && (!onlyThere || (episode.file > 0 && (!picking || changedThere)))
     // With a tracker, any aired episode marks there; without one, an episode on disk marks
-    // as watched here. An extra (its record names a kind) never marks.
+    // as watched here. An extra (its record names a kind) and an episode 0 never mark.
     // A page of a show only a host holds marks only when that device takes changes from here
     property bool markable: true
-    readonly property bool trackable: markable && !extra && episode.kind === undefined && !upcoming && (hasTracker || !absent)
+    readonly property bool trackable: markable && !extra && episode.kind === undefined && episode.number >= 1 && !upcoming && (hasTracker || !absent)
     readonly property bool downloading: episode.downloading !== undefined && episode.downloading !== null
     // Where the episode lives (#1778): said only once a host holds it, so a row on this
     // device alone reads as it always has

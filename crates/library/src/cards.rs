@@ -9,7 +9,6 @@ use std::path::Path;
 use rusqlite::Connection;
 
 use crate::labels;
-use crate::readings::specials_are_episodes;
 use crate::schedule::{NoteRow, When};
 use crate::snapshot::{AiringRow, FileRow, NextEpisode, SeriesRow, Snapshot, season_of};
 use anibeam_contract::*;
@@ -30,9 +29,9 @@ pub const CUBES_MAX: u32 = 400;
 
 /// The seasons a tracker's progress counts, among episodes given as season and number: the
 /// first one, and a later one whose numbers run on from the seasons before it. Season 0 only
-/// where there is no other and the entry, of `format`, is a special's own: beside a show's
-/// entry the count is of episodes that are not here (#2155). The same rule as
-/// `counts_the_entry` in the trackers crate, which decides what a mark sends.
+/// where there is no other and the entry, of `format`, is not a TV show's: beside one of those
+/// the count is of episodes that are not here (#2155). [`on_the_entry`] is the same rule for
+/// what a mark sends.
 pub(crate) fn counted_seasons(
     episodes: impl Iterator<Item = (u32, f64)>,
     format: Option<&str>,
@@ -56,10 +55,29 @@ pub(crate) fn counted_seasons(
         last = to.max(last);
     }
     if counted.is_empty() {
-        let own = specials && specials_are_episodes(format);
+        let own = specials && format.is_some_and(|f| f != "TV");
         counted.insert(if own { 0 } else { 1 });
     }
     counted
+}
+
+/// Whether a mark within `season` is about what the list entry holds, among every episode the
+/// show has on any device (#2165): a season the entry's count goes through, or one before all
+/// of them. Specials alone go to an entry of any format but TV, one not known included.
+pub fn on_the_entry(episodes: &[(u32, f64)], format: Option<&str>, season: u32) -> bool {
+    let real = episodes.iter().any(|(s, n)| *s > 0 && *n > 0.0);
+    if season == 0 {
+        return !real && format != Some("TV");
+    }
+    let counted = counted_seasons(episodes.iter().copied(), format);
+    !real || counted.contains(&season) || counted.first().is_some_and(|first| season < *first)
+}
+
+/// The season a mark on an episode with no file goes with, where that is not `season`: its
+/// number is the list entry's own, and `season` only the newest one on disk (#2165).
+pub(crate) fn counts_in(counted: &BTreeSet<u32>, season: Option<u32>) -> Option<u32> {
+    let apart = !counted.contains(&season.unwrap_or(1));
+    counted.first().copied().filter(|_| apart)
 }
 
 /// Which episodes a tracker's progress says are watched: those of the seasons it counts, from
@@ -1259,14 +1277,36 @@ mod tests {
         // Season 3 starts again, and neither a special nor an episode 0 is a start
         assert_eq!(counted(&[(1, 12.0), (2, 13.0), (3, 1.0)]), [1, 2]);
         assert_eq!(counted(&[(0, 1.0), (1, 0.0), (2, 1.0)]), [2]);
-        // Specials alone are counted by a special's own entry, and not by the show's
+        // Specials alone are counted by an entry of their own, and not by a TV show's
         let specials = [(0, 1.0), (0, 2.0)];
         assert_eq!(counted(&specials), [1]);
-        for (format, season) in [("SPECIAL", 0), ("OVA", 0), ("MOVIE", 1)] {
+        for (format, season) in [
+            ("SPECIAL", 0),
+            ("OVA", 0),
+            ("ONA", 0),
+            ("TV_SHORT", 0),
+            ("TV", 1),
+        ] {
             let seasons = counted_seasons(specials.into_iter(), Some(format));
             assert_eq!(seasons, BTreeSet::from([season]), "{format}");
         }
         assert_eq!(counted(&[]), [1]);
+    }
+
+    #[test]
+    fn a_mark_is_on_the_entry_in_the_seasons_it_counts() {
+        let two = [(1, 1.0), (1, 12.0), (2, 1.0), (2, 12.0)];
+        let on = |rows: &[(u32, f64)], season| on_the_entry(rows, Some("TV"), season);
+        assert!(on(&two, 1) && !on(&two, 2) && !on(&two, 0));
+        assert!(on(&two[2..], 2) && on(&two[2..], 1));
+        assert!(on(&[(1, 12.0), (2, 13.0)], 2));
+        // A season with no episode anywhere, and a show with none at all
+        assert!(!on(&two[..2], 2));
+        assert!(on(&[], 1) && on(&[], 2));
+        let specials = [(0, 1.0), (0, 2.0)];
+        for (format, counts) in [(Some("TV"), false), (Some("ONA"), true), (None, true)] {
+            assert_eq!(on_the_entry(&specials, format, 0), counts, "{format:?}");
+        }
     }
 
     #[test]

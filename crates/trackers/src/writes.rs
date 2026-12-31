@@ -37,6 +37,7 @@ use anibeam_foundation::time;
 use anibeam_foundation::trust::OWNER;
 use anibeam_library::classifier::{number_key, parse_episode_key};
 use anibeam_library::history::{How, log_finish};
+use anibeam_library::{cards, overlay};
 use anibeam_metadata::apply::card_for;
 use anibeam_metadata::fetch::message_of;
 use anibeam_net::anilist::{
@@ -324,10 +325,45 @@ pub fn mark_as(
     .map(Some)
 }
 
-/// Whether a write within `season` is about the season the list entry holds.
-fn counts(trackers: &Trackers, series: u64, season: u32) -> Result<bool, CoreError> {
-    let store = &trackers.services.store;
-    store.read(|c| local::counts_the_entry(c, series, season))
+/// Whether a write within `season` is about the season the list entry holds,
+/// over the episodes of every device whose library is read, as the pages tick
+/// them.
+pub fn counts(trackers: &Trackers, series: u64, season: u32) -> Result<bool, CoreError> {
+    let images = trackers.services.paths.images_dir();
+    let (mut episodes, card) = trackers.services.store.read(|c| {
+        let card = cards::cards_for(c, &images, &[series])?.pop();
+        Ok((local::episodes(c, series)?, card))
+    })?;
+    if let (Some(card), Some(hosts)) = (&card, trackers.hosts.get()) {
+        episodes.extend(overlay::held_elsewhere(card, &hosts.libraries()));
+    }
+    let format = card.as_ref().and_then(|c| c.format.as_deref());
+    Ok(cards::on_the_entry(&episodes, format, season))
+}
+
+/// Whether a count set in `season` is kept off the list and is to reach the
+/// other devices that hold the season ([`keep_progress`]): not while a rewatch
+/// kept here moves by it, which says nothing of what was finished before.
+pub fn kept_apart(trackers: &Trackers, series: u64, season: u32) -> Result<bool, CoreError> {
+    let services = &trackers.services;
+    let target = services.store.read(|c| targets_for(c, series, OWNER))?;
+    let again = services.store.read(|c| local::status(c, OWNER, series))?;
+    if again == Some(ListStatus::Repeating) && kept_here(services, &target, true)? {
+        return Ok(false);
+    }
+    Ok(!counts(trackers, series, season)?)
+}
+
+/// The watched episodes of one season set here and on no list, whatever this
+/// device makes of the season: another of the owner's devices knows that the
+/// entry holds a different one (#2165).
+pub fn keep_progress(
+    trackers: &Trackers,
+    series: u64,
+    progress: u32,
+    season: u32,
+) -> Result<(), CoreError> {
+    mark_here(&trackers.services, OWNER, series, progress, season)
 }
 
 /// One episode finished on this device and nowhere else, as [`mark_here`]
@@ -616,7 +652,13 @@ pub fn set_progress_as(
             .store
             .read(|c| local::status(c, profile, series))?
             == Some(ListStatus::Repeating);
-        if rewatching {
+        // A special beside the seasons is no place in them
+        let special = season == Some(0)
+            && trackers.services.store.read(|c| {
+                let all = local::episodes(c, series)?;
+                Ok(all.iter().any(|(s, n)| *s > 0 && *n > 0.0))
+            })?;
+        if rewatching && !special {
             let now = time::now_secs();
             trackers.services.store.tx(move |tx| {
                 local::begin_rewatch(tx, profile, series, season, progress, now)?;

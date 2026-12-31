@@ -980,11 +980,7 @@ fn mark(playback: &Playback, s: &Session) {
     }
     // A list entry holds one season. An episode of another is only finished
     // here (#2165), which `complete` does.
-    let counts = playback
-        .services
-        .store
-        .read(|c| anibeam_trackers::local::counts_the_entry(c, s.series, s.season));
-    if !counts.unwrap_or(false) {
+    if !writes::counts(&playback.trackers, s.series, s.season).unwrap_or(false) {
         return;
     }
     let season = Some(s.season);

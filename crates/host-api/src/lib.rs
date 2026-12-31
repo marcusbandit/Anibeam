@@ -297,6 +297,7 @@ pub const EDIT_CALLS: &[&str] = &[
     "SetSeriesNotes",
     "StartRewatch",
     "StopRewatch",
+    "KeepProgress",
     "FixFiles",
     "ReportFix",
     "DeleteEpisodes",

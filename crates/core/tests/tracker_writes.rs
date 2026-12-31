@@ -1367,11 +1367,11 @@ fn a_tick_on_an_episode_not_here_reaches_the_list() {
     assert_eq!(sent(&http), [11]);
 }
 
-/// A folder of nothing but specials is counted by a special's own entry, and
-/// by no other.
+/// A folder of nothing but specials is counted by an entry of any kind but a
+/// TV show's.
 #[test]
-fn specials_alone_count_for_their_own_entry_only() {
-    for (format, counts) in [("TV", false), ("OVA", true)] {
+fn specials_alone_count_for_an_entry_of_their_own() {
+    for (format, counts) in [("TV", false), ("OVA", true), ("ONA", true)] {
         let http = FakeHttp::new();
         let (_dir, core, c) = common::open_core_with_http(http.clone());
         let (series, _) = seasons(&core, &[0], 0, "watching");

@@ -8,7 +8,7 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde_json::Value;
 
-use crate::cards::{is_film, next_up, upcoming};
+use crate::cards::{self, is_film, next_up, upcoming};
 use crate::classifier;
 use crate::labels;
 use crate::snapshot::{FileRow, MediaRow, Rerun, SeriesRow, Snapshot, season_of};
@@ -260,6 +260,7 @@ impl Snapshot {
         let rewatch = self.rewatch_since(row);
         // One the list says is under way goes on from the list's own count.
         let rerun = self.rerun(row);
+        let seen_over = self.rerun_seasons(row);
         let (last, progress) = match (rewatch, rerun) {
             (Some(r), _) => (self.last_completed_after(id, r.after), Some(0)),
             (None, Some(r)) => {
@@ -328,8 +329,10 @@ impl Snapshot {
                     && rewatch.is_none_or(|r| {
                         !(here || tracked) || self.resume_written_since(id, &f.episode_key, r.began)
                     })
-                    // On Rewatching the ones after it read unwatched, so there every point is
+                    // On Rewatching the ones after it read unwatched, so there every point is,
+                    // in the seasons the rewatch is of
                     && rerun
+                        .filter(|_| seen_over.as_ref().is_none_or(|s| s.contains(&season_of(f))))
                         .and_then(|r| r.began)
                         .is_none_or(|at| self.resume_written_since(id, &f.episode_key, at)),
                 watched: here || tracked,
@@ -362,9 +365,9 @@ impl Snapshot {
         let season = self
             .card_season(row)
             .or_else(|| episodes.last().and_then(|f| f.season));
-        let counted = self.counted_seasons(row);
-        let apart = !row.seasoned() && !counted.contains(&season.unwrap_or(1));
-        let counts_in = counted.first().copied().filter(|_| apart);
+        let counts_in = (!row.seasoned())
+            .then(|| cards::counts_in(&self.counted_seasons(row), season))
+            .flatten();
         let airing = self.airing_of(row);
         // Every aired episode with no file here, a watched one included: watched elsewhere is
         // still not on this device (#156). Its cube stays watched, so it reads as tracked.

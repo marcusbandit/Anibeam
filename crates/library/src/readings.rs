@@ -32,7 +32,7 @@ pub(crate) struct Record {
 }
 
 /// The record formats whose numbered specials are the series' own episodes.
-pub fn specials_are_episodes(format: Option<&str>) -> bool {
+pub(crate) fn specials_are_episodes(format: Option<&str>) -> bool {
     matches!(format, Some("SPECIAL" | "OVA"))
 }
 

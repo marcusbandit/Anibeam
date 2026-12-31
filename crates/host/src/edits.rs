@@ -109,6 +109,7 @@ fn named(call: &Call) -> Option<(u64, Way)> {
         | Call::SetSeriesLogo { series, .. }
         | Call::SetEpisodeCount { series, .. }
         | Call::SetScheduleNotes { series, .. }
+        | Call::KeepProgress { series, .. }
         | Call::ClearMatch { series } => (*series, quick),
         // The host trashes the files before it answers, as it does for its own window.
         Call::DeleteEpisodes { series, .. } => (*series, Wait(JOB_FOR)),
@@ -169,6 +170,7 @@ fn theirs(call: &Call, index: u16) -> Result<Call, CoreError> {
         | Call::ApplyMatch { series, .. }
         | Call::RefreshSeries { series }
         | Call::SetProgress { series, .. }
+        | Call::KeepProgress { series, .. }
         | Call::SetScore { series, .. }
         | Call::SetListStatus { series, .. }
         | Call::StartRewatch { series, .. }
