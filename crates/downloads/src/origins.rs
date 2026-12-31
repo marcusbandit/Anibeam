@@ -58,17 +58,14 @@ struct Asking {
     /// stuck on a dead mount stays stuck once the mount is back. Doubles with
     /// each one that sticks, so their threads stay few.
     retry: Duration,
-    /// Whether a scan just brought files in, so a mount may well be back: the
-    /// doubling then stops at four minutes, not at eight hours.
-    scanned: bool,
     resolve: fn(&str) -> Option<String>,
 }
 
 impl Asking {
     /// How old a lookup gets before the next, after `stuck` that stuck.
     fn patience(self, stuck: u32) -> Duration {
-        let doubled = stuck.min(if self.scanned { 3 } else { 10 });
-        self.retry * 2u32.pow(doubled)
+        // Past ten it stays about eight hours
+        self.retry * 2u32.pow(stuck.min(10))
     }
 }
 
@@ -76,14 +73,12 @@ impl Asking {
 const WAITED_ON: Asking = Asking {
     limit: Duration::from_secs(2),
     retry: Duration::from_secs(30),
-    scanned: false,
     resolve: real_path,
 };
 
 /// For the wait before the read after a scan, which holds nobody up.
 const AFTER_SCAN: Asking = Asking {
     limit: Duration::from_secs(30),
-    scanned: true,
     ..WAITED_ON
 };
 
@@ -94,9 +89,12 @@ struct Source {
     stuck: u32,
     /// What the last lookup that ended found, for a pass this one is late for.
     known: Option<String>,
-    /// The real paths passes went by when a lookup was late for them. The
-    /// torrents they read are read again once another path is found.
-    assumed: HashSet<String>,
+    /// Whether torrents were marked read with a lookup late, so another try is
+    /// worth reading them again for.
+    missed: bool,
+    /// The real paths passes went by when a lookup was late for them, with the
+    /// files and hashes recorded by each. They hold until a lookup ends.
+    assumed: HashMap<String, Vec<(String, String)>>,
 }
 
 /// A source's real path being looked up on a thread of its own.
@@ -114,7 +112,15 @@ enum Progress {
     Failed,
 }
 
-static SOURCES: LazyLock<Mutex<HashMap<String, Source>>> = LazyLock::new(Default::default);
+type Sources = HashMap<String, Source>;
+
+/// The sources of each library, by its data folder.
+static SOURCES: LazyLock<Mutex<HashMap<String, Sources>>> = LazyLock::new(Default::default);
+
+fn with_sources<T>(services: &Services, f: impl FnOnce(&mut Sources) -> T) -> T {
+    let mut all = recover(&SOURCES);
+    f(all.entry(services.paths.data_dir.clone()).or_default())
+}
 
 /// Records which finished torrent holds each library file whose origin is
 /// unknown, or older than the file. A torrent that lists its own files (the
@@ -136,31 +142,43 @@ pub async fn record_from(
 /// torrents are asked for only after this, so what that read records is not as
 /// old as the wait was long.
 pub(crate) async fn await_sources(services: &Services) {
-    match waiting_sources(services).await {
-        Ok(sources) => {
-            Local::read(sources, AFTER_SCAN).await;
+    // New files say a mount may be back: a source stuck for hours is tried
+    // again within four minutes from here on
+    with_sources(services, |sources| {
+        for source in sources.values_mut() {
+            source.stuck = source.stuck.min(3);
+        }
+    });
+    match waiting(services).await {
+        Ok((_, sources)) => {
+            Local::read(services, sources, AFTER_SCAN).await;
         }
         Err(e) => tracing::debug!("sources not read for origins: {e}"),
     }
 }
 
-/// The files whose origin is unknown, or older than the file.
-const UNKNOWN: &str = "SELECT f.path FROM files f
-     LEFT JOIN file_origins o ON o.path = f.path
-     WHERE o.path IS NULL OR o.recorded_at < f.mtime";
-
-/// The library sources, or none when no file waits for an origin.
-async fn waiting_sources(services: &Services) -> Result<Vec<String>, CoreError> {
+/// The files whose origin is unknown or older than the file, each with its
+/// time, and the library sources, or none of those when no file waits.
+async fn waiting(services: &Services) -> Result<(HashMap<String, i64>, Vec<String>), CoreError> {
     services
         .store
         .write_async(|c| {
-            let mut stmt = c.prepare(&format!(
-                "SELECT path FROM sources WHERE EXISTS ({UNKNOWN})"
-            ))?;
+            let mut stmt = c.prepare(
+                "SELECT f.path, f.mtime FROM files f
+                 LEFT JOIN file_origins o ON o.path = f.path
+                 WHERE o.path IS NULL OR o.recorded_at < f.mtime",
+            )?;
+            let unknown = stmt
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<HashMap<_, _>, _>>()?;
+            if unknown.is_empty() {
+                return Ok((unknown, Vec::new()));
+            }
+            let mut stmt = c.prepare("SELECT path FROM sources")?;
             let sources = stmt
                 .query_map([], |r| r.get::<_, String>(0))?
                 .collect::<Result<Vec<_>, _>>()?;
-            Ok(sources)
+            Ok((unknown, sources))
         })
         .await
 }
@@ -171,7 +189,7 @@ async fn record_asking(
     torrents: &[Torrent],
     asking: Asking,
 ) -> Result<u64, CoreError> {
-    forget_assumed(asking);
+    settle_assumed(services, asking).await?;
     let fresh: Vec<&Torrent> = {
         let seen = seen();
         torrents
@@ -182,23 +200,22 @@ async fn record_asking(
     if fresh.is_empty() {
         return Ok(0);
     }
-    let (local, late) = Local::read(waiting_sources(services).await?, asking).await;
-    // Read after the wait: a pass beside this one may have placed a file since
-    let unknown = services
-        .store
-        .write_async(|c| {
-            let mut stmt = c.prepare(UNKNOWN)?;
-            let unknown = stmt
-                .query_map([], |r| r.get::<_, String>(0))?
-                .collect::<Result<HashSet<_>, _>>()?;
-            Ok(unknown)
-        })
-        .await?;
+    let (before, sources) = waiting(services).await?;
+    let (local, late) = Local::read(services, sources, asking).await;
+    // The torrents were listed before the wait, so they say nothing of a file
+    // another pass placed or a scan brought in since. One a scan did is for the
+    // next pass, so the torrents are not marked read.
+    let mut unknown = waiting(services).await?.0;
+    let all = unknown.len();
+    unknown.retain(|path, mtime| before.get(path) == Some(mtime));
+    let settled = unknown.len() == all;
     let mut found: Vec<(String, String, String)> = Vec::new();
     let mut taken: HashSet<String> = HashSet::new();
     for t in fresh {
         let hash = t.hash.to_ascii_lowercase();
-        seen().insert(hash.clone());
+        if settled {
+            seen().insert(hash.clone());
+        }
         if unknown.is_empty() {
             continue;
         }
@@ -206,7 +223,7 @@ async fn record_asking(
             Cow::Borrowed(&t.files)
         } else {
             let content = local.path(&t.content_path);
-            if unknown.contains(&content) {
+            if unknown.contains_key(&content) {
                 if taken.insert(content.clone()) {
                     found.push((content, hash, t.name.clone()));
                 }
@@ -214,7 +231,7 @@ async fn record_asking(
             }
             let folder = format!("{}/", content.trim_end_matches('/'));
             let Some(client) = client else { continue };
-            if !unknown.iter().any(|p| p.starts_with(&folder)) {
+            if !unknown.keys().any(|p| p.starts_with(&folder)) {
                 continue;
             }
             match client.files(&t.hash).await {
@@ -229,24 +246,26 @@ async fn record_asking(
         let base = local.path(&t.save_path);
         for f in files.iter() {
             let path = format!("{}/{}", base.trim_end_matches('/'), slashes(&f.name));
-            if unknown.contains(&path) && taken.insert(path.clone()) {
+            if unknown.contains_key(&path) && taken.insert(path.clone()) {
                 found.push((path, hash.clone(), t.name.clone()));
             }
         }
     }
-    // Said only now that the torrents are marked: a pass beside this one
-    // clears the marks when it takes this back, and must find them made
-    if !late.is_empty() {
-        let mut known = recover(&SOURCES);
-        for (source, real) in late {
-            if let Some(s) = known.get_mut(&source) {
-                s.assumed.insert(real);
-            }
-        }
-    }
+    let late: Vec<_> = late
+        .into_iter()
+        .map(|(source, real)| {
+            let folder = format!("{}/", source.trim_end_matches('/'));
+            let placed: Vec<(String, String)> = found
+                .iter()
+                .filter(|(path, ..)| real != source && path.starts_with(&folder))
+                .map(|(path, hash, _)| (path.clone(), hash.clone()))
+                .collect();
+            (source, real, placed)
+        })
+        .collect();
     let now = anibeam_foundation::time::now_secs();
     let count = found.len() as u64;
-    services.store
+    let written = services.store
         .tx_async(move |tx| {
             {
                 let mut stmt = tx.prepare(
@@ -264,30 +283,65 @@ async fn record_asking(
             )?;
             Ok(())
         })
-        .await?;
+        .await;
+    // Said only now that the torrents are marked and the files recorded: a
+    // pass beside this one that finds a path wrong undoes both
+    with_sources(services, |sources| {
+        for (source, real, placed) in late {
+            if let Some(s) = sources.get_mut(&source) {
+                s.missed = true;
+                s.assumed.entry(real).or_default().extend(placed);
+            }
+        }
+    });
+    written?;
     // The torrents those files came from are kept while the client still has them
     crate::kept::sync(services, client, torrents).await;
     Ok(count)
 }
 
-/// Has the finished torrents read again when some were read by a path that a
-/// late lookup has since shown wrong, or that another lookup may now settle.
-fn forget_assumed(asking: Asking) {
+/// Settles what passes assumed of the sources whose lookup was late. Where it
+/// has since found another path, the origins recorded by the wrong one go and
+/// the finished torrents are read again. They are too when a stuck lookup is
+/// due another try.
+async fn settle_assumed(services: &Services, asking: Asking) -> Result<(), CoreError> {
     let mut again = false;
-    for source in recover(&SOURCES).values_mut() {
-        let wrong = match source.lookup.progress() {
-            Progress::Running => source.is_stuck(asking) && !source.assumed.is_empty(),
-            Progress::Found(real) => source.assumed.iter().any(|a| *a != real),
-            Progress::Failed => false,
-        };
-        if wrong {
-            source.assumed.clear();
-            again = true;
+    let mut wrong: Vec<(String, String)> = Vec::new();
+    with_sources(services, |sources| {
+        for source in sources.values_mut() {
+            match source.lookup.progress() {
+                Progress::Running if source.is_stuck(asking) => {
+                    again |= std::mem::take(&mut source.missed);
+                }
+                Progress::Found(real) => {
+                    source.missed = false;
+                    for (assumed, placed) in source.assumed.drain().filter(|(a, _)| *a != real) {
+                        tracing::debug!("origins read by {assumed} are read again by {real}");
+                        again = true;
+                        wrong.extend(placed);
+                    }
+                }
+                _ => {}
+            }
         }
+    });
+    if !wrong.is_empty() {
+        services
+            .store
+            .tx_async(move |tx| {
+                let mut stmt =
+                    tx.prepare("DELETE FROM file_origins WHERE path = ?1 AND info_hash = ?2")?;
+                for (path, hash) in &wrong {
+                    stmt.execute(params![path, hash])?;
+                }
+                Ok(())
+            })
+            .await?;
     }
     if again {
         seen().clear();
     }
+    Ok(())
 }
 
 /// After a scan brought files in: one read of the client's torrents, only
@@ -341,10 +395,17 @@ struct Local {
 impl Local {
     /// Resolves `sources`. One that takes too long goes by the path it was
     /// last found at, or by its own, and is handed back with that path.
-    async fn read(sources: Vec<String>, asking: Asking) -> (Local, Vec<(String, String)>) {
+    async fn read(
+        services: &Services,
+        sources: Vec<String>,
+        asking: Asking,
+    ) -> (Local, Vec<(String, String)>) {
         let asked: Vec<_> = sources
             .into_iter()
-            .map(|s| (Source::look_up(&s, asking), s))
+            .map(|s| {
+                let asked = with_sources(services, |known| Source::look_up(known, &s, asking));
+                (asked, s)
+            })
             .collect();
         let mut links = Vec::new();
         let mut late = Vec::new();
@@ -382,15 +443,15 @@ impl Local {
 impl Source {
     /// A lookup of `source`, the one running unless it is stuck, and the path
     /// it was last found at.
-    fn look_up(source: &str, asking: Asking) -> (Lookup, Option<String>) {
-        let mut sources = recover(&SOURCES);
+    fn look_up(sources: &mut Sources, source: &str, asking: Asking) -> (Lookup, Option<String>) {
         let Some(s) = sources.get_mut(source) else {
             let lookup = Lookup::start(source, asking);
             let new = Source {
                 lookup: lookup.clone(),
                 stuck: 0,
                 known: None,
-                assumed: HashSet::new(),
+                missed: false,
+                assumed: HashMap::new(),
             };
             sources.insert(source.to_string(), new);
             return (lookup, None);
@@ -755,7 +816,6 @@ mod tests {
         let asking = Asking {
             limit: Duration::from_secs(2),
             retry: Duration::from_secs(3600),
-            scanned: false,
             resolve,
         };
         let (_dir, running) = running_with(FakeHttp::new());
@@ -812,7 +872,6 @@ mod tests {
         let asking = Asking {
             limit: Duration::from_millis(200),
             retry: Duration::from_secs(3600),
-            scanned: false,
             resolve,
         };
         let (_dir, running) = running_with(FakeHttp::new());
@@ -832,10 +891,10 @@ mod tests {
     }
 
     /// Waits for the lookup of `source` that a pass did not wait for.
-    fn settle(source: &str) {
+    fn settle(running: &Running, source: &str) {
         let began = Instant::now();
         while !matches!(
-            recover(&SOURCES)[source].lookup.progress(),
+            with_sources(&running.services, |s| s[source].lookup.progress()),
             Progress::Found(_)
         ) {
             assert!(
@@ -849,7 +908,6 @@ mod tests {
     const SLOW: Asking = Asking {
         limit: Duration::from_millis(50),
         retry: Duration::from_secs(3600),
-        scanned: false,
         resolve: real_path,
     };
 
@@ -871,13 +929,13 @@ mod tests {
         library(&running);
         let torrents = vec![behind(&running, "/slow", "R4AAA")];
         assert_eq!(pass(&running, &torrents, asking), 0);
-        settle("/slow");
+        settle(&running, "/slow");
         assert_eq!(pass(&running, &torrents, asking), 1);
         running.shutdown();
     }
 
     /// A slow source that points elsewhere since its last lookup is read by the
-    /// old path once, and again when the new one is found.
+    /// old path once. When the new one is found, what the old one placed goes.
     #[test]
     fn a_slow_source_that_moved_is_read_again() {
         static ASKED: AtomicUsize = AtomicUsize::new(0);
@@ -894,26 +952,56 @@ mod tests {
         };
         let (_dir, running) = running_with(FakeHttp::new());
         library(&running);
-        let torrents = vec![behind(&running, "/moved", "R6AAA")];
+        let torrents = vec![
+            torrent("R6AAA", "old", "/before/Show - 03.mkv"),
+            behind(&running, "/moved", "R6BBB"),
+        ];
+        let placed = || {
+            let known = running
+                .services
+                .store
+                .read(|c| of(c, &["/moved/Show - 03.mkv"]))
+                .unwrap();
+            known.get("/moved/Show - 03.mkv").map(|o| o.hash.clone())
+        };
         assert_eq!(pass(&running, &torrents, asking), 0);
-        settle("/moved");
-        assert_eq!(pass(&running, &torrents, asking), 0);
-        settle("/moved");
+        settle(&running, "/moved");
         assert_eq!(pass(&running, &torrents, asking), 1);
+        assert_eq!(placed().as_deref(), Some("r6aaa"));
+        settle(&running, "/moved");
+        assert_eq!(pass(&running, &torrents, asking), 1);
+        assert_eq!(placed().as_deref(), Some("r6bbb"));
         running.shutdown();
     }
 
-    /// A mount that was away for long is tried again within minutes of a scan
-    /// that finds files, yet not by every scan.
+    /// However long a mount was away, a scan that finds files has it tried again
+    /// within minutes.
     #[test]
-    fn a_scan_does_not_wait_out_the_doubled_retry() {
-        assert_eq!(WAITED_ON.patience(0), AFTER_SCAN.patience(0));
-        assert_eq!(AFTER_SCAN.patience(40), Duration::from_secs(240));
-        assert_eq!(WAITED_ON.patience(40), Duration::from_secs(30 * 1024));
+    fn a_scan_cuts_the_doubled_retry_short() {
+        let (_running, real) = watch::channel(None);
+        let away = Source {
+            lookup: Lookup {
+                real,
+                began: Instant::now(),
+            },
+            stuck: 40,
+            known: None,
+            missed: true,
+            assumed: HashMap::new(),
+        };
+        let (_dir, running) = running_with(FakeHttp::new());
+        let services = &running.services;
+        with_sources(services, |s| s.insert("/away".into(), away));
+        let patience = || WAITED_ON.patience(with_sources(services, |s| s["/away"].stuck));
+        assert_eq!(patience(), Duration::from_secs(30 * 1024));
+        services.handle.block_on(await_sources(services));
+        assert_eq!(patience(), Duration::from_secs(240));
+        running.shutdown();
     }
 
     /// A pass that waited on a source does not write what it read before the
-    /// wait over the origin another pass recorded meanwhile.
+    /// wait over the origin another pass recorded meanwhile, nor on a file
+    /// replaced meanwhile.
     #[test]
     fn a_pass_that_waited_leaves_a_newer_origin() {
         static ASKED: AtomicBool = AtomicBool::new(false);
@@ -930,7 +1018,6 @@ mod tests {
         let patient = Asking {
             limit: Duration::from_secs(60),
             retry: Duration::from_secs(3600),
-            scanned: false,
             resolve,
         };
         let brief = Asking {
@@ -941,7 +1028,15 @@ mod tests {
         library(&running);
         behind(&running, "/held", "R5AAA");
         let path = "/lib/Show/[Grp] Show - 01 [1080p].mkv";
-        let old = [torrent("R5BBB", "old", path)];
+        let replaced = "/lib/Show/Batch/Show - 02.mkv";
+        assert_eq!(
+            pass(&running, &[torrent("R5DDD", "first", replaced)], WAITED_ON),
+            1
+        );
+        let old = [
+            torrent("R5BBB", "old", path),
+            torrent("R5EEE", "old", replaced),
+        ];
         let new = [torrent("R5CCC", "new", path)];
         let services = &running.services;
         let (waited, recorded) = services.handle.block_on(async {
@@ -950,6 +1045,14 @@ mod tests {
                     tokio::time::sleep(Duration::from_millis(5)).await;
                 }
                 let recorded = record_asking(services, None, &new, brief).await;
+                let touched = services.store.write_async(move |c| {
+                    c.execute(
+                        "UPDATE files SET mtime = 4000000000 WHERE path = ?1",
+                        [replaced],
+                    )?;
+                    Ok(())
+                });
+                touched.await.unwrap();
                 ANSWERS.store(true, Ordering::SeqCst);
                 recorded
             })
@@ -957,6 +1060,8 @@ mod tests {
         assert_eq!((waited.unwrap(), recorded.unwrap()), (0, 1));
         let known = services.store.read(|c| of(c, &[path])).unwrap();
         assert_eq!(known[path], origin("r5ccc", "new"));
+        // The replaced file is for the next pass, which reads the torrents anew
+        assert_eq!(pass(&running, &old, brief), 1);
         running.shutdown();
     }
 
