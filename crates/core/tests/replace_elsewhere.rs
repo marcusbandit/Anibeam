@@ -1,13 +1,14 @@
 //! Replacing an episode with a torrent client on another machine (#2199): what it finished
 //! is there, so the file here goes to the trash only once the library lists the new one.
-//! Unix only: the trash of a test is its own data home.
-#![cfg(unix)]
+//! Linux only: the trash of a test is in its own data home there, and the person's elsewhere.
+#![cfg(target_os = "linux")]
 
 mod common;
 use common::started;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use anibeam_core::events::Collector;
@@ -19,17 +20,30 @@ const WAIT: Duration = Duration::from_secs(10);
 const NEW: &str = "[Kumo-Subs] Example Show - 02 [1080p].mkv";
 const NEW_SIZE: usize = 100;
 
+/// The data home, and so the trash, of every test here: one for the process, as the
+/// variable is.
+static HOME: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
+    let home = tempfile::tempdir().unwrap();
+    unsafe { std::env::set_var("XDG_DATA_HOME", home.path()) };
+    home
+});
+
 /// A qBittorrent on another machine: it lists `torrents`, and the one file of each as done
 /// as the torrent is.
 #[derive(Default)]
 struct Remote {
     torrents: Mutex<serde_json::Value>,
     asked: Mutex<Vec<HttpRequest>>,
+    off: AtomicBool,
     rest: Arc<FakeHttp>,
 }
 
 impl Http for Remote {
     fn send(&self, req: HttpRequest) -> BoxFuture<'_, Result<HttpResponse, HttpError>> {
+        if self.off.load(Ordering::SeqCst) {
+            // What `FakeHttp` has no answer for, it fails
+            return self.rest.send(req);
+        }
         self.asked.lock().unwrap().push(req.clone());
         let torrents = self.torrents.lock().unwrap().clone();
         let list = torrents.as_array().cloned().unwrap_or_default();
@@ -84,10 +98,10 @@ struct Rig {
 impl Rig {
     /// A library with episodes 1 to 3 of a show, and a client on another machine.
     fn open() -> Rig {
+        LazyLock::force(&HOME);
         let client = Arc::new(Remote::default());
         let (dir, core, c) = common::open_core_with_http(client.clone());
         core.settle_arrivals_in(Duration::from_millis(100));
-        unsafe { std::env::set_var("XDG_DATA_HOME", dir.path().join("share")) };
         let settings = DownloadSettings {
             torrent_client: TorrentClient::Qbittorrent,
             torrent_mode: TorrentMode::Existing,
@@ -293,6 +307,23 @@ fn a_client_on_another_machine_that_writes_into_the_library_still_replaces() {
         ["hashes=aa&deleteFiles=false"],
         "the old torrent leaves the client"
     );
+    rig.core.shutdown();
+}
+
+/// The machine that finished the episode is off by the time its file is here.
+#[test]
+fn an_episode_is_replaced_with_the_client_off() {
+    let rig = Rig::open();
+    rig.replace(Vec::new());
+    let there = Path::new("/srv/TV/Example Show");
+    rig.lists(json!([Rig::torrent(there, &Rig::hash(), NEW, 1.0)]));
+    rig.read();
+    rig.client.off.store(true, Ordering::SeqCst);
+    let new = rig.show.join(NEW);
+    std::fs::write(&new, vec![b'n'; NEW_SIZE]).unwrap();
+    rig.scan();
+    assert!(rig.goes(&rig.old(2)), "the new file is here");
+    assert!(new.exists() && rig.old(1).exists() && rig.old(3).exists());
     rig.core.shutdown();
 }
 

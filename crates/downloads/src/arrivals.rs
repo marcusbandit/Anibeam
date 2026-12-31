@@ -8,7 +8,7 @@
 //! when another machine writes to it. None of it needs the torrent client to answer: with
 //! it off, only the old torrent stays in it.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime};
@@ -30,7 +30,9 @@ use anibeam_library::{Library, scan};
 /// a share can show an old listing for up to a minute.
 const QUIET: Duration = Duration::from_secs(60);
 /// How long a file has to turn up before the person is told it has not.
-pub(crate) const TELL_AFTER_SECS: i64 = 3600;
+const TELL_AFTER_SECS: i64 = 3600;
+/// How much of the end of a new file is read, to see that it was written.
+const END: u64 = 64 * 1024;
 
 pub(crate) struct Arrivals {
     /// The library the files land in, linked by `Core::open`.
@@ -119,10 +121,45 @@ fn tell_at(waiting: &[(u64, Elsewhere)]) -> BTreeMap<u64, i64> {
 /// A file as it was seen: its length and modified time.
 type Stamp = (u64, Option<SystemTime>);
 
+/// The new files seen so far, and since when each has not changed.
+#[derive(Default)]
+struct Seen(HashMap<String, (Stamp, Instant)>);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Copied {
+    Whole,
+    /// Changed a moment ago, or seen for the first time.
+    Changing,
+    /// Still, and yet not whole.
+    Stuck,
+}
+
+/// What a waiting replacement asks of the library and of the disk.
+struct Wanted {
+    /// Its followup, by id.
+    id: u64,
+    entry: Replacement,
+    asked_at: i64,
+    /// The library's files with the new one's episode and size.
+    listed: Vec<String>,
+    /// Whether the library still has a file for it to replace.
+    replaces: bool,
+}
+
+/// What of a waiting replacement is here.
+struct Found {
+    entry: Replacement,
+    replaces: bool,
+    whole: Vec<String>,
+    changing: bool,
+    stuck: bool,
+    /// The client's own path is one of `whole`.
+    shared: bool,
+}
+
 #[derive(Default)]
 struct Looks {
-    /// The new files seen so far, and since when each has not changed.
-    seen: HashMap<String, (Stamp, Instant)>,
+    seen: Seen,
     /// The last finish a scan was made for.
     scanned: i64,
 }
@@ -153,7 +190,7 @@ impl Looks {
 
         let after = waiting(&downloads.services);
         if after.is_empty() {
-            self.seen.clear();
+            self.seen.0.clear();
             return None;
         }
         let now = now_secs();
@@ -176,6 +213,21 @@ impl Looks {
         quiet: Duration,
     ) -> bool {
         let services: &Services = &downloads.services;
+        // The disk and the client answer when they like, so both are asked before the lock
+        let found = match self.find(services, quiet).await {
+            Ok(f) => f,
+            Err(e) => {
+                tracing::warn!("new files not looked for: {e}");
+                return false;
+            }
+        };
+        // The client's paths are this machine's only when its new file is at the very path
+        // the library lists; otherwise no old torrent is looked for by path
+        let client = if found.values().any(|f| f.shared) {
+            reach(downloads).await
+        } else {
+            None
+        };
         let _one = replace::TICK.lock().await;
         let before = match replace::load(services) {
             Ok(f) => f,
@@ -184,45 +236,50 @@ impl Looks {
                 return false;
             }
         };
+        let new_hashes: HashSet<String> = before
+            .iter()
+            .filter(|f| !f.hash.is_empty())
+            .map(|f| f.hash.clone())
+            .collect();
         let mut fus = before.clone();
         let mut settling = false;
         let mut missing: BTreeMap<u64, BTreeSet<u32>> = BTreeMap::new();
         for f in fus.iter_mut() {
             let Some(series) = f.series else { continue };
-            let asked_at = f.created_at;
             let mut left = Vec::new();
             for mut entry in std::mem::take(&mut f.replace) {
-                let Some(there) = entry.elsewhere.clone() else {
+                let here = found
+                    .get(&(f.id, entry.episode))
+                    .filter(|h| h.entry == entry);
+                let Some(here) = here else {
                     left.push(entry);
                     continue;
                 };
-                let wanted = entry.clone();
-                let here = services
-                    .store
-                    .read(move |c| arrived(c, &wanted, &there, asked_at))
-                    .unwrap_or_else(|e| {
-                        tracing::warn!("new file not looked for: {e}");
-                        Vec::new()
-                    });
-                let mut whole = Vec::new();
-                for (path, stamp) in &here {
-                    if self.settled(path, *stamp, quiet) {
-                        whole.push(path.clone());
-                    }
-                }
-                if !whole.is_empty() {
-                    self.replace(downloads, series, &entry, &whole, &before)
-                        .await;
+                if !here.replaces {
                     continue;
                 }
-                settling |= !here.is_empty();
-                if here.is_empty()
-                    && due.contains(&series)
-                    && let Some(there) = entry.elsewhere.as_mut().filter(|e| !e.told)
-                {
-                    there.told = true;
-                    missing.entry(series).or_default().insert(entry.episode);
+                if !here.whole.is_empty() {
+                    let carriers = client.as_ref().filter(|_| here.shared);
+                    replace::replace_or_say(
+                        services,
+                        carriers.map(|(c, t)| (&**c, t.as_slice())),
+                        series,
+                        &entry,
+                        &here.whole,
+                        &new_hashes,
+                    )
+                    .await;
+                    continue;
                 }
+                if let Some(there) = entry.elsewhere.as_mut().filter(|e| !e.told) {
+                    if due.contains(&series) && !here.changing {
+                        there.told = true;
+                        missing.entry(series).or_default().insert(entry.episode);
+                    } else {
+                        settling |= here.stuck;
+                    }
+                }
+                settling |= here.changing;
                 left.push(entry);
             }
             f.replace = left;
@@ -238,48 +295,76 @@ impl Looks {
         settling
     }
 
-    /// Whether the file has held still for `quiet`, as seen from here: the clock of the
-    /// machine that writes it is not asked.
-    fn settled(&mut self, path: &str, stamp: Stamp, quiet: Duration) -> bool {
-        match self.seen.get(path) {
-            Some((last, since)) if *last == stamp => since.elapsed() >= quiet && closed(path),
-            _ => {
-                self.seen.insert(path.to_string(), (stamp, Instant::now()));
-                false
+    /// What of every waiting replacement is here, by followup and episode. The library is
+    /// read first and the disk after it, off the runtime: a share that hangs then holds up
+    /// this look alone.
+    async fn find(
+        &mut self,
+        services: &Services,
+        quiet: Duration,
+    ) -> Result<HashMap<(u64, u32), Found>, CoreError> {
+        let fus = replace::load(services)?;
+        let wanted = services.store.read(move |c| wanted(c, fus))?;
+        let mut seen = std::mem::take(&mut self.seen);
+        let looked = tokio::task::spawn_blocking(move || {
+            let mut out = HashMap::new();
+            for w in wanted {
+                out.insert((w.id, w.entry.episode), seen.find(w, quiet));
+            }
+            (seen, out)
+        });
+        let (seen, out) = looked
+            .await
+            .map_err(|e| CoreError::internal(e.to_string()))?;
+        self.seen = seen;
+        Ok(out)
+    }
+}
+
+impl Seen {
+    fn find(&mut self, w: Wanted, quiet: Duration) -> Found {
+        let mut found = Found {
+            replaces: w.replaces,
+            whole: Vec::new(),
+            changing: false,
+            stuck: false,
+            shared: false,
+            entry: w.entry,
+        };
+        let Some(there) = &found.entry.elsewhere else {
+            return found;
+        };
+        for (path, stamp) in arrived(&found.entry, there, &w.listed, w.asked_at) {
+            match self.copied(&path, stamp, quiet) {
+                Copied::Whole => {
+                    found.shared |= replace::same_file(&path, &there.path);
+                    found.whole.push(path);
+                }
+                Copied::Changing => found.changing = true,
+                Copied::Stuck => found.stuck = true,
             }
         }
+        found
     }
 
-    async fn replace(
-        &self,
-        downloads: &Arc<Downloads>,
-        series: u64,
-        entry: &Replacement,
-        here: &[String],
-        all: &[Followup],
-    ) {
-        // The client's paths are this machine's only when its new file is at the very path
-        // the library lists; otherwise no old torrent is looked for by path
-        let shared = entry
-            .elsewhere
-            .as_ref()
-            .is_some_and(|e| here.contains(&e.path));
-        let client = if shared { reach(downloads).await } else { None };
-        let new_hashes = all
-            .iter()
-            .filter(|f| !f.hash.is_empty())
-            .map(|f| f.hash.clone())
-            .collect();
-        let carriers = client.as_ref().map(|(c, t)| (&**c, t.as_slice()));
-        replace::replace_or_say(
-            &downloads.services,
-            carriers,
-            series,
-            entry,
-            here,
-            &new_hashes,
-        )
-        .await;
+    /// Whether the file has held still for `quiet`, as seen from here (the clock of the
+    /// machine that writes it is not asked), and is whole by then.
+    fn copied(&mut self, path: &str, stamp: Stamp, quiet: Duration) -> Copied {
+        match self.0.get(path) {
+            Some((last, since)) if *last == stamp => {
+                if since.elapsed() < quiet {
+                    Copied::Changing
+                } else if closed(path) && written_to_the_end(path) {
+                    Copied::Whole
+                } else {
+                    Copied::Stuck
+                }
+            }
+            _ => {
+                self.0.insert(path.to_string(), (stamp, Instant::now()));
+                Copied::Changing
+            }
+        }
     }
 }
 
@@ -311,41 +396,80 @@ fn closed(_: &str) -> bool {
     true
 }
 
-/// The library's files of the entry's episode with the new file's exact size, as they are
-/// on disk, in any series: a client on another machine names the show's folder its own way.
-/// One of the old files is the new one only at the new one's own path, or when it was
-/// written since `asked_at`: the same release got again has the size of the damaged one.
-fn arrived(
-    c: &rusqlite::Connection,
-    entry: &Replacement,
-    there: &Elsewhere,
-    asked_at: i64,
-) -> Result<Vec<(String, Stamp)>, CoreError> {
+/// Whether the end of the file holds anything. A copy onto a Windows share has its full
+/// length from the start and says when it was modified only once it is done, so an empty end
+/// is all that shows it is under way, or broke off.
+fn written_to_the_end(path: &str) -> bool {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    let end = || {
+        let mut file = std::fs::File::open(path)?;
+        let len = file.metadata()?.len();
+        file.seek(SeekFrom::Start(len.saturating_sub(END)))?;
+        let mut end = Vec::new();
+        file.take(END).read_to_end(&mut end)?;
+        std::io::Result::Ok(end)
+    };
+    end().is_ok_and(|end| end.iter().any(|b| *b != 0))
+}
+
+/// Every replacement in `fus` that waits, with what the library lists for it now. The new
+/// file is looked for in any series: a client on another machine names the show's folder
+/// its own way.
+fn wanted(c: &rusqlite::Connection, fus: Vec<Followup>) -> Result<Vec<Wanted>, CoreError> {
     let mut stmt = c.prepare(
         "SELECT path FROM files WHERE kind = 'episode' AND number = ?1 AND size = ?2 ORDER BY path",
     )?;
-    let rows = stmt.query_map(params![entry.episode as f64, there.size as i64], |r| {
-        r.get::<_, String>(0)
-    })?;
+    let mut out = Vec::new();
+    for f in fus {
+        let Some(series) = f.series else { continue };
+        for entry in f.replace {
+            let Some(there) = &entry.elsewhere else {
+                continue;
+            };
+            let rows = stmt.query_map(params![entry.episode as f64, there.size as i64], |r| {
+                r.get::<_, String>(0)
+            })?;
+            let listed = rows.collect::<Result<_, _>>()?;
+            let old = replace::library_files(c, series, entry.episode)?;
+            out.push(Wanted {
+                id: f.id,
+                asked_at: f.created_at,
+                listed,
+                replaces: !replace::still_listed(&entry, &old).is_empty(),
+                entry,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// The files of `listed` with the new one's exact size on disk. One of the old files is the
+/// new one only at the new one's own path, or when it was written since `asked_at`: the
+/// same release got again has the size of the damaged one.
+fn arrived(
+    entry: &Replacement,
+    there: &Elsewhere,
+    listed: &[String],
+    asked_at: i64,
+) -> Vec<(String, Stamp)> {
     let asked_at = SystemTime::UNIX_EPOCH + Duration::from_secs(asked_at.max(0) as u64);
     let mut out = Vec::new();
-    for r in rows {
-        let path = r?;
-        let Ok(meta) = std::fs::metadata(&path) else {
+    for path in listed {
+        let Ok(meta) = std::fs::metadata(path) else {
             continue;
         };
         if !meta.is_file() || meta.len() != there.size {
             continue;
         }
         let modified = meta.modified().ok();
-        let was_here = entry.old.contains(&path)
-            && path != there.path
+        let was_here = entry.old.contains(path)
+            && !replace::same_file(path, &there.path)
             && modified.is_none_or(|m| m < asked_at);
         if !was_here {
-            out.push((path, (meta.len(), modified)));
+            out.push((path.clone(), (meta.len(), modified)));
         }
     }
-    Ok(out)
+    out
 }
 
 /// Scans the library folders as the watcher would, so a drive that is out or another one in
@@ -436,7 +560,6 @@ mod tests {
     impl Rig {
         fn open() -> Rig {
             let dir = tempfile::tempdir().unwrap();
-            unsafe { std::env::set_var("XDG_DATA_HOME", dir.path().join("share")) };
             let teams = Teams::open(dir.path(), anibeam_net::FakeHttp::new());
             teams
                 .downloads
@@ -486,20 +609,16 @@ mod tests {
 
         /// Episodes a client on another machine finished at `at`.
         fn finished(&self, episodes: &[u32], at: i64) {
-            let all: Vec<Followup> = episodes
-                .iter()
-                .map(|n| Followup {
-                    id: u64::from(*n),
-                    created_at: at,
-                    title: "Example Show".into(),
-                    magnet: String::new(),
-                    hash: format!("{n:040}"),
-                    sequential: false,
-                    series: Some(1),
-                    replace: vec![entry(*n, vec![self.old(*n)], at)],
-                    needs_video: false,
-                })
-                .collect();
+            self.finished_sized(episodes, at, NEW);
+        }
+
+        fn finished_sized(&self, episodes: &[u32], at: i64, size: usize) {
+            let entry = |n| {
+                let mut entry = entry(n, vec![self.old(n)], at);
+                entry.elsewhere.as_mut().unwrap().size = size as u64;
+                entry
+            };
+            let all: Vec<Followup> = episodes.iter().map(|n| followup(at, entry(*n))).collect();
             let store = &self.teams.services.store;
             store
                 .write(move |c| settings::set(c, replace::FOLLOWUPS, &all))
@@ -512,6 +631,20 @@ mod tests {
                 .filter(|e| e.level == Level::Warn)
                 .map(|e| e.message)
                 .collect()
+        }
+    }
+
+    fn followup(created_at: i64, entry: Replacement) -> Followup {
+        Followup {
+            id: u64::from(entry.episode),
+            created_at,
+            title: "Example Show".into(),
+            magnet: String::new(),
+            hash: format!("{:040}", entry.episode),
+            sequential: false,
+            series: Some(1),
+            replace: vec![entry],
+            needs_video: false,
         }
     }
 
@@ -536,16 +669,47 @@ mod tests {
         what()
     }
 
-    /// Nothing says the file is there, as on a network share, and the client is off.
+    /// Nothing says the file is there, as on a network share. It has not held still for long
+    /// enough to replace anything, and is not called missing.
     #[test]
-    fn a_file_nobody_announced_is_found_with_the_client_off() {
+    fn a_file_nobody_announced_is_found() {
         let rig = Rig::open();
+        let quiet = Duration::from_secs(TELL_AFTER_SECS as u64);
+        rig.teams.downloads.settle_arrivals_in(quiet);
         let new = rig.at("[Kumo] Example Show - 02.mkv");
         std::fs::write(&new, vec![b'n'; NEW]).unwrap();
-        rig.finished(&[2], now_secs());
+        rig.finished(&[2], now_secs() - TELL_AFTER_SECS);
         look(&rig.teams.downloads);
-        assert!(within(|| !Path::new(&rig.old(2)).exists()));
-        assert!(Path::new(&new).exists() && Path::new(&rig.old(1)).exists());
+        let store = &rig.teams.services.store;
+        let listed = || store.read(|c| replace::library_files(c, 1, 2)).unwrap();
+        assert!(within(|| listed().contains(&new)));
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(rig.said().is_empty(), "{:?}", rig.said());
+        assert!(Path::new(&rig.old(2)).exists());
+        assert_eq!(waiting(&rig.teams.services).len(), 1);
+        rig.teams.shutdown();
+    }
+
+    /// A copy that broke off has the size and none of the end.
+    #[test]
+    fn a_copy_that_broke_off_is_called_missing() {
+        let rig = Rig::open();
+        let mut half = vec![0; NEW + END as usize];
+        half[..NEW].fill(b'n');
+        std::fs::write(rig.at("[Kumo] Example Show - 02.mkv"), &half).unwrap();
+        rig.finished_sized(&[2], now_secs() - TELL_AFTER_SECS, half.len());
+        look(&rig.teams.downloads);
+        assert!(within(|| rig.said().len() == 1));
+        assert!(Path::new(&rig.old(2)).exists());
+        rig.teams.shutdown();
+    }
+
+    #[test]
+    fn nothing_is_said_of_an_episode_that_left_the_library() {
+        let rig = Rig::open();
+        std::fs::remove_file(rig.old(2)).unwrap();
+        rig.finished(&[2], now_secs() - TELL_AFTER_SECS);
+        look(&rig.teams.downloads);
         assert!(within(|| waiting(&rig.teams.services).is_empty()));
         assert!(rig.said().is_empty(), "{:?}", rig.said());
         rig.teams.shutdown();
@@ -596,16 +760,17 @@ mod tests {
             let at = SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
             (9, Some(at))
         };
-        let mut looks = Looks::default();
+        let mut seen = Seen::default();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.mkv").to_string_lossy().into_owned();
         std::fs::write(&path, b"x").unwrap();
-        assert!(!looks.settled(&path, stamp(1), quiet), "just seen");
+        assert_eq!(seen.copied(&path, stamp(1), quiet), Copied::Changing);
         std::thread::sleep(quiet * 2);
-        assert!(!looks.settled(&path, stamp(2), quiet), "written since");
-        assert!(!looks.settled(&path, stamp(2), quiet), "too soon");
+        assert_eq!(seen.copied(&path, stamp(2), quiet), Copied::Changing);
         std::thread::sleep(quiet * 2);
-        assert!(looks.settled(&path, stamp(2), quiet));
+        assert_eq!(seen.copied(&path, stamp(2), quiet), Copied::Whole);
+        std::fs::write(&path, [0]).unwrap();
+        assert_eq!(seen.copied(&path, stamp(2), quiet), Copied::Stuck);
     }
 
     #[test]
@@ -629,8 +794,10 @@ mod tests {
         let found = |entry: Replacement, asked_at| {
             let there = entry.elsewhere.clone().unwrap();
             let store = &rig.teams.services.store;
-            let all = store.read(move |c| arrived(c, &entry, &there, asked_at));
-            all.unwrap().into_iter().map(|(p, _)| p).collect::<Vec<_>>()
+            let f = followup(asked_at, entry.clone());
+            let all = store.read(move |c| wanted(c, vec![f])).unwrap();
+            let all = arrived(&entry, &there, &all[0].listed, asked_at);
+            all.into_iter().map(|(p, _)| p).collect::<Vec<_>>()
         };
         std::fs::write(&old, vec![b'o'; NEW]).unwrap();
         listed(NEW);
@@ -642,7 +809,8 @@ mod tests {
             "written over since"
         );
         let mut shared = same();
-        shared.elsewhere.as_mut().unwrap().path = old.clone();
+        // As a client on Windows and the library can spell one path two ways
+        shared.elsewhere.as_mut().unwrap().path = old.replace("/lib/", "/lib//");
         assert_eq!(
             found(shared, asked),
             std::slice::from_ref(&old),

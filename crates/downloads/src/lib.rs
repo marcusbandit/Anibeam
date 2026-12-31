@@ -2115,7 +2115,7 @@ pub fn control(
                 TorrentAction::Delete { files } => {
                     client.delete(&hashes, *files).await?;
                     if *files {
-                        replace::forget(&owner.services, &hashes);
+                        replace::forget(&owner.services, &hashes).await;
                         "Deleted, files included,"
                     } else {
                         "Removed"
@@ -2286,7 +2286,7 @@ pub fn remove_show(
                     .delete(&hashes, client_deletes_files)
                     .await?;
                 if client_deletes_files {
-                    replace::forget(&owner.services, &hashes);
+                    replace::forget(&owner.services, &hashes).await;
                 }
             }
             if !targets.is_empty() {
@@ -2857,7 +2857,7 @@ pub fn stop_downloading(
             }
             if !whole.is_empty() {
                 client.delete(&whole, true).await?;
-                replace::forget(&owner.services, &whole);
+                replace::forget(&owner.services, &whole).await;
             }
             if !batches.is_empty() {
                 client.delete(&batches, false).await?;
