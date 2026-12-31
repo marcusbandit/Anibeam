@@ -634,21 +634,7 @@ fn repoint_moved_shows(
         if gone && is_unsure(path) && (e.missing || files_on_record(tx, e.id)?.is_empty()) {
             continue;
         }
-        // A row out of scope can be of a show in it: one that has its files now, or a gone
-        // one's under another folder's name.
-        let mut wanted = in_scope(path);
-        if !wanted {
-            let mut around = scanned
-                .iter()
-                .filter(|s| s.kind == SeriesKind::Show && under(path, &s.path))
-                .peekable();
-            wanted = around.peek().is_some()
-                && (gone || {
-                    let files = files_on_record(tx, e.id)?;
-                    around.any(|s| shares_a_file(&files, s))
-                });
-        }
-        if wanted {
+        if in_scope(path) {
             orphans.push(Orphan {
                 path: path.clone(),
                 id: e.id,
@@ -857,17 +843,61 @@ fn has_one_of(tx: &Transaction, series: u64, files: &HashSet<&str>) -> Result<bo
     Ok(false)
 }
 
+/// What a scan of `paths` alone has to answer for. A folder that comes or goes
+/// can change how the ones around it are read: a second season folder makes one
+/// show two, and the files of the first are then in another series (#2143). So
+/// each path stands for the highest series that holds it, on record or in the
+/// walk, with everything under it. A series the walk names anew was read by
+/// what is beside it too, and so may one be that is in no series yet and shares
+/// a folder of the source with a path. A new show elsewhere is not looked at.
+///
+/// Two things wait for a full scan. A folder can change the season of one beside
+/// it and not its name (`1st Season/Disc 1`), and the season on record is not
+/// always the walk's, as a match or a quick fix sets it. And one that goes can
+/// leave a folder beside it too deep to be read as a show: its files are there,
+/// so its row stays until then.
+fn whole_shows(
+    tx: &Transaction,
+    source_id: u64,
+    paths: &[String],
+    scanned: &[ScannedSeries],
+    existing: &HashMap<(String, String), Existing>,
+) -> Result<Vec<String>, CoreError> {
+    let source: String = tx.query_row(
+        "SELECT path FROM sources WHERE id = ?1",
+        params![source_id as i64],
+        |r| r.get(0),
+    )?;
+    let folder = |path| Path::new(path).strip_prefix(&source).ok()?.iter().next();
+    let folders: HashSet<_> = paths.iter().filter_map(|p| folder(p.as_str())).collect();
+    let mut named: Vec<&String> = paths.iter().collect();
+    for s in scanned {
+        let anew = match existing.get(&(s.kind.as_str().to_string(), s.path.clone())) {
+            Some(e) => e.name != s.name,
+            None => {
+                folder(s.path.as_str()).is_some_and(|f| folders.contains(f))
+                    && !renames::on_record(tx, s)?
+            }
+        };
+        if anew {
+            named.push(&s.path);
+        }
+    }
+    let known = existing.keys().map(|(_, path)| path);
+    let series: Vec<&String> = known.chain(scanned.iter().map(|s| &s.path)).collect();
+    let highest = |path: &String| {
+        let above = series.iter().copied().filter(|s| under(path, s));
+        above.min_by_key(|s| s.len()).unwrap_or(path).clone()
+    };
+    Ok(named.into_iter().map(highest).collect())
+}
+
 /// Writes one source's walk into the tables. `only_under` limits the work to
-/// series whose path equals or lies under one of the given paths: a series
-/// inside that scope the walk did not produce is marked missing exactly as
-/// a full scan would mark it, and only series outside it are left alone. A
-/// renamed series is the exception: it moves when either of its two paths is
-/// in the scope.
-/// The containment is tested both ways: a file path deep inside a series
-/// folder still reaches the series row, and a series-level path still
-/// reaches a loose film by its file path. A show in scope takes in the rows and
-/// folders outside it that are of the same show: a row whose files it now has or
-/// that waits inside it, and every folder it is split into.
+/// the shows the given paths are in ([`whole_shows`]) and to what lies under
+/// the paths: a series inside that scope the walk did not produce is marked
+/// missing exactly as a full scan would mark it, and only series outside it are
+/// left alone. A renamed series is the exception: it moves when either of its
+/// two paths is in the scope.
 ///
 /// What is on record of a file in `unknown` stays: the walk read the rest as if it
 /// were there ([`walk::Walked`]).
@@ -881,7 +911,6 @@ pub fn reconcile_source(
 ) -> Result<Reconciled, CoreError> {
     let mut out = Reconciled::default();
     let touches = |p: &str, all: &[String]| all.iter().any(|r| under(p, r) || under(r, p));
-    let in_scope = |p: &str| only_under.is_none_or(|roots| touches(p, roots));
     let mut existing: HashMap<(String, String), Existing> = HashMap::new();
     {
         let mut stmt = tx.prepare(
@@ -907,6 +936,13 @@ pub fn reconcile_source(
             existing.insert(key, value);
         }
     }
+    let scope = only_under
+        .map(|paths| whole_shows(tx, source_id, paths, scanned, &existing))
+        .transpose()?;
+    let in_scope = |p: &str| {
+        let roots = scope.as_deref();
+        roots.is_none_or(|roots| roots.iter().any(|root| under(p, root)))
+    };
     let unseen: HashSet<&str> = unknown.iter().map(String::as_str).collect();
     let filled;
     let scanned = if unknown.is_empty() {
@@ -920,18 +956,6 @@ pub fn reconcile_source(
         .iter()
         .map(|s| (s.kind.as_str(), s.path.as_str()))
         .collect();
-    // A show in scope that now reads as several takes them all into scope: its
-    // row belongs to one of them.
-    let split: Vec<&str> = existing
-        .iter()
-        .filter(|((kind, path), e)| {
-            !e.missing
-                && kind == SeriesKind::Show.as_str()
-                && in_scope(path)
-                && !scanned_keys.contains(&(kind.as_str(), path.as_str()))
-        })
-        .map(|((_, path), _)| path.as_str())
-        .collect();
     // A series renamed out of the scope is written like one in it.
     let followed = |s: &ScannedSeries| {
         !renamed.moved.is_empty()
@@ -941,9 +965,7 @@ pub fn reconcile_source(
     };
     let in_scope_series: Vec<&ScannedSeries> = scanned
         .iter()
-        .filter(|s| {
-            in_scope(&s.path) || followed(s) || split.iter().any(|path| under(&s.path, path))
-        })
+        .filter(|s| in_scope(&s.path) || followed(s))
         .collect();
     let is_unsure = |p: &str| touches(p, unknown);
     let (mut moved, deleted) =
@@ -1237,12 +1259,11 @@ pub fn reconcile_source(
         }
     }
 
-    // A scoped scan walked the whole source for context but speaks for its
-    // own paths alone. It speaks for them fully, though: a series inside
-    // the scope that the walk did not produce is gone, and it goes missing
-    // exactly as a full scan would mark it. Series outside the scope are
-    // the ones it says nothing about, but for those of a show in it, which
-    // the walk produced and are seen by now. Sorted so the terminal event's order
+    // A scoped scan walked the whole source for context but speaks only for
+    // the shows its paths are in. It speaks for them fully, though: a series
+    // inside the scope that the walk did not produce is gone, and it goes
+    // missing exactly as a full scan would mark it. Series outside the scope
+    // are the ones it says nothing about. Sorted so the terminal event's order
     // does not depend on a hash map's.
     //
     // A show an import stored stays until a scan has found it once, whatever
@@ -4913,9 +4934,9 @@ mod tests {
         store.close();
     }
 
-    /// The scan is of a folder beside the row's, and the walk reads both as one show now.
+    /// A scan of one folder in a show answers for the whole show.
     #[test]
-    fn a_scoped_scan_takes_in_the_row_whose_files_are_read_a_folder_up() {
+    fn a_scoped_scan_moves_the_row_of_a_folder_beside_it() {
         let (_dir, store, id) = store_with_matched_inner_show();
         let r = store
             .tx(|tx| {
@@ -4935,14 +4956,39 @@ mod tests {
             })
             .unwrap();
         assert!(r.added.is_empty());
+        assert_eq!(r.changed, vec![id]);
+        assert_eq!(paths_of(&store), vec![(id, "/lib/Show".to_string())]);
+        store.close();
+    }
+
+    #[test]
+    fn a_scoped_scan_leaves_another_show_where_it_is() {
+        let (_dir, store, id) = store_with_matched_inner_show();
+        let r = store
+            .tx(|tx| {
+                reconcile_source(
+                    tx,
+                    1,
+                    &[
+                        scanned(SeriesKind::Show, "/lib/Show", "Show", &[EP11, EP12]),
+                        scanned(
+                            SeriesKind::Show,
+                            "/lib/Shown",
+                            "Shown",
+                            &["/lib/Shown/1.mkv"],
+                        ),
+                    ],
+                    &[],
+                    Some(&["/lib/Shown".to_string()]),
+                    20,
+                )
+            })
+            .unwrap();
+        assert_eq!(r.added.len(), 1);
+        assert!(r.changed.is_empty());
         assert_eq!(
-            shows(&store),
-            vec![(
-                id,
-                "/lib/Show".to_string(),
-                Some("anilist".to_string()),
-                false
-            )]
+            shows(&store)[0],
+            (id, INNER.to_string(), Some("anilist".to_string()), false)
         );
         store.close();
     }

@@ -543,9 +543,9 @@ impl Core {
     /// Rescans where the phone's downloads deleted files, so their episodes leave the
     /// library now rather than at the next launch: the watcher is not told of a deletion
     /// everywhere (iOS). Run after the removal whether it went through or stopped partway,
-    /// since what it did delete is gone either way. A `Paths` scan reconciles the series
-    /// at or under each path against the disk, so a gone file loses its row and a gone
-    /// folder's series goes missing.
+    /// since what it did delete is gone either way. A `Paths` scan reconciles the whole show
+    /// each path is in against the disk, so a gone file loses its row and a gone folder's
+    /// series goes missing.
     pub(crate) fn rescan_removed(&self, paths: Vec<String>) {
         if !paths.is_empty() {
             scan::start(&self.library, scan::ScanScope::Paths(paths));
