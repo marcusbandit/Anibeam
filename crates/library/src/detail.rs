@@ -837,6 +837,13 @@ impl Snapshot {
             .iter()
             .filter(|f| season.is_none_or(|s| season_of(f) == s))
             .filter(|f| total.is_none_or(|t| !self.past_the_end(row, f, t)))
+            // A later season alone in its folder is the entry's, and still no
+            // mark past the count lands to end its rewatch (#2239)
+            .filter(|f| {
+                season.is_none()
+                    || row.seasoned()
+                    || total.is_none_or(|t| f.number.floor() <= f64::from(t))
+            })
             .map(|f| f.id)
             .collect()
     }

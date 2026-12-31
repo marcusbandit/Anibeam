@@ -717,7 +717,7 @@ core-trackers-past-the-count =
     Folge { $episode } von { $show } wurde nicht auf deiner Liste gespeichert, weil die Liste dafür nur { $total ->
         [one] { $total } Folge
        *[other] { $total } Folgen
-    } hat. Nummeriere die Dateien auf der Seite der Serie unter Korrektur neu.
+    } hat. Nummeriere die Dateien auf der Seite der Serie neu.
 core-trackers-score-out-of-range = { $score } muss zwischen 0 und 10 liegen
 core-trackers-notes-too-long = Notizen dürfen höchstens { $max } Zeichen haben
 core-trackers-nothing-picked = nichts ausgewählt

@@ -3802,7 +3802,7 @@ problem-refused-no-match-next = Match it on Show info first.
 problem-refused-not-newer = Your list is already past this episode.
 problem-refused-extra = That file is an extra, not an episode.
 problem-refused-unmatched = That file is not tied to an episode.
-problem-refused-unmatched-next = Fix it from the show's page, under Fixes.
+problem-refused-unmatched-next = Fix it from the show's page.
 problem-refused-on-disk = That file is only on this computer.
 
 ## apps/desktop/src/library_view.rs: the library page's section titles and the one fact under each

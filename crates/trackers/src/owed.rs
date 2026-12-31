@@ -191,7 +191,14 @@ fn try_keep_for_sign_in(
             return Ok(());
         };
         let before = at.map(|at| owed.remove(at));
-        let before = before.filter(|o| o.user == waiting.user);
+        let mut before = before.filter(|o| o.user == waiting.user);
+        // One an older version kept past the entry's count is never sent, and
+        // must not hide the ones after it (#2239)
+        if let Some(o) = &before
+            && writes::past_the_count(tx, &o.target(), o.episode)?.is_some()
+        {
+            before = None;
+        }
         match before {
             Some(further) if !by_hand && further.episode >= episode => owed.push(further),
             _ if episode == 0 => {}

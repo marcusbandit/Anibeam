@@ -228,9 +228,10 @@ fn published(
 /// published count tells: the one a rewatch noted (`local::kept_total`) is how
 /// far the list had got, and a new episode goes past it.
 ///
-/// A film's file is the film, whatever number it reads as. The entry says what
-/// is one, since the scan calls any file on its own in a source a movie, an
-/// episode too; such a file is the whole of an entry of one episode.
+/// A film's file is the film, whatever number it reads as, and the entry says
+/// what is one. The one episode of an OVA or a special may be numbered as the
+/// second of its kind, so on an entry of one episode a number is turned away
+/// only where the folder holds more than one.
 pub(crate) fn past_the_count(
     conn: &Connection,
     target: &Targets,
@@ -242,12 +243,16 @@ pub(crate) fn past_the_count(
     if episode <= total || format.as_deref() == Some("MOVIE") {
         return Ok(None);
     }
-    let alone: bool = conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM series WHERE id = ?1 AND kind = 'movie')",
+    if total > 1 {
+        return Ok(Some(total));
+    }
+    let held: i64 = conn.query_row(
+        "SELECT COUNT(DISTINCT CAST(number AS INTEGER)) FROM files
+         WHERE series_id = ?1 AND kind = 'episode' AND number >= 1",
         params![target.series as i64],
         |r| r.get(0),
     )?;
-    Ok((total > 1 || !alone).then_some(total))
+    Ok((held > 1).then_some(total))
 }
 
 /// Whether every whole episode of `season` on disk is numbered past the
@@ -958,6 +963,20 @@ pub fn start_rewatch_as(
         .services
         .store
         .read(|c| targets_for(c, series, profile))?;
+    // No mark past the entry's count lands, so none would ever end it (#2239)
+    let whole = episode.floor() as u32;
+    let past = trackers
+        .services
+        .store
+        .read(|c| past_the_count(c, &target, whole))?;
+    if let Some(total) = past
+        && !kept_here(&trackers.services, &target, true)?
+    {
+        say_past_the_count(&trackers.services, &target, whole, total);
+        return Err(CoreError::Refused {
+            reason: Refusal::Unmatched,
+        });
+    }
     // 12.5 comes after 12, which a tracker counts as seen by then
     let progress = (episode.ceil() as u32).saturating_sub(1);
     set_status_of(

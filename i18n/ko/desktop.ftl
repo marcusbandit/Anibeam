@@ -3259,7 +3259,7 @@ problem-refused-no-match-next = 먼저 작품 정보에서 매칭하세요.
 problem-refused-not-newer = 목록이 이미 이 에피소드 이후까지 기록돼 있어요.
 problem-refused-extra = 에피소드가 아니라 번외 파일이에요.
 problem-refused-unmatched = 이 파일은 에피소드와 연결되지 않았어요.
-problem-refused-unmatched-next = 작품 페이지의 수정에서 고치세요.
+problem-refused-unmatched-next = 작품 페이지에서 고치세요.
 problem-refused-on-disk = 이 컴퓨터에만 있는 파일이에요.
 
 ## apps/desktop/src/library_view.rs: the library page's section titles and the one fact under each

@@ -1437,6 +1437,79 @@ fn the_entry_says_what_is_a_film() {
     assert_eq!(last["status"], "COMPLETED");
 }
 
+/// The one episode of an OVA may be numbered as the second of its kind. It is
+/// the whole of an entry of one episode, in a folder of its own and once that
+/// has left the library. Beside another one, the number is not the entry's.
+#[test]
+fn one_file_is_the_whole_of_an_entry_of_one_episode() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    let src = fixtures::insert_source(&core, "/lib");
+    let path = "/lib/Show OVA 2";
+    let ova = fixtures::insert_series(&core, src, SeriesKind::Show, path, "Show OVA 2");
+    fixtures::insert_episode_file(&core, ova, &format!("{path}/Show - OVA 2.mkv"), 2.0, 1);
+    fixtures::media(1, "Show OVA 2")
+        .episodes(1)
+        .format("OVA")
+        .insert(&core);
+    fixtures::match_series(&core, ova, Some(1), None);
+    // Taken on, then kept through an outage
+    http.push_for("anilist", 502, "Bad Gateway");
+    assert!(!mark(&core, &c, ova, 2.0)[0].ok);
+    core.store()
+        .write(move |c| {
+            c.execute("DELETE FROM series WHERE id = ?1", [ova as i64])?;
+            Ok(())
+        })
+        .unwrap();
+    whole_list(&http, 0, "CURRENT", 0);
+    entry(&http, 0, "CURRENT", 0);
+    saved(&http);
+    refresh(&core, &c);
+    let last = graphql_variables(&http, "SaveMediaListEntry")
+        .pop()
+        .unwrap();
+    assert_eq!(last["status"], "COMPLETED");
+
+    let both = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Show OVA", "Show OVA");
+    for n in [1.0, 2.0] {
+        let path = format!("/lib/Show OVA/Show - OVA {n}.mkv");
+        fixtures::insert_episode_file(&core, both, &path, n, 1);
+    }
+    fixtures::match_series(&core, both, Some(1), None);
+    let (series, episode) = (both, 2.0);
+    assert_eq!(
+        core.call(Call::MarkEpisode { series, episode }),
+        Err(UNMATCHED)
+    );
+}
+
+/// No mark on a season numbered on could end a rewatch of it, so the player
+/// does not ask about one and none is started.
+#[test]
+fn a_season_numbered_on_starts_no_rewatch() {
+    for season in [Some(2), None] {
+        let http = FakeHttp::new();
+        let (_dir, core, c) = common::open_core_with_http(http.clone());
+        let (series, _) = numbered_on(&core, season, 12, "completed");
+        let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series }).unwrap() else {
+            panic!("expected series detail");
+        };
+        assert_eq!(detail.card.list_status, Some(ListStatus::Completed));
+        assert!(detail.asks_rewatch.is_empty(), "{:?}", detail.asks_rewatch);
+        let episode = 13.0;
+        let started = core.call(Call::StartRewatch {
+            series,
+            episode,
+            season,
+        });
+        assert_eq!(started, Err(UNMATCHED));
+        assert_eq!(said_past(&c), ["13"]);
+        assert!(http.requests().is_empty(), "{:?}", http.requests());
+    }
+}
+
 /// A show whose count nobody publishes takes any number, also past the count
 /// a rewatch noted.
 #[test]
@@ -1486,4 +1559,43 @@ fn a_kept_mark_past_the_count_is_dropped() {
     refresh(&core, &c);
     assert!(sent(&http).is_empty());
     assert!(kept(&core).is_empty());
+}
+
+/// One an older version kept for a MyAnimeList sign-in does not hide the marks
+/// made once the files are renumbered.
+#[test]
+fn a_kept_mark_past_the_count_gives_way_to_the_next() {
+    use anibeam_core::store::settings;
+    // The app id every fixture account signs in with
+    let app = "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3";
+    let (_dir, core, _c) = common::open_core_with_http(FakeHttp::new());
+    let (series, files) = numbered_on(&core, None, 0, "watching");
+    core.call(Call::DisconnectTracker {
+        tracker: Tracker::Anilist,
+    })
+    .unwrap();
+    assert!(
+        anibeam_core::trackers::accounts::retire_mal_app_matching(core.services(), app).unwrap()
+    );
+    core.store()
+        .tx(move |tx| {
+            let owed = serde_json::json!([{
+                "profile": 1, "tracker": "Mal", "user": 7, "series": series,
+                "anilist": 1, "mal": 21, "total": 12, "name": "Example Show 2",
+                "episode": 13, "again": false, "kept": { "at": 1, "first": 1, "repeat": null }
+            }]);
+            settings::set(tx, settings::TRACKER_OWED, &owed)?;
+            for (n, file) in files.iter().enumerate() {
+                tx.execute(
+                    "UPDATE files SET number = ?2 WHERE id = ?1",
+                    [*file as i64, n as i64 + 1],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    for episode in [1.0, 5.0, 3.0] {
+        assert!(core.call(Call::MarkEpisode { series, episode }).is_err());
+    }
+    assert_eq!(kept(&core), [5]);
 }

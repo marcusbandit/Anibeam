@@ -809,7 +809,7 @@ core-trackers-past-the-count =
         [few] { $total } серии
         [many] { $total } серий
        *[other] { $total } серии
-    }. Перенумеруйте файлы на странице сериала, в разделе «Правки».
+    }. Перенумеруйте файлы на странице сериала.
 core-trackers-score-out-of-range = { $score } должно быть от 0 до 10
 core-trackers-notes-too-long = заметки не могут быть длиннее { $max } символов
 core-trackers-nothing-picked = ничего не выбрано

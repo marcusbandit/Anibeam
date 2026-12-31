@@ -3942,7 +3942,7 @@ problem-refused-no-match-next = Najpierw dopasuj go w Informacjach.
 problem-refused-not-newer = Twoja lista jest już dalej niż ten odcinek.
 problem-refused-extra = Ten plik to dodatek, nie odcinek.
 problem-refused-unmatched = Ten plik nie jest powiązany z odcinkiem.
-problem-refused-unmatched-next = Popraw to na stronie serialu, w sekcji Poprawki.
+problem-refused-unmatched-next = Popraw to na stronie serialu.
 problem-refused-on-disk = Ten plik jest tylko na tym komputerze.
 
 ## apps/desktop/src/library_view.rs: the library page's section titles and the one fact under each

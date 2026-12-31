@@ -807,7 +807,7 @@ core-trackers-past-the-count =
         [few] { $total } odcinki
         [many] { $total } odcinków
        *[other] { $total } odcinka
-    }. Zmień numerację plików na stronie serialu, w sekcji Poprawki.
+    }. Zmień numerację plików na stronie serialu.
 core-trackers-score-out-of-range = { $score } musi mieścić się w zakresie od 0 do 10
 core-trackers-notes-too-long = notatki nie mogą przekraczać { $max } znaków
 core-trackers-nothing-picked = nic nie wybrano

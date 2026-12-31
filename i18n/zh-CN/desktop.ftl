@@ -2916,7 +2916,7 @@ problem-refused-no-match-next = 请先在“番剧信息”中匹配。
 problem-refused-not-newer = 你的列表进度已超过这一集。
 problem-refused-extra = 这个文件是附加内容，不是剧集。
 problem-refused-unmatched = 这个文件没有对应到任何剧集。
-problem-refused-unmatched-next = 请在番剧页面的“修正”中处理。
+problem-refused-unmatched-next = 请在番剧页面处理。
 problem-refused-on-disk = 这个文件只在这台电脑上。
 
 ## apps/desktop/src/library_view.rs: the library page's section titles and the one fact under each

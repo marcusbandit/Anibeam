@@ -722,7 +722,7 @@ core-trackers-error-see-log = { $tracker }でエラーが発生しました。�
 # $episode is the number asked for, as it was typed.
 core-trackers-episode-not-whole = { $episode }は1以上の整数にしてください
 # $episode is the file's number, $total how many episodes the show has on the person's AniList or MyAnimeList.
-core-trackers-past-the-count = { $show }の第{ $episode }話はリストに保存されませんでした。リストでは{ $total }話しかないため、作品ページの「修正」からファイルの番号を振り直してください。
+core-trackers-past-the-count = { $show }の第{ $episode }話はリストに保存されませんでした。リストでは{ $total }話しかないため、作品ページでファイルの番号を振り直してください。
 core-trackers-score-out-of-range = { $score }は0〜10の範囲にしてください
 core-trackers-notes-too-long = メモは{ $max }文字以内にしてください
 core-trackers-nothing-picked = 何も選択されていません

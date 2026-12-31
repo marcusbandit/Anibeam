@@ -843,7 +843,7 @@ core-trackers-past-the-count =
     Episode { $episode } of { $show } was not saved to your list because the list has only { $total ->
         [one] { $total } episode
        *[other] { $total } episodes
-    } for it. Renumber the files on the show's page, under Fixes.
+    } for it. Renumber the files on the show's page.
 core-trackers-score-out-of-range = { $score } must be between 0 and 10
 core-trackers-notes-too-long = notes cannot exceed { $max } characters
 core-trackers-nothing-picked = nothing selected
