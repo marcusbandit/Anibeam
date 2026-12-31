@@ -17,23 +17,31 @@
 //! client has the proxy's address, so they all share one limit. Each socket
 //! may send 20 messages a second, and one that has not said hello within 10 s
 //! is closed.
+//!
+//! An address holds at most 64 connections at a time and the relay 900, plain
+//! requests and rooms' sockets alike, and one that has not sent a whole request
+//! within 10 s is closed ([`Options`]).
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use anibeam_room::limit::{self, HELLO_MS, Verdict, Window, limit_key};
-use anibeam_room::proto::{ClientMsg, CreateRoom, CreatedRoom};
+use anibeam_room::limit::{self, HELLO_MS, Verdict, Window, is_bye, limit_key};
+use anibeam_room::proto::{CreateRoom, CreatedRoom};
 use anibeam_room::{ConnId, Out, Room, code, page, stamp_seen};
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, RawQuery, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Extension, Path, RawQuery, Request, State};
 use axum::http::{StatusCode, header};
+use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
+use hyper::server::conn::http1;
+use hyper_util::rt::{TokioIo, TokioTimer};
+use hyper_util::service::TowerToHyperService;
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 
@@ -52,6 +60,13 @@ const MAX_ROOMS: usize = 10_000;
 /// The largest `POST /rooms` body and the largest WebSocket message.
 const MAX_BODY: usize = 16 * 1024;
 
+/// Connections one address may hold at a time, unless [`Options`] says otherwise.
+pub const PER_ADDRESS: usize = 64;
+
+/// Connections the relay holds at a time, unless [`Options`] says otherwise.
+/// Under the usual limit of 1024 open files, so some stay free.
+pub const CONNECTIONS: usize = 900;
+
 /// Frames waiting for one socket; a client that falls this far behind is dropped.
 const QUEUE: usize = 256;
 
@@ -60,6 +75,13 @@ const QUEUE: usize = 256;
 pub struct Options {
     /// How long a socket may stay open without saying hello.
     pub hello_wait: Duration,
+    /// How long a connection may take to send a whole request.
+    pub request_wait: Duration,
+    /// Connections one address may hold at a time; 0 for no limit, which a
+    /// relay behind a proxy needs.
+    pub per_address: usize,
+    /// Connections the relay holds at a time; 0 for no limit.
+    pub connections: usize,
     /// The time in ms since the epoch, as every limit and room timer reads
     /// it. Tests stop it so a rate holds however slow the machine is.
     pub clock: fn() -> u64,
@@ -69,6 +91,9 @@ impl Default for Options {
     fn default() -> Self {
         Options {
             hello_wait: Duration::from_millis(HELLO_MS),
+            request_wait: Duration::from_secs(10),
+            per_address: PER_ADDRESS,
+            connections: CONNECTIONS,
             clock: now_ms,
         }
     }
@@ -92,12 +117,95 @@ pub async fn serve_with(listener: TcpListener, options: Options) -> std::io::Res
         .route("/", get(find_page))
         .route("/{code}", get(join_page))
         .layer(DefaultBodyLimit::max(MAX_BODY))
+        .layer(middleware::from_fn(move |req: Request, next: Next| {
+            whole_request(options.request_wait, req, next)
+        }))
         .with_state(relay);
-    axum::serve(
-        listener,
-        app.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .await
+    let places = Arc::new(Places::default());
+    loop {
+        let (stream, addr) = match listener.accept().await {
+            Ok(accepted) => accepted,
+            // Out of files, most likely: some come back as connections end
+            Err(_) => {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                continue;
+            }
+        };
+        let Some(place) = places.take(addr.ip(), &options) else {
+            continue;
+        };
+        let place = Arc::new(place);
+        // A socket that joins a room outlives its request, and takes the place along
+        let app = app
+            .clone()
+            .layer(Extension(Arc::clone(&place)))
+            .layer(Extension(ConnectInfo(addr)));
+        tokio::spawn(async move {
+            let _place = place;
+            let _ = http1::Builder::new()
+                .timer(TokioTimer::new())
+                .header_read_timeout(options.request_wait)
+                .serve_connection(TokioIo::new(stream), TowerToHyperService::new(app))
+                .with_upgrades()
+                .await;
+        });
+    }
+}
+
+/// Answers `408` when the request's body has not come within `wait`. Every
+/// route answers at once when it has the whole request.
+async fn whole_request(wait: Duration, req: Request, next: Next) -> Response {
+    tokio::time::timeout(wait, next.run(req))
+        .await
+        .unwrap_or_else(|_| StatusCode::REQUEST_TIMEOUT.into_response())
+}
+
+/// The connections open now, in all and by address.
+#[derive(Default)]
+struct Places(Mutex<HashMap<IpAddr, usize>>);
+
+/// One connection's place, given back when it is dropped.
+struct Place {
+    places: Arc<Places>,
+    key: IpAddr,
+}
+
+impl Places {
+    fn lock(&self) -> MutexGuard<'_, HashMap<IpAddr, usize>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// A place for a connection from `ip`, or `None` when there is none left.
+    fn take(self: &Arc<Self>, ip: IpAddr, options: &Options) -> Option<Place> {
+        let key = limit_key(ip);
+        let mut open = self.lock();
+        if options.connections > 0 && open.values().sum::<usize>() >= options.connections {
+            return None;
+        }
+        let held = open.get(&key).copied().unwrap_or(0);
+        if options.per_address > 0 && held >= options.per_address {
+            return None;
+        }
+        open.insert(key, held + 1);
+        Some(Place {
+            places: Arc::clone(self),
+            key,
+        })
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let mut open = self.places.lock();
+        if let Some(held) = open.get_mut(&self.key) {
+            *held -= 1;
+            if *held == 0 {
+                open.remove(&self.key);
+            }
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -286,6 +394,7 @@ async fn create(
 async fn join(
     State(relay): State<Relay>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Extension(place): Extension<Arc<Place>>,
     Path(raw): Path<String>,
     upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
@@ -303,7 +412,10 @@ async fn join(
     match upgrade {
         Ok(upgrade) => upgrade
             .max_message_size(MAX_BODY)
-            .on_upgrade(move |socket| run_socket(relay, room_code, addr.ip(), socket)),
+            .on_upgrade(move |socket| async move {
+                run_socket(relay, room_code, addr.ip(), socket).await;
+                drop(place);
+            }),
         Err(rejection) => rejection.into_response(),
     }
 }
@@ -352,7 +464,9 @@ async fn run_socket(relay: Relay, room_code: String, seen: IpAddr, mut socket: W
         let mut inner = relay.lock();
         let conn = ConnId(inner.next_conn);
         inner.next_conn += 1;
-        let Options { hello_wait, clock } = inner.options;
+        let Options {
+            hello_wait, clock, ..
+        } = inner.options;
         let conn = inner.rooms.get_mut(&room_code).map(|entry| {
             entry.sockets.insert(conn, tx);
             conn
@@ -479,11 +593,6 @@ async fn drain(socket: &mut WebSocket, relay: &Relay, room_code: &str, conn: Con
     while let Ok(Some(Ok(Message::Text(text)))) = tokio::time::timeout(wait, socket.recv()).await {
         relay.on_text(room_code, conn, seen, text.as_str());
     }
-}
-
-/// Whether a frame is a `bye`, which the per socket rate never drops.
-fn is_bye(text: &str) -> bool {
-    matches!(ClientMsg::parse(text), Ok(ClientMsg::Bye))
 }
 
 #[cfg(test)]

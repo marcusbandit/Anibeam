@@ -264,6 +264,123 @@ async fn start_with(options: anibeam_relay::Options) -> String {
     addr.to_string()
 }
 
+/// Whether the relay closes `stream` without a word within the usual wait.
+async fn hung_up(stream: &mut TcpStream) -> bool {
+    let mut raw = Vec::new();
+    match tokio::time::timeout(WAIT, stream.read_to_end(&mut raw)).await {
+        Err(_) => false,
+        Ok(Ok(_)) => raw.is_empty(),
+        Ok(Err(_)) => true,
+    }
+}
+
+#[tokio::test]
+async fn a_connection_that_sends_no_whole_request_is_closed() {
+    let addr = start_with(anibeam_relay::Options {
+        request_wait: Duration::from_millis(200),
+        ..Default::default()
+    })
+    .await;
+    let mut silent = TcpStream::connect(&addr).await.unwrap();
+    assert!(hung_up(&mut silent).await);
+    let mut half = TcpStream::connect(&addr).await.unwrap();
+    half.write_all(b"GET /health HTTP/1.1\r\nHost: a\r\n")
+        .await
+        .unwrap();
+    let mut raw = Vec::new();
+    tokio::time::timeout(WAIT, half.read_to_end(&mut raw))
+        .await
+        .expect("a header cut short is closed")
+        .unwrap();
+    assert!(!raw.starts_with(b"HTTP/1.1 200"));
+    let mut bodiless = TcpStream::connect(&addr).await.unwrap();
+    bodiless
+        .write_all(b"POST /rooms HTTP/1.1\r\nHost: a\r\nContent-Length: 9\r\n\r\n{")
+        .await
+        .unwrap();
+    let mut raw = Vec::new();
+    tokio::time::timeout(WAIT, bodiless.read_to_end(&mut raw))
+        .await
+        .expect("a body cut short is closed")
+        .unwrap();
+    assert!(raw.starts_with(b"HTTP/1.1 408"), "{raw:?}");
+
+    // A member's socket is quiet for longer than that and stays
+    let room = create(&addr).await;
+    let (mut ann, _) = join(&addr, &room.code, "Ann", None).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    send(&mut ann, &ClientMsg::Ping { c: 1 }).await;
+    recv_until(&mut ann, |m| matches!(m, ServerMsg::Pong { .. })).await;
+}
+
+#[tokio::test]
+async fn an_address_holds_only_so_many_connections() {
+    let addr = start_with(anibeam_relay::Options {
+        per_address: 2,
+        ..Default::default()
+    })
+    .await;
+    let room = create(&addr).await;
+    // A socket in a room counts for as long as it is open
+    let (mut ann, _) = join(&addr, &room.code, "Ann", None).await;
+    let (mut bea, _) = join(&addr, &room.code, "Bea", None).await;
+    let mut third = TcpStream::connect(&addr).await.unwrap();
+    assert!(hung_up(&mut third).await);
+
+    send(&mut bea, &ClientMsg::Bye).await;
+    assert!(closed(&mut bea).await);
+    drop(bea);
+    recv_until(
+        &mut ann,
+        |m| matches!(m, ServerMsg::Members { members } if members.len() == 1),
+    )
+    .await;
+    // Her place comes back as her connection ends, a moment after the goodbye
+    let deadline = tokio::time::Instant::now() + WAIT;
+    loop {
+        let mut again = TcpStream::connect(&addr).await.unwrap();
+        let _ = again
+            .write_all(b"GET /health HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n")
+            .await;
+        let mut raw = Vec::new();
+        let _ = again.read_to_end(&mut raw).await;
+        if raw.starts_with(b"HTTP/1.1 200") {
+            break;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "no place came back");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test]
+async fn the_relay_holds_only_so_many_connections_in_all() {
+    let addr = start_with(anibeam_relay::Options {
+        per_address: 0,
+        connections: 1,
+        ..Default::default()
+    })
+    .await;
+    let _held = TcpStream::connect(&addr).await.unwrap();
+    let mut second = TcpStream::connect(&addr).await.unwrap();
+    assert!(hung_up(&mut second).await);
+}
+
+#[tokio::test]
+async fn no_limit_on_connections_is_no_limit() {
+    let addr = start_with(anibeam_relay::Options {
+        per_address: 0,
+        connections: 0,
+        ..Default::default()
+    })
+    .await;
+    let mut held = Vec::new();
+    for _ in 0..anibeam_relay::PER_ADDRESS + 5 {
+        held.push(TcpStream::connect(&addr).await.unwrap());
+    }
+    let room = create(&addr).await;
+    join(&addr, &room.code, "Ann", None).await;
+}
+
 #[tokio::test]
 async fn a_socket_before_hello_is_held_to_the_rate() {
     // A stopped clock keeps every frame in one window, however slow the machine.
