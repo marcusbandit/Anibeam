@@ -142,6 +142,23 @@ fn use_client(core: &Core, id: Option<&str>) -> Result<Reply, CoreError> {
     })
 }
 
+/// The client the core found and no client at all keep their password under one key (#2252).
+#[test]
+fn a_password_typed_for_auto_outlives_the_client_that_goes() {
+    let (_dir, core, _c) = common::open_core();
+    save(&core, settings(), Some("found-pw"));
+    let mut auto = settings();
+    auto.torrent_mode = TorrentMode::Auto;
+    save(&core, auto.clone(), Some("typed-pw"));
+    let st = downloads_status(&core).settings;
+    assert!(st.saved_clients.is_empty() && st.has_torrent_password);
+
+    // With none typed, the client's own password goes with it.
+    save(&core, settings(), Some("found-pw"));
+    save(&core, auto, None);
+    assert!(!downloads_status(&core).settings.has_torrent_password);
+}
+
 #[test]
 fn saved_clients_switch_and_keep_their_own_passwords() {
     let (_dir, core, _c) = common::open_core();

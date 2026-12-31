@@ -70,7 +70,8 @@ SettingsTab {
     // `mine` was made from `was`, and the settings are `now`: each value changed in `mine` is
     // kept, the rest are as they are now. The client in use is one choice of its mode, its id
     // and its login, and the later one stands: `now` when it changed there. The core settling
-    // Auto on a client by itself is nobody's choice, so a client changed in `mine` stands then.
+    // Auto by itself, on its own client or on the one at the address saved, is nobody's choice:
+    // a client or a login changed in `mine` stands then, and the entry the core made goes.
     // `sameClient` says a password typed for `mine` is still for the client in use.
     function merged(was, mine, now) {
         function pick(key, a, b, c) { return tab.same(b[key], a[key]) ? c[key] : b[key] }
@@ -89,11 +90,13 @@ SettingsTab {
             for (var r in mine.rolling) roll[r] = pick(r, a, mine.rolling, c)
             if (now.rolling || !tab.same(roll, c)) out.rolling = roll
         }
-        var own = was.torrent_mode === "Auto" && mine.torrent_mode !== "Auto" && (tab.passwordTouched || ["torrent_mode", "active_client", "torrent_url", "torrent_username"].some(function(k) { return mine[k] !== was[k] }))
+        var settled = was.torrent_mode === "Auto" && (now.torrent_mode === "Managed" || (now.torrent_mode === "Existing" && now.torrent_url === was.torrent_url))
+        var own = settled && (tab.passwordTouched || ["torrent_mode", "active_client", "torrent_url", "torrent_username"].some(function(k) { return mine[k] !== was[k] }))
         var picked = !own && (now.torrent_mode !== was.torrent_mode || now.active_client !== was.active_client)
         if (!picked) { out.torrent_mode = mine.torrent_mode; out.active_client = mine.active_client }
+        var found = own && now.torrent_mode === "Existing" && !tab.entryOf(was, now.active_client) ? now.active_client : ""
         out.saved_clients = now.saved_clients.filter(function(c) {
-            return tab.entryOf(mine, c.id) || !tab.entryOf(was, c.id) || c.id === out.active_client
+            return c.id === out.active_client || tab.entryOf(mine, c.id) || (!tab.entryOf(was, c.id) && c.id !== found)
         }).map(function(c) {
             var before = tab.entryOf(was, c.id), edited = tab.entryOf(mine, c.id)
             if (before && edited) ["name", "url", "username"].forEach(function(k) { c[k] = pick(k, before, edited, c) })

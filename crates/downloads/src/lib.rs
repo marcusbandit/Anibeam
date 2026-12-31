@@ -3651,11 +3651,15 @@ pub fn set_settings(
             None => {}
         }
     }
+    // The first saved client and no client at all share one key, so the password just saved
+    // for `Auto` is not the one that goes with that client
+    let kept = settings::active_password_key(&settings).filter(|_| torrent_password.is_some());
     let gone: Vec<String> = before
         .saved_clients
         .iter()
         .filter(|old| !settings.saved_clients.iter().any(|c| c.id == old.id))
         .map(|old| settings::password_key(&old.id))
+        .filter(|key| Some(key) != kept.as_ref())
         .collect();
     restart(downloads, settings)?;
     // A client taken off the list takes its password with it, once the
