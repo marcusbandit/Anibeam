@@ -1150,7 +1150,6 @@ pub(crate) fn after_scan(downloads: &std::sync::Arc<Downloads>) {
         let Some(engine) = owner.phone.engine.get() else {
             return;
         };
-        crate::origins::await_sources(&owner.services).await;
         let torrents = engine.list().await;
         let recorded = crate::origins::record_from(&owner.services, None, &torrents).await;
         crate::origins::logged(recorded, "after a scan");
