@@ -190,7 +190,8 @@ fn the_preference_starts_and_stops_a_server_that_serves_the_library() {
         HostStatus {
             enabled: false,
             urls: Vec::new(),
-            message: "Off".to_string()
+            message: "Off".to_string(),
+            unread: false,
         }
     );
     share(&core, true);

@@ -375,10 +375,13 @@ def owner(bed):
         expect(a.status == 200, f"the owner's phone was refused: {a!r}")
         ask = "(control.running || driver.item).findItem('owner-ask')"
         w.run([{"page": "home", "timeout": 20000}])
-        # The folder just added is summed up in a sheet, which the question waits behind
-        w.until("!!(frame.item.scanSummaryPanel && frame.item.scanSummaryPanel.visible)", 90)
-        w.eval("(function(){ frame.item.scanSummaryPanel.close(); return true })()")
-        w.until("!frame.item.scanSummaryPanel.visible", 15)
+        # The folder just added is summed up in a sheet some seconds after its scan, which the
+        # question waits behind. Going to Home closes it when it was up already
+        w.until("Object.keys(frame.item.knownSources || {}).length > 0"
+                " && Object.keys(frame.item.firstScans).length === 0", 90)
+        summed = "frame.item.scanSummaryPanel"
+        w.eval(f"(function(){{ if ({summed}) {summed}.close(); return true }})()")
+        w.until(f"!{summed} || !{summed}.visible", 15)
         expect(not w.eval(f"!!{ask} && {ask}.visible"), "a computer with an owner asks whose it is")
 
         status["Self"].pop("UserID")

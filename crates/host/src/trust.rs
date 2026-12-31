@@ -421,10 +421,7 @@ pub fn limited_route(path: &str) -> bool {
 pub fn refusal(v: &Verdict) -> Option<String> {
     match v {
         Verdict::Serve => None,
-        Verdict::SwitchedOff(_) => Some(
-            "This device is switched off on that computer. Turn it back on there, under Settings, Phone app."
-                .to_string(),
-        ),
+        Verdict::SwitchedOff(_) => Some(anibeam_contract::i18n::tr("core-host-switched-off", &[])),
         Verdict::Unknown => Some(anibeam_contract::i18n::tr("core-host-unplaced", &[])),
         Verdict::Outside => Some("This computer answers only devices on your tailnet.".to_string()),
     }

@@ -1921,6 +1921,10 @@ pub struct HostStatus {
     /// serving.
     pub urls: Vec<String>,
     pub message: String,
+    /// It serves on the tailnet, and Tailscale's status cannot be read: whose device asks is
+    /// not known, so the owner's own only read the library (#1830). `message` says so.
+    #[serde(default)]
+    pub unread: bool,
 }
 
 /// Someone on Discord, as an Ask to Join named them (#966).

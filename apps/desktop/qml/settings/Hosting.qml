@@ -48,8 +48,9 @@ QtObject {
         : !(state.background && state.enabled) ? words.t("settings-host-on-while-open")
         : running ? (state.linger ? words.t("settings-host-running") : words.t("settings-host-running-session"))
         : words.t("settings-host-starting")
-    // Why an on host has no address yet (Tailscale down, the port taken), in the host's words
-    readonly property string waiting: on && pending < 0 && host.urls.length === 0 ? (host.message || "") : ""
+    // Why an on host has no address yet (Tailscale down, the port taken), or answers the
+    // devices as nobody's, in the host's words
+    readonly property string waiting: on && pending < 0 && (host.urls.length === 0 || host.unread) ? (host.message || "") : ""
     // The devices the host answers, those online first
     readonly property var reach: devices.filter(function(d) { return d.trusted && !d.nobody })
         .sort(function(a, b) { return (b.online ? 1 : 0) - (a.online ? 1 : 0) || a.name.localeCompare(b.name) })

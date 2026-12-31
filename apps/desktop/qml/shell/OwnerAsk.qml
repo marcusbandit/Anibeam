@@ -2,6 +2,8 @@
 // so while it shares and nobody is picked the host lets other devices read its library and
 // no more. One island at the top centre, like a pairing, with a button per person the tailnet
 // names. The x puts it away for good: Settings, Advanced holds the same pick.
+// The same island says so when Tailscale's status cannot be read, which leaves the devices as
+// little and has nobody to pick. The x puts that away until it is read again.
 import QtQuick
 import QtQuick.Controls.Basic as QC
 import QtCore
@@ -10,7 +12,9 @@ import com.marcusrosado.Anibeam
 Frost {
     id: root
     objectName: "owner-ask"
-    visible: !held && sharing && tagged && users.length > 0 && !Door.preferences.tailnet_owner && !kept.putAway
+    readonly property bool asking: sharing && tagged && users.length > 0 && !Door.preferences.tailnet_owner && !kept.putAway
+    readonly property bool telling: !asking && unread !== "" && !told
+    visible: !held && (asking || telling)
     radius: theme.radiusTile
     readonly property real pad: theme.space(4)
     width: Math.min(parent ? parent.width - theme.space(8) : theme.space(120), theme.space(104))
@@ -20,6 +24,9 @@ Frost {
     property bool held: false
     property bool sharing: false
     property bool tagged: false
+    // What the host says while the status cannot be read
+    property string unread: ""
+    property bool told: false
     // Each a TailnetPerson: { id, name, login, ... }
     property var users: []
 
@@ -40,6 +47,8 @@ Frost {
             if (!r.error) take(r.reply)
         }
         sharing = status.enabled
+        unread = status.unread ? status.message : ""
+        if (!status.unread) told = false
     }
     readonly property var names: frame.userNames(users)
     function pick(id) {
@@ -66,7 +75,7 @@ Frost {
                 objectName: "owner-ask-text"
                 anchors.verticalCenter: parent.verticalCenter
                 width: away.x - theme.space(3)
-                msg: "owner-ask-question"
+                text: root.telling ? root.unread : words.t("owner-ask-question")
                 role: "ui"
                 wrapMode: Text.Wrap
             }
@@ -76,7 +85,7 @@ Frost {
                 anchors.right: parent.right
                 flat: true
                 icon: "x"
-                onClicked: kept.putAway = true
+                onClicked: if (root.telling) root.told = true; else kept.putAway = true
                 Tooltip { msg: "action-close" }
             }
         }
@@ -84,6 +93,7 @@ Frost {
         PrivacyBlur {
             id: veil
             objectName: "owner-ask-names"
+            visible: root.asking
             width: body.width
             height: list.height
             // A big tailnet names more people than the window has room for

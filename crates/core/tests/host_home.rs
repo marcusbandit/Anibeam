@@ -915,6 +915,26 @@ fn a_phone_that_pairs_while_the_tailnet_cannot_be_read_is_known_by_its_key() {
     assert!(core.host().keys.whose(&third.key.public()).is_none());
 }
 
+/// #1830: a tagged computer nobody owns is still that while its Tailscale cannot be read, so
+/// a friend's phone that pairs then is not taken for the owner's.
+#[test]
+fn a_phone_that_pairs_with_a_computer_known_to_be_nobodys_waits_for_the_tailnet() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    let people = String::from_utf8(PEOPLE.to_vec()).unwrap();
+    let tagged = people.replacen("\"UserID\": 100", "\"Tags\": [\"tag:host\"]", 1);
+    core.set_tailscale_status(Some(tagged.into_bytes()));
+    core.host().tailnet(true);
+    core.set_tailscale_status(Some(b"not a status".to_vec()));
+    core.show_pairings(true);
+    let phone = device(&rt, &serve_as(&rt, &core, "100.64.0.3"), 7);
+    phone.pair(&rt, &core);
+    let asked = Call::ListNotInterested;
+    assert_eq!(phone.call(&rt, &asked, &asked), 403);
+    assert!(core.host().keys.whose(&phone.key.public()).is_none());
+    assert!(phone.hello(&rt).profile.is_none());
+}
+
 /// #1830: with a device switched off, an address the tailnet cannot name might be that one.
 /// A paired phone is still known by its key, and any other device is told to wait.
 #[test]

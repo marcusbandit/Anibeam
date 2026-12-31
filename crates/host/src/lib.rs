@@ -66,6 +66,9 @@ use anibeam_foundation::trust::{Asker, TailnetUser};
 /// How often the supervisor looks again: for Tailscale when it was not
 /// there, for a changed address when it was.
 const RECHECK: Duration = Duration::from_secs(60);
+/// How many looks in a row may find the tailnet not saying whose this machine is before the
+/// host says so: Tailscale may still be starting at the first.
+const UNREAD_LOOKS: u32 = 2;
 /// How long a stopping server gets to finish its answers before it is cut.
 const GRACE: Duration = Duration::from_secs(2);
 /// A port the stopped servers still hold is tried this often, this far
@@ -140,7 +143,8 @@ pub struct Host {
     /// from the preference; empty for none.
     owner_pick: Mutex<String>,
     /// The Tailscale user this machine belonged to when the tailnet last said, for
-    /// while it does not. Empty for a tagged machine nobody was picked for.
+    /// while it does not. [`NOBODY_SEEN`] for a tagged machine nobody was picked for, and
+    /// empty while the tailnet never said.
     owner_seen: Mutex<String>,
     /// When the tailnet was last read, and the last read that worked: a
     /// failed read keeps the one before it, so one hiccup of `tailscale`
@@ -172,6 +176,10 @@ pub struct Host {
     /// The calls devices sent to count once that it took (#1919).
     pub(crate) onces: once::Onces,
 }
+
+/// What is kept of whose this machine is once the tailnet said it is tagged and nobody was
+/// picked. No Tailscale id reads like it.
+const NOBODY_SEEN: &str = "nobody";
 
 /// How a paired device is answered off the tailnet ([`Host::paired_as`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -215,9 +223,8 @@ impl Status {
 
 fn off() -> HostStatus {
     HostStatus {
-        enabled: false,
-        urls: Vec::new(),
         message: anibeam_contract::i18n::tr("core-host-off", &[]),
+        ..HostStatus::default()
     }
 }
 
@@ -300,24 +307,25 @@ impl Host {
     /// Whose computer this is when it is tagged (#663), by Tailscale user id: the
     /// tailnet as last read takes it at once, and every read after.
     pub fn set_owner_pick(&self, user: String) {
-        let now = {
+        // The pick first: a read under way takes it as it is stored.
+        recover(&self.owner_pick).clone_from(&user);
+        {
             let mut slot = recover(&self.tailnet);
             if let Some(t) = slot.1.take() {
                 slot.1 = Some(Arc::new(trust::Tailnet::clone(&t).owned_by(&user)));
             }
-            slot.1.clone()
-        };
-        *recover(&self.owner_pick) = user;
-        self.see_owner(now.as_deref());
+        }
+        self.see_owner();
     }
 
-    /// Keeps whose this machine is by `t`, when that is news.
-    fn see_owner(&self, t: Option<&trust::Tailnet>) {
-        let Some(t) = t.filter(|t| t.says_whose()) else {
+    /// Keeps whose this machine is by the tailnet as last read, when that is news.
+    fn see_owner(&self) {
+        // Held first, so of two at once the later one keeps what stands.
+        let mut seen = recover(&self.owner_seen);
+        let Some(t) = self.tailnet_now().filter(|t| t.says_whose()) else {
             return;
         };
-        let owner = t.me_user.clone().unwrap_or_default();
-        let mut seen = recover(&self.owner_seen);
+        let owner = t.me_user.clone().unwrap_or_else(|| NOBODY_SEEN.into());
         if *seen == owner {
             return;
         }
@@ -371,21 +379,19 @@ impl Host {
             }
         }
         let json = recover(&self.fixed_status).clone().or_else(status_json);
-        let picked = recover(&self.owner_pick).clone();
-        let read = json
-            .as_deref()
-            .and_then(trust::read_status)
-            .map(|t| Arc::new(t.owned_by(&picked)));
-        self.see_owner(read.as_deref());
+        let read = json.as_deref().and_then(trust::read_status);
         let (was, now) = {
             let mut slot = recover(&self.tailnet);
             let was = slot.1.clone();
             slot.0 = Some(Instant::now());
-            if read.is_some() {
-                slot.1 = read;
+            if let Some(t) = read {
+                // Asked for here, so a pick made while this was read counts.
+                let picked = recover(&self.owner_pick).clone();
+                slot.1 = Some(Arc::new(t.owned_by(&picked)));
             }
             (was, slot.1.clone())
         };
+        self.see_owner();
         drop(reading);
         say_ownerless(self, was.as_deref(), now.as_deref());
         now
@@ -530,8 +536,15 @@ impl Host {
     pub(crate) fn owner_id(&self) -> Option<String> {
         match self.tailnet_now().filter(|t| t.says_whose()) {
             Some(t) => t.me_user.clone(),
-            None => Some(recover(&self.owner_seen).clone()).filter(|id| !id.is_empty()),
+            None => Some(recover(&self.owner_seen).clone())
+                .filter(|s| !s.is_empty() && s != NOBODY_SEEN),
         }
+    }
+
+    /// Whether the tailnet never said whose this machine is, not even that it is tagged
+    /// and nobody's.
+    pub(crate) fn never_said(&self) -> bool {
+        self.unsaid() && recover(&self.owner_seen).is_empty()
     }
 
     /// Whether Tailscale does not say whose this machine is: its status was never read,
@@ -543,10 +556,10 @@ impl Host {
     /// How the paired device with `key` is answered on the tailnet while Tailscale does not
     /// say whose this machine is (#1830): as [`Host::paired_as`] has it. A device kept
     /// without whose it is goes as one paired on the home network, the owner's, but only on
-    /// a machine whose Tailscale never named an owner, since nothing else will ever tell.
+    /// a machine whose Tailscale never said, since nothing else will ever tell.
     pub fn paired_unplaced(&self, key: &str) -> Option<PairedAs> {
         self.paired_as(key).or_else(|| {
-            (self.keys.is_paired(key) && self.owner_id().is_none())
+            (self.keys.is_paired(key) && self.never_said())
                 .then_some(PairedAs::Asker(Asker::Owner, None))
         })
     }
@@ -638,8 +651,8 @@ impl Host {
             Some(&cancel),
             HostStatus {
                 enabled: true,
-                urls: Vec::new(),
                 message: anibeam_contract::i18n::tr("core-host-starting", &[]),
+                ..HostStatus::default()
             },
         );
         let bind = recover(&self.bind)
@@ -831,7 +844,7 @@ pub fn set_tailnet_owner(host: &Host, user: String) -> Result<Reply, CoreError> 
     if !user.is_empty() && !host.tailnet_now().is_some_and(|t| t.user(&user).is_some()) {
         return Err(CoreError::Invalid {
             field: "user".into(),
-            message: "That Tailscale user is not on the tailnet.".into(),
+            message: anibeam_contract::i18n::tr("core-host-owner-gone", &[]),
         });
     }
     let preferences = host.services.store.write(move |c| {
@@ -1042,16 +1055,29 @@ fn person(user: &TailnetUser, owner: bool) -> TailnetPerson {
     }
 }
 
+/// Where `tailscale` is looked for: on the PATH, then in the folders it installs to that an
+/// app started from the Dock, or before Tailscale was installed, does not have there. The
+/// macOS app keeps its own inside the bundle.
+const TAILSCALE: &[&str] = if cfg!(target_os = "macos") {
+    &[
+        "tailscale",
+        "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+        "/opt/homebrew/bin/tailscale",
+        "/usr/local/bin/tailscale",
+    ]
+} else if cfg!(windows) {
+    &["tailscale", r"C:\Program Files\Tailscale\tailscale.exe"]
+} else {
+    &["tailscale"]
+};
+
 /// `tailscale status --json`, from the file `STATUS_ENV` names when it is
 /// set, else from the CLI, waiting at most `NAME_LIMIT` for each program.
 fn status_json() -> Option<Vec<u8>> {
     if let Ok(path) = std::env::var(STATUS_ENV) {
         return std::fs::read(path).ok();
     }
-    for program in [
-        "tailscale",
-        "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
-    ] {
+    for program in TAILSCALE {
         let Ok(mut child) = anibeam_foundation::process::blocking(program)
             .args(["status", "--json"])
             .stdin(std::process::Stdio::null())
@@ -1165,6 +1191,22 @@ impl Serving {
                 "core-host-serving",
                 &[("addresses", shown.join(", ").into())],
             ),
+            unread: false,
+        }
+    }
+
+    /// [`Serving::status`], or once `looks` in a row found the tailnet not saying whose this
+    /// machine is, that its status cannot be read (#1830): the owner's devices are answered
+    /// as anybody's then, and nothing else here would say so.
+    fn status_after(&self, looks: u32) -> HostStatus {
+        let status = self.status();
+        if looks < UNREAD_LOOKS {
+            return status;
+        }
+        HostStatus {
+            unread: true,
+            message: anibeam_contract::i18n::tr("core-host-status-unread", &[]),
+            ..status
         }
     }
 
@@ -1208,10 +1250,12 @@ async fn supervise(
 ) {
     let waiting = |message: &str| HostStatus {
         enabled: true,
-        urls: Vec::new(),
         message: message.to_string(),
+        ..HostStatus::default()
     };
     let mut serving: Option<Serving> = None;
+    // Looks in a row that found the tailnet not saying whose this machine is.
+    let mut unread = 0;
     // Reads of the MagicDNS name that found none since a tailnet address took.
     let mut nameless = 0;
     loop {
@@ -1302,6 +1346,13 @@ async fn supervise(
         {
             let served: Vec<SocketAddr> = s.listeners.iter().map(|l| l.at).collect();
             pull_owed(&host, &served);
+            unread = if host.unsaid() && served.iter().any(|at| addr::is_tailscale(&at.ip())) {
+                host.read_aside();
+                unread + 1
+            } else {
+                0
+            };
+            status.put(Some(&cancel), s.status_after(unread));
         }
         tokio::select! {
             _ = cancel.cancelled() => break,
@@ -1469,13 +1520,9 @@ impl Serving {
 }
 
 /// This machine's MagicDNS name from `tailscale status --json`, when the
-/// CLI is there and answers quickly. The macOS app keeps its CLI inside the
-/// bundle. Any failure is simply no name.
+/// CLI is there and answers quickly. Any failure is simply no name.
 async fn magic_dns_name() -> Option<String> {
-    for program in [
-        "tailscale",
-        "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
-    ] {
+    for program in TAILSCALE {
         let run = anibeam_foundation::process::command(program)
             .args(["status", "--json"])
             .stdin(std::process::Stdio::null())
@@ -1893,6 +1940,49 @@ mod tests {
         assert!(matches!(phone, Asker::Person(u) if u.id == "1"));
         set_tailnet_owner(host, String::new()).unwrap();
         assert_eq!(ids(), ["1", "9"], "it can be picked again");
+    }
+
+    /// #1830: a paired device kept without whose it is goes as the owner's only where the
+    /// tailnet never said a thing. That a tagged computer is nobody's was said, and is kept
+    /// over a restart.
+    #[test]
+    fn a_tagged_computer_nobody_owns_is_remembered_as_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let teams = Teams::open(dir.path());
+        let host = &teams.host;
+        let key = anibeam_host_api::proof::DeviceKey::from_seed([7; 32]).public();
+        keys::pair(host, &key, "old", None).unwrap();
+        let restart = |status: &str| {
+            host.set_status(Some(status.as_bytes().to_vec()));
+            recover(&host.owner_seen).clear();
+            sync(host);
+            host.tailnet(false);
+        };
+        restart("not json");
+        let owner = PairedAs::Asker(Asker::Owner, None);
+        assert_eq!(host.paired_unplaced(&key), Some(owner));
+        restart(r#"{"Self": {"ID": "nSelf", "Tags": ["tag:host"]}}"#);
+        restart("not json");
+        assert!(host.unsaid() && host.owner_id().is_none());
+        assert_eq!(host.paired_unplaced(&key), None);
+    }
+
+    /// #1830: a computer that shares and cannot read Tailscale's status says so once that
+    /// lasts, and goes on naming where it serves.
+    #[test]
+    fn a_status_that_stays_unread_is_said() {
+        let serving = Serving {
+            listeners: Vec::new(),
+            router: axum::Router::new(),
+            name: None,
+            token: CancellationToken::new(),
+        };
+        let plain = serving.status();
+        assert!(!plain.unread);
+        assert_eq!(serving.status_after(UNREAD_LOOKS - 1), plain);
+        let said = serving.status_after(UNREAD_LOOKS);
+        assert!(said.unread && said.enabled && said.message != plain.message);
+        assert_eq!(said.urls, plain.urls);
     }
 
     /// A request this machine makes to one of its own addresses is the owner's, whatever the

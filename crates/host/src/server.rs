@@ -229,8 +229,9 @@ pub struct Person(pub Option<TailnetUser>);
 
 /// The sentence a phone shows when it asks for an episode here while
 /// streaming is off.
-pub const STREAMING_OFF: &str =
-    "Streaming is off on that computer. Turn on Stream episodes there, under Settings, Phone app.";
+pub fn streaming_off() -> String {
+    anibeam_contract::i18n::tr("core-host-streaming-off", &[])
+}
 
 /// Refuses the episode routes while "Stream episodes" is off. The playback
 /// calls that only keep Not interested the same on both sides still pass.
@@ -243,7 +244,7 @@ async fn streaming_on(
     if on || request.uri().path() == wire::CALL {
         next.run(request).await
     } else {
-        error(StatusCode::FORBIDDEN, STREAMING_OFF)
+        error(StatusCode::FORBIDDEN, &streaming_off())
     }
 }
 
@@ -393,8 +394,9 @@ async fn trusted(
             // Nothing on a computer whose Tailscale cannot be read says whose a device
             // is: one that pairs is then taken as on the home network, until the tailnet
             // says more. Only its pairing goes by this, so it is not kept above. Not where
-            // an owner was ever named: the tailnet will say whose the device is.
-            if whose.is_none() && sent_here && team.unsaid() && team.owner_id().is_none() {
+            // the tailnet ever said whose the computer is, or that it is tagged and
+            // nobody's: it will say whose the device is.
+            if whose.is_none() && sent_here && team.never_said() {
                 whose = Some(keys::Whose::default());
             }
             // The tailnet does not say whose device this is or whose this machine is, but

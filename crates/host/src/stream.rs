@@ -508,7 +508,7 @@ pub async fn call(
     // this computer streams.
     let hiding = matches!(name.as_str(), "SetNotInterested" | "ListNotInterested");
     if !hiding && !download && !tracker && !edit && !team.streaming() {
-        return error(StatusCode::FORBIDDEN, super::server::STREAMING_OFF);
+        return error(StatusCode::FORBIDDEN, &super::server::streaming_off());
     }
     // A call to count once (#1919): the same id again answers Ok and does nothing. An open
     // with it opens nothing, as the close it comes before was taken already, and only the

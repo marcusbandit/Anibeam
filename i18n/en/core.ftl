@@ -522,9 +522,13 @@ core-pair-unsigned = Pairing needs a newer Anibeam on that device.
 core-host-pair-first = Pair this device with that computer first.
 core-host-ticket-refused = That link to the episode no longer works. Open the episode again.
 core-host-no-owner = That computer does not know who it belongs to, so from this device you can only look through its library. Set "This computer belongs to" in Settings on that computer.
-core-host-owner-unread = That computer cannot read its Tailscale status right now, so it cannot tell whose device this is. Until it can, from this device you can only look through its library.
+core-host-owner-unread = That computer cannot read its Tailscale status, so it cannot tell whose device this is, and from here you can only look through its library. On that computer, check that "tailscale status" works in a terminal.
 core-host-unplaced = That computer cannot tell which device this is on the tailnet, so it does not answer.
 core-host-unknown-person = That computer cannot tell whose device this is on the tailnet, so it does not answer.
+core-host-status-unread = Anibeam cannot read the Tailscale status, so your other devices can only look through this library. Check that "tailscale status" works in a terminal.
+core-host-switched-off = This device is switched off on that computer. Switch it back on in Settings on that computer.
+core-host-streaming-off = Streaming is off on that computer. Turn on "Stream episodes" in Settings on that computer.
+core-host-owner-gone = That person is no longer on the tailnet. Pick someone else.
 core-host-through-proxy = That computer does not answer through a proxy. Connect directly to its Tailscale address.
 core-host-starting = Starting
 # $addresses is a list of address:port, joined with commas.
