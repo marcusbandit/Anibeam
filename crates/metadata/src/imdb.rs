@@ -93,19 +93,20 @@ pub fn start_refresh(services: &Arc<Services>) -> u64 {
 /// for, so the card has its rating now rather than after the next launch.
 /// Not within `GAP_PAUSE` of the last such read: those titles come with the
 /// next match, refresh or launch after it. A library that never read the
-/// dump is left to the launch.
-pub fn fill_gap(services: &Arc<Services>) {
+/// dump is left to the launch. The job it started, if it did.
+pub fn fill_gap(services: &Arc<Services>) -> Option<u64> {
     let gap = services.store.read(|c| {
         let fetched: Option<i64> = settings::get(c, settings::IMDB_RATINGS_FETCHED_AT)?;
         let tried = settings::get(c, settings::IMDB_RATINGS_TRIED_AT)?;
         Ok(fetched.is_some() && due(tried, time::now_secs(), GAP_PAUSE) && has_gap(c)?)
     });
     match gap {
-        Ok(true) => {
-            start_refresh(services);
+        Ok(true) => Some(start_refresh(services)),
+        Ok(false) => None,
+        Err(e) => {
+            tracing::warn!("whether an IMDb rating is missing could not be read: {e}");
+            None
         }
-        Ok(false) => {}
-        Err(e) => tracing::warn!("whether an IMDb rating is missing could not be read: {e}"),
     }
 }
 
@@ -124,13 +125,20 @@ async fn run(services: &Services, ctx: &JobCtx) -> Result<Finished, CoreError> {
     let now = time::now_secs();
     let (links_at, ratings_at, tried_at, since) = services
         .store
-        .write_async(|c| {
-            Ok((
-                settings::get::<i64>(c, settings::IMDB_LINKS_FETCHED_AT)?,
-                settings::get::<i64>(c, settings::IMDB_RATINGS_FETCHED_AT)?,
-                settings::get::<i64>(c, settings::IMDB_RATINGS_TRIED_AT)?,
-                settings::get::<String>(c, settings::IMDB_RATINGS_LAST_MODIFIED)?,
-            ))
+        .write_async(move |c| {
+            let links_at = settings::get::<i64>(c, settings::IMDB_LINKS_FETCHED_AT)?;
+            let ratings_at = settings::get::<i64>(c, settings::IMDB_RATINGS_FETCHED_AT)?;
+            let tried_at = settings::get::<i64>(c, settings::IMDB_RATINGS_TRIED_AT)?;
+            // Before anything is asked for: an answer that cannot be saved
+            // ends the job, and must not be asked for again by every match.
+            if due(links_at, now, LINKS_TTL)
+                || due(ratings_at, now, RATINGS_TTL)
+                || (due(tried_at, now, GAP_PAUSE) && has_gap(c)?)
+            {
+                settings::set(c, settings::IMDB_RATINGS_TRIED_AT, &now)?;
+            }
+            let since = settings::get::<String>(c, settings::IMDB_RATINGS_LAST_MODIFIED)?;
+            Ok((links_at, ratings_at, tried_at, since))
         })
         .await?;
 
@@ -156,17 +164,25 @@ async fn run(services: &Services, ctx: &JobCtx) -> Result<Finished, CoreError> {
         );
         // The stored date vouches for the titles read back then, so a new
         // one needs the dump itself, changed or not.
-        let step = refresh_ratings(services, since.filter(|_| !gap), now).await?;
-        if !weekly || matches!(step, Step::Failed(_)) {
-            services
-                .store
-                .write_async(move |c| settings::set(c, settings::IMDB_RATINGS_TRIED_AT, &now))
-                .await?;
-        }
-        step
+        refresh_ratings(services, since.filter(|_| !gap), now).await?
     } else {
         Step::Fresh
     };
+    // A week's own refresh that went well holds no later title back.
+    let filled = !weekly && !matches!(ratings, Step::Fresh);
+    if !filled
+        && ![&links, &ratings]
+            .iter()
+            .any(|s| matches!(s, Step::Failed(_)))
+    {
+        services
+            .store
+            .write_async(move |c| match tried_at {
+                Some(at) => settings::set(c, settings::IMDB_RATINGS_TRIED_AT, &at),
+                None => settings::remove(c, settings::IMDB_RATINGS_TRIED_AT),
+            })
+            .await?;
+    }
 
     let mut changed: Vec<u64> = [&links, &ratings]
         .into_iter()

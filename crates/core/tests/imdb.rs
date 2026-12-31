@@ -368,10 +368,10 @@ fn a_title_matched_later_gets_its_rating_without_waiting_for_the_week() {
     let lib = library(&core);
 
     // Before the first download there is nothing to fill: that is the launch's.
-    imdb::fill_gap(core.services());
+    assert_eq!(imdb::fill_gap(core.services()), None);
     assert_eq!(upstream_requests(&http).len(), 0);
     first_run(&http, &core, &c);
-    imdb::fill_gap(core.services());
+    assert_eq!(imdb::fill_gap(core.services()), None);
     assert_eq!(upstream_requests(&http).len(), 2);
 
     let film = lib.tmdb;
@@ -392,7 +392,8 @@ fn a_title_matched_later_gets_its_rating_without_waiting_for_the_week() {
         dump(&RATED, FILLER),
         vec![("Last-Modified".into(), LAST_MODIFIED.into())],
     );
-    let (job, done) = run(&core, &c);
+    let job = imdb::fill_gap(core.services()).expect("a new title starts a read");
+    let done = common::wait_job(&c, job);
     assert_eq!(done.level, Level::Info, "{done:?}");
     assert_eq!(changed(&c, job), BTreeSet::from([film]));
     assert_eq!(
@@ -411,7 +412,7 @@ fn a_title_matched_later_gets_its_rating_without_waiting_for_the_week() {
             Ok(())
         })
         .unwrap();
-    imdb::fill_gap(core.services());
+    assert_eq!(imdb::fill_gap(core.services()), None);
     let (_, done) = run(&core, &c);
     assert_eq!(done.message, "IMDb ratings are current");
     assert_eq!(upstream_requests(&http).len(), 3);
@@ -426,6 +427,46 @@ fn a_title_matched_later_gets_its_rating_without_waiting_for_the_week() {
     let (_, done) = run(&core, &c);
     assert_eq!(done.message, "IMDb ratings are current");
     assert_eq!(upstream_requests(&http).len(), asked);
+}
+
+/// A dump that came down and could not be saved, as with a damaged table, waits like any
+/// other: the next match must not take the 8 MB again.
+#[test]
+fn a_dump_that_cannot_be_saved_is_not_downloaded_again_at_once() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    library(&core);
+    first_run(&http, &core, &c);
+    core.store()
+        .write(|c| {
+            c.execute_batch(
+                "INSERT INTO tmdb_titles (kind, id, imdb, fetched_at) VALUES ('movie', 5, 'tt5000007', 0);
+                 CREATE TRIGGER broken BEFORE INSERT ON imdb_ratings
+                 BEGIN SELECT RAISE(ABORT, 'cannot be saved'); END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    http.push_for(DUMP_HOST, 200, dump(&RATED, FILLER));
+    let job = imdb::fill_gap(core.services()).expect("a new title starts a read");
+    common::wait_job(&c, job);
+    assert_eq!(upstream_requests(&http).len(), 3);
+    assert_eq!(count(&core, "imdb_ratings"), 8);
+
+    assert_eq!(imdb::fill_gap(core.services()), None);
+    run(&core, &c);
+    assert_eq!(upstream_requests(&http).len(), 3);
+
+    // Once the pause is over it is asked for again, and this time it can be saved.
+    core.store()
+        .write(|c| Ok(c.execute_batch("DROP TRIGGER broken")?))
+        .unwrap();
+    age(&core, "imdb_ratings_tried_at", 31 * 60);
+    http.push_for(DUMP_HOST, 200, dump(&RATED, FILLER));
+    let job = imdb::fill_gap(core.services()).expect("the pause is over");
+    common::wait_job(&c, job);
+    assert_eq!(count(&core, "imdb_ratings"), 9);
 }
 
 /// Wikidata answering with a handful of rows is a query gone wrong rather

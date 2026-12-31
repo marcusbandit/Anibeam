@@ -26,6 +26,9 @@ use anibeam_contract::CoreError;
 
 const GONE_SHOWS: &str = include_str!("sql/gone_shows.sql");
 
+/// How long a statement waits for another process that is writing.
+pub(super) const BUSY_WAIT: Duration = Duration::from_secs(5);
+
 /// The bytes a write-ahead log is cut back to once its pages are in the database.
 const WAL_KEPT: i64 = 4 * 1024 * 1024;
 
@@ -57,7 +60,7 @@ impl Files {
     /// The writing connection: all three open, in WAL mode and up to date.
     pub fn open(&self) -> Result<Connection, CoreError> {
         let mut conn = Connection::open(&self.library)?;
-        conn.busy_timeout(Duration::from_secs(5))?;
+        conn.busy_timeout(BUSY_WAIT)?;
         wal(&conn, "main")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         if let Some(found) = migrations::apply(&mut conn)? {
@@ -83,7 +86,7 @@ impl Files {
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
-        conn.busy_timeout(Duration::from_secs(5))?;
+        conn.busy_timeout(BUSY_WAIT)?;
         for (path, database) in self.attached() {
             attach(&conn, path, database.schema)?;
         }

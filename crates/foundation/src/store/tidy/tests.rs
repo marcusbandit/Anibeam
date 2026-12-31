@@ -165,6 +165,11 @@ fn a_damaged_page_in_a_cache_does_not_stop_the_library_from_opening() {
         let store = Store::open(&path).unwrap();
         assert_eq!(ids(&store, "SELECT id FROM series"), [1]);
         assert_eq!(ids(&store, "SELECT user_id FROM rec_lists"), [1]);
+        assert_eq!(
+            ids(&store, "SELECT votes FROM imdb_ratings WHERE id = 1"),
+            [1],
+            "the ratings step failed and left them whole"
+        );
         store.close();
     }
 }
@@ -203,4 +208,55 @@ fn what_an_older_build_wrote_in_between_is_taken_in() {
         .unwrap();
     assert_eq!(texts, ["new", "old", "new"]);
     store.close();
+}
+
+/// The host or a window may be writing at the same moment. It is waited for.
+#[test]
+fn another_process_that_writes_is_waited_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("library.db");
+    before(&path, DUMP);
+    let mut own = Connection::open(&path).unwrap();
+    own.busy_timeout(BUSY_WAIT).unwrap();
+    let other = Connection::open(&path).unwrap();
+    other
+        .pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))
+        .unwrap();
+    migrations::apply(&mut own).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let writer = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        other.execute_batch("COMMIT").unwrap();
+    });
+    tidy(&mut own);
+    writer.join().unwrap();
+    let held: i64 = own
+        .query_row("SELECT count(*) FROM imdb_ratings", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(held, 4);
+}
+
+/// One that only reads costs the start no wait, and the library is put right all the same.
+#[test]
+fn a_reader_in_another_process_does_not_hold_up_the_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("library.db");
+    before(&path, DUMP);
+    let mut own = Connection::open(&path).unwrap();
+    own.busy_timeout(Duration::from_secs(60)).unwrap();
+    let reader = Connection::open(&path).unwrap();
+    reader
+        .pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))
+        .unwrap();
+    migrations::apply(&mut own).unwrap();
+    reader
+        .execute_batch("BEGIN; SELECT count(*) FROM series;")
+        .unwrap();
+    let started = std::time::Instant::now();
+    tidy(&mut own);
+    assert!(started.elapsed() < Duration::from_secs(50));
+    let held: i64 = own
+        .query_row("SELECT count(*) FROM imdb_ratings", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(held, 4);
 }

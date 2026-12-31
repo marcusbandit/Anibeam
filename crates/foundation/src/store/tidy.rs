@@ -4,11 +4,15 @@
 //! All of it is a cache, and none of it is worth a failed start. Each step is a transaction
 //! of its own that either lands or leaves everything as it was, says so, and is tried again
 //! at the next start. With nothing left to do they only look. A library an older build
-//! wrote to in between is put right the same way.
+//! wrote to in between is put right the same way. Another process that writes is waited for,
+//! and one that keeps writing leaves the rest to the next start.
+
+use std::time::Duration;
 
 use rusqlite::types::ValueRef;
-use rusqlite::{Connection, Row, Transaction, params};
+use rusqlite::{Connection, ErrorCode, Row, Transaction, TransactionBehavior, params};
 
+use super::files::BUSY_WAIT;
 use super::packed::pack;
 
 /// The fewest empty bytes worth writing the library out again for.
@@ -20,19 +24,27 @@ const WHOLE_DUMP: i64 = 100_000;
 type Step = fn(&Transaction) -> rusqlite::Result<()>;
 
 pub(super) fn tidy(conn: &mut Connection) {
-    let steps: [(&str, Step); 4] = [
-        ("IMDb's ratings", ratings),
-        ("the shows For You read", shows),
-        ("the lists For You read", lists),
-        ("the replies kept with the shows", raw),
+    let steps: [(&str, &str, Step); 4] = [
+        (
+            "IMDb's ratings",
+            "SELECT 1 FROM imdb_ratings WHERE id NOT IN (SELECT id FROM imdb_wanted)",
+            ratings,
+        ),
+        ("the shows For You read", "SELECT 1 FROM rec_shows", shows),
+        ("the lists For You read", "SELECT 1 FROM rec_users", lists),
+        (
+            "the replies kept with the shows",
+            "SELECT 1 FROM anilist_media WHERE raw IS NOT NULL",
+            raw,
+        ),
     ];
-    for (what, step) in steps {
-        let done = conn.transaction().and_then(|tx| {
-            step(&tx)?;
-            tx.commit()
-        });
-        if let Err(e) = done {
+    for (what, work, step) in steps {
+        if let Err(e) = one(conn, work, step) {
             eprintln!("store: {what} stay as they are: {e}");
+            // It was waited for once already. The other steps would each wait as long.
+            if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) {
+                return;
+            }
         }
     }
     if let Err(e) = shrink(conn) {
@@ -40,16 +52,19 @@ pub(super) fn tidy(conn: &mut Connection) {
     }
 }
 
-/// Drops the ratings of titles nothing leads to.
-fn ratings(tx: &Transaction) -> rusqlite::Result<()> {
-    let extra: bool = tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM imdb_ratings WHERE id NOT IN (SELECT id FROM imdb_wanted))",
-        [],
-        |r| r.get(0),
-    )?;
-    if !extra {
+/// `step`, when `work` finds a row for it. The lock is taken at the start: SQLite does not
+/// wait for another writer once a transaction has read.
+fn one(conn: &mut Connection, work: &str, step: Step) -> rusqlite::Result<()> {
+    if !conn.prepare(work)?.exists([])? {
         return Ok(());
     }
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    step(&tx)?;
+    tx.commit()
+}
+
+/// Drops the ratings of titles nothing leads to.
+fn ratings(tx: &Transaction) -> rusqlite::Result<()> {
     let held: i64 = tx.query_row("SELECT count(*) FROM imdb_ratings", [], |r| r.get(0))?;
     if held > WHOLE_DUMP {
         tx.execute_batch(
@@ -168,7 +183,13 @@ fn shrink(conn: &Connection) -> rusqlite::Result<()> {
     if free * pages("page_size")? < WORTH_SHRINKING || free * 2 < pages("page_count")? {
         return Ok(());
     }
-    conn.execute_batch("VACUUM main; PRAGMA main.wal_checkpoint(TRUNCATE);")
+    conn.execute_batch("VACUUM main")?;
+    // Somebody still reading keeps the file long until SQLite's own checkpoint gets to it.
+    // That is no reason to hold up the start.
+    conn.busy_timeout(Duration::ZERO)?;
+    let cut = conn.execute_batch("PRAGMA main.wal_checkpoint(TRUNCATE)");
+    conn.busy_timeout(BUSY_WAIT)?;
+    cut
 }
 
 #[cfg(test)]
