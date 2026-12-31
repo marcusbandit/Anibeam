@@ -57,6 +57,8 @@ pub fn start(core: &Core, slot: &Arc<Slot>) -> Result<(), CoreError> {
         core.services.bus.clone(),
         listener.clone(),
     ));
+    // All of them before the scan, which may be cancelled halfway.
+    core.library.doubt_sources()?;
     listener.latch(scan::start(&core.library, ScanScope::Launch));
     Ok(())
 }

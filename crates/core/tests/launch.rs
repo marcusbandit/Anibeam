@@ -197,3 +197,151 @@ fn a_cancelled_catch_up_scan_still_starts_the_rest_of_the_launch() {
     }
     core.shutdown();
 }
+
+/// Another core on what the last one left in `dir`, started, with its launch scan over.
+fn started_again(dir: &Path) -> (Arc<Core>, Arc<events::Collector>, Arc<events::Subscription>) {
+    let paths = CorePaths::under(dir);
+    let secrets = trackers::Secrets::file_only(paths.secrets_path());
+    let core = Core::open_with_http_and_secrets(paths, misses(), secrets).unwrap();
+    core.use_own_qbittorrent(None);
+    let c = Arc::new(events::Collector::default());
+    let sub = core.subscribe(c.clone());
+    core.start().unwrap();
+    wait_scan(&c);
+    (core, c, sub)
+}
+
+fn wait_scan(c: &events::Collector) {
+    let over = |e: &Event| matches!(e.body, EventBody::ScanFinished { .. });
+    common::wait_for(c, over, Duration::from_secs(20));
+}
+
+/// Each show with its match, whether it is there, and its episodes.
+fn shows(core: &Core) -> Vec<String> {
+    core.store()
+        .read(|c| {
+            let mut stmt = c.prepare(
+                "SELECT s.folder_name || ' ' || coalesce(s.anilist_id, 0) || ' '
+                     || (s.missing_since IS NULL) || ' '
+                     || (SELECT count(*) FROM files f WHERE f.series_id = s.id)
+                 FROM series s ORDER BY s.folder_name",
+            )?;
+            let rows = stmt.query_map([], |r| r.get(0))?;
+            Ok(rows.collect::<Result<_, _>>()?)
+        })
+        .unwrap()
+}
+
+fn is_available(core: &Core) -> bool {
+    core.store()
+        .read(|c| Ok(c.query_row("SELECT available FROM sources", [], |r| r.get(0))?))
+        .unwrap()
+}
+
+/// A library of two matched shows of two episodes each, scanned and closed.
+fn closed_library() -> (common::Dir, std::path::PathBuf) {
+    let (dir, core, c) = common::open_core();
+    let lib = dir.path().join("lib");
+    for (show, size) in [("Harbor", 100), ("Rain City", 200)] {
+        fs::create_dir_all(lib.join(show)).unwrap();
+        for n in 1..=2 {
+            let file = lib.join(show).join(format!("{show} - {n:02}.mkv"));
+            fs::write(file, vec![0; size + n]).unwrap();
+        }
+    }
+    let path = lib.to_string_lossy().into_owned();
+    core.call(Call::AddSource { path }).unwrap();
+    wait_scan(&c);
+    core.store()
+        .write(|c| {
+            c.execute_batch(
+                "INSERT INTO anilist_media (id, fetched_at) VALUES (11, 1), (12, 1);
+                 UPDATE series SET provider = 'anilist', confirmed = 1,
+                     anilist_id = CASE folder_name WHEN 'Harbor' THEN 11 ELSE 12 END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    core.shutdown();
+    (dir, lib)
+}
+
+const KEPT: [&str; 2] = ["Harbor 11 1 2", "Rain City 12 1 2"];
+
+/// How often the log warned about the library.
+fn warnings(c: &events::Collector) -> usize {
+    let said = c.events();
+    let said = said.iter().filter(|e| e.stage == Stage::Library);
+    said.filter(|e| e.level == Level::Warn).count()
+}
+
+/// The drive went while Anibeam was closed, and a video was saved in its bare mount point
+/// (#2144). That is not the library, however often the app is started, until a person asks
+/// for a scan.
+#[test]
+fn a_launch_does_not_take_a_bare_mount_point_for_the_library() {
+    let (dir, lib) = closed_library();
+    let (drive, stray) = (dir.path().join("drive"), dir.path().join("stray"));
+    fs::rename(&lib, &drive).unwrap();
+    fs::create_dir_all(lib.join("Stray")).unwrap();
+    fs::write(lib.join("Stray/Stray - 01.mkv"), b"stray").unwrap();
+    // The first start finds it marked available, the second one unavailable.
+    for start in ["first", "second"] {
+        let (core, c, _sub) = started_again(dir.path());
+        assert_eq!(shows(&core), KEPT, "{start} start");
+        assert!(!is_available(&core));
+        assert_eq!(warnings(&c), 1, "{start} start: {:#?}", c.events());
+        core.shutdown();
+    }
+
+    // The drive is back at the next start, and the library with it.
+    fs::rename(&lib, &stray).unwrap();
+    fs::rename(&drive, &lib).unwrap();
+    let (core, _c, _sub) = started_again(dir.path());
+    assert_eq!(shows(&core), KEPT);
+    assert!(is_available(&core));
+    core.shutdown();
+
+    // A person who scans gets what is there.
+    fs::rename(&lib, &drive).unwrap();
+    fs::rename(&stray, &lib).unwrap();
+    let (core, c, _sub) = started_again(dir.path());
+    assert_eq!(shows(&core), KEPT);
+    let job = common::started(&core, Call::Scan { source: None });
+    common::wait_job(&c, job);
+    assert!(is_available(&core));
+    let now = shows(&core);
+    assert!(now.contains(&"Stray 0 1 1".to_string()), "{now:?}");
+    core.shutdown();
+}
+
+/// A drive that stays off is said once, not at every start.
+#[test]
+fn a_launch_does_not_repeat_that_a_drive_is_off() {
+    let (dir, lib) = closed_library();
+    fs::remove_dir_all(&lib).unwrap();
+    fs::create_dir(&lib).unwrap();
+    for (start, said) in [("first", 1), ("second", 0)] {
+        let (core, c, _sub) = started_again(dir.path());
+        assert_eq!(shows(&core), KEPT, "{start} start");
+        assert!(!is_available(&core));
+        assert_eq!(warnings(&c), said, "{start} start: {:#?}", c.events());
+        core.shutdown();
+    }
+}
+
+/// Folders renamed while Anibeam was closed are the same shows (#2146), and the folder they
+/// are in is still the library, though nothing is where it was.
+#[test]
+fn a_launch_knows_the_shows_that_were_renamed_while_it_was_closed() {
+    let (dir, lib) = closed_library();
+    fs::rename(lib.join("Harbor"), lib.join("Harbor 2001")).unwrap();
+    fs::rename(lib.join("Rain City"), lib.join("Rain City 2002")).unwrap();
+    let (core, _c, _sub) = started_again(dir.path());
+    assert_eq!(
+        shows(&core),
+        ["Harbor 2001 11 1 2", "Rain City 2002 12 1 2"]
+    );
+    assert!(is_available(&core));
+    core.shutdown();
+}

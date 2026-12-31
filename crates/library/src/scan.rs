@@ -1013,10 +1013,12 @@ type KnownSeries = (String, Vec<(String, (u64, i64))>);
 /// Whether a folder that came or went is the source (#1701), or for one inside
 /// the source, whether it still holds what is on record there. A folder further
 /// in that is in doubt itself says nothing about this one: its drive may be out.
+/// At `launch` the shows may be anywhere in it, since nobody saw them being renamed.
 async fn holds_its_shows(
     library: &Arc<Library>,
     source: &Target,
     folder: &str,
+    launch: bool,
 ) -> Result<bool, CoreError> {
     let (services, id, at) = (library.services.clone(), source.id, folder.to_string());
     let out: Vec<String> = library
@@ -1025,7 +1027,8 @@ async fn holds_its_shows(
         .map(|(at, _)| at)
         .collect();
     let holds = tokio::task::spawn_blocking(move || {
-        Ok(OnRecord::load(&services, id, &at, &out)?.is_at(&at))
+        let known = OnRecord::load(&services, id, &at, &out)?;
+        Ok(known.is_at(&at) || launch && known.is_somewhere_in(&at))
     });
     holds
         .await
@@ -1124,6 +1127,27 @@ impl OnRecord {
             return !walk::names(Path::new(at)).is_empty();
         }
         mostly_there(&self.shows)
+    }
+
+    /// Whether they are there under any name: at least as many episodes as are not. A
+    /// renamed file keeps its size and modified time.
+    fn is_somewhere_in(&self, at: &str) -> bool {
+        let mut there: HashMap<(u64, i64), usize> = HashMap::new();
+        for (_, stamp) in walk::videos(Path::new(at)) {
+            *there.entry(stamp).or_default() += 1;
+        }
+        let known = self.shows.iter().flat_map(|(_, files)| files);
+        let (mut found, mut lost) = (0, 0);
+        for (_, stamp) in known {
+            match there.get_mut(stamp) {
+                Some(left) if *left > 0 => {
+                    *left -= 1;
+                    found += 1;
+                }
+                _ => lost += 1,
+            }
+        }
+        found > 0 && found >= lost
     }
 }
 
@@ -1234,9 +1258,10 @@ async fn look_for_shows(
     ctx: &JobCtx,
     source: &Target,
     folder: &str,
+    launch: bool,
 ) -> Result<Found, CoreError> {
     let doubt = library.doubt(folder);
-    if holds_its_shows(library, source, folder).await? {
+    if holds_its_shows(library, source, folder, launch).await? {
         return Ok(Found::Shows);
     }
     if is_gone(folder).await? {
@@ -1250,7 +1275,7 @@ async fn look_for_shows(
         if library.doubt(folder) != doubt || is_gone(folder).await? {
             return Ok(Found::Moved);
         }
-        if holds_its_shows(library, source, folder).await? {
+        if holds_its_shows(library, source, folder, launch).await? {
             return Ok(Found::Shows);
         }
     }
@@ -2110,6 +2135,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     ..
                 } = plan;
                 let asked = matches!(scope, ScanScope::All | ScanScope::Source(_));
+                let launch = matches!(scope, ScanScope::Launch);
                 let total = targets.len() as u64;
 
                 let readings: Vec<(Target, Reading)> = targets
@@ -2179,12 +2205,19 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     // and reading that would mark every show missing. A scan
                     // of the whole source that the user asks for takes what is
                     // there. Asked after the watch is in, so the rest of a
-                    // folder still being filled is an event that asks again.
+                    // folder still being filled is an event that asks again. At
+                    // launch it is asked of every source, with or without a
+                    // watcher to keep the doubt.
                     let doubt = library.doubt(&path);
-                    if doubt.is_some() && !asked {
-                        match look_for_shows(&library, ctx, &target, &path).await? {
+                    if launch || doubt.is_some() && !asked {
+                        match look_for_shows(&library, ctx, &target, &path, launch).await? {
                             Found::Shows => {}
                             Found::Without(why) => {
+                                // Said when it went, and nothing has changed since.
+                                if launch && !target.available && why == Without::Empty {
+                                    let mut refused = recover(&library.state.refused);
+                                    refused.insert(path.clone(), why);
+                                }
                                 refuse(&library, ctx, &target, why).await?;
                                 continue;
                             }
@@ -2217,7 +2250,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                             .await
                             .map_err(|e| CoreError::internal(e.to_string()))?
                         } else {
-                            let found = look_for_shows(&library, ctx, &target, at).await?;
+                            let found = look_for_shows(&library, ctx, &target, at, launch).await?;
                             if let Found::Without(why) = found {
                                 say_refused(&library, ctx, at, why);
                             }
