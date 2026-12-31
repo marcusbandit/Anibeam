@@ -19,7 +19,7 @@ const UNFINISHED: &str = ".!qB";
 /// files are the torrent's fails, since the folder may hold somebody else's.
 pub async fn candidates(client: &QbtClient, t: &Torrent) -> Result<Vec<Candidate>, CoreError> {
     let content = PathBuf::from(&t.content_path);
-    let unread = unread(t);
+    let unread = unread(&t.state, t.completion_on);
     let folder = {
         let content = content.clone();
         blocking(move || content.is_dir()).await?
@@ -73,9 +73,11 @@ fn begun(f: &TorrentFile, unread: bool) -> bool {
 }
 
 /// Whether the progress of `t` says nothing yet: while it checks its files, or after it found
-/// one of them missing, the client puts them all at zero, the finished ones too.
-fn unread(t: &Torrent) -> bool {
-    t.state == "missingFiles" || t.state.starts_with("checking")
+/// one of them missing, the client puts them all at zero, the finished ones too. One that never
+/// finished may as well be new, its files there from before it.
+fn unread(state: &str, completed_on: i64) -> bool {
+    matches!(state, "missingFiles" | "checkingUP")
+        || (state.starts_with("checking") && completed_on > 0)
 }
 
 /// A torrent's file as it is now: under its unfinished name while there is one, with a file by
@@ -263,6 +265,14 @@ mod tests {
         listed[0].priority = 0;
         assert_eq!(in_folder(show.clone(), &listed, true), [own]);
         assert!(in_folder(show, &listed, false).is_empty());
+    }
+
+    #[test]
+    fn a_torrent_just_added_has_nothing_unread_while_it_is_checked() {
+        assert!(!unread("checkingDL", -1) && !unread("checkingDL", 0));
+        assert!(!unread("checkingResumeData", -1) && !unread("downloading", 1700000000));
+        assert!(unread("checkingDL", 1700000000) && unread("checkingUP", -1));
+        assert!(unread("missingFiles", -1));
     }
 
     #[test]
