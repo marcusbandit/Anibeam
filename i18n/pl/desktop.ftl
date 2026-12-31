@@ -1580,6 +1580,13 @@ get-show-replace-on-the-way =
         [many] { $episodes } pobierają się teraz: te pobrania zostaną anulowane, a ich częściowe pliki trafią do kosza.
        *[other] { $episodes } pobierają się teraz: te pobrania zostaną anulowane, a ich częściowe pliki trafią do kosza.
     }
+get-show-replace-on-the-way-remote =
+    { $count ->
+        [one] { $episodes } pobiera się teraz: to pobieranie zostanie anulowane, a jego częściowe pliki zostaną na stałe usunięte na komputerze, na którym działa { $client }.
+        [few] { $episodes } pobierają się teraz: te pobrania zostaną anulowane, a ich częściowe pliki zostaną na stałe usunięte na komputerze, na którym działa { $client }.
+        [many] { $episodes } pobierają się teraz: te pobrania zostaną anulowane, a ich częściowe pliki zostaną na stałe usunięte na komputerze, na którym działa { $client }.
+       *[other] { $episodes } pobierają się teraz: te pobrania zostaną anulowane, a ich częściowe pliki zostaną na stałe usunięte na komputerze, na którym działa { $client }.
+    }
 get-show-kind-on-demand = Uruchamiane, gdy wyszukiwanie go potrzebuje
 get-show-kind-rss-search = Wyszukiwanie RSS
 get-show-kind-rss-feed = Kanał RSS
@@ -1643,6 +1650,7 @@ get-show-stop-all-tip = Zatrzymaj każde pobieranie tego serialu; to, co już je
 get-show-start-all-tip = Uruchom ponownie każde pobieranie tego serialu
 get-show-cancel-all = Anuluj wszystko
 get-show-cancel-all-tip = Anuluj każde pobieranie tego serialu i przenieś to, co zapisały, do kosza
+get-show-cancel-all-tip-remote = Anuluj każde pobieranie tego serialu i usuń to, co zapisały, na stałe na komputerze, na którym działa { $client }
 get-show-sources = Dostępne źródła
 get-show-check-again = Sprawdź ponownie
 get-show-check-again-tip = Pyta każdego dostawcę uruchamianego na żądanie, czy działa. Niczego nie uruchamia.
@@ -1705,6 +1713,13 @@ get-show-confirm =
         [many] { $episodes } pobierają się teraz. Zastąpienie anuluje te pobrania i przeniesie ich częściowe pliki do kosza.
        *[other] { $episodes } pobierają się teraz. Zastąpienie anuluje te pobrania i przeniesie ich częściowe pliki do kosza.
     }
+get-show-confirm-remote =
+    { $count ->
+        [one] { $episodes } pobiera się teraz. Zastąpienie anuluje to pobieranie i na stałe usunie jego częściowe pliki na komputerze, na którym działa { $client }.
+        [few] { $episodes } pobierają się teraz. Zastąpienie anuluje te pobrania i na stałe usunie ich częściowe pliki na komputerze, na którym działa { $client }.
+        [many] { $episodes } pobierają się teraz. Zastąpienie anuluje te pobrania i na stałe usunie ich częściowe pliki na komputerze, na którym działa { $client }.
+       *[other] { $episodes } pobierają się teraz. Zastąpienie anuluje te pobrania i na stałe usunie ich częściowe pliki na komputerze, na którym działa { $client }.
+    }
 get-show-confirm-go = Anuluj i zastąp
 get-show-state-error = Błąd
 get-show-state-files-missing = Brak plików
@@ -1731,6 +1746,7 @@ get-show-start-tip = Wznów pobieranie
 get-show-stop-tip = Zatrzymaj pobieranie; pobrane dane zostają
 get-show-cancelling = Anulowanie
 get-show-cancel-tip = Anuluj to pobieranie i przenieś to, co zapisało, do kosza
+get-show-cancel-tip-remote = Anuluj to pobieranie i usuń to, co zapisało, na stałe na komputerze, na którym działa { $client }
 get-show-episode-order = Pobieraj w kolejności odcinków
 get-show-episode-order-on = Włączone: części pobierają się od początku każdego pliku, więc pierwsze odcinki kończą się najpierw.
 get-show-cube-skipped = Odcinek { $number }: pominięty
@@ -2020,8 +2036,8 @@ downloads-repair-trying = Próba krótszych wyszukiwań
 downloads-sent-to-client = Wysłano { $title } do { $client }
 # $client is another computer that took it and has not said it is in yet.
 downloads-sent-to-client-adding = Wysłano { $title } do { $client }. Nadal trwa dodawanie.
+downloads-send-said = { $title }: { $text }
 downloads-files-torrents = to, co pobrały torrenty
-downloads-files-torrents-remote = to, co pobrały torrenty, usunięte przez { $client }
 downloads-files-folder-and = { $folder } i { $torrents }
 downloads-unsubscribe-heading = Anulować subskrypcję { $title }?
 downloads-followed-times = Obserwowane { $count } razy
@@ -2038,6 +2054,7 @@ downloads-unsubscribe-base = Jej kanał i reguła pobierania zostaną usunięte 
 downloads-unsubscribe-complete-heading = Anulować subskrypcje wszystkich kompletnych seriali ({ $count })?
 downloads-unsubscribe-complete-base = Ich kanały i reguły pobierania zostaną usunięte z { $client }. Wszystkie ich odcinki są już w Twojej bibliotece.
 downloads-files-folders-and-torrents = ich foldery i to, co pobrały ich torrenty
+downloads-files-their-folders = ich foldery
 downloads-subscription-stays = { $base } Subskrypcja zostaje.
 downloads-cancel-heading = Anulować { $title }?
 downloads-cancel-group-base =
@@ -2066,8 +2083,20 @@ downloads-remove-detail-base =
         [many] Jego torrenty ({ $count }) zostaną usunięte z { $client }; pliki zostają, chyba że zaznaczysz pole poniżej.
        *[other] Jego torrenty ({ $count }) zostaną usunięte z { $client }; pliki zostają, chyba że zaznaczysz pole poniżej.
     }
-downloads-remove-broken-heading = Usunąć torrenty wszystkich seriali z brakującymi plikami ({ $count })?
-downloads-remove-broken-base = Ich torrenty ({ $count }) zostaną usunięte z { $client }. Ich folderów nie ma, więc żaden plik nie zostanie ruszony; subskrypcje zostają.
+downloads-remove-missing-heading =
+    { $count ->
+        [one] Usunąć { $count } torrent z brakującymi plikami?
+        [few] Usunąć { $count } torrenty z brakującymi plikami?
+        [many] Usunąć { $count } torrentów z brakującymi plikami?
+       *[other] Usunąć { $count } torrenta z brakującymi plikami?
+    }
+downloads-remove-missing-base =
+    { $count ->
+        [one] Zostanie usunięty z { $client }. Żaden plik nie zostanie ruszony, a pozostałe torrenty i subskrypcje zostają.
+        [few] Zostaną usunięte z { $client }. Żaden plik nie zostanie ruszony, a pozostałe torrenty i subskrypcje zostają.
+        [many] Zostaną usunięte z { $client }. Żaden plik nie zostanie ruszony, a pozostałe torrenty i subskrypcje zostają.
+       *[other] Zostaną usunięte z { $client }. Żaden plik nie zostanie ruszony, a pozostałe torrenty i subskrypcje zostają.
+    }
 downloads-remove-torrent-heading = Usunąć ten torrent?
 downloads-files-it-downloaded = to, co pobrał
 downloads-cancel-torrent-heading = Anulować to pobieranie?
@@ -3695,6 +3724,8 @@ remove-also-torrents-keep-files =
        *[other] Usuń też jego { $count } torrenta i zachowaj pliki
     }
 remove-also-trash = Przenieś też { $where } do kosza
+remove-also-delete = Usuń też { $where } na stałe na komputerze, na którym działa { $client }
+remove-also-delete-and-trash = Usuń też { $where } na stałe na komputerze, na którym działa { $client }, i przenieś { $folder } do kosza
 remove-files-default-where = to, co pobrały torrenty
 
 ## NotesSheet

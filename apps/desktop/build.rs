@@ -181,6 +181,7 @@ fn main() {
             .qml_file("qml/downloads/ShowCard.qml")
             .qml_file("qml/downloads/ShowRow.qml")
             .qml_file("qml/downloads/ShowDetail.qml")
+            .qml_file("qml/downloads/DownloadSends.qml")
             .qml_file("qml/downloads/RemoveSheet.qml")
             .qml_file("qml/ui/MoveListsSheet.qml")
             .qml_file("qml/downloads/StartSourceSheet.qml")

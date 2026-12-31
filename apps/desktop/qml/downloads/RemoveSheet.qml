@@ -3,15 +3,16 @@
 // go with it. Unsubscribing always takes the feed and its rule; "Also remove the torrents"
 // takes the client's torrents (the files stay); "Also delete the files" moves the files to
 // the trash and takes the torrents with it, so ticking it ticks and locks the first. Without
-// a subscription the base is the torrents and only the files can be added. Nothing is ever
-// deleted for good here: files go to the trash, on their own drive.
+// a subscription the base is the torrents and only the files can be added. Files on this
+// computer go to the trash, on their own drive; a torrent client on another computer deletes
+// its own for good, and `filesText` then says so.
 //
 // Opened through frame.askRemoval(anchor, spec, done). `spec`: { heading, base, rule (bool),
-// torrentCount, canFiles, filesWhere, choices, picked }; `done` gets { torrents,
-// files, picked }. `choices` ({ text } each) is a list to pick one from, such as
-// the subscription of a show that stays while the others go (#1496); `picked` is the one
-// picked first, and Up and Down move it. A click outside, Escape or Cancel closes it
-// without a word; Return confirms.
+// names, torrentCount, canFiles, filesText, filesOn, choices, picked }; `done` gets { torrents,
+// files, picked }. `names` lists what goes when it is several. `choices` ({ text } each) is a
+// list to pick one from, such as the subscription of a show that stays while the others go
+// (#1496); `picked` is the one picked first, and Up and Down move it. A click outside,
+// Escape or Cancel closes it without a word; Return confirms.
 import QtQuick
 import com.marcusrosado.Anibeam
 
@@ -111,6 +112,18 @@ Item {
             spacing: theme.space(3)
             Label { width: parent.width; text: root.spec.heading || ""; role: "title"; font.pointSize: theme.typeNormal; wrapMode: Text.Wrap }
             Label { width: parent.width; visible: text !== ""; text: root.spec.base || ""; role: "ui"; color: theme.textDim; wrapMode: Text.Wrap }
+            // Each one that goes, scrolled when they are many
+            Flickable {
+                id: namesPane
+                visible: goes.text !== ""
+                width: parent.width
+                height: Math.min(goes.implicitHeight, theme.space(60))
+                contentHeight: goes.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                WheelStep { flick: namesPane }
+                Label { id: goes; objectName: "remove-sheet-names"; width: parent.width; text: (root.spec.names || []).join("\n"); role: "ui"; color: theme.text; wrapMode: Text.Wrap }
+            }
             Repeater {
                 model: root.choices
                 Pick {
@@ -133,7 +146,7 @@ Item {
                 objectName: "remove-sheet-files"
                 visible: root.canFiles
                 checked: root.files
-                text: words.t("remove-also-trash", { where: root.spec.filesWhere || words.t("remove-files-default-where") })
+                text: root.spec.filesText || ""
                 onToggled: root.files = !root.files
             }
             Item {

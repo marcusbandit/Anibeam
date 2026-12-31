@@ -1363,6 +1363,11 @@ get-show-replace-on-the-way =
         [one] { $episodes } downloades nu: den download annulleres, og dens halvfærdige filer flyttes til papirkurven.
        *[other] { $episodes } downloades nu: de downloads annulleres, og deres halvfærdige filer flyttes til papirkurven.
     }
+get-show-replace-on-the-way-remote =
+    { $count ->
+        [one] { $episodes } downloades nu: den download annulleres, og dens halvfærdige filer slettes for altid på den computer, { $client } kører på.
+       *[other] { $episodes } downloades nu: de downloads annulleres, og deres halvfærdige filer slettes for altid på den computer, { $client } kører på.
+    }
 get-show-kind-on-demand = Startes, når en søgning kræver det
 get-show-kind-rss-search = RSS-søgning
 get-show-kind-rss-feed = RSS-feed
@@ -1418,6 +1423,7 @@ get-show-stop-all-tip = Stop alle downloads af denne serie; det hentede bliver
 get-show-start-all-tip = Start alle downloads af denne serie igen
 get-show-cancel-all = Annuller alle
 get-show-cancel-all-tip = Annuller alle downloads af denne serie og flyt det, de skrev, til papirkurven
+get-show-cancel-all-tip-remote = Annuller alle downloads af denne serie og slet det, de skrev, for altid på den computer, { $client } kører på
 get-show-sources = Tilgængelige kilder
 get-show-check-again = Tjek igen
 get-show-check-again-tip = Spørger hver kilde, der startes efter behov, om den kører. Starter intet.
@@ -1469,6 +1475,11 @@ get-show-confirm =
         [one] { $episodes } downloades nu. Erstatter du det, annulleres den download, og dens halvfærdige filer flyttes til papirkurven.
        *[other] { $episodes } downloades nu. Erstatter du dem, annulleres de downloads, og deres halvfærdige filer flyttes til papirkurven.
     }
+get-show-confirm-remote =
+    { $count ->
+        [one] { $episodes } downloades nu. Erstatter du det, annulleres den download, og dens halvfærdige filer slettes for altid på den computer, { $client } kører på.
+       *[other] { $episodes } downloades nu. Erstatter du dem, annulleres de downloads, og deres halvfærdige filer slettes for altid på den computer, { $client } kører på.
+    }
 get-show-confirm-go = Annuller og erstat
 get-show-state-error = Fejl
 get-show-state-files-missing = Filer mangler
@@ -1495,6 +1506,7 @@ get-show-start-tip = Start download igen
 get-show-stop-tip = Stop download; det hentede beholdes
 get-show-cancelling = Annullerer
 get-show-cancel-tip = Annuller dette download og flyt det, det skrev, til papirkurven
+get-show-cancel-tip-remote = Annuller dette download og slet det, det skrev, for altid på den computer, { $client } kører på
 get-show-episode-order = Download i afsnitsrækkefølge
 get-show-episode-order-on = Til: stykkerne hentes fra starten af hver fil, så de første afsnit bliver færdige først.
 get-show-cube-skipped = Afsnit { $number }: sprunget over
@@ -1753,8 +1765,8 @@ downloads-time-left = { $time } tilbage
 downloads-repair-trying = Prøver kortere søgninger
 downloads-sent-to-client = Sendte { $title } til { $client }
 downloads-sent-to-client-adding = Sendte { $title } til { $client }. Den bliver stadig tilføjet.
+downloads-send-said = { $title }: { $text }
 downloads-files-torrents = det, torrents downloadede
-downloads-files-torrents-remote = det, torrents downloadede, slettet af { $client }
 downloads-files-folder-and = { $folder } og { $torrents }
 downloads-unsubscribe-heading = Afmeld { $title }?
 downloads-followed-times = Fulgt { $count } gange
@@ -1769,6 +1781,7 @@ downloads-unsubscribe-base = Dens feed og downloadregel fjernes fra { $client },
 downloads-unsubscribe-complete-heading = Afmeld alle { $count } komplette serier?
 downloads-unsubscribe-complete-base = Deres feeds og downloadregler fjernes fra { $client }. Alle deres afsnit er allerede i dit bibliotek.
 downloads-files-folders-and-torrents = deres mapper og det, deres torrents downloadede
+downloads-files-their-folders = deres mapper
 downloads-subscription-stays = { $base } Abonnementet bliver.
 downloads-cancel-heading = Annuller { $title }?
 downloads-cancel-group-base =
@@ -1791,8 +1804,16 @@ downloads-remove-detail-base =
         [one] Dens { $count } torrent fjernes fra { $client }; filerne bliver, medmindre du sætter flueben nedenfor.
        *[other] Dens { $count } torrents fjernes fra { $client }; filerne bliver, medmindre du sætter flueben nedenfor.
     }
-downloads-remove-broken-heading = Fjern torrents for alle { $count } serier med manglende filer?
-downloads-remove-broken-base = Deres { $count } torrents fjernes fra { $client }. Deres mapper mangler, så ingen filer røres; abonnementer bliver.
+downloads-remove-missing-heading =
+    { $count ->
+        [one] Fjern { $count } torrent, hvis filer mangler?
+       *[other] Fjern { $count } torrents, hvis filer mangler?
+    }
+downloads-remove-missing-base =
+    { $count ->
+        [one] Den fjernes fra { $client }. Ingen filer røres, og de andre torrents og abonnementer bliver.
+       *[other] De fjernes fra { $client }. Ingen filer røres, og de andre torrents og abonnementer bliver.
+    }
 downloads-remove-torrent-heading = Fjern denne torrent?
 downloads-files-it-downloaded = det, den downloadede
 downloads-cancel-torrent-heading = Annuller dette download?
@@ -3297,6 +3318,8 @@ remove-also-torrents-keep-files =
        *[other] Fjern også dens { $count } torrents og behold filerne
     }
 remove-also-trash = Flyt også { $where } til papirkurven
+remove-also-delete = Slet også { $where } for altid på den computer, { $client } kører på
+remove-also-delete-and-trash = Slet også { $where } for altid på den computer, { $client } kører på, og flyt { $folder } til papirkurven
 remove-files-default-where = det, torrents downloadede
 
 ## NotesSheet

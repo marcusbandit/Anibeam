@@ -1066,6 +1066,7 @@ get-show-replace-off = オフ。選んだ{ $episodes }のファイルは、す�
 get-show-replace-on = 新しいダウンロードが完了すると、手元の{ $episodes }のファイルはゴミ箱に移動します。
 # $episodes is get-show-episodes
 get-show-replace-on-the-way = { $episodes }は現在ダウンロード中です: そのダウンロードはキャンセルされ、途中までのファイルはゴミ箱に移動します。
+get-show-replace-on-the-way-remote = { $episodes }は現在ダウンロード中です: そのダウンロードはキャンセルされ、途中までのファイルは{ $client }が動いているパソコンから完全に削除されます。
 get-show-kind-on-demand = 検索時に起動
 get-show-kind-rss-search = RSS検索
 get-show-kind-rss-feed = RSSフィード
@@ -1105,6 +1106,7 @@ get-show-stop-all-tip = この作品のダウンロードをすべて停止。�
 get-show-start-all-tip = この作品のダウンロードをすべて再開
 get-show-cancel-all = すべてキャンセル
 get-show-cancel-all-tip = この作品のダウンロードをすべてキャンセルし、書き込まれた分をゴミ箱に移動
+get-show-cancel-all-tip-remote = この作品のダウンロードをすべてキャンセルし、書き込まれた分を{ $client }が動いているパソコンから完全に削除
 get-show-sources = 利用できるソース
 get-show-check-again = 再確認
 get-show-check-again-tip = オンデマンドの各プロバイダーが動作中か確認します。何も起動しません。
@@ -1143,6 +1145,7 @@ get-show-follow-batch-only = { $group }はここにバッチしかないため�
 # $feed is the release group and its quality
 get-show-follow-on = オン: { $source }の{ $feed }のフィード。新エピソードは現れると自動でダウンロードされます。
 get-show-confirm = { $episodes }は現在ダウンロード中です。置き換えるとそのダウンロードはキャンセルされ、途中までのファイルはゴミ箱に移動します。
+get-show-confirm-remote = { $episodes }は現在ダウンロード中です。置き換えるとそのダウンロードはキャンセルされ、途中までのファイルは{ $client }が動いているパソコンから完全に削除されます。
 get-show-confirm-go = キャンセルして置き換え
 get-show-state-error = エラー
 get-show-state-files-missing = ファイルがありません
@@ -1169,6 +1172,7 @@ get-show-start-tip = ダウンロードを再開
 get-show-stop-tip = ダウンロードを停止。取得済みのデータは残ります
 get-show-cancelling = キャンセル中
 get-show-cancel-tip = このダウンロードをキャンセルし、書き込まれた分をゴミ箱に移動
+get-show-cancel-tip-remote = このダウンロードをキャンセルし、書き込まれた分を{ $client }が動いているパソコンから完全に削除
 get-show-episode-order = 話数順にダウンロード
 get-show-episode-order-on = オン: 各ファイルの先頭からピースを取得するので、最初のエピソードから先に完了します。
 get-show-cube-skipped = 第{ $number }話: スキップ
@@ -1384,8 +1388,8 @@ downloads-repair-trying = 短い検索語を試しています
 downloads-sent-to-client = { $title }を{ $client }に送信しました
 # $client is another computer that took it and has not said it is in yet.
 downloads-sent-to-client-adding = { $title }を{ $client }に送信しました。まだ追加処理中です。
+downloads-send-said = { $title }: { $text }
 downloads-files-torrents = トレントがダウンロードしたもの
-downloads-files-torrents-remote = トレントがダウンロードしたもの（{ $client }が削除）
 downloads-files-folder-and = { $folder }と{ $torrents }
 downloads-unsubscribe-heading = { $title }の購読を解除しますか?
 downloads-followed-times = { $count }件フォロー中
@@ -1399,6 +1403,7 @@ downloads-unsubscribe-base = フィードとダウンロードルールが{ $cli
 downloads-unsubscribe-complete-heading = 完了した{ $count }作品の購読をすべて解除しますか?
 downloads-unsubscribe-complete-base = フィードとダウンロードルールが{ $client }から削除されます。全エピソードはすでにライブラリにあります。
 downloads-files-folders-and-torrents = フォルダと、トレントがダウンロードしたもの
+downloads-files-their-folders = それぞれのフォルダ
 downloads-subscription-stays = { $base }購読は残ります。
 downloads-cancel-heading = { $title }をキャンセルしますか?
 downloads-cancel-group-base = { $count }件のダウンロードが停止し、{ $client }から削除されます。
@@ -1409,8 +1414,8 @@ downloads-keep-downloading = ダウンロードを続ける
 downloads-remove-heading = { $title }を削除しますか?
 downloads-remove-group-base = { $count }件のトレントが{ $client }から削除されます。下のボックスにチェックしない限り、ファイルは残ります。
 downloads-remove-detail-base = { $count }件のトレントが{ $client }から削除されます。下のボックスにチェックしない限り、ファイルは残ります。
-downloads-remove-broken-heading = ファイルがない{ $count }作品のトレントをすべて削除しますか?
-downloads-remove-broken-base = { $count }件のトレントが{ $client }から削除されます。フォルダが存在しないので、ファイルには触れません。購読は残ります。
+downloads-remove-missing-heading = ファイルがない{ $count }件のトレントを削除しますか?
+downloads-remove-missing-base = { $client }から削除されます。ファイルには触れず、他のトレントや購読は残ります。
 downloads-remove-torrent-heading = このトレントを削除しますか?
 downloads-files-it-downloaded = ダウンロードしたもの
 downloads-cancel-torrent-heading = このダウンロードをキャンセルしますか?
@@ -2780,6 +2785,8 @@ remove-also-torrents-keep-files =
        *[other] トレント{ $count }件も削除してファイルは残す
     }
 remove-also-trash = { $where }もゴミ箱に移動
+remove-also-delete = { $where }も{ $client }が動いているパソコンから完全に削除
+remove-also-delete-and-trash = { $where }も{ $client }が動いているパソコンから完全に削除し、{ $folder }もゴミ箱に移動
 remove-files-default-where = トレントがダウンロードしたもの
 
 ## NotesSheet

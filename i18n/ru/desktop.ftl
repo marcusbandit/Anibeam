@@ -1554,6 +1554,11 @@ get-show-replace-on-the-way =
         [one] { $episodes } сейчас скачивается: эта загрузка будет отменена, а недокачанные файлы перемещены в корзину.
        *[other] { $episodes } сейчас скачиваются: эти загрузки будут отменены, а недокачанные файлы перемещены в корзину.
     }
+get-show-replace-on-the-way-remote =
+    { $count ->
+        [one] { $episodes } сейчас скачивается: эта загрузка будет отменена, а недокачанные файлы будут навсегда удалены на компьютере, где работает { $client }.
+       *[other] { $episodes } сейчас скачиваются: эти загрузки будут отменены, а недокачанные файлы будут навсегда удалены на компьютере, где работает { $client }.
+    }
 get-show-kind-on-demand = Запускается, когда нужен поиск
 get-show-kind-rss-search = RSS-поиск
 get-show-kind-rss-feed = RSS-лента
@@ -1617,6 +1622,7 @@ get-show-stop-all-tip = Остановить все загрузки этого 
 get-show-start-all-tip = Снова запустить все загрузки этого сериала
 get-show-cancel-all = Отменить все
 get-show-cancel-all-tip = Отменить все загрузки этого сериала и переместить скачанное в корзину
+get-show-cancel-all-tip-remote = Отменить все загрузки этого сериала и навсегда удалить скачанное на компьютере, где работает { $client }
 get-show-sources = Доступные источники
 get-show-check-again = Проверить снова
 get-show-check-again-tip = Спрашивает каждый источник, запускаемый по запросу, работает ли он. Ничего не запускает.
@@ -1673,6 +1679,11 @@ get-show-confirm =
         [one] { $episodes } сейчас скачивается. Замена отменит эту загрузку и переместит недокачанные файлы в корзину.
        *[other] { $episodes } сейчас скачиваются. Замена отменит эти загрузки и переместит недокачанные файлы в корзину.
     }
+get-show-confirm-remote =
+    { $count ->
+        [one] { $episodes } сейчас скачивается. Замена отменит эту загрузку и навсегда удалит недокачанные файлы на компьютере, где работает { $client }.
+       *[other] { $episodes } сейчас скачиваются. Замена отменит эти загрузки и навсегда удалит недокачанные файлы на компьютере, где работает { $client }.
+    }
 get-show-confirm-go = Отменить и заменить
 get-show-state-error = Ошибка
 get-show-state-files-missing = Файлы пропали
@@ -1699,6 +1710,7 @@ get-show-start-tip = Снова начать загрузку
 get-show-stop-tip = Остановить загрузку; скачанное сохранится
 get-show-cancelling = Отмена
 get-show-cancel-tip = Отменить эту загрузку и переместить скачанное в корзину
+get-show-cancel-tip-remote = Отменить эту загрузку и навсегда удалить скачанное на компьютере, где работает { $client }
 get-show-episode-order = Скачивать по порядку серий
 get-show-episode-order-on = Вкл.: части качаются с начала каждого файла, поэтому первые серии готовы раньше.
 get-show-cube-skipped = Серия { $number }: пропущена
@@ -1984,8 +1996,8 @@ downloads-repair-trying = Пробуем запросы короче
 downloads-sent-to-client = «{ $title }» отправлен в { $client }
 # $client is another computer that took it and has not said it is in yet.
 downloads-sent-to-client-adding = «{ $title }» отправлен на { $client }. Добавление ещё идёт.
+downloads-send-said = { $title }: { $text }
 downloads-files-torrents = то, что скачали торренты
-downloads-files-torrents-remote = то, что скачали торренты, удалит { $client }
 downloads-files-folder-and = { $folder } и { $torrents }
 downloads-unsubscribe-heading = Отписаться от «{ $title }»?
 downloads-followed-times = Подписок: { $count }
@@ -2003,6 +2015,7 @@ downloads-unsubscribe-base = Его лента и правило загрузк�
 downloads-unsubscribe-complete-heading = Отписаться от всех завершённых сериалов ({ $count })?
 downloads-unsubscribe-complete-base = Их ленты и правила загрузки будут удалены из { $client }. Все их серии уже в вашей библиотеке.
 downloads-files-folders-and-torrents = их папки и то, что скачали их торренты
+downloads-files-their-folders = их папки
 downloads-subscription-stays = { $base } Подписка остаётся.
 downloads-cancel-heading = Отменить «{ $title }»?
 downloads-cancel-group-base =
@@ -2025,8 +2038,18 @@ downloads-remove-detail-base =
         [one] Его { $count } торрент будет удалён из { $client }; файлы останутся, если не отметить флажок ниже.
        *[other] Его торренты ({ $count }) будут удалены из { $client }; файлы останутся, если не отметить флажок ниже.
     }
-downloads-remove-broken-heading = Удалить торренты всех сериалов с пропавшими файлами ({ $count })?
-downloads-remove-broken-base = Их торренты ({ $count }) будут удалены из { $client }. Их папок нет, поэтому файлы не затрагиваются; подписки остаются.
+downloads-remove-missing-heading =
+    { $count ->
+        [one] Удалить { $count } торрент с пропавшими файлами?
+        [few] Удалить { $count } торрента с пропавшими файлами?
+        [many] Удалить { $count } торрентов с пропавшими файлами?
+       *[other] Удалить { $count } торрента с пропавшими файлами?
+    }
+downloads-remove-missing-base =
+    { $count ->
+        [1] Он будет удалён из { $client }. Файлы не затрагиваются, а остальные торренты и подписки остаются.
+       *[other] Они будут удалены из { $client }. Файлы не затрагиваются, а остальные торренты и подписки остаются.
+    }
 downloads-remove-torrent-heading = Удалить этот торрент?
 downloads-files-it-downloaded = то, что он скачал
 downloads-cancel-torrent-heading = Отменить эту загрузку?
@@ -3643,6 +3666,8 @@ remove-also-torrents-keep-files =
        *[other] Также удалить его { $count } торрента и оставить файлы
     }
 remove-also-trash = Также переместить в корзину { $where }
+remove-also-delete = Также навсегда удалить { $where } на компьютере, где работает { $client }
+remove-also-delete-and-trash = Также навсегда удалить { $where } на компьютере, где работает { $client }, и переместить в корзину { $folder }
 remove-files-default-where = то, что скачали торренты
 ## NotesSheet
 

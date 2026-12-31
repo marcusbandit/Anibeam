@@ -587,8 +587,9 @@ FocusScope {
     }
     // A call error as a toast: what happened and what to do, the button that does it
     // (`retry` runs the same thing again, a settings fix opens that tab), and the core's
-    // own message one click away under Details.
-    function fail(e, retry) {
+    // own message one click away under Details. `title` names what it was about, for a failure
+    // told away from the page it belongs to.
+    function fail(e, retry, title) {
         if (!e) return
         var fix = String(e.fix || ""), label = "", act = null
         if (fix === "retry" && retry) { label = words.t("action-try-again"); act = retry }
@@ -597,7 +598,7 @@ FocusScope {
             label = words.t("action-open-settings"); act = function() { frame.go("settings", { tab: tab }) }
         }
         var said = e.plain ? e.plain + (e.next ? " " + e.next : "") : errorText(e), raw = String(e.message || "")
-        frame.toast(said, 8, label, act, raw !== "" && raw !== said ? raw : "")
+        frame.toast(title ? words.t("downloads-send-said", { title: title, text: said }) : said, 8, label, act, raw !== "" && raw !== said ? raw : "")
     }
     // Saves `changes` (preference keys to their new values) over a copy of the current
     // preferences and hands back the reply. A failure goes to fail() with `retry` as its
@@ -1889,6 +1890,9 @@ FocusScope {
         for (var i = 0; i < downloadsRules.length; i++) if (downloadsRules[i].show && downloadsRules[i].show.complete) n++
         return n
     }
+    // What was sent to the torrent client and has not ended, kept past the page it came from
+    readonly property alias downloadSends: downloadSends
+    DownloadSends { id: downloadSends; toastUp: toastBox.visible }
     // Put off while the removal sheet is up: a fresh list rebuilds what it was opened from
     // Another torrent client is in use: the rules read so far were the last one's
     function forgetDownloadsRules() { downloadsRules = []; downloadsRulesRead = false; downloadsRulesError = "" }

@@ -1363,6 +1363,11 @@ get-show-replace-on-the-way =
         [one] { $episodes } wordt nu gedownload: die download wordt geannuleerd en de half gedownloade bestanden gaan naar de prullenbak.
        *[other] { $episodes } worden nu gedownload: die downloads worden geannuleerd en de half gedownloade bestanden gaan naar de prullenbak.
     }
+get-show-replace-on-the-way-remote =
+    { $count ->
+        [one] { $episodes } wordt nu gedownload: die download wordt geannuleerd en de half gedownloade bestanden worden voorgoed gewist op de computer waarop { $client } draait.
+       *[other] { $episodes } worden nu gedownload: die downloads worden geannuleerd en de half gedownloade bestanden worden voorgoed gewist op de computer waarop { $client } draait.
+    }
 get-show-kind-on-demand = Gestart als een zoekopdracht het nodig heeft
 get-show-kind-rss-search = RSS-zoeken
 get-show-kind-rss-feed = RSS-feed
@@ -1418,6 +1423,7 @@ get-show-stop-all-tip = Stop elke download van deze serie; wat ze al hebben blij
 get-show-start-all-tip = Start elke download van deze serie opnieuw
 get-show-cancel-all = Alles annuleren
 get-show-cancel-all-tip = Annuleer elke download van deze serie en verplaats wat ze schreven naar de prullenbak
+get-show-cancel-all-tip-remote = Annuleer elke download van deze serie en wis wat ze schreven voorgoed op de computer waarop { $client } draait
 get-show-sources = Beschikbare bronnen
 get-show-check-again = Opnieuw controleren
 get-show-check-again-tip = Vraagt elke bron op aanvraag of hij draait. Start niets.
@@ -1469,6 +1475,11 @@ get-show-confirm =
         [one] { $episodes } wordt nu gedownload. Vervangen annuleert die download en verplaatst de half gedownloade bestanden naar de prullenbak.
        *[other] { $episodes } worden nu gedownload. Vervangen annuleert die downloads en verplaatst de half gedownloade bestanden naar de prullenbak.
     }
+get-show-confirm-remote =
+    { $count ->
+        [one] { $episodes } wordt nu gedownload. Vervangen annuleert die download en wist de half gedownloade bestanden voorgoed op de computer waarop { $client } draait.
+       *[other] { $episodes } worden nu gedownload. Vervangen annuleert die downloads en wist de half gedownloade bestanden voorgoed op de computer waarop { $client } draait.
+    }
 get-show-confirm-go = Annuleren en vervangen
 get-show-state-error = Fout
 get-show-state-files-missing = Bestanden ontbreken
@@ -1495,6 +1506,7 @@ get-show-start-tip = Opnieuw beginnen met downloaden
 get-show-stop-tip = Downloaden stoppen; wat al gedownload is blijft bewaard
 get-show-cancelling = Annuleren
 get-show-cancel-tip = Annuleer deze download en verplaats wat hij schreef naar de prullenbak
+get-show-cancel-tip-remote = Annuleer deze download en wis wat hij schreef voorgoed op de computer waarop { $client } draait
 get-show-episode-order = Op afleveringsvolgorde downloaden
 get-show-episode-order-on = Aan: stukken komen vanaf het begin van elk bestand, dus de eerste afleveringen zijn eerst klaar.
 get-show-cube-skipped = Aflevering { $number }: overgeslagen
@@ -1753,8 +1765,8 @@ downloads-time-left = nog { $time }
 downloads-repair-trying = Kortere zoekopdrachten proberen
 downloads-sent-to-client = { $title } naar { $client } gestuurd
 downloads-sent-to-client-adding = { $title } naar { $client } gestuurd. Die wordt nog toegevoegd.
+downloads-send-said = { $title }: { $text }
 downloads-files-torrents = wat de torrents downloadden
-downloads-files-torrents-remote = wat de torrents downloadden, gewist door { $client }
 downloads-files-folder-and = { $folder } en { $torrents }
 downloads-unsubscribe-heading = Abonnement op { $title } opzeggen?
 downloads-followed-times = { $count } keer gevolgd
@@ -1769,6 +1781,7 @@ downloads-unsubscribe-base = De feed en downloadregel worden uit { $client } ver
 downloads-unsubscribe-complete-heading = Alle { $count } complete series opzeggen?
 downloads-unsubscribe-complete-base = Hun feeds en downloadregels worden uit { $client } verwijderd. Al hun afleveringen staan al in je bibliotheek.
 downloads-files-folders-and-torrents = hun mappen en wat hun torrents downloadden
+downloads-files-their-folders = hun mappen
 downloads-subscription-stays = { $base } Het abonnement blijft.
 downloads-cancel-heading = { $title } annuleren?
 downloads-cancel-group-base =
@@ -1791,8 +1804,16 @@ downloads-remove-detail-base =
         [one] De { $count } torrent wordt uit { $client } verwijderd; de bestanden blijven tenzij je hieronder het vakje aanvinkt.
        *[other] De { $count } torrents worden uit { $client } verwijderd; de bestanden blijven tenzij je hieronder het vakje aanvinkt.
     }
-downloads-remove-broken-heading = De torrents van alle { $count } series met ontbrekende bestanden weghalen?
-downloads-remove-broken-base = Hun { $count } torrents worden uit { $client } verwijderd. Hun mappen ontbreken, dus er wordt geen bestand aangeraakt; abonnementen blijven.
+downloads-remove-missing-heading =
+    { $count ->
+        [one] { $count } torrent weghalen waarvan de bestanden ontbreken?
+       *[other] { $count } torrents weghalen waarvan de bestanden ontbreken?
+    }
+downloads-remove-missing-base =
+    { $count ->
+        [one] Die wordt uit { $client } verwijderd. Er wordt geen bestand aangeraakt, en de andere torrents en abonnementen blijven.
+       *[other] Ze worden uit { $client } verwijderd. Er wordt geen bestand aangeraakt, en de andere torrents en abonnementen blijven.
+    }
 downloads-remove-torrent-heading = Deze torrent weghalen?
 downloads-files-it-downloaded = wat hij downloadde
 downloads-cancel-torrent-heading = Deze download annuleren?
@@ -3296,6 +3317,8 @@ remove-also-torrents-keep-files =
        *[other] Ook de { $count } torrents weghalen en de bestanden bewaren
     }
 remove-also-trash = Ook { $where } naar de prullenbak verplaatsen
+remove-also-delete = Ook { $where } voorgoed wissen op de computer waarop { $client } draait
+remove-also-delete-and-trash = Ook { $where } voorgoed wissen op de computer waarop { $client } draait, en { $folder } naar de prullenbak verplaatsen
 remove-files-default-where = wat de torrents downloadden
 
 ## NotesSheet

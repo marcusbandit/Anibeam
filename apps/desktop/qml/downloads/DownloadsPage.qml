@@ -437,10 +437,19 @@ Item {
     // ---- The suggestions under the field: library shows, then AniList's
     property var aniHits: []
     property real aniJob: -1
+    // Whether AniList has said what it has for the text in the field: "out" until then,
+    // "done", or "failed" when it could not be asked
+    property string aniState: "out"
     // Index 0 is the release search row, there only while a source is on; the shows start at 1
     readonly property bool canSearchReleases: enabledEndpoints.length > 0 && !magnetMode
     readonly property int suggestFirst: canSearchReleases ? 0 : 1
-    property int suggestIndex: 0
+    // The row a person stepped to, by its own key, so it stays the picked one when others
+    // come in above it; "" while nobody has, and the page picks
+    property string suggestKey: ""
+    readonly property int suggestIndex: {
+        var at = suggestKey === "" ? -1 : suggestKeys.indexOf(suggestKey)
+        return at >= 0 ? at : magnetMode ? magnetPick : suggestFirst
+    }
     property bool suggestClosed: false
     readonly property string query: search.text.trim()
     // ---- A magnet link in the field: what it names, read by the core
@@ -453,36 +462,27 @@ Item {
     readonly property bool magnetOk: !!page.magnet && page.magnet.hash !== ""
     // A magnet is offered only the shows its own name finds: what an earlier query found
     // goes at once, and an answer still out for it is dropped
-    function dropAniHits() { page.aniHits = []; page.aniJob = -1 }
+    function dropAniHits() { page.aniHits = []; page.aniJob = -1; page.aniState = "out" }
     onMagnetModeChanged: page.dropAniHits()
     onMatchTextChanged: if (page.magnetMode) page.dropAniHits()
     // What the shows are matched by: the show the magnet's name is a release of
     readonly property string matchText: page.magnetMode ? (page.magnet ? page.magnet.show : "") : page.query
-    // A library show for a magnet, best first: one of its names is the show, then one starts
-    // with it, then one holds it
-    function magnetScore(c) {
-        var want = page.norm(page.matchText)
+    // How well a show's names match a magnet's: 2 when one is the show, 1 when one holds the
+    // other in whole words ("Air" is in "Air Example", never in "Fairy Example"), else 0
+    function magnetScore(names) {
+        var want = page.norm(page.matchText), best = 0
         if (want.length < 2) return 0
-        var best = 0
-        page.namesOfCard(c).concat([(c.titles || {}).folder]).forEach(function(n) {
+        names.forEach(function(n) {
             var k = page.norm(n)
             if (!k) return
-            if (k === want) best = Math.max(best, 3)
-            else if (k.indexOf(want) === 0 || want.indexOf(k) === 0) best = Math.max(best, 2)
-            else if (k.indexOf(want) >= 0 || want.indexOf(k) >= 0) best = Math.max(best, 1)
+            if (k === want) best = 2
+            else if ((" " + k + " ").indexOf(" " + want + " ") >= 0 || (" " + want + " ").indexOf(" " + k + " ") >= 0) best = Math.max(best, 1)
         })
         return best
     }
+    // The magnet names an episode or a batch of them, so it is no film
+    readonly property bool magnetNumbered: !!magnet && (magnet.batch || (magnet.episode !== null && magnet.episode !== undefined))
     readonly property var libHits: {
-        if (page.magnetMode) {
-            var scored = []
-            for (var m = 0; m < libCards.length; m++) {
-                var sc = page.magnetScore(libCards[m])
-                if (sc > 0) scored.push({ c: libCards[m], s: sc })
-            }
-            scored.sort(function(a, b) { return b.s - a.s })
-            return scored.slice(0, 5).map(function(x) { return x.c })
-        }
         var q = page.query.toLowerCase()
         if (q.length < 2) return []
         var out = []
@@ -496,9 +496,39 @@ Item {
     readonly property var aniOnly: {
         var ids = {}
         for (var i = 0; i < libCards.length; i++) if (libCards[i].match_info && libCards[i].match_info.anilist_id) ids[libCards[i].match_info.anilist_id] = libCards[i]
-        return aniHits.filter(function(h) { return !ids[h.id] }).slice(0, 5)
+        return aniHits.filter(function(h) { return !ids[h.id] })
     }
-    readonly property var suggestRows: libHits.map(function(c) { return { lib: c } }).concat(aniOnly.map(function(h) { return { ani: h } }))
+    // { key, lib | ani, exact }: the library's first, and for a magnet an exact name, the
+    // library's or AniList's, before every one that only overlaps
+    readonly property var suggestRows: {
+        function ofLib(c) { return { key: "lib" + c.id, lib: c } }
+        function ofAni(h) { return { key: "ani" + h.id, ani: h } }
+        if (!page.magnetMode) return libHits.map(ofLib).concat(aniOnly.slice(0, 5).map(ofAni))
+        var named = {}
+        aniHits.forEach(function(h) { if (page.magnetScore(page.namesOfHit(h)) === 2) named[h.id] = true })
+        var libs = [[], [], []], anis = [[], [], []]
+        libCards.forEach(function(c) {
+            var id = c.match_info ? c.match_info.anilist_id : 0
+            libs[id && named[id] ? 2 : page.magnetScore(page.namesOfCard(c).concat([(c.titles || {}).folder]))].push(ofLib(c))
+        })
+        aniOnly.forEach(function(h) { anis[named[h.id] ? 2 : 1].push(ofAni(h)) })
+        libs[2].concat(anis[2]).forEach(function(r) { r.exact = true })
+        return libs[2].concat(anis[2], libs[1].slice(0, 5), anis[1].slice(0, 5))
+    }
+    readonly property var suggestKeys: ["search"].concat(suggestRows.map(function(r) { return r.key }), magnetOk ? ["film"] : [])
+    // The row Return takes for a magnet nobody has stepped from: the show of its exact name,
+    // or Film once AniList has had its say and the name is no show's. 0 is none: a name that
+    // only overlaps is a person's to pick
+    readonly property int magnetPick: {
+        var film = suggestRows.length + 1
+        for (var i = 0; i < suggestRows.length; i++) {
+            var r = suggestRows[i]
+            if (!r.exact) continue
+            if (magnetNumbered || (r.lib ? r.lib.kind !== "Movie" : String(r.ani.format).toUpperCase() !== "MOVIE")) return i + 1
+            break
+        }
+        return magnetOk && !magnetNumbered && aniState !== "out" ? film : 0
+    }
     // Every row a key can step to: the shows, and for a magnet Film after them
     readonly property int suggestCount: suggestRows.length + (magnetOk ? 1 : 0)
     readonly property bool suggesting: !suggestClosed && query.length >= 2 && (search.editing || magnetMode) && page.state === null && !page.searching
@@ -506,9 +536,10 @@ Item {
         id: aniDebounce
         interval: 300
         onTriggered: {
-            if (page.matchText.length < 2) { page.aniHits = []; return }
+            if (page.matchText.length < 2) { page.aniHits = []; page.aniState = "done"; return }
             var r = Door.call("SearchProvider", { provider: "Anilist", query: page.matchText, limit: 8 })
-            if (!r.error) page.aniJob = r.reply.job
+            if (r.error) page.aniState = "failed"
+            else page.aniJob = r.reply.job
         }
     }
     // The row at `index` (1 and up) as Return or a click takes it
@@ -563,49 +594,59 @@ Item {
     // ---- A magnet downloads where its row says: into a library show's folder, under the
     // name the show view would give a show not in the library yet, or into the films' folder.
     // The core checks it for a video once the client knows its files
-    // Each magnet and feed entry sent, by job: { title, client, retry }, until the client has
-    // it or it fails
-    property var magnetJobs: ({})
     function takeMagnet(link) {
         page.closeGet()
         page.clearSearch()
         search.text = link
         page.suggestClosed = false
-        page.suggestIndex = page.suggestFirst
+        page.suggestKey = ""
         scroll.contentY = 0
         // Once the field it just showed is up
         Qt.callLater(search.focusInput)
     }
-    function takeMagnetJob(job) {
-        var sent = page.magnetJobs[job]
-        if (sent === undefined) return null
-        var jobs = Object.assign({}, page.magnetJobs); delete jobs[job]; page.magnetJobs = jobs
-        return sent
-    }
     function getMagnet(row) {
         if (!page.magnetOk) return
-        page.sendMagnet(row, page.query, page.magnet, page.taker())
-    }
-    function sendMagnet(row, link, m, taker) {
-        var title = m.name || m.show || m.hash
-        var r
-        if (row.film) r = Door.call("DownloadMovie", { link: link, needs_video: true, to: taker.to })
+        var link = page.query, m = page.magnet, download
+        if (row.film) download = { film: link, needsVideo: true }
         else {
             var show = row.lib ? page.showFromCard(row.lib, m.show) : page.showFromHit(row.ani, m.show)
             // Never rolling: a pasted magnet is fetched whole, as it was asked for
-            var options = { needs_video: true, rolling: false, to: taker.to }
+            var options = { needs_video: true, rolling: false }
             if (row.lib) options.series = row.lib.id
-            var item = { title: m.name || m.hash, link: link }
-            r = Door.downloadReleasesWith([item], show.folderName || show.saveName || show.title, options)
+            download = { items: [{ title: m.name || m.hash, link: link }], name: show.folderName || show.saveName || show.title, options: options }
         }
-        if (page.awaitSent(r, title, taker, function() { page.sendMagnet(row, link, m, taker) })) search.text = ""
+        frame.downloadSends.send({ title: m.name || m.show || m.hash, key: "", taker: page.taker(), download: download, follow: null })
+        search.text = ""
     }
-    // Holds a started download until it was taken or failed; false when it did not start
-    function awaitSent(r, title, taker, retry) {
-        if (r.error) { frame.fail(r.error, retry); return false }
-        var jobs = Object.assign({}, page.magnetJobs)
-        jobs[r.reply.job] = { title: title, client: taker.name, retry: retry }
-        page.magnetJobs = jobs
+
+    // ---- What was sent (#2252). It lives in the frame and goes on without this page; the
+    // page tells the end of what belongs to the show or the list it has up, and the frame
+    // tells the rest in a toast
+    function showKey(show) { return !show ? "" : show.seriesId >= 0 ? "s" + show.seriesId : show.anilistId > 0 ? "a" + show.anilistId : "n" + page.keyOf(show.title) }
+    readonly property string getKey: showKey(getShow)
+    readonly property string listUp: state !== null && detail === null && getShow === null ? listKey : ""
+    function pendingFor(key) { return key !== "" && frame.downloadSends.live.some(function(s) { return s.key === key }) }
+    // Whether the end of `s` was shown here
+    function tell(s) {
+        if (!page.visible) return false
+        if (s.subscribed) page.loadRules()
+        if (s.key === "") return false
+        if (s.key === page.getKey) {
+            page.getLine = frame.downloadSends.said(s)
+            page.failGet(s.error, function() { page.getLine = ""; page.failGet(null); frame.downloadSends.again(s) })
+            return true
+        }
+        if (s.key !== page.listUp) return false
+        if (s.added && s.links) {
+            var left = Object.assign({}, page.selected)
+            s.links.forEach(function(l) { delete left[l] })
+            page.selected = left
+        }
+        page.listEnd(s.title, s.error, s.added && !s.added.pending && !s.follow ? words.t("downloads-added-torrents", { count: s.added.count }) : frame.downloadSends.said(s),
+                     function() { frame.downloadSends.again(s) })
+        // A host's rule lives there: its result names no folder, and there is nothing here to
+        // open. A failure told on the list keeps it up
+        if (s.subscribed && s.subscribed.save_path && page.listEnds.every(function(e) { return e.ok })) page.watchSubscription(s.subscribed)
         return true
     }
 
@@ -614,16 +655,10 @@ Item {
     property var getResults: ({})
     property string getActive: ""
     property var getJobs: ({})
-    property real getJob: -1
-    property string getTaker: ""
-    property real followJob: -1
-    property var pendingFollow: null
-    property bool getActing: false
+    readonly property bool getActing: pendingFor(getKey)
     property string getLine: ""
     property string getError: ""
     property string getErrorDetail: ""
-    // What the last Get sends again: its downloads, with its follow
-    property var getRetry: null
     // The Get error's button: { label, act }
     property var getFix: ({})
     function failGet(e, retry) {
@@ -631,8 +666,6 @@ Item {
         page.getErrorDetail = e ? page.detailOf(e) : ""
         page.getFix = e ? page.fixOf(e, retry) : ({})
     }
-    // The follow a Get started, so a follow that fails alone is tried again alone
-    property var followPlan: null
     // The torrents that fill a show: linked to its series, or saved under a folder named
     // as it is (a show not scanned into the library yet)
     function keyOf(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "") }
@@ -705,6 +738,7 @@ Item {
         page.gridReturn = null
         page.dropSearches()
         page.state = null
+        page.startList("", false)
         page.detail = null
         page.history = []
         scroll.contentY = 0
@@ -729,7 +763,7 @@ Item {
         page.getJobs = ({})
         for (var job in jobs) Door.call("CancelJob", { job: Number(job) })
     }
-    Component.onDestruction: { page.dropGet(); page.dropSearches() }
+    Component.onDestruction: { if (frame.downloadSends.page === page) frame.downloadSends.page = null; page.dropGet(); page.dropSearches() }
     function setResult(name, r) { var m = Object.assign({}, page.getResults); m[name] = r; page.getResults = m }
     function fetchGet(name) {
         if (!page.getShow || !page.sourceOn(name)) return
@@ -755,42 +789,16 @@ Item {
             page.getResults = m
         }
     }
-    // Get says it is sending the moment it is clicked; the call goes out a frame later, so
-    // the button has turned before anything waits on the client
     function getAndFollow(plan) {
-        if (!plan.taker) plan.taker = page.taker()
         page.getLine = ""
         page.failGet(null)
-        page.getRetry = function() { page.getAndFollow(plan) }
-        page.getActing = true
-        sendTimer.plan = plan
-        sendTimer.restart()
-    }
-    Timer {
-        id: sendTimer
-        property var plan: null
-        interval: 20
-        onTriggered: {
-            var plan = sendTimer.plan
-            sendTimer.plan = null
-            page.pendingFollow = plan.follow ? plan : null
-            if (plan.items.length) {
-                var r = Door.downloadReleasesWith(plan.items, plan.name, Object.assign({}, plan.options || {}, { to: plan.taker.to }))
-                if (r.error) { page.getActing = false; page.failGet(r.error, page.getRetry); return }
-                page.getJob = r.reply.job
-                page.getTaker = plan.taker.name
-            } else if (plan.follow) page.follow(plan)
-            else page.getActing = false
-        }
-    }
-    function follow(plan) {
-        page.pendingFollow = null
-        page.followPlan = plan
-        var series = plan.options && plan.options.series != null ? plan.options.series : -1
-        var r = Door.subscribe(plan.followQuery, plan.endpoint, plan.followItems, plan.name, plan.query !== plan.followQuery ? plan.query : "", series, plan.taker.to)
-        if (r.error) { page.getActing = false; page.failGet(r.error, function() { page.follow(plan) }); return }
-        page.followJob = r.reply.job
-        page.getActing = true
+        var options = plan.options || {}
+        frame.downloadSends.send({
+            title: page.getShow.title, key: page.getKey, taker: page.taker(),
+            download: plan.items.length ? { items: plan.items, name: plan.name, options: options } : null,
+            follow: plan.follow ? { query: plan.followQuery, endpoint: plan.endpoint, items: plan.followItems, name: plan.name,
+                                    wire: plan.query !== plan.followQuery ? plan.query : "", series: options.series != null ? options.series : -1 } : null
+        })
     }
     // The release list a show's grid opens is a step away from the grid: the show, what each
     // provider found and the field's text are kept, so Back to the grid puts them back
@@ -803,7 +811,13 @@ Item {
         page.gridReturn = { show: page.getShow, results: kept, active: page.getActive, text: search.text }
         search.text = res.query
         page.closeGet()
-        page.adopt(res.search, res.search.fetched_query || res.search.query)
+        page.startList(res.query, false)
+        // What the show's other sources found is of this show too, a click on its chip away
+        var found = {}
+        for (var n in kept) if (kept[n].search && kept[n].search.endpoint === n) found[n] = { state: "done", search: kept[n].search }
+        found[name] = { state: "done", search: res.search }
+        page.searchResults = found
+        page.adoptFrom(name)
         scroll.contentY = 0
     }
     function backToGrid() {
@@ -826,6 +840,24 @@ Item {
     property var searchResults: ({})
     property string adoptedFrom: ""
     property real searchJob: -1
+    // What the list on screen is a search for: another source is asked the same, whatever the
+    // field says by then. `listTyped` is false for a show's own list, opened from its grid,
+    // and `listKey` tells this list's sends from those of one before it
+    property string listQuery: ""
+    property bool listTyped: false
+    property string listKey: ""
+    property int listCount: 0
+    // Another show's list, or none: a folder name typed, a show dismissed and what was sent
+    // were the last one's
+    function startList(query, typed) {
+        page.listQuery = query
+        page.listTyped = typed
+        page.listCount += 1
+        page.listKey = query === "" ? "" : "l" + page.feedEpoch + "." + page.listCount
+        page.nameText = ""
+        page.showDismissed = false
+        page.listEnds = []
+    }
     property bool searching: false
     property string notice: ""
     property string searchError: ""
@@ -848,19 +880,23 @@ Item {
     property string nameText: ""
     property var preview: null
     property real previewJob: -1
-    property real actionJob: -1
-    property bool acting: false
-    property string actionLine: ""
-    property string actionError: ""
-    property string actionErrorDetail: ""
-    // What the last subscribe or download sends again
-    property var actionRetry: null
-    // The action error's button, taken when the error is shown: { label, act }
-    property var actionFix: ({})
-    function failAction(e, retry) {
-        page.actionError = e ? page.errorWords(e) : ""
-        page.actionErrorDetail = e ? page.detailOf(e) : ""
-        page.actionFix = e ? page.fixOf(e, retry) : ({})
+    // How each thing sent from this list ended, and a preview that failed:
+    // { title, ok, text, detail, label, act }
+    property var listEnds: []
+    readonly property bool acting: pendingFor(listKey)
+    function listEnd(title, error, text, retry) {
+        var end = { title: title, ok: !error, text: error ? page.errorWords(error) : text, detail: error ? page.detailOf(error) : "" }
+        var fix = error ? page.fixOf(error, retry ? function() { page.dropEnd(end); retry() } : null) : ({})
+        end.label = fix.label || ""
+        end.act = fix.act || null
+        page.listEnds = page.listEnds.concat([end])
+    }
+    function dropEnd(end) { page.listEnds = page.listEnds.filter(function(e) { return e !== end }) }
+    // Sent from the list. What went well before is old news by now, and so is the last try of
+    // the same thing; another one's failure stays until it is tried again
+    function sendFromList(what) {
+        if (!page.acting) page.listEnds = page.listEnds.filter(function(e) { return !e.ok && e.title !== what.title })
+        frame.downloadSends.send(Object.assign({ key: page.listKey, taker: page.taker(), download: null, follow: null }, what))
     }
     // The button an error offers, read the way frame.fail reads it (#538): a settings fix
     // opens that tab, a retry runs `retry` again, and an error with no fix offers nothing
@@ -877,8 +913,13 @@ Item {
     readonly property var items: state && state.items ? state.items : []
     readonly property var groups: state && state.groups ? state.groups : []
     readonly property int selectedCount: { var n = 0; for (var k in selected) if (selected[k]) n++; return n }
-    readonly property var facts: state && state.facts ? state.facts : []
-    readonly property var searchShow: state && state.show ? state.show : null
+    // Dismissed, the show the search guessed is out of everything: the strip, what is on disk
+    // and what is missing were its own
+    readonly property var facts: {
+        var all = state && state.facts ? state.facts : []
+        return showDismissed ? all.map(function(f) { return f ? Object.assign({}, f, { on_disk: false, other_on_disk: false }) : f }) : all
+    }
+    readonly property var searchShow: state && state.show && !showDismissed ? state.show : null
     // The search's own progress: the phase the core reports, the seconds since it began,
     // the ceiling an on-demand endpoint's start has (0 for any other), the endpoint asked
     property string searchLabel: ""
@@ -1029,14 +1070,16 @@ Item {
     }
     function clearSearch() {
         page.dropSearches()
+        page.startList("", false)
         page.state = null
         page.history = []
         page.searchError = ""
         page.notice = ""
     }
-    // One search per source that is on (or per name in `only`), all at once
+    // One search per source that is on (or per name in `only`, which asks for the list on
+    // screen), all at once
     function runSearch(only) {
-        var q = search.text.trim()
+        var q = only && page.listQuery !== "" ? page.listQuery : search.text.trim()
         if (q === "") { search.focusInput(); return }
         var names = only && only.length ? only : page.enabledEndpoints.map(function(e) { return e.name })
         if (!names.length) {
@@ -1052,7 +1095,9 @@ Item {
             return
         }
         page.closeGet()
-        page.gridReturn = null
+        // The same search again, or on another source, is still the same show's list
+        if (q !== page.listQuery) { page.gridReturn = null; page.startList(q, true) }
+        else if (!only) page.showDismissed = false
         page.suggestClosed = true
         page.dropSearches()
         page.searchJob = -1
@@ -1081,7 +1126,6 @@ Item {
         page.extrasByTitle = ({})
         page.datesState = "loading"
         // The column sort a person picked stays for the next search
-        page.showDismissed = false
         page.searchError = ""
         page.notice = ""
         page.detail = null
@@ -1089,11 +1133,7 @@ Item {
         page.state = null
         page.selected = {}
         page.preview = null
-        page.actionLine = ""
-        page.actionError = ""
-        // A folder name was typed for the last show, not this one
-        page.nameText = ""
-        frame.downloadsQuery = q
+        if (page.listTyped) frame.downloadsQuery = q
     }
     // The progress card follows one source: an on-demand one still coming up, else the first
     // still out
@@ -1189,7 +1229,7 @@ Item {
     }
     // One more source asked with the search on screen: what the others found stays
     function searchMore(name) {
-        var q = frame.downloadsQuery || search.text.trim()
+        var q = page.listQuery || search.text.trim()
         if (q === "") return
         var res = Object.assign({}, page.searchResults)
         var r = Door.searchReleases(q, name)
@@ -1258,42 +1298,24 @@ Item {
         page.selected = s
     }
     function selectedItems() { return page.items.filter(function(i) { return page.selected[i.link] === true }) }
-    function act(r) {
-        if (r.error) { page.failAction(r.error, page.actionRetry); return }
-        page.actionJob = r.reply.job
-        page.acting = true
-        page.actionLine = ""
-        page.failAction(null)
+    function subscribe() {
+        var s = page.state, name = page.nameText
+        if (!s) return
+        page.sendFromList({ title: name || s.query, follow: { query: s.query, endpoint: s.endpoint, items: s.items, name: name, wire: s.wireQuery && s.wireQuery !== s.query ? s.wireQuery : "", series: -1 } })
     }
-    // The last action on the release list: who took it
-    property string actionTaker: ""
-    function subscribe() { if (page.state) page.subscribeTo(page.state, page.nameText, page.taker()) }
-    function subscribeTo(state, name, taker) {
-        page.actionRetry = function() { page.subscribeTo(state, name, taker) }
-        page.actionTaker = taker.name
-        var wire = state.wireQuery && state.wireQuery !== state.query ? state.wireQuery : ""
-        act(Door.subscribe(state.query, state.endpoint, state.items, name, wire, -1, taker.to))
-    }
-    function download(items) { if (items.length) page.downloadTo(items, page.nameText, page.taker()) }
-    function downloadTo(items, name, taker) {
-        page.actionRetry = function() { page.downloadTo(items, name, taker) }
-        page.actionTaker = taker.name
-        act(taker.to.length ? Door.downloadReleasesWith(items, name, { to: taker.to }) : Door.downloadReleases(items, name))
+    function download(items) {
+        if (!items.length) return
+        page.sendFromList({ title: items.length === 1 ? items[0].title : page.nameText || page.state.query, links: items.map(function(i) { return i.link }), download: { items: items, name: page.nameText, options: null } })
     }
     function movie() {
         var one = selectedItems()
-        if (one.length !== 1) { page.actionRetry = null; page.failAction(null); page.actionError = words.t("downloads-movie-tick-one"); return }
-        page.movieTo(one[0].link, page.taker())
-    }
-    function movieTo(link, taker) {
-        page.actionRetry = function() { page.movieTo(link, taker) }
-        page.actionTaker = taker.name
-        act(Door.call("DownloadMovie", { link: link, to: taker.to }))
+        if (one.length !== 1) { page.listEnds = page.listEnds.concat([{ title: "", ok: false, text: words.t("downloads-movie-tick-one"), detail: "", label: "", act: null }]); return }
+        page.sendFromList({ title: one[0].title, links: [one[0].link], download: { film: one[0].link } })
     }
     function previewSubscription() {
         if (!page.state) return
         var r = Door.call("PreviewSubscription", { query: page.state.query, endpoint: page.state.endpoint, items: page.state.items })
-        if (r.error) { page.failAction(r.error, page.previewSubscription); return }
+        if (r.error) { page.listEnd("", r.error, "", page.previewSubscription); return }
         page.previewJob = r.reply.job
     }
 
@@ -1301,16 +1323,48 @@ Item {
     // or on the folder itself when the library has no series for it.
     function folderOf(path) { return String(path || "").replace(/[\\/]+$/, "") }
     function torrentKey(t) { return t.series_id !== null && t.series_id !== undefined ? "s" + t.series_id : "p" + folderOf(t.save_path) }
-    function ruleKey(r) { return r.show ? "s" + r.show.series_id : "p" + folderOf(r.save_path) }
+    // A rule with neither a show nor a folder goes by its name
+    function ruleKey(r) { var f = folderOf(r.save_path); return r.show ? "s" + r.show.series_id : f !== "" ? "p" + f : "r" + r.name }
     function titleOf(r) { return r.show ? r.show.title : r.name }
     function ruleForSeries(id) { for (var i = 0; i < followed.length; i++) if (followed[i].show && followed[i].show.series_id === id) return followed[i]; return null }
-    // A twin's folder leads to its show's card too
+    // Folders that are no single show's own (#2252): the one downloads go to, a library
+    // folder, one that holds other shows' folders, and one the torrents or the rules of
+    // several shows, or any film, save into. A torrent or a rule is never told to be a show's
+    // by such a folder alone.
+    readonly property var sharedFolders: {
+        var shared = { "": true }, used = {}, rulesIn = {}
+        if (status && status.save_folder) shared[page.folderOf(status.save_folder.path)] = true
+        page.folders.forEach(function(f) { shared[page.folderOf(f.path)] = true })
+        torrents.forEach(function(t) {
+            var f = page.folderOf(t.save_path), of = page.torrentKey(t)
+            if (used[f] !== undefined && used[f] !== of) shared[f] = true
+            used[f] = of
+            var show = page.shows[t.series_id]
+            if (show && show.kind === "Movie") shared[f] = true
+        })
+        followed.forEach(function(lead, i) {
+            page.rulesOf(lead).forEach(function(r) {
+                var f = page.folderOf(r.save_path)
+                if (rulesIn[f] !== undefined && rulesIn[f] !== i) shared[f] = true
+                rulesIn[f] = i
+            })
+        })
+        Object.keys(used).concat(Object.keys(rulesIn)).forEach(function(f) {
+            for (var at = page.above(f); at !== ""; at = page.above(at)) { if (shared[at] === "walked") break; shared[at] = shared[at] || "walked" }
+        })
+        return shared
+    }
+    // The folder a folder is in, "" at the top
+    function above(folder) { return folder.replace(/[\\/]*[^\\/]*$/, "") }
+    // The rule of a torrent group. A twin's folder leads to its show's card too
     readonly property var ruleByKey: {
         var m = {}
         for (var i = 0; i < followed.length; i++) {
             var f = followed[i]
-            m[ruleKey(f)] = f
-            ;(f.twins || []).forEach(function(t) { if (!m[page.ruleKey(t)]) m[page.ruleKey(t)] = f })
+            page.rulesOf(f).forEach(function(r) {
+                var k = page.ruleKey(r)
+                if (!m[k] && (r.show || !page.sharedFolders[page.folderOf(r.save_path)])) m[k] = f
+            })
         }
         return m
     }
@@ -1396,18 +1450,17 @@ Item {
     // One card per show: rules that fill one show (an older app followed a show again beside
     // its first rule) are one subscription here, led by one that still fetches, and the rest
     // ride along as `twins` so unsubscribing takes them all (#1486). A rule with no library
-    // show is told by its folder, or by its name without the " @endpoint" an engine adds
+    // show is told by its name, without the " @endpoint" an engine adds. A folder alone tells
+    // nothing: rules made in the client can all save into one, or name none
     function leads(r) { return r.rule_enabled !== false && r.followable !== false }
     function plainName(r) { return String(r.name).replace(/ @\S+( \d+)?$/, "").toLowerCase() }
     readonly property var followed: {
         var m = {}, order = []
         for (var i = 0; i < rules.length; i++) {
-            var r = rules[i], k = page.ruleKey(r), n = r.show ? "" : "n" + page.plainName(r), g = m[k] || (n ? m[n] : undefined)
-            if (!g) { g = { rule: r, twins: [] }; order.push(g) }
+            var r = rules[i], k = r.show ? page.ruleKey(r) : "n" + page.plainName(r), g = m[k]
+            if (!g) { g = m[k] = { rule: r, twins: [] }; order.push(g) }
             else if (page.leads(r) && !page.leads(g.rule)) { g.twins.push(g.rule); g.rule = r }
             else g.twins.push(r)
-            m[k] = g
-            if (n) m[n] = g
         }
         return order.map(function(g) { return g.twins.length ? Object.assign({}, g.rule, { twins: g.twins }) : g.rule })
     }
@@ -1499,7 +1552,7 @@ Item {
     function openGroup(g) {
         page.feed = null
         page.feedAfterRules = false
-        page.detail = { key: g.key, rule: g.rule ? g.rule.name : "", folder: g.folder, seriesId: g.show ? g.show.series_id : -1, title: g.title }
+        page.detail = { group: true, key: g.key, rule: g.rule ? g.rule.name : "", folder: g.folder, seriesId: g.show ? g.show.series_id : -1, title: g.title }
         page.readFeed()
         scroll.contentY = 0
     }
@@ -1525,9 +1578,8 @@ Item {
     function watchSubscription(result) {
         page.feed = null
         page.feedAfterRules = false
-        page.detail = { key: page.searchShow ? "s" + page.searchShow.series_id : "p" + page.folderOf(result.save_path), rule: result.name,
-                        folder: page.folderOf(result.save_path), seriesId: page.searchShow ? page.searchShow.series_id : -1,
-                        title: page.searchShow ? page.searchShow.title : result.name }
+        // The new rule's own page: the library show its folder fills is named once the rules say so
+        page.detail = { key: "p" + page.folderOf(result.save_path), rule: result.name, folder: page.folderOf(result.save_path), seriesId: -1, title: result.name }
         page.ruleView = null
         // The event names no feed, whose address can hold a login and a key: the feed is
         // read from the new rule, from whichever of the rule read and the rule list read
@@ -1549,12 +1601,29 @@ Item {
         for (var j = 0; j < rules.length; j++) if (rules[j].name === detail.rule) return rules[j]
         return null
     }
-    readonly property var detailShow: detailRule && detailRule.show ? detailRule.show : (detail && detail.seriesId >= 0 ? (shows[detail.seriesId] || null) : null)
-    function torrentsFor(key, folder) {
-        return torrents.filter(function(t) { return page.torrentKey(t) === key || (folder !== "" && page.folderOf(t.save_path) === folder) })
+    // The torrents of a rule: its show's, or those its own folder holds
+    function torrentsForRule(r) { return torrentsOf(ownKey(r)) }
+    function torrentsOf(key) { return torrents.filter(function(t) { return page.torrentKey(t) === key }) }
+    // "" for a rule whose folder is not its own. The library can know a fresh subscription's
+    // show, and link its torrents, before the rules are read again
+    function ownKey(r) {
+        if (r.show) return page.ruleKey(r)
+        var folder = page.folderOf(r.save_path)
+        if (page.sharedFolders[folder]) return ""
+        for (var i = 0; i < torrents.length; i++) {
+            var show = page.folderOf(torrents[i].save_path) === folder ? page.shows[torrents[i].series_id] : null
+            if (show && Fmt.baseName(show.path || "") === Fmt.baseName(folder)) return "s" + show.series_id
+        }
+        return "p" + folder
     }
-    readonly property var detailTorrents: detail ? torrentsFor(detail.key, detailRule ? folderOf(detailRule.save_path) : (detail.folder || ""))
-        .sort(function(a, b) { return String(a.name).localeCompare(String(b.name)) }) : []
+    // What the page of a rule, or of a torrent group, is about: a group is what its card says
+    readonly property string detailKey: {
+        if (!detail) return ""
+        if (detail.group && (detail.key.charAt(0) === "s" || torrentsOf(detail.key).length)) return detail.key
+        return ownKey(detailRule || { name: detail.rule, save_path: detail.folder, show: null })
+    }
+    readonly property var detailShow: detailRule && detailRule.show ? detailRule.show : detailKey.charAt(0) === "s" ? shows[detailKey.slice(1)] || null : null
+    readonly property var detailTorrents: torrentsOf(detailKey).sort(function(a, b) { return String(a.name).localeCompare(String(b.name)) })
     function readFeed() {
         var r = page.detailRule
         if (!r || !r.feed_url) { if (!page.watching) page.feed = null; return }
@@ -1586,12 +1655,9 @@ Item {
     function downloadEntry(e) {
         var name = page.detailRule ? page.detailRule.name : Fmt.baseName(page.detail.folder || "")
         var item = { title: e.title, link: e.link, seeders: e.seeders, leechers: e.leechers, downloads: e.downloads, size: e.size, page: e.page }
-        page.sendEntry(item, name, page.detailShow ? page.detailShow.series_id : null, page.taker())
-    }
-    // Said to be sent once the client or the host took it, and a failure shows over the show
-    function sendEntry(item, name, series, taker) {
-        var r = taker.to.length ? Door.downloadReleasesWith([item], name, { to: taker.to, series: series }) : Door.downloadReleases([item], name)
-        page.awaitSent(r, item.title, taker, function() { page.sendEntry(item, name, series, taker) })
+        var taker = page.taker()
+        frame.downloadSends.send({ title: item.title, key: "", taker: taker, follow: null,
+            download: { items: [item], name: name, options: taker.to.length ? { series: page.detailShow ? page.detailShow.series_id : null } : null } })
     }
     function control(hash, action) { controlMany([hash], action) }
     // The lowest episode a torrent carries, skipped files aside, so the show view and
@@ -1645,9 +1711,9 @@ Item {
     // ---- Removals: one sheet asks, a queue runs them one at a time
     function sumSize(list) { var n = 0; for (var i = 0; i < list.length; i++) n += list[i].size || 0; return n }
     function targetForRule(r) {
-        var ts = page.torrentsFor(page.ruleKey(r), page.folderOf(r.save_path))
+        var ts = page.torrentsForRule(r)
         return { title: page.titleOf(r), rule: r.name, hashes: ts.map(function(t) { return t.hash }), series: r.show ? r.show.series_id : -1,
-                 rkey: "r:" + r.name, tkeys: ts.map(function(t) { return "t:" + t.hash }), size: page.sumSize(ts), folder: r.show ? r.show.path : "" }
+                 rkey: "r:" + r.name, tkeys: ts.map(function(t) { return "t:" + t.hash }), size: page.sumSize(ts), folder: r.show ? r.show.path || "" : "" }
     }
     // A show's rule and the twins beside it: each twin goes on its own, with the torrents of
     // its folder that the show's rule does not take already
@@ -1655,17 +1721,17 @@ Item {
         var lead = page.targetForRule(r), seen = {}
         lead.hashes.forEach(function(h) { seen[h] = true })
         return [lead].concat((r.twins || []).map(function(twin) {
-            var ts = page.torrentsFor(page.ruleKey(twin), page.folderOf(twin.save_path)).filter(function(t) { return !seen[t.hash] })
+            var ts = page.torrentsForRule(twin).filter(function(t) { return !seen[t.hash] })
             ts.forEach(function(t) { seen[t.hash] = true })
             return { title: lead.title, rule: twin.name, hashes: ts.map(function(t) { return t.hash }), series: -1, rkey: "r:" + twin.name,
                      tkeys: ts.map(function(t) { return "t:" + t.hash }), size: page.sumSize(ts), folder: "" }
         }))
     }
     // A show older builds followed more than once: its rules, the one leading the card first.
-    // The picker names each by what tells them apart: its source, its search, its torrents.
+    // The picker names each, with what tells them apart: its source, its search, its torrents.
     function rulesOf(r) { return [r].concat(r.twins || []) }
     function ruleFacts(r) {
-        var f = [page.endpointFor(r.feed_url) || frame.feedHost(r.feed_url)]
+        var f = [r.name, page.endpointFor(r.feed_url) || frame.feedHost(r.feed_url)]
         if (r.query) f.push(r.query)
         f.push(words.t("downloads-torrents", { count: r.torrent_count || 0 }))
         if (r.followable === false) f.push(words.t("downloads-sub-nofeed"))
@@ -1705,74 +1771,72 @@ Item {
     function hashCount(ts) { var n = 0; for (var i = 0; i < ts.length; i++) n += ts[i].hashes.length; return n }
     function targetForGroup(g) {
         return { title: g.title, rule: "", hashes: g.torrents.map(function(t) { return t.hash }), series: g.show ? g.show.series_id : -1,
-                 rkey: "", tkeys: ["g:" + g.key].concat(g.torrents.map(function(t) { return "t:" + t.hash })), size: g.size, folder: g.show ? g.show.path : "" }
+                 rkey: "", tkeys: ["g:" + g.key].concat(g.torrents.map(function(t) { return "t:" + t.hash })), size: g.size, folder: g.show ? g.show.path || "" : "" }
     }
     function targetForTorrent(t) {
         return { title: t.name, rule: "", hashes: [t.hash], series: -1, rkey: "", tkeys: ["t:" + t.hash], size: t.size || 0, folder: "" }
     }
-    // A client on another machine keeps its files there: it deletes them itself, the trash cannot
-    readonly property bool filesHere: {
-        var s = status ? status.settings : null
-        if (!s || s.torrent_mode === "Managed") return true
-        var host = String(s.torrent_url).replace(/^[a-z]+:\/\//i, "").replace(/[\/?#].*$/, "").replace(/^.*@/, "")
-        host = host.charAt(0) === "[" ? host.slice(1, host.indexOf("]")) : host.replace(/:\d*$/, "")
-        return ["127.0.0.1", "localhost", "::1"].indexOf(host.toLowerCase()) >= 0
+    // A client on another machine keeps its files there: it deletes them itself, for good, and
+    // the trash cannot take them. The core says where it is
+    readonly property bool filesHere: !status || !status.save_folder || status.save_folder.here !== false
+    // The line of the question's files box. `wrote` is what the torrents wrote, in words, and
+    // `folder` a folder on this machine that goes too; either can be ""
+    function filesText(wrote, folder) {
+        if (wrote === "" || page.filesHere)
+            return words.t("remove-also-trash", { where: wrote !== "" && folder !== "" ? words.t("downloads-files-folder-and", { folder: folder, torrents: wrote }) : wrote || folder })
+        return folder !== "" ? words.t("remove-also-delete-and-trash", { where: wrote, client: page.activeClientName, folder: folder })
+            : words.t("remove-also-delete", { where: wrote, client: page.activeClientName })
     }
-    function filesWhere(t) {
-        var torrents = page.filesHere ? words.t("downloads-files-torrents") : words.t("downloads-files-torrents-remote", { client: page.activeClientName })
-        return t.folder !== "" ? words.t("downloads-files-folder-and", { folder: t.folder, torrents: torrents }) : torrents
-    }
+    function filesOf(count, folder) { return page.filesText(count > 0 ? words.t("downloads-files-torrents") : "", folder) }
     // A removal's sentence, with "The subscription stays." after it when the show has one
     function subscriptionStays(base, has) { return has ? words.t("downloads-subscription-stays", { base: base }) : base }
     function askUnsubscribe(anchor, r) {
-        var ts = page.targetsForRule(r), t = ts[0]
+        var ts = page.targetsForRule(r), t = ts[0], all = page.rulesOf(r)
         frame.askRemoval(anchor, {
             heading: words.t("downloads-unsubscribe-heading", { title: t.title }),
             base: words.t("downloads-unsubscribe-base", { client: page.clientName }),
             rule: true, torrentCount: page.hashCount(ts),
-            canFiles: page.hashCount(ts) > 0 || t.series >= 0,
-            filesWhere: page.filesWhere(t)
+            names: all.length > 1 ? all.map(function(x) { return x.name }) : [],
+            canFiles: page.hashCount(ts) > 0 || t.folder !== "",
+            filesText: page.filesOf(page.hashCount(ts), t.folder)
         }, function(choice) { page.enqueue(ts, choice) })
     }
     function askUnsubscribeComplete(anchor) {
-        var ts = [].concat.apply([], page.completeRules.map(page.targetsForRule)), n = 0
-        for (var i = 0; i < ts.length; i++) n += ts[i].hashes.length
+        var ts = [].concat.apply([], page.completeRules.map(page.targetsForRule)), n = page.hashCount(ts)
         frame.askRemoval(anchor, {
             heading: words.t("downloads-unsubscribe-complete-heading", { count: page.completeRules.length }),
             base: words.t("downloads-unsubscribe-complete-base", { client: page.clientName }),
+            names: ts.map(function(t) { return t.rule }),
             rule: true, torrentCount: n, canFiles: true,
-            filesWhere: words.t("downloads-files-folders-and-torrents")
+            filesText: n > 0 && page.filesHere ? words.t("remove-also-trash", { where: words.t("downloads-files-folders-and-torrents") }) : page.filesOf(n, words.t("downloads-files-their-folders"))
         }, function(choice) { page.enqueue(ts, choice) })
     }
     function askRemoveGroup(anchor, g) {
         var t = page.targetForGroup(g)
-        // Still downloading: it is a cancel, as in the show view, and what it wrote so far
-        // goes with it unless unticked
+        // Still downloading: it is a cancel, as in the show view
         if (page.groupState(g) === "downloading") {
-            frame.askRemoval(anchor, {
+            page.askCancel(anchor, g.torrents, {
                 heading: words.t("downloads-cancel-heading", { title: t.title }),
-                base: page.subscriptionStays(words.t("downloads-cancel-group-base", { count: t.hashes.length, client: page.clientName }), !!g.rule),
-                rule: false, torrentCount: t.hashes.length, canFiles: true, filesOn: true,
-                filesWhere: words.t("downloads-files-so-far-it"),
-                confirmText: words.t("downloads-cancel-download"), keepText: words.t("downloads-keep-downloading")
-            }, function(choice) { page.enqueue([t], choice) })
+                base: function(n) { return words.t("downloads-cancel-group-base", { count: n, client: page.clientName }) },
+                stays: !!g.rule, wrote: words.t("downloads-files-so-far-it"), confirmText: words.t("downloads-cancel-download")
+            })
             return
         }
         frame.askRemoval(anchor, {
             heading: words.t("downloads-remove-heading", { title: t.title }),
             base: page.subscriptionStays(words.t("downloads-remove-group-base", { count: t.hashes.length, client: page.clientName }), !!g.rule),
             rule: false, torrentCount: t.hashes.length, canFiles: true,
-            filesWhere: page.filesWhere(t)
+            filesText: page.filesOf(t.hashes.length, t.folder)
         }, function(choice) { page.enqueue([t], choice) })
     }
+    // Only the torrents whose files are missing: a show's others stay in the client
     function askRemoveBroken(anchor, groups) {
-        var ts = groups.map(page.targetForGroup), n = 0
-        for (var i = 0; i < ts.length; i++) n += ts[i].hashes.length
+        var gone = [].concat.apply([], groups.map(function(g) { return g.torrents.filter(function(t) { return t.state === "missingFiles" }) }))
         frame.askRemoval(anchor, {
-            heading: words.t("downloads-remove-broken-heading", { count: ts.length }),
-            base: words.t("downloads-remove-broken-base", { count: n, client: page.clientName }),
-            rule: false, torrentCount: n, canFiles: false
-        }, function(choice) { page.enqueue(ts, { torrents: true, files: false }) })
+            heading: words.t("downloads-remove-missing-heading", { count: gone.length }),
+            base: words.t("downloads-remove-missing-base", { count: gone.length, client: page.clientName }),
+            rule: false, torrentCount: gone.length, canFiles: false
+        }, function() { page.enqueue(gone.map(page.targetForTorrent), { torrents: true, files: false }) })
     }
     function askRemoveTorrent(anchor, torrent) {
         var t = page.targetForTorrent(torrent)
@@ -1780,39 +1844,44 @@ Item {
             heading: words.t("downloads-remove-torrent-heading"),
             base: torrent.name,
             rule: false, torrentCount: 1, canFiles: true,
-            filesWhere: words.t("downloads-files-it-downloaded")
+            filesText: page.filesText(words.t("downloads-files-it-downloaded"), "")
         }, function(choice) { page.enqueue([t], choice) })
     }
-    // Stopping a download part way: the torrent goes, and what it wrote so far with it
-    // unless unticked, since half an episode is no use to anyone
-    function askCancelTorrent(anchor, torrent) {
-        // One that has it all is taken out of the client, its files left alone
-        if ((torrent.progress || 0) >= 1) { page.askRemoveTorrent(anchor, torrent); return }
-        var t = page.targetForTorrent(torrent)
-        frame.askRemoval(anchor, {
-            heading: words.t("downloads-cancel-torrent-heading"),
-            base: torrent.name,
-            rule: false, torrentCount: 1, canFiles: true, filesOn: true,
-            filesWhere: words.t("downloads-files-so-far-it"),
-            confirmText: words.t("downloads-cancel-download"), keepText: words.t("downloads-keep-downloading")
-        }, function(choice) { page.enqueue([t], choice) })
-    }
-    function askCancelTorrents(anchor, list) {
-        if (list.length === 1) { page.askCancelTorrent(anchor, list[0]); return }
-        // Those that have it all go out of the client with the rest, their files left alone
+    // Stopping downloads part way: those torrents go, and what they wrote so far with them
+    // unless unticked, since half an episode is no use to anyone. On another machine nothing
+    // brings it back, so there it is ticked by hand. Those that have it all go out of the
+    // client with the rest, their files left alone.
+    function askCancel(anchor, list, ask) {
         var whole = list.filter(function(t) { return (t.progress || 0) >= 1 })
         var part = list.filter(function(t) { return (t.progress || 0) < 1 })
-        if (!part.length) { page.askRemoveFinished(anchor, list); return }
-        var base = words.t("downloads-cancel-many-base", { client: page.clientName })
+        var base = ask.base(part.length)
+        if (whole.length) base = words.t("downloads-cancel-many-finished", { base: base, count: whole.length, client: page.clientName })
         frame.askRemoval(anchor, {
-            heading: words.t("downloads-cancel-many-heading", { count: part.length }),
-            base: whole.length ? words.t("downloads-cancel-many-finished", { base: base, count: whole.length, client: page.clientName }) : base,
-            rule: false, torrentCount: part.length, canFiles: true, filesOn: true,
-            filesWhere: words.t("downloads-files-so-far-they"),
-            confirmText: words.t("downloads-cancel-all"), keepText: words.t("downloads-keep-downloading")
+            heading: ask.heading, base: page.subscriptionStays(base, ask.stays === true),
+            rule: false, torrentCount: part.length, canFiles: true, filesOn: page.filesHere,
+            filesText: page.filesText(ask.wrote, ""),
+            confirmText: ask.confirmText, keepText: words.t("downloads-keep-downloading")
         }, function(choice) {
             page.enqueue(part.map(page.targetForTorrent), choice)
             page.enqueue(whole.map(page.targetForTorrent), Object.assign({}, choice, { torrents: true, files: false }))
+        })
+    }
+    function askCancelTorrent(anchor, torrent) {
+        // One that has it all is taken out of the client, its files left alone
+        if ((torrent.progress || 0) >= 1) { page.askRemoveTorrent(anchor, torrent); return }
+        page.askCancel(anchor, [torrent], {
+            heading: words.t("downloads-cancel-torrent-heading"), base: function() { return torrent.name },
+            wrote: words.t("downloads-files-so-far-it"), confirmText: words.t("downloads-cancel-download")
+        })
+    }
+    function askCancelTorrents(anchor, list) {
+        if (list.length === 1) { page.askCancelTorrent(anchor, list[0]); return }
+        var stops = list.filter(function(t) { return (t.progress || 0) < 1 }).length
+        if (!stops) { page.askRemoveFinished(anchor, list); return }
+        page.askCancel(anchor, list, {
+            heading: words.t("downloads-cancel-many-heading", { count: stops }),
+            base: function() { return words.t("downloads-cancel-many-base", { client: page.clientName }) },
+            wrote: words.t("downloads-files-so-far-they"), confirmText: words.t("downloads-cancel-all")
         })
     }
     // A show's torrents, all of them finished: nothing is deleted unless ticked
@@ -1821,18 +1890,20 @@ Item {
         frame.askRemoval(anchor, {
             heading: words.t("downloads-remove-heading", { title: show ? show.title : list[0].name }),
             base: words.t("downloads-remove-group-base", { count: list.length, client: page.clientName }),
-            rule: false, torrentCount: list.length, canFiles: true, filesWhere: page.filesWhere({ folder: "" })
+            rule: false, torrentCount: list.length, canFiles: true, filesText: page.filesOf(list.length, "")
         }, function(choice) { page.enqueue(list.map(page.targetForTorrent), choice) })
     }
     function askRemoveDetail(anchor) {
         if (page.detail === null) return
-        var t = { title: page.detail.title, rule: "", hashes: page.detailTorrents.map(function(x) { return x.hash }), series: page.detail.seriesId,
+        // Its library folder goes too, and only one the question can name
+        var show = page.detailShow, folder = show ? show.path || "" : ""
+        var t = { title: show ? show.title : page.detail.title, rule: "", hashes: page.detailTorrents.map(function(x) { return x.hash }), series: folder !== "" ? show.series_id : -1,
                   rkey: "", tkeys: ["g:" + page.detail.key].concat(page.detailTorrents.map(function(x) { return "t:" + x.hash })), size: page.sumSize(page.detailTorrents),
-                  folder: page.detailShow ? page.detailShow.path : "" }
+                  folder: folder }
         frame.askRemoval(anchor, {
             heading: words.t("downloads-remove-heading", { title: t.title }),
             base: page.subscriptionStays(words.t("downloads-remove-detail-base", { count: t.hashes.length, client: page.clientName }), !!page.detailRule),
-            rule: false, torrentCount: t.hashes.length, canFiles: true, filesWhere: page.filesWhere(t)
+            rule: false, torrentCount: t.hashes.length, canFiles: true, filesText: page.filesOf(t.hashes.length, folder)
         }, function(choice) { page.enqueue([t], choice) })
     }
     function mark(keys, on) {
@@ -1841,6 +1912,7 @@ Item {
         page.removing = o
     }
     function isRemoving(key) { return page.removing[key] === true }
+    function groupBusy(g) { return g.torrents.every(function(t) { return page.isRemoving("t:" + t.hash) }) }
     function pruneRemoving() {
         var names = {}, hashes = {}, groups = {}, live = {}
         for (var i = 0; i < rules.length; i++) names[rules[i].name] = true
@@ -1904,6 +1976,7 @@ Item {
         function onSearchFinished(job, res) {
             if (job !== page.aniJob) return
             page.aniHits = res || []
+            page.aniState = "done"
         }
         // A core started anew knows nothing of a connect the old one had going
         function onReadyChanged() { if (Door.ready && page.connecting) { page.reload(); page.connectEnded() } }
@@ -1978,20 +2051,6 @@ Item {
             }
         }
         function onSubscriptionPreviewed(job, spec) { if (job === page.previewJob) page.preview = spec }
-        function onSubscribed(job, result) {
-            if (job === page.followJob) {
-                page.followJob = -1
-                page.getActing = false
-                page.getLine = (page.getLine !== "" ? page.getLine + " " : "") + (result.pending ? words.t("downloads-asked-to-subscribe", { name: result.name, client: page.followPlan.taker.name }) : words.t("downloads-subscribed-as", { name: result.name }))
-                page.loadRules()
-                return
-            }
-            if (job !== page.actionJob) return
-            page.acting = false
-            page.actionLine = result.pending ? words.t("downloads-asked-to-subscribe", { name: result.name, client: page.actionTaker }) : words.t("downloads-subscribed-as", { name: result.name })
-            // A host's rule lives there: its result names no folder, and there is nothing here to open
-            if (result.save_path) page.watchSubscription(result)
-        }
         function onSubscriptionRepaired(job, name, mustContain, found) {
             if (job !== page.repairJob) return
             page.repairJob = -1
@@ -2018,27 +2077,6 @@ Item {
                 if (rule.feeds.length > 0) page.askFeed(rule.feeds[0], [])
                 else page.feed = null
             }
-        }
-        function onTorrentsAdded(job, result) {
-            var sent = page.takeMagnetJob(job)
-            if (sent) {
-                frame.toast(words.t(result.pending ? "downloads-sent-to-client-adding" : "downloads-sent-to-client", { title: sent.title, client: sent.client }))
-                page.pollTorrents()
-                return
-            }
-            if (job === page.getJob) {
-                page.getJob = -1
-                page.getLine = words.t(result.pending ? "downloads-sent-torrents-adding" : "downloads-sent-torrents", { count: result.count, client: page.getTaker })
-                page.pollTorrents()
-                if (page.pendingFollow) page.follow(page.pendingFollow)
-                else page.getActing = false
-                return
-            }
-            if (job !== page.actionJob) return
-            page.acting = false
-            page.actionLine = result.pending ? words.t("downloads-sent-torrents-adding", { count: result.count, client: page.actionTaker }) : words.t("downloads-added-torrents", { count: result.count })
-            page.selected = {}
-            page.pollTorrents()
         }
         function onTorrentsRead(torrents, transfer, shows) {
             if (frame.removalOpen) return
@@ -2086,13 +2124,7 @@ Item {
                 page.setResult(gn, { state: "error", error: page.errorWords(error), detail: page.detailOf(error) })
                 return
             }
-            if (job === page.getJob || job === page.followJob) {
-                // A follow that failed after its downloads went through is tried again alone
-                var plan = page.followPlan, again = job === page.followJob && plan ? function() { page.follow(plan) } : page.getRetry
-                page.getJob = -1; page.followJob = -1; page.getActing = false; page.pendingFollow = null
-                page.failGet(error, again)
-                return
-            }
+            if (job === page.aniJob) { page.aniJob = -1; page.aniState = "failed"; return }
             if (job === page.checkJob) { page.checkJob = -1; frame.fail(error, page.checkSources); return }
             if (page.searchJobs[job] !== undefined) {
                 var fn = page.searchJobs[job]
@@ -2103,8 +2135,6 @@ Item {
             }
             if (job === page.startJob) { page.startDone(false, error); return }
             if (job === page.searchJob) { page.searchJob = -1; page.searching = false; page.failSearch(error, function() { page.runSearch() }) }
-            else if (job === page.actionJob) { page.acting = false; page.failAction(error, page.actionRetry) }
-            else if (page.magnetJobs[job] !== undefined) frame.fail(error, page.takeMagnetJob(job).retry)
             else if (job === page.connectJob) { page.reload(); page.connectEnded(); if (page.visible) frame.fail(error, page.connect) }
             else if (job === page.previewJob) { page.previewJob = -1; frame.fail(error, page.previewSubscription) }
             else if (job === page.repairJob) { page.repairJob = -1; page.repairLabel = ""; frame.fail(error, page.repairRule) }
@@ -2120,7 +2150,7 @@ Item {
         }
         function onJobCancelled(job, kind) {
             if (page.isSetup(kind)) page.setupLabel = ""
-            page.takeMagnetJob(job)
+            if (job === page.aniJob) { page.aniJob = -1; page.aniState = "failed" }
             if (page.getJobs[job] !== undefined) { var cn = page.getJobs[job]; var cj = Object.assign({}, page.getJobs); delete cj[job]; page.getJobs = cj; page.setResult(cn, { state: "idle" }) }
             if (job === page.runningJob) { page.queue.forEach(function(q) { page.mark(q.keys, false) }); page.queue = []; page.finishRunning(false) }
             page.keepDone(job)
@@ -2132,7 +2162,6 @@ Item {
             }
             if (job === page.startJob) { page.startJob = -1; page.startName = ""; if (startSheet.item) startSheet.item.busy = false }
             if (job === page.searchJob) { page.searchJob = -1; page.searching = false }
-            else if (job === page.actionJob) page.acting = false
             else if (job === page.connectJob) page.connectEnded()
         }
     }
@@ -2141,6 +2170,7 @@ Item {
     // what it was opened from).
     Timer { interval: page.torrentOn && (page.activeTorrents.length || page.watching) ? 2000 : 15000; running: page.visible && Door.ready && (page.torrentOn || (page.clientLost && !page.connecting)) && !frame.removalOpen; repeat: true; onTriggered: page.pollTorrents() }
     Component.onCompleted: {
+        frame.downloadSends.page = page
         reload()
         readTargets()
         connect()
@@ -2167,9 +2197,9 @@ Item {
     // may still run, and ends while the page is hidden
     readonly property bool keep: {
         function none(map) { return Object.keys(map).length === 0 }
-        return page.home && page.query === "" && !page.acting && page.queue.length === 0 && !startSheet.visible
-            && page.checkJob < 0 && page.startJob < 0 && page.getJob < 0 && page.followJob < 0 && page.runningJob < 0 && page.repairJob < 0
-            && none(page.magnetJobs) && none(page.getJobs) && none(page.searchJobs) && none(page.keepJobs) && none(page.pending)
+        return page.home && page.query === "" && page.queue.length === 0 && !startSheet.visible
+            && page.checkJob < 0 && page.startJob < 0 && page.runningJob < 0 && page.repairJob < 0
+            && none(page.getJobs) && none(page.searchJobs) && none(page.keepJobs) && none(page.pending)
     }
     function returned(changed) {
         page.nowMs = Date.now()
@@ -2394,11 +2424,11 @@ Item {
                 else if (page.suggesting && page.suggestIndex > 0 && page.suggestRows.length >= page.suggestIndex) page.pickSuggestion(page.suggestRows[page.suggestIndex - 1])
                 else page.runSearch()
             }
-            onStepped: function(by) { if (page.suggesting) page.suggestIndex = Math.max(page.suggestFirst, Math.min(page.suggestCount, page.suggestIndex + by)) }
+            onStepped: function(by) { if (page.suggesting) page.suggestKey = page.suggestKeys[Math.max(page.suggestFirst, Math.min(page.suggestCount, page.suggestIndex + by))] || "" }
             onTextChanged: {
                 // A magnet searches nothing, so the last search's list makes way for its rows
                 if (page.magnetMode && (page.state !== null || page.searchError !== "")) page.clearSearch()
-                page.suggestClosed = false; page.suggestIndex = page.suggestFirst; aniDebounce.restart()
+                page.suggestClosed = false; page.suggestKey = ""; page.aniState = "out"; aniDebounce.restart()
             }
             onCleared: { page.aniHits = [] }
         }
@@ -2787,7 +2817,7 @@ Item {
             }
             // The show the search names, when the library has it
             Tile {
-                visible: !!page.searchShow && !page.showDismissed && !!page.state
+                visible: !!page.searchShow && !!page.state
                 width: parent.width
                 implicitHeight: theme.space(36)
                 height: visible ? implicitHeight : 0
@@ -3001,14 +3031,25 @@ Item {
                                 Label { visible: !!(page.preview && page.preview.must_contain); width: parent.width; text: page.preview ? words.t("downloads-preview-must", { terms: page.preview.must_contain }) : ""; role: "ledger"; color: theme.textDim; wrapMode: Text.Wrap }
                                 Label { visible: !!(page.preview && page.preview.must_not_contain); width: parent.width; text: page.preview ? words.t("downloads-preview-must-not", { terms: page.preview.must_not_contain }) : ""; role: "ledger"; color: theme.textDim; wrapMode: Text.Wrap }
                             }
-                            Label { visible: page.actionLine !== ""; width: parent.width; text: page.actionLine; role: "ui"; font.pointSize: theme.typeSmall; color: theme.caughtUp; wrapMode: Text.Wrap }
-                            ErrorLine {
-                                objectName: "downloads-action-error"
-                                width: parent.width
-                                text: page.actionError
-                                detail: page.actionErrorDetail
-                                actionText: page.actionFix.label || ""
-                                action: page.actionFix.act || null
+                            Repeater {
+                                model: page.listEnds
+                                Column {
+                                    id: end
+                                    required property var modelData
+                                    // Named once there is more than one, and always when it failed
+                                    readonly property string said: modelData.title !== "" && (!modelData.ok || page.listEnds.length > 1)
+                                        ? words.t("downloads-send-said", { title: modelData.title, text: modelData.text }) : modelData.text
+                                    width: parent.width
+                                    Label { objectName: "downloads-action-line"; visible: end.modelData.ok; width: parent.width; text: end.said; role: "ui"; font.pointSize: theme.typeSmall; color: theme.caughtUp; wrapMode: Text.Wrap }
+                                    ErrorLine {
+                                        objectName: "downloads-action-error"
+                                        width: parent.width
+                                        text: end.modelData.ok ? "" : end.said
+                                        detail: end.modelData.detail
+                                        actionText: end.modelData.label
+                                        action: end.modelData.act
+                                    }
+                                }
                             }
                         }
                     }
@@ -3034,6 +3075,7 @@ Item {
                 active: page.getActive
                 sourceOn: function(name) { var m = frame.downloadsSources; return page.sourceOn(name) }
                 acting: page.getActing
+                remoteClient: page.filesHere ? "" : page.activeClientName
                 clientName: page.target ? page.target.device : page.activeClientName
                 hostName: page.target ? page.target.device : ""
                 held: page.held
@@ -3575,7 +3617,7 @@ Item {
                         cubes: gl.state !== "downloading" && modelData.show && modelData.show.cubes ? modelData.show.cubes : ""
                         actionText: page.groupState(modelData) === "downloading" ? words.t("action-cancel") : words.t("action-remove")
                         actionIcon: "x"
-                        busy: page.isRemoving("g:" + modelData.key)
+                        busy: page.groupBusy(modelData)
                         onOpened: page.openGroup(modelData)
                         onAction: function(anchor) { page.askRemoveGroup(anchor, modelData) }
                         GroupHover {}
@@ -3608,7 +3650,7 @@ Item {
                     cubes: gl.state !== "downloading" && modelData.show && modelData.show.cubes ? modelData.show.cubes : ""
                     actionText: page.groupState(modelData) === "downloading" ? words.t("action-cancel") : words.t("action-remove")
                     actionIcon: "x"
-                    busy: page.isRemoving("g:" + modelData.key)
+                    busy: page.groupBusy(modelData)
                     onOpened: page.openGroup(modelData)
                     onAction: function(anchor) { page.askRemoveGroup(anchor, modelData) }
                     GroupHover {}

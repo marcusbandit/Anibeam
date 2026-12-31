@@ -1197,6 +1197,10 @@ get-show-replace-on-the-way =
     { $count ->
        *[other] { $episodes }을(를) 지금 다운로드 중이에요: 그 다운로드는 취소되고 받은 부분 파일은 휴지통으로 옮겨져요.
     }
+get-show-replace-on-the-way-remote =
+    { $count ->
+       *[other] { $episodes }을(를) 지금 다운로드 중이에요: 그 다운로드는 취소되고 받은 부분 파일은 { $client }이(가) 실행 중인 컴퓨터에서 영구 삭제돼요.
+    }
 get-show-kind-on-demand = 검색할 때 시작
 get-show-kind-rss-search = RSS 검색
 get-show-kind-rss-feed = RSS 피드
@@ -1248,6 +1252,7 @@ get-show-stop-all-tip = 이 작품의 모든 다운로드 중지. 받은 부분�
 get-show-start-all-tip = 이 작품의 모든 다운로드 다시 시작
 get-show-cancel-all = 모두 취소
 get-show-cancel-all-tip = 이 작품의 모든 다운로드를 취소하고 받은 부분은 휴지통으로 옮겨요
+get-show-cancel-all-tip-remote = 이 작품의 모든 다운로드를 취소하고, 받은 부분은 { $client }이(가) 실행 중인 컴퓨터에서 영구 삭제해요
 get-show-sources = 사용 가능한 소스
 get-show-check-again = 다시 확인
 get-show-check-again-tip = 필요할 때 시작하는 각 제공처가 실행 중인지 물어봐요. 아무것도 시작하지 않아요.
@@ -1295,6 +1300,10 @@ get-show-confirm =
     { $count ->
        *[other] { $episodes }을(를) 지금 다운로드 중이에요. 교체하면 그 다운로드가 취소되고 받은 부분 파일은 휴지통으로 옮겨져요.
     }
+get-show-confirm-remote =
+    { $count ->
+       *[other] { $episodes }을(를) 지금 다운로드 중이에요. 교체하면 그 다운로드가 취소되고 받은 부분 파일은 { $client }이(가) 실행 중인 컴퓨터에서 영구 삭제돼요.
+    }
 get-show-confirm-go = 취소하고 교체
 get-show-state-error = 오류
 get-show-state-files-missing = 파일 없음
@@ -1321,6 +1330,7 @@ get-show-start-tip = 다운로드 다시 시작
 get-show-stop-tip = 다운로드 중지. 받은 데이터는 남아요
 get-show-cancelling = 취소 중
 get-show-cancel-tip = 이 다운로드를 취소하고 받은 부분은 휴지통으로 옮겨요
+get-show-cancel-tip-remote = 이 다운로드를 취소하고, 받은 부분은 { $client }이(가) 실행 중인 컴퓨터에서 영구 삭제해요
 get-show-episode-order = 에피소드 순서대로 다운로드
 get-show-episode-order-on = 켜짐: 각 파일의 처음부터 조각을 받아서 앞 에피소드가 먼저 끝나요.
 get-show-cube-skipped = { $number }화: 건너뜀
@@ -1564,8 +1574,8 @@ downloads-time-left = { $time } 남음
 downloads-repair-trying = 더 짧은 검색어로 시도 중
 downloads-sent-to-client = { $title }을(를) { $client }에 보냈어요
 downloads-sent-to-client-adding = { $title }을(를) { $client }에 보냈어요. 아직 추가하는 중이에요.
+downloads-send-said = { $title }: { $text }
 downloads-files-torrents = 토렌트가 받은 파일
-downloads-files-torrents-remote = 토렌트가 받은 파일, { $client }이(가) 삭제
 downloads-files-folder-and = { $folder }와(과) { $torrents }
 downloads-unsubscribe-heading = { $title } 구독을 해지할까요?
 downloads-followed-times = { $count }번 구독 중
@@ -1579,6 +1589,7 @@ downloads-unsubscribe-base = 피드와 다운로드 규칙이 { $client }에서 
 downloads-unsubscribe-complete-heading = 완비된 작품 { $count }개의 구독을 모두 해지할까요?
 downloads-unsubscribe-complete-base = 피드와 다운로드 규칙이 { $client }에서 제거돼요. 모든 에피소드가 이미 라이브러리에 있어요.
 downloads-files-folders-and-torrents = 폴더와 토렌트가 받은 파일
+downloads-files-their-folders = 해당 폴더들
 downloads-subscription-stays = { $base } 구독은 유지돼요.
 downloads-cancel-heading = { $title }을(를) 취소할까요?
 downloads-cancel-group-base =
@@ -1598,8 +1609,14 @@ downloads-remove-detail-base =
     { $count ->
        *[other] 토렌트 { $count }개가 { $client }에서 제거돼요. 아래를 선택하지 않으면 파일은 남아요.
     }
-downloads-remove-broken-heading = 파일이 없는 작품 { $count }개의 토렌트를 모두 제거할까요?
-downloads-remove-broken-base = 토렌트 { $count }개가 { $client }에서 제거돼요. 폴더가 없으므로 파일은 건드리지 않고, 구독은 유지돼요.
+downloads-remove-missing-heading =
+    { $count ->
+       *[other] 파일이 없는 토렌트 { $count }개를 제거할까요?
+    }
+downloads-remove-missing-base =
+    { $count ->
+       *[other] { $client }에서 제거돼요. 파일은 건드리지 않고, 다른 토렌트와 구독은 유지돼요.
+    }
 downloads-remove-torrent-heading = 이 토렌트를 제거할까요?
 downloads-files-it-downloaded = 받은 파일
 downloads-cancel-torrent-heading = 이 다운로드를 취소할까요?
@@ -3037,6 +3054,8 @@ remove-also-torrents-keep-files =
        *[other] 토렌트 { $count }개도 제거하고 파일은 유지
     }
 remove-also-trash = { $where }도 휴지통으로 이동
+remove-also-delete = { $client }이(가) 실행 중인 컴퓨터에서 { $where }도 영구 삭제
+remove-also-delete-and-trash = { $client }이(가) 실행 중인 컴퓨터에서 { $where }도 영구 삭제하고, { $folder }도 휴지통으로 이동
 remove-files-default-where = 토렌트가 받은 파일
 
 ## NotesSheet
