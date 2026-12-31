@@ -2,7 +2,6 @@ use rusqlite::{Connection, TransactionBehavior};
 use rusqlite_migration::{M, Migrations};
 use std::sync::LazyLock;
 
-use super::packed;
 use anibeam_contract::CoreError;
 
 /// Each migration is one SQL file under sql/, listed in order. A migration
@@ -54,11 +53,8 @@ pub static MIGRATIONS: LazyLock<Migrations<'static>> = LazyLock::new(|| {
         M::up(include_str!("sql/0036_local_entries_profiles.sql")).foreign_key_check(),
         M::up(include_str!("sql/0037_rewatches.sql")).foreign_key_check(),
         M::up(include_str!("sql/0038_databases_of_their_own.sql")).foreign_key_check(),
-        M::up_with_hook(
-            include_str!("sql/0039_only_what_is_used.sql"),
-            packed::pack_what_is_there,
-        )
-        .foreign_key_check(),
+        // Adds places and touches no row, so there is no key to check.
+        M::up(include_str!("sql/0039_only_what_is_used.sql")),
     ])
 });
 

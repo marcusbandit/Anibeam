@@ -578,8 +578,7 @@ pub async fn read(
 
 /// Drops what no run asks for any more: people who left the ones read, and what was read
 /// of shows that are no favourite now. Only after a run that read everything it set out
-/// to, which has just renewed all it uses, so whatever is past its time is not used. The
-/// two tables an older build fills go with it.
+/// to, which has just renewed all it uses, so whatever is past its time is not used.
 pub fn prune(conn: &Connection, now: i64) -> Result<(), CoreError> {
     for table in ["rec_lists", "rec_raters", "rec_similar"] {
         conn.execute(
@@ -587,7 +586,6 @@ pub fn prune(conn: &Connection, now: i64) -> Result<(), CoreError> {
             params![now - PEOPLE_TTL],
         )?;
     }
-    conn.execute_batch("DELETE FROM rec_shows; DELETE FROM rec_users;")?;
     Ok(())
 }
 
@@ -633,15 +631,10 @@ mod tests {
                     )?;
                     put_show(c, id as u64, Some(&json!({ "id": id, "idMal": 7 })), 0)?;
                 }
-                // What an older build left in its own tables.
-                c.execute_batch(
-                    "INSERT INTO rec_shows (anilist_id, fetched_at) VALUES (9, 0);
-                     INSERT INTO rec_users (user_id, fetched_at) VALUES (9, 0);",
-                )?;
                 prune(c, now)?;
                 let mut left = Vec::new();
                 for table in [
-                    "rec_lists", "rec_raters", "rec_similar", "rec_media", "rec_shows", "rec_users",
+                    "rec_lists", "rec_raters", "rec_similar", "rec_media",
                 ] {
                     left.push(c.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| {
                         r.get::<_, i64>(0)
@@ -650,7 +643,7 @@ mod tests {
                 Ok(left)
             })()
             .unwrap();
-        assert_eq!(left, vec![2, 2, 2, 3, 0, 0]);
+        assert_eq!(left, vec![2, 2, 2, 3]);
     }
 
     /// A show AniList dropped keeps its copy, its MAL id included, and both read back.

@@ -21,15 +21,13 @@ use std::time::Duration;
 use rusqlite::{Connection, OpenFlags};
 
 use super::migrations::{self, Attached, SETTINGS, STATS};
+use super::tidy::tidy;
 use anibeam_contract::CoreError;
 
 const GONE_SHOWS: &str = include_str!("sql/gone_shows.sql");
 
 /// The bytes a write-ahead log is cut back to once its pages are in the database.
 const WAL_KEPT: i64 = 4 * 1024 * 1024;
-
-/// The fewest empty bytes worth writing the library out again for.
-const WORTH_SHRINKING: i64 = 4 * 1024 * 1024;
 
 /// Where the three are, and the one file they came from.
 #[derive(Clone, Debug)]
@@ -65,7 +63,7 @@ impl Files {
         if let Some(found) = migrations::apply(&mut conn)? {
             newer(&conn, "main", &self.library, found);
         }
-        shrink(&conn);
+        tidy(&mut conn);
         for (path, database) in self.attached() {
             attach(&conn, path, database.schema)?;
             wal(&conn, database.schema)?;
@@ -180,26 +178,6 @@ fn wal(conn: &Connection, schema: &str) -> Result<(), CoreError> {
     // One large write leaves the log at its size for good otherwise.
     conn.pragma_update_and_check(Some(schema), "journal_size_limit", WAL_KEPT, |_| Ok(()))?;
     Ok(())
-}
-
-/// Gives the disk back what a migration or an older build's leftovers freed, which SQLite
-/// keeps inside the file otherwise. Only when most of the file is empty, so an ordinary
-/// start does nothing. It is not worth a failed start: a full disk leaves the file large.
-fn shrink(conn: &Connection) {
-    let pages = |name: &str| conn.pragma_query_value(Some("main"), name, |r| r.get::<_, i64>(0));
-    let (Ok(free), Ok(all), Ok(size)) = (
-        pages("freelist_count"),
-        pages("page_count"),
-        pages("page_size"),
-    ) else {
-        return;
-    };
-    if free * size < WORTH_SHRINKING || free * 2 < all {
-        return;
-    }
-    if let Err(e) = conn.execute_batch("VACUUM main; PRAGMA main.wal_checkpoint(TRUNCATE);") {
-        eprintln!("store: the library keeps its size: {e}");
-    }
 }
 
 /// A database a newer build wrote is opened as it is. It is copied once per newer version,

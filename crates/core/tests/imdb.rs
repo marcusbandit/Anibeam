@@ -268,7 +268,8 @@ fn a_first_run_fills_both_tables_stamps_them_and_resolves_every_card() {
 
     // Of the 100,008 titles in the dump only those a match can lead to are kept, and the
     // 1,001 linked ones the dump does not rate are known to have no rating.
-    assert_eq!(count(&core, "imdb_ratings"), 8 + 1_001);
+    assert_eq!(count(&core, "imdb_ratings"), 8);
+    assert_eq!(count(&core, "imdb_unrated"), 1_001);
     assert_eq!(count(&core, "imdb_links"), 1_009);
     assert!(stamp(&core, "imdb_ratings_fetched_at").unwrap() >= before);
     assert!(stamp(&core, "imdb_links_fetched_at").unwrap() >= before);
@@ -402,10 +403,29 @@ fn a_title_matched_later_gets_its_rating_without_waiting_for_the_week() {
     let last = requests.last().unwrap();
     assert!(last.url.contains(DUMP_HOST) && last.headers.is_empty());
 
+    // Another title soon after waits, so putting a library right show by show does not
+    // take the 8 MB for each.
+    core.store()
+        .write(|c| {
+            c.execute("UPDATE tmdb_titles SET imdb = 'tt5000008'", [])?;
+            Ok(())
+        })
+        .unwrap();
     imdb::fill_gap(core.services());
     let (_, done) = run(&core, &c);
     assert_eq!(done.message, "IMDb ratings are current");
     assert_eq!(upstream_requests(&http).len(), 3);
+
+    // Later it is asked for, and a failure is not asked for again at once either.
+    age(&core, "imdb_ratings_tried_at", 31 * 60);
+    http.push_for(DUMP_HOST, 503, "");
+    let (_, done) = run(&core, &c);
+    assert_eq!(done.level, Level::Warn, "{done:?}");
+    let asked = upstream_requests(&http).len();
+    assert!(asked > 3);
+    let (_, done) = run(&core, &c);
+    assert_eq!(done.message, "IMDb ratings are current");
+    assert_eq!(upstream_requests(&http).len(), asked);
 }
 
 /// Wikidata answering with a handful of rows is a query gone wrong rather

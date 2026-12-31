@@ -1,10 +1,12 @@
--- The library keeps what it can use, and keeps it small (#2137). Everything here is a
--- cache of what a provider sent: nothing a person made is touched.
+-- Room for a library that keeps only what it can use (#2137). This makes the places and
+-- moves nothing: `store::tidy` fills them at the start, and tries again at the next one if
+-- it cannot. So no damaged row in a cache keeps a person out of their library.
 
 -- Every IMDb title something in the library's reach leads to: Wikidata's links for any
--- AniList or MAL id, and the titles TVmaze and TMDB name themselves.
+-- AniList or MAL id, and the titles TVmaze and TMDB name themselves. `imdb_ratings` holds
+-- these and no others.
 CREATE VIEW imdb_wanted (id) AS
-    SELECT imdb FROM imdb_links WHERE imdb > 0
+    SELECT imdb FROM imdb_links WHERE typeof(imdb) = 'integer' AND imdb > 0
     UNION
     SELECT CAST(substr(imdb, 3) AS INTEGER) FROM tvmaze_shows
      WHERE imdb GLOB 'tt[0-9]*' AND substr(imdb, 3) NOT GLOB '*[^0-9]*'
@@ -12,20 +14,11 @@ CREATE VIEW imdb_wanted (id) AS
     SELECT CAST(substr(imdb, 3) AS INTEGER) FROM tmdb_titles
      WHERE imdb GLOB 'tt[0-9]*' AND substr(imdb, 3) NOT GLOB '*[^0-9]*';
 
--- IMDb's dump rates 1.7 million titles, and about five thousand of them are wanted. Only
--- those stay. One the dump has no rating for has a row without a rating, so that a wanted
--- title with no row at all is one the dump was never read for. A library that never read
--- the dump stays empty.
-CREATE TABLE imdb_kept (
-    id              INTEGER PRIMARY KEY,         -- the number after "tt"
-    rating          INTEGER,                     -- tenths: 8.9 is 89
-    votes           INTEGER
+-- The wanted titles IMDb's dump has no rating for. One that is in neither table is one the
+-- dump was never read for.
+CREATE TABLE imdb_unrated (
+    id              INTEGER PRIMARY KEY          -- the number after "tt"
 );
-INSERT INTO imdb_kept (id, rating, votes)
-    SELECT w.id, r.rating, r.votes FROM imdb_wanted w LEFT JOIN imdb_ratings r ON r.id = w.id
-     WHERE EXISTS (SELECT 1 FROM imdb_ratings);
-DROP TABLE imdb_ratings;
-ALTER TABLE imdb_kept RENAME TO imdb_ratings;
 
 -- The replies the recommender keeps, compressed (`store::packed`). New tables rather than
 -- new contents: an older build opens this database too, and it finds its own two empty,

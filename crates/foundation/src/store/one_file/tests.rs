@@ -121,7 +121,7 @@ fn old(dir: &Path, version: usize) {
 type Rows = BTreeMap<String, Vec<String>>;
 
 /// What the old one database never had.
-const NEW_TABLES: [&str; 3] = ["gone_shows", "rec_media", "rec_lists"];
+const NEW_TABLES: [&str; 4] = ["gone_shows", "imdb_unrated", "rec_media", "rec_lists"];
 
 /// Every reply that is kept compressed since #2137, as text again: where it is, whose, and
 /// what it says.
@@ -243,21 +243,23 @@ fn check_moved(dir: &Path, name: &str) {
             assert!(got[table].is_empty(), "{name}: {table}");
             continue;
         }
-        // Only the wanted titles stay: each as it was, or without a rating where there was none.
+        // Only the wanted titles stay, each as it was, and none of those is missing.
         if table == "imdb_ratings" {
-            let id = |row: &str| row.split('|').next().unwrap().to_string();
-            let had: HashMap<String, &String> = rows.iter().map(|r| (id(r), r)).collect();
             for row in &got[table] {
-                match had.get(&id(row)) {
-                    Some(before) => assert_eq!(&row, before, "{name}: {table}"),
-                    None => assert!(row.ends_with("|NULL|NULL"), "{name}: {table}: {row}"),
-                }
+                assert!(rows.contains(row), "{name}: {table}: {row}");
             }
-            let wanted: i64 = store
-                .read(|c| Ok(c.query_row("SELECT count(*) FROM imdb_wanted", [], |r| r.get(0))?))
-                .unwrap();
-            let expected = if rows.is_empty() { 0 } else { wanted };
-            assert_eq!(got[table].len() as i64, expected, "{name}: {table}");
+            let count = |sql: &str| -> usize {
+                store
+                    .read(|c| Ok(c.query_row(sql, [], |r| r.get::<_, i64>(0))?))
+                    .unwrap() as usize
+            };
+            let wanted = count("SELECT count(*) FROM imdb_wanted");
+            let unrated = count("SELECT count(*) FROM imdb_unrated");
+            let known = got[table].len() + unrated;
+            assert!(
+                rows.is_empty() || known == wanted,
+                "{name}: {table}: {known} of {wanted}"
+            );
             continue;
         }
         assert_eq!(&got[table], rows, "{name}: {table}");

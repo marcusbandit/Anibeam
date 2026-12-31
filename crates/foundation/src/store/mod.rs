@@ -7,6 +7,7 @@ pub mod settings;
 pub mod sql;
 #[doc(hidden)]
 pub mod testing;
+mod tidy;
 
 use std::path::Path;
 use std::sync::mpsc::{self, Sender};
@@ -223,75 +224,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("data").join("library.db")).unwrap();
         (dir, store)
-    }
-
-    /// Before 0039 the library held a rating for every title IMDb has. The ones a match
-    /// can lead to stay, one without a rating is known to have none, and the file gives
-    /// back what the rest took.
-    #[test]
-    fn a_library_with_all_of_imdb_keeps_the_ratings_it_can_use_and_shrinks() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("library.db");
-        {
-            let mut c = rusqlite::Connection::open(&path).unwrap();
-            migrations::MIGRATIONS.to_version(&mut c, 38).unwrap();
-            c.execute_batch(
-                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600000)
-                 INSERT INTO imdb_ratings (id, rating, votes) SELECT i, 70, i FROM n;
-                 INSERT INTO imdb_links (provider, provider_id, imdb) VALUES
-                   ('anilist', 1, 100), ('mal', 1, 100), ('mal', 2, 200), ('mal', 3, 9000000);
-                 INSERT INTO tvmaze_shows (id, imdb, fetched_at) VALUES
-                   (1, 'tt0000300', 0), (2, NULL, 0), (3, 'nonsense', 0);
-                 INSERT INTO tmdb_titles (kind, id, imdb, fetched_at) VALUES ('movie', 1, 'tt400', 0);",
-            )
-            .unwrap();
-        }
-        let before = std::fs::metadata(&path).unwrap().len();
-        assert!(before > 5_000_000, "{before}");
-
-        let store = Store::open(&path).unwrap();
-        let kept: Vec<(i64, Option<i64>, Option<i64>)> = store
-            .read(|c| {
-                let mut stmt =
-                    c.prepare("SELECT id, rating, votes FROM imdb_ratings ORDER BY id")?;
-                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-                Ok(rows.collect::<Result<_, _>>()?)
-            })
-            .unwrap();
-        assert_eq!(
-            kept,
-            vec![
-                (100, Some(70), Some(100)),
-                (200, Some(70), Some(200)),
-                (300, Some(70), Some(300)),
-                (400, Some(70), Some(400)),
-                (9_000_000, None, None),
-            ]
-        );
-        let after = std::fs::metadata(&path).unwrap().len();
-        assert!(after < 1_000_000, "{before} to {after}");
-        store.close();
-    }
-
-    /// One that never read IMDb's dump must not look as if IMDb rates nothing.
-    #[test]
-    fn a_library_that_never_read_imdb_still_has_to() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("library.db");
-        {
-            let mut c = rusqlite::Connection::open(&path).unwrap();
-            migrations::MIGRATIONS.to_version(&mut c, 38).unwrap();
-            c.execute_batch(
-                "INSERT INTO imdb_links (provider, provider_id, imdb) VALUES ('mal', 1, 100);",
-            )
-            .unwrap();
-        }
-        let store = Store::open(&path).unwrap();
-        let rows: i64 = store
-            .read(|c| Ok(c.query_row("SELECT count(*) FROM imdb_ratings", [], |r| r.get(0))?))
-            .unwrap();
-        assert_eq!(rows, 0);
-        store.close();
     }
 
     /// One large write leaves a log as large behind, which used to stay for as long as
