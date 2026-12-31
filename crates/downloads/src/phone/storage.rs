@@ -34,7 +34,7 @@ pub struct Files {
     open: Mutex<HashMap<usize, (bool, Arc<File>)>>,
     /// Files written to since the last `sync`.
     dirty: Mutex<HashSet<usize>>,
-    /// Taken off the shelf for a remove: its part files may belong to a copy of the
+    /// Taken off the shelf for a remove or after a failed add: its part files may belong to a copy of the
     /// torrent added again meanwhile, so removing its files leaves them.
     retired: std::sync::atomic::AtomicBool,
 }

@@ -89,6 +89,10 @@ pub struct Engine {
     wants: Wants,
     /// Wakes the tick early after anything that may start a torrent or change what is wanted.
     nudge: Arc<tokio::sync::Notify>,
+    /// Held while a torrent in librqbit's error state is removed, from before librqbit lets
+    /// go of it until its files are gone: that remove works from the files on the shelf, so
+    /// a failed add of the same torrent waits before it takes them off.
+    removing: tokio::sync::Mutex<()>,
     /// Follows each check to its end.
     watch: Watch,
     keeper: Keeper,
@@ -837,6 +841,7 @@ impl Engine {
                 keeper: keeper.clone(),
             },
             nudge: nudge.clone(),
+            removing: tokio::sync::Mutex::default(),
             watch: Watch {
                 session: session.clone(),
                 keeper: keeper.clone(),
@@ -1096,13 +1101,13 @@ impl Engine {
                 ..options
             }),
         ))
-        .await
-        .inspect_err(|_| {
-            if let Some(hash) = adding.shelved() {
-                self.unshelve(hash);
-            }
-        })?;
-        let handle = match added {
+        .await;
+        if added.is_err()
+            && let Some(hash) = adding.shelved()
+        {
+            self.unshelve(hash).await;
+        }
+        let handle = match added? {
             AddTorrentResponse::Added(_, h) => h,
             // One the engine has already keeps its record: its files stay where they are.
             AddTorrentResponse::AlreadyManaged(_, h) => {
@@ -1153,7 +1158,8 @@ impl Engine {
     /// torrent. librqbit makes a torrent's storage and lists the torrent under one lock,
     /// which `with_torrents` holds too, so another add of it is either listed here or puts
     /// its own files on the shelf after.
-    fn unshelve(&self, hash: &str) {
+    async fn unshelve(&self, hash: &str) {
+        let _removed = self.removing.lock().await;
         self.session.with_torrents(|it| {
             let listed = it
                 .map(|(_, h)| h.info_hash().as_string())
@@ -1448,10 +1454,10 @@ impl Engine {
                 // one in librqbit's error state: it has no storage of its own then, and its
                 // delete makes one from the shelf, which must still hold its files.
                 let errored = matches!(h.stats().state, librqbit::TorrentStatsState::Error);
-                let retired = if errored {
-                    None
+                let (_removing, retired) = if errored {
+                    (Some(self.removing.lock().await), None)
                 } else {
-                    self.shelf.retire(&key)
+                    (None, self.shelf.retire(&key))
                 };
                 let id = librqbit::api::TorrentIdOrHash::Hash(h.info_hash());
                 if let Err(e) = self.session.delete(id, files).await {
@@ -1655,6 +1661,60 @@ mod tests {
         assert_eq!(added.unwrap().hash, hash);
         let entry = recover(&engine.wants.entries).get(&hash).cloned().unwrap();
         assert_eq!((entry.title, entry.folder), (r.title, "Show".to_string()));
+        engine.session.stop().await;
+    }
+
+    // The files are held so the remove is still running while the add fails.
+    #[allow(clippy::await_holding_lock)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_add_leaves_a_running_remove_its_files() {
+        // The remove of a torrent in librqbit's error state works from the files on the
+        // shelf; taken off under it, their part files stayed on the disk.
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = batch(dir.path()).await;
+        let (root, state) = (dir.path().join("Anime"), dir.path().join("state"));
+        let engine = Arc::new(Engine::open(&root, &state).await.unwrap());
+        // Held, its check would be paused before it broke.
+        engine.set_held(false).await.unwrap();
+        std::fs::write(root.join("Taken"), b"").unwrap();
+        let r = release("[G] Show (01-03) [Batch]");
+        let hash = engine.peek(&r, Some(bytes.clone())).await.unwrap().hash;
+        std::fs::create_dir_all(state.join("session").join(format!("{hash}.bitv"))).unwrap();
+        engine.add(&r, "Show", Some(bytes.clone())).await.unwrap();
+        let soon = std::time::Duration::from_millis(5);
+        let within = std::time::Duration::from_secs(30);
+        tokio::time::timeout(within, async {
+            while engine.handle(&hash).unwrap().stats().error.is_none() {
+                tokio::time::sleep(soon).await;
+            }
+        })
+        .await
+        .expect("the check broke");
+        let parts = state.join("parts").join(&hash);
+        std::fs::create_dir_all(&parts).unwrap();
+        std::fs::write(parts.join("1"), b"tw").unwrap();
+
+        let files = engine.shelf.get(&hash).unwrap();
+        let busy = files.busy();
+        let (e, h) = (engine.clone(), hash.clone());
+        let remove = tokio::spawn(async move { e.control(&[h], PhoneAction::Remove).await });
+        tokio::time::timeout(within, async {
+            while engine.handle(&hash).is_some() {
+                tokio::time::sleep(soon).await;
+            }
+        })
+        .await
+        .expect("librqbit let go of it");
+        let e = engine.clone();
+        let mut add = tokio::spawn(async move { e.add(&r, "Taken", Some(bytes)).await });
+        // Long enough for the add to fail and, were it not to wait, to answer.
+        let early = tokio::time::timeout(std::time::Duration::from_millis(500), &mut add).await;
+        assert!(early.is_err(), "the add did not wait for the remove");
+        drop(busy);
+        remove.await.unwrap().unwrap();
+        assert!(add.await.unwrap().is_err());
+        assert!(!parts.exists(), "the part files stayed");
+        assert!(engine.shelf.get(&hash).is_none());
         engine.session.stop().await;
     }
 
