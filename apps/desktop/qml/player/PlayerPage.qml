@@ -114,6 +114,8 @@ FocusScope {
     readonly property bool marked: tracked || markJob >= 0
     property var seriesTitles: ({})
     property real episodeNumber: -1
+    // The file's own season, which a mark goes with (#2165); null when it names none
+    property var episodeSeason: null
     // The number the core marks this file as: a file past the matched count is no episode of
     // the list above and still has one
     property real fileNumber: -1
@@ -140,6 +142,7 @@ FocusScope {
         seriesTitles = card.titles || {}
         var ep = d.reply.detail.episodes.find(function(e) { return e.file === session.file })
         episodeNumber = ep ? ep.number : -1
+        episodeSeason = ep ? ep.season ?? null : null
         var stray = ep ? null : (d.reply.detail.unmatched_files || []).find(function(e) { return e.file === session.file })
         fileNumber = ep ? ep.number : stray ? stray.number : -1
         tracked = !!ep && ep.cube === "w"
@@ -782,20 +785,22 @@ FocusScope {
     }
     function markWatched() {
         if (!canMark) return
-        page.markEpisode(session.series, episodeNumber)
+        page.markEpisode(session.series, episodeNumber, episodeSeason)
     }
-    // The series and episode are kept, so a retry marks the one that failed, not the one
+    // The series, episode and season are kept, so a retry marks the one that failed, not the one
     // playing by the time it is pressed
-    function markEpisode(series, episode) {
+    function markEpisode(series, episode, season) {
+        var call = { series, episode, season: season ?? null }
         // A host's episode is marked over the network: the window does not wait on it (#1778)
         if (series >= hostIds
-            && frame.callAsync("MarkEpisode", { series, episode }, function(r) { page.markDone(r, series, episode) }, page) >= 0) return
-        markDone(Door.call("MarkEpisode", { series, episode }), series, episode)
+            && frame.callAsync("MarkEpisode", call, function(r) { page.markDone(r, series, episode, season) }, page) >= 0) return
+        markDone(Door.call("MarkEpisode", call), series, episode, season)
     }
-    function markDone(r, series, episode) {
-        if (r.error) page.sayError(r.error, function() { page.markEpisode(series, episode) })
+    function markDone(r, series, episode, season) {
+        if (r.error) page.sayError(r.error, function() { page.markEpisode(series, episode, season) })
         else if (page.session && series === page.session.series && episode === page.episodeNumber) {
-            // A host's episode is marked on the host, with no job here to follow (#1778)
+            // A host's episode is marked on the host, and one the list entry does not hold is
+            // finished on this device: no job here to follow (#1778, #2165)
             if (r.reply && r.reply.job !== undefined) markJob = r.reply.job
             else tracked = true
         }

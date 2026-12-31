@@ -721,8 +721,13 @@ impl Core {
                     });
                 }
             }
-            Call::MarkEpisode { series, episode } => {
-                return writes::mark_as(&self.trackers, profile, *series, *episode).map(started);
+            Call::MarkEpisode {
+                series,
+                episode,
+                season,
+            } => {
+                return writes::mark_as(&self.trackers, profile, *series, *episode, *season)
+                    .map(started_or_ok);
             }
             Call::SetProgress {
                 series,
@@ -1082,16 +1087,20 @@ impl Core {
             Call::SetMainTracker { tracker } => accounts::set_main(&self.services, tracker),
             Call::GetTrackerNotice => accounts::notice(&self.services),
             Call::DismissTrackerNotice => accounts::dismiss_notice(&self.services),
-            Call::MarkEpisode { series, episode } => {
-                let marked = writes::mark(&self.trackers, series, episode);
+            Call::MarkEpisode {
+                series,
+                episode,
+                season,
+            } => {
+                let marked = writes::mark(&self.trackers, series, episode, season);
                 // With no tracker here, the owner's computers holding the show mark it on
                 // theirs (#1919). One that wrote here is the same account, written once.
                 if let Err(CoreError::NotConnected { .. }) = &marked
-                    && crate::host::libraries::marked_here(&self.host, series, episode) > 0
+                    && crate::host::libraries::marked_here(&self.host, series, episode, season) > 0
                 {
                     return Ok(Reply::Ok);
                 }
-                marked.map(started)
+                marked.map(started_or_ok)
             }
             Call::SetProgress {
                 series,

@@ -480,6 +480,7 @@ fn a_finish_or_a_mark_of_a_copy_here_reaches_the_computer_holding_the_show() {
     let marked = a.call(Call::MarkEpisode {
         series: mine,
         episode: 2.0,
+        season: None,
     });
     assert!(matches!(marked, Ok(Reply::Ok)), "{marked:?}");
     std::thread::sleep(Duration::from_millis(300));

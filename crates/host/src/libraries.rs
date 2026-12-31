@@ -174,6 +174,9 @@ pub enum Later {
     Mark {
         series: u64,
         episode: f64,
+        /// The file's own season (#2165). None in a call kept before it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        season: Option<u32>,
         /// The id it counts once by (`wire::call_once_path`): the one the first try
         /// carried, which a computer may have taken. None in a call kept before it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -994,7 +997,7 @@ fn finished_here(host: &Arc<Host>, file: u64) {
 /// An episode of this device's own `series` marked watched, written back to each of the
 /// owner's named computers that holds the same show (#1919), through the queue when away.
 /// How many it went to.
-pub fn marked_here(host: &Arc<Host>, series: u64, episode: f64) -> usize {
+pub fn marked_here(host: &Arc<Host>, series: u64, episode: f64, season: Option<u32>) -> usize {
     if host.libraries.computers().is_empty() {
         return 0;
     }
@@ -1026,6 +1029,7 @@ pub fn marked_here(host: &Arc<Host>, series: u64, episode: f64) -> usize {
             Later::Mark {
                 series: theirs.id,
                 episode,
+                season,
                 once: Some(once_id()),
             },
         );
@@ -1067,11 +1071,15 @@ fn hand_back(host: &Arc<Host>, index: u16, what: Later) {
         let once = what.once().map(str::to_string);
         let sent = match &what {
             Later::Mark {
-                series, episode, ..
+                series,
+                episode,
+                season,
+                ..
             } => {
                 let call = Call::MarkEpisode {
                     series: *series,
                     episode: *episode,
+                    season: *season,
                 };
                 post_once(&host, index, &call, once.as_deref(), CALL_FOR)
                     .await
@@ -1124,11 +1132,15 @@ fn send_queued(host: &Arc<Host>, found: &Found) {
             let once = q.what.once().map(str::to_string);
             let sent = match &q.what {
                 Later::Mark {
-                    series, episode, ..
+                    series,
+                    episode,
+                    season,
+                    ..
                 } => {
                     let call = Call::MarkEpisode {
                         series: *series,
                         episode: *episode,
+                        season: *season,
                     };
                     post_once(&host, index, &call, once.as_deref(), CALL_FOR)
                         .await
@@ -2050,12 +2062,17 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
             send(host, index, call, |_, _, _| {});
             Some(Ok(Reply::Ok))
         }
-        Call::MarkEpisode { series, episode } => {
+        Call::MarkEpisode {
+            series,
+            episode,
+            season,
+        } => {
             let ours = *series;
             let (index, series) = remote(*series)?;
             let call = Call::MarkEpisode {
                 series,
                 episode: *episode,
+                season: *season,
             };
             // The host's job runs on the host, so its number means nothing here: the
             // mark went over, and that is the answer. A named computer that is not reached,
@@ -2073,6 +2090,7 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
                         Later::Mark {
                             series,
                             episode: *episode,
+                            season: *season,
                             once: Some(once),
                         },
                     );

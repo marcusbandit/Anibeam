@@ -47,6 +47,7 @@ mod tests {
         let call = Call::MarkEpisode {
             series: 3,
             episode: 12.0,
+            season: None,
         };
         let json = serde_json::to_value(&call).unwrap();
         assert_eq!(

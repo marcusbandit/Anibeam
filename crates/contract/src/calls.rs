@@ -237,15 +237,22 @@ pub enum Call {
     GetTrackerNotice,
     /// The user closed that notice.
     DismissTrackerNotice,
+    /// Marks an episode watched on every connected tracker. `season` is the
+    /// file's own: a list entry holds one season, so an episode of another one
+    /// is finished on this device instead (#2165), answered with Ok and no job.
+    /// None, from an older client, is an episode of the entry's own season.
     MarkEpisode {
         series: u64,
         episode: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        season: Option<u32>,
     },
     SetProgress {
         series: u64,
         progress: u32,
-        /// The season the count is within, for a series no tracker knows: its watched
-        /// episodes are kept per season here. None is season 1.
+        /// The season the count is within. Watched episodes kept here are kept per
+        /// season, and so is a count in a season the list entry does not hold
+        /// (#2165). None is the entry's own season, or season 1 with no tracker.
         #[serde(default)]
         season: Option<u32>,
     },

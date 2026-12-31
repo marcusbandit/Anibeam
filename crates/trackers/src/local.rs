@@ -92,16 +92,17 @@ pub(crate) fn kept_total(
 
 /// Whether a count within `season` is also the one a match's list entry holds:
 /// it is for the first season on disk, and for a later one whose numbers run
-/// on from the seasons before it.
+/// on from the seasons before it. Specials are only in a folder of nothing else.
 pub fn counts_the_entry(conn: &Connection, series: u64, season: u32) -> Result<bool, CoreError> {
     Ok(conn.query_row(
         "SELECT NOT EXISTS (
              SELECT 1 FROM files
              WHERE series_id = ?1 AND kind = 'episode' AND number > 0
-               AND COALESCE(season, 1) > 0 AND COALESCE(season, 1) < ?2
+               AND COALESCE(season, 1) > 0
+               AND (?2 = 0 OR COALESCE(season, 1) < ?2)
                AND number >= (SELECT COALESCE(MIN(number), 0) FROM files
                               WHERE series_id = ?1 AND kind = 'episode' AND number > 0
-                                AND COALESCE(season, 1) = ?2))",
+                                AND COALESCE(season, 1) = ?2 AND ?2 > 0))",
         params![series as i64, season],
         |r| r.get(0),
     )?)

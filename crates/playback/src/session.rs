@@ -69,6 +69,8 @@ pub struct Session {
     pub episode_key: String,
     /// None for an extra, which has no episode number of its own.
     pub number: Option<f64>,
+    /// The file's own season, 1 for one that names none.
+    pub season: u32,
     pub is_extra: bool,
     pub is_film: bool,
     pub anilist_id: Option<u64>,
@@ -693,6 +695,7 @@ pub fn open_for(
             series: f.series,
             episode_key: f.episode_key.clone(),
             number: (!f.is_extra).then_some(f.number),
+            season: f.season.unwrap_or(1),
             is_extra: f.is_extra,
             is_film,
             anilist_id: s.anilist_id,
@@ -975,7 +978,17 @@ fn mark(playback: &Playback, s: &Session) {
     if hidden {
         return;
     }
-    if let Err(e) = writes::mark_as(&playback.trackers, s.profile, s.series, number) {
+    // A list entry holds one season. An episode of another is only finished
+    // here (#2165), which `complete` does.
+    let counts = playback
+        .services
+        .store
+        .read(|c| anibeam_trackers::local::counts_the_entry(c, s.series, s.season));
+    if !counts.unwrap_or(false) {
+        return;
+    }
+    let season = Some(s.season);
+    if let Err(e) = writes::mark_as(&playback.trackers, s.profile, s.series, number, season) {
         tracing::debug!("the mark rule wrote nothing for series {}: {e}", s.series);
     }
 }
@@ -1159,6 +1172,7 @@ mod tests {
             series: 2,
             episode_key: "3".to_string(),
             number: (!is_extra).then_some(3.0),
+            season: 1,
             is_extra,
             is_film: false,
             anilist_id: Some(1),

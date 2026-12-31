@@ -428,20 +428,25 @@ fn mark(p: &Player) {
 }
 
 fn marked(core: &anibeam_core::Core, series: u64, file: u64) -> Result<(), CoreError> {
-    let number = match core.call(Call::GetSeries { series })? {
+    let place = match core.call(Call::GetSeries { series })? {
         Reply::SeriesDetail { detail } => detail
             .episodes
             .iter()
             .find(|e| e.file == file)
-            .map(|e| e.number),
+            .map(|e| (e.number, e.season)),
         _ => None,
     };
-    let Some(episode) = number else {
+    let Some((episode, season)) = place else {
         return Err(CoreError::Refused {
             reason: Refusal::Extra,
         });
     };
-    core.call(Call::MarkEpisode { series, episode }).map(|_| ())
+    core.call(Call::MarkEpisode {
+        series,
+        episode,
+        season,
+    })
+    .map(|_| ())
 }
 
 /// Why a mark was refused, in the words the Slint app uses.

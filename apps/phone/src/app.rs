@@ -1888,7 +1888,7 @@ impl App {
 
     /// An episode's mark, the desktop's cube click: a watched one marks it and every one after
     /// it unwatched, any other marks it and every one before it watched. The season goes
-    /// along, since a show with no tracker keeps its marks per season.
+    /// along, since a list entry holds one and marks kept here are kept per season.
     fn mark(&mut self, number: f32, season: i32, watched: bool) {
         let (Some(Open::Phone(series)), Some(core)) = (self.open, crate::local::core()) else {
             return;
@@ -1900,7 +1900,12 @@ impl App {
             whole
         };
         let season = u32::try_from(season).unwrap_or(1).max(1);
-        let before = self.detail.as_ref().and_then(|d| d.card.watched);
+        // Only the list entry's own count is a way back
+        let before = self.detail.as_ref().and_then(|d| {
+            let at = d.episodes.iter().map(|e| (e.season.unwrap_or(1), e.number));
+            let at: Vec<(u32, f64)> = at.collect();
+            d.card.watched.filter(|_| on_the_entry(&at, season))
+        });
         self.set_progress(core, series, target, season, before);
     }
 
@@ -2177,6 +2182,19 @@ const UNDO_TICKS: u32 = 6;
 /// How long an episode mark's line stays, the desktop toast's eight seconds.
 const MARK_TICKS: u32 = 8;
 
+/// Whether a mark in `season` counts on the show's list entry, among episodes given as season
+/// and number: the core's `counts_the_entry`. Any other is kept on this device (#2165).
+fn on_the_entry(episodes: &[(u32, f64)], season: u32) -> bool {
+    let at = |s: u32| {
+        let real = episodes
+            .iter()
+            .filter(move |(own, n)| *own == s && *n > 0.0);
+        real.map(|(_, n)| *n)
+    };
+    let least = at(season).reduce(f64::min).unwrap_or(0.0);
+    !(1..season).any(|s| at(s).any(|n| n >= least))
+}
+
 /// What a mark that moves more than one episode says, as the desktop's toast does; one
 /// that moves a single episode shows on its cube and says nothing.
 fn mark_line(target: u32, before: Option<u32>) -> Option<String> {
@@ -2388,14 +2406,14 @@ fn load_poster(id: u64, path: String) {
     });
 }
 
-/// Each streamable file of the other device's, with its episode number.
-fn remote_numbers(cache: &Cache) -> HashMap<u64, f64> {
+/// Each streamable file of the other device's, with its episode number and season.
+fn remote_numbers(cache: &Cache) -> crate::player::RemoteNumbers {
     cache
         .snapshot
         .series
         .iter()
         .flat_map(|s| s.episodes.iter())
-        .filter_map(|e| Some((e.file?, e.number)))
+        .filter_map(|e| Some((e.file?, (e.number, e.season))))
         .collect()
 }
 
@@ -2896,6 +2914,15 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::mark_line;
+
+    #[test]
+    fn a_list_entry_counts_the_first_season_and_one_that_runs_on() {
+        let two = [(1, 1.0), (1, 12.0), (2, 1.0), (2, 12.0)];
+        assert!(super::on_the_entry(&two, 1));
+        assert!(!super::on_the_entry(&two, 2));
+        assert!(super::on_the_entry(&two[2..], 2));
+        assert!(super::on_the_entry(&[(1, 12.0), (2, 13.0)], 2));
+    }
 
     #[test]
     fn a_mark_says_so_only_when_it_moves_more_than_one_episode() {

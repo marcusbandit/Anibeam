@@ -72,6 +72,7 @@ fn a_mark_the_list_already_covers_is_refused_at_once() {
         .call(Call::MarkEpisode {
             series,
             episode: 12.0,
+            season: None,
         })
         .err()
         .unwrap();
@@ -102,6 +103,7 @@ fn a_hidden_series_is_refused() {
         Call::MarkEpisode {
             series,
             episode: 3.0,
+            season: None,
         },
         Call::SetProgress {
             series,
@@ -140,7 +142,8 @@ fn an_unmatched_series_is_refused() {
     assert_eq!(
         core.call(Call::MarkEpisode {
             series,
-            episode: 1.0
+            episode: 1.0,
+            season: None,
         })
         .err()
         .unwrap(),
@@ -240,7 +243,11 @@ fn an_impossible_episode_or_score_is_invalid() {
 
     for episode in [0.0, 0.5, -1.0, f64::NAN] {
         let err = core
-            .call(Call::MarkEpisode { series, episode })
+            .call(Call::MarkEpisode {
+                series,
+                episode,
+                season: None,
+            })
             .err()
             .unwrap();
         assert!(
@@ -335,6 +342,7 @@ fn a_second_mark_of_one_rewatch_finish_counts_one_rewatch() {
     let mark = Call::MarkEpisode {
         series,
         episode: 12.0,
+        season: None,
     };
     let job = started(&core, mark.clone());
     let second = core.call(mark);
@@ -378,6 +386,7 @@ fn the_last_episode_alone_again_is_not_a_rewatch() {
         .call(Call::MarkEpisode {
             series,
             episode: 12.0,
+            season: None,
         })
         .err()
         .unwrap();
@@ -408,6 +417,7 @@ fn finishing_after_completing_by_hand_is_not_a_rewatch() {
         core.call(Call::MarkEpisode {
             series,
             episode: 12.0,
+            season: None,
         })
         .err()
             == Some(CoreError::Refused {
@@ -450,6 +460,7 @@ fn a_film_counts_again_only_once_the_list_has_stood_still() {
         core.call(Call::MarkEpisode {
             series: film,
             episode: 1.0,
+            season: None,
         })
     };
     assert!(mark(&core).is_err());
@@ -568,7 +579,14 @@ fn mark(
     series: u64,
     episode: f64,
 ) -> Vec<TrackerOutcome> {
-    let job = started(core, Call::MarkEpisode { series, episode });
+    let job = started(
+        core,
+        Call::MarkEpisode {
+            series,
+            episode,
+            season: None,
+        },
+    );
     match common::wait_job(c, job).body {
         EventBody::Marked { outcomes, .. } => outcomes,
         other => panic!("{other:?}"),
@@ -602,7 +620,8 @@ fn a_search_with_no_sure_answer_is_not_asked_again() {
     assert_eq!(
         core.call(Call::MarkEpisode {
             series,
-            episode: 4.0
+            episode: 4.0,
+            season: None,
         })
         .err()
         .unwrap(),
@@ -1032,7 +1051,11 @@ fn marks_made_while_mal_waits_for_a_new_sign_in_are_kept_for_it() {
         }
         // Refused here, the first by a list that has it already
         for episode in [4.0, 2.0] {
-            let marked = core.call(Call::MarkEpisode { series, episode });
+            let marked = core.call(Call::MarkEpisode {
+                series,
+                episode,
+                season: None,
+            });
             assert!(marked.is_err());
         }
         // Un-watched by hand, then ticked again on the series page: the last
@@ -1131,7 +1154,11 @@ fn a_count_set_by_hand_changes_what_is_kept_for_mal() {
         .unwrap()
     };
     let play = |episode: f64| {
-        let marked = core.call(Call::MarkEpisode { series, episode });
+        let marked = core.call(Call::MarkEpisode {
+            series,
+            episode,
+            season: None,
+        });
         assert!(marked.is_err(), "nothing is connected");
     };
 
@@ -1171,4 +1198,211 @@ fn a_count_set_by_hand_changes_what_is_kept_for_mal() {
     assert_eq!(kept(&core), [1]);
     set(0, 1);
     assert!(kept(&core).is_empty());
+}
+
+// A folder of more than one season (#2165) ------------------------------------
+
+/// A folder of these seasons, twelve episodes each, matched to one entry of
+/// twelve on a connected AniList.
+fn seasons(core: &Core, on_disk: &[u32], progress: u32, status: &str) -> (u64, Vec<u64>) {
+    let src = fixtures::insert_source(core, "/lib");
+    let series = fixtures::insert_series(core, src, SeriesKind::Show, "/lib/Show", "Example Show");
+    let mut files = Vec::new();
+    for &season in on_disk {
+        for n in 1..=12 {
+            let path = format!("/lib/Show/Example Show S{season:02}E{n:02}.mkv");
+            let number = f64::from(n);
+            let file =
+                fixtures::insert_file(core, series, &path, number, Some(season), "episode", 0);
+            files.push(file);
+        }
+    }
+    fixtures::media(1, "Example Show").episodes(12).insert(core);
+    fixtures::match_series(core, series, Some(1), Some(21));
+    fixtures::connect_tracker(core, Tracker::Anilist, 42, "atok");
+    fixtures::insert_tracker_entry(core, "anilist", 1, progress, status, None);
+    age_entry(core, "anilist", 1, 30 * 86_400);
+    (series, files)
+}
+
+/// The watched episodes on the series page, as season and number.
+fn watched(core: &Core, series: u64) -> Vec<(u32, u32)> {
+    let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series }).unwrap() else {
+        panic!("expected series detail");
+    };
+    let watched = detail.episodes.iter().filter(|e| e.watched);
+    watched
+        .map(|e| (e.season.unwrap_or(1), e.number as u32))
+        .collect()
+}
+
+fn of(season: u32, last: u32) -> Vec<(u32, u32)> {
+    (1..=last).map(|n| (season, n)).collect()
+}
+
+fn tick(series: u64, progress: u32, season: Option<u32>) -> Call {
+    Call::SetProgress {
+        series,
+        progress,
+        season,
+    }
+}
+
+fn button(series: u64, episode: u32, season: Option<u32>) -> Call {
+    Call::MarkEpisode {
+        series,
+        episode: f64::from(episode),
+        season,
+    }
+}
+
+/// The page's ticks: a later season's are kept here, and the first one's go
+/// to the list, as does a call that names no season.
+#[test]
+fn a_tick_in_a_later_season_is_kept_here() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let (series, _) = seasons(&core, &[1, 2], 12, "completed");
+
+    for (progress, there) in [(5, 5), (4, 4), (0, 0)] {
+        let kept = core.call(tick(series, progress, Some(2))).unwrap();
+        assert_eq!(kept, Reply::Ok);
+        assert_eq!(watched(&core, series), [of(1, 12), of(2, there)].concat());
+    }
+    // A special is in no count either
+    assert_eq!(core.call(tick(series, 1, Some(0))).unwrap(), Reply::Ok);
+    assert!(http.requests().is_empty());
+
+    for (progress, season) in [(7, Some(1)), (6, Some(1)), (3, None)] {
+        entry(&http, 12, "COMPLETED", 0);
+        saved(&http);
+        common::wait_job(&c, started(&core, tick(series, progress, season)));
+        assert_eq!(sent(&http).last(), Some(&u64::from(progress)));
+    }
+}
+
+/// The first season on disk is the list's, whatever its number.
+#[test]
+fn a_folder_that_starts_at_season_2_counts_season_2() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let (series, _) = seasons(&core, &[2, 3], 3, "watching");
+
+    assert_eq!(core.call(tick(series, 5, Some(3))).unwrap(), Reply::Ok);
+    assert_eq!(core.call(button(series, 6, Some(3))).unwrap(), Reply::Ok);
+    assert!(http.requests().is_empty());
+    assert_eq!(watched(&core, series), [of(2, 3), of(3, 6)].concat());
+
+    for (call, count) in [
+        (tick(series, 5, Some(2)), 5),
+        (button(series, 6, Some(2)), 6),
+    ] {
+        entry(&http, 3, "CURRENT", 0);
+        saved(&http);
+        common::wait_job(&c, started(&core, call));
+        assert_eq!(sent(&http).last(), Some(&count));
+    }
+}
+
+/// While the list has season 1 on a rewatch, a tick in season 2 counts for
+/// now and leaves what an earlier watch finished.
+#[test]
+fn a_tick_in_a_later_season_during_a_rewatch_keeps_the_first_watch() {
+    let http = FakeHttp::new();
+    let (_dir, core, _c) = common::open_core_with_http(http.clone());
+    let (series, _) = seasons(&core, &[1, 2], 2, "repeating");
+    let long_ago = anibeam_core::time::now_secs() - 90 * 86_400;
+    for key in ["S02E01", "S02E02", "S02E03"] {
+        fixtures::insert_completed(&core, series, key, long_ago);
+    }
+    assert_eq!(watched(&core, series), of(1, 2));
+
+    core.call(tick(series, 2, Some(2))).unwrap();
+    assert_eq!(watched(&core, series), [of(1, 2), of(2, 2)].concat());
+    core.call(tick(series, 1, Some(2))).unwrap();
+    assert_eq!(watched(&core, series), [of(1, 2), of(2, 1)].concat());
+    let third = core.store().read(|c| {
+        Ok(c.query_row(
+            "SELECT at FROM completed WHERE episode_key = 'S02E03'",
+            [],
+            |r| r.get::<_, i64>(0),
+        )?)
+    });
+    assert_eq!(third.unwrap(), long_ago);
+    assert!(http.requests().is_empty());
+}
+
+/// The player's button on a later season finishes that one episode here, with
+/// season 1 Completed and with it behind.
+#[test]
+fn the_players_button_on_a_later_season_writes_no_list() {
+    for (progress, status) in [(12, "completed"), (3, "watching")] {
+        let http = FakeHttp::new();
+        let (_dir, core, _c) = common::open_core_with_http(http.clone());
+        let (series, _) = seasons(&core, &[1, 2], progress, status);
+        for episode in [1, 12, 12] {
+            let marked = core.call(button(series, episode, Some(2))).unwrap();
+            assert_eq!(marked, Reply::Ok);
+        }
+        let seen = [of(1, progress), vec![(2, 1), (2, 12)]].concat();
+        assert_eq!(watched(&core, series), seen);
+
+        // Nor is the first episode of season 2 the start of a rewatch
+        if status == "completed" {
+            let again = core.call(button(series, 12, Some(1))).err().unwrap();
+            let reason = Refusal::NotNewer;
+            assert_eq!(again, CoreError::Refused { reason });
+        }
+        assert!(http.requests().is_empty());
+    }
+}
+
+/// Played to the end, an episode of a later season is finished here and the
+/// list hears nothing. One of the first season still reaches it.
+#[test]
+fn playing_a_later_season_writes_no_list() {
+    for (progress, status) in [(12, "completed"), (3, "watching")] {
+        let http = FakeHttp::new();
+        let (_dir, core, c) = common::open_core_with_http(http.clone());
+        let (series, files) = seasons(&core, &[1, 2], progress, status);
+        let play = |file: u64| {
+            let Reply::Playback { session } = core.call(Call::OpenPlayback { file }).unwrap()
+            else {
+                panic!("expected a session");
+            };
+            core.call(Call::ReportChapters {
+                session: session.session,
+                duration: 1400.0,
+                chapters: Vec::new(),
+            })
+            .unwrap();
+            core.call(Call::ClosePlayback {
+                session: session.session,
+                position: 1400.0,
+                reason: CloseReason::Ended,
+            })
+            .unwrap();
+        };
+        let marks = || {
+            let marked = |e: &&EventBody| matches!(e, EventBody::Marked { .. });
+            c.bodies().iter().filter(marked).count()
+        };
+        files[12..].iter().for_each(|file| play(*file));
+        assert_eq!(
+            watched(&core, series),
+            [of(1, progress), of(2, 12)].concat()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert_eq!(marks(), 0);
+        assert!(sent(&http).is_empty());
+
+        if status == "watching" {
+            entry(&http, 3, "CURRENT", 0);
+            saved(&http);
+            play(files[3]);
+            let marked = |e: &Event| matches!(e.body, EventBody::Marked { .. });
+            common::wait_for(&c, marked, std::time::Duration::from_secs(10));
+            assert_eq!(sent(&http), [4]);
+        }
+    }
 }

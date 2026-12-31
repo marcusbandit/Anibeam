@@ -312,7 +312,8 @@ struct Player {
     thumbs: Option<Thumbs>,
     ended: bool,
     closed: bool,
-    episode_number: Option<f64>,
+    /// The episode's number and the season its file names.
+    episode_number: Option<(f64, Option<u32>)>,
     sub_pos_setting: f64,
     sub_pos: f64,
     /// The delays as mpv last reported them, in seconds.
@@ -486,7 +487,7 @@ fn open_at(file: u64, speed: f64) {
                 .episodes
                 .iter()
                 .find(|e| e.file == file)
-                .map(|e| e.number),
+                .map(|e| (e.number, e.season)),
             detail
                 .card
                 .match_info
@@ -498,10 +499,12 @@ fn open_at(file: u64, speed: f64) {
     begin(window, session, None, episode_number, tracked, None, speed);
 }
 
+pub type RemoteNumbers = std::collections::HashMap<u64, (f64, Option<u32>)>;
+
 thread_local! {
-    /// The episode numbers of the other device's files, by file, for the player's Mark
+    /// The episode numbers and seasons of the other device's files, by file, for the player's Mark
     /// watched. Set by the app whenever it reads that device's library.
-    static REMOTE_NUMBERS: RefCell<std::collections::HashMap<u64, f64>> = RefCell::new(Default::default());
+    static REMOTE_NUMBERS: RefCell<RemoteNumbers> = RefCell::new(Default::default());
 }
 
 thread_local! {
@@ -510,7 +513,7 @@ thread_local! {
     static OPENING: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-pub fn set_remote_numbers(numbers: std::collections::HashMap<u64, f64>) {
+pub fn set_remote_numbers(numbers: RemoteNumbers) {
     REMOTE_NUMBERS.with(|n| *n.borrow_mut() = numbers);
 }
 
@@ -589,7 +592,7 @@ fn begin(
     window: slint::Weak<AppWindow>,
     session: PlaybackSession,
     host: Option<Arc<crate::stream::Host>>,
-    episode_number: Option<f64>,
+    episode_number: Option<(f64, Option<u32>)>,
     tracked: bool,
     note: Option<String>,
     speed: f64,
@@ -644,7 +647,7 @@ fn begin(
             .clone()
             .or_else(|| {
                 (!session.is_extra)
-                    .then(|| episode_number.map(|n| tr!("common-episode-n", n = n)))
+                    .then(|| episode_number.map(|(n, _)| tr!("common-episode-n", n = n)))
                     .flatten()
             })
             .unwrap_or_else(|| {
@@ -1822,10 +1825,13 @@ impl Player {
     }
 
     fn mark(&mut self) {
-        let Some(n) = self.episode_number else { return };
+        let Some((episode, season)) = self.episode_number else {
+            return;
+        };
         let call = Call::MarkEpisode {
             series: self.session.series,
-            episode: n,
+            episode,
+            season,
         };
         let refused = |e: &anibeam_core::CoreError| match e {
             anibeam_core::CoreError::Refused { reason } => {
