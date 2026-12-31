@@ -162,6 +162,8 @@ FocusScope {
     readonly property int keptById: 4
     // Each page opened is one page open in the usage log (#1532), by its short id
     function loadPageNow() {
+        // A live reload is taking this frame down, and the next one opens the page (#1585)
+        if (frame.hostWindow && frame.hostWindow.reloadingQml) return
         var to = nav.current, key = nav.key(to), old = page.shown
         Door.call("NoteUsage", { page: to.page })
         var kept = null
