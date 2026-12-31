@@ -572,8 +572,11 @@ fn a_member_removed_as_they_send_is_not_told_the_connection_was_lost() {
         .core
         .subscribe(Arc::new(HeldAtJoin(std::sync::Mutex::new(held))));
 
+    let (joined, is_joined) = std::sync::mpsc::channel();
     let script = std::thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
+        // Nothing may wait here for an ACK: the reset below would discard it
+        stream.set_nodelay(true).unwrap();
         let mut ws = accept(stream).unwrap();
         ws.read().unwrap(); // the hello
         let member = |id: u32, name: &str| json!({"id": id, "name": name, "host": id == 1, "ready": "loading", "joined_ms": id});
@@ -592,6 +595,8 @@ fn a_member_removed_as_they_send_is_not_told_the_connection_was_lost() {
         );
         say(json!({"t": "pong", "c": 0, "s": 0}));
         say(json!({"t": "closed", "reason": "kicked"}));
+        // `RoomJoin` must be back before he is removed, or it finds no room
+        is_joined.recv_timeout(WAIT).unwrap();
         // Closing with his first ping unread resets the connection
         ws.get_ref().peek(&mut [0]).unwrap();
         drop(ws);
@@ -602,6 +607,7 @@ fn a_member_removed_as_they_send_is_not_told_the_connection_was_lost() {
     room(ben.core.call(Call::RoomJoin {
         code: "K7QM2X".into(),
     }));
+    joined.send(()).unwrap();
     let first = common::wait_for(
         &ben.c,
         |e| said(e, "core-room-kicked") || said(e, "core-room-lost"),
