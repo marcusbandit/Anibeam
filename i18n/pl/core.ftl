@@ -815,6 +815,7 @@ core-trackers-past-the-count-here =
         [many] { $total } odcinków
        *[other] { $total } odcinka
     }.
+core-trackers-rewatch-past-the-count = Powtarzanie serialu { $show } nie zostało zapisane na Twojej liście, bo lista nie ma już żadnego odcinka, którym można je zakończyć.
 core-trackers-score-out-of-range = { $score } musi mieścić się w zakresie od 0 do 10
 core-trackers-notes-too-long = notatki nie mogą przekraczać { $max } znaków
 core-trackers-nothing-picked = nic nie wybrano

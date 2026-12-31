@@ -850,6 +850,8 @@ core-trackers-past-the-count-here =
         [one] { $total } episode
        *[other] { $total } episodes
     } for it.
+# For a rewatch that would stay on Rewatching for good. $show is the show's title.
+core-trackers-rewatch-past-the-count = The rewatch of { $show } was not saved to your list because the list has no episode left to finish it.
 core-trackers-score-out-of-range = { $score } must be between 0 and 10
 core-trackers-notes-too-long = notes cannot exceed { $max } characters
 core-trackers-nothing-picked = nothing selected

@@ -662,6 +662,7 @@ core-trackers-error-see-log = { $tracker } 出错，请查看活动日志。
 core-trackers-episode-not-whole = { $episode } 必须是大于 0 的整数
 core-trackers-past-the-count = 《{ $show }》第 { $episode } 集没有保存到你的列表，因为列表中这部番剧只有 { $total } 集。请在番剧页面给文件重新编号。
 core-trackers-past-the-count-here = 《{ $show }》第 { $episode } 集没有保存到你的列表，因为列表中这部番剧只有 { $total } 集。
+core-trackers-rewatch-past-the-count = 《{ $show }》的重看没有保存到你的列表，因为列表中没有剩下的剧集可以完成这次重看。
 core-trackers-score-out-of-range = { $score } 必须在 0 到 10 之间
 core-trackers-notes-too-long = 笔记不能超过 { $max } 个字符
 core-trackers-nothing-picked = 未选择任何内容

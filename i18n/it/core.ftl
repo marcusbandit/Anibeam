@@ -718,6 +718,7 @@ core-trackers-past-the-count-here =
         [one] { $total } episodio
        *[other] { $total } episodi
     } per questa serie.
+core-trackers-rewatch-past-the-count = Non è stato salvato nella tua lista che stai rivedendo { $show }, perché la lista non ha più episodi per finirlo.
 core-trackers-score-out-of-range = { $score } deve essere tra 0 e 10
 core-trackers-notes-too-long = le note non possono superare { $max } caratteri
 core-trackers-nothing-picked = nessuna selezione

@@ -723,6 +723,7 @@ core-trackers-past-the-count-here =
         [one] { $total } Folge
        *[other] { $total } Folgen
     } hat.
+core-trackers-rewatch-past-the-count = Das erneute Schauen von { $show } wurde nicht auf deiner Liste gespeichert, weil die Liste keine Folge mehr hat, um es zu beenden.
 core-trackers-score-out-of-range = { $score } muss zwischen 0 und 10 liegen
 core-trackers-notes-too-long = Notizen dürfen höchstens { $max } Zeichen haben
 core-trackers-nothing-picked = nichts ausgewählt

@@ -243,8 +243,13 @@ async fn run(
                         .store
                         .write_async(move |c| local::rewatched(c, OWNER, series))
                         .await?;
-                    let endless =
-                        writes::rewatch_past_the_count(&trackers.services, &target, progress)?;
+                    let endless = trackers
+                        .services
+                        .store
+                        .read(|c| writes::rewatch_past_the_count(c, &target, progress))?;
+                    if endless {
+                        writes::say_rewatch_past_the_count(&trackers.services, &target);
+                    }
                     (!endless).then_some(writes::Action::Rewatch {
                         season: None,
                         progress: Some(progress),
@@ -288,9 +293,18 @@ async fn run(
                          WHERE tracker = ?1 AND media_id = ?2 AND profile_id = ?4",
                         params![t.as_str(), media_id as i64, now, OWNER as i64],
                     )?;
+                    // What was held back is still on offer, its status alone
+                    if held {
+                        c.execute(
+                            "UPDATE local_entries SET updated_at = ?2 WHERE series_id = ?1",
+                            params![series as i64, now + 1],
+                        )?;
+                    }
                     Ok(())
                 })
                 .await?;
+        }
+        if landed && !held {
             moved += 1;
         } else if refused || held {
             failed += 1;

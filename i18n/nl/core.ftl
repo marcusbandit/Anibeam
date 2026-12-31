@@ -724,6 +724,7 @@ core-trackers-past-the-count-here =
         [one] { $total } aflevering
        *[other] { $total } afleveringen
     } heeft.
+core-trackers-rewatch-past-the-count = Het herkijken van { $show } is niet opgeslagen op je lijst, omdat de lijst geen aflevering meer heeft om het af te ronden.
 core-trackers-score-out-of-range = { $score } moet tussen 0 en 10 liggen
 core-trackers-notes-too-long = notities mogen niet langer zijn dan { $max } tekens
 core-trackers-nothing-picked = niets geselecteerd

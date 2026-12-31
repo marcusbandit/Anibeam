@@ -817,6 +817,7 @@ core-trackers-past-the-count-here =
         [many] { $total } серий
        *[other] { $total } серии
     }.
+core-trackers-rewatch-past-the-count = Пересмотр сериала «{ $show }» не сохранён в ваш список, потому что в списке не осталось серий, чтобы его завершить.
 core-trackers-score-out-of-range = { $score } должно быть от 0 до 10
 core-trackers-notes-too-long = заметки не могут быть длиннее { $max } символов
 core-trackers-nothing-picked = ничего не выбрано

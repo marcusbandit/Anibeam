@@ -847,16 +847,16 @@ impl Snapshot {
     }
 
     /// Whether a connected tracker carries this show, so its marks go there
-    /// and not to the list kept here. MyAnimeList may still find one it has no
-    /// id for, until a search has come back with nothing.
+    /// and not to the list kept here. MyAnimeList carries one it was found to
+    /// have by a search too.
     fn carried(&self, conn: &Connection, row: &SeriesRow) -> Result<bool, CoreError> {
         Ok(conn.query_row(
             "SELECT EXISTS (SELECT 1 FROM tracker_accounts
                  WHERE profile_id = ?1 AND connected_at IS NOT NULL
                    AND ((tracker = 'anilist' AND ?2 IS NOT NULL)
-                     OR (tracker = 'mal' AND (?3 IS NOT NULL OR (?2 IS NOT NULL
-                         AND NOT EXISTS (SELECT 1 FROM mal_lookups
-                             WHERE anilist_id = ?2 AND mal_id IS NULL))))))",
+                     OR (tracker = 'mal' AND (?3 IS NOT NULL
+                         OR EXISTS (SELECT 1 FROM mal_lookups
+                             WHERE anilist_id = ?2 AND mal_id IS NOT NULL)))))",
             params![
                 self.profile as i64,
                 row.anilist_id.map(|id| id as i64),

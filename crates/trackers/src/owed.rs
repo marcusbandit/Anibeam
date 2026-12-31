@@ -126,6 +126,21 @@ fn save(tx: &Transaction, list: &[Owed]) -> Result<(), CoreError> {
     }
 }
 
+/// Whether the other tracker is owed this same mark.
+pub(crate) fn elsewhere(
+    conn: &Connection,
+    t: Tracker,
+    target: &Targets,
+    episode: u32,
+) -> Result<bool, CoreError> {
+    Ok(list(conn)?.iter().any(|o| {
+        o.tracker != t
+            && o.profile == target.profile
+            && o.series == target.series
+            && o.episode == episode
+    }))
+}
+
 /// Writes a mark down, in place of one owed to the same entry.
 async fn keep(trackers: &Trackers, mark: Owed) -> Result<(), CoreError> {
     trackers
