@@ -13,6 +13,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anibeam_core::downloads::backend::DownloadsBackend;
+use anibeam_core::downloads::qbt_client;
+use anibeam_core::downloads::rolling::{self, RollClient};
 use anibeam_core::events::Collector;
 use anibeam_core::net::{Body, FakeHttp, HttpRequest};
 use anibeam_core::store::settings as kv;
@@ -641,7 +643,7 @@ fn a_rolling_download_of_a_new_show_keeps_the_folder_it_started_in() {
         matches!(done.body, EventBody::TorrentsAdded { .. }),
         "{done:?}"
     );
-    let rolls = anibeam_core::downloads::rolling::load(r.core.services()).unwrap();
+    let rolls = rolling::load(r.core.services()).unwrap();
     assert!(rolls[0].parts.iter().any(|p| !p.added), "none is held");
     assert_eq!(rolls[0].home, Some(format!("{lib}/Show")));
 }
@@ -782,6 +784,71 @@ fn a_library_started_again_on_this_disk_is_taken_by_a_scan_asked_for() {
     assert_eq!(download(&r, None), format!("{path}/Show"));
 }
 
+/// The held episodes of a rolling download, once the drive it began on is given up.
+#[test]
+fn held_episodes_follow_a_new_pick_and_wait_for_the_same_one() {
+    let r = managed();
+    let usb = folder(&r, "usb");
+    let new = folder(&r, "New");
+    let roll: rolling::Roll = serde_json::from_value(json!({
+        "id": 1, "created_at": 0, "title": "Show", "ahead": 3, "delete_watched": false,
+        "home": folder(&r, "usb/Show"), "parts": [],
+    }))
+    .unwrap();
+    let add = || {
+        r.http.push_for("app/version", 200, "v5.0.0");
+        r.http.push_for("torrents/add", 200, "Ok.");
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let qbt = qbt_client(r.core.downloads()).await.unwrap();
+            let held = [episode(9)];
+            let mut added = RollClient::add(&*qbt, r.core.downloads(), &held, &roll).await;
+            added.remove(0)
+        })
+    };
+    pick(&r, Some(&usb));
+    picked_on(&r, &[(&usb, Some(&usb))]);
+    assert_eq!(add(), Err(CoreError::Unavailable { path: usb.clone() }));
+    pick(&r, Some(&new));
+    add().unwrap();
+    assert_eq!(add_field(&r.http, "savepath"), format!("{new}/Show"));
+}
+
+#[test]
+fn a_scan_asked_for_and_cancelled_says_nothing_of_a_later_one() {
+    let r = managed();
+    common::library_show(r.dir.path(), &r.core, &r.c);
+    let path = r.dir.path().join("lib").to_string_lossy().into_owned();
+    drive_gone_from(&r, &path, &path);
+    // A scan that cannot finish: the store is busy
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let (busy, held) = std::sync::mpsc::channel();
+    std::thread::scope(|s| {
+        let store = r.core.store();
+        s.spawn(move || {
+            store
+                .write(move |_| {
+                    busy.send(()).unwrap();
+                    let _ = wait.recv();
+                    Ok(())
+                })
+                .unwrap()
+        });
+        held.recv().unwrap();
+        let running = started(&r.core, Call::Scan { source: None });
+        let asked_for = started(&r.core, Call::Scan { source: Some(1) });
+        assert_eq!(asked_for, running);
+        r.core.call(Call::CancelJob { job: running }).unwrap();
+        let done = common::wait_job(&r.c, running);
+        go.send(()).unwrap();
+        assert!(matches!(done.body, EventBody::JobCancelled), "{done:?}");
+    });
+    let everything = started(&r.core, Call::Scan { source: None });
+    common::wait_job(&r.c, everything);
+    r.http.push_for("app/version", 200, "v5.0.0");
+    assert_eq!(refused_over(&r, new_show()), path);
+}
+
 #[test]
 fn a_scan_asked_for_takes_an_old_pick_where_it_is_now() {
     let r = managed();
@@ -811,9 +878,11 @@ fn a_drive_mounted_at_a_picked_folder_later_is_the_one_it_is_on() {
     let r = managed();
     let on = tempfile::tempdir_in("/dev/shm").unwrap();
     let picked = on.path().to_string_lossy().into_owned();
-    for before in [Some("/"), None] {
+    // The last one was picked before picks were kept
+    let kept = [vec![(&*picked, Some("/"))], vec![(&*picked, None)], vec![]];
+    for before in kept {
         pick(&r, Some(&picked));
-        picked_on(&r, &[(&picked, before)]);
+        picked_on(&r, &before);
         assert_eq!(download(&r, None), format!("{picked}/Show"));
         let kept: serde_json::Value = r
             .core
@@ -823,6 +892,41 @@ fn a_drive_mounted_at_a_picked_folder_later_is_the_one_it_is_on() {
             .unwrap();
         assert_eq!(kept, json!([[picked, "/dev/shm"]]));
     }
+}
+
+/// A pick on the system disk says nothing of a library drive mounted inside it.
+#[test]
+fn a_library_drive_inside_a_picked_folder_is_still_waited_for() {
+    let r = managed();
+    let data = folder(&r, "data");
+    let usb = folder(&r, "data/usb");
+    let saves = folder(&r, "data/usb/Shows");
+    drive_gone_from(&r, &format!("{usb}/Anime"), &usb);
+    picked_on(&r, &[(&data, Some("/"))]);
+    r.http.push_for("app/version", 200, "v5.0.0");
+    let torrents = json!([{
+        "hash": "cc", "name": "x", "state": "uploading", "progress": 1.0,
+        "save_path": saves, "content_path": format!("{saves}/x.mkv"),
+    }]);
+    r.http.push_for("torrents/info", 200, torrents.to_string());
+    let delete = |files| Call::ControlTorrents {
+        hashes: vec!["cc".to_string()],
+        action: TorrentAction::Delete { files },
+    };
+    assert_eq!(refused_over(&r, delete(true)), saves);
+    let deleted = |r: &Rig| {
+        let asked = r.http.requests();
+        asked.iter().any(|q| q.url.contains("torrents/delete"))
+    };
+    assert!(!deleted(&r));
+    // Off the list alone it goes
+    r.http.push_for("torrents/delete", 200, "");
+    let done = common::wait_job(&r.c, started(&r.core, delete(false)));
+    assert!(
+        matches!(done.body, EventBody::TorrentsControlled { .. }),
+        "{done:?}"
+    );
+    assert!(deleted(&r));
 }
 
 /// The Downloads page's own removal, with everything.

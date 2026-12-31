@@ -47,9 +47,11 @@ pub struct LibraryState {
     /// settle timer is never armed for one of these: the match it would ask
     /// for is already under way.
     pub match_in_flight: Mutex<HashSet<u64>>,
-    /// Sources a person asked to scan by name, until a whole scan has read them: what is there then
-    /// is the library, also with the drive it was on before gone (`drives::remember`).
-    asked: Mutex<HashSet<u64>>,
+    /// Sources a person asked to scan by name, each with the job that was to do it, None until
+    /// that is known: what it finds is the library, also with the drive it was on before gone
+    /// (`drives::remember`). A later job may find the drive out, so one that was cancelled
+    /// leaves nothing to it.
+    asked: Mutex<HashMap<u64, Option<u64>>>,
     /// Scopes asked for while a scan was already walking. Scan runs one at
     /// a time, so those calls were handed the running job's id, and that
     /// job resolved its targets before the request existed: without this
@@ -1270,15 +1272,19 @@ pub fn forget_series(services: &Services, series: u64) -> Result<Reply, CoreErro
 }
 
 pub fn scan(library: &Arc<Library>, source: Option<u64>) -> Result<Reply, CoreError> {
-    // Not for a scan of everything: that names no folder whose drive may be out.
-    recover(&library.state.asked).extend(source);
-    let scope = match source {
-        Some(id) => ScanScope::Source(id),
-        None => ScanScope::All,
+    let Some(id) = source else {
+        // Not asked for by name: a scan of everything names no folder whose drive may be out.
+        let job = start(library, ScanScope::All);
+        return Ok(Reply::Started { job });
     };
-    Ok(Reply::Started {
-        job: start(library, scope),
-    })
+    // Said before the job can read the folder. Not locked over the start: that tells the
+    // shells, and one may ask for another scan from there.
+    recover(&library.state.asked).insert(id, None);
+    let job = start(library, ScanScope::Source(id));
+    if let Some(by) = recover(&library.state.asked).get_mut(&id) {
+        *by = Some(job);
+    }
+    Ok(Reply::Started { job })
 }
 
 /// Rescans one series in its source's context. A source that is not there
@@ -1509,7 +1515,10 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
 
                     let source_id = target.id;
                     let path = target.path;
-                    let asked = whole && recover(&library.state.asked).remove(&source_id);
+                    let by = whole.then(|| recover(&library.state.asked).remove(&source_id));
+                    let asked = by
+                        .flatten()
+                        .is_some_and(|by| by.is_none_or(|j| j == ctx.id));
                     // The cheap half of the question, and only the cheap
                     // half: a path that is not a directory at all is gone,
                     // and there is nothing to read. Whether a directory

@@ -2055,6 +2055,12 @@ pub fn control(
                     "Started"
                 }
                 TorrentAction::Delete { files } => {
+                    // With the drive out the files would stay, and be back with it
+                    if *files && settings::files_here(&load_settings(&owner.services).await?) {
+                        for t in client.torrents_named(&hashes).await? {
+                            reachable(&owner.services, Some(&t.save_path))?;
+                        }
+                    }
                     client.delete(&hashes, *files).await?;
                     if *files {
                         "Deleted, files included,"

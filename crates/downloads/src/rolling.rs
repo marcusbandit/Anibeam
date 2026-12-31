@@ -175,10 +175,19 @@ impl RollClient for QbtClient {
                     .map(|i| anibeam_releases::titles::folder_name(&i.title))
                     .filter(|n| !n.is_empty())
             });
-        let (name, home) = (name.as_deref(), roll.home.as_deref());
-        let save_path = match super::reachable(&downloads.services, home) {
-            Ok(path) => path,
-            Err(e) => return items.iter().map(|_| Err(e.clone())).collect(),
+        let name = name.as_deref();
+        // With another save folder picked since its drive went, the rest goes there
+        let services = &downloads.services;
+        let find = || {
+            let home = match roll.home.as_deref() {
+                Some(home) if super::paths::given_up(services, home)? => None,
+                home => home,
+            };
+            Ok((home, super::reachable(services, home)?))
+        };
+        let (home, save_path) = match find() {
+            Ok(found) => found,
+            Err::<_, CoreError>(e) => return items.iter().map(|_| Err(e.clone())).collect(),
         };
         let e = match backend.download(items, name, save_path).await {
             Ok(added) => {
