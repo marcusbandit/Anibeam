@@ -1270,6 +1270,11 @@ core-downloads-qbt-answered = qBittorrent a renvoyé HTTP { $status } : { $line 
 
 core-downloads-replace-bad-item = l'élément { $item } ne fait pas partie des { $count } releases
 core-downloads-not-replaced = L'épisode { $episode } n'a pas été remplacé.
+core-downloads-replace-in-doubt =
+    { $count ->
+        [one] L'épisode { $episodes } de { $title } n'a pas été remplacé.
+       *[other] Les épisodes { $episodes } de { $title } n'ont pas été remplacés.
+    }
 core-downloads-replaced = Épisode { $episode } remplacé par le nouveau téléchargement.
 core-downloads-replace-not-here =
     { $count ->

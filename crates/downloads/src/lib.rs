@@ -27,6 +27,7 @@ pub mod native;
 pub mod origins;
 pub mod paths;
 pub mod phone;
+mod pick;
 pub mod prune;
 pub mod qbt;
 pub mod query;

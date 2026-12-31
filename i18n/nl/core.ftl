@@ -1259,6 +1259,11 @@ core-downloads-qbt-answered = qBittorrent gaf HTTP { $status }: { $line }
 
 core-downloads-replace-bad-item = item { $item } is niet een van de { $count } releases
 core-downloads-not-replaced = Aflevering { $episode } is niet vervangen.
+core-downloads-replace-in-doubt =
+    { $count ->
+        [one] Aflevering { $episodes } van { $title } is niet vervangen.
+       *[other] Afleveringen { $episodes } van { $title } zijn niet vervangen.
+    }
 core-downloads-replaced = Aflevering { $episode } vervangen door de nieuwe download.
 core-downloads-replace-not-here =
     { $count ->

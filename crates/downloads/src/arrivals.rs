@@ -65,17 +65,15 @@ impl Downloads {
         let _ = self.arrivals.library.set(Arc::downgrade(library));
     }
 
+    /// The scan at launch starts, which is one scan the waiting files need no more.
+    pub fn library_walked(&self) {
+        self.arrivals.walked.store(now_secs(), Ordering::SeqCst);
+    }
+
     /// `QUIET`, shorter. Tests only.
     pub fn settle_arrivals_in(&self, quiet: Duration) {
         *recover(&self.arrivals.quiet) = quiet;
     }
-}
-
-/// `look`, right after the scan at launch.
-pub fn resume(downloads: &Arc<Downloads>) {
-    let walked = &downloads.arrivals.walked;
-    walked.store(now_secs(), Ordering::SeqCst);
-    look(downloads);
 }
 
 /// Looks now, and goes on for as long as a replacement waits for its file.
@@ -204,7 +202,7 @@ impl Looks {
         let before = waiting(&downloads.services);
         let now = now_secs();
         if scans(&before).is_some_and(|at| at <= now) {
-            walked.store(now, Ordering::SeqCst);
+            downloads.library_walked();
             scan_library(downloads).await;
         }
         let again = if before.is_empty() {
@@ -571,7 +569,7 @@ fn say_missing(services: &Services, series: u64, client: &str, episodes: &[u32])
     );
 }
 
-fn title_of(services: &Services, series: u64) -> String {
+pub(crate) fn title_of(services: &Services, series: u64) -> String {
     let images = services.paths.images_dir();
     services
         .store

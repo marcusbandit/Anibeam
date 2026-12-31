@@ -1498,6 +1498,11 @@ core-downloads-qbt-answered = qBittorrent вернул HTTP { $status }: { $line
 core-downloads-replace-bad-item = элемента { $item } нет среди релизов (всего { $count })
 # $episode is the episode's number
 core-downloads-not-replaced = Серия { $episode } не заменена.
+core-downloads-replace-in-doubt =
+    { $count ->
+        [1] Серия { $episodes } «{ $title }» не заменена.
+       *[other] Серии { $episodes } «{ $title }» не заменены.
+    }
 core-downloads-replaced = Серия { $episode } заменена новой загрузкой.
 core-downloads-replace-not-here =
     { $count ->

@@ -46,7 +46,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use regex::Regex;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
@@ -58,9 +57,7 @@ use anibeam_foundation::names::{is_video, title_key};
 use anibeam_foundation::services::Services;
 use anibeam_foundation::store::{Store, settings};
 use anibeam_foundation::time::now_secs;
-use anibeam_library::classifier::classify;
 use anibeam_library::trash;
-use anibeam_library::walk::{Part, is_part_folder, is_sample_dir, is_sample_video, part_named};
 use anibeam_releases::facts;
 
 /// Followups still to do, as JSON in the settings table.
@@ -327,66 +324,6 @@ pub fn episode_ready(episode: u32, t: &Torrent, files: &[TorrentFile]) -> bool {
     files
         .iter()
         .any(|f| f.priority > 0 && f.progress >= 1.0 && episode_of(&f.name) == Some(episode))
-}
-
-/// The part of its show a file says it is of, by its name or the nearest of the two folders
-/// above it.
-fn part_of(path: &str) -> Option<Part> {
-    let mut parts = path.rsplit(['/', '\\']);
-    let name = parts.next().unwrap_or_default();
-    let said = read_name(name).season.or_else(|| facts::season_word(name));
-    let folder = |f: &str| part_named(f).filter(|_| !facts::spans_seasons(f));
-    said.map(Part::of_season)
-        .or_else(|| parts.take(2).find_map(folder))
-}
-
-/// A later part of a show, said in a way that gives no number of its season, or one that a
-/// first season's code after it hides: `Show II S01E02`, `Show Final Season`.
-fn hides_its_season(path: &str) -> bool {
-    static SEQUEL: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\b(?:II|III|IV|VI|VII|VIII|IX|(?i:final|part|cour))\b").unwrap()
-    });
-    let path = path.replace('_', " ");
-    path.rsplit(['/', '\\']).take(3).any(|p| SEQUEL.is_match(p))
-}
-
-/// Whether the library takes the video for something other than an episode.
-fn is_side_video(path: &str) -> bool {
-    let mut parts = path.rsplit(['/', '\\']);
-    let name = parts.next().unwrap_or_default();
-    is_sample_video(name)
-        || classify(name).extra.is_some()
-        || parts.any(|f| is_sample_dir(f) || (is_part_folder(f, "") && part_named(f).is_none()))
-}
-
-/// The one file of a torrent that is the entry's episode, done or not. None when that is in
-/// doubt: a second download costs less than the wrong season's file.
-fn file_of<'a>(entry: &Replacement, files: &'a [TorrentFile]) -> Option<&'a TorrentFile> {
-    if let [one] = files {
-        return Some(one);
-    }
-    let numbered: Vec<(Option<Part>, &TorrentFile)> = files
-        .iter()
-        .filter(|f| f.priority > 0 && is_video(&f.name))
-        .filter(|f| episode_of(&f.name) == Some(entry.episode) && !is_side_video(&f.name))
-        .map(|f| (part_of(&f.name), f))
-        .collect();
-    let side = |p: &Option<Part>| matches!(p, Some(Part::Ova | Part::Special));
-    let old: BTreeSet<Option<Part>> = entry.old.iter().map(|p| part_of(p)).collect();
-    let old = old.first().filter(|_| old.len() == 1);
-    let in_seasons = numbered.iter().filter(|(p, _)| !side(p)).count();
-    let mut mine = numbered.iter().filter(|(p, _)| match old {
-        _ if numbered.len() == 1 && !side(p) => true,
-        Some(old) if side(old) => p == old,
-        // The only one that is no special
-        Some(_) if in_seasons == 1 => !side(p),
-        Some(Some(old)) => *p == Some(*old) && !entry.old.iter().any(|p| hides_its_season(p)),
-        _ => false,
-    });
-    match (mine.next(), mine.next()) {
-        (Some((_, one)), None) => Some(one),
-        _ => None,
-    }
 }
 
 /// The file as a client on another machine finished it.
@@ -783,18 +720,24 @@ pub(crate) fn pass_on(
     done: &Replacement,
     new: &[String],
 ) {
+    let size = |r: &Replacement| r.elsewhere.as_ref().map(|e| e.size);
+    let same = |r: &Replacement| {
+        r.episode == done.episode && !new.is_empty() && size(r).is_some() && size(r) == size(done)
+    };
+    let asked = fus.iter().filter(|f| f.series == Some(series));
+    // The last one asked for that `new` is the file of, and so the one that is done
+    let last = asked
+        .filter(|f| f.replace.iter().any(same))
+        .map(|f| f.id)
+        .fold(id, u64::max);
     for f in fus.iter_mut().filter(|f| f.series == Some(series)) {
-        let before = f.id < id;
+        let before = f.id < last;
         f.replace.retain_mut(|r| {
             if f.id == id || r.episode != done.episode {
                 return true;
             }
-            if before {
+            if before || same(r) {
                 return r.elsewhere.is_none();
-            }
-            let size = |r: &Replacement| r.elsewhere.as_ref().map(|e| e.size);
-            if !new.is_empty() && size(r).is_some() && size(r) == size(done) {
-                return false;
             }
             let more = new.iter().filter(|p| !r.old.contains(p));
             let more: Vec<String> = more.cloned().collect();
@@ -1115,6 +1058,7 @@ pub async fn tick(downloads: &Arc<Downloads>, client: &QbtClient, torrents: &[To
         };
         let written = written_paths(t, &files);
         let mut waiting = Vec::new();
+        let mut doubted = Vec::new();
         for mut entry in std::mem::take(&mut f.replace) {
             if entry.elsewhere.is_some() || !episode_ready(entry.episode, t, &files) {
                 waiting.push(entry);
@@ -1131,9 +1075,8 @@ pub async fn tick(downloads: &Arc<Downloads>, client: &QbtClient, torrents: &[To
                     waiting.push(entry);
                     continue;
                 }
-                let Some(file) = file_of(&entry, &files) else {
-                    let why = "which file is its new one is in doubt";
-                    say_not_replaced(services, entry.episode, why);
+                let Some(file) = crate::pick::file_of(&entry, &t.name, &files) else {
+                    doubted.push(entry.episode);
                     continue;
                 };
                 // A sample or another season's is done before it
@@ -1179,6 +1122,14 @@ pub async fn tick(downloads: &Arc<Downloads>, client: &QbtClient, torrents: &[To
             }
         }
         f.replace = waiting;
+        if !doubted.is_empty() {
+            doubted.sort_unstable();
+            doubted.dedup();
+            tracing::warn!("{}: new files in doubt for {doubted:?}", t.name);
+            if let Some(series) = f.series {
+                say_in_doubt(services, series, &doubted);
+            }
+        }
     }
     for (id, series, entry) in &replaced {
         pass_on(&mut fus, *id, *series, entry, &[]);
@@ -1319,17 +1270,32 @@ pub(crate) async fn replace_or_say(
     new_hashes: &HashSet<String>,
 ) {
     if let Err(e) = replace_episode(services, client, entry, written, new_hashes).await {
-        say_not_replaced(services, entry.episode, &e.to_string());
+        tracing::warn!("episode {} not replaced: {e}", entry.episode);
+        services.bus.say(
+            Level::Warn,
+            Stage::Downloads,
+            anibeam_contract::words!("core-downloads-not-replaced", episode = entry.episode),
+            format!("Episode {} was not replaced: {e}", entry.episode),
+            EventBody::Notice,
+        );
     }
 }
 
-fn say_not_replaced(services: &Services, episode: u32, why: &str) {
-    tracing::warn!("episode {episode} not replaced: {why}");
+/// Says that which of the torrent's files are the new ones of `episodes` is in doubt, so
+/// their old files stay.
+fn say_in_doubt(services: &Services, series: u64, episodes: &[u32]) {
+    let title = crate::arrivals::title_of(services, series);
+    let list = anibeam_releases::grid::runs(episodes);
     services.bus.say(
         Level::Warn,
         Stage::Downloads,
-        anibeam_contract::words!("core-downloads-not-replaced", episode = episode),
-        format!("Episode {episode} was not replaced: {why}"),
+        anibeam_contract::words!(
+            "core-downloads-replace-in-doubt",
+            count = episodes.len() as u64,
+            episodes = list.as_str(),
+            title = title.as_str()
+        ),
+        format!("{title}: {list} not replaced, the new files are in doubt"),
         EventBody::Notice,
     );
 }
@@ -1852,53 +1818,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_batch_names_the_new_file_or_leaves_it_in_doubt() {
-        let of = |old: &[&str], names: &[&str]| {
-            let files: Vec<TorrentFile> = names.iter().map(|n| file(n, 1.0, 1)).collect();
-            let entry = Replacement {
-                episode: 2,
-                old: old.iter().map(|p| format!("/lib/{p}")).collect(),
-                ..Default::default()
-            };
-            file_of(&entry, &files).map(|f| f.name.clone())
-        };
-        let plain = "Show/Show - 02.mkv";
-        let first = "Show/Season 1/Show S01E02.mkv";
-        let second = "Show/Season 2/Show - 02.mkv";
-        let ova = "Show/OVA/Show - 02.mkv";
-        let is = |got: Option<String>, want: &str| assert_eq!(got.as_deref(), Some(want));
-
-        let beside = [
-            "Show/Sample/show.s01e02.sample.mkv",
-            "Show/show.s01e02-sample.mkv",
-            "Show/Show OVA - 02.mkv",
-            "Show/Extras/Show - 02.mkv",
-            "Show/Show - 02.ass",
-            "Show/Show - 03.mkv",
-            plain,
-        ];
-        is(of(&[plain], &beside), plain);
-        is(of(&[plain], &[ova, plain]), plain);
-        is(of(&["Show OVA/Show - 02.mkv"], &[ova, plain]), ova);
-        assert_eq!(of(&[plain], &[ova, "Show/Show - 03.mkv"]), None);
-
-        is(of(&[first], &[first, second, ova]), first);
-        is(of(&["Show/Season 2/02.mkv"], &[first, second]), second);
-        assert_eq!(of(&["Show/Season 3/02.mkv"], &[first, second]), None);
-        assert_eq!(of(&[first, second], &[first, second]), None);
-        for old in [
-            "Show II/Show II - 02.mkv",
-            "Show II/Show II S01E02.mkv",
-            "Show Final Season/Show - 02.mkv",
-        ] {
-            assert_eq!(of(&[old], &[first, second]), None, "{old}");
-        }
-        let sequel = "Show/Show II - 02.mkv";
-        assert_eq!(of(&[sequel], &[plain, sequel]), None);
-        is(of(&[sequel], &[sequel, "Show/Show II - 03.mkv"]), sequel);
-    }
-
     fn elsewhere(at: i64) -> Option<Elsewhere> {
         Some(Elsewhere {
             path: "/srv/TV/Show - 02.mkv".into(),
@@ -2074,6 +1993,14 @@ mod tests {
             [vec![1], vec![1], vec![], vec![]],
             "one file for both"
         );
+
+        // The first release again, after a second: what waits in between ends too
+        let mut fus = all();
+        fus[0].replace.pop();
+        fus[2].replace = vec![entry(2, elsewhere(5))];
+        pass_on(&mut fus, 1, 1, &entry(2, sized(700)), &new);
+        let left: Vec<_> = fus.iter().map(had).collect();
+        assert_eq!(left, [vec![1], vec![1], vec![], vec![]]);
     }
 
     #[test]

@@ -1258,6 +1258,7 @@ core-downloads-qbt-answered = qBittorrent svarede med HTTP { $status }: { $line 
 
 core-downloads-replace-bad-item = element { $item } er ikke en af de { $count } udgivelser
 core-downloads-not-replaced = Afsnit { $episode } blev ikke erstattet.
+core-downloads-replace-in-doubt = Afsnit { $episodes } af { $title } blev ikke erstattet.
 core-downloads-replaced = Erstattede afsnit { $episode } med det nye download.
 core-downloads-replace-not-here =
     { $count ->

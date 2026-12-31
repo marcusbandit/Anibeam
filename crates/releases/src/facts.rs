@@ -206,7 +206,7 @@ pub fn spans_seasons(title: &str) -> bool {
 /// Whether the season a release title states is written out in words (`Season 04`,
 /// `4th Season`), as AniList's names number seasons, rather than as a code (`S04E01`,
 /// `S2`), which follows the TV listings and may number them otherwise.
-pub(crate) fn season_in_words(title: &str) -> bool {
+pub fn season_in_words(title: &str) -> bool {
     !SEASON_EPISODE.is_match(title)
         && matches!(season_said(title), SeasonSaid::One { words: true, .. })
 }
