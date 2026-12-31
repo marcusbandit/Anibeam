@@ -1012,8 +1012,10 @@ fn replacing_an_episode_never_touches_the_other_seasons() {
                     "content_path": format!("/dl/{name}"), "added_on": 1, "completion_on": -1}])
             .to_string(),
         );
-        for _ in 0..2 {
-            http.push_for("torrents/files", 200, json!(list).to_string());
+        // A finished torrent's files are read once more, for where each came from
+        for _ in 0..if whole { 2 } else { 1 } {
+            let url = format!("torrents/files?hash={id:040}");
+            http.push_for(&url, 200, json!(list).to_string());
         }
         http.push_for("transfer/info", 200, json!({}).to_string());
         assert_eq!(core.call(Call::ListTorrents).unwrap(), Reply::Ok);
