@@ -65,6 +65,21 @@ pub struct Jobs {
 /// A body only ever borrows it, so nothing can push once the job is over: a
 /// task that could outlive the body cannot hold it (#1361).
 ///
+/// ```no_run
+/// use anibeam_foundation::jobs::Jobs;
+/// use anibeam_contract::{CoreError, JobKind};
+///
+/// fn in_time(jobs: &std::sync::Arc<Jobs>) {
+///     jobs.start(JobKind::Scan, async move |ctx| {
+///         ctx.progress(1, None, "in time");
+///         Err(CoreError::internal("over"))
+///     });
+/// }
+/// ```
+///
+/// The same body with that push in a task of its own does not compile. Stable
+/// does not check the error's code, so the one above shows it is the task.
+///
 /// ```compile_fail,E0521
 /// use anibeam_foundation::jobs::Jobs;
 /// use anibeam_contract::{CoreError, JobKind};
@@ -318,11 +333,13 @@ impl JobCtx {
     /// Called once, after the job's own future has completed or been dropped,
     /// which ends every borrow a push could come through, and before the
     /// terminal event: marks the job finished so no scheduled flush can land
-    /// after it, then flushes whatever is still buffered.
+    /// after it, then flushes whatever is still buffered. A listener that
+    /// panics on one of those must not cost the job its terminal event, so
+    /// each flush is caught on its own.
     fn finish(&self) {
         self.finished.store(true, Ordering::SeqCst);
-        self.flush_progress();
-        self.flush_changed();
+        let _ = catch_unwind(AssertUnwindSafe(|| self.flush_progress()));
+        let _ = catch_unwind(AssertUnwindSafe(|| self.flush_changed()));
     }
 }
 
@@ -1022,19 +1039,56 @@ mod tests {
         }
     }
 
+    /// The last pushes go out before the terminal event, so a listener that
+    /// panics on one of them stands between the job and its end.
+    #[test]
+    fn a_listener_that_panics_on_the_last_pushes_does_not_cost_the_terminal_event() {
+        struct Fragile;
+        impl EventListener for Fragile {
+            fn on_event(&self, event: Event) {
+                match event.body {
+                    EventBody::JobProgress { done: 2, .. } => panic!("on the last progress"),
+                    EventBody::SeriesChanged { series } if series[0].id == 2 => {
+                        panic!("on the last card")
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let (_d, _rt, jobs, c) = setup();
+        jobs.bus.subscribe(Arc::new(Fragile));
+        let id = jobs.start(JobKind::Scan, async move |ctx| {
+            for i in 1..=2 {
+                ctx.progress(i, Some(2), "reading");
+                ctx.changed(card(i));
+            }
+            Err(cancelled())
+        });
+        wait_for_finished(&c, id);
+        let mine = events_of(&c, id);
+        assert!(
+            mine.iter().any(
+                |e| matches!(&e.body, EventBody::SeriesChanged { series } if series[0].id == 2)
+            )
+        );
+        assert!(matches!(mine.last().unwrap().body, EventBody::JobCancelled));
+    }
+
     /// Several threads push until the body's last line, across a few windows,
     /// so immediate and scheduled emits meet each other and the end.
     #[test]
     fn pushes_up_to_the_last_line_arrive_in_order_before_the_terminal_event() {
-        const PUSHES: u64 = 400;
         let (_d, _rt, jobs, c) = setup();
+        let last: Arc<[AtomicU64; 4]> = Arc::default();
+        let pushed = last.clone();
         let id = jobs.start(JobKind::Scan, async move |ctx| {
+            let started = Instant::now();
             std::thread::scope(|threads| {
-                for id in 0..4 {
+                for (id, last) in (0..).zip(pushed.iter()) {
                     threads.spawn(move || {
-                        for n in 1..=PUSHES {
+                        while started.elapsed() < PROGRESS_INTERVAL * 2 {
                             ctx.changed(SeriesCard {
-                                bytes_on_disk: n,
+                                bytes_on_disk: last.fetch_add(1, Ordering::SeqCst) + 1,
                                 ..card(id)
                             });
                             std::thread::sleep(Duration::from_millis(1));
@@ -1050,7 +1104,7 @@ mod tests {
 
         let mine = events_of(&c, id);
         assert!(matches!(mine.last().unwrap().body, EventBody::JobCancelled));
-        for id in 0..4 {
+        for (id, last) in (0..).zip(last.iter()) {
             let seen: Vec<u64> = mine
                 .iter()
                 .filter_map(|e| match &e.body {
@@ -1062,7 +1116,7 @@ mod tests {
                 })
                 .collect();
             assert!(seen.is_sorted(), "{seen:?}");
-            assert_eq!(seen.last(), Some(&PUSHES));
+            assert_eq!(seen.last(), Some(&last.load(Ordering::SeqCst)));
         }
     }
 }
