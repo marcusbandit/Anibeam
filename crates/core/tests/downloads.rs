@@ -27,6 +27,7 @@ fn settings() -> DownloadSettings {
         active_client: String::new(),
         prune_finished_feeds: true,
         rolling: Default::default(),
+        seed_rooms: false,
     }
 }
 
@@ -414,6 +415,7 @@ fn subscribing_puts_no_login_or_key_in_an_event() {
         "https://t.example/rss?apikey=K0123abcd&q={query}",
     );
     http.push_for("app/defaultSavePath", 200, "/media/Anime");
+    http.push_for("app/version", 200, "v5.2.4");
     http.push_for("rss/rules", 200, "{}");
     http.push_for("rss/addFeed", 200, "");
     http.push_for("rss/setRule", 200, "");
@@ -477,6 +479,7 @@ fn remove_show_unsubscribes_and_takes_the_torrents_keeping_the_files() {
     save(&core, settings(), Some("pw"));
     let feed = "https://tracker.example/rss?q=Frieren";
     http.push_for("app/defaultSavePath", 200, "/srv/TV");
+    http.push_for("app/version", 200, "v5.2.4");
     http.push_for(
         "rss/rules",
         200,
@@ -664,6 +667,7 @@ fn a_locally_narrowed_subscription_probes_the_words_the_endpoint_answers() {
     // A plain RSS source behind a search proxy: it answers the query, not the narrowing
     add_endpoint(&core, "proxied", "http://127.0.0.1:9117/x?q={query}");
     http.push_for("app/defaultSavePath", 200, "/media/TV");
+    http.push_for("app/version", 200, "v5.2.4");
 
     let tbk4 = "Helluva.Boss.S03E04.A.Trial.of.Errors.1080p.AMZN.WEB-DL.H264-TBK";
     let tbk5 = "Helluva.Boss.S03E05.The.Auction.1080p.AMZN.WEB-DL.H264-TBK";
@@ -854,6 +858,7 @@ fn a_replacing_download_is_set_in_order_and_trashes_the_old_file_only_when_the_n
     item.title = "[Kumo-Subs] Sousou no Frieren - 02 [1080p]".to_string();
     let hash = format!("{:040}", 2);
     http.push_for("app/defaultSavePath", 200, "/dl");
+    http.push_for("app/version", 200, "v5.2.4");
     http.push_for("torrents/add", 200, "Ok.");
     let job = started(
         &core,
@@ -972,6 +977,7 @@ fn episodes_for_a_library_show_are_saved_into_its_folder() {
     item.title = "Avatar.Seven.Havens.S01E11.1080p.x265-ELiTE".to_string();
     let get = |series: Option<u64>| {
         http.push_for("app/defaultSavePath", 200, "/srv/TV");
+        http.push_for("app/version", 200, "v5.2.4");
         http.push_for("torrents/add", 200, "Ok.");
         let job = started(
             &core,

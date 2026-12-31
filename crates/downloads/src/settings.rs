@@ -485,6 +485,7 @@ pub fn defaults() -> DownloadSettings {
         active_client: String::new(),
         prune_finished_feeds: true,
         rolling: RollingSettings::default(),
+        seed_rooms: false,
     }
 }
 

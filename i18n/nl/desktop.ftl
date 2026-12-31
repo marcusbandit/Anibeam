@@ -1587,6 +1587,7 @@ torrent-row-seeders =
     }
 torrent-row-rolling = doorlopend, afleveringen { $next } t/m { $through } van { $total }
 torrent-row-stop = Stop
+torrent-row-seed = Seeden
 
 ## SourceRow
 
@@ -2418,6 +2419,8 @@ settings-find-torrent-client =
     .words = qbittorrent wachtwoord gebruikersnaam adres webui seedbox
 settings-find-next-few =
     .words = doorlopend afleveringen vooruit wissen gekeken houden bewaren schijfruimte
+settings-find-seeding =
+    .words = seed seeden seeding upload uploaden ratio verhouding torrent kamers
 settings-find-unsubscribe =
     .words = opzeggen feeds afgelopen
 settings-find-delete-watched =
@@ -2522,6 +2525,8 @@ settings-downloads-roll-over = Doorlopend bij series langer dan
 settings-downloads-roll-watched = Gekeken afleveringen
 settings-downloads-roll-delete = Gekeken afleveringen wissen
 settings-downloads-keep-behind = Gekeken afleveringen bewaren
+settings-downloads-seeding-title = Seeden
+settings-downloads-seeding-rooms = Kamers om samen te kijken
 settings-downloads-disk-title = Schijfruimte
 settings-downloads-watched-on-disk = Gekeken afleveringen op schijf
 settings-downloads-watched-none = Geen

@@ -172,7 +172,7 @@ SettingsTab {
     }
 
     // The source lists first: nothing searches without one (#1003)
-    EndpointReposPanel { grows: false; warns: frame.wantsSourceList(tab.status) }
+    EndpointReposPanel { id: sourceLists; grows: false; warns: frame.wantsSourceList(tab.status) }
     Panel {
         title: words.t("settings-downloads-torrent-title")
         bare: true
@@ -365,6 +365,31 @@ SettingsTab {
                 onUndo: tab.edit(function(d) { tab.rolling(d).ahead = 12 })
                 SettingDial { objectName: "downloads-roll-ahead"; name: words.t("settings-downloads-roll-ahead"); from: 1; to: 52; stepSize: 1; home: 12; held: tab.roll.ahead; onPicked: function(v) { tab.edit(function(d) { tab.rolling(d).ahead = Math.round(v) }) } }
             }
+        }
+    }
+    // Nothing seeds until it is turned on here (#2286): a source at a time, applied at once as
+    // the source lists above are, and rooms with the rest of the draft
+    readonly property var sources: sourceLists.installed
+    function setSeeds(install, on) {
+        var r = Door.call("SetEndpointSeeds", { install: install, seeds: on })
+        if (r.error) { frame.fail(r.error, function() { tab.setSeeds(install, on) }); return }
+        sourceLists.take(r)
+    }
+    Panel {
+        title: words.t("settings-downloads-seeding-title")
+        SettingGrid {
+            Repeater {
+                model: tab.sources
+                SettingFlip {
+                    required property var modelData
+                    objectName: "downloads-seeds-" + modelData.install_id
+                    icon: "rss"
+                    label: modelData.name
+                    checked: modelData.seeds === true
+                    onToggled: function(on) { tab.setSeeds(modelData.install_id, on) }
+                }
+            }
+            SettingFlip { objectName: "downloads-seed-rooms"; icon: "users"; label: words.t("settings-downloads-seeding-rooms"); checked: !!tab.draft && tab.draft.seed_rooms === true; onToggled: function(on) { tab.edit(function(d) { d.seed_rooms = on }) } }
         }
     }
     // Delete watched (#1484), the same choices and sheet as on Downloaded. The client's name
