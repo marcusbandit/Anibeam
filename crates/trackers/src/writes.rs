@@ -574,7 +574,14 @@ pub fn set_progress_as(
             progress,
             season.unwrap_or(1),
         )?;
-        owed::keep_for_sign_in(trackers, &target, progress, true);
+        // The count is within a season here, and a list's is the first one's
+        let first = trackers
+            .services
+            .store
+            .read(|c| local::first_season(c, series))?;
+        if first.is_none_or(|first| first == season.unwrap_or(1)) {
+            owed::keep_for_sign_in(trackers, &target, progress, true);
+        }
         return Ok(None);
     }
     owed::keep_for_sign_in(trackers, &target, progress, true);
@@ -1330,10 +1337,11 @@ fn guard_reach(
         if reach.is_empty() {
             return Err(CoreError::NotConnected { tracker: main });
         }
-        // The main tracker is the owner's pick. Another person goes by a
-        // tracker they reach, or a rewatch would be read off a list they
-        // never connected (#632).
-        if target.profile != OWNER && !reach.contains(&main) {
+        // The main tracker is the owner's pick. A write that does not reach
+        // it goes by one it does, or a rewatch would be read off a list
+        // another person never connected (#632) or the owner is signed out
+        // of (#1416).
+        if !reach.contains(&main) {
             main = reach[0];
         }
         Ok((main, reach))

@@ -104,10 +104,11 @@ fn account(core: &Core, profile: u64) -> (Option<String>, bool, i64) {
 }
 
 fn owed(core: &Core) -> usize {
-    let list = core.services().store.read(|c| {
-        settings::get_or_default::<Vec<serde_json::Value>>(c, settings::MAL_RETIRED_SECRETS)
-    });
-    list.unwrap().len()
+    let list = core
+        .services()
+        .store
+        .read(|c| settings::get_or_default::<serde_json::Value>(c, settings::MAL_RETIRED_SECRETS));
+    list.unwrap()["keys"].as_array().map_or(0, Vec::len)
 }
 
 fn run(core: &Core, sql: &'static str) {
@@ -339,7 +340,9 @@ fn what_an_older_build_stored_is_kept() {
     );
     assert!(!retire(&core));
     forget(&core);
-    assert_eq!(sent(&core), ("my-own-app".into(), older));
+    assert_eq!(sent(&core), ("my-own-app".into(), older.clone()));
+    // It never signed in, so the tokens are the retired app's.
+    assert_eq!(held(&core), [None, None, older]);
 }
 
 /// The first write the keyring takes empties it of the rest, so a list left
@@ -356,6 +359,55 @@ fn a_keyring_that_takes_a_write_lets_go_of_the_retired_secrets() {
     write(&core, &accounts::access_key(Tracker::Mal), "new");
     assert_eq!(owed(&core), 0);
     assert_eq!(held(&core), [Some("new".into()), None, None]);
+}
+
+/// A keyring that took this build's write and refused the deletes: what it
+/// still holds is the retired app's, not an older build's.
+#[test]
+fn a_write_of_this_builds_own_is_not_taken_for_an_older_builds() {
+    let (dir, core) = open_with_keyring();
+    sign_in(&core, RETIRED, "guest-app");
+    let lock = lock_keyring(dir.path());
+    assert!(retire(&core));
+    forget(&core);
+    std::fs::remove_dir(&lock).unwrap();
+    // As the write leaves the list, the row and the keyring then.
+    let key = accounts::access_key(Tracker::Mal);
+    core.services().secrets().set(&key, "mine").unwrap();
+    let left = serde_json::json!({ "keys": keys()[1..], "own_write": true });
+    let services = core.services();
+    services
+        .store
+        .write(move |c| settings::set(c, settings::MAL_RETIRED_SECRETS, &left))
+        .unwrap();
+    run(
+        &core,
+        "UPDATE tracker_accounts SET client_id = 'my-own-app', connected_at = 20,
+             secret_store = 'keyring' WHERE profile_id = 1",
+    );
+
+    assert!(!retire(&core));
+    assert_eq!(
+        sent(&core).1.as_deref(),
+        accounts::bundled_client_secret(Tracker::Mal)
+    );
+    forget(&core);
+    assert_eq!(held(&core), [Some("mine".into()), None, None]);
+}
+
+/// The sign-out runs on the thread that starts the app, which must not wait
+/// for a keyring service.
+#[test]
+fn signing_out_does_not_open_the_keyring() {
+    let (_dir, core) = open_with_keyring();
+    run(
+        &core,
+        "INSERT INTO tracker_accounts (profile_id, tracker, user_id, client_id, connected_at)
+         VALUES (1, 'mal', 1, 'retired-app', 10)",
+    );
+    assert!(retire(&core));
+    assert!(!retire(&core));
+    assert_eq!(core.services().secrets.keyring_unavailable(), None);
 }
 
 /// An older build signed in, then out on purpose, and nothing here asks for
@@ -417,6 +469,11 @@ fn starting_the_core_retires_the_account_and_tells_the_shell() {
         std::time::Duration::from_secs(30),
     );
     assert!(notice(&core).is_some());
+    common::wait_for(
+        &seen,
+        |e| e.level == Level::Info && e.message.contains("MyAnimeList"),
+        std::time::Duration::from_secs(30),
+    );
     // The deletes come after the news, on a thread of their own, and end with
     // the list.
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);

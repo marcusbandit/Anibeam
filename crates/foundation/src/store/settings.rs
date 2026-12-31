@@ -50,8 +50,8 @@ pub const TRACKER_OWED: &str = "tracker_owed";
 /// again or sign out on purpose (`trackers::accounts`). Per machine.
 pub const MAL_SIGN_IN_AGAIN: &str = "mal_sign_in_again";
 /// The secrets of that account the keyring may still hold
-/// (`trackers::accounts`): never read from it, and deleted at launch. A JSON
-/// list, per machine.
+/// (`trackers::accounts`): never read from it, and deleted at launch. Per
+/// machine.
 pub const MAL_RETIRED_SECRETS: &str = "mal_retired_secrets";
 
 pub fn get<T: DeserializeOwned>(conn: &Connection, key: &str) -> Result<Option<T>, CoreError> {

@@ -192,7 +192,7 @@ fn mal_pkce_flow_checks_state_and_exchanges_the_code() {
         accounts::access_key(Tracker::Mal),
         accounts::refresh_key(Tracker::Mal),
     ];
-    let left = tokens.clone();
+    let left = serde_json::json!({ "keys": tokens, "own_write": false });
     let again = serde_json::json!({ "user": 7 });
     core.services()
         .store

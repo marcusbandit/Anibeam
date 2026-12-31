@@ -5,7 +5,9 @@
 //! tracker answers again: after the next list refresh, which is the
 //! launch's, a Sync's or a sign-in's, after the next write that lands, and on
 //! a timer while any are owed. Only marks are kept. A score, a status or a
-//! corrected count is set by hand, and the person sees it fail.
+//! corrected count is set by hand, and the person sees it fail. The one
+//! exception is a count set while MyAnimeList waits for a new sign-in
+//! (`keep_for_sign_in`), which nobody would see go missing.
 //!
 //! A kept mark goes through the same write as any other, so it only ever
 //! moves a list up, and one that did land before its answer was lost is

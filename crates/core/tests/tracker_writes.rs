@@ -281,6 +281,30 @@ fn age_entry(core: &Core, tracker: &str, media_id: u64, secs: i64) {
         .unwrap();
 }
 
+/// With MyAnimeList the main tracker and signed out, a rewatch is judged by
+/// the list the mark reaches (#1416).
+#[test]
+fn a_rewatch_counts_on_anilist_while_the_main_tracker_is_signed_out() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let series = library(&core);
+    core.call(Call::SetMainTracker {
+        tracker: Tracker::Mal,
+    })
+    .unwrap();
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    fixtures::insert_tracker_entry(&core, "anilist", 1, 12, "completed", None);
+    age_entry(&core, "anilist", 1, 30 * 86_400);
+    fixtures::insert_completed(&core, series, "1", anibeam_core::time::now_secs());
+    entry(&http, 12, "COMPLETED", 0);
+    saved(&http);
+
+    let outcomes = mark(&core, &c, series, 12.0);
+    assert!(outcome(&outcomes, Tracker::Anilist).ok, "{outcomes:?}");
+    let sent = graphql_variables(&http, "SaveMediaListEntry");
+    assert_eq!(sent[0]["repeat"], 1, "{sent:?}");
+}
+
 /// Two marks of one rewatch finish (the rule at the end and the player's
 /// button, say) count one rewatch: the second finds the first still writing
 /// and answers with its job, or, once that job is done, finds the list
@@ -1013,11 +1037,24 @@ fn marks_made_while_mal_waits_for_a_new_sign_in_are_kept_for_it() {
         }
         // Un-watched by hand, then ticked again on the series page: the last
         // count is what MyAnimeList is told.
-        for progress in [0, 5, 3] {
+        // Kept here, a count is within its season, and the second one's says
+        // nothing about the entry.
+        fixtures::insert_file(
+            &core,
+            series,
+            "/lib/Bebop/S02E01.mkv",
+            1.0,
+            Some(2),
+            "episode",
+            1_700_000_000,
+        );
+        let counts = [(0, 1), (5, 1), (3, 1), (6, 2), (0, 2)];
+        let here = if with_anilist { 3 } else { 5 };
+        for (progress, season) in counts.into_iter().take(here) {
             let set = Call::SetProgress {
                 series,
                 progress,
-                season: None,
+                season: Some(season),
             };
             if with_anilist {
                 entry(&http, 4, "CURRENT", 0);
