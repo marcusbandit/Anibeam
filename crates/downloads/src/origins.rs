@@ -12,8 +12,9 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rusqlite::params;
 use tokio::sync::watch;
@@ -48,14 +49,46 @@ fn seen() -> std::sync::MutexGuard<'static, HashSet<String>> {
     recover(&SEEN)
 }
 
-/// How long a pass waits for the library sources to be resolved on disk. One
-/// on a mount that hangs may never be, and the torrent list waits for the pass.
-const RESOLVE_LIMIT: Duration = Duration::from_secs(2);
+/// How the library sources are resolved on disk. One on a mount that hangs
+/// may never be (#1421), so nothing waits for it without end.
+#[derive(Clone, Copy)]
+struct Asking {
+    /// How long a lookup is waited for, from when it started.
+    limit: Duration,
+    /// How old a lookup gets before another is tried beside it, since one
+    /// stuck on a dead mount stays stuck once the mount is back. Doubles with
+    /// each one that sticks, so their threads stay few.
+    retry: Duration,
+    resolve: fn(&str) -> Option<String>,
+}
 
-/// The last lookup of each source's real path: the path once it is known. A
-/// lookup is over when its sender is gone.
-static LOOKUPS: LazyLock<Mutex<HashMap<String, watch::Receiver<Option<String>>>>> =
-    LazyLock::new(Default::default);
+/// For a read somebody waits on, the torrent list above all.
+const WAITED_ON: Asking = Asking {
+    limit: Duration::from_secs(2),
+    retry: Duration::from_secs(30),
+    resolve: real_path,
+};
+
+/// For the read after a scan, which nothing waits on and nothing repeats.
+const AFTER_SCAN: Asking = Asking {
+    limit: Duration::from_secs(30),
+    ..WAITED_ON
+};
+
+/// A source's real path being looked up on a thread of its own.
+#[derive(Clone)]
+struct Lookup {
+    /// The path once it is known. The sender goes when the lookup is over.
+    real: watch::Receiver<Option<String>>,
+    began: Instant,
+    /// How many before it stuck.
+    stuck: u32,
+    /// Whether a task already waits for it to end.
+    followed: Arc<AtomicBool>,
+}
+
+/// The last lookup of each source.
+static LOOKUPS: LazyLock<Mutex<HashMap<String, Lookup>>> = LazyLock::new(Default::default);
 
 /// Records which finished torrent holds each library file whose origin is
 /// unknown, or older than the file. A torrent that lists its own files (the
@@ -70,16 +103,23 @@ pub async fn record_from(
     client: Option<&QbtClient>,
     torrents: &[Torrent],
 ) -> Result<u64, CoreError> {
-    record_within(services, client, torrents, RESOLVE_LIMIT, real_path).await
+    record_asking(services, client, torrents, WAITED_ON).await
 }
 
-/// [`record_from`], with the sources resolved by `resolve` in `limit` at most.
-async fn record_within(
+/// [`record_from`] after a scan, with more patience for a slow source.
+pub(crate) async fn record_after_scan(
     services: &Services,
     client: Option<&QbtClient>,
     torrents: &[Torrent],
-    limit: Duration,
-    resolve: fn(&str) -> Option<String>,
+) -> Result<u64, CoreError> {
+    record_asking(services, client, torrents, AFTER_SCAN).await
+}
+
+async fn record_asking(
+    services: &Services,
+    client: Option<&QbtClient>,
+    torrents: &[Torrent],
+    asking: Asking,
 ) -> Result<u64, CoreError> {
     let fresh: Vec<&Torrent> = {
         let seen = seen();
@@ -113,7 +153,7 @@ async fn record_within(
             Ok((unknown, sources))
         })
         .await?;
-    let (local, late) = Local::read(sources, limit, resolve).await;
+    let (local, late) = Local::read(sources, asking).await;
     let mut found: Vec<(String, String, String)> = Vec::new();
     let mut taken: HashSet<String> = HashSet::new();
     for t in fresh {
@@ -154,14 +194,10 @@ async fn record_within(
             }
         }
     }
-    // What a late source holds was not recognised above, so once it is
-    // resolved the finished torrents are read again. Asked for only now that
-    // they are all marked read, or the clear could come before the marks.
-    for mut lookup in late {
-        services.handle.spawn(async move {
-            let _ = lookup.wait_for(Option::is_some).await;
-            seen().clear();
-        });
+    // Only now that the torrents are all marked read: a lookup that ends
+    // clears the marks, and must not do so before they are made
+    for (source, lookup) in late {
+        lookup.follow(services, source);
     }
     let now = anibeam_foundation::time::now_secs();
     let count = found.len() as u64;
@@ -211,7 +247,7 @@ pub fn after_scan(downloads: &Arc<Downloads>) {
             }
         };
         logged(
-            record_from(&owner.services, Some(&client), &torrents).await,
+            record_after_scan(&owner.services, Some(&client), &torrents).await,
             "after a scan",
         );
     });
@@ -237,23 +273,18 @@ struct Local {
 }
 
 impl Local {
-    /// Resolves `sources`, waiting `limit` at most for all of them together.
-    /// Those still being looked up then have no link, and their lookups are
-    /// handed back.
-    async fn read(
-        sources: Vec<String>,
-        limit: Duration,
-        resolve: fn(&str) -> Option<String>,
-    ) -> (Local, Vec<watch::Receiver<Option<String>>>) {
-        let until = tokio::time::Instant::now() + limit;
+    /// Resolves `sources`. Those that take too long have no link, and are
+    /// handed back with their lookups.
+    async fn read(sources: Vec<String>, asking: Asking) -> (Local, Vec<(String, Lookup)>) {
         let asked: Vec<_> = sources
             .into_iter()
-            .map(|s| (lookup(&s, resolve), s))
+            .map(|s| (Lookup::of(&s, asking), s))
             .collect();
         let mut links = Vec::new();
         let mut late = Vec::new();
         for (mut lookup, source) in asked {
-            let answer = tokio::time::timeout_at(until, lookup.wait_for(Option::is_some))
+            let until = (lookup.began + asking.limit).into();
+            let answer = tokio::time::timeout_at(until, lookup.real.wait_for(Option::is_some))
                 .await
                 .map(|found| found.ok().and_then(|real| real.clone()));
             match answer {
@@ -261,7 +292,7 @@ impl Local {
                 Ok(_) => {}
                 Err(_) => {
                     tracing::debug!("{source} not resolved in time for origins");
-                    late.push(lookup);
+                    late.push((source, lookup));
                 }
             }
         }
@@ -281,26 +312,60 @@ impl Local {
     }
 }
 
-/// The lookup of `source`'s real path: the one still running, else a new one.
-/// It has a thread of its own, since the runtime waits for its blocking
-/// threads when it shuts down and one on a hung mount does not end.
-fn lookup(source: &str, resolve: fn(&str) -> Option<String>) -> watch::Receiver<Option<String>> {
-    let mut lookups = recover(&LOOKUPS);
-    if let Some(running) = lookups.get(source).filter(|l| l.has_changed().is_ok()) {
-        return running.clone();
+impl Lookup {
+    /// The lookup of `source`: the one still running, unless it is so old
+    /// that another is worth a try, else a new one. Its thread is not one of
+    /// the runtime's, which waits for its blocking threads when it shuts down.
+    fn of(source: &str, asking: Asking) -> Lookup {
+        let mut lookups = recover(&LOOKUPS);
+        let running = lookups.get(source).filter(|l| !l.is_over());
+        let mut stuck = 0;
+        if let Some(l) = running {
+            if l.began.elapsed() < asking.retry * 2u32.pow(l.stuck) {
+                return l.clone();
+            }
+            // Past ten the wait stays about eight hours
+            stuck = (l.stuck + 1).min(10);
+        }
+        let (tx, real) = watch::channel(None);
+        let lookup = Lookup {
+            real,
+            began: Instant::now(),
+            stuck,
+            followed: Arc::default(),
+        };
+        lookups.insert(source.to_string(), lookup.clone());
+        let owned = source.to_string();
+        let spawned = std::thread::Builder::new()
+            .name("source-lookup".into())
+            .spawn(move || {
+                let _ = tx.send((asking.resolve)(&owned));
+            });
+        if let Err(e) = spawned {
+            tracing::debug!("{source} not looked up for origins: {e}");
+        }
+        lookup
     }
-    let (tx, rx) = watch::channel(None);
-    lookups.insert(source.to_string(), rx.clone());
-    let owned = source.to_string();
-    let spawned = std::thread::Builder::new()
-        .name("source-lookup".into())
-        .spawn(move || {
-            let _ = tx.send(resolve(&owned));
+
+    fn is_over(&self) -> bool {
+        self.real.borrow().is_some() || self.real.has_changed().is_err()
+    }
+
+    /// Has the finished torrents read again once this lookup ends, if it
+    /// finds a link: what sits behind it was not recognised without. One task
+    /// waits per lookup; a lookup already over may have cleared the marks
+    /// before the caller made its own, so it clears them once more.
+    fn follow(mut self, services: &Services, source: String) {
+        if self.followed.swap(true, Ordering::SeqCst) && !self.is_over() {
+            return;
+        }
+        services.handle.spawn(async move {
+            let real = self.real.wait_for(Option::is_some).await;
+            if real.is_ok_and(|real| real.as_ref() != Some(&source)) {
+                seen().clear();
+            }
         });
-    if let Err(e) = spawned {
-        tracing::debug!("{source} not looked up for origins: {e}");
     }
-    rx
 }
 
 /// `source` with its symlinks followed. None when it is not there.
@@ -322,7 +387,7 @@ mod tests {
     use super::*;
     use anibeam_foundation::testing::Running;
     use anibeam_net::FakeHttp;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
 
     fn origin(hash: &str, name: &str) -> Origin {
         Origin {
@@ -554,6 +619,39 @@ mod tests {
         running.shutdown();
     }
 
+    /// A library with episode 3 in a source of its own, `at`, and the finished
+    /// torrent that holds it under the source's real path, `/real` before it.
+    fn behind(running: &Running, at: &str, hash: &str) -> Torrent {
+        let source = at.to_string();
+        running
+            .services
+            .store
+            .write(move |c| {
+                c.execute(
+                    "INSERT INTO sources (path, available, added_at) VALUES (?1, 1, 0)",
+                    [&source],
+                )?;
+                c.execute(
+                    "INSERT INTO files (series_id, path, size, mtime, kind, number, label, episode_key, sidecars, seen_at)
+                     VALUES (1, ?1 || '/Show - 03.mkv', 0, 0, 'episode', 3, 'EP', ?1, '[]', 0)",
+                    [&source],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        torrent(hash, hash, &format!("/real{at}/Show - 03.mkv"))
+    }
+
+    fn pass(running: &Running, torrents: &[Torrent], asking: Asking) -> u64 {
+        let read = record_asking(&running.services, None, torrents, asking);
+        running
+            .services
+            .handle
+            .block_on(async { tokio::time::timeout(Duration::from_secs(20), read).await })
+            .expect("the pass answers")
+            .unwrap()
+    }
+
     /// A source on a mount that hangs (#1421) does not hold up the pass: what
     /// needs no link and what sits behind another source is recorded, and the
     /// rest once the mount answers, from the one lookup it had.
@@ -562,62 +660,40 @@ mod tests {
         static ASKED: AtomicUsize = AtomicUsize::new(0);
         static HANGS: Mutex<()> = Mutex::new(());
         fn resolve(source: &str) -> Option<String> {
-            match source {
-                "/hung" => {
-                    ASKED.fetch_add(1, Ordering::SeqCst);
-                    drop(recover(&HANGS));
-                    Some("/real/hung".into())
-                }
-                "/linked" => Some("/real/linked".into()),
-                other => Some(other.into()),
+            if source == "/hung" {
+                ASKED.fetch_add(1, Ordering::SeqCst);
+                drop(recover(&HANGS));
             }
+            Some(match source {
+                "/lib" => source.into(),
+                _ => format!("/real{source}"),
+            })
         }
+        let asking = Asking {
+            limit: Duration::from_secs(2),
+            retry: Duration::from_secs(3600),
+            resolve,
+        };
         let (_dir, running) = running_with(FakeHttp::new());
         library(&running);
-        running
-            .services
-            .store
-            .write(|c| {
-                c.execute_batch(
-                    "INSERT INTO sources (path, available, added_at)
-                     VALUES ('/hung', 1, 0), ('/linked', 1, 0);
-                     INSERT INTO files (series_id, path, size, mtime, kind, number, label, episode_key, sidecars, seen_at)
-                     VALUES (1, '/hung/Show - 03.mkv', 0, 0, 'episode', 3, 'EP', '3', '[]', 0),
-                            (1, '/linked/Show - 04.mkv', 0, 0, 'episode', 4, 'EP', '4', '[]', 0);",
-                )?;
-                Ok(())
-            })
-            .unwrap();
         let torrents = vec![
             torrent("R2AAA", "one", "/lib/Show/[Grp] Show - 01 [1080p].mkv"),
-            torrent("R2BBB", "three", "/real/hung/Show - 03.mkv"),
-            torrent("R2CCC", "four", "/real/linked/Show - 04.mkv"),
+            behind(&running, "/hung", "R2BBB"),
+            behind(&running, "/linked", "R2CCC"),
         ];
-        let pass = || {
-            let read = record_within(
-                &running.services,
-                None,
-                &torrents,
-                Duration::from_millis(500),
-                resolve,
-            );
-            running
-                .services
-                .handle
-                .block_on(async { tokio::time::timeout(Duration::from_secs(20), read).await })
-                .expect("the pass answers")
-                .unwrap()
-        };
         let hold = recover(&HANGS);
-        assert_eq!(pass(), 2);
-        // A scan clears what was read; the lookup still running is waited on again
+        assert_eq!(pass(&running, &torrents, asking), 2);
+        // A scan clears what was read; the lookup is overdue, so it is neither
+        // waited for nor started again
         seen().clear();
-        assert_eq!(pass(), 0);
+        let began = Instant::now();
+        assert_eq!(pass(&running, &torrents, asking), 0);
+        assert!(began.elapsed() < asking.limit);
         assert_eq!(ASKED.load(Ordering::SeqCst), 1);
 
         drop(hold);
-        let began = std::time::Instant::now();
-        while pass() == 0 {
+        let began = Instant::now();
+        while pass(&running, &torrents, asking) == 0 {
             assert!(
                 began.elapsed() < Duration::from_secs(20),
                 "the late source is read once it answers"
@@ -627,10 +703,47 @@ mod tests {
         let known = running
             .services
             .store
-            .read(|c| of(c, &["/hung/Show - 03.mkv", "/linked/Show - 04.mkv"]))
+            .read(|c| of(c, &["/hung/Show - 03.mkv", "/linked/Show - 03.mkv"]))
             .unwrap();
-        assert_eq!(known["/hung/Show - 03.mkv"], origin("r2bbb", "three"));
-        assert_eq!(known["/linked/Show - 04.mkv"], origin("r2ccc", "four"));
+        assert_eq!(known["/hung/Show - 03.mkv"], origin("r2bbb", "R2BBB"));
+        assert_eq!(known["/linked/Show - 03.mkv"], origin("r2ccc", "R2CCC"));
+        running.shutdown();
+    }
+
+    /// A lookup stuck on a mount that is gone for good does not speak for the
+    /// one mounted there since: once it is old, another is tried.
+    #[test]
+    fn a_stuck_lookup_is_tried_again() {
+        static ASKED: AtomicUsize = AtomicUsize::new(0);
+        static HANGS: Mutex<()> = Mutex::new(());
+        fn resolve(source: &str) -> Option<String> {
+            if source == "/stuck" && ASKED.fetch_add(1, Ordering::SeqCst) == 0 {
+                drop(recover(&HANGS));
+            }
+            Some(match source {
+                "/lib" => source.into(),
+                _ => format!("/real{source}"),
+            })
+        }
+        let asking = Asking {
+            limit: Duration::from_millis(200),
+            retry: Duration::from_secs(3600),
+            resolve,
+        };
+        let (_dir, running) = running_with(FakeHttp::new());
+        library(&running);
+        let torrents = vec![behind(&running, "/stuck", "R3AAA")];
+        let hold = recover(&HANGS);
+        assert_eq!(pass(&running, &torrents, asking), 0);
+        seen().clear();
+        let again = Asking {
+            limit: Duration::from_secs(20),
+            retry: Duration::ZERO,
+            ..asking
+        };
+        assert_eq!(pass(&running, &torrents, again), 1);
+        assert_eq!(ASKED.load(Ordering::SeqCst), 2);
+        drop(hold);
         running.shutdown();
     }
 
