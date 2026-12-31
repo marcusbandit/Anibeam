@@ -126,6 +126,8 @@ Item {
         visible: root.open && root.popover
         acceptedButtons: Qt.AllButtons
         cursorShape: undefined
+        // For the hitbox overlay: a press here goes on to what is under it
+        readonly property bool passesOn: true
         onPressed: function(m) {
             m.accepted = false
             var o = root.opener
