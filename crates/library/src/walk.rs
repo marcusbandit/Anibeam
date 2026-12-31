@@ -17,7 +17,7 @@ use super::classifier::{
 };
 use super::labels::extra_label;
 use super::sidecar::{is_subtitle, match_sidecars};
-use super::{BRACKETS, SPACES};
+use super::{BRACKETS, SPACES, mounts};
 use anibeam_contract::ExtraKind;
 use anibeam_contract::{CoreError, SeriesKind, Sidecar};
 use anibeam_foundation::names::{is_video, title_key};
@@ -348,6 +348,12 @@ fn drive_failed(e: &std::io::Error) -> bool {
         && e.raw_os_error() != Some(looped)
 }
 
+/// The same for what is at `path`: autofs says "not there" of a drive or a share it
+/// could not mount.
+fn did_not_give(path: &Path, e: &std::io::Error) -> bool {
+    drive_failed(e) || e.kind() == std::io::ErrorKind::NotFound && mounts::automount_at(path)
+}
+
 /// What is in a folder. What the drive did not give goes in `unread`, and a file
 /// it named without giving the rest is still the video its name says.
 fn list(dir: &Path, unread: &mut Vec<String>) -> Listing {
@@ -359,7 +365,7 @@ fn list(dir: &Path, unread: &mut Vec<String>) -> Listing {
         }
         Ok(())
     });
-    if read.is_err_and(|e| drive_failed(&e)) {
+    if read.is_err_and(|e| did_not_give(dir, &e)) {
         unread.push(dir.to_string_lossy().into_owned());
         out.nothing = entries.is_empty();
     }
@@ -375,7 +381,7 @@ fn list(dir: &Path, unread: &mut Vec<String>) -> Listing {
         let meta = match fs::metadata(&p) {
             Ok(meta) => meta,
             Err(e) => {
-                if drive_failed(&e) {
+                if did_not_give(&p, &e) {
                     unread.push(p.to_string_lossy().into_owned());
                     if is_video(&name) && !is_sample_video(&name) {
                         out.videos.push(p);

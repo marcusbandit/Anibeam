@@ -308,6 +308,15 @@ impl Library {
                 Trigger::Woken { source, at } => {
                     if let Some(watcher) = self.watcher().as_ref() {
                         watcher.owe_inner(&source, at);
+                        // Something may be saving an episode there right now.
+                        let watcher = watcher.clone();
+                        let watch = move || watcher.watch_owed(&source);
+                        self.services.handle.spawn_blocking(watch);
+                    }
+                }
+                Trigger::Scratch(at) => {
+                    if let Some(watcher) = self.watcher().as_ref() {
+                        watcher.raise_doubt(&at);
                     }
                 }
                 // Comes back through here as an Ingest once it is written.
