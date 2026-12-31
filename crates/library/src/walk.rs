@@ -971,6 +971,20 @@ pub(crate) fn read_source(
     alone: Vec<String>,
 ) -> Result<Walked, CoreError> {
     let before = folder_id(root);
+    // The folder itself failed, which is a thing to ask for again as well.
+    if let Err(e) = fs::read_dir(root)
+        && drive_failed(&e)
+    {
+        let unread = vec![root.to_string_lossy().into_owned()];
+        return Ok(Walked {
+            series: Vec::new(),
+            unknown: unread.iter().cloned().chain(known).collect(),
+            unread,
+            closed: Vec::new(),
+            folders: HashMap::new(),
+            swapped: false,
+        });
+    }
     let mut state = WalkState::new(root);
     (state.known, state.alone) = (known, alone);
     let series = scan(root, &mut state)?;
@@ -985,6 +999,26 @@ pub(crate) fn read_source(
         unknown,
         swapped: folder_id(root) != before,
     })
+}
+
+/// Whether a walk of `root` that leaves the folders `alone` would find a video it can
+/// look at, or get to the end without a failure.
+pub(crate) fn gives_a_video(root: &Path, alone: Vec<String>) -> bool {
+    if fs::read_dir(root).is_err() {
+        return false;
+    }
+    let mut state = WalkState::new(root);
+    state.alone = alone;
+    let mut next = vec![root.to_path_buf()];
+    while let Some(dir) = next.pop() {
+        let here = state.list(&dir);
+        let failed = |v: &PathBuf| state.hidden.unread.iter().any(|u| Path::new(u) == v);
+        if here.videos.iter().any(|v| !failed(v)) {
+            return true;
+        }
+        next.extend(here.dirs.iter().cloned());
+    }
+    state.hidden.unread.is_empty()
 }
 
 /// What tells a folder from another one put at its path.
@@ -1171,6 +1205,19 @@ mod tests {
         assert_eq!(part_named("2nd Season"), Some(Part::Season(2)));
         assert_eq!(part_named("Season 0"), Some(Part::Special));
         assert_eq!(part_named("Moon Garden"), None);
+    }
+
+    #[test]
+    fn a_source_gives_a_video_under_any_name_and_in_no_folder_left_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let show = tmp.path().join("Renamed");
+        fs::create_dir(&show).unwrap();
+        fs::write(show.join("Show - 01.mkv"), b"x").unwrap();
+        assert!(gives_a_video(tmp.path(), Vec::new()));
+        assert!(!gives_a_video(&tmp.path().join("Gone"), Vec::new()));
+        // All of it was read, so there is nothing to wait for.
+        let alone = vec![show.to_string_lossy().into_owned()];
+        assert!(gives_a_video(tmp.path(), alone));
     }
 
     /// A listing that fails partway: what it named is there, what it did not name

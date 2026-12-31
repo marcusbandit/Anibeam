@@ -186,12 +186,25 @@ impl Library {
 
     /// The same for a source where some of it failed to read and nothing else
     /// is there.
-    pub(crate) fn await_a_video(self: &Arc<Self>, path: &str, source: u64) {
+    pub(crate) fn await_a_video(self: &Arc<Self>, path: &str) {
         if let Some(watcher) = self.watcher().clone() {
             let library = Arc::downgrade(self);
             let root = path.to_string();
-            let back = move || scan::gives_a_video(&library, source, &root);
+            let back = move || scan::gives_a_video(&library, &root);
             watcher.await_share(path, true, back);
+        }
+    }
+
+    /// The same for the folders `inside` a source that it was read without.
+    pub(crate) fn await_inside(self: &Arc<Self>, path: &str, source: u64, inside: Vec<String>) {
+        if let Some(watcher) = self.watcher().clone() {
+            let library = Arc::downgrade(self);
+            let looked = inside.clone();
+            let back = move || {
+                let mut inside = looked.iter();
+                inside.any(|at| scan::shows_are_back(&library, source, at))
+            };
+            watcher.await_inside(path, &inside, back);
         }
     }
 

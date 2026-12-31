@@ -788,15 +788,47 @@ impl Watcher {
         let Some(place) = places.get_mut(path) else {
             return;
         };
-        let looking = place.share.as_ref().is_some_and(|s| !s.is_over());
-        if looking || !mounts::on_share(&place.real) {
+        if mounts::on_share(&place.real) {
+            self.look(place, just_failed, ready, Trigger::Source(path.to_string()));
+        }
+    }
+
+    /// The same for the folders `inside` a source that was read without them.
+    pub fn await_inside(
+        &self,
+        path: &str,
+        inside: &[String],
+        ready: impl Fn() -> bool + Send + 'static,
+    ) {
+        let mut places = recover(&self.places);
+        let Some(place) = places.get_mut(path) else {
+            return;
+        };
+        let shared = |at: &String| {
+            let rest = Path::new(at).strip_prefix(path);
+            rest.is_ok_and(|rest| mounts::on_share(&place.real.join(rest)))
+        };
+        if inside.iter().any(shared) {
+            // The source is still the source.
+            self.look(place, true, ready, Trigger::NewDirectory(path.to_string()));
+        }
+    }
+
+    /// One look for a source at a time: it can hang.
+    fn look(
+        &self,
+        place: &mut Place,
+        just_failed: bool,
+        ready: impl Fn() -> bool + Send + 'static,
+        back: Trigger,
+    ) {
+        if place.share.as_ref().is_some_and(|s| !s.is_over()) {
             return;
         }
         let library = self.library.clone();
-        let source = path.to_string();
         let back = move || {
             if let Some(library) = library.upgrade() {
-                library.on_watch_triggers(vec![Trigger::Source(source)]);
+                library.on_watch_triggers(vec![back]);
             }
         };
         place.share = Some(ShareWait::new(ready, just_failed, back));
@@ -1161,14 +1193,15 @@ mod tests {
     fn stopping_takes_no_longer_with_many_missing_sources() {
         let dir = tempfile::tempdir().unwrap();
         let watcher = Watcher::new(Weak::new()).unwrap();
-        for n in 0..40 {
+        // Each takes an inotify instance, and a user may have only 128.
+        for n in 0..10 {
             let missing = dir.path().join(format!("drive {n}/Anime"));
             assert!(!watcher.place(&text(&missing), true).unwrap());
         }
-        assert_eq!(watcher.sources().len(), 40);
+        assert_eq!(watcher.sources().len(), 10);
         let from = Instant::now();
         watcher.stop();
-        assert!(from.elapsed() < Duration::from_secs(1));
+        assert!(from.elapsed() < Duration::from_millis(500));
     }
 
     /// Each event kind the watcher acts on, and the triggers it means.
