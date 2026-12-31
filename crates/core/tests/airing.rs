@@ -310,8 +310,9 @@ fn a_refresh_takes_the_count_anilist_gives_now() {
 }
 
 /// Episode 26 was the next one and is out, past AniList's one page of 25. Its
-/// minute stays over the day Jikan has. A new date still to come replaces it,
-/// at midnight UTC too, which is nine in the morning in Japan.
+/// minute stays over the day Jikan has. A new date replaces it, from AniList at
+/// midnight UTC too, which is nine in the morning in Japan, and from Jikan where
+/// it is days away.
 #[test]
 fn a_day_from_jikan_leaves_the_minute_anilist_gave() {
     let http = anibeam_core::net::FakeHttp::new();
@@ -321,8 +322,9 @@ fn a_day_from_jikan_leaves_the_minute_anilist_gave() {
     let (day, midnight) = ("2020-01-02T00:00:00+00:00", 1_577_923_200);
     let minute = midnight - 9 * 3600;
     fixtures::insert_episode(&core, 1, 26, None, Some(minute));
+    fixtures::insert_episode(&core, 1, 27, None, Some(minute - 28 * 86_400));
     let jikan = |n: u32| serde_json::json!({ "mal_id": n, "episode": n, "title": format!("Title {n}"), "aired": day });
-    let page = serde_json::json!({ "data": [jikan(1), jikan(26)] });
+    let page = serde_json::json!({ "data": [jikan(1), jikan(26), jikan(27)] });
     http.push_for("anilist", 200, schedule_json(1, None, &[]).to_string());
     http.push_for("jikan.moe", 200, page.to_string());
     let job = started(&core, Call::RefreshAiring { series });
@@ -333,6 +335,7 @@ fn a_day_from_jikan_leaves_the_minute_anilist_gave() {
         [
             (1, title("Title 1"), Some(midnight)),
             (26, title("Title 26"), Some(minute)),
+            (27, title("Title 27"), Some(midnight)),
         ]
     );
 

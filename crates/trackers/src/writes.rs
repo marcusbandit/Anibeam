@@ -2066,7 +2066,10 @@ pub(crate) async fn attempt(
                 if kept.is_some() {
                     owed::drop_mark(trackers, target, episode).await?;
                 }
-                say_past_the_count(&trackers.services, target, episode, total);
+                // An older version's may have landed before its answer was lost
+                if current < episode {
+                    say_past_the_count(&trackers.services, target, episode, total);
+                }
                 return Ok(outcome(
                     false,
                     Some(current),
