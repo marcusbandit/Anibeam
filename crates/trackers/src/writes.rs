@@ -1167,14 +1167,14 @@ pub fn start_many(
         .iter()
         .map(|target| owner.write_line.join(target))
         .collect();
-    Ok(Some(jobs.start(kind, move |ctx| async move {
+    Ok(Some(jobs.start(kind, async move |ctx| {
         run_many(owner, ctx, reachable, turns, action, left_out).await
     })))
 }
 
 async fn run_many(
     trackers: Arc<Trackers>,
-    ctx: Arc<JobCtx>,
+    ctx: &JobCtx,
     targets: Vec<Targets>,
     turns: Vec<Turn>,
     action: Action,
@@ -1192,7 +1192,7 @@ async fn run_many(
         turn.come().await;
         ctx.checkpoint()?;
         ctx.progress(i as u64, Some(total), &target.folder_name);
-        let outcomes = write_all(&trackers, &ctx, target, &action, false).await?;
+        let outcomes = write_all(&trackers, ctx, target, &action, false).await?;
         if outcomes.iter().any(|o| o.ok) {
             done += 1;
             named = Some(target.folder_name.clone());
@@ -1465,7 +1465,7 @@ fn start_holding(
     let jobs = owner.services.jobs.clone();
     let cell = slot.as_ref().map(|s| s.job.clone());
     let mut turn = owner.write_line.join(&target);
-    let job = jobs.start(kind, move |ctx| async move {
+    let job = jobs.start(kind, async move |ctx| {
         let _slot = slot;
         turn.come().await;
         run(owner, ctx, target, action).await
@@ -1478,11 +1478,11 @@ fn start_holding(
 
 async fn run(
     trackers: Arc<Trackers>,
-    ctx: Arc<JobCtx>,
+    ctx: &JobCtx,
     target: Targets,
     action: Action,
 ) -> Result<Finished, CoreError> {
-    let outcomes = write_all(&trackers, &ctx, &target, &action, true).await?;
+    let outcomes = write_all(&trackers, ctx, &target, &action, true).await?;
     let landed: Vec<Tracker> = outcomes
         .iter()
         .filter(|o| o.ok)
@@ -1519,7 +1519,7 @@ fn finished_quietly(done: Finished) -> Finished {
 /// several series keeps them to the developer log and counts them instead.
 async fn write_all(
     trackers: &Arc<Trackers>,
-    ctx: &Arc<JobCtx>,
+    ctx: &JobCtx,
     target: &Targets,
     action: &Action,
     loud: bool,
@@ -1565,7 +1565,7 @@ async fn write_all(
 /// none. None when that search found nothing.
 pub(crate) async fn write_one(
     trackers: &Trackers,
-    ctx: &Arc<JobCtx>,
+    ctx: &JobCtx,
     t: Tracker,
     target: &Targets,
     user_id: Option<u64>,
@@ -1590,7 +1590,7 @@ pub(crate) async fn write_one(
 /// said in the developer log when a search was made.
 async fn look_up(
     trackers: &Trackers,
-    ctx: &Arc<JobCtx>,
+    ctx: &JobCtx,
     target: &Targets,
     anilist: u64,
 ) -> Result<Option<u64>, CoreError> {
@@ -1745,7 +1745,7 @@ fn finished(target: &Targets, action: Action, outcomes: Vec<TrackerOutcome>) -> 
 /// whole message goes to the log, loud or kept to the developer log, and
 /// the job carries on to the other tracker.
 fn failed(
-    ctx: &Arc<JobCtx>,
+    ctx: &JobCtx,
     t: Tracker,
     target: &Targets,
     action: &Action,
@@ -1791,7 +1791,7 @@ fn failed(
 /// the activity log gets.
 pub(crate) async fn attempt(
     trackers: &Trackers,
-    ctx: &Arc<JobCtx>,
+    ctx: &JobCtx,
     t: Tracker,
     target: &Targets,
     media_id: u64,

@@ -436,7 +436,7 @@ async fn attempt_tvmaze(
 /// because it is no longer armed by the time the loop asks again.
 pub fn start(metadata: &Arc<Metadata>) -> u64 {
     let owner = metadata.clone();
-    metadata.services.jobs.clone().start(JobKind::AutoMatch, move |ctx| async move {
+    metadata.services.jobs.clone().start(JobKind::AutoMatch, async move |ctx| {
         // 1. The backfill. A series carrying an AniList id with no provider
         //    beside it is an import, or a row from a build that wrote the
         //    id alone; either way it is matched and the column should say
@@ -575,7 +575,7 @@ pub fn start(metadata: &Arc<Metadata>) -> u64 {
 /// to it.
 pub fn start_for(metadata: &Arc<Metadata>, series: Vec<u64>) -> u64 {
     let owner = metadata.clone();
-    metadata.services.jobs.clone().start(JobKind::ApplyMatch, move |ctx| async move {
+    metadata.services.jobs.clone().start(JobKind::ApplyMatch, async move |ctx| {
         let picked = series.clone();
         // (id, folder, kind, has a match, missing, cleared by the user)
         type Row = (u64, String, SeriesKind, bool, bool, bool);

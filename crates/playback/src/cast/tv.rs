@@ -22,6 +22,7 @@ use anibeam_foundation::sync::recover;
 use anibeam_host_api as wire;
 use anibeam_remux::media::{INDEX, PLAYLIST};
 use anibeam_remux::mkv::VideoCodec;
+use anibeam_remux::vtt::{self, Line};
 use anibeam_remux::{Answer, Prepared, Subs, Want};
 
 #[derive(Default)]
@@ -225,7 +226,7 @@ fn mime(path: &Path) -> &'static str {
     }
 }
 
-fn is_matroska(path: &Path) -> bool {
+pub fn is_matroska(path: &Path) -> bool {
     matches!(extension(path).as_deref(), Some("mkv") | Some("webm"))
 }
 
@@ -781,6 +782,15 @@ async fn picture(at: Option<&str>) -> Option<Picture> {
     }))
 }
 
+/// The lines to serve beside a video that goes to the TV as it is.
+async fn beside(subtitle: Option<Subs>) -> Option<Vec<Line>> {
+    let Some(Subs::File(path)) = subtitle else {
+        return None;
+    };
+    let read = tokio::task::spawn_blocking(move || vtt::read(&path));
+    read.await.ok()?
+}
+
 /// Another machine's playlist: its directory and its name with the query.
 fn split_playlist(url: &str) -> Option<(String, String)> {
     let (path, query) = match url.split_once('?') {
@@ -848,7 +858,14 @@ impl Start<'_> {
     }
 
     /// Hands the Chromecast `name` under this session's token.
-    fn load(&self, name: &str, content_type: &str, hls_fmp4: bool, subtitle: Option<usize>) {
+    fn load(
+        &self,
+        name: &str,
+        content_type: &str,
+        hls_fmp4: bool,
+        captions: Option<String>,
+        subtitle: Option<usize>,
+    ) {
         let mode = if content_type == PLAYLIST {
             Mode::Hls
         } else {
@@ -861,7 +878,7 @@ impl Start<'_> {
             s.mode = mode;
             s.started = true;
             s.subtitle = subtitle;
-            s.words = hls_fmp4;
+            s.words = hls_fmp4 || captions.is_some();
             start = s.state.position;
             if s.state.duration > 0.0 {
                 duration = s.state.duration;
@@ -878,6 +895,7 @@ impl Start<'_> {
             start,
             duration,
             about: self.about.clone(),
+            captions,
             subtitle,
             paused: self.paused,
         };
@@ -904,8 +922,13 @@ impl Start<'_> {
         subtitle: Option<Subs>,
     ) -> Result<(), String> {
         if !is_matroska(&path) {
-            self.serve(Served::file(path.clone(), mime(&path), None));
-            self.load("file", mime(&path), false, None);
+            let served = self.serve(Served::file(path.clone(), mime(&path), None));
+            let captions = beside(subtitle).await.map(|lines| {
+                served.add("subs.vtt", Answer::vtt(&lines));
+                format!("{}/subs.vtt", self.base)
+            });
+            let on = captions.as_ref().map(|_| 0);
+            self.load("file", mime(&path), false, captions, on);
             return Ok(());
         }
         let want = Want {
@@ -930,7 +953,7 @@ impl Start<'_> {
             s.prepared = Some(p.clone());
             s.hevc_doubt = hevc_doubt;
         });
-        self.load(INDEX, PLAYLIST, true, p.subtitle());
+        self.load(INDEX, PLAYLIST, true, None, p.subtitle());
         Ok(())
     }
 
@@ -1030,10 +1053,10 @@ impl Start<'_> {
             .filter(|l| l.starts_with("#EXT-X-MEDIA:TYPE=SUBTITLES"))
             .position(|l| l.contains(",DEFAULT=YES"));
         if fmp4 {
-            self.load(&entry, PLAYLIST, true, subtitle);
+            self.load(&entry, PLAYLIST, true, None, subtitle);
         } else {
             served.add(NAMED, named(&entry));
-            self.load(NAMED, PLAYLIST, false, None);
+            self.load(NAMED, PLAYLIST, false, None, None);
         }
         Ok(true)
     }
@@ -1079,11 +1102,15 @@ impl Start<'_> {
             self.duration(&p);
             prepared = Some(p);
         }
-        self.serve(Served::file(path.clone(), mime(&path), prepared.clone()));
-        let srt = prepared
-            .as_ref()
-            .filter(|p| p.subtitle().is_some())
-            .map(|_| format!("{}/subs.srt", self.base));
+        let served = self.serve(Served::file(path.clone(), mime(&path), prepared.clone()));
+        let words = match &prepared {
+            Some(p) => p.subtitle().is_some(),
+            None => beside(subtitle)
+                .await
+                .map(|lines| served.add("subs.srt", Answer::srt(&lines)))
+                .is_some(),
+        };
+        let srt = words.then(|| format!("{}/subs.srt", self.base));
         let client = self.dlna()?;
         let direct = format!("{}/file", self.base);
         let meta = dlna::didl(&direct, mime(&path), title, srt.as_deref());

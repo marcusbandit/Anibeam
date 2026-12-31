@@ -369,7 +369,7 @@ fn start_read(
         .services
         .jobs
         .clone()
-        .start(JobKind::ReadShowPage, move |_| async move {
+        .start(JobKind::ReadShowPage, async move |_| {
             read_page(owner, anilist_id).await
         });
     reads.insert(anilist_id, (job, now));

@@ -142,7 +142,7 @@ pub fn start(trackers: &Arc<Trackers>, t: Tracker, series: Vec<u64>) -> Result<u
     })?;
     let owner = trackers.clone();
     let jobs = owner.services.jobs.clone();
-    Ok(jobs.start(JobKind::MoveLists, move |ctx| async move {
+    Ok(jobs.start(JobKind::MoveLists, async move |ctx| {
         run(owner, ctx, t, picked, turns).await
     }))
 }
@@ -157,7 +157,7 @@ pub fn start(trackers: &Arc<Trackers>, t: Tracker, series: Vec<u64>) -> Result<u
 /// and giving it up once written.
 async fn run(
     trackers: Arc<Trackers>,
-    ctx: Arc<JobCtx>,
+    ctx: &JobCtx,
     t: Tracker,
     picked: Vec<u64>,
     mut turns: HashMap<u64, (u64, writes::Turn)>,
@@ -248,7 +248,7 @@ async fn run(
                 },
                 status => writes::Action::status(status),
             };
-            match sent(&trackers, &ctx, t, &target, media_id, user_id, action).await {
+            match sent(&trackers, ctx, t, &target, media_id, user_id, action).await {
                 true => landed = true,
                 false => refused = true,
             }
@@ -257,7 +257,7 @@ async fn run(
             && !refused
         {
             let action = writes::Action::Score { score };
-            match sent(&trackers, &ctx, t, &target, media_id, user_id, action).await {
+            match sent(&trackers, ctx, t, &target, media_id, user_id, action).await {
                 true => landed = true,
                 false => refused = true,
             }
@@ -323,7 +323,7 @@ async fn run(
 /// tracker's own words sanitised, and the move goes on.
 async fn sent(
     trackers: &Trackers,
-    ctx: &Arc<JobCtx>,
+    ctx: &JobCtx,
     t: Tracker,
     target: &writes::Targets,
     media_id: u64,

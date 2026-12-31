@@ -63,8 +63,12 @@ APP_DESCRIPTION = ("Anibeam browses and plays your anime library, keeps your Ani
 
 
 def deployment_target():
-    m = re.search(r'deploymentTarget:\s*"?([\d.]+)"?', (IOS / "project.yml").read_text())
-    return m.group(1) if m else None
+    """The app's lowest iOS version. Without it AltStore offers an iPhone builds it can't install,
+    so a project.yml that names none, or two that differ, stops the build."""
+    found = set(re.findall(r"""(?m)^\s*deploymentTarget:\s*["']?(\d[\d.]*)""", (IOS / "project.yml").read_text()))
+    if len(found) != 1:
+        raise ValueError(f"altstore: apps/phone/ios/project.yml needs one deploymentTarget, found {sorted(found)}")
+    return found.pop()
 
 
 def privacy():
@@ -107,9 +111,8 @@ def entries(releases, channel, min_os):
             "localizedDescription": f"{'Nightly build' if nightly else 'Release'} {re.sub('^android-v', '', r['tag_name'])}",
             "downloadURL": ipa["browser_download_url"],
             "size": ipa["size"],
+            "minOSVersion": min_os,
         }
-        if min_os:
-            entry["minOSVersion"] = min_os
         out.append(entry)
     out.sort(key=lambda e: e["date"], reverse=True)
     return out

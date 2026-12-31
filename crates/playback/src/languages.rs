@@ -419,7 +419,7 @@ pub fn start_scan(services: &Arc<Services>) -> u64 {
     services
         .jobs
         .clone()
-        .start(JobKind::ScanLanguages, move |ctx| async move {
+        .start(JobKind::ScanLanguages, async move |ctx| {
             let file = owner.paths.languages_file();
             let rows = rows(&owner)?;
             let mut kept = load(&file);

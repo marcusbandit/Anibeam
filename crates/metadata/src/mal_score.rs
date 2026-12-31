@@ -193,9 +193,9 @@ fn start_with(metadata: &Arc<Metadata>, mal_only: bool) -> Option<u64> {
             .services
             .jobs
             .clone()
-            .start(JobKind::RefreshAiring, move |ctx| async move {
+            .start(JobKind::RefreshAiring, async move |ctx| {
                 let _walking = walking;
-                let read = walk(&owner, &ctx, mal_only).await?;
+                let read = walk(&owner, ctx, mal_only).await?;
                 Ok(Finished {
                     plain: None,
                     level: if read == 0 { Level::Debug } else { Level::Info },
@@ -218,7 +218,7 @@ impl Drop for Walking {
 /// Every due id, one at a time, paced by the limiter. Returns how many
 /// Jikan answered for. The list is read once, up front, so the walk ends
 /// however the answers come out.
-async fn walk(metadata: &Metadata, ctx: &Arc<JobCtx>, mal_only: bool) -> Result<u64, CoreError> {
+async fn walk(metadata: &Metadata, ctx: &JobCtx, mal_only: bool) -> Result<u64, CoreError> {
     let now = time::now_secs();
     let work = metadata
         .services
@@ -292,7 +292,7 @@ pub fn refresh_one(metadata: &Arc<Metadata>, series: u64, mal_id: u64, folder: S
         .services
         .jobs
         .clone()
-        .start(JobKind::Refresh, move |ctx| async move {
+        .start(JobKind::Refresh, async move |ctx| {
             let ask = owner.jikan_score(mal_id).await;
             owner
                 .services

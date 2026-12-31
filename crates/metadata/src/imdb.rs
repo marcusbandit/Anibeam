@@ -84,8 +84,8 @@ pub fn start_refresh(services: &Arc<Services>) -> u64 {
     services
         .jobs
         .clone()
-        .start(JobKind::RefreshImdb, move |ctx| async move {
-            run(&owner, &ctx).await
+        .start(JobKind::RefreshImdb, async move |ctx| {
+            run(&owner, ctx).await
         })
 }
 
@@ -120,7 +120,7 @@ fn has_gap(conn: &Connection) -> Result<bool, CoreError> {
     )?)
 }
 
-async fn run(services: &Services, ctx: &Arc<JobCtx>) -> Result<Finished, CoreError> {
+async fn run(services: &Services, ctx: &JobCtx) -> Result<Finished, CoreError> {
     let now = time::now_secs();
     let (links_at, ratings_at, tried_at, since) = services
         .store

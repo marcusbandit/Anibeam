@@ -128,6 +128,24 @@ pub struct Answer {
     pub body: Bytes,
 }
 
+impl Answer {
+    /// Subtitles for a Chromecast.
+    pub fn vtt(lines: &[Line]) -> Answer {
+        Answer {
+            mime: "text/vtt; charset=utf-8",
+            body: vtt::render(lines).into(),
+        }
+    }
+
+    /// Subtitles for the DLNA TVs that show any.
+    pub fn srt(lines: &[Line]) -> Answer {
+        Answer {
+            mime: "text/srt; charset=utf-8",
+            body: vtt::render_srt(lines).into(),
+        }
+    }
+}
+
 /// An episode being served.
 pub struct Prepared {
     pub path: PathBuf,
@@ -201,19 +219,14 @@ impl Prepared {
                 source: Source::Track(s.number),
             })
             .collect();
-        if let Some(Subs::File(p)) = &want.subtitle {
-            match std::fs::read(p) {
-                Ok(text) => subs.push(Rendition {
-                    name: String::new(),
-                    language: None,
-                    source: Source::File(
-                        p.clone(),
-                        Arc::new(vtt::parse_file(&String::from_utf8_lossy(&text))),
-                    ),
-                }),
-                // The episode is worth more than its subtitles.
-                Err(e) => tracing::warn!("cast: subtitles left out, {}: {e}", p.display()),
-            }
+        if let Some(Subs::File(p)) = &want.subtitle
+            && let Some(lines) = vtt::read(p)
+        {
+            subs.push(Rendition {
+                name: String::new(),
+                language: None,
+                source: Source::File(p.clone(), Arc::new(lines)),
+            });
         }
         Ok(Prepared {
             path: path.to_path_buf(),
@@ -394,10 +407,6 @@ impl Prepared {
             mime: PLAYLIST,
             body: body.into(),
         };
-        let vtt = |body: String| Answer {
-            mime: "text/vtt; charset=utf-8",
-            body: body.into(),
-        };
         let number = |s: &str| s.parse::<usize>().ok();
         Some(Ok(match name {
             INDEX => list(self.index()),
@@ -422,7 +431,7 @@ impl Prepared {
                     let (r, i) = rest.strip_suffix(".vtt")?.split_once('_')?;
                     let (r, i) = (self.subs.get(number(r)?)?, number(i)?);
                     self.segments.get(i)?;
-                    vtt(vtt::render(&self.lines_in(r, i)))
+                    Answer::vtt(&self.lines_in(r, i))
                 }
             }
         }))
@@ -550,10 +559,7 @@ impl Prepared {
                 Arc::new(mkv::all_lines(&mut reader, &self.probe, first, *track))
             }
         };
-        Some(Answer {
-            mime: "text/srt; charset=utf-8",
-            body: vtt::render_srt(lines.iter()).into(),
-        })
+        Some(Answer::srt(&lines))
     }
 }
 

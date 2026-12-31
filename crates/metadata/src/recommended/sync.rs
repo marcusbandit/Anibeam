@@ -71,15 +71,15 @@ impl From<CoreError> for Halt {
 }
 
 /// The paced sender. `sent` is what the run's log line counts.
-pub struct Net {
+pub struct Net<'a> {
     metadata: Arc<Metadata>,
-    ctx: Arc<JobCtx>,
+    ctx: &'a JobCtx,
     pub sent: u32,
     last: Option<Instant>,
 }
 
-impl Net {
-    pub fn new(metadata: Arc<Metadata>, ctx: Arc<JobCtx>) -> Net {
+impl<'a> Net<'a> {
+    pub fn new(metadata: Arc<Metadata>, ctx: &'a JobCtx) -> Net<'a> {
         Net {
             metadata,
             ctx,
@@ -126,7 +126,11 @@ fn refused(halt: &Halt) -> bool {
 /// One batch of aliased lookups. A batch AniList refuses is halved until the
 /// id it will not answer stands alone; that one reads as empty, so it is
 /// written as such and not asked for again until its time is up.
-async fn aliased(net: &mut Net, chunk: &[u64], query: fn(&[u64]) -> String) -> Result<Value, Halt> {
+async fn aliased(
+    net: &mut Net<'_>,
+    chunk: &[u64],
+    query: fn(&[u64]) -> String,
+) -> Result<Value, Halt> {
     match net.send(&query(chunk), Value::Null).await {
         Err(halt) if refused(&halt) && chunk.len() > 1 => {
             let (a, b) = chunk.split_at(chunk.len() / 2);
@@ -248,7 +252,7 @@ fn similar(conn: &Connection, ids: &[u64]) -> Result<Vec<u64>, CoreError> {
 // The reads ---------------------------------------------------------------------
 
 /// Details for every show in `ids` the cache lacks or holds past its time.
-pub async fn shows(net: &mut Net, ids: &[u64], label: &str) -> Result<(), Halt> {
+pub async fn shows(net: &mut Net<'_>, ids: &[u64], label: &str) -> Result<(), Halt> {
     let todo = missing(
         &net.metadata.services,
         "SELECT fetched_at FROM rec_media WHERE anilist_id = ?1",
@@ -263,7 +267,7 @@ pub async fn shows(net: &mut Net, ids: &[u64], label: &str) -> Result<(), Halt> 
     Ok(())
 }
 
-async fn fetch_shows(net: &mut Net, chunk: &[u64]) -> Result<(), Halt> {
+async fn fetch_shows(net: &mut Net<'_>, chunk: &[u64]) -> Result<(), Halt> {
     let reply = net
         .send(&queries::shows(chunk.len()), json!({ "ids": chunk }))
         .await;
@@ -320,7 +324,7 @@ pub fn put_show(c: &Connection, id: u64, media: Option<&Value>, now: i64) -> Res
     Ok(())
 }
 
-async fn fetch_raters(net: &mut Net, favourites: &[u64]) -> Result<(), Halt> {
+async fn fetch_raters(net: &mut Net<'_>, favourites: &[u64]) -> Result<(), Halt> {
     let todo = missing(
         &net.metadata.services,
         "SELECT fetched_at FROM rec_raters WHERE anilist_id = ?1",
@@ -367,7 +371,7 @@ async fn fetch_raters(net: &mut Net, favourites: &[u64]) -> Result<(), Halt> {
     Ok(())
 }
 
-async fn fetch_users(net: &mut Net, ids: &[u64]) -> Result<(), Halt> {
+async fn fetch_users(net: &mut Net<'_>, ids: &[u64]) -> Result<(), Halt> {
     let todo = missing(
         &net.metadata.services,
         "SELECT fetched_at FROM rec_lists WHERE user_id = ?1",
@@ -386,7 +390,7 @@ async fn fetch_users(net: &mut Net, ids: &[u64]) -> Result<(), Halt> {
     Ok(())
 }
 
-async fn fetch_user_chunk(net: &mut Net, chunk: &[u64]) -> Result<(), Halt> {
+async fn fetch_user_chunk(net: &mut Net<'_>, chunk: &[u64]) -> Result<(), Halt> {
     // An account AniList will not show reads as private.
     let v = aliased(net, chunk, queries::user_lists).await?;
     let chunk = chunk.to_vec();
@@ -412,7 +416,7 @@ async fn fetch_user_chunk(net: &mut Net, chunk: &[u64]) -> Result<(), Halt> {
     Ok(())
 }
 
-async fn fetch_similar(net: &mut Net, ids: &[u64]) -> Result<(), Halt> {
+async fn fetch_similar(net: &mut Net<'_>, ids: &[u64]) -> Result<(), Halt> {
     let todo = missing(
         &net.metadata.services,
         "SELECT fetched_at FROM rec_similar WHERE anilist_id = ?1",
@@ -526,7 +530,7 @@ fn pool(hood: &Neighborhood, on_list: &HashSet<ShowId>) -> Vec<u64> {
 /// finished the user's favourites, their lists, and the candidates those
 /// lists and AniList's "if you liked this" point at.
 pub async fn read(
-    net: &mut Net,
+    net: &mut Net<'_>,
     mine: &Mine,
     signals: &[Signal],
     mean: f32,

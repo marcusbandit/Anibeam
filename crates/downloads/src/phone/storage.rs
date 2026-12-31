@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use anibeam_foundation::sync::{recover, recover_read, recover_write};
 use anyhow::Context;
@@ -34,7 +34,7 @@ pub struct Files {
     open: Mutex<HashMap<usize, (bool, Arc<File>)>>,
     /// Files written to since the last `sync`.
     dirty: Mutex<HashSet<usize>>,
-    /// Taken off the shelf for a remove: its part files may belong to a copy of the
+    /// Taken off the shelf for a remove or after a failed add: its part files may belong to a copy of the
     /// torrent added again meanwhile, so removing its files leaves them.
     retired: std::sync::atomic::AtomicBool,
 }
@@ -187,8 +187,8 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
 pub struct Shelf {
     parts: PathBuf,
     torrents: Arc<Mutex<HashMap<String, Arc<Files>>>>,
-    /// Torrents whose files a remove took off the shelf, until a new copy or a failed
-    /// delete puts files back: a pass that meets one has nothing to flush.
+    /// Torrents whose files a remove or a failed add took off the shelf, until a new copy or
+    /// a failed delete puts files back: a pass that meets one has nothing to flush.
     retired: Arc<Mutex<HashSet<String>>>,
 }
 
@@ -245,8 +245,9 @@ impl Shelf {
         recover(&self.torrents).get(hash).cloned()
     }
 
-    /// Takes a torrent's files off the shelf before librqbit deletes it, so an add of the
-    /// same torrent meanwhile gets files of its own, and the delete leaves its part files.
+    /// Takes a torrent's files off the shelf: before librqbit deletes it, so an add of the
+    /// same torrent meanwhile gets files of its own, and the delete leaves its part files;
+    /// or after librqbit refused to add it.
     pub fn retire(&self, hash: &str) -> Option<Arc<Files>> {
         let files = recover(&self.torrents).remove(hash)?;
         files
@@ -256,7 +257,7 @@ impl Shelf {
         Some(files)
     }
 
-    /// Whether a remove took the torrent's files off the shelf.
+    /// Whether the torrent's files were taken off the shelf.
     pub fn is_retired(&self, hash: &str) -> bool {
         recover(&self.retired).contains(hash)
     }
@@ -281,21 +282,11 @@ impl Shelf {
         })
     }
 
-    /// The storage for one torrent added now into `folder`, fetching `wanted` (None for
-    /// every file).
-    pub fn adding(
-        &self,
-        folder: PathBuf,
-        wanted: Option<HashSet<usize>>,
-        fallback: PathBuf,
-    ) -> BoxStorageFactory {
+    /// The storage for one torrent added now.
+    pub fn adding(&self, add: Arc<Adding>, fallback: PathBuf) -> BoxStorageFactory {
         Box::new(Factory {
             shelf: self.clone(),
-            add: Some(Arc::new(Adding {
-                folder,
-                wanted,
-                made: std::sync::atomic::AtomicBool::new(false),
-            })),
+            add: Some(add),
             fallback,
         })
     }
@@ -313,10 +304,27 @@ struct Factory {
 /// An add's folder and selection. The first storage made for it starts the torrent's files
 /// anew; a later one, when librqbit checks the torrent again after an error, keeps the
 /// files and any selection set since.
-struct Adding {
+pub struct Adding {
     folder: PathBuf,
     wanted: Option<HashSet<usize>>,
-    made: std::sync::atomic::AtomicBool,
+    /// The torrent's info-hash, once its first storage was made.
+    made: OnceLock<String>,
+}
+
+impl Adding {
+    /// An add into `folder`, fetching `wanted` (None for every file).
+    pub fn new(folder: PathBuf, wanted: Option<HashSet<usize>>) -> Adding {
+        Adding {
+            folder,
+            wanted,
+            made: OnceLock::new(),
+        }
+    }
+
+    /// The torrent this add put on the shelf, None when it never got that far.
+    pub fn shelved(&self) -> Option<&str> {
+        self.made.get().map(String::as_str)
+    }
 }
 
 impl StorageFactory for Factory {
@@ -329,7 +337,7 @@ impl StorageFactory for Factory {
     ) -> anyhow::Result<Box<dyn TorrentStorage>> {
         let hash = shared.info_hash.as_string();
         let files = match (&self.add, self.shelf.get(&hash)) {
-            (Some(add), _) if !add.made.swap(true, std::sync::atomic::Ordering::SeqCst) => {
+            (Some(add), _) if add.made.set(hash.clone()).is_ok() => {
                 self.shelf.fresh(&hash, &add.folder, add.wanted.clone())
             }
             (Some(add), _) => self.shelf.files(&hash, &add.folder),

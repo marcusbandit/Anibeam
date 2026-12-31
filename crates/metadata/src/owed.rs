@@ -75,9 +75,9 @@ pub fn start(metadata: &Arc<Metadata>) -> Option<u64> {
             .services
             .jobs
             .clone()
-            .start(JobKind::RefreshAiring, move |ctx| async move {
+            .start(JobKind::RefreshAiring, async move |ctx| {
                 let _walking = walking;
-                let filled = walk(&owner, &ctx).await?;
+                let filled = walk(&owner, ctx).await?;
                 Ok(Finished {
                     plain: None,
                     level: if filled == 0 {
@@ -153,7 +153,7 @@ fn read_owed(conn: &Connection) -> Result<Vec<Owed>, CoreError> {
 /// while it ran gets its turn too: the ani.zip walk (#1036) adds the ones
 /// whose MAL id it found, and a `start` from it while this runs starts
 /// nothing. A series already walked this run is never walked twice.
-async fn walk(metadata: &Metadata, ctx: &Arc<JobCtx>) -> Result<u64, CoreError> {
+async fn walk(metadata: &Metadata, ctx: &JobCtx) -> Result<u64, CoreError> {
     let mut seen: BTreeSet<u64> = BTreeSet::new();
     let mut filled = 0u64;
     loop {
@@ -181,7 +181,7 @@ async fn walk(metadata: &Metadata, ctx: &Arc<JobCtx>) -> Result<u64, CoreError> 
 /// Jikan was found down, which ends the walk.
 async fn walk_pass(
     metadata: &Metadata,
-    ctx: &Arc<JobCtx>,
+    ctx: &JobCtx,
     work: Vec<Owed>,
 ) -> Result<(u64, bool), CoreError> {
     let total = work.len() as u64;

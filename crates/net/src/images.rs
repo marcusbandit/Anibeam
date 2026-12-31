@@ -978,7 +978,7 @@ pub fn start_fill(net: &Arc<Net>) -> u64 {
         .services
         .jobs
         .clone()
-        .start(JobKind::FillImages, move |ctx| async move {
+        .start(JobKind::FillImages, async move |ctx| {
             // The logos cached before they were judged are judged first, so
             // the urls a logo that is none gives way to are among the missing.
             let judged = owner.images.check_logos().await;
@@ -1149,7 +1149,7 @@ pub fn start_clear(net: &Net) -> u64 {
     net.services
         .jobs
         .clone()
-        .start(JobKind::ClearImages, move |ctx| async move {
+        .start(JobKind::ClearImages, async move |ctx| {
             let removed = owner
                 .store
                 .write_async(|c| {

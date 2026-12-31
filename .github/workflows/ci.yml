@@ -17,7 +17,7 @@ name: CI
 #   kotlin         the Android app, only when apps/android/ or the problem.rs it shares with the
 #                  desktop changes
 #   ios            only when a file just the iPhone reads changes
-#   site           only when the website or a patch note changes
+#   site           only when the website or a file it is built from changes
 # `ci` at the end is the check main's ruleset requires, and the only one automerge.yml reads.
 # scripts/local-ci.sh runs the same checks on a machine. Runs on main too, so rust-cache keeps
 # caches every pull request can restore.
@@ -270,7 +270,10 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      # Without the token GitHub may refuse the release list, and the AltStore source is skipped.
       - run: site/build.sh "$RUNNER_TEMP/site"
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   # The one check main's ruleset requires: keep its name. It passes when every job above passed
   # or was not needed, and fails when any failed or was cancelled, or when `pick` said nothing.

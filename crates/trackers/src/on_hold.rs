@@ -398,10 +398,7 @@ pub fn start(trackers: &Arc<Trackers>) -> u64 {
         .services
         .jobs
         .clone()
-        .start(
-            JobKind::OnHold,
-            move |ctx| async move { run(owner, ctx).await },
-        )
+        .start(JobKind::OnHold, async move |ctx| run(owner, ctx).await)
 }
 
 /// What one pass did.
@@ -420,7 +417,7 @@ struct Pass {
     due: Vec<Due>,
 }
 
-async fn run(trackers: Arc<Trackers>, ctx: Arc<JobCtx>) -> Result<Finished, CoreError> {
+async fn run(trackers: Arc<Trackers>, ctx: &JobCtx) -> Result<Finished, CoreError> {
     let p = trackers
         .services
         .store
@@ -497,7 +494,7 @@ async fn run(trackers: Arc<Trackers>, ctx: Arc<JobCtx>) -> Result<Finished, Core
             // A cancel, or the switch going off, ends the pass where it
             // stands, and what it already moved still gets its line.
             if let Err(e) = ctx.checkpoint() {
-                cut_short(&ctx, &mut tally, t, moved, days);
+                cut_short(ctx, &mut tally, t, moved, days);
                 return Err(e);
             }
             let on = trackers
@@ -507,10 +504,10 @@ async fn run(trackers: Arc<Trackers>, ctx: Arc<JobCtx>) -> Result<Finished, Core
                 .await?
                 .on_hold_auto;
             if !on {
-                cut_short(&ctx, &mut tally, t, moved, days);
+                cut_short(ctx, &mut tally, t, moved, days);
                 return Ok(quiet("On hold was switched off during the pass"));
             }
-            match move_one(&trackers, &ctx, t, pass.user_id, &token, entry, days).await {
+            match move_one(&trackers, ctx, t, pass.user_id, &token, entry, days).await {
                 Ok(None) => {
                     moved += 1;
                     ctx.emit(
@@ -576,7 +573,7 @@ async fn run(trackers: Arc<Trackers>, ctx: Arc<JobCtx>) -> Result<Finished, Core
 
 /// The line for a pass that ends before its last entry, with what it
 /// moved up to there.
-fn cut_short(ctx: &Arc<JobCtx>, tally: &mut Tally, t: Tracker, moved: usize, days: u32) {
+fn cut_short(ctx: &JobCtx, tally: &mut Tally, t: Tracker, moved: usize, days: u32) {
     if moved > 0 {
         tally.moved.push((t, moved));
     }
@@ -598,7 +595,7 @@ fn cut_short(ctx: &Arc<JobCtx>, tally: &mut Tally, t: Tracker, moved: usize, day
 /// one asked for meanwhile waits until the move is written (#1136).
 async fn move_one(
     trackers: &Trackers,
-    ctx: &Arc<JobCtx>,
+    ctx: &JobCtx,
     t: Tracker,
     user_id: Option<u64>,
     token: &str,
@@ -781,7 +778,7 @@ pub fn played(trackers: &Arc<Trackers>, series: u64) {
         .join_entries(paused.iter().map(|&(t, id, _)| (t, id)).collect());
     let owner = trackers.clone();
     let jobs = owner.services.jobs.clone();
-    jobs.start(JobKind::SetStatus, move |ctx| async move {
+    jobs.start(JobKind::SetStatus, async move |ctx| {
         turn.come().await;
         back_to_watching(owner, ctx, series, paused).await
     });
@@ -826,7 +823,7 @@ fn paused_entries(
 /// moved off hold somewhere else since the list was read is left alone.
 async fn back_to_watching(
     trackers: Arc<Trackers>,
-    ctx: Arc<JobCtx>,
+    ctx: &JobCtx,
     series: u64,
     paused: Vec<(Tracker, u64, Option<u64>)>,
 ) -> Result<Finished, CoreError> {
