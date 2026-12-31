@@ -25,6 +25,17 @@ bool Keyboard::eventFilter(QObject *watched, QEvent *event)
             setTab(key->key() == Qt::Key_Backtab || (key->modifiers() & Qt::ShiftModifier) ? -1 : 1);
             QMetaObject::invokeMethod(this, [this] { setTab(0); }, Qt::QueuedConnection);
         }
+        if (event->type() == QEvent::KeyPress && watched->isWindowType()) {
+            switch (key->key()) {
+            case Qt::Key_Left: case Qt::Key_Right: case Qt::Key_Up: case Qt::Key_Down:
+            case Qt::Key_Tab: case Qt::Key_Backtab: case Qt::Key_Space:
+            case Qt::Key_PageUp: case Qt::Key_PageDown: case Qt::Key_Home: case Qt::Key_End:
+                emit steered();
+                break;
+            default:
+                break;
+            }
+        }
         if (key->key() == Qt::Key_Control)
             set(event->type() == QEvent::KeyPress);
         else

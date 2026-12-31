@@ -139,11 +139,13 @@ WheelHandler {
             if (at !== to || Math.abs(velocity) <= 0.01) stop()
         }
     }
-    // A press or a new scroll over the content stops it, whichever item inside answers that
+    // A press or a new scroll over the content stops it, whichever item inside answers that,
+    // and so does a key that moves the focus, or the card it lands on would slide away
     property Connections handHook: Connections {
         target: Keyboard
         enabled: root.fling.running
         function onTouched(x, y) { if (root.flick.contains(root.flick.mapFromItem(null, x, y))) root.fling.stop() }
+        function onSteered() { root.fling.stop() }
     }
     property Connections dragHook: Connections {
         target: root.flick

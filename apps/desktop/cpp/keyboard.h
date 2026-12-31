@@ -9,7 +9,8 @@
 // click or a focus put back by code.
 //
 // And it sees each press and scroll before any item does, for WheelStep's momentum (#2019):
-// `touched` says where, so a glide stops under a hand that some other item answers, and
+// `touched` says where, so a glide stops under a hand that some other item answers,
+// `steered` is a key that moves the focus or the page, so what it lands on stays put, and
 // `wheelTime` and `swipe` are the event's own time and the swipe it belongs to, which QML's
 // WheelEvent leaves out.
 #pragma once
@@ -38,6 +39,7 @@ signals:
     void ctrlChanged();
     void tabChanged();
     void touched(double x, double y);
+    void steered();
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
