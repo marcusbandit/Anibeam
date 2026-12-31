@@ -53,7 +53,7 @@ pub static MIGRATIONS: LazyLock<Migrations<'static>> = LazyLock::new(|| {
         M::up(include_str!("sql/0036_local_entries_profiles.sql")).foreign_key_check(),
         M::up(include_str!("sql/0037_rewatches.sql")).foreign_key_check(),
         M::up(include_str!("sql/0038_databases_of_their_own.sql")).foreign_key_check(),
-        M::up(include_str!("sql/0039_one_match_a_series.sql")).foreign_key_check(),
+        M::up(include_str!("sql/0039_tmdb_match_with_anilist_id.sql")).foreign_key_check(),
     ])
 });
 
@@ -91,9 +91,9 @@ pub(crate) const HISTORY_REMOVED: usize = 35;
 #[cfg(test)]
 pub(crate) const LOCAL_ENTRIES_PROFILES: usize = 36;
 
-/// The version that leaves a series one match (#1683).
+/// The version that makes a TMDB match with an AniList id the AniList match (#1683).
 #[cfg(test)]
-pub(crate) const ONE_MATCH: usize = 39;
+pub(crate) const TMDB_WITH_ANILIST: usize = 39;
 
 /// Brings a copy of the old one database up to its own last version, and no further.
 pub(crate) fn apply_one_file(conn: &mut Connection) -> Result<(), CoreError> {

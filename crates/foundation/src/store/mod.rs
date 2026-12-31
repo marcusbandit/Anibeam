@@ -591,7 +591,8 @@ mod tests {
     }
 
     /// #1683: a TMDB match that carries an AniList id becomes the AniList match its page
-    /// draws, keeping what the person set on it. Every other match stays as it was.
+    /// draws, keeping its ids and what the person set on it, its schedule notes included.
+    /// Every other match stays as it was.
     #[test]
     fn a_tmdb_match_with_an_anilist_id_becomes_the_anilist_match() {
         let dir = tempfile::tempdir().unwrap();
@@ -599,7 +600,7 @@ mod tests {
         {
             let mut c = rusqlite::Connection::open(&path).unwrap();
             migrations::MIGRATIONS
-                .to_version(&mut c, migrations::ONE_MATCH - 1)
+                .to_version(&mut c, migrations::TMDB_WITH_ANILIST - 1)
                 .unwrap();
             c.execute_batch(
                 "INSERT INTO sources (id, path, added_at) VALUES (1, '/tv', 0);
@@ -633,7 +634,7 @@ mod tests {
                  FROM series ORDER BY id"
             ),
             [
-                "1 anilist al 10 mal 100 tmdb tvmaze set 1 5 12",
+                "1 anilist al 10 mal 100 tmdb 20 tv tvmaze set 1 5 12",
                 "2 tmdb al mal tmdb 21 tv tvmaze set 1 5",
                 "3 anilist al 11 mal tmdb tvmaze set 0 5",
                 "4 tvmaze al mal tmdb tvmaze 30 set 0 5",
