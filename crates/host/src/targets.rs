@@ -571,7 +571,7 @@ where
     host.services
         .jobs
         .clone()
-        .start(JobKind::Download, move |_| async move {
+        .start(JobKind::Download, async move |_| {
             let library = Arc::new(taking(&owner, &to, film).await?);
             let call = call(owner.clone(), library.clone()).await?;
             let device = library.name.clone();
@@ -654,7 +654,7 @@ pub fn subscribe(
         .services
         .jobs
         .clone()
-        .start(JobKind::Subscribe, move |_| async move {
+        .start(JobKind::Subscribe, async move |_| {
             let library = downloads_host(&owner, &to).await?;
             let (series, name) = named_later(&owner, &library, series, name).await;
             let call = Call::Subscribe {

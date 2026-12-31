@@ -200,7 +200,7 @@ fn signed_out(e: &CoreError) -> bool {
 /// One write to one tracker, and whether it found the account signed out.
 async fn tell(
     trackers: &Trackers,
-    ctx: &Arc<JobCtx>,
+    ctx: &JobCtx,
     t: Tracker,
     target: &Targets,
     user: Option<u64>,
@@ -243,7 +243,7 @@ fn repeats(conn: &Connection, t: Tracker, target: &Targets) -> Result<Option<u32
 /// it at the next start.
 pub(crate) async fn write(
     trackers: &Arc<Trackers>,
-    ctx: &Arc<JobCtx>,
+    ctx: &JobCtx,
     t: Tracker,
     target: &Targets,
     user: Option<u64>,
@@ -351,10 +351,10 @@ pub(crate) async fn start(trackers: &Arc<Trackers>, asked: Vec<Tracker>, sweep: 
     }
     let owner = trackers.clone();
     let jobs = trackers.services.jobs.clone();
-    jobs.start(JobKind::Mark, move |ctx| async move {
+    jobs.start(JobKind::Mark, async move |ctx| {
         let mut done = Ok(());
         for t in asked {
-            done = done.and(send(&owner, &ctx, t).await);
+            done = done.and(send(&owner, ctx, t).await);
         }
         set_alarm(&owner, false);
         if sweep {
@@ -371,7 +371,7 @@ pub(crate) async fn start(trackers: &Arc<Trackers>, asked: Vec<Tracker>, sweep: 
 
 /// Sends everything owed to one tracker, a profile's until the first one
 /// that fails: another profile's account may be fine.
-async fn send(trackers: &Arc<Trackers>, ctx: &Arc<JobCtx>, t: Tracker) -> Result<(), CoreError> {
+async fn send(trackers: &Arc<Trackers>, ctx: &JobCtx, t: Tracker) -> Result<(), CoreError> {
     let mut failing: HashSet<u64> = HashSet::new();
     for owed in trackers.services.store.read(list)? {
         if owed.tracker != t || failing.contains(&owed.profile) {

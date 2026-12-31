@@ -1454,7 +1454,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
     let owner = library.clone();
     owner.services.jobs.clone().start_reporting(JobKind::Scan, {
         let library = owner.clone();
-        move |ctx| async move {
+        async move |ctx| {
             let (mut added, mut changed, mut removed) = (0u64, 0u64, 0u64);
             let mut reply_source = None;
             let mut scope = scope;
@@ -1509,7 +1509,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     // a pass, for a drive that never came back.
                     if !Path::new(&path).is_dir() {
                         if target.available {
-                            set_available(&library, &ctx, source_id, &path, false).await?;
+                            set_available(&library, ctx, source_id, &path, false).await?;
                         }
                         // A drive plugged in later is seen from here, with no
                         // restart and no poll (#1191).
@@ -1559,7 +1559,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     if doubted && by_watcher && !holds_its_shows(&library, source_id).await? {
                         library.distrust(&path);
                         if target.available {
-                            set_available(&library, &ctx, source_id, &path, false).await?;
+                            set_available(&library, ctx, source_id, &path, false).await?;
                         }
                         continue;
                     }
@@ -1588,7 +1588,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                                 EventBody::Notice,
                             );
                             if target.available {
-                                set_available(&library, &ctx, source_id, &path, false).await?;
+                                set_available(&library, ctx, source_id, &path, false).await?;
                             }
                             continue;
                         }
@@ -1618,14 +1618,14 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                             // Whatever lands in it next is not the source.
                             library.distrust(&path);
                             if target.available {
-                                set_available(&library, &ctx, source_id, &path, false).await?;
+                                set_available(&library, ctx, source_id, &path, false).await?;
                             }
                             continue;
                         }
                     }
                     // The read worked, so now the source really is back.
                     if !target.available {
-                        set_available(&library, &ctx, source_id, &path, true).await?;
+                        set_available(&library, ctx, source_id, &path, true).await?;
                     }
                     let root = path.clone();
                     let movie_folders = tokio::task::spawn_blocking(move || {

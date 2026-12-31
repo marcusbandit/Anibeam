@@ -224,8 +224,8 @@ pub fn start(
         .services
         .jobs
         .clone()
-        .start(JobKind::SkipWindows, move |ctx| async move {
-            let windows = resolve(&owner, &ctx, &s, &chapters, duration).await?;
+        .start(JobKind::SkipWindows, async move |ctx| {
+            let windows = resolve(&owner, ctx, &s, &chapters, duration).await?;
             // The outro's start is both a mark line and a completion line, so
             // the session takes it the moment it is known. A session that has
             // closed while the lookup was in flight is nothing to report.
