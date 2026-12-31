@@ -24,9 +24,11 @@ WheelHandler {
     readonly property bool rawFingers: Qt.platform.pluginName.indexOf("wayland") === 0 // i18n: none
     readonly property real fingerNotch: 40
     function bound(v) {
-        var max = horizontal ? Math.max(0, flick.contentWidth - flick.width)
-                             : Math.max(0, flick.contentHeight - flick.height)
-        return Math.max(0, Math.min(v, max))
+        // A list with a header starts above 0
+        var min = horizontal ? flick.originX : flick.originY
+        var max = min + (horizontal ? Math.max(0, flick.contentWidth - flick.width)
+                                    : Math.max(0, flick.contentHeight - flick.height))
+        return Math.max(min, Math.min(v, max))
     }
     function currentPos() { return horizontal ? flick.contentX : flick.contentY }
     function setPos(v) { if (horizontal) flick.contentX = v; else flick.contentY = v }
@@ -130,8 +132,9 @@ WheelHandler {
         property real velocity: 0    // px a millisecond
         property real at: 0
         onTriggered: {
-            // Something else moved the content, the scroll bar or a jump: it wins
-            if (Math.abs(root.currentPos() - at) > 0.5) { stop(); return }
+            // Something else moved the content, the scroll bar or a jump: it wins. A page that is
+            // left stops where it was.
+            if (!root.flick.visible || Math.abs(root.currentPos() - at) > 0.5) { stop(); return }
             var ms = frameTime * 1000
             velocity *= Math.pow(1 - 0.002, ms)
             var to = at + velocity * ms

@@ -86,6 +86,7 @@ void Keyboard::steer(int key)
     case Qt::Key_Tab: case Qt::Key_Backtab: case Qt::Key_Space:
     case Qt::Key_PageUp: case Qt::Key_PageDown: case Qt::Key_Home: case Qt::Key_End:
     case Qt::Key_Return: case Qt::Key_Enter: case Qt::Key_Menu: case Qt::Key_F10:
+    case Qt::Key_Delete:
         emit steered();
         break;
     default:
