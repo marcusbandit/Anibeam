@@ -342,11 +342,13 @@ pub enum EventBody {
     /// What a host this device sends downloads to is downloading (`ListTargetTorrents`):
     /// `target` is its id. None when it did not say: it is away, its torrent client is
     /// down, or it is from before it could be asked. `answered` tells the first of these
-    /// from the others: false when nothing came back from the host. The series ids are this
-    /// device's names for the host's.
+    /// from the others: false when nothing came back from the host. `found` is whether the
+    /// last read had found the host when it was asked. The series ids are this device's
+    /// names for the host's.
     TargetTorrentsRead {
         target: String,
         now: Option<super::TorrentsNow>,
+        found: bool,
         answered: bool,
     },
     /// What the endpoint's own feed says about a search's releases (the

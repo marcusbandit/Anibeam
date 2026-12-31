@@ -163,15 +163,20 @@ Item {
         if (!page.target || told.target !== page.target.id) return
         page.hostAsked = ""
         page.hostTold = true
-        if (told.answered) page.hostAnswered = true
-        // An ask while it was not found says nothing of how it answers
-        page.hostSilent = !told.answered && page.heldFound
-        page.readHeld()
+        // What comes in while the page is away is old by the time it is back
+        if (page.visible) {
+            if (told.answered) page.hostAnswered = true
+            // An ask while it was not found says nothing of how it answers
+            page.hostSilent = told.found && !told.answered
+            page.readHeld()
+        }
         if (!told.now) { page.hostNow = null; return }
         var m = {}
         told.now.shows.forEach(function(s) { m[s.series_id] = s })
         page.hostNow = { torrents: told.now.torrents, transfer: told.now.transfer, shows: m }
     }
+    // Nothing is asked while the page is away, so what the host said is old on the way back
+    onVisibleChanged: if (!visible) { hostAnswered = false; hostSilent = false; readHeld() }
     // Asks again though a read is out: what was just sent is not in that one
     function pollHostNow() { page.hostAsked = ""; page.pollHost() }
     readonly property bool hostMoving: hostNow !== null && hostNow.torrents.some(function(t) { return activity.moving(t) && !activity.isBroken(t) })
