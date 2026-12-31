@@ -15,10 +15,15 @@ resolver = "3"
 name = "anibeam"
 # The rlib is what the iPhone's executable (src/main.rs) links.
 crate-type = ["rlib"]
+# No doctests here, and looking for them compiles the library beside its test build: over 10 GB
+# at once, for the code Slint generates (#1407).
+doctest = false
 
 [[bin]]
 name = "anibeam-ios"
 path = "src/main.rs"
+# Nothing to test in it, and its harness would link the library: the second rustc again.
+test = false
 
 [dependencies]
 anibeam-companion = { path = "companion" }
@@ -66,3 +71,8 @@ librqbit-dualstack-sockets = { git = "https://github.com/zerx-lab/librqbit-duals
 opt-level = "s"
 lto = "thin"
 strip = true
+
+# The code Slint generates makes this crate's test build the largest rustc of the app: 8.3 GB with
+# full debug info, 7.1 GB with line tables, which keep backtraces and breakpoints (#1407).
+[profile.dev.package.anibeam-android]
+debug = "line-tables-only"
