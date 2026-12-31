@@ -49,7 +49,8 @@ jobs:
           workspaces: apps/phone
 
       - name: Test
-        run: cargo test --locked --workspace
+        # Cargo.toml gives the app's test build line tables, which outranks the variable above.
+        run: cargo --config 'profile.test.package.anibeam-android.debug=0' test --locked --workspace
 
       # Every crate and every test module, on a target where every lint works.
       - name: Clippy (host)

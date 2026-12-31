@@ -73,6 +73,7 @@ lto = "thin"
 strip = true
 
 # The code Slint generates makes this crate's test build the largest rustc of the app: 8.3 GB with
-# full debug info, 7.1 GB with line tables, which keep backtraces and breakpoints (#1407).
-[profile.dev.package.anibeam-android]
+# full debug info, 7.1 GB with line tables, which keep backtraces and breakpoints (#1407). Only
+# the tests: the simulator's debug build (ios/cargo.sh) keeps its variables.
+[profile.test.package.anibeam-android]
 debug = "line-tables-only"
