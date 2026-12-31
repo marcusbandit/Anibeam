@@ -38,7 +38,7 @@ Item {
     // This device's torrent client while it runs on another computer, "" when it runs here:
     // there a cancelled download's files are deleted for good
     property string remoteClient: ""
-    // What that host holds of this show: { read, series, episodes }
+    // What that host holds of this show: { read, series, episodes, downloading }
     property var held: null
     // The host was not read, so what it has is not known: nothing is picked and Get waits
     // until it is. `away` says it has been looked for since
@@ -141,8 +141,12 @@ Item {
     // show carries and has not finished; a batch is read file by file
     readonly property var inFlight: {
         var out = {}
-        // This device's torrents bring the host nothing
-        if (toHost) return out
+        // This device's torrents bring the host nothing: its own do (#1829)
+        if (toHost) {
+            var coming = held && held.downloading ? held.downloading : []
+            for (var h = 0; h < coming.length; h++) out[coming[h].number] = coming[h].progress
+            return out
+        }
         for (var i = 0; i < torrents.length; i++) {
             var t = torrents[i]
             if ((t.progress || 0) >= 1) continue
@@ -559,10 +563,13 @@ Item {
     // Get was clicked with a download of this show to cancel: waiting for a yes
     property bool confirming: false
     function clearPicks() { picks = ({}); chosen = ""; autoPick = false; wholeBatches = ({}); replaceOn = false; confirming = false; rollChoice = null }
-    onActiveChanged: clearPicks()
-    onShowChanged: { clearPicks(); sequential = false; planned = false; follow = !!show && !!show.airing }
+    // A Get went through and spent the picks. The host's reads change by the second while it
+    // downloads (#1829), and none of them picks anew what that Get left out
+    property bool spent: false
+    onActiveChanged: { spent = false; clearPicks() }
+    onShowChanged: { spent = false; clearPicks(); sequential = false; planned = false; follow = !!show && !!show.airing }
     // When the action went through, the picks are spent
-    onActionLineChanged: if (actionLine !== "") clearPicks()
+    onActionLineChanged: if (actionLine !== "") { spent = true; clearPicks() }
     onPicksChanged: confirming = false
     onReplaceOnChanged: confirming = false
     // The download it would cancel finished or went: nothing left to ask about
@@ -583,9 +590,9 @@ Item {
     onHeldChanged: Qt.callLater(root.pickAgain)
     // The releases can name episodes past the count so far, which grows after the rows do
     onTotalChanged: Qt.callLater(root.pickAgain)
-    onHostNameChanged: { replaceOn = false; confirming = false; Qt.callLater(root.pickAgain) }
+    onHostNameChanged: { spent = false; replaceOn = false; confirming = false; Qt.callLater(root.pickAgain) }
     function pickAgain() {
-        if (!rows.length || !(autoPick || chosen === "")) return
+        if (!rows.length || spent || !(autoPick || chosen === "")) return
         if (unread) { picks = ({}); chosen = ""; autoPick = false; wholeBatches = ({}) }
         else pickRow(bestRow(), false)
     }
@@ -1012,8 +1019,8 @@ Item {
                 Label {
                     objectName: "get-standing"
                     text: root.unread ? (root.away ? words.t("core-target-away", { device: root.hostName }) : "")
-                        : root.toHost ? words.t(root.there.length ? "place-on-host" : "get-show-not-on-host", { device: root.hostName })
                         : root.downloading ? words.t("get-show-downloading-episodes", { count: root.downloadingCount })
+                        : root.toHost ? words.t(root.there.length ? "place-on-host" : "get-show-not-on-host", { device: root.hostName })
                         : root.activeTorrents.length ? words.t("get-show-downloading-torrents", { count: root.activeTorrents.length })
                         : root.inLibrary ? words.t("get-show-in-library") : words.t("get-show-not-in-library")
                     role: "ui"; color: theme.textDim

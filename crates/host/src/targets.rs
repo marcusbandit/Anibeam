@@ -6,7 +6,7 @@
 //! The target is a list so #1780 can try the next device while one is away or full;
 //! today the first is taken, and one that does not answer fails the download.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,7 +20,7 @@ use anibeam_foundation::{magnet, percent};
 use anibeam_host_api as wire;
 use anibeam_library::overlay::{self, HostLibrary};
 use anibeam_library::snapshot::Snapshot;
-use anibeam_releases::stats;
+use anibeam_releases::{grid, stats};
 
 use crate::Host;
 use crate::libraries;
@@ -32,6 +32,9 @@ const FORWARD_FOR: Duration = Duration::from_secs(25);
 const TORRENTS_FOR: Duration = Duration::from_secs(10);
 /// How long the .torrent files only this device can reach may take to fetch.
 const FETCH_FOR: Duration = Duration::from_secs(20);
+/// How long an episode that has landed may take to be in the host's library, in seconds on
+/// the host's clock. Until then it counts as had there though no list says so.
+const SCANNED_WITHIN: i64 = 60;
 /// How long an indexer here may take to say where such a link leads.
 const REDIRECT_FOR: Duration = Duration::from_secs(10);
 
@@ -163,16 +166,10 @@ pub(crate) fn away(device: &str) -> CoreError {
 /// The host's own id for a series this device names: a host's series by its id here, or
 /// one of this device's that the host holds too, found the way the library lays the two
 /// over each other. None when the host does not hold it, and the host downloads into a
-/// new folder under the show's name.
-fn their_series(host: &Host, library: &HostLibrary, series: Option<u64>) -> Option<u64> {
-    their_show(host, library, series).0
-}
-
-/// [`their_series`], and the name of the folder a download goes into there when the host
-/// does not hold the show: this device's own name for it. The name a shell hands on is the
-/// last folder of the show's path here, which for a show kept in season folders is just
-/// `Season 2`; on the host that would be a folder of its own beside the other shows, shared
-/// by every show's second season.
+/// new folder under the show's name. With it the name of that folder, this device's own
+/// name for the show: the name a shell hands on is the last folder of the show's path here,
+/// which for a show kept in season folders is just `Season 2`; on the host that would be a
+/// folder of its own beside the other shows, shared by every show's second season.
 fn their_show(
     host: &Host,
     library: &HostLibrary,
@@ -229,9 +226,10 @@ fn named_there(
     (theirs, own.or(name))
 }
 
-/// What a host holds of a show, from the last read: found by the show here when the library
-/// here has it, else by its AniList id, else by a name no id contradicts. A host the last
-/// read did not find is looked for again, for the next time this is asked.
+/// What a host holds of a show and is downloading of it, from the last reads: found by the
+/// show here when the library here has it, else by its AniList id, else by a name no id
+/// contradicts. A host the last read did not find is looked for again, for the next time
+/// this is asked.
 pub fn holds(
     host: &Arc<Host>,
     to: &Target,
@@ -245,32 +243,139 @@ pub fn holds(
             read: false,
             series: None,
             episodes: Vec::new(),
+            downloading: Vec::new(),
         };
     };
-    let found = || {
-        let shows = || {
-            library
-                .snapshot
-                .series
-                .iter()
-                .filter(|s| s.kind == wire::Kind::Show)
-        };
-        let id = their_series(host, &library, series);
-        let theirs = shows()
-            .find(|s| Some(s.id) == id)
-            .or_else(|| shows().find(|s| anilist.is_some() && s.anilist_id == anilist))
-            .or_else(|| shows().find(|s| named(s, anilist, names)))?;
-        Some((
-            overlay::remote(library.index, theirs.id),
-            episodes_of(&theirs.episodes),
-        ))
+    let shows = || {
+        library
+            .snapshot
+            .series
+            .iter()
+            .filter(|s| s.kind == wire::Kind::Show)
     };
-    let (series, episodes) = found().unwrap_or_default();
+    let (id, folder) = their_show(host, &library, series);
+    let theirs = shows()
+        .find(|s| Some(s.id) == id)
+        .or_else(|| shows().find(|s| anilist.is_some() && s.anilist_id == anilist))
+        .or_else(|| shows().find(|s| named(s, anilist, names)));
+    let now = recover(&host.libraries.torrents)
+        .get(&library.index)
+        .cloned();
+    let downloading = now.map_or_else(Vec::new, |now| {
+        let names: Vec<String> = names.iter().chain(&folder).map(|n| title_key(n)).collect();
+        downloading_of(
+            &now,
+            theirs.map(|s| s.id),
+            &names,
+            library.snapshot.generated_at,
+        )
+    });
     Reply::TargetShow {
         read: true,
-        series,
-        episodes,
+        series: theirs.and_then(|s| overlay::remote(library.index, s.id)),
+        episodes: theirs.map_or_else(Vec::new, |s| episodes_of(&s.episodes)),
+        downloading,
     }
+}
+
+/// The episodes a host's torrents bring to one show: `theirs`, the host's own id for it, or
+/// a show it does not hold, by the names its folder may have (as `title_key` writes them).
+/// Read by the rule the grid reads this device's own torrents by.
+fn downloading_of(
+    now: &TorrentsNow,
+    theirs: Option<u64>,
+    names: &[String],
+    library_read: i64,
+) -> Vec<EpisodeDownload> {
+    let is_named = |name: &str| {
+        let key = title_key(name);
+        !key.is_empty() && names.contains(&key)
+    };
+    // The host may be of another system, so its paths are split at either separator.
+    let folder = |path: &str| {
+        path.trim_end_matches(['/', '\\'])
+            .rsplit(['/', '\\'])
+            .next()
+            .is_some_and(is_named)
+    };
+    let fills = |t: &&Torrent| match (t.series_id, theirs) {
+        (Some(id), Some(theirs)) => id == theirs,
+        // In its library since that was last read here.
+        (Some(id), None) => now
+            .shows
+            .iter()
+            .any(|s| s.series_id == id && (is_named(&s.title) || folder(&s.path))),
+        (None, _) => folder(&t.save_path) || folder(&t.content_path),
+    };
+    let (moving, done): (Vec<&Torrent>, Vec<&Torrent>) = now
+        .torrents
+        .iter()
+        .filter(fills)
+        .partition(|t| t.progress < 1.0);
+    let mut out: BTreeMap<u32, f64> = done
+        .into_iter()
+        .filter(|t| just_landed(t, library_read))
+        .flat_map(carries)
+        .map(|n| (n, 1.0))
+        .collect();
+    let moving: Vec<Torrent> = moving.into_iter().cloned().collect();
+    out.extend(grid::in_flight(&moving));
+    out.into_iter()
+        .filter(|(number, _)| *number >= 1)
+        .map(|(number, progress)| EpisodeDownload { number, progress })
+        .collect()
+}
+
+/// Whether a torrent finished so late that the last read of the host's library, at
+/// `library_read`, may be from before it was scanned in.
+fn just_landed(t: &Torrent, library_read: i64) -> bool {
+    t.progress >= 1.0 && t.completion_on > 0 && t.completion_on + SCANNED_WITHIN >= library_read
+}
+
+/// The whole episodes a torrent carries.
+fn carries(t: &Torrent) -> Vec<u32> {
+    let mut whole = t.clone();
+    whole.progress = 0.0;
+    grid::in_flight(&[whole]).into_keys().collect()
+}
+
+/// Keeps what a host's torrent client is doing for [`holds`]. A finished torrent is told
+/// without its files, so it keeps the ones it had while it was downloading. One that has
+/// landed and is not in the host's library as last read has that read again.
+fn keep_torrents(host: &Arc<Host>, library: &HostLibrary, mut now: TorrentsNow) {
+    let landed = {
+        let mut kept = recover(&host.libraries.torrents);
+        let before = kept.remove(&library.index);
+        for t in now.torrents.iter_mut().filter(|t| t.files.is_empty()) {
+            if let Some(was) = before
+                .iter()
+                .flat_map(|b| &b.torrents)
+                .find(|b| b.hash == t.hash)
+            {
+                t.files.clone_from(&was.files);
+            }
+        }
+        let landed = now
+            .torrents
+            .iter()
+            .any(|t| just_landed(t, library.snapshot.generated_at) && !is_scanned(t, library));
+        kept.insert(library.index, Arc::new(now));
+        landed
+    };
+    if landed {
+        libraries::look_again(host);
+    }
+}
+
+/// Whether a host's library, as last read, has every episode a torrent carries.
+fn is_scanned(t: &Torrent, library: &HostLibrary) -> bool {
+    let has = library
+        .snapshot
+        .series
+        .iter()
+        .find(|s| Some(s.id) == t.series_id)
+        .map_or_else(Vec::new, |s| episodes_of(&s.episodes));
+    carries(t).iter().all(|n| has.contains(n))
 }
 
 /// Asks a host what its torrent client is doing, and says it in one `TargetTorrentsRead`
@@ -304,6 +409,7 @@ async fn torrents_there(host: &Arc<Host>, to: &Target) -> Option<TorrentsNow> {
     };
     match libraries::post(host, library.index, &Call::ListTorrents, TORRENTS_FOR).await {
         Ok(Reply::Torrents { now }) => {
+            keep_torrents(host, &library, now.clone());
             let owner = host.clone();
             tokio::task::spawn_blocking(move || named_here(&owner, &library, now))
                 .await
@@ -797,6 +903,40 @@ mod tests {
             [3],
             "a second season alone"
         );
+    }
+
+    #[test]
+    fn an_episode_that_just_landed_counts_until_the_library_is_read_with_it() {
+        let torrent = |hash: &str, progress: f64, completion_on: i64| -> Torrent {
+            serde_json::from_value(serde_json::json!({
+                "hash": hash, "name": hash, "state": "", "progress": progress, "size": 1,
+                "dlspeed": 0, "upspeed": 0, "eta": 0, "num_seeds": 0, "num_leechs": 0,
+                "ratio": 0.0, "save_path": "C:\\Anime\\Moon Garden\\", "content_path": "",
+                "added_on": 0, "completion_on": completion_on, "tags": "", "category": "",
+                "episode": hash.parse::<f64>().ok(),
+            }))
+            .unwrap()
+        };
+        let now = TorrentsNow {
+            torrents: vec![
+                torrent("1", 1.0, 100),
+                torrent("2", 1.0, 1000),
+                torrent("3", 0.5, -1),
+                torrent("0", 0.5, -1),
+            ],
+            ..TorrentsNow::default()
+        };
+        let told = |theirs, names: &[&str], read| -> Vec<(u32, f64)> {
+            let names: Vec<String> = names.iter().map(|n| title_key(n)).collect();
+            downloading_of(&now, theirs, &names, read)
+                .into_iter()
+                .map(|e| (e.number, e.progress))
+                .collect()
+        };
+        assert_eq!(told(None, &["moon garden"], 1010), [(2, 1.0), (3, 0.5)]);
+        // Read well after it landed, the library itself says whether it is there.
+        assert_eq!(told(None, &["Moon Garden"], 1100), [(3, 0.5)]);
+        assert_eq!(told(None, &["Quiet Harbor", ""], 1010), []);
     }
 
     #[test]

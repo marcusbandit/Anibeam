@@ -617,6 +617,15 @@ pub(super) async fn remove(
     let _one = downloads.rules.lock().await;
     let plans = plan(&qbt, &unique, torrents, files, here, &saving.save_base).await?;
     if files {
+        // With the drive out nothing would reach the trash, and the files would come back
+        // with it
+        if here {
+            for p in &plans {
+                if let Some(path) = paths::drive_away(&downloads.services, &p.save_path)? {
+                    return Err(CoreError::Unavailable { path });
+                }
+            }
+        }
         let s = settings::read(&downloads.services)?;
         let default = match s.torrent_mode {
             TorrentMode::Managed => qbt.default_save_path().await.ok(),

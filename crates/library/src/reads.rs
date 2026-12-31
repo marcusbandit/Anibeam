@@ -288,7 +288,7 @@ pub fn get_series(
         };
     }
     let images_dir = library.services.paths.images_dir();
-    let (detail, gaps, poster, stamps) = library.services.store.read(|c| {
+    let (detail, gaps, poster, stamps, finished) = library.services.store.read(|c| {
         let snap = Snapshot::load(c, &images_dir, now, Some(&[series]))?;
         let poster = snap
             .row(series)
@@ -304,6 +304,9 @@ pub fn get_series(
             snap.gaps.clone(),
             poster,
             stamps,
+            snap.row(series)
+                .map(|row| snap.finished_here(row))
+                .unwrap_or_default(),
         ))
     })?;
     match detail {
@@ -321,7 +324,7 @@ pub fn get_series(
                 frames::Reach::Page => library.frames.want_first(wants),
             }
             // After the frames, so only this device's own files are framed
-            overlay::overlay_detail(&mut detail, &host_libraries(library));
+            overlay::overlay_detail(&mut detail, &host_libraries(library), &finished);
             // The first background (#1475): marked used when it is on
             // disk, so the cap keeps the ones people open, and fetched on
             // its own when it is not, since only Continue's come up front.

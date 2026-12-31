@@ -41,6 +41,12 @@ pub const EXCLUSIONS_OWED: &str = "exclusions_owed";
 /// folder each show's own goes under, the films' folder and the tags. Absent
 /// until something sets it.
 pub const DOWNLOAD_PATHS: &str = "download_paths";
+/// The save folders picked in Settings, the newest last, each with the mount point it was on
+/// (`downloads::paths`, #1690). Per machine.
+pub const SAVE_FOLDERS_PICKED: &str = "save_folders_picked";
+/// The mount point each library folder was on at its last full scan (`library::drives`,
+/// #1690). Per machine.
+pub const LIBRARY_DRIVES: &str = "library_drives";
 /// Each file's watch together offset in seconds, by file id (#846). Per machine.
 pub const ROOM_OFFSETS: &str = "room_offsets";
 /// The people told no when they asked on Discord to join (#966), newest first.
