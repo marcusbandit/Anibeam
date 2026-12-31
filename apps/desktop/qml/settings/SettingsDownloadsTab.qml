@@ -106,7 +106,7 @@ SettingsTab {
         if (out.active_client !== "" && !tab.entryOf(out, out.active_client)) { out.torrent_mode = now.torrent_mode; out.active_client = now.active_client; picked = true }
         var entry = out.torrent_mode === "Existing" ? tab.entryOf(out, out.active_client) : null
         ;[["torrent_url", "url"], ["torrent_username", "username"]].forEach(function(k) {
-            out[k[0]] = entry ? entry[k[1]] : picked ? now[k[0]] : own ? mine[k[0]] : pick(k[0], was, mine, now)
+            out[k[0]] = entry ? entry[k[1]] : picked ? now[k[0]] : own && out.torrent_mode !== now.torrent_mode ? mine[k[0]] : pick(k[0], was, mine, now)
         })
         return { settings: out, sameClient: out.torrent_mode === mine.torrent_mode && out.active_client === mine.active_client }
     }
