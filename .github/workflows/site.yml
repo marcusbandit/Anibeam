@@ -5,8 +5,8 @@ name: Site
 # settings, not in a CNAME file. What's new updates whenever CHANGELOG.md changes on main,
 # and nightly.yml and release.yml also deploy the site once a release is public. The AltStore
 # source reads apps/phone/ios/project.yml and Info.plist, which are not listed below on purpose:
-# it describes the published IPAs, so a change to either goes out with the first IPA that has it
-# (#1315).
+# that would deploy a change to either at the merge, before an IPA has it (#1315). Any later
+# deploy still publishes main's values for every IPA, until #2126 is done.
 # Every deploy also signs the apt and dnf repos from the newest stable release's packages into
 # /apt and /rpm (publish-repos.sh, #788), and release.yml runs this on main right after a
 # stable release goes public, so the repos carry it without a commit.

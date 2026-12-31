@@ -28,7 +28,8 @@ areas() {
     case "$f" in
       # The AltStore source on the site is written from these two (site/tools/altstore.py).
       apps/phone/ios/project.yml | apps/phone/ios/Info.plist) ios=true site=true ;;
-      # The rest of what only the iPhone build reads; automerge.sh's ONLY lists these and the two above.
+      # The rest of what only the iPhone build reads; automerge.sh's ONLY lists these and the two
+      # above, but not the workflow.
       apps/phone/ios/* | apps/phone/scripts/*ios* | .github/workflows/ios.yml) ios=true ;;
       apps/phone/src/ios.rs | apps/phone/src/*/ios.rs | apps/phone/src/ios/* | apps/phone/src/*/ios/*) ios=true ;;
       apps/phone/src/metal.rs | apps/phone/src/*/metal.rs | apps/phone/src/metal/* | apps/phone/src/*/metal/*) ios=true ;;

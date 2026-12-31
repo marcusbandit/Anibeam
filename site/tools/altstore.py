@@ -64,11 +64,11 @@ APP_DESCRIPTION = ("Anibeam browses and plays your anime library, keeps your Ani
 
 def deployment_target():
     """The app's lowest iOS version. Without it AltStore offers an iPhone builds it can't install,
-    so a project.yml this can't read stops the build."""
-    m = re.search(r"""deploymentTarget:\s*["']?(\d[\d.]*)""", (IOS / "project.yml").read_text())
-    if not m:
-        raise ValueError("altstore: no deploymentTarget in apps/phone/ios/project.yml")
-    return m.group(1)
+    so a project.yml that names none, or two that differ, stops the build."""
+    found = set(re.findall(r"""(?m)^\s*deploymentTarget:\s*["']?(\d[\d.]*)""", (IOS / "project.yml").read_text()))
+    if len(found) != 1:
+        raise ValueError(f"altstore: apps/phone/ios/project.yml needs one deploymentTarget, found {sorted(found)}")
+    return found.pop()
 
 
 def privacy():
