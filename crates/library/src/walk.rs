@@ -428,10 +428,12 @@ struct WalkState {
     /// The paths below it that the drive did not give.
     unread: Vec<String>,
     /// Folders not to look in, and every file on record in the source. A folder
-    /// is read by what is beside it, so what is on record in one of these, or in
-    /// one that is `unread`, is taken to be there still.
+    /// is read by what is beside it, so what is on record in one of these is
+    /// taken to be there still, and so is what a folder that failed did not name.
     alone: Vec<String>,
     known: Vec<String>,
+    /// The files on record that were taken to be there so far.
+    unsure: HashSet<String>,
     /// A video read as if it were there already ([`scan_with`]).
     planned: Option<PathBuf>,
 }
@@ -446,8 +448,27 @@ impl WalkState {
             unread: Vec::new(),
             alone: Vec::new(),
             known: Vec::new(),
+            unsure: HashSet::new(),
             planned: None,
         }
+    }
+
+    /// The files on record at or below `dir` that its listing does not answer for,
+    /// `failed` being what failed in it.
+    fn not_given(&mut self, dir: &str, listing: &Listing, failed: &[String]) -> Vec<String> {
+        self.unsure.retain(|file| !under(file, dir));
+        if failed.is_empty() {
+            return Vec::new();
+        }
+        let named: HashSet<&Path> = listing.videos.iter().map(PathBuf::as_path).collect();
+        let not_given = |file: &&String| {
+            under(file, dir)
+                && failed.iter().any(|f| under(file, f))
+                && (!named.contains(Path::new(file)) || failed.contains(file))
+        };
+        let files: Vec<String> = self.known.iter().filter(not_given).cloned().collect();
+        self.unsure.extend(files.iter().cloned());
+        files
     }
 
     fn list(&mut self, dir: &Path) -> Rc<Listing> {
@@ -455,16 +476,18 @@ impl WalkState {
             return Rc::clone(l);
         }
         let text = dir.to_string_lossy();
+        let before = self.unread.len();
         let mut raw = if self.alone.iter().any(|a| under(&text, a)) {
             Listing::default()
         } else {
             list(dir, &mut self.unread)
         };
-        let not_seen = |file: &&String| {
-            let mut folders = self.unread.iter().chain(&self.alone);
-            folders.any(|f| under(file, f)) && under(file, &text)
-        };
-        let on_record = self.known.iter().filter(not_seen).map(Path::new);
+        // Only what failed here: a folder below one that failed answers for itself.
+        let alone = self.alone.iter();
+        let alone = alone.filter(|a| under(&text, a) || under(a, &text));
+        let failed: Vec<String> = self.unread[before..].iter().chain(alone).cloned().collect();
+        let on_record = self.not_given(&text, &raw, &failed);
+        let on_record = on_record.iter().map(Path::new);
         for rest in self.planned.as_deref().into_iter().chain(on_record) {
             let Ok(rest) = rest.strip_prefix(dir) else {
                 continue;
@@ -898,6 +921,9 @@ pub(crate) struct Walked {
     /// Folders and files the drive or the server failed to give. What is in
     /// them is not known, which is not the same as gone.
     pub unread: Vec<String>,
+    /// Those, the folders that were left alone, and each file on record that is in
+    /// `series` for that alone, or in none and still not known to be gone.
+    pub unknown: Vec<String>,
     /// Another folder was at the root by the end, as when a drive is unmounted
     /// under the walk: some of this is from one and some from the other.
     pub swapped: bool,
@@ -913,10 +939,14 @@ pub(crate) fn read_source(
     let before = folder_id(root);
     let mut state = WalkState::new(root);
     (state.known, state.alone) = (known, alone);
-    let (series, unread) = scan(root, state)?;
+    let series = scan(root, &mut state)?;
+    let mut unknown = state.unread.clone();
+    unknown.extend(state.alone);
+    unknown.extend(state.unsure);
     Ok(Walked {
         series,
-        unread,
+        unread: state.unread,
+        unknown,
         swapped: folder_id(root) != before,
     })
 }
@@ -938,10 +968,10 @@ fn folder_id(dir: &Path) -> Option<()> {
 pub fn scan_with(root: &Path, planned: Option<&Path>) -> Result<Vec<ScannedSeries>, CoreError> {
     let mut state = WalkState::new(root);
     state.planned = planned.map(Path::to_path_buf);
-    scan(root, state).map(|(series, _)| series)
+    scan(root, &mut state)
 }
 
-fn scan(root: &Path, mut state: WalkState) -> Result<(Vec<ScannedSeries>, Vec<String>), CoreError> {
+fn scan(root: &Path, state: &mut WalkState) -> Result<Vec<ScannedSeries>, CoreError> {
     let meta = fs::metadata(root).map_err(|e| CoreError::io_at(root.to_string_lossy(), e))?;
     if !meta.is_dir() {
         return Err(CoreError::Io {
@@ -951,8 +981,8 @@ fn scan(root: &Path, mut state: WalkState) -> Result<(Vec<ScannedSeries>, Vec<St
     }
     fs::read_dir(root).map_err(|e| CoreError::io_at(root.to_string_lossy(), e))?;
     let mut results = Vec::new();
-    collect(&mut state, root, &mut results, true, false, None, None);
-    Ok((results, state.unread))
+    collect(state, root, &mut results, true, false, None, None);
+    Ok(results)
 }
 
 /// The names in a folder, each with something behind it: a link to a drive that
@@ -1039,6 +1069,41 @@ mod tests {
         assert_eq!(part_named("2nd Season"), Some(Part::Season(2)));
         assert_eq!(part_named("Season 0"), Some(Part::Special));
         assert_eq!(part_named("Moon Garden"), None);
+    }
+
+    /// A listing that fails partway: what it named is there, what it did not name
+    /// may be, and each folder below answers for itself.
+    #[test]
+    fn a_folder_that_failed_partway_is_filled_in_from_the_record() {
+        let text = |s: &str| s.to_string();
+        let mut state = WalkState::new(Path::new("/lib"));
+        state.known = [
+            "Show/01.mkv",
+            "Show/02.mkv",
+            "Show/Two/01.mkv",
+            "Other/01.mkv",
+        ]
+        .map(|f| format!("/lib/{f}"))
+        .to_vec();
+        let given = Listing {
+            videos: vec!["/lib/Show/01.mkv".into(), "/lib/Show/03.mkv".into()],
+            ..Listing::default()
+        };
+        let failed = [text("/lib/Show")];
+        let mut left = state.not_given("/lib/Show", &given, &failed);
+        left.sort();
+        assert_eq!(left, ["/lib/Show/02.mkv", "/lib/Show/Two/01.mkv"]);
+        // The folder below was listed to its end, without the file.
+        assert!(
+            state
+                .not_given("/lib/Show/Two", &Listing::default(), &[])
+                .is_empty()
+        );
+        assert_eq!(state.unsure, HashSet::from([text("/lib/Show/02.mkv")]));
+        // A file that is named and gives nothing else is not known either.
+        let failed = [text("/lib/Show/01.mkv")];
+        assert_eq!(state.not_given("/lib/Show", &given, &failed), failed);
+        assert_eq!(state.unsure, HashSet::from(failed));
     }
 
     /// What is there and leads nowhere is not a drive that failed.

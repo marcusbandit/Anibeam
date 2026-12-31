@@ -1120,7 +1120,9 @@ mod tests {
         }
         // A folder that refuses its own watch is still an error, but not one to
         // meet again at every scan when it is a drive inside a source.
-        assert!(watch_all(&mut watch, &refused[0], &mut HashSet::new()).is_err());
+        let failed = watch_all(&mut watch, &refused[0], &mut HashSet::new()).is_err();
+        // Nothing refuses root.
+        assert_eq!(failed, std::fs::read_dir(&refused[0]).is_err());
         let watcher = Watcher::new(Weak::new()).unwrap();
         let source = text(dir.path());
         watcher.watch(&source).unwrap();
