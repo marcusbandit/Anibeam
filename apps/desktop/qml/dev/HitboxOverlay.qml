@@ -5,10 +5,12 @@
 // Boxes: mouse areas, sliders and scroll bars in blue, text inputs in purple, what scrolls
 // dashed in amber, the one a left click would reach in green, and in red an area that is
 // faded to nothing and still takes clicks. A box is cropped where a clipping parent cuts it,
-// and what a Blocker or a popup covers is left out, since no click reaches it.
+// and what a shield or a popup covers is left out, since no click reaches it. A shield is a
+// mouse area that takes every button: a Blocker's, a sheet's, a pane's.
 //
-// Not boxed: pointer handlers, which are no items (the theme editor's drag handle), a
-// Blocker's own area, and the frame's back and forward buttons.
+// Not boxed: pointer handlers, which are no items (the theme editor's drag handle), the
+// shields themselves, areas that pass their press on (`passesOn`), and the frame's back and
+// forward buttons.
 import QtQuick
 import QtQuick.Window
 import QtQuick.Templates as T
@@ -27,7 +29,7 @@ Item {
     onWidthChanged: stale = true
     onHeightChanged: stale = true
 
-    // Where Controls keeps every open popup, which covers the page as a Blocker does
+    // Where Controls keeps every open popup, which covers the page as a shield does
     readonly property Item popups: T.Overlay.overlay
 
     // Not blocking, so the pointer still reaches everything under the overlay
@@ -40,10 +42,10 @@ Item {
     function kindOf(it) {
         if (!it.enabled) return ""
         if (it instanceof MouseArea) {
-            if (it.parent instanceof Blocker || it.acceptedButtons === (Qt.BackButton | Qt.ForwardButton)) return ""
-            return "mouse"
+            if (it.passesOn || it.acceptedButtons === (Qt.BackButton | Qt.ForwardButton)) return ""
+            return it.acceptedButtons === Qt.AllButtons ? "cover" : "mouse"
         }
-        if (it instanceof TextInput || it instanceof TextEdit) return it.readOnly ? "" : "input"
+        if (it instanceof TextInput || it instanceof TextEdit) return it.readOnly && !it.selectByMouse ? "" : "input"
         if (it instanceof Flickable) return it.interactive && (it.contentHeight > it.height + 1 || it.contentWidth > it.width + 1) ? "scroll" : ""
         if (it instanceof T.Slider) return "mouse"
         if (it instanceof T.ScrollBar) return it.interactive && it.size < 1 ? "mouse" : ""
@@ -61,16 +63,17 @@ Item {
     function walk(it, clip, faded, found) {
         if (it === overlay) return
         faded = faded || it.opacity <= 0.001
-        if (it.parent === popups || it instanceof Blocker) {
+        var kind = it.parent === popups ? "cover" : kindOf(it)
+        if (kind === "cover") {
             var b = cropped(it, clip)
-            // Whatever was found so far is painted under it
+            // Whatever was found so far is painted under it. What sticks out stays, and the
+            // cover stays with it, so scan() knows a click here stops at the cover.
             if (b) for (var n = found.length - 1; n >= 0; n--) {
                 var f = found[n]
                 if (f.x >= b.x - 1 && f.y >= b.y - 1 && f.x + f.w <= b.x + b.w + 1 && f.y + f.h <= b.y + b.h + 1) found.splice(n, 1)
             }
-        }
-        var kind = kindOf(it)
-        if (kind !== "" && !(faded && kind === "scroll")) {
+            if (b) found.push({ x: b.x, y: b.y, w: b.w, h: b.h, kind: kind, left: true })
+        } else if (kind !== "" && !(faded && kind === "scroll")) {
             var r = cropped(it, clip)
             if (r) found.push({
                 x: Math.round(r.x) + 0.5, y: Math.round(r.y) + 0.5, w: Math.round(r.w), h: Math.round(r.h),
@@ -113,10 +116,11 @@ Item {
             for (var i = found.length - 1; i >= 0; i--) {
                 var f = found[i]
                 if (f.kind === "scroll" || !f.left || p.x < f.x || p.y < f.y || p.x > f.x + f.w || p.y > f.y + f.h) continue
-                f.hovered = true
+                if (f.kind !== "cover") f.hovered = true
                 break
             }
         }
+        found = found.filter(function(f) { return f.kind !== "cover" })
         if (!stale && same(found, boxes)) return
         stale = false
         boxes = found
