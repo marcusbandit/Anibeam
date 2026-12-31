@@ -1378,8 +1378,9 @@ impl Core {
                 series,
                 anilist,
                 names,
+                total,
             } => Ok(host::targets::holds(
-                &self.host, &to, series, anilist, &names,
+                &self.host, &to, series, anilist, &names, total,
             )),
             Call::ListTargetTorrents { to } => Ok(host::targets::torrents(&self.host, to)),
             Call::SendToHost { file, to, copy } => {

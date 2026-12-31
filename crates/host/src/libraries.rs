@@ -94,12 +94,13 @@ pub(crate) struct CardsHere {
     pub(crate) ids: HashMap<(u16, u64), Option<u64>>,
 }
 
-/// What a host's torrent client was doing when last asked.
+/// What a host's torrent client was doing when last asked. There is one once the host has
+/// answered, if only that it cannot say.
 #[derive(Default)]
 pub(crate) struct TorrentsThere {
-    /// The number of the ask that said it (`Libraries::asks`).
+    /// The number of the ask that said `now` (`Libraries::asks`).
     pub(crate) ask: u64,
-    /// None when no ask has been answered yet.
+    /// None when the host has not told what it is doing.
     pub(crate) now: Option<Arc<TorrentsNow>>,
 }
 
@@ -516,9 +517,11 @@ async fn refresh(host: &Arc<Host>, fixed: Option<Vec<String>>) {
         .filter_map(|l| host.libraries.base(l.index))
         .map(|b| poster_dir(&host.services.paths.cache_dir, &b))
         .collect();
-    // One that is gone may be downloading something else once it is back.
+    let read = Arc::new(read);
+    let before = std::mem::replace(&mut *recover(&host.libraries.read), read.clone());
+    // One that is gone may be downloading something else once it is back. After `read` is
+    // replaced: an answer landing now finds the host gone (`targets::keep_torrents`).
     recover(&host.libraries.torrents).retain(|index, _| read.iter().any(|l| l.index == *index));
-    let before = std::mem::replace(&mut *recover(&host.libraries.read), Arc::new(read));
     host.libraries.reading.store(false, Ordering::SeqCst);
     if host.libraries.again.swap(false, Ordering::SeqCst) {
         self::read(host, true);
@@ -1209,6 +1212,17 @@ const LATE: &str = "late";
 /// answered [`LATE`].
 fn unreached(e: &CoreError) -> bool {
     matches!(e, CoreError::Service { code, .. } if code == "unreachable")
+}
+
+/// Whether an error is the computer's own answer: a refusal, or trouble of its own such as a
+/// torrent client that is down.
+pub(crate) fn answered(e: &CoreError) -> bool {
+    match e {
+        CoreError::Service { service, .. } if service == "host" => !unreached(e) && !late(e),
+        // No such computer any more, or an answer that could not be read.
+        CoreError::NotFound { .. } | CoreError::Internal { .. } => false,
+        _ => true,
+    }
 }
 
 /// Whether an error says the computer took too long to answer: it may have taken the call.

@@ -117,8 +117,8 @@ Item {
     }
     // What the picked host holds of the open show, from the last reads of it: { read, series,
     // episodes, downloading }, or null for this device. `read` is false when the host was not
-    // found, or has not said yet what it is downloading (#1829): what it has is not known, and
-    // nothing is picked or sent until it is
+    // found, or has not said since it was picked what it is downloading (#1829): what it has
+    // is not known, and nothing is picked or sent until it is
     property var held: null
     // Whether the last read found the host, so one that is only slow is not said to be away
     property bool heldFound: false
@@ -131,9 +131,9 @@ Item {
         var next = null, show = page.getShow
         if (page.target && show) {
             var names = show.names && show.names.length ? show.names : (show.queries || []).concat([show.title || ""])
-            var r = Door.call("TargetHas", { to: page.taker().to[0], series: show.seriesId >= 0 ? show.seriesId : null, anilist: show.anilistId > 0 ? show.anilistId : null, names: names.filter(function(n) { return !!n }).map(String) })
+            var r = Door.call("TargetHas", { to: page.taker().to[0], series: show.seriesId >= 0 ? show.seriesId : null, anilist: show.anilistId > 0 ? show.anilistId : null, names: names.filter(function(n) { return !!n }).map(String), total: show.total > 0 ? show.total : null })
             page.heldFound = !r.error && !!r.reply && r.reply.read
-            next = page.heldFound ? { read: r.reply.asked, series: r.reply.series, episodes: r.reply.episodes || [], downloading: r.reply.downloading || [] } : { read: false, series: null, episodes: [], downloading: [] }
+            next = page.heldFound ? { read: page.hostTold && r.reply.asked, series: r.reply.series, episodes: r.reply.episodes || [], downloading: r.reply.downloading || [] } : { read: false, series: null, episodes: [], downloading: [] }
         }
         if (JSON.stringify(next) !== JSON.stringify(page.held)) page.held = next
     }

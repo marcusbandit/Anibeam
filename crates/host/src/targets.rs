@@ -237,6 +237,7 @@ pub fn holds(
     series: Option<u64>,
     anilist: Option<u64>,
     names: &[String],
+    total: Option<u32>,
 ) -> Reply {
     let Some((library, _)) = host.libraries.own(&to.id) else {
         libraries::look_again(host);
@@ -265,30 +266,48 @@ pub fn holds(
         .map(|there| there.now.clone());
     let asked = there.is_some();
     let downloading = there.flatten().map_or_else(Vec::new, |now| {
-        let names: Vec<String> = names.iter().chain(&folder).map(|n| title_key(n)).collect();
-        downloading_of(&now, &library.snapshot, theirs, &names)
+        let asked = Asked {
+            anilist,
+            folders: names.iter().chain(&folder).map(|n| title_key(n)).collect(),
+            show: grid::Show {
+                title: names.first().cloned().unwrap_or_default(),
+                total: total.unwrap_or(0),
+                anilist: anilist.is_some(),
+                names: names.to_vec(),
+                ..grid::Show::default()
+            },
+        };
+        downloading_of(&now, &library.snapshot, theirs, &asked)
     });
     Reply::TargetShow {
         read: true,
         series: theirs.and_then(|s| overlay::remote(library.index, s.id)),
-        episodes: theirs.map_or_else(Vec::new, |s| episodes_of(&s.episodes)),
+        episodes: theirs.map_or_else(Vec::new, episodes_of),
         downloading,
         asked,
     }
 }
 
-/// The episodes a host's torrents bring to one show: `theirs`, as the host holds it, or a
-/// show it does not hold, by the names its folder may have (as `title_key` writes them).
-/// Read by the rule the grid reads this device's own torrents by.
+/// The show a host is asked about, as this device knows it.
+struct Asked {
+    anilist: Option<u64>,
+    /// The names its folder on the host may have, as `title_key` writes them.
+    folders: Vec<String>,
+    show: grid::Show,
+}
+
+/// The episodes a host's torrents bring to one show: `theirs`, as the host holds it, or
+/// one not found in its library, by its folder. Read by the rule the grid reads this
+/// device's own torrents by.
 fn downloading_of(
     now: &TorrentsNow,
     library: &wire::Snapshot,
     theirs: Option<&wire::Series>,
-    names: &[String],
+    asked: &Asked,
 ) -> Vec<EpisodeDownload> {
     let is_named = |name: &str| {
         let key = title_key(name);
-        !key.is_empty() && names.contains(&key)
+        !key.is_empty() && asked.folders.contains(&key)
     };
     // The host may be of another system, so its paths are split at either separator.
     let folder = |path: &str| {
@@ -297,12 +316,13 @@ fn downloading_of(
             .next()
             .is_some_and(is_named)
     };
+    let filed = |id: u64| library.series.iter().find(|s| s.id == id);
     let fills = |t: &&Torrent| match (t.series_id, theirs) {
         (Some(id), Some(theirs)) => id == theirs.id,
-        // In its library since that was last read here. One that was there already is
-        // another show, whatever it is called: this one was looked for in it.
+        // New in its library since that was last read here, or filed there under titles
+        // this device does not know it by. One whose id says it is another show is.
         (Some(id), None) => {
-            !library.series.iter().any(|s| s.id == id)
+            !filed(id).is_some_and(|s| contradicts(s, asked.anilist))
                 && now
                     .shows
                     .iter()
@@ -314,7 +334,10 @@ fn downloading_of(
         .torrents
         .iter()
         .filter(fills)
-        .filter_map(|t| counted(t, theirs))
+        .filter_map(|t| {
+            let theirs = theirs.or_else(|| t.series_id.and_then(filed));
+            counted(t, theirs, &asked.show)
+        })
         .partition(|t| t.progress < 1.0);
     let mut out: BTreeMap<u32, f64> = done
         .iter()
@@ -329,36 +352,46 @@ fn downloading_of(
         .collect()
 }
 
-/// A torrent with only the files that count for the show it fills: when the host holds the
-/// show's first season, that one alone is counted ([`episodes_of`]), so an episode of
-/// another is left out. None when nothing in it counts.
-fn counted(t: &Torrent, theirs: Option<&wire::Series>) -> Option<Torrent> {
-    let Some(theirs) = theirs.filter(|s| holds_the_first(&s.episodes)) else {
-        return Some(t.clone());
-    };
-    let show = grid::Show {
-        title: theirs.title.clone(),
-        total: theirs.total_episodes.unwrap_or(0),
-        anilist: theirs.anilist_id.is_some(),
+/// A host's series as the grid's rules read a show.
+fn show_of(s: &wire::Series) -> grid::Show {
+    grid::Show {
+        title: s.title.clone(),
+        total: s.total_episodes.unwrap_or(0),
+        anilist: s.anilist_id.is_some(),
         names: [
-            Some(&theirs.title),
-            theirs.titles.romaji.as_ref(),
-            theirs.titles.english.as_ref(),
+            Some(&s.title),
+            s.titles.romaji.as_ref(),
+            s.titles.english.as_ref(),
         ]
         .into_iter()
         .flatten()
         .cloned()
         .collect(),
         ..grid::Show::default()
-    };
+    }
+}
+
+/// A torrent with only the files that count for the show it fills: when the host holds the
+/// show's first season, that one alone is counted ([`episodes_of`]), so an episode of
+/// another is left out. While it holds nothing of the show, `asked` says which season that
+/// is. None when nothing in it counts.
+fn counted(t: &Torrent, theirs: Option<&wire::Series>, asked: &grid::Show) -> Option<Torrent> {
+    let held = theirs.filter(|s| !s.episodes.is_empty());
+    if held.is_some_and(|s| !holds_the_first(&s.episodes)) {
+        return Some(t.clone());
+    }
+    let show = held.map_or_else(|| asked.clone(), show_of);
+    let ours = grid::own_season(&show);
     // A sequel kept in a folder of its own often has files that say no season, so what a
-    // name states is another season only where the host keeps that one too, where the show
-    // is numbered by season, or where the grid would say so of a release.
+    // name states is another season only where the show's own names do not state that one,
+    // and the host keeps it too, the show is numbered by season, or the grid would say so
+    // of a release.
     let other = |(season, in_words): (u32, bool)| {
         season == 0
             || season > 1
-                && (theirs.tvmaze_id.is_some()
-                    || theirs.episodes.iter().any(|e| e.season == Some(season))
+                && ours != Some(season)
+                && (theirs.is_some_and(|s| s.tvmaze_id.is_some())
+                    || held.is_some_and(|s| s.episodes.iter().any(|e| e.season == Some(season)))
                     || grid::another_season(&show, &t.name, season, in_words))
     };
     let of_name = facts::season_in_path(&t.name);
@@ -387,29 +420,51 @@ fn carries(t: &Torrent) -> Vec<u32> {
     grid::in_flight(&[whole]).into_keys().collect()
 }
 
-/// Keeps what a host's torrent client answered to one ask, for [`holds`]: None when it could
-/// not be read, which leaves what it said before. The answer to an older ask than the one
-/// kept is dropped, and the kept one is given back in its place. A finished torrent is told
+/// What came of asking a host for its torrents.
+enum Answer {
+    Now(TorrentsNow),
+    /// It cannot say: it is from before it could be asked, or its torrent client is down.
+    Nothing,
+    /// It did not answer, so what it is downloading is still not known.
+    Silent,
+}
+
+/// Keeps what a host's torrent client answered to one ask, for [`holds`]. One that could not
+/// be read leaves what it said before. The answer to an older ask than the one kept is
+/// dropped, and the kept one is given back in its place. A finished torrent is told
 /// without its files, so it keeps the ones it had while it was downloading. One that has
 /// landed and is not in the host's library as last read has that read again.
 fn keep_torrents(
     host: &Arc<Host>,
     library: &HostLibrary,
     ask: u64,
-    answer: Option<TorrentsNow>,
+    answer: Answer,
 ) -> Option<TorrentsNow> {
-    // Gone while it was asked: it is asked anew once it is found.
-    if host.libraries.own(&library.id).is_none() {
-        return answer;
-    }
-    let landed = {
+    let (answer, landed) = {
         let mut all = recover(&host.libraries.torrents);
-        let there = all.entry(library.index).or_default();
-        if ask < there.ask {
+        // Gone while it was asked: it is asked anew once it is found. Looked up under the
+        // lock, as a read of the hosts drops the entries of those it did not find after it
+        // has said which it did.
+        if host.libraries.own(&library.id).is_none() {
+            return match answer {
+                Answer::Now(now) => Some(now),
+                Answer::Nothing | Answer::Silent => None,
+            };
+        }
+        if let Some(there) = all.get(&library.index).filter(|there| ask < there.ask) {
             return there.now.as_deref().cloned();
         }
+        let answer = match answer {
+            Answer::Now(now) => now,
+            Answer::Nothing => {
+                all.entry(library.index).or_default();
+                return None;
+            }
+            Answer::Silent => return None,
+        };
+        let there = all.entry(library.index).or_default();
         there.ask = ask;
-        let mut now = answer.clone()?;
+        let mut now = answer.clone();
         for t in now.torrents.iter_mut().filter(|t| t.files.is_empty()) {
             let was = there.now.iter().flat_map(|b| &b.torrents);
             if let Some(was) = was.into_iter().find(|b| b.hash == t.hash) {
@@ -424,12 +479,12 @@ fn keep_torrents(
             .iter()
             .any(|t| just_landed(t, library.snapshot.generated_at) && !is_scanned(t, library));
         there.now = Some(Arc::new(now));
-        landed
+        (answer, landed)
     };
     if landed {
         libraries::look_again(host);
     }
-    answer
+    Some(answer)
 }
 
 /// Whether a host's library, as last read, has every episode a torrent carries. A batch whose
@@ -440,14 +495,14 @@ fn is_scanned(t: &Torrent, library: &HostLibrary) -> bool {
         .series
         .iter()
         .find(|s| Some(s.id) == t.series_id);
-    let Some(t) = counted(t, theirs) else {
+    let Some(t) = counted(t, theirs, &theirs.map(show_of).unwrap_or_default()) else {
         return true;
     };
     let carried = carries(&t);
     if carried.is_empty() {
-        return !t.batch;
+        return !(t.batch && t.files.is_empty());
     }
-    let has = theirs.map_or_else(Vec::new, |s| episodes_of(&s.episodes));
+    let has = theirs.map_or_else(Vec::new, episodes_of);
     carried.iter().all(|n| has.contains(n))
 }
 
@@ -479,16 +534,21 @@ async fn torrents_there(host: &Arc<Host>, to: &Target, ask: u64) -> Option<Torre
     // One from before it could be asked says nothing of its downloads, and never will.
     let answer = if library.features.iter().any(|f| f == wire::FEATURE_TORRENTS) {
         match libraries::post(host, library.index, &Call::ListTorrents, TORRENTS_FOR).await {
-            Ok(Reply::Torrents { now }) => Some(now),
-            Ok(_) => None,
+            Ok(Reply::Torrents { now }) => Answer::Now(now),
+            Ok(_) => Answer::Nothing,
             Err(e) => {
                 tracing::debug!("{}'s torrents not read: {e}", library.name);
-                None
+                if libraries::answered(&e) {
+                    Answer::Nothing
+                } else {
+                    libraries::look_again(host);
+                    Answer::Silent
+                }
             }
         }
     } else {
         libraries::look_again(host);
-        None
+        Answer::Nothing
     };
     let now = keep_torrents(host, &library, ask, answer)?;
     let owner = host.clone();
@@ -558,9 +618,13 @@ fn cards_here(host: &Host, library: &HostLibrary, ids: &[u64]) -> HashMap<u64, u
         .collect()
 }
 
+/// Whether a host's series is another AniList entry than the one asked for.
+fn contradicts(s: &wire::Series, anilist: Option<u64>) -> bool {
+    matches!((anilist, s.anilist_id), (Some(a), Some(b)) if a != b)
+}
+
 fn named(s: &wire::Series, anilist: Option<u64>, names: &[String]) -> bool {
-    let contradicted = matches!((anilist, s.anilist_id), (Some(a), Some(b)) if a != b);
-    !contradicted
+    !contradicts(s, anilist)
         && [
             Some(&s.title),
             s.titles.romaji.as_ref(),
@@ -578,12 +642,15 @@ fn holds_the_first(all: &[wire::Episode]) -> bool {
 }
 
 /// The whole episodes a host has of a show, by number. Of a folder that holds several
-/// seasons, the first's, which is what the show's own numbers count.
-fn episodes_of(all: &[wire::Episode]) -> Vec<u32> {
-    let first = holds_the_first(all);
-    let mut out: Vec<u32> = all
+/// seasons, the first's, which is what the show's own numbers count, and those of the
+/// season its own names state.
+fn episodes_of(s: &wire::Series) -> Vec<u32> {
+    let first = holds_the_first(&s.episodes);
+    let ours = grid::own_season(&show_of(s));
+    let mut out: Vec<u32> = s
+        .episodes
         .iter()
-        .filter(|e| !first || e.season.unwrap_or(1) == 1)
+        .filter(|e| !first || e.season.unwrap_or(1) == 1 || e.season == ours)
         .filter(|e| e.number >= 1.0 && e.number.fract() == 0.0)
         .map(|e| e.number as u32)
         .collect();
@@ -973,12 +1040,28 @@ mod tests {
             number,
             ..wire::Episode::default()
         };
+        let of = |title: &str, episodes| wire::Series {
+            title: title.into(),
+            episodes,
+            ..wire::Series::default()
+        };
         assert_eq!(
-            episodes_of(&[e(None, 2.0), e(None, 1.0), e(Some(2), 3.0), e(None, 1.5)]),
+            episodes_of(&of(
+                "Moon Garden",
+                vec![e(None, 2.0), e(None, 1.0), e(Some(2), 3.0), e(None, 1.5)]
+            )),
             [1, 2]
         );
         assert_eq!(
-            episodes_of(&[e(Some(2), 3.0)]),
+            episodes_of(&of(
+                "Moon Garden 2nd Season",
+                vec![e(None, 1.0), e(Some(2), 2.0), e(Some(3), 3.0)]
+            )),
+            [1, 2],
+            "a sequel whose files say its season or none"
+        );
+        assert_eq!(
+            episodes_of(&of("Moon Garden", vec![e(Some(2), 3.0)])),
             [3],
             "a second season alone"
         );
@@ -1047,8 +1130,30 @@ mod tests {
         theirs: Option<&wire::Series>,
         names: &[&str],
     ) -> Vec<(u32, f64)> {
-        let names: Vec<String> = names.iter().map(|n| title_key(n)).collect();
-        downloading_of(now, library, theirs, &names)
+        told_of(now, library, theirs, &asked(names, None))
+    }
+
+    /// The show `names` name, of a dozen episodes, with its AniList id when it has one.
+    fn asked(names: &[&str], anilist: Option<u64>) -> Asked {
+        Asked {
+            anilist,
+            folders: names.iter().map(|n| title_key(n)).collect(),
+            show: grid::Show {
+                total: 12,
+                anilist: anilist.is_some(),
+                names: names.iter().map(|n| n.to_string()).collect(),
+                ..grid::Show::default()
+            },
+        }
+    }
+
+    fn told_of(
+        now: &TorrentsNow,
+        library: &wire::Snapshot,
+        theirs: Option<&wire::Series>,
+        asked: &Asked,
+    ) -> Vec<(u32, f64)> {
+        downloading_of(now, library, theirs, asked)
             .into_iter()
             .map(|e| (e.number, e.progress))
             .collect()
@@ -1091,15 +1196,22 @@ mod tests {
             }))
             .unwrap(),
         ];
-        // It was in the library when that was read, and was not this show then (its id says
-        // so); since then it can only be a new one.
-        let holds = wire::Snapshot {
-            series: vec![series(5, "Moon Garden", &[(None, 1)])],
+        let filed = |title: &str, anilist_id| wire::Snapshot {
+            series: vec![wire::Series {
+                anilist_id,
+                ..series(5, title, &[(None, 1)])
+            }],
             ..wire::Snapshot::default()
         };
-        assert_eq!(told(&now, &holds, None, &["Moon Garden"]), []);
+        let ours = asked(&["Moon Garden"], Some(1));
+        assert!(told_of(&now, &filed("Moon Garden", Some(2)), None, &ours).is_empty());
+        // Not in its library yet, or filed under other titles in a folder of this name.
         let lacks = wire::Snapshot::default();
-        assert_eq!(told(&now, &lacks, None, &["Moon Garden"]), [(3, 0.5)]);
+        assert_eq!(told_of(&now, &lacks, None, &ours), [(3, 0.5)]);
+        let other = filed("Tsuki no Niwa", Some(2));
+        assert_eq!(told(&now, &other, None, &["Moon Garden"]), [(3, 0.5)]);
+        let unmatched = filed("Tsuki no Niwa", None);
+        assert_eq!(told_of(&now, &unmatched, None, &ours), [(3, 0.5)]);
     }
 
     #[test]
@@ -1153,10 +1265,39 @@ mod tests {
             ..entry
         };
         assert_eq!(of(&sequel, vec![second()]), [3]);
+        // Also once a file there says the season its own name states.
+        let mixed = wire::Series {
+            episodes: series(5, "", &[(None, 1), (Some(2), 2)]).episodes,
+            ..sequel
+        };
+        assert_eq!(of(&mixed, vec![second()]), [3]);
         assert_eq!(
             of(&series(5, "Moon Garden", &[(Some(2), 1)]), vec![second()]),
             [3]
         );
+    }
+
+    #[test]
+    fn a_later_season_is_told_apart_before_the_host_has_an_episode() {
+        let now = now(vec![
+            single("[Group] Moon Garden S02E03", 3, 0.5),
+            single("[Group] Moon Garden - 04", 4, 0.5),
+        ]);
+        let library = wire::Snapshot::default();
+        let first = asked(&["Moon Garden"], Some(1));
+        assert_eq!(told_of(&now, &library, None, &first), [(4, 0.5)]);
+        // Its second season is asked for by a name that says so, in a folder of that name.
+        let mut second = asked(&["Moon Garden 2nd Season"], Some(2));
+        second.folders.push(title_key("Moon Garden"));
+        let both = [(3, 0.5), (4, 0.5)];
+        assert_eq!(told_of(&now, &library, None, &second), both);
+        // A folder the host has made, with nothing in it yet.
+        let mut linked = now.clone();
+        for t in &mut linked.torrents {
+            t.series_id = Some(5);
+        }
+        let empty = series(5, "Moon Garden", &[]);
+        assert_eq!(told_of(&linked, &library, Some(&empty), &first), [(4, 0.5)]);
     }
 
     #[test]
@@ -1176,8 +1317,11 @@ mod tests {
         }));
         assert!(!scanned(single("Moon Garden - 02", 2, 1.0)));
         assert!(scanned(single("Moon Garden - 01", 1, 1.0)));
-        // Nothing to look for in it: a film, or an extra.
+        // Nothing to look for in it: a film, or extras.
         assert!(scanned(torrent("Moon Garden", 1.0)));
+        let mut extras = batch("Moon Garden Extras", &[("Moon Garden NCOP.mkv", 1)]);
+        extras.files[0].episode = None;
+        assert!(scanned(extras));
     }
 
     #[test]

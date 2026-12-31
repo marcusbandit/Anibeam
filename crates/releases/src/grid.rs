@@ -218,7 +218,7 @@ fn numeral_of(name: &str) -> (Vec<&str>, Option<u32>) {
 
 /// The season the show's own names state, in words (`stated_season`) or by a numeral
 /// (`numeral_of`).
-fn own_season(show: &Show) -> Option<u32> {
+pub fn own_season(show: &Show) -> Option<u32> {
     stated_season(show).or_else(|| own_names(show).into_iter().find_map(|n| numeral_of(n).1))
 }
 
