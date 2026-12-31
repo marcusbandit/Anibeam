@@ -223,7 +223,9 @@ fn published(conn: &Connection, anilist: Option<u64>) -> Result<Option<(u32, boo
 /// season's files 13 to 24 on its own entry of 12 (#2239). Such a number says
 /// nothing about how far the entry has got, so it is never sent. Only the
 /// published count tells: the one a rewatch noted (`local::kept_total`) is how
-/// far the list had got, and a new episode goes past it.
+/// far the list had got, and a new episode goes past it. MyAnimeList is told by
+/// AniList's count too, also where it keeps two of AniList's entries as one:
+/// the numbers on its own entry are #1037's.
 ///
 /// A film's file is the film, whatever number it reads as, and the entry says
 /// what is one: a film in parts has a count like any other. The one episode of

@@ -310,7 +310,8 @@ fn a_refresh_takes_the_count_anilist_gives_now() {
 }
 
 /// Episode 26 was the next one and is out, past AniList's one page of 25. Its
-/// minute stays over the day Jikan has.
+/// minute stays over the day Jikan has. A new date still to come replaces it,
+/// at midnight UTC too, which is nine in the morning in Japan.
 #[test]
 fn a_day_from_jikan_leaves_the_minute_anilist_gave() {
     let http = anibeam_core::net::FakeHttp::new();
@@ -334,6 +335,15 @@ fn a_day_from_jikan_leaves_the_minute_anilist_gave() {
             (26, title("Title 26"), Some(minute)),
         ]
     );
+
+    let later = (time::now_secs() / 86_400 + 7) * 86_400;
+    fixtures::set_airing_refreshed_at(&core, 1, None);
+    let moved = schedule_json(1, Some((26, later)), &[]);
+    http.push_for("anilist", 200, moved.to_string());
+    http.push_for("jikan.moe", 200, jikan_json(&[]));
+    let job = started(&core, Call::RefreshAiring { series });
+    common::wait_job(&c, job);
+    assert_eq!(episodes(&core, 1)[1].2, Some(later));
 
     core.shutdown();
 }

@@ -126,19 +126,20 @@ fn save(tx: &Transaction, list: &[Owed]) -> Result<(), CoreError> {
     }
 }
 
-/// Crosses off one mark that neither tracker is ever sent.
+/// Crosses off one mark that neither tracker is ever sent. The folder may have
+/// been matched to another entry since, whose marks stay.
 pub(crate) async fn drop_mark(
     trackers: &Trackers,
     target: &Targets,
     episode: u32,
 ) -> Result<(), CoreError> {
-    let (profile, series) = (target.profile, target.series);
+    let gone = (target.profile, target.series, target.anilist, episode);
     trackers
         .services
         .store
         .tx_async(move |tx| {
             let mut owed = list(tx)?;
-            owed.retain(|o| (o.profile, o.series, o.episode) != (profile, series, episode));
+            owed.retain(|o| (o.profile, o.series, o.anilist, o.episode) != gone);
             save(tx, &owed)
         })
         .await

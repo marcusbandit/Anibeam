@@ -326,7 +326,7 @@ async fn refresh(trackers: &Arc<Trackers>, ctx: &JobCtx) -> Result<Finished, Cor
         .tx_async(move |tx| write(tx, &rows, now, started))
         .await?;
     for series in recounted {
-        if let Some(card) = card_for(&trackers.services, series).await? {
+        if let Ok(Some(card)) = card_for(&trackers.services, series).await {
             ctx.changed(card);
         }
     }

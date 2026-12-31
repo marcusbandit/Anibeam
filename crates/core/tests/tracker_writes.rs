@@ -1885,7 +1885,8 @@ fn only_a_published_count_turns_a_number_away() {
 }
 
 /// A mark an older version kept through an outage is dropped, not sent. The
-/// log says so, whether or not MyAnimeList is there to hear of it too.
+/// log says so, whether or not MyAnimeList is there to hear of it too. One of
+/// the entry the folder was matched to since stays.
 #[test]
 fn a_kept_mark_past_the_count_is_dropped() {
     for mal in [true, false] {
@@ -1902,12 +1903,16 @@ fn drop_a_kept_mark(mal: bool) {
         let tracker = Tracker::Mal;
         core.call(Call::DisconnectTracker { tracker }).unwrap();
     }
+    fixtures::media(2, "Example Show")
+        .episodes(24)
+        .insert(&core);
     core.store()
         .tx(move |tx| {
-            let owed = [("Anilist", 42), ("Mal", 7)].map(|(tracker, user)| {
+            let marks = [("Anilist", 42, 1), ("Mal", 7, 1), ("Anilist", 42, 2)];
+            let owed = marks.map(|(tracker, user, entry)| {
                 serde_json::json!({
                     "profile": 1, "tracker": tracker, "user": user, "series": series,
-                    "anilist": 1, "mal": 21, "total": 12, "name": "Example Show 2",
+                    "anilist": entry, "mal": 20 + entry, "total": 12, "name": "Example Show 2",
                     "episode": 13, "again": false, "kept": { "at": 1, "first": 1, "repeat": null }
                 })
             });
@@ -1922,9 +1927,10 @@ fn drop_a_kept_mark(mal: bool) {
         200,
         r#"{"my_list_status":{"status":"watching","num_episodes_watched":0}}"#,
     );
+    http.push_for("anilist", 502, "Bad Gateway");
     refresh(&core, &c);
     assert!(sent(&http).is_empty());
-    assert!(kept(&core).is_empty());
+    assert_eq!(kept(&core), [13], "the other entry's");
     assert!(mal_forms(&http).is_empty());
     assert_eq!(said_past(&c), ["13"], "once, for both lists or one");
 }
