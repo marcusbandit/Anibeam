@@ -170,7 +170,7 @@ h3 { font-size: 19px; line-height: 1.3; letter-spacing: -0.015em; }
   transition: background-color var(--quick), box-shadow var(--quick), transform var(--quick), color var(--quick);
 }
 .btn:hover { transform: translateY(-1px); }
-.btn:active { transform: translateY(0); }
+.btn:active { transform: translateY(1px) scale(0.97); transition-duration: 0.05s; }
 .btn-sm { height: 36px; padding: 0 14px; font-size: 14px; }
 .btn-lg { height: 50px; padding: 0 22px; font-size: 16px; border-radius: 12px; }
 .btn-primary {
@@ -336,69 +336,10 @@ h3 { font-size: 19px; line-height: 1.3; letter-spacing: -0.015em; }
 /* Out: a long, soft glide that settles. Back: quicker, easing in, fading as it goes under. */
 /* A phone or a narrow window gets the card as a sheet along the bottom, sliding up from below */
 
-/* Features: small, real pieces of the app. The player runs the full width so its chrome shows near
-   the app's own size; the pieces under it sit on one card each, with no card around the card. */
+/* Features: small, real pieces of the app. The pieces sit on one card each, with no card around the card. */
 .feat { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
-.feat h3 { font-size: 21px; letter-spacing: -0.02em; text-align: left; }
-.feat-player, .feat-chain { grid-column: 1 / -1; }
-
-/* The player, as PlayerChrome.qml draws it: the video full bleed, two glass panes (8, 9, 12 at
-   55%, a 10% white edge, radius 18, no scrim). Built at the app's own 960 x 540 and scaled to
-   the card, so every size matches the app. Only the track menu is new; the app will take it
-   over (#785). */
-.player { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 14px; background: #000; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08); container-type: inline-size; }
-.pl-stage { position: absolute; left: 0; top: 0; width: 960px; height: 540px; transform: scale(var(--k, 1.2)); transform-origin: 0 0; font-family: var(--sans); }
-.pl-video { position: absolute; inset: 0; background: url("img/art/player.webp") center / cover no-repeat; }
-.pl-glass { position: absolute; padding: 12px; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 18px; background: rgba(8, 9, 12, 0.55); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
-.pl-head { left: 12px; top: 12px; display: flex; align-items: center; gap: 12px; }
-.pl-titles { display: flex; flex-direction: column; text-align: left; line-height: 1.25; }
-.pl-titles b { color: #eef2f5; font-size: 13.3px; font-weight: 600; font-variation-settings: "wdth" 86; letter-spacing: 0; }
-.pl-titles span { color: #eef2f5; font-size: 13.3px; font-weight: 450; }
-.pl-titles em { color: #5f6885; font-style: normal; font-size: 11.3px; font-weight: 500; font-variation-settings: "wdth" 88; font-variant-numeric: tabular-nums; }
-.pl-ctl { left: 40px; right: 40px; bottom: 12px; display: grid; gap: 0; }
-.pl-times { display: flex; justify-content: space-between; height: 14px; color: #eef2f5; font-size: 11.3px; font-weight: 500; font-variation-settings: "wdth" 88; font-variant-numeric: tabular-nums; line-height: 14px; }
-.pl-times .dim { color: #5f6885; }
-.pl-seek { position: relative; height: 20px; margin: 4px 0 8px; }
-.pl-seek > * { position: absolute; top: 8px; height: 4px; border-radius: 999px; }
-.pl-track { left: 0; right: 0; background: rgba(255, 255, 255, 0.14); }
-.pl-skip { background: #fff; border-radius: 0; }
-.pl-skip.intro { left: 4%; width: 6.5%; opacity: 0.38; }
-.pl-skip.outro { left: 92%; width: 6%; opacity: 0.24; }
-.pl-fill { left: 0; width: var(--played, 34.6%); background: var(--done); }
-.pl-seek i { left: var(--at); width: 2px; border-radius: 0; background: rgba(0, 0, 0, 0.7); }
-.pl-knob { left: var(--played, 34.6%); top: 2px !important; width: 4px; height: 16px !important; margin-left: -2px; background: var(--done); opacity: 0; transition: opacity 0.2s ease; }
-.pl-row { display: flex; justify-content: space-between; align-items: center; height: 36px; }
-.pl-group { display: flex; align-items: center; gap: 4px; }
-.pl-gap { width: 8px; }
-.pl-btn { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: #eef2f5; transition: background-color 0.15s ease; }
-.pl-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.pl-btn.dim { opacity: 0.45; }
-.pl-btn.lit { color: var(--done); }
-.pl-btn.open { background: rgba(255, 255, 255, 0.16); }
-.pl-vol { position: relative; width: 96px; height: 4px; margin-left: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); }
-.pl-vol i { position: absolute; inset: 0; border-radius: inherit; background: var(--done); }
-.pl-vol::after { content: ""; position: absolute; right: -3px; top: -7px; width: 6px; height: 18px; border-radius: 999px; background: var(--done); }
-.pl-readout { width: 36px; margin-left: 12px; color: #5f6885; font-size: 11.3px; font-weight: 500; font-variant-numeric: tabular-nums; text-align: center; }
-.tracks {
-  --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M20 6 9 17l-5-5' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  position: absolute;
-  right: 148px;
-  bottom: 136px;
-  display: grid;
-  gap: 2px;
-  min-width: 200px;
-  padding: 10px;
-  border-radius: 14px;
-  background: rgba(16, 17, 20, 0.82);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 20px 40px -12px #000;
-  text-align: left;
-}
-.tracks-h { padding: 6px 8px 2px; color: rgba(255, 255, 255, 0.5); font-size: 11.5px; font-weight: 600; }
-.tr { padding: 7px 9px; border-radius: 8px; color: rgba(255, 255, 255, 0.85); font-size: 13.5px; }
-.tr.is-on { background: rgba(255, 255, 255, 0.1); color: #fff; }
-.tr.is-on::after { content: ""; float: right; width: 14px; height: 14px; margin: 2px 0 0 12px; background: var(--done); -webkit-mask: var(--check) center / contain no-repeat; mask: var(--check) center / contain no-repeat; }
+.feat h2 { font-size: 21px; letter-spacing: -0.02em; text-align: left; }
+.feat-chain { grid-column: 1 / -1; }
 
 /* AniList sync: the episode ends, its cell lights and the AniList entry counts up */
 .al-num { display: flex; align-items: baseline; gap: 6px; color: var(--fg-4); font: 500 18px/1 var(--sans); font-variant-numeric: tabular-nums; }
@@ -406,48 +347,10 @@ h3 { font-size: 19px; line-height: 1.3; letter-spacing: -0.015em; }
 .al-num .old, .al-num .new { grid-area: 1 / 1; transition: opacity 0.35s ease, transform 0.35s var(--ease); }
 .al-num .old { opacity: 0; transform: translateY(-100%); }
 
-/* Pick up where you left off: the app's Home card */
-.pickup { position: relative; flex: 1; display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 18px; align-items: center; padding: 22px; overflow: hidden; border-radius: 24px; isolation: isolate; }
-.pickup-art { position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgba(10, 12, 16, 0.94) 35%, rgba(10, 12, 16, 0.72)), url("img/art/pickup.webp") 70% 30% / cover no-repeat; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); border-radius: inherit; }
-.pickup-poster { width: 84px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 10px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 12px 24px -8px #000; }
-.pickup-text { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; text-align: left; }
-
-.pickup-text b { color: #fff; font-size: 21px; font-weight: 600; letter-spacing: -0.02em; font-variation-settings: "wdth" 86; }
-.pickup-ep { color: var(--fg-2); font-size: 15px; }
-.cubes { display: flex; gap: 3px; width: 100%; margin: 12px 0 6px; }
-.cubes i { flex: 0 1 7px; min-width: 3px; height: 7px; border-radius: 2px; background: rgba(255, 255, 255, 0.18); }
-.cubes i.on { background: var(--done); }
-.cubes i.half { background: linear-gradient(90deg, var(--done) 50%, rgba(255, 255, 255, 0.18) 50%); }
-.pickup-btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
-.pickup-btns > span { white-space: nowrap; }
-.pk-resume { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 18px; border-radius: 999px; background: #eef2f5; color: #0b0d11; font-size: 15px; font-weight: 640; transition: background-color var(--quick); }
-.pk-resume svg { width: 12px; fill: currentColor; }
-.pk-open { display: inline-flex; align-items: center; height: 40px; padding: 0 18px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); color: var(--fg); font-size: 15px; font-weight: 600; }
-@media (prefers-reduced-motion: no-preference) {
-  .js .feat-resume .pickup-art { transition: transform 6s ease-out; }
-  .js .feat-resume:not(.in) .pickup-art { transform: scale(1.08); }
-  .js .feat-resume .cubes i { transition: background-color 0.25s ease calc(0.4s + var(--c, 0) * 0.03s); }
-}
-
 /* Sequels in watch order: a rail of six segments, lit where the season is in the library, over
    one row of the seasons (watch order in the app is #784) */
 .related { padding: 20px 22px 24px; }
 
-/* Casting, in Google Cast's own terms: the content full screen on the TV with its title and the
-   app's logo in the lower quarter, and a filled cast icon naming the device on the computer. */
-.cast-scene { position: relative; aspect-ratio: 5 / 4; }
-.tv { position: absolute; right: 0; top: 4%; z-index: 2; width: 84%; }
-.tv-screen { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 10px solid var(--bezel, #2a2d34); border-radius: 18px; background: #000; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 40px 90px -30px rgba(0, 0, 0, 0.9); }
-.tv-screen > img { width: 100%; height: 100%; object-fit: cover; }
-.rx { position: absolute; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 12px; row-gap: 8px; align-items: center; padding: 34px 18px 14px; background: linear-gradient(transparent, rgba(0, 0, 0, 0.78)); }
-.rx-logo { grid-row: 1; width: 26px; height: 26px; border-radius: 6px; }
-.rx-text { grid-row: 1; display: flex; flex-direction: column; text-align: left; line-height: 1.2; }
-.rx-text b { color: #fff; font-size: 14px; font-weight: 640; }
-.rx-text span { color: rgba(255, 255, 255, 0.75); font-size: 12px; }
-.rx-time { display: none; }
-.rx-bar { grid-column: 1 / -1; position: relative; height: 3px; border-radius: 999px; background: rgba(255, 255, 255, 0.25); }
-.rx-bar i { position: absolute; inset: 0; width: 35%; border-radius: inherit; background: #fff; }
-.tv-stand { display: block; width: 26%; height: 10px; margin: 0 auto; border-radius: 0 0 8px 8px; background: var(--bezel, #2a2d34); }
 @keyframes flow { to { stroke-dashoffset: -12; } }
 
 /* Your files stay yours: a band of its own, titles only */
@@ -675,14 +578,30 @@ a.gh:focus-visible { outline: 2px solid var(--brand); outline-offset: 4px; borde
 .install h2 { margin-bottom: 0; }
 .get-actions { margin-top: 40px; }
 .get-term { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 28px !important; }
-.get-term .term { width: min(100%, 560px); text-align: left; }
+.get-term .term { width: min(100%, 590px); text-align: left; }
 
 /* The nav: on phones, the language menu and the download button; GitHub, Watch together and the
    wiki join on wider screens and always stay in the footer. */
 .nav-lang { display: inline-flex; align-items: center; gap: 7px; }
-.nav-gh, .nav-wiki { align-items: center; gap: 7px; }
-.nav-links .nav-gh, .nav-links .nav-wiki { display: none; }
+.nav-gh { align-items: center; gap: 7px; }
+.nav-links .nav-gh { display: none; }
 .nav-links a[aria-current="page"] { color: #fff; }
+/* The docs menu: the same native <details>, on every width, with every guide one click away. */
+.nav-docs { position: static; }
+.nav-docs summary { display: inline-flex; align-items: center; gap: 7px; padding: 8px 10px; border-radius: 8px; color: var(--fg-2); font-size: 14px; font-weight: 500; white-space: nowrap; list-style: none; cursor: pointer; transition: color 0.2s ease, background-color 0.2s ease; }
+.nav-docs summary::-webkit-details-marker { display: none; }
+.nav-docs summary:hover, .nav-docs[open] summary, .nav-docs.here summary { color: #fff; }
+.nav-docs summary:hover, .nav-docs[open] summary { background: rgba(255, 255, 255, 0.05); }
+.nav-docs summary > svg { display: none; }
+.nav-docs summary::after { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); transition: transform 0.2s ease; }
+.nav-docs[open] summary::after { transform: translateY(1px) rotate(225deg); }
+.nav-docs svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.docs-menu { position: absolute; top: calc(100% + 10px); left: 0; right: 0; z-index: 60; display: grid; gap: 2px; max-height: calc(100svh - 90px); overflow-y: auto; padding: 8px; border: 1px solid var(--hair-2); border-radius: 16px; background: #111214; box-shadow: inset 0 1px var(--hi), 0 20px 50px -18px #000; animation: menu-in 0.18s var(--ease) both; }
+.nav-links .docs-menu a { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; color: var(--fg-2); font-size: 15px; font-weight: 500; }
+.docs-menu a:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
+.docs-menu svg { color: var(--brand); }
+.nav-links .docs-menu .docs-all { color: var(--fg); }
+
 /* The language menu: a native <details>, so it opens with a click or the keyboard and needs no
    script. On phones it is the globe alone (its name stays for screen readers) and the panel spans
    the nav bar on a solid fill. */
@@ -716,8 +635,8 @@ a.gh:focus-visible { outline: 2px solid var(--brand); outline-offset: 4px; borde
 .lang-menu a[aria-current="true"] { color: #fff; }
 .lang-menu a[aria-current="true"]::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--brand); }
 @keyframes menu-in { from { opacity: 0; transform: translateY(-4px); } }
-.nav-lang svg, .nav-gh svg, .nav-wiki svg { width: 15px; height: 15px; }
-.nav-lang svg, .nav-wiki svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.nav-lang svg, .nav-gh svg { width: 15px; height: 15px; }
+.nav-lang svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .nav-gh svg { fill: currentColor; }
 
 /* What's new: the apps' patch notes, a version per entry, newest first. A version is a row: its
@@ -771,6 +690,12 @@ h1.wn-ver { font-size: clamp(44px, 6vw, 64px); }
 .term[hidden] { display: none; }
 .dl-auto.is-soon { cursor: default; pointer-events: none; }
 .dl-auto.is-soon .os-icon { display: none; }
+/* Pressed: the arrow drops through once and the words change (app.js) */
+.dl-auto { overflow: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .dl-auto.started .os-icon { animation: dl-drop 0.5s var(--ease) 2; }
+}
+@keyframes dl-drop { 0% { transform: none; } 45% { transform: translateY(36px); } 46% { transform: translateY(-36px); } 100% { transform: none; } }
 
 /* A phone: its own download only. No picture of the desktop app, no command line, no other
    systems; an Android phone gets it all from the hero's button, so it has no cards either. */
@@ -780,6 +705,7 @@ html[data-device="phone"] .dl-card:not([data-os="ios"]),
 html[data-device="phone"] .get-term,
 html[data-device="phone"] .dl-other,
 html[data-os="android"] .dl-platforms { display: none; }
+html[data-device="phone"] .dl-other.next { display: inline-flex; }
 
 /* An Android phone has no channels, but an iPhone does: its IPA is on each of them. */
 html[data-os="android"] .channel { display: none; }
@@ -1458,6 +1384,11 @@ html[data-os="ios"] .dl-page:has(#dl-iphone:not([hidden])) .dl-platforms { displ
 
 /* ---- Progressive breakpoints (mobile-first) ---- */
 
+@media (min-width: 761px) {
+  .nav-docs { position: relative; }
+  .docs-menu { left: auto; right: -80px; width: 520px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 @media (min-width: 481px) {
   .nav-lang { position: relative; }
   .nav-lang summary > span { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
@@ -1482,15 +1413,12 @@ html[data-os="ios"] .dl-page:has(#dl-iphone:not([hidden])) .dl-platforms { displ
     backdrop-filter: blur(14px) saturate(1.4);
   }
   .nav .btn-sm { margin-left: 0; }
-  .nav-links .nav-gh, .nav-links .nav-wiki { display: inline-flex; }
+  .nav-links .nav-gh { display: inline-flex; }
   .beams { display: block; }
   .window { grid-template-columns: 64px 1fr; }
   .poster { width: 160px; }
-  .feat h3 { font-size: 24px; }
+  .feat h2 { font-size: 24px; }
   .al-num .n { font-size: 44px; }
-  .pickup { grid-template-columns: 120px minmax(0, 1fr); gap: 28px; padding: 32px; }
-  .pickup-poster { width: 120px; }
-  .pickup-text b { font-size: 26px; }
   .related { padding: 26px 32px 30px; }
 }
 

@@ -13,6 +13,7 @@ mod mal_lookup;
 pub mod move_up;
 pub mod oauth;
 pub mod on_hold;
+mod owed;
 pub mod plan_to_watch;
 #[cfg(test)]
 mod profile_scope;

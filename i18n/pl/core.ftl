@@ -316,6 +316,8 @@ core-jobs-test-torrent-client = Testowanie programu do pobierania
     .stopped = Testowanie programu do pobierania: wystąpił problem.
 core-jobs-remove-show = Usuwanie serialu
     .stopped = Usuwanie serialu: wystąpił problem.
+core-jobs-keep-subscription = Zachowywanie jednej subskrypcji
+    .stopped = Zachowywanie jednej subskrypcji: wystąpił problem.
 core-jobs-repair-subscription = Naprawianie subskrypcji
     .stopped = Naprawianie subskrypcji: wystąpił problem.
 core-jobs-check-endpoints = Sprawdzanie źródeł pobierania
@@ -1317,6 +1319,8 @@ core-downloads-own-client-start-failed = Nie udało się uruchomić { $command }
 core-downloads-own-client-slow-start = qBittorrent Anibeam się nie uruchomił
 # $said is the last lines of its log
 core-downloads-own-client-slow-start-said = qBittorrent Anibeam się nie uruchomił: { $said }
+core-downloads-own-client-fetching = Pobieranie qBittorrent: { $done } z { $total } MB
+core-downloads-own-client-fetch-failed = Anibeam nie mógł pobrać własnego qBittorrent: { $error }
 core-downloads-not-ready = Pobieranie nie jest gotowe. Sprawdź Pobieranie w Ustawieniach.
 core-downloads-ready = Pobieranie jest gotowe.
 core-downloads-client-connected = Program do pobierania jest połączony.
@@ -1380,6 +1384,7 @@ core-downloads-nothing-to-remove = nic do usunięcia
 # $title is the show's title
 core-downloads-removed-show = Usunięto { $title } z pobrań.
 core-downloads-removed-the-show = Usunięto serial z pobrań.
+core-downloads-kept-subscription = { $title } zachowuje jedną subskrypcję.
 core-downloads-deleted-still-listed = Usunięte pliki wciąż są na liście w programie do pobierania.
 core-downloads-feed-url = adres URL kanału musi zaczynać się od http:// lub https://
 core-downloads-rule-needs-name = nazwa reguły nie może być pusta
@@ -1434,6 +1439,9 @@ core-downloads-name-not-folder = { $name } to nie nazwa folderu
 # $title is the show's title
 core-downloads-pruned = Anulowano subskrypcję { $title } (emisja się zakończyła).
 core-downloads-prune-failed = Nie udało się anulować subskrypcji { $title }. Sprawdź Pobieranie w Ustawieniach.
+core-downloads-unfollowed = Przestano obserwować: { $title }.
+core-downloads-unfollow-failed = Nie udało się przestać obserwować { $title }. Sprawdź Pobieranie w Ustawieniach.
+core-downloads-not-stopped = Nie udało się zatrzymać pobierania { $title }. Sprawdź Pobieranie w Ustawieniach.
 
 ## library/src/trash.rs
 
@@ -1573,6 +1581,12 @@ core-releases-episodes-phrase =
     }
 # A run of episode numbers
 core-releases-episode-range = { $from } do { $to }
+
+## foundation/src/usage.rs, core/src/usage.rs
+core-usage-bad-page = identyfikator strony to krótka nazwa małymi literami
+core-usage-unreachable = nie udało się połączyć z punktem odbioru: { $error }
+core-usage-refused = punkt odbioru nie przyjął dziennika (HTTP { $status })
+core-usage-not-a-log = to nie jest dziennik użycia: { $error }
 
 ## Names that stay the same in every language
 

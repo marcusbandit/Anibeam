@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-pub use anibeam_service::{State, ask_to_yield, status};
+pub use anibeam_service::{State, ask_to_yield, other_build, status};
 
 use crate::dbus::instance;
 use crate::runtime;

@@ -1,12 +1,12 @@
 {
-    "version": "2.6.0",
+    "version": "2.7.0",
     "description": "Browse, play and track a local anime library",
     "homepage": "https://anibeam.app",
     "license": "GPL-3.0-or-later",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/marcusbandit/Anibeam/releases/download/v2.6.0/Anibeam-2.6.0-windows-x64.zip",
-            "hash": "5a117d9f6ab9e07c78bc917f91e2b3c102673bc1edcdf8bfbf603d46355b4484"
+            "url": "https://github.com/marcusbandit/Anibeam/releases/download/v2.7.0/Anibeam-2.7.0-windows-x64.zip",
+            "hash": "a9070440dd4996cf88d9ac8ce8eb16e4b40e832d1df15c48ebae1826d5964f79"
         }
     },
     "extract_dir": "Anibeam",

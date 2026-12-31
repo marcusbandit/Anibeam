@@ -301,6 +301,8 @@ core-jobs-test-torrent-client = Tester downloadprogrammet
     .stopped = Test af downloadprogrammet stoppede med et problem.
 core-jobs-remove-show = Fjerner en serie
     .stopped = Fjernelse af en serie stoppede med et problem.
+core-jobs-keep-subscription = Beholder ét abonnement
+    .stopped = At beholde ét abonnement stoppede med et problem.
 core-jobs-repair-subscription = Reparerer et abonnement
     .stopped = Reparation af et abonnement stoppede med et problem.
 core-jobs-check-endpoints = Tjekker dine downloadkilder
@@ -1118,6 +1120,8 @@ core-downloads-own-client-settings = kan ikke skrive qBittorrents indstillinger:
 core-downloads-own-client-start-failed = { $command } kunne ikke starte: { $error }
 core-downloads-own-client-slow-start = Anibeams qBittorrent startede ikke
 core-downloads-own-client-slow-start-said = Anibeams qBittorrent startede ikke: { $said }
+core-downloads-own-client-fetching = Downloader qBittorrent: { $done } af { $total } MB
+core-downloads-own-client-fetch-failed = Anibeam kunne ikke downloade sin qBittorrent: { $error }
 core-downloads-not-ready = Downloads er ikke klar. Tjek Downloads i Indstillinger.
 core-downloads-ready = Downloads er klar.
 core-downloads-client-connected = Downloadprogrammet er forbundet.
@@ -1164,6 +1168,7 @@ core-downloads-removed-from-list =
 core-downloads-nothing-to-remove = intet at fjerne
 core-downloads-removed-show = Fjernede { $title } fra dine downloads.
 core-downloads-removed-the-show = Fjernede serien fra dine downloads.
+core-downloads-kept-subscription = { $title } beholder ét abonnement.
 core-downloads-deleted-still-listed = Slettede filer står stadig i downloadprogrammet.
 core-downloads-feed-url = feedadressen skal starte med http:// eller https://
 core-downloads-rule-needs-name = reglens navn må ikke være tomt
@@ -1207,6 +1212,9 @@ core-downloads-name-not-folder = { $name } er ikke et mappenavn
 
 core-downloads-pruned = Afmeldte { $title } (færdig med at blive sendt).
 core-downloads-prune-failed = Kunne ikke afmelde { $title }. Tjek Downloads i Indstillinger.
+core-downloads-unfollowed = Stoppede med at følge { $title }.
+core-downloads-unfollow-failed = Kunne ikke stoppe med at følge { $title }. Tjek Downloads i Indstillinger.
+core-downloads-not-stopped = Kunne ikke stoppe download af { $title }. Tjek Downloads i Indstillinger.
 
 ## library/src/trash.rs
 
@@ -1317,6 +1325,12 @@ core-releases-episodes-phrase =
        *[other] Afsnit { $list }
     }
 core-releases-episode-range = { $from } til { $to }
+
+## foundation/src/usage.rs, core/src/usage.rs
+core-usage-bad-page = et side-id er et kort navn med små bogstaver
+core-usage-unreachable = kunne ikke nå modtageren: { $error }
+core-usage-refused = modtageren tog ikke imod loggen (HTTP { $status })
+core-usage-not-a-log = dette er ikke en brugslog: { $error }
 
 ## Names that stay the same in every language
 

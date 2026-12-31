@@ -79,6 +79,8 @@ onb-cap-off = 꺼짐. 휴대전화가 가득 찰 때까지 다운로드해요.
 onb-start = 시작
 onb-continue = 계속
 onb-back = 뒤로
+onb-computer-share = 컴퓨터에서 Anibeam을 열고 설정, 연결로 이동해 다른 기기를 위해 라이브러리 호스트를 켜세요. 그런 다음 여기에 주소를 입력하세요.
+onb-computer-add = 컴퓨터 연결
 
 ## Appearance
 
@@ -305,6 +307,8 @@ more-check-all-ok = 모든 확인을 통과했어요.
 more-check-failed = 확인 { $total }개 중 { $failed }개 실패. 이 목록을 스크린샷으로 찍으면 어디가 문제인지 알 수 있어요.
 more-check-row = { $step }  { $ms } ms
 more-check-copied = 복사했어요. 메시지에 붙여넣으세요.
+more-check-pass = 통과
+more-check-fail = 실패
 more-version = Android용 Anibeam { $version } (빌드 { $build })
 dl-note-waiting = Wi-Fi를 기다리는 중이에요. 휴대전화가 Wi-Fi에 연결되면 다운로드가 자동으로 이어져요.
 dl-note-nothing = 다운로드 중인 항목 없음.
@@ -366,6 +370,8 @@ home-next-to-air = 다음 방영
 home-after-that = 그다음
 home-coming-up = 방영 예정
 home-nothing-week = 다음 주까지 방영 없음.
+home-computer-away = { $device } 오프라인
+home-computers-away = 컴퓨터 { $count }대가 오프라인이에요
 phone-home-empty-title = 이 휴대전화에는 아직 없어요
 phone-home-empty-body = 여기서 다운로드한 작품과 그 방영 일정이 홈에 표시돼요. 다운로드에서 작품을 찾아 보세요.
 
@@ -556,6 +562,11 @@ show-format-film = 영화
 show-entry-get = 에피소드 받기
 show-entry-open-anilist = AniList에서 열기
 show-entry-line = { $line }, { $status }
+
+## The show page in Compose (#1919)
+
+show-season-n = 시즌 { $n }
+show-forget = Anibeam에서 제거
 
 ## Fix a wrong match
 
@@ -838,6 +849,21 @@ player-connecting = 연결 중
 player-hold-speed = 2배속
 player-replay = 다시 재생
 player-unlock = 잠금 해제
+player-lock = 잠금
+player-chrome-chapters = 챕터
+player-fill = 화면 채우기
+player-sub-size = 자막 크기
+player-more-sub-delay = 자막 지연
+player-more-audio-delay = 오디오 지연
+player-sub-size-smaller = 자막 작게
+player-sub-size-bigger = 자막 크게
+player-sub-size-now = 자막 크기 { $value }
+player-sleep = 취침 타이머
+player-sleep-minutes = { $minutes }분
+player-sleep-end = 에피소드 끝
+player-sleep-now = 취침 타이머: { $value }
+player-sleep-off-now = 취침 타이머 꺼짐
+player-sleep-done = 취침 타이머로 일시정지됨
 player-next-stay = 유지
 player-next-go = 다음
 player-jump-back = −10초
@@ -879,6 +905,9 @@ phone-cast-pause = 일시정지
 phone-cast-mute = 음소거
 player-cast-searching = Chromecast와 TV 찾는 중
 phone-player-cast-to = 캐스트 대상
+player-cast-none = Chromecast나 TV를 찾지 못했어요
+player-cast-look-again = 다시 찾기
+player-cast-allow = 주변 기기 허용
 phone-player-cast-tv = TV
 phone-player-cast-loading = 로드 중
 phone-player-cast-finished = 종료
@@ -1301,6 +1330,18 @@ phone-feed-new-episodes = { $count ->
 phone-feed-aired = { $ago } 방영
 phone-feed-downloaded = { $ago } 다운로드
 
+## Schedule (#1919)
+
+schedule-mine = 내 작품
+schedule-everything = 방영 중인 전체
+schedule-month = 월
+schedule-later = 다음
+schedule-not-on-computer = 아직 컴퓨터에 없음
+schedule-nothing-month = 이번 달 방영 없음
+schedule-board = 보드
+schedule-notify = 새 에피소드를 볼 수 있을 때 알려주기
+schedule-notify-channel = 새 에피소드
+
 ## Files and the file picker
 
 files-already-picking = 이미 파일을 선택하는 중이에요.
@@ -1457,3 +1498,41 @@ client-not-proven = { $host } 대신 다른 무언가가 응답했어요.
 client-cannot-pair = { $host }의 Anibeam { $version } 버전은 아직 페어링을 지원하지 않아요. 그 컴퓨터의 Anibeam을 업데이트하세요.
 client-pair-failed = 페어링을 마칠 수 없었어요: { $why }
 client-tailscale-only = { $host }에 다운로드하려면 해당 컴퓨터의 Tailscale 주소로 연결하세요.
+
+## Downloads in the Compose app (#1919)
+
+find-nothing-asked = 검색어를 입력하세요.
+find-nothing-picked = 먼저 릴리스를 고르세요.
+find-search-gone = 그 검색 결과가 사라졌어요. 다시 검색하세요.
+dl-open-show = 작품 열기
+dl-cancel = 멈추고 삭제
+dl-roll-fewer = 미리 받기 한 화 줄이기
+dl-roll-more-ahead = 미리 받기 한 화 늘리기
+dl-get-count = { $count }개 받기
+repos-link-added = { $name }을(를) 추가했어요.
+dl-no-feed = 소스에 피드가 없어요
+dl-state-ahead = 최신 상태
+
+## Library in the Compose app (#1919)
+
+lib-select = 작품 선택
+lib-delete-from = { $folder }에서 { $size } 비우기
+lib-deleted = { $title }의 { $what }을(를) 삭제했어요
+
+## Show info in the Compose app (#1919)
+
+info-scanning = 스캔 중
+
+## Settings in the Compose app (#1919)
+
+settings-computers = 내 컴퓨터
+settings-watching = 시청
+settings-step-less = 줄이기
+settings-step-more = 늘리기
+settings-computer-online = 온라인
+settings-computer-offline = 오프라인
+settings-computer-forget = 이 컴퓨터 지우기
+settings-downloads-to-computer = 내 컴퓨터에서 먼저 에피소드 받기
+settings-about-save-log = 활동 로그 저장
+settings-log-saved = 저장됨
+settings-computer-pair = 페어링 필요

@@ -132,15 +132,85 @@ Window {
         visible: opacity > 0.01
         // Gone for good once revealed: a live QML reload empties the frame for a moment and
         // the logo stays away then
-        opacity: Theme.ready && !window.revealed ? 1 : 0
+        opacity: Theme.ready && !window.revealed && !startFailed.active ? 1 : 0
         // Fades out with the frame's fade in; never in, so it is whole on the first frame
         // An animator runs on the render thread, so the fade stays smooth while the Qt
         // thread is still busy with the rest of the launch
-        Behavior on opacity { enabled: window.logoShown; OpacityAnimator { duration: window.revealMs; easing.type: theme.easeOut } }
+        // With no motion there is nothing to animate: an animator of 0 ms never writes its end (#1821)
+        Behavior on opacity { enabled: window.logoShown && window.revealMs > 0; OpacityAnimator { duration: window.revealMs; easing.type: theme.easeOut } }
         source: Theme.ready ? Qt.resolvedUrl("../assets/" + (Theme.appIcon === "dark" ? "icon-dark.png" : Shell.defaultIcon)) : ""
         sourceSize: Qt.size(192, 192)
         smooth: true
     }
+
+    // The library did not open (#2066): the window says why in place of the logo and stays,
+    // with Try again and Quit. A capture or an offscreen run takes its picture of that and
+    // ends with code 2, the reason already on stderr, so no script waits on a window.
+    readonly property var startFailure: window.logoShown ? Door.failure : ({})
+    readonly property bool failedToOpen: startFailure.cause !== undefined
+    property bool retrying: false
+    // Kept while Try again runs, so the screen stays as it was under the spinning button
+    property var lastFailure: ({})
+    readonly property bool headless: window.capturing || Qt.platform.pluginName === "offscreen" || Qt.platform.pluginName === "minimal" // i18n: none
+    onFailedToOpenChanged: {
+        if (!window.failedToOpen) return
+        window.lastFailure = window.startFailure
+        window.retrying = false
+        if (window.headless) failedExit.start()
+    }
+    Connections { target: window.logoShown ? Door : null; function onReadyChanged() { if (Door.ready) window.retrying = false } }
+    Loader {
+        id: startFailed
+        anchors.fill: parent
+        active: window.failedToOpen || window.retrying
+        sourceComponent: StartFailed {
+            failure: window.lastFailure
+            trying: window.retrying
+            onRetry: { window.retrying = true; Door.tryOpenAgain() }
+            onQuit: Qt.quit()
+        }
+    }
+    // A link a second launch hands over has no frame to open it while this screen shows: it
+    // becomes this launch's own link, which the frame opens once Try again works
+    Connections {
+        target: startFailed.active ? Shell : null
+        function onRoomLinkOpened(code) { Shell.roomLink = code }
+        function onMagnetLinkOpened(link) { Shell.magnetLink = link }
+        function onRepoLinkOpened(url, host, refused) { Shell.repoLinkUrl = url; Shell.repoLinkHost = host; Shell.repoLinkRefused = refused }
+    }
+    // The picture waits for the theme, or for 3 s when the theme never comes
+    Timer {
+        id: failedExit
+        interval: Theme.ready ? 400 : 3000
+        onTriggered: {
+            var why = window.startFailure.detail || window.startFailure.cause
+            if (Shell.driveOut === "" && Shell.shoot === "") { Qt.exit(2); return }
+            var file = Shell.shoot
+            if (file === "") {
+                var name = "start-failed" // i18n: none
+                try {
+                    var steps = JSON.parse(Shell.drive)
+                    for (var i = 0; i < steps.length; i++)
+                        if (steps[i] && typeof steps[i].shot === "string") { name = steps[i].shot; break }
+                } catch (e) {}
+                file = Shell.driveOut + "/" + name + ".png"
+            }
+            var end = function() {
+                if (Shell.driveOut !== "") Shell.driveLog("DRIVE FAIL: the library did not open: " + why) // i18n: none
+                Qt.exit(2)
+            }
+            // A window that never paints a frame never calls back, so the run still ends
+            failedExitAnyway.end = end
+            failedExitAnyway.start()
+            var asked = window.contentItem.grabToImage(function(result) {
+                failedExitAnyway.stop()
+                if (result.saveToFile(file) && Shell.driveOut !== "") Shell.driveLog("DRIVE SHOT: " + file) // i18n: none
+                end()
+            })
+            if (!asked) { failedExitAnyway.stop(); end() }
+        }
+    }
+    Timer { id: failedExitAnyway; interval: 5000; property var end: null; onTriggered: end() }
 
     property bool firstFrame: false
     property bool settled: false
@@ -342,7 +412,7 @@ Window {
         id: frame
         anchors.fill: parent
         opacity: window.revealed || window.capturing ? 1 : 0
-        Behavior on opacity { enabled: !window.capturing; OpacityAnimator { duration: window.revealMs; easing.type: theme.easeOut } }
+        Behavior on opacity { enabled: !window.capturing && window.revealMs > 0; OpacityAnimator { duration: window.revealMs; easing.type: theme.easeOut } }
         // Built once the logo's frame is synced (maybeLoadFrame), not after the window
         // settles: a compositor's late size is one relayout, where waiting for it was most
         // of a launch (#289)

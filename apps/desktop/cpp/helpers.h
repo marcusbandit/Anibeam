@@ -20,6 +20,10 @@ void set_render_loop_env();
 // Called once QGuiApplication exists; the threads read the environment, which Qt has finished
 // changing by then. Linux only, and nothing where the libraries are missing.
 void warm_up();
+// Deletes what Qt put off deleting, while the application still stands. A file dialog Qt drew
+// itself is one such thing: left for the end of the process, its window is torn down after
+// QtGui's own state is gone, and that is a crash (#2091).
+void delete_deferred();
 // Raises a window with the xdg-activation token a launcher or a second launch passed. The
 // token goes into the environment first, because that is where Qt's Wayland plugin reads it.
 void raise_window(QObject *window, const QString &token);
@@ -54,7 +58,6 @@ void set_cursor_hidden(bool hidden);
 // Hyprland the token never came, so every link in the shell did nothing. A Mac runs
 // open(1) instead. Returns false when the opener could not be started.
 bool open_url(const QString &url);
-void quit_app(int code);
 // The app's language (#792): QLocale's default, which Qt.formatDate and Qt.locale() name
 // months, days and numbers in. A BCP 47 tag such as "da" or "pt-BR".
 void set_default_locale(const QString &tag);

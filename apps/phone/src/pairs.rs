@@ -409,7 +409,7 @@ mod tests {
                     }
                     let (status, body) = if path == HELLO {
                         let hello = serde_json::json!({
-                            "app": "anibeam", "api": 1, "version": "3.0.0", "host": will.name.unwrap_or("desk"),
+                            "app": "anibeam", "api": 1, "version": "2.7.0", "host": will.name.unwrap_or("desk"),
                             "now": anibeam_companion::now(),
                             "features": ["proof-v1", anibeam_host_api::FEATURE_PAIR],
                             "key": DeviceKey::from_seed([9; 32]).public(),

@@ -297,6 +297,8 @@ core-jobs-test-torrent-client = 다운로드 앱 테스트 중
     .stopped = 다운로드 앱을 테스트하다가 문제가 생겨 멈췄어요.
 core-jobs-remove-show = 작품 제거 중
     .stopped = 작품을 제거하다가 문제가 생겨 멈췄어요.
+core-jobs-keep-subscription = 구독 하나만 유지 중
+    .stopped = 구독 하나만 유지하다가 문제가 생겨 멈췄어요.
 core-jobs-repair-subscription = 구독 복구 중
     .stopped = 구독을 복구하다가 문제가 생겨 멈췄어요.
 core-jobs-check-endpoints = 다운로드 소스 확인 중
@@ -1028,6 +1030,8 @@ core-downloads-own-client-settings = qBittorrent 설정을 쓸 수 없어요: { 
 core-downloads-own-client-start-failed = { $command }을(를) 시작하지 못했어요: { $error }
 core-downloads-own-client-slow-start = Anibeam의 qBittorrent가 시작되지 않았어요
 core-downloads-own-client-slow-start-said = Anibeam의 qBittorrent가 시작되지 않았어요: { $said }
+core-downloads-own-client-fetching = qBittorrent 다운로드 중: { $total } MB 중 { $done } MB
+core-downloads-own-client-fetch-failed = Anibeam이 자체 qBittorrent를 다운로드하지 못했어요: { $error }
 core-downloads-not-ready = 다운로드를 사용할 준비가 안 됐어요. 설정의 다운로드를 확인하세요.
 core-downloads-ready = 다운로드를 사용할 준비가 됐어요.
 core-downloads-client-connected = 다운로드 앱이 연결됐어요.
@@ -1069,6 +1073,7 @@ core-downloads-removed-from-list =
 core-downloads-nothing-to-remove = 제거할 항목이 없어요
 core-downloads-removed-show = 다운로드에서 { $title }을(를) 제거했어요.
 core-downloads-removed-the-show = 다운로드에서 작품을 제거했어요.
+core-downloads-kept-subscription = { $title }의 구독을 하나만 남겼어요.
 core-downloads-deleted-still-listed = 삭제한 파일이 다운로드 앱 목록에 아직 남아 있어요.
 core-downloads-feed-url = 피드 URL은 http:// 또는 https://로 시작해야 해요
 core-downloads-rule-needs-name = 규칙 이름을 비워 둘 수 없어요
@@ -1112,6 +1117,9 @@ core-downloads-name-not-folder = { $name }은(는) 폴더 이름이 아니에요
 
 core-downloads-pruned = { $title } 구독을 해지했어요(방영 종료).
 core-downloads-prune-failed = { $title } 구독을 해지하지 못했어요. 설정의 다운로드를 확인하세요.
+core-downloads-unfollowed = { $title } 구독을 멈췄어요.
+core-downloads-unfollow-failed = { $title } 구독을 멈추지 못했어요. 설정의 다운로드를 확인하세요.
+core-downloads-not-stopped = { $title } 다운로드를 멈추지 못했어요. 설정의 다운로드를 확인하세요.
 
 ## library/src/trash.rs
 
@@ -1221,6 +1229,12 @@ core-releases-episodes-phrase =
        *[other] { $list }화
     }
 core-releases-episode-range = { $from }~{ $to }
+
+## foundation/src/usage.rs, core/src/usage.rs
+core-usage-bad-page = 페이지 ID는 짧은 소문자 이름이어야 해요
+core-usage-unreachable = 수집 서버에 연결하지 못했어요: { $error }
+core-usage-refused = 수집 서버가 기록을 받지 않았어요(HTTP { $status })
+core-usage-not-a-log = 올바른 사용 기록이 아니에요: { $error }
 
 ## Names that stay the same in every language
 

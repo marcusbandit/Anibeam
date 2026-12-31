@@ -97,6 +97,7 @@ Sheet {
             width: parent.width
             spacing: root.rowSpacing
             Text {
+                textFormat: Text.PlainText
                 text: root.title
                 color: theme.videoInkDim
                 font.family: theme.fontSans
@@ -131,6 +132,7 @@ Sheet {
                         anchors.right: row.active ? dot.left : parent.right
                         anchors.rightMargin: theme.space(2.25)
                         anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: row.modelData.label
                         color: theme.videoInk
                         font.family: theme.fontSans

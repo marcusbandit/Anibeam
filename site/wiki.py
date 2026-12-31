@@ -137,10 +137,10 @@ NAV = re.sub(
     lambda m: f'{m.group(1)}../{m.group(2) + "/" if m.group(2) else ""}{m.group(3)}',
     NAV,
 )
-WIKI_LINK = '<a class="nav-wiki" href="../wiki/">'
-if WIKI_LINK not in NAV:
-    sys.exit("wiki: the download page's nav has no Wiki link to mark as current")
-NAV = NAV.replace(WIKI_LINK, '<a class="nav-wiki" href="../wiki/" aria-current="page">', 1)
+DOCS_MENU = '<details class="nav-docs">'
+if DOCS_MENU + "<summary>" not in NAV:
+    sys.exit("wiki: the download page's nav has no Docs menu to mark as current")
+NAV = NAV.replace(DOCS_MENU + "<summary>", '<details class="nav-docs here"><summary aria-current="true">', 1)
 
 H2_RE = re.compile(r'<h2\b([^>]*)>(.*?)</h2>', re.S)
 TAG_RE = re.compile(r'<[^>]+>')
@@ -180,7 +180,7 @@ def page(title, prefix, body, canonical, description, main_class="wiki"):
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="{prefix}style.css">
 <link rel="stylesheet" href="{prefix}redesign.css">
-<script src="{prefix}common.js" defer></script>
+<script src="{prefix}common.js"></script>
 <script src="{prefix}lang.js" defer></script>
 <script src="{prefix}redesign.js" defer></script>
 <script src="{prefix}wiki.js" defer></script>
@@ -351,7 +351,7 @@ search_json = json.dumps(search_data, ensure_ascii=False).replace("</", "<\\/")
 
 index_body = f"""<section class="wiki-index-hero">
   <div class="wiki-index-head">
-    <h1>Anibeam Wiki</h1>
+    <h1>Anibeam docs</h1>
     <p class="wiki-lede">Plain-English guides for setting up your library, watching, syncing anime lists, downloading episodes, and watching with friends.</p>
   </div>
   <div class="wiki-search" role="search">
@@ -368,7 +368,7 @@ index_body = f"""<section class="wiki-index-hero">
 
 (out / "wiki/index.html").write_text(
     page(
-        "Anibeam Wiki",
+        "Anibeam docs",
         "../",
         index_body,
         "wiki/",
@@ -422,21 +422,21 @@ for i, (slug, group, title, lede, summary, _, _) in enumerate(PAGES):
 
     body = f"""<div class="wiki-shell" data-wiki-slug="{slug}" data-wiki-title="{html.escape(title, quote=True)}">
   <aside class="wiki-sidebar">
-    <nav class="wiki-nav" aria-label="Wiki guides">
+    <nav class="wiki-nav" aria-label="Guides">
       <a class="wiki-nav-home" href="../" data-wiki-home="1">&#8592; All guides</a>
       {sidebar_html}
     </nav>
     <details class="wiki-mobile-nav">
       <summary><span>All guides: <b>{html.escape(title)}</b></span></summary>
-      <nav aria-label="Wiki guides">
-        <a class="wiki-nav-home" href="../" data-wiki-home="1">&#8592; Wiki home</a>
+      <nav aria-label="Guides">
+        <a class="wiki-nav-home" href="../" data-wiki-home="1">&#8592; All guides</a>
         {sidebar_html}
       </nav>
     </details>
   </aside>
   <div class="wiki-main">
     <header class="wiki-article-head">
-      <div class="wiki-crumb"><a href="../">Wiki</a><span aria-hidden="true">/</span><span>{html.escape(group_labels[group])}</span></div>
+      <div class="wiki-crumb"><a href="../">Docs</a><span aria-hidden="true">/</span><span>{html.escape(group_labels[group])}</span></div>
       <h1>{html.escape(title)}</h1>
       {f'<p class="wiki-lede">{html.escape(lede)}</p>' if lede else ""}
     </header>
@@ -451,7 +451,7 @@ for i, (slug, group, title, lede, summary, _, _) in enumerate(PAGES):
 
     (out / "wiki" / slug).mkdir(parents=True, exist_ok=True)
     (out / "wiki" / slug / "index.html").write_text(
-        page(f"{title}: Anibeam Wiki", "../../", body, f"wiki/{slug}/", summary)
+        page(f"{title}: Anibeam docs", "../../", body, f"wiki/{slug}/", summary)
     )
 
 # The wiki goes in the sitemap next to the pages i18n.py listed.

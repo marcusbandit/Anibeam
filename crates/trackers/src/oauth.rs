@@ -28,7 +28,7 @@ use tokio::net::{TcpListener, TcpStream};
 
 use crate::Trackers;
 use crate::accounts::{self, Tokens};
-use crate::{TRACKER_TIMEOUT, cache};
+use crate::{TRACKER_TIMEOUT, cache, owed};
 use anibeam_contract::i18n::tr;
 use anibeam_contract::*;
 use anibeam_foundation::jobs::{Finished, JobCtx};
@@ -335,6 +335,9 @@ pub async fn hand_over(
             EventBody::TrackersChanged { state: now },
         );
         cache::start_refresh(trackers, Some(t), true);
+    } else {
+        // Marks kept while they were signed out (#2082)
+        owed::start(trackers, vec![t], false).await;
     }
     Ok(username)
 }

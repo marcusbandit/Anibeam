@@ -318,6 +318,8 @@ core-jobs-test-torrent-client = Проверка торрент-клиента
     .stopped = Проверка торрент-клиента остановилась из-за проблемы.
 core-jobs-remove-show = Удаление сериала
     .stopped = Удаление сериала остановилось из-за проблемы.
+core-jobs-keep-subscription = Сохранение одной подписки
+    .stopped = Сохранение одной подписки остановилось из-за проблемы.
 core-jobs-repair-subscription = Исправление подписки
     .stopped = Исправление подписки остановилось из-за проблемы.
 core-jobs-check-endpoints = Проверка источников загрузок
@@ -1318,6 +1320,8 @@ core-downloads-own-client-start-failed = Не удалось запустить 
 core-downloads-own-client-slow-start = qBittorrent от Anibeam не запустился
 # $said is the last lines of its log
 core-downloads-own-client-slow-start-said = qBittorrent от Anibeam не запустился: { $said }
+core-downloads-own-client-fetching = Скачивание qBittorrent: { $done } из { $total } МБ
+core-downloads-own-client-fetch-failed = Anibeam не смог скачать свой qBittorrent: { $error }
 core-downloads-not-ready = Загрузки не готовы. Проверьте раздел «Загрузки» в настройках.
 core-downloads-ready = Загрузки готовы.
 core-downloads-client-connected = Торрент-клиент подключён.
@@ -1381,6 +1385,7 @@ core-downloads-nothing-to-remove = убирать нечего
 # $title is the show's title
 core-downloads-removed-show = «{ $title }» убран из загрузок.
 core-downloads-removed-the-show = Сериал убран из загрузок.
+core-downloads-kept-subscription = Для «{ $title }» оставлена одна подписка.
 core-downloads-deleted-still-listed = Удалённые файлы всё ещё числятся в торрент-клиенте.
 core-downloads-feed-url = адрес ленты должен начинаться с http:// или https://
 core-downloads-rule-needs-name = имя правила не может быть пустым
@@ -1435,6 +1440,9 @@ core-downloads-name-not-folder = { $name } не подходит как имя �
 # $title is the show's title
 core-downloads-pruned = Подписка на «{ $title }» отменена (сериал закончил выходить).
 core-downloads-prune-failed = Не удалось отписаться от «{ $title }». Проверьте раздел «Загрузки» в настройках.
+core-downloads-unfollowed = Подписка на «{ $title }» отменена.
+core-downloads-unfollow-failed = Не удалось отписаться от «{ $title }». Проверьте раздел «Загрузки» в настройках.
+core-downloads-not-stopped = Не удалось остановить загрузку «{ $title }». Проверьте раздел «Загрузки» в настройках.
 
 ## library/src/trash.rs
 
@@ -1572,6 +1580,12 @@ core-releases-episodes-phrase =
     }
 # A run of episode numbers
 core-releases-episode-range = с { $from } по { $to }
+
+## foundation/src/usage.rs, core/src/usage.rs
+core-usage-bad-page = идентификатор страницы должен быть коротким именем в нижнем регистре
+core-usage-unreachable = не удалось связаться с точкой сбора: { $error }
+core-usage-refused = точка сбора не приняла журнал (HTTP { $status })
+core-usage-not-a-log = это не журнал использования: { $error }
 
 ## Names that stay the same in every language
 

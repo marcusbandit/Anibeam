@@ -301,6 +301,8 @@ core-jobs-test-torrent-client = Test de l'appli de téléchargement
     .stopped = Le test de l'appli de téléchargement s'est arrêté sur un problème.
 core-jobs-remove-show = Suppression d'une série
     .stopped = La suppression d'une série s'est arrêtée sur un problème.
+core-jobs-keep-subscription = Conservation d'un abonnement
+    .stopped = La conservation d'un abonnement s'est arrêtée sur un problème.
 core-jobs-repair-subscription = Réparation d'un abonnement
     .stopped = La réparation d'un abonnement s'est arrêtée sur un problème.
 core-jobs-check-endpoints = Vérification de vos sources de téléchargement
@@ -1130,6 +1132,8 @@ core-downloads-own-client-settings = impossible d'écrire les réglages de qBitt
 core-downloads-own-client-start-failed = { $command } n'a pas pu démarrer : { $error }
 core-downloads-own-client-slow-start = Le qBittorrent d'Anibeam n'a pas démarré
 core-downloads-own-client-slow-start-said = Le qBittorrent d'Anibeam n'a pas démarré : { $said }
+core-downloads-own-client-fetching = Téléchargement de qBittorrent : { $done } sur { $total } Mo
+core-downloads-own-client-fetch-failed = Anibeam n'a pas pu télécharger son qBittorrent : { $error }
 core-downloads-not-ready = Les téléchargements ne sont pas prêts. Vérifiez Téléchargements dans les réglages.
 core-downloads-ready = Les téléchargements sont prêts.
 core-downloads-client-connected = L'appli de téléchargement est connectée.
@@ -1176,6 +1180,7 @@ core-downloads-removed-from-list =
 core-downloads-nothing-to-remove = rien à retirer
 core-downloads-removed-show = { $title } retirée de vos téléchargements.
 core-downloads-removed-the-show = Série retirée de vos téléchargements.
+core-downloads-kept-subscription = { $title } garde un seul abonnement.
 core-downloads-deleted-still-listed = Les fichiers supprimés restent listés dans l'appli de téléchargement.
 core-downloads-feed-url = l'URL du flux doit commencer par http:// ou https://
 core-downloads-rule-needs-name = le nom de la règle ne peut pas être vide
@@ -1219,6 +1224,9 @@ core-downloads-name-not-folder = { $name } n'est pas un nom de dossier
 
 core-downloads-pruned = Désabonné de { $title } (diffusion terminée).
 core-downloads-prune-failed = Impossible de se désabonner de { $title }. Vérifiez Téléchargements dans les réglages.
+core-downloads-unfollowed = { $title } n'est plus suivie.
+core-downloads-unfollow-failed = Impossible de ne plus suivre { $title }. Vérifiez Téléchargements dans les réglages.
+core-downloads-not-stopped = Impossible d'arrêter le téléchargement de { $title }. Vérifiez Téléchargements dans les réglages.
 
 ## library/src/trash.rs
 
@@ -1329,6 +1337,12 @@ core-releases-episodes-phrase =
        *[other] Épisodes { $list }
     }
 core-releases-episode-range = { $from } à { $to }
+
+## foundation/src/usage.rs, core/src/usage.rs
+core-usage-bad-page = un identifiant de page est un nom court en minuscules
+core-usage-unreachable = impossible de joindre le point de collecte : { $error }
+core-usage-refused = le point de collecte n'a pas accepté le journal (HTTP { $status })
+core-usage-not-a-log = ceci n'est pas un journal d'utilisation : { $error }
 
 ## Names that stay the same in every language
 

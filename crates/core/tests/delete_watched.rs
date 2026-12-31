@@ -6,8 +6,18 @@ mod common;
 mod fixtures;
 
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use anibeam_core::*;
+
+/// Sends the trash to the test's own data home. The variable is the whole process's, so
+/// the tests that trash files hold this and run one at a time.
+fn own_trash(dir: &Path) -> MutexGuard<'static, ()> {
+    static TURN: Mutex<()> = Mutex::new(());
+    let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    unsafe { std::env::set_var("XDG_DATA_HOME", dir.join("share")) };
+    turn
+}
 
 fn cards(core: &Core) -> Vec<SeriesCard> {
     let mut out = Vec::new();
@@ -145,8 +155,7 @@ fn progress_does_not_mark_another_seasons_files_watched() {
 #[test]
 fn delete_watched_takes_watched_episodes_or_finished_shows_only() {
     let (dir, core, _c) = common::open_core();
-    // The trash lands in the test's own data home
-    unsafe { std::env::set_var("XDG_DATA_HOME", dir.path().join("share")) };
+    let _turn = own_trash(dir.path());
     let lib = dir.path().join("lib");
     let src = fixtures::insert_source(&core, &lib.to_string_lossy());
     let done = show(&core, src, &lib, "Done", 1, "FINISHED", Some(2), 2, Some(2));
@@ -184,5 +193,76 @@ fn delete_watched_takes_watched_episodes_or_finished_shows_only() {
         "unwatched episodes stay"
     );
     let _ = (done, part);
+    core.shutdown();
+}
+
+/// Two seasons number their episodes from 1 again, so a delete counts by season and number;
+/// two releases of one episode are still one (#1242).
+#[test]
+fn deletes_count_episodes_across_seasons() {
+    let (dir, core, c) = common::open_core();
+    let _turn = own_trash(dir.path());
+    let lib = dir.path().join("lib");
+    let src = fixtures::insert_source(&core, &lib.to_string_lossy());
+    // S01E01 in two releases, and S02E01
+    let two_seasons = |name: &str| -> (u64, Vec<u64>, Vec<std::path::PathBuf>) {
+        let dir = lib.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        let id =
+            fixtures::insert_series(&core, src, SeriesKind::Show, &dir.to_string_lossy(), name);
+        let (mut files, mut paths) = (Vec::new(), Vec::new());
+        for (file, season) in [
+            ("S01E01 (720p)", 1),
+            ("S01E01 (1080p)", 1),
+            ("S02E01 (1080p)", 2),
+        ] {
+            let p = dir.join(format!("{name} {file}.mkv"));
+            std::fs::write(&p, vec![0u8; 100]).unwrap();
+            files.push(fixtures::insert_file(
+                &core,
+                id,
+                &p.to_string_lossy(),
+                1.0,
+                Some(season),
+                "episode",
+                0,
+            ));
+            paths.push(p);
+        }
+        (id, files, paths)
+    };
+
+    let (series, files, paths) = two_seasons("Picked");
+    core.call(Call::DeleteEpisodes {
+        series,
+        files,
+        stop_following: false,
+        stop_downloading: Vec::new(),
+    })
+    .unwrap();
+    assert!(paths.iter().all(|p| !p.exists()));
+    let line = common::wait_for(
+        &c,
+        |e| e.message.contains("of Picked"),
+        std::time::Duration::from_secs(5),
+    )
+    .message;
+    assert!(line.starts_with("2 episodes of Picked"), "{line}");
+
+    let (series, _, paths) = two_seasons("Watched");
+    fixtures::insert_completed(&core, series, "1", 0);
+    fixtures::insert_completed(&core, series, "S02E01", 0);
+    match core
+        .call(Call::DeleteWatched {
+            finished_shows: false,
+        })
+        .unwrap()
+    {
+        Reply::Deleted {
+            series, episodes, ..
+        } => assert_eq!((series, episodes), (1, 2)),
+        other => panic!("{other:?}"),
+    }
+    assert!(paths.iter().all(|p| !p.exists()));
     core.shutdown();
 }

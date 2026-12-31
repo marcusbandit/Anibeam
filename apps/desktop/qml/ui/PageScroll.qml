@@ -49,9 +49,9 @@ Flickable {
 
     // LazyTile's bookkeeping (#289). A budget of one viewport of card area,
     // refilled after every painted frame: tiles made while it lasts build at once. The
-    // others wait in `lazyWaiting` and are measured only after a frame (the layout is
-    // settled then) and when the view has moved a quarter of a screen, never per tile and
-    // never per scroll frame.
+    // others wait in `lazyWaiting` and are measured only after a frame and when the view
+    // has moved a quarter of a screen, never per tile and never per scroll frame. A painted
+    // frame does not mean a settled layout (#2061): TileReach.measure settles it itself.
     readonly property real lazyBudget: {
         // The page's own viewport, not the window: only what is in view builds before the
         // first frame; the rest comes in the frames after, before a scroll can reach it
@@ -84,6 +84,9 @@ Flickable {
     function lazySweep() {
         lazySweptAt = contentY
         var live = lazyWaiting.filter(function(t) { return t && !t.seen })
+        // A section built below makes its cards at once, and they join the list while this
+        // runs: they are kept beside the ones left over, never overwritten
+        lazyWaiting = []
         // Measured in one native call: in view (2), within a screen of it (1), or not yet (0)
         var at = TileReach.measure(contentItem, live, contentY, contentY + height, contentY - height, contentY + 2 * height)
         var keep = []
@@ -91,8 +94,8 @@ Flickable {
             if (at[i] > 0) live[i].build(at[i] === 2)
             else keep.push(live[i])
         }
-        lazyWaiting = keep
-        lazyCount = keep.length
+        lazyWaiting = keep.concat(lazyWaiting)
+        lazyCount = lazyWaiting.length
     }
     Connections {
         target: root.Window.window

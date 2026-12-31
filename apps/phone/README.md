@@ -5,7 +5,7 @@ The iPhone app, in [Slint](https://slint.dev) over the same core as the desktop
 the phone's, and only tracking is shared through AniList and MyAnimeList. It can also show
 another Anibeam's library over your tailnet.
 
-This was the Android app too until 3.0.0, when Android moved to the native Compose app in
+This was the Android app too until 2.7.0, when Android moved to the native Compose app in
 [`apps/android`](../android/README.md) (#1919). It stays here as the iPhone app until #1174.
 It rides the Android app's release train: it builds as the phone's one version, in
 `apps/android/rust/Cargo.toml`, ships on the same `android-v*` release as an IPA, and shows the

@@ -301,6 +301,8 @@ core-jobs-test-torrent-client = Teste die Download-App
     .stopped = Testen der Download-App wegen eines Problems gestoppt.
 core-jobs-remove-show = Entferne eine Serie
     .stopped = Entfernen einer Serie wegen eines Problems gestoppt.
+core-jobs-keep-subscription = Behalte ein Abo
+    .stopped = Behalten eines Abos wegen eines Problems gestoppt.
 core-jobs-repair-subscription = Repariere ein Abo
     .stopped = Reparieren eines Abos wegen eines Problems gestoppt.
 core-jobs-check-endpoints = Prüfe deine Downloadquellen
@@ -1118,6 +1120,8 @@ core-downloads-own-client-settings = die Einstellungen von qBittorrent lassen si
 core-downloads-own-client-start-failed = { $command } konnte nicht starten: { $error }
 core-downloads-own-client-slow-start = Das qBittorrent von Anibeam ist nicht gestartet
 core-downloads-own-client-slow-start-said = Das qBittorrent von Anibeam ist nicht gestartet: { $said }
+core-downloads-own-client-fetching = Lade qBittorrent herunter: { $done } von { $total } MB
+core-downloads-own-client-fetch-failed = Anibeam konnte sein qBittorrent nicht herunterladen: { $error }
 core-downloads-not-ready = Downloads sind nicht bereit. Prüfe Downloads in den Einstellungen.
 core-downloads-ready = Downloads sind bereit.
 core-downloads-client-connected = Die Download-App ist verbunden.
@@ -1164,6 +1168,7 @@ core-downloads-removed-from-list =
 core-downloads-nothing-to-remove = nichts zu entfernen
 core-downloads-removed-show = { $title } aus den Downloads entfernt.
 core-downloads-removed-the-show = Die Serie aus den Downloads entfernt.
+core-downloads-kept-subscription = { $title } behält ein Abo.
 core-downloads-deleted-still-listed = Gelöschte Dateien stehen noch in der Download-App.
 core-downloads-feed-url = die Feed-URL muss mit http:// oder https:// beginnen
 core-downloads-rule-needs-name = der Regelname darf nicht leer sein
@@ -1207,6 +1212,9 @@ core-downloads-name-not-folder = { $name } ist kein Ordnername
 
 core-downloads-pruned = Abo von { $title } beendet (fertig ausgestrahlt).
 core-downloads-prune-failed = Abo von { $title } konnte nicht beendet werden. Prüfe Downloads in den Einstellungen.
+core-downloads-unfollowed = Abo von { $title } beendet.
+core-downloads-unfollow-failed = Abo von { $title } konnte nicht beendet werden. Prüfe Downloads in den Einstellungen.
+core-downloads-not-stopped = Download von { $title } konnte nicht gestoppt werden. Prüfe Downloads in den Einstellungen.
 
 ## library/src/trash.rs
 
@@ -1317,6 +1325,12 @@ core-releases-episodes-phrase =
        *[other] Folgen { $list }
     }
 core-releases-episode-range = { $from } bis { $to }
+
+## foundation/src/usage.rs, core/src/usage.rs
+core-usage-bad-page = eine Seiten-ID ist ein kurzer Name in Kleinbuchstaben
+core-usage-unreachable = Sammelstelle nicht erreichbar: { $error }
+core-usage-refused = die Sammelstelle hat das Protokoll abgelehnt (HTTP { $status })
+core-usage-not-a-log = das ist kein Nutzungsprotokoll: { $error }
 
 ## Names that stay the same in every language
 

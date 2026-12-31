@@ -306,6 +306,8 @@ core-jobs-test-torrent-client = ダウンロードアプリをテスト中
     .stopped = ダウンロードアプリのテストが問題で停止しました。
 core-jobs-remove-show = 作品を削除中
     .stopped = 作品の削除が問題で停止しました。
+core-jobs-keep-subscription = 購読を1つに整理中
+    .stopped = 購読の整理が問題で停止しました。
 core-jobs-repair-subscription = 購読を修復中
     .stopped = 購読の修復が問題で停止しました。
 core-jobs-check-endpoints = ダウンロードソースを確認中
@@ -1058,6 +1060,8 @@ core-downloads-own-client-start-failed = { $command }を起動できませんで
 core-downloads-own-client-slow-start = AnibeamのqBittorrentが起動しませんでした
 # $said is the last lines of its log
 core-downloads-own-client-slow-start-said = AnibeamのqBittorrentが起動しませんでした: { $said }
+core-downloads-own-client-fetching = qBittorrentをダウンロード中: { $done } / { $total } MB
+core-downloads-own-client-fetch-failed = AnibeamはqBittorrentをダウンロードできませんでした: { $error }
 core-downloads-not-ready = ダウンロードの準備ができていません。設定の「ダウンロード」を確認してください。
 core-downloads-ready = ダウンロードの準備ができました。
 core-downloads-client-connected = ダウンロードアプリに接続しました。
@@ -1091,6 +1095,7 @@ core-downloads-nothing-to-remove = 削除するものはありません
 # $title is the show's title
 core-downloads-removed-show = { $title }をダウンロードから削除しました。
 core-downloads-removed-the-show = 作品をダウンロードから削除しました。
+core-downloads-kept-subscription = { $title }の購読を1つだけ残しました。
 core-downloads-deleted-still-listed = 削除したファイルが、まだダウンロードアプリに表示されています。
 core-downloads-feed-url = フィードのURLはhttp://またはhttps://で始めてください
 core-downloads-rule-needs-name = ルール名を空にはできません
@@ -1145,6 +1150,9 @@ core-downloads-name-not-folder = { $name }はフォルダ名ではありませ�
 # $title is the show's title
 core-downloads-pruned = { $title }の購読を解除しました（放送終了）。
 core-downloads-prune-failed = { $title }の購読を解除できませんでした。設定の「ダウンロード」を確認してください。
+core-downloads-unfollowed = { $title }のフォローをやめました。
+core-downloads-unfollow-failed = { $title }のフォローをやめられませんでした。設定の「ダウンロード」を確認してください。
+core-downloads-not-stopped = { $title }のダウンロードを停止できませんでした。設定の「ダウンロード」を確認してください。
 
 ## library/src/trash.rs
 
@@ -1278,6 +1286,12 @@ core-releases-group-batch = { $group }のバッチ
 core-releases-episodes-phrase = 第{ $list }話
 # A run of episode numbers
 core-releases-episode-range = { $from }〜{ $to }
+
+## foundation/src/usage.rs, core/src/usage.rs
+core-usage-bad-page = ページIDは小文字の短い名前である必要があります
+core-usage-unreachable = 収集先に接続できませんでした: { $error }
+core-usage-refused = 収集先がログを受け付けませんでした（HTTP { $status }）
+core-usage-not-a-log = これは利用ログではありません: { $error }
 
 ## Names that stay the same in every language
 

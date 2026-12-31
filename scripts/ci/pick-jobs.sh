@@ -12,7 +12,7 @@
 #   crates=    true when a crate, or a test target by itself, has something to check
 #   desktop=   true when the change reaches the Qt shell
 #   phone=   the iPhone app's checks on Linux (apps/phone, phone.yml)
-#   kotlin=  the Android app's checks (apps/android, kotlin.yml)
+#   kotlin=  the Android app's checks (apps/android and the desktop's problem.rs, kotlin.yml)
 #   ios=, site=
 #
 # The phone apps' checks run only for their own files: a change in the core or the shared crates
@@ -26,7 +26,10 @@ areas() {
   local f phone=false kotlin=false ios=false site=false
   while IFS= read -r f; do
     case "$f" in
-      # Files only the iPhone build reads; automerge.sh's ONLY is the same list.
+      # The AltStore source on the site is written from these two (site/tools/altstore.py).
+      apps/phone/ios/project.yml | apps/phone/ios/Info.plist) ios=true site=true ;;
+      # The rest of what only the iPhone build reads; automerge.sh's ONLY lists these and the two
+      # above, but not the workflow.
       apps/phone/ios/* | apps/phone/scripts/*ios* | .github/workflows/ios.yml) ios=true ;;
       apps/phone/src/ios.rs | apps/phone/src/*/ios.rs | apps/phone/src/ios/* | apps/phone/src/*/ios/*) ios=true ;;
       apps/phone/src/metal.rs | apps/phone/src/*/metal.rs | apps/phone/src/metal/* | apps/phone/src/*/metal/*) ios=true ;;
@@ -35,6 +38,8 @@ areas() {
       apps/android/rust/Cargo.toml) phone=true kotlin=true ;;
       apps/desktop/CHANGELOG.md) site=true ;;
       apps/phone/*.md | apps/android/*.md) ;;
+      # The Android app compiles this one file of the desktop's (apps/android/rust/src/lib.rs)
+      apps/desktop/src/problem.rs) kotlin=true ;;
       apps/android/* | .github/workflows/kotlin.yml | .github/workflows/android-apk.yml) kotlin=true ;;
       apps/phone/* | .github/workflows/phone.yml) phone=true ;;
       # A new toolchain brings new lints, and the iPhone's own files are read by its clippy alone.
@@ -60,7 +65,9 @@ phone|apps/phone/src/main.rs
 phone|apps/phone/ui/pages/find.slint crates/core/src/core.rs
 phone|apps/phone/Cargo.lock
 phone,kotlin,ios|rust-toolchain.toml
-ios|apps/phone/ios/project.yml
+ios,site|apps/phone/ios/project.yml
+ios,site|apps/phone/ios/Info.plist
+ios|apps/phone/ios/cargo.sh
 ios|apps/phone/src/platform/ios.rs
 ios|apps/phone/src/player/metal/view.rs
 ios|apps/phone/scripts/build-ios.sh
@@ -73,6 +80,7 @@ phone|.github/workflows/phone.yml
 none|apps/phone/README.md
 kotlin|apps/android/app/src/main/AndroidManifest.xml apps/android/README.md
 kotlin|apps/android/rust/src/lib.rs
+kotlin|apps/desktop/src/problem.rs
 CASES
   return $failed
 }

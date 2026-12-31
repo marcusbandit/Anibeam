@@ -2,9 +2,10 @@ name: Android
 
 # The checks of apps/android: its Rust half's tests and lints on the host, which needs no NDK,
 # and the Kotlin app compiled, linted and drawn in every posture in the JVM, which needs no
-# emulator. ci.yml calls it when a file under apps/android/ changed, and nightly.yml after
-# the merge, where a core change that breaks it shows. ANIBEAM_BUILD_SCOPED skips
-# the scripts' systemd memory cap, which a runner has no user session for.
+# emulator. ci.yml calls it when a file under apps/android/ changed, or the desktop's
+# problem.rs, which the app compiles too, and nightly.yml after the merge, where a core
+# change that breaks it shows. ANIBEAM_BUILD_SCOPED skips the scripts' systemd memory cap,
+# which a runner has no user session for.
 on:
   workflow_call:
     inputs:

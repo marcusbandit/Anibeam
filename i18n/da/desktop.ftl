@@ -297,6 +297,15 @@ frame-report-untriaged = Fejlrapporten er åben i din browser uden triage. { $er
 frame-report-open = Fejlrapporten er åben i din browser, klar til at sende
 frame-downloads-not-read = Ikke læst.
 
+## Main.qml
+start-failed-title = Dit bibliotek kunne ikke åbnes
+start-failed-locked = Anibeam må ikke skrive i sin datamappe. Giv tilladelse, og prøv igen.
+start-failed-full = Disken er fuld, så frigør lidt plads og prøv igen.
+start-failed-unreadable = { -app-name } kunne ikke læse sit bibliotek, så prøv igen eller meld linjen nedenfor.
+start-failed-retry = Prøv igen
+start-failed-quit = Afslut
+start-failed-copy = Kopier
+
 ## HomePage
 
 home-title = Hjem

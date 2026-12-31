@@ -25,6 +25,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use tokio::sync::watch;
 
 use crate::Trackers;
+use crate::owed::{self, Kept};
 use crate::{TRACKER_TIMEOUT, accounts, as_count, as_u32, cache, local, mal_lookup, on_hold};
 use anibeam_contract::i18n::{Arg, tr};
 use anibeam_contract::*;
@@ -293,7 +294,11 @@ pub fn mark_as(
         trackers,
         JobKind::Mark,
         target,
-        Action::Mark { episode, again },
+        Action::Mark {
+            episode,
+            again,
+            kept: None,
+        },
         slot,
     )
 }
@@ -419,7 +424,7 @@ type Waiting = (u64, watch::Receiver<()>);
 
 impl WriteLine {
     /// A place at the back of the line of every entry the target writes to.
-    fn join(&self, target: &Targets) -> Turn {
+    pub(crate) fn join(&self, target: &Targets) -> Turn {
         self.join_entries(
             [Tracker::Anilist, Tracker::Mal]
                 .into_iter()
@@ -1205,6 +1210,7 @@ async fn run_many(
             ctx.changed(card);
         }
     }
+    owed::after(&trackers, &landed);
     let sites = sites_of(landed.into_iter());
     // One shown by name, or a count
     let (named, name) = match (done, named) {
@@ -1274,7 +1280,7 @@ impl LeftOut {
 
 /// The sites a write landed on, as the catalog's `$sites` names them: `anilist`, `mal`, or
 /// `both` for "AniList and MyAnimeList". None when it landed nowhere.
-fn sites_of(landed: impl Iterator<Item = Tracker>) -> Option<&'static str> {
+pub(crate) fn sites_of(landed: impl Iterator<Item = Tracker>) -> Option<&'static str> {
     let (anilist, mal) = landed.fold((false, false), |(a, m), t| {
         (a || t == Tracker::Anilist, m || t == Tracker::Mal)
     });
@@ -1382,12 +1388,14 @@ fn other(t: Tracker) -> Tracker {
 
 /// What one write does to an entry. The actions share a job, a read and a
 /// cache patch, so they share a type rather than near-copies. `again` on a
-/// mark is a completed show finished a second time (`finished_again`).
+/// mark is a completed show finished a second time (`finished_again`), and
+/// `kept` a mark sent late (`owed`).
 #[derive(Clone, Debug)]
 pub(crate) enum Action {
     Mark {
         episode: u32,
         again: bool,
+        kept: Option<Kept>,
     },
     Progress {
         progress: u32,
@@ -1474,6 +1482,12 @@ async fn run(
     action: Action,
 ) -> Result<Finished, CoreError> {
     let outcomes = write_all(&trackers, &ctx, &target, &action, true).await?;
+    let landed: Vec<Tracker> = outcomes
+        .iter()
+        .filter(|o| o.ok)
+        .map(|o| o.tracker)
+        .collect();
+    owed::after(&trackers, &landed);
     // The cache was patched by each write above, so the card built here
     // already carries the new number. The runner flushes this before the
     // terminal event. The card is the owner's, so another person's write
@@ -1503,7 +1517,7 @@ fn finished_quietly(done: Finished) -> Finished {
 /// for. `loud` says each tracker's failure in the plain log; a write over
 /// several series keeps them to the developer log and counts them instead.
 async fn write_all(
-    trackers: &Trackers,
+    trackers: &Arc<Trackers>,
     ctx: &Arc<JobCtx>,
     target: &Targets,
     action: &Action,
@@ -1521,25 +1535,15 @@ async fn write_all(
         // A tracker the match carries no id for has nothing to write to,
         // unless it is MAL and its search finds the show (#782). A write
         // over several series never searches, so a pick is never a sweep.
-        let media_id = match (target.id_for(t), t, target.anilist) {
-            (Some(id), _, _) => id,
-            (None, Tracker::Mal, Some(anilist)) if loud => {
-                match look_up(trackers, ctx, target, anilist).await {
-                    Ok(Some(id)) => id,
-                    Ok(None) => {
-                        missed = true;
-                        continue;
-                    }
-                    Err(e) => {
-                        outcomes.push(failed(ctx, t, target, action, loud, &e));
-                        continue;
-                    }
-                }
-            }
-            _ => continue,
-        };
-        let outcome = attempt(trackers, ctx, t, target, media_id, row.user_id, action).await;
-        outcomes.push(outcome.unwrap_or_else(|e| failed(ctx, t, target, action, loud, &e)));
+        let searches = loud && t == Tracker::Mal && target.anilist.is_some();
+        if target.id_for(t).is_none() && !searches {
+            continue;
+        }
+        match owed::write(trackers, ctx, t, target, row.user_id, action).await {
+            Ok(Some(outcome)) => outcomes.push(outcome),
+            Ok(None) => missed = true,
+            Err(e) => outcomes.push(failed(ctx, t, target, action, loud, &e)),
+        }
     }
     // A write that went nowhere because MAL's search found nothing says so,
     // or the job would read as done. Beside another tracker's outcome the
@@ -1554,6 +1558,31 @@ async fn write_all(
         });
     }
     Ok(outcomes)
+}
+
+/// The write to one tracker, its MAL id searched for when the match carries
+/// none. None when that search found nothing.
+pub(crate) async fn write_one(
+    trackers: &Trackers,
+    ctx: &Arc<JobCtx>,
+    t: Tracker,
+    target: &Targets,
+    user_id: Option<u64>,
+    action: &Action,
+) -> Result<Option<TrackerOutcome>, CoreError> {
+    let media_id = match (target.id_for(t), t, target.anilist) {
+        (Some(id), _, _) => id,
+        (None, Tracker::Mal, Some(anilist)) => {
+            match look_up(trackers, ctx, target, anilist).await? {
+                Some(id) => id,
+                None => return Ok(None),
+            }
+        }
+        _ => return Ok(None),
+    };
+    attempt(trackers, ctx, t, target, media_id, user_id, action)
+        .await
+        .map(Some)
 }
 
 /// The MAL id MAL's own search finds for a show AniList gave none for,
@@ -1782,18 +1811,35 @@ pub(crate) async fn attempt(
     // What landed, as the debug line names it: the line's head, and what
     // rode along after the media id.
     let (progress, head, tail) = match action {
-        &Action::Mark { episode, again } => {
+        &Action::Mark {
+            episode,
+            again,
+            kept,
+        } => {
             // The monotonic rule, decided against the tracker itself: a
             // mark only ever moves progress up, and a list already past
             // this episode is not wrong, it is ahead. A completed show
             // finished again is the one exception, and it counts a rewatch.
-            let rewatch = again && entry.status == Some(ListStatus::Completed);
-            if current >= episode && !rewatch {
+            // One sent late may have landed before its answer was lost, and
+            // then the list already counts it.
+            let counted = kept
+                .and_then(|k| k.repeat)
+                .is_some_and(|before| entry.repeat > before);
+            let rewatch = again && !counted && entry.status == Some(ListStatus::Completed);
+            let today = kept.map_or(today, |k| day_of(k.at));
+            // One sent late also gives way to a show dropped since, by hand
+            // or on another device.
+            let overtaken = entry.status == Some(ListStatus::Dropped)
+                && kept.is_some_and(|k| entry.updated_at.is_some_and(|at| at > k.at));
+            if (current >= episode && !rewatch) || overtaken {
                 return Ok(outcome(false, Some(current), Some(Refusal::NotNewer), None));
             }
             let progress = current.max(episode);
             let status = watched_status(&entry, target.completes(progress));
-            let extras = plan(&entry, status, true, rewatch, today);
+            let mut extras = plan(&entry, status, true, rewatch, today);
+            if let Some(k) = kept {
+                extras.start = extras.start.map(|_| day_of(k.first));
+            }
             remote.watched(progress, status, &extras).await?;
             // The terminal event carries every tracker's outcome, so a
             // line per tracker here would say the same thing twice.
@@ -1934,6 +1980,8 @@ struct Current {
     started: bool,
     finished: bool,
     repeat: u32,
+    /// When the entry last changed, in Unix seconds.
+    updated_at: Option<i64>,
 }
 
 /// A calendar day, year, month and day.
@@ -1942,7 +1990,12 @@ type Day = (i32, u8, u8);
 /// Today, as the tracker's dates read it. The core keeps UTC everywhere,
 /// and a tracker keeps a day with no time, so this is the UTC day.
 fn today() -> Day {
-    let t = ::time::OffsetDateTime::from_unix_timestamp(time::now_secs())
+    day_of(time::now_secs())
+}
+
+/// The UTC day of a moment in Unix seconds.
+fn day_of(at: i64) -> Day {
+    let t = ::time::OffsetDateTime::from_unix_timestamp(at)
         .unwrap_or(::time::OffsetDateTime::UNIX_EPOCH);
     (t.year(), u8::from(t.month()), t.day())
 }
@@ -2143,11 +2196,12 @@ impl<'a> Remote<'a> {
                     started: fuzzy_dated(&entry["startedAt"]),
                     finished: fuzzy_dated(&entry["completedAt"]),
                     repeat: as_count(entry["repeat"].as_u64()),
+                    updated_at: entry["updatedAt"].as_i64().filter(|at| *at > 0),
                 })
             }
             Tracker::Mal => {
                 let body = self
-                    .mal_anime("my_list_status{status,num_episodes_watched,is_rewatching,num_times_rewatched,start_date,finish_date}")
+                    .mal_anime("my_list_status{status,num_episodes_watched,is_rewatching,num_times_rewatched,start_date,finish_date,updated_at}")
                     .await?
                     .unwrap_or_default();
                 let list = &body["my_list_status"];
@@ -2158,6 +2212,7 @@ impl<'a> Remote<'a> {
                     started: dated("start_date"),
                     finished: dated("finish_date"),
                     repeat: as_count(list["num_times_rewatched"].as_u64()),
+                    updated_at: list["updated_at"].as_str().and_then(cache::mal_instant),
                 })
             }
         }
@@ -2556,6 +2611,7 @@ mod tests {
             started: dated,
             finished: dated,
             repeat,
+            updated_at: None,
         }
     }
 

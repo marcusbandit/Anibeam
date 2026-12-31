@@ -82,6 +82,8 @@ onb-cap-off = Desativado. O Anibeam baixa até o celular encher.
 onb-start = Começar
 onb-continue = Continuar
 onb-back = Voltar
+onb-computer-share = No seu computador, abra o Anibeam, vá em Configurações, depois Conexões, e ative Hospedar sua biblioteca para outros dispositivos. Depois digite o endereço aqui.
+onb-computer-add = Conectar um computador
 
 ## Appearance
 
@@ -336,6 +338,8 @@ more-check-all-ok = Todas as verificações passaram.
 more-check-failed = { $failed } de { $total } verificações falharam. Uma captura de tela desta lista mostra onde.
 more-check-row = { $step }  { $ms } ms
 more-check-copied = Copiado. Cole em uma mensagem.
+more-check-pass = Passou
+more-check-fail = Falhou
 more-version = Anibeam para Android { $version } (build { $build })
 dl-note-waiting = Esperando o Wi-Fi. Os downloads continuam sozinhos quando o celular estiver no Wi-Fi.
 dl-note-nothing = Nada sendo baixado.
@@ -397,6 +401,12 @@ home-next-to-air = Próximos a sair
 home-after-that = Depois
 home-coming-up = Em breve
 home-nothing-week = Nada na próxima semana.
+home-computer-away = { $device } está offline
+home-computers-away =
+    { $count ->
+        [one] 1 computador está offline
+       *[other] { $count } computadores estão offline
+    }
 phone-home-empty-title = Nada neste celular ainda
 phone-home-empty-body = As séries que você baixa aqui, e o que vai ao ar delas, aparecem no Início. Encontre uma em Downloads.
 
@@ -595,6 +605,11 @@ show-format-film = Filme
 show-entry-get = Baixar episódios
 show-entry-open-anilist = Abrir no AniList
 show-entry-line = { $line }, { $status }
+
+## The show page in Compose (#1919)
+
+show-season-n = Temporada { $n }
+show-forget = Remover do Anibeam
 
 ## Fix a wrong match
 
@@ -909,6 +924,21 @@ player-connecting = Conectando
 player-hold-speed = Veloc. 2×
 player-replay = Repetir
 player-unlock = Liberar
+player-lock = Travar
+player-chrome-chapters = Capítulos
+player-fill = Preencher tela
+player-sub-size = Tamanho da legenda
+player-more-sub-delay = Atraso da legenda
+player-more-audio-delay = Atraso do áudio
+player-sub-size-smaller = Legenda menor
+player-sub-size-bigger = Legenda maior
+player-sub-size-now = Tamanho da legenda { $value }
+player-sleep = Timer para dormir
+player-sleep-minutes = { $minutes } min
+player-sleep-end = Fim do episódio
+player-sleep-now = Timer para dormir: { $value }
+player-sleep-off-now = Timer para dormir desligado
+player-sleep-done = Pausado pelo timer para dormir
 player-next-stay = Ficar
 player-next-go = Próximo
 player-jump-back = −10 s
@@ -950,6 +980,9 @@ phone-cast-pause = Pausar
 phone-cast-mute = Silenciar
 player-cast-searching = Procurando Chromecasts e TVs
 phone-player-cast-to = Transmitir
+player-cast-none = Nenhum Chromecast ou TV encontrado
+player-cast-look-again = Procurar de novo
+player-cast-allow = Permitir dispositivos próximos
 phone-player-cast-tv = TV
 phone-player-cast-loading = Carregando
 phone-player-cast-finished = Concluído
@@ -1413,6 +1446,18 @@ phone-feed-new-episodes = { $count ->
 phone-feed-aired = exibido { $ago }
 phone-feed-downloaded = baixado { $ago }
 
+## Schedule (#1919)
+
+schedule-mine = Minhas séries
+schedule-everything = Tudo no ar
+schedule-month = Mês
+schedule-later = Depois
+schedule-not-on-computer = Ainda não está em um computador
+schedule-nothing-month = Nada vai ao ar este mês
+schedule-board = Quadro
+schedule-notify = Avisar quando um novo episódio puder tocar
+schedule-notify-channel = Novos episódios
+
 ## Files and the file picker
 
 files-already-picking = Já há um arquivo sendo escolhido.
@@ -1601,3 +1646,41 @@ client-not-proven = Outra coisa respondeu no lugar de { $host }.
 client-cannot-pair = { $host } usa o Anibeam { $version }, que ainda não suporta pareamento. Atualize o Anibeam lá.
 client-pair-failed = Não foi possível concluir o pareamento: { $why }
 client-tailscale-only = Para baixar em { $host }, conecte-se ao endereço dele no Tailscale.
+
+## Downloads in the Compose app (#1919)
+
+find-nothing-asked = Digite o que buscar.
+find-nothing-picked = Escolha um release primeiro.
+find-search-gone = Essa busca sumiu. Busque de novo.
+dl-open-show = Abrir a série
+dl-cancel = Parar e excluir
+dl-roll-fewer = Um a menos à frente
+dl-roll-more-ahead = Um a mais à frente
+dl-get-count = Baixar { $count }
+repos-link-added = { $name } adicionada.
+dl-no-feed = A fonte não tem feed
+dl-state-ahead = Em dia
+
+## Library in the Compose app (#1919)
+
+lib-select = Selecionar séries
+lib-delete-from = Libera { $size } em { $folder }
+lib-deleted = Excluído ({ $what }): { $title }
+
+## Show info in the Compose app (#1919)
+
+info-scanning = Verificando
+
+## Settings in the Compose app (#1919)
+
+settings-computers = Seus computadores
+settings-watching = Reprodução
+settings-step-less = Menos
+settings-step-more = Mais
+settings-computer-online = Online
+settings-computer-offline = Offline
+settings-computer-forget = Esquecer este computador
+settings-downloads-to-computer = Baixar episódios primeiro no meu computador
+settings-about-save-log = Salvar o log de atividade
+settings-log-saved = Salvo
+settings-computer-pair = Precisa parear

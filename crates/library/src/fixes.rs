@@ -159,7 +159,7 @@ pub(crate) fn write_fixes(
     fixes: &[FileFix],
     now: i64,
 ) -> Result<usize, CoreError> {
-    let mut moves = Vec::new();
+    let mut moves: Vec<history::Move> = Vec::new();
     for fix in fixes {
         let row = row(tx, fix.file)?.ok_or_else(|| {
             CoreError::invalid(
@@ -206,12 +206,20 @@ pub(crate) fn write_fixes(
             }
         };
         if let Some(m) = retarget(tx, &row, &target)? {
-            moves.push(m);
+            // One move a file, from the key it had to the one it ends on:
+            // `follow` does not chain two moves of one file.
+            match moves.iter_mut().find(|had| had.file == m.file) {
+                Some(had) => had.to = m.to,
+                None => moves.push(m),
+            }
         }
     }
+    let changed = moves.len();
+    // A file back on the key it had still carries it, and its history stays.
+    moves.retain(|m| m.from != m.to);
     // Once every row carries its new key, so a renumbered run moves as one.
     history::follow(tx, series, &moves)?;
-    Ok(moves.len())
+    Ok(changed)
 }
 
 pub fn fix_files(
@@ -472,6 +480,70 @@ mod tests {
             ("extra", "GuP - OVA 1.mkv", 0)
         );
         assert_eq!(completed, "GuP - OVA 1.mkv");
+    }
+
+    /// The key each file carries, in file order, and the one completion's key.
+    fn keys(store: &Store) -> (Vec<String>, String) {
+        store
+            .read(|c| {
+                let mut stmt = c.prepare("SELECT episode_key FROM files ORDER BY id")?;
+                let files = stmt
+                    .query_map([], |r| r.get(0))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                let completed =
+                    c.query_row("SELECT episode_key FROM completed", [], |r| r.get(0))?;
+                Ok((files, completed))
+            })
+            .unwrap()
+    }
+
+    /// The history moves once, from the key the file had to the one it ends on (#1243).
+    #[test]
+    fn a_file_fixed_twice_in_one_call_stays_watched() {
+        let (_dir, store, series, files) = setup();
+        let fixes = [episode(1.0), episode(2.0)].map(|reading| FileFix {
+            file: files[0],
+            reading,
+        });
+        let changed = store
+            .tx(move |tx| write_fixes(tx, series, &fixes, 10))
+            .unwrap();
+        assert_eq!(changed, 1);
+        let (files, completed) = keys(&store);
+        assert_eq!(files[0], "2");
+        assert_eq!(completed, "2");
+    }
+
+    /// A file that ends on the key it had never moved, so it keeps the history it
+    /// shares with a second release that did.
+    #[test]
+    fn a_fix_undone_in_the_same_call_leaves_the_history() {
+        let (_dir, store, series, files) = setup();
+        let fix = |file: u64, reading| FileFix { file, reading };
+        let there_and_back = vec![fix(files[0], episode(1.0)), fix(files[0], None)];
+        store
+            .tx(move |tx| write_fixes(tx, series, &there_and_back, 10))
+            .unwrap();
+        let (now, completed) = keys(&store);
+        assert_eq!(now[0], "GuP - OVA 1.mkv");
+        assert_eq!(completed, "GuP - OVA 1.mkv");
+
+        // Both files are releases of episode 1, watched.
+        let both = vec![fix(files[0], episode(1.0)), fix(files[1], episode(1.0))];
+        let one_leaves = vec![
+            fix(files[0], episode(3.0)),
+            fix(files[0], episode(1.0)),
+            fix(files[1], episode(2.0)),
+        ];
+        store
+            .tx(move |tx| {
+                write_fixes(tx, series, &both, 11)?;
+                write_fixes(tx, series, &one_leaves, 12)
+            })
+            .unwrap();
+        let (now, completed) = keys(&store);
+        assert_eq!(now, ["1", "2"]);
+        assert_eq!(completed, "1");
     }
 
     #[test]

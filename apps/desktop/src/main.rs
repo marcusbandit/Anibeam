@@ -225,18 +225,11 @@ fn main() {
     // (#1623); the Door attaches to it once it is there. It starts after QGuiApplication,
     // whose platform plugin unsets the activation variables, so no getenv on that thread
     // races them; Qt's own start is a few ms.
-    let hold_host =
-        service.is_some() || serve::status(&runtime::paths().service_socket()).is_some();
-    let opening = std::thread::Builder::new()
-        .name("anibeam-core-open".into())
-        .spawn(move || {
-            // A panic here would otherwise leave the window on its logo for good
-            if std::panic::catch_unwind(|| open_core(hold_host)).is_err() {
-                eprintln!("anibeam: the core panicked while opening");
-                runtime::fail_core();
-            }
-        })
-        .expect("the core's opening thread starts");
+    HOLD_HOST.store(
+        service.is_some() || serve::status(&runtime::paths().service_socket()).is_some(),
+        std::sync::atomic::Ordering::SeqCst,
+    );
+    open_in_background();
 
     bridge::helpers::ffi::dev_enable_qml_profiling();
     let mut engine = QQmlApplicationEngine::new();
@@ -259,9 +252,17 @@ fn main() {
         None => 1,
     };
     drop(engine);
+    bridge::helpers::ffi::delete_deferred();
     // A window closed before the core finished opening still waits for it, so the store is
     // closed properly; a core that never opened has nothing to close
-    let _ = opening.join();
+    runtime::join_openings();
+    // A window that said the library did not open ends as a failed start, however it closed,
+    // a Try again still under way included
+    let code = if code == 0 && runtime::opened_core().is_none() && runtime::failure().is_some() {
+        2
+    } else {
+        code
+    };
     if let Some(core) = runtime::opened_core() {
         core.shutdown();
     }
@@ -275,15 +276,38 @@ fn main() {
     std::process::exit(code);
 }
 
+/// Whether the window keeps the host on in the service's place; read by every opening.
+static HOLD_HOST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Starts opening the core on a thread of its own: at launch, and again when the window's
+/// Try again asks after a failed open.
+pub fn open_in_background() {
+    let opening = std::thread::Builder::new()
+        .name("anibeam-core-open".into())
+        .spawn(move || {
+            let hold_host = HOLD_HOST.load(std::sync::atomic::Ordering::SeqCst);
+            // A panic here would otherwise leave the window on its logo for good
+            if std::panic::catch_unwind(|| open_core(hold_host)).is_err() {
+                eprintln!("anibeam: the core panicked while opening");
+                runtime::fail_core(problem::cannot_open(&anibeam_core::CoreError::internal(
+                    "the core panicked while opening",
+                )));
+            }
+        })
+        .expect("the core's opening thread starts");
+    runtime::keep_opening(opening);
+}
+
 /// Opens the core and everything that has to read it before the Door starts it, then hands
-/// it over. Runs on its own thread. A core that cannot open says why here, and the Door ends
-/// the app with code 2 from the Qt thread, so Qt is never torn down under its own threads.
+/// it over. Runs on its own thread. A core that cannot open says why here on stderr, and the
+/// window says it on screen; a capture or an offscreen run ends with code 2 from the Qt
+/// thread, so Qt is never torn down under its own threads.
 fn open_core(hold_host: bool) {
     let core = match runtime::open_core() {
         Ok(c) => c,
         Err(e) => {
             eprintln!("anibeam: {e}");
-            runtime::fail_core();
+            runtime::fail_core(problem::cannot_open(&e));
             return;
         }
     };
@@ -326,4 +350,8 @@ fn open_core(hold_host: bool) {
         home_view::warm();
         devstats::startup_mark("home read");
     }
+    // Only now that the library is open, so the service finds in place what this build moved
+    // in it. On this thread, which the end of `main` waits for: a window closed at once must
+    // not leave the old service to take the library back.
+    hosting::follow();
 }

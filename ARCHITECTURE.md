@@ -72,7 +72,7 @@ The Rust workspace is split into focused crates arranged in strict dependency la
 | `crates/downloads/` | `anibeam-downloads` | Built-in native downloads engine, qBittorrent client, rolling downloads, episode watch, pruning, the kept `.torrent` of each library file (`src/kept.rs`), the contained seed a room host gives a member (`src/seed.rs`), and phone torrent engine (`src/phone/` behind `phone` feature). |
 | `crates/playback/` | `anibeam-playback` | Session rules (30s view, 85% mark, completion), track memory, skip windows, mpv options, Discord Rich Presence (`src/presence/`), Chromecast/DLNA casting (`src/cast/`, `cast` feature; `link.rs` is the link a shell shows and sends calls to), and Watch Together room client (`src/room/`). |
 | `crates/host/` | `anibeam-host` | Tailscale library host server, peer trust, ffmpeg transcoding, streaming, and JSON library export/import (`src/transfer/`). |
-| `crates/service/` | `anibeam-service` | The headless host service `anibeam serve` and `anibeam-cli serve` both run: the single-instance lock, the service socket (`status`, `yield`, and the CLI's forwarded calls), and the serve loop that hands the library to and from a window. No Qt. |
+| `crates/service/` | `anibeam-service` | The headless host service `anibeam serve` and `anibeam-cli serve` both run: the single-instance lock, the service socket (`status`, `version`, `yield`, and the CLI's forwarded calls), and the serve loop that hands the library to and from a window. No Qt. |
 | `crates/core/` | `anibeam-core` | Top-level facade assembling all crates into `Core` and its call router, plus launch, auto-updater, changelog parser, schedule agent, watching stats, UniFFI exports, and end-to-end integration tests (`crates/core/tests/`). |
 
 ## Standalone Cargo workspaces
@@ -111,6 +111,7 @@ Four directories intentionally define their own `[workspace]` and `Cargo.lock` s
 | Watch Together relay servers | `relay/server/` (self-hosted) and `relay/worker/` (Cloudflare Worker) |
 | Developer endpoints (`dev.anibeam.app`, usage log sends) | `relay/dev/` and [docs/agents/dev-endpoint.md](docs/agents/dev-endpoint.md) |
 | Website, wiki, or What's new pages | `site/` (`apps/desktop/CHANGELOG.md` and `apps/android/CHANGELOG.md` feed What's new) |
+| Testing the published build in the cloud | `scripts/testbed`, `scripts/bed/`, [docs/agents/testbed.md](docs/agents/testbed.md) |
 | Security and trust surface audit | [docs/safety-audit.md](docs/safety-audit.md) |
 
 ## Cross-cutting invariants

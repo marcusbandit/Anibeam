@@ -1,8 +1,8 @@
 fn main() {
     // The phone's version lives in one place, apps/android/rust/Cargo.toml: the Android app
-    // and this iPhone app ride one release train (`android-v3.0.0`) until #1174. The notes
+    // and this iPhone app ride one release train (`android-v2.7.0`) until #1174. The notes
     // and About read it as ANIBEAM_TRAIN. CI may say what a build ships as instead
-    // (3.0.0-nightly.20270113.41) in ANIBEAM_PHONE_VERSION.
+    // (2.7.0-nightly.20270113.41) in ANIBEAM_PHONE_VERSION.
     let manifest = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let train_file = manifest.join("../android/rust/Cargo.toml");
     println!("cargo:rerun-if-changed={}", train_file.display());

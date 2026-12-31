@@ -92,6 +92,7 @@ Item {
             spacing: theme.space(0.5)
             Text {
                 width: lineColumn.width
+                textFormat: Text.PlainText
                 text: root.name
                 color: theme.text
                 font.family: theme.fontSans

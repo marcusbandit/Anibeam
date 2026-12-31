@@ -58,6 +58,10 @@ Only one Anibeam GUI instance runs at a time: a second start hands off to the ru
 - On desktop, use `anibeam ctl` instead of simulating raw mouse clicks (`anibeam ctl help`). `anibeam ctl open --root <dir> --offscreen` launches a headless sandbox window, followed by `go <page>`, `tree`, `click <words|objectName|x,y>`, `type`, `key`, `shot <file.png>`, `where`, `eval <js>`, and `quit`. See `apps/desktop/README.md` for `apps/desktop/scripts/shoot.sh`, `apps/desktop/scripts/drive.sh`, and `apps/desktop/scripts/longshot.py`.
 - On Android, use `apps/android/scripts/` over `adb` (`$ANDROID_SERIAL`): `emulator.sh` starts the AVD, `run.sh` builds, installs and launches, `shot.sh <name>` takes a picture, `fold.sh fold|unfold` moves the hinge, and `adb shell input` taps and types. Every page is also drawn in the JVM in each posture (`scripts/build.sh gradle :app:testDebugUnitTest -Proborazzi.test.record=true`). See `apps/android/README.md`.
 
+### Testing the published build in the cloud
+
+`scripts/testbed run` takes the newest nightly, installs it the way people do on Linux, Windows, macOS, an Android emulator and an iPhone simulator, uses every part of it on GitHub's runners, and brings back pictures, logs and a pass or fail per check. `scripts/testbed drive steps.json` runs your own drive script there. Use it instead of the owner's machines. A new feature adds its line to `scripts/bed/parts.toml` and a check. The guide is [docs/agents/testbed.md](docs/agents/testbed.md).
+
 ## Usage log
 
 The core keeps a usage log (`usage.json` in the data folder: counts of calls, pages and errors per day, nothing personal). Agents may read and export it freely with `anibeam-cli usage show` and `usage export <file>`. Before `anibeam-cli usage send --yes`, show the owner the file and get an explicit yes in that conversation, every time. A yes from an earlier conversation, or for an earlier send, does not count.
@@ -69,5 +73,6 @@ Sends land on the developer endpoints at `dev.anibeam.app` (`relay/dev/`). Read 
 - Issue tracking and project board state: [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)
 - Incoming issue triage: [docs/agents/triage.md](docs/agents/triage.md)
 - Backlog review: [docs/agents/backlog-review.md](docs/agents/backlog-review.md)
+- The testbed, everything tested in the cloud: [docs/agents/testbed.md](docs/agents/testbed.md)
 - Domain glossary and ADR usage: [docs/agents/domain.md](docs/agents/domain.md)
 - Developer endpoints at dev.anibeam.app (usage log sends, `scripts/dev-endpoint`): [docs/agents/dev-endpoint.md](docs/agents/dev-endpoint.md)
