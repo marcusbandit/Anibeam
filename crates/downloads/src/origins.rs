@@ -60,6 +60,9 @@ struct Asking {
     /// each one that sticks, so their threads stay few. An answer too slow
     /// for the pass that asked is kept this long for the ones after it.
     retry: Duration,
+    /// Whether a scan just brought files in, so a mount may well be back:
+    /// `retry` then holds however many lookups stuck.
+    scanned: bool,
     resolve: fn(&str) -> Option<String>,
 }
 
@@ -67,12 +70,14 @@ struct Asking {
 const WAITED_ON: Asking = Asking {
     limit: Duration::from_secs(2),
     retry: Duration::from_secs(30),
+    scanned: false,
     resolve: real_path,
 };
 
-/// For the read after a scan, which nothing waits on and nothing repeats.
+/// For the wait before the read after a scan, which holds nobody up.
 const AFTER_SCAN: Asking = Asking {
     limit: Duration::from_secs(30),
+    scanned: true,
     ..WAITED_ON
 };
 
@@ -117,13 +122,37 @@ pub async fn record_from(
     record_asking(services, client, torrents, WAITED_ON).await
 }
 
-/// [`record_from`] after a scan, with more patience for a slow source.
-pub(crate) async fn record_after_scan(
-    services: &Services,
-    client: Option<&QbtClient>,
-    torrents: &[Torrent],
-) -> Result<u64, CoreError> {
-    record_asking(services, client, torrents, AFTER_SCAN).await
+/// Gives slow sources time to be resolved before the read after a scan. The
+/// torrents are asked for only after this, so what that read records is not as
+/// old as the wait was long.
+pub(crate) async fn await_sources(services: &Services) {
+    match waiting_sources(services).await {
+        Ok(sources) => {
+            Local::read(sources, AFTER_SCAN).await;
+        }
+        Err(e) => tracing::debug!("sources not read for origins: {e}"),
+    }
+}
+
+/// The files whose origin is unknown, or older than the file.
+const UNKNOWN: &str = "SELECT f.path FROM files f
+     LEFT JOIN file_origins o ON o.path = f.path
+     WHERE o.path IS NULL OR o.recorded_at < f.mtime";
+
+/// The library sources, or none when no file waits for an origin.
+async fn waiting_sources(services: &Services) -> Result<Vec<String>, CoreError> {
+    services
+        .store
+        .write_async(|c| {
+            let mut stmt = c.prepare(&format!(
+                "SELECT path FROM sources WHERE EXISTS ({UNKNOWN})"
+            ))?;
+            let sources = stmt
+                .query_map([], |r| r.get::<_, String>(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(sources)
+        })
+        .await
 }
 
 async fn record_asking(
@@ -143,29 +172,18 @@ async fn record_asking(
     if fresh.is_empty() {
         return Ok(0);
     }
-    let (unknown, sources) = services
+    let (local, late) = Local::read(waiting_sources(services).await?, asking).await;
+    // Read after the wait: a pass beside this one may have placed a file since
+    let unknown = services
         .store
         .write_async(|c| {
-            let mut stmt = c.prepare(
-                "SELECT f.path FROM files f
-                 LEFT JOIN file_origins o ON o.path = f.path
-                 WHERE o.path IS NULL OR o.recorded_at < f.mtime",
-            )?;
+            let mut stmt = c.prepare(UNKNOWN)?;
             let unknown = stmt
                 .query_map([], |r| r.get::<_, String>(0))?
                 .collect::<Result<HashSet<_>, _>>()?;
-            // With no file to place, no source is looked at
-            if unknown.is_empty() {
-                return Ok((unknown, Vec::new()));
-            }
-            let mut stmt = c.prepare("SELECT path FROM sources")?;
-            let sources = stmt
-                .query_map([], |r| r.get::<_, String>(0))?
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok((unknown, sources))
+            Ok(unknown)
         })
         .await?;
-    let (local, late) = Local::read(sources, asking).await;
     let mut found: Vec<(String, String, String)> = Vec::new();
     let mut taken: HashSet<String> = HashSet::new();
     for t in fresh {
@@ -267,6 +285,7 @@ pub fn after_scan(downloads: &Arc<Downloads>) {
     };
     let owner = downloads.clone();
     downloads.services.handle.spawn(async move {
+        await_sources(&owner.services).await;
         let torrents = match client.torrents().await {
             Ok(t) => t,
             Err(e) => {
@@ -275,7 +294,7 @@ pub fn after_scan(downloads: &Arc<Downloads>) {
             }
         };
         logged(
-            record_after_scan(&owner.services, Some(&client), &torrents).await,
+            record_from(&owner.services, Some(&client), &torrents).await,
             "after a scan",
         );
     });
@@ -407,7 +426,8 @@ impl Lookup {
     }
 
     fn is_old(&self, asking: Asking) -> bool {
-        self.began.elapsed() >= asking.retry * 2u32.pow(self.stuck)
+        let doubled = if asking.scanned { 0 } else { self.stuck };
+        self.began.elapsed() >= asking.retry * 2u32.pow(doubled)
     }
 
     /// Whether a pass now could place what one without this answer could not.
@@ -724,6 +744,7 @@ mod tests {
         let asking = Asking {
             limit: Duration::from_secs(2),
             retry: Duration::from_secs(3600),
+            scanned: false,
             resolve,
         };
         let (_dir, running) = running_with(FakeHttp::new());
@@ -780,6 +801,7 @@ mod tests {
         let asking = Asking {
             limit: Duration::from_millis(200),
             retry: Duration::from_secs(3600),
+            scanned: false,
             resolve,
         };
         let (_dir, running) = running_with(FakeHttp::new());
@@ -814,6 +836,7 @@ mod tests {
         let asking = Asking {
             limit: Duration::from_millis(50),
             retry: Duration::from_secs(3600),
+            scanned: false,
             resolve,
         };
         let (_dir, running) = running_with(FakeHttp::new());
@@ -828,6 +851,69 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(ASKED.load(Ordering::SeqCst), 1);
+        running.shutdown();
+    }
+
+    /// A mount that was away for long is tried again as soon as a scan finds
+    /// files, not once the doubled wait is over.
+    #[test]
+    fn a_scan_does_not_wait_out_the_doubled_retry() {
+        let (_running, answer) = watch::channel(None);
+        let lookup = Lookup {
+            answer,
+            began: Instant::now() - Duration::from_secs(40),
+            stuck: 5,
+            missed: Arc::default(),
+        };
+        assert!(!lookup.is_old(WAITED_ON));
+        assert!(lookup.is_old(AFTER_SCAN));
+    }
+
+    /// A pass that waited on a source does not write what it read before the
+    /// wait over the origin another pass recorded meanwhile.
+    #[test]
+    fn a_pass_that_waited_leaves_a_newer_origin() {
+        static ASKED: AtomicBool = AtomicBool::new(false);
+        static ANSWERS: AtomicBool = AtomicBool::new(false);
+        fn resolve(source: &str) -> Option<String> {
+            if source == "/held" {
+                ASKED.store(true, Ordering::SeqCst);
+                while !ANSWERS.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+            Some(source.into())
+        }
+        let patient = Asking {
+            limit: Duration::from_secs(60),
+            retry: Duration::from_secs(3600),
+            scanned: false,
+            resolve,
+        };
+        let brief = Asking {
+            limit: Duration::from_millis(100),
+            ..patient
+        };
+        let (_dir, running) = running_with(FakeHttp::new());
+        library(&running);
+        behind(&running, "/held", "R5AAA");
+        let path = "/lib/Show/[Grp] Show - 01 [1080p].mkv";
+        let old = [torrent("R5BBB", "old", path)];
+        let new = [torrent("R5CCC", "new", path)];
+        let services = &running.services;
+        let (waited, recorded) = services.handle.block_on(async {
+            tokio::join!(record_asking(services, None, &old, patient), async {
+                while !ASKED.load(Ordering::SeqCst) {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                let recorded = record_asking(services, None, &new, brief).await;
+                ANSWERS.store(true, Ordering::SeqCst);
+                recorded
+            })
+        });
+        assert_eq!((waited.unwrap(), recorded.unwrap()), (0, 1));
+        let known = services.store.read(|c| of(c, &[path])).unwrap();
+        assert_eq!(known[path], origin("r5ccc", "new"));
         running.shutdown();
     }
 
