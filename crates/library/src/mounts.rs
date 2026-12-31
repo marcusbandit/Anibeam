@@ -245,11 +245,16 @@ mod table {
         now.iter().filter(idle).map(|m| m.at.clone()).collect()
     }
 
-    /// The nearest mount at or above `path`, a real one before the automount under it.
+    /// The nearest mount at or above `path`, a real one before the automount under it,
+    /// and of two at one place the one that covers the other.
     fn nearest<'a>(now: &'a HashSet<Mount>, path: &Path) -> Option<&'a Mount> {
+        let covered = |m: &Mount| {
+            now.iter()
+                .any(|o| o.at == m.at && o.parent == m.id && o != m)
+        };
         now.iter()
             .filter(|m| path.starts_with(&m.at))
-            .max_by_key(|m| (m.at.components().count(), !m.auto, &m.id))
+            .max_by_key(|m| (m.at.components().count(), !m.auto, !covered(m)))
     }
 
     /// A thread asleep until the kernel says the mount table changed.
@@ -408,6 +413,15 @@ mod table {
         use super::*;
 
         const ROOT: &str = "29 1 0:26 / / rw,noatime shared:1 - btrfs /dev/sda2 rw\n";
+
+        #[test]
+        fn a_share_mounted_over_a_drive_is_the_nearest() {
+            let table = "99 29 8:1 / /mnt/anime rw - ext4 /dev/sdb1 rw\n\
+                         100 99 0:50 / /mnt/anime rw - nfs4 nas:/anime rw\n";
+            let now = parse(format!("{ROOT}{table}").as_bytes());
+            let on = nearest(&now, Path::new("/mnt/anime/Show")).unwrap();
+            assert!(on.share.is_some());
+        }
 
         fn points(before: &str, now: &str) -> Vec<(PathBuf, bool)> {
             let moved = difference(&parse(before.as_bytes()), &parse(now.as_bytes()));
