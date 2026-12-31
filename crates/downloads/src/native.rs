@@ -659,6 +659,8 @@ pub(super) async fn remove(
                     return Err(CoreError::Unavailable { path });
                 }
             }
+            let folders = plans.iter().map(|p| p.save_path.clone()).collect();
+            super::within_reach(&downloads.services, folders).await?;
         }
         let s = settings::read(&downloads.services)?;
         let default = match s.torrent_mode {

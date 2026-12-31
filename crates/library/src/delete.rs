@@ -15,6 +15,7 @@ use crate::Incoming;
 use crate::Library;
 use crate::inner_drives::{self, Away};
 use crate::mounts::Table;
+use crate::walk;
 use anibeam_contract::i18n::tr;
 use anibeam_contract::*;
 use anibeam_foundation::paths::under;
@@ -93,7 +94,7 @@ fn paths(
             if away.took(&p.to_string_lossy()) {
                 continue;
             }
-            match p.try_exists() {
+            match walk::is_there(&p) {
                 Ok(true) => out.push(p),
                 // It may well be there, as in a folder that may not be entered (#2142).
                 Err(e) if p == main => return Err(CoreError::io_at(&row.path, e)),
@@ -206,6 +207,8 @@ pub fn delete_episodes(
         );
     }
     let dropped = if moved.is_ok() {
+        let left = |(_, row): &(u64, Option<Row>)| !row.as_ref().is_some_and(|r| went(&r));
+        let rows = rows.into_iter().filter(left).collect();
         drop_out_of_reach(library, series, &title, rows, &away)
     } else {
         Ok(())
@@ -232,6 +235,25 @@ pub fn drive_away(services: &Services, path: &str) -> Result<Option<String>, Cor
     Ok(Away::look(&drives, Table::read).out.into_iter().next())
 }
 
+/// Refuses a delete of everything at `path` when it would leave files behind that the
+/// library goes on listing (#2142): a drive at it, above it or in it is not there, the folder
+/// it is in may not be entered, or it is behind a link that leads nowhere.
+pub fn within_reach(services: &Services, path: &str) -> Result<(), CoreError> {
+    let drives = services.store.read(|c| inner_drives::around(c, path))?;
+    if let Some(path) = Away::look(&drives, Table::read).out.into_iter().next() {
+        return Err(CoreError::Unavailable { path });
+    }
+    let at = Path::new(path);
+    // First, since it says why.
+    if let Err(e) = walk::is_there(at) {
+        return Err(CoreError::io_at(path, e));
+    }
+    if walk::out_of_sight(at, &mut walk::Sight::new()) {
+        return Err(CoreError::Unavailable { path: path.into() });
+    }
+    Ok(())
+}
+
 /// Takes the deleted files that no scan can look for off the record, as on a drive that is
 /// out (#2142). A scan leaves those as they were, so this is the way to let go of the shows of
 /// a drive that never comes back.
@@ -256,16 +278,20 @@ fn drop_out_of_reach(
     let Some(source) = source else {
         return Ok(());
     };
-    // One may have gone since the last scan, which an unmount does not start.
-    let hidden = |path: &str| {
-        library.state.is_hidden(source as u64, path) || away.out.iter().any(|at| under(path, at))
+    // One may have gone since the last scan, which an unmount does not start, and the scan
+    // that follows would keep what is behind a link that leads nowhere by now.
+    let mut sight = walk::Sight::new();
+    let mut hidden = |path: &str| {
+        library.state.is_hidden(source as u64, path)
+            || away.out.iter().any(|at| under(path, at))
+            || walk::out_of_sight(Path::new(path), &mut sight)
     };
     // One in a folder that may not be read is still there.
-    let gone = |path: &str| away.took(path) || matches!(Path::new(path).try_exists(), Ok(false));
+    let gone = |path: &str| away.took(path) || matches!(walk::is_there(Path::new(path)), Ok(false));
     let rows: Vec<(u64, Row)> = rows
         .into_iter()
         .filter_map(|(id, row)| Some((id, row?)))
-        .filter(|(_, row)| hidden(&row.path) && gone(&row.path))
+        .filter(|(_, row)| gone(&row.path) && hidden(&row.path))
         .collect();
     if rows.is_empty() {
         return Ok(());
@@ -482,11 +508,66 @@ mod tests {
             assert!(matches!(targets(here), Err(CoreError::Io { path: Some(p), .. }) if p == file));
             // Nor is an automount whose drive is gone, and there the file went with it.
             let at = show.to_string_lossy().into_owned();
-            let drives = inner_drives::Drives::from([(at.clone(), at)]);
+            let mount = show.canonicalize().unwrap().to_string_lossy().into_owned();
+            let drives = inner_drives::Drives::from([(at, mount)]);
             let away = Away::look(&drives, Table::read);
             assert!(targets(&away).unwrap().is_empty(), "on a drive that is out");
         }
         may(0o755);
+    }
+
+    /// The show would stay in the library after a removal that says it worked.
+    #[cfg(unix)]
+    #[test]
+    fn what_cannot_be_looked_at_or_has_a_drive_out_is_not_within_reach() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = tempfile::tempdir().unwrap();
+        let http = anibeam_net::FakeHttp::new();
+        let running = anibeam_foundation::testing::Running::open(dir.path(), http);
+        let lib = dir.path().canonicalize().unwrap().join("lib");
+        for show in ["Closed/Moon Garden", "Show/Season 1", "Whole"] {
+            std::fs::create_dir_all(lib.join(show)).unwrap();
+        }
+        symlink("off", lib.join("Linked")).unwrap();
+        symlink("Round", lib.join("Round")).unwrap();
+        let text = |at: &str| lib.join(at).to_string_lossy().into_owned();
+        let season = text("Show/Season 1");
+        let drives = inner_drives::Drives::from([(season.clone(), season.clone())]);
+        let source = text("");
+        running
+            .services
+            .store
+            .tx(move |tx| inner_drives::keep(tx, &source, drives))
+            .unwrap();
+        let ask = |at: &str| within_reach(&running.services, &text(at));
+        let out = |path: String| Err(CoreError::Unavailable { path });
+        for at in ["Show", "Show/Season 1", "Show/Season 1/01.mkv"] {
+            assert_eq!(ask(at), out(season.clone()), "{at}");
+        }
+        for at in ["Linked", "Linked/Rain City", "Round/Rain City"] {
+            assert_eq!(ask(at), out(text(at)), "{at}");
+        }
+        // The other files of the show, one that is gone and one that is whole
+        for at in [
+            "Show/Season 2",
+            "Gone/01.mkv",
+            "Whole",
+            "Closed/Moon Garden",
+        ] {
+            assert_eq!(ask(at), Ok(()), "{at}");
+        }
+        let may = |mode| {
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(lib.join("Closed"), mode).unwrap();
+        };
+        may(0o000);
+        // Nothing refuses root.
+        if std::fs::read_dir(lib.join("Closed")).is_err() {
+            let refused = ask("Closed/Moon Garden");
+            assert!(matches!(refused, Err(CoreError::Io { .. })), "{refused:?}");
+        }
+        may(0o755);
+        running.shutdown();
     }
 
     #[test]

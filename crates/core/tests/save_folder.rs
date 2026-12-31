@@ -570,6 +570,19 @@ fn drive_gone_from(r: &Rig, folder: &str, mount: &str) {
         .unwrap();
 }
 
+/// The same for a drive that was mounted at `at` inside the library folder `source`, which is
+/// on a drive that is there.
+fn inner_drive_gone_from(r: &Rig, source: &str, at: &str) {
+    let inside = json!({ source: { at: at } });
+    r.core
+        .store()
+        .write(move |c| {
+            kv::set(c, kv::LIBRARY_DRIVES, &json!({}))?;
+            kv::set(c, kv::DRIVES_INSIDE, &inside)
+        })
+        .unwrap();
+}
+
 /// The torrent client's answers to one removal of the subscription "Show" saving to `saves`.
 fn holds_subscription(r: &Rig, saves: &str) {
     let rules = json!({"Show": {"affectedFeeds": [], "savePath": saves}});
@@ -915,6 +928,23 @@ fn a_watched_episode_is_deleted_once_its_drive_is_back() {
     }
 }
 
+/// The same for a drive mounted inside the library folder, until the library lets go of it.
+#[test]
+fn a_watched_episode_on_a_drive_inside_the_library_waits_for_it() {
+    let r = managed();
+    let lib = add_library(&r, "lib");
+    let usb = folder(&r, "lib/usb");
+    let show = folder(&r, "lib/usb/Show");
+    rolls_watched(&r, &show, 2, 0, false);
+    inner_drive_gone_from(&r, &lib, &usb);
+    assert_eq!(pass(&r, &show), (0, true));
+    r.core
+        .store()
+        .write(|c| kv::set(c, kv::DRIVES_INSIDE, &json!({})))
+        .unwrap();
+    assert_eq!(pass(&r, &show), (1, true));
+}
+
 /// Its watched episodes there would keep it for good.
 #[test]
 fn a_rolling_download_ends_when_its_old_drive_is_given_up() {
@@ -1131,6 +1161,7 @@ fn removing_a_show_with_its_files_changes_nothing_while_its_drive_is_out() {
     let path = r.dir.path().join("lib").to_string_lossy().into_owned();
     r.http.push_for("app/version", 200, "v5.0.0");
     let saves = format!("{show}/New");
+    let season = format!("{show}/Season 1");
     let by_torrent = || (vec!["cc".to_string()], None);
     let by_show = || (vec![], Some(1));
     for (out, (hashes, series)) in [
@@ -1139,18 +1170,13 @@ fn removing_a_show_with_its_files_changes_nothing_while_its_drive_is_out() {
         // The drive is one inside the source (#2142)
         (&show, by_torrent()),
         (&show, by_show()),
+        // And one inside the show
+        (&season, by_show()),
     ] {
         if *out == path {
             drive_gone_from(&r, &path, &path);
         } else {
-            let inside = json!({ &path: { &show: &show } });
-            r.core
-                .store()
-                .write(move |c| {
-                    kv::set(c, kv::LIBRARY_DRIVES, &json!({}))?;
-                    kv::set(c, kv::DRIVES_INSIDE, &inside)
-                })
-                .unwrap();
+            inner_drive_gone_from(&r, &path, out);
         }
         let torrents = json!([{
             "hash": "cc", "name": "x", "state": "uploading", "progress": 1.0,
@@ -1225,14 +1251,22 @@ fn a_subscription_keeps_its_files_and_itself_while_its_drive_is_out() {
     let r = managed();
     common::library_show(r.dir.path(), &r.core, &r.c);
     let path = r.dir.path().join("lib").to_string_lossy().into_owned();
-    drive_gone_from(&r, &path, &path);
     r.http.push_for("app/version", 200, "v5.0.0");
-    for dry_run in [true, false] {
-        holds_subscription(&r, &format!("{path}/New"));
-        assert_eq!(
-            remove_with_files(&r, dry_run),
-            Err(CoreError::Unavailable { path: path.clone() })
-        );
+    let usb = format!("{path}/usb");
+    // The library's own drive, and one inside it (#2142)
+    for (out, saves) in [(&path, format!("{path}/New")), (&usb, format!("{usb}/New"))] {
+        if *out == path {
+            drive_gone_from(&r, &path, &path);
+        } else {
+            inner_drive_gone_from(&r, &path, out);
+        }
+        for dry_run in [true, false] {
+            holds_subscription(&r, &saves);
+            assert_eq!(
+                remove_with_files(&r, dry_run),
+                Err(CoreError::Unavailable { path: out.clone() })
+            );
+        }
     }
     let changed = ["torrents/delete", "rss/removeRule", "rss/removeItem"];
     let asked = r.http.requests();

@@ -1334,6 +1334,17 @@ async fn step<C: RollClient>(
             );
             continue;
         }
+        // The same for a drive inside a library folder, which is waited for until the library
+        // lets go of it
+        if here {
+            let file = file_path(&t.save_path, &part.units[u].name);
+            let file = file.map_or(t.save_path.clone(), |f| f.to_string_lossy().into_owned());
+            if super::inner_drive_out(&downloads.services, file).await {
+                held_back.insert((p, u));
+                waits = true;
+                continue;
+            }
+        }
         if part.single {
             match client.delete(std::slice::from_ref(&t.hash), true).await {
                 Ok(()) => {

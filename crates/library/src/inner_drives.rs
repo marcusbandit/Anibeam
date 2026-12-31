@@ -27,10 +27,18 @@ pub(crate) fn kept(conn: &Connection, source: &str) -> Result<Drives, CoreError>
 
 /// Those of every source that hold one of these paths.
 pub(crate) fn holding(conn: &Connection, paths: &[&str]) -> Result<Drives, CoreError> {
+    those(conn, |at| paths.iter().any(|path| under(path, at)))
+}
+
+/// Those of every source that hold this path or are further in.
+pub(crate) fn around(conn: &Connection, path: &str) -> Result<Drives, CoreError> {
+    those(conn, |at| under(path, at) || under(at, path))
+}
+
+fn those(conn: &Connection, take: impl Fn(&str) -> bool) -> Result<Drives, CoreError> {
     let all: BySource = kv::get_or_default(conn, kv::DRIVES_INSIDE)?;
-    let holds = |at: &str| paths.iter().any(|path| under(path, at));
     let all = all.into_values().flatten();
-    Ok(all.filter(|(at, _)| holds(at)).collect())
+    Ok(all.filter(|(at, _)| take(at)).collect())
 }
 
 pub(crate) fn keep(conn: &Connection, source: &str, drives: Drives) -> Result<(), CoreError> {

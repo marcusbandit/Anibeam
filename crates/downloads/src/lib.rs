@@ -1880,6 +1880,29 @@ pub(crate) fn reachable<'a>(
     Ok(still_there(path))
 }
 
+/// Refuses when a delete of these paths would leave files the library goes on listing: on a
+/// drive inside a source that is out, or where nothing can be looked at (#2142). A look at
+/// an automount can wait for its drive.
+pub(crate) async fn within_reach(
+    services: &Arc<Services>,
+    paths: Vec<String>,
+) -> Result<(), CoreError> {
+    let services = services.clone();
+    let look = tokio::task::spawn_blocking(move || {
+        let mut paths = paths.iter().filter(|p| !p.trim().is_empty());
+        paths.try_for_each(|p| anibeam_library::delete::within_reach(&services, p))
+    });
+    look.await.map_err(|e| CoreError::internal(e.to_string()))?
+}
+
+/// Whether `path` is on a drive inside a source that is out, or that cannot be said.
+pub(crate) async fn inner_drive_out(services: &Arc<Services>, path: String) -> bool {
+    let services = services.clone();
+    let look =
+        tokio::task::spawn_blocking(move || anibeam_library::delete::drive_away(&services, &path));
+    !matches!(look.await, Ok(Ok(None)))
+}
+
 /// A show folder the client will take as a save path: still on disk, and a name
 /// with no control characters, which qBittorrent refuses.
 pub(crate) fn still_there(path: Option<&str>) -> Option<&str> {
@@ -2268,19 +2291,7 @@ pub fn remove_show(
                 reachable(&owner.services, Some(at))?;
                 looked_for.push(files.clone());
             }
-            // The same for a drive inside a source (#2142), and the show would stay. A look at
-            // an automount can wait for its drive.
-            let services = owner.services.clone();
-            let away = tokio::task::spawn_blocking(move || {
-                for files in &looked_for {
-                    if let Some(path) = anibeam_library::delete::drive_away(&services, files)? {
-                        return Err(CoreError::Unavailable { path });
-                    }
-                }
-                Ok(())
-            });
-            away.await
-                .map_err(|e| CoreError::internal(e.to_string()))??;
+            within_reach(&owner.services, looked_for).await?;
             let home = std::env::home_dir();
             let targets = if takes_files {
                 trash::targets(&candidates, &sources, home.as_deref())?

@@ -610,3 +610,52 @@ fn a_show_of_a_drive_that_just_went_is_deleted_at_once() {
         .collect();
     assert_eq!(back, left);
 }
+
+/// The link died after the last scan, and nothing on record says it led to a drive. The first
+/// delete lets go of the show, and says so. One that leads round in a circle is no different.
+#[test]
+fn a_show_behind_a_link_that_just_died_is_deleted_at_once() {
+    let a = running(|root| {
+        let lib = root.join("lib");
+        episode(&lib.join("Show"), 1);
+        for show in ["Moon Garden", "Night Train"] {
+            episode(&root.join("off").join(show), 1);
+            std::os::unix::fs::symlink(root.join("off").join(show), lib.join(show)).unwrap();
+        }
+        lib
+    });
+    a.settle();
+    let shows = || common::cards(&a.core, Tab::All, true);
+    let link = a.lib.join("Night Train");
+    fs::remove_dir_all(a.lib.parent().unwrap().join("off")).unwrap();
+    fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink("Night Train", &link).unwrap();
+    a.settle();
+    assert_eq!(shows().len(), 3, "kept by the scans");
+    for (left, title) in [(2, "Moon Garden"), (1, "Night Train")] {
+        let series = shows().iter().find(|s| s.title == title).unwrap().id;
+        let Reply::SeriesDetail { detail } = a.core.call(Call::GetSeries { series }).unwrap()
+        else {
+            panic!("no show");
+        };
+        let from = a.now();
+        let delete = Call::DeleteEpisodes {
+            series,
+            files: detail.episodes.iter().map(|e| e.file).collect(),
+            stop_following: false,
+            stop_downloading: Vec::new(),
+        };
+        a.core.call(delete).unwrap();
+        a.then(from, "no scan", |b| {
+            matches!(b, EventBody::ScanFinished { .. })
+        });
+        assert_eq!(shows().len(), left, "{title}");
+        let events = a.events.events().split_off(from);
+        let said: Vec<&str> = events.iter().filter_map(|e| e.plain.as_deref()).collect();
+        assert!(
+            said.iter()
+                .any(|p| p.contains(title) && p.contains("library"))
+        );
+        assert!(!said.iter().any(|p| p.contains("trash")), "{said:?}");
+    }
+}
