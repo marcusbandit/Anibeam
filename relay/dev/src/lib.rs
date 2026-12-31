@@ -19,6 +19,7 @@
 
 mod auth;
 mod posters;
+mod senders;
 mod usage;
 
 pub use posters::PosterObject;
@@ -26,7 +27,7 @@ pub use usage::UsageObject;
 
 use std::net::{IpAddr, Ipv6Addr};
 
-use worker::{Context, Date, Env, Method, Request, Response, Result, event};
+use worker::{Context, Date, Env, Method, Request, Response, Result, event, js_sys, wasm_bindgen};
 
 /// Every fixed path the owner's routes answer on. A path not listed, and not one of the
 /// `/posters/<id>` paths, is `404`.
@@ -39,6 +40,26 @@ fn known(path: &str) -> bool {
 
 fn now_ms() -> u64 {
     Date::now().as_millis()
+}
+
+/// 32 random hex characters.
+fn random_hex() -> Result<String> {
+    let crypto = js_sys::Reflect::get(&js_sys::global(), &"crypto".into())?;
+    let make = js_sys::Reflect::get(&crypto, &"randomUUID".into())?;
+    let make: &js_sys::Function = wasm_bindgen::JsCast::dyn_ref(&make)
+        .ok_or_else(|| worker::Error::from("crypto.randomUUID is missing"))?;
+    let uuid = make
+        .call0(&crypto)?
+        .as_string()
+        .ok_or_else(|| worker::Error::from("crypto.randomUUID gave no string"))?;
+    Ok(uuid.replace('-', ""))
+}
+
+/// The body's declared length. The length is checked before the body is read, so every
+/// public route answers `411` to a body without one (chunked).
+fn declared_length(req: &Request) -> Option<usize> {
+    let len = req.headers().get("Content-Length").ok().flatten()?;
+    len.parse().ok()
 }
 
 fn text(status: u16, body: &str) -> Result<Response> {
@@ -110,13 +131,27 @@ fn caller_key(req: &Request) -> String {
 }
 
 /// Counts one request from the caller's address against `binding`. A missing binding or
-/// a failed check lets the request through. The address is counted, never stored.
+/// a failed check lets the request through.
 async fn allowed(env: &Env, binding: &str, req: &Request) -> bool {
+    counted(env, binding, caller_key(req)).await
+}
+
+/// Sends a minute from everybody together that reach an object, per Cloudflare location, set
+/// in `wrangler.toml`. Usage logs and posters count apart.
+const ALL_LIMIT: &str = "ALL_LIMIT";
+
+/// Counts one send that is about to reach the object of `endpoint`.
+async fn has_room(env: &Env, endpoint: &str) -> bool {
+    counted(env, ALL_LIMIT, endpoint.to_owned()).await
+}
+
+/// Counts one event of `key` against `binding`.
+async fn counted(env: &Env, binding: &str, key: String) -> bool {
     let Ok(limiter) = env.rate_limiter(binding) else {
         return true;
     };
     limiter
-        .limit(caller_key(req))
+        .limit(key)
         .await
         .map(|outcome| outcome.success)
         .unwrap_or(true)

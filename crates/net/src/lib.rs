@@ -800,6 +800,38 @@ mod tests {
         assert!(err.message.starts_with("127.0.0.1: "), "{}", err.message);
     }
 
+    /// The endpoints at dev.anibeam.app answer `411` to a body without a length.
+    #[tokio::test]
+    async fn a_json_body_goes_out_with_its_length() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/usage", listener.local_addr().unwrap());
+        let body = serde_json::json!({ "calls": { "Snapshot": 3 } });
+        let length = body.to_string().len();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut raw = Vec::new();
+            while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
+                assert_ne!(stream.read_buf(&mut raw).await.unwrap(), 0);
+            }
+            stream
+                .write_all(b"HTTP/1.1 201 Created\r\ncontent-length: 0\r\n\r\n")
+                .await
+                .unwrap();
+            String::from_utf8_lossy(&raw).to_lowercase()
+        });
+        let http = ReqwestHttp::new(Duration::from_secs(5)).unwrap();
+        let answer = http.send(HttpRequest::post(url).body(Body::Json(body)));
+        assert_eq!(answer.await.unwrap().status, 201);
+        let head = server.await.unwrap();
+        assert!(
+            head.contains(&format!("\r\ncontent-length: {length}\r\n")),
+            "{head}"
+        );
+        assert!(!head.contains("transfer-encoding"), "{head}");
+    }
+
     #[test]
     fn a_multipart_body_frames_each_part() {
         let body = multipart_bytes(

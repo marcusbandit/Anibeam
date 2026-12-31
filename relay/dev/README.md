@@ -8,8 +8,8 @@ never needs it.
 
 | Route | Who | Answer |
 |---|---|---|
-| `POST /usage` `{"send_id", "usage"}` | anyone | `201` stored, `200` that send id is already stored, `400` not a usage log, `413` over 256 KiB, `429` over 5 a minute per address |
-| `GET /usage` `?since=<unix ms>&after=<id>` | owner | `200 {"sends": [{"id", "at", "send_id", "usage"}], "next"}`, oldest first, 100 a page |
+| `POST /usage` `{"send_id", "usage"}` | anyone | `201` stored, `200` that send id is already stored, `400` not a usage log, `411` no `Content-Length`, `413` over 256 KiB, `429` over 5 a minute or 10 a day per address, or 20 a minute or 300 a day from everybody, `503` the store is full |
+| `GET /usage` `?since=<unix ms>&after=<id>` | owner | `200 {"sends": [{"id", "at", "send_id", "usage"}], "next", "stored", "max"}`, oldest first, 100 a page or about 2 MiB |
 | `DELETE /usage?before=<unix ms>` | owner | `200 {"deleted": n}`, `400` without `before` |
 | `POST /posters` multipart form | anyone | `201 {"id"}` stored, `400 {"error": code}`, `403 {"error": "origin"}`, `411 {"error": "length"}` no `Content-Length`, `413 {"error": "size"}`, `429 {"error": "rate"}`, `503 {"error": "unavailable"}` no bucket or `{"error": "full"}` |
 | `OPTIONS /posters` | anyone | `204` preflight for an allowed origin, `403` for any other |
@@ -29,9 +29,22 @@ deploy that forgot it is closed, never open. A path the Worker does not know is
 
 `since` reads only the sends received after that time; `at` is when the Worker
 stored each one. `next` is the `after` for the following page, or null at the
-end. The usage sends live in one SQLite-backed Durable Object, `UsageObject`,
-one row per send keyed by its random `send_id`, the newest 2000 kept. Nothing
-stores the sender's address: the limiter counts it and forgets it.
+end. `stored` and `max` say how full the store is. The usage sends live in one
+SQLite-backed Durable Object, `UsageObject`, one row per send keyed by its random
+`send_id`. It holds 2000 and then refuses new ones (`503`): only the owner's prune
+drops a send. A log may have 600 keys in each of a day's maps, about three times
+the calls the app has.
+
+## What is kept of an address
+
+Never the address itself. The limits a minute are counted by Cloudflare's rate
+limiting binding. The longer ones, 10 usage sends a day an address and the two on posters
+below, have to last when an object leaves memory, so the object stores a hash of
+the address (an IPv6 address by its /64), keyed with a random secret it makes for
+itself (`src/senders.rs`). A usage hash is dropped after a day and is never linked
+to a send. A poster's is dropped once the poster is decided on, or after 30 days.
+With the last hash the secret goes too, so the next one of the same address is
+another.
 
 ## Poster submissions
 
@@ -63,12 +76,13 @@ rather than a table in `UsageObject` so the two never share a cap, a prune or a
 lock, and deleting one endpoint's data can never touch the other's. The id is 32
 random hex characters.
 
-Two limits apply per address. `POSTER_LIMIT` counts every attempt, 5 a minute,
+Three limits apply per address. `POSTER_LIMIT` counts every attempt, 5 a minute,
 before the body is read. Then `PosterObject` admits 3 stored submissions per
-address in 10 minutes; the binding's period can only be 10 or 60 seconds, so
-that window is counted in the object's memory and never written to storage.
-The object also refuses new ones (`503 full`) while 500 are waiting as `new`.
-Nothing stores the sender's address.
+address in 10 minutes (`429 rate`), and 20 that wait as `new` (`503 full`). The
+last two are counted in the object's storage by a hash, see above. The object also
+refuses new ones (`503 full`) while 500 are waiting in all, or once it stored 60
+in a day, and takes 20 a minute from everybody together (`429 rate`). None of
+these touch the owner's routes.
 
 Review them with `scripts/dev-endpoint posters`, see
 [docs/agents/dev-endpoint.md](../../docs/agents/dev-endpoint.md).
@@ -100,14 +114,16 @@ Every command, and how to add an endpoint, is in
 `cargo test` runs the unit tests on the host: the send check, the token check,
 the public routes, the query numbers, and for posters every field check, the
 PNG, JPEG and WebP header parsers, the Exif orientation, the shape rule, the origin rule, the owner
-paths and the ten minute window. `smoke.sh` starts `wrangler dev` in local mode
+paths and the limits per address. `smoke.sh` starts `wrangler dev` in local mode
 (R2 and the Durable Objects are wrangler's local stand-ins) with a token made
 for the run and drives it: the send rules, the token gate, 404s, `since`,
 `DELETE`, the limit, every poster refusal (the 411 for a chunked body among
 them), a CRLF note and an Exif-turned JPEG, both poster limits, the owner's
 poster routes, and then `scripts/dev-endpoint` itself (usage list, pull,
 summary, prune; posters list, pull, keep, reject, delete, and `add` into a copy
-of the site's credits through `ANIBEAM_SITE_DIR`). Nothing leaves the machine
+of the site's credits through `ANIBEAM_SITE_DIR`). Last it restarts the Worker over
+the same storage, with rows aged or copied in it, for the limits that last longer
+than a minute, a full store, and pages of the largest logs. Nothing leaves the machine
 and the real `site/` is never written. Needs node 22 or later, python 3, and
 `cwebp` or `magick` for the `posters add` checks (skipped without either).
 

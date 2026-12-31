@@ -50,6 +50,7 @@ _dev_endpoint() {
                 [[ -e "$f" ]] && f="${f##*/}" && ids+=" ${f%.*}"
             done
             [[ "$cmd" == add ]] && ids+=" --slug"
+            [[ "$cmd" == reject ]] && ids+=" --all"
             COMPREPLY=($(compgen -W "$ids --help" -- "$cur"))
             ;;
         esac

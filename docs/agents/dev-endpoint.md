@@ -48,7 +48,9 @@ Installed, it is `dev-endpoint` on `PATH` with tab completion (see "Installing" 
     dev-endpoint usage prune --before DATE
     dev-endpoint posters list [--status new|kept|rejected]
     dev-endpoint posters pull [DIR] [--status S]
-    dev-endpoint posters keep|reject|delete ID
+    dev-endpoint posters keep ID...
+    dev-endpoint posters reject ID... | --all
+    dev-endpoint posters delete ID
     dev-endpoint posters add ID [--slug SLUG]
     dev-endpoint token new [--force] | set | show
 
@@ -107,8 +109,9 @@ local files only, so it works offline.
 
 ### usage prune
 
-Deletes the sends that arrived before a date, on the Worker. Pulled files stay. The Worker also
-keeps only the newest 2000 sends on its own.
+Deletes the sends that arrived before a date, on the Worker. Pulled files stay. Nothing else
+drops a send: the Worker stores 300 a day, holds 2000, and then refuses new ones. From 1600 on,
+`usage list` and `usage pull` say so on stderr. Tell the owner, who decides on the prune.
 
     $ dev-endpoint usage prune --before 2026-11-01
     14 sends received before 2026-11-01 00:00:00Z deleted
@@ -137,9 +140,11 @@ them there before deciding.
 
 ### posters keep, reject, delete
 
-`keep` and `reject` set the status and change nothing else. `delete` removes the details and the
+`keep` and `reject` set the status and change nothing else. Both take several ids, and
+`reject --all` rejects every submission that is still `new`. `delete` removes the details and the
 image from the Worker; pulled files stay. Keeping or rejecting makes room: the Worker refuses new
-submissions while 500 wait as `new`.
+submissions while 500 wait as `new`, and from one address while 20 of its own do. It also stores 60
+a day at most.
 
 ### posters add
 
@@ -189,10 +194,12 @@ In `relay/dev/`:
    Paths with an id in them get a check in `known()`, as `posters::target` does. That is all it
    takes to put it behind the token. Never check the token in the module itself.
 3. Only if strangers must call it (as apps post `/usage`), widen `public()` for that one method
-   and path, give it a rate limiter in `wrangler.toml` (a new `namespace_id`; 8461 to 8464 are the
-   rooms Worker's, 8471 is usage, 8472 is posters), and check size and shape before touching
-   storage. A limiter's period is 10 or 60 seconds only; a longer window has to be counted
-   elsewhere, as `PosterObject` does in memory.
+   and path, give it a rate limiter in `wrangler.toml` (a new `namespace_id`; 8461 to 8467 are the
+   rooms Worker's, 8471 is usage, 8472 is posters, 8473 is everybody together, which `has_room`
+   counts), and check size and shape before touching storage. Answer `411` to a body with no
+   length before reading it (`declared_length`). A limiter's period is 10 or 60 seconds only;
+   count a longer window with `Senders` in `src/senders.rs`, which stores a hash that expires and
+   never the address.
 4. A new Durable Object class gets a binding and a new `[[migrations]]` tag in `wrangler.toml`.
    Never edit an old tag.
 5. Unit tests in the module for anything pure, a phase in `smoke.mjs`, and a subcommand in

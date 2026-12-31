@@ -13,24 +13,25 @@
 //! `GET /posters/<id>` and `GET /posters/<id>/image` read one, `PATCH /posters/<id>` sets its
 //! status and `DELETE /posters/<id>` removes the row and the image.
 //!
-//! Two limits keep it cheap. The `POSTER_LIMIT` binding counts every attempt, a few a minute
+//! These limits keep it cheap. The `POSTER_LIMIT` binding counts every attempt, a few a minute
 //! per address, before the body is read. The object then admits at most `WINDOW_COUNT` stored
-//! submissions per address in `WINDOW_MS`, counted in its memory only: the binding's period can
-//! only be 10 or 60 seconds, and a ten minute window needs a longer memory. The address is
-//! never written anywhere, and the object forgets it when the window passes or the object is
-//! evicted.
-
-use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+//! submissions per address in `WINDOW_MS`, and at most `MAX_HELD` that still wait for a
+//! decision, and `DAY_ALL` a day from everybody. The address itself is never stored.
+//! [`Senders`] keeps a hash of it beside the submission's id for as long as the limits per
+//! address need it: ten minutes, and then until the submission is decided on, `HELD_MS` at
+//! most.
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use worker::{
     Bucket, DurableObject, Env, FormEntry, HttpMetadata, Method, Request, RequestInit, Response,
-    Result, SqlStorageValue, State, durable_object, js_sys, wasm_bindgen,
+    Result, SqlStorageValue, State, durable_object,
 };
 
-use crate::{allowed, caller_key, now_ms, query_number, text};
+use crate::senders::{Senders, count};
+use crate::{
+    allowed, caller_key, declared_length, has_room, now_ms, query_number, random_hex, text,
+};
 
 /// The R2 bucket the images go to.
 const BUCKET: &str = "POSTERS";
@@ -67,9 +68,28 @@ const MAX_NOTE: usize = 500;
 /// ceiling whoever posts. Keeping or rejecting one makes room.
 const MAX_WAITING: i64 = 500;
 
+/// Of those, the most from one address.
+const MAX_HELD: i64 = 20;
+
+/// Submissions stored from everybody together in a day.
+const DAY_ALL: i64 = 60;
+const DAY_MS: i64 = 24 * 3_600_000;
+
+/// How long a submission that waits counts for its address: 30 days, less what
+/// `EXPIRE_EVERY_MS` may add.
+const HELD_MS: i64 = 30 * 24 * 3_600_000 - EXPIRE_EVERY_MS;
+
 /// Stored submissions per address in the window.
-const WINDOW_COUNT: usize = 3;
-const WINDOW_MS: u64 = 10 * 60 * 1000;
+const WINDOW_COUNT: i64 = 3;
+const WINDOW_MS: i64 = 10 * 60 * 1000;
+
+/// The entries of [`Senders`] neither limit needs any more, with the time a window and a
+/// `HELD_MS` ago.
+const EXPIRED: &str = "at <= ? AND (at <= ? OR item NOT IN \
+                       (SELECT id FROM posters WHERE status = 'new'))";
+
+/// How often expired entries are dropped while there are any left.
+const EXPIRE_EVERY_MS: i64 = 6 * 3_600_000;
 
 /// Rows a list answers at most; `?after=<n>` reads on.
 const PAGE: i64 = 50;
@@ -437,16 +457,16 @@ pub fn target(path: &str) -> Option<Target<'_>> {
     })
 }
 
-/// A ten minute window of stored submission times for one address: drops the times that
-/// have passed and says whether another fits.
-pub fn window_has_room(times: &mut VecDeque<u64>, now: u64) -> bool {
-    while times
-        .front()
-        .is_some_and(|t| now.saturating_sub(*t) >= WINDOW_MS)
-    {
-        times.pop_front();
+/// Why the object takes no more, as the status and the text: an address that stored `recent`
+/// in the window and has `held` waiting, of `waiting` in all, on a day that stored `today`.
+pub fn no_room(recent: i64, held: i64, waiting: i64, today: i64) -> Option<(u16, &'static str)> {
+    if recent >= WINDOW_COUNT {
+        Some((429, "too many submissions"))
+    } else if held >= MAX_HELD || waiting >= MAX_WAITING || today >= DAY_ALL {
+        Some((503, "full"))
+    } else {
+        None
     }
-    times.len() < WINDOW_COUNT
 }
 
 // The Worker side
@@ -517,18 +537,6 @@ pub async fn receive(mut req: Request, env: &Env) -> Result<Response> {
     with_cors(res, origin.as_deref())
 }
 
-fn random_id() -> Result<String> {
-    let crypto = js_sys::Reflect::get(&js_sys::global(), &"crypto".into())?;
-    let make = js_sys::Reflect::get(&crypto, &"randomUUID".into())?;
-    let make: &js_sys::Function = wasm_bindgen::JsCast::dyn_ref(&make)
-        .ok_or_else(|| worker::Error::from("crypto.randomUUID is missing"))?;
-    let uuid = make
-        .call0(&crypto)?
-        .as_string()
-        .ok_or_else(|| worker::Error::from("crypto.randomUUID gave no string"))?;
-    Ok(uuid.replace('-', ""))
-}
-
 async fn submit(req: &mut Request, env: &Env, origin: Option<&str>) -> Result<Response> {
     if !origin_ok(origin) {
         return error(403, "origin");
@@ -539,15 +547,8 @@ async fn submit(req: &mut Request, env: &Env, origin: Option<&str>) -> Result<Re
     let Ok(bucket) = env.bucket(BUCKET) else {
         return error(503, "unavailable");
     };
-    let declared = req
-        .headers()
-        .get("Content-Length")
-        .ok()
-        .flatten()
-        .and_then(|len| len.parse::<usize>().ok());
-    // A body without a length (chunked) would be read whole before any limit applies. A
-    // browser always sends the length of a form.
-    let Some(declared) = declared else {
+    // A browser always sends the length of a form.
+    let Some(declared) = declared_length(req) else {
         return error(411, "length");
     };
     if declared > MAX_BODY {
@@ -575,7 +576,7 @@ async fn submit(req: &mut Request, env: &Env, origin: Option<&str>) -> Result<Re
 
     let poster = Poster {
         seq: 0,
-        id: random_id()?,
+        id: random_hex()?,
         at: now_ms() as i64,
         name: details.name,
         link: details.link,
@@ -587,6 +588,9 @@ async fn submit(req: &mut Request, env: &Env, origin: Option<&str>) -> Result<Re
         bytes: bytes.len() as i64,
         status: "new".to_string(),
     };
+    if !has_room(env, "posters").await {
+        return error(429, "rate");
+    }
     let store = json!({ "poster": poster, "key": caller_key(req) }).to_string();
     let mut options = RequestInit::new();
     options
@@ -752,12 +756,10 @@ fn internal_id(req: &Request) -> Result<String> {
 
 const COLUMNS: &str = "seq, id, at, name, link, title, note, type, width, height, bytes, status";
 
-/// Every submission's details, one row each, and the per-address window in memory.
+/// Every submission's details, one row each, and what each address stored lately.
 #[durable_object]
 pub struct PosterObject {
     state: State,
-    /// Stored submission times per address, in memory only, never in storage.
-    recent: RefCell<HashMap<String, VecDeque<u64>>>,
 }
 
 impl DurableObject for PosterObject {
@@ -782,10 +784,8 @@ impl DurableObject for PosterObject {
         if let Err(err) = made {
             worker::console_error!("the posters table could not be made: {err}");
         }
-        Self {
-            state,
-            recent: RefCell::new(HashMap::new()),
-        }
+        Senders::of(&state).prepare();
+        Self { state }
     }
 
     async fn fetch(&self, mut req: Request) -> Result<Response> {
@@ -799,29 +799,26 @@ impl DurableObject for PosterObject {
                     key: String,
                 }
                 let Store { poster: p, key } = req.json().await?;
-                let now = now_ms();
-                {
-                    let mut recent = self.recent.borrow_mut();
-                    recent.retain(|_, times| {
-                        window_has_room(times, now);
-                        !times.is_empty()
-                    });
-                    if !window_has_room(recent.entry(key.clone()).or_default(), now) {
-                        return text(429, "too many submissions");
-                    }
-                }
-                #[derive(Deserialize)]
-                struct Count {
-                    n: i64,
-                }
-                let waiting: Count = sql
-                    .exec(
-                        "SELECT COUNT(*) AS n FROM posters WHERE status = 'new'",
-                        None,
-                    )?
-                    .one()?;
-                if waiting.n >= MAX_WAITING {
-                    return text(503, "full");
+                let now = now_ms() as i64;
+                let senders = Senders::of(&self.state);
+                self.expire(now)?;
+                let key = senders.key(&key)?;
+                let window = vec![(now - WINDOW_MS).into()];
+                let recent = senders.count(&key, "at > ?", window)?;
+                let new = "item IN (SELECT id FROM posters WHERE status = 'new')";
+                let held = senders.count(&key, new, Vec::new())?;
+                let waiting = count(
+                    &sql,
+                    "SELECT COUNT(*) AS n FROM posters WHERE status = 'new'",
+                    None,
+                )?;
+                let today = count(
+                    &sql,
+                    "SELECT COUNT(*) AS n FROM posters WHERE at > ?",
+                    vec![(now - DAY_MS).into()],
+                )?;
+                if let Some((status, why)) = no_room(recent, held, waiting, today) {
+                    return text(status, why);
                 }
                 sql.exec(
                     "INSERT INTO posters \
@@ -840,11 +837,11 @@ impl DurableObject for PosterObject {
                         p.bytes.into(),
                     ],
                 )?;
-                self.recent
-                    .borrow_mut()
-                    .entry(key)
-                    .or_default()
-                    .push_back(now);
+                senders.add(&key, &p.id, now)?;
+                let storage = self.state.storage();
+                if storage.get_alarm().await?.is_none() {
+                    storage.set_alarm(WINDOW_MS).await?;
+                }
                 text(201, "stored")
             }
             (Method::Get, "/list") => {
@@ -916,6 +913,23 @@ impl DurableObject for PosterObject {
             }
             _ => text(404, "not found"),
         }
+    }
+
+    async fn alarm(&self) -> Result<Response> {
+        if self.expire(now_ms() as i64)? {
+            self.state.storage().set_alarm(EXPIRE_EVERY_MS).await?;
+        }
+        Response::ok("")
+    }
+}
+
+impl PosterObject {
+    /// Forgets the senders no limit needs any more. Says whether any are left.
+    fn expire(&self, now: i64) -> Result<bool> {
+        Senders::of(&self.state).expire(
+            EXPIRED,
+            vec![(now - WINDOW_MS).into(), (now - HELD_MS).into()],
+        )
     }
 }
 
@@ -1279,19 +1293,16 @@ mod tests {
     }
 
     #[test]
-    fn the_window_holds_three_for_ten_minutes() {
-        let mut times = VecDeque::new();
-        let start = 1_000_000;
-        for i in 0..3 {
-            assert!(window_has_room(&mut times, start + i));
-            times.push_back(start + i);
-        }
-        assert!(!window_has_room(&mut times, start + 5));
-        assert!(!window_has_room(&mut times, start + WINDOW_MS - 1));
-        // The first one ages out
-        assert!(window_has_room(&mut times, start + WINDOW_MS));
-        assert_eq!(times.len(), 2);
-        assert!(window_has_room(&mut times, start + WINDOW_MS + 10));
-        assert!(times.is_empty());
+    fn one_address_holds_a_small_share_of_the_places() {
+        assert_eq!(no_room(0, 0, 0, 0), None);
+        assert_eq!(
+            no_room(WINDOW_COUNT - 1, MAX_HELD - 1, MAX_WAITING - 1, DAY_ALL - 1),
+            None
+        );
+        assert_eq!(no_room(WINDOW_COUNT, 0, 0, 0).unwrap().0, 429);
+        assert_eq!(no_room(0, MAX_HELD, MAX_HELD, 0).unwrap().0, 503);
+        assert_eq!(no_room(0, 0, MAX_WAITING, 0).unwrap().0, 503);
+        assert_eq!(no_room(0, 0, 0, DAY_ALL).unwrap().0, 503);
+        const { assert!(MAX_HELD * 20 <= MAX_WAITING) };
     }
 }
