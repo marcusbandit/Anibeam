@@ -510,6 +510,13 @@ mod tests {
             assert!(!ep.made_feed(other), "{other}");
         }
 
+        let ep = Endpoint::new("bare", "rss", "https://feed.example/rss?{query}&k=T");
+        assert!(ep.made_feed("https://feed.example/rss?Show+S01&k=T"));
+        for other in ["rss?user=someone&k=T", "rss?k=T", "rss?Show+S01"] {
+            let other = format!("https://feed.example/{other}");
+            assert!(!ep.made_feed(&other), "{other}");
+        }
+
         let ep = Endpoint::new("path", "rss", "https://feed.example/{query}/rss");
         assert!(ep.made_feed("https://feed.example/Show+S01/rss"));
         for other in ["https://feed.example/Show", "https://feed.example/a/b/rss"] {

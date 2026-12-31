@@ -453,6 +453,7 @@ async fn listed(
 /// The first look at a client settles which words are old. Those in a rule on no known
 /// endpoint's feed, one not installed yet or without its credentials among them, are kept and
 /// tried again; every other word is left alone from then on, so a set written later stays.
+/// What was settled is kept in this data folder: another one on the same client looks anew.
 /// A core on a copy of the library leaves the real client's rules as they are.
 async fn mend_old_rules(
     downloads: &Downloads,

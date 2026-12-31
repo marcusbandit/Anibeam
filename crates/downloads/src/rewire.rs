@@ -150,19 +150,16 @@ pub fn excluded(def: &Value) -> String {
     unescaped(filter)
 }
 
-/// The words a rule leaves out that hold a `[` not escaped, as a rule written before #1341
-/// has them. A word with only `*` or `?` is none of them, since it excludes what it names
-/// and may have been written as a wildcard.
+/// The words a rule leaves out that hold a `[` and no escape, as a rule written before #1341
+/// has them. The core wrote no escape until then, so a word with one was escaped by hand, a
+/// set beside it meant. A word with only `*` or `?` is none of them either, since it excludes
+/// what it names and may have been written as a wildcard.
 pub fn bare_sets(def: &Value) -> Vec<String> {
     if def["useRegex"].as_bool() == Some(true) {
         return Vec::new();
     }
-    let bare = |word: &&str| {
-        LITERALS
-            .iter()
-            .fold(word.to_string(), |w, (set, _)| w.replace(set, ""))
-            .contains('[')
-    };
+    let bare =
+        |word: &&str| word.contains('[') && !LITERALS.iter().any(|(set, _)| word.contains(set));
     def["mustNotContain"]
         .as_str()
         .unwrap_or("")
@@ -509,7 +506,14 @@ mod tests {
         for later in ["[0-9]v", "[[]Group-raws]", ""] {
             assert_eq!(mended(&rule(later), &words), None, "{later}");
         }
-        for fine in ["", "HEVC|x26?", "HEVC|[[]Group-raws]", "[[]a[?][*]]"] {
+        for fine in [
+            "",
+            "HEVC|x26?",
+            "HEVC|[[]Group-raws]",
+            "[[]a[?][*]]",
+            "[[]Group]*[0-9]v",
+            "what[?][0-9]",
+        ] {
             assert!(bare_sets(&rule(fine)).is_empty(), "{fine}");
         }
         assert!(bare_sets(&json!({"savePath": "/x"})).is_empty());

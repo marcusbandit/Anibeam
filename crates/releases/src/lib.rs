@@ -80,13 +80,17 @@ impl Endpoint {
     /// feed (`quirks.show_feed`). The whole address and every parameter's name have to fit;
     /// the values do not, since a token may have changed after the rule was written.
     pub fn made_feed(&self, url: &str) -> bool {
-        let names = |qs: &str| -> Vec<String> {
+        // Each parameter's name, and whether it has a value: a search may be the bare word
+        let names = |qs: &str| -> Vec<(String, bool)> {
             qs.split('&')
                 .filter(|p| !p.is_empty())
-                .map(|p| endpoints::unquote_plus(p.split_once('=').map_or(p, |(name, _)| name)))
+                .map(|p| {
+                    let name = p.split_once('=').map(|(name, _)| name);
+                    (endpoints::unquote_plus(name.unwrap_or(p)), name.is_some())
+                })
                 .collect()
         };
-        let halves = |url: &str| -> (String, Vec<String>) {
+        let halves = |url: &str| -> (String, Vec<(String, bool)>) {
             let (address, qs) = url.split_once('?').unwrap_or((url, ""));
             (address.to_string(), names(qs))
         };
@@ -100,7 +104,12 @@ impl Endpoint {
                     .is_some_and(|word| !word.is_empty() && !word.contains('/')),
                 None => address == path,
             };
-            there && wanted.iter().all(|name| given.contains(name))
+            there
+                && wanted.iter().all(|(name, valued)| {
+                    given
+                        .iter()
+                        .any(|(n, v)| n == name || name.contains(slot) && v == valued)
+                })
         };
         fits(&self.url, "{query}")
             || self
