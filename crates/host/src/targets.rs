@@ -1140,13 +1140,13 @@ mod tests {
             tvmaze_id: Some(1),
             ..first()
         };
-        assert_eq!(of(&numbered, vec![second()]), []);
+        assert!(of(&numbered, vec![second()]).is_empty());
         let entry = wire::Series {
             anilist_id: Some(1),
             total_episodes: Some(12),
             ..first()
         };
-        assert_eq!(of(&entry, vec![second()]), []);
+        assert!(of(&entry, vec![second()]).is_empty());
         // A sequel's own folder: its files say no season, and its releases may.
         let sequel = wire::Series {
             title: "Moon Garden 2nd Season".into(),
