@@ -341,8 +341,10 @@ async fn trusted(
         let verdict = verdict_for(&team, from.ip(), home_listener);
         let outside = verdict == trust::Verdict::Outside;
         // Off the tailnet a request can be read on the way, and the nonces this core
-        // has seen say nothing of what was answered before it started.
-        let up = outside.then(|| team.keys.up());
+        // has seen say nothing of what was answered before it started. The same goes on
+        // the tailnet while the key may be all that says who asks (#1830).
+        let by_key = !outside && team.unsaid();
+        let up = (outside || by_key).then(|| team.keys.up());
         let proof = team
             .keys
             .judge(header.as_deref(), &method, &path, time::now_secs(), up);
@@ -394,8 +396,10 @@ async fn trusted(
             // the tailnet (#1830). On a tagged machine nobody owns yet that says no more.
             if let (Some((Asker::Undecided, _)), keys::Proof::Paired { key, .. }) = (&asker, &proof)
                 && sent_here
+                && by_key
+                && team.unsaid()
                 && let Some(PairedAs::Asker(who, me)) = team.paired_unplaced(key)
-                && !matches!(who, Asker::Unknown | Asker::Undecided)
+                && who != Asker::Unknown
             {
                 asker = Some((who, me));
                 way = Way::Key;
@@ -482,6 +486,11 @@ async fn trusted(
         Judged::Refused(why) => return error(StatusCode::FORBIDDEN, &why),
         Judged::Nobody => {
             tracing::debug!("host refused {from}: no person for it on the tailnet");
+            // Not while this computer cannot tell its own owner either: a device paired
+            // while nobody was picked is somebody's once one is (#1830).
+            if host.owner_id().is_none() {
+                return undecided(&host);
+            }
             return error(StatusCode::FORBIDDEN, trust::UNKNOWN_PERSON);
         }
         Judged::Limited => {

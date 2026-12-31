@@ -800,6 +800,8 @@ fn a_friends_device_is_not_kept_as_the_owners_while_nobody_is_picked() {
     core.host().tailnet(true);
     let (status, body) = home.get(&rt, wire::SNAPSHOT);
     assert_eq!(status, 403, "{body}");
+    // Under the code that has a phone keep what it sent until somebody is picked.
+    assert_eq!(body["core"]["Service"]["code"], wire::UNDECIDED, "{body}");
     core.call(Call::SetTailnetOwner { user: "100".into() })
         .unwrap();
     let hello = home.hello(&rt);
@@ -851,6 +853,30 @@ fn a_phone_that_pairs_while_the_tailnet_cannot_be_read_is_known_by_its_key() {
     assert_eq!(phone.call(&rt, &asked, &asked), 403);
     phone.pair(&rt, &core);
     assert_eq!(phone.call(&rt, &asked, &asked), 200);
+    // The phone's first hello goes unsigned and is nobody's; asked again signed, the
+    // computer offers it all that is the owner's.
+    let (_, bare) = get(&rt, &format!("{}{HELLO}", phone.base));
+    let offers = |features: &[String], f: &str| features.iter().any(|x| x == f);
+    let bare: Hello = serde_json::from_value(bare).unwrap();
+    assert!(bare.profile.is_none() && !offers(&bare.features, wire::FEATURE_TRACKERS));
+    let signed = phone.hello(&rt).features;
+    for f in [
+        wire::FEATURE_TRACKERS,
+        wire::FEATURE_EDITS,
+        wire::FEATURE_PICTURES,
+        wire::FEATURE_DOWNLOADS,
+    ] {
+        assert!(offers(&signed, f), "{f}: {signed:?}");
+    }
+    // A proof from before this core started may have been answered then.
+    let path = phone.sent_to(wire::SNAPSHOT);
+    let old = phone
+        .key
+        .sign(&phone.host_key, now() - 60, "old", "GET", &path);
+    let request = client()
+        .get(format!("{}{path}", phone.base))
+        .header(wire::proof::HEADER, old);
+    assert_eq!(rt.block_on(send(request)).0, 403);
     // The key alone says who asks, so another call under its proof is refused, and so is
     // one whose body was never signed.
     let swapped = Call::OpenPlayback { file: 1 };

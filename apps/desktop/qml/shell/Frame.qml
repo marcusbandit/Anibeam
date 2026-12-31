@@ -967,10 +967,11 @@ FocusScope {
             covered: frame.onboardingShown && frame.onboarding.steps[frame.onboarding.step].key === "devices"
         }
         // Whose computer this is, on one tagged in the tailnet (#1830): under the asks a
-        // person waits on, never over an episode, nor over Settings, which has the same pick
+        // person waits on, never over an episode, a sheet or the onboarding, nor over
+        // Settings, which has the same pick
         OwnerAsk {
             z: 22
-            held: ["player", "settings"].indexOf(nav.current.page) >= 0
+            held: updateNotice.covered || ["player", "settings"].indexOf(nav.current.page) >= 0
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: pairAsk.visible ? pairAsk.bottom : discordAsk.visible ? discordAsk.bottom : parent.top
             anchors.topMargin: theme.space(4)
@@ -1291,14 +1292,12 @@ FocusScope {
             return Qt.formatDateTime(d, words.t("activity-drawer-stamp-format"))
         return formatDate(d) + " " + formatTime(d)
     }
-    PrivacyBlur { id: namesVeil; visible: false }
     // The Tailscale users a computer can belong to, as buttons and lists name them: two of one
-    // name are told apart by their login, and privacy mode hides them all
+    // name are told apart by their login
     function userNames(users) {
         return users.map(function(u) {
             var same = users.filter(function(o) { return o.name === u.name }).length > 1
-            var name = same && u.login ? u.login : u.name
-            return namesVeil.privacyOn ? namesVeil.mask(name) : name
+            return same && u.login ? u.login : u.name
         })
     }
     function askPrivacyReveal(item, confirmFn) { privacyPopover.open(item, confirmFn) }

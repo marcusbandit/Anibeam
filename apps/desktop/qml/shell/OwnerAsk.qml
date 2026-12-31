@@ -79,18 +79,27 @@ Frost {
                 Tooltip { msg: "action-close" }
             }
         }
-        Flow {
+        // Privacy mode hides the names until they are asked for, and nobody is picked unread
+        PrivacyBlur {
+            id: veil
+            objectName: "owner-ask-names"
             width: body.width
-            spacing: theme.space(2)
-            Repeater {
-                model: root.users
-                Button {
-                    required property var modelData
-                    required property int index
-                    objectName: "owner-ask-user"
-                    icon: "user"
-                    text: root.names[index] || ""
-                    onClicked: root.pick(modelData.id)
+            height: people.implicitHeight
+            Flow {
+                id: people
+                width: veil.width
+                spacing: theme.space(2)
+                Repeater {
+                    model: root.users
+                    Button {
+                        required property var modelData
+                        required property int index
+                        readonly property string name: root.names[index] || ""
+                        objectName: "owner-ask-user"
+                        icon: "user"
+                        text: veil.blurred ? veil.mask(name) : name
+                        onClicked: root.pick(modelData.id)
+                    }
                 }
             }
         }

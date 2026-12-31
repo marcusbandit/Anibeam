@@ -171,11 +171,19 @@ SettingsTab {
             objectName: "tailnet-owner"
             visible: tab.tagged
             label: words.t("settings-tailnet-owner")
-            Dropdown {
-                objectName: "tailnet-owner-pick"
-                options: [words.t("settings-tailnet-owner-nobody")].concat(frame.userNames(tab.users))
-                index: 1 + tab.users.map(function(u) { return u.id }).indexOf(tab.ownerUser)
-                onPicked: function(i) { tab.pickOwner(i) }
+            PrivacyBlur {
+                id: ownerBlur
+                // The list opens outside the pill, so the pointer leaves it to pick
+                held: ownerPick.opened
+                width: ownerPick.width
+                height: ownerPick.height
+                Dropdown {
+                    id: ownerPick
+                    objectName: "tailnet-owner-pick"
+                    options: [words.t("settings-tailnet-owner-nobody")].concat(frame.userNames(tab.users).map(function(n) { return ownerBlur.blurred ? ownerBlur.mask(n) : n }))
+                    index: 1 + tab.users.map(function(u) { return u.id }).indexOf(tab.ownerUser)
+                    onPicked: function(i) { tab.pickOwner(i) }
+                }
             }
         }
         SettingGrid {

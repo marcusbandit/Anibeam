@@ -480,7 +480,8 @@ impl HostClient {
     /// as far as pairing, as it does on the home network (#558), is asked again signed
     /// to its key, so it sees this is a phone it paired with and answers in full. That
     /// needs no pin: one is kept per address, and this may be a new address of a computer
-    /// this phone paired with at another.
+    /// this phone paired with at another. A computer paired here that cannot tell whose
+    /// this phone is by its address (#1830) is asked the same way: by its key it may.
     pub fn hello(&self) -> Result<Hello, HostError> {
         let mut hello = self.hello_unpinned()?;
         let want = pinned().get(&self.address.base_url()).cloned();
@@ -493,6 +494,17 @@ impl HostClient {
         {
             let ahead = hello.now - crate::now();
             hello = self.hello_signed(&hello.key, ahead)?;
+        } else if self.key.is_some()
+            && nobodys(&hello)
+            && want
+                .as_ref()
+                .is_some_and(|want| hello.key.eq_ignore_ascii_case(want))
+        {
+            // What the computer said already stands when this goes wrong.
+            let ahead = hello.now - crate::now();
+            if let Ok(signed) = self.hello_signed(&hello.key, ahead) {
+                hello = signed;
+            }
         }
         if let Some(want) = want
             && !hello.key.eq_ignore_ascii_case(&want)
@@ -859,6 +871,14 @@ impl HostClient {
     }
 }
 
+/// Whether a computer answered for nobody it knows: it names no person and takes nobody's
+/// trackers.
+fn nobodys(hello: &Hello) -> bool {
+    !hello.limited
+        && hello.profile.is_none()
+        && !hello.features.iter().any(|f| f == api::FEATURE_TRACKERS)
+}
+
 /// What a computer that refuses this device says: its `{"error": ...}` on a 403, the
 /// answer every route gives a device switched off there.
 fn refusal(status: u16, body: &[u8]) -> Option<String> {
@@ -1048,6 +1068,40 @@ mod proof_tests {
         assert!(line.starts_with("GET /api/v1/hello "), "{line}");
         let proven = proof::check(&header.unwrap(), &host_key, "GET", api::HELLO, ahead).unwrap();
         assert_eq!(proven.key, phone.public());
+    }
+
+    /// #1830: a computer whose Tailscale names nobody knows this phone by its key alone.
+    #[test]
+    fn a_hello_for_nobody_is_asked_again_signed_where_this_phone_is_paired() {
+        let host_key = DeviceKey::from_seed([9; 32]).public();
+        let phone = DeviceKey::from_seed([7; 32]);
+        let now = crate::now();
+        let nobodys = hello(&[api::FEATURE_PROOF], &host_key, now);
+        let owners = hello(
+            &[api::FEATURE_PROOF, api::FEATURE_TRACKERS, api::FEATURE_EDITS],
+            &host_key,
+            now,
+        );
+        let edits = |h: &Hello| h.features.iter().any(|f| f == api::FEATURE_EDITS);
+        let (address, seen) = host_answering(vec![nobodys.clone(), owners.clone()]);
+        pin_host_key(&address, Some(&host_key));
+        let client = HostClient::new(agent(), address).with_key(phone.clone());
+        assert!(edits(&client.hello().unwrap()));
+        assert_eq!(seen.recv().unwrap().1, None, "the first hello goes unsigned");
+        assert!(seen.recv().unwrap().1.is_some());
+
+        // One that knows whose this phone is hears one hello, and so does one it is not
+        // paired with.
+        for (answer, pin) in [(&owners, true), (&nobodys, false)] {
+            let (address, seen) = host_answering(vec![answer.clone(), owners.clone()]);
+            if pin {
+                pin_host_key(&address, Some(&host_key));
+            }
+            let client = HostClient::new(agent(), address).with_key(phone.clone());
+            client.hello().unwrap();
+            assert_eq!(seen.recv().unwrap().1, None);
+            assert!(seen.try_recv().is_err());
+        }
     }
 
     /// A pin belongs to one address. The phone paired with this computer at another.

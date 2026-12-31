@@ -158,9 +158,6 @@ pub struct Host {
     /// The tailnet did not say whose this computer is when the owner's other computers
     /// were to be pulled from, so the supervisor tries again at its next look.
     pub(crate) history_owed: AtomicBool,
-    /// Whether anybody owns this computer is still to be looked at, and said when nobody
-    /// does ([`say_ownerless`]).
-    ownerless_owed: AtomicBool,
     /// Where a test has other computers answer, by the base URL each has on the tailnet.
     #[cfg(test)]
     stand_ins: Mutex<std::collections::HashMap<String, String>>,
@@ -258,7 +255,6 @@ impl Host {
             fixed_status: Mutex::new(None),
             pulled: Mutex::new(std::collections::HashMap::new()),
             history_owed: AtomicBool::new(false),
-            ownerless_owed: AtomicBool::new(false),
             #[cfg(test)]
             stand_ins: Mutex::new(std::collections::HashMap::new()),
             keys: keys::Keys::new(),
@@ -366,7 +362,7 @@ impl Host {
                 return slot.1.clone();
             }
         }
-        let _reading = recover(&self.reading);
+        let reading = recover(&self.reading);
         // Another request may have read it while this one waited.
         {
             let slot = recover(&self.tailnet);
@@ -381,12 +377,18 @@ impl Host {
             .and_then(trust::read_status)
             .map(|t| Arc::new(t.owned_by(&picked)));
         self.see_owner(read.as_deref());
-        let mut slot = recover(&self.tailnet);
-        slot.0 = Some(Instant::now());
-        if read.is_some() {
-            slot.1 = read;
-        }
-        slot.1.clone()
+        let (was, now) = {
+            let mut slot = recover(&self.tailnet);
+            let was = slot.1.clone();
+            slot.0 = Some(Instant::now());
+            if read.is_some() {
+                slot.1 = read;
+            }
+            (was, slot.1.clone())
+        };
+        drop(reading);
+        say_ownerless(self, was.as_deref(), now.as_deref());
+        now
     }
 
     /// The tailnet as last read, without reading it: for a caller that must
@@ -437,10 +439,10 @@ impl Host {
 
     /// Whose request it is (`trust::asker`), and this machine's own Tailscale user when
     /// the tailnet names one. A device the last read cannot place reads the tailnet
-    /// again first: it may have just joined. So does any device while the tailnet does
-    /// not say whose machine this is, unless it is tagged, which reading again does not
-    /// change. This machine is the owner without a read.
-    pub fn asker(&self, from: std::net::IpAddr) -> (Asker, Option<TailnetUser>) {
+    /// again first: it may have just joined. While the tailnet does not say whose machine
+    /// this is, a worker reads it again for the next request and nobody waits: `tailscale`
+    /// may be hanging. This machine is the owner without a read.
+    pub fn asker(self: &Arc<Self>, from: std::net::IpAddr) -> (Asker, Option<TailnetUser>) {
         let me = |t: &Option<Arc<trust::Tailnet>>| t.as_ref().and_then(|t| t.owner().cloned());
         if from.is_loopback() {
             return (Asker::Owner, me(&self.tailnet_now()));
@@ -455,8 +457,14 @@ impl Host {
         };
         let first = self.tailnet(false);
         let asked = ask(&first);
-        let says = first.as_ref().is_some_and(|t| t.says_whose());
-        if asked == Asker::Owner || (says && asked != Asker::Unknown) {
+        if asked != Asker::Unknown {
+            // One worker at a time: while one reads, the rest would only wait for it.
+            if asked == Asker::Undecided && self.unsaid() && self.reading.try_lock().is_ok() {
+                let host = self.clone();
+                self.services.handle.spawn_blocking(move || {
+                    host.tailnet(true);
+                });
+            }
             return (asked, me(&first));
         }
         let again = self.tailnet(true);
@@ -499,7 +507,7 @@ impl Host {
     /// The Tailscale user this machine belongs to: the one the tailnet names, or the
     /// one it named last while it does not say. The pick for a tagged machine is not
     /// asked, since the machine may not be tagged any more.
-    fn owner_id(&self) -> Option<String> {
+    pub(crate) fn owner_id(&self) -> Option<String> {
         match self.tailnet_now().filter(|t| t.says_whose()) {
             Some(t) => t.me_user.clone(),
             None => Some(recover(&self.owner_seen).clone()).filter(|id| !id.is_empty()),
@@ -512,13 +520,13 @@ impl Host {
         self.tailnet_now().is_none_or(|t| !t.says_whose())
     }
 
-    /// How the paired device with `key` is answered on the tailnet while that cannot say
-    /// whose it is (#1830): as [`Host::paired_as`] has it. A device kept without whose it
-    /// is goes as one paired on the home network, the owner's, but only on a machine
-    /// whose Tailscale never named an owner, since nothing else will ever tell.
+    /// How the paired device with `key` is answered on the tailnet while Tailscale does not
+    /// say whose this machine is (#1830): as [`Host::paired_as`] has it. A device kept
+    /// without whose it is goes as one paired on the home network, the owner's, but only on
+    /// a machine whose Tailscale never named an owner, since nothing else will ever tell.
     pub fn paired_unplaced(&self, key: &str) -> Option<PairedAs> {
         self.paired_as(key).or_else(|| {
-            (self.keys.is_paired(key) && self.unsaid() && self.owner_id().is_none())
+            (self.keys.is_paired(key) && self.owner_id().is_none())
                 .then_some(PairedAs::Asker(Asker::Owner, None))
         })
     }
@@ -705,6 +713,15 @@ fn say_devices(host: &Host) {
     );
 }
 
+/// The Tailscale users with a device that is not tagged.
+fn to_pick(t: &trust::Tailnet) -> impl Iterator<Item = &TailnetUser> {
+    t.users.iter().filter(|u| {
+        t.peers
+            .iter()
+            .any(|p| !p.tagged && p.user.as_deref() == Some(u.id.as_str()))
+    })
+}
+
 /// Whether this computer is tagged in the tailnet's ACLs, so its owner is picked
 /// (#663), and who could be picked: every Tailscale user with a device that is not
 /// tagged, by name, each with the devices `people` counts for them. Tailscale's own
@@ -714,14 +731,7 @@ fn owner_choices(host: &Host, people: &[TailnetPerson]) -> (bool, Vec<TailnetPer
     let Some(t) = host.tailnet_now() else {
         return (false, Vec::new());
     };
-    let mut users: Vec<TailnetPerson> = t
-        .users
-        .iter()
-        .filter(|u| {
-            t.peers
-                .iter()
-                .any(|p| !p.tagged && p.user.as_deref() == Some(u.id.as_str()))
-        })
+    let mut users: Vec<TailnetPerson> = to_pick(&t)
         .map(|u| {
             let mut p = person(u, t.me_user.as_deref() == Some(u.id.as_str()));
             p.devices = people
@@ -1226,7 +1236,6 @@ async fn supervise(
                             nameless = 1;
                         }
                         if let Some(host) = host.upgrade() {
-                            host.ownerless_owed.store(true, Ordering::SeqCst);
                             history::pull_all(&host);
                         }
                     }
@@ -1249,7 +1258,6 @@ async fn supervise(
         {
             let served: Vec<SocketAddr> = s.listeners.iter().map(|l| l.at).collect();
             pull_owed(&host, &served);
-            say_ownerless(&host, &served);
         }
         tokio::select! {
             _ = cancel.cancelled() => break,
@@ -1262,35 +1270,31 @@ async fn supervise(
     }
 }
 
-/// Says when this machine is tagged and nobody is picked as its owner (#1830), while that
-/// is owed (`Host::ownerless_owed`) and one of the addresses `served` is a tailnet one. A
-/// window asks who, on the event with the people to pick from; a host with none has only
-/// its log to say it in, so the line goes to the developer log alone. It stays owed until
-/// Tailscale says whose this machine is.
-fn say_ownerless(host: &Arc<Host>, served: &[SocketAddr]) -> Option<JoinHandle<()>> {
-    if !on_tailnet(served) || !host.ownerless_owed.swap(false, Ordering::SeqCst) {
-        return None;
+/// Tells the shells, after a read of the tailnet that had `was` before it, when this
+/// machine's tag, its owner or the people to pick one from changed (#1830), so a window
+/// asks whose it is as soon as nobody owns it. A host with no window has only its log to
+/// say that in, so the line goes to the developer log alone.
+fn say_ownerless(host: &Host, was: Option<&trust::Tailnet>, now: Option<&trust::Tailnet>) {
+    let ownerless =
+        |t: Option<&trust::Tailnet>| t.is_some_and(|t| t.me_tagged && t.me_user.is_none());
+    let tagged = |t: Option<&trust::Tailnet>| {
+        t.filter(|t| t.me_tagged)
+            .map(|t| (t.me_user.clone(), to_pick(t).cloned().collect::<Vec<_>>()))
+    };
+    if tagged(was) == tagged(now) {
+        return;
     }
-    let host = host.clone();
-    let handle = host.services.handle.clone();
-    Some(handle.spawn_blocking(move || {
-        let read = host.tailnet(false).filter(|t| t.says_whose());
-        let Some(t) = read else {
-            host.ownerless_owed.store(true, Ordering::SeqCst);
-            return;
-        };
-        if t.me_user.is_none() {
-            host.services.bus.emit_said(
-                Level::Warn,
-                Stage::System,
-                None,
-                OWNERLESS,
-                None,
-                EventBody::Notice,
-            );
-            say_devices(&host);
-        }
-    }))
+    if ownerless(now) && !ownerless(was) {
+        host.services.bus.emit_said(
+            Level::Warn,
+            Stage::System,
+            None,
+            OWNERLESS,
+            None,
+            EventBody::Notice,
+        );
+    }
+    say_devices(host);
 }
 
 /// What [`say_ownerless`] says.
@@ -1299,18 +1303,12 @@ const OWNERLESS: &str = "This computer is tagged in the tailnet and nobody is pi
     anibeam-cli call SetTailnetOwner --json '{\"user\":\"<id>\"}', with an id from the users \
     that anibeam-cli call ListTailnetDevices lists.";
 
-/// Whether one of the addresses `served` is a tailnet one.
-fn on_tailnet(served: &[SocketAddr]) -> bool {
-    served
-        .iter()
-        .any(|at| addr::is_tailscale(&trust::canonical(at.ip())))
-}
-
 /// Pulls from the owner's other computers again when the last try could not tell whose
 /// this computer is (`Host::history_owed`), while one of the addresses `served` is a
 /// tailnet one: with none there is nobody to pull from, and nothing to ask Tailscale.
 fn pull_owed(host: &Arc<Host>, served: &[SocketAddr]) -> Option<JoinHandle<()>> {
-    (on_tailnet(served) && host.history_owed.swap(false, Ordering::SeqCst))
+    let on_tailnet = |at: &SocketAddr| addr::is_tailscale(&trust::canonical(at.ip()));
+    (served.iter().any(on_tailnet) && host.history_owed.swap(false, Ordering::SeqCst))
         .then(|| history::pull_all(host))
 }
 
@@ -1718,44 +1716,56 @@ mod tests {
         });
     }
 
-    /// #1830: a host that starts with Tailscale still says that nobody owns it once the
-    /// status can be read, once, and in the developer log alone.
+    /// #1830: a computer that turns out to be nobody's says so with the read that finds it,
+    /// once and in the developer log alone, and a window hears who to ask about whenever
+    /// that changes.
     #[test]
-    fn a_computer_nobody_owns_says_so_once_the_tailnet_can_be_read() {
+    fn a_computer_nobody_owns_says_so_when_a_read_finds_it() {
         let dir = tempfile::tempdir().unwrap();
         let teams = Teams::open(dir.path());
         let host = &teams.host;
         let heard = Arc::new(anibeam_foundation::events::Collector::default());
         host.services.bus.subscribe(heard.clone());
-        let said = || {
-            let said = heard.events();
-            said.into_iter()
-                .filter(|e| e.message == OWNERLESS)
-                .collect::<Vec<_>>()
+        // Read again, over what was read before, as after half a minute.
+        let read = |status: &str| {
+            *recover(&host.fixed_status) = Some(status.as_bytes().to_vec());
+            recover(&host.tailnet).0 = None;
+            host.tailnet(false);
         };
-        let tailnet: SocketAddr = "100.64.0.1:8790".parse().unwrap();
-        host.set_status(Some(b"not json".to_vec()));
-        host.services.handle.clone().block_on(async {
-            assert!(say_ownerless(host, &[tailnet]).is_none(), "nothing owed");
-            host.ownerless_owed.store(true, Ordering::SeqCst);
-            say_ownerless(host, &[tailnet]).unwrap().await.unwrap();
-            assert!(said().is_empty());
+        let said = || {
+            let mut said = heard.events();
+            said.retain(|e| e.message == OWNERLESS);
+            said
+        };
+        let asked = || -> Vec<(bool, usize)> {
+            let choices = |b: EventBody| match b {
+                EventBody::TailnetDevicesChanged { tagged, users, .. } => {
+                    Some((tagged, users.len()))
+                }
+                _ => None,
+            };
+            heard.bodies().into_iter().filter_map(choices).collect()
+        };
+        let status = std::str::from_utf8(STATUS).unwrap();
+        let tagged = status.replacen(r#""UserID": 1"#, r#""Tags": ["tag:host"]"#, 1);
+        let alone =
+            r#"{"Self": {"ID": "nSelf", "Tags": ["tag:host"], "TailscaleIPs": ["100.64.0.1"]}}"#;
 
-            let status = String::from_utf8(STATUS.to_vec()).unwrap();
-            let tagged = status.replacen(r#""UserID": 1"#, r#""Tags": ["tag:host"]"#, 1);
-            host.set_status(Some(tagged.into_bytes()));
-            assert!(say_ownerless(host, &[]).is_none(), "no tailnet address");
-            say_ownerless(host, &[tailnet]).unwrap().await.unwrap();
-            assert!(say_ownerless(host, &[tailnet]).is_none(), "said once");
-        });
-        let said = said();
-        assert_eq!(said.len(), 1);
-        assert!(said[0].level == Level::Warn && said[0].plain.is_none());
-        // And a window hears who to ask about.
-        assert!(heard.events().iter().any(|e| matches!(
-            &e.body,
-            EventBody::TailnetDevicesChanged { tagged: true, users, .. } if !users.is_empty()
-        )));
+        read("not json");
+        read(status);
+        assert!(said().is_empty() && asked().is_empty(), "it has an owner");
+        // Tagged while Anibeam runs, at first with nobody else on the tailnet.
+        read(alone);
+        assert_eq!(asked(), [(true, 0)]);
+        read(&tagged);
+        read(&tagged);
+        assert_eq!(asked(), [(true, 0), (true, 3)]);
+        let line = said();
+        assert_eq!(line.len(), 1);
+        assert!(line[0].level == Level::Warn && line[0].plain.is_none());
+        // Its tag gone, the question goes too.
+        read(status);
+        assert_eq!(asked().last(), Some(&(false, 3)));
     }
 
     /// #558: switching the home network wakes the supervisor once per change, so its
