@@ -1,112 +1,149 @@
-// Interactive hitbox debug overlay: outlines every live MouseArea, text input, and scroll
-// container in the window without intercepting any pointer or keyboard events. Toggle with
-// F3+G anywhere (including over Onboarding) or from Settings > Developer.
+// Developer options: the hitbox overlay. It outlines what takes the pointer or the keyboard in
+// the whole window, popups and the player included, and takes nothing itself. F3, G or the
+// switch in Settings, Developer turns it on.
+//
+// Boxes: mouse areas, sliders and scroll bars in blue, text inputs in purple, what scrolls
+// dashed in amber, the one a left click would reach in green, and in red an area that is
+// faded to nothing and still takes clicks. A box is cropped where a clipping parent cuts it,
+// and what a shield or a popup covers is left out, since no click reaches it. A shield is a
+// mouse area that takes every button: a Blocker's, a sheet's, a pane's.
+//
+// Not boxed: pointer handlers, which are no items (the theme editor's drag handle), the
+// shields themselves, areas that pass their press on (`passesOn`), and the frame's back and
+// forward buttons.
 import QtQuick
+import QtQuick.Window
+import QtQuick.Templates as T
 import com.marcusrosado.Anibeam
 
 Item {
     id: overlay
     objectName: "hitbox-overlay"
-    anchors.fill: parent
-    z: 9999
-    // Never swallow clicks, hovers, or focus
+    // An enabled item over the window takes the hover from everything under it, handlers with
+    // blocking off included, so nothing in here may listen for the pointer
     enabled: false
 
     property var targetRoot: null
+    // In paint order, so the last one holding a point is the one a click there reaches
     property var boxes: []
     property int interactiveCount: 0
+    // The canvas lost its picture to a resize, so the next scan paints even with equal boxes
+    property bool stale: true
+    onWidthChanged: stale = true
+    onHeightChanged: stale = true
 
-    function isVisibleInTree(item) {
-        var cur = item
-        while (cur) {
-            if (cur === overlay) return false
-            if (cur.visible === false || cur.opacity <= 0.001) return false
-            cur = cur.parent
-        }
-        return true
-    }
+    // Where Controls keeps every open popup, which covers the page as a shield does
+    readonly property Item popups: T.Overlay.overlay
+
+    // Where the pointer is, read on the window's own item: an ancestor hears the hover beside
+    // whatever takes it. Made and destroyed by hand, since it does not go with the overlay.
+    property HoverHandler pointer: null
+    Component { id: pointerMaker; HoverHandler {} }
+    function dropPointer() { if (pointer) pointer.destroy(); pointer = null }
+    onTargetRootChanged: { dropPointer(); if (targetRoot) pointer = pointerMaker.createObject(targetRoot) }
+    Component.onDestruction: dropPointer()
 
     function labelFor(item) {
-        if (item.objectName && item.objectName !== "") return item.objectName
-        if (item.parent && item.parent.objectName && item.parent.objectName !== "") return item.parent.objectName
-        if (item.Accessible && item.Accessible.name && item.Accessible.name !== "") return item.Accessible.name
+        return item.objectName || (item.parent ? item.parent.objectName : "") || ""
+    }
+
+    function kindOf(it) {
+        if (!it.enabled) return ""
+        if (it instanceof MouseArea) {
+            if (it.passesOn || it.acceptedButtons === (Qt.BackButton | Qt.ForwardButton)) return ""
+            return it.acceptedButtons === Qt.AllButtons ? "cover" : "mouse"
+        }
+        if (it instanceof TextInput || it instanceof TextEdit) return it.readOnly && !it.selectByMouse ? "" : "input"
+        if (it instanceof Flickable) return it.interactive && (it.contentHeight > it.height + 1 || it.contentWidth > it.width + 1) ? "scroll" : ""
+        if (it instanceof T.Slider) return "mouse"
+        if (it instanceof T.ScrollBar) return it.interactive && it.size < 1 ? "mouse" : ""
         return ""
     }
 
+    // The part of an item inside `clip`, both in the overlay's coordinates, or null
+    function cropped(it, clip) {
+        var r = it.mapToItem(overlay, 0, 0, it.width, it.height)
+        var x = Math.max(r.x, clip.x), y = Math.max(r.y, clip.y)
+        var w = Math.min(r.x + r.width, clip.x + clip.w) - x, h = Math.min(r.y + r.height, clip.y + clip.h) - y
+        return w > 1 && h > 1 ? { x: x, y: y, w: w, h: h } : null
+    }
+
+    function walk(it, clip, faded, found) {
+        if (it === overlay) return
+        faded = faded || it.opacity <= 0.001
+        var kind = it.parent === popups ? "cover" : kindOf(it)
+        if (kind === "cover") {
+            var b = cropped(it, clip)
+            // Whatever was found so far is painted under it. What sticks out stays, and the
+            // cover stays with it, so scan() knows a click here stops at the cover.
+            if (b) for (var n = found.length - 1; n >= 0; n--) {
+                var f = found[n]
+                if (f.x >= b.x - 1 && f.y >= b.y - 1 && f.x + f.w <= b.x + b.w + 1 && f.y + f.h <= b.y + b.h + 1) found.splice(n, 1)
+            }
+            if (b) found.push({ x: b.x, y: b.y, w: b.w, h: b.h, kind: kind, left: true })
+        } else if (kind !== "" && !(faded && kind === "scroll")) {
+            var r = cropped(it, clip)
+            if (r) found.push({
+                x: Math.round(r.x) + 0.5, y: Math.round(r.y) + 0.5, w: Math.round(r.w), h: Math.round(r.h),
+                size: Math.round(it.width) + "x" + Math.round(it.height),
+                kind: kind, faded: faded, hovered: false, label: labelFor(it),
+                // The page's menu area takes right clicks alone, so a left click goes on under it
+                left: !(it instanceof MouseArea) || (it.acceptedButtons & Qt.LeftButton) !== 0
+            })
+        }
+        if (it.clip) {
+            clip = cropped(it, clip)
+            if (!clip) return
+        }
+        // Read once each: every read of a child or its z goes through the engine
+        var kids = it.children, list = [], sorted = true, last = -Infinity
+        for (var i = 0, count = kids.length; i < count; i++) {
+            var kid = kids[i]
+            if (!kid.visible) continue
+            var z = kid.z
+            if (z < last) sorted = false
+            last = z
+            list.push({ kid: kid, z: z, i: i })
+        }
+        // The engine's sort shuffles equals, so the place among the siblings breaks a tie
+        if (!sorted) list.sort(function(a, b) { return a.z - b.z || a.i - b.i })
+        for (var k = 0; k < list.length; k++) walk(list[k].kid, clip, faded, found)
+    }
+
+    function same(a, b) {
+        if (a.length !== b.length) return false
+        for (var i = 0; i < a.length; i++) for (var k in a[i]) if (a[i][k] !== b[i][k]) return false
+        return true
+    }
+
     function scan() {
-        if (!visible || !targetRoot) { boxes = []; interactiveCount = 0; canvas.requestPaint(); return }
+        if (!targetRoot) return
         var found = []
-        var count = 0
-        // When a full-window modal (like Onboarding) is up, scan only that top layer so
-        // obscured hitboxes from the page behind its Blocker don't clutter the view.
-        var scanStart = targetRoot
-        if (targetRoot.onboardingPanel && targetRoot.onboardingPanel.visible) scanStart = targetRoot.onboardingPanel
-        var stack = [scanStart]
-        var maxW = overlay.width
-        var maxH = overlay.height
-
-        while (stack.length > 0) {
-            var it = stack.pop()
-            if (!it || it === overlay || it.visible === false || it.opacity <= 0.001) continue
-
-            var typeName = String(it)
-            var kind = ""
-            if (typeName.indexOf("QQuickMouseArea") === 0) {
-                if (it.enabled !== false) kind = "mouse"
-            } else if (typeName.indexOf("QQuickTextInput") === 0 || typeName.indexOf("QQuickTextEdit") === 0) {
-                if (it.enabled !== false && it.readOnly !== true) kind = "input"
-            } else if (typeName.indexOf("QQuickFlickable") === 0 && it.interactive === true && it.contentHeight > it.height + 1) {
-                kind = "scroll"
-            }
-
-            if (kind !== "" && it.width > 1 && it.height > 1) {
-                var tl = it.mapToItem(overlay, 0, 0)
-                var w = it.width
-                var h = it.height
-                // Skip full-window background blockers that cover the entire viewport
-                var isBackdrop = (kind === "mouse" && w >= maxW - 2 && h >= maxH - 2)
-                if (!isBackdrop && tl.x + w > 0 && tl.y + h > 0 && tl.x < maxW && tl.y < maxH) {
-                    var hovered = (kind === "mouse" && it.containsMouse === true)
-                    if (kind !== "scroll") count++
-                    found.push({
-                        x: Math.round(tl.x) + 0.5,
-                        y: Math.round(tl.y) + 0.5,
-                        w: Math.round(w),
-                        h: Math.round(h),
-                        kind: kind,
-                        hovered: hovered,
-                        label: labelFor(it)
-                    })
-                }
-            }
-
-            var kids = it.children
-            if (kids) {
-                for (var i = kids.length - 1; i >= 0; i--) stack.push(kids[i])
+        walk(targetRoot, { x: 0, y: 0, w: width, h: height }, false, found)
+        if (pointer && pointer.hovered) {
+            var p = pointer.point.position
+            for (var i = found.length - 1; i >= 0; i--) {
+                var f = found[i]
+                if (f.kind === "scroll" || !f.left || p.x < f.x || p.y < f.y || p.x > f.x + f.w || p.y > f.y + f.h) continue
+                if (f.kind !== "cover") f.hovered = true
+                break
             }
         }
-
-        // Draw scroll containers first, then normal hitboxes, then hovered hitboxes on top
-        found.sort(function(a, b) {
-            var pa = a.hovered ? 2 : a.kind === "scroll" ? 0 : 1
-            var pb = b.hovered ? 2 : b.kind === "scroll" ? 0 : 1
-            return pa - pb
-        })
+        found = found.filter(function(f) { return f.kind !== "cover" })
+        if (!stale && same(found, boxes)) return
+        stale = false
         boxes = found
-        interactiveCount = count
+        interactiveCount = found.filter(function(f) { return f.kind !== "scroll" }).length
         canvas.requestPaint()
     }
 
     Timer {
         interval: 150
         repeat: true
-        running: overlay.visible
+        running: overlay.visible && overlay.Window.visibility !== Window.Hidden && overlay.Window.visibility !== Window.Minimized
         triggeredOnStart: true
         onTriggered: overlay.scan()
     }
-    onWidthChanged: if (visible) scan()
-    onHeightChanged: if (visible) scan()
-    onVisibleChanged: if (visible) scan()
 
     Canvas {
         id: canvas
@@ -115,22 +152,26 @@ Item {
         onPaint: {
             var ctx = getContext("2d")
             ctx.clearRect(0, 0, width, height)
-            var list = overlay.boxes
-            if (!list || list.length === 0) return
+            // Scroll containers first, then the rest, then the one under the pointer on top
+            var list = [0, 1, 2].reduce(function(all, rank) {
+                return all.concat(overlay.boxes.filter(function(b) { return (b.hovered ? 2 : b.kind === "scroll" ? 0 : 1) === rank }))
+            }, [])
 
-            ctx.font = "600 10px monospace" // i18n: none
+            ctx.font = "600 10px monospace"
             ctx.textBaseline = "top"
 
             for (var i = 0; i < list.length; i++) {
                 var b = list[i]
                 var stroke = b.hovered ? "#4ade80"
+                           : b.faded ? "#f87171"
                            : b.kind === "input" ? "#c084fc"
-                           : b.kind === "scroll" ? "rgba(251, 191, 36, 0.55)" // i18n: none
-                           : "rgba(56, 189, 248, 0.85)" // i18n: none
-                var fill = b.hovered ? "rgba(74, 222, 128, 0.16)" // i18n: none
-                         : b.kind === "input" ? "rgba(192, 132, 252, 0.10)" // i18n: none
+                           : b.kind === "scroll" ? "rgba(251, 191, 36, 0.55)"
+                           : "rgba(56, 189, 248, 0.85)"
+                var fill = b.hovered ? "rgba(74, 222, 128, 0.16)"
+                         : b.faded ? "rgba(248, 113, 113, 0.12)"
+                         : b.kind === "input" ? "rgba(192, 132, 252, 0.10)"
                          : b.kind === "scroll" ? "transparent"
-                         : "rgba(56, 189, 248, 0.07)" // i18n: none
+                         : "rgba(56, 189, 248, 0.07)"
 
                 ctx.save()
                 if (b.kind === "scroll") ctx.setLineDash([5, 4])
@@ -145,13 +186,12 @@ Item {
 
                 // Size + name tag: always on hovered, and compact size on reasonably sized hitboxes
                 if (b.hovered || (b.kind !== "scroll" && b.w >= 48 && b.h >= 22)) {
-                    var dims = b.w + "x" + b.h
-                    var tag = b.hovered && b.label !== "" ? (b.label + "  " + dims) : dims
+                    var tag = b.hovered && b.label !== "" ? (b.label + "  " + b.size) : b.size
                     var tw = ctx.measureText(tag).width + 8
                     var th = 14
                     var tx = Math.max(2, Math.min(width - tw - 2, b.x))
                     var ty = b.y >= th + 2 ? b.y - th - 1 : b.y + 2
-                    ctx.fillStyle = b.hovered ? "rgba(10, 14, 20, 0.92)" : "rgba(10, 14, 20, 0.72)" // i18n: none
+                    ctx.fillStyle = b.hovered ? "rgba(10, 14, 20, 0.92)" : "rgba(10, 14, 20, 0.72)"
                     ctx.fillRect(tx, ty, tw, th)
                     ctx.fillStyle = b.hovered ? "#4ade80" : stroke
                     ctx.fillText(tag, tx + 4, ty + 2)
@@ -179,7 +219,7 @@ Item {
                 role: "figure"
                 font.pointSize: theme.typeSmall
                 color: "#e2f2ff"
-                text: "HITBOXES · " + overlay.interactiveCount + " · F3+G" // i18n: none
+                text: "HITBOXES · " + overlay.interactiveCount + " · F3, G"
             }
         }
     }

@@ -124,7 +124,7 @@ Sheet {
         var r = Door.call("TriageAgent", {})
         root.agent = !r.error && r.reply && r.reply.name ? r.reply.name : ""
         if (root.suggestion && fill) root.useSuggestion()
-        list.contentY = 0
+        list.positionViewAtBeginning()
         root.present()
         panelFocus.forceActiveFocus()
     }

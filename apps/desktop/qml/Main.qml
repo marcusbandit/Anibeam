@@ -376,11 +376,18 @@ Window {
     // Dev live reload: snapshot the current route (including Settings sub-tab and
     // Onboarding step), unload Frame so its QML objects can be collected, clear the
     // engine's component cache on the next tick, and reload from disk.
+    //
+    // The frame goes through Qt.callLater, behind the calls already queued on it: unloading
+    // it takes the engine from its contexts, and a Loader.setSource() run after that crashes
+    // the process (#1585).
     function reloadQml() {
         if (!window.frameReady) return
         if (window.reloadingQml) { window.pendingReload = true; return }
         window.reloadingQml = true
         window.pendingReload = false
+        Qt.callLater(window.unloadFrame)
+    }
+    function unloadFrame() {
         var snap = window.snapshotRoute()
         if (snap) {
             window.reloadState = snap

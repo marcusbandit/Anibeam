@@ -53,13 +53,16 @@ pub static MIGRATIONS: LazyLock<Migrations<'static>> = LazyLock::new(|| {
         M::up(include_str!("sql/0036_local_entries_profiles.sql")).foreign_key_check(),
         M::up(include_str!("sql/0037_rewatches.sql")).foreign_key_check(),
         M::up(include_str!("sql/0038_databases_of_their_own.sql")).foreign_key_check(),
-        M::up(include_str!("sql/0039_tmdb_match_with_anilist_id.sql")).foreign_key_check(),
+        // Adds places and touches no row, so there is no key to check.
+        M::up(include_str!("sql/0039_only_what_is_used.sql")),
+        // Changes no key either.
+        M::up(include_str!("sql/0040_tmdb_match_with_anilist_id.sql")),
     ])
 });
 
 /// The count. Private to the crate so this `usize` never crosses the
 /// contract boundary (constraint 10 forbids `usize` in any exported type).
-pub(crate) const SCHEMA_VERSION: usize = 39;
+pub(crate) const SCHEMA_VERSION: usize = 40;
 
 /// The last version of the one database everything used to be in, `library.db` (#2026).
 /// `one_file` brings an old file up to it before it takes the stats and the settings out.
@@ -93,7 +96,7 @@ pub(crate) const LOCAL_ENTRIES_PROFILES: usize = 36;
 
 /// The version that makes a TMDB match with an AniList id the AniList match (#1683).
 #[cfg(test)]
-pub(crate) const TMDB_WITH_ANILIST: usize = 39;
+pub(crate) const TMDB_WITH_ANILIST: usize = 40;
 
 /// Brings a copy of the old one database up to its own last version, and no further.
 pub(crate) fn apply_one_file(conn: &mut Connection) -> Result<(), CoreError> {

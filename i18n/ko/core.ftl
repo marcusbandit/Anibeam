@@ -348,6 +348,7 @@ core-cast-device-gone = 그 기기가 더 이상 네트워크에 없어요
 core-cast-not-a-playlist = 재생목록 주소가 아니에요
 core-cast-nothing = 캐스트 중인 항목이 없어요
 core-cast-still-starting = 기기가 아직 시작 중이에요
+core-cast-subtitles-inside = 이 파일 안에 들어 있는 자막은 TV로 보낼 수 없어요. 에피소드 옆에 별도 자막 파일을 두거나 자막을 끄고 캐스트하세요.
 core-cast-no-route = 이 기기에서 TV로 가는 경로가 없어요
 core-cast-no-control = TV가 제어 주소를 알려 주지 않았어요
 core-cast-not-handed = 상대 컴퓨터가 에피소드를 보내지 못했어요: { $error }

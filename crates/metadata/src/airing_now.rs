@@ -340,7 +340,7 @@ pub fn refresh_call(
         .services
         .jobs
         .clone()
-        .start(JobKind::RefreshAiringNow, move |_| async move {
+        .start(JobKind::RefreshAiringNow, async move |_| {
             refresh(owner, pick).await
         });
     reads.insert(key, job);

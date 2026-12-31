@@ -2,10 +2,12 @@ mod files;
 pub mod migrations;
 mod one_file;
 pub mod origins;
+pub mod packed;
 pub mod settings;
 pub mod sql;
 #[doc(hidden)]
 pub mod testing;
+mod tidy;
 
 use std::path::Path;
 use std::sync::mpsc::{self, Sender};
@@ -222,6 +224,37 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("data").join("library.db")).unwrap();
         (dir, store)
+    }
+
+    /// One large write leaves a log as large behind, which used to stay for as long as
+    /// Anibeam ran.
+    #[test]
+    fn the_log_is_cut_back_after_a_large_write() {
+        let (dir, store) = open_temp();
+        let log = dir.path().join("data").join("library.db-wal");
+        store
+            .tx(|tx| {
+                Ok(tx.execute_batch(
+                    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600000)
+                     INSERT INTO imdb_ratings (id, rating, votes) SELECT i, 70, i FROM n;",
+                )?)
+            })
+            .unwrap();
+        let large = std::fs::metadata(&log).unwrap().len();
+        for id in 1..=2 {
+            store
+                .tx(move |tx| {
+                    tx.execute("DELETE FROM imdb_ratings WHERE id = ?1", [id])?;
+                    Ok(())
+                })
+                .unwrap();
+        }
+        let after = std::fs::metadata(&log).unwrap().len();
+        assert!(
+            large > 5_000_000 && after <= 4 * 1024 * 1024,
+            "{large} to {after}"
+        );
+        store.close();
     }
 
     /// A version 2 database keys every episode by its bare number. 0003

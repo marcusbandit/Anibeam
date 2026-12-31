@@ -194,6 +194,7 @@ dependencies = [
  "anibeam-room",
  "apple-native-keyring-store",
  "directories",
+ "flate2",
  "if-addrs 0.13.4",
  "keyring-core",
  "regex",

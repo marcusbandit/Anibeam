@@ -97,9 +97,14 @@ fn view(l: &Linked) -> CastLink {
         file.tracks
             .iter()
             .filter(|t| t.kind == kind)
-            .map(|t| CastTrack {
+            .zip(1..)
+            .map(|(t, place)| CastTrack {
                 id: t.id as u64,
-                label: tracks::label(t),
+                // A file beside the episode has no number of its own to be named by.
+                label: tracks::label(&Track {
+                    id: if t.id < BESIDE { t.id } else { place },
+                    ..t.clone()
+                }),
             })
             .collect()
     };
@@ -689,15 +694,16 @@ fn read_file(playback: &Playback, session: &PlaybackSession) -> Result<File, Cor
     let matroska = path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("mkv") || e.eq_ignore_ascii_case("webm"));
-    // Anything else goes to the TV as it is, with whatever it makes of its tracks.
-    if !matroska {
-        return Ok(File::default());
-    }
-    let mkv = mkv::open(path).map_err(|message| CoreError::Io {
-        path: None,
-        message,
-    })?;
-    let mut file = from_matroska(&mkv);
+    let mut file = if matroska {
+        let mkv = mkv::open(path).map_err(|message| CoreError::Io {
+            path: None,
+            message,
+        })?;
+        from_matroska(&mkv)
+    } else {
+        // It goes to the TV as it is, with whatever the TV makes of its own tracks.
+        File::default()
+    };
     for (i, side) in session.sidecars.iter().enumerate() {
         let text = Path::new(&side.path)
             .extension()
@@ -709,7 +715,7 @@ fn read_file(playback: &Playback, session: &PlaybackSession) -> Result<File, Cor
                 id,
                 kind: "sub".into(),
                 lang: side.language.clone(),
-                title: None,
+                title: side.title.clone(),
                 default: false,
                 forced: false,
                 external: true,

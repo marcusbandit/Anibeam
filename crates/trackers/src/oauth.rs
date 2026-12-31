@@ -102,7 +102,7 @@ pub fn connect(trackers: &Arc<Trackers>, t: Tracker) -> Result<u64, CoreError> {
         .services
         .jobs
         .clone()
-        .start(JobKind::ConnectTracker, move |ctx| async move {
+        .start(JobKind::ConnectTracker, async move |ctx| {
             run(owner, ctx, t, client_id, client_secret, port).await
         }))
 }
@@ -120,7 +120,7 @@ enum Callback {
 
 async fn run(
     trackers: Arc<Trackers>,
-    ctx: Arc<JobCtx>,
+    ctx: &JobCtx,
     t: Tracker,
     client_id: String,
     client_secret: Option<String>,

@@ -63,14 +63,14 @@ pub fn start(host: &Arc<Host>, path: &str) -> Result<u64, CoreError> {
         .services
         .jobs
         .clone()
-        .start(JobKind::Import, move |ctx| async move {
+        .start(JobKind::Import, async move |ctx| {
             run(owner, ctx, doc, ignored).await
         }))
 }
 
 async fn run(
     host: Arc<Host>,
-    ctx: Arc<JobCtx>,
+    ctx: &JobCtx,
     doc: Document,
     ignored: Vec<String>,
 ) -> Result<Finished, CoreError> {

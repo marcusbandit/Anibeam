@@ -184,6 +184,11 @@ pub fn unpack(text: &str) -> Vec<Entry> {
         .collect()
 }
 
+/// A reply as it is stored, compressed. None for one that does not read.
+pub fn packed(bytes: &[u8]) -> Option<Value> {
+    serde_json::from_str(&anibeam_foundation::store::packed::unpack(bytes)?).ok()
+}
+
 /// A list of ids as it is stored.
 pub fn ids(text: &str) -> Vec<u64> {
     serde_json::from_str::<Vec<u64>>(text).unwrap_or_default()
