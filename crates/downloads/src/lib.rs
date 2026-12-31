@@ -33,6 +33,7 @@ pub mod replace;
 pub mod rewire;
 pub mod rolling;
 pub mod seed;
+pub mod seeding;
 pub mod settings;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -378,6 +379,14 @@ async fn ensure_torrent(downloads: &Downloads) -> Result<DownloadSettings, CoreE
     }
     if s.torrent_mode == TorrentMode::Managed {
         start_managed(downloads, &s).await?;
+        // Also one that was up already, started by a build that let it seed for ever (#2286)
+        if downloads.unattended_allowed() {
+            let http = downloads.services.http.clone();
+            let own = QbtClient::new(&s.torrent_url, managed::USERNAME, "", http);
+            if let Err(e) = own.seed_nothing().await {
+                tracing::warn!("Anibeam's qBittorrent was not told to stop finished torrents: {e}");
+            }
+        }
     }
     Ok(s)
 }
@@ -665,6 +674,9 @@ async fn run_connect(downloads: Arc<Downloads>, ctx: &JobCtx) -> Result<Finished
     read_native_endpoints(&downloads).await?;
     // A first connect may fetch Anibeam's own qbittorrent-nox: the page shows how far
     downloads.watch_setup(ctx, probe_torrent(&downloads)).await;
+    if downloads.unattended_allowed() {
+        settle_seeding(&downloads).await;
+    }
     let status = status_async(&downloads).await?;
     let level = if status.torrent.connected == before {
         Level::Debug
@@ -684,6 +696,16 @@ async fn run_connect(downloads: Arc<Downloads>, ctx: &JobCtx) -> Result<Finished
         message: describe(&status),
         body: EventBody::DownloadsStatusChanged { status },
     })
+}
+
+/// Has the subscriptions seed or not as their sources are set, on a client already reached.
+async fn settle_seeding(downloads: &Arc<Downloads>) {
+    if downloads.state().torrent.connected
+        && let Some(qbt) = running_qbt(downloads)
+        && let Err(e) = seeding::settle_rules(downloads, &qbt).await
+    {
+        tracing::warn!("the subscriptions were not told whether to seed: {e}");
+    }
 }
 
 /// What the releases below ask of the downloads (#854).
@@ -708,6 +730,15 @@ pub(crate) fn repo_endpoints_changed(downloads: &Arc<Downloads>) {
             );
         }
     });
+}
+
+/// The person turned a source's seeding on or off (#2286): the subscriptions on it follow now.
+pub fn source_seeds_changed(downloads: &Arc<Downloads>) {
+    let owner = downloads.clone();
+    downloads
+        .services
+        .handle
+        .spawn(async move { settle_seeding(&owner).await });
 }
 
 /// The core's own sources as the downloads page lists them, keys masked, into the state
@@ -1764,7 +1795,12 @@ pub fn download_telling(
             let home = home?;
             let backend = DownloadsBackend::open(&owner).await?;
             let result = backend
-                .download(&plan.now, name.as_deref(), home.as_deref())
+                .download(
+                    &plan.now,
+                    name.as_deref(),
+                    home.as_deref(),
+                    options.provider.trim(),
+                )
                 .await?;
             // A client that ignored the save path put them under its own root
             move_home(&owner, &plan.now, &result, home.as_deref());
@@ -1923,11 +1959,13 @@ pub(crate) fn move_home(
 
 /// A link into the films' folder. With `needs_video` it is checked for a
 /// video once the client knows its files, as a download with
-/// `DownloadOptions::needs_video` is (`replace`).
+/// `DownloadOptions::needs_video` is (`replace`). `provider` is the source it was
+/// found on, empty for a pasted link.
 pub fn movie(
     downloads: &Arc<Downloads>,
     link: String,
     needs_video: bool,
+    provider: String,
 ) -> Result<u64, CoreError> {
     let link = anibeam_foundation::magnet::normalize(&link);
     let scheme = |s: &str| {
@@ -1947,7 +1985,7 @@ pub fn movie(
         .clone()
         .start(JobKind::Download, async move |_| {
             let backend = DownloadsBackend::open(&owner).await?;
-            let result = backend.movie(&link).await?;
+            let result = backend.movie(&link, provider.trim()).await?;
             if needs_video {
                 match (
                     replace::video_followup(&link, &result),
@@ -2045,16 +2083,38 @@ pub fn control(
         .clone()
         .start(JobKind::ControlTorrents, async move |_| {
             let client = qbt_client(&owner).await?;
+            let mut hashes = hashes;
             let verb = match &action {
                 TorrentAction::Stop => {
                     client.stop(&hashes).await?;
                     "Stopped"
                 }
                 TorrentAction::Start => {
-                    client.start(&hashes).await?;
+                    // One that is all there would only seed, which is `Seed`'s to ask for
+                    let done: std::collections::HashSet<String> = client
+                        .torrents_named(&hashes)
+                        .await?
+                        .iter()
+                        .filter(|t| seeding::only_seeds(t))
+                        .map(|t| t.hash.to_ascii_lowercase())
+                        .collect();
+                    hashes.retain(|h| !done.contains(&h.to_ascii_lowercase()));
+                    if !hashes.is_empty() {
+                        client.start(&hashes).await?;
+                    }
                     "Started"
                 }
+                TorrentAction::Seed => {
+                    client.seed(&hashes).await?;
+                    "Seeding"
+                }
                 TorrentAction::Delete { files } => {
+                    // With the drive out the files would stay, and be back with it
+                    if *files && settings::files_here(&load_settings(&owner.services).await?) {
+                        for t in client.torrents_named(&hashes).await? {
+                            reachable(&owner.services, Some(&t.save_path))?;
+                        }
+                    }
                     client.delete(&hashes, *files).await?;
                     if *files {
                         "Deleted, files included,"
@@ -2081,11 +2141,16 @@ pub fn control(
             };
             let n = hashes.len() as u64;
             let said = match &action {
+                _ if n == 0 => None,
                 TorrentAction::Stop => {
                     Some(anibeam_contract::words!("core-downloads-paused", count = n))
                 }
                 TorrentAction::Start => Some(anibeam_contract::words!(
                     "core-downloads-resumed",
+                    count = n
+                )),
+                TorrentAction::Seed => Some(anibeam_contract::words!(
+                    "core-downloads-seeding",
                     count = n
                 )),
                 TorrentAction::Delete { files: true } => Some(anibeam_contract::words!(
@@ -2100,7 +2165,7 @@ pub fn control(
             };
             Ok(Finished {
                 plain: said,
-                level: Level::Info,
+                level: if n == 0 { Level::Debug } else { Level::Info },
                 message: format!(
                     "{verb} {}",
                     plural(hashes.len() as u64, "torrent", "torrents")
@@ -2786,6 +2851,16 @@ pub fn stop_downloading(
                 batches.push(t.hash.to_ascii_lowercase());
                 let save = std::path::Path::new(&t.save_path);
                 files.extend(mine.iter().map(|f| save.join(&f.name)));
+            }
+            // With its drive out a file would stay, and be back with it
+            if here {
+                let goes = |t: &&Torrent| {
+                    let hash = t.hash.to_ascii_lowercase();
+                    whole.contains(&hash) || batches.contains(&hash)
+                };
+                for t in torrents.iter().filter(goes) {
+                    reachable(&owner.services, Some(&t.save_path))?;
+                }
             }
             if !whole.is_empty() {
                 client.delete(&whole, true).await?;

@@ -6,6 +6,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
@@ -51,9 +52,14 @@ pub struct LibraryState {
     /// settle timer is never armed for one of these: the match it would ask
     /// for is already under way.
     pub match_in_flight: Mutex<HashSet<u64>>,
-    /// Sources a person asked to scan by name, until a whole scan has read them: what is there then
-    /// is the library, also with the drive it was on before gone (`drives::remember`).
-    asked: Mutex<HashSet<u64>>,
+    /// Sources a person asked to scan by name, each with the job that was to do it, None until
+    /// that is known: what it finds is the library, also with the drive it was on before gone
+    /// (`drives::remember`). A later job may find the drive out, so one that was cancelled
+    /// leaves nothing to it, and one that `finished` before it was asked leaves it all.
+    asked: Mutex<HashMap<u64, Option<u64>>>,
+    /// The last scan that ran to its end. Until its slot is free, a call is still handed its id
+    /// though it takes no more scopes.
+    finished: AtomicU64,
     /// Scopes asked for while a scan was already walking. Scan runs one at
     /// a time, so those calls were handed the running job's id, and that
     /// job resolved its targets before the request existed: without this
@@ -1618,15 +1624,19 @@ pub fn forget_series(services: &Services, series: u64) -> Result<Reply, CoreErro
 }
 
 pub fn scan(library: &Arc<Library>, source: Option<u64>) -> Result<Reply, CoreError> {
-    // Not for a scan of everything: that names no folder whose drive may be out.
-    recover(&library.state.asked).extend(source);
-    let scope = match source {
-        Some(id) => ScanScope::Source(id),
-        None => ScanScope::All,
+    let Some(id) = source else {
+        // Not asked for by name: a scan of everything names no folder whose drive may be out.
+        let job = start(library, ScanScope::All);
+        return Ok(Reply::Started { job });
     };
-    Ok(Reply::Started {
-        job: start(library, scope),
-    })
+    // Said before the job can read the folder. Not locked over the start: that tells the
+    // shells, and one may ask for another scan from there.
+    recover(&library.state.asked).insert(id, None);
+    let job = start(library, ScanScope::Source(id));
+    if let Some(by) = recover(&library.state.asked).get_mut(&id) {
+        *by = Some(job);
+    }
+    Ok(Reply::Started { job })
 }
 
 /// Rescans one series in its source's context. A source that is not there
@@ -2036,7 +2046,11 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     let path = target.path.clone();
                     // Only for the scan that was asked for: another one may leave the
                     // source unread.
-                    let named = asked && recover(&library.state.asked).remove(&source_id);
+                    let by = asked.then(|| recover(&library.state.asked).remove(&source_id));
+                    let finished = library.state.finished.load(Ordering::SeqCst);
+                    let named = by
+                        .flatten()
+                        .is_some_and(|by| by.is_none_or(|job| job == ctx.id || job == finished));
                     // The cheap half of the question, and only the cheap
                     // half: a path that is not a directory at all is gone,
                     // and there is nothing to read. Whether a directory
@@ -2211,7 +2225,8 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                             );
                         } else if asked {
                             if named {
-                                recover(&library.state.asked).insert(source_id);
+                                let mut names = recover(&library.state.asked);
+                                names.entry(source_id).or_insert(Some(ctx.id));
                             }
                             library.state.remember_scope(ScanScope::Source(source_id));
                         } else {
@@ -2469,6 +2484,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                 // asking for a new job from here would only be handed this
                 // one's own id back.
                 let Some(next) = library.state.take_next_scope() else {
+                    library.state.finished.store(ctx.id, Ordering::SeqCst);
                     break;
                 };
                 scope = next;
@@ -2669,6 +2685,76 @@ mod tests {
         assert_eq!(rows, 1);
         assert_eq!(owner as u64, r.added[0]);
         store.close();
+    }
+
+    /// Asks for a scan of source 1 by name while a scan is ending.
+    struct AsksAtTheEnd(Mutex<Option<Arc<Library>>>, Mutex<Option<u64>>);
+
+    impl crate::Incoming for AsksAtTheEnd {
+        fn overlay(self: Arc<Self>, _: &mut [SeriesCard]) {}
+        fn overlay_detail(self: Arc<Self>, _: &mut SeriesDetail) {}
+        fn is_writing(&self, _: &str) -> bool {
+            false
+        }
+        fn files_gone(self: Arc<Self>, _: Vec<std::path::PathBuf>) {}
+        fn stop_following(self: Arc<Self>, _: u64, _: String) {}
+        fn stop_downloading(self: Arc<Self>, _: u64, _: Vec<u32>, _: String) {}
+        fn files_arrived(self: Arc<Self>) {
+            if let Some(library) = recover(&self.0).take()
+                && let Ok(Reply::Started { job }) = scan(&library, Some(1))
+            {
+                *recover(&self.1) = Some(job);
+            }
+        }
+    }
+
+    /// The job whose id it was handed takes no more scopes: the next one does it, as asked.
+    #[test]
+    fn a_scan_asked_for_as_another_ends_is_still_one_asked_for() {
+        use anibeam_foundation::store::settings as kv;
+        let dir = tempfile::tempdir().unwrap();
+        let http = anibeam_net::FakeHttp::new();
+        let running = anibeam_foundation::testing::Running::open(dir.path(), http);
+        let services = running.services.clone();
+        let net = Arc::new(anibeam_net::Net::new(services.clone(), cards::cards_for));
+        let library = Arc::new(Library::new(services.clone(), net, Default::default()));
+        let lib = dir.path().join("lib");
+        std::fs::create_dir_all(lib.join("Show")).unwrap();
+        std::fs::write(lib.join("Show/Show - 01.mkv"), b"x").unwrap();
+        // Its drive is out, and what is there is a stray until a scan is asked for by name
+        let path = lib.to_string_lossy().into_owned();
+        let seen = std::collections::BTreeMap::from([(path.clone(), (path.clone(), 40))]);
+        services
+            .store
+            .write(move |c| {
+                let sql = "INSERT INTO sources (path, available, added_at) VALUES (?1, 1, 0)";
+                c.execute(sql, [path])?;
+                kv::set(c, kv::LIBRARY_DRIVES, &seen)
+            })
+            .unwrap();
+        let out = || {
+            let drives = services.store.read(drives::Drives::load).unwrap();
+            drives.source_out(&lib.to_string_lossy())
+        };
+        let run = || {
+            let job = start(&library, ScanScope::All);
+            while services.jobs.running(JobKind::Scan).is_some() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            job
+        };
+        let asks = Arc::new(AsksAtTheEnd(
+            Mutex::new(Some(library.clone())),
+            Mutex::new(None),
+        ));
+        let above: Arc<dyn crate::Incoming> = asks.clone();
+        library.incoming.set(Arc::downgrade(&above));
+        let first = run();
+        assert_eq!(*recover(&asks.1), Some(first));
+        assert!(out());
+        run();
+        assert!(!out());
+        running.shutdown();
     }
 
     const INNER: &str = "/lib/Show/Show.S01E11-GRP";

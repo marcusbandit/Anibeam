@@ -1587,6 +1587,7 @@ torrent-row-seeders =
     }
 torrent-row-rolling = progressivo, episodi da { $next } a { $through } di { $total }
 torrent-row-stop = Ferma
+torrent-row-seed = Seed
 
 ## SourceRow
 
@@ -2419,6 +2420,8 @@ settings-find-torrent-client =
     .words = qbittorrent password nome utente indirizzo webui seedbox client torrent
 settings-find-next-few =
     .words = progressivi progressivo episodi anticipo elimina visti tieni disco spazio
+settings-find-seeding =
+    .words = seed seeding carica upload rapporto ratio torrent stanze
 settings-find-unsubscribe =
     .words = annulla iscrizione feed concluse finite
 settings-find-delete-watched =
@@ -2523,6 +2526,8 @@ settings-downloads-roll-over = Progressivi per serie oltre
 settings-downloads-roll-watched = Episodi visti
 settings-downloads-roll-delete = Elimina episodi visti
 settings-downloads-keep-behind = Episodi visti da tenere
+settings-downloads-seeding-title = Seeding
+settings-downloads-seeding-rooms = Stanze Guarda insieme
 settings-downloads-disk-title = Spazio su disco
 settings-downloads-watched-on-disk = Episodi visti su disco
 settings-downloads-watched-none = Nessuno

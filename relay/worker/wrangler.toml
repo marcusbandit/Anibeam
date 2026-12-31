@@ -17,22 +17,44 @@ class_name = "RoomObject"
 tag = "v1"
 new_sqlite_classes = ["RoomObject"]
 
-# Per address, per Cloudflare location, approximate. The namespace ids only
-# have to be unique within the account.
+# Per Cloudflare location, approximate. The namespace ids only have to be unique
+# within the account; the dev Worker has 8471 and up. README.md says what each
+# counts.
 [[ratelimits]]
 name = "CREATE_LIMIT"
 namespace_id = "8461"
-simple = { limit = 10, period = 60 }
+simple = { limit = 3, period = 60 }
 
+# The lanes in src/meter.rs: each limit here is that meter's `lane`.
 [[ratelimits]]
-name = "OPEN_LIMIT"
+name = "DOOR_ADDRESS"
 namespace_id = "8462"
-simple = { limit = 30, period = 60 }
+simple = { limit = 2, period = 60 }
 
 [[ratelimits]]
-name = "PAGE_LIMIT"
+name = "DOOR_SITE"
 namespace_id = "8463"
-simple = { limit = 60, period = 60 }
+simple = { limit = 3, period = 60 }
+
+[[ratelimits]]
+name = "DOOR_ALL"
+namespace_id = "8464"
+simple = { limit = 6, period = 60 }
+
+[[ratelimits]]
+name = "TALK_ADDRESS"
+namespace_id = "8465"
+simple = { limit = 3, period = 60 }
+
+[[ratelimits]]
+name = "TALK_SITE"
+namespace_id = "8466"
+simple = { limit = 6, period = 60 }
+
+[[ratelimits]]
+name = "TALK_ALL"
+namespace_id = "8467"
+simple = { limit = 12, period = 60 }
 
 # The usage log's sends (#1532) lived here for one deploy as UsageObject (v2)
 # and moved to the dev Worker in relay/dev. v3 deletes the class and its data.

@@ -547,3 +547,34 @@ const BYE_WAIT: Duration = Duration::from_secs(1);
 fn text(msg: &ClientMsg) -> Message {
     Message::Text(msg.to_json().into())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// The relay answers `411` to a body without a length.
+    #[tokio::test]
+    async fn a_new_room_is_asked_for_with_a_length() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let relay = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut raw = Vec::new();
+            while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
+                assert_ne!(stream.read_buf(&mut raw).await.unwrap(), 0);
+            }
+            stream
+                .write_all(b"HTTP/1.1 429 Too Many Requests\r\ncontent-length: 0\r\n\r\n")
+                .await
+                .unwrap();
+            String::from_utf8_lossy(&raw).to_lowercase()
+        });
+        let made = create(&reqwest::Client::new(), &relay, None).await;
+        assert!(matches!(made, Err(Fail::Refused(_))));
+        let head = server.await.unwrap();
+        assert!(head.starts_with("post /rooms "), "{head}");
+        assert!(head.contains("\r\ncontent-length: "), "{head}");
+        assert!(!head.contains("transfer-encoding"), "{head}");
+    }
+}

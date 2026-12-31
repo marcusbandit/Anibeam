@@ -1180,6 +1180,11 @@ core-downloads-resumed =
         [one] { $count } descarga reanudada.
        *[other] { $count } descargas reanudadas.
     }
+core-downloads-seeding =
+    { $count ->
+        [one] Compartiendo { $count } descarga.
+       *[other] Compartiendo { $count } descargas.
+    }
 core-downloads-deleted-with-files =
     { $count ->
         [one] Se eliminó { $count } descarga con sus archivos.

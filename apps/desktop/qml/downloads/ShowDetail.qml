@@ -454,6 +454,7 @@ Column {
                     torrent: modelData
                     onStop: root.control(modelData.hash, "Stop")
                     onStart: root.control(modelData.hash, "Start")
+                    onSeed: root.control(modelData.hash, "Seed")
                     onRemoveAsked: function(anchor) { root.removeTorrent(modelData, anchor) }
                 }
             }
