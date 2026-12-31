@@ -489,7 +489,10 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary], finished
         progress: card.watched,
         film: card.kind == SeriesKind::Movie,
         total: card.total_episodes.filter(|_| !card.total_is_estimate),
-        seasons: cards::counted_seasons(all.map(|(season, n)| (season.unwrap_or(1), n))),
+        seasons: cards::counted_seasons(
+            all.map(|(season, n)| (season.unwrap_or(1), n)),
+            card.format.as_deref(),
+        ),
     };
     let mut unticked = false;
     for e in &mut detail.episodes {
@@ -500,10 +503,11 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary], finished
             unticked |= !e.watched;
         }
     }
-    // A host may know a newer count than this device, or the only one
-    let counts = theirs.iter().filter_map(|(_, s)| s.progress);
-    tracked.progress = counts.chain(tracked.progress).max();
+    let progress = tracked.progress;
     for (host, s) in theirs {
+        // A host may know a newer count than this device, or the only one. It is for the
+        // episodes that host holds: another's may be older than either.
+        tracked.progress = progress.max(s.progress);
         let mut seen: HashSet<(u32, u64)> = HashSet::new();
         for e in &s.episodes {
             let key = slot(e.season, e.number);
@@ -517,8 +521,9 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary], finished
                 .peekable();
             if mine.peek().is_some() {
                 for l in mine {
-                    // Another host's row, which this one finished
-                    if split(l.file).is_some() && finished_there(s, e) {
+                    // Another host's row, which this one says is watched
+                    let own = l.places.iter().any(|p| p.holder == Holder::Here);
+                    if !own && (finished_there(s, e) || tracked.covers(key.0, e.number)) {
                         l.watched = true;
                         l.cube = "w".to_string();
                     }
@@ -1163,6 +1168,49 @@ mod tests {
             overlay_detail(&mut detail, &hosts, &HashSet::new());
             let ticks: Vec<bool> = detail.episodes.iter().map(|e| e.watched).collect();
             assert_eq!(ticks, want, "{progress:?}");
+        }
+    }
+
+    /// A host's count is for the episodes it holds, and a host that names no files, one older
+    /// than streaming, takes another's finish like any other (#2155). Neither goes by which
+    /// host is read first.
+    #[test]
+    fn a_hosts_count_stays_with_the_episodes_it_holds() {
+        let mut behind = wire_series(10, "Show", Some(5), &[2.0, 3.0, 4.0, 5.0]);
+        behind.progress = Some(3);
+        for e in &mut behind.episodes {
+            e.file = None;
+        }
+        let mut stale = wire_series(20, "Show", Some(5), &[2.0, 4.0, 13.0]);
+        stale.progress = Some(12);
+        stale.episodes[2].finished = true;
+        let mut finished = wire_series(30, "Show", Some(5), &[13.0]);
+        finished.episodes[0].file = None;
+        let hosts = [
+            host(1, "desk", vec![behind]),
+            host(2, "laptop", vec![stale]),
+            host(3, "shelf", vec![finished]),
+        ];
+        let page = |order: [usize; 3]| {
+            let hosts = order.map(|at| hosts[at].clone());
+            let mut detail =
+                host_detail(remote(1, 10).unwrap(), &hosts, SystemTime::UNIX_EPOCH).unwrap();
+            detail.card = local(1, "Show", Some(5), 0);
+            detail.card.watched = Some(3);
+            detail.episodes = Vec::new();
+            overlay_detail(&mut detail, &hosts, &HashSet::new());
+            let rows = detail.episodes.iter().map(|e| (e.number, e.watched));
+            rows.collect::<Vec<_>>()
+        };
+        let want = [
+            (2.0, true),
+            (3.0, true),
+            (4.0, true),
+            (5.0, false),
+            (13.0, true),
+        ];
+        for order in [[0, 1, 2], [2, 1, 0], [1, 0, 2]] {
+            assert_eq!(page(order), want, "{order:?}");
         }
     }
 
