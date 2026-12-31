@@ -69,7 +69,8 @@ SettingsTab {
     }
     // `mine` was made from `was`, and the settings are `now`: each value changed in `mine` is
     // kept, the rest are as they are now. The client in use is one choice of its mode, its id
-    // and its login, and the later one stands: `now` when it changed there.
+    // and its login, and the later one stands: `now` when it changed there. The core settling
+    // Auto on a client by itself is nobody's choice, so a client changed in `mine` stands then.
     // `sameClient` says a password typed for `mine` is still for the client in use.
     function merged(was, mine, now) {
         function pick(key, a, b, c) { return tab.same(b[key], a[key]) ? c[key] : b[key] }
@@ -88,7 +89,8 @@ SettingsTab {
             for (var r in mine.rolling) roll[r] = pick(r, a, mine.rolling, c)
             if (now.rolling || !tab.same(roll, c)) out.rolling = roll
         }
-        var picked = now.torrent_mode !== was.torrent_mode || now.active_client !== was.active_client
+        var own = was.torrent_mode === "Auto" && mine.torrent_mode !== "Auto" && (tab.passwordTouched || ["torrent_mode", "active_client", "torrent_url", "torrent_username"].some(function(k) { return mine[k] !== was[k] }))
+        var picked = !own && (now.torrent_mode !== was.torrent_mode || now.active_client !== was.active_client)
         if (!picked) { out.torrent_mode = mine.torrent_mode; out.active_client = mine.active_client }
         out.saved_clients = now.saved_clients.filter(function(c) {
             return tab.entryOf(mine, c.id) || !tab.entryOf(was, c.id) || c.id === out.active_client
@@ -101,7 +103,7 @@ SettingsTab {
         if (out.active_client !== "" && !tab.entryOf(out, out.active_client)) { out.torrent_mode = now.torrent_mode; out.active_client = now.active_client; picked = true }
         var entry = out.torrent_mode === "Existing" ? tab.entryOf(out, out.active_client) : null
         ;[["torrent_url", "url"], ["torrent_username", "username"]].forEach(function(k) {
-            out[k[0]] = entry ? entry[k[1]] : picked ? now[k[0]] : pick(k[0], was, mine, now)
+            out[k[0]] = entry ? entry[k[1]] : picked ? now[k[0]] : own ? mine[k[0]] : pick(k[0], was, mine, now)
         })
         return { settings: out, sameClient: out.torrent_mode === mine.torrent_mode && out.active_client === mine.active_client }
     }
