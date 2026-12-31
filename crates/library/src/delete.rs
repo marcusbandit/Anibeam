@@ -13,8 +13,11 @@ use rusqlite::{OptionalExtension, params};
 
 use crate::Incoming;
 use crate::Library;
+use crate::inner_drives;
+use crate::mounts::Table;
 use anibeam_contract::i18n::tr;
 use anibeam_contract::*;
+use anibeam_foundation::paths::under;
 
 /// One file row as the delete needs it.
 struct Row {
@@ -84,12 +87,14 @@ fn paths(
                     ),
                 ));
             }
-            // Already gone (a sidecar, or a file removed by hand that the library still
-            // lists): nothing to move, and the rescan below drops its row.
-            if !Path::new(&p).exists() {
-                continue;
+            match p.try_exists() {
+                Ok(true) => out.push(p),
+                // It may well be there, as in a folder that may not be entered (#2142).
+                Err(e) if p == main => return Err(CoreError::io_at(&row.path, e)),
+                // Already gone (a sidecar, or a file removed by hand that the library
+                // still lists): nothing to move, and the rescan below drops its row.
+                _ => {}
             }
-            out.push(p);
         }
     }
     out.sort();
@@ -192,11 +197,14 @@ pub fn delete_episodes(
             EventBody::Notice,
         );
     }
-    if moved.is_ok() {
-        drop_out_of_reach(library, series, rows)?;
-    }
+    let dropped = if moved.is_ok() {
+        drop_out_of_reach(library, series, rows)
+    } else {
+        Ok(())
+    };
     let scan = super::scan::rescan_series(library, series);
     moved?;
+    dropped?;
     scan
 }
 
@@ -208,24 +216,32 @@ fn drop_out_of_reach(
     series: u64,
     rows: Vec<(u64, Option<Row>)>,
 ) -> Result<(), CoreError> {
-    let source: Option<u64> = library.services.store.read(move |c| {
-        Ok(c.query_row(
-            "SELECT src.id FROM series s JOIN sources src ON src.id = s.source_id
-             WHERE s.id = ?1 AND src.available = 1",
-            params![series as i64],
-            |r| r.get::<_, i64>(0).map(|id| id as u64),
-        )
-        .optional()?)
+    let source = library.services.store.read(move |c| {
+        let source: Option<(u64, String)> = c
+            .query_row(
+                "SELECT src.id, src.path FROM series s JOIN sources src ON src.id = s.source_id
+                 WHERE s.id = ?1 AND src.available = 1",
+                params![series as i64],
+                |r| Ok((r.get::<_, i64>(0)? as u64, r.get(1)?)),
+            )
+            .optional()?;
+        source
+            .map(|(id, path)| Ok((id, inner_drives::kept(c, &path)?)))
+            .transpose()
     })?;
-    let Some(source) = source else {
+    let Some((source, drives)) = source else {
         return Ok(());
     };
+    // One may have gone since the last scan, which an unmount does not start.
+    let out = inner_drives::out(&drives, &Table::read().points());
+    let hidden =
+        |path: &str| library.state.is_hidden(source, path) || out.iter().any(|at| under(path, at));
     // One in a folder that may not be read is still there.
     let gone = |path: &str| matches!(Path::new(path).try_exists(), Ok(false));
     let ids: Vec<u64> = rows
         .into_iter()
         .filter_map(|(id, row)| Some((id, row?.path)))
-        .filter(|(_, path)| library.state.is_hidden(source, path) && gone(path))
+        .filter(|(_, path)| hidden(path) && gone(path))
         .map(|(id, _)| id)
         .collect();
     if ids.is_empty() {
@@ -402,6 +418,29 @@ mod tests {
             is_episode: true,
             sidecars: Vec::new(),
         })
+    }
+
+    /// It may well be there, so a delete that did nothing would say it worked.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_in_a_folder_that_may_not_be_entered_refuses_the_delete() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let show = dir.path().join("Closed");
+        std::fs::create_dir(&show).unwrap();
+        let file = show.join("01.mkv").to_string_lossy().into_owned();
+        let sources = [dir.path().to_string_lossy().into_owned()];
+        let targets = || paths(&[(1, row(7, &file))], 7, &sources);
+        assert!(targets().unwrap().is_empty(), "gone already");
+        let may = |mode| {
+            std::fs::set_permissions(&show, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        may(0o000);
+        // Nothing refuses root.
+        if std::fs::read_dir(&show).is_err() {
+            assert!(matches!(targets(), Err(CoreError::Io { path: Some(p), .. }) if p == file));
+        }
+        may(0o755);
     }
 
     #[test]

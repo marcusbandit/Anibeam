@@ -3,7 +3,6 @@
 //! folder at all, and only the mount table tells that from shows that were deleted. Which
 //! drives there were is kept, since one may go while Anibeam is closed.
 
-use std::cell::LazyCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -12,7 +11,7 @@ use rusqlite::Connection;
 use anibeam_contract::CoreError;
 use anibeam_foundation::store::settings as kv;
 
-use crate::mounts;
+use crate::mounts::{self, Points};
 
 /// The folders of one source that were on a drive of their own, each with the mount point
 /// of that drive.
@@ -23,12 +22,6 @@ type BySource = BTreeMap<String, Drives>;
 pub(crate) fn kept(conn: &Connection, source: &str) -> Result<Drives, CoreError> {
     let mut all: BySource = kv::get_or_default(conn, kv::DRIVES_INSIDE)?;
     Ok(all.remove(source).unwrap_or_default())
-}
-
-/// Those of every source.
-pub(crate) fn all_kept(conn: &Connection) -> Result<Drives, CoreError> {
-    let all: BySource = kv::get_or_default(conn, kv::DRIVES_INSIDE)?;
-    Ok(all.into_values().flatten().collect())
 }
 
 pub(crate) fn keep(conn: &Connection, source: &str, drives: Drives) -> Result<(), CoreError> {
@@ -44,25 +37,37 @@ pub(crate) fn keep(conn: &Connection, source: &str, drives: Drives) -> Result<()
     kv::set(conn, kv::DRIVES_INSIDE, &all)
 }
 
-/// The source at `from` is at `to` now. Its links still lead where they did.
+/// The source at `from` is at `to` now, and so is what is mounted in it. Its links still
+/// lead where they did.
 pub(crate) fn follow(conn: &Connection, from: &str, to: &str) -> Result<(), CoreError> {
     let drives = kept(conn, from)?;
     keep(conn, from, Drives::new())?;
     let moved = drives.into_iter().filter_map(|(at, mount)| {
-        let at = Path::new(to).join(Path::new(&at).strip_prefix(from).ok()?);
-        Some((at.to_string_lossy().into_owned(), mount))
+        let moved = |path: &str| {
+            let rest = Path::new(path).strip_prefix(from).ok()?;
+            Some(Path::new(to).join(rest).to_string_lossy().into_owned())
+        };
+        Some((moved(&at)?, moved(&mount).unwrap_or(mount)))
     });
     keep(conn, to, moved.collect())
 }
 
-/// The folders whose drive is not among the `mounted`. Only those that still lead to where
+/// The folders whose drive is not mounted. Only those that still lead to where
 /// it was mounted, there or not, since a desktop removes that folder with the drive: a link
 /// that is gone or leads elsewhere was changed by somebody.
-pub(crate) fn out(drives: &Drives, mounted: &HashSet<PathBuf>) -> Vec<String> {
-    let asleep = LazyCell::new(mounts::asleep);
+pub(crate) fn out(drives: &Drives, now: &Points) -> Vec<String> {
     let away = |(at, mount): &(&String, &String)| {
-        let mount = Path::new(mount);
-        !mounted.contains(mount) && mounts::locate(Path::new(at), &asleep).0.starts_with(mount)
+        let (at, mount) = (Path::new(at), Path::new(mount));
+        if now.mounted.contains(mount) {
+            return false;
+        }
+        // A scan reads the folder a link is in, so the share that one is on is not left
+        // asleep. The one the link leads to is.
+        let folder = at.parent().unwrap_or(at);
+        let folder = mounts::locate(folder, &now.idle).0;
+        let shares = now.shares.iter().filter(|s| !folder.starts_with(s));
+        let asleep: Vec<PathBuf> = now.idle.iter().chain(shares).cloned().collect();
+        mounts::locate(at, &asleep).0.starts_with(mount)
     };
     let drives = drives.iter().filter(away);
     drives.map(|(at, _)| at.clone()).collect()
@@ -151,21 +156,48 @@ mod tests {
             (&folder, &usb),
         ]);
         let want = [&bare, &gone, &link].map(|p| p.to_string_lossy().into_owned());
-        assert_eq!(out(&all, &HashSet::new()), want);
-        assert_eq!(out(&all, &[bare, usb].into()), want[1..2]);
+        assert_eq!(out(&all, &Points::default()), want);
+        let mounted = Points {
+            mounted: [bare, usb.clone()].into(),
+            ..Points::default()
+        };
+        assert_eq!(out(&all, &mounted), want[1..2]);
+        // The same in a source on a network share, and with one the drive is no part of.
+        let share = Points {
+            shares: vec![top.join("lib"), top.join("other")],
+            ..Points::default()
+        };
+        assert_eq!(out(&all, &share), want);
+        // A link into a share or an idle automount is not followed further than that.
+        for (shares, idle) in [(vec![usb.clone()], vec![]), (vec![], vec![usb])] {
+            let asleep = Points {
+                shares,
+                idle,
+                ..Points::default()
+            };
+            assert_eq!(out(&all, &asleep), want);
+        }
     }
 
     #[test]
     fn the_drives_of_a_source_move_and_go_with_it() {
         let c = &conn();
-        let one = drives(&[(Path::new("/lib/usb"), Path::new("/mnt/usb"))]);
+        let path = Path::new;
+        let one = drives(&[
+            (path("/lib/disk"), path("/lib/disk")),
+            (path("/lib/usb"), path("/mnt/usb")),
+        ]);
         keep(c, "/lib", one.clone()).unwrap();
         keep(c, "/lib2", one.clone()).unwrap();
         follow(c, "/lib", "/new/place").unwrap();
         assert!(kept(c, "/lib").unwrap().is_empty());
-        let moved = drives(&[(Path::new("/new/place/usb"), Path::new("/mnt/usb"))]);
+        let moved = drives(&[
+            (path("/new/place/disk"), path("/new/place/disk")),
+            (path("/new/place/usb"), path("/mnt/usb")),
+        ]);
         assert_eq!(kept(c, "/new/place").unwrap(), moved);
         keep(c, "/new/place", Drives::new()).unwrap();
-        assert_eq!(all_kept(c).unwrap(), one);
+        assert!(kept(c, "/new/place").unwrap().is_empty());
+        assert_eq!(kept(c, "/lib2").unwrap(), one);
     }
 }

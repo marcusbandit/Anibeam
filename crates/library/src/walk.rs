@@ -1040,21 +1040,41 @@ pub(crate) fn is_bare(dir: &Path) -> bool {
     !fs::read_dir(dir).is_ok_and(|mut all| all.next().is_some())
 }
 
+/// What cannot be seen of folders that were asked about: the names of the links in each
+/// that lead nowhere, or `None` when nothing in it can be seen.
+pub(crate) type Sight = HashMap<PathBuf, Option<HashSet<std::ffi::OsString>>>;
+
 /// Whether nothing can be said of a file that was not listed: a folder above it may
-/// not be read, or a link on the way leads nowhere.
-pub(crate) fn out_of_sight(file: &Path) -> bool {
-    let denied = |e: &std::io::Error| e.kind() == std::io::ErrorKind::PermissionDenied;
-    for at in file.ancestors() {
-        match fs::symlink_metadata(at) {
-            Ok(m) if m.is_symlink() && fs::metadata(at).is_err() => return true,
-            // Its folder can be entered, and may still not be listed.
-            Ok(_) if at == file => {}
-            Ok(_) => return fs::read_dir(at).is_err_and(|e| denied(&e)),
-            Err(e) if denied(&e) => return true,
-            Err(_) => {}
-        }
+/// not be read, or a link on the way leads nowhere. Each folder is looked at once, and kept
+/// in `sight`.
+pub(crate) fn out_of_sight(file: &Path, sight: &mut Sight) -> bool {
+    let (Some(dir), Some(name)) = (file.parent(), file.file_name()) else {
+        return false;
+    };
+    look_in(dir, sight);
+    sight[dir].as_ref().is_none_or(|dead| dead.contains(name))
+}
+
+fn look_in(dir: &Path, sight: &mut Sight) {
+    if sight.contains_key(dir) {
+        return;
     }
-    false
+    let denied = |e: &std::io::Error| e.kind() == std::io::ErrorKind::PermissionDenied;
+    let dead = |e: &fs::DirEntry| {
+        e.file_type().is_ok_and(|t| t.is_symlink()) && fs::metadata(e.path()).is_err()
+    };
+    // A folder that can be listed may still not be entered.
+    let seen = match fs::read_dir(dir).and_then(|all| fs::metadata(dir.join(".")).map(|_| all)) {
+        Ok(all) => {
+            let links = all.filter_map(|e| e.ok()).filter(dead);
+            Some(links.map(|e| e.file_name()).collect())
+        }
+        Err(e) if denied(&e) => None,
+        // Not there: the folder above says why.
+        Err(_) if out_of_sight(dir, sight) => None,
+        Err(_) => Some(HashSet::new()),
+    };
+    sight.insert(dir.to_path_buf(), seen);
 }
 
 /// The path, and the size and modified time, of every video the walk would
@@ -1115,9 +1135,16 @@ mod tests {
         let file = show.join("Show - 01.mkv");
         fs::create_dir(&show).unwrap();
         fs::write(&file, b"x").unwrap();
-        assert!(!out_of_sight(&file));
+        assert!(!out_of_sight(&file, &mut Sight::new()));
         fs::set_permissions(&show, fs::Permissions::from_mode(0o311)).unwrap();
-        assert!(out_of_sight(&file));
+        // Nothing refuses root.
+        if fs::read_dir(&show).is_ok() {
+            return;
+        }
+        assert!(out_of_sight(&file, &mut Sight::new()));
+        // Nor can one be seen in a folder that may only be listed.
+        fs::set_permissions(&show, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(out_of_sight(&file, &mut Sight::new()));
         fs::set_permissions(&show, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
@@ -1227,9 +1254,13 @@ mod tests {
         assert_eq!(walked.unread, Vec::<String>::new());
         let closed = ["dead", "loop"].map(|l| show.join(l).to_string_lossy().into_owned());
         assert_eq!(walked.closed, closed);
-        assert!(out_of_sight(&show.join("dead/Show - 02.mkv")));
-        assert!(!out_of_sight(&show.join("Season 2/Show - 02.mkv")));
-        assert!(!out_of_sight(&show.join("Show - 01.mkv")));
+        let mut sight = Sight::new();
+        let mut hidden = |file: &str| out_of_sight(&show.join(file), &mut sight);
+        assert!(hidden("dead"));
+        assert!(hidden("dead/Show - 02.mkv"));
+        assert!(!hidden("Season 2/Show - 02.mkv"));
+        assert!(!hidden("Show - 01.mkv"));
+        assert_eq!(sight.len(), 3, "each folder once");
         assert!(!walked.swapped);
         let names = names(&show);
         assert!(!names.contains(std::ffi::OsStr::new("dead")));
