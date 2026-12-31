@@ -198,12 +198,18 @@ fn a_cancelled_catch_up_scan_still_starts_the_rest_of_the_launch() {
     core.shutdown();
 }
 
-/// Another core on what the last one left in `dir`, started, with its launch scan over.
-fn started_again(dir: &Path) -> (Arc<Core>, Arc<events::Collector>, Arc<events::Subscription>) {
+/// Another core on what the last one left in `dir`, not started.
+fn open_again(dir: &Path) -> Arc<Core> {
     let paths = CorePaths::under(dir);
     let secrets = trackers::Secrets::file_only(paths.secrets_path());
     let core = Core::open_with_http_and_secrets(paths, misses(), secrets).unwrap();
     core.use_own_qbittorrent(None);
+    core
+}
+
+/// The same, started, with its launch scan over.
+fn started_again(dir: &Path) -> (Arc<Core>, Arc<events::Collector>, Arc<events::Subscription>) {
+    let core = open_again(dir);
     let c = Arc::new(events::Collector::default());
     let sub = core.subscribe(c.clone());
     core.start().unwrap();
@@ -315,18 +321,24 @@ fn a_launch_does_not_take_a_bare_mount_point_for_the_library() {
     core.shutdown();
 }
 
-/// A drive that stays off is said once, not at every start.
+/// A drive that stays off is said once, not at every start, also when its mount point has
+/// a note in it.
 #[test]
 fn a_launch_does_not_repeat_that_a_drive_is_off() {
-    let (dir, lib) = closed_library();
-    fs::remove_dir_all(&lib).unwrap();
-    fs::create_dir(&lib).unwrap();
-    for (start, said) in [("first", 1), ("second", 0)] {
-        let (core, c, _sub) = started_again(dir.path());
-        assert_eq!(shows(&core), KEPT, "{start} start");
-        assert!(!is_available(&core));
-        assert_eq!(warnings(&c), said, "{start} start: {:#?}", c.events());
-        core.shutdown();
+    for note in [false, true] {
+        let (dir, lib) = closed_library();
+        fs::remove_dir_all(&lib).unwrap();
+        fs::create_dir(&lib).unwrap();
+        if note {
+            fs::write(lib.join("not mounted.txt"), b"x").unwrap();
+        }
+        for (start, said) in [("first", 1), ("second", 0)] {
+            let (core, c, _sub) = started_again(dir.path());
+            assert_eq!(shows(&core), KEPT, "{start} start");
+            assert!(!is_available(&core));
+            assert_eq!(warnings(&c), said, "{start} start: {:#?}", c.events());
+            core.shutdown();
+        }
     }
 }
 
@@ -342,6 +354,67 @@ fn a_launch_knows_the_shows_that_were_renamed_while_it_was_closed() {
         shows(&core),
         ["Harbor 2001 11 1 2", "Rain City 2002 12 1 2"]
     );
+    assert!(is_available(&core));
+    core.shutdown();
+}
+
+/// The same when the launch scan was cancelled: the next one has not seen the folder either.
+#[test]
+fn renamed_shows_are_known_after_a_cancelled_launch_scan() {
+    let (dir, lib) = closed_library();
+    fs::rename(lib.join("Harbor"), lib.join("Harbor 2001")).unwrap();
+    fs::rename(lib.join("Rain City"), lib.join("Rain City 2002")).unwrap();
+    let core = open_again(dir.path());
+    let c = Arc::new(events::Collector::default());
+    let _sub = core.subscribe(c.clone());
+    let _killer = core.subscribe(Arc::new(CancelFirstScan {
+        core: Arc::downgrade(&core),
+        done: AtomicBool::new(false),
+    }));
+    core.start().unwrap();
+    let cancelled = |e: &Event| {
+        matches!(e.body, EventBody::JobCancelled)
+            && e.job.as_ref().is_some_and(|j| j.kind == JobKind::Scan)
+    };
+    common::wait_for(&c, cancelled, Duration::from_secs(10));
+    assert_eq!(shows(&core), KEPT);
+
+    let paths = vec![lib.join("Harbor 2001").to_string_lossy().into_owned()];
+    let scope = library::scan::ScanScope::Paths(paths);
+    common::wait_job(&c, library::scan::start(core.library(), scope));
+    assert_eq!(
+        shows(&core),
+        ["Harbor 2001 11 1 2", "Rain City 2002 12 1 2"]
+    );
+    assert!(is_available(&core));
+    core.shutdown();
+}
+
+/// Of four episodes one was retagged where it is and one is in a renamed folder: neither
+/// alone is half of them.
+#[test]
+fn a_launch_adds_up_the_episodes_that_stayed_and_those_that_moved() {
+    let (dir, lib) = closed_library();
+    fs::write(lib.join("Harbor/Harbor - 01.mkv"), [1; 150]).unwrap();
+    fs::remove_file(lib.join("Harbor/Harbor - 02.mkv")).unwrap();
+    fs::remove_file(lib.join("Rain City/Rain City - 02.mkv")).unwrap();
+    fs::rename(lib.join("Rain City"), lib.join("Rain City 2002")).unwrap();
+    let (core, _c, _sub) = started_again(dir.path());
+    assert!(is_available(&core), "{:?}", shows(&core));
+    core.shutdown();
+}
+
+/// A folder the drive fails to give is not a folder without its shows. A link to a name too
+/// long to be there fails to read as one on a damaged disk does.
+#[cfg(unix)]
+#[test]
+fn a_launch_reads_a_library_that_half_fails_to_read() {
+    let (dir, lib) = closed_library();
+    fs::remove_dir_all(lib.join("Harbor")).unwrap();
+    std::os::unix::fs::symlink("n".repeat(300), lib.join("Harbor")).unwrap();
+    fs::remove_file(lib.join("Rain City/Rain City - 02.mkv")).unwrap();
+    let (core, _c, _sub) = started_again(dir.path());
+    assert_eq!(shows(&core), ["Harbor 11 1 2", "Rain City 12 1 1"]);
     assert!(is_available(&core));
     core.shutdown();
 }
