@@ -339,6 +339,10 @@
   "expect": 1
  },
  {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var input = driver.item.findItem('downloads-search'); function ask(typed) { p.clearSearch(); p.startList('Old', typed); input.text = 'New'; p.runSearch(['one']); return p.listQuery } var said = [ask(true), ask(false)]; p.clearSearch(); p.closeGet(); input.text = ''; JSON.stringify(said)",
+  "expect": "[\"New\",\"Old\"]"
+ },
+ {
   "log": "7, 8: a magnet's exact name first, nothing picked for a person until it is known, and Film only for what names no episode"
  },
  {
@@ -387,6 +391,21 @@
   "expect": "[true,true,\"\"]"
  },
  {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function card(id, title, kind) { return { id: id, title: title, kind: kind || 'Show', titles: { romaji: title, folder: title }, cubes: '', status: '', match_info: null } } function mag(n) { return 'magnet:?xt=urn:btih:' + '0123456789abcdef0123456789abcdef01234567' + '&dn=' + encodeURIComponent(n) } function hit(id, title, format) { return { id: id, title: title, romaji: title, english: '', native: '', synonyms: [], format: format || 'TV', episodes: 12, cover_url: '' } } var input = driver.item.findItem('downloads-search'); p.libCards = [card(5, '例の物語'), Object.assign(card(6, 'Shown'), { match_info: { anilist_id: 70 } })]; input.text = mag('例の物語第2期 - 05'); var held = p.suggestRows.map(function(r) { return r.key }).join(); input.text = mag('Unknown Thing BD 1080p'); p.aniJob = 9; Door.searchFinished(9, [hit(70, 'Shown')]); var near = [p.suggestRows.map(function(r) { return r.key }).join(), p.suggestIndex]; p.aniJob = 10; Door.searchFinished(10, []); JSON.stringify([held, near, p.suggestRows.length, p.suggestIndex])",
+  "expect": "[\"lib5\",[\"lib6\",0],0,1]"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var input = driver.item.findItem('downloads-search'); input.text = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567'; 1"
+ },
+ {
+  "until": "frame.item.pageItem.aniState === 'failed'",
+  "timeout": 8000
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; JSON.stringify([p.magnetOk, p.suggestIndex, p.showKey({ seriesId: -1, anilistId: 0, title: '例の物語' }) !== p.showKey({ seriesId: -1, anilistId: 0, title: '別の物語' })])",
+  "expect": "[true,0,true]"
+ },
+ {
   "log": "14: a change waiting in Settings goes on top of the client picked since"
  },
  {
@@ -406,7 +425,7 @@
   "expect": "[\"Existing http://198.51.100.4:4 you true\",\"Managed http://127.0.0.1:1 own false\"]"
  },
  {
-  "eval": "function tabOf(i) { while (i && i.merged === undefined) i = i.parent; return i } var tab = tabOf(driver.item.findItem('downloads-client-mode')); function c(id, url) { return { id: id, name: id, url: url, username: '', has_password: false } } var home = 'http://localhost:8080', away = 'http://198.51.100.5:5'; var base = Object.assign(tab.copy(tab.settings), { torrent_mode: 'Auto', active_client: '', torrent_url: home, torrent_username: '', saved_clients: [] }); var found = Object.assign(tab.copy(base), { torrent_mode: 'Existing', active_client: 'default', saved_clients: [c('default', home)] }), own = Object.assign(tab.copy(base), { torrent_mode: 'Managed', torrent_url: 'http://127.0.0.1:1', torrent_username: 'own' }), other = Object.assign(tab.copy(base), { torrent_mode: 'Existing', active_client: 'c2', torrent_url: away, saved_clients: [c('c2', away)] }); function say(mine, now) { var once = tab.merged(base, tab.copy(mine), tab.copy(now)), r = tab.merged(now, tab.copy(once.settings), tab.copy(now)), s = r.settings; return [s.torrent_mode, s.active_client || '-', s.torrent_url, s.torrent_username || '-', s.saved_clients.map(function(x) { return x.id }).join('+') || '-', once.sameClient && r.sameClient].join(' ') } var typed = Object.assign(tab.copy(base), { torrent_username: 'you' }), mode = Object.assign(tab.copy(base), { torrent_mode: 'Existing' }); JSON.stringify([say(typed, own), say(typed, found), say(mode, found), say(base, found), say(typed, other)])",
-  "expect": "[\"Auto - http://localhost:8080 you - true\",\"Auto - http://localhost:8080 you - true\",\"Existing - http://localhost:8080 - - true\",\"Existing default http://localhost:8080 - default false\",\"Existing c2 http://198.51.100.5:5 - c2 false\"]"
+  "eval": "function tabOf(i) { while (i && i.merged === undefined) i = i.parent; return i } var tab = tabOf(driver.item.findItem('downloads-client-mode')); function c(id, url) { return { id: id, name: id, url: url, username: '', has_password: false } } var home = 'http://localhost:8080', away = 'http://198.51.100.5:5'; var base = Object.assign(tab.copy(tab.settings), { torrent_mode: 'Auto', active_client: '', torrent_url: home, torrent_username: '', saved_clients: [] }); var found = Object.assign(tab.copy(base), { torrent_mode: 'Existing', active_client: 'default', saved_clients: [c('default', home)] }), own = Object.assign(tab.copy(base), { torrent_mode: 'Managed', torrent_url: 'http://127.0.0.1:1', torrent_username: 'own' }), other = Object.assign(tab.copy(base), { torrent_mode: 'Existing', active_client: 'c2', torrent_url: away, saved_clients: [c('c2', away)] }); function say(mine, now) { var once = tab.merged(base, tab.copy(mine), tab.copy(now)), r = tab.merged(now, tab.copy(once.settings), tab.copy(now)), s = r.settings; return [s.torrent_mode, s.active_client || '-', s.torrent_url, s.torrent_username || '-', s.saved_clients.map(function(x) { return x.id }).join('+') || '-', once.sameClient && r.sameClient].join(' ') } var typed = Object.assign(tab.copy(base), { torrent_username: 'you' }), mode = Object.assign(tab.copy(base), { torrent_mode: 'Existing' }); JSON.stringify([say(typed, own), say(typed, found), say(mode, found), say(base, found), say(typed, other), say(Object.assign(tab.copy(base), { torrent_mode: 'Managed' }), own)])",
+  "expect": "[\"Auto - http://localhost:8080 you - true\",\"Auto - http://localhost:8080 you - true\",\"Existing - http://localhost:8080 - - true\",\"Existing default http://localhost:8080 - default false\",\"Existing c2 http://198.51.100.5:5 - c2 false\",\"Managed - http://127.0.0.1:1 own - true\"]"
  }
 ]

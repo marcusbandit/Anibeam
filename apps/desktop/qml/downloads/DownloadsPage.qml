@@ -445,7 +445,7 @@ Item {
     property var aniHits: []
     property real aniJob: -1
     // Whether AniList has said what it has for the text in the field: "out" until then,
-    // "done", or "failed" when it could not be asked
+    // "done", or "failed" when it could not be asked, a magnet with no name among them
     property string aniState: "out"
     // Index 0 is the release search row, there only while a source is on; the shows start at 1
     readonly property bool canSearchReleases: enabledEndpoints.length > 0 && !magnetMode
@@ -475,7 +475,8 @@ Item {
     // What the shows are matched by: the show the magnet's name is a release of
     readonly property string matchText: page.magnetMode ? (page.magnet ? page.magnet.show : "") : page.query
     // How well a show's names match a magnet's: 2 when one is the show, 1 when one holds the
-    // other in whole words ("Air" is in "Air Example", never in "Fairy Example"), else 0
+    // other in whole words ("Air" is in "Air Example", never in "Fairy Example"), else 0.
+    // Chinese and Japanese put no spaces between words, so there it is held anywhere
     function magnetScore(names) {
         var want = page.norm(page.matchText), best = 0
         if (want.length < 2) return 0
@@ -484,6 +485,10 @@ Item {
             if (!k) return
             if (k === want) best = 2
             else if ((" " + k + " ").indexOf(" " + want + " ") >= 0 || (" " + want + " ").indexOf(" " + k + " ") >= 0) best = Math.max(best, 1)
+            else {
+                var part = k.length < want.length ? k : want, whole = part === k ? want : k
+                if (part.length > 1 && /[\u3040-\u30ff\u3400-\u9fff]/.test(part) && whole.indexOf(part) >= 0) best = Math.max(best, 1)
+            }
         })
         return best
     }
@@ -505,18 +510,23 @@ Item {
         for (var i = 0; i < libCards.length; i++) if (libCards[i].match_info && libCards[i].match_info.anilist_id) ids[libCards[i].match_info.anilist_id] = libCards[i]
         return aniHits.filter(function(h) { return !ids[h.id] })
     }
-    // { key, lib | ani, exact }: the library's first, and for a magnet an exact name, the
+    // { key, lib | ani, exact, near }: the library's first, and for a magnet an exact name, the
     // library's or AniList's, before every one that only overlaps
     readonly property var suggestRows: {
         function ofLib(c) { return { key: "lib" + c.id, lib: c } }
         function ofAni(h) { return { key: "ani" + h.id, ani: h } }
         if (!page.magnetMode) return libHits.map(ofLib).concat(aniOnly.slice(0, 5).map(ofAni))
-        var named = {}
-        aniHits.forEach(function(h) { if (page.magnetScore(page.namesOfHit(h)) === 2) named[h.id] = true })
+        var named = {}, near = {}
+        aniHits.forEach(function(h) { (page.magnetScore(page.namesOfHit(h)) === 2 ? named : near)[h.id] = true })
         var libs = [[], [], []], anis = [[], [], []]
         libCards.forEach(function(c) {
             var id = c.match_info ? c.match_info.anilist_id : 0
-            libs[id && named[id] ? 2 : page.magnetScore(page.namesOfCard(c).concat([(c.titles || {}).folder]))].push(ofLib(c))
+            var score = id && named[id] ? 2 : page.magnetScore(page.namesOfCard(c).concat([(c.titles || {}).folder])), row = ofLib(c)
+            // AniList found it by the magnet's name, so it is offered, first of those that overlap
+            row.near = !!(id && near[id])
+            if (score === 0 && row.near) score = 1
+            if (row.near) libs[score].unshift(row)
+            else libs[score].push(row)
         })
         aniOnly.forEach(function(h) { anis[named[h.id] ? 2 : 1].push(ofAni(h)) })
         libs[2].concat(anis[2]).forEach(function(r) { r.exact = true })
@@ -525,15 +535,18 @@ Item {
     readonly property var suggestKeys: ["search"].concat(suggestRows.map(function(r) { return r.key }), magnetOk ? ["film"] : [])
     // The row Return takes for a magnet nobody has stepped from: the show of its exact name,
     // or Film once AniList has answered and the name is no show's. 0 is none: a name that only
-    // overlaps, and Film while AniList cannot be reached, are a person's to pick
+    // overlaps, and Film while AniList cannot be reached or found a library show by the name,
+    // are a person's to pick
     readonly property int magnetPick: {
-        var film = suggestRows.length + 1
+        var film = suggestRows.length + 1, exact = false
         for (var i = 0; i < suggestRows.length; i++) {
             var r = suggestRows[i]
             if (!r.exact) continue
+            exact = true
             if (magnetNumbered || (r.lib ? r.lib.kind !== "Movie" : String(r.ani.format).toUpperCase() !== "MOVIE")) return i + 1
             break
         }
+        if (!exact && suggestRows.some(function(r) { return r.near && r.lib.kind !== "Movie" })) return 0
         return magnetOk && !magnetNumbered && aniState === "done" ? film : 0
     }
     // Every row a key can step to: the shows, and for a magnet Film after them
@@ -543,7 +556,7 @@ Item {
         id: aniDebounce
         interval: 300
         onTriggered: {
-            if (page.matchText.length < 2) { page.aniHits = []; page.aniState = "done"; return }
+            if (page.matchText.length < 2) { page.aniHits = []; page.aniState = page.magnetMode ? "failed" : "done"; return }
             var r = Door.call("SearchProvider", { provider: "Anilist", query: page.matchText, limit: 8 })
             if (r.error) page.aniState = "failed"
             else page.aniJob = r.reply.job
@@ -629,7 +642,7 @@ Item {
     // ---- What was sent (#2252). It lives in the frame and goes on without this page; the
     // page tells the end of what belongs to the show or the list it has up, and the frame
     // tells the rest in a toast
-    function showKey(show) { return !show ? "" : show.seriesId >= 0 ? "s" + show.seriesId : show.anilistId > 0 ? "a" + show.anilistId : "n" + page.keyOf(show.title) }
+    function showKey(show) { return !show ? "" : show.seriesId >= 0 ? "s" + show.seriesId : show.anilistId > 0 ? "a" + show.anilistId : "n" + (page.norm(show.title) || show.title) }
     readonly property string getKey: showKey(getShow)
     readonly property string listUp: state !== null && detail === null && getShow === null && items.length > 0 ? listKey : ""
     function pendingFor(key) { return key !== "" && frame.downloadSends.live.some(function(s) { return s.key === key }) }
@@ -1090,13 +1103,16 @@ Item {
         page.notice = ""
     }
     // One search per source that is on (or per name in `only`, which asks for the list on
-    // screen), all at once
+    // screen, or a show's own that just left it), all at once
     function runSearch(only) {
-        var q = only && page.listQuery !== "" ? page.listQuery : search.text.trim()
+        var up = page.state !== null || page.searching || Object.keys(page.searchResults).length > 0
+        var q = only && page.listQuery !== "" && (up || !page.listTyped) ? page.listQuery : search.text.trim()
         if (q === "") { search.focusInput(); return }
         var names = only && only.length ? only : page.enabledEndpoints.map(function(e) { return e.name })
         if (!names.length) {
             page.suggestClosed = true
+            // What was typed is asked once a source is on, not the list from before
+            if (page.state === null) page.startList("", false)
             if (page.endpoints.length) {
                 var first = page.endpoints[0].name
                 page.sayOnSearch(words.t("downloads-search-all-off"), "", words.t("downloads-turn-on", { name: first }), function() {
@@ -1874,7 +1890,7 @@ Item {
             heading: words.t("downloads-remove-missing-heading", { count: gone.length }),
             base: words.t("downloads-remove-missing-base", { count: gone.length, client: page.clientName }),
             rule: false, torrentCount: gone.length, canFiles: false
-        }, function() { page.enqueue(gone.map(page.targetForTorrent), { torrents: true, files: false }) })
+        }, function() { page.enqueue(page.targetsForTorrents(groups.length === 1 ? groups[0].title : words.t("downloads-torrents", { count: gone.length }), gone), { torrents: true, files: false }) })
     }
     function askRemoveTorrent(anchor, torrent) {
         var t = page.targetForTorrent(torrent)
