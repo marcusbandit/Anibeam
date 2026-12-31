@@ -2033,6 +2033,7 @@ downloads-card-next-span =
     }
 downloads-rules-error = Anibeam kunne ikke læse dine abonnementer. Prøv igen om lidt.
 downloads-removing-to-go = Fjerner, { $count } tilbage
+downloads-cut-short = Det stoppede, før det var færdigt.
 downloads-removals-stopped = { $count } mere blev ikke fjernet.
 downloads-unsubscribe-all = Afmeld alle { $count }
 downloads-unsubscribe = Afmeld

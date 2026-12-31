@@ -81,6 +81,7 @@ Item {
         else if (s.key === "") frame.toast(words.t(s.added.pending ? "downloads-sent-to-client-adding" : "downloads-sent-to-client", { title: s.title, client: s.taker.name }))
         else frame.toast(words.t("downloads-send-said", { title: s.title, text: sends.said(s) }), 6)
     }
+    function cutShort() { return { code: "stopped", message: "", plain: words.t("downloads-cut-short"), next: "", fix: "retry" } }
     // The error of a subscription whose download went through says that first
     function half(s) {
         return s.added ? Object.assign({}, s.error, { plain: sends.said(s) + " " + (s.error.plain || frame.errorText(s.error)) }) : s.error
@@ -95,7 +96,12 @@ Item {
     Connections {
         target: Door
         // A core started anew knows nothing of what the old one had going
-        function onReadyChanged() { if (Door.ready) { sends.jobs = ({}); sends.live = sends.due.slice() } }
+        function onReadyChanged() {
+            if (!Door.ready) return
+            var cut = Object.keys(sends.jobs).map(function(j) { return sends.jobs[j] })
+            sends.jobs = ({})
+            cut.forEach(function(s) { sends.end(s, sends.cutShort()) })
+        }
         function onTorrentsAdded(job, result) {
             var s = sends.take(job)
             if (!s) return

@@ -447,7 +447,7 @@
   "timeout": 15000
  },
  {
-  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function one(n) { return { target: { title: n, rule: '', hashes: [n], series: -1 }, choice: { torrents: true, files: false }, keys: [] } } p.running = one('Example Show'); p.runningJob = 90100; p.queue = [one('Other Show'), one('Third Show')]; sends.jobs = { held: p }; frame.item.go('library'); 1"
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function one(n) { return { target: { title: n, rule: '', hashes: [n], series: -1 }, choice: { torrents: true, files: false }, keys: [] } } p.running = one('Example Show'); p.runningJob = 90100; p.queue = [one('Other Show'), Object.assign(one('Third Show'), { target: { title: 'Third Show', rule: '', hashes: ['x', 'y'], series: -1 } })]; sends.jobs = { held: p }; frame.item.go('library'); 1"
  },
  {
   "until": "driver.item.pageReady('library')",
@@ -461,10 +461,14 @@
   "timeout": 15000
  },
  {
-  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var held = sends.jobs.held, kept = held ? held.queue.length : -1; Door.jobFailed(90100, 'RemoveShow', { code: 'service', message: 'made up', plain: 'It did not answer.', next: '', fix: '' }); var said = driver.item.findItem('toast-text').text; var after = held ? held.queued : -1; sends.jobs = {}; JSON.stringify([kept, after, said === words.t('downloads-send-said', { title: 'Example Show', text: 'It did not answer. ' + words.t('downloads-removals-stopped', { count: 2 }) })])",
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var held = sends.jobs.held, kept = held ? held.queue.length : -1; Door.jobFailed(90100, 'RemoveShow', { code: 'service', message: 'made up', plain: 'It did not answer.', next: '', fix: '' }); var said = driver.item.findItem('toast-text').text; var after = held ? held.queue.length + (held.running ? 1 : 0) : -1; sends.jobs = {}; JSON.stringify([kept, after, said === words.t('downloads-send-said', { title: 'Example Show', text: 'It did not answer. ' + words.t('downloads-removals-stopped', { count: 3 }) })])",
   "expect": "[2,0,true]"
  },
  {
   "shot": "named-removals-stopped"
+ },
+ {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var toast = driver.item.findItem('toast-text'); sends.untold = []; sends.toastUp = false; p.startList('L', true); p.selected = { L1: true, L2: true }; var s = { title: 'One', key: p.listKey, links: ['L1'], added: null, subscribed: null, error: null, refused: false, download: {}, follow: null, taker: { to: [], name: 'Far client' } }; p.tell(Object.assign({}, s, { added: { count: 1, pending: false } })); var ticked = Object.keys(p.selected).join(); s.key = 'elsewhere'; sends.live = [s]; sends.jobs = { 90200: s }; var up = sends.sending('elsewhere'); Door.readyChanged(); var cut = [toast.text === words.t('downloads-send-said', { title: 'One', text: words.t('downloads-cut-short') }), sends.live.length, Object.keys(sends.jobs).length]; p.running = { target: { title: 'Two', rule: '', hashes: ['z'], series: -1 }, choice: { torrents: true, files: false }, keys: [] }; p.runningJob = 90300; Door.readyChanged(); JSON.stringify([ticked, up, cut, toast.text === words.t('downloads-send-said', { title: 'Two', text: words.t('downloads-cut-short') }), p.running === null])",
+  "expect": "[\"L2\",true,[true,0,0],true,true]"
  }
 ]

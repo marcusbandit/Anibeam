@@ -644,11 +644,17 @@ Item {
     function showKey(show) { return !show ? "" : show.seriesId >= 0 ? "s" + show.seriesId : show.anilistId > 0 ? "a" + show.anilistId : "n" + (page.norm(show.title) || show.title) }
     readonly property string getKey: showKey(getShow)
     readonly property string listUp: state !== null && detail === null && getShow === null && items.length > 0 ? listKey : ""
-    function pendingFor(key) { return key !== "" && frame.downloadSends.live.some(function(s) { return s.key === key }) }
+    function pendingFor(key) { return key !== "" && frame.downloadSends.sending(key) }
     // The magnet a refusal put back in the field, until the field says something else
     property string magnetBack: ""
     // Whether the end of `s` was shown here
     function tell(s) {
+        // What was taken is no longer ticked, whether or not its list is up
+        if (s.added && s.links && s.key === page.listKey) {
+            var left = Object.assign({}, page.selected)
+            s.links.forEach(function(l) { delete left[l] })
+            page.selected = left
+        }
         if (!page.visible) return false
         if (s.subscribed) page.loadRules()
         // A magnet refused at once is back in its field, until another try of it goes through
@@ -664,11 +670,6 @@ Item {
             return true
         }
         if (s.key !== page.listUp) return false
-        if (s.added && s.links) {
-            var left = Object.assign({}, page.selected)
-            s.links.forEach(function(l) { delete left[l] })
-            page.selected = left
-        }
         page.listEnd(s.title, s.error, s.added && !s.added.pending && !s.follow ? words.t("downloads-added-torrents", { count: s.added.count }) : frame.downloadSends.said(s),
                      function() { frame.downloadSends.again(s) }, s.of)
         // A host's rule lives there: its result names no folder, and there is nothing here to
@@ -2008,13 +2009,26 @@ Item {
         var r = Door.removeShow(t.title, t.rule, t.hashes, c.torrents, c.files, t.series)
         if (r.error) {
             // Nothing of it was removed; Try again asks for it once more
-            frame.fail(r.error, function() { page.queue = page.queue.concat([next]); page.mark(next.keys, true); page.startNext() })
+            frame.fail(r.error, function() { page.queue = page.queue.concat([next]); page.mark(next.keys, true); page.startNext() }, t.title)
+            retryUp.restart()
             page.mark(next.keys, false)
             page.startNext()
             return
         }
         page.running = next
         page.runningJob = r.reply.job
+    }
+    // A refusal's Try again runs here, so the page outlives the toast it is on
+    Timer { id: retryUp; interval: 10000 }
+    // A failure stops the run: what is left is not removed on a guess
+    function stopRemovals(error) {
+        var left = page.queue.reduce(function(n, q) { return n + (q.choice.torrents || q.choice.files ? Math.max(1, q.target.hashes.length) : 1) }, 0)
+        var stopped = left ? words.t("downloads-removals-stopped", { count: left }) : ""
+        frame.fail(Object.assign({}, error, { plain: error.plain || frame.errorText(error), next: [stopped, error.next].filter(Boolean).join(" ") }),
+                   null, page.running ? page.running.target.title : "")
+        page.queue.forEach(function(q) { page.mark(q.keys, false) })
+        page.queue = []
+        page.finishRunning(false)
     }
     function finishRunning(ok) {
         var done = page.running
@@ -2042,7 +2056,12 @@ Item {
             page.aniState = "done"
         }
         // A core started anew knows nothing of a connect the old one had going
-        function onReadyChanged() { if (Door.ready && page.connecting) { page.reload(); page.connectEnded() } }
+        function onReadyChanged() {
+            if (!Door.ready) return
+            // The removal the old core had going ended with it
+            if (page.runningJob >= 0) page.stopRemovals(frame.downloadSends.cutShort())
+            if (page.connecting) { page.reload(); page.connectEnded() }
+        }
         function onDownloadsStatusChanged(status) {
             page.status = status
             page.checkJob = -1
@@ -2205,14 +2224,7 @@ Item {
             else if (job === page.repairJob) { page.repairJob = -1; page.repairLabel = ""; frame.fail(error, page.repairRule) }
             else if (page.keepDone(job)) frame.fail(error)
             else if (job === page.runningJob) {
-                // The run stops here, so nothing after it is removed; no retry on a guess
-                var stopped = page.queue.length ? words.t("downloads-removals-stopped", { count: page.queue.length }) : ""
-                frame.fail(Object.assign({}, error, { plain: error.plain || frame.errorText(error), next: [stopped, error.next].filter(Boolean).join(" ") }),
-                           null, page.running ? page.running.target.title : "")
-                // A failure stops the run: what is left is not removed on a guess
-                page.queue.forEach(function(q) { page.mark(q.keys, false) })
-                page.queue = []
-                page.finishRunning(false)
+                page.stopRemovals(error)
             } else if (kind === "ControlTorrents") frame.fail(error)
         }
         function onJobCancelled(job, kind) {
@@ -2263,7 +2275,7 @@ Item {
     // nothing on its way: a search, an open show or a running job goes with the page. A connect
     // may still run, and ends while the page is hidden. Removals waiting their turn keep it
     // wherever it was left, since they go one by one from here
-    readonly property bool underway: page.queued > 0
+    readonly property bool underway: page.queued > 0 || retryUp.running
     readonly property bool keep: {
         function none(map) { return Object.keys(map).length === 0 }
         return page.underway || page.home && page.query === "" && !startSheet.visible
