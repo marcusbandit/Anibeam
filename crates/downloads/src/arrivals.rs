@@ -278,7 +278,15 @@ impl Looks {
                 if !here.replaces {
                     continue;
                 }
-                if !here.whole.is_empty() && here.there {
+                // The client and the lock may have taken long, and the old file goes for good
+                let size = entry.elsewhere.as_ref().map_or(0, |e| e.size);
+                let whole = still_here(&here.whole, size).await;
+                if whole.len() < here.whole.len() {
+                    again.push(quiet);
+                    left.push(entry);
+                    continue;
+                }
+                if !whole.is_empty() && here.there {
                     let its = |id: &String| here.shared && here.client_id() == Some(id);
                     let carriers = client.as_ref().filter(|(id, ..)| its(id));
                     replace::replace_or_say(
@@ -411,6 +419,20 @@ impl Seen {
             }
         }
     }
+}
+
+/// Those of `paths` that are files of `size` right now.
+async fn still_here(paths: &[String], size: u64) -> Vec<String> {
+    let mut paths = paths.to_vec();
+    if paths.is_empty() {
+        return paths;
+    }
+    let looked = tokio::task::spawn_blocking(move || {
+        let is = |p: &String| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() == size);
+        paths.retain(is);
+        paths
+    });
+    looked.await.unwrap_or_default()
 }
 
 /// The client on the other machine and its torrents, when it answers. The one in use, which
@@ -723,6 +745,18 @@ mod tests {
 
     /// Nothing says the file is there, as on a network share. It has not held still for long
     /// enough to replace anything, and is not called missing.
+    #[test]
+    fn a_new_file_that_went_since_it_was_found_is_not_here() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |n: &str| dir.path().join(n).to_string_lossy().into_owned();
+        let (whole, cut, gone) = (path("a.mkv"), path("b.mkv"), path("c.mkv"));
+        std::fs::write(&whole, [1; 9]).unwrap();
+        std::fs::write(&cut, [1; 4]).unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let left = runtime.block_on(still_here(&[whole.clone(), cut, gone], 9));
+        assert_eq!(left, [whole]);
+    }
+
     #[test]
     fn a_file_nobody_announced_is_found() {
         let rig = Rig::open();

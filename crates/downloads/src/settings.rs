@@ -305,6 +305,23 @@ pub fn files_here(s: &DownloadSettings) -> bool {
         || is_this_machine(&host_of(&s.torrent_url))
 }
 
+/// Whether `files_here` is sure of its answer. It is not while the client has this machine's
+/// name in a domain, and no lookup has said yet which machine that is.
+pub(crate) fn place_known(s: &DownloadSettings) -> bool {
+    let answered = std::cell::Cell::new(true);
+    let _ = names_this_machine(
+        &host_of(&s.torrent_url),
+        &anibeam_foundation::machine::hostname(),
+        anibeam_foundation::machine::local_addresses,
+        |name| {
+            let ips = remembered(&LOOKUPS, name, Instant::now(), bounded_lookup);
+            answered.set(ips.is_some());
+            ips
+        },
+    );
+    files_here(s) || answered.get()
+}
+
 fn is_this_machine(host: &str) -> bool {
     names_this_machine(
         host,

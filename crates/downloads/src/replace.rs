@@ -1064,19 +1064,27 @@ pub async fn tick(downloads: &Arc<Downloads>, client: &QbtClient, torrents: &[To
             t.files.clone()
         };
         let written = written_paths(t, &files);
-        let set = crate::settings::read(services).ok();
-        let here = set.as_ref().is_some_and(crate::settings::files_here);
+        let Ok(set) = crate::settings::read(services) else {
+            continue;
+        };
+        let here = crate::settings::files_here(&set);
         let sources = match services.store.read(library_sources) {
             Ok(sources) => sources,
             Err(_) if here => Vec::new(),
             Err(_) => continue,
         };
+        // Done, and still to leave the client's folder for unfinished ones
+        let whole = t.progress >= 1.0;
+        let just_done = now - t.completion_on < MOVE_SECS;
+        let apart = outside_its_folder(t) && (!whole || just_done);
+        let soon = t.state.eq_ignore_ascii_case("moving") || (files.is_empty() && just_done);
         let ready = |r: &Replacement| r.elsewhere.is_none() && episode_ready(r.episode, t, &files);
-        let pick = !here && !files.is_empty() && (!f.picked || f.replace.iter().any(ready));
-        let picker = pick.then(|| Picker::new(&t.name, &files));
-        let new_file = |entry: &Replacement| picker.as_ref()?.file_of(entry, &sources);
         // Asked for all of them at once, long before the last one is done
-        if pick {
+        let first = !here && !f.picked && !files.is_empty() && crate::settings::place_known(&set);
+        let due = !here && !apart && !soon && f.replace.iter().any(ready);
+        let picker = (first || due).then(|| Picker::new(&t.name, &files));
+        let new_file = |entry: &Replacement| picker.as_ref()?.file_of(entry, &sources);
+        if first {
             f.picked = true;
             let mut doubted = Vec::new();
             f.replace.retain(|entry| {
@@ -1102,17 +1110,14 @@ pub async fn tick(downloads: &Arc<Downloads>, client: &QbtClient, torrents: &[To
                 continue;
             }
             if !here {
-                // Done, and still to leave the client's folder for unfinished ones
-                let whole = t.progress >= 1.0;
-                let apart = outside_its_folder(t) && (!whole || now - t.completion_on < MOVE_SECS);
-                let soon = files.is_empty() || t.state.eq_ignore_ascii_case("moving");
                 if apart || soon {
                     moving |= soon || whole;
                     waiting.push(entry);
                     continue;
                 }
                 // A sample or another season's is done before it
-                let Some(file) = new_file(&entry).filter(|f| f.progress >= 1.0) else {
+                let done = |f: &&TorrentFile| f.progress >= 1.0 && f.priority > 0;
+                let Some(file) = new_file(&entry).filter(done) else {
                     waiting.push(entry);
                     continue;
                 };
@@ -1131,10 +1136,8 @@ pub async fn tick(downloads: &Arc<Downloads>, client: &QbtClient, torrents: &[To
                             continue;
                         }
                     }
-                    if let Some(set) = &set {
-                        there.client = client_name(set);
-                        there.client_id = set.active_client.clone();
-                    }
+                    there.client = client_name(&set);
+                    there.client_id = set.active_client.clone();
                 }
                 finished_there |= entry.elsewhere.is_some();
                 waiting.push(entry);
@@ -1931,8 +1934,9 @@ mod tests {
         run(vec![t.clone()]);
         assert_eq!(left(), [(2, false), (3, false)], "the batch is not done");
         t.content_path = "/srv/TV/Show".into();
+        t.files[1].priority = 0;
         assert!(!run(vec![t.clone()]));
-        assert_eq!(left(), [(2, true), (3, false)]);
+        assert_eq!(left(), [(2, true), (3, false)], "a skipped one waits on");
         let loading = || load(&teams.services).unwrap()[0].loading();
         assert!(loading(), "the hour starts with the whole torrent");
         run(Vec::new());
