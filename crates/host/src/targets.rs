@@ -19,6 +19,7 @@ use anibeam_foundation::services::Services;
 use anibeam_foundation::sync::recover;
 use anibeam_foundation::{magnet, percent};
 use anibeam_host_api as wire;
+use anibeam_library::classifier;
 use anibeam_library::overlay::{self, HostLibrary};
 use anibeam_library::snapshot::Snapshot;
 use anibeam_releases::{facts, grid, stats};
@@ -38,6 +39,8 @@ const FETCH_FOR: Duration = Duration::from_secs(20);
 /// How long an episode that has landed may take to be in the host's library, in seconds on
 /// the host's clock. Until then it counts as had there though no list says so.
 const SCANNED_WITHIN: i64 = 60;
+/// The episodes of the shortest season the TV listings may cut a longer run after.
+const ONE_COUR: f64 = 12.0;
 /// How long an indexer here may take to say where such a link leads.
 const REDIRECT_FOR: Duration = Duration::from_secs(10);
 
@@ -344,7 +347,7 @@ impl Seasons {
                 ..grid::Show::default()
             },
             special: is_special(s.format.as_deref()),
-            seasoned: s.tvmaze_id.is_some(),
+            seasoned: s.seasoned || s.tvmaze_id.is_some(),
             stated: s.episodes.iter().map(|e| (e.season, e.number)).collect(),
         }
     }
@@ -384,9 +387,11 @@ impl Seasons {
     ///
     /// A sequel kept in a folder of its own often has some files that say no season beside
     /// some that do, by its own count or the TV listings'. So a season on disk is another
-    /// one only beside the show's own: the one its names state, else the first. Where the
-    /// names leave it open which season the show is, a file has to state the first, or the
-    /// season has to count episodes again that files with none have.
+    /// one only beside the show's own: the one its names state, else the first. It is when it
+    /// counts episodes again that those have. When it does not, it is for a first season,
+    /// unless it goes on from past where a season ends, as the listings cut a long run
+    /// (`S21E1089`). A name that leaves open which season the show is makes it the first
+    /// only when a file states that one.
     fn is_another(&self, season: u32) -> bool {
         let of = |season| self.stated.iter().filter(move |(s, _)| *s == season);
         let has = |season| of(Some(season)).next().is_some();
@@ -402,18 +407,31 @@ impl Seasons {
         if season == 1 || self.is_later_alone() {
             return false;
         }
-        let again = || of(None).any(|(_, n)| of(Some(season)).any(|(_, other)| n == other));
-        let is_first = || own == Some(1) || has(1) || !grid::may_be_later(&self.show) || again();
-        self.seasoned || ours.is_none() && has(season) && is_first()
+        if self.seasoned {
+            return true;
+        }
+        let again = || {
+            let mut before = of(None).chain(of(Some(1)));
+            before.any(|(_, n)| of(Some(season)).any(|(_, other)| n == other))
+        };
+        let is_first = match own {
+            Some(own) => own == 1,
+            None => has(1) || !grid::may_be_later(&self.show),
+        };
+        let starts_anew = || of(Some(season)).any(|(_, n)| *n <= ONE_COUR);
+        has(season) && (again() || is_first && starts_anew())
     }
 
     /// A torrent with only the files that count for the show it fills, None when nothing in
     /// it does. A season it states is another one by what the host has, or when the grid
-    /// would say so of a release.
+    /// would say so of a release. Of a code, only where the host has none of that season to
+    /// go by.
     fn counted(&self, t: &Torrent) -> Option<Torrent> {
+        let has = |season| self.stated.iter().any(|(s, _)| *s == Some(season));
         let other = |(season, in_words): (u32, bool)| {
             self.is_another(season)
                 || season > 0
+                    && (in_words || !has(season))
                     && !self.is_later_alone()
                     && grid::another_season(&self.show, &t.name, season, in_words)
         };
@@ -584,26 +602,21 @@ fn is_scanned(t: &Torrent, library: &HostLibrary) -> bool {
         .series
         .iter()
         .find(|s| Some(s.id) == t.series_id);
-    let has = |number: f64, season: Option<u32>| {
-        theirs.is_some_and(|s| {
-            // One that states no season is of the first, as anywhere else.
-            let same = |e: &wire::Episode| season.is_none_or(|s| e.season.unwrap_or(1) == s);
-            s.episodes.iter().any(|e| e.number == number && same(e))
-        })
+    // By the season the host's library reads from the same name; none is the first.
+    let has = |name: &str, number: f64| {
+        let season = classifier::classify(classifier::base_name(name)).season;
+        let same = |e: &wire::Episode| e.season.unwrap_or(1) == season.unwrap_or(1);
+        theirs.is_some_and(|s| s.episodes.iter().any(|e| e.number == number && same(e)))
     };
-    let season = |name: &str| facts::season_in_path(name).map(|(season, _)| season);
-    let of_name = season(&t.name);
     let files = t.files.iter().filter(|f| f.priority != 0);
-    let mut carried: Vec<_> = files
-        .map(|f| (f.episode, season(&f.name).or(of_name)))
-        .collect();
+    let mut carried: Vec<_> = files.map(|f| (f.name.as_str(), f.episode)).collect();
     if t.files.is_empty() {
-        carried.push((t.episode, of_name));
+        carried.push((&t.name, t.episode));
     }
     carried
         .into_iter()
-        .filter_map(|(number, season)| Some((number.filter(|n| n.fract() == 0.0)?, season)))
-        .all(|(number, season)| has(number, season))
+        .filter_map(|(name, number)| Some((name, number.filter(|n| n.fract() == 0.0)?)))
+        .all(|(name, number)| has(name, number))
 }
 
 /// Asks a host what its torrent client is doing, and says it in one `TargetTorrentsRead`
@@ -1196,6 +1209,18 @@ mod tests {
             vec![e(None, 1.0), e(Some(2), 3.0)],
         );
         assert_eq!(told_to_have(&first), [1]);
+        // A run the listings cut into seasons goes on counting; a name's own season leaves
+        // out another that counts again.
+        let long = of(
+            "Moon Garden",
+            vec![e(None, 1088.0), e(Some(21), 1089.0), e(Some(1), 13.0)],
+        );
+        assert_eq!(told_to_have(&long), [13, 1088, 1089]);
+        let sequel = of(
+            "Moon Garden 2nd Season",
+            [loose.to_vec(), vec![e(Some(3), 1.0), e(Some(3), 4.0)]].concat(),
+        );
+        assert_eq!(told_to_have(&sequel), [1, 2]);
         // Matched here and not there: what it is comes from this device.
         let unmatched = of("Moon Garden OVA", vec![e(None, 1.0), e(Some(0), 2.0)]);
         let ova = Asked::new(
@@ -1401,6 +1426,22 @@ mod tests {
             ..first()
         };
         assert!(of(&numbered, vec![second()]).is_empty());
+        let by_tmdb = wire::Series {
+            seasoned: true,
+            ..first()
+        };
+        assert!(of(&by_tmdb, vec![second()]).is_empty());
+        // One long run, which its releases cut into the listings' seasons.
+        let long = series(5, "Moon Garden", &[(None, 1088), (Some(21), 1089)]);
+        let next = single("[Group] Moon Garden S21E1100", 1100, 0.5);
+        assert_eq!(of(&long, vec![next]), [1100]);
+        let cut_in_two = wire::Series {
+            anilist_id: Some(1),
+            total_episodes: Some(24),
+            ..series(5, "Moon Garden", &[(Some(1), 12), (Some(2), 13)])
+        };
+        let next = single("[Group] Moon Garden S02E14", 14, 0.5);
+        assert_eq!(of(&cut_in_two, vec![next]), [14]);
         let entry = wire::Series {
             anilist_id: Some(1),
             total_episodes: Some(12),
@@ -1529,6 +1570,8 @@ mod tests {
         }));
         assert!(!scanned(single("Moon Garden - 02", 2, 1.0)));
         assert!(scanned(single("Moon Garden - 01", 1, 1.0)));
+        // A season in words is none to the library, which reads the file's name the same way.
+        assert!(scanned(single("Moon Garden 2nd Season - 01.mkv", 1, 1.0)));
         // Of another season, or of a series it did not have then.
         assert!(!scanned(single("Moon Garden S02E01", 1, 1.0)));
         let elsewhere = Torrent {

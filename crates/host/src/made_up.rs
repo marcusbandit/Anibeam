@@ -142,6 +142,7 @@ pub fn library(n: usize) -> Vec<wire::Series> {
                 anilist_id: Some(10_000 + i * 13),
                 mal_id: d.chance(90).then(|| 1000 + i * 11),
                 tvmaze_id: None,
+                seasoned: false,
                 total_episodes: Some(run),
                 episodes_on_disk: u64::from(on_disk),
                 progress: Some(progress),

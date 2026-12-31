@@ -1222,17 +1222,15 @@ async fn leave(
 /// The forwarded sessions whose file is remembered at most, for a close kept for later.
 const SESSIONS_KEPT: usize = 64;
 
-/// The error of a call the computer did not answer in time: it may have taken it.
+/// The error of a call the computer did not answer in time, or not to the end: it may have
+/// taken it.
 const LATE: &str = "late";
 
-fn timed_out() -> CoreError {
+fn too_late(why: &str) -> CoreError {
     CoreError::service(
         "host",
         LATE,
-        anibeam_contract::i18n::tr(
-            "core-host-library-unreachable",
-            &[("error", "timed out".into())],
-        ),
+        anibeam_contract::i18n::tr("core-host-library-unreachable", &[("error", why.into())]),
     )
 }
 
@@ -2260,10 +2258,13 @@ pub(crate) async fn post_path(
             )
         })?;
     let status = answer.status();
-    let body: serde_json::Value = answer.json().await.map_err(|e| match e.is_timeout() {
-        true => timed_out(),
-        false => CoreError::internal(format!("host {index} answered {status}")),
-    })?;
+    // Cut off while it answered, it may have taken the call.
+    let body = answer
+        .bytes()
+        .await
+        .map_err(|e| too_late(&anibeam_net::error_shown(e)))?;
+    let body: serde_json::Value = serde_json::from_slice(&body)
+        .map_err(|_| CoreError::internal(format!("host {index} answered {status}")))?;
     if !status.is_success() {
         if let Ok(error) = serde_json::from_value::<CoreError>(body["core"].clone()) {
             return Err(error);
@@ -2290,7 +2291,7 @@ async fn post_through(
     // for, as a plain request's timeout would not.
     let (status, body) = tokio::time::timeout(wait, sent)
         .await
-        .map_err(|_| timed_out())?
+        .map_err(|_| too_late("timed out"))?
         .map_err(|e| CoreError::internal(format!("host call: {e}")))??;
     let body: serde_json::Value = serde_json::from_slice(&body)
         .map_err(|_| CoreError::internal(format!("host {index} answered {status}")))?;

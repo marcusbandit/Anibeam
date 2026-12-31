@@ -86,6 +86,7 @@ impl Snapshot {
             anilist_id: m.and_then(|m| m.anilist_id),
             mal_id: m.and_then(|m| m.mal_id),
             tvmaze_id: m.and_then(|m| m.tvmaze_id),
+            seasoned: row.seasoned(),
             total_episodes: card.total_episodes,
             episodes_on_disk: card.episodes_on_disk,
             progress: card.watched,
