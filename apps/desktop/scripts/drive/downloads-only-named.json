@@ -67,6 +67,10 @@
   "expect": "[[\"m1 m2\",true,-1,\"\"],[\"m3\",false,-1,\"\"]]"
  },
  {
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; JSON.stringify([p.queue.length > 0, p.keep])",
+  "expect": "[true,true]"
+ },
+ {
   "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.queue = []; p.removing = ({}); 1",
   "expect": 1
  },
@@ -105,8 +109,8 @@
   "expect": "n1"
  },
  {
-  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.closeDetail(); JSON.stringify([p.targetsForRule({ name: 'x', save_path: '/media/films', show: null })[0].hashes, p.targetsForRule({ name: 'x', save_path: '/media/anime', show: null })[0].hashes])",
-  "expect": "[[],[]]"
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; p.closeDetail(); JSON.stringify([p.targetsForRule({ name: 'x', save_path: '/media/films', show: null })[0].hashes, p.targetsForRule({ name: 'x', save_path: '/media/anime', show: null })[0].hashes, p.ruleCount({ name: 'x', save_path: '/media/anime', show: null, torrent_count: 12 })])",
+  "expect": "[[],[],0]"
  },
  {
   "log": "3: a client on another computer deletes for good, says so, and is never ticked on arrival"
@@ -387,8 +391,8 @@
   "expect": 1
  },
  {
-  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var input = driver.item.findItem('downloads-search'), m = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567'; p.tell({ key: '', magnet: m, refused: true, error: { message: 'x' } }); var back = input.text === m; p.tell({ key: '', magnet: m, refused: false, error: { message: 'x' } }); var kept = input.text === m; p.tell({ key: '', magnet: m, refused: false, error: null }); JSON.stringify([back, kept, input.text])",
-  "expect": "[true,true,\"\"]"
+  "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; var input = driver.item.findItem('downloads-search'), m = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567'; p.tell({ key: '', magnet: m, refused: true, error: { message: 'x' } }); var back = input.text === m; p.tell({ key: '', magnet: m, refused: false, error: { message: 'x' } }); var kept = input.text === m; p.tell({ key: '', magnet: m, refused: false, error: null }); var gone = input.text; input.text = m; p.tell({ key: '', magnet: m, refused: false, error: null }); JSON.stringify([back, kept, gone, input.text === m])",
+  "expect": "[true,true,\"\",true]"
  },
  {
   "eval": "var p = frame.item.pageItem, sends = frame.item.downloadSends; function card(id, title, kind) { return { id: id, title: title, kind: kind || 'Show', titles: { romaji: title, folder: title }, cubes: '', status: '', match_info: null } } function mag(n) { return 'magnet:?xt=urn:btih:' + '0123456789abcdef0123456789abcdef01234567' + '&dn=' + encodeURIComponent(n) } function hit(id, title, format) { return { id: id, title: title, romaji: title, english: '', native: '', synonyms: [], format: format || 'TV', episodes: 12, cover_url: '' } } var input = driver.item.findItem('downloads-search'); p.libCards = [card(5, '例の物語'), Object.assign(card(6, 'Shown'), { match_info: { anilist_id: 70 } })]; input.text = mag('例の物語第2期 - 05'); var held = p.suggestRows.map(function(r) { return r.key }).join(); input.text = mag('Unknown Thing BD 1080p'); p.aniJob = 9; Door.searchFinished(9, [hit(70, 'Shown')]); var near = [p.suggestRows.map(function(r) { return r.key }).join(), p.suggestIndex]; p.aniJob = 10; Door.searchFinished(10, []); JSON.stringify([held, near, p.suggestRows.length, p.suggestIndex])",

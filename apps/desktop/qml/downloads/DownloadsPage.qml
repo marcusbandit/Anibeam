@@ -646,13 +646,18 @@ Item {
     readonly property string getKey: showKey(getShow)
     readonly property string listUp: state !== null && detail === null && getShow === null && items.length > 0 ? listKey : ""
     function pendingFor(key) { return key !== "" && frame.downloadSends.live.some(function(s) { return s.key === key }) }
+    // The magnet a refusal put back in the field, until the field says something else
+    property string magnetBack: ""
     // Whether the end of `s` was shown here
     function tell(s) {
         if (!page.visible) return false
         if (s.subscribed) page.loadRules()
         // A magnet refused at once is back in its field, until another try of it goes through
-        if (s.magnet && s.refused && search.text === "") search.text = s.magnet
-        else if (s.magnet && !s.error && search.text === s.magnet) search.text = ""
+        if (s.magnet && s.refused && search.text === "") { search.text = s.magnet; page.magnetBack = s.magnet }
+        else if (s.magnet && !s.error && page.magnetBack === s.magnet) {
+            page.magnetBack = ""
+            if (search.text === s.magnet) search.text = ""
+        }
         if (s.key === "") return false
         if (s.key === page.getKey) {
             page.getLine = frame.downloadSends.said(s)
@@ -1528,10 +1533,12 @@ Item {
         ;["nofeed", "complete", "incomplete", "missing"].forEach(function(k) { by[k].items.sort(function(a, b) { return page.titleOf(a).localeCompare(page.titleOf(b)) }) })
         return defs.filter(function(d) { return d.items.length > 0 })
     }
+    // The core counts what is in the rule's folder; in one it shares, none is told to be its own
+    function ruleCount(r) { return page.ownKey(r) === "" ? 0 : r.torrent_count || 0 }
     // What a rule's card and row say
     function ruleLedger(r) {
         var s = r.show
-        if (!s) return words.t("downloads-torrents", { count: r.torrent_count || 0 })
+        if (!s) return words.t("downloads-torrents", { count: page.ruleCount(r) })
         if (s.kind === "Movie") return s.complete ? words.t("downloads-rule-film-on-disk") : words.t("downloads-disk-film")
         var total = s.total_episodes && !s.total_is_estimate ? s.total_episodes : 0, have = s.episodes_on_disk || 0
         if (s.complete) return words.t("downloads-rule-all-here", { total: total })
@@ -1779,7 +1786,7 @@ Item {
     function ruleFacts(r) {
         var f = [r.name, page.endpointFor(r.feed_url) || frame.feedHost(r.feed_url)]
         if (r.query) f.push(r.query)
-        f.push(words.t("downloads-torrents", { count: r.torrent_count || 0 }))
+        f.push(words.t("downloads-torrents", { count: page.ruleCount(r) }))
         if (r.followable === false) f.push(words.t("downloads-sub-nofeed"))
         else if (r.rule_enabled === false) f.push(words.t("status-paused"))
         return f.join(", ")
@@ -2250,11 +2257,12 @@ Item {
     }
     // Shown again: see Frame.qml, the pages. Kept only when it was left on its first screen with
     // nothing on its way: a search, an open show or a running job goes with the page. A connect
-    // may still run, and ends while the page is hidden
+    // may still run, and ends while the page is hidden. Removals waiting their turn keep it
+    // wherever it was left, since they go one by one from here
     readonly property bool keep: {
         function none(map) { return Object.keys(map).length === 0 }
-        return page.home && page.query === "" && page.queue.length === 0 && !startSheet.visible
-            && page.checkJob < 0 && page.startJob < 0 && page.runningJob < 0 && page.repairJob < 0
+        return page.queued > 0 || page.home && page.query === "" && !startSheet.visible
+            && page.checkJob < 0 && page.startJob < 0 && page.repairJob < 0
             && none(page.getJobs) && none(page.searchJobs) && none(page.keepJobs) && none(page.pending)
     }
     function returned(changed) {
@@ -2484,7 +2492,7 @@ Item {
             onTextChanged: {
                 // A magnet searches nothing, so the last search's list makes way for its rows
                 if (page.magnetMode && (page.state !== null || page.searchError !== "")) page.clearSearch()
-                page.suggestClosed = false; page.suggestKey = ""; page.aniState = "out"; aniDebounce.restart()
+                page.suggestClosed = false; page.suggestKey = ""; page.magnetBack = ""; page.aniState = "out"; aniDebounce.restart()
             }
             onCleared: { page.aniHits = [] }
         }
@@ -3432,7 +3440,7 @@ Item {
                                         if (modelData.rule_enabled === false && tag !== words.t("status-paused")) c.push({ text: words.t("status-paused"), dot: theme.textFaint })
                                         return c
                                     }
-                                    facts: page.ruleLedger(modelData) + (modelData.show ? ", " + words.t("downloads-torrents", { count: modelData.torrent_count || 0 }) : "")
+                                    facts: page.ruleLedger(modelData) + (modelData.show ? ", " + words.t("downloads-torrents", { count: page.ruleCount(modelData) }) : "")
                                     folder: modelData.save_path
                                     progress: page.ruleProgress(modelData)
                                     cubes: modelData.show && modelData.show.cubes ? modelData.show.cubes : ""
