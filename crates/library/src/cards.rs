@@ -28,11 +28,17 @@ pub const UNKNOWN_TAIL: f64 = 0.15;
 pub const CUBES_MAX: u32 = 400;
 
 /// The seasons a tracker's progress counts, among episodes given as season and number: the
-/// first one, and a later one whose numbers run on from the seasons before it. The same rule
-/// as `counts_the_entry` in the trackers crate, which decides what a mark sends.
+/// first one, and a later one whose numbers run on from the seasons before it. Season 0 only
+/// where there is no other. The same rule as `counts_the_entry` in the trackers crate, which
+/// decides what a mark sends.
 pub(crate) fn counted_seasons(episodes: impl Iterator<Item = (u32, f64)>) -> BTreeSet<u32> {
     let mut spans: BTreeMap<u32, (f64, f64)> = BTreeMap::new();
-    for (season, n) in episodes.filter(|(season, n)| *season > 0 && *n > 0.0) {
+    let mut specials = false;
+    for (season, n) in episodes.filter(|(_, n)| *n > 0.0) {
+        if season == 0 {
+            specials = true;
+            continue;
+        }
         let span = spans.entry(season).or_insert((n, n));
         *span = (span.0.min(n), span.1.max(n));
     }
@@ -45,7 +51,7 @@ pub(crate) fn counted_seasons(episodes: impl Iterator<Item = (u32, f64)>) -> BTr
         last = to.max(last);
     }
     if counted.is_empty() {
-        counted.insert(1);
+        counted.insert(if specials { 0 } else { 1 });
     }
     counted
 }
@@ -798,8 +804,8 @@ impl Snapshot {
     /// Confirmed done with: the provider says Finished, and every episode of the provider's
     /// own count is watched. A guessed or hand-set count never counts, nor does a show still
     /// airing, on hiatus or with no status at all. Only the seasons a list entry counts add up
-    /// to the provider's count, and any other later season with an episode still to watch keeps
-    /// the show from being done with (#2136).
+    /// to the provider's count, and a later season with an episode still to watch keeps the
+    /// show from being done with, numbered on from the first or not (#2136).
     pub fn finished_watched(&self, row: &SeriesRow, w: &Watched) -> bool {
         let finished = row
             .media
@@ -818,10 +824,7 @@ impl Snapshot {
             return false;
         };
         let counted = self.counted_seasons(row);
-        let later = |f: &&FileRow| {
-            let season = season_of(f);
-            f.is_episode && counted.first() < Some(&season) && !counted.contains(&season)
-        };
+        let later = |f: &&FileRow| f.is_episode && counted.first() < Some(&season_of(f));
         if files.iter().filter(later).any(|f| !w.file(f)) {
             return false;
         }
@@ -1237,6 +1240,7 @@ mod tests {
         // Season 3 starts again, and neither a special nor an episode 0 is a start
         assert_eq!(counted(&[(1, 12.0), (2, 13.0), (3, 1.0)]), [1, 2]);
         assert_eq!(counted(&[(0, 1.0), (1, 0.0), (2, 1.0)]), [2]);
+        assert_eq!(counted(&[(0, 1.0), (0, 2.0)]), [0]);
         assert_eq!(counted(&[]), [1]);
     }
 

@@ -210,6 +210,13 @@ fn progress_covers_the_first_season_on_disk_only() {
     assert_eq!(on_the_wire(&core, id), seen);
     assert_eq!(card(&core, id).watched_on_disk, 1);
 
+    // One of specials alone to the special's
+    let (id, files, _) = seasons(&core, src, &lib, "Special", 7, 1, Some(1), &[(0, 1)]);
+    assert_eq!(ticked(&core, id), files);
+    assert_eq!(on_the_wire(&core, id), files);
+    assert!(card(&core, id).finished_watched);
+    assert_eq!(card(&core, id).watched_on_disk, 1);
+
     // A folder of season 2 alone is matched to season 2's own entry
     let (id, files, _) = seasons(&core, src, &lib, "Later", 6, 2, Some(1), &[(2, 1), (2, 2)]);
     assert_eq!(ticked(&core, id), files[..1]);
@@ -233,6 +240,12 @@ fn progress_runs_on_into_a_season_numbered_on_from_the_first() {
     assert!(!card(&core, id).finished_watched);
     fixtures::insert_completed(&core, id, "S02E04", 0);
     assert!(card(&core, id).finished_watched);
+
+    // A record of the first season alone, with the one numbered on from it unwatched
+    let (id, ..) = seasons(&core, src, &lib, "Half", 6, 2, None, &on);
+    fixtures::insert_completed(&core, id, "1", 0);
+    fixtures::insert_completed(&core, id, "2", 0);
+    assert!(!card(&core, id).finished_watched);
 }
 
 /// A show's own Delete watched sends what its page ticks (#2155).
