@@ -554,10 +554,22 @@ pub struct MagnetLink {
     pub batch: bool,
 }
 
-/// One item of a download and the episodes it replaces.
+/// One item of a download and the episodes of one season it replaces. A batch of several
+/// seasons has one of these for each.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct ReplaceItem {
     pub item: u64,
+    /// The season the episodes are of. None is the season the release names, else the one
+    /// the show's folder does, else the first (#2197).
+    #[serde(default)]
+    pub season: Option<u32>,
+    pub episodes: Vec<u32>,
+}
+
+/// The whole episode numbers a show has files for in one season, in order.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct SeasonEpisodes {
+    pub season: u32,
     pub episodes: Vec<u32>,
 }
 

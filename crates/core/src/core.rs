@@ -1220,6 +1220,11 @@ impl Core {
             Call::ReadMagnet { link } => Ok(Reply::Magnet {
                 magnet: downloads::read_magnet(&link),
             }),
+            Call::ReadSeasons {
+                series,
+                titles,
+                files,
+            } => downloads::replace::read_seasons(&self.services.store, series, &titles, &files),
             Call::ListSubscriptionRules => downloads::list_rules(&self.downloads),
             Call::ListTorrents => downloads::list_torrents(&self.downloads),
             Call::ReadFeed { url, tag } => downloads::read_feed(&self.services, url, tag),

@@ -188,7 +188,49 @@ Item {
     // Had: on disk, or on its way (a torrent already carries it). A had episode can still be
     // picked, on purpose, to replace it; the automatic picks never take one.
     function have(n) { var c = library[n - 1]; return c === "d" || c === "l" || c === "w" || c === "t" }
-    function onTheWay(n) { return library[n - 1] === "t" }
+
+    // ---- Replace goes by season as well as number (#2197): a show can hold episode 3 of two
+    // seasons, and the grid's cubes are numbers alone. The core reads the seasons, by the rule
+    // it replaces with.
+    function readSeasons(titles, files) {
+        var r = Door.call("ReadSeasons", { series: inLibrary ? show.seriesId : null, titles: titles, files: files })
+        return r.error ? ({ here: [], titles: [], files: [] }) : r.reply
+    }
+    // The season of each release in view, null for a pack of several
+    readonly property var releaseSeasons: current && current.items ? readSeasons(current.items.map(function(it) { return String(it.title || "") }), []).titles : []
+    // "season|episode" of every file here, and of every episode a torrent still brings to the
+    // hash of that torrent. A batch's finished file is here before the library lists it. Read
+    // again with the torrents, since one that lands leaves a file
+    readonly property var seasoned: {
+        var carried = [], disk = {}, coming = {}
+        for (var i = 0; i < activeTorrents.length; i++) {
+            var t = activeTorrents[i], files = t.files || []
+            if (!files.length) carried.push({ hash: t.hash, n: t.episode, name: String(t.name || ""), done: false })
+            for (var j = 0; j < files.length; j++)
+                if (files[j].priority !== 0) carried.push({ hash: t.hash, n: files[j].episode, name: String(files[j].name || ""), done: (files[j].progress || 0) >= 1 })
+        }
+        carried = carried.filter(function(c) { return c.n !== null && c.n !== undefined })
+        var read = readSeasons([], carried.map(function(c) { return c.name }))
+        read.here.forEach(function(s) { s.episodes.forEach(function(n) { disk[s.season + "|" + n] = true }) })
+        carried.forEach(function(c, k) {
+            var key = read.files[k] + "|" + c.n
+            if (c.done) disk[key] = true
+            else coming[key] = (coming[key] || []).concat([c.hash])
+        })
+        return { disk: disk, coming: coming }
+    }
+    // The seasons a pick replaces: the ones its release is, that `from` has the episode in
+    function seasonsIn(from, p) {
+        var own = releaseSeasons[p.i], out = []
+        for (var key in from) {
+            var at = key.split("|")
+            if (Number(at[1]) === p.n && (own === null || Number(at[0]) === own)) out.push(Number(at[0]))
+        }
+        return out
+    }
+    function pickOnTheWay(p) { return seasonsIn(seasoned.coming, p).length > 0 }
+    // To a host only what it has counts, by number: nothing there is replaced
+    function pickHad(p) { return toHost ? have(p.n) : pickOnTheWay(p) || seasonsIn(seasoned.disk, p).length > 0 }
 
     // ---- The active provider's releases as rows: group and quality, best-seeded per episode.
     // A batch is a row of its own: one torrent that lights every episode it names (all of
@@ -725,12 +767,12 @@ Item {
     }
     // The picks of episodes the library has, and whether replacing them is on: with it off
     // they are left out of the plan, and the plan says so
-    readonly property var hadPicked: pickList.filter(function(p) { return root.have(p.n) })
-    readonly property var hadOnDisk: hadPicked.filter(function(p) { return !root.onTheWay(p.n) })
-    readonly property var hadOnTheWay: hadPicked.filter(function(p) { return root.onTheWay(p.n) })
+    readonly property var hadPicked: pickList.filter(function(p) { return root.pickHad(p) })
+    readonly property var hadOnDisk: hadPicked.filter(function(p) { return !root.pickOnTheWay(p) })
+    readonly property var hadOnTheWay: hadPicked.filter(function(p) { return root.pickOnTheWay(p) })
     readonly property bool replacing: replaceOn && hadPicked.length > 0 && !toHost
     // What Get will fetch
-    readonly property var planList: replacing ? pickList : pickList.filter(function(p) { return !root.have(p.n) })
+    readonly property var planList: replacing ? pickList : pickList.filter(function(p) { return !root.pickHad(p) })
     // The torrents behind the picks: a batch is one however many episodes it covers
     readonly property var pickItems: {
         var seen = {}, out = []
@@ -786,18 +828,16 @@ Item {
     // The unfinished torrents of this show that carry an episode being replaced; the core
     // decides, file by file, whether each goes whole or only loses those files
     function cancelHashes() {
-        var eps = {}, out = []
-        for (var k = 0; k < hadOnTheWay.length; k++) eps[hadOnTheWay[k].n] = true
-        for (var i = 0; i < activeTorrents.length; i++) {
-            var t = activeTorrents[i], files = t.files || [], hit = false
-            if (files.length) { for (var j = 0; j < files.length; j++) if (files[j].episode !== null && files[j].episode !== undefined && eps[files[j].episode]) hit = true }
-            else if (t.episode !== null && t.episode !== undefined && eps[t.episode]) hit = true
-            if (hit) out.push(t.hash)
-        }
+        var out = []
+        hadOnTheWay.forEach(function(p) {
+            seasonsIn(seasoned.coming, p).forEach(function(season) {
+                seasoned.coming[season + "|" + p.n].forEach(function(hash) { if (out.indexOf(hash) < 0) out.push(hash) })
+            })
+        })
         return out
     }
     // What the download asks for beyond the releases: order, and the episodes replaced, each
-    // under the position of its release in `items`
+    // under the position of its release in `items` and its season
     function options() {
         var replace = []
         if (replacing) {
@@ -805,10 +845,15 @@ Item {
             for (var k = 0; k < hadPicked.length; k++) {
                 var pos = pickItems.indexOf(hadPicked[k].i)
                 if (pos < 0) continue
-                if (!by[pos]) by[pos] = []
-                by[pos].push(hadPicked[k].n)
+                var p = hadPicked[k], seasons = seasonsIn(seasoned.disk, p)
+                seasonsIn(seasoned.coming, p).forEach(function(s) { if (seasons.indexOf(s) < 0) seasons.push(s) })
+                seasons.forEach(function(s) {
+                    var at = pos + "|" + s
+                    if (!by[at]) by[at] = { item: pos, season: s, episodes: [] }
+                    by[at].episodes.push(p.n)
+                })
             }
-            for (var key in by) replace.push({ item: Number(key), episodes: by[key] })
+            for (var key in by) replace.push(by[key])
         }
         // What the switch shows: left out, the host would go by its own settings
         if (toHost) return { sequential: sequential, provider: active, series: held && held.series !== null ? held.series : inLibrary ? show.seriesId : null, rolling: rolling }

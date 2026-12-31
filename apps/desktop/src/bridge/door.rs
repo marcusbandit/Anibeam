@@ -149,7 +149,7 @@ pub mod qobject {
             to: &QJsonArray,
         ) -> QJsonObject;
         /// An empty `name` names the folder off the first release. `options` is
-        /// `{ sequential, provider, series, to, replace: [{ item, episodes }], cancel: [hash] }`:
+        /// `{ sequential, provider, series, to, replace: [{ item, season, episodes }], cancel: [hash] }`:
         /// read in order, the source they were found on, and the episodes they replace.
         #[qinvokable]
         fn download_releases_with(
