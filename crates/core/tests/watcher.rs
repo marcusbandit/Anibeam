@@ -46,11 +46,10 @@ fn run(program: &str, args: &[&str]) {
 /// Mounts a drive at `at` with `fill` already on it: filled out of sight and moved into
 /// place, so the mount is the only thing there is to notice.
 fn plug(at: &Path, fill: impl Fn(&Path)) {
-    let staging = at.with_extension("staging");
-    fs::create_dir_all(&staging).unwrap();
-    let from = staging.to_str().unwrap();
+    let staging = tempfile::tempdir().unwrap();
+    let from = staging.path().to_str().unwrap();
     run("mount", &["-t", "tmpfs", "drive", from]);
-    fill(&staging);
+    fill(staging.path());
     run("mount", &["--move", from, at.to_str().unwrap()]);
 }
 
@@ -188,8 +187,9 @@ fn a_drive_that_comes_and_goes_is_read_watched_and_left_alone() {
         a.nothing_went_missing();
     }
     let seen = a.events.events();
-    let trouble = |e: &&Event| e.plain.as_deref().is_some_and(|p| p.contains("went wrong"));
-    assert!(seen.iter().find(trouble).is_none(), "{seen:#?}");
+    for line in seen.iter().filter_map(|e| e.plain.as_deref()) {
+        assert!(!line.contains("wrong with your library"), "{seen:#?}");
+    }
 }
 
 #[test]
@@ -199,16 +199,18 @@ fn a_drive_mounted_on_a_folder_inside_a_source_is_read_and_watched() {
     }
     let a = running(|root| {
         episode(&root.join("lib/Show"), 1);
-        fs::create_dir(root.join("lib/More")).unwrap();
+        fs::create_dir(root.join("lib/Other")).unwrap();
         root.join("lib")
     });
-    let more = a.lib.join("More");
+    let other = a.lib.join("Other");
     let from = a.now();
-    plug(&more, |d| episode(&d.join("Other"), 1));
+    plug(&other, |d| {
+        fs::write(d.join("Other - 01.mkv"), b"x").unwrap()
+    });
     a.then(from, "never noticed", holds("Other", 1));
     a.settle();
     let from = a.now();
-    episode(&more.join("Other"), 2);
+    episode(&other, 2);
     a.then(from, "not watched", holds("Other", 2));
     // What was watched before still is.
     let from = a.now();

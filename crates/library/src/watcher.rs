@@ -967,6 +967,21 @@ mod tests {
         watcher.stop();
     }
 
+    /// Every one is watched for, and none of them is waited for.
+    #[test]
+    fn stopping_takes_no_longer_with_many_missing_sources() {
+        let dir = tempfile::tempdir().unwrap();
+        let watcher = Watcher::new(Weak::new()).unwrap();
+        for n in 0..40 {
+            let missing = dir.path().join(format!("drive {n}/Anime"));
+            assert!(!watcher.place(&text(&missing), true).unwrap());
+        }
+        assert_eq!(watcher.sources().len(), 40);
+        let from = Instant::now();
+        watcher.stop();
+        assert!(from.elapsed() < Duration::from_secs(1));
+    }
+
     /// Each event kind the watcher acts on, and the triggers it means.
     #[test]
     fn classify_maps_each_event_kind_to_its_trigger() {
