@@ -450,7 +450,7 @@ pub fn holds(s: &wire::Series) -> bool {
 }
 
 /// The host's series this card is, from each host that holds it.
-fn host_series<'a>(
+pub fn host_series<'a>(
     card: &SeriesCard,
     hosts: &'a [HostLibrary],
 ) -> Vec<(&'a HostLibrary, &'a wire::Series)> {
@@ -495,7 +495,7 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary], finished
     // the same whichever host is read first (#2155)
     let ours = detail.episodes.iter().map(|e| (e.season, e.number));
     let host_rows = theirs.iter().flat_map(|(_, s)| &s.episodes);
-    let all = ours.chain(host_rows.map(|e| (e.season, e.number)));
+    let all = ours.chain(host_rows.clone().map(|e| (e.season, e.number)));
     let mut tracked = Tracked {
         progress: card.watched,
         film: card.kind == SeriesKind::Movie,
@@ -512,8 +512,38 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary], finished
             a.counts_in = cards::counts_in(&tracked.seasons, a.season);
         }
     }
+    // The seasons a rewatch under way goes over, read the same way: of the entry's own, and one
+    // kept on this device of all but the specials. A finish in any other stands (#2165).
+    let again = card.list_status == Some(ListStatus::Repeating);
+    let numbered = detail.episodes.iter().map(|e| (e.season, e.number));
+    let mut numbered = numbered.chain(host_rows.clone().map(|e| (e.season, e.number)));
+    let beside = numbered.any(|(s, n)| n > 0.0 && s != Some(0));
+    let apart = |season: u32| match card.watched {
+        _ if !again => false,
+        Some(_) => !tracked.seasons.contains(&season),
+        None => season == 0 && beside,
+    };
+    let outside: BTreeSet<u32> = (detail.episodes.iter().map(|e| e.season))
+        .chain(host_rows.map(|e| e.season))
+        .map(|s| s.unwrap_or(1))
+        .filter(|s| apart(*s))
+        .collect();
+    if card.watched.is_some() {
+        // Only the entry's first season starts a rewatch of it
+        let first = tracked.seasons.first().copied();
+        let rows = &detail.episodes;
+        detail.asks_rewatch.retain(|f| {
+            let row = rows.iter().find(|e| e.file == *f);
+            row.is_none_or(|e| Some(e.season.unwrap_or(1)) == first)
+        });
+    }
     let mut unticked = false;
     for e in &mut detail.episodes {
+        if !e.watched && outside.contains(&e.season.unwrap_or(1)) && finished.contains(&e.file) {
+            e.watched = true;
+            e.cube = "l".to_string();
+            unticked = true;
+        }
         // A host holds the season before this one, so the tracker's progress is not for it
         if e.cube == "w" && !tracked.covers(e.season.unwrap_or(1), e.number) {
             e.watched = finished.contains(&e.file);
@@ -570,16 +600,18 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary], finished
             .cmp(&slot(b.season, b.number).0)
             .then(a.number.total_cmp(&b.number))
     });
-    next_across(detail, unticked);
+    next_across(detail, unticked, &outside);
 }
 
 /// What plays next once a host's rows are in: the first unwatched row that plays after
 /// the last one watched, when that is a host's row ahead of what this device's own read
 /// picked. Episode 1 watched here and 2 on the host plays 2, not 1 again. With `unticked`
 /// this device's own pick was made from ticks that are gone, so its own row may be next too.
-fn next_across(detail: &mut SeriesDetail, unticked: bool) {
+/// What was watched in the seasons `outside` a rewatch is no place in it.
+fn next_across(detail: &mut SeriesDetail, unticked: bool, outside: &BTreeSet<u32>) {
     let rows = &detail.episodes;
-    let after = rows.iter().rposition(|e| e.watched).map_or(0, |i| i + 1);
+    let got_to = |e: &Episode| e.watched && !outside.contains(&e.season.unwrap_or(1));
+    let after = rows.iter().rposition(got_to).map_or(0, |i| i + 1);
     // A pick made again skips a file still being written, as the first one did
     let plays = |e: &Episode| e.file != 0 && !(unticked && e.downloading.is_some());
     let Some(at) = (after..rows.len()).find(|&i| !rows[i].watched && plays(&rows[i])) else {
@@ -591,7 +623,7 @@ fn next_across(detail: &mut SeriesDetail, unticked: bool) {
     let local = detail
         .next_up
         .and_then(|f| rows.iter().position(|e| e.file == f));
-    if local.is_some_and(|l| l < at) {
+    if local.is_some_and(|l| l < at && !rows[l].watched) {
         return;
     }
     detail.next_up = Some(rows[at].file);
@@ -1067,8 +1099,6 @@ mod tests {
         assert_eq!(detail.next_up, None);
     }
 
-    /// This device's list is at the end of season 1. A host's rows of season 2 are not
-    /// covered by it, nor is an episode 0 (#2155).
     #[test]
     fn a_row_with_no_file_is_the_entrys_season_whoever_holds_it() {
         // Season 2 here and season 1 on the host, on one entry: 11 is of season 1
@@ -1102,6 +1132,8 @@ mod tests {
         assert_eq!((left[0].number, left[0].counts_in), (12, Some(1)));
     }
 
+    /// This device's list is at the end of season 1. A host's rows of season 2 are not
+    /// covered by it, nor is an episode 0 (#2155).
     #[test]
     fn progress_covers_the_first_season_of_a_hosts_rows() {
         let mut theirs = wire_series(10, "Show", Some(5), &[0.0, 1.0, 2.0, 1.0, 2.0]);

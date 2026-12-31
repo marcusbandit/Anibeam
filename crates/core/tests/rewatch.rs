@@ -284,6 +284,41 @@ fn a_special_leaves_the_rewatch_kept_here_where_it_is() {
     );
 }
 
+/// A folder of nothing but specials is rewatched like any other: it goes on
+/// from the special asked for, and its last one ends it.
+#[test]
+fn a_rewatch_of_specials_ends_at_the_last() {
+    let (_dir, core, _c) = common::open_core_with_http(FakeHttp::new());
+    let src = fixtures::insert_source(&core, "/lib");
+    let series = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Show", "Example Show");
+    for n in 1..=6 {
+        let path = format!("/lib/Show/Example Show S00E{n:02}.mkv");
+        fixtures::insert_file(&core, series, &path, f64::from(n), Some(0), "episode", 0);
+    }
+    let status = |status| Call::SetListStatus { series, status };
+    core.call(status(ListStatus::Completed)).unwrap();
+    let again = Call::StartRewatch {
+        series,
+        episode: 3.0,
+        season: Some(0),
+    };
+    core.call(again).unwrap();
+    for (progress, status) in [(4, ListStatus::Repeating), (6, ListStatus::Completed)] {
+        assert_eq!(
+            detail(&core, series).card.list_status,
+            Some(ListStatus::Repeating)
+        );
+        let season = Some(0);
+        core.call(Call::SetProgress {
+            series,
+            progress,
+            season,
+        })
+        .unwrap();
+        assert_eq!(detail(&core, series).card.list_status, Some(status));
+    }
+}
+
 /// With no tracker the list kept here holds the rewatch: where it began, what
 /// is finished from then on, and a count set by hand, which leaves the first
 /// watch's history alone. The last episode completes the show again.

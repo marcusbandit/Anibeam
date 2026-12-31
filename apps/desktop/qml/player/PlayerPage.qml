@@ -149,7 +149,7 @@ FocusScope {
         var next = session.next ? d.reply.detail.episodes.find(function(e) { return e.file === session.next }) : null
         nextEpisode = next ? { number: next.number, title: next.title || "" } : null
         asksRewatch = !!ep && (d.reply.detail.asks_rewatch || []).indexOf(session.file) >= 0
-        rewatchOf = asksRewatch && props.rewatchAsked !== session.series ? { number: ep.number, season: ep.season || null } : null
+        rewatchOf = asksRewatch && props.rewatchAsked !== session.series ? { number: ep.number, season: ep.season ?? null } : null
     }
     // An episode of a show already finished may be a rewatch (#1915): the card over the
     // picture asks, once for a run of episodes. Null with nothing to ask, or once it went.

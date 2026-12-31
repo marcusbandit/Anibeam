@@ -1419,6 +1419,41 @@ fn the_players_button_on_a_later_season_writes_no_list() {
     }
 }
 
+/// Episodes another device sets go by when they were set: nothing newer done
+/// here is undone, however late or often the call comes.
+#[test]
+fn what_another_device_kept_undoes_nothing_newer() {
+    let http = FakeHttp::new();
+    let (_dir, core, _c) = common::open_core_with_http(http.clone());
+    let (series, _) = seasons(&core, &[2], 0, "watching");
+    let now = anibeam_core::time::now_secs();
+    let keep = |watched: &[f64], unwatched: &[f64], at: i64| {
+        let (watched, unwatched) = (watched.to_vec(), unwatched.to_vec());
+        let set = core.call(Call::KeepEpisodes {
+            series,
+            season: 2,
+            watched,
+            unwatched,
+            at,
+        });
+        assert_eq!(set.unwrap(), Reply::Ok);
+        watched_in(&core, series)
+    };
+    fixtures::insert_completed(&core, series, "S02E06", now - 10);
+    assert_eq!(keep(&[1.0, 2.0], &[], now - 50), [1, 2, 6]);
+    assert_eq!(keep(&[], &[2.0, 6.0], now - 40), [1, 6]);
+    // The first of them again, and one from before it
+    assert_eq!(keep(&[1.0, 2.0], &[], now - 50), [1, 6]);
+    assert_eq!(keep(&[], &[1.0], now - 60), [1, 6]);
+    assert_eq!(keep(&[2.0], &[], now - 30), [1, 2, 6]);
+    assert!(http.requests().is_empty());
+}
+
+/// The numbers of the watched episodes, whatever their season.
+fn watched_in(core: &Core, series: u64) -> Vec<u32> {
+    watched(core, series).into_iter().map(|(_, n)| n).collect()
+}
+
 /// Played to the end, an episode of a later season is finished here and the
 /// list hears nothing. One of the first season still reaches it.
 #[test]

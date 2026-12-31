@@ -780,11 +780,15 @@ impl Snapshot {
         counted_seasons(episodes.map(|f| (season_of(f), f.number)), format)
     }
 
-    /// The files of `row` played to the end here.
+    /// The files of `row` played to the end here, in a rewatch under way or before it.
     pub(crate) fn finished_here(&self, row: &SeriesRow) -> HashSet<u64> {
-        let w = self.ticks_of(row);
+        let done = self.completed.get(&row.id).into_iter().flatten();
+        let done: HashSet<&str> = done.map(|(key, _)| key.as_str()).collect();
         let files = self.files_of(row.id).iter();
-        files.filter(|f| w.here(f)).map(|f| f.id).collect()
+        files
+            .filter(|f| f.is_episode && done.contains(f.episode_key.as_str()))
+            .map(|f| f.id)
+            .collect()
     }
 
     fn watched_in(&self, row: &SeriesRow, seasons: BTreeSet<u32>) -> Watched<'_> {

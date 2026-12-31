@@ -980,8 +980,13 @@ fn mark(playback: &Playback, s: &Session) {
     }
     // A list entry holds one season. An episode of another is only finished
     // here (#2165), which `complete` does.
-    if !writes::counts(&playback.trackers, s.series, s.season).unwrap_or(false) {
-        return;
+    match writes::counts(&playback.trackers, s.series, s.season) {
+        Ok(true) => {}
+        Ok(false) => return,
+        Err(e) => {
+            tracing::debug!("the mark rule read no season for series {}: {e}", s.series);
+            return;
+        }
     }
     let season = Some(s.season);
     if let Err(e) = writes::mark_as(&playback.trackers, s.profile, s.series, number, season) {

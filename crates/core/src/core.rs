@@ -744,7 +744,7 @@ impl Core {
                     *progress,
                     *season,
                 )
-                .map(started_or_ok);
+                .map(|set| started_or_ok(set.job()));
             }
             Call::SetScore { series, score } => {
                 return writes::set_score_as(&self.trackers, profile, *series, *score)
@@ -1114,22 +1114,39 @@ impl Core {
                 progress,
                 season,
             } => {
+                // A count kept off the list goes to the devices that hold its episodes, read
+                // off the page as it was when it was set (#2165)
+                let apart = match season {
+                    Some(season) if crate::host::libraries::any(&self.host) => {
+                        (!writes::counts(&self.trackers, series, season)?).then_some(season)
+                    }
+                    _ => None,
+                };
+                let ticks = match apart {
+                    Some(season) => {
+                        let page =
+                            reads::get_series(&self.library, series, frames::Reach::Continue)?;
+                        let Reply::SeriesDetail { detail } = page else {
+                            return Err(CoreError::internal("the page's reply was not one"));
+                        };
+                        crate::host::libraries::ticks(&self.host, &detail, season, progress)?
+                    }
+                    None => Vec::new(),
+                };
                 let set = writes::set_progress(&self.trackers, series, progress, season)?;
-                // Kept off the list, it goes to the devices that hold the season (#2165)
-                if let (None, Some(season)) = (set, season)
-                    && writes::kept_apart(&self.trackers, series, season).unwrap_or(false)
-                {
-                    crate::host::libraries::kept_progress(&self.host, series, season, progress);
+                if set == writes::Set::Apart {
+                    crate::host::libraries::keep(&self.host, ticks);
                 }
-                Ok(started_or_ok(set))
+                Ok(started_or_ok(set.job()))
             }
-            Call::KeepProgress {
+            Call::KeepEpisodes {
                 series,
-                progress,
                 season,
-            } => {
-                writes::keep_progress(&self.trackers, series, progress, season).map(|()| Reply::Ok)
-            }
+                watched,
+                unwatched,
+                at,
+            } => writes::keep_episodes(&self.trackers, series, season, watched, unwatched, at)
+                .map(|()| Reply::Ok),
             Call::SetScore { series, score } => {
                 writes::set_score(&self.trackers, series, score).map(started_or_ok)
             }

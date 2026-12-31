@@ -181,13 +181,17 @@ pub fn is_last(
         .filter(|total| *total > 0);
     let mut stmt = conn.prepare(
         "SELECT DISTINCT COALESCE(season, 1), number FROM files
-         WHERE series_id = ?1 AND kind = 'episode' AND COALESCE(season, 1) > 0
+         WHERE series_id = ?1 AND kind = 'episode'
            AND number >= 1 AND number = CAST(number AS INTEGER)
          ORDER BY 1, 2",
     )?;
-    let disk: Vec<(u32, f64)> = stmt
+    let mut disk: Vec<(u32, f64)> = stmt
         .query_map(params![series as i64], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
+    // Specials are the show's end only where there is nothing else
+    if disk.last().is_some_and(|(season, _)| *season > 0) {
+        disk.retain(|(season, _)| *season > 0);
+    }
     let (Some(first), Some(last)) = (disk.first(), disk.last()) else {
         return Ok(false);
     };
