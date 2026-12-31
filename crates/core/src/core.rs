@@ -421,6 +421,14 @@ impl Core {
         self.trackers.oauth_port.store(port, Ordering::SeqCst);
     }
 
+    /// Names the MyAnimeList app id `start` retires (#1416) by its SHA-256, so
+    /// a test can use one of its own: the real one is not in the source. Not
+    /// part of the contract either.
+    #[doc(hidden)]
+    pub fn set_retired_mal_sha256(&self, id_sha256: &str) {
+        let _ = self.trackers.retired_mal_sha256.set(id_sha256.into());
+    }
+
     /// Moves the first wait before marks kept from a tracker's outage are
     /// tried again (#2082), so a test need not wait a minute. Not part of the
     /// contract either.
@@ -578,6 +586,32 @@ impl Core {
         self.services.handle.spawn_blocking(move || {
             if secrets.warm() {
                 bus.info(Stage::System, KEYRING_UNAVAILABLE, EventBody::Notice);
+            }
+        });
+        // Retiring 2.5.0's MyAnimeList app id (#1416) goes first, while nothing
+        // can be signing in; the keyring's half can wait on a prompt, so it
+        // goes off this thread.
+        let retired = accounts::retire_mal_app(&self.trackers).unwrap_or_else(|e| {
+            self.services.bus.warn(
+                Stage::Trackers,
+                format!("could not sign out the retired MyAnimeList app: {e}"),
+                EventBody::Notice,
+            );
+            false
+        });
+        let services = self.services.clone();
+        self.services.handle.spawn_blocking(move || {
+            let said = if retired {
+                accounts::say_mal_retired(&services)
+            } else {
+                Ok(())
+            };
+            if let Err(e) = said.and(accounts::forget_retired_secrets(&services)) {
+                services.bus.warn(
+                    Stage::Trackers,
+                    format!("could not clear the retired MyAnimeList app: {e}"),
+                    EventBody::Notice,
+                );
             }
         });
         self.library.frames.wake();
@@ -749,7 +783,9 @@ impl Core {
                     crate::i18n::tr("core-core-guest-trackers", &[]),
                 ));
             }
-            Call::SetTrackChoice { .. } => return Ok(Reply::Ok),
+            // The notice is about this computer's own account.
+            Call::GetTrackerNotice => return Ok(Reply::TrackerNotice { message: None }),
+            Call::SetTrackChoice { .. } | Call::DismissTrackerNotice => return Ok(Reply::Ok),
             Call::SetNotInterested { .. } | Call::PruneNotInterested => {
                 return Err(CoreError::invalid(
                     "not_interested",
@@ -1044,6 +1080,8 @@ impl Core {
             Call::DisconnectTracker { tracker } => accounts::disconnect(&self.services, tracker),
             Call::HandOverTracker { .. } => self.hand_over(crate::profiles::OWNER, call),
             Call::SetMainTracker { tracker } => accounts::set_main(&self.services, tracker),
+            Call::GetTrackerNotice => accounts::notice(&self.services),
+            Call::DismissTrackerNotice => accounts::dismiss_notice(&self.services),
             Call::MarkEpisode { series, episode } => {
                 let marked = writes::mark(&self.trackers, series, episode);
                 // With no tracker here, the owner's computers holding the show mark it on

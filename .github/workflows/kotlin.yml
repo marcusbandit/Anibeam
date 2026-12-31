@@ -38,7 +38,7 @@ jobs:
       - name: Rust toolchain
         run: ../../scripts/ci/rust-toolchain.sh x86_64-linux-android
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # Only main saves (#986): a PR restores main's cache and saves none.
           save-if: ${{ github.ref == 'refs/heads/main' }}

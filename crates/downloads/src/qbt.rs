@@ -36,6 +36,11 @@ pub struct QbtClient {
 }
 
 impl QbtClient {
+    /// `http://host:port`: which client this is.
+    pub fn address(&self) -> &str {
+        &self.base
+    }
+
     pub fn new(base: &str, username: &str, password: &str, http: Arc<dyn Http>) -> QbtClient {
         QbtClient {
             base: base.trim_end_matches('/').to_string(),

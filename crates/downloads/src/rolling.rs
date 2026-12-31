@@ -176,7 +176,10 @@ impl RollClient for QbtClient {
                     .filter(|n| !n.is_empty())
             });
         let (name, home) = (name.as_deref(), roll.home.as_deref());
-        let save_path = super::still_there(home);
+        let save_path = match super::reachable(&downloads.services, home) {
+            Ok(path) => path,
+            Err(e) => return items.iter().map(|_| Err(e.clone())).collect(),
+        };
         let e = match backend.download(items, name, save_path).await {
             Ok(added) => {
                 super::move_home(downloads, items, &added, home);
@@ -261,8 +264,9 @@ pub struct Roll {
     /// the held singles added later included.
     #[serde(default)]
     pub sequential: bool,
-    /// The library show's folder, which the held singles added later are
-    /// saved into (`downloads::show_folder`).
+    /// The library show's folder (`downloads::show_folder`), or the one the
+    /// first episodes went to, which the held singles added later are saved
+    /// into.
     #[serde(default)]
     pub home: Option<String>,
     pub parts: Vec<Part>,

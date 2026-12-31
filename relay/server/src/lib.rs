@@ -55,6 +55,9 @@ const MAX_BODY: usize = 16 * 1024;
 /// Frames waiting for one socket; a client that falls this far behind is dropped.
 const QUEUE: usize = 256;
 
+/// How long a socket the relay closed is still read, for the client to close too.
+const LINGER: Duration = Duration::from_secs(5);
+
 /// What a relay may be set up with.
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
@@ -368,6 +371,7 @@ async fn run_socket(relay: Relay, room_code: String, seen: IpAddr, mut socket: W
     let deadline = tokio::time::sleep(hello_wait);
     tokio::pin!(deadline);
     let mut awaiting_hello = true;
+    let mut ended = false;
     loop {
         tokio::select! {
             _ = &mut deadline, if awaiting_hello => {
@@ -375,6 +379,7 @@ async fn run_socket(relay: Relay, room_code: String, seen: IpAddr, mut socket: W
                 if !relay.is_member(&room_code, conn) {
                     let _ = socket.send(Message::Text(limit::no_hello().to_json().into())).await;
                     let _ = socket.send(Message::Close(None)).await;
+                    ended = true;
                     break;
                 }
             }
@@ -389,6 +394,7 @@ async fn run_socket(relay: Relay, room_code: String, seen: IpAddr, mut socket: W
                 }
                 Some(Frame::Close) | None => {
                     let _ = socket.send(Message::Close(None)).await;
+                    ended = true;
                     break;
                 }
             },
@@ -416,6 +422,20 @@ async fn run_socket(relay: Relay, room_code: String, seen: IpAddr, mut socket: W
         }
     }
     relay.on_close(&room_code, conn);
+    if ended {
+        linger(&mut socket).await;
+    }
+}
+
+/// Reads and forgets what a client still sends after its socket was closed,
+/// until it closes too. Letting go with something unread resets the connection,
+/// and a reset can take the last message with it before the client reads why it
+/// was closed (#1737).
+async fn linger(socket: &mut WebSocket) {
+    let _ = tokio::time::timeout(LINGER, async {
+        while let Some(Ok(_)) = socket.recv().await {}
+    })
+    .await;
 }
 
 impl Relay {

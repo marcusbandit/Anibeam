@@ -2058,6 +2058,7 @@ async fn offer_for(rooms: &Arc<Rooms>, file: u64, e: &proto::EpisodeRef) -> Opti
             origins::record_from(&rooms.services, Some(&qbt), &torrents).await,
             "for a room",
         );
+        origins::pass_over().await;
         origin = read(rooms, &path);
     }
     let (magnet, held) = match &origin {

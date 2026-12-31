@@ -15,6 +15,7 @@ pub mod cards;
 pub mod classifier;
 pub mod delete;
 pub mod detail;
+pub mod drives;
 pub mod fixes;
 pub mod frames;
 pub mod franchises;

@@ -475,6 +475,7 @@ core-pair-bad = 페어링 요청을 읽을 수 없어요.
 core-pair-unsigned = 페어링하려면 그 기기에 더 새로운 Anibeam이 필요해요.
 core-host-pair-first = 먼저 이 기기를 그 컴퓨터와 페어링하세요.
 core-host-ticket-refused = 에피소드 링크가 더 이상 작동하지 않아요. 에피소드를 다시 여세요.
+core-host-through-proxy = 그 컴퓨터는 프록시를 통해서는 응답하지 않아요. 그 컴퓨터의 Tailscale 주소로 직접 연결하세요.
 core-host-starting = 시작 중
 core-host-serving = { $addresses }에서 공유 중
 core-host-no-tailscale = Tailscale이 연결되지 않았어요
@@ -593,6 +594,7 @@ core-presence-button-site = Anibeam 받기
 
 core-trackers-no-client-id = { $tracker } 클라이언트 ID가 설정되지 않았어요.
 core-trackers-mal-reconnect = 설정에서 MyAnimeList를 다시 연결하세요.
+core-trackers-mal-sign-in-again = MyAnimeList에 다시 로그인하세요. 이전 버전의 로그인은 더 이상 작동하지 않아요.
 core-trackers-mal-wants-secret = MyAnimeList에 이 앱의 클라이언트 시크릿이 필요해요. Anibeam 설정의 계정에서 추가하거나, App Type을 "other"로 해서 앱을 등록하세요.
 core-trackers-token-reply-unreadable = 토큰 응답을 읽지 못했어요: { $error }
 core-trackers-token-reply-no-token = 토큰 응답에 액세스 토큰이 없어요

@@ -64,6 +64,7 @@ Item {
     property bool tagsOpen: false
     property real nowMs: Date.now()
     property real optimisticProgress: -1
+    property int optimisticSeason: 1
     property var optimisticFile: -1
     property bool optimisticWatched: false
     // A film by our own kind or the provider's format; the core decides (card.film)
@@ -459,6 +460,7 @@ Item {
         var target = watched ? Math.max(0, Math.floor(ep.number) - 1) : Math.floor(ep.number)
         var before = card.watched !== null && card.watched !== undefined ? card.watched : -1
         optimisticProgress = target
+        optimisticSeason = ep.season || 1
         // An absent episode has no file; its integral number reads the target on its own
         optimisticFile = ep.file !== undefined ? ep.file : -1
         optimisticWatched = !watched
@@ -474,6 +476,8 @@ Item {
     function watchedWithOptimism(ep) {
         if (optimisticProgress < 0) return !!ep.watched
         if (ep.file !== undefined && ep.file === optimisticFile) return optimisticWatched
+        // A mark is within its own season
+        if ((ep.season || 1) !== optimisticSeason) return !!ep.watched
         return ep.number <= optimisticProgress
     }
 

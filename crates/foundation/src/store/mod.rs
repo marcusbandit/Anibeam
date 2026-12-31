@@ -2,10 +2,12 @@ mod files;
 pub mod migrations;
 mod one_file;
 pub mod origins;
+pub mod packed;
 pub mod settings;
 pub mod sql;
 #[doc(hidden)]
 pub mod testing;
+mod tidy;
 
 use std::path::Path;
 use std::sync::mpsc::{self, Sender};
@@ -222,6 +224,37 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("data").join("library.db")).unwrap();
         (dir, store)
+    }
+
+    /// One large write leaves a log as large behind, which used to stay for as long as
+    /// Anibeam ran.
+    #[test]
+    fn the_log_is_cut_back_after_a_large_write() {
+        let (dir, store) = open_temp();
+        let log = dir.path().join("data").join("library.db-wal");
+        store
+            .tx(|tx| {
+                Ok(tx.execute_batch(
+                    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600000)
+                     INSERT INTO imdb_ratings (id, rating, votes) SELECT i, 70, i FROM n;",
+                )?)
+            })
+            .unwrap();
+        let large = std::fs::metadata(&log).unwrap().len();
+        for id in 1..=2 {
+            store
+                .tx(move |tx| {
+                    tx.execute("DELETE FROM imdb_ratings WHERE id = ?1", [id])?;
+                    Ok(())
+                })
+                .unwrap();
+        }
+        let after = std::fs::metadata(&log).unwrap().len();
+        assert!(
+            large > 5_000_000 && after <= 4 * 1024 * 1024,
+            "{large} to {after}"
+        );
+        store.close();
     }
 
     /// A version 2 database keys every episode by its bare number. 0003
@@ -587,6 +620,70 @@ mod tests {
                     Ok(())
                 })
                 .is_err()
+        );
+    }
+
+    /// #1683: a TMDB match that carries an AniList id becomes the AniList match its page
+    /// draws, keeping its ids and what the person set on it, its schedule notes included.
+    /// Every other match stays as it was.
+    #[test]
+    fn a_tmdb_match_with_an_anilist_id_becomes_the_anilist_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.db");
+        {
+            let mut c = rusqlite::Connection::open(&path).unwrap();
+            migrations::MIGRATIONS
+                .to_version(&mut c, migrations::TMDB_WITH_ANILIST - 1)
+                .unwrap();
+            c.execute_batch(
+                "INSERT INTO sources (id, path, added_at) VALUES (1, '/tv', 0);
+                 INSERT INTO anilist_media (id, fetched_at, raw) VALUES (10, 0, '{}'), (11, 0, '{}');
+                 INSERT INTO series (id, source_id, kind, path, folder_name, added_at, provider, anilist_id, mal_id,
+                                     tmdb_id, tmdb_kind, tvmaze_id, confirmed, matched_at, episodes_set) VALUES
+                   (1, 1, 'show', '/tv/A', 'A', 0, 'tmdb', 10, 100, 20, 'tv', NULL, 1, 5, 12),
+                   (2, 1, 'show', '/tv/B', 'B', 0, 'tmdb', NULL, NULL, 21, 'tv', NULL, 1, 5, NULL),
+                   (3, 1, 'show', '/tv/C', 'C', 0, 'anilist', 11, NULL, NULL, NULL, NULL, 0, 5, NULL),
+                   (4, 1, 'show', '/tv/D', 'D', 0, 'tvmaze', NULL, NULL, NULL, NULL, 30, 0, 5, NULL);
+                 INSERT INTO schedule_notes (series_id, season, first, last, at, set_at) VALUES
+                   (1, NULL, 3, 4, 900, 1), (2, 1, 3, 3, 900, 2), (3, NULL, 3, 3, 900, 3), (4, 2, 3, 3, 900, 4);",
+            )
+            .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let read = |sql: &str| -> Vec<String> {
+            let sql = sql.to_string();
+            store
+                .read(move |c| {
+                    let mut stmt = c.prepare(&sql)?;
+                    let rows = stmt.query_map([], |r| r.get(0))?;
+                    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+                })
+                .unwrap()
+        };
+        assert_eq!(
+            read(
+                "SELECT concat_ws(' ', id, provider, 'al', anilist_id, 'mal', mal_id, 'tmdb', tmdb_id, tmdb_kind,
+                                  'tvmaze', tvmaze_id, 'set', confirmed, matched_at, episodes_set)
+                 FROM series ORDER BY id"
+            ),
+            [
+                "1 anilist al 10 mal 100 tmdb 20 tv tvmaze set 1 5 12",
+                "2 tmdb al mal tmdb 21 tv tvmaze set 1 5",
+                "3 anilist al 11 mal tmdb tvmaze set 0 5",
+                "4 tvmaze al mal tmdb tvmaze 30 set 0 5",
+            ]
+        );
+        assert_eq!(
+            read(
+                "SELECT concat_ws(' ', series_id, season, first, last, at, set_at)
+                 FROM schedule_notes ORDER BY series_id"
+            ),
+            [
+                "1 3 4 900 1",
+                "2 1 3 3 900 2",
+                "3 3 3 900 3",
+                "4 2 3 3 900 4"
+            ]
         );
     }
 
