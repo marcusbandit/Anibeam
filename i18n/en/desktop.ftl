@@ -3595,7 +3595,6 @@ remove-also-torrents-keep-files =
 remove-also-trash = Also move { $where } to the trash
 remove-also-delete = Also delete { $where } for good on the computer { $client } runs on
 remove-also-delete-and-trash = Also delete { $where } for good on the computer { $client } runs on, and move { $folder } to the trash
-remove-files-default-where = what the torrents downloaded
 
 ## NotesSheet
 

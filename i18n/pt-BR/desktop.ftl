@@ -3331,7 +3331,6 @@ remove-also-torrents-keep-files =
 remove-also-trash = Mover também { $where } para a lixeira
 remove-also-delete = Excluir também { $where } de vez no computador onde o { $client } roda
 remove-also-delete-and-trash = Excluir também { $where } de vez no computador onde o { $client } roda e mover { $folder } para a lixeira
-remove-files-default-where = o que os torrents baixaram
 
 ## NotesSheet
 

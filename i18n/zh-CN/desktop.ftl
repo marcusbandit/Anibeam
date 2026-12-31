@@ -2711,7 +2711,6 @@ remove-also-torrents-keep-files = 同时移除它的 { $count } 个种子并保�
 remove-also-trash = 同时将{ $where }移到回收站
 remove-also-delete = 同时在运行 { $client } 的电脑上永久删除{ $where }
 remove-also-delete-and-trash = 同时在运行 { $client } 的电脑上永久删除{ $where }，并将{ $folder }移到回收站
-remove-files-default-where = 种子下载的内容
 
 ## NotesSheet
 

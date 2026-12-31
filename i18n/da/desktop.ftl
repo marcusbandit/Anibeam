@@ -3323,7 +3323,6 @@ remove-also-torrents-keep-files =
 remove-also-trash = Flyt også { $where } til papirkurven
 remove-also-delete = Slet også { $where } for altid på den computer, { $client } kører på
 remove-also-delete-and-trash = Slet også { $where } for altid på den computer, { $client } kører på, og flyt { $folder } til papirkurven
-remove-files-default-where = det, torrents downloadede
 
 ## NotesSheet
 

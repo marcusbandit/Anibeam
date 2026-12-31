@@ -3059,7 +3059,6 @@ remove-also-torrents-keep-files =
 remove-also-trash = { $where }도 휴지통으로 이동
 remove-also-delete = { $client }이(가) 실행 중인 컴퓨터에서 { $where }도 영구 삭제
 remove-also-delete-and-trash = { $client }이(가) 실행 중인 컴퓨터에서 { $where }도 영구 삭제하고, { $folder }도 휴지통으로 이동
-remove-files-default-where = 토렌트가 받은 파일
 
 ## NotesSheet
 

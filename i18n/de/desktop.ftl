@@ -3323,7 +3323,6 @@ remove-also-torrents-keep-files =
 remove-also-trash = Auch { $where } in den Papierkorb verschieben
 remove-also-delete = Auch { $where } endgültig auf dem Computer löschen, auf dem { $client } läuft
 remove-also-delete-and-trash = Auch { $where } endgültig auf dem Computer löschen, auf dem { $client } läuft, und { $folder } in den Papierkorb verschieben
-remove-files-default-where = was die Torrents geladen haben
 
 ## NotesSheet
 

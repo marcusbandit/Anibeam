@@ -3327,7 +3327,6 @@ remove-also-torrents-keep-files =
 remove-also-trash = Mover también { $where } a la papelera
 remove-also-delete = Eliminar también { $where } para siempre en el ordenador donde se ejecuta { $client }
 remove-also-delete-and-trash = Eliminar también { $where } para siempre en el ordenador donde se ejecuta { $client } y mover { $folder } a la papelera
-remove-files-default-where = lo que descargaron los torrents
 
 ## NotesSheet
 

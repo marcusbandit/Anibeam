@@ -3322,7 +3322,6 @@ remove-also-torrents-keep-files =
 remove-also-trash = Ook { $where } naar de prullenbak verplaatsen
 remove-also-delete = Ook { $where } voorgoed wissen op de computer waarop { $client } draait
 remove-also-delete-and-trash = Ook { $where } voorgoed wissen op de computer waarop { $client } draait, en { $folder } naar de prullenbak verplaatsen
-remove-files-default-where = wat de torrents downloadden
 
 ## NotesSheet
 

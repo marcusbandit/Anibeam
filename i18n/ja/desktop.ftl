@@ -2790,7 +2790,6 @@ remove-also-torrents-keep-files =
 remove-also-trash = { $where }もゴミ箱に移動
 remove-also-delete = { $where }も{ $client }が動いているパソコンから完全に削除
 remove-also-delete-and-trash = { $where }も{ $client }が動いているパソコンから完全に削除し、{ $folder }もゴミ箱に移動
-remove-files-default-where = トレントがダウンロードしたもの
 
 ## NotesSheet
 

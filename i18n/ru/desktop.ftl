@@ -3671,7 +3671,6 @@ remove-also-torrents-keep-files =
 remove-also-trash = Также переместить в корзину { $where }
 remove-also-delete = Также навсегда удалить { $where } на компьютере, где работает { $client }
 remove-also-delete-and-trash = Также навсегда удалить { $where } на компьютере, где работает { $client }, и переместить в корзину { $folder }
-remove-files-default-where = то, что скачали торренты
 ## NotesSheet
 
 notes-title = Заметки
