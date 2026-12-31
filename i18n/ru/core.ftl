@@ -1369,6 +1369,13 @@ core-downloads-resumed =
         [many] Возобновлено { $count } загрузок.
        *[other] Возобновлено { $count } загрузки.
     }
+core-downloads-seeding =
+    { $count ->
+        [one] Раздаётся { $count } загрузка.
+        [few] Раздаются { $count } загрузки.
+        [many] Раздаётся { $count } загрузок.
+       *[other] Раздаётся { $count } загрузки.
+    }
 core-downloads-deleted-with-files =
     { $count ->
         [one] Удалена { $count } загрузка вместе с файлами.

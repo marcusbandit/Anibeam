@@ -1312,12 +1312,12 @@ Item {
     }
     function download(items) {
         if (!items.length) return
-        page.sendFromList({ title: items.length === 1 ? items[0].title : page.nameText || page.state.query, links: items.map(function(i) { return i.link }), download: { items: items, name: page.nameText, options: null } })
+        page.sendFromList({ title: items.length === 1 ? items[0].title : page.nameText || page.state.query, links: items.map(function(i) { return i.link }), download: { items: items, name: page.nameText, options: { provider: page.state.endpoint } } })
     }
     function movie() {
         var one = selectedItems()
         if (one.length !== 1) { page.listEnds = page.listEnds.concat([{ title: "", ok: false, text: words.t("downloads-movie-tick-one"), detail: "", label: "", act: null }]); return }
-        page.sendFromList({ title: one[0].title, links: [one[0].link], download: { film: one[0].link } })
+        page.sendFromList({ title: one[0].title, links: [one[0].link], download: { film: one[0].link, provider: page.state.endpoint } })
     }
     function previewSubscription() {
         if (!page.state) return
@@ -1662,9 +1662,10 @@ Item {
     function downloadEntry(e) {
         var name = page.detailRule ? page.detailRule.name : Fmt.baseName(page.detail.folder || "")
         var item = { title: e.title, link: e.link, seeders: e.seeders, leechers: e.leechers, downloads: e.downloads, size: e.size, page: e.page }
-        var taker = page.taker()
+        var taker = page.taker(), options = { provider: page.detailRule ? page.endpointFor(page.detailRule.feed_url) : "" }
+        if (taker.to.length) options.series = page.detailShow ? page.detailShow.series_id : null
         frame.downloadSends.send({ title: item.title, key: "", taker: taker, follow: null,
-            download: { items: [item], name: name, options: taker.to.length ? { series: page.detailShow ? page.detailShow.series_id : null } : null } })
+            download: { items: [item], name: name, options: options } })
     }
     function control(hash, action) { controlMany([hash], action) }
     // The lowest episode a torrent carries, skipped files aside, so the show view and
@@ -1696,7 +1697,7 @@ Item {
     function stoppedNow(t) { var st = String(t.state || ""); return st.indexOf("paused") === 0 || st.indexOf("stopped") === 0 }
     function landed(action, t) {
         if (action === "Stop") return page.stoppedNow(t)
-        if (action === "Start") return !page.stoppedNow(t)
+        if (action === "Start" || action === "Seed") return !page.stoppedNow(t)
         if (action === "Sequential" || action === "Unsequential") return !!t.seq_dl === (action === "Sequential")
         if (action === "FirstLast" || action === "UnFirstLast") return !!t.f_l_piece_prio === (action === "FirstLast")
         return true

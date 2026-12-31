@@ -1599,6 +1599,7 @@ torrent-row-seeders =
     }
 torrent-row-rolling = løbende, afsnit { $next } til { $through } af { $total }
 torrent-row-stop = Stop
+torrent-row-seed = Seed
 
 ## SourceRow
 
@@ -2440,6 +2441,8 @@ settings-find-torrent-client =
     .words = qbittorrent adgangskode brugernavn adresse webui seedbox torrentprogram
 settings-find-next-few =
     .words = løbende afsnit foran slet sete behold diskplads
+settings-find-seeding =
+    .words = seed seeding upload forhold ratio torrent rum
 settings-find-unsubscribe =
     .words = afmeld feeds afsluttede
 settings-find-delete-watched =
@@ -2544,6 +2547,8 @@ settings-downloads-roll-over = Løbende for serier over
 settings-downloads-roll-watched = Sete afsnit
 settings-downloads-roll-delete = Slet sete afsnit
 settings-downloads-keep-behind = Sete afsnit at beholde
+settings-downloads-seeding-title = Seeding
+settings-downloads-seeding-rooms = Se sammen-rum
 settings-downloads-disk-title = Diskplads
 settings-downloads-watched-on-disk = Sete afsnit på disken
 settings-downloads-watched-none = Ingen

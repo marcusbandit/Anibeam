@@ -120,6 +120,9 @@ pub fn write_config(profile: &Path, port: u16, save: Option<&Path>) -> std::io::
         // Subscriptions are qBittorrent RSS rules: without these
         // the feeds are never read and nothing downloads by itself.
         ("RSS", "Session\\EnableProcessing", "true"),
+        // Nothing seeds unless it is asked to (#2286), from the first second it runs
+        ("BitTorrent", "Session\\GlobalMaxRatio", "0"),
+        ("BitTorrent", "Session\\ShareLimitAction", "Stop"),
         ("RSS", "AutoDownloader\\EnableProcessing", "true"),
     ];
     // Downloads land in the watched library folder (#1005): a file still being written
@@ -257,6 +260,7 @@ mod tests {
         ));
         assert!(text.contains("Session\\DefaultSavePath=/home/u/Downloads/Anime\n"));
         assert!(text.contains("Session\\AddExtensionToIncompleteFiles=true\n"));
+        assert!(text.contains("Session\\GlobalMaxRatio=0\nSession\\ShareLimitAction=Stop\n"));
     }
 
     #[test]

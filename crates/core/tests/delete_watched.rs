@@ -161,6 +161,18 @@ fn seasons(
     (id, ids, paths)
 }
 
+fn entry_format(core: &Core, anilist: u64, format: &'static str) {
+    core.store()
+        .write(move |c| {
+            c.execute(
+                "UPDATE anilist_media SET format = ?2 WHERE id = ?1",
+                rusqlite::params![anilist as i64, format],
+            )?;
+            Ok(())
+        })
+        .unwrap()
+}
+
 /// The files the series page ticks, which are the ones its Delete watched sends.
 fn ticked(core: &Core, series: u64) -> Vec<u64> {
     match core.call(Call::GetSeries { series }).unwrap() {
@@ -210,6 +222,14 @@ fn progress_covers_the_first_season_on_disk_only() {
     assert_eq!(on_the_wire(&core, id), seen);
     assert_eq!(card(&core, id).watched_on_disk, 1);
 
+    // One of specials alone to the special's
+    let (id, files, _) = seasons(&core, src, &lib, "Special", 7, 1, Some(1), &[(0, 1)]);
+    entry_format(&core, 7, "SPECIAL");
+    assert_eq!(ticked(&core, id), files);
+    assert_eq!(on_the_wire(&core, id), files);
+    assert!(card(&core, id).finished_watched);
+    assert_eq!(card(&core, id).watched_on_disk, 1);
+
     // A folder of season 2 alone is matched to season 2's own entry
     let (id, files, _) = seasons(&core, src, &lib, "Later", 6, 2, Some(1), &[(2, 1), (2, 2)]);
     assert_eq!(ticked(&core, id), files[..1]);
@@ -233,6 +253,17 @@ fn progress_runs_on_into_a_season_numbered_on_from_the_first() {
     assert!(!card(&core, id).finished_watched);
     fixtures::insert_completed(&core, id, "S02E04", 0);
     assert!(card(&core, id).finished_watched);
+    // A recap numbered past the count is no episode left to watch
+    let recap = lib.join("On").join("On S02E05.mkv");
+    let recap = recap.to_string_lossy();
+    fixtures::insert_file(&core, id, &recap, 5.0, Some(2), "episode", 0);
+    assert!(card(&core, id).finished_watched);
+
+    // A record of the first season alone, with the one numbered on from it unwatched
+    let (id, ..) = seasons(&core, src, &lib, "Half", 6, 2, None, &on);
+    fixtures::insert_completed(&core, id, "1", 0);
+    fixtures::insert_completed(&core, id, "2", 0);
+    assert!(!card(&core, id).finished_watched);
 }
 
 /// A show's own Delete watched sends what its page ticks (#2155).
@@ -296,6 +327,28 @@ fn library_deletes_leave_the_season_nobody_has_watched() {
     assert_eq!(on_disk(&first_paths), [true; 4]);
     assert_eq!(on_disk(&second_paths), [true, true, false, false]);
     assert_eq!(on_disk(&here_paths), [false, false, true, true]);
+    core.shutdown();
+}
+
+/// With only a show's specials left on disk, the count on its entry is of episodes that are
+/// gone, so nothing says they were watched and no delete takes them (#2155).
+#[test]
+fn no_delete_takes_the_specials_a_shows_count_does_not_reach() {
+    let (dir, core, _c) = common::open_core();
+    let _turn = own_trash(dir.path());
+    let lib = dir.path().join("lib");
+    let src = fixtures::insert_source(&core, &lib.to_string_lossy());
+    let left = [(0, 1), (0, 2), (0, 3)];
+    let (id, files, paths) = seasons(&core, src, &lib, "Left", 5, 12, Some(12), &left);
+    fixtures::insert_completed(&core, id, "S00E02", 0);
+    assert_eq!(ticked(&core, id), files[1..2]);
+    assert_eq!(on_the_wire(&core, id), files[1..2]);
+    assert_eq!(card(&core, id).watched_on_disk, 1);
+    for finished_shows in [false, true] {
+        core.call(Call::DeleteWatched { finished_shows }).unwrap();
+        let there: Vec<_> = paths.iter().map(|p| p.exists()).collect();
+        assert_eq!(there, [true, false, true]);
+    }
     core.shutdown();
 }
 

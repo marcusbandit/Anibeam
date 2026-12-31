@@ -721,6 +721,7 @@ pub fn movie(
     host: &Arc<Host>,
     link: String,
     needs_video: bool,
+    provider: String,
     to: &[Target],
 ) -> Result<u64, CoreError> {
     let to = first_host(to).cloned().unwrap_or_else(Target::here);
@@ -735,6 +736,7 @@ pub fn movie(
         Ok(Call::DownloadMovie {
             link,
             needs_video,
+            provider,
             to: Vec::new(),
         })
     }))
@@ -851,6 +853,7 @@ mod tests {
         assert!(aims_at_a_host(&Call::DownloadMovie {
             link: String::new(),
             needs_video: false,
+            provider: String::new(),
             to: vec![desk],
         }));
     }

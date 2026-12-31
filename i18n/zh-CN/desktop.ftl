@@ -1215,6 +1215,7 @@ torrent-row-time-left = 剩余 { $time }
 torrent-row-seeders = { $count } 个做种
 torrent-row-rolling = 滚动下载，第 { $next } 至 { $through } 集，共 { $total } 集
 torrent-row-stop = 停止
+torrent-row-seed = 做种
 
 ## SourceRow
 
@@ -1927,6 +1928,8 @@ settings-find-torrent-client =
     .words = qbittorrent 密码 用户名 地址 webui seedbox 种子 客户端
 settings-find-next-few =
     .words = 滚动 预留 剧集 提前 删除 已看 保留 磁盘 空间
+settings-find-seeding =
+    .words = 做种 上传 分享率 种子 房间 seed seeding
 settings-find-unsubscribe =
     .words = 清理 订阅源 完结 取消订阅
 settings-find-delete-watched =
@@ -2031,6 +2034,8 @@ settings-downloads-roll-over = 超过此集数时滚动下载
 settings-downloads-roll-watched = 已看剧集
 settings-downloads-roll-delete = 删除已看剧集
 settings-downloads-keep-behind = 保留的已看集数
+settings-downloads-seeding-title = 做种
+settings-downloads-seeding-rooms = 一起看房间
 settings-downloads-disk-title = 磁盘空间
 settings-downloads-watched-on-disk = 磁盘上的已看剧集
 settings-downloads-watched-none = 无

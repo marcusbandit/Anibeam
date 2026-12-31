@@ -8,7 +8,7 @@
 //   title     what a toast calls it
 //   key       the show or the list it was sent from, or "" for one no page tells
 //   taker     { to, name }: who takes it, as the page's taker() says it
-//   download  { items, name, options } or { film: link, needsVideo }, or null
+//   download  { items, name, options } or { film: link, provider, needsVideo }, or null
 //   follow    { query, endpoint, items, name, wire, series }, or null: asked once the download
 //             is taken
 // At its end a send also carries `added` and `subscribed`, the core's results, and `error`.
@@ -52,7 +52,7 @@ Item {
         var j = Object.assign({}, sends.jobs); j[r.reply.job] = s; sends.jobs = j
     }
     function ask(d, to) {
-        if (d.film) return Door.call("DownloadMovie", Object.assign({ link: d.film, to: to }, d.needsVideo ? { needs_video: true } : {}))
+        if (d.film) return Door.call("DownloadMovie", Object.assign({ link: d.film, provider: d.provider || "", to: to }, d.needsVideo ? { needs_video: true } : {}))
         if (d.options || to.length) return Door.downloadReleasesWith(d.items, d.name, Object.assign({}, d.options || {}, { to: to }))
         return Door.downloadReleases(d.items, d.name)
     }

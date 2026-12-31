@@ -1703,6 +1703,7 @@ torrent-row-seeders =
     }
 torrent-row-rolling = rolling, episodes { $next } to { $through } of { $total }
 torrent-row-stop = Stop
+torrent-row-seed = Seed
 
 ## SourceRow
 
@@ -2692,6 +2693,8 @@ settings-find-torrent-client =
     .words = qbittorrent password username address webui seedbox
 settings-find-next-few =
     .words = rolling roll episodes ahead delete watched keep disk space
+settings-find-seeding =
+    .words = seed seeding upload ratio torrent rooms
 settings-find-unsubscribe =
     .words = prune feeds finished
 settings-find-delete-watched =
@@ -2797,6 +2800,8 @@ settings-downloads-roll-over = Roll shows longer than
 settings-downloads-roll-watched = Watched episodes
 settings-downloads-roll-delete = Delete watched episodes
 settings-downloads-keep-behind = Watched episodes to keep
+settings-downloads-seeding-title = Seeding
+settings-downloads-seeding-rooms = Watch together rooms
 settings-downloads-disk-title = Disk space
 settings-downloads-watched-on-disk = Watched episodes on disk
 settings-downloads-watched-none = None

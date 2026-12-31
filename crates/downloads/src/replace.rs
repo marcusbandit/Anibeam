@@ -1139,6 +1139,7 @@ mod tests {
             active_client: String::new(),
             prune_finished_feeds: true,
             rolling: Default::default(),
+            seed_rooms: false,
         };
         crate::set_settings(&teams.downloads, settings, Some("pw")).unwrap();
         for _ in 0..2 {
