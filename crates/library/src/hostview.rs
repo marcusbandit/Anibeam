@@ -53,7 +53,7 @@ impl Snapshot {
         let card = self.card_of(row);
         let m = card.match_info.as_ref();
         let upcoming = self.upcoming(row, now);
-        let watched = self.watched_of(row);
+        let watched = self.ticks_of(row);
         let files = self.episodes_on_disk(row.id);
         let versions = episode_versions(&files);
         let episodes = files

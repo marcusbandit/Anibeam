@@ -188,9 +188,10 @@ fn on_the_wire(core: &Core, series: u64) -> Vec<u64> {
     watched.filter_map(|e| e.file).collect()
 }
 
-/// A tracker's progress counts the first season on disk, from episode 1. The page, the
-/// host's read and the disk counts agree on it, and an episode finished here counts in any
-/// season (#2155).
+/// A tracker's progress counts the first season on disk, from episode 1. The page and the
+/// host's read agree on it, and an episode finished here counts in any season (#2155). The
+/// disk counts are what a delete across the library takes, which in a folder with two seasons
+/// is only what was finished here.
 #[test]
 fn progress_covers_the_first_season_on_disk_only() {
     let (dir, core, _c) = common::open_core();
@@ -201,18 +202,37 @@ fn progress_covers_the_first_season_on_disk_only() {
     assert_eq!(ticked(&core, id), files[1..3]);
     assert_eq!(on_the_wire(&core, id), files[1..3]);
     let c = card(&core, id);
-    assert_eq!((c.watched_bytes, c.watched_on_disk), (200, 2));
+    assert_eq!((c.watched_bytes, c.watched_on_disk), (0, 0));
 
     fixtures::insert_completed(&core, id, "S02E02", 0);
     let seen = [files[1], files[2], files[4]];
     assert_eq!(ticked(&core, id), seen);
     assert_eq!(on_the_wire(&core, id), seen);
-    assert_eq!(card(&core, id).watched_on_disk, 3);
+    assert_eq!(card(&core, id).watched_on_disk, 1);
 
     // A folder of season 2 alone is matched to season 2's own entry
     let (id, files, _) = seasons(&core, src, &lib, "Later", 6, 2, Some(1), &[(2, 1), (2, 2)]);
     assert_eq!(ticked(&core, id), files[..1]);
     assert_eq!(on_the_wire(&core, id), files[..1]);
+}
+
+/// One record over two seasons whose numbers run on: the progress covers both, and the show is
+/// done with once all of it was finished here.
+#[test]
+fn progress_runs_on_into_a_season_numbered_on_from_the_first() {
+    let (dir, core, _c) = common::open_core();
+    let lib = dir.path().join("lib");
+    let src = fixtures::insert_source(&core, &lib.to_string_lossy());
+    let on = [(1, 1), (1, 2), (2, 3), (2, 4)];
+    let (id, files, _) = seasons(&core, src, &lib, "On", 5, 4, Some(3), &on);
+    assert_eq!(ticked(&core, id), files[..3]);
+    assert_eq!(on_the_wire(&core, id), files[..3]);
+    for key in ["1", "2", "S02E03"] {
+        fixtures::insert_completed(&core, id, key, 0);
+    }
+    assert!(!card(&core, id).finished_watched);
+    fixtures::insert_completed(&core, id, "S02E04", 0);
+    assert!(card(&core, id).finished_watched);
 }
 
 /// A show's own Delete watched sends what its page ticks (#2155).
@@ -236,8 +256,9 @@ fn a_shows_delete_watched_leaves_the_season_nobody_has_watched() {
     core.shutdown();
 }
 
-/// Delete watched across the library leaves the season nobody has watched, and Delete
-/// finished shows leaves a show with one alone (#2155, #2136).
+/// Delete watched across the library leaves the season nobody has watched, however often it
+/// runs, and Delete finished shows leaves a show with one alone (#2155, #2136). A folder with
+/// two seasons may be matched to either, so the tracker's word is not enough to delete one.
 #[test]
 fn library_deletes_leave_the_season_nobody_has_watched() {
     let (dir, core, _c) = common::open_core();
@@ -247,7 +268,7 @@ fn library_deletes_leave_the_season_nobody_has_watched() {
     let two = [(1, 1), (1, 2), (2, 1), (2, 2)];
     let on_disk = |paths: &[PathBuf]| paths.iter().map(|p| p.exists()).collect::<Vec<_>>();
 
-    // Season 1 watched on the tracker, and in another show season 2 alone, finished here
+    // One season watched on the tracker, and in another show season 2 alone, finished here
     let (first, _, first_paths) = seasons(&core, src, &lib, "First", 5, 2, Some(2), &two);
     let (second, _, second_paths) = seasons(&core, src, &lib, "Second", 6, 2, None, &two);
     fixtures::insert_completed(&core, second, "S02E01", 0);
@@ -270,14 +291,16 @@ fn library_deletes_leave_the_season_nobody_has_watched() {
         assert_eq!(on_disk(paths), [true; 4]);
     }
 
-    assert_eq!(delete(false), (3, 6));
-    assert_eq!(on_disk(&first_paths), [false, false, true, true]);
+    assert_eq!(delete(false), (2, 4));
+    assert_eq!(delete(false), (0, 0));
+    assert_eq!(on_disk(&first_paths), [true; 4]);
     assert_eq!(on_disk(&second_paths), [true, true, false, false]);
     assert_eq!(on_disk(&here_paths), [false, false, true, true]);
     core.shutdown();
 }
 
-/// With both seasons watched the show is done with, whichever way each was.
+/// With both seasons finished here the show is done with. One the tracker alone says was
+/// watched is not enough.
 #[test]
 fn a_show_with_every_season_watched_is_finished() {
     let (dir, core, _c) = common::open_core();
@@ -285,9 +308,11 @@ fn a_show_with_every_season_watched_is_finished() {
     let src = fixtures::insert_source(&core, &lib.to_string_lossy());
     let two = [(1, 1), (1, 2), (2, 1), (2, 2)];
     let (id, ..) = seasons(&core, src, &lib, "Two", 5, 2, Some(2), &two);
-    fixtures::insert_completed(&core, id, "S02E01", 0);
-    assert!(!card(&core, id).finished_watched);
-    fixtures::insert_completed(&core, id, "S02E02", 0);
+    for key in ["S02E01", "S02E02", "1"] {
+        fixtures::insert_completed(&core, id, key, 0);
+        assert!(!card(&core, id).finished_watched);
+    }
+    fixtures::insert_completed(&core, id, "2", 0);
     assert!(card(&core, id).finished_watched);
 }
 

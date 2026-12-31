@@ -285,7 +285,7 @@ impl Snapshot {
             _ => HashSet::new(),
         };
 
-        let seen = self.watched_of(row);
+        let seen = self.ticks_of(row);
         let versions = episode_versions(&episodes);
         let zip = self.anizip_of(conn, row)?;
         // The torrent's name is a nicety: a read that fails leaves it out
