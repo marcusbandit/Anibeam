@@ -140,6 +140,56 @@ async fn keep(trackers: &Trackers, mark: Owed) -> Result<(), CoreError> {
         .await
 }
 
+/// Keeps a mark of the owner's for the MyAnimeList account a launch signed them
+/// out of (#1416), which nothing would otherwise send it to: they did not
+/// choose that, and are being asked to sign in again. A further one already
+/// kept for the entry stands. No rewatch is told apart, since the list that
+/// counted them went with the sign-in.
+pub(crate) fn keep_for_sign_in(
+    trackers: &Trackers,
+    target: &Targets,
+    episode: u32,
+) -> Result<(), CoreError> {
+    let t = Tracker::Mal;
+    if target.profile != OWNER || (target.mal.is_none() && target.anilist.is_none()) {
+        return Ok(());
+    }
+    let Some(waiting) = trackers.services.store.read(accounts::sign_in_again)? else {
+        return Ok(());
+    };
+    let target = target.clone();
+    let now = time::now_secs();
+    trackers.services.store.tx(move |tx| {
+        let mut owed = list(tx)?;
+        let before = owed.iter().position(|o| o.is_for(t, &target));
+        let before = before.map(|at| owed.remove(at));
+        let before = before.filter(|o| o.user == waiting.user);
+        owed.push(match before {
+            Some(further) if further.episode >= episode => further,
+            before => Owed {
+                profile: target.profile,
+                tracker: t,
+                user: waiting.user,
+                series: target.series,
+                anilist: target.anilist,
+                mal: target.mal,
+                total: target.total,
+                name: target.folder_name,
+                episode,
+                again: false,
+                kept: Kept {
+                    at: now,
+                    first: before.map_or(now, |o| o.kept.first),
+                    repeat: None,
+                },
+            },
+        });
+        let over = owed.len().saturating_sub(MOST);
+        owed.drain(..over);
+        save(tx, &owed)
+    })
+}
+
 /// Puts a mark that failed again behind the others, so one its tracker can
 /// never answer for does not keep the rest of the account's waiting.
 async fn put_last(trackers: &Trackers, mark: Owed) -> Result<(), CoreError> {

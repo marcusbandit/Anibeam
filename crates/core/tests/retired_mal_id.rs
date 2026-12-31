@@ -16,12 +16,13 @@ const RETIRED: &str = "retired-app";
 /// `printf retired-app | sha256sum`
 const RETIRED_SHA256: &str = "9942833e449467141669665e6599e851a8eca74830b27dfec91e6df39a046a78";
 
-/// A core over a stand-in keyring, as a desktop has one.
+/// A core over a stand-in keyring, as a desktop has one, and no network.
 fn open_with_keyring() -> (tempfile::TempDir, Arc<Core>) {
     let dir = tempfile::tempdir().unwrap();
     let paths = CorePaths::under(dir.path());
     let secrets = Secrets::runtime_blocking_for_test(paths.secrets_path());
-    let core = Core::open_with_secrets(paths, secrets).unwrap();
+    let http = anibeam_core::net::FakeHttp::new();
+    let core = Core::open_with_http_and_secrets(paths, http, secrets).unwrap();
     core.use_own_qbittorrent(None);
     (dir, core)
 }
@@ -103,11 +104,18 @@ fn account(core: &Core, profile: u64) -> (Option<String>, bool, i64) {
 }
 
 fn owed(core: &Core) -> usize {
-    let list = core
+    let list = core.services().store.read(|c| {
+        settings::get_or_default::<Vec<serde_json::Value>>(c, settings::MAL_RETIRED_SECRETS)
+    });
+    list.unwrap().len()
+}
+
+fn run(core: &Core, sql: &'static str) {
+    let ran = core
         .services()
         .store
-        .read(|c| settings::get_or_default::<Vec<String>>(c, settings::MAL_RETIRED_SECRETS));
-    list.unwrap().len()
+        .write(move |c| Ok(c.execute(sql, [])?));
+    ran.unwrap();
 }
 
 fn notice(core: &Core) -> Option<String> {
@@ -228,21 +236,95 @@ fn a_secret_saved_before_the_old_one_is_deleted_survives() {
     assert_eq!(held(&without), [None, None, None], "the file's copies go");
     for core in [&locked, &without] {
         save(core, "my-own-app", Some("my-own-secret"));
-        assert_eq!(owed(core), 2);
     }
     std::fs::remove_dir(&lock).unwrap();
+    let mine = ("my-own-app".to_string(), Some("my-own-secret".to_string()));
     for core in [&locked, &without] {
+        // A sign-in since then says the keyring is where the secrets are.
+        run(core, "UPDATE tracker_accounts SET secret_store = 'keyring'");
+        assert_eq!(sent(core), mine);
         forget(core);
-        let mine = ("my-own-app".into(), Some("my-own-secret".into()));
         assert_eq!(sent(core), mine);
     }
+    assert_eq!(owed(&locked), 0);
+}
+
+/// 2.6.0 opened on the same library knows no list of retired secrets, so its
+/// sign-in leaves one behind that names the tokens it has just stored.
+#[test]
+fn a_sign_in_made_by_an_older_build_is_kept() {
+    let (_dir, core, _c) = common::open_core();
+    sign_in(&core, RETIRED, "guest-app");
+    assert!(retire(&core));
+    forget(&core);
+    assert_eq!(owed(&core), 3);
+
+    for key in keys() {
+        core.services().secrets().set(&key, "older build").unwrap();
+    }
+    run(
+        &core,
+        "UPDATE tracker_accounts SET client_id = 'older-app', connected_at = 20 WHERE profile_id = 1",
+    );
+
+    assert!(!retire(&core));
+    forget(&core);
+    assert_eq!(owed(&core), 0);
+    assert_eq!(held(&core), keys().map(|_| Some("older build".into())));
+    assert_eq!(sent(&core).1.as_deref(), Some("older build"));
+}
+
+/// The list and the row are in two databases, and the list goes first: a row
+/// a power cut left as it was is retired by the next launch.
+#[test]
+fn a_launch_cut_short_is_done_again() {
+    let (_dir, core) = open_with_keyring();
+    sign_in(&core, RETIRED, "guest-app");
+    assert!(retire(&core));
+    run(
+        &core,
+        "UPDATE tracker_accounts SET client_id = 'retired-app', connected_at = 10 WHERE profile_id = 1",
+    );
+    assert_eq!(notice(&core), None, "still connected");
+
+    assert!(retire(&core));
+    forget(&core);
+    assert_eq!(account(&core, 1).0, None);
+    assert!(notice(&core).is_some());
+    assert_eq!(held(&core), [None, None, None]);
+}
+
+#[test]
+fn starting_the_core_retires_the_account_and_tells_the_shell() {
+    let (_dir, core) = open_with_keyring();
+    sign_in(&core, RETIRED, "guest-app");
+    core.set_retired_mal_sha256(RETIRED_SHA256);
+    let seen = Arc::new(anibeam_core::events::Collector::default());
+    let _sub = core.subscribe(seen.clone());
+
+    core.start().unwrap();
+
+    assert_eq!(account(&core, 1).0, None);
+    common::wait_for(
+        &seen,
+        |e| matches!(&e.body, EventBody::TrackersChanged { state } if !state.mal.connected),
+        std::time::Duration::from_secs(30),
+    );
+    assert!(notice(&core).is_some());
+    // The deletes come after the news, on a thread of their own, and end with
+    // the list.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while owed(&core) > 0 && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(held(&core), [None, None, None]);
 }
 
 /// The Trackers tab sends back the id its field shows, which is the build's
 /// own when nothing was pasted.
 #[test]
 fn saving_the_builds_own_id_pins_it_only_where_something_belongs_to_it() {
-    let (_dir, core) = open_with_keyring();
+    let (dir, core) = open_with_keyring();
     let save = |id: &str, secret: Option<&str>| {
         accounts::set_credentials_against(
             core.services(),
@@ -263,12 +345,18 @@ fn saving_the_builds_own_id_pins_it_only_where_something_belongs_to_it() {
     assert_eq!(save("bundled", None), kept, "the secret is still there");
     assert_eq!(save("bundled", Some("")), None);
 
-    core.services()
-        .store
-        .write(|c| {
-            c.execute("UPDATE tracker_accounts SET connected_at = 10", [])?;
-            Ok(())
-        })
-        .unwrap();
+    // A keyring that cannot be read may hold the secret this id belongs to.
+    let file = CorePaths::under(dir.path())
+        .secrets_path()
+        .with_file_name("keyring.test.json");
+    let aside = file.with_extension("aside");
+    std::fs::rename(&file, &aside).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    assert_eq!(save("bundled", None), kept);
+    std::fs::remove_dir(&file).unwrap();
+    std::fs::rename(&aside, &file).unwrap();
+    assert_eq!(save("bundled", None), None);
+
+    run(&core, "UPDATE tracker_accounts SET connected_at = 10");
     assert_eq!(save("bundled", None), kept, "its tokens need this id");
 }

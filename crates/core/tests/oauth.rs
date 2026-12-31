@@ -192,11 +192,14 @@ fn mal_pkce_flow_checks_state_and_exchanges_the_code() {
         accounts::access_key(Tracker::Mal),
         accounts::refresh_key(Tracker::Mal),
     ];
-    let left = tokens.clone();
+    let left = tokens
+        .clone()
+        .map(|key| serde_json::json!({ "key": key, "replaced": false }));
+    let again = serde_json::json!({ "user": 7 });
     core.services()
         .store
         .write(move |c| {
-            store::settings::set(c, store::settings::MAL_SIGN_IN_AGAIN, &true)?;
+            store::settings::set(c, store::settings::MAL_SIGN_IN_AGAIN, &again)?;
             store::settings::set(c, store::settings::MAL_RETIRED_SECRETS, &left)
         })
         .unwrap();

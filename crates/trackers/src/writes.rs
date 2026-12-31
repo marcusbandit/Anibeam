@@ -244,7 +244,11 @@ pub fn mark_as(
         ));
     }
     let episode = episode.floor() as u32;
-    let (main, reach) = guard_reach(&trackers.services, &target, true)?;
+    let guarded = guard_reach(&trackers.services, &target, true);
+    if matches!(guarded, Ok(_) | Err(CoreError::NotConnected { .. })) {
+        owed::keep_for_sign_in(trackers, &target, episode)?;
+    }
+    let (main, reach) = guarded?;
     // A completed show finished again is a rewatch, which is the one mark
     // the list may already cover. A second mark of the same finish finds
     // the slot taken and answers with the first mark's job, so the shell

@@ -421,6 +421,14 @@ impl Core {
         self.trackers.oauth_port.store(port, Ordering::SeqCst);
     }
 
+    /// Names the MyAnimeList app id `start` retires (#1416) by its SHA-256, so
+    /// a test can use one of its own: the real one is not in the source. Not
+    /// part of the contract either.
+    #[doc(hidden)]
+    pub fn set_retired_mal_sha256(&self, id_sha256: &str) {
+        let _ = self.trackers.retired_mal_sha256.set(id_sha256.into());
+    }
+
     /// Moves the first wait before marks kept from a tracker's outage are
     /// tried again (#2082), so a test need not wait a minute. Not part of the
     /// contract either.
@@ -583,7 +591,7 @@ impl Core {
         // The database's half of retiring 2.5.0's MyAnimeList app id (#1416) goes
         // first, while nothing can be signing in; the keyring's half can wait
         // on a prompt, so it goes off this thread.
-        let retired = accounts::retire_mal_app(&self.services).unwrap_or_else(|e| {
+        let retired = accounts::retire_mal_app(&self.trackers).unwrap_or_else(|e| {
             self.services.bus.warn(
                 Stage::Trackers,
                 format!("could not sign out the retired MyAnimeList app: {e}"),

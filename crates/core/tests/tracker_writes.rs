@@ -979,3 +979,66 @@ fn a_kept_mark_is_tried_again_by_itself() {
     }
     assert_eq!(sent(&http), vec![6]);
 }
+
+/// Episodes watched between a launch that signed 2.5.0's MyAnimeList app out
+/// (#1416) and the sign-in it asks for reach the list once that is done,
+/// whether or not AniList took them meanwhile.
+#[test]
+fn marks_made_while_mal_waits_for_a_new_sign_in_are_kept_for_it() {
+    // The app id every fixture account signs in with
+    let app = "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3";
+    for with_anilist in [true, false] {
+        let http = FakeHttp::new();
+        let (_dir, core, c) = common::open_core_with_http(http.clone());
+        let series = library(&core);
+        fixtures::connect_tracker(&core, Tracker::Mal, 7, "retired");
+        let launch = || {
+            anibeam_core::trackers::accounts::retire_mal_app_matching(core.services(), app).unwrap()
+        };
+        assert!(launch());
+
+        if with_anilist {
+            fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+            fixtures::insert_tracker_entry(&core, "anilist", 1, 3, "watching", None);
+            entry(&http, 3, "CURRENT", 0);
+            saved(&http);
+            let outcomes = mark(&core, &c, series, 4.0);
+            assert_eq!(outcomes.len(), 1, "{outcomes:?}");
+            assert!(outcome(&outcomes, Tracker::Anilist).ok);
+        }
+        // Refused here, the first by a list that has it already
+        for episode in [4.0, 2.0] {
+            let marked = core.call(Call::MarkEpisode { series, episode });
+            assert!(marked.is_err());
+        }
+        assert!(mal_forms(&http).is_empty());
+
+        // The new sign-in, with an app of its own
+        fixtures::connect_tracker(&core, Tracker::Mal, 7, "mtok");
+        core.store()
+            .write(|c| {
+                c.execute(
+                    "UPDATE tracker_accounts SET client_id = 'new' WHERE tracker = 'mal'",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        assert!(!launch());
+        http.push_for("users/@me/animelist", 200, r#"{"data":[],"paging":{}}"#);
+        http.push_for(
+            "/anime/21",
+            200,
+            r#"{"my_list_status":{"status":"watching","num_episodes_watched":3}}"#,
+        );
+        http.push_for("/anime/21", 200, r#"{"status":"watching"}"#);
+        let tracker = Some(Tracker::Mal);
+        let job = started(&core, Call::RefreshProgress { tracker });
+        common::wait_job(&c, job);
+        sending_done(&c);
+        let forms = mal_forms(&http);
+        assert_eq!(forms.len(), 1, "{forms:?}");
+        let watched = ("num_watched_episodes".to_string(), "4".to_string());
+        assert!(forms[0].contains(&watched), "{forms:?}");
+    }
+}

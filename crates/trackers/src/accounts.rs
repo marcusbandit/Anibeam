@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::Trackers;
@@ -226,7 +227,7 @@ fn account(
     services: &Services,
     t: Tracker,
     row: Option<Row>,
-    retired: &[String],
+    retired: &[RetiredSecret],
 ) -> TrackerAccount {
     let row = row.unwrap_or_default();
     let bundled_id = bundled_client_id(t);
@@ -388,7 +389,7 @@ pub fn set_credentials_against(
     };
     let retired = services.store.read(retired_secrets)?;
     let droppable =
-        bundled_id == Some(client_id.as_str()) && !has_secret(services, &secret_key(t), &retired);
+        bundled_id == Some(client_id.as_str()) && holds_none(services, &secret_key(t), &retired);
     services.store.tx(move |tx| {
         let signed_in = connected(tx, t)?.is_some();
         let client_id = (signed_in || !droppable).then_some(client_id);
@@ -749,11 +750,33 @@ pub(crate) async fn save_connection(
 const RETIRED_MAL_ID_SHA256: &str =
     "899c8ea931a51ec94ded7759528dd1fd4b99daaf60b0810d620ec7499c57d2c7";
 
+/// The account the notice asks the owner to sign in to again
+/// ([`settings::MAL_SIGN_IN_AGAIN`]).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub(crate) struct SignInAgain {
+    /// Whose list it was, so a mark made meanwhile is kept for it (`owed`).
+    pub user: Option<u64>,
+}
+
+/// One of [`settings::MAL_RETIRED_SECRETS`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct RetiredSecret {
+    key: String,
+    /// The user's own value has been written since, to the file because the
+    /// keyring took nothing. Only the keyring's copy is the retired app's
+    /// then, so the file alone is read and the keyring alone is cleared.
+    replaced: bool,
+}
+
 /// Resets the owner's MAL account when it still uses 2.5.0's app id (#1416),
 /// and says whether it did. Touches the database alone, so launch runs it
 /// before anything can sign in or refresh; [`forget_retired_secrets`] is the
 /// keyring's half. A build carrying that same id leaves the account be.
-pub fn retire_mal_app(services: &Services) -> Result<bool, CoreError> {
+pub fn retire_mal_app(trackers: &Trackers) -> Result<bool, CoreError> {
+    let services = &trackers.services;
+    if let Some(id_sha256) = trackers.retired_mal_sha256.get() {
+        return retire_mal_app_matching(services, id_sha256);
+    }
     if bundled_client_id(Tracker::Mal).is_some_and(|id| sha256(id) == RETIRED_MAL_ID_SHA256) {
         return Ok(false);
     }
@@ -764,36 +787,67 @@ pub fn retire_mal_app(services: &Services) -> Result<bool, CoreError> {
 ///
 /// Only the owner's row is reset: another person's holds the app their own
 /// device signed in with, and that device retires it. The three secrets are
-/// named in [`settings::MAL_RETIRED_SECRETS`] by the same transaction, so
-/// from here on nothing reads them, whenever the keyring lets go of them.
+/// listed first, so from here on nothing reads them, whenever the keyring
+/// lets go of them.
+///
+/// The row and the settings are in two databases, which a power cut can part.
+/// The settings are on disk before the row changes, so a launch cut short
+/// leaves a row that still matches and the next one does it again.
 pub fn retire_mal_app_matching(services: &Services, id_sha256: &str) -> Result<bool, CoreError> {
     let t = Tracker::Mal;
     let Some(row) = services.store.read(|c| load_row(c, t))? else {
         return Ok(false);
     };
+    let connected = row.connected_at.is_some();
     if row
         .stored_client_id()
         .is_none_or(|id| sha256(&id) != id_sha256)
     {
+        if connected {
+            keep_an_older_builds_sign_in(services)?;
+        }
         return Ok(false);
     }
+    let user = row.user_id;
+    services.store.tx(move |tx| {
+        // Someone who never signed in has nothing to do again.
+        if connected {
+            settings::set(tx, settings::MAL_SIGN_IN_AGAIN, &SignInAgain { user })?;
+        }
+        let listed = [access_key(t), refresh_key(t), secret_key(t)].map(|key| RetiredSecret {
+            key,
+            replaced: false,
+        });
+        settings::set(tx, settings::MAL_RETIRED_SECRETS, &listed)
+    })?;
+    services.store.checkpoint();
     services.store.tx(move |tx| {
         sign_out(tx, t, OWNER)?;
         tx.execute(
             "UPDATE tracker_accounts SET client_id = NULL WHERE tracker = ?1 AND profile_id = ?2",
             params![t.as_str(), OWNER as i64],
         )?;
-        // Someone who never signed in has nothing to do again.
-        if row.connected_at.is_some() {
-            settings::set(tx, settings::MAL_SIGN_IN_AGAIN, &true)?;
-        }
-        settings::set(
-            tx,
-            settings::MAL_RETIRED_SECRETS,
-            &[access_key(t), refresh_key(t), secret_key(t)],
-        )
+        Ok(())
     })?;
     Ok(true)
+}
+
+/// A sign-in by this build takes its access token off the list, so a
+/// connected account whose access token is still on it was signed in by an
+/// older build on the same library, which knows no list. What is stored works
+/// for that account, and nothing of the retired app's is left to delete.
+fn keep_an_older_builds_sign_in(services: &Services) -> Result<(), CoreError> {
+    let _writes = recover(&SECRET_WRITES);
+    let mut listed = services.store.read(retired_secrets)?;
+    let access = access_key(Tracker::Mal);
+    if !listed.iter().any(|r| r.key == access && !r.replaced) {
+        return Ok(());
+    }
+    listed.retain(|r| r.replaced);
+    save_retired_secrets(&services.store, listed)?;
+    services
+        .store
+        .write(|c| settings::remove(c, settings::MAL_SIGN_IN_AGAIN))
 }
 
 /// What the shell hears once [`retire_mal_app`] has signed the account out.
@@ -815,15 +869,19 @@ fn sha256(id: &str) -> String {
 /// next launch. An import can connect the account without a sign-in, and
 /// then there is nothing left to ask for.
 pub fn notice(services: &Services) -> Result<Reply, CoreError> {
-    let owed = services.store.read(|c| {
-        Ok(
-            settings::get_or_default::<bool>(c, settings::MAL_SIGN_IN_AGAIN)?
-                && connected(c, Tracker::Mal)?.is_none(),
-        )
-    })?;
+    let owed = services.store.read(sign_in_again)?;
     Ok(Reply::TrackerNotice {
-        message: owed.then(|| anibeam_contract::i18n::tr("core-trackers-mal-sign-in-again", &[])),
+        message: owed.map(|_| anibeam_contract::i18n::tr("core-trackers-mal-sign-in-again", &[])),
     })
+}
+
+/// The owner's MAL account waiting to be signed in to again, while the notice
+/// about it stands.
+pub(crate) fn sign_in_again(c: &Connection) -> Result<Option<SignInAgain>, CoreError> {
+    if connected(c, Tracker::Mal)?.is_some() {
+        return Ok(None);
+    }
+    settings::get(c, settings::MAL_SIGN_IN_AGAIN)
 }
 
 /// `DismissTrackerNotice`: the user closed it.
@@ -834,12 +892,12 @@ pub fn dismiss_notice(services: &Services) -> Result<Reply, CoreError> {
     Ok(Reply::Ok)
 }
 
-/// The secrets still stored for the retired app, by key.
-fn retired_secrets(c: &Connection) -> Result<Vec<String>, CoreError> {
+/// The secrets that may still be stored for the retired app.
+fn retired_secrets(c: &Connection) -> Result<Vec<RetiredSecret>, CoreError> {
     settings::get_or_default(c, settings::MAL_RETIRED_SECRETS)
 }
 
-fn save_retired_secrets(store: &Store, left: Vec<String>) -> Result<(), CoreError> {
+fn save_retired_secrets(store: &Store, left: Vec<RetiredSecret>) -> Result<(), CoreError> {
     store.write(move |c| {
         if left.is_empty() {
             settings::remove(c, settings::MAL_RETIRED_SECRETS)
@@ -854,11 +912,11 @@ fn save_retired_secrets(store: &Store, left: Vec<String>) -> Result<(), CoreErro
 /// a delete never lands on a value written since the list was read.
 static SECRET_WRITES: Mutex<()> = Mutex::new(());
 
-/// Deletes what [`retire_mal_app`] left in the secret store. A key leaves the
-/// list once a keyring that answers has let go of it. With no keyring to ask,
-/// the file's copy goes and the key stays listed, since a keyring back later
-/// may still hold one. The first refusal ends the round, so a locked keyring
-/// asks to be unlocked once rather than three times.
+/// Deletes what [`retire_mal_app`] left in the secret store. The file's copies
+/// go at once. A key leaves the list when the keyring has let go of its own;
+/// with the keyring locked or missing it stays for the next launch. The first
+/// refusal is the last time this round asks, so a locked keyring wants
+/// unlocking once rather than three times.
 pub fn forget_retired_secrets(services: &Services) -> Result<(), CoreError> {
     let _writes = recover(&SECRET_WRITES);
     let listed = services.store.read(retired_secrets)?;
@@ -868,18 +926,27 @@ pub fn forget_retired_secrets(services: &Services) -> Result<(), CoreError> {
     let secrets = services.secrets();
     let mut refused = false;
     let mut left = Vec::new();
-    for key in listed {
-        if !refused {
-            match secrets.delete(&key) {
-                Ok(()) if secrets.keyring_unavailable() == Some(false) => continue,
-                Ok(()) => {}
-                Err(e) => {
-                    tracing::debug!("{key} of the retired MyAnimeList app stays for now: {e}");
-                    refused = true;
-                }
+    for retired in listed {
+        let key = &retired.key;
+        let file = if retired.replaced {
+            Ok(true)
+        } else {
+            secrets.delete_from(key, StoreKind::File)
+        };
+        let keyring = if refused {
+            Ok(false)
+        } else {
+            secrets.delete_from(key, StoreKind::Keyring)
+        };
+        refused |= keyring.is_err();
+        match file.and(keyring) {
+            Ok(true) => continue,
+            Ok(false) => {}
+            Err(e) => {
+                tracing::debug!("{key} of the retired MyAnimeList app stays for now: {e}");
             }
         }
-        left.push(key);
+        left.push(retired);
     }
     save_retired_secrets(&services.store, left)
 }
@@ -892,14 +959,18 @@ pub fn read_secret(
     key: &str,
     hint: Option<StoreKind>,
 ) -> Result<Option<String>, CoreError> {
-    if store.read(retired_secrets)?.iter().any(|k| k == key) {
-        return Ok(None);
+    let listed = store.read(retired_secrets)?;
+    match listed.iter().find(|r| r.key == key) {
+        Some(retired) if retired.replaced => secrets.get_from(key, StoreKind::File),
+        Some(_) => Ok(None),
+        None => Ok(secrets.get(key, hint)?.map(|(value, _)| value)),
     }
-    Ok(secrets.get(key, hint)?.map(|(value, _)| value))
 }
 
-/// Writes an account's secret and says where it went. Whatever the retired
-/// app left under `key` has been written over, so the key is off the list.
+/// Writes an account's secret and says where it went. In the keyring it is
+/// written over whatever the retired app left under `key`, so the key is off
+/// the list. In the file it is beside a copy the keyring may still hold, so
+/// the key stays listed as replaced.
 pub fn write_secret(
     store: &Store,
     secrets: &Secrets,
@@ -908,16 +979,46 @@ pub fn write_secret(
 ) -> Result<StoreKind, CoreError> {
     let _writes = recover(&SECRET_WRITES);
     let kind = secrets.set(key, value)?;
-    let mut left = store.read(retired_secrets)?;
-    if left.iter().any(|k| k == key) {
-        left.retain(|k| k != key);
-        save_retired_secrets(store, left)?;
+    let mut listed = store.read(retired_secrets)?;
+    if let Some(at) = listed.iter().position(|r| r.key == key) {
+        match kind {
+            StoreKind::Keyring => {
+                listed.remove(at);
+            }
+            StoreKind::File => listed[at].replaced = true,
+        }
+        save_retired_secrets(store, listed)?;
     }
     Ok(kind)
 }
 
-fn has_secret(services: &Services, key: &str, retired: &[String]) -> bool {
-    !retired.iter().any(|k| k == key) && services.secrets().has(key)
+fn has_secret(services: &Services, key: &str, retired: &[RetiredSecret]) -> bool {
+    match retired.iter().find(|r| r.key == key) {
+        Some(retired) => retired.replaced && in_file(services, key),
+        None => services.secrets().has(key),
+    }
+}
+
+/// Whether nothing of the user's is stored under `key`. A keyring that cannot
+/// be read may hold something, so it is not the opposite of [`has_secret`].
+fn holds_none(services: &Services, key: &str, retired: &[RetiredSecret]) -> bool {
+    match retired.iter().find(|r| r.key == key) {
+        Some(retired) => !(retired.replaced && in_file(services, key)),
+        None => {
+            !services.secrets().has(key)
+                && matches!(
+                    services.secrets().get_from(key, StoreKind::Keyring),
+                    Ok(None)
+                )
+        }
+    }
+}
+
+fn in_file(services: &Services, key: &str) -> bool {
+    matches!(
+        services.secrets().get_from(key, StoreKind::File),
+        Ok(Some(_))
+    )
 }
 
 /// [`read_secret`] from inside a job.
