@@ -16,7 +16,6 @@ pub mod classifier;
 pub mod delete;
 pub mod detail;
 pub mod drives;
-pub mod episode_season;
 pub mod fixes;
 pub mod frames;
 pub mod franchises;

@@ -17,8 +17,8 @@
 //! library listed for that series, season and episode when the download was
 //! asked for, checked against the library again at the moment of trashing; a
 //! season is read off old files, new files and releases by one rule
-//! (`library::episode_season`), so season 2's episode 3 never costs season 1
-//! its own (#2197); a
+//! (`releases::episode_season`), and one in doubt matches nothing, so season
+//! 2's episode 3 never costs season 1 its own (#2197); a
 //! path the new torrent itself wrote is never one of them; and the trash
 //! module's own checks (inside a library source, not the home folder)
 //! apply. A refusal drops that replacement and leaves everything in place.
@@ -44,7 +44,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 
 use super::qbt::QbtClient;
@@ -55,7 +55,8 @@ use anibeam_foundation::names::{is_video, title_key};
 use anibeam_foundation::services::Services;
 use anibeam_foundation::store::{Store, settings};
 use anibeam_foundation::time::now_secs;
-use anibeam_library::{episode_season, trash};
+use anibeam_library::trash;
+use anibeam_releases::episode_season::{OnDisk, Reader, Said, Season};
 use anibeam_releases::facts;
 
 /// Followups still to do, as JSON in the settings table.
@@ -80,7 +81,7 @@ const MAX_SOURCES: usize = 400;
 pub struct Replacement {
     /// None in one saved before seasons were kept (#2197): `season_kept` settles it.
     #[serde(default)]
-    pub season: Option<u32>,
+    pub season: Option<Season>,
     pub episode: u32,
     /// The library's files for the episode as they were when asked.
     pub old: Vec<String>,
@@ -151,24 +152,21 @@ pub fn episode_of(name: &str) -> Option<u32> {
         .map(|n| n as u32)
 }
 
-/// A season and the episode in it.
-type Numbered = (u32, u32);
-
-/// The season of a torrent's file, by its path in the torrent, else by the torrent's name.
-fn season_in(path: &str, t: &Torrent) -> Option<u32> {
-    episode_season::stated_in_path(path).or_else(|| episode_season::stated(&t.name))
+/// What a release takes the place of: these episodes, of the seasons it brings, or of the
+/// one the page named.
+#[derive(Clone, Debug)]
+pub struct Ask {
+    brings: Said,
+    only: Option<Season>,
+    episodes: BTreeSet<u32>,
 }
 
-/// The library counts every episode 0 as a special, whatever season its name states.
-fn numbered(season: u32, episode: u32) -> Numbered {
-    (if episode == 0 { 0 } else { season }, episode)
-}
-
-/// The season a release states, else `unnamed`; None for a pack of more than one.
-fn release_season(title: &str, unnamed: u32) -> Option<u32> {
-    let pack =
-        facts::spans_seasons(title) || read_name(&title.replace(['/', '\\'], " ")).complete_pack;
-    (!pack).then(|| episode_season::stated(title).unwrap_or(unnamed))
+impl Ask {
+    fn takes(&self, season: Season, episode: u32) -> bool {
+        self.episodes.contains(&episode)
+            && self.brings.brings(season)
+            && self.only.is_none_or(|s| s.same(season))
+    }
 }
 
 // Binding and readiness ---------------------------------------------------------------
@@ -237,16 +235,20 @@ pub fn written_paths(t: &Torrent, files: &[TorrentFile]) -> Vec<String> {
 
 /// This torrent has finished the file of `episode` in `season`. A single-file
 /// torrent is its episode (unless its file name says another); a batch is read
-/// file by file, and a skipped file never counts. `unnamed` is the season of a
-/// file that states none.
+/// file by file, and a skipped file never counts, nor does one whose season
+/// `show` cannot tell. `title` is the release the torrent came as.
 pub fn episode_ready(
-    (season, episode): (u32, u32),
-    unnamed: u32,
+    (season, episode): (Season, u32),
+    show: &Reader,
+    title: &str,
     t: &Torrent,
     files: &[TorrentFile],
 ) -> bool {
     let is = |path: &str, said: u32| {
-        numbered(season_in(path, t).unwrap_or(unnamed), said) == (season, episode)
+        said == episode
+            && show
+                .in_torrent(path, &t.name, Some(title))
+                .is_some_and(|s| s.same(season))
     };
     if files.len() <= 1 {
         let name = files.first().map(|f| f.name.as_str()).unwrap_or(&t.name);
@@ -375,50 +377,46 @@ pub enum CancelPlan {
     Skip(Vec<usize>),
 }
 
-/// How an unfinished torrent gives way to a replacement of `replace`, each a
-/// season and an episode; `unnamed` is the season of a file that states none. A
+/// How an unfinished torrent gives way to what `asks` replace. A
 /// finished torrent is a file to replace, not a download to stop, and so is
 /// a finished file inside an unfinished batch: the batch goes whole only
-/// when none of its files is done. A file whose episode cannot be read
+/// when none of its files is done. A file whose season or episode cannot be read
 /// counts as one that is not being replaced.
-pub fn cancel_plan(
-    replace: &BTreeSet<(u32, u32)>,
-    unnamed: u32,
-    t: &Torrent,
-    files: &[TorrentFile],
-) -> CancelPlan {
-    let read = |path: &str, episode: Option<u32>| {
-        episode.map(|n| numbered(season_in(path, t).unwrap_or(unnamed), n))
+pub fn cancel_plan(asks: &[Ask], show: &Reader, t: &Torrent, files: &[TorrentFile]) -> CancelPlan {
+    let gives_way = |path: &str, episode: Option<u32>| {
+        episode
+            .zip(show.in_torrent(path, &t.name, None))
+            .is_some_and(|(n, s)| asks.iter().any(|a| a.takes(s, n)))
     };
-    if t.progress >= 1.0 || replace.is_empty() {
+    if t.progress >= 1.0 || asks.is_empty() {
         return CancelPlan::Nothing;
     }
     if files.len() <= 1 {
         let name = files.first().map(|f| f.name.as_str()).unwrap_or(&t.name);
-        let ep = read(name, episode_of(name).or_else(|| episode_of(&t.name)));
-        return match ep {
-            Some(e) if replace.contains(&e) => CancelPlan::Whole,
-            _ => CancelPlan::Nothing,
+        return if gives_way(name, episode_of(name).or_else(|| episode_of(&t.name))) {
+            CancelPlan::Whole
+        } else {
+            CancelPlan::Nothing
         };
     }
-    let wanted: Vec<(usize, Option<Numbered>)> = files
+    let wanted: Vec<(usize, bool)> = files
         .iter()
         .enumerate()
         .filter(|(_, f)| f.priority > 0)
-        .map(|(i, f)| (i, read(&f.name, episode_of(&f.name))))
+        .map(|(i, f)| (i, gives_way(&f.name, episode_of(&f.name))))
         .collect();
     // Whole only while nothing of it is finished: a done episode is a playable file, which
     // goes to the trash once its replacement finishes, never before
     if !wanted.is_empty()
         && wanted
             .iter()
-            .all(|(i, e)| files[*i].progress < 1.0 && e.is_some_and(|e| replace.contains(&e)))
+            .all(|(i, gives)| files[*i].progress < 1.0 && *gives)
     {
         return CancelPlan::Whole;
     }
     let skip: Vec<usize> = wanted
         .iter()
-        .filter(|(i, e)| files[*i].progress < 1.0 && e.is_some_and(|e| replace.contains(&e)))
+        .filter(|(i, gives)| files[*i].progress < 1.0 && *gives)
         .map(|(i, _)| *i)
         .collect();
     if skip.is_empty() {
@@ -430,128 +428,166 @@ pub fn cancel_plan(
 
 // The library -------------------------------------------------------------------
 
-/// The season of a file of this series whose name states none; 1 for a show
-/// not in the library.
-fn unnamed_season(c: &rusqlite::Connection, series: Option<u64>) -> Result<u32, CoreError> {
-    let Some(id) = series else { return Ok(1) };
-    let path: Option<String> = c
-        .query_row("SELECT path FROM series WHERE id = ?1", [id as i64], |r| {
-            r.get(0)
-        })
-        .optional()?;
-    Ok(path.map_or(1, |p| episode_season::unnamed_in(&p)))
+/// One show as Replace sees it: how its names read, and its episodes on disk by season.
+struct Show {
+    reader: Reader,
+    /// Number, season (None when in doubt) and path, by path.
+    files: Vec<(f64, Option<Season>, String)>,
 }
 
-/// The library's files of a series that carry this number, each with its season.
-fn files_numbered(
-    c: &rusqlite::Connection,
-    series: u64,
-    episode: u32,
-) -> Result<Vec<(u32, String)>, CoreError> {
-    let unnamed = unnamed_season(c, Some(series))?;
-    let mut stmt = c.prepare(
-        "SELECT season, path FROM files WHERE series_id = ?1 AND kind = 'episode' AND number = ?2 ORDER BY path",
-    )?;
-    let rows = stmt.query_map(params![series as i64, episode as f64], |r| {
-        Ok((r.get::<_, Option<u32>>(0)?, r.get::<_, String>(1)?))
-    })?;
-    let mut out = Vec::new();
-    for r in rows {
-        let (stored, path) = r?;
-        out.push((episode_season::on_disk(&path, stored, unnamed), path));
+impl Show {
+    /// The show the library has as `series`; one it does not have has no files.
+    fn read(c: &rusqlite::Connection, series: Option<u64>) -> Result<Show, CoreError> {
+        let known = series
+            .map(|id| {
+                c.query_row(
+                    "SELECT s.path, m.title_romaji, m.title_english, m.synonyms FROM series s
+                     LEFT JOIN anilist_media m ON m.id = s.anilist_id WHERE s.id = ?1",
+                    [id as i64],
+                    |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            [r.get::<_, Option<String>>(1)?, r.get(2)?],
+                            r.get::<_, Option<String>>(3)?,
+                        ))
+                    },
+                )
+                .optional()
+            })
+            .transpose()?
+            .flatten();
+        let (Some(id), Some((folder, titles, synonyms))) = (series, known) else {
+            return Ok(Show {
+                reader: Reader::new_show(),
+                files: Vec::new(),
+            });
+        };
+        let synonyms: Vec<String> = synonyms
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        let titles: Vec<String> = titles.into_iter().flatten().chain(synonyms).collect();
+        let mut stmt = c.prepare(
+            "SELECT f.number, f.season, f.path, x.path IS NOT NULL FROM files f
+             LEFT JOIN file_fixes x ON x.path = f.path
+             WHERE f.series_id = ?1 AND f.kind = 'episode' AND f.number IS NOT NULL ORDER BY f.path",
+        )?;
+        let rows = stmt
+            .query_map([id as i64], |r| {
+                Ok((
+                    r.get::<_, f64>(0)?,
+                    r.get::<_, Option<u32>>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, bool>(3)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let on_disk: Vec<OnDisk> = rows
+            .iter()
+            .map(|(_, stored, path, fixed)| OnDisk {
+                path,
+                stored: *stored,
+                fixed: *fixed,
+            })
+            .collect();
+        let reader = Reader::of(&folder, &titles, &on_disk);
+        let files = rows
+            .iter()
+            .zip(&on_disk)
+            .map(|((n, _, path, _), f)| (*n, reader.on_disk(f), path.clone()))
+            .collect();
+        Ok(Show { reader, files })
     }
-    Ok(out)
-}
 
-/// The library's files for one episode of one season of a series.
-fn library_files(
-    c: &rusqlite::Connection,
-    series: u64,
-    season: u32,
-    episode: u32,
-) -> Result<Vec<String>, CoreError> {
-    let all = files_numbered(c, series, episode)?;
-    Ok(all
-        .into_iter()
-        .filter(|(s, _)| *s == season)
-        .map(|(_, path)| path)
-        .collect())
+    /// The files that carry this number, each with its season.
+    fn numbered(&self, episode: u32) -> impl Iterator<Item = (Option<Season>, &String)> {
+        self.files
+            .iter()
+            .filter(move |(n, ..)| *n == f64::from(episode))
+            .map(|(_, season, path)| (*season, path))
+    }
+
+    /// The files of one episode of one season.
+    fn episode(&self, season: Season, episode: u32) -> Vec<String> {
+        self.numbered(episode)
+            .filter(|(s, _)| s.is_some_and(|s| s.same(season)))
+            .map(|(_, path)| path.clone())
+            .collect()
+    }
 }
 
 /// What becomes of a replacement saved without its season (#2197).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kept {
+enum Kept {
     /// The one season with that number: it replaces that one's.
-    Season(u32),
+    Season(Season),
     /// No file carries the number any more: nothing to say yet.
     Waits,
-    /// Several seasons do, so which was meant is not known: it replaces nothing.
+    /// Several seasons do, or one in doubt, so which was meant is not known: it replaces
+    /// nothing.
     Dropped,
 }
 
 /// The season a replacement is for: its own, else the only one in the library
 /// with that number.
-pub fn season_kept(
-    c: &rusqlite::Connection,
-    series: u64,
-    entry: &Replacement,
-) -> Result<Kept, CoreError> {
+fn season_kept(show: &Show, entry: &Replacement) -> Kept {
     if let Some(season) = entry.season {
-        return Ok(Kept::Season(season));
+        return Kept::Season(season);
     }
-    let files = files_numbered(c, series, entry.episode)?;
-    let seasons: BTreeSet<u32> = files.into_iter().map(|(s, _)| s).collect();
-    let mut seasons = seasons.into_iter();
-    Ok(match (seasons.next(), seasons.next()) {
-        (Some(only), None) => Kept::Season(only),
-        (None, _) => Kept::Waits,
+    let seasons: BTreeSet<Option<Season>> = show.numbered(entry.episode).map(|(s, _)| s).collect();
+    match seasons.first() {
+        None => Kept::Waits,
+        Some(Some(first))
+            if seasons
+                .iter()
+                .all(|a| a.is_some_and(|a| seasons.iter().flatten().all(|b| a.same(*b)))) =>
+        {
+            Kept::Season(*first)
+        }
         _ => Kept::Dropped,
-    })
+    }
 }
 
-/// `ReadSeasons`: the episodes on disk by season, and the season of each
-/// release title and torrent file, for the page that offers Replace.
+/// `ReadSeasons`: the episodes on disk by season, the seasons each release
+/// replaces, and that of each file a torrent carries, for the page that offers
+/// Replace.
 pub fn read_seasons(
     store: &Store,
     series: Option<u64>,
     titles: &[String],
-    files: &[String],
+    files: &[CarriedFile],
 ) -> Result<Reply, CoreError> {
-    store.read(|c| {
-        let unnamed = unnamed_season(c, series)?;
-        let mut here: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
-        if let Some(id) = series {
-            let mut stmt = c.prepare(
-                "SELECT season, number, path FROM files WHERE series_id = ?1 AND kind = 'episode' AND number >= 1 AND number = CAST(number AS INTEGER)",
-            )?;
-            let rows = stmt.query_map([id as i64], |r| {
-                Ok((
-                    r.get::<_, Option<u32>>(0)?,
-                    r.get::<_, f64>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
-            })?;
-            for row in rows {
-                let (stored, number, path) = row?;
-                here.entry(episode_season::on_disk(&path, stored, unnamed))
-                    .or_default()
-                    .insert(number as u32);
-            }
+    let show = store.read(|c| Show::read(c, series))?;
+    let mut here: BTreeMap<Season, BTreeSet<u32>> = BTreeMap::new();
+    for (number, season, _) in &show.files {
+        if let Some(season) = season
+            && *number >= 1.0
+            && number.fract() == 0.0
+        {
+            here.entry(*season).or_default().insert(*number as u32);
         }
-        Ok(Reply::Seasons {
-            here: here
-                .into_iter()
-                .map(|(season, episodes)| SeasonEpisodes {
-                    season,
-                    episodes: episodes.into_iter().collect(),
-                })
-                .collect(),
-            titles: titles.iter().map(|t| release_season(t, unnamed)).collect(),
-            files: files
-                .iter()
-                .map(|f| episode_season::stated_in_path(f).unwrap_or(unnamed))
-                .collect(),
-        })
+    }
+    Ok(Reply::Seasons {
+        here: here
+            .into_iter()
+            .map(|(season, episodes)| SeasonEpisodes {
+                season: season.to_string(),
+                episodes: episodes.into_iter().collect(),
+            })
+            .collect(),
+        titles: titles
+            .iter()
+            .map(|t| {
+                let seasons = show.reader.release(t).seasons()?;
+                Some(seasons.iter().map(Season::to_string).collect())
+            })
+            .collect(),
+        files: files
+            .iter()
+            .map(|f| {
+                let season = show.reader.in_torrent(&f.path, &f.torrent, None)?;
+                Some(season.to_string())
+            })
+            .collect(),
     })
 }
 
@@ -575,8 +611,9 @@ pub fn trash_candidates(
     entry: &Replacement,
     written: &[String],
 ) -> Result<(Vec<String>, Vec<String>), CoreError> {
-    let listed = match season_kept(c, series, entry)? {
-        Kept::Season(season) => library_files(c, series, season, entry.episode)?,
+    let show = Show::read(c, Some(series))?;
+    let listed = match season_kept(&show, entry) {
+        Kept::Season(season) => show.episode(season, entry.episode),
         Kept::Waits | Kept::Dropped => Vec::new(),
     };
     let asked: Vec<String> = entry
@@ -650,44 +687,34 @@ fn save_changes(
 
 // Asking for a download -------------------------------------------------------------
 
-/// The episodes each item replaces, by its index. An item that says no season
-/// replaces the one its release states, and a pack of several seasons every one
-/// that has the number.
+/// What each item replaces, by its index. A pack of several seasons replaces the
+/// episode in every one it brings, unless the page says which.
 fn asked(
-    c: &rusqlite::Connection,
+    show: &Show,
     items: &[Release],
     options: &DownloadOptions,
-) -> Result<HashMap<usize, BTreeSet<Numbered>>, CoreError> {
-    let mut out: HashMap<usize, BTreeSet<Numbered>> = HashMap::new();
-    if options.replace.is_empty() {
-        return Ok(out);
-    }
-    let unnamed = unnamed_season(c, options.series)?;
-    for r in &options.replace {
-        let Some(item) = items.get(r.item as usize) else {
-            return Err(CoreError::invalid(
-                "options",
-                anibeam_contract::i18n::tr(
-                    "core-downloads-replace-bad-item",
-                    &[("item", r.item.into()), ("count", items.len().into())],
-                ),
-            ));
-        };
-        let season = r.season.or_else(|| release_season(&item.title, unnamed));
-        let entry = out.entry(r.item as usize).or_default();
-        for &n in &r.episodes {
-            match (season, options.series) {
-                (Some(s), _) => {
-                    entry.insert(numbered(s, n));
-                }
-                (None, Some(id)) => {
-                    entry.extend(files_numbered(c, id, n)?.into_iter().map(|(s, _)| (s, n)));
-                }
-                (None, None) => {}
-            }
-        }
-    }
-    Ok(out)
+) -> Result<Vec<(usize, Ask)>, CoreError> {
+    options
+        .replace
+        .iter()
+        .map(|r| {
+            let Some(item) = items.get(r.item as usize) else {
+                return Err(CoreError::invalid(
+                    "options",
+                    anibeam_contract::i18n::tr(
+                        "core-downloads-replace-bad-item",
+                        &[("item", r.item.into()), ("count", items.len().into())],
+                    ),
+                ));
+            };
+            let ask = Ask {
+                brings: show.reader.release(&item.title),
+                only: r.season.as_deref().map(str::parse).transpose()?,
+                episodes: r.episodes.iter().copied().collect(),
+            };
+            Ok((r.item as usize, ask))
+        })
+        .collect()
 }
 
 /// The followups a download asks for: one per item that is to be read in
@@ -699,24 +726,32 @@ pub fn prepare(
     items: &[Release],
     options: &DownloadOptions,
 ) -> Result<Vec<Followup>, CoreError> {
-    let mut replace = store.read(|c| asked(c, items, options))?;
+    let show = store.read(|c| Show::read(c, options.series))?;
+    let asks = asked(&show, items, options)?;
     let now = now_secs();
     let mut out = Vec::new();
     for (i, item) in items.iter().enumerate() {
-        let episodes = replace.remove(&i).unwrap_or_default();
-        let mut entries = Vec::new();
-        if let Some(series) = options.series {
-            for (season, episode) in episodes {
-                let old = store.read(|c| library_files(c, series, season, episode))?;
-                if !old.is_empty() {
-                    entries.push(Replacement {
-                        season: Some(season),
-                        episode,
-                        old,
-                    });
-                }
+        let mut old: BTreeMap<(Season, u32), Vec<String>> = BTreeMap::new();
+        for (number, season, path) in &show.files {
+            let (Some(season), episode) = (*season, *number as u32) else {
+                continue;
+            };
+            if f64::from(episode) == *number
+                && asks
+                    .iter()
+                    .any(|(at, a)| *at == i && a.takes(season, episode))
+            {
+                old.entry((season, episode)).or_default().push(path.clone());
             }
         }
+        let entries: Vec<Replacement> = old
+            .into_iter()
+            .map(|((season, episode), old)| Replacement {
+                season: Some(season),
+                episode,
+                old,
+            })
+            .collect();
         if !options.sequential && entries.is_empty() && !options.needs_video {
             continue;
         }
@@ -833,28 +868,21 @@ pub async fn after_add(
             return;
         }
     };
-    let read = downloads.services.store.read(|c| {
-        let replacing: BTreeSet<Numbered> =
-            asked(c, items, options)?.into_values().flatten().collect();
-        Ok((replacing, unnamed_season(c, options.series)?))
-    });
-    let (replacing, unnamed) = match read {
-        Ok(r) => r,
-        Err(e) => {
-            tracing::warn!("episodes to replace not read, nothing cancelled: {e}");
-            Default::default()
+    if !options.cancel.is_empty() && !options.replace.is_empty() {
+        let read = downloads.services.store.read(|c| {
+            let show = Show::read(c, options.series)?;
+            let asks = asked(&show, items, options)?;
+            let asks: Vec<Ask> = asks.into_iter().map(|(_, a)| a).collect();
+            Ok((show.reader, asks))
+        });
+        match read {
+            Ok((show, asks)) => {
+                let services = &downloads.services;
+                cancel_in_flight(services, client, &options.cancel, &asks, &show, &new_hashes)
+                    .await;
+            }
+            Err(e) => tracing::warn!("episodes to replace not read, nothing cancelled: {e}"),
         }
-    };
-    if !options.cancel.is_empty() && !replacing.is_empty() {
-        cancel_in_flight(
-            &downloads.services,
-            client,
-            &options.cancel,
-            &replacing,
-            unnamed,
-            &new_hashes,
-        )
-        .await;
     }
     let (downloads, client) = (downloads.clone(), client.clone());
     let wants_ticks = options.sequential || !options.replace.is_empty() || options.needs_video;
@@ -908,8 +936,8 @@ async fn cancel_in_flight(
     services: &Services,
     client: &QbtClient,
     hashes: &[String],
-    replacing: &BTreeSet<Numbered>,
-    unnamed: u32,
+    asks: &[Ask],
+    show: &Reader,
     keep: &HashSet<String>,
 ) {
     let wanted: Vec<String> = hashes
@@ -926,7 +954,7 @@ async fn cancel_in_flight(
     };
     for t in known {
         let files = client.files(&t.hash).await.unwrap_or_default();
-        let plan = cancel_plan(replacing, unnamed, &t, &files);
+        let plan = cancel_plan(asks, show, &t, &files);
         let done = match &plan {
             CancelPlan::Nothing => continue,
             CancelPlan::Skip(ids) => client
@@ -1054,42 +1082,43 @@ pub async fn tick(services: &Services, client: &QbtClient, torrents: &[Torrent])
             t.files.clone()
         };
         let written = written_paths(t, &files);
-        let unnamed = match services.store.read(|c| unnamed_season(c, f.series)) {
-            Ok(season) => season,
+        let show = match services.store.read(|c| Show::read(c, f.series)) {
+            Ok(show) => show,
             Err(e) => {
                 tracing::warn!("{} replaces nothing yet: {e}", t.name);
                 continue;
             }
         };
-        // The release's own title speaks for a torrent whose names state no season
-        let unnamed = release_season(&f.title, unnamed).unwrap_or(unnamed);
+        // Nothing more is coming, so an episode it turns out not to have is no replacement
+        let whole = t.progress >= 1.0
+            && !files.is_empty()
+            && files.iter().all(|f| f.priority == 0 || f.progress >= 1.0);
         let mut waiting = Vec::new();
         for mut entry in std::mem::take(&mut f.replace) {
             // One saved before seasons were kept takes the only season it can mean
-            if let Some(series) = f.series
-                && entry.season.is_none()
-            {
-                match services.store.read(|c| season_kept(c, series, &entry)) {
-                    Ok(Kept::Season(season)) => entry.season = Some(season),
-                    Ok(Kept::Dropped) => {
-                        tracing::info!(
-                            "episode {} is in several seasons, so {} replaces none",
-                            entry.episode,
-                            t.name
-                        );
-                        continue;
-                    }
-                    Ok(Kept::Waits) | Err(_) => {
-                        waiting.push(entry);
-                        continue;
-                    }
+            match season_kept(&show, &entry) {
+                Kept::Season(season) => entry.season = Some(season),
+                Kept::Dropped => {
+                    tracing::info!(
+                        "episode {} is in several seasons, so {} replaces none",
+                        entry.episode,
+                        t.name
+                    );
+                    continue;
                 }
+                Kept::Waits => {}
             }
-            let ready = entry
-                .season
-                .is_some_and(|s| episode_ready((s, entry.episode), unnamed, t, &files));
+            let ready = entry.season.is_some_and(|s| {
+                episode_ready((s, entry.episode), &show.reader, &f.title, t, &files)
+            });
             if !ready {
-                waiting.push(entry);
+                if whole && entry.season.is_none() {
+                    // The library has no old file left either
+                } else if whole {
+                    not_replaced(services, &entry, &format!("{} does not have it", t.name));
+                } else {
+                    waiting.push(entry);
+                }
                 continue;
             }
             // Ready: done with this entry whatever comes of it
@@ -1105,17 +1134,7 @@ pub async fn tick(services: &Services, client: &QbtClient, torrents: &[Torrent])
                 )
                 .await
             {
-                tracing::warn!("episode {} not replaced: {e}", entry.episode);
-                services.bus.say(
-                    Level::Warn,
-                    Stage::Downloads,
-                    anibeam_contract::words!(
-                        "core-downloads-not-replaced",
-                        episode = entry.episode
-                    ),
-                    format!("Episode {} was not replaced: {e}", entry.episode),
-                    EventBody::Notice,
-                );
+                not_replaced(services, &entry, &e.to_string());
             }
         }
         f.replace = waiting;
@@ -1211,6 +1230,18 @@ async fn no_video(services: &Services, client: &QbtClient, t: &Torrent) {
             EventBody::Notice,
         ),
     };
+}
+
+/// Says that an episode keeps its old file.
+fn not_replaced(services: &Services, entry: &Replacement, why: &str) {
+    tracing::warn!("episode {} not replaced: {why}", entry.episode);
+    services.bus.say(
+        Level::Warn,
+        Stage::Downloads,
+        anibeam_contract::words!("core-downloads-not-replaced", episode = entry.episode),
+        format!("Episode {} was not replaced: {why}", entry.episode),
+        EventBody::Notice,
+    );
 }
 
 /// Trashes the old files of one episode and tidies the old torrents.
@@ -1311,6 +1342,8 @@ mod tests {
     use super::*;
     use crate::qbt::tests_torrent;
     use anibeam_foundation::store::Store;
+    use anibeam_releases::episode_season::Season::{Code, Number};
+    use rusqlite::params;
 
     fn torrent(hash: &str, name: &str, added_on: i64) -> Torrent {
         let mut t = tests_torrent();
@@ -1478,31 +1511,39 @@ mod tests {
             file("Show/[G] Show - 02 (1080p).mkv", 0.4, 1),
             file("Show/[G] Show - 03 (1080p).mkv", 1.0, 0),
         ];
-        assert!(episode_ready((1, 1), 1, &t, &files));
-        assert!(!episode_ready((1, 2), 1, &t, &files), "still downloading");
+        assert!(episode_ready((Number(1), 1), &plain(), "", &t, &files));
         assert!(
-            !episode_ready((1, 3), 1, &t, &files),
+            !episode_ready((Number(1), 2), &plain(), "", &t, &files),
+            "still downloading"
+        );
+        assert!(
+            !episode_ready((Number(1), 3), &plain(), "", &t, &files),
             "skipped files never count"
         );
-        assert!(!episode_ready((1, 4), 1, &t, &files), "not in the batch");
+        assert!(
+            !episode_ready((Number(1), 4), &plain(), "", &t, &files),
+            "not in the batch"
+        );
     }
 
     #[test]
     fn a_single_file_is_ready_only_when_the_torrent_is_whole_and_the_name_agrees() {
         let mut t = torrent("h", "[G] Show - 02 (1080p).mkv", 0);
         t.progress = 0.99;
-        assert!(!episode_ready((1, 2), 1, &t, &[]));
+        assert!(!episode_ready((Number(1), 2), &plain(), "", &t, &[]));
         t.progress = 1.0;
-        assert!(episode_ready((1, 2), 1, &t, &[]));
+        assert!(episode_ready((Number(1), 2), &plain(), "", &t, &[]));
         assert!(episode_ready(
-            (1, 2),
-            1,
+            (Number(1), 2),
+            &plain(),
+            "",
             &t,
             &[file("[G] Show - 02 (1080p).mkv", 1.0, 1)]
         ));
         assert!(!episode_ready(
-            (1, 3),
-            1,
+            (Number(1), 3),
+            &plain(),
+            "",
             &t,
             &[file("[G] Show - 02 (1080p).mkv", 1.0, 1)]
         ));
@@ -1551,9 +1592,22 @@ mod tests {
         );
     }
 
-    /// Episodes of season 1.
-    fn eps(list: &[u32]) -> BTreeSet<Numbered> {
-        list.iter().map(|n| (1, *n)).collect()
+    /// Replacing these episodes of `season`.
+    fn asks(season: Season, list: &[u32]) -> Vec<Ask> {
+        vec![Ask {
+            brings: Said::One(season),
+            only: None,
+            episodes: list.iter().copied().collect(),
+        }]
+    }
+
+    fn eps(list: &[u32]) -> Vec<Ask> {
+        asks(Number(1), list)
+    }
+
+    /// The reader for a show named `Example Show`, with nothing on disk.
+    fn plain() -> Reader {
+        Reader::of("/lib/Example Show", &[], &[])
     }
 
     #[test]
@@ -1591,7 +1645,7 @@ mod tests {
         assert_eq!(
             cancel_plan(
                 &eps(&[1, 2]),
-                1,
+                &plain(),
                 &t,
                 &[
                     file("S/[G] Show - 01.mkv", 1.0, 1),
@@ -1605,7 +1659,7 @@ mod tests {
         assert_eq!(
             cancel_plan(
                 &eps(&[1, 2]),
-                1,
+                &plain(),
                 &t,
                 &[
                     file("S/[G] Show - 01.mkv", 0.4, 1),
@@ -1621,18 +1675,21 @@ mod tests {
             file("S/[G] Show - 02.mkv", 0.2, 1),
         ];
         assert_eq!(
-            cancel_plan(&eps(&[2]), 1, &t, &files),
+            cancel_plan(&eps(&[2]), &plain(), &t, &files),
             CancelPlan::Skip(vec![1])
         );
         // Nothing of it is being replaced
-        assert_eq!(cancel_plan(&eps(&[7]), 1, &t, &files), CancelPlan::Nothing);
+        assert_eq!(
+            cancel_plan(&eps(&[7]), &plain(), &t, &files),
+            CancelPlan::Nothing
+        );
         // A file whose episode cannot be read keeps the whole torrent
         let odd = vec![
             file("S/[G] Show - 02.mkv", 0.2, 1),
             file("S/extras.mkv", 0.2, 1),
         ];
         assert_eq!(
-            cancel_plan(&eps(&[2]), 1, &t, &odd),
+            cancel_plan(&eps(&[2]), &plain(), &t, &odd),
             CancelPlan::Skip(vec![0])
         );
     }
@@ -1641,15 +1698,30 @@ mod tests {
     fn cancelling_a_single_episode_torrent_and_never_a_finished_one() {
         let mut t = torrent("h", "[G] Show - 05 (1080p).mkv", 0);
         t.progress = 0.5;
-        assert_eq!(cancel_plan(&eps(&[5]), 1, &t, &[]), CancelPlan::Whole);
-        assert_eq!(cancel_plan(&eps(&[4]), 1, &t, &[]), CancelPlan::Nothing);
-        assert_eq!(cancel_plan(&eps(&[]), 1, &t, &[]), CancelPlan::Nothing);
+        assert_eq!(
+            cancel_plan(&eps(&[5]), &plain(), &t, &[]),
+            CancelPlan::Whole
+        );
+        assert_eq!(
+            cancel_plan(&eps(&[4]), &plain(), &t, &[]),
+            CancelPlan::Nothing
+        );
+        assert_eq!(
+            cancel_plan(&eps(&[]), &plain(), &t, &[]),
+            CancelPlan::Nothing
+        );
         t.progress = 1.0;
-        assert_eq!(cancel_plan(&eps(&[5]), 1, &t, &[]), CancelPlan::Nothing);
+        assert_eq!(
+            cancel_plan(&eps(&[5]), &plain(), &t, &[]),
+            CancelPlan::Nothing
+        );
         // A name that says no episode is never cancelled
         let mut u = torrent("u", "Some Film (2020)", 0);
         u.progress = 0.1;
-        assert_eq!(cancel_plan(&eps(&[1]), 1, &u, &[]), CancelPlan::Nothing);
+        assert_eq!(
+            cancel_plan(&eps(&[1]), &plain(), &u, &[]),
+            CancelPlan::Nothing
+        );
     }
 
     /// A library with one series, a file per episode, and an extra, in a
@@ -1700,7 +1772,7 @@ mod tests {
         let (_d, store, paths) = library();
         // The request names episode 2's file and, wrongly, an extra and a stranger
         let entry = Replacement {
-            season: Some(1),
+            season: Some(Number(1)),
             episode: 2,
             old: vec![paths[1].clone(), paths[3].clone(), "/etc/passwd".into()],
         };
@@ -1719,7 +1791,7 @@ mod tests {
         std::fs::remove_file(&paths[2]).unwrap();
         std::fs::create_dir(&paths[2]).unwrap();
         let entry = Replacement {
-            season: Some(1),
+            season: Some(Number(1)),
             episode: 3,
             old: vec![paths[2].clone()],
         };
@@ -1781,7 +1853,7 @@ mod tests {
         assert_eq!(
             got[0].replace,
             vec![Replacement {
-                season: Some(1),
+                season: Some(Number(1)),
                 episode: 2,
                 old: vec![paths[1].clone()]
             }]
@@ -1791,12 +1863,12 @@ mod tests {
             got[1].replace,
             vec![
                 Replacement {
-                    season: Some(1),
+                    season: Some(Number(1)),
                     episode: 1,
                     old: vec![paths[0].clone()]
                 },
                 Replacement {
-                    season: Some(1),
+                    season: Some(Number(1)),
                     episode: 3,
                     old: vec![paths[2].clone()]
                 },
@@ -1805,28 +1877,29 @@ mod tests {
         );
     }
 
-    /// One series with `S01E03` and `S02E03`, the second season in a folder of its own and
-    /// with a file whose name states no season.
-    fn two_seasons() -> (tempfile::TempDir, std::sync::Arc<Store>, [String; 3]) {
+    /// The library with one show in `folder` and these files, each with the season the scan
+    /// stores for it.
+    fn holding(
+        folder: &str,
+        files: &[(&str, Option<u32>)],
+    ) -> (tempfile::TempDir, std::sync::Arc<Store>, Vec<String>) {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("Anime");
-        let show = root.join("Example Show");
-        std::fs::create_dir_all(show.join("Season 2")).unwrap();
+        let show = root.join(folder);
         let store = Store::open(&dir.path().join("a.db")).unwrap();
-        let names = [
-            "Example Show S01E03.mkv",
-            "Example Show S02E03.mkv",
-            "Season 2/Example Show - 03.mkv",
-        ];
-        let paths = names.map(|n| {
-            let p = show.join(n);
-            std::fs::write(&p, b"x").unwrap();
-            p.to_string_lossy().into_owned()
-        });
-        let (r, s, ps) = (
+        let rows: Vec<(String, Option<u32>)> = files
+            .iter()
+            .map(|(name, season)| {
+                let p = show.join(name);
+                std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+                std::fs::write(&p, b"x").unwrap();
+                (p.to_string_lossy().into_owned(), *season)
+            })
+            .collect();
+        let paths = rows.iter().map(|(p, _)| p.clone()).collect();
+        let (r, s) = (
             root.to_string_lossy().into_owned(),
             show.to_string_lossy().into_owned(),
-            paths.clone(),
         );
         store
             .write(move |c| {
@@ -1835,9 +1908,9 @@ mod tests {
                     "INSERT INTO series (id, source_id, kind, path, folder_name, added_at) VALUES (1, 1, 'show', ?1, 'Example Show', 0)",
                     [&s],
                 )?;
-                for (p, season) in ps.iter().zip([1, 2, 2]) {
+                for (p, season) in &rows {
                     c.execute(
-                        "INSERT INTO files (series_id, path, size, mtime, kind, number, season, label, episode_key, seen_at) VALUES (1, ?1, 1, 0, 'episode', 3, ?2, 'l', 'k', 0)",
+                        "INSERT INTO files (series_id, path, size, mtime, kind, number, season, label, episode_key, seen_at) VALUES (1, ?1, 1, 0, 'episode', 3, ?2, '', '3', 0)",
                         params![p, season],
                     )?;
                 }
@@ -1847,66 +1920,130 @@ mod tests {
         (dir, store, paths)
     }
 
-    fn replacing(items: &[Release], replace: Vec<ReplaceItem>, store: &Store) -> Vec<Replacement> {
+    /// One series with `S01E03` and `S02E03`, the second season also in a folder of its own
+    /// with a file whose name states no season.
+    fn two_seasons() -> (tempfile::TempDir, std::sync::Arc<Store>, Vec<String>) {
+        holding(
+            "Example Show",
+            &[
+                ("Example Show S01E03.mkv", Some(1)),
+                ("Example Show S02E03.mkv", Some(2)),
+                ("Season 2/Example Show - 03.mkv", Some(2)),
+            ],
+        )
+    }
+
+    fn replacing(title: &str, replace: Vec<ReplaceItem>, store: &Store) -> Vec<Replacement> {
         let options = DownloadOptions {
             series: Some(1),
             replace,
             ..DownloadOptions::default()
         };
-        let mut got = prepare(store, items, &options).unwrap();
+        let mut got = prepare(store, &[release(title, "x")], &options).unwrap();
         assert!(got.len() <= 1);
         got.pop().map(|f| f.replace).unwrap_or_default()
     }
 
-    fn third(season: Option<u32>) -> ReplaceItem {
+    fn third(season: Option<Season>) -> ReplaceItem {
         ReplaceItem {
             item: 0,
-            season,
+            season: season.map(|s| s.to_string()),
             episodes: vec![3],
         }
     }
 
+    /// The old files that go to the trash once `title` has finished as `t` with `files`.
+    fn trashed(title: &str, t: &Torrent, files: &[TorrentFile], store: &Store) -> Vec<String> {
+        let show = store.read(|c| Show::read(c, Some(1))).unwrap();
+        let mut out: Vec<String> = replacing(title, vec![third(None)], store)
+            .iter()
+            .filter(|e| {
+                episode_ready(
+                    (e.season.unwrap(), e.episode),
+                    &show.reader,
+                    title,
+                    t,
+                    files,
+                )
+            })
+            .flat_map(|e| store.read(|c| trash_candidates(c, 1, e, &[])).unwrap().0)
+            .collect();
+        out.sort();
+        out
+    }
+
+    fn done(name: &str) -> Torrent {
+        let mut t = torrent("h", name, 0);
+        t.progress = 1.0;
+        t
+    }
+
     #[test]
     fn replacing_an_episode_takes_its_own_seasons_files_only() {
-        let (_d, store, [one, two, two_b]) = two_seasons();
-        for (title, says, season, old) in [
-            ("Example Show S01E03", Some(1), 1, vec![one.clone()]),
-            (
-                "Example Show S02E03",
-                Some(2),
-                2,
-                vec![two.clone(), two_b.clone()],
-            ),
-            // A request that says no season goes by the release
+        let (_d, store, paths) = two_seasons();
+        let [one, two, two_b] = [0, 1, 2].map(|i| paths[i].clone());
+        for (title, old) in [
+            ("Example Show S01E03", vec![one.clone()]),
+            ("Example Show S02E03", vec![two.clone(), two_b.clone()]),
             (
                 "[New] Example Show S2 - 03",
-                None,
-                2,
                 vec![two.clone(), two_b.clone()],
             ),
-            // and one that names none is read as the library reads it, season 1
-            ("[New] Example Show - 03", None, 1, vec![one.clone()]),
+            // One that names no season is read as the library reads it, season 1
+            ("[New] Example Show - 03", vec![one.clone()]),
+            ("Example Show S03E03", vec![]),
+            // Words go by another count than the codes, so only the folder is surely theirs
+            ("[New] Example Show Season 2 - 03", vec![two_b.clone()]),
+            // Later seasons that cannot be told are none of these
+            ("[New] Example Show II - 03", vec![two_b.clone()]),
+            ("[New] Example Show Second Season - 03", vec![]),
+            ("[New] Example Show Final Season - 03", vec![]),
         ] {
-            let entries = replacing(&[release(title, "x")], vec![third(says)], &store);
-            assert_eq!(
-                entries,
-                vec![Replacement {
-                    season: Some(season),
-                    episode: 3,
-                    old: old.clone()
-                }],
-                "{title}"
-            );
-            let (paths, _) = store
-                .read(|c| trash_candidates(c, 1, &entries[0], &[]))
-                .unwrap();
-            assert_eq!(paths, old, "{title}");
+            assert_eq!(trashed(title, &done(title), &[], &store), old, "{title}");
         }
-        // Season 3 has none, so there is nothing to replace
+        // The page can name the one season it means
+        let asked = replacing("Example Show S02E03", vec![third(Some(Number(1)))], &store);
+        assert!(asked.is_empty());
+        let mut bad = third(None);
+        bad.season = Some("two".into());
+        let options = DownloadOptions {
+            series: Some(1),
+            replace: vec![bad],
+            ..DownloadOptions::default()
+        };
+        assert!(prepare(&store, &[release("Example Show S02E03", "x")], &options).is_err());
+    }
+
+    #[test]
+    fn old_files_whose_season_is_in_doubt_stay() {
+        // The scan gives every file of the pack's folder its first season
+        let (_d, store, paths) = holding(
+            "[Old] Example Show S01-S02 [BD]",
+            &[
+                ("Example Show S1 - 03.mkv", Some(1)),
+                ("Example Show S2 - 03.mkv", Some(1)),
+                ("Example Show - 03.mkv", Some(1)),
+            ],
+        );
+        let title = "Example Show S01E03";
+        assert_eq!(trashed(title, &done(title), &[], &store), paths[..1]);
+
+        let (_d, store, paths) = holding(
+            "Example Show",
+            &[
+                ("Example Show - 03.mkv", None),
+                ("2nd Season/Example Show - 03.mkv", None),
+                ("Example Show S03E03.mkv", Some(3)),
+                ("Example Show The Final Season 03.mkv", None),
+            ],
+        );
+        for (title, at) in [("Example Show S01E03", 0), ("Example Show S03E03", 2)] {
+            assert_eq!(trashed(title, &done(title), &[], &store), paths[at..=at]);
+        }
         assert!(
             replacing(
-                &[release("Example Show S03E03", "x")],
-                vec![third(Some(3))],
+                "Example Show The Final Season 01-16",
+                vec![third(None)],
                 &store
             )
             .is_empty()
@@ -1914,145 +2051,224 @@ mod tests {
     }
 
     #[test]
-    fn a_batch_of_both_seasons_replaces_each_by_its_own_file() {
-        let (_d, store, _) = two_seasons();
-        let items = [release("Example Show S01-S02 (Batch)", "x")];
-        let both = replacing(&items, vec![third(Some(1)), third(Some(2))], &store);
-        let seasons: Vec<_> = both.iter().map(|r| r.season).collect();
-        assert_eq!(seasons, vec![Some(1), Some(2)]);
-        assert_eq!(replacing(&items, vec![third(None)], &store), both);
+    fn a_sequel_in_a_folder_of_its_own_is_still_replaced() {
+        let (_d, store, paths) =
+            holding("Example Show II", &[("Example Show S02E03.mkv", Some(2))]);
+        for title in ["[New] Example Show II - 03", "Example Show S02E03"] {
+            assert_eq!(trashed(title, &done(title), &[], &store), paths, "{title}");
+        }
+        let title = "Example Show S01E03";
+        assert!(trashed(title, &done(title), &[], &store).is_empty());
+    }
 
-        let t = torrent("h", "Example Show (Batch)", 0);
+    #[test]
+    fn a_batch_of_both_seasons_replaces_each_by_its_own_file() {
+        let (_d, store, paths) = two_seasons();
+        let title = "Example Show S01-S02 (Batch)";
+        let mut t = torrent("h", "Example Show (Batch)", 0);
+        t.progress = 0.8;
         let mut files = vec![
             file("Example Show/Season 1/Example Show - 03.mkv", 0.5, 1),
             file("Example Show/Season 2/Example Show - 03.mkv", 1.0, 1),
         ];
-        assert!(
-            !episode_ready((1, 3), 1, &t, &files),
+        assert_eq!(
+            trashed(title, &t, &files, &store),
+            paths[1..],
             "season 1's still downloads"
         );
-        assert!(episode_ready((2, 3), 1, &t, &files));
         files[0].name = "Example Show/Example Show S01E03.mkv".into();
         files[0].progress = 1.0;
         files[1].name = "Example Show/Example Show S02E03.mkv".into();
         files[1].progress = 0.5;
-        assert!(episode_ready((1, 3), 1, &t, &files));
-        assert!(
-            !episode_ready((2, 3), 1, &t, &files),
+        assert_eq!(
+            trashed(title, &t, &files, &store),
+            paths[..1],
             "season 2's still downloads"
         );
+        // A file that names neither season replaces neither
+        for name in [
+            "Example Show/Example Show - 03.mkv",
+            "Example Show III/Example Show III - 03.mkv",
+        ] {
+            files[0].name = format!("Example Show S01-S02/{name}");
+            assert!(trashed(title, &t, &files, &store).is_empty(), "{name}");
+        }
+        // Nor does a special with the number
+        files[0].name = "Example Show S02/Specials/Example Show - 03.mkv".into();
+        assert!(trashed(title, &t, &files, &store).is_empty());
+    }
+
+    #[test]
+    fn a_pack_of_one_season_brings_that_one() {
+        let (_d, store, paths) = two_seasons();
+        let seasons = |title| -> Vec<_> {
+            let got = replacing(title, vec![third(None)], &store);
+            got.iter().flat_map(|r| r.old.clone()).collect()
+        };
+        assert_eq!(
+            seasons("Example Show S02 Complete Series"),
+            [&paths[2..], &paths[1..2]].concat()
+        );
+        assert_eq!(seasons("Example Show Complete Series").len(), 3);
+        let show = plain();
+        let mut running = torrent("h", "Example Show S01E03.mkv", 0);
+        running.progress = 0.5;
+        let plan = |title: &str| {
+            let asks = [Ask {
+                brings: show.release(title),
+                only: None,
+                episodes: [3].into(),
+            }];
+            cancel_plan(&asks, &show, &running, &[])
+        };
+        assert_eq!(
+            plan("Example Show S02 Complete Series"),
+            CancelPlan::Nothing
+        );
+        assert_eq!(plan("Example Show S01-S02"), CancelPlan::Whole);
     }
 
     #[test]
     fn a_single_file_is_ready_for_its_own_season_only() {
-        let mut t = torrent("h", "Example Show S02E03.mkv", 0);
-        t.progress = 1.0;
-        assert!(episode_ready((2, 3), 1, &t, &[]));
-        assert!(!episode_ready((1, 3), 1, &t, &[]));
-        // A file that states none goes by the torrent, then by the show
-        assert!(episode_ready((2, 3), 1, &t, &[file("03.mkv", 1.0, 1)]));
-        t.name = "[New] Example Show - 03.mkv".into();
-        assert!(episode_ready((2, 3), 2, &t, &[]));
-        assert!(!episode_ready((2, 3), 1, &t, &[]));
+        let t = done("Example Show S02E03.mkv");
+        let ready = |season, title: &str, t: &Torrent, files: &[TorrentFile]| {
+            episode_ready((season, 3), &plain(), title, t, files)
+        };
+        assert!(ready(Code(2), "", &t, &[]));
+        assert!(!ready(Number(1), "", &t, &[]));
+        // A file that states none goes by the torrent, then the release, then the show
+        let bare = [file("03.mkv", 1.0, 1)];
+        assert!(ready(Code(2), "", &t, &bare));
+        assert!(ready(
+            Code(2),
+            "Example Show S02E03",
+            &done("renamed"),
+            &bare
+        ));
+        assert!(ready(
+            Number(1),
+            "",
+            &done("[New] Example Show - 03.mkv"),
+            &[]
+        ));
+        assert!(!ready(
+            Code(2),
+            "",
+            &done("[New] Example Show - 03.mkv"),
+            &[]
+        ));
     }
 
     #[test]
     fn cancelling_leaves_another_seasons_download_alone() {
-        let season_two: BTreeSet<Numbered> = [(2, 3)].into();
+        let season_two = asks(Code(2), &[3]);
+        let plan =
+            |t: &Torrent, files: &[TorrentFile]| cancel_plan(&season_two, &plain(), t, files);
         let mut t = torrent("h", "Example Show S01E03.mkv", 0);
         t.progress = 0.5;
-        assert_eq!(cancel_plan(&season_two, 1, &t, &[]), CancelPlan::Nothing);
+        assert_eq!(plan(&t, &[]), CancelPlan::Nothing);
         t.name = "Example Show S02E03.mkv".into();
-        assert_eq!(cancel_plan(&season_two, 1, &t, &[]), CancelPlan::Whole);
+        assert_eq!(plan(&t, &[]), CancelPlan::Whole);
         t.name = "Example Show (Batch)".into();
         let files = [
             file("Example Show/Example Show S01E03.mkv", 0.2, 1),
             file("Example Show/Example Show S02E03.mkv", 0.2, 1),
         ];
-        assert_eq!(
-            cancel_plan(&season_two, 1, &t, &files),
-            CancelPlan::Skip(vec![1])
-        );
+        assert_eq!(plan(&t, &files), CancelPlan::Skip(vec![1]));
+        // The torrent's name speaks for files that state no season
+        t.name = "Example Show S02 [1080p]".into();
+        let bare = [
+            file("Example Show - 03.mkv", 0.2, 1),
+            file("Example Show - 04.mkv", 0.2, 1),
+        ];
+        assert_eq!(plan(&t, &bare), CancelPlan::Skip(vec![0]));
     }
 
     #[test]
     fn a_replacement_saved_without_a_season_never_guesses_between_two() {
         let (_d, store, paths) = two_seasons();
         // As a build before #2197 wrote it
-        let saved = |old: &[String]| -> Followup {
-            serde_json::from_value(serde_json::json!({
-                "id": 1, "created_at": 5, "title": "Example Show S02E03", "magnet": "", "hash": "h",
-                "sequential": false, "series": 1, "replace": [{"episode": 3, "old": old}]
-            }))
-            .unwrap()
-        };
-        let entry = saved(&paths).replace.remove(0);
+        let saved: Followup = serde_json::from_value(serde_json::json!({
+            "id": 1, "created_at": 5, "title": "Example Show S02E03", "magnet": "", "hash": "h",
+            "sequential": false, "series": 1, "replace": [{"episode": 3, "old": paths}]
+        }))
+        .unwrap();
+        let entry = &saved.replace[0];
         assert_eq!(entry.season, None);
-        let read = |entry: &Replacement| {
+        let read = || {
             store
                 .read(|c| {
-                    Ok((
-                        season_kept(c, 1, entry)?,
-                        trash_candidates(c, 1, entry, &[])?.0,
-                    ))
+                    let kept = season_kept(&Show::read(c, Some(1))?, entry);
+                    Ok((kept, trash_candidates(c, 1, entry, &[])?.0))
                 })
                 .unwrap()
         };
-        assert_eq!(read(&entry), (Kept::Dropped, vec![]));
-        store
-            .write(|c| {
-                c.execute("DELETE FROM files WHERE season = 1", [])?;
-                Ok(())
-            })
-            .unwrap();
-        assert_eq!(
-            read(&entry),
-            (Kept::Season(2), vec![paths[1].clone(), paths[2].clone()])
-        );
-        store
-            .write(|c| {
-                c.execute("DELETE FROM files", [])?;
-                Ok(())
-            })
-            .unwrap();
-        assert_eq!(read(&entry), (Kept::Waits, vec![]));
+        assert_eq!(read(), (Kept::Dropped, vec![]));
+        let forget = |sql: &'static str| {
+            store
+                .write(move |c| {
+                    c.execute(sql, [])?;
+                    Ok(())
+                })
+                .unwrap()
+        };
+        forget("DELETE FROM files WHERE season = 1");
+        assert_eq!(read(), (Kept::Season(Number(2)), paths[1..].to_vec()));
+        forget("DELETE FROM files");
+        assert_eq!(read(), (Kept::Waits, vec![]));
+        // One saved with its season comes back as it was
+        let kept = Replacement {
+            season: Some(Code(2)),
+            episode: 3,
+            old: Vec::new(),
+        };
+        let json = serde_json::to_value(&kept).unwrap();
+        assert_eq!(json["season"], "s2");
+        assert_eq!(serde_json::from_value::<Replacement>(json).unwrap(), kept);
     }
 
     #[test]
     fn the_page_reads_what_is_here_season_by_season() {
         let (_d, store, _) = two_seasons();
-        store
-            .write(|c| {
-                c.execute(
-                    "INSERT INTO files (series_id, path, size, mtime, kind, number, label, episode_key, seen_at) VALUES (1, '/x/Example Show S2 - 04.mkv', 1, 0, 'episode', 4, 'l', 'k', 0)",
-                    [],
-                )?;
-                Ok(())
-            })
-            .unwrap();
-        let words = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let got = read_seasons(
-            &store,
-            Some(1),
-            &words(&[
-                "Example Show S02E03",
-                "[New] Example Show - 03",
-                "Example Show S01-S02",
-                "Example/Show Complete Series",
-            ]),
-            &words(&["Example Show/Season 2/03.mkv", "Example Show - 03.mkv"]),
-        )
-        .unwrap();
-        let of = |season, episodes: &[u32]| SeasonEpisodes {
-            season,
-            episodes: episodes.to_vec(),
+        let titles = [
+            "Example Show S02E03",
+            "[New] Example Show - 03",
+            "Example Show S01-S02",
+            "Example Show Complete Series",
+            "Example Show Final Season - 03",
+        ]
+        .map(String::from);
+        let carried = |path: &str, torrent: &str| CarriedFile {
+            path: path.into(),
+            torrent: torrent.into(),
         };
+        let files = [
+            carried("Example Show/Season 2/03.mkv", "Example Show"),
+            carried("", "Example Show - 03.mkv"),
+            carried("Example Show - 03.mkv", "Example Show S02 [1080p]"),
+            carried("Example Show - 03.mkv", "Example Show S01+S02"),
+        ];
+        let of = |season: &str| SeasonEpisodes {
+            season: season.into(),
+            episodes: vec![3],
+        };
+        let keys = |list: &[&str]| Some(list.iter().map(|s| s.to_string()).collect::<Vec<_>>());
         assert_eq!(
-            got,
+            read_seasons(&store, Some(1), &titles, &files).unwrap(),
             Reply::Seasons {
-                here: vec![of(1, &[3]), of(2, &[3, 4])],
-                titles: vec![Some(2), Some(1), None, None],
-                files: vec![2, 1],
+                here: vec![of("1"), of("2"), of("s2")],
+                titles: vec![
+                    keys(&["2", "s2"]),
+                    keys(&["1"]),
+                    keys(&["1", "2", "s2"]),
+                    None,
+                    keys(&[]),
+                ],
+                files: ["2", "1", "s2"]
+                    .map(|k| Some(k.to_string()))
+                    .into_iter()
+                    .chain([None])
+                    .collect(),
             }
         );
     }

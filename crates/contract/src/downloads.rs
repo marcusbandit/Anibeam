@@ -559,18 +559,27 @@ pub struct MagnetLink {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct ReplaceItem {
     pub item: u64,
-    /// The season the episodes are of. None is the season the release names, else the one
-    /// the show's folder does, else the first (#2197).
+    /// The season the episodes are of, by the key `ReadSeasons` gave it. None is every one
+    /// the release brings (#2197).
     #[serde(default)]
-    pub season: Option<u32>,
+    pub season: Option<String>,
     pub episodes: Vec<u32>,
 }
 
-/// The whole episode numbers a show has files for in one season, in order.
+/// The whole episode numbers a show has files for in one season, in order. `season` is a
+/// key to compare and hand back, not a number to show.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct SeasonEpisodes {
-    pub season: u32,
+    pub season: String,
     pub episodes: Vec<u32>,
+}
+
+/// A file a torrent carries, for `ReadSeasons`: its path in the torrent, empty while that is
+/// not known, and the torrent's name.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct CarriedFile {
+    pub path: String,
+    pub torrent: String,
 }
 
 /// The torrent clients the downloads page can drive. One for now.

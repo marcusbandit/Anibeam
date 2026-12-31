@@ -13,6 +13,7 @@
 //! and wrong for a release list, where it would mark a batch or a film as
 //! episode 1. A title this cannot read gets no episode at all.
 
+use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -28,15 +29,15 @@ static GROUP_TAIL: LazyLock<Regex> = LazyLock::new(|| {
 static RESOLUTION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\b(4320|2160|1440|1080|720|576|540|480|360)[pi]\b").unwrap());
 static FOUR_K: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(4k|uhd)\b").unwrap());
-static SEASON_EPISODE: LazyLock<Regex> =
+pub(crate) static SEASON_EPISODE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\bS(\d{1,2})\s?E(\d{1,4}(?:\.\d)?)(?:v\d)?\b").unwrap());
 /// The fansub convention: ` - 01`, ` - 12.5`, ` - 03v2`
-static DASH_EPISODE: LazyLock<Regex> =
+pub(crate) static DASH_EPISODE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\s-\s(\d{1,4}(?:\.\d)?)(?:v\d)?(?:\s|$|[\[(.])").unwrap());
-static WORD_EPISODE: LazyLock<Regex> =
+pub(crate) static WORD_EPISODE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\b(?:ep|episode|e)\s?\.?\s?(\d{1,4})\b").unwrap());
 /// `(01-28)`, `01 ~ 12`, `E01-E12`
-static RANGE: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static RANGE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(?:^|[\s(\[_])(?:e|ep)?(\d{1,4})\s?[-~]\s?(?:e|ep)?(\d{1,4})(?:$|[\s)\]_v])")
         .unwrap()
 });
@@ -46,7 +47,7 @@ static BATCH_WORD: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
-static COMPLETE_PACK_WORD: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static COMPLETE_PACK_WORD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(complete\s+series|complete\s+collection|all\s+seasons)\b").unwrap()
 });
 static EXTRA_OVAS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bovas\b").unwrap());
@@ -67,7 +68,7 @@ pub(crate) static SEASON_PACK: LazyLock<Regex> =
 /// JavaScript's are: `GetShow.qml` reads show names with the same pattern.
 static SEASON_WORD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)(?-u:\b)(?:season\s*([0-9]{1,2})|([0-9]{1,2})(?:st|nd|rd|th)\s+season|s([0-9]{1,2}))(?-u:\b)",
+        r"(?i)(?-u:\b)(?:seasons?\s*([0-9]{1,2})|([0-9]{1,2})(?:st|nd|rd|th)\s+season|s([0-9]{1,2}))(?-u:\b)",
     )
     .unwrap()
 });
@@ -80,7 +81,7 @@ static SEASON_SPAN_NEXT: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// What comes before the far end of a span of seasons: `S01 - `, `Season 1 & `.
 static SEASON_SPAN_BEFORE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(?:season\s*|(?-u:\b)s)[0-9]{1,2}\s*(?:[-~+&]|and\s)\s*$").unwrap()
+    Regex::new(r"(?i)(?:seasons?\s*|(?-u:\b)s)[0-9]{1,2}\s*(?:[-~+&]|and\s)\s*$").unwrap()
 });
 /// A season named in words, which takes no number after it: `The Final Season 05` is the
 /// fifth episode of the final season, never season 5.
@@ -171,20 +172,73 @@ pub(crate) fn season_said(title: &str) -> SeasonSaid {
         let Ok(season) = number.as_str().parse::<u32>() else {
             continue;
         };
-        if let Some(n) = SEASON_SPAN_NEXT.captures(after) {
-            let far = &n[5];
-            let spaced = !n[1].is_empty() || !n[3].is_empty();
-            let span = n.get(4).is_some()
-                || n.get(2).is_none_or(|j| j.as_str() != "-")
-                || !spaced
-                || (words && far.len() == 1 && far.parse::<u32>().is_ok_and(|f| f > season));
-            if span {
-                return SeasonSaid::Span;
-            }
+        if span_end(season, words, after).is_some() {
+            return SeasonSaid::Span;
+        }
+        if plural(whole.as_str()) {
+            continue;
         }
         return SeasonSaid::One { season, words };
     }
     SeasonSaid::Nothing
+}
+
+/// Whether a season word is `Seasons`, which only opens a span: `Seasons 1-3`.
+fn plural(said: &str) -> bool {
+    said.get(..7)
+        .is_some_and(|w| w.eq_ignore_ascii_case("seasons"))
+}
+
+/// The far end of the span of seasons `after` goes on with, past a stated `season`, and
+/// whether every season between the two is in it (`S1-4`, not `S1+S4`).
+fn span_end(season: u32, words: bool, after: &str) -> Option<(u32, bool)> {
+    let n = SEASON_SPAN_NEXT.captures(after)?;
+    let far = &n[5];
+    let spaced = !n[1].is_empty() || !n[3].is_empty();
+    let joiner = n.get(2).map(|j| j.as_str());
+    let end = far.parse::<u32>().ok()?;
+    let span = n.get(4).is_some()
+        || joiner != Some("-")
+        || !spaced
+        || (words && far.len() == 1 && end > season);
+    span.then_some((end, matches!(joiner, Some("-" | "~"))))
+}
+
+/// Every season a title states outside an SxxEyy marker, each with whether it is written
+/// out in words, a span with all it covers: `S01-S03` is three, `S1+S3` two.
+pub(crate) fn seasons_said(title: &str) -> BTreeSet<(u32, bool)> {
+    let mut out = BTreeSet::new();
+    for c in SEASON_WORD.captures_iter(title) {
+        let Some(whole) = c.get(0) else { continue };
+        let word = c.get(1);
+        let words = word.or(c.get(2)).is_some();
+        let Some(season) = word
+            .or(c.get(2))
+            .or(c.get(3))
+            .and_then(|n| n.as_str().parse().ok())
+        else {
+            continue;
+        };
+        let (before, after) = (&title[..whole.start()], &title[whole.end()..]);
+        if word.is_some()
+            && (NAMED_SEASON.is_match(before)
+                || (COMPLETE_BEFORE.is_match(before) && SEASON_SPAN_NEXT.is_match(after)))
+        {
+            continue;
+        }
+        let span = span_end(season, words, after);
+        if span.is_none() && plural(whole.as_str()) {
+            continue;
+        }
+        out.insert((season, words));
+        if let Some((end, between)) = span {
+            out.insert((end, words));
+            if between {
+                out.extend((season..end).map(|n| (n, words)));
+            }
+        }
+    }
+    out
 }
 
 /// The one season a title, or a show's name, states (`season_said`), when it states one,
@@ -417,7 +471,10 @@ fn ranged(title: &str) -> bool {
 fn span(title: &str) -> Option<(u32, u32)> {
     RANGE.captures_iter(title).find_map(|c| {
         let before = title[..c.get(0)?.start()].trim_end();
-        if before.to_ascii_lowercase().ends_with("season") && !NAMED_BEFORE_RANGE.is_match(before) {
+        let lower = before.to_ascii_lowercase();
+        if (lower.ends_with("season") || lower.ends_with("seasons"))
+            && !NAMED_BEFORE_RANGE.is_match(before)
+        {
             return None;
         }
         let (a, b) = (
@@ -602,6 +659,7 @@ mod tests {
         // Words inside other words are none
         assert_eq!(season_said("Preseason 2 Show - 01"), SeasonSaid::Nothing);
         assert_eq!(season_said("Show Seasons 2 - 01"), SeasonSaid::Nothing);
+        assert_eq!(season_said("Show (Seasons 1-3 + OVAs)"), SeasonSaid::Span);
     }
 
     #[test]

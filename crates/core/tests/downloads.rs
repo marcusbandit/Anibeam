@@ -986,7 +986,7 @@ fn replacing_an_episode_never_touches_the_other_seasons() {
                         .iter()
                         .map(|s| ReplaceItem {
                             item: 0,
-                            season: Some(*s),
+                            season: Some(if *s == 1 { "1".into() } else { format!("s{s}") }),
                             episodes: vec![episode],
                         })
                         .collect(),

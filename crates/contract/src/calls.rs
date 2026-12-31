@@ -656,13 +656,13 @@ pub enum Call {
     },
     /// Which season each of these is, so Replace never takes one season's episode for
     /// another's (#2197): replies `Seasons` at once. `series` is None for a show not in the
-    /// library, `titles` are releases' and `files` are paths inside torrents.
+    /// library, `titles` are releases' and `files` are what torrents carry.
     ReadSeasons {
         series: Option<u64>,
         #[serde(default)]
         titles: Vec<String>,
         #[serde(default)]
-        files: Vec<String>,
+        files: Vec<CarriedFile>,
     },
     /// Reads the subscriptions from qBittorrent's rules. Replies `Ok` at once; the list arrives as
     /// `SubscriptionsRead`, or `DownloadsUnavailable` when it could not be
@@ -1446,13 +1446,13 @@ pub enum Reply {
     Magnet {
         magnet: MagnetLink,
     },
-    /// What `ReadSeasons` read: the episodes with a file here, season by season, and the
-    /// season of each title and file, in the order asked. A title is None when it is a pack
-    /// of more than one season.
+    /// What `ReadSeasons` read, each season as a key: the episodes with a file here, season
+    /// by season; the seasons each title replaces, None for all of them and empty when that
+    /// is in doubt; and the season of each file, None when it is. In the order asked.
     Seasons {
         here: Vec<SeasonEpisodes>,
-        titles: Vec<Option<u32>>,
-        files: Vec<u32>,
+        titles: Vec<Option<Vec<String>>>,
+        files: Vec<Option<String>>,
     },
     /// What `ParseSchedule` read.
     Schedule {
