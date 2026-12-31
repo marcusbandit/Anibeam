@@ -450,10 +450,10 @@ async fn listed(
 /// rule from ever taking a release. `rules` is what the client holds. Only a rule on a feed
 /// of an installed source is changed: in one made by hand, `[0-9]` may be meant.
 ///
-/// The first look at a client settles which rules are old. Those on no known source's feed,
-/// one not installed yet or without its credentials among them, are kept by name and tried
-/// again; every other rule is left alone from then on, so a set written later stays. A core
-/// on a copy of the library leaves the real client's rules as they are.
+/// The first look at a client settles which words are old. Those in a rule on no known
+/// source's feed, one not installed yet or without its credentials among them, are kept and
+/// tried again; every other word is left alone from then on, so a set written later stays.
+/// A core on a copy of the library leaves the real client's rules as they are.
 async fn mend_old_rules(
     downloads: &Downloads,
     qbt: &QbtClient,
@@ -466,23 +466,27 @@ async fn mend_old_rules(
     // However its address is written, `localhost` or `127.0.0.1`, it is one client. Not the
     // saved client's id: that one can be pointed at another server, whose rules are its own.
     let client = settings::address_key(qbt.address());
-    let owed: BTreeMap<String, Vec<String>> = services
+    let owed: BTreeMap<String, OldWords> = services
         .store
         .read(|c| kv::get_or_default(c, EXCLUSIONS_OWED))?;
     let owed = owed.get(&client);
-    if owed.is_some_and(Vec::is_empty) {
+    if owed.is_some_and(OldWords::is_empty) {
         return Ok(());
     }
-    let old: Vec<String> = rules
+    let old: OldWords = rules
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(name, def)| {
-            owed.is_none_or(|owed| owed.contains(name)) && rewire::mended(def).is_some()
+        .filter_map(|(name, def)| {
+            let mut words = rewire::bare_sets(def);
+            if let Some(owed) = owed {
+                let owed = owed.get(name)?;
+                words.retain(|w| owed.contains(w));
+            }
+            (!words.is_empty()).then(|| (name.clone(), words))
         })
-        .map(|(name, _)| name.clone())
         .collect();
-    // Before any rule is written, so a run cut short still knows which were old
+    // Before any rule is written, so a run cut short still knows what was old
     if owed != Some(&old) {
         keep_owed(services, &client, old.clone())?;
     }
@@ -496,7 +500,7 @@ async fn mend_old_rules(
         .map(|r| r.endpoint)
         .collect();
     if old
-        .iter()
+        .keys()
         .all(|name| excluded_by_us(&sources, &first_feed(&rules[name.as_str()])).is_none())
     {
         return Ok(());
@@ -504,12 +508,12 @@ async fn mend_old_rules(
     let _one = downloads.rules.lock().await;
     // Read again under the lock: a subscribe or a removal may have come between
     let now = qbt.rules().await?;
-    let mut unplaced = Vec::new();
-    for name in old {
+    let mut unplaced = OldWords::new();
+    for (name, words) in old {
         let Some(def) = now.get(name.as_str()) else {
             continue;
         };
-        let Some(mended) = rewire::mended(def) else {
+        let Some(mended) = rewire::mended(def, &words) else {
             continue;
         };
         match excluded_by_us(&sources, &first_feed(def)) {
@@ -518,7 +522,9 @@ async fn mend_old_rules(
                 tracing::info!("escaped the exclusions of the subscription {name}");
             }
             Some(false) => {}
-            None => unplaced.push(name),
+            None => {
+                unplaced.insert(name, words);
+            }
         }
     }
     keep_owed(services, &client, unplaced)
@@ -533,12 +539,15 @@ fn excluded_by_us(sources: &[Endpoint], feed: &str) -> Option<bool> {
     Some(made.any(|s| s.kind != FILTERED_RSS))
 }
 
-/// Notes the old rules of `client` whose exclusions are still to be escaped.
-fn keep_owed(services: &Services, client: &str, names: Vec<String>) -> Result<(), CoreError> {
+/// Words a rule leaves out, still to be escaped, by the rule's name.
+type OldWords = BTreeMap<String, Vec<String>>;
+
+/// Notes what is still to be escaped in the rules of `client`.
+fn keep_owed(services: &Services, client: &str, words: OldWords) -> Result<(), CoreError> {
     let client = client.to_string();
     services.store.write(move |c| {
-        let mut owed: BTreeMap<String, Vec<String>> = kv::get_or_default(c, EXCLUSIONS_OWED)?;
-        owed.insert(client, names);
+        let mut owed: BTreeMap<String, OldWords> = kv::get_or_default(c, EXCLUSIONS_OWED)?;
+        owed.insert(client, words);
         kv::set(c, EXCLUSIONS_OWED, &owed)
     })
 }

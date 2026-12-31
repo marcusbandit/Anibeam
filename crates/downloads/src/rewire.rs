@@ -150,30 +150,43 @@ pub fn excluded(def: &Value) -> String {
     unescaped(filter)
 }
 
-/// A rule written before #1341, its bracketed exclusions escaped: None when it has none, or
-/// has them escaped already. A word with only `*` or `?` stays, since it excludes what it
-/// names and may have been written as a wildcard.
-pub fn mended(def: &Value) -> Option<Value> {
+/// The words a rule leaves out that hold a `[` not escaped, as a rule written before #1341
+/// has them. A word with only `*` or `?` is none of them, since it excludes what it names
+/// and may have been written as a wildcard.
+pub fn bare_sets(def: &Value) -> Vec<String> {
     if def["useRegex"].as_bool() == Some(true) {
-        return None;
+        return Vec::new();
     }
-    let now = def["mustNotContain"].as_str()?;
-    let bare = |word: &str| {
+    let bare = |word: &&str| {
         LITERALS
             .iter()
             .fold(word.to_string(), |w, (set, _)| w.replace(set, ""))
             .contains('[')
     };
-    let new = now
+    def["mustNotContain"]
+        .as_str()
+        .unwrap_or("")
         .split('|')
-        .map(|w| if bare(w) { escaped(w) } else { w.to_string() })
-        .collect::<Vec<_>>()
-        .join("|");
-    if new == now {
+        .filter(bare)
+        .map(str::to_string)
+        .collect()
+}
+
+/// The rule with those of `words` it still leaves out escaped, and nothing else touched:
+/// None when it holds none of them any more.
+pub fn mended(def: &Value, words: &[String]) -> Option<Value> {
+    let bare = bare_sets(def);
+    let ours = |word: &str| bare.iter().any(|w| w == word) && words.iter().any(|w| w == word);
+    let now = def["mustNotContain"].as_str()?;
+    if !now.split('|').any(ours) {
         return None;
     }
+    let new: Vec<String> = now
+        .split('|')
+        .map(|w| if ours(w) { escaped(w) } else { w.to_string() })
+        .collect();
     let mut out = def.clone();
-    out["mustNotContain"] = Value::String(new);
+    out["mustNotContain"] = Value::String(new.join("|"));
     Some(out)
 }
 
@@ -473,20 +486,25 @@ mod tests {
     }
 
     #[test]
-    fn an_old_rule_is_mended_once() {
+    fn an_old_rules_own_words_are_escaped_and_no_others() {
         let rule = |not: &str| json!({"mustNotContain": not, "savePath": "/x", "useRegex": false});
+        let old = rule("HEVC|[Group-raws]|x26?");
+        let words = bare_sets(&old);
+        assert_eq!(words, ["[Group-raws]"]);
+        assert_eq!(mended(&old, &words), Some(rule("HEVC|[[]Group-raws]|x26?")));
+        // A set written beside it since then stays, and one in its place leaves nothing to do
         assert_eq!(
-            mended(&rule("HEVC|[Group-raws]|x26?")),
-            Some(rule("HEVC|[[]Group-raws]|x26?"))
+            mended(&rule("[Group-raws]|[0-9]v"), &words),
+            Some(rule("[[]Group-raws]|[0-9]v"))
         );
-        for fine in ["", "HEVC|x26?", "HEVC|[[]Group-raws]", "[[]a[?][*]]"] {
-            assert_eq!(mended(&rule(fine)), None, "{fine}");
+        for later in ["[0-9]v", "[[]Group-raws]", ""] {
+            assert_eq!(mended(&rule(later), &words), None, "{later}");
         }
-        assert_eq!(mended(&json!({"savePath": "/x"})), None);
-        assert_eq!(
-            mended(&json!({"mustNotContain": "[JP]", "useRegex": true})),
-            None
-        );
+        for fine in ["", "HEVC|x26?", "HEVC|[[]Group-raws]", "[[]a[?][*]]"] {
+            assert!(bare_sets(&rule(fine)).is_empty(), "{fine}");
+        }
+        assert!(bare_sets(&json!({"savePath": "/x"})).is_empty());
+        assert!(bare_sets(&json!({"mustNotContain": "[JP]", "useRegex": true})).is_empty());
     }
 
     #[test]

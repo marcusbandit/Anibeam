@@ -293,13 +293,19 @@ fn old_bracketed_exclusions_are_escaped_once() {
 #[test]
 fn an_old_rule_waits_for_its_source_to_be_installed() {
     let r = rig_without_a_source(QBT, SAVE_BASE);
-    let rules = json!({"Show": old_rule("https://feed.example/rss?q=Show", "[JP]")});
-    read_rules(&r, 1, &rules, 1);
+    let rules = |changed: &str| {
+        json!({
+            "Show": old_rule("https://feed.example/rss?q=Show", "[JP]"),
+            "Changed": old_rule("https://feed.example/rss?q=Changed", changed),
+        })
+    };
+    read_rules(&r, 1, &rules("[JP]"), 1);
     assert_eq!(rules_set(&r.http), []);
 
+    // Someone put a set of their own in the place of an old word meanwhile
     add_feed(&r.core);
     r.http.push_for("rss/setRule", 200, "");
-    read_rules(&r, 2, &rules, 2);
+    read_rules(&r, 2, &rules("[0-9]v"), 2);
     let mended = [("Show".to_string(), "[[]JP]".to_string())];
     assert_eq!(rules_set(&r.http), mended);
 }

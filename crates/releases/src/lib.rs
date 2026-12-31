@@ -77,22 +77,37 @@ impl Endpoint {
     }
 
     /// Whether a subscription's feed was made from this endpoint: its search or a show's own
-    /// feed (`quirks.show_feed`), whatever the parameters, since a token among them may have
-    /// changed after the rule was written.
+    /// feed (`quirks.show_feed`). The whole address and every parameter's name have to fit;
+    /// the values do not, since a token may have changed after the rule was written.
     pub fn made_feed(&self, url: &str) -> bool {
-        let from = |template: &str, slot: &str| {
-            let base = template.split(slot).next().unwrap_or("");
-            match base.split_once('?') {
-                Some((address, _)) => url.split('?').next() == Some(address),
-                None => !base.is_empty() && url.starts_with(base),
-            }
+        let names = |qs: &str| -> Vec<String> {
+            qs.split('&')
+                .filter(|p| !p.is_empty())
+                .map(|p| endpoints::unquote_plus(p.split_once('=').map_or(p, |(name, _)| name)))
+                .collect()
         };
-        from(&self.url, "{query}")
+        let halves = |url: &str| -> (String, Vec<String>) {
+            let (address, qs) = url.split_once('?').unwrap_or((url, ""));
+            (address.to_string(), names(qs))
+        };
+        let (address, given) = halves(url);
+        let fits = |template: &str, slot: &str| {
+            let (path, wanted) = halves(template);
+            let there = match path.split_once(slot) {
+                Some((before, after)) => address
+                    .strip_prefix(before)
+                    .and_then(|rest| rest.strip_suffix(after))
+                    .is_some_and(|word| !word.is_empty() && !word.contains('/')),
+                None => address == path,
+            };
+            there && wanted.iter().all(|name| given.contains(name))
+        };
+        fits(&self.url, "{query}")
             || self
                 .quirks
                 .show_feed
                 .as_ref()
-                .is_some_and(|f| from(&f.url, "{slug}"))
+                .is_some_and(|f| fits(&quirks::per_show_feed_url(self, f, "{slug}"), "{slug}"))
     }
 }
 

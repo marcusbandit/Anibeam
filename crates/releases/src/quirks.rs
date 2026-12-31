@@ -488,23 +488,31 @@ mod tests {
     }
 
     #[test]
-    fn a_feed_is_known_by_its_source_whatever_its_parameters() {
+    fn a_feed_is_known_by_its_sources_address_and_parameters() {
         let ep = keyed_ep();
         let own = per_show_feed_url(&ep, ep.quirks.show_feed.as_ref().unwrap(), "gaikotsu");
         assert!(!ep.owns_url(&own), "{own}");
-        for made in [
-            own.as_str(),
-            "https://www.keyed.example/anime-list/gaikotsu/feed/?token=OLD",
-            "https://www.keyed.example/episodes/feed/?res=720p&s=Show&token=OLD",
-        ] {
+        let search = ep.url.replace("{query}", "Show+S01");
+        let kept = own.replace("res=1080p", "res=720p").replace("TOK", "OLD");
+        for made in [&own, &search, &kept, &search.replace("TOK", "OLD")] {
             assert!(ep.made_feed(made), "{made}");
         }
         for other in [
-            "https://www.keyed.example/news/feed/",
-            "https://www.keyed.example/episodes/feed/more?s=Show",
-            "https://other.example/episodes/feed/?s=Show",
+            // On a source's address, asking for something else
+            "https://www.keyed.example/episodes/feed/?user=someone",
+            "https://www.keyed.example/anime-list/gaikotsu/feed/",
+            &own.replace("/gaikotsu/", "/gaikotsu/extras/"),
+            &own.replace("/feed/", "/comments/"),
+            &search.replace("/feed/", "/feed/more"),
+            &search.replace("www.", "other."),
             "",
         ] {
+            assert!(!ep.made_feed(other), "{other}");
+        }
+
+        let ep = Endpoint::new("path", "rss", "https://feed.example/{query}/rss");
+        assert!(ep.made_feed("https://feed.example/Show+S01/rss"));
+        for other in ["https://feed.example/Show", "https://feed.example/a/b/rss"] {
             assert!(!ep.made_feed(other), "{other}");
         }
     }
