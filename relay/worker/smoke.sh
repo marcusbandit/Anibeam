@@ -2,13 +2,14 @@
 # Runs the Worker locally under `wrangler dev` (local mode, no Cloudflare login)
 # and drives it with smoke.mjs: rooms, a restart that must reload the room from
 # Durable Object storage, the alarm that hands the host role over (about two
-# minutes), and the creation limit.
+# minutes), the limits, the rows a busy room writes, and twenty people behind
+# one address.
 #
-#   ./smoke.sh                 rooms, reload, timers, limits
+#   ./smoke.sh                 everything but the close
 #   SMOKE_QUICK=1 ./smoke.sh   skip the two minute timer phase
 #   SMOKE_CLOSE=1 ./smoke.sh   also wait out the 10 minute empty room close
 #
-# Needs node 22 or later, worker-build on PATH and the wasm32-unknown-unknown
+# Needs node 22 or later, python 3, worker-build on PATH and the wasm32-unknown-unknown
 # target. PORT picks the local port (default 8797).
 set -euo pipefail
 
@@ -30,7 +31,8 @@ trap 'stop; rm -rf "$work"' EXIT
 
 start() {
     (cd "$here" && exec $wrangler dev --local --ip 127.0.0.1 --port "$port" \
-        --persist-to "$work/state" --show-interactive-dev-session=false) \
+        --persist-to "$work/state" --show-interactive-dev-session=false \
+        --var COUNT_ROWS:1) \
         >>"$work/wrangler.log" 2>&1 &
     pid=$!
     for _ in $(seq 1 300); do
@@ -57,6 +59,15 @@ if [[ -z "${SMOKE_QUICK:-}" ]]; then
     node "$here/smoke.mjs" "$base" timers
 fi
 node "$here/smoke.mjs" "$base" limits
+export SMOKE_LOG="$work/wrangler.log" SMOKE_STATE="$work/state"
+node "$here/smoke.mjs" "$base" rows
+node "$here/smoke.mjs" "$base" late
+node "$here/smoke.mjs" "$base" budget
+crowd="$work/smoke-crowd.json"
+node "$here/smoke.mjs" "$base" crowd "$crowd"
+stop
+start
+node "$here/smoke.mjs" "$base" again "$crowd"
 if [[ -n "${SMOKE_CLOSE:-}" ]]; then
     closed="$work/smoke-closed.json"
     node "$here/smoke.mjs" "$base" close "$closed"

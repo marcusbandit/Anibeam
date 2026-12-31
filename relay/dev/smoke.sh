@@ -3,8 +3,9 @@
 # login) with a read token made for the run, and drives it twice: smoke.mjs
 # checks the routes, then scripts/dev-endpoint reads, pulls, sums and prunes
 # the usage sends, and lists, pulls, marks and deletes the poster submissions
-# smoke.mjs left behind. R2 is wrangler's local stand-in. Nothing leaves the
-# machine.
+# smoke.mjs left behind. Then it restarts the Worker over the same storage for
+# the limits that last longer than a minute. R2 is wrangler's local stand-in.
+# Nothing leaves the machine.
 #
 #   ./smoke.sh
 #
@@ -31,29 +32,51 @@ stop() {
 }
 trap 'stop; rm -rf "$work"' EXIT
 
-(cd "$here" && exec $wrangler dev --local --ip 127.0.0.1 --port "$port" \
-    --persist-to "$work/state" --show-interactive-dev-session=false \
-    --var "DEV_READ_TOKEN:$SMOKE_DEV_TOKEN") \
-    >>"$work/wrangler.log" 2>&1 &
-pid=$!
-up=""
-for _ in $(seq 1 300); do
-    # There is no public GET route; any answer at all means it is up.
-    if [[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/" || true)" == "404" ]]; then
-        up=1
-        break
+start() {
+    (cd "$here" && exec $wrangler dev --local --ip 127.0.0.1 --port "$port" \
+        --persist-to "$work/state" --show-interactive-dev-session=false \
+        --var "DEV_READ_TOKEN:$SMOKE_DEV_TOKEN") \
+        >>"$work/wrangler.log" 2>&1 &
+    pid=$!
+    up=""
+    for _ in $(seq 1 300); do
+        # There is no public GET route; any answer at all means it is up.
+        if [[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/" || true)" == "404" ]]; then
+            up=1
+            break
+        fi
+        if ! kill -0 "$pid" 2>/dev/null; then
+            break
+        fi
+        sleep 1
+    done
+    if [[ -z "$up" ]]; then
+        echo "wrangler dev did not come up; its log:" >&2
+        cat "$work/wrangler.log" >&2
+        exit 1
     fi
-    if ! kill -0 "$pid" 2>/dev/null; then
-        break
-    fi
-    sleep 1
-done
-if [[ -z "$up" ]]; then
-    echo "wrangler dev did not come up; its log:" >&2
-    cat "$work/wrangler.log" >&2
-    exit 1
-fi
+}
 
+# Runs python on the local storage of one object, as `db`, while the Worker is
+# stopped: `storage sends` is the usage log's, `storage posters` the posters'.
+storage() {
+    python3 - "$work/state" "$1" "$2" <<'PY'
+import pathlib, sqlite3, sys, time
+state, table, code = sys.argv[1:]
+now = int(time.time() * 1000)
+for path in pathlib.Path(state).rglob("*.sqlite"):
+    db = sqlite3.connect(path)
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (table,)).fetchone():
+        exec(code)
+        db.commit()
+        db.close()
+        break
+else:
+    sys.exit(f"no local storage has a table {table}")
+PY
+}
+
+start
 node "$here/smoke.mjs" "$base"
 
 # The reading script, against the same local Worker, into a throwaway folder.
@@ -157,6 +180,84 @@ PY'
 else
     echo "skip posters add: neither cwebp nor magick is installed"
 fi
+
+# Every row the usage object keeps, as one hash. The secret behind the senders is
+# random, so making it again shows as well.
+rows() {
+    python3 - "$work/state" <<'PY'
+import hashlib, pathlib, sqlite3, sys
+for path in pathlib.Path(sys.argv[1]).rglob("*.sqlite"):
+    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'sends'").fetchone():
+        kept = [db.execute(f"SELECT rowid, * FROM {t} ORDER BY rowid").fetchall()
+                for t in ("sends", "senders", "sender_secret")]
+        print(hashlib.sha256(repr(kept).encode()).hexdigest())
+PY
+}
+
+# The longer limits. Nine more sends for the address that sent one, nineteen
+# copies of the largest log, and nineteen more waiting posters, an hour old, for
+# the address that sent one.
+node "$here/smoke.mjs" "$base" seed || fail=1
+stop
+storage sends '
+key = db.execute("SELECT key FROM senders ORDER BY at, rowid LIMIT 1 OFFSET ?",
+                 (db.execute("SELECT COUNT(*) FROM senders").fetchone()[0] - 2,)).fetchone()[0]
+db.executemany("INSERT INTO senders (key, item, at) VALUES (?, ?, ?)", [(key, "", now)] * 9)
+db.executemany("INSERT INTO sends (at, send_id, body) "
+               "SELECT at, ?, body FROM sends ORDER BY length(body) DESC LIMIT 1",
+               [(f"{i + 1000000:032x}",) for i in range(19)])
+'
+storage posters '
+key, item = db.execute("SELECT key, item FROM senders JOIN posters ON id = item WHERE name = ?",
+                       ("Held Example",)).fetchone()
+db.execute("UPDATE senders SET at = ? WHERE key = ?", (now - 3600000, key))
+for i in range(19):
+    copy = f"{i:032x}"
+    db.execute("INSERT INTO posters (id, at, name, link, title, note, type, width, height, bytes, status) "
+               "SELECT ?, at, name, link, title, note, type, width, height, bytes, status "
+               "FROM posters WHERE id = ?", (copy, item))
+    db.execute("INSERT INTO senders (key, item, at) VALUES (?, ?, ?)", (key, copy, now - 3600000))
+'
+check "no address is in the storage" '! grep -rqaE "2001:db8|203\.0\.113|198\.51\.100" "$work/state/v3/do"'
+start
+node "$here/smoke.mjs" "$base" counted || fail=1
+two="$("$script" posters reject 00000000000000000000000000000001 00000000000000000000000000000002)"
+check "posters reject takes several ids" '[[ "$(grep -c "is now rejected" <<<"$two")" == 2 ]]'
+check "posters reject wants ids or --all, not both" '! "$script" posters reject 2>/dev/null && ! "$script" posters reject --all 00000000000000000000000000000001 2>/dev/null'
+"$script" posters reject --all >/dev/null
+check "posters reject --all leaves none new" '[[ -z "$("$script" posters list --status new)" ]]'
+check "usage list has nothing to say about a store with room" '[[ -z "$("$script" usage list 2>&1 >/dev/null)" ]]'
+stop
+storage sends '
+left = 300 - db.execute("SELECT COUNT(*) FROM senders").fetchone()[0]
+db.executemany("INSERT INTO senders (key, item, at) VALUES (?, ?, ?)",
+               [(f"{i:032x}", "", now) for i in range(left)])
+'
+storage posters '
+left = 60 - db.execute("SELECT COUNT(*) FROM posters WHERE at > ?", (now - 86400000,)).fetchone()[0]
+db.executemany("INSERT INTO posters (id, at, name, link, title, note, type, width, height, bytes, status) "
+               "SELECT ?, ?, name, link, title, note, type, width, height, bytes, ? FROM posters LIMIT 1",
+               [(f"{i + 1000:032x}", now, "rejected") for i in range(left)])
+'
+start
+node "$here/smoke.mjs" "$base" everybody || fail=1
+stop
+storage sends '
+db.execute("DELETE FROM senders")
+stored = db.execute("SELECT COUNT(*) FROM sends").fetchone()[0]
+db.executemany("INSERT INTO sends (at, send_id, body) VALUES (?, ?, ?)",
+               [(now, f"{i:032x}", "{}") for i in range(2000 - stored)])
+'
+start
+"$script" usage list >/dev/null 2>&1
+before="$(rows)"
+node "$here/smoke.mjs" "$base" full || fail=1
+check "a send the full store refuses writes no row" '[[ -n "$before" && "$(rows)" == "$before" ]]'
+check "usage list says the store is full" '[[ "$("$script" usage list 2>&1 >/dev/null)" == *"is full"* ]]'
+"$script" usage prune --before 2999-01-01 >/dev/null
+check "and a prune does" '[[ "$(rows)" != "$before" ]]'
+check "a prune makes room" '[[ -z "$("$script" usage list 2>&1)" ]]'
 
 if [[ "$fail" != 0 ]]; then
     echo "smoke: the script checks failed" >&2

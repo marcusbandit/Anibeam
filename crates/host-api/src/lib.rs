@@ -974,6 +974,10 @@ pub struct Episode {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub watched: bool,
+    /// Played to the end on the host, and not `watched` by its tracker's progress alone
+    /// (#2155). Absent when it was not, and from an older host.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub finished: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aired_at: Option<i64>,
     /// Every file of this episode when the host has it more than once, two

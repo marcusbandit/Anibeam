@@ -5,7 +5,9 @@ _anibeam-relay() {
   _arguments \
     '(- *)'{--help,-h}'[print help]' \
     '(- *)'{--version,-V}'[print the version]' \
-    '--listen[the address and port to listen on]:address:(127.0.0.1\:8795 0.0.0.0\:8795)'
+    '--listen[the address and port to listen on]:address:(127.0.0.1\:8795 0.0.0.0\:8795)' \
+    '--per-address[the most connections one address may hold, 0 for no limit]:count:(64 0)' \
+    '--connections[the most connections in all, 0 for no limit]:count:(900 0)'
 }
 
 _anibeam-relay "$@"
