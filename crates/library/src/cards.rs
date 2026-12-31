@@ -9,6 +9,7 @@ use std::path::Path;
 use rusqlite::Connection;
 
 use crate::labels;
+use crate::readings::specials_are_episodes;
 use crate::schedule::{NoteRow, When};
 use crate::snapshot::{AiringRow, FileRow, NextEpisode, SeriesRow, Snapshot, season_of};
 use anibeam_contract::*;
@@ -28,11 +29,21 @@ pub const UNKNOWN_TAIL: f64 = 0.15;
 pub const CUBES_MAX: u32 = 400;
 
 /// The seasons a tracker's progress counts, among episodes given as season and number: the
-/// first one, and a later one whose numbers run on from the seasons before it. The same rule
-/// as `counts_the_entry` in the trackers crate, which decides what a mark sends.
-pub(crate) fn counted_seasons(episodes: impl Iterator<Item = (u32, f64)>) -> BTreeSet<u32> {
+/// first one, and a later one whose numbers run on from the seasons before it. Season 0 only
+/// where there is no other and the entry, of `format`, is a special's own: beside a show's
+/// entry the count is of episodes that are not here (#2155). The same rule as
+/// `counts_the_entry` in the trackers crate, which decides what a mark sends.
+pub(crate) fn counted_seasons(
+    episodes: impl Iterator<Item = (u32, f64)>,
+    format: Option<&str>,
+) -> BTreeSet<u32> {
     let mut spans: BTreeMap<u32, (f64, f64)> = BTreeMap::new();
-    for (season, n) in episodes.filter(|(season, n)| *season > 0 && *n > 0.0) {
+    let mut specials = false;
+    for (season, n) in episodes.filter(|(_, n)| *n > 0.0) {
+        if season == 0 {
+            specials = true;
+            continue;
+        }
         let span = spans.entry(season).or_insert((n, n));
         *span = (span.0.min(n), span.1.max(n));
     }
@@ -45,29 +56,21 @@ pub(crate) fn counted_seasons(episodes: impl Iterator<Item = (u32, f64)>) -> BTr
         last = to.max(last);
     }
     if counted.is_empty() {
-        counted.insert(1);
+        let own = specials && specials_are_episodes(format);
+        counted.insert(if own { 0 } else { 1 });
     }
     counted
 }
 
-/// The provider's count, raised to the last episode on its own schedule that is out: that
-/// proves a lower one old. The same rule as `published` in the trackers crate, which decides
-/// what a mark sends. Jikan's rows are dated at midnight UTC and are MyAnimeList's, whose entry
-/// may be two of AniList's, so they prove nothing.
-fn raised_count(total: u32, airing: &[AiringRow], now: i64) -> u32 {
-    let out = |a: &&AiringRow| a.aired_at.is_some_and(|at| at <= now && at % 86_400 != 0);
-    let last = airing.iter().filter(out).map(|a| a.number).max();
-    total.max(last.unwrap_or(0))
-}
-
 /// Whether the episodes on disk, given as season and number, are the one of a film or of an
-/// entry of one episode: it may be numbered as the second of its kind (#2239).
+/// entry of one episode: it may be numbered as the second of its kind (#2239). A film in parts
+/// has a number for each.
 pub(crate) fn is_the_one(
     total: Option<u32>,
     format: Option<&str>,
     episodes: impl Iterator<Item = (u32, f64)>,
 ) -> bool {
-    if total != Some(1) && format != Some("MOVIE") {
+    if total.map_or(format != Some("MOVIE"), |total| total != 1) {
         return false;
     }
     let held: BTreeSet<(u32, u32)> = episodes.map(|(season, n)| (season, n as u32)).collect();
@@ -770,7 +773,8 @@ impl Snapshot {
 
     fn counted_seasons(&self, row: &SeriesRow) -> BTreeSet<u32> {
         let episodes = self.files_of(row.id).iter().filter(|f| f.is_episode);
-        counted_seasons(episodes.map(|f| (season_of(f), f.number)))
+        let format = row.media.as_ref().and_then(|m| m.format.as_deref());
+        counted_seasons(episodes.map(|f| (season_of(f), f.number)), format)
     }
 
     /// The files of `row` played to the end here.
@@ -786,18 +790,12 @@ impl Snapshot {
         let format = media.and_then(|m| m.format.as_deref());
         let episodes = self.files_of(row.id).iter().filter(|f| f.is_episode);
         let one = is_the_one(total, format, episodes.map(|f| (season_of(f), f.number)));
-        let now = time::to_secs(self.now);
-        // A schedule with seasons is no AniList one, and its count is the season's
-        let airing = match row.anilist_id {
-            Some(_) if self.card_season(row).is_none() => self.airing_of(row),
-            _ => &[],
-        };
         Watched {
             done: self.done_keys(row),
             tracked: Tracked {
                 progress: self.tracker(row).map(|e| e.progress),
                 film: row.kind == SeriesKind::Movie || one,
-                total: total.map(|t| raised_count(t, airing, now)),
+                total,
                 seasons,
             },
         }
@@ -832,8 +830,9 @@ impl Snapshot {
     /// Confirmed done with: the provider says Finished, and every episode of the provider's
     /// own count is watched. A guessed or hand-set count never counts, nor does a show still
     /// airing, on hiatus or with no status at all. Only the seasons a list entry counts add up
-    /// to the provider's count, and any other later season with an episode still to watch keeps
-    /// the show from being done with (#2136).
+    /// to the provider's count, and a later season with an episode still to watch keeps the
+    /// show from being done with, numbered on from the first or not (#2136). A stray file past
+    /// the count, in a season the count reaches, does not.
     pub fn finished_watched(&self, row: &SeriesRow, w: &Watched) -> bool {
         let finished = row
             .media
@@ -852,9 +851,17 @@ impl Snapshot {
             return false;
         };
         let counted = self.counted_seasons(row);
+        let past = |f: &FileRow| f.number > f64::from(total);
+        let reached: BTreeSet<u32> = files
+            .iter()
+            .filter(|f| f.is_episode && f.number > 0.0 && !past(f))
+            .map(season_of)
+            .filter(|season| counted.contains(season))
+            .collect();
         let later = |f: &&FileRow| {
             let season = season_of(f);
-            f.is_episode && counted.first() < Some(&season) && !counted.contains(&season)
+            let stray = past(f) && reached.contains(&season);
+            f.is_episode && counted.first() < Some(&season) && !stray
         };
         if files.iter().filter(later).any(|f| !w.file(f)) {
             return false;
@@ -1262,7 +1269,7 @@ mod tests {
     #[test]
     fn a_tracker_counts_the_first_season_and_the_ones_that_run_on() {
         let counted = |rows: &[(u32, f64)]| {
-            let seasons = counted_seasons(rows.iter().copied());
+            let seasons = counted_seasons(rows.iter().copied(), Some("TV"));
             seasons.into_iter().collect::<Vec<_>>()
         };
         assert_eq!(counted(&[(1, 1.0), (1, 12.0), (2, 1.0), (2, 12.0)]), [1]);
@@ -1271,6 +1278,13 @@ mod tests {
         // Season 3 starts again, and neither a special nor an episode 0 is a start
         assert_eq!(counted(&[(1, 12.0), (2, 13.0), (3, 1.0)]), [1, 2]);
         assert_eq!(counted(&[(0, 1.0), (1, 0.0), (2, 1.0)]), [2]);
+        // Specials alone are counted by a special's own entry, and not by the show's
+        let specials = [(0, 1.0), (0, 2.0)];
+        assert_eq!(counted(&specials), [1]);
+        for (format, season) in [("SPECIAL", 0), ("OVA", 0), ("MOVIE", 1)] {
+            let seasons = counted_seasons(specials.into_iter(), Some(format));
+            assert_eq!(seasons, BTreeSet::from([season]), "{format}");
+        }
         assert_eq!(counted(&[]), [1]);
     }
 

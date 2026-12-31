@@ -124,6 +124,37 @@ fn library(core: &Core) -> u64 {
     frieren
 }
 
+/// A show matched before AniList had a count: the first one the list brings
+/// reaches the library's card at once.
+#[test]
+fn a_first_count_reaches_the_card() {
+    let http = FakeHttp::new();
+    http.push_json(200, reply(1, 1));
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let frieren = library(&core);
+    core.store()
+        .write(|c| {
+            c.execute("UPDATE anilist_media SET episodes = NULL", [])?;
+            Ok(())
+        })
+        .unwrap();
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "tok");
+    let job = refresh(&core, true).expect("a refresh");
+    common::wait_job(&c, job);
+    assert!(carded(&c, frieren, 30));
+}
+
+/// Whether a card of `id` with this many episodes was pushed.
+fn carded(c: &anibeam_core::events::Collector, id: u64, episodes: u32) -> bool {
+    let of = |e: &Event| match &e.body {
+        EventBody::SeriesChanged { series } => series
+            .iter()
+            .any(|s| s.id == id && s.total_episodes == Some(episodes)),
+        _ => false,
+    };
+    c.events().iter().any(of)
+}
+
 #[test]
 fn the_page_paints_the_cache_and_the_refresh_fills_it_behind() {
     let now = anibeam_core::time::now_secs();
@@ -198,12 +229,7 @@ fn the_page_paints_the_cache_and_the_refresh_fills_it_behind() {
     // the second list never displaces the first.
     assert_eq!(frieren_entry.title, "Sousou no Frieren");
     assert_eq!(frieren_entry.total, Some(30));
-    assert!(
-        c.events().iter().any(|e| matches!(&e.body,
-            EventBody::SeriesChanged { series }
-                if series.iter().any(|s| s.id == frieren && s.total_episodes == Some(30)))),
-        "the library's card has it too"
-    );
+    assert!(carded(&c, frieren, 30), "the library's card has it too");
     assert_eq!(frieren_entry.progress, 5);
     assert_eq!(frieren_entry.score, Some(8.5));
     assert!(!frieren_entry.repeating);

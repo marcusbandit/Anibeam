@@ -126,26 +126,22 @@ fn save(tx: &Transaction, list: &[Owed]) -> Result<(), CoreError> {
     }
 }
 
-/// Whether the other tracker is owed this same mark, by the account connected
-/// there now: one that waits for a sign-in may never be sent.
-pub(crate) fn elsewhere(
-    conn: &Connection,
-    t: Tracker,
+/// Crosses off one mark that neither tracker is ever sent.
+pub(crate) async fn drop_mark(
+    trackers: &Trackers,
     target: &Targets,
     episode: u32,
-) -> Result<bool, CoreError> {
-    for o in list(conn)? {
-        if o.tracker != t
-            && o.profile == target.profile
-            && o.series == target.series
-            && o.episode == episode
-            && accounts::connected_for(conn, o.tracker, o.profile)?
-                .is_some_and(|row| row.user_id == o.user)
-        {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+) -> Result<(), CoreError> {
+    let (profile, series) = (target.profile, target.series);
+    trackers
+        .services
+        .store
+        .tx_async(move |tx| {
+            let mut owed = list(tx)?;
+            owed.retain(|o| (o.profile, o.series, o.episode) != (profile, series, episode));
+            save(tx, &owed)
+        })
+        .await
 }
 
 /// Writes a mark down, in place of one owed to the same entry.
@@ -192,11 +188,11 @@ fn try_keep_for_sign_in(
     }
     let target = target.clone();
     let now = time::now_secs();
-    trackers.services.store.tx(move |tx| {
+    let dropped = trackers.services.store.tx(move |tx| {
         // A connected account hears of it from the write itself
         if accounts::connected_for(tx, t, OWNER)?.is_some() || (by_hand && rewatching(tx, &target)?)
         {
-            return Ok(());
+            return Ok(None);
         }
         let mut owed = list(tx)?;
         let at = owed.iter().position(|o| o.is_for(t, &target));
@@ -210,16 +206,17 @@ fn try_keep_for_sign_in(
                 }
                 save(tx, &owed)?;
             }
-            return Ok(());
+            return Ok(None);
         };
         let before = at.map(|at| owed.remove(at));
         let mut before = before.filter(|o| o.user == waiting.user);
         // One an older version kept past the entry's count is never sent, and
         // must not hide the ones after it (#2239)
+        let mut dropped = None;
         if let Some(o) = &before
-            && writes::past_the_count(tx, &o.target(), o.episode)?.is_some()
+            && let Some(total) = writes::past_the_count(tx, &o.target(), o.episode)?
         {
-            before = None;
+            dropped = before.take().map(|o| (o.target(), o.episode, total));
         }
         match before {
             Some(further) if !by_hand && further.episode >= episode => owed.push(further),
@@ -244,8 +241,13 @@ fn try_keep_for_sign_in(
         }
         let over = owed.len().saturating_sub(MOST);
         owed.drain(..over);
-        save(tx, &owed)
-    })
+        save(tx, &owed)?;
+        Ok(dropped)
+    })?;
+    if let Some((target, episode, total)) = dropped {
+        writes::say_past_the_count(&trackers.services, &target, episode, total);
+    }
+    Ok(())
 }
 
 /// Whether AniList has the show on a rewatch, whose count says nothing about

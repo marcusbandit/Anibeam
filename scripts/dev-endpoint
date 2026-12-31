@@ -7,7 +7,8 @@
     dev-endpoint usage prune --before DATE   drop sends received before DATE
     dev-endpoint posters list [--status S]   one line per poster submission
     dev-endpoint posters pull [dir]          save the images and their details
-    dev-endpoint posters keep|reject ID      mark a submission
+    dev-endpoint posters keep ID...          mark submissions kept
+    dev-endpoint posters reject ID...|--all  mark submissions, or every new one, rejected
     dev-endpoint posters delete ID           remove a submission and its image
     dev-endpoint posters add ID [--slug S]   put a submission on the site, mark it kept
     dev-endpoint token new|set|show          the read token in the keyring
@@ -106,8 +107,18 @@ def sends(args, since=0):
         page = request(args, "GET", "/usage", {"since": since, "after": after})
         yield from page["sends"]
         if page.get("next") is None:
+            warn_when_full(page)
             return
         after = page["next"]
+
+
+def warn_when_full(page):
+    """On stderr, so a list or a pull reads the same. A Worker from before says no numbers."""
+    stored, most = page.get("stored"), page.get("max")
+    if stored and most and stored >= most * 0.8:
+        state = "is full and refuses new sends" if stored >= most else "is nearly full"
+        print(f"dev-endpoint: the store {state} ({stored} of {most} sends). "
+              "Pull, then `dev-endpoint usage prune --before DATE`.", file=sys.stderr)
 
 
 def when(ms):
@@ -236,17 +247,26 @@ def posters_dir(given):
     return Path(data) / "anibeam" / "poster-submissions"
 
 
+def poster_ids(args, given):
+    """Each a full id, or the one submission whose id starts with it. Lists them once at most."""
+    known, out = None, []
+    for start in map(str.lower, given):
+        if POSTER_ID.fullmatch(start):
+            out.append(start)
+            continue
+        if len(start) < 4 or not re.fullmatch(r"[0-9a-f]+", start):
+            raise Failure(f"not a poster id: {start} (32 hex characters, or at least 4 of the start)")
+        if known is None:
+            known = [p["id"] for p in posters(args)]
+        hits = [i for i in known if i.startswith(start)]
+        if len(hits) != 1:
+            raise Failure(f"{len(hits)} posters start with {start}; give more of the id")
+        out.append(hits[0])
+    return list(dict.fromkeys(out))
+
+
 def poster_id(args, given):
-    """A full id, or the one submission whose id starts with `given`."""
-    given = given.lower()
-    if POSTER_ID.fullmatch(given):
-        return given
-    if len(given) < 4 or not re.fullmatch(r"[0-9a-f]+", given):
-        raise Failure(f"not a poster id: {given} (32 hex characters, or at least 4 of the start)")
-    hits = [p["id"] for p in posters(args) if p["id"].startswith(given)]
-    if len(hits) != 1:
-        raise Failure(f"{len(hits)} posters start with {given}; give more of the id")
-    return hits[0]
+    return poster_ids(args, [given])[0]
 
 
 def size(n):
@@ -299,18 +319,21 @@ def cmd_posters_pull(args):
           f"submission{'' if n == 1 else 's'} in {index}")
 
 
-def set_status(args, status):
-    pid = poster_id(args, args.id)
-    out = request(args, "PATCH", f"/posters/{pid}", body={"status": status})
-    print(f"{out['id']} is now {out['status']}")
+def set_status(args, ids, status):
+    for pid in ids:
+        out = request(args, "PATCH", f"/posters/{pid}", body={"status": status})
+        print(f"{out['id']} is now {out['status']}")
 
 
 def cmd_posters_keep(args):
-    set_status(args, "kept")
+    set_status(args, poster_ids(args, args.id), "kept")
 
 
 def cmd_posters_reject(args):
-    set_status(args, "rejected")
+    if args.all == bool(args.id):
+        raise Failure("give the ids to reject, or --all for every new one")
+    ids = [p["id"] for p in posters(args, "new")] if args.all else poster_ids(args, args.id)
+    set_status(args, ids, "rejected")
 
 
 def cmd_posters_delete(args):
@@ -517,10 +540,13 @@ def parser():
                    help="where to save (default $XDG_DATA_HOME/anibeam/poster-submissions)")
     p.add_argument("--status", choices=statuses, help="only submissions with this status")
     p.set_defaults(func=cmd_posters_pull)
-    for name, func, what in (("keep", cmd_posters_keep, "mark a submission kept"),
-                             ("reject", cmd_posters_reject, "mark a submission rejected")):
+    for name, func, what in (("keep", cmd_posters_keep, "mark submissions kept"),
+                             ("reject", cmd_posters_reject, "mark submissions rejected")):
         p = ps.add_parser(name, help=what, description=f"{what[0].upper()}{what[1:]} on the Worker.")
-        p.add_argument("id", help="the submission id, or at least 4 characters of its start")
+        p.add_argument("id", nargs="*" if name == "reject" else "+",
+                       help="the submission ids, or at least 4 characters of the start of each")
+        if name == "reject":
+            p.add_argument("--all", action="store_true", help="every submission that is still new")
         p.set_defaults(func=func)
     p = ps.add_parser("add", help="put a submission on the site and mark it kept",
                       description="Download a submission, crop it to 2:3 and save it as a 640x960 "

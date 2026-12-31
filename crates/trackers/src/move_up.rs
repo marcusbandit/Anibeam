@@ -243,10 +243,12 @@ async fn run(
                         .store
                         .write_async(move |c| local::rewatched(c, OWNER, series))
                         .await?;
-                    let endless = trackers
-                        .services
-                        .store
-                        .read(|c| writes::rewatch_past_the_count(c, &target, progress))?;
+                    let (endless, progress) = trackers.services.store.read(|c| {
+                        Ok((
+                            writes::rewatch_past_the_count(c, &target, progress)?,
+                            writes::seen_again(c, &target, progress)?,
+                        ))
+                    })?;
                     if endless {
                         writes::say_rewatch_past_the_count(&trackers.services, &target);
                     }

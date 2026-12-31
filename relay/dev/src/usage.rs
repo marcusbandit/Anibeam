@@ -2,12 +2,15 @@
 //! owner presses send: `POST /usage` with `{"send_id", "usage"}`, a fresh random id per send
 //! and the log's counts. Each send is kept as one row in one SQLite-backed Durable Object
 //! (`UsageObject`), size capped, shape checked and rate limited per address before the
-//! object is touched. The object keeps the newest `MAX_ROWS` sends and drops the oldest.
+//! object is touched. The object stores `DAY_SENDS` a day from one address, `DAY_ALL` a day
+//! from everybody, and `MAX_ROWS` in all. Past that it refuses new ones: only the owner's
+//! prune drops a send.
 //!
 //! The owner's side, past `auth::check`: `GET /usage` reads the sends, oldest first, 100 at
-//! a time (`?since=<unix ms>` only those received after then, `?after=<id>` the next page),
-//! and `DELETE /usage?before=<unix ms>` drops the ones received before then. Nothing here
-//! records the sender's address: the limiter counts it and forgets it.
+//! a time or fewer when they are large (`?since=<unix ms>` only those received after then,
+//! `?after=<id>` the next page), and `DELETE /usage?before=<unix ms>` drops the ones received
+//! before then. A sender's address is never stored: [`Senders`] keeps a hash of it for a day,
+//! apart from the sends.
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -15,7 +18,8 @@ use worker::{
     DurableObject, Env, Method, Request, RequestInit, Response, Result, State, durable_object,
 };
 
-use crate::{allowed, now_ms, query_number, text};
+use crate::senders::{Senders, count};
+use crate::{allowed, caller_key, declared_length, has_room, now_ms, query_number, text};
 
 /// The Durable Object namespace binding in `wrangler.toml`.
 const USAGE: &str = "USAGE";
@@ -26,19 +30,30 @@ const USAGE_LIMIT: &str = "USAGE_LIMIT";
 /// The largest send.
 pub const MAX_SEND: usize = 256 * 1024;
 
-/// Sends the object keeps. A send past this drops the oldest, so storage has a ceiling
-/// whoever posts.
+/// Sends the object holds before it refuses more, so storage has a ceiling whoever posts.
+/// A prune makes room.
 const MAX_ROWS: i64 = 2000;
+
+/// Sends stored from one address in `DAY_MS`.
+const DAY_SENDS: i64 = 10;
+/// Sends stored from everybody together in `DAY_MS`.
+const DAY_ALL: i64 = 300;
+const DAY_MS: i64 = 24 * 3_600_000;
 
 /// Days one send may carry. The app keeps 90.
 const MAX_DAYS: usize = 100;
+
+/// Keys one of a day's maps may hold. The app has about 200 calls and fewer pages.
+const MAX_KEYS: usize = 600;
 
 /// The longest key in a day's maps, and the longest header string.
 const MAX_KEY: usize = 64;
 const MAX_HEADER: usize = 32;
 
-/// Rows a read answers at most; `?after=<id>` reads on.
+/// Rows a read answers at most, and the bytes of logs after which it answers no more;
+/// `?after=<id>` reads on.
 const PAGE: i64 = 100;
+const PAGE_BYTES: usize = 2 * 1024 * 1024;
 
 /// The one object every send goes to.
 const OBJECT: &str = "usage";
@@ -97,7 +112,7 @@ fn date_ok(key: &str) -> bool {
 fn counts_ok(value: &Value) -> bool {
     value
         .as_object()
-        .is_some_and(|m| m.iter().all(|(k, n)| key_ok(k) && n.is_u64()))
+        .is_some_and(|m| m.len() <= MAX_KEYS && m.iter().all(|(k, n)| key_ok(k) && n.is_u64()))
 }
 
 /// One day: `calls` and `pages` count maps, `errors` a count map per call, nothing else.
@@ -105,9 +120,9 @@ fn day_ok(value: &Value) -> bool {
     value.as_object().is_some_and(|m| {
         m.iter().all(|(k, v)| match k.as_str() {
             "calls" | "pages" => counts_ok(v),
-            "errors" => v
-                .as_object()
-                .is_some_and(|m| m.iter().all(|(k, v)| key_ok(k) && counts_ok(v))),
+            "errors" => v.as_object().is_some_and(|m| {
+                m.len() <= MAX_KEYS && m.iter().all(|(k, v)| key_ok(k) && counts_ok(v))
+            }),
             _ => false,
         })
     })
@@ -173,13 +188,10 @@ pub async fn receive(mut req: Request, env: &Env) -> Result<Response> {
     if !allowed(env, USAGE_LIMIT, &req).await {
         return text(429, "too many sends, try again in a minute");
     }
-    let declared = req
-        .headers()
-        .get("Content-Length")
-        .ok()
-        .flatten()
-        .and_then(|len| len.parse::<usize>().ok());
-    if declared.is_some_and(|len| len > MAX_SEND) {
+    let Some(declared) = declared_length(&req) else {
+        return text(411, "length required");
+    };
+    if declared > MAX_SEND {
         return text(413, "length limit exceeded");
     }
     let body = req.bytes().await?;
@@ -187,7 +199,10 @@ pub async fn receive(mut req: Request, env: &Env) -> Result<Response> {
         Ok(send) => send,
         Err((status, why)) => return text(status, why),
     };
-    let row = json!({ "send_id": send_id, "usage": usage }).to_string();
+    if !has_room(env, "usage", &req).await {
+        return text(429, "too many sends, try again in a minute");
+    }
+    let row = json!({ "send_id": send_id, "usage": usage, "key": caller_key(&req) }).to_string();
     let mut options = RequestInit::new();
     options
         .with_method(Method::Post)
@@ -255,6 +270,7 @@ impl DurableObject for UsageObject {
         if let Err(err) = made {
             worker::console_error!("the usage table could not be made: {err}");
         }
+        Senders::of(&state).prepare();
         Self { state }
     }
 
@@ -267,52 +283,60 @@ impl DurableObject for UsageObject {
                 struct Store {
                     send_id: String,
                     usage: String,
+                    key: String,
                 }
                 let row: Store = req.json().await?;
-                let cursor = sql.exec(
-                    "INSERT OR IGNORE INTO sends (at, send_id, body) VALUES (?, ?, ?)",
-                    vec![
-                        (now_ms() as i64).into(),
-                        row.send_id.into(),
-                        row.usage.into(),
-                    ],
-                )?;
                 // Twice the same id is one send: the second changes nothing
-                if cursor.rows_written() == 0 {
+                let known = count(
+                    &sql,
+                    "SELECT COUNT(*) AS n FROM sends WHERE send_id = ?",
+                    vec![row.send_id.as_str().into()],
+                )?;
+                if known > 0 {
                     return text(200, "already stored");
                 }
-                // The newest MAX_ROWS stay. With fewer, the inner select is empty and
-                // nothing goes.
+                // Before anything is written: a full store costs a send no row
+                if stored(&sql)? >= MAX_ROWS {
+                    return text(503, "the store is full");
+                }
+                let now = now_ms() as i64;
+                let senders = Senders::of(&self.state);
+                senders.expire("at <= ?", vec![(now - DAY_MS).into()])?;
+                let key = senders.key(&row.key)?;
+                if senders.count(&key, "TRUE", Vec::new())? >= DAY_SENDS
+                    || senders.count_all()? >= DAY_ALL
+                {
+                    return text(429, "too many sends, try again tomorrow");
+                }
                 sql.exec(
-                    "DELETE FROM sends WHERE id < \
-                     (SELECT id FROM sends ORDER BY id DESC LIMIT 1 OFFSET ?)",
-                    vec![(MAX_ROWS - 1).into()],
+                    "INSERT INTO sends (at, send_id, body) VALUES (?, ?, ?)",
+                    vec![now.into(), row.send_id.into(), row.usage.into()],
                 )?;
+                senders.add(&key, "", now)?;
+                let storage = self.state.storage();
+                if storage.get_alarm().await?.is_none() {
+                    storage.set_alarm(DAY_MS).await?;
+                }
                 text(201, "stored")
             }
             (Method::Get, "/list") => {
                 let since = internal_number(&req, "since")?;
                 let after = internal_number(&req, "after")?;
-                let rows: Vec<Row> = sql
-                    .exec(
-                        "SELECT id, at, send_id, body FROM sends \
-                         WHERE at > ? AND id > ? ORDER BY id LIMIT ?",
-                        vec![since.into(), after.into(), PAGE.into()],
-                    )?
-                    .to_array()?;
-                let next = (rows.len() as i64 == PAGE).then(|| rows.last().map(|r| r.id));
-                let sends: Vec<Value> = rows
-                    .into_iter()
-                    .map(|r| {
-                        json!({
-                            "id": r.id,
-                            "at": r.at,
-                            "send_id": r.send_id,
-                            "usage": serde_json::from_str::<Value>(&r.body).unwrap_or(Value::Null),
-                        })
-                    })
-                    .collect();
-                Response::from_json(&json!({ "sends": sends, "next": next.flatten() }))
+                let cursor = sql.exec(
+                    "SELECT id, at, send_id, body FROM sends \
+                     WHERE at > ? AND id > ? ORDER BY id LIMIT ?",
+                    vec![since.into(), after.into(), PAGE.into()],
+                )?;
+                let mut page = Page::default();
+                for row in cursor.next::<Row>() {
+                    if !page.add(&row?) {
+                        break;
+                    }
+                }
+                let answer = page.finish(stored(&sql)?);
+                let mut res = Response::ok(answer)?;
+                res.headers_mut().set("Content-Type", "application/json")?;
+                Ok(res)
             }
             (Method::Delete, "/prune") => {
                 let before = internal_number(&req, "before")?;
@@ -322,11 +346,121 @@ impl DurableObject for UsageObject {
             _ => text(404, "not found"),
         }
     }
+
+    /// Forgets the senders of more than a day ago.
+    async fn alarm(&self) -> Result<Response> {
+        let day_ago = now_ms() as i64 - DAY_MS;
+        if Senders::of(&self.state).expire("at <= ?", vec![day_ago.into()])? {
+            self.state.storage().set_alarm(DAY_MS / 24).await?;
+        }
+        Response::ok("")
+    }
+}
+
+/// How many sends the object holds.
+fn stored(sql: &worker::SqlStorage) -> Result<i64> {
+    count(sql, "SELECT COUNT(*) AS n FROM sends", None)
+}
+
+/// A page of sends as the JSON text of `GET /usage`. A stored log is JSON already and goes in
+/// as it is, so a page costs its own size in memory and no more.
+#[derive(Default)]
+struct Page {
+    sends: String,
+    rows: i64,
+    /// The last send, once the page is full.
+    next: Option<i64>,
+}
+
+impl Page {
+    /// Adds a send. False once the page is full.
+    fn add(&mut self, row: &Row) -> bool {
+        if self.rows > 0 {
+            self.sends.push(',');
+        }
+        self.sends.push_str(&format!(
+            r#"{{"id":{},"at":{},"send_id":"{}","usage":{}}}"#,
+            row.id, row.at, row.send_id, row.body
+        ));
+        self.rows += 1;
+        if self.rows >= PAGE || self.sends.len() >= PAGE_BYTES {
+            self.next = Some(row.id);
+        }
+        self.next.is_none()
+    }
+
+    fn finish(self, stored: i64) -> String {
+        let next = self.next.map_or("null".to_string(), |id| id.to_string());
+        format!(
+            r#"{{"sends":[{}],"next":{next},"stored":{stored},"max":{MAX_ROWS}}}"#,
+            self.sends
+        )
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn row(id: i64, body: String) -> Row {
+        Row {
+            id,
+            at: 1_764_000_000_000 + id,
+            send_id: ID.to_string(),
+            body,
+        }
+    }
+
+    #[test]
+    fn a_page_is_json_and_ends_by_rows_or_by_size() {
+        let empty: Value = serde_json::from_str(&Page::default().finish(0)).unwrap();
+        assert_eq!(
+            empty,
+            json!({ "sends": [], "next": null, "stored": 0, "max": MAX_ROWS })
+        );
+
+        let mut page = Page::default();
+        assert!((1..PAGE).all(|id| page.add(&row(id, log().to_string()))));
+        assert!(!page.add(&row(PAGE, log().to_string())));
+        let read: Value = serde_json::from_str(&page.finish(1_700)).unwrap();
+        assert_eq!(read["sends"].as_array().unwrap().len() as i64, PAGE);
+        assert_eq!(read["sends"][4]["id"], 5);
+        assert_eq!(read["sends"][4]["send_id"], ID);
+        assert_eq!(read["sends"][4]["usage"], log());
+        assert_eq!(
+            (&read["next"], &read["stored"]),
+            (&json!(PAGE), &json!(1_700))
+        );
+
+        // The largest logs: fewer to a page, and it stays near its size
+        let large = json!({ "pad": "x".repeat(MAX_SEND) }).to_string();
+        let mut page = Page::default();
+        let took = (1..=PAGE)
+            .take_while(|id| page.add(&row(*id, large.clone())))
+            .count()
+            + 1;
+        assert_eq!(took, PAGE_BYTES / MAX_SEND);
+        assert!(page.finish(0).len() < PAGE_BYTES + 2 * MAX_SEND);
+    }
+
+    #[test]
+    fn a_map_holds_far_more_keys_than_the_app_has_and_no_more() {
+        let with = |n: usize| {
+            let counts: serde_json::Map<String, Value> =
+                (0..n).map(|i| (format!("Call{i}"), json!(1))).collect();
+            let mut usage = log();
+            usage["days"]["2026-11-27"] = json!({ "calls": counts, "pages": counts });
+            check_send(&send(ID, usage))
+        };
+        assert!(with(MAX_KEYS).is_ok());
+        assert_eq!(with(MAX_KEYS + 1).unwrap_err().0, 400);
+        let kinds: serde_json::Map<String, Value> = (0..=MAX_KEYS)
+            .map(|i| (format!("Kind{i}"), json!(1)))
+            .collect();
+        let mut usage = log();
+        usage["days"]["2026-11-27"]["errors"] = json!({ "Scan": kinds });
+        assert_eq!(check_send(&send(ID, usage)).unwrap_err().0, 400);
+    }
 
     fn send(id: &str, usage: Value) -> Vec<u8> {
         json!({ "send_id": id, "usage": usage })

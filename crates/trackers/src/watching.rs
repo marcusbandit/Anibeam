@@ -484,8 +484,9 @@ fn write(tx: &Transaction, rows: &[Row], now: i64, started: i64) -> Result<Vec<u
         // filling blanks: the row may be a fetched one, and the list's
         // thinner copy of a title must not replace it. The count is the one
         // field that goes out of date.
+        let counted = record::write_count(tx, row.media_id, row.media.episodes)?;
         record::write_stub(tx, &row.media)?;
-        if record::write_count(tx, row.media_id, row.media.episodes)? {
+        if counted {
             let mut stmt = tx.prepare_cached("SELECT id FROM series WHERE anilist_id = ?1")?;
             let series = stmt.query_map(params![row.media_id as i64], |r| r.get::<_, i64>(0))?;
             for id in series {

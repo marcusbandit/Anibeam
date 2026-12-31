@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 use anibeam_host_api as wire;
 
+use crate::cards::Watched;
 use crate::classifier::format_number;
 use crate::detail::{episode_versions, version_key};
 use crate::snapshot::{FileRow, SeriesRow, Snapshot};
@@ -59,7 +60,7 @@ impl Snapshot {
         let episodes = files
             .into_iter()
             .map(|f| {
-                let mut e = self.host_episode(row, f, watched.file(f));
+                let mut e = self.host_episode(row, f, &watched);
                 e.versions = versions
                     .get(&version_key(f))
                     .map(|list| list.iter().map(wire_version).collect())
@@ -148,8 +149,8 @@ impl Snapshot {
         out
     }
 
-    /// One file on disk. `watched` is the series page's rule, `cards::Watched`.
-    fn host_episode(&self, row: &SeriesRow, f: &FileRow, watched: bool) -> wire::Episode {
+    /// One file on disk. `watched` is the series page's rule.
+    fn host_episode(&self, row: &SeriesRow, f: &FileRow, watched: &Watched) -> wire::Episode {
         let air = self.episode_airing(row, f);
         // An empty key would be left off the wire, and a client older than #1919 refuses
         // a snapshot with an episode that has none
@@ -165,7 +166,8 @@ impl Snapshot {
             code: episode_code(f.season, f.number),
             file: Some(f.id),
             title: air.and_then(|a| a.title.clone()),
-            watched,
+            watched: watched.file(f),
+            finished: watched.here(f),
             aired_at: air.and_then(|a| a.aired_at),
             versions: Vec::new(),
             resume: self
