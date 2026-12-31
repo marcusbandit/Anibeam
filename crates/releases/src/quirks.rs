@@ -488,7 +488,7 @@ mod tests {
     }
 
     #[test]
-    fn a_feed_is_known_by_its_sources_address_and_parameters() {
+    fn a_feed_is_known_by_its_endpoints_address_and_parameters() {
         let ep = keyed_ep();
         let own = per_show_feed_url(&ep, ep.quirks.show_feed.as_ref().unwrap(), "gaikotsu");
         assert!(!ep.owns_url(&own), "{own}");
@@ -498,7 +498,7 @@ mod tests {
             assert!(ep.made_feed(made), "{made}");
         }
         for other in [
-            // On a source's address, asking for something else
+            // On an endpoint's address, asking for something else
             "https://www.keyed.example/episodes/feed/?user=someone",
             "https://www.keyed.example/anime-list/gaikotsu/feed/",
             &own.replace("/gaikotsu/", "/gaikotsu/extras/"),

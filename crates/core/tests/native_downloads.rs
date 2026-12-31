@@ -42,7 +42,7 @@ struct Rig {
 /// The core's engine on one endpoint added by hand, its torrent client at
 /// `torrent_url` with `save_base` as its default save folder.
 fn rig_at(torrent_url: &str, save_base: &str) -> Rig {
-    let r = rig_without_a_source(torrent_url, save_base);
+    let r = rig_without_an_endpoint(torrent_url, save_base);
     add_feed(&r.core);
     r
 }
@@ -56,7 +56,7 @@ fn add_feed(core: &Core) {
     .unwrap();
 }
 
-fn rig_without_a_source(torrent_url: &str, save_base: &str) -> Rig {
+fn rig_without_an_endpoint(torrent_url: &str, save_base: &str) -> Rig {
     let http = FakeHttp::new();
     let (dir, core, c) = common::open_core_with_http(http.clone());
     let reply = core
@@ -259,7 +259,7 @@ fn old_rule(feed: &str, not: &str) -> Value {
 }
 
 /// Subscriptions made before #1341 are mended the first time they are read, and only then:
-/// a rule on a feed no source here has is someone's own, and so is a set written later.
+/// a rule on a feed no endpoint here has is someone's own, and so is a set written later.
 #[test]
 fn old_bracketed_exclusions_are_escaped_once() {
     let r = rig();
@@ -288,11 +288,11 @@ fn old_bracketed_exclusions_are_escaped_once() {
     assert_eq!(rules_set(&r.http), mended);
 }
 
-/// Downloads opened beside an existing client before any source is added: its old rules
-/// belong to nobody yet, and are mended once their source is there.
+/// Downloads opened beside an existing client before any endpoint is added: its old rules
+/// belong to nobody yet, and are mended once their endpoint is there.
 #[test]
-fn an_old_rule_waits_for_its_source_to_be_installed() {
-    let r = rig_without_a_source(QBT, SAVE_BASE);
+fn an_old_rule_waits_for_its_endpoint_to_be_installed() {
+    let r = rig_without_an_endpoint(QBT, SAVE_BASE);
     let rules = |changed: &str| {
         json!({
             "Show": old_rule("https://feed.example/rss?q=Show", "[JP]"),
@@ -310,10 +310,10 @@ fn an_old_rule_waits_for_its_source_to_be_installed() {
     assert_eq!(rules_set(&r.http), mended);
 }
 
-/// While a source lacks its credentials its feed cannot be told from a stranger's, so its
+/// While an endpoint lacks its credentials its feed cannot be told from a stranger's, so its
 /// old rule waits. The others are done: a set written into one later stays.
 #[test]
-fn an_old_rule_waits_for_its_sources_credentials_alone() {
+fn an_old_rule_waits_for_its_endpoints_credentials_alone() {
     let r = rig();
     let Reply::EndpointCatalog { catalog } = r
         .core

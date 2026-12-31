@@ -351,6 +351,15 @@ pub fn with_search(url: &str, key: &str, value: &str) -> String {
     format!("{base}?{}", parts.join("&"))
 }
 
+/// Whether Repair made `rule`, whose feed is `feed`: it leaves a search written by
+/// `with_search`, `%20` for a space where the engine writes `+`, and the words it dropped in
+/// `mustContain`. A search of one word has no space, so only those words tell.
+pub fn repaired(rule: &Value, feed: &str) -> bool {
+    let dropped = rule["mustContain"].as_str().unwrap_or("").trim();
+    !dropped.is_empty()
+        && search_param(feed).is_some_and(|(key, value)| with_search(feed, &key, &value) == feed)
+}
+
 /// The positive fields of a query as written (quotes kept), the order kept.
 pub fn positive_fields(query: &str) -> Vec<String> {
     FIELDS

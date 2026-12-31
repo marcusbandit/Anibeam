@@ -448,10 +448,10 @@ async fn listed(
 
 /// Escapes the bracketed exclusions of the subscriptions written before #1341, which kept a
 /// rule from ever taking a release. `rules` is what the client holds. Only a rule on a feed
-/// of an installed source is changed: in one made by hand, `[0-9]` may be meant.
+/// of an installed endpoint is changed: in one made by hand, `[0-9]` may be meant.
 ///
 /// The first look at a client settles which words are old. Those in a rule on no known
-/// source's feed, one not installed yet or without its credentials among them, are kept and
+/// endpoint's feed, one not installed yet or without its credentials among them, are kept and
 /// tried again; every other word is left alone from then on, so a set written later stays.
 /// A core on a copy of the library leaves the real client's rules as they are.
 async fn mend_old_rules(
@@ -494,14 +494,14 @@ async fn mend_old_rules(
         return Ok(());
     }
     let owner = services.clone();
-    let sources: Vec<Endpoint> = blocking(move || anibeam_releases::repos::fillers(&owner))
+    let endpoints: Vec<Endpoint> = blocking(move || anibeam_releases::repos::fillers(&owner))
         .await?
         .into_iter()
         .map(|r| r.endpoint)
         .collect();
     if old
         .keys()
-        .all(|name| excluded_by_us(&sources, &first_feed(&rules[name.as_str()])).is_none())
+        .all(|name| excluded_by_us(&endpoints, &rules[name.as_str()]).is_none())
     {
         return Ok(());
     }
@@ -516,7 +516,7 @@ async fn mend_old_rules(
         let Some(mended) = rewire::mended(def, &words) else {
             continue;
         };
-        match excluded_by_us(&sources, &first_feed(def)) {
+        match excluded_by_us(&endpoints, def) {
             Some(true) => {
                 qbt.set_rule(&name, &mended).await?;
                 tracing::info!("escaped the exclusions of the subscription {name}");
@@ -530,13 +530,14 @@ async fn mend_old_rules(
     keep_owed(services, &client, unplaced)
 }
 
-/// Whether the core writes the exclusions of a subscription on `feed` into its rule: not on
-/// a filtered-rss source, which takes them in its address, so any in the rule are someone's
-/// own. None when no source made the feed.
-fn excluded_by_us(sources: &[Endpoint], feed: &str) -> Option<bool> {
-    let mut made = sources.iter().filter(|s| s.made_feed(feed)).peekable();
+/// Whether the core wrote the exclusions in `rule`. A filtered-rss endpoint takes them in its
+/// address, so there any in the rule are someone's own, unless Repair moved them out of the
+/// search. None when no endpoint made the rule's feed.
+fn excluded_by_us(endpoints: &[Endpoint], rule: &Value) -> Option<bool> {
+    let feed = first_feed(rule);
+    let mut made = endpoints.iter().filter(|e| e.made_feed(&feed)).peekable();
     made.peek()?;
-    Some(made.any(|s| s.kind != FILTERED_RSS))
+    Some(made.any(|e| e.kind != FILTERED_RSS) || rewire::repaired(rule, &feed))
 }
 
 /// Words a rule leaves out, still to be escaped, by the rule's name.
@@ -918,19 +919,36 @@ mod tests {
         assert_eq!(url_safe("https://x.org/é"), "https://x.org/%C3%A9");
     }
 
-    /// A filtered-rss source takes `-word` in its address, so a rule on it holds only what
-    /// someone wrote there by hand (#1341).
+    /// A filtered-rss endpoint takes `-word` in its address, so a rule on it holds only what
+    /// someone wrote there by hand, or what Repair took out of the search (#1341).
     #[test]
-    fn only_a_source_whose_exclusions_go_into_the_rule_has_them_mended() {
-        let sources = [
+    fn only_exclusions_the_core_wrote_into_a_rule_are_mended() {
+        let endpoints = [
             Endpoint::new("board", FILTERED_RSS, "https://board.example/?page=rss"),
             Endpoint::new("feed", "rss", "https://feed.example/rss?q={query}"),
         ];
-        let by_us = |feed: &str| excluded_by_us(&sources, feed);
+        let on = |feed: &str, must: &str| json!({"affectedFeeds": [feed], "mustContain": must});
+        let by_us = |feed: &str| excluded_by_us(&endpoints, &on(feed, ""));
         assert_eq!(by_us("https://feed.example/rss?q=Show"), Some(true));
         assert_eq!(by_us("https://board.example/?page=rss&q=Show"), Some(false));
         assert_eq!(by_us("https://other.example/rss?q=Show"), None);
-        assert_eq!(excluded_by_us(&[], "https://feed.example/rss?q=Show"), None);
+        assert_eq!(
+            excluded_by_us(&[], &on("https://feed.example/rss?q=Show", "")),
+            None
+        );
+
+        let search = |q: &str| anibeam_releases::endpoints::search_url(&endpoints[0], q);
+        let asked = "Show S03 1080p -[JP]";
+        for shorter in ["Show S03", "Show"] {
+            let feed = rewire::with_search(&search(asked), "q", shorter);
+            let terms = rewire::local_terms(asked, shorter);
+            let rule = rewire::narrowed(&on(&search(asked), ""), &terms, &feed);
+            assert_eq!(excluded_by_us(&endpoints, &rule), Some(true), "{rule}");
+        }
+        // As the search itself writes it, whatever was added to the rule by hand
+        for rule in [on(&search("Show S03"), "1080p"), on(&search("Show"), "")] {
+            assert_eq!(excluded_by_us(&endpoints, &rule), Some(false), "{rule}");
+        }
     }
 
     #[test]
