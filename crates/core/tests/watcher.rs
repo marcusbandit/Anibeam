@@ -1,6 +1,7 @@
 //! A library source on a drive that comes and goes while Anibeam runs (#1191, #1691), with
 //! real mounts. Mounting takes root, so a test that mounts runs itself again in a user
-//! namespace where it is root, and passes untried on a machine that allows none.
+//! namespace where it is root. On a machine that allows none it passes untried, except in CI,
+//! where the workflow allows them.
 #![cfg(target_os = "linux")]
 
 mod common;
@@ -24,6 +25,7 @@ fn may_mount(test: &str) -> bool {
         .output()
         .is_ok_and(|out| out.status.success());
     if !allowed {
+        assert!(std::env::var_os("CI").is_none(), "CI allows no mounts");
         eprintln!("skipped: no user namespace to mount in");
         return false;
     }
@@ -216,6 +218,58 @@ fn a_drive_mounted_on_a_folder_inside_a_source_is_read_and_watched() {
     let from = a.now();
     episode(&a.lib.join("Show"), 2);
     a.then(from, "no longer watched", holds("Show", 2));
+    a.settle();
+
+    // Another drive in its place is not the one whose shows are on record.
+    unplug(&other);
+    a.settle();
+    let from = a.now();
+    plug(&other, |d| episode(&d.join("Stray"), 1));
+    let reason = |b: &EventBody| matches!(b, EventBody::Notice);
+    a.then(from, "no reason given", reason);
+    a.settle();
+    let said = a.events.events().split_off(from);
+    assert!(
+        said.iter()
+            .filter_map(|e| e.plain.as_deref())
+            .any(|p| p.contains("Other") && p.contains("is there")),
+        "{said:#?}"
+    );
+    a.nothing_went_missing();
+    // Unless a person says that it is.
+    let from = a.now();
+    a.core.call(Call::Scan { source: None }).unwrap();
+    a.then(from, "never taken", holds("Other", 1));
+}
+
+/// The way a desktop does it: a folder first, then the drive on it, and the folder goes
+/// after the drive.
+#[test]
+fn a_mount_point_made_for_its_drive_is_not_a_drive_without_shows() {
+    if !may_mount("a_mount_point_made_for_its_drive_is_not_a_drive_without_shows") {
+        return;
+    }
+    let a = running(|root| root.join("Drive"));
+    let from = a.now();
+    fs::create_dir(&a.lib).unwrap();
+    plug(&a.lib, |d| episode(&d.join("Show"), 1));
+    a.then(from, "never read", holds("Show", 1));
+    a.settle();
+    let from = a.now();
+    unplug(&a.lib);
+    std::thread::sleep(Duration::from_millis(300));
+    fs::remove_dir(&a.lib).unwrap();
+    a.then(from, "never away", source_is(false));
+    a.settle();
+    let back = a.now();
+    fs::create_dir(&a.lib).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    plug(&a.lib, |d| episode(&d.join("Show"), 1));
+    a.then(back, "never back", source_is(true));
+    let said = a.events.events().split_off(from);
+    let wrong = |e: &Event| e.plain.as_deref().is_some_and(|p| p.contains("is there"));
+    assert!(!said.iter().any(wrong), "{said:#?}");
+    a.nothing_went_missing();
 }
 
 #[test]

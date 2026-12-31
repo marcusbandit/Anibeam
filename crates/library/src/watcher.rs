@@ -25,6 +25,7 @@ use crate::sidecar::is_subtitle;
 use crate::walk::is_ignored_name;
 use anibeam_contract::*;
 use anibeam_foundation::names::is_video;
+use anibeam_foundation::paths::under;
 use anibeam_foundation::sync::recover;
 
 /// How long the debouncer waits for a path to go quiet before it reports.
@@ -54,6 +55,8 @@ pub enum Trigger {
     /// Something was mounted on the folder `at` inside a source: watch what is
     /// there now, and walk it.
     Mounted { source: String, at: String },
+    /// What was mounted on this folder inside a source is gone.
+    Unmounted(String),
 }
 
 /// How often a settling file's size is looked at, and how long it has to
@@ -411,6 +414,37 @@ fn drain_unwatches(pending: &Mutex<Vec<String>>, debouncer: &mut Watch, installe
     }
 }
 
+/// Watches a folder and everything in it. notify stops at the first folder it may
+/// not read, as the `lost+found` of an ext4 drive is, so when it does, each folder
+/// in this one is asked for on its own. `seen` ends a loop of links.
+fn watch_all(debouncer: &mut Watch, dir: &Path, seen: &mut HashSet<PathBuf>) -> notify::Result<()> {
+    let Err(e) = debouncer.watch(dir, RecursiveMode::Recursive) else {
+        return Ok(());
+    };
+    let refused = |e: &notify::Error| match &e.kind {
+        notify::ErrorKind::Io(io) => io.kind() == std::io::ErrorKind::PermissionDenied,
+        _ => false,
+    };
+    let real = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    if !refused(&e) || !seen.insert(real) {
+        return Err(e);
+    }
+    // The folder itself is the one that refuses.
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Err(e);
+    };
+    for entry in entries.flatten() {
+        let at = entry.path();
+        if at.is_dir()
+            && let Err(e) = watch_all(debouncer, &at, seen)
+            && !refused(&e)
+        {
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
 /// One drop against a debouncer that may already have been stopped.
 fn drop_watch(debouncer: Option<&mut Watch>, path: &str) {
     if let Some(debouncer) = debouncer {
@@ -433,11 +467,14 @@ fn watch_mounts(
                 moved.push(Trigger::Source(source.clone()));
                 continue;
             }
-            for m in points.iter().filter(|m| m.came) {
+            for m in &points {
                 if let Ok(rest) = m.at.strip_prefix(&place.real) {
-                    moved.push(Trigger::Mounted {
-                        source: source.clone(),
-                        at: text(&Path::new(source).join(rest)),
+                    let at = text(&Path::new(source).join(rest));
+                    let source = source.clone();
+                    moved.push(if m.came {
+                        Trigger::Mounted { source, at }
+                    } else {
+                        Trigger::Unmounted(at)
                     });
                 }
             }
@@ -528,7 +565,7 @@ impl Watcher {
         let known = recover(&self.roots).iter().any(|r| r.path == path);
         let inner = recover(&self.inner).remove(path).unwrap_or_default();
         if known && !stale {
-            return self.watch_inner(&inner);
+            return self.watch_inner(path, inner);
         }
         {
             let mut held = self.debouncer();
@@ -539,8 +576,7 @@ impl Watcher {
                 let _ = debouncer.unwatch(Path::new(path));
                 recover(&self.roots).retain(|r| r.path != path);
             }
-            let installed = debouncer
-                .watch(Path::new(path), RecursiveMode::Recursive)
+            let installed = watch_all(debouncer, Path::new(path), &mut HashSet::new())
                 .map_err(|e| cannot_watch(path, e));
             // Whatever the install did, this thread is holding the lock the
             // queued drops could not get, so it is the one that owes them.
@@ -556,29 +592,36 @@ impl Watcher {
     }
 
     /// The watch on a source does not reach into what was mounted inside it
-    /// since, so each of those folders gets the same again.
-    fn watch_inner(&self, inner: &HashSet<String>) -> Result<(), CoreError> {
+    /// since, so each of those folders gets the same again. One that fails is
+    /// tried again by the next `watch`.
+    fn watch_inner(&self, source: &str, inner: HashSet<String>) -> Result<(), CoreError> {
         let mut held = self.debouncer();
         let Some(debouncer) = held.as_mut().filter(|_| !inner.is_empty()) else {
             return Ok(());
         };
+        let mut failed = Ok(());
         for at in inner {
-            let installed = debouncer.watch(Path::new(at), RecursiveMode::Recursive);
+            let installed = watch_all(debouncer, Path::new(&at), &mut HashSet::new());
             // One that is gone again has nothing to watch.
             if let Err(e) = installed
-                && Path::new(at).is_dir()
+                && Path::new(&at).is_dir()
             {
-                return Err(cannot_watch(at, e));
+                failed = failed.and(Err(cannot_watch(&at, e)));
+                self.owe_inner(source, at);
             }
         }
-        Ok(())
+        failed
+    }
+
+    fn owe_inner(&self, source: &str, at: String) {
+        let mut inner = recover(&self.inner);
+        inner.entry(source.to_string()).or_default().insert(at);
     }
 
     /// Something was mounted on the folder `at` inside a source.
     pub fn mounted_inside(&self, source: &str, at: &str) {
-        let mut inner = recover(&self.inner);
-        let folders = inner.entry(source.to_string()).or_default();
-        folders.insert(at.to_string());
+        self.owe_inner(source, at.to_string());
+        self.raise_doubt(at);
     }
 
     /// Every source a scan has looked for, there or not.
@@ -589,6 +632,11 @@ impl Watcher {
     /// The folder at `path` may not be the one that was watched there.
     pub fn distrust(&self, path: &str) {
         recover(&self.stale).insert(path.to_string());
+        self.raise_doubt(path);
+    }
+
+    /// The same, for what is there and not for the watch on it.
+    pub fn raise_doubt(&self, path: &str) {
         let nth = self.doubts.fetch_add(1, Ordering::SeqCst);
         recover(&self.doubted).insert(path.to_string(), nth);
     }
@@ -597,6 +645,15 @@ impl Watcher {
     /// was there: a number of its own for each time it came or went.
     pub fn doubt(&self, path: &str) -> Option<u64> {
         recover(&self.doubted).get(path).copied()
+    }
+
+    /// The doubts about folders inside `source`.
+    pub fn doubts_inside(&self, source: &str) -> Vec<(String, u64)> {
+        let doubted = recover(&self.doubted);
+        let inside = doubted
+            .iter()
+            .filter(|(path, _)| *path != source && under(path, source));
+        inside.map(|(path, nth)| (path.clone(), *nth)).collect()
     }
 
     /// The folder at `path` has been read as the source. A doubt raised since
@@ -627,7 +684,7 @@ impl Watcher {
                 (real.unwrap_or_else(|_| source.to_path_buf()), None)
             };
             let watched = near.as_deref().filter(|n| !asleep.iter().any(|a| a == n));
-            let above = mounts::above(source, &real, watched);
+            let above = mounts::above(source, &real, watched, missing);
             // The watch is renewed for a missing source, and for one that came
             // or went: the folders it is on may have been made again.
             if !missing && !recover(&self.stale).contains(path) {
@@ -653,9 +710,10 @@ impl Watcher {
                 _watch: watch,
                 share: None,
             };
+            let on_share = missing && mounts::on_share(&real);
             let old = {
                 let mut places = recover(&self.places);
-                if missing {
+                if on_share {
                     // A look can hang, so a source never has two at a time.
                     place.share = places.get_mut(path).and_then(|p| p.share.take());
                 }
@@ -682,15 +740,22 @@ impl Watcher {
                 if (more || failed.is_some()) && mounts::locate(source, &asleep) != (real, near) {
                     continue;
                 }
-                self.await_share(path, false);
+                let source = source.to_path_buf();
+                self.await_share(path, false, move || mounts::readable(&source));
             }
             return failed.map_or(Ok(false), Err);
         }
     }
 
     /// Looks now and then for a source on a mounted network share, which no
-    /// event says is back. `just_failed` when it could not be read a moment ago.
-    pub fn await_share(&self, path: &str, just_failed: bool) {
+    /// event says is back. `ready` says whether it is, and `just_failed` that it
+    /// was not a moment ago.
+    pub fn await_share(
+        &self,
+        path: &str,
+        just_failed: bool,
+        ready: impl Fn() -> bool + Send + 'static,
+    ) {
         let mut places = recover(&self.places);
         let Some(place) = places.get_mut(path) else {
             return;
@@ -706,7 +771,7 @@ impl Watcher {
                 library.on_watch_triggers(vec![Trigger::Source(source)]);
             }
         };
-        place.share = Some(ShareWait::new(PathBuf::from(path), just_failed, back));
+        place.share = Some(ShareWait::new(ready, just_failed, back));
     }
 
     /// Watches the folders above a source. All of them must take a watch when
@@ -756,7 +821,7 @@ impl Watcher {
         // in it could never be watched again.
         recover(&self.roots).retain(|r| r.path != path);
         recover(&self.stale).remove(path);
-        recover(&self.doubted).remove(path);
+        recover(&self.doubted).retain(|p, _| !under(p, path));
         recover(&self.inner).remove(path);
         let place = recover(&self.places).remove(path);
         drop(place);
@@ -767,9 +832,11 @@ impl Watcher {
         }
     }
 
-    /// Stops the debouncer and waits for its thread, so nothing can still be
-    /// dispatching into a core that is shutting down. A second call does
-    /// nothing. This one may wait for an install walk: it joins the
+    /// Stops every watch, and waits for the threads of the debouncer and of the
+    /// mount table. The watches above the sources and the looks at a share are
+    /// only told to stop, since a look can take as long as its server is gone:
+    /// `Library::stop_watcher` is what keeps them from starting a scan. A second
+    /// call does nothing. This one may wait for an install walk: it joins the
     /// debouncer's own thread anyway, and it is the end of the core's life
     /// rather than a call anybody is waiting on.
     pub fn stop(&self) {
@@ -805,6 +872,8 @@ mod tests {
     use super::*;
     use notify::Event as RawEvent;
     use notify::event::RemoveKind;
+    #[cfg(target_os = "linux")]
+    use std::ffi::OsString;
     use std::time::Instant;
 
     /// A create for a path that is still there is real; one for a path
@@ -965,6 +1034,57 @@ mod tests {
         assert_eq!(watcher.pending_unwatch_len(), 0);
         assert!(!watched(&watcher, &a));
         watcher.stop();
+    }
+
+    /// As the `lost+found` of an ext4 drive does, wherever in the walk it comes.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_folder_that_refuses_a_watch_does_not_end_the_others() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let shows: Vec<PathBuf> = (0..6)
+            .map(|n| dir.path().join(format!("Show {n}")))
+            .collect();
+        let mut refused = Vec::new();
+        for (n, show) in shows.iter().enumerate() {
+            std::fs::create_dir_all(show.join("Season 1")).unwrap();
+            refused.push(dir.path().join(format!("lost+found {n}")));
+            refused.push(show.join("lost+found"));
+        }
+        let mode = |to: u32| {
+            for at in &refused {
+                std::fs::set_permissions(at, std::fs::Permissions::from_mode(to)).unwrap();
+            }
+        };
+        refused
+            .iter()
+            .for_each(|at| std::fs::create_dir(at).unwrap());
+        // A loop of links, which nothing may follow for ever
+        std::os::unix::fs::symlink(dir.path(), shows[0].join("loop")).unwrap();
+        mode(0);
+        let (said, events) = std::sync::mpsc::channel();
+        let mut watch = debounced(said).unwrap();
+        watch_all(&mut watch, dir.path(), &mut HashSet::new()).unwrap();
+        let mut waiting: HashSet<OsString> = HashSet::new();
+        for (n, show) in shows.iter().enumerate() {
+            let name = format!("{n}.mkv");
+            std::fs::write(show.join("Season 1").join(&name), b"x").unwrap();
+            waiting.insert(name.into());
+        }
+        while !waiting.is_empty() {
+            let next = events.recv_timeout(Duration::from_secs(10));
+            for e in next
+                .unwrap_or_else(|_| panic!("not watched: {waiting:?}"))
+                .unwrap()
+            {
+                for path in &e.paths {
+                    waiting.remove(path.file_name().unwrap_or_default());
+                }
+            }
+        }
+        // A folder that refuses its own watch is still an error.
+        assert!(watch_all(&mut watch, &refused[0], &mut HashSet::new()).is_err());
+        mode(0o755);
     }
 
     /// Every one is watched for, and none of them is waited for.

@@ -171,6 +171,12 @@ jobs:
           print("bundled client IDs: anilist, mal")
           PY
 
+      # Ubuntu 24.04 lets no program make a user namespace unless told to, and the tests that
+      # mount a drive run in one (crates/core/tests/watcher.rs).
+      - name: Allow user namespaces
+        if: inputs.tests != 'shell' && inputs.tests != 'none'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       # The core's tests run the runner's own ffmpeg to make sample episodes, and that ffmpeg
       # needs Ubuntu's libavcodec with its encoders. Only the shell links the lean FFmpeg in
       # DEPS_PREFIX, so only the shell's tests get it on the library path. A change to the QML

@@ -69,11 +69,12 @@ pub fn locate(source: &Path, asleep: &[PathBuf]) -> (PathBuf, PathBuf) {
 }
 
 /// The folders whose events say that `source`, which is really at `real`,
-/// came or went. For a missing one that is the folder `near` above it. For one
+/// came or went. For a `missing` one that is the folder `near` above it, and none
+/// when that one is asleep: a watch on it would wait like any look. For one
 /// that is there it is, on Linux, every folder above it, since its own watch is
 /// silent about a rename further up. On a Mac it is the one every volume is
 /// mounted in, since a source's own watch is silent about its unmount.
-pub fn above(source: &Path, real: &Path, near: Option<&Path>) -> Vec<PathBuf> {
+pub fn above(source: &Path, real: &Path, near: Option<&Path>, missing: bool) -> Vec<PathBuf> {
     // A watch there holds a folder open, which keeps a USB stick from being ejected (#1688).
     if cfg!(windows) {
         return Vec::new();
@@ -91,7 +92,7 @@ pub fn above(source: &Path, real: &Path, near: Option<&Path>) -> Vec<PathBuf> {
     {
         dirs.push(near.to_path_buf());
     }
-    if cfg!(target_os = "linux") && near.is_none() {
+    if cfg!(target_os = "linux") && !missing {
         // Nothing renames `/`, and the watch on a folder says when it moves.
         let up = |p: &'_ Path| -> Vec<PathBuf> {
             let folders = p.ancestors().skip(1).filter(|a| a.parent().is_some());
@@ -105,6 +106,11 @@ pub fn above(source: &Path, real: &Path, near: Option<&Path>) -> Vec<PathBuf> {
         }
     }
     dirs
+}
+
+/// Whether a folder can be listed.
+pub fn readable(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_ok()
 }
 
 /// How often a source that is away on a mounted network share is looked for.
@@ -121,11 +127,14 @@ pub struct ShareWait {
 }
 
 impl ShareWait {
-    /// Calls `back` once, when `source` can be read. The first look is at once,
+    /// Calls `back` once, when the source is `ready`. The first look is at once,
     /// or after a wait when it has only just failed.
-    pub fn new(source: PathBuf, just_failed: bool, back: impl FnOnce() + Send + 'static) -> Self {
-        let read = move || std::fs::read_dir(&source).is_ok();
-        Self::looking(read, just_failed, LOOK, back)
+    pub fn new(
+        ready: impl Fn() -> bool + Send + 'static,
+        just_failed: bool,
+        back: impl FnOnce() + Send + 'static,
+    ) -> Self {
+        Self::looking(ready, just_failed, LOOK, back)
     }
 
     fn looking(
@@ -206,8 +215,8 @@ mod table {
         at: PathBuf,
         /// An automount, which mounts the real thing once it is looked at.
         auto: bool,
-        /// A network share, which mounts the shares inside it the same way:
-        /// its kind, and for NFS the server too.
+        /// A network share, by its kind and its server: it mounts the server's
+        /// other shares inside it the same way.
         share: Option<Vec<u8>>,
     }
 
@@ -331,10 +340,15 @@ mod table {
             let end = from.windows(2).position(|w| w == b":/");
             return Some([b"nfs ", &from[..end.unwrap_or(from.len())]].concat());
         }
-        [&b"cifs"[..], b"smb3", b"fuse.sshfs", b"fuse.rclone"]
-            .iter()
-            .find(|s| kind.starts_with(s))
-            .map(|s| s.to_vec())
+        if kind == b"cifs" || kind == b"smb3" {
+            // `//server/share`
+            let server = from.split(|b| *b == b'/').find(|part| !part.is_empty());
+            return Some([b"smb ", server.unwrap_or_default()].concat());
+        }
+        // These mount nothing by themselves, so each is one of its own.
+        [&b"fuse.sshfs"[..], b"fuse.rclone"]
+            .contains(&kind)
+            .then(|| [kind, b" ", from].concat())
     }
 
     /// The table writes a space, a tab, a newline and a backslash in octal.
@@ -452,6 +466,20 @@ mod table {
             assert!(points(&inner, &home).is_empty());
             assert!(points(&inner, &auto).is_empty());
         }
+
+        /// Without an automount, only what the outer share mounted itself is idle.
+        #[test]
+        fn a_share_mounted_by_hand_inside_another_is_seen_going() {
+            let inside = |outer: &str, inner: &str| {
+                let outer = format!("{ROOT}80 29 0:50 / /mnt/nas rw - {outer} rw\n");
+                let with = format!("{outer}90 80 0:60 / /mnt/nas/anime rw - {inner} rw\n");
+                points(&with, &outer)
+            };
+            let gone = at("/mnt/nas/anime", false);
+            assert_eq!(inside("cifs //nas/media", "cifs //other/anime"), gone);
+            assert_eq!(inside("fuse.sshfs nas:/a", "fuse.sshfs nas:/b"), gone);
+            assert!(inside("cifs //nas/media", "cifs //nas/anime").is_empty());
+        }
     }
 }
 
@@ -486,6 +514,8 @@ mod tests {
         );
         // An automount with its drive out is never looked through
         assert_eq!(locate(&drive, &[top.join("media")]), missing);
+        // and never watched through, which would look at it too
+        assert!(above(&top.join("Anime"), &drive, None, true).is_empty());
     }
 
     #[cfg(target_os = "linux")]
@@ -495,6 +525,7 @@ mod tests {
             Path::new("/homes/sam/Anime"),
             Path::new("/mnt/drive/Anime"),
             None,
+            false,
         );
         let want = ["/mnt/drive", "/mnt", "/homes/sam", "/homes"];
         assert_eq!(dirs, want.map(PathBuf::from));

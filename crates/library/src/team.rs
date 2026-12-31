@@ -5,10 +5,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::frames::Frames;
+use crate::mounts;
 use crate::reads::KeptLoad;
 use crate::scan::{self, LibraryState, ScanScope};
 use crate::watcher::{self, Trigger, Watcher};
-use anibeam_contract::{CoreError, SeriesCard, SeriesDetail};
+use anibeam_contract::{CoreError, EventBody, Level, SeriesCard, SeriesDetail, Stage};
 use anibeam_foundation::above::Above;
 use anibeam_foundation::events::Signal;
 use anibeam_foundation::services::Services;
@@ -60,6 +61,9 @@ pub struct Library {
     /// The core's own shut-down flag, so a watcher trigger that lands while
     /// the core is going away starts nothing.
     closed: Arc<AtomicBool>,
+    /// Held while a trigger starts its scan, so that shutting down can wait for
+    /// one that had already looked at `closed`.
+    dispatch: Mutex<()>,
     /// Off unless a shell turns it on: the whole-library load is kept for
     /// the rest of its state generation (`library::reads`). Off by default
     /// because a test that writes rows behind the core's back emits no
@@ -86,6 +90,7 @@ impl Library {
             state: LibraryState::default(),
             watcher: Mutex::new(None),
             closed,
+            dispatch: Mutex::default(),
             snapshot_cache: AtomicBool::new(false),
             kept_load: Mutex::new(None),
             incoming: Above::default(),
@@ -104,10 +109,12 @@ impl Library {
         *self.watcher() = Some(Arc::new(watcher));
     }
 
-    /// Takes the watcher out of its slot and stops it. Taken out of the mutex
-    /// before it is stopped: the debouncer's thread dispatches into this
-    /// team, so it has to be gone before the runtime and the store are.
+    /// Takes the watcher out of its slot and stops it, once `closed` is set.
+    /// Taken out of the mutex before it is stopped: its threads dispatch into
+    /// this team, and not all of them are waited for. Whatever they still say
+    /// after this starts nothing.
     pub fn stop_watcher(&self) {
+        drop(recover(&self.dispatch));
         let watcher = self.watcher().take();
         if let Some(watcher) = watcher {
             watcher.stop();
@@ -130,7 +137,17 @@ impl Library {
         let placed = watcher.place(path, false);
         let watched = watcher.watch(path);
         self.unwatch_removed(&watcher, path);
-        watched.and(placed.map(|_| ()))
+        // The source itself is watched all the same, so not a thing to act on.
+        if let Err(e) = placed {
+            self.services.bus.emit(
+                Level::Info,
+                Stage::Library,
+                format!("cannot watch the folders above {path}: {e}"),
+                None,
+                EventBody::Notice,
+            );
+        }
+        watched
     }
 
     /// A source's folder is not there: watch for its return. Called by the
@@ -153,7 +170,18 @@ impl Library {
     /// may be the server, and nothing says when that answers again.
     pub(crate) fn await_share(&self, path: &str) {
         if let Some(watcher) = self.watcher().clone() {
-            watcher.await_share(path, true);
+            let source = std::path::PathBuf::from(path);
+            watcher.await_share(path, true, move || mounts::readable(&source));
+        }
+    }
+
+    /// A source's folder can be read and its shows are not in it: on a network
+    /// share, wait until they are.
+    pub(crate) fn await_shows(self: &Arc<Self>, path: &str, source: u64) {
+        if let Some(watcher) = self.watcher().clone() {
+            let library = Arc::downgrade(self);
+            let back = move || scan::shows_are_back(&library, source);
+            watcher.await_share(path, true, back);
         }
     }
 
@@ -161,6 +189,15 @@ impl Library {
     /// read it: see `Watcher::doubt`.
     pub(crate) fn doubt(&self, path: &str) -> Option<u64> {
         self.watcher().as_ref()?.doubt(path)
+    }
+
+    /// The folders inside a source where a drive came or went since a scan last
+    /// read them, each with its doubt.
+    pub(crate) fn doubts_inside(&self, source: &str) -> Vec<(String, u64)> {
+        let watcher = self.watcher();
+        watcher
+            .as_ref()
+            .map_or_else(Vec::new, |w| w.doubts_inside(source))
     }
 
     pub(crate) fn settle_doubt(&self, path: &str, doubt: u64) {
@@ -201,6 +238,7 @@ impl Library {
     /// a lock and a spawn. Everything that touches the disk happens in the
     /// job that comes out of it.
     pub(crate) fn on_watch_triggers(self: &Arc<Self>, triggers: Vec<Trigger>) {
+        let _dispatch = recover(&self.dispatch);
         if self.closed.load(Ordering::SeqCst) {
             return;
         }
@@ -232,6 +270,12 @@ impl Library {
                         watcher.mounted_inside(&source, &at);
                     }
                     paths.push(at);
+                }
+                // Nothing to read: only that what is there now is not it.
+                Trigger::Unmounted(at) => {
+                    if let Some(watcher) = self.watcher().as_ref() {
+                        watcher.raise_doubt(&at);
+                    }
                 }
                 // Comes back through here as an Ingest once it is written.
                 Trigger::Settling(p) => self.settle_file(p),

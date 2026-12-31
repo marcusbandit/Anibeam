@@ -139,6 +139,11 @@ jobs:
         with:
           tool: cargo-nextest@0.9.151
 
+      # Ubuntu 24.04 lets no program make a user namespace unless told to, and the tests that
+      # mount a drive run in one (crates/core/tests/watcher.rs).
+      - name: Allow user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Tests
         env:
           ARGS: ${{ needs.pick.outputs.args }}
