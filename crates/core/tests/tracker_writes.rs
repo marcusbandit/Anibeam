@@ -1011,6 +1011,22 @@ fn marks_made_while_mal_waits_for_a_new_sign_in_are_kept_for_it() {
             let marked = core.call(Call::MarkEpisode { series, episode });
             assert!(marked.is_err());
         }
+        // Un-watched by hand, then ticked again on the series page: the last
+        // count is what MyAnimeList is told.
+        for progress in [0, 5, 3] {
+            let set = Call::SetProgress {
+                series,
+                progress,
+                season: None,
+            };
+            if with_anilist {
+                entry(&http, 4, "CURRENT", 0);
+                saved(&http);
+                common::wait_job(&c, started(&core, set));
+            } else {
+                core.call(set).unwrap();
+            }
+        }
         assert!(mal_forms(&http).is_empty());
 
         // The new sign-in, with an app of its own
@@ -1029,7 +1045,7 @@ fn marks_made_while_mal_waits_for_a_new_sign_in_are_kept_for_it() {
         http.push_for(
             "/anime/21",
             200,
-            r#"{"my_list_status":{"status":"watching","num_episodes_watched":3}}"#,
+            r#"{"my_list_status":{"status":"watching","num_episodes_watched":2}}"#,
         );
         http.push_for("/anime/21", 200, r#"{"status":"watching"}"#);
         let tracker = Some(Tracker::Mal);
@@ -1038,7 +1054,7 @@ fn marks_made_while_mal_waits_for_a_new_sign_in_are_kept_for_it() {
         sending_done(&c);
         let forms = mal_forms(&http);
         assert_eq!(forms.len(), 1, "{forms:?}");
-        let watched = ("num_watched_episodes".to_string(), "4".to_string());
+        let watched = ("num_watched_episodes".to_string(), "3".to_string());
         assert!(forms[0].contains(&watched), "{forms:?}");
     }
 }

@@ -118,6 +118,16 @@ fn run(core: &Core, sql: &'static str) {
     ran.unwrap();
 }
 
+fn write(core: &Core, key: &str, value: &str) {
+    let services = core.services();
+    accounts::write_secret(&services.store, services.secrets(), key, value).unwrap();
+}
+
+fn read(core: &Core, key: &str) -> Option<String> {
+    let services = core.services();
+    accounts::read_secret(&services.store, services.secrets(), key, None).unwrap()
+}
+
 fn notice(core: &Core) -> Option<String> {
     match core.call(Call::GetTrackerNotice).unwrap() {
         Reply::TrackerNotice { message } => message,
@@ -240,8 +250,8 @@ fn a_secret_saved_before_the_old_one_is_deleted_survives() {
     std::fs::remove_dir(&lock).unwrap();
     let mine = ("my-own-app".to_string(), Some("my-own-secret".to_string()));
     for core in [&locked, &without] {
-        // A sign-in since then says the keyring is where the secrets are.
-        run(core, "UPDATE tracker_accounts SET secret_store = 'keyring'");
+        // A later launch, the keyring back.
+        assert!(!retire(core));
         assert_eq!(sent(core), mine);
         forget(core);
         assert_eq!(sent(core), mine);
@@ -249,29 +259,125 @@ fn a_secret_saved_before_the_old_one_is_deleted_survives() {
     assert_eq!(owed(&locked), 0);
 }
 
-/// 2.6.0 opened on the same library knows no list of retired secrets, so its
-/// sign-in leaves one behind that names the tokens it has just stored.
+/// What an older build does on the same library, knowing no list: each secret
+/// goes wherever the machine takes it, and the row says where.
+fn older_build(core: &Core, keys: &[String], row: &'static str) {
+    for key in keys {
+        core.services().secrets().set(key, "older build").unwrap();
+    }
+    run(core, row);
+}
+
+/// 2.6.0 opened on the same library after this build could not empty the
+/// keyring: its own sign-in, a refresh of this build's sign-in, and a secret
+/// pasted without signing in are all the user's.
 #[test]
-fn a_sign_in_made_by_an_older_build_is_kept() {
+fn what_an_older_build_stored_is_kept() {
+    let older = Some("older build".to_string());
+
+    // With no keyring the list can never be emptied, and hides nothing.
     let (_dir, core, _c) = common::open_core();
     sign_in(&core, RETIRED, "guest-app");
     assert!(retire(&core));
     forget(&core);
-    assert_eq!(owed(&core), 3);
+    save(&core, "my-own-app", Some("my-own-secret"));
+    older_build(
+        &core,
+        &keys(),
+        "UPDATE tracker_accounts SET client_id = 'older-app', connected_at = 20,
+             secret_store = 'file' WHERE profile_id = 1",
+    );
+    assert!(!retire(&core));
+    forget(&core);
+    assert_eq!(held(&core), keys().map(|_| older.clone()));
+    assert_eq!(sent(&core), ("older-app".into(), older.clone()));
 
-    for key in keys() {
-        core.services().secrets().set(&key, "older build").unwrap();
+    let locked = || {
+        let (dir, core) = open_with_keyring();
+        sign_in(&core, RETIRED, "guest-app");
+        let lock = lock_keyring(dir.path());
+        assert!(retire(&core));
+        forget(&core);
+        assert_eq!(owed(&core), 3);
+        (dir, core, lock)
+    };
+
+    // This build signed in to the file; the older one refreshed the tokens
+    // into the keyring, unlocked by then.
+    let (_dir, core, lock) = locked();
+    save(&core, "my-own-app", Some("my-own-secret"));
+    let tokens = &keys()[..2];
+    for key in tokens {
+        write(&core, key, "mine");
     }
+    std::fs::remove_dir(&lock).unwrap();
+    older_build(
+        &core,
+        tokens,
+        "UPDATE tracker_accounts SET connected_at = 20, secret_store = 'keyring'
+         WHERE profile_id = 1",
+    );
+    assert!(!retire(&core));
+    for key in tokens {
+        assert_eq!(read(&core, key), older);
+    }
+    forget(&core);
+    assert_eq!(owed(&core), 0);
+    for key in tokens {
+        assert_eq!(read(&core, key), older);
+    }
+    assert_eq!(sent(&core).1.as_deref(), Some("my-own-secret"));
+
+    // The same id saved here with no secret, and pasted with one there.
+    let (_dir, core, lock) = locked();
+    save(&core, "my-own-app", None);
+    std::fs::remove_dir(&lock).unwrap();
+    older_build(
+        &core,
+        &keys()[2..],
+        "UPDATE tracker_accounts SET secret_store = 'keyring' WHERE profile_id = 1",
+    );
+    assert!(!retire(&core));
+    forget(&core);
+    assert_eq!(sent(&core), ("my-own-app".into(), older));
+}
+
+/// The first write the keyring takes empties it of the rest, so a list left
+/// beside secrets in the keyring always means an older build wrote them.
+#[test]
+fn a_keyring_that_takes_a_write_lets_go_of_the_retired_secrets() {
+    let (dir, core) = open_with_keyring();
+    sign_in(&core, RETIRED, "guest-app");
+    let lock = lock_keyring(dir.path());
+    assert!(retire(&core));
+    forget(&core);
+    std::fs::remove_dir(&lock).unwrap();
+
+    write(&core, &accounts::access_key(Tracker::Mal), "new");
+    assert_eq!(owed(&core), 0);
+    assert_eq!(held(&core), [Some("new".into()), None, None]);
+}
+
+/// An older build signed in, then out on purpose, and nothing here asks for
+/// a sign-in any more.
+#[test]
+fn a_sign_in_made_by_an_older_build_ends_the_notice() {
+    let (_dir, core) = open_with_keyring();
+    sign_in(&core, RETIRED, "guest-app");
+    assert!(retire(&core));
+    forget(&core);
+    assert_eq!(owed(&core), 0);
+
     run(
         &core,
         "UPDATE tracker_accounts SET client_id = 'older-app', connected_at = 20 WHERE profile_id = 1",
     );
-
     assert!(!retire(&core));
-    forget(&core);
-    assert_eq!(owed(&core), 0);
-    assert_eq!(held(&core), keys().map(|_| Some("older build".into())));
-    assert_eq!(sent(&core).1.as_deref(), Some("older build"));
+    run(
+        &core,
+        "UPDATE tracker_accounts SET connected_at = NULL WHERE profile_id = 1",
+    );
+    assert_eq!(notice(&core), None);
 }
 
 /// The list and the row are in two databases, and the list goes first: a row

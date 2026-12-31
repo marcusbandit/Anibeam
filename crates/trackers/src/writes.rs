@@ -246,7 +246,7 @@ pub fn mark_as(
     let episode = episode.floor() as u32;
     let guarded = guard_reach(&trackers.services, &target, true);
     if matches!(guarded, Ok(_) | Err(CoreError::NotConnected { .. })) {
-        owed::keep_for_sign_in(trackers, &target, episode)?;
+        owed::keep_for_sign_in(trackers, &target, episode, false);
     }
     let (main, reach) = guarded?;
     // A completed show finished again is a rewatch, which is the one mark
@@ -574,8 +574,10 @@ pub fn set_progress_as(
             progress,
             season.unwrap_or(1),
         )?;
+        owed::keep_for_sign_in(trackers, &target, progress, true);
         return Ok(None);
     }
+    owed::keep_for_sign_in(trackers, &target, progress, true);
     start(
         trackers,
         JobKind::SetProgress,

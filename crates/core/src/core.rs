@@ -588,9 +588,9 @@ impl Core {
                 bus.info(Stage::System, KEYRING_UNAVAILABLE, EventBody::Notice);
             }
         });
-        // The database's half of retiring 2.5.0's MyAnimeList app id (#1416) goes
-        // first, while nothing can be signing in; the keyring's half can wait
-        // on a prompt, so it goes off this thread.
+        // Retiring 2.5.0's MyAnimeList app id (#1416) goes first, while nothing
+        // can be signing in; the keyring's half can wait on a prompt, so it
+        // goes off this thread.
         let retired = accounts::retire_mal_app(&self.trackers).unwrap_or_else(|e| {
             self.services.bus.warn(
                 Stage::Trackers,

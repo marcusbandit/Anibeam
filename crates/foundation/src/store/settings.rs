@@ -49,9 +49,9 @@ pub const TRACKER_OWED: &str = "tracker_owed";
 /// 2.5.0's app id (#1416), until they close the notice about it, sign in
 /// again or sign out on purpose (`trackers::accounts`). Per machine.
 pub const MAL_SIGN_IN_AGAIN: &str = "mal_sign_in_again";
-/// The secrets that belonged to that account and may still be stored
-/// (`trackers::accounts`): never read, and deleted at launch. A JSON list, per
-/// machine.
+/// The secrets of that account the keyring may still hold
+/// (`trackers::accounts`): never read from it, and deleted at launch. A JSON
+/// list, per machine.
 pub const MAL_RETIRED_SECRETS: &str = "mal_retired_secrets";
 
 pub fn get<T: DeserializeOwned>(conn: &Connection, key: &str) -> Result<Option<T>, CoreError> {

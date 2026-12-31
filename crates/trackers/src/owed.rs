@@ -140,15 +140,24 @@ async fn keep(trackers: &Trackers, mark: Owed) -> Result<(), CoreError> {
         .await
 }
 
-/// Keeps a mark of the owner's for the MyAnimeList account a launch signed them
-/// out of (#1416), which nothing would otherwise send it to: they did not
-/// choose that, and are being asked to sign in again. A further one already
-/// kept for the entry stands. No rewatch is told apart, since the list that
-/// counted them went with the sign-in.
-pub(crate) fn keep_for_sign_in(
+/// How far the owner has got in a show, kept for the MyAnimeList account a
+/// launch signed them out of (#1416): they did not choose that, are being
+/// asked to sign in again, and nothing else would send it there. A mark leaves
+/// a further one already kept, and a count set `by_hand` replaces it, nought
+/// with nothing. No rewatch is told apart, since the list that counted them
+/// went with the sign-in. What cannot be kept is still worth sending to the
+/// trackers that are connected, so a failure is only logged.
+pub(crate) fn keep_for_sign_in(trackers: &Trackers, target: &Targets, episode: u32, by_hand: bool) {
+    if let Err(e) = try_keep_for_sign_in(trackers, target, episode, by_hand) {
+        tracing::warn!("a mark for mal could not be kept: {e}");
+    }
+}
+
+fn try_keep_for_sign_in(
     trackers: &Trackers,
     target: &Targets,
     episode: u32,
+    by_hand: bool,
 ) -> Result<(), CoreError> {
     let t = Tracker::Mal;
     if target.profile != OWNER || (target.mal.is_none() && target.anilist.is_none()) {
@@ -164,9 +173,10 @@ pub(crate) fn keep_for_sign_in(
         let before = owed.iter().position(|o| o.is_for(t, &target));
         let before = before.map(|at| owed.remove(at));
         let before = before.filter(|o| o.user == waiting.user);
-        owed.push(match before {
-            Some(further) if further.episode >= episode => further,
-            before => Owed {
+        match before {
+            Some(further) if !by_hand && further.episode >= episode => owed.push(further),
+            _ if episode == 0 => {}
+            before => owed.push(Owed {
                 profile: target.profile,
                 tracker: t,
                 user: waiting.user,
@@ -182,8 +192,8 @@ pub(crate) fn keep_for_sign_in(
                     first: before.map_or(now, |o| o.kept.first),
                     repeat: None,
                 },
-            },
-        });
+            }),
+        }
         let over = owed.len().saturating_sub(MOST);
         owed.drain(..over);
         save(tx, &owed)
