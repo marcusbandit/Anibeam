@@ -120,12 +120,53 @@ fn old(dir: &Path, version: usize) {
 
 type Rows = BTreeMap<String, Vec<String>>;
 
+/// What the old one database never had.
+const NEW_TABLES: [&str; 4] = ["gone_shows", "imdb_unrated", "rec_media", "rec_lists"];
+
+/// Every reply that is kept compressed since #2137, as text again: where it is, whose, and
+/// what it says.
+fn replies(c: &Connection, packed: bool) -> Vec<(String, i64, Option<String>)> {
+    let places = if packed {
+        [
+            ("rec_media", "anilist_id", "media"),
+            ("rec_media", "anilist_id", "page"),
+            ("rec_lists", "user_id", "entries"),
+            ("anilist_media", "id", "raw_packed"),
+        ]
+    } else {
+        [
+            ("rec_shows", "anilist_id", "media"),
+            ("rec_shows", "anilist_id", "page"),
+            ("rec_users", "user_id", "entries"),
+            ("anilist_media", "id", "raw"),
+        ]
+    };
+    let mut out = Vec::new();
+    for (place, (table, id, column)) in places.into_iter().enumerate() {
+        let mut stmt = c
+            .prepare(&format!("SELECT {id}, {column} FROM {table} ORDER BY {id}"))
+            .unwrap();
+        let mut rows = stmt.query([]).unwrap();
+        while let Some(r) = rows.next().unwrap() {
+            let text = if packed {
+                r.get::<_, Option<Vec<u8>>>(1)
+                    .unwrap()
+                    .map(|b| super::super::packed::unpack(&b).unwrap())
+            } else {
+                r.get(1).unwrap()
+            };
+            out.push((place.to_string(), r.get(0).unwrap(), text));
+        }
+    }
+    out
+}
+
 /// Every row of every table, as text. What the new schema adds to a table is left out.
 fn rows(c: &Connection, schemas: &[&str], expected: Option<&Connection>) -> Rows {
     let mut out = Rows::new();
     for schema in schemas {
         for table in tables(c, schema) {
-            if table == "gone_shows" {
+            if NEW_TABLES.contains(&table.as_str()) {
                 continue;
             }
             let columns: Vec<String> = expected
@@ -134,8 +175,11 @@ fn rows(c: &Connection, schemas: &[&str], expected: Option<&Connection>) -> Rows
                 .unwrap()
                 .query_map([&table], |r| r.get(0))
                 .unwrap()
-                .collect::<Result<_, _>>()
-                .unwrap();
+                .collect::<Result<Vec<String>, _>>()
+                .unwrap()
+                .into_iter()
+                .filter(|n| !(table == "anilist_media" && n == "raw"))
+                .collect();
             let line = columns
                 .iter()
                 .map(|n| format!("quote({n})"))
@@ -194,10 +238,35 @@ fn check_moved(dir: &Path, name: &str) {
             assert_eq!(got[table].len(), rows.len(), "{name}: {table}");
             continue;
         }
+        // Emptied into the compressed tables, which `replies` compares.
+        if ["rec_shows", "rec_users"].contains(&table.as_str()) {
+            assert!(got[table].is_empty(), "{name}: {table}");
+            continue;
+        }
+        // Only the wanted titles stay, each as it was, and none of those is missing.
+        if table == "imdb_ratings" {
+            for row in &got[table] {
+                assert!(rows.contains(row), "{name}: {table}: {row}");
+            }
+            let count = |sql: &str| -> usize {
+                store
+                    .read(|c| Ok(c.query_row(sql, [], |r| r.get::<_, i64>(0))?))
+                    .unwrap() as usize
+            };
+            let wanted = count("SELECT count(*) FROM imdb_wanted");
+            let unrated = count("SELECT count(*) FROM imdb_unrated");
+            let known = got[table].len() + unrated;
+            assert!(
+                rows.is_empty() || known == wanted,
+                "{name}: {table}: {known} of {wanted}"
+            );
+            continue;
+        }
         assert_eq!(&got[table], rows, "{name}: {table}");
     }
     store
         .read(|c| {
+            assert_eq!(replies(c, true), replies(&expected, false), "{name}");
             for schema in ["main", "stats", "settings"] {
                 let said: String =
                     c.pragma_query_value(Some(schema), "integrity_check", |r| r.get(0))?;
@@ -439,8 +508,9 @@ fn a_new_device_starts_with_three_and_no_old_file() {
 /// Schema past the last one-file version: a test build someone ran before this landed.
 #[test]
 fn an_old_file_from_a_later_build_moves_as_it_is() {
-    // 38 is this build's own number, and was a branch's before it.
-    for version in [SCHEMA_VERSION, 60] {
+    // 38 was a branch's own number before it was the split's, and every migration after the
+    // split runs on such a file while the tables that move out are still in it.
+    for version in [ONE_FILE + 1, SCHEMA_VERSION, 60] {
         later(version);
     }
 }
@@ -469,6 +539,11 @@ fn later(version: usize) {
             }
             let settings: i64 = c.query_row("SELECT count(*) FROM settings", [], |r| r.get(0))?;
             assert_eq!(settings, ROWS);
+            // Brought up to this build's version, or left at its own when it is past that.
+            assert_eq!(
+                migrations::user_version(c, "main")?,
+                version.max(SCHEMA_VERSION) as i64
+            );
             Ok(())
         })
         .unwrap();
@@ -598,6 +673,12 @@ fn real_databases_move_with_every_row() {
         Store::open(&dir.path().join("library.db")).unwrap().close();
         let took = begun.elapsed();
         check_moved(dir.path(), &from.display().to_string());
-        println!("{} moved in {took:?}", from.display());
+        let size = |p: &Path| fs::metadata(p).unwrap().len();
+        println!(
+            "{} moved in {took:?}, {} to {} bytes",
+            from.display(),
+            size(&from),
+            size(&dir.path().join("library.db"))
+        );
     }
 }

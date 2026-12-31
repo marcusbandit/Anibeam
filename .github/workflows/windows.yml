@@ -80,14 +80,14 @@ jobs:
           fetch-depth: 0 # git describe names the version
 
       - name: MSVC developer environment
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: x64
 
       # aqtinstall 3.3.0, the newest on PyPI, cannot read Qt 6.11's repository layout; the
       # fix (miurahr/aqtinstall#959) is on its main branch only, so the action runs that.
       - name: Qt
-        uses: jurplel/install-qt-action@v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           aqtsource: git+https://github.com/miurahr/aqtinstall.git@076e1659807d0b362a3ed684d54c2e9c775eb9c7
           version: ${{ env.QT_VERSION }}
@@ -192,7 +192,7 @@ jobs:
           rustup component add rustc cargo rust-std
           rustc --version
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # Only main saves (#986): a PR restores main's cache and saves none, so PR caches no
           # longer push the repo past its 10 GB and evict the ones every PR needs.
@@ -249,7 +249,7 @@ jobs:
 
       - name: Sign the exes
         if: ${{ inputs.sign && vars.SIGNPATH_ORGANIZATION_ID }}
-        uses: signpath/github-action-submit-signing-request@v1
+        uses: signpath/github-action-submit-signing-request@ced31329c0317e779dad2eec2a7c3bb46ea1343e # v1.3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
@@ -280,7 +280,7 @@ jobs:
 
       - name: Sign the installer
         if: ${{ inputs.sign && vars.SIGNPATH_ORGANIZATION_ID }}
-        uses: signpath/github-action-submit-signing-request@v1
+        uses: signpath/github-action-submit-signing-request@ced31329c0317e779dad2eec2a7c3bb46ea1343e # v1.3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}

@@ -21,9 +21,16 @@ use std::time::Duration;
 use rusqlite::{Connection, OpenFlags};
 
 use super::migrations::{self, Attached, SETTINGS, STATS};
+use super::tidy::tidy;
 use anibeam_contract::CoreError;
 
 const GONE_SHOWS: &str = include_str!("sql/gone_shows.sql");
+
+/// How long a statement waits for another process that is writing.
+pub(super) const BUSY_WAIT: Duration = Duration::from_secs(5);
+
+/// The bytes a write-ahead log is cut back to once its pages are in the database.
+const WAL_KEPT: i64 = 4 * 1024 * 1024;
 
 /// Where the three are, and the one file they came from.
 #[derive(Clone, Debug)]
@@ -53,12 +60,13 @@ impl Files {
     /// The writing connection: all three open, in WAL mode and up to date.
     pub fn open(&self) -> Result<Connection, CoreError> {
         let mut conn = Connection::open(&self.library)?;
-        conn.busy_timeout(Duration::from_secs(5))?;
+        conn.busy_timeout(BUSY_WAIT)?;
         wal(&conn, "main")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         if let Some(found) = migrations::apply(&mut conn)? {
             newer(&conn, "main", &self.library, found);
         }
+        tidy(&mut conn);
         for (path, database) in self.attached() {
             attach(&conn, path, database.schema)?;
             wal(&conn, database.schema)?;
@@ -78,7 +86,7 @@ impl Files {
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
-        conn.busy_timeout(Duration::from_secs(5))?;
+        conn.busy_timeout(BUSY_WAIT)?;
         for (path, database) in self.attached() {
             attach(&conn, path, database.schema)?;
         }
@@ -170,6 +178,8 @@ fn wal(conn: &Connection, schema: &str) -> Result<(), CoreError> {
         });
     }
     conn.pragma_update(Some(schema), "synchronous", "NORMAL")?;
+    // One large write leaves the log at its size for good otherwise.
+    conn.pragma_update_and_check(Some(schema), "journal_size_limit", WAL_KEPT, |_| Ok(()))?;
     Ok(())
 }
 

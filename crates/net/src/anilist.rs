@@ -786,7 +786,7 @@ impl AnilistClient {
     }
 
     /// The typed reply and the JSON it was parsed from, together. A match
-    /// keeps the second half verbatim in `anilist_media.raw`, so a later
+    /// keeps the second half verbatim in `anilist_media.raw_packed`, so a later
     /// migration can mine a field this schema has no column for without
     /// asking AniList again.
     pub async fn media_by_id_raw(

@@ -105,7 +105,7 @@ jobs:
       - name: Rust toolchain
         run: scripts/ci/rust-toolchain.sh
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # Only main saves (#986): a PR restores main's cache and saves none, so PR caches do
           # not push the repo past its 10 GB and evict the ones every PR needs.
@@ -129,13 +129,13 @@ jobs:
       - name: Rust toolchain
         run: scripts/ci/rust-toolchain.sh
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # cargo-nextest runs every test binary at once, where cargo test runs them one after
       # another (#1086). .config/nextest.toml holds its ci profile.
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: cargo-nextest@0.9.151
 
@@ -183,7 +183,7 @@ jobs:
             xvfb xauth libgl1-mesa-dri
 
       - name: Qt
-        uses: jurplel/install-qt-action@v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: '6.11.3'
           host: linux
@@ -229,7 +229,7 @@ jobs:
       - name: Rust toolchain
         run: scripts/ci/rust-toolchain.sh
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.part }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -275,7 +275,9 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - run: node site/tools/install-check.mjs
       # Without the token GitHub may refuse the release list, and the AltStore source is skipped.
+      - run: node site/tools/install-check.mjs
       - run: site/build.sh "$RUNNER_TEMP/site"
         env:
           GH_TOKEN: ${{ github.token }}

@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU16, AtomicU64};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use anibeam_contract::Tracker;
 use anibeam_foundation::services::Services;
@@ -42,6 +42,8 @@ pub struct Trackers {
     /// The profiles' accounts a write last found signed out. Nothing owed to
     /// them is waited for: only a sign-in helps.
     pub(crate) signed_out: Mutex<HashSet<(u64, Tracker)>>,
+    /// A test's stand-in for the app id a launch retires (#1416), by SHA-256.
+    pub retired_mal_sha256: OnceLock<String>,
 }
 
 impl Trackers {
@@ -56,6 +58,7 @@ impl Trackers {
             owed_retry_ms: AtomicU64::new(DEFAULT_OWED_RETRY_MS),
             owed_alarm: Default::default(),
             signed_out: Default::default(),
+            retired_mal_sha256: Default::default(),
         }
     }
 }

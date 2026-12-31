@@ -9,7 +9,7 @@ use crate::mounts;
 use crate::reads::KeptLoad;
 use crate::scan::{self, LibraryState, ScanScope};
 use crate::watcher::{self, Trigger, Watcher};
-use anibeam_contract::{CoreError, EventBody, Level, SeriesCard, SeriesDetail, Stage};
+use anibeam_contract::{CoreError, EventBody, SeriesCard, SeriesDetail, Stage};
 use anibeam_foundation::above::Above;
 use anibeam_foundation::events::Signal;
 use anibeam_foundation::services::Services;
@@ -139,11 +139,9 @@ impl Library {
         self.unwatch_removed(&watcher, path);
         // The source itself is watched all the same, so not a thing to act on.
         if let Err(e) = placed {
-            self.services.bus.emit(
-                Level::Info,
+            self.services.bus.debug(
                 Stage::Library,
                 format!("cannot watch the folders above {path}: {e}"),
-                None,
                 EventBody::Notice,
             );
         }
@@ -192,8 +190,11 @@ impl Library {
         if let Some(watcher) = self.watcher().clone() {
             let given = |p: &String| {
                 let p = std::path::Path::new(p);
-                p.metadata()
-                    .is_ok_and(|m| !m.is_dir() || mounts::readable(p))
+                match p.metadata() {
+                    Ok(meta) => !meta.is_dir() || mounts::readable(p),
+                    // Gone is an answer too.
+                    Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+                }
             };
             watcher.await_share(path, true, move || unread.iter().all(given));
         }

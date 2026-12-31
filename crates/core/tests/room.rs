@@ -522,6 +522,8 @@ fn the_host_removes_a_member_and_their_core_leaves_the_room() {
     room(ann.core.call(Call::RoomKick { member: ben_in.you }));
     common::wait_for(&ben.c, |e| said(e, "core-room-kicked"), WAIT);
     assert_eq!(status(&ben), None);
+    // He never comes back on his own: no reconnect, no lost connection
+    assert!(!ben.c.events().iter().any(|e| said(e, "core-room-lost")));
     common::wait_for(
         &ann.c,
         |e| said_name(e, "core-room-member-removed", "Ben"),
@@ -535,6 +537,85 @@ fn the_host_removes_a_member_and_their_core_leaves_the_room() {
     let left = status(&ann).unwrap();
     assert_eq!(left.members.len(), 2);
     assert!(left.members.iter().all(|m| m.name != "Ben"));
+}
+
+/// Holds the core's room task up when someone joins, until told to go on.
+#[cfg(target_os = "linux")]
+struct HeldAtJoin(std::sync::Mutex<std::sync::mpsc::Receiver<()>>);
+
+#[cfg(target_os = "linux")]
+impl EventListener for HeldAtJoin {
+    fn on_event(&self, event: Event) {
+        if said(&event, "core-room-member-joined") {
+            let _ = self.0.lock().unwrap().recv_timeout(WAIT);
+        }
+    }
+}
+
+/// A member removed while their core has something to send (#1737): the write
+/// fails on the closed socket, and the `closed` waiting behind it still counts.
+/// Linux only: other systems may throw away what a reset connection had received.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_member_removed_as_they_send_is_not_told_the_connection_was_lost() {
+    use serde_json::json;
+    use tokio_tungstenite::tungstenite::{Message, accept};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let relay = Relay {
+        _rt: tokio::runtime::Runtime::new().unwrap(),
+        url: format!("http://{}", listener.local_addr().unwrap()),
+    };
+    let ben = person(&relay, "Ben", &[1.0], true);
+    let (go_on, held) = std::sync::mpsc::channel();
+    let _held = ben
+        .core
+        .subscribe(Arc::new(HeldAtJoin(std::sync::Mutex::new(held))));
+
+    let (joined, is_joined) = std::sync::mpsc::channel();
+    let script = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        // Nothing may wait here for an ACK: the reset below would discard it
+        stream.set_nodelay(true).unwrap();
+        let mut ws = accept(stream).unwrap();
+        ws.read().unwrap(); // the hello
+        let member = |id: u32, name: &str| json!({"id": id, "name": name, "host": id == 1, "ready": "loading", "joined_ms": id});
+        let mut say = |msg: serde_json::Value| ws.send(Message::text(msg.to_string())).unwrap();
+        say(
+            json!({"t": "welcome", "you": 2, "rejoin_key": "k", "server_ms": 0, "room": {
+                "code": "K7QM2X", "host": 1, "max": 10,
+                "members": [member(1, "Ann"), member(2, "Ben")],
+                "state": {"playing": false, "position": 0.0, "rate": 1.0, "at_ms": 0, "rev": 0},
+            }}),
+        );
+        // Ben's core stops at Cy joining. The pong after it asks for another
+        // ping, which finds the socket closed.
+        say(
+            json!({"t": "members", "members": [member(1, "Ann"), member(2, "Ben"), member(3, "Cy")]}),
+        );
+        say(json!({"t": "pong", "c": 0, "s": 0}));
+        say(json!({"t": "closed", "reason": "kicked"}));
+        // `RoomJoin` must be back before he is removed, or it finds no room
+        is_joined.recv_timeout(WAIT).unwrap();
+        // Closing with his first ping unread resets the connection
+        ws.get_ref().peek(&mut [0]).unwrap();
+        drop(ws);
+        go_on.send(()).unwrap();
+        listener
+    });
+
+    room(ben.core.call(Call::RoomJoin {
+        code: "K7QM2X".into(),
+    }));
+    joined.send(()).unwrap();
+    let first = common::wait_for(
+        &ben.c,
+        |e| said(e, "core-room-kicked") || said(e, "core-room-lost"),
+        WAIT,
+    );
+    assert!(said(&first, "core-room-kicked"), "{first:#?}");
+    assert_eq!(status(&ben), None);
+    script.join().unwrap();
 }
 
 /// Ann hosts episode 1 and Ben joins and opens his copy: both players are

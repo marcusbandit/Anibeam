@@ -272,6 +272,8 @@ Sheet {
         root.present()
     }
     onClosed: root.stopAgent()
+    // A live reload destroys an open sheet without closed()
+    Component.onDestruction: root.stopAgent()
     // A paste replaces the draft with what it reads; Pick then fixes what it missed
     function parse() {
         if (!input.text.trim()) return

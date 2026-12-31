@@ -7,7 +7,7 @@
 //! (`trash`), never deleted for good. A client on another machine keeps its
 //! files out of the trash's reach, so there its own delete takes them.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -16,11 +16,15 @@ use serde_json::{Value, json};
 use crate::Downloads;
 use anibeam_contract::*;
 use anibeam_foundation::services::Services;
+use anibeam_foundation::store::settings::{self as kv, EXCLUSIONS_OWED};
+use anibeam_releases::Endpoint;
+use anibeam_releases::kinds::FILTERED_RSS;
 use anibeam_releases::native::Native;
 use anibeam_releases::stats;
 
 use super::paths::{self, SavePaths};
 use super::qbt::{self, QbtClient};
+use super::rewire;
 use super::settings;
 use anibeam_library::trash;
 
@@ -168,11 +172,12 @@ async fn unique_name(
 /// The rule exactly as anirss writes it. qBittorrent 4.6 learned tags
 /// through `torrentParams`, which then overrides the flat keys whole, so
 /// the save path is said again inside it; older builds ignore the block.
+/// The excluded words are escaped, since the client reads them as wildcards (#1341).
 pub(super) fn rule_def(spec: &SubscriptionSpec, save_path: &str, tags: &[String]) -> Value {
     let mut rule = json!({
         "enabled": true,
         "mustContain": spec.must_contain,
-        "mustNotContain": spec.must_not_contain,
+        "mustNotContain": rewire::escaped(&spec.must_not_contain),
         "useRegex": false,
         "episodeFilter": "",
         "smartFilter": false,
@@ -372,15 +377,28 @@ pub(super) async fn subscriptions(
     downloads: &Downloads,
 ) -> Result<Vec<SubscriptionRule>, CoreError> {
     let qbt = super::qbt_client(downloads).await?;
-    subscriptions_on(downloads, &qbt).await
+    let rules = qbt.rules().await?;
+    if let Err(e) = mend_old_rules(downloads, &qbt, &rules).await {
+        tracing::warn!("old exclusions not escaped: {e}");
+    }
+    listed(downloads, &qbt, rules).await
 }
 
-/// [`subscriptions`] on a client already in hand, which nothing here starts.
+/// [`subscriptions`] on a client already in hand, which nothing here starts or changes.
 pub(super) async fn subscriptions_on(
     downloads: &Downloads,
     qbt: &QbtClient,
 ) -> Result<Vec<SubscriptionRule>, CoreError> {
     let rules = qbt.rules().await?;
+    listed(downloads, qbt, rules).await
+}
+
+/// `rules`, all the client holds, as the app lists them.
+async fn listed(
+    downloads: &Downloads,
+    qbt: &QbtClient,
+    rules: Value,
+) -> Result<Vec<SubscriptionRule>, CoreError> {
     let rules: Vec<(String, Value)> = rules
         .as_object()
         .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
@@ -426,6 +444,114 @@ pub(super) async fn subscriptions_on(
         }
     }
     Ok(out)
+}
+
+/// Escapes the bracketed exclusions of the subscriptions written before #1341, which kept a
+/// rule from ever taking a release. `rules` is what the client holds. Only a rule on a feed
+/// of an installed endpoint is changed: in one made by hand, `[0-9]` may be meant.
+///
+/// The first look at a client settles which words are old. Those in a rule on no known
+/// endpoint's feed, one not installed yet or without its credentials among them, are kept and
+/// tried again; every other word is left alone from then on, so a set written later stays.
+/// What was settled is kept in this data folder: another one on the same client looks anew.
+/// A core on a copy of the library leaves the real client's rules as they are.
+async fn mend_old_rules(
+    downloads: &Downloads,
+    qbt: &QbtClient,
+    rules: &Value,
+) -> Result<(), CoreError> {
+    if !downloads.unattended_allowed() {
+        return Ok(());
+    }
+    let services = &downloads.services;
+    // However its address is written, `localhost` or `127.0.0.1`, it is one client. Not the
+    // saved client's id: that one can be pointed at another server, whose rules are its own.
+    let client = settings::address_key(qbt.address());
+    let owed: BTreeMap<String, OldWords> = services
+        .store
+        .read(|c| kv::get_or_default(c, EXCLUSIONS_OWED))?;
+    let owed = owed.get(&client);
+    if owed.is_some_and(OldWords::is_empty) {
+        return Ok(());
+    }
+    let old: OldWords = rules
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, def)| {
+            let mut words = rewire::bare_sets(def);
+            if let Some(owed) = owed {
+                let owed = owed.get(name)?;
+                words.retain(|w| owed.contains(w));
+            }
+            (!words.is_empty()).then(|| (name.clone(), words))
+        })
+        .collect();
+    // Before any rule is written, so a run cut short still knows what was old
+    if owed != Some(&old) {
+        keep_owed(services, &client, old.clone())?;
+    }
+    if old.is_empty() {
+        return Ok(());
+    }
+    let owner = services.clone();
+    let endpoints: Vec<Endpoint> = blocking(move || anibeam_releases::repos::fillers(&owner))
+        .await?
+        .into_iter()
+        .map(|r| r.endpoint)
+        .collect();
+    if old
+        .keys()
+        .all(|name| excluded_by_us(&endpoints, &rules[name.as_str()]).is_none())
+    {
+        return Ok(());
+    }
+    let _one = downloads.rules.lock().await;
+    // Read again under the lock: a subscribe or a removal may have come between
+    let now = qbt.rules().await?;
+    let mut unplaced = OldWords::new();
+    for (name, words) in old {
+        let Some(def) = now.get(name.as_str()) else {
+            continue;
+        };
+        let Some(mended) = rewire::mended(def, &words) else {
+            continue;
+        };
+        match excluded_by_us(&endpoints, def) {
+            Some(true) => {
+                qbt.set_rule(&name, &mended).await?;
+                tracing::info!("escaped the exclusions of the subscription {name}");
+            }
+            Some(false) => {}
+            None => {
+                unplaced.insert(name, words);
+            }
+        }
+    }
+    keep_owed(services, &client, unplaced)
+}
+
+/// Whether the core wrote the exclusions in `rule`. A filtered-rss endpoint takes them in its
+/// address, so there any in the rule are someone's own, unless Repair moved them out of the
+/// search. None when no endpoint made the rule's feed.
+fn excluded_by_us(endpoints: &[Endpoint], rule: &Value) -> Option<bool> {
+    let feed = first_feed(rule);
+    let mut made = endpoints.iter().filter(|e| e.made_feed(&feed)).peekable();
+    made.peek()?;
+    Some(made.any(|e| e.kind != FILTERED_RSS) || rewire::repaired(rule, &feed))
+}
+
+/// Words a rule leaves out, still to be escaped, by the rule's name.
+type OldWords = BTreeMap<String, Vec<String>>;
+
+/// Notes what is still to be escaped in the rules of `client`.
+fn keep_owed(services: &Services, client: &str, words: OldWords) -> Result<(), CoreError> {
+    let client = client.to_string();
+    services.store.write(move |c| {
+        let mut owed: BTreeMap<String, OldWords> = kv::get_or_default(c, EXCLUSIONS_OWED)?;
+        owed.insert(client, words);
+        kv::set(c, EXCLUSIONS_OWED, &owed)
+    })
 }
 
 fn first_feed(rule: &Value) -> String {
@@ -491,6 +617,15 @@ pub(super) async fn remove(
     let _one = downloads.rules.lock().await;
     let plans = plan(&qbt, &unique, torrents, files, here, &saving.save_base).await?;
     if files {
+        // With the drive out nothing would reach the trash, and the files would come back
+        // with it
+        if here {
+            for p in &plans {
+                if let Some(path) = paths::drive_away(&downloads.services, &p.save_path)? {
+                    return Err(CoreError::Unavailable { path });
+                }
+            }
+        }
         let s = settings::read(&downloads.services)?;
         let default = match s.torrent_mode {
             TorrentMode::Managed => qbt.default_save_path().await.ok(),
@@ -792,6 +927,38 @@ mod tests {
             "magnet:?xt=urn:btih:abc&dn=a b"
         );
         assert_eq!(url_safe("https://x.org/é"), "https://x.org/%C3%A9");
+    }
+
+    /// A filtered-rss endpoint takes `-word` in its address, so a rule on it holds only what
+    /// someone wrote there by hand, or what Repair took out of the search (#1341).
+    #[test]
+    fn only_exclusions_the_core_wrote_into_a_rule_are_mended() {
+        let endpoints = [
+            Endpoint::new("board", FILTERED_RSS, "https://board.example/?page=rss"),
+            Endpoint::new("feed", "rss", "https://feed.example/rss?q={query}"),
+        ];
+        let on = |feed: &str, must: &str| json!({"affectedFeeds": [feed], "mustContain": must});
+        let by_us = |feed: &str| excluded_by_us(&endpoints, &on(feed, ""));
+        assert_eq!(by_us("https://feed.example/rss?q=Show"), Some(true));
+        assert_eq!(by_us("https://board.example/?page=rss&q=Show"), Some(false));
+        assert_eq!(by_us("https://other.example/rss?q=Show"), None);
+        assert_eq!(
+            excluded_by_us(&[], &on("https://feed.example/rss?q=Show", "")),
+            None
+        );
+
+        let search = |q: &str| anibeam_releases::endpoints::search_url(&endpoints[0], q);
+        let asked = "Show S03 1080p -[JP]";
+        for shorter in ["Show S03", "Show"] {
+            let feed = rewire::with_search(&search(asked), "q", shorter);
+            let terms = rewire::local_terms(asked, shorter);
+            let rule = rewire::narrowed(&on(&search(asked), ""), &terms, &feed);
+            assert_eq!(excluded_by_us(&endpoints, &rule), Some(true), "{rule}");
+        }
+        // As the search itself writes it, whatever was added to the rule by hand
+        for rule in [on(&search("Show S03"), "1080p"), on(&search("Show"), "")] {
+            assert_eq!(excluded_by_us(&endpoints, &rule), Some(false), "{rule}");
+        }
     }
 
     #[test]

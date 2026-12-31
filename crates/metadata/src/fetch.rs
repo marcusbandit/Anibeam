@@ -211,6 +211,9 @@ pub(crate) async fn reread_after_record(metadata: &Metadata, series: u64) {
 /// later cleared does not put the series straight back in front of the
 /// auto-match: the user cleared it because the answer was wrong, and the
 /// same search would find the same wrong answer again.
+///
+/// The TMDB id an old row carries beside its AniList id (#1683) stays while the
+/// AniList id does. Clearing it is a changed id, which drops the show's schedule notes.
 pub fn write_match_only(
     tx: &Transaction,
     series: u64,
@@ -221,7 +224,9 @@ pub fn write_match_only(
     now: i64,
 ) -> Result<(), CoreError> {
     tx.execute(
-        "UPDATE series SET provider = ?2, anilist_id = ?3, mal_id = ?4, tmdb_id = NULL, tmdb_kind = NULL, tvmaze_id = NULL,
+        "UPDATE series SET provider = ?2, anilist_id = ?3, mal_id = ?4, tvmaze_id = NULL,
+                tmdb_id = CASE WHEN anilist_id = ?3 THEN tmdb_id END,
+                tmdb_kind = CASE WHEN anilist_id = ?3 THEN tmdb_kind END,
                 confirmed = ?5, matched_at = ?6, attempted_at = ?6, attempt_version = ?7,
                 episodes_set = CASE WHEN anilist_id IS ?3 AND mal_id IS ?4 THEN episodes_set END,
                 logo_choice = CASE WHEN anilist_id IS ?3 THEN logo_choice END
@@ -683,6 +688,42 @@ mod tests {
             },
         }))
         .unwrap()
+    }
+
+    /// #1683: a refresh writes the match a row already has. A TMDB id beside its AniList
+    /// id stays through that, and the schedule notes with it; another match takes both.
+    #[test]
+    fn a_refresh_keeps_the_tmdb_id_beside_an_anilist_id_and_the_notes() {
+        let mut c = testing::conn();
+        c.execute_batch(
+            "INSERT INTO sources (id, path, added_at) VALUES (1, '/tv', 0);
+             INSERT INTO anilist_media (id, fetched_at, raw) VALUES (10, 0, '{}'), (11, 0, '{}');
+             INSERT INTO series (id, source_id, kind, path, folder_name, added_at, provider, anilist_id, mal_id, tmdb_id, tmdb_kind) VALUES
+                 (1, 1, 'show', '/tv/Quiet Harbour', 'Quiet Harbour', 0, 'anilist', 10, 100, 20, 'tv'),
+                 (2, 1, 'show', '/tv/Low Tide', 'Low Tide', 0, 'tmdb', NULL, NULL, 21, 'tv');
+             INSERT INTO schedule_notes (series_id, first, last, at, set_at) VALUES (1, 3, 3, 900, 1), (2, 3, 3, 900, 1);",
+        )
+        .unwrap();
+        let tx = c.transaction().unwrap();
+        let row = |series: i64| -> (Option<i64>, Option<String>, i64) {
+            tx.query_row(
+                "SELECT tmdb_id, tmdb_kind, (SELECT count(*) FROM schedule_notes n WHERE n.series_id = s.id)
+                 FROM series s WHERE id = ?1",
+                [series],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap()
+        };
+        let write = |series, provider, anilist, mal| {
+            write_match_only(&tx, series, provider, anilist, mal, true, 5).unwrap();
+        };
+        write(1, Provider::Anilist, Some(10), Some(100));
+        assert_eq!(row(1), (Some(20), Some("tv".into()), 1));
+        write(1, Provider::Anilist, Some(11), Some(100));
+        assert_eq!(row(1), (None, None, 0));
+        // No AniList id before or after is no match kept.
+        write(2, Provider::Mal, None, Some(200));
+        assert_eq!(row(2), (None, None, 0));
     }
 
     #[test]

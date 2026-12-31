@@ -271,7 +271,8 @@ pub fn same_address(a: &str, b: &str) -> bool {
     address_key(a) == address_key(b)
 }
 
-fn address_key(url: &str) -> String {
+/// `url` as every address of the same server reads (`same_address`).
+pub(crate) fn address_key(url: &str) -> String {
     let url = url.trim();
     let with_scheme;
     let url = if url.contains("://") {
