@@ -194,7 +194,7 @@ pub fn asleep() -> Vec<PathBuf> {
 mod table {
     use super::*;
     use rustix::event::{PollFd, PollFlags, poll};
-    use std::collections::HashSet;
+    use std::collections::{HashMap, HashSet};
     use std::fs::File;
     use std::io::{self, Read, Seek};
     use std::os::unix::ffi::OsStringExt;
@@ -215,6 +215,8 @@ mod table {
         at: PathBuf,
         /// An automount, which mounts the real thing once it is looked at.
         auto: bool,
+        /// The drive, or the server and its folder.
+        from: Vec<u8>,
         /// A network share, by its kind and its server: it mounts the server's
         /// other shares inside it the same way.
         share: Option<Vec<u8>>,
@@ -226,7 +228,12 @@ mod table {
     pub struct Moved {
         pub at: PathBuf,
         pub came: bool,
+        /// It is what an automount had there before it let it go idle.
+        pub again: bool,
     }
+
+    /// By mount point, the drive an automount let go idle there, and its root.
+    type LetGo = HashMap<PathBuf, (Vec<u8>, Vec<u8>)>;
 
     fn read() -> HashSet<Mount> {
         parse(&std::fs::read(TABLE).unwrap_or_default())
@@ -270,6 +277,7 @@ mod table {
             // Opened before it is first read, so no change falls between.
             let table = File::open(TABLE)?;
             let mut before = parse(&std::fs::read(TABLE)?);
+            let mut let_go = LetGo::new();
             let (stop, stopped) = UnixStream::pair()?;
             let thread = std::thread::Builder::new()
                 .name("mount table".into())
@@ -294,7 +302,7 @@ mod table {
                             continue;
                         }
                         let now = parse(&now);
-                        let moved = difference(&before, &now);
+                        let moved = difference(&before, &now, &mut let_go);
                         before = now;
                         if !moved.is_empty() {
                             changed(moved);
@@ -333,6 +341,7 @@ mod table {
                     root,
                     at,
                     auto: kind == b"autofs",
+                    from: from.to_vec(),
                     share: share(kind, from),
                 })
             })
@@ -390,21 +399,35 @@ mod table {
 
     /// The mount points that differ between two readings of the table. Not
     /// those an automount has only let go idle: looking at one would mount
-    /// it again, and its drive would never spin down.
-    fn difference(before: &HashSet<Mount>, now: &HashSet<Mount>) -> Vec<Moved> {
-        let came = now.difference(before).map(|m| (m, true));
-        let gone = before.difference(now).map(|m| (m, false));
-        let mut moved: Vec<Moved> = came
-            .chain(gone.filter(|(m, _)| !(m.auto || idle(before, now, m))))
-            .map(|(m, came)| Moved {
+    /// it again, and its drive would never spin down. `let_go` keeps those
+    /// from one call to the next.
+    fn difference(before: &HashSet<Mount>, now: &HashSet<Mount>, let_go: &mut LetGo) -> Vec<Moved> {
+        let mut moved = Vec::new();
+        for m in before.difference(now).filter(|m| !m.auto) {
+            if idle(before, now, m) {
+                let_go.insert(m.at.clone(), (m.from.clone(), m.root.clone()));
+            } else {
+                moved.push(Moved {
+                    at: m.at.clone(),
+                    came: false,
+                    again: false,
+                });
+            }
+        }
+        for m in now.difference(before) {
+            let was = (!m.auto).then(|| let_go.remove(&m.at)).flatten();
+            moved.push(Moved {
                 at: m.at.clone(),
-                came,
-            })
-            .collect();
-        // Backwards, so that of those at one place the one that came is kept.
-        moved.sort_unstable_by(|a, b| b.cmp(a));
+                came: true,
+                again: was.is_some_and(|(from, root)| from == m.from && root == m.root),
+            });
+        }
+        // Of those at one place, one that came is kept, and first one that is new.
+        moved.sort_unstable_by(|a, b| {
+            let rank = |m: &Moved| (!m.came, m.again);
+            a.at.cmp(&b.at).then(rank(a).cmp(&rank(b)))
+        });
         moved.dedup_by(|b, a| a.at == b.at);
-        moved.reverse();
         moved
     }
 
@@ -424,7 +447,8 @@ mod table {
         }
 
         fn points(before: &str, now: &str) -> Vec<(PathBuf, bool)> {
-            let moved = difference(&parse(before.as_bytes()), &parse(now.as_bytes()));
+            let (before, now) = (parse(before.as_bytes()), parse(now.as_bytes()));
+            let moved = difference(&before, &now, &mut LetGo::new());
             moved.into_iter().map(|m| (m.at, m.came)).collect()
         }
 
@@ -459,6 +483,27 @@ mod table {
             assert_eq!(points(ROOT, &idle), at("/mnt/drive", true));
             assert_eq!(points(&idle, &busy), at("/mnt/drive", true));
             assert!(points(&busy, &idle).is_empty());
+        }
+
+        #[test]
+        fn an_automount_that_wakes_with_the_same_drive_says_so() {
+            let idle = format!("{ROOT}80 29 0:50 / /mnt/disk rw - autofs systemd-1 rw\n");
+            let busy = |id: u32, from: &str| {
+                format!("{idle}{id} 80 0:{id} / /mnt/disk rw - btrfs {from} rw\n")
+            };
+            let mut let_go = LetGo::new();
+            let mut then = |before: &str, now: &str| {
+                let (before, now) = (parse(before.as_bytes()), parse(now.as_bytes()));
+                let moved = difference(&before, &now, &mut let_go);
+                moved.iter().map(|m| (m.came, m.again)).collect::<Vec<_>>()
+            };
+            let one = busy(90, "/dev/sdb1");
+            assert_eq!(then(&idle, &one), [(true, false)]);
+            assert!(then(&one, &idle).is_empty());
+            let woken = busy(91, "/dev/sdb1");
+            assert_eq!(then(&idle, &woken), [(true, true)]);
+            assert!(then(&woken, &idle).is_empty());
+            assert_eq!(then(&idle, &busy(92, "/dev/sdc1")), [(true, false)]);
         }
 
         /// `/homes` is an automount of network homes, and a share is mounted by

@@ -295,14 +295,19 @@ impl Library {
                 }
                 Trigger::Mounted { source, at } => {
                     if let Some(watcher) = self.watcher().as_ref() {
-                        watcher.mounted_inside(&source, &at);
+                        watcher.moved_inside(&source, &at);
                     }
                     paths.push(at);
                 }
                 // Nothing to read: only that what is there now is not it.
-                Trigger::Unmounted(at) => {
+                Trigger::Unmounted { source, at } => {
                     if let Some(watcher) = self.watcher().as_ref() {
-                        watcher.raise_doubt(&at);
+                        watcher.moved_inside(&source, &at);
+                    }
+                }
+                Trigger::Woken { source, at } => {
+                    if let Some(watcher) = self.watcher().as_ref() {
+                        watcher.owe_inner(&source, at);
                     }
                 }
                 // Comes back through here as an Ingest once it is written.

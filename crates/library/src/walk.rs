@@ -328,6 +328,8 @@ struct Listing {
     dirs: Vec<PathBuf>,
     videos: Vec<PathBuf>,
     subtitles: Vec<String>,
+    /// The drive failed before it named anything.
+    nothing: bool,
 }
 
 /// Whether a read failed because of the drive or the server, as when it is
@@ -349,11 +351,7 @@ fn drive_failed(e: &std::io::Error) -> bool {
 /// What is in a folder. What the drive did not give goes in `unread`, and a file
 /// it named without giving the rest is still the video its name says.
 fn list(dir: &Path, unread: &mut Vec<String>) -> Listing {
-    let mut out = Listing {
-        dirs: Vec::new(),
-        videos: Vec::new(),
-        subtitles: Vec::new(),
-    };
+    let mut out = Listing::default();
     let mut entries: Vec<PathBuf> = Vec::new();
     let read = fs::read_dir(dir).and_then(|all| {
         for entry in all {
@@ -363,6 +361,7 @@ fn list(dir: &Path, unread: &mut Vec<String>) -> Listing {
     });
     if read.is_err_and(|e| drive_failed(&e)) {
         unread.push(dir.to_string_lossy().into_owned());
+        out.nothing = entries.is_empty();
     }
     entries.sort();
     for p in entries {
@@ -432,6 +431,11 @@ struct WalkState {
     /// taken to be there still, and so is what a folder that failed did not name.
     alone: Vec<String>,
     known: Vec<String>,
+    /// Folders that failed, and then so did one below them: a server that is down
+    /// takes seconds to say so each time, so the rest of them is not asked for.
+    silent: Vec<String>,
+    /// Folders that failed after they had named something.
+    partly: HashSet<String>,
     /// The files on record that were taken to be there so far.
     unsure: HashSet<String>,
     /// A video read as if it were there already ([`scan_with`]).
@@ -448,6 +452,8 @@ impl WalkState {
             unread: Vec::new(),
             alone: Vec::new(),
             known: Vec::new(),
+            silent: Vec::new(),
+            partly: HashSet::new(),
             unsure: HashSet::new(),
             planned: None,
         }
@@ -477,13 +483,23 @@ impl WalkState {
         }
         let text = dir.to_string_lossy();
         let before = self.unread.len();
-        let mut raw = if self.alone.iter().any(|a| under(&text, a)) {
+        let left = |s: &Self| s.alone.iter().chain(&s.silent).any(|a| under(&text, a));
+        let mut raw = if left(self) {
             Listing::default()
         } else {
             list(dir, &mut self.unread)
         };
+        if raw.nothing {
+            let above = self.unread[..before].iter();
+            let mut above = above.filter(|a| under(&text, a) && !self.partly.contains(*a));
+            if let Some(above) = above.next().cloned() {
+                self.silent.push(above);
+            }
+        } else if self.unread[before..].iter().any(|u| *u == text) {
+            self.partly.insert(text.to_string());
+        }
         // Only what failed here: a folder below one that failed answers for itself.
-        let alone = self.alone.iter();
+        let alone = self.alone.iter().chain(&self.silent);
         let alone = alone.filter(|a| under(&text, a) || under(a, &text));
         let failed: Vec<String> = self.unread[before..].iter().chain(alone).cloned().collect();
         let on_record = self.not_given(&text, &raw, &failed);
@@ -506,15 +522,27 @@ impl WalkState {
                 into.sort();
             }
         }
-        let dirs: Vec<PathBuf> = raw
-            .dirs
-            .into_iter()
-            .filter(|d| self.visited.insert(canonical_path(d)))
-            .collect();
+        let mut dirs = Vec::with_capacity(raw.dirs.len());
+        for d in raw.dirs {
+            let real = if left(self) {
+                d.clone()
+            } else {
+                fs::canonicalize(&d).unwrap_or_else(|e| {
+                    if raw.nothing && drive_failed(&e) {
+                        self.silent.push(text.to_string());
+                    }
+                    d.clone()
+                })
+            };
+            if self.visited.insert(real) {
+                dirs.push(d);
+            }
+        }
         let l = Rc::new(Listing {
             dirs,
             videos: raw.videos,
             subtitles: raw.subtitles,
+            nothing: raw.nothing,
         });
         self.listings.insert(dir.to_path_buf(), Rc::clone(&l));
         l
@@ -639,7 +667,12 @@ fn file_meta(p: &Path) -> (u64, i64) {
         .unwrap_or((0, 0))
 }
 
-fn scanned_file(p: &Path, folder_season: Option<u32>, subtitles: &[String]) -> ScannedFile {
+fn scanned_file(
+    state: &WalkState,
+    p: &Path,
+    folder_season: Option<u32>,
+    subtitles: &[String],
+) -> ScannedFile {
     let name = p
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -667,9 +700,15 @@ fn scanned_file(p: &Path, folder_season: Option<u32>, subtitles: &[String]) -> S
         ),
         None => clean_episode_title(&name),
     };
-    let (size, mtime) = file_meta(p);
+    let path = p.to_string_lossy().into_owned();
+    // The record has them for one that was taken to be there.
+    let (size, mtime) = if state.unsure.contains(&path) {
+        (0, 0)
+    } else {
+        file_meta(p)
+    };
     ScannedFile {
-        path: p.to_string_lossy().into_owned(),
+        path,
         size,
         mtime,
         episode_key: episode_key(&classified, &name),
@@ -702,7 +741,7 @@ fn film(state: &mut WalkState, p: &Path, use_folder_title: bool, in_movies: bool
         .as_deref()
         .map(|l| l.subtitles.as_slice())
         .unwrap_or(&[]);
-    let mut f = scanned_file(p, None, subtitles);
+    let mut f = scanned_file(state, p, None, subtitles);
     f.classified.season = None;
     // A film in a Movies folder is its one file, so a number its name happens to
     // carry is no episode of it: it reads as episode 1, the way a film record reads
@@ -747,7 +786,7 @@ fn collect_videos_in_subtree(
         let season_here = extract_season_number(&name).or(parent_season);
         let l = state.list(dir);
         for v in &l.videos {
-            let f = scanned_file(v, season_here, &l.subtitles);
+            let f = scanned_file(state, v, season_here, &l.subtitles);
             if seen.insert(f.path.clone()) {
                 out.push(f);
             }
@@ -1149,6 +1188,46 @@ mod tests {
         let failed = [text("/lib/Show/01.mkv")];
         assert_eq!(state.not_given("/lib/Show", &given, &failed), failed);
         assert_eq!(state.unsure, HashSet::from(failed));
+    }
+
+    /// A server that is down: every question about it waits, so it gets few of them.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_fails_twice_is_read_from_the_record() {
+        let tmp = tempfile::tempdir().unwrap();
+        // A name too long to be there fails, and not as one that is not there.
+        let nas = tmp.path().join("n".repeat(300));
+        let mut state = WalkState::new(tmp.path());
+        let text = |p: PathBuf| p.to_string_lossy().into_owned();
+        for show in ["One", "Two", "Two/More", "Three"] {
+            state.known.push(text(nas.join(show).join("01.mkv")));
+        }
+        let mut found = Vec::new();
+        let mut next = vec![nas.clone()];
+        while let Some(dir) = next.pop() {
+            let here = state.list(&dir);
+            found.extend(here.videos.iter().cloned().map(text));
+            next.extend(here.dirs.iter().cloned());
+        }
+        found.sort();
+        let mut known = state.known.clone();
+        known.sort();
+        assert_eq!(found, known);
+        assert_eq!(state.unsure.len(), 4);
+        assert_eq!(state.unread, [text(nas.clone())], "asked for once");
+        assert_eq!(state.silent, [text(nas)]);
+    }
+
+    #[test]
+    fn a_file_in_a_folder_left_alone_is_not_looked_at() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("Show").join("Show - 01.mkv");
+        touch(&file);
+        let text = |p: &Path| p.to_string_lossy().into_owned();
+        let alone = vec![text(file.parent().unwrap())];
+        let walked = read_source(tmp.path(), vec![text(&file)], alone).unwrap();
+        let files = &walked.series[0].files;
+        assert_eq!((files.len(), files[0].size), (1, 0));
     }
 
     /// What is there and leads nowhere is not a drive that failed.

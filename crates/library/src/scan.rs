@@ -526,13 +526,15 @@ pub fn reconcile_source(
     let mut lost_a_file: HashSet<u64> = HashSet::new();
     for s in in_scope_series {
         let key = (s.kind.as_str().to_string(), s.path.clone());
+        // A name read without what is beside the files is no better than the one on record.
+        let all_unseen = s.files.iter().all(|f| unseen.contains(f.path.as_str()));
         let mut renamed = false;
         let (id, was_missing, is_new) = match existing.get(&key) {
             Some(e) => {
                 // The same path under a new name is a better reading of it. The auto-match
                 // searched for the old one, so a miss gets another look; a match the user
                 // cleared has no version and stays out.
-                renamed = e.name != s.name;
+                renamed = e.name != s.name && !all_unseen;
                 if renamed {
                     tx.execute(
                         "UPDATE series SET attempted_at = NULL, attempt_version = NULL
@@ -542,7 +544,7 @@ pub fn reconcile_source(
                 }
                 tx.execute(
                     "UPDATE series SET folder_name = ?2, missing_since = NULL WHERE id = ?1",
-                    params![e.id as i64, s.name],
+                    params![e.id as i64, if all_unseen { &e.name } else { &s.name }],
                 )?;
                 (e.id, e.missing, false)
             }
@@ -1065,9 +1067,10 @@ impl OnRecord {
 
 /// Whether what is on record in `at`, a folder that was left alone, has just come up
 /// in a folder beside it: its drive was mounted under another name. A copy on a drive
-/// that is on record itself is not that.
-fn is_elsewhere(shows: &[KnownSeries], scanned: &[ScannedSeries], at: &str) -> bool {
-    let at = Path::new(at);
+/// that is on record itself is not that, unless a person has `named` the source: the new
+/// place may have been read while the drive was still in both.
+fn is_elsewhere(shows: &[KnownSeries], scanned: &[ScannedSeries], at: &str, named: bool) -> bool {
+    let (folder, at) = (at.to_string(), Path::new(at));
     let Some(beside) = at.parent() else {
         return false;
     };
@@ -1081,7 +1084,11 @@ fn is_elsewhere(shows: &[KnownSeries], scanned: &[ScannedSeries], at: &str) -> b
     }
     let mut found: HashMap<&std::ffi::OsStr, usize> = HashMap::new();
     let files = scanned.iter().flat_map(|s| &s.files);
-    for f in files.filter(|f| !known.contains(f.path.as_str())) {
+    // Not what the walk put in from the record.
+    let news = |f: &&walk::ScannedFile| {
+        named && !under(&f.path, &folder) || !known.contains(f.path.as_str())
+    };
+    for f in files.filter(news) {
         let Ok(rest) = Path::new(&f.path).strip_prefix(beside) else {
             continue;
         };
@@ -1117,7 +1124,8 @@ fn known_there(
 /// What a folder has instead of its shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Without {
-    /// Nothing at all, as the mount point of a drive that is out.
+    /// Nothing at all, as the mount point of a drive that is out, or for a folder
+    /// inside a source, no video.
     Empty,
     Unreadable,
     Other,
@@ -1149,6 +1157,13 @@ enum Found {
     Moved,
 }
 
+/// Whether a folder is not there, which a server that is down takes its time to say.
+async fn is_gone(folder: &str) -> Result<bool, CoreError> {
+    let at = PathBuf::from(folder);
+    let gone = tokio::task::spawn_blocking(move || !at.is_dir());
+    gone.await.map_err(|e| CoreError::internal(e.to_string()))
+}
+
 /// Looks for the shows on record at `folder`, a source's own or one inside it.
 /// The first time they are not there it looks twice: a desktop makes the folder
 /// it mounts a drive on first, and removes it after the drive.
@@ -1159,11 +1174,10 @@ async fn look_for_shows(
     folder: &str,
 ) -> Result<Found, CoreError> {
     let doubt = library.doubt(folder);
-    let gone = || !Path::new(folder).is_dir();
     if holds_its_shows(library, source, folder).await? {
         return Ok(Found::Shows);
     }
-    if gone() {
+    if is_gone(folder).await? {
         // Another one there later is said again.
         recover(&library.state.refused).remove(folder);
         return Ok(Found::Moved);
@@ -1171,18 +1185,18 @@ async fn look_for_shows(
     if !recover(&library.state.refused).contains_key(folder) {
         tokio::time::sleep(MOUNTING).await;
         ctx.checkpoint()?;
-        if library.doubt(folder) != doubt || gone() {
+        if library.doubt(folder) != doubt || is_gone(folder).await? {
             return Ok(Found::Moved);
         }
         if holds_its_shows(library, source, folder).await? {
             return Ok(Found::Shows);
         }
     }
-    let at = PathBuf::from(folder);
+    let (at, inside) = (PathBuf::from(folder), folder != source.path);
     let why = tokio::task::spawn_blocking(move || {
         if !mounts::readable(&at) {
             Without::Unreadable
-        } else if walk::names(&at).is_empty() {
+        } else if walk::names(&at).is_empty() || inside && walk::videos(&at).is_empty() {
             Without::Empty
         } else {
             Without::Other
@@ -1906,6 +1920,7 @@ struct Reading {
     library: Arc<Library>,
     path: String,
     source: u64,
+    available: bool,
     /// It has been read or is not there, or nothing was looking.
     over: bool,
 }
@@ -1916,6 +1931,7 @@ impl Reading {
             library: library.clone(),
             path: target.path.clone(),
             source: target.id,
+            available: target.available,
             over: !library.awaits(&target.path),
         }
     }
@@ -1928,8 +1944,11 @@ impl Reading {
 impl Drop for Reading {
     fn drop(&mut self) {
         if !self.over {
-            self.library.await_shows(&self.path, self.source);
-            // One at a time, so only when that was not on a share.
+            // Of one that is there they are there too, which would start the scan again.
+            if !self.available || self.library.doubt(&self.path).is_some() {
+                self.library.await_shows(&self.path, self.source);
+            }
+            // One at a time, so only when nothing looks for the source itself.
             let inside = self.library.doubts_inside(&self.path);
             let inside = inside.into_iter().map(|(at, _)| at).collect();
             self.library.await_inside(&self.path, self.source, inside);
@@ -2164,7 +2183,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                                 let known: Vec<_> = files.map(|(path, _)| path.clone()).collect();
                                 let walked = walk::read_source(root, known.clone(), alone.clone())?;
                                 let before = alone.len();
-                                alone.retain(|at| !is_elsewhere(&shows, &walked.series, at));
+                                alone.retain(|at| !is_elsewhere(&shows, &walked.series, at, named));
                                 if alone.len() == before {
                                     return Ok(walked);
                                 }
@@ -2311,6 +2330,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     // The read worked, so now the source really is back.
                     if !target.available {
                         set_available(&library, ctx, source_id, &path, true, None).await?;
+                        reading.available = true;
                     }
                     recover(&library.state.refused).remove(&path);
                     if news {
@@ -3959,6 +3979,13 @@ mod tests {
         assert_eq!(left, ["/lib/Wrapper/Unread"]);
     }
 
+    fn unmounted(source: &str, at: impl Into<String>) -> Trigger {
+        Trigger::Unmounted {
+            source: source.to_string(),
+            at: at.into(),
+        }
+    }
+
     fn files_of(store: &Store) -> Vec<(String, String)> {
         let sql = "SELECT s.path, f.path FROM series s JOIN files f ON f.series_id = s.id
                    ORDER BY s.path, f.path";
@@ -4103,7 +4130,7 @@ mod tests {
         std::fs::remove_dir_all(&inner).unwrap();
         let gone = || {
             vec![
-                Trigger::Unmounted(inner.to_string_lossy().into_owned()),
+                unmounted(&path, inner.to_string_lossy()),
                 Trigger::Source(path.clone()),
             ]
         };
@@ -4166,7 +4193,7 @@ mod tests {
         assert_eq!(rescan(), 2);
         add("Newer");
         assert_eq!(rescan(), 2);
-        library.on_watch_triggers(vec![Trigger::Unmounted(format!("{path}/Newer"))]);
+        library.on_watch_triggers(vec![unmounted(&path, format!("{path}/Newer"))]);
         assert_eq!(rescan(), 3);
         library.stop_watcher();
         running.shutdown();
@@ -4193,7 +4220,7 @@ mod tests {
 
         std::fs::remove_dir_all(&one).unwrap();
         library.on_watch_triggers(vec![
-            Trigger::Unmounted(one.to_string_lossy().into_owned()),
+            unmounted(&path, one.to_string_lossy()),
             Trigger::Source(path.clone()),
         ]);
         finish(&library);
@@ -4307,8 +4334,8 @@ mod tests {
         std::fs::rename(lib.join("Other"), dir.path().join("Other")).unwrap();
         std::fs::create_dir(lib.join("Drive")).unwrap();
         library.on_watch_triggers(vec![
-            Trigger::Unmounted(format!("{path}/Drive")),
-            Trigger::Unmounted(format!("{path}/Other")),
+            unmounted(&path, format!("{path}/Drive")),
+            unmounted(&path, format!("{path}/Other")),
             Trigger::Mounted {
                 source: path.clone(),
                 at: format!("{path}/Drive1"),
@@ -4327,6 +4354,62 @@ mod tests {
         assert_eq!(doubts.len(), 1, "only the drive that is out: {doubts:?}");
         library.stop_watcher();
         running.shutdown();
+    }
+
+    /// The drive was mounted in its new place first, and only then let go of the old one.
+    #[test]
+    fn a_drive_read_in_both_places_leaves_the_old_one_when_its_source_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let (running, library) = library_with_a_show(dir.path());
+        let store = running.services.store.clone();
+        let lib = dir.path().join("lib");
+        let path = lib.to_string_lossy().into_owned();
+        for drive in ["Old", "New"] {
+            let show = lib.join(drive).join("Two");
+            std::fs::create_dir_all(&show).unwrap();
+            let file = std::fs::File::create(show.join("Two - 01.mkv")).unwrap();
+            file.set_len(10).unwrap();
+            let at = std::time::UNIX_EPOCH + Duration::from_secs(1_000);
+            file.set_modified(at).unwrap();
+        }
+        start(&library, ScanScope::Source(1));
+        finish(&library);
+        assert_eq!(files_of(&store).len(), 3);
+        std::fs::remove_dir_all(lib.join("Old/Two")).unwrap();
+        library.on_watch_triggers(vec![unmounted(&path, format!("{path}/Old"))]);
+        // It could be a copy, and the drive only unplugged.
+        scan(&library, None).unwrap();
+        finish(&library);
+        assert_eq!(files_of(&store).len(), 3);
+        scan(&library, Some(1)).unwrap();
+        finish(&library);
+        let files: Vec<String> = files_of(&store).into_iter().map(|(_, f)| f).collect();
+        let want = ["New/Two/Two - 01.mkv", "Show/Show - 01.mkv"];
+        assert_eq!(files, want.map(|f| format!("{path}/{f}")));
+        library.stop_watcher();
+        running.shutdown();
+    }
+
+    /// The folder beside a film is not on record, so without it the film would be
+    /// named after its own folder.
+    #[test]
+    fn a_film_on_a_drive_that_is_out_keeps_its_name() {
+        let (_dir, store) = store_with_source();
+        let film = "/lib/Movies/Some Film (2012)/some.film.mkv";
+        let read = |name: &str| [scanned(SeriesKind::Movie, film, name, &[film])];
+        let named = |walked: [ScannedSeries; 1], unknown: Vec<String>| -> (usize, String) {
+            store
+                .tx(move |tx| {
+                    let r = reconcile_source(tx, 1, &walked, &unknown, None, 20)?;
+                    let name = tx.query_row("SELECT folder_name FROM series", [], |r| r.get(0))?;
+                    Ok((r.changed.len(), name))
+                })
+                .unwrap()
+        };
+        assert_eq!(named(read("some film"), vec![]).1, "some film");
+        let out = named(read("Some Film"), vec![film.to_string()]);
+        assert_eq!(out, (0, "some film".to_string()));
+        assert_eq!(named(read("Some Film"), vec![]).1, "Some Film");
     }
 
     /// The same as for a source, for a drive mounted on a folder inside one.
