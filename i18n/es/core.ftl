@@ -350,6 +350,7 @@ core-cast-device-gone = Ese dispositivo ya no está en la red
 core-cast-not-a-playlist = no es una dirección de lista de reproducción
 core-cast-nothing = No se está enviando nada
 core-cast-still-starting = El dispositivo aún está arrancando
+core-cast-subtitles-inside = Los subtítulos guardados dentro de este archivo no se pueden enviar a una tele. Usa un archivo de subtítulos aparte junto al episodio o envía el episodio con los subtítulos desactivados.
 core-cast-no-route = este dispositivo no tiene ruta hasta la tele
 core-cast-no-control = la tele no dio ninguna dirección de control
 core-cast-not-handed = el otro ordenador no pudo enviar el episodio: { $error }

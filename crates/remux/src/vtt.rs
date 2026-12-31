@@ -3,6 +3,7 @@
 //! drawings and karaoke timing are dropped, the words stay.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 /// One subtitle line. Lines sort as they are shown: by start, then by the order the script
 /// gives them.
@@ -163,6 +164,18 @@ fn parse_time(s: &str) -> Option<u64> {
         _ => frac[..3].parse::<u64>().ok()?,
     };
     Some(((h * 60 + m) * 60 + sec) * 1000 + frac_ms)
+}
+
+/// The lines of the subtitle file at `path`. None when it cannot be read: the episode is
+/// worth more than its subtitles.
+pub fn read(path: &Path) -> Option<Vec<Line>> {
+    match std::fs::read(path) {
+        Ok(text) => Some(parse_file(&String::from_utf8_lossy(&text))),
+        Err(e) => {
+            tracing::warn!("cast: subtitles left out, {}: {e}", path.display());
+            None
+        }
+    }
 }
 
 /// Lines from a whole subtitle file beside the episode, ASS or SRT by its contents.
