@@ -276,6 +276,7 @@ fn a_download_aimed_at_the_host_is_answered_there() {
         Call::DownloadMovie {
             link: "magnet:?xt=urn:btih:0000000000000000000000000000000000000001".into(),
             needs_video: false,
+            provider: String::new(),
             to: vec![aimed(&host)],
         },
     );
@@ -1338,6 +1339,7 @@ fn a_host_still_at_it_is_not_said_to_be_done_and_a_local_link_goes_as_a_magnet()
         Call::DownloadMovie {
             link: "magnet:?xt=urn:btih:0000000000000000000000000000000000000002".into(),
             needs_video: true,
+            provider: String::new(),
             to: vec![aimed(&host)],
         },
     );
@@ -1361,6 +1363,7 @@ fn a_host_still_at_it_is_not_said_to_be_done_and_a_local_link_goes_as_a_magnet()
         Call::DownloadMovie {
             link: "magnet:?xt=urn:btih:0000000000000000000000000000000000000003".into(),
             needs_video: true,
+            provider: String::new(),
             to: vec![aimed(&host)],
         },
     );
@@ -1440,6 +1443,7 @@ fn with_client(core: &Core) {
         active_client: String::new(),
         prune_finished_feeds: true,
         rolling: Default::default(),
+        seed_rooms: false,
     };
     core.call(Call::SetDownloadSettings {
         settings,
@@ -1562,6 +1566,7 @@ fn a_read_of_the_torrents_ends_though_the_asker_hung_up() {
             active_client: String::new(),
             prune_finished_feeds: true,
             rolling: Default::default(),
+            seed_rooms: false,
         },
         torrent_password: Some("pw".into()),
     })

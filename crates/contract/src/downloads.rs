@@ -481,7 +481,10 @@ pub struct TorrentsNow {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Enum)]
 pub enum TorrentAction {
     Stop,
+    /// Goes on with the torrents that are not done. One that is only seeds when told to.
     Start,
+    /// Seeds finished torrents (#2286).
+    Seed,
     /// Removes the torrents from qBittorrent; with `files` their data too.
     Delete {
         files: bool,
@@ -640,6 +643,10 @@ pub struct DownloadSettings {
     /// How long downloads roll (`downloads::rolling`).
     #[serde(default)]
     pub rolling: RollingSettings,
+    /// As a room's host, seed the room's episode to its members when nobody else does
+    /// (`playback::room::share`). Off until the person turns it on (#2286).
+    #[serde(default)]
+    pub seed_rooms: bool,
 }
 
 /// Rolling download: a long show is fetched a window of episodes at a
@@ -861,6 +868,10 @@ pub struct InstalledEndpoint {
     /// go to a different host (`update_host`).
     pub update_asks: bool,
     pub update_host: Option<String>,
+    /// What is downloaded from it seeds once it is done. Off until the person turns it
+    /// on (#2286).
+    #[serde(default)]
+    pub seeds: bool,
 }
 
 /// A value for one `auth` field.

@@ -1253,6 +1253,7 @@ torrent-row-time-left = 残り{ $time }
 torrent-row-seeders = シード{ $count }
 torrent-row-rolling = 先読み、全{ $total }話中 第{ $next }〜{ $through }話
 torrent-row-stop = 停止
+torrent-row-seed = シード
 
 ## SourceRow
 
@@ -1980,6 +1981,8 @@ settings-find-torrent-client =
     .words = qbittorrent パスワード ユーザー名 アドレス webui シードボックス トレント
 settings-find-next-few =
     .words = 先読み ローリング エピソード 先 削除 視聴済み 残す ディスク 容量
+settings-find-seeding =
+    .words = シード シーディング アップロード 共有比 レシオ トレント ルーム seed
 settings-find-unsubscribe =
     .words = 整理 フィード 放送終了 購読解除
 settings-find-delete-watched =
@@ -2087,6 +2090,8 @@ settings-downloads-roll-over = 先読みの基準話数
 settings-downloads-roll-watched = 視聴済みのエピソード
 settings-downloads-roll-delete = 視聴済みのエピソードを削除
 settings-downloads-keep-behind = 残す視聴済みの話数
+settings-downloads-seeding-title = シード
+settings-downloads-seeding-rooms = 一緒に見るルーム
 settings-downloads-disk-title = ディスク容量
 settings-downloads-watched-on-disk = ディスク上の視聴済みエピソード
 settings-downloads-watched-none = なし

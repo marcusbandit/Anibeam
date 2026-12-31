@@ -1166,6 +1166,11 @@ core-downloads-resumed =
         [one] { $count } download ripreso.
        *[other] { $count } download ripresi.
     }
+core-downloads-seeding =
+    { $count ->
+        [one] { $count } download in seed.
+       *[other] { $count } download in seed.
+    }
 core-downloads-deleted-with-files =
     { $count ->
         [one] { $count } download eliminato insieme ai file.

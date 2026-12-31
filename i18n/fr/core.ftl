@@ -1171,6 +1171,11 @@ core-downloads-resumed =
         [one] { $count } téléchargement repris.
        *[other] { $count } téléchargements repris.
     }
+core-downloads-seeding =
+    { $count ->
+        [one] { $count } téléchargement en partage.
+       *[other] { $count } téléchargements en partage.
+    }
 core-downloads-deleted-with-files =
     { $count ->
         [one] { $count } téléchargement supprimé avec ses fichiers.

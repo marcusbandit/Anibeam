@@ -1801,6 +1801,7 @@ torrent-row-seeders =
     }
 torrent-row-rolling = по мере просмотра, серии с { $next } по { $through } из { $total }
 torrent-row-stop = Стоп
+torrent-row-seed = Раздавать
 
 ## SourceRow
 
@@ -2707,6 +2708,8 @@ settings-find-torrent-client =
     .words = qbittorrent пароль имя пользователя адрес webui seedbox торрент-клиент
 settings-find-next-few =
     .words = загрузка по мере просмотра серии вперёд удалить просмотренные хранить место на диске rolling
+settings-find-seeding =
+    .words = раздача раздавать сид сидинг seed seeding отдача рейтинг ratio торрент комнаты
 settings-find-unsubscribe =
     .words = отписаться ленты вышедшие завершённые
 settings-find-delete-watched =
@@ -2814,6 +2817,8 @@ settings-downloads-roll-over = Включать для сериалов длин
 settings-downloads-roll-watched = Просмотренные серии
 settings-downloads-roll-delete = Удалить просмотренные серии
 settings-downloads-keep-behind = Хранить просмотренных серий
+settings-downloads-seeding-title = Раздача
+settings-downloads-seeding-rooms = Комнаты совместного просмотра
 settings-downloads-disk-title = Место на диске
 settings-downloads-watched-on-disk = Просмотренные серии на диске
 settings-downloads-watched-none = Нет

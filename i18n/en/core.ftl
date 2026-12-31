@@ -1341,6 +1341,11 @@ core-downloads-resumed =
         [one] Resumed { $count } download.
        *[other] Resumed { $count } downloads.
     }
+core-downloads-seeding =
+    { $count ->
+        [one] Seeding { $count } download.
+       *[other] Seeding { $count } downloads.
+    }
 core-downloads-deleted-with-files =
     { $count ->
         [one] Deleted { $count } download and the files.
