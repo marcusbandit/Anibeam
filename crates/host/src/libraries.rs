@@ -107,17 +107,28 @@ pub(crate) struct TorrentsThere {
     pub(crate) now: Option<Arc<TorrentsNow>>,
     /// When it told `now`.
     pub(crate) at: Option<Instant>,
+    /// When it last answered, if only that it cannot say.
+    pub(crate) heard: Option<Instant>,
+}
+
+fn is_old(told: Instant, at: Instant) -> bool {
+    at.saturating_duration_since(told) > TOLD_FOR
 }
 
 impl TorrentsThere {
     /// The host answered at `at` that it cannot say. What it told just before still stands,
     /// as its torrent client may only be starting again.
     pub(crate) fn cannot_say(&mut self, at: Instant) {
-        let old = |told: Instant| at.saturating_duration_since(told) > TOLD_FOR;
-        if self.at.is_some_and(old) {
+        self.heard = Some(at);
+        if self.at.is_some_and(|told| is_old(told, at)) {
             self.now = None;
             self.at = None;
         }
+    }
+
+    /// Whether it has not answered for so long, at `at`, that nothing is known of it.
+    pub(crate) fn is_silent(&self, at: Instant) -> bool {
+        self.heard.is_none_or(|heard| is_old(heard, at))
     }
 }
 
