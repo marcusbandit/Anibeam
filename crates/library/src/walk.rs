@@ -3,7 +3,6 @@
 //! itself, a Movies context, and everything else. Carried from
 //! src/main/handlers/folderHandler.ts.
 
-use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -329,6 +328,8 @@ struct Listing {
     dirs: Vec<PathBuf>,
     videos: Vec<PathBuf>,
     subtitles: Vec<String>,
+    /// The drive failed before it named anything.
+    nothing: bool,
 }
 
 /// Whether a read failed because of the drive or the server, as when it is
@@ -358,13 +359,11 @@ struct Hidden {
 }
 
 /// What is in a folder. What it hides goes in `hidden`, and a file the drive
-/// named without giving the rest is still the video its name says.
-fn list(dir: &Path, hidden: &mut Hidden) -> Listing {
-    let mut out = Listing {
-        dirs: Vec::new(),
-        videos: Vec::new(),
-        subtitles: Vec::new(),
-    };
+/// named without giving the rest is still the video its name says. One of the folders
+/// left `alone` is named and not looked at, since each look at an automount among them
+/// would wait for its drive.
+fn list(dir: &Path, alone: &[String], hidden: &mut Hidden) -> Listing {
+    let mut out = Listing::default();
     let mut entries: Vec<PathBuf> = Vec::new();
     let read = fs::read_dir(dir).and_then(|all| {
         for entry in all {
@@ -376,6 +375,7 @@ fn list(dir: &Path, hidden: &mut Hidden) -> Listing {
         let at = dir.to_string_lossy().into_owned();
         if drive_failed(&e) {
             hidden.unread.push(at);
+            out.nothing = entries.is_empty();
         } else if e.kind() == std::io::ErrorKind::PermissionDenied {
             hidden.closed.push(at);
         }
@@ -387,6 +387,12 @@ fn list(dir: &Path, hidden: &mut Hidden) -> Listing {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         if is_ignored_name(&name) {
+            continue;
+        }
+        if !alone.is_empty() && alone.iter().any(|a| Path::new(a) == p) {
+            if !is_sample_dir(&name) {
+                out.dirs.push(p);
+            }
             continue;
         }
         let meta = match fs::metadata(&p) {
@@ -432,8 +438,9 @@ fn canonical_path(p: &Path) -> PathBuf {
 /// parent for sidecars all land on the same entry: a directory is only ever
 /// read off disk once per walk.
 ///
-/// `visited` is every directory's canonical identity, and the path it was
-/// found at, recorded the moment it is accepted into some `Listing.dirs`.
+/// `visited` is every directory's canonical identity, recorded the moment it
+/// is accepted into some `Listing.dirs`, and `folders` has the path here of
+/// each one that could be looked at.
 /// `list` drops a directory whose canonical form is already in the set from the `dirs` it returns, before
 /// anything classifies or recurses into it, so a `link -> ..` loop (ordinary
 /// on a media share) can never regrow itself into the tree: the loop's
@@ -443,13 +450,19 @@ fn canonical_path(p: &Path) -> PathBuf {
 /// sees a tree with no cycle to overflow the stack on.
 struct WalkState {
     listings: HashMap<PathBuf, Rc<Listing>>,
-    visited: HashMap<PathBuf, PathBuf>,
+    visited: HashSet<PathBuf>,
+    folders: HashMap<PathBuf, PathBuf>,
     hidden: Hidden,
     /// Folders not to look in, and every file on record in the source. A folder
     /// is read by what is beside it, so what is on record in one of these is
     /// taken to be there still, and so is what a folder that failed did not name.
     alone: Vec<String>,
     known: Vec<String>,
+    /// Folders that failed, and then so did one below them: a server that is down
+    /// takes seconds to say so each time, so the rest of them is not asked for.
+    silent: Vec<String>,
+    /// Folders that failed after they had named something.
+    partly: HashSet<String>,
     /// The files on record that were taken to be there so far.
     unsure: HashSet<String>,
     /// A video read as if it were there already ([`scan_with`]).
@@ -458,12 +471,16 @@ struct WalkState {
 
 impl WalkState {
     fn new(root: &Path) -> Self {
+        let real = canonical_path(root);
         Self {
             listings: HashMap::new(),
-            visited: HashMap::from([(canonical_path(root), root.to_path_buf())]),
+            visited: HashSet::from([real.clone()]),
+            folders: HashMap::from([(real, root.to_path_buf())]),
             hidden: Hidden::default(),
             alone: Vec::new(),
             known: Vec::new(),
+            silent: Vec::new(),
+            partly: HashSet::new(),
             unsure: HashSet::new(),
             planned: None,
         }
@@ -487,13 +504,12 @@ impl WalkState {
         files
     }
 
-    /// Whether this is in a folder that is left alone. No look goes there: on an automount
-    /// each one would wait for a drive that is not plugged in.
-    fn is_alone(&self, path: &Path) -> bool {
-        !self.alone.is_empty() && {
-            let path = path.to_string_lossy();
-            self.alone.iter().any(|a| under(&path, a))
-        }
+    /// Whether this is in a folder that is left alone, or in one that failed twice. No look
+    /// goes there: each one would wait for a drive or a server that is not there.
+    fn is_left(&self, path: &Path) -> bool {
+        let path = path.to_string_lossy();
+        let mut left = self.alone.iter().chain(&self.silent);
+        left.any(|a| under(&path, a))
     }
 
     fn list(&mut self, dir: &Path) -> Rc<Listing> {
@@ -502,14 +518,23 @@ impl WalkState {
         }
         let text = dir.to_string_lossy();
         let (unread, closed) = (self.hidden.unread.len(), self.hidden.closed.len());
-        let mut raw = if self.is_alone(dir) {
+        let mut raw = if self.is_left(dir) {
             Listing::default()
         } else {
-            list(dir, &mut self.hidden)
+            list(dir, &self.alone, &mut self.hidden)
         };
+        if raw.nothing {
+            let above = self.hidden.unread[..unread].iter();
+            let mut above = above.filter(|a| under(&text, a) && !self.partly.contains(*a));
+            if let Some(above) = above.next().cloned() {
+                self.silent.push(above);
+            }
+        } else if self.hidden.unread[unread..].iter().any(|u| *u == text) {
+            self.partly.insert(text.to_string());
+        }
         // Only what failed here: a folder below one that failed answers for itself, and
         // so does one below a folder that may not be read, when it can.
-        let alone = self.alone.iter();
+        let alone = self.alone.iter().chain(&self.silent);
         let alone = alone.filter(|a| under(&text, a) || under(a, &text));
         let (above, here) = self.hidden.closed.split_at(closed);
         let lost = |c: &&String| under(&text, c) && fs::read_dir(dir).is_err();
@@ -539,28 +564,37 @@ impl WalkState {
                 into.sort();
             }
         }
-        let dirs: Vec<PathBuf> = raw
-            .dirs
-            .into_iter()
-            .filter(|d| {
-                let real = if self.is_alone(d) {
-                    d.clone()
-                } else {
-                    canonical_path(d)
-                };
-                match self.visited.entry(real) {
-                    Entry::Occupied(_) => false,
-                    Entry::Vacant(new) => {
-                        new.insert(d.clone());
-                        true
+        let mut dirs = Vec::with_capacity(raw.dirs.len());
+        for d in raw.dirs {
+            // One that is not looked at, or cannot be, is only known by its path here.
+            let real = if self.is_left(&d) {
+                None
+            } else {
+                match fs::canonicalize(&d) {
+                    Ok(real) => Some(real),
+                    Err(e) => {
+                        if raw.nothing && drive_failed(&e) {
+                            self.silent.push(text.to_string());
+                        }
+                        None
                     }
                 }
-            })
-            .collect();
+            };
+            if self
+                .visited
+                .insert(real.clone().unwrap_or_else(|| d.clone()))
+            {
+                if let Some(real) = real {
+                    self.folders.insert(real, d.clone());
+                }
+                dirs.push(d);
+            }
+        }
         let l = Rc::new(Listing {
             dirs,
             videos: raw.videos,
             subtitles: raw.subtitles,
+            nothing: raw.nothing,
         });
         self.listings.insert(dir.to_path_buf(), Rc::clone(&l));
         l
@@ -718,14 +752,15 @@ fn scanned_file(
         ),
         None => clean_episode_title(&name),
     };
-    // The record has them for a file that is not looked at.
-    let (size, mtime) = if state.is_alone(p) {
+    let path = p.to_string_lossy().into_owned();
+    // The record has them for one that was taken to be there.
+    let (size, mtime) = if state.unsure.contains(&path) {
         (0, 0)
     } else {
         file_meta(p)
     };
     ScannedFile {
-        path: p.to_string_lossy().into_owned(),
+        path,
         size,
         mtime,
         episode_key: episode_key(&classified, &name),
@@ -978,7 +1013,7 @@ pub(crate) struct Walked {
     /// Folders that may not be read and links that lead nowhere, as when the drive
     /// they lead to is out. The same goes for what is in them.
     pub closed: Vec<String>,
-    /// Every folder that was looked in: where it really is, and its path here.
+    /// Every folder that could be looked in: where it really is, and its path here.
     pub folders: HashMap<PathBuf, PathBuf>,
     /// The `unread` ones, the folders that were left alone, and each file on record that
     /// is in `series` for that or for one that is `closed`, or in none and still not
@@ -1021,7 +1056,7 @@ pub(crate) fn read_source(
         series,
         unread: state.hidden.unread,
         closed: state.hidden.closed,
-        folders: state.visited,
+        folders: state.folders,
         unknown,
         swapped: folder_id(root) != before,
     })
@@ -1079,6 +1114,21 @@ fn scan(root: &Path, state: &mut WalkState) -> Result<Vec<ScannedSeries>, CoreEr
     let mut results = Vec::new();
     collect(state, root, &mut results, true, false, None, None);
     Ok(results)
+}
+
+/// Whether an error says that nothing is there. A link that leads round in a circle, or
+/// through a file, leads nowhere.
+fn says_gone(e: &std::io::Error) -> bool {
+    e.kind() != std::io::ErrorKind::PermissionDenied && !drive_failed(e)
+}
+
+/// Whether something is there, links followed. An error is one that leaves it open.
+pub(crate) fn is_there(path: &Path) -> std::io::Result<bool> {
+    match fs::metadata(path) {
+        Ok(_) => Ok(true),
+        Err(e) if says_gone(&e) => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 /// The names in a folder, each with something behind it: a link to a drive that
@@ -1149,14 +1199,16 @@ pub(crate) fn videos(show: &Path) -> Vec<(String, (u64, i64))> {
         .collect()
 }
 
-/// Every folder named Movies under the source, never descending into one.
+/// Every folder named Movies under the source, never descending into one, nor
+/// looking in the folders left `alone`.
 /// `visited` is this call's own canonical-path memo (root registered up
 /// front), so a symlink loop back to an ancestor is dropped rather than
 /// recursed into forever.
-pub fn find_movie_folders(root: &Path) -> Vec<String> {
-    fn walk(dir: &Path, found: &mut Vec<String>, visited: &mut HashSet<PathBuf>) {
-        for d in list(dir, &mut Hidden::default()).dirs {
-            if !visited.insert(canonical_path(&d)) {
+pub fn find_movie_folders(root: &Path, alone: &[String]) -> Vec<String> {
+    fn walk(dir: &Path, alone: &[String], found: &mut Vec<String>, visited: &mut HashSet<PathBuf>) {
+        for d in list(dir, alone, &mut Hidden::default()).dirs {
+            let left = alone.iter().any(|a| Path::new(a) == d);
+            if !left && !visited.insert(canonical_path(&d)) {
                 continue;
             }
             let name = d
@@ -1167,14 +1219,16 @@ pub fn find_movie_folders(root: &Path) -> Vec<String> {
                 found.push(d.to_string_lossy().into_owned());
                 continue;
             }
-            walk(&d, found, visited);
+            if !left {
+                walk(&d, alone, found, visited);
+            }
         }
     }
     let mut found = Vec::new();
     if fs::metadata(root).is_ok_and(|m| m.is_dir()) {
         let mut visited = HashSet::new();
         visited.insert(canonical_path(root));
-        walk(root, &mut found, &mut visited);
+        walk(root, alone, &mut found, &mut visited);
     }
     found
 }
@@ -1310,6 +1364,72 @@ mod tests {
             .collect();
         found.sort_unstable();
         assert_eq!(found, ["OVA.mkv", "Other - 01.mkv", "Show - 01.mkv"]);
+    }
+
+    /// A dead link has a path here and no place, so nothing says which drive it is on. One
+    /// that is left alone is not even looked at.
+    #[cfg(unix)]
+    #[test]
+    fn only_folders_that_can_be_looked_at_say_which_drive_they_are_on() {
+        let tmp = tempfile::tempdir().unwrap();
+        let top = tmp.path().canonicalize().unwrap();
+        let lib = top.join("lib");
+        touch(&top.join("data/Show/Show - 01.mkv"));
+        std::os::unix::fs::symlink(top.join("data"), &lib).unwrap();
+        for (to, at) in [("off", "usb"), ("off", "Movies"), ("Show", "Again")] {
+            std::os::unix::fs::symlink(to, lib.join(at)).unwrap();
+        }
+        let text = |p: PathBuf| p.to_string_lossy().into_owned();
+        let known = ["usb/Rain City/01.mkv", "Movies/Quiet Harbor.mkv"].map(|f| text(lib.join(f)));
+        let alone = [text(lib.join("Movies"))];
+        let walked = read_source(&lib, known.to_vec(), alone.to_vec()).unwrap();
+        let places = [("data", "lib"), ("data/Show", "lib/Again")];
+        let places = places.map(|(real, at)| (top.join(real), top.join(at)));
+        assert_eq!(walked.folders, HashMap::from(places));
+        assert_eq!(walked.closed, [text(lib.join("usb"))]);
+        assert!(known.iter().all(|k| walked.unknown.contains(k)));
+        assert!(find_movie_folders(&lib, &[]).is_empty(), "looked at");
+        assert_eq!(find_movie_folders(&lib, &alone), alone);
+    }
+
+    /// A server that is down: every question about it waits, so it gets few of them.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_fails_twice_is_read_from_the_record() {
+        let tmp = tempfile::tempdir().unwrap();
+        // A name too long to be there fails, and not as one that is not there.
+        let nas = tmp.path().join("n".repeat(300));
+        let mut state = WalkState::new(tmp.path());
+        let text = |p: PathBuf| p.to_string_lossy().into_owned();
+        for show in ["One", "Two", "Two/More", "Three"] {
+            state.known.push(text(nas.join(show).join("01.mkv")));
+        }
+        let mut found = Vec::new();
+        let mut next = vec![nas.clone()];
+        while let Some(dir) = next.pop() {
+            let here = state.list(&dir);
+            found.extend(here.videos.iter().cloned().map(text));
+            next.extend(here.dirs.iter().cloned());
+        }
+        found.sort();
+        let mut known = state.known.clone();
+        known.sort();
+        assert_eq!(found, known);
+        assert_eq!(state.unsure.len(), 4);
+        assert_eq!(state.hidden.unread, [text(nas.clone())], "asked for once");
+        assert_eq!(state.silent, [text(nas)]);
+    }
+
+    #[test]
+    fn a_file_in_a_folder_left_alone_is_not_looked_at() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("Show").join("Show - 01.mkv");
+        touch(&file);
+        let text = |p: &Path| p.to_string_lossy().into_owned();
+        let alone = vec![text(file.parent().unwrap())];
+        let walked = read_source(tmp.path(), vec![text(&file)], alone).unwrap();
+        let files = &walked.series[0].files;
+        assert_eq!((files.len(), files[0].size), (1, 0));
     }
 
     /// What is there and leads nowhere is not a drive that failed.
@@ -1882,7 +2002,7 @@ mod tests {
             vec![(None, None), (Some("en".into()), Some("forced".into()))]
         );
         assert_eq!(
-            find_movie_folders(tmp.path()),
+            find_movie_folders(tmp.path(), &[]),
             vec![tmp.path().join("Movies").to_string_lossy().into_owned()]
         );
     }
@@ -2011,6 +2131,6 @@ mod tests {
         assert_eq!(results[0].kind, SeriesKind::Show);
         assert_eq!(results[0].files.len(), 1);
         // find_movie_folders keeps its own visited set.
-        assert_eq!(find_movie_folders(&lib), Vec::<String>::new());
+        assert_eq!(find_movie_folders(&lib, &[]), Vec::<String>::new());
     }
 }

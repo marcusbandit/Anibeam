@@ -55,8 +55,11 @@ pub enum Trigger {
     /// Something was mounted on the folder `at` inside a source: watch what is
     /// there now, and walk it.
     Mounted { source: String, at: String },
-    /// What was mounted on this folder inside a source is gone.
-    Unmounted(String),
+    /// What was mounted on the folder `at` inside a source is gone.
+    Unmounted { source: String, at: String },
+    /// An automount has the drive back that it had let go idle: only the watch on it is
+    /// gone. A scan wakes one too, and would never end if that asked for the next.
+    Woken { source: String, at: String },
 }
 
 /// How often a settling file's size is looked at, and how long it has to
@@ -356,7 +359,14 @@ struct Place {
     /// as nothing at all, and takes a moment to stop.
     _watch: Option<RecommendedWatcher>,
     /// While it is away on a mounted network share.
-    share: Option<ShareWait>,
+    share: Option<Look>,
+}
+
+/// A look at a network share.
+struct Look {
+    wait: ShareWait,
+    /// For folders inside the source, which itself is there.
+    inside: bool,
 }
 
 /// One debouncer and the roots it watches. Dropping this stops the watch.
@@ -476,10 +486,10 @@ fn moves(source: &str, real: &Path, points: &[mounts::Moved]) -> Vec<Trigger> {
         }
         let at = text(&at);
         let source = source.to_string();
-        moved.push(if m.came {
-            Trigger::Mounted { source, at }
-        } else {
-            Trigger::Unmounted(at)
+        moved.push(match (m.came, m.again) {
+            (true, false) => Trigger::Mounted { source, at },
+            (true, true) => Trigger::Woken { source, at },
+            (false, _) => Trigger::Unmounted { source, at },
         });
     }
     moved
@@ -639,13 +649,14 @@ impl Watcher {
         failed
     }
 
-    fn owe_inner(&self, source: &str, at: String) {
+    /// The watch on `at` inside a source went with what was mounted there.
+    pub fn owe_inner(&self, source: &str, at: String) {
         let mut inner = recover(&self.inner);
         inner.entry(source.to_string()).or_default().insert(at);
     }
 
-    /// Something was mounted on the folder `at` inside a source.
-    pub fn mounted_inside(&self, source: &str, at: &str) {
+    /// Something was mounted on the folder `at` inside a source, or is not any more.
+    pub fn moved_inside(&self, source: &str, at: &str) {
         self.owe_inner(source, at.to_string());
         self.raise_doubt(at);
     }
@@ -723,18 +734,14 @@ impl Watcher {
                     return Ok(false);
                 }
             }
-            let (watch, failed) = match self.watch_above(path, &real, &above, missing) {
-                Ok(watch) => (watch, None),
-                Err(e) => (None, Some(e)),
+            let (watch, all, failed) = match self.watch_above(path, &real, &above, missing) {
+                Ok((watch, all)) => (watch, all, None),
+                Err(e) => (None, false, Some(e)),
             };
             let mut place = Place {
                 real: real.clone(),
                 // A watch that failed is tried again by the next scan.
-                above: if failed.is_none() {
-                    above.clone()
-                } else {
-                    Vec::new()
-                },
+                above: if all { above.clone() } else { Vec::new() },
                 _watch: watch,
                 share: None,
             };
@@ -742,8 +749,10 @@ impl Watcher {
             let old = {
                 let mut places = recover(&self.places);
                 if on_share {
-                    // A look can hang, so a source never has two at a time.
-                    place.share = places.get_mut(path).and_then(|p| p.share.take());
+                    // A look can hang, so a source never has two at a time. One for a
+                    // folder inside it does not say that the source is back.
+                    let look = places.get_mut(path).and_then(|p| p.share.take());
+                    place.share = look.filter(|l| !l.inside);
                 }
                 places.insert(path.to_string(), place)
             };
@@ -789,7 +798,13 @@ impl Watcher {
             return;
         };
         if mounts::on_share(&place.real) {
-            self.look(place, just_failed, ready, Trigger::Source(path.to_string()));
+            self.look(
+                place,
+                false,
+                just_failed,
+                ready,
+                Trigger::Source(path.to_string()),
+            );
         }
     }
 
@@ -810,19 +825,28 @@ impl Watcher {
         };
         if inside.iter().any(shared) {
             // The source is still the source.
-            self.look(place, true, ready, Trigger::NewDirectory(path.to_string()));
+            self.look(
+                place,
+                true,
+                true,
+                ready,
+                Trigger::NewDirectory(path.to_string()),
+            );
         }
     }
 
-    /// One look for a source at a time: it can hang.
+    /// One look for a source at a time, since it can hang. One for the source itself
+    /// goes before one for folders `inside` it.
     fn look(
         &self,
         place: &mut Place,
+        inside: bool,
         just_failed: bool,
         ready: impl Fn() -> bool + Send + 'static,
         back: Trigger,
     ) {
-        if place.share.as_ref().is_some_and(|s| !s.is_over()) {
+        let running = place.share.as_ref().filter(|l| !l.wait.is_over());
+        if running.is_some_and(|l| inside || !l.inside) {
             return;
         }
         let library = self.library.clone();
@@ -831,7 +855,10 @@ impl Watcher {
                 library.on_watch_triggers(vec![back]);
             }
         };
-        place.share = Some(ShareWait::new(ready, just_failed, back));
+        place.share = Some(Look {
+            wait: ShareWait::new(ready, just_failed, back),
+            inside,
+        });
     }
 
     /// Whether a source is looked for now and then, or was found so and has not
@@ -843,16 +870,17 @@ impl Watcher {
     }
 
     /// Watches the folders above a source. All of them must take a watch when
-    /// the source is `missing`, since they are all that says it is back.
+    /// the source is `missing`, since they are all that says it is back. For one that
+    /// is there, says whether each has one that can.
     fn watch_above(
         &self,
         path: &str,
         real: &Path,
         above: &[PathBuf],
         missing: bool,
-    ) -> Result<Option<RecommendedWatcher>, CoreError> {
+    ) -> Result<(Option<RecommendedWatcher>, bool), CoreError> {
         if above.is_empty() {
-            return Ok(None);
+            return Ok((None, true));
         }
         let library = self.library.clone();
         let (source, real) = (path.to_string(), real.to_path_buf());
@@ -866,13 +894,17 @@ impl Watcher {
         };
         let mut watch =
             RecommendedWatcher::new(handler, notify::Config::default()).map_err(no_watcher)?;
+        let mut all = true;
         for dir in above {
-            let installed = watch.watch(dir, RecursiveMode::NonRecursive);
+            let Err(e) = watch.watch(dir, RecursiveMode::NonRecursive) else {
+                continue;
+            };
             if missing {
-                installed.map_err(|e| cannot_watch(&text(dir), e))?;
+                return Err(cannot_watch(&text(dir), e));
             }
+            all &= refused(&e);
         }
-        Ok(Some(watch))
+        Ok((Some(watch), all))
     }
 
     /// Drops a source's watch, without ever waiting for one to be installed.
@@ -1158,7 +1190,7 @@ mod tests {
         let watcher = Watcher::new(Weak::new()).unwrap();
         let source = text(dir.path());
         watcher.watch(&source).unwrap();
-        watcher.mounted_inside(&source, &text(&refused[0]));
+        watcher.moved_inside(&source, &text(&refused[0]));
         watcher.watch(&source).unwrap();
         assert!(recover(&watcher.inner).get(&source).is_none());
         watcher.stop();
@@ -1171,21 +1203,50 @@ mod tests {
         let point = |at: &str, came| mounts::Moved {
             at: at.into(),
             came,
+            again: false,
         };
         let said = |points: &[mounts::Moved]| moves("/lib", Path::new("/mnt/media"), points);
         let source = || Trigger::Source("/lib".into());
         let gone = [point("/mnt/media", false), point("/mnt/media/disk", false)];
-        assert_eq!(
-            said(&gone),
-            [source(), Trigger::Unmounted("/lib/disk".into())]
-        );
+        let (lib, at) = (|| "/lib".to_string(), || "/lib/disk".to_string());
+        let unmounted = Trigger::Unmounted {
+            source: lib(),
+            at: at(),
+        };
+        assert_eq!(said(&gone), [source(), unmounted]);
         let came = [point("/mnt/media/disk", true), point("/mnt/other", true)];
         let mounted = Trigger::Mounted {
-            source: "/lib".into(),
-            at: "/lib/disk".into(),
+            source: lib(),
+            at: at(),
         };
         assert_eq!(said(&came), [mounted]);
+        let mut woken = point("/mnt/media/disk", true);
+        woken.again = true;
+        let only_watched = Trigger::Woken {
+            source: lib(),
+            at: at(),
+        };
+        assert_eq!(said(&[woken]), [only_watched]);
         assert!(said(&[point("/mnt/media/.snapshots/1", true)]).is_empty());
+    }
+
+    #[test]
+    fn a_look_for_the_source_goes_before_one_for_a_folder_inside_it() {
+        let watcher = Watcher::new(Weak::new()).unwrap();
+        let mut place = Place {
+            real: "/mnt/nas".into(),
+            above: Vec::new(),
+            _watch: None,
+            share: None,
+        };
+        let mut look = |inside| {
+            watcher.look(&mut place, inside, true, || false, Trigger::Rescan);
+            place.share.as_ref().unwrap().inside
+        };
+        assert!(look(true));
+        assert!(!look(false));
+        assert!(!look(true), "the source is still looked for");
+        watcher.stop();
     }
 
     /// Every one is watched for, and none of them is waited for.
