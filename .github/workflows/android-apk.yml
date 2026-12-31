@@ -47,9 +47,6 @@ env:
   # The project's fanart.tv key, for clear logos. Empty skips fanart.tv.
   ANIBEAM_FANART_KEY: ${{ secrets.FANART_PROJECT_KEY }}
   ANIBEAM_TMDB_KEY: ${{ secrets.TMDB_API_KEY }}
-  # Only for a key other than a debug keystore's (password android, alias androiddebugkey).
-  ANIBEAM_KEYSTORE_PASS: ${{ secrets.ANIBEAM_KEYSTORE_PASS }}
-  ANIBEAM_KEY_ALIAS: ${{ secrets.ANIBEAM_KEY_ALIAS }}
 
 jobs:
   apk:
@@ -63,16 +60,15 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
 
-      - name: Signing key
+      # Before half an hour of building; the key itself is only there for the build step.
+      - name: The signing key is set
         env:
-          KEYSTORE: ${{ secrets.ANIBEAM_ANDROID_KEYSTORE }}
+          HAS_KEY: ${{ secrets.ANIBEAM_ANDROID_KEYSTORE != '' }}
         run: |
-          if [ -z "$KEYSTORE" ]; then
+          if [ "$HAS_KEY" != true ]; then
             echo "::error::The ANIBEAM_ANDROID_KEYSTORE secret is not set. An APK signed with any other key will not install over the Anibeam already on a phone; see docs/releasing.md."
             exit 1
           fi
-          base64 -d <<<"$KEYSTORE" > "$RUNNER_TEMP/anibeam.keystore"
-          echo "ANIBEAM_KEYSTORE=$RUNNER_TEMP/anibeam.keystore" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
@@ -82,7 +78,7 @@ jobs:
       - name: Rust toolchain
         run: ../../scripts/ci/rust-toolchain.sh aarch64-linux-android x86_64-linux-android
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/android/rust
           key: apk
@@ -106,7 +102,16 @@ jobs:
           restore-keys: gradle-android-1-
 
       - name: Build
+        env:
+          KEYSTORE: ${{ secrets.ANIBEAM_ANDROID_KEYSTORE }}
+          # Only for a key other than a debug keystore's (password android, alias androiddebugkey).
+          ANIBEAM_KEYSTORE_PASS: ${{ secrets.ANIBEAM_KEYSTORE_PASS }}
+          ANIBEAM_KEY_ALIAS: ${{ secrets.ANIBEAM_KEY_ALIAS }}
         run: |
+          export ANIBEAM_KEYSTORE="$RUNNER_TEMP/anibeam.keystore"
+          trap 'rm -f "$ANIBEAM_KEYSTORE"' EXIT
+          base64 -d <<<"$KEYSTORE" > "$ANIBEAM_KEYSTORE"
+          unset KEYSTORE
           export ANDROID_NDK_ROOT="$ANDROID_NDK_LATEST_HOME"
           scripts/build.sh --dist
           # The bundle packs the libraries the APK's build above compiled; only Kotlin differs.

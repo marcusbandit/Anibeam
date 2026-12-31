@@ -75,6 +75,49 @@ impl Endpoint {
         let base = self.url.split("{query}").next().unwrap_or("");
         !base.is_empty() && url.starts_with(base)
     }
+
+    /// Whether a subscription's feed was made from this endpoint: its search or a show's own
+    /// feed (`quirks.show_feed`). The whole address and every parameter's name have to fit;
+    /// the values do not, since a token may have changed after the rule was written.
+    pub fn made_feed(&self, url: &str) -> bool {
+        // Each parameter's name, and whether it has a value: a search may be the bare word
+        let names = |qs: &str| -> Vec<(String, bool)> {
+            qs.split('&')
+                .filter(|p| !p.is_empty())
+                .map(|p| {
+                    let name = p.split_once('=').map(|(name, _)| name);
+                    (endpoints::unquote_plus(name.unwrap_or(p)), name.is_some())
+                })
+                .collect()
+        };
+        let halves = |url: &str| -> (String, Vec<(String, bool)>) {
+            let (address, qs) = url.split_once('?').unwrap_or((url, ""));
+            (address.to_string(), names(qs))
+        };
+        let (address, given) = halves(url);
+        let fits = |template: &str, slot: &str| {
+            let (path, wanted) = halves(template);
+            let there = match path.split_once(slot) {
+                Some((before, after)) => address
+                    .strip_prefix(before)
+                    .and_then(|rest| rest.strip_suffix(after))
+                    .is_some_and(|word| !word.is_empty() && !word.contains('/')),
+                None => address == path,
+            };
+            there
+                && wanted.iter().all(|(name, valued)| {
+                    given
+                        .iter()
+                        .any(|(n, v)| n == name || name.contains(slot) && v == valued)
+                })
+        };
+        fits(&self.url, "{query}")
+            || self
+                .quirks
+                .show_feed
+                .as_ref()
+                .is_some_and(|f| fits(&quirks::per_show_feed_url(self, f, "{slug}"), "{slug}"))
+    }
 }
 
 /// anirss `config.BestfitConfig`, with anirss's defaults.

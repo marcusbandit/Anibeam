@@ -12,6 +12,7 @@ use rusqlite::{Connection, ErrorCode, OptionalExtension, Transaction, params, pa
 
 use crate::Library;
 use crate::cards;
+use crate::drives;
 use crate::history;
 use crate::readings;
 use crate::walk::{self, ScannedSeries};
@@ -46,6 +47,9 @@ pub struct LibraryState {
     /// settle timer is never armed for one of these: the match it would ask
     /// for is already under way.
     pub match_in_flight: Mutex<HashSet<u64>>,
+    /// Sources a person asked to scan by name, until a whole scan has read them: what is there then
+    /// is the library, also with the drive it was on before gone (`drives::remember`).
+    asked: Mutex<HashSet<u64>>,
     /// Scopes asked for while a scan was already walking. Scan runs one at
     /// a time, so those calls were handed the running job's id, and that
     /// job resolved its targets before the request existed: without this
@@ -1116,6 +1120,9 @@ pub fn move_source(library: &Arc<Library>, source: u64, path: &str) -> Result<Re
             "UPDATE sources SET path = ?2, available = ?3 WHERE id = ?1",
             params![source as i64, to, i64::from(available)],
         )?;
+        if from != to {
+            drives::forget(tx, &from)?;
+        }
         // The old root itself, or anything below it on either separator, takes
         // the new root in front of the rest of its path.
         let below = "(path = ?1 OR substr(path, 1, length(?1) + 1) IN (?1 || '/', ?1 || '\\'))";
@@ -1192,6 +1199,7 @@ pub fn remove_source(library: &Library, source: u64) -> Result<Reply, CoreError>
             .collect::<Result<Vec<_>, _>>()?
         };
         tx.execute("DELETE FROM sources WHERE id = ?1", params![source as i64])?;
+        drives::forget(tx, &path)?;
         Ok((path, ids))
     })?;
     library.state.forget_source(source);
@@ -1262,6 +1270,8 @@ pub fn forget_series(services: &Services, series: u64) -> Result<Reply, CoreErro
 }
 
 pub fn scan(library: &Arc<Library>, source: Option<u64>) -> Result<Reply, CoreError> {
+    // Not for a scan of everything: that names no folder whose drive may be out.
+    recover(&library.state.asked).extend(source);
     let scope = match source {
         Some(id) => ScanScope::Source(id),
         None => ScanScope::All,
@@ -1454,7 +1464,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
     let owner = library.clone();
     owner.services.jobs.clone().start_reporting(JobKind::Scan, {
         let library = owner.clone();
-        move |ctx| async move {
+        async move |ctx| {
             let (mut added, mut changed, mut removed) = (0u64, 0u64, 0u64);
             let mut reply_source = None;
             let mut scope = scope;
@@ -1499,6 +1509,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
 
                     let source_id = target.id;
                     let path = target.path;
+                    let asked = whole && recover(&library.state.asked).remove(&source_id);
                     // The cheap half of the question, and only the cheap
                     // half: a path that is not a directory at all is gone,
                     // and there is nothing to read. Whether a directory
@@ -1509,7 +1520,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     // a pass, for a drive that never came back.
                     if !Path::new(&path).is_dir() {
                         if target.available {
-                            set_available(&library, &ctx, source_id, &path, false).await?;
+                            set_available(&library, ctx, source_id, &path, false).await?;
                         }
                         // A drive plugged in later is seen from here, with no
                         // restart and no poll (#1191).
@@ -1559,7 +1570,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     if doubted && by_watcher && !holds_its_shows(&library, source_id).await? {
                         library.distrust(&path);
                         if target.available {
-                            set_available(&library, &ctx, source_id, &path, false).await?;
+                            set_available(&library, ctx, source_id, &path, false).await?;
                         }
                         continue;
                     }
@@ -1571,10 +1582,14 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     // unavailable for this pass and every series it owns
                     // is left exactly as it was.
                     let root = path.clone();
-                    let walked =
-                        tokio::task::spawn_blocking(move || walk::scan_source(Path::new(&root)))
-                            .await
-                            .map_err(|e| CoreError::internal(e.to_string()))?;
+                    // The drive is asked for first: one pulled during the walk was read
+                    // from it all the same.
+                    let (mount, walked) = tokio::task::spawn_blocking(move || {
+                        let root = Path::new(&root);
+                        (drives::mount_of(root), walk::scan_source(root))
+                    })
+                    .await
+                    .map_err(|e| CoreError::internal(e.to_string()))?;
                     let scanned = match walked {
                         Ok(scanned) => scanned,
                         Err(e) => {
@@ -1588,7 +1603,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                                 EventBody::Notice,
                             );
                             if target.available {
-                                set_available(&library, &ctx, source_id, &path, false).await?;
+                                set_available(&library, ctx, source_id, &path, false).await?;
                             }
                             continue;
                         }
@@ -1618,14 +1633,14 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                             // Whatever lands in it next is not the source.
                             library.distrust(&path);
                             if target.available {
-                                set_available(&library, &ctx, source_id, &path, false).await?;
+                                set_available(&library, ctx, source_id, &path, false).await?;
                             }
                             continue;
                         }
                     }
                     // The read worked, so now the source really is back.
                     if !target.available {
-                        set_available(&library, &ctx, source_id, &path, true).await?;
+                        set_available(&library, ctx, source_id, &path, true).await?;
                     }
                     let root = path.clone();
                     let movie_folders = tokio::task::spawn_blocking(move || {
@@ -1638,6 +1653,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     // A source that is back is read whole, whatever event said so.
                     let only = only_under.clone().filter(|_| !doubted);
                     let now = time::now_secs();
+                    let root = path.clone();
                     // One source failing to reconcile is one source's
                     // problem: the pass carries on to the next rather than
                     // abandoning a library because one drive misbehaved.
@@ -1645,7 +1661,21 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                         .services
                         .store
                         .tx_async(move |tx| {
-                            reconcile_source(tx, source_id, &scanned, only.as_deref(), now)
+                            let held = drives::on_record(tx, source_id)?;
+                            let r =
+                                reconcile_source(tx, source_id, &scanned, only.as_deref(), now)?;
+                            // Not when it was removed or moved while it was read
+                            let still = source_row(tx, source_id)?.is_some_and(|(p, _)| p == root);
+                            if only.is_none() && still {
+                                let videos = scanned.iter().map(|s| s.files.len() as u64).sum();
+                                let mount = mount.as_deref();
+                                drives::remember(tx, &root, mount, videos, held, asked)?;
+                                if asked {
+                                    let files = scanned.iter().flat_map(|s| &s.files);
+                                    drives::picks_found(tx, files.map(|f| f.path.as_str()))?;
+                                }
+                            }
+                            Ok(r)
                         })
                         .await
                     {

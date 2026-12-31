@@ -232,6 +232,11 @@ pub enum Call {
     SetMainTracker {
         tracker: Tracker,
     },
+    /// The line a launch left for the owner about their tracker accounts
+    /// (#1416). Reading it does not clear it. Replies `TrackerNotice`.
+    GetTrackerNotice,
+    /// The user closed that notice.
+    DismissTrackerNotice,
     MarkEpisode {
         series: u64,
         episode: f64,
@@ -434,7 +439,8 @@ pub enum Call {
     // host libraries: replies `Targets`. Only the owner's own devices. Starts a read when
     // the last is a minute old, as `LookAtHosts` does. Empty while no host is read.
     ListTargets,
-    // What a host holds of a show, from the last read: replies `TargetShow`. One the last
+    // What a host holds of a show and what it is downloading of it, from the last read of
+    // its library and the last `ListTargetTorrents`: replies `TargetShow`. One the last
     // read did not find is looked for again, so a page that waits asks again. `series` is
     // the show's id here, when this library has it.
     TargetHas {
@@ -975,7 +981,8 @@ pub enum Call {
     CastDevices,
     /// Plays a file on a device from `start` seconds, with one audio track (a Matroska track
     /// number; the first when None) and the subtitles. Refused with the reason when the
-    /// device cannot decode the file.
+    /// device cannot decode the file, or a subtitle track is asked for out of a file that is
+    /// not Matroska.
     CastStart {
         device: String,
         file: u64,
@@ -1178,6 +1185,8 @@ impl Call {
             Call::DisconnectTracker { .. } => "DisconnectTracker",
             Call::HandOverTracker { .. } => "HandOverTracker",
             Call::SetMainTracker { .. } => "SetMainTracker",
+            Call::GetTrackerNotice => "GetTrackerNotice",
+            Call::DismissTrackerNotice => "DismissTrackerNotice",
             Call::MarkEpisode { .. } => "MarkEpisode",
             Call::SetProgress { .. } => "SetProgress",
             Call::SetScore { .. } => "SetScore",
@@ -1399,11 +1408,14 @@ pub enum Reply {
     /// What `TargetHas` found: the host's series for the show, as an id a download names
     /// it by, and the episodes it has. None and empty when the host does not hold it, and
     /// when `read` is false: the last read did not find the host, so what it has is not
-    /// known.
+    /// known. `downloading` is the episodes in its unfinished torrents, by the last
+    /// `ListTargetTorrents` (#1829); one that has just landed stays in it at 1 until the
+    /// host's library is read with it. Empty before the first such read.
     TargetShow {
         read: bool,
         series: Option<u64>,
         episodes: Vec<u32>,
+        downloading: Vec<EpisodeDownload>,
     },
     /// `ListTorrents` answered to another of the owner's devices, which hears no events.
     Torrents {
@@ -1431,6 +1443,10 @@ pub enum Reply {
     },
     Trackers {
         state: TrackerState,
+    },
+    /// In the user's language; none when there is nothing to say.
+    TrackerNotice {
+        message: Option<String>,
     },
     ListMove {
         rows: Vec<MoveRow>,

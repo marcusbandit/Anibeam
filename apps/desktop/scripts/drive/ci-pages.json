@@ -12,5 +12,11 @@
     {"page": "recommended", "shot": "ci-recommended"},
     {"page": "settings", "shot": "ci-settings"},
     {"page": "cast", "shot": "ci-cast"}
-  ]}
+  ]},
+
+  {"log": "a live reload waits for a page already on its way, before it or after it (#1585)"},
+  {"eval": "(function(){ frame.item.nav.replace('settings', {}, undefined); window.reloadQml(); return window.reloadingQml && frame.item !== null })()", "expect": true},
+  {"until": "!window.reloadingQml && driver.item.pageReady('settings')"},
+  {"eval": "(function(){ window.reloadQml(); frame.item.nav.replace('library', {}, undefined); return window.reloadingQml && frame.item !== null })()", "expect": true},
+  {"until": "!window.reloadingQml && driver.item.pageReady('library')"}
 ]

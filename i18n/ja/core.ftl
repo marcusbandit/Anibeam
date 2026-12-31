@@ -358,6 +358,7 @@ core-cast-device-gone = そのデバイスはネットワーク上にもうあ�
 core-cast-not-a-playlist = プレイリストのアドレスではありません
 core-cast-nothing = キャスト中のものはありません
 core-cast-still-starting = デバイスはまだ起動中です
+core-cast-subtitles-inside = このファイルに入っている字幕はテレビに送れません。エピソードの隣に別の字幕ファイルを置くか、字幕をオフにしてキャストできます。
 core-cast-no-route = このデバイスからテレビへの経路がありません
 core-cast-no-control = テレビが操作用アドレスを返しませんでした
 core-cast-not-handed = 相手のパソコンがエピソードを送れませんでした: { $error }
@@ -499,6 +500,7 @@ core-host-pair-first = 先にこのデバイスとそのパソコンをペアリ
 core-host-ticket-refused = エピソードへのリンクが使えなくなりました。エピソードをもう一度開いてください。
 core-host-no-owner = そのパソコンは誰のものか分からないため、このデバイスからはライブラリを見ることしかできません。そのパソコンの設定で「このパソコンの持ち主」を選んでください。
 core-host-owner-unread = そのパソコンは今Tailscaleの状態を読み取れないため、このデバイスが誰のものか分かりません。読み取れるようになるまで、このデバイスからはライブラリを見ることしかできません。
+core-host-through-proxy = そのパソコンはプロキシ経由では応答しません。Tailscaleアドレスに直接接続してください。
 core-host-starting = 起動中
 # $addresses is a list of address:port, joined with commas.
 core-host-serving = { $addresses }で公開中
@@ -630,6 +632,7 @@ core-presence-button-site = Anibeamを入手
 # $tracker is the tracker's short name: AniList or MAL.
 core-trackers-no-client-id = { $tracker }のクライアントIDが設定されていません。
 core-trackers-mal-reconnect = 設定でMyAnimeListを再連携してください。
+core-trackers-mal-sign-in-again = MyAnimeListにもう一度ログインしてください。以前のバージョンのログインは使えなくなりました。
 core-trackers-mal-wants-secret = MyAnimeListにはこのアプリのクライアントシークレットが必要です。Anibeamの設定の「アカウント」で追加するか、App Typeを「other」にしてアプリを登録してください。
 # $error is the parser's own message.
 core-trackers-token-reply-unreadable = トークンの応答を読み取れませんでした: { $error }

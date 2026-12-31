@@ -100,7 +100,7 @@ pub fn search(
         .services
         .jobs
         .clone()
-        .start(JobKind::Search, move |_ctx| async move {
+        .start(JobKind::Search, async move |_ctx| {
             let results: Vec<SearchResult> = match provider {
                 // TVmaze has no page size; it answers with its best ten
                 // or so, and the limit is applied here instead.
@@ -179,7 +179,7 @@ pub fn resolve_link(metadata: &Arc<Metadata>, url: &str) -> Result<u64, CoreErro
         .services
         .jobs
         .clone()
-        .start(JobKind::ResolveLink, move |_ctx| async move {
+        .start(JobKind::ResolveLink, async move |_ctx| {
             let target = match pasted {
                 Pasted::Anilist(id) => MatchTarget::Anilist { id, season: None },
                 Pasted::Mal(mal_id) => {
@@ -265,7 +265,7 @@ pub fn apply_match(
         .services
         .jobs
         .clone()
-        .start(JobKind::ApplyMatch, move |ctx| async move {
+        .start(JobKind::ApplyMatch, async move |ctx| {
             // A MAL target is resolved first, because whether there is an
             // AniList id behind it decides which of the two matches is
             // written. A MAL id AniList has never heard of is still a match
@@ -281,6 +281,7 @@ pub fn apply_match(
                 MatchTarget::Tvmaze { id } => {
                     fetch::fetch_and_write_tvmaze(&owner, series, id, true, time::now_secs())
                         .await?;
+                    crate::imdb::fill_gap(&owner.services);
                     if let Some(card) = card_for(&owner.services, series).await? {
                         ctx.changed(card);
                     }
@@ -299,6 +300,7 @@ pub fn apply_match(
                 MatchTarget::Tmdb { kind, id } => {
                     fetch::fetch_and_write_tmdb(&owner, series, kind, id, true, time::now_secs())
                         .await?;
+                    crate::imdb::fill_gap(&owner.services);
                     if let Some(card) = card_for(&owner.services, series).await? {
                         ctx.changed(card);
                     }
@@ -478,7 +480,7 @@ pub fn refresh_series(metadata: &Arc<Metadata>, series: u64) -> Result<u64, Core
         .services
         .jobs
         .clone()
-        .start(JobKind::Refresh, move |ctx| async move {
+        .start(JobKind::Refresh, async move |ctx| {
             let folder = target.folder;
             let (refreshed, failed) = match fetch_id(&owner, series, id, target.confirmed).await {
                 Ok(()) => {
@@ -502,6 +504,7 @@ pub fn refresh_series(metadata: &Arc<Metadata>, series: u64) -> Result<u64, Core
                 }
             };
             images::sweep_after(&owner.net, "a refresh").await;
+            crate::imdb::fill_gap(&owner.services);
             Ok(Finished {
                 plain: Some(if failed == 0 {
                     anibeam_contract::words!("core-metadata-updated", show = &folder)
@@ -635,7 +638,7 @@ fn start_refresh_walk(
         .services
         .jobs
         .clone()
-        .start(kind, move |ctx| async move {
+        .start(kind, async move |ctx| {
             let tmdb = owner.net.tmdb.enabled();
             let work = owner
                 .services
@@ -676,6 +679,7 @@ fn start_refresh_walk(
             // portraits in, and both owe the sweep that keeps the directory
             // from only ever growing.
             images::sweep_after(&owner.net, label).await;
+            crate::imdb::fill_gap(&owner.services);
             let said = match (refreshed, failed) {
                 (0, 0) => None,
                 (n, 0) => Some(anibeam_contract::words!(

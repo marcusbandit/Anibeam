@@ -90,6 +90,23 @@ pub(crate) fn kept_total(
         .filter(|total| *total > 0))
 }
 
+/// Whether a count within `season` is also the one a match's list entry holds:
+/// it is for the first season on disk, and for a later one whose numbers run
+/// on from the seasons before it.
+pub fn counts_the_entry(conn: &Connection, series: u64, season: u32) -> Result<bool, CoreError> {
+    Ok(conn.query_row(
+        "SELECT NOT EXISTS (
+             SELECT 1 FROM files
+             WHERE series_id = ?1 AND kind = 'episode' AND number > 0
+               AND COALESCE(season, 1) > 0 AND COALESCE(season, 1) < ?2
+               AND number >= (SELECT COALESCE(MIN(number), 0) FROM files
+                              WHERE series_id = ?1 AND kind = 'episode' AND number > 0
+                                AND COALESCE(season, 1) = ?2))",
+        params![series as i64, season],
+        |r| r.get(0),
+    )?)
+}
+
 /// How many episodes of the first season on disk the rewatch on the list kept
 /// here has seen again: the count a tracker's entry would hold.
 pub fn rewatched(conn: &Connection, profile: u64, series: u64) -> Result<u32, CoreError> {

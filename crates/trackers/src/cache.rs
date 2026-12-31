@@ -458,14 +458,14 @@ pub fn start_refresh(trackers: &Arc<Trackers>, tracker: Option<Tracker>, force: 
         .services
         .jobs
         .clone()
-        .start(JobKind::RefreshProgress, move |ctx| async move {
+        .start(JobKind::RefreshProgress, async move |ctx| {
             run(owner, ctx, tracker, force).await
         })
 }
 
 async fn run(
     trackers: Arc<Trackers>,
-    ctx: Arc<JobCtx>,
+    ctx: &JobCtx,
     tracker: Option<Tracker>,
     force: bool,
 ) -> Result<Finished, CoreError> {

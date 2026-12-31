@@ -84,9 +84,9 @@ pub struct Downloads {
     /// own outlives the app by design, so a test that found the real one on the
     /// PATH left it running for good (#1489); one that fetched it would download it.
     own_binary: Mutex<Option<managed::Own>>,
-    /// The jobs a person watches while Anibeam's own client is set up, the connect and the
-    /// test: a fetch of its qbittorrent-nox reports its progress through them (#1726).
-    setup_watchers: Mutex<Vec<Arc<JobCtx>>>,
+    /// How far a fetch of Anibeam's own qbittorrent-nox is, bytes done and in all, for the
+    /// jobs a person watches while its client is set up, the connect and the test (#1726).
+    setup_fetch: tokio::sync::watch::Sender<(u64, u64)>,
 }
 
 #[derive(Default)]
@@ -141,7 +141,7 @@ impl Downloads {
             unattended_off: AtomicBool::new(false),
             sandbox_finds_clients: AtomicBool::new(false),
             own_binary: Mutex::new(None),
-            setup_watchers: Mutex::new(Vec::new()),
+            setup_fetch: tokio::sync::watch::Sender::new((0, 0)),
         }
     }
 }
@@ -189,44 +189,39 @@ impl Downloads {
         self.own_qbittorrent() != managed::Own::Missing
     }
 
-    /// Has `job` hear the progress of a fetch of Anibeam's own qbittorrent-nox while the
-    /// guard lives.
-    fn watch_setup(&self, job: &Arc<JobCtx>) -> SetupWatch<'_> {
-        recover(&self.setup_watchers).push(job.clone());
-        SetupWatch {
-            downloads: self,
-            job: job.id,
-        }
-    }
-
-    /// Tells every job watching the setup how far the fetch is.
-    fn setup_progress(&self, done: u64, total: u64) {
-        let mb = |bytes: u64| (bytes / 1_000_000).to_string();
-        let label = anibeam_contract::i18n::tr(
-            "core-downloads-own-client-fetching",
-            &[("done", mb(done).into()), ("total", mb(total).into())],
-        );
-        let watching = recover(&self.setup_watchers).clone();
-        for job in watching {
+    /// Runs `setup`, which may wait on a fetch of Anibeam's own qbittorrent-nox, and has
+    /// `job` report how far that fetch is meanwhile, whichever task runs it.
+    async fn watch_setup<T>(&self, job: &JobCtx, setup: impl Future<Output = T>) -> T {
+        let mut fetch = self.setup_fetch.subscribe();
+        let report = |(done, total): (u64, u64)| {
+            let mb = |bytes: u64| (bytes / 1_000_000).to_string();
+            let label = anibeam_contract::i18n::tr(
+                "core-downloads-own-client-fetching",
+                &[("done", mb(done).into()), ("total", mb(total).into())],
+            );
             job.progress(done, Some(total), &label);
+        };
+        let mut setup = std::pin::pin!(setup);
+        let out = loop {
+            tokio::select! {
+                biased;
+                out = &mut setup => break out,
+                Ok(()) = fetch.changed() => {
+                    let at = *fetch.borrow_and_update();
+                    report(at);
+                }
+            }
+        };
+        // The last bytes can arrive in the same poll the setup ends in
+        if fetch.has_changed().unwrap_or(false) {
+            let at = *fetch.borrow_and_update();
+            report(at);
         }
+        out
     }
 
     pub(crate) fn unattended_allowed(&self) -> bool {
         !self.unattended_off.load(Ordering::Relaxed)
-    }
-}
-
-/// A job's hold on the progress of a setup (`Downloads::watch_setup`), let go when the job
-/// body ends, however it ends.
-struct SetupWatch<'a> {
-    downloads: &'a Downloads,
-    job: u64,
-}
-
-impl Drop for SetupWatch<'_> {
-    fn drop(&mut self) {
-        recover(&self.downloads.setup_watchers).retain(|j| j.id != self.job);
     }
 }
 
@@ -600,7 +595,7 @@ async fn fetch_own(
         pin.tag
     );
     let path = managed::fetch::fetch(&client, data_dir, pin, |done, total| {
-        downloads.setup_progress(done, total)
+        downloads.setup_fetch.send_replace((done, total));
     })
     .await?;
     downloads.services.bus.info(
@@ -660,17 +655,16 @@ pub fn connect(downloads: &Arc<Downloads>) -> Result<u64, CoreError> {
         .services
         .jobs
         .clone()
-        .start(JobKind::ConnectDownloads, move |ctx| async move {
+        .start(JobKind::ConnectDownloads, async move |ctx| {
             run_connect(owner, ctx).await
         }))
 }
 
-async fn run_connect(downloads: Arc<Downloads>, ctx: Arc<JobCtx>) -> Result<Finished, CoreError> {
-    // A first connect may fetch Anibeam's own qbittorrent-nox: the page shows how far
-    let _watch = downloads.watch_setup(&ctx);
+async fn run_connect(downloads: Arc<Downloads>, ctx: &JobCtx) -> Result<Finished, CoreError> {
     let before = downloads.state().torrent.connected;
     read_native_endpoints(&downloads).await?;
-    probe_torrent(&downloads).await;
+    // A first connect may fetch Anibeam's own qbittorrent-nox: the page shows how far
+    downloads.watch_setup(ctx, probe_torrent(&downloads)).await;
     let status = status_async(&downloads).await?;
     let level = if status.torrent.connected == before {
         Level::Debug
@@ -758,10 +752,9 @@ pub fn test_torrent_client(downloads: &Arc<Downloads>) -> Result<u64, CoreError>
         .services
         .jobs
         .clone()
-        .start(JobKind::TestTorrentClient, move |ctx| async move {
-            let _watch = owner.watch_setup(&ctx);
+        .start(JobKind::TestTorrentClient, async move |ctx| {
             let before = owner.state().torrent.connected;
-            probe_torrent(&owner).await;
+            owner.watch_setup(ctx, probe_torrent(&owner)).await;
             let status = status_async(&owner).await?;
             let client = status.settings.torrent_client.as_str();
             let (level, message) = if status.torrent.connected {
@@ -800,7 +793,7 @@ pub fn check_endpoints(downloads: &Arc<Downloads>) -> Result<u64, CoreError> {
         .services
         .jobs
         .clone()
-        .start(JobKind::CheckEndpoints, move |_| async move {
+        .start(JobKind::CheckEndpoints, async move |_| {
             let status = status_async(&owner).await?;
             Ok(Finished {
                 plain: None,
@@ -845,8 +838,8 @@ pub fn search(
         .services
         .jobs
         .clone()
-        .start(JobKind::SearchReleases, move |ctx| async move {
-            let search = search_native(&owner, &ctx, &query, endpoint.clone(), asked).await?;
+        .start(JobKind::SearchReleases, async move |ctx| {
+            let search = search_native(&owner, ctx, &query, endpoint.clone(), asked).await?;
             let message = if search.fell_back {
                 let asked = endpoint
                     .clone()
@@ -878,7 +871,7 @@ pub fn search(
 /// progress line names each step as it starts.
 async fn search_native(
     downloads: &Arc<Downloads>,
-    ctx: &Arc<JobCtx>,
+    ctx: &JobCtx,
     query: &str,
     endpoint: Option<String>,
     asked: Option<u64>,
@@ -1222,7 +1215,7 @@ pub fn refine(
         .services
         .jobs
         .clone()
-        .start(JobKind::RefineReleases, move |ctx| async move {
+        .start(JobKind::RefineReleases, async move |ctx| {
             // The dating an older search left running waits for this, and goes on after
             let _refining = Refining::on(&owner.services, &endpoint);
             let backend = DownloadsBackend::open(&owner).await?;
@@ -1277,7 +1270,7 @@ pub fn preview(
         .services
         .jobs
         .clone()
-        .start(JobKind::Subscribe, move |ctx| async move {
+        .start(JobKind::Subscribe, async move |ctx| {
             // `Subscribe` sends the search again rather than this spec, and makes its
             // own from the same query and items
             let backend = DownloadsBackend::open(&owner).await?;
@@ -1302,11 +1295,12 @@ pub fn subscribe(
     series: Option<u64>,
 ) -> Result<u64, CoreError> {
     let owner = downloads.clone();
-    let home = show_folder(&owner.services, series)?;
+    let home = show_folder(&owner.services, series);
     Ok(owner
         .services.jobs
         .clone()
-        .start(JobKind::Subscribe, move |ctx| async move {
+        .start(JobKind::Subscribe, async move |ctx| {
+            let home = home?;
             let backend = DownloadsBackend::open(&owner).await?;
             let _one = owner.follows.lock().await;
             let mut result = backend
@@ -1326,7 +1320,7 @@ pub fn subscribe(
             } else {
                 let wire = wire_query.clone().unwrap_or_default();
                 let wide = backend.preview(&wire, &endpoint, &items).await?.feed_url;
-                rewire_subscription(&owner, &ctx, &mut result, &wide, &items, &terms).await?;
+                rewire_subscription(&owner, ctx, &mut result, &wide, &items, &terms).await?;
                 let searched = rewire::search_param(&result.feed_url).map_or(wire, |(_, v)| v);
                 format!(
                     "Subscribed to {}; {endpoint} is searched for \"{searched}\" and the rule keeps {}",
@@ -1525,7 +1519,7 @@ pub fn keep_subscription(
         .services
         .jobs
         .clone()
-        .start(JobKind::KeepSubscription, move |_| async move {
+        .start(JobKind::KeepSubscription, async move |_| {
             // Not beside a follow of the same show, which retires rules too
             let _follow = owner.follows.lock().await;
             let qbt = qbt_client(&owner).await?;
@@ -1571,7 +1565,7 @@ pub fn keep_subscription(
 /// the feed the engine makes for the query the endpoint was asked.
 async fn rewire_subscription(
     downloads: &Downloads,
-    ctx: &Arc<JobCtx>,
+    ctx: &JobCtx,
     result: &mut Subscribed,
     searched: &str,
     items: &[Release],
@@ -1608,7 +1602,7 @@ async fn rewire_subscription(
     .await?;
     result.feed_url = feed_url;
     result.must_contain = def["mustContain"].as_str().unwrap_or("").to_string();
-    result.must_not_contain = def["mustNotContain"].as_str().unwrap_or("").to_string();
+    result.must_not_contain = rewire::excluded(&def);
     Ok(())
 }
 
@@ -1650,7 +1644,7 @@ async fn swap_feed(
 /// read rejects that word; the rule keeps every word either way.
 async fn tightest_feed(
     services: &Arc<Services>,
-    ctx: &Arc<JobCtx>,
+    ctx: &JobCtx,
     feed_url: &str,
     words: &[String],
     items: &[Release],
@@ -1757,16 +1751,17 @@ pub fn download_telling(
         anibeam_foundation::time::now_secs(),
     );
     let followups = replace::prepare(&owner.services.store, &plan.now, &options)?;
-    let home = show_folder(&owner.services, options.series)?;
+    let home = show_folder(&owner.services, options.series);
     let mut plan = plan;
     for roll in &mut plan.rolls {
-        roll.home = home.clone();
+        roll.home = home.clone().ok().flatten();
     }
     Ok(owner
         .services
         .jobs
         .clone()
-        .start(JobKind::Download, move |_| async move {
+        .start(JobKind::Download, async move |_| {
+            let home = home?;
             let backend = DownloadsBackend::open(&owner).await?;
             let result = backend
                 .download(&plan.now, name.as_deref(), home.as_deref())
@@ -1775,6 +1770,12 @@ pub fn download_telling(
             move_home(&owner, &plan.now, &result, home.as_deref());
             let mut extra = replace::describe(&options, &followups);
             extra.push_str(&rolling::describe(&plan));
+            // A show new to the library rolls on into the folder its first episodes went to
+            if home.is_none() && settings::files_here(&settings::read(&owner.services)?) {
+                for roll in &mut plan.rolls {
+                    roll.home = Some(result.save_path.clone());
+                }
+            }
             rolling::after_add(&owner, plan.rolls, &plan.now, &result.hashes).await;
             if let Some(tell) = tell {
                 let _ = tell.send(result.clone());
@@ -1806,21 +1807,41 @@ pub fn download_telling(
 /// are saved straight into: the show is already on disk, so its episodes go
 /// where it is, never under the save root as a second folder. None when the
 /// download is for no library show, the folder is gone, or the client keeps
-/// its files on another machine, whose paths are its own.
+/// its files on another machine, whose paths are its own. An error while the show's drive is
+/// out: the episode waits for it.
 fn show_folder(services: &Services, series: Option<u64>) -> Result<Option<String>, CoreError> {
     let Some(id) = series else { return Ok(None) };
     let home = AnirssHome::of(&services.paths);
     let (path, s) = services.store.read(move |c| {
         let path = c
             .query_row(
-                "SELECT path FROM series WHERE id = ?1 AND kind = 'show' AND missing_since IS NULL",
+                "SELECT path, missing_since IS NOT NULL FROM series WHERE id = ?1 AND kind = 'show'",
                 [id as i64],
-                |r| r.get::<_, String>(0),
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)),
             )
             .ok();
         Ok((path, settings::load_stored(c, &home)?))
     })?;
-    Ok(path.filter(|p| settings::files_here(&s) && still_there(Some(p)).is_some()))
+    let Some((path, missing)) = path.filter(|_| settings::files_here(&s)) else {
+        return Ok(None);
+    };
+    // A show marked missing may be so because its drive is out
+    let there = reachable(services, Some(&path))?;
+    Ok(there.filter(|_| !missing).map(str::to_string))
+}
+
+/// `still_there`, refused while the folder is on a library drive that is out: another folder
+/// would split the show over two drives (#1690).
+pub(crate) fn reachable<'a>(
+    services: &Services,
+    path: Option<&'a str>,
+) -> Result<Option<&'a str>, CoreError> {
+    if let Some(p) = path
+        && let Some(path) = paths::drive_away(services, p)?
+    {
+        return Err(CoreError::Unavailable { path });
+    }
+    Ok(still_there(path))
 }
 
 /// A show folder the client will take as a save path: still on disk, and a name
@@ -1924,7 +1945,7 @@ pub fn movie(
         .services
         .jobs
         .clone()
-        .start(JobKind::Download, move |_| async move {
+        .start(JobKind::Download, async move |_| {
             let backend = DownloadsBackend::open(&owner).await?;
             let result = backend.movie(&link).await?;
             if needs_video {
@@ -2022,7 +2043,7 @@ pub fn control(
         .services
         .jobs
         .clone()
-        .start(JobKind::ControlTorrents, move |_| async move {
+        .start(JobKind::ControlTorrents, async move |_| {
             let client = qbt_client(&owner).await?;
             let verb = match &action {
                 TorrentAction::Stop => {
@@ -2129,7 +2150,7 @@ pub fn remove_show(
         .services
         .jobs
         .clone()
-        .start(JobKind::RemoveShow, move |_| async move {
+        .start(JobKind::RemoveShow, async move |_| {
             // A client on another machine wrote its files there: they are out
             // of the trash's reach, and its own delete takes them instead.
             let here = settings::files_here(&load_settings(&owner.services).await?);
@@ -2170,6 +2191,15 @@ pub fn remove_show(
                     candidates.push(trash::Candidate::Series { path });
                 }
                 sources = all_sources;
+            }
+            // With the drive out nothing would reach the trash, and the files would come back
+            // with it (#1690)
+            for candidate in &candidates {
+                let at = match candidate {
+                    trash::Candidate::Torrent { save_path, .. } => save_path,
+                    trash::Candidate::Series { path } => path,
+                };
+                reachable(&owner.services, Some(at))?;
             }
             let home = std::env::home_dir();
             let targets = if takes_files {
@@ -3304,16 +3334,17 @@ pub fn repair_subscription(downloads: &Arc<Downloads>, name: String) -> Result<u
     Ok(owner
         .services.jobs
         .clone()
-        .start(JobKind::RepairSubscription, move |ctx| async move {
+        .start(JobKind::RepairSubscription, async move |ctx| {
             let qbt = qbt_client(&owner).await?;
-            let rules = qbt.rules().await?;
-            let def = rules.get(&name).cloned().ok_or_else(|| {
+            let missing = || {
                 CoreError::service(
                     qbt::SERVICE,
                     "rule_missing",
                     anibeam_contract::i18n::tr("core-downloads-no-rule", &[("name", name.as_str().into())]),
                 )
-            })?;
+            };
+            let rules = qbt.rules().await?;
+            let def = rules.get(&name).cloned().ok_or_else(missing)?;
             let url = def["affectedFeeds"][0].as_str().unwrap_or("").to_string();
             let host = anibeam_net::host_shown(&url);
             let (key, value) = rewire::search_param(&url).ok_or_else(|| {
@@ -3358,7 +3389,11 @@ pub fn repair_subscription(downloads: &Arc<Downloads>, name: String) -> Result<u
                     continue;
                 }
                 let terms = rewire::local_terms(&value, &candidate);
-                let narrowed = rewire::narrowed(&def, &terms, &next);
+                // The searches took a while: the rule is read again for what changed in it
+                let _one = owner.rules.lock().await;
+                let rules = qbt.rules().await?;
+                let def = rules.get(&name).ok_or_else(missing)?;
+                let narrowed = rewire::narrowed(def, &terms, &next);
                 swap_feed(&qbt, &rules, &name, &narrowed, &url, &next).await?;
                 let must = narrowed["mustContain"].as_str().unwrap_or("").to_string();
                 return Ok(Finished {
@@ -3418,7 +3453,7 @@ pub fn read_rule(downloads: &Arc<Downloads>, name: String) -> Result<Reply, Core
                 name: name.clone(),
                 enabled: def["enabled"].as_bool().unwrap_or(true),
                 must_contain: text("mustContain"),
-                must_not_contain: text("mustNotContain"),
+                must_not_contain: rewire::excluded(&def),
                 save_path: def["savePath"]
                     .as_str()
                     .filter(|s| !s.is_empty())
@@ -4093,7 +4128,7 @@ mod tests {
             "{progress:?}"
         );
         // Nobody watches a setup once the job is over
-        assert!(recover(&teams.downloads.setup_watchers).is_empty());
+        assert_eq!(teams.downloads.setup_fetch.receiver_count(), 0);
         teams.shutdown();
     }
 

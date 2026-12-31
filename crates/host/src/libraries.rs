@@ -109,6 +109,9 @@ pub struct Libraries {
     shown: Mutex<HashSet<u64>>,
     /// The card here each series of a host is (`targets::cards_here`).
     pub(crate) cards: Mutex<CardsHere>,
+    /// What each host's torrent client was doing when last asked, by the host's number and
+    /// under the host's own ids (`targets::torrents`).
+    pub(crate) torrents: Mutex<HashMap<u16, Arc<TorrentsNow>>>,
     last: Mutex<Option<Instant>>,
     reading: AtomicBool,
     /// A read was asked for, without waiting, while one ran: the running one reads again

@@ -100,7 +100,7 @@ pub fn plan_to_watch(trackers: &Arc<Trackers>, anilist_id: u64) -> Result<Reply,
         .services
         .jobs
         .clone()
-        .start(JobKind::SetStatus, move |ctx| async move {
+        .start(JobKind::SetStatus, async move |ctx| {
             turn.come().await;
             plan(owner, ctx, title, targets).await
         });
@@ -124,7 +124,7 @@ fn status_words(status: ListStatus) -> &'static str {
 /// there, and the cache takes it, so the card says where the show stands.
 async fn plan(
     trackers: Arc<Trackers>,
-    ctx: Arc<JobCtx>,
+    ctx: &JobCtx,
     title: String,
     targets: Vec<(Tracker, u64, Option<u64>)>,
 ) -> Result<Finished, CoreError> {

@@ -370,6 +370,7 @@ core-cast-device-gone = Этого устройства больше нет в �
 core-cast-not-a-playlist = это не адрес плейлиста
 core-cast-nothing = Ничего не транслируется
 core-cast-still-starting = Устройство ещё запускается
+core-cast-subtitles-inside = Субтитры, сохранённые внутри этого файла, нельзя отправить на телевизор. Используйте отдельный файл с субтитрами рядом с серией или транслируйте без субтитров.
 core-cast-no-route = у этого устройства нет маршрута до телевизора
 core-cast-no-control = телевизор не сообщил адрес управления
 core-cast-not-handed = другой компьютер не смог передать серию: { $error }
@@ -517,6 +518,7 @@ core-host-pair-first = Сначала свяжите это устройство
 core-host-ticket-refused = Эта ссылка на серию больше не работает. Откройте серию снова.
 core-host-no-owner = Тот компьютер не знает, кому он принадлежит, поэтому с этого устройства можно только просматривать его библиотеку. Задайте параметр «Владелец этого компьютера» в настройках на том компьютере.
 core-host-owner-unread = Тот компьютер сейчас не может прочитать статус Tailscale, поэтому не знает, чьё это устройство. Пока он не сможет его прочитать, с этого устройства можно только просматривать его библиотеку.
+core-host-through-proxy = Тот компьютер не отвечает через прокси. Подключитесь напрямую к его адресу Tailscale.
 core-host-starting = Запуск
 # $addresses is a list of address:port, joined with commas.
 core-host-serving = Доступно на { $addresses }
@@ -654,6 +656,7 @@ core-presence-button-site = Скачать Anibeam
 # $tracker is the tracker's short name: AniList or MAL.
 core-trackers-no-client-id = Для { $tracker } не задан Client ID.
 core-trackers-mal-reconnect = Переподключите MyAnimeList в настройках.
+core-trackers-mal-sign-in-again = Войдите в MyAnimeList ещё раз. Вход из предыдущей версии больше не работает.
 core-trackers-mal-wants-secret = MyAnimeList требует Client Secret этого приложения. Добавьте его в настройках Anibeam в разделе «Аккаунты» или зарегистрируйте приложение с App Type «other».
 # $error is the parser's own message.
 core-trackers-token-reply-unreadable = не удалось прочитать ответ с токеном: { $error }

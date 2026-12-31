@@ -18,7 +18,6 @@
 
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -210,7 +209,7 @@ pub fn start(core: &Core, series: u64) -> Result<u64, CoreError> {
         .services
         .jobs
         .clone()
-        .start(JobKind::ScheduleAgent, move |ctx| async move {
+        .start(JobKind::ScheduleAgent, async move |ctx| {
             run(ctx, series, path, name, brief).await
         }))
 }
@@ -273,7 +272,7 @@ fn brief(core: &Core, series: u64) -> Result<Brief, CoreError> {
 /// way passed to the shell, and the last answer kept. Cancelling the job,
 /// or running out of time, ends the agent and everything it started.
 async fn run(
-    ctx: Arc<JobCtx>,
+    ctx: &JobCtx,
     series: u64,
     path: PathBuf,
     name: &'static str,

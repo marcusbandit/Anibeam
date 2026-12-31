@@ -162,6 +162,8 @@ FocusScope {
     readonly property int keptById: 4
     // Each page opened is one page open in the usage log (#1532), by its short id
     function loadPageNow() {
+        // A live reload is taking this frame down, and the next one opens the page (#1585)
+        if (frame.hostWindow && frame.hostWindow.reloadingQml) return
         var to = nav.current, key = nav.key(to), old = page.shown
         Door.call("NoteUsage", { page: to.page })
         var kept = null
@@ -454,13 +456,16 @@ FocusScope {
         anchors.bottom: content.bottom; anchors.bottomMargin: strip.height + castBar.height + theme.space(2)
         z: 450
     }
+    // In the window itself, over the popup layer Controls keeps at z 1000001, so an open
+    // dropdown's rows are boxed too
     Loader {
         id: hitboxLoader
+        parent: frame.hostWindow ? frame.hostWindow.contentItem : frame
         anchors.fill: parent
-        z: 9999
-        active: devKept.hitboxes
+        z: 1000002
+        active: frame.devOn && devKept.hitboxes
         source: "../dev/HitboxOverlay.qml"
-        onLoaded: item.targetRoot = frame
+        onLoaded: item.targetRoot = Qt.binding(function() { return hitboxLoader.parent })
     }
     // A click beside the panel closes it too
     MouseArea {
@@ -1080,6 +1085,7 @@ FocusScope {
             width: Math.min(parent.width - theme.space(8), toastRow.implicitWidth + theme.space(4))
             height: toastCol.implicitHeight + theme.space(1)
             property var action: null
+            property var dismiss: null
             property string detail: ""
             property bool detailOpen: false
             HoverHandler { id: toastHover }
@@ -1126,7 +1132,7 @@ FocusScope {
                     anchors.verticalCenter: parent.verticalCenter
                     round: true; flat: true; takesFocus: false
                     icon: "x"
-                    onClicked: toastBox.visible = false
+                    onClicked: { toastBox.visible = false; if (toastBox.dismiss) toastBox.dismiss() }
                     Tooltip { msg: "action-close" }
                 }
             }
@@ -1167,10 +1173,24 @@ FocusScope {
     onFirstPagePaintedChanged: if (notesStarted) startRest()
     function startRest() {
         if (Shell.shoot === "" && Shell.driveOut === "") { whatsNew.need().start(); updateNotice.check() }
+        frame.showTrackerNotice()
         frame.noteSources()
         roomState.refresh()
     }
     function openWhatsNew() { whatsNew.need().open() }
+    // The core signed MyAnimeList out at launch and asks for a new sign-in (#1416). Once a
+    // run; the core brings it back next launch until its x is pressed or the account connects.
+    // The core starts beside the window, so it is asked again when the trackers change.
+    property bool trackerNoticeShown: false
+    Connections { target: Door; enabled: frame.firstPagePainted; function onTrackersChanged() { frame.showTrackerNotice() } }
+    function showTrackerNotice() {
+        if (frame.trackerNoticeShown || Shell.shoot !== "" || Shell.driveOut !== "") return
+        var r = Door.call("GetTrackerNotice", {})
+        if (r.error || !r.reply.message) return
+        frame.trackerNoticeShown = true
+        frame.toast(r.reply.message, 12, words.t("action-connect"), function() { frame.openConnect("Mal") })
+        toastBox.dismiss = function() { Door.call("DismissTrackerNotice", {}) }
+    }
 
     // ---- The first scan of a folder added while the app runs (#206): once its scan and the
     // lookup after it settle, the summary says what it found. Folders known at start are the
@@ -1416,6 +1436,7 @@ FocusScope {
         toastText.text = text
         toastAct.text = actionText || ""
         toastBox.action = action || null
+        toastBox.dismiss = null
         toastBox.visible = true
         toastTimer.interval = (seconds || (action ? 8 : 4)) * 1000
         toastTimer.restart()
@@ -1973,5 +1994,6 @@ FocusScope {
     // ? anywhere outside the player, which keeps its own list
     Shortcut { sequence: "?"; enabled: !frame.fullWindow; onActivated: frameKeys.item && frameKeys.item.open ? frameKeys.close() : frameKeys.need().show() }
     Shortcut { sequence: "F11"; onActivated: frame.hostWindow.visibility = frame.hostWindow.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen }
-    Shortcut { sequence: "F3, G"; onActivated: devKept.hitboxes = !devKept.hitboxes } // i18n: none
+    // A sequence of two keys: while it is enabled Qt takes every F3 and the key after it
+    Shortcut { sequence: "F3, G"; enabled: frame.devOn; onActivated: devKept.hitboxes = !devKept.hitboxes } // i18n: none
 }

@@ -780,7 +780,7 @@ fn start_for(metadata: &Arc<Metadata>, work: Vec<(u64, Vec<u64>)>, only_due: boo
         .services
         .jobs
         .clone()
-        .start(JobKind::RefreshAiring, move |ctx| async move {
+        .start(JobKind::RefreshAiring, async move |ctx| {
             let total = work.len() as u64;
             let mut filled = 0u64;
             for (done, (anilist_id, series)) in work.into_iter().enumerate() {
@@ -795,7 +795,7 @@ fn start_for(metadata: &Arc<Metadata>, work: Vec<(u64, Vec<u64>)>, only_due: boo
                 }
                 // One show's failure is that show's: the rest still get
                 // their turn. Only a cancel ends the pass.
-                match run(&owner, anilist_id, now, Some(&ctx)).await {
+                match run(&owner, anilist_id, now, Some(ctx)).await {
                     Ok(true) => {}
                     Ok(false) => continue,
                     Err(e) => {

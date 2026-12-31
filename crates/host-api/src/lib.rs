@@ -58,8 +58,8 @@
 //! sets their progress, score and list status, which land on their own lists
 //! and never on the owner's.
 //!
-//! A host that does not know whose computer it is lists neither that nor
-//! [`FEATURE_HISTORY`], and refuses every [`CALL`] with a sentence that says why (#1830).
+//! A host that does not know whose computer it is does not list that, and refuses every
+//! [`CALL`] with a sentence that says why (#1830).
 //!
 //! A host that lists [`FEATURE_PEERS`] answers [`PEERS`]: the other Anibeams
 //! it sees on the tailnet ([`Peers`]), for a phone, which cannot list tailnet
@@ -68,7 +68,9 @@
 //! A host that lists [`FEATURE_HISTORY`] answers [`HISTORY`]: its watch
 //! history, resume points and matches as an `anibeam-export` document (the
 //! desktop's own export format, without sources, accounts, fixes or
-//! preferences), for another Anibeam computer to merge with its own.
+//! preferences), for another Anibeam computer of the same person to merge with
+//! its own. It is listed to, and answered for, only the devices the tailnet
+//! says are the owner's.
 //!
 //! A host that lists [`FEATURE_PROOF`] says its key in [`Hello::key`], and a
 //! client may sign each request with its own key ([`proof`], with the `proof`
@@ -187,7 +189,8 @@ pub const PEERS: &str = "/api/v1/peers";
 /// In [`Hello::features`] when the host answers [`PEERS`].
 pub const FEATURE_PEERS: &str = "peers";
 /// `GET`: an `anibeam-export` document of the host's series and history, with
-/// [`FEATURE_HISTORY`]. Its shape is versioned by the document's own `version`.
+/// [`FEATURE_HISTORY`], to the owner's own devices only. Its shape is versioned by the
+/// document's own `version`.
 pub const HISTORY: &str = "/api/v1/history";
 /// In [`Hello::features`] when the host answers [`HISTORY`].
 pub const FEATURE_HISTORY: &str = "history";
