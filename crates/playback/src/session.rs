@@ -654,14 +654,17 @@ pub fn open_for(
     // has not ended at all: the disk running out there is only this week's
     // episode not being out yet. A total counts the first season on disk,
     // the way the tracker's progress does, so a later season ends where the
-    // disk does.
+    // disk does, and so does a run of files numbered past it (#2239).
     let is_last_episode = if f.is_extra {
         false
     } else if is_film {
         true
     } else {
         match s.total {
-            Some(total) if first_season.is_none_or(|first| first == f.season.unwrap_or(1)) => {
+            Some(total)
+                if first_season.is_none_or(|first| first == f.season.unwrap_or(1))
+                    && f.number.floor() <= f64::from(total) =>
+            {
                 f.number >= f64::from(total)
             }
             _ => !s.airing && next.is_none(),

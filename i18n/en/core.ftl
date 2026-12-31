@@ -838,6 +838,12 @@ core-trackers-server-error = { $tracker } server error ({ $status }), try again 
 core-trackers-error-see-log = { $tracker } error, see activity log.
 # $episode is the number asked for, as it was typed.
 core-trackers-episode-not-whole = { $episode } must be a whole number greater than 0
+# $episode is the file's number, $total how many episodes the show has on the person's AniList or MyAnimeList.
+core-trackers-past-the-count =
+    Episode { $episode } of { $show } was not saved to your list because the list has only { $total ->
+        [one] { $total } episode
+       *[other] { $total } episodes
+    } for it. Renumber the files on the show's page, under Fixes.
 core-trackers-score-out-of-range = { $score } must be between 0 and 10
 core-trackers-notes-too-long = notes cannot exceed { $max } characters
 core-trackers-nothing-picked = nothing selected

@@ -713,6 +713,7 @@ core-trackers-entry-not-found = { $tracker }-posten blev ikke fundet.
 core-trackers-server-error = { $tracker }-serverfejl ({ $status }), prøv igen senere.
 core-trackers-error-see-log = { $tracker }-fejl, se aktivitetsloggen.
 core-trackers-episode-not-whole = { $episode } skal være et helt tal over 0
+core-trackers-past-the-count = Afsnit { $episode } af { $show } blev ikke gemt på din liste, fordi listen kun har { $total } afsnit for den. Omnummerer filerne på seriens side under Rettelser.
 core-trackers-score-out-of-range = { $score } skal være mellem 0 og 10
 core-trackers-notes-too-long = noter må højst være { $max } tegn
 core-trackers-nothing-picked = intet valgt

@@ -1172,3 +1172,252 @@ fn a_count_set_by_hand_changes_what_is_kept_for_mal() {
     set(0, 1);
     assert!(kept(&core).is_empty());
 }
+
+// Files numbered past the entry's count (#2239) -------------------------------
+
+/// Episodes 13 to 24 in a folder of their own, matched to the second season's
+/// entry of twelve, both trackers connected and AniList at `progress`. Their
+/// names say `season`, or none.
+fn numbered_on(core: &Core, season: Option<u32>, progress: u32, status: &str) -> (u64, Vec<u64>) {
+    let src = fixtures::insert_source(core, "/lib");
+    let path = "/lib/Example Show 2";
+    let series = fixtures::insert_series(core, src, SeriesKind::Show, path, "Example Show 2");
+    let files = (13..=24)
+        .map(|n| {
+            let path = format!("{path}/Example Show 2 - {n}.mkv");
+            fixtures::insert_file(core, series, &path, f64::from(n), season, "episode", 1)
+        })
+        .collect();
+    fixtures::media(1, "Example Show 2")
+        .episodes(12)
+        .insert(core);
+    fixtures::match_series(core, series, Some(1), Some(21));
+    fixtures::connect_tracker(core, Tracker::Anilist, 42, "atok");
+    fixtures::connect_tracker(core, Tracker::Mal, 7, "mtok");
+    fixtures::insert_tracker_entry(core, "anilist", 1, progress, status, None);
+    (series, files)
+}
+
+const UNMATCHED: CoreError = CoreError::Refused {
+    reason: Refusal::Unmatched,
+};
+
+/// The episodes the activity log said were past the count, oldest first.
+fn said_past(c: &anibeam_core::events::Collector) -> Vec<String> {
+    c.events()
+        .iter()
+        .filter_map(|e| e.plain_words.as_ref())
+        .filter(|w| w.id == "core-trackers-past-the-count")
+        .map(|w| match &w.args["episode"] {
+            WordValue::Number { value } => value.to_string(),
+            WordValue::Text { value } => value.clone(),
+        })
+        .collect()
+}
+
+fn ticked(core: &Core, series: u64) -> Vec<f64> {
+    let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series }).unwrap() else {
+        panic!("expected series detail");
+    };
+    // One that names no season is listed under the files that are no episode
+    let files = detail.episodes.iter().chain(&detail.unmatched_files);
+    files.filter(|e| e.watched).map(|e| e.number).collect()
+}
+
+/// Neither the first file nor the last says anything to a tracker, on a first
+/// watch or a rewatch, by the player's button or by playing it. The log says
+/// why each time.
+#[test]
+fn a_season_numbered_on_marks_nothing() {
+    for (progress, status) in [(0, "watching"), (4, "repeating")] {
+        let http = FakeHttp::new();
+        let (_dir, core, c) = common::open_core_with_http(http.clone());
+        let (series, files) = numbered_on(&core, None, progress, status);
+        for episode in [13.0, 24.0] {
+            let answer = core.call(Call::MarkEpisode { series, episode });
+            assert_eq!(answer, Err(UNMATCHED), "{status} {episode}");
+        }
+        assert_eq!(said_past(&c), ["13", "24"]);
+
+        let Reply::Playback { session } = core.call(Call::OpenPlayback { file: files[0] }).unwrap()
+        else {
+            panic!("expected a session");
+        };
+        let session = session.session;
+        core.call(Call::ReportChapters {
+            session,
+            chapters: Vec::new(),
+            duration: 1400.0,
+        })
+        .unwrap();
+        core.call(Call::ClosePlayback {
+            session,
+            position: 1399.0,
+            reason: CloseReason::Ended,
+        })
+        .unwrap();
+        assert_eq!(said_past(&c), ["13", "24", "13"], "{status}");
+        if status == "watching" {
+            assert_eq!(ticked(&core, series), [13.0], "watched here all the same");
+        }
+        assert!(sent(&http).is_empty() && mal_forms(&http).is_empty());
+    }
+}
+
+/// The watched box on such a season is kept here, both ways: taking 13 back
+/// asks for 12, which would complete the show.
+#[test]
+fn a_season_numbered_on_is_ticked_here() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let (series, _) = numbered_on(&core, Some(2), 0, "watching");
+    let set = |progress| {
+        let season = Some(2);
+        core.call(Call::SetProgress {
+            series,
+            progress,
+            season,
+        })
+    };
+    assert_eq!(set(14), Ok(Reply::Ok));
+    assert_eq!(ticked(&core, series), [13.0, 14.0]);
+    assert_eq!(said_past(&c), ["14"]);
+    assert_eq!(set(12), Ok(Reply::Ok));
+    assert!(ticked(&core, series).is_empty());
+    assert_eq!(said_past(&c), ["14"]);
+    assert!(http.requests().is_empty(), "{:?}", http.requests());
+}
+
+/// Renumbered with the fix the page offers, the files mark as any others: the
+/// first is episode 1, and the last completes the show.
+#[test]
+fn renumbered_files_mark_the_entry() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let (series, _) = numbered_on(&core, None, 0, "watching");
+    let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series }).unwrap() else {
+        panic!("expected series detail");
+    };
+    let fixes = detail.suggested_fix.expect("a fix is offered").fixes;
+    core.call(Call::FixFiles { series, fixes }).unwrap();
+    for (episode, before, status) in [(1, 0, "CURRENT"), (12, 11, "COMPLETED")] {
+        entry(&http, before, "CURRENT", 0);
+        saved(&http);
+        let outcomes = mark(&core, &c, series, f64::from(episode));
+        assert!(outcome(&outcomes, Tracker::Anilist).ok, "{outcomes:?}");
+        let last = graphql_variables(&http, "SaveMediaListEntry")
+            .pop()
+            .unwrap();
+        assert_eq!(
+            (&last["progress"], &last["status"]),
+            (&episode.into(), &status.into())
+        );
+    }
+    assert!(said_past(&c).is_empty());
+}
+
+/// A stray 13 beside 1 to 12 is turned away by a mark and by the box, and the
+/// twelfth still completes the show.
+#[test]
+fn a_stray_past_the_end_marks_nothing() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let series = library(&core);
+    for n in 2..=13 {
+        let path = format!("/lib/Bebop/{n:02}.mkv");
+        fixtures::insert_episode_file(&core, series, &path, f64::from(n), 1);
+    }
+    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
+    fixtures::insert_tracker_entry(&core, "anilist", 1, 11, "watching", None);
+    let episode = 13.0;
+    assert_eq!(
+        core.call(Call::MarkEpisode { series, episode }),
+        Err(UNMATCHED)
+    );
+    let (progress, season) = (13, None);
+    assert_eq!(
+        core.call(Call::SetProgress {
+            series,
+            progress,
+            season
+        }),
+        Err(UNMATCHED)
+    );
+    assert_eq!(said_past(&c), ["13", "13"]);
+    assert!(http.requests().is_empty());
+
+    entry(&http, 11, "CURRENT", 0);
+    saved(&http);
+    mark(&core, &c, series, 12.0);
+    let last = graphql_variables(&http, "SaveMediaListEntry")
+        .pop()
+        .unwrap();
+    assert_eq!(last["status"], "COMPLETED");
+}
+
+/// A show whose count nobody publishes takes any number, also past the count
+/// a rewatch noted, and a film is the film whatever its file reads as.
+#[test]
+fn only_a_published_count_turns_a_number_away() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let (series, _) = numbered_on(&core, None, 12, "watching");
+    fixtures::media(1, "Example Show 2")
+        .episodes(None)
+        .insert(&core);
+    fixtures::match_series(&core, series, Some(1), None);
+    core.store()
+        .write(move |c| {
+            c.execute(
+                "INSERT INTO rewatches (profile_id, series_id, total) VALUES (1, ?1, 12)",
+                [series as i64],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    entry(&http, 12, "CURRENT", 0);
+    saved(&http);
+    mark(&core, &c, series, 13.0);
+    assert_eq!(sent(&http), [13]);
+
+    let src = fixtures::insert_source(&core, "/films");
+    let film = fixtures::insert_series(&core, src, SeriesKind::Movie, "/films/Film 2.mkv", "Film");
+    fixtures::insert_episode_file(&core, film, "/films/Film 2.mkv", 2.0, 1);
+    fixtures::media(5, "Film")
+        .episodes(1)
+        .format("MOVIE")
+        .insert(&core);
+    fixtures::match_series(&core, film, Some(5), None);
+    entry(&http, 0, "PLANNING", 0);
+    saved(&http);
+    mark(&core, &c, film, 2.0);
+    let last = graphql_variables(&http, "SaveMediaListEntry")
+        .pop()
+        .unwrap();
+    assert_eq!(last["status"], "COMPLETED");
+}
+
+/// A mark an older version kept through an outage is dropped, not sent.
+#[test]
+fn a_kept_mark_past_the_count_is_dropped() {
+    use anibeam_core::store::settings;
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let (series, _) = numbered_on(&core, None, 0, "watching");
+    core.store()
+        .tx(move |tx| {
+            let owed = serde_json::json!([{
+                "profile": 1, "tracker": "Anilist", "user": 42, "series": series,
+                "anilist": 1, "mal": 21, "total": 12, "name": "Example Show 2",
+                "episode": 13, "again": false, "kept": { "at": 1, "first": 1, "repeat": null }
+            }]);
+            settings::set(tx, settings::TRACKER_OWED, &owed)
+        })
+        .unwrap();
+    whole_list(&http, 0, "CURRENT", 0);
+    http.push_for("users/@me/animelist", 200, r#"{"data":[],"paging":{}}"#);
+    entry(&http, 0, "CURRENT", 0);
+    refresh(&core, &c);
+    assert!(sent(&http).is_empty());
+    assert!(kept(&core).is_empty());
+}

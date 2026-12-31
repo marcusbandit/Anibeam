@@ -713,6 +713,11 @@ core-trackers-entry-not-found = Entrada não encontrada no { $tracker }.
 core-trackers-server-error = Erro no servidor do { $tracker } ({ $status }), tente de novo mais tarde.
 core-trackers-error-see-log = Erro no { $tracker }, veja o log de atividade.
 core-trackers-episode-not-whole = { $episode } precisa ser um número inteiro maior que 0
+core-trackers-past-the-count =
+    O episódio { $episode } de { $show } não foi salvo na sua lista porque a lista só tem { $total ->
+        [one] { $total } episódio
+       *[other] { $total } episódios
+    } para esta série. Renumere os arquivos pela página da série, em Correções.
 core-trackers-score-out-of-range = { $score } precisa estar entre 0 e 10
 core-trackers-notes-too-long = as notas não podem passar de { $max } caracteres
 core-trackers-nothing-picked = nada selecionado

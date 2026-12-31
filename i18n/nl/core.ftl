@@ -714,6 +714,11 @@ core-trackers-entry-not-found = { $tracker }-item niet gevonden.
 core-trackers-server-error = { $tracker } serverfout ({ $status }), probeer het later opnieuw.
 core-trackers-error-see-log = { $tracker } fout, zie het activiteitenlog.
 core-trackers-episode-not-whole = { $episode } moet een heel getal groter dan 0 zijn
+core-trackers-past-the-count =
+    Aflevering { $episode } van { $show } is niet opgeslagen op je lijst, omdat de lijst hiervoor maar { $total ->
+        [one] { $total } aflevering
+       *[other] { $total } afleveringen
+    } heeft. Hernummer de bestanden op de pagina van de serie, onder Correcties.
 core-trackers-score-out-of-range = { $score } moet tussen 0 en 10 liggen
 core-trackers-notes-too-long = notities mogen niet langer zijn dan { $max } tekens
 core-trackers-nothing-picked = niets geselecteerd

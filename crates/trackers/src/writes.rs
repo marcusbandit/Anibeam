@@ -182,21 +182,7 @@ pub fn targets_for(conn: &Connection, series: u64, profile: u64) -> Result<Targe
         (None, Some(a)) => mal_lookup::saved(conn, a)?.flatten(),
         (None, None) => None,
     };
-    // A total of nought is AniList saying it does not know yet, the same as
-    // a NULL, so it must never complete a list on the first episode.
-    let total = match anilist {
-        Some(id) => conn
-            .query_row(
-                "SELECT episodes FROM anilist_media WHERE id = ?1",
-                params![id as i64],
-                |r| r.get::<_, Option<i64>>(0),
-            )
-            .optional()?
-            .flatten()
-            .and_then(|episodes| u32::try_from(episodes).ok())
-            .filter(|total| *total > 0),
-        None => None,
-    };
+    let total = published(conn, anilist)?;
     // A show no provider here knows the length of has the one it was completed
     // at, noted when a rewatch lowered its count (#1915)
     let total = match total {
@@ -211,6 +197,88 @@ pub fn targets_for(conn: &Connection, series: u64, profile: u64) -> Result<Targe
         total,
         folder_name,
     })
+}
+
+/// The episode count AniList publishes for an entry. A count of nought is
+/// AniList saying it does not know yet, the same as a NULL, so it must never
+/// complete a list on the first episode.
+fn published(conn: &Connection, anilist: Option<u64>) -> Result<Option<u32>, CoreError> {
+    let Some(id) = anilist else {
+        return Ok(None);
+    };
+    Ok(conn
+        .query_row(
+            "SELECT episodes FROM anilist_media WHERE id = ?1",
+            params![id as i64],
+            |r| r.get::<_, Option<i64>>(0),
+        )
+        .optional()?
+        .flatten()
+        .and_then(|episodes| u32::try_from(episodes).ok())
+        .filter(|total| *total > 0))
+}
+
+/// The published count when `episode` is numbered past it, as in a second
+/// season's files 13 to 24 on its own entry of 12 (#2239). Such a number says
+/// nothing about how far the entry has got, so it is never sent. Only the
+/// published count tells: the one a rewatch noted (`local::kept_total`) is how
+/// far the list had got, and a new episode goes past it. A film's one file is
+/// the film, whatever number it reads as.
+pub(crate) fn past_the_count(
+    conn: &Connection,
+    target: &Targets,
+    episode: u32,
+) -> Result<Option<u32>, CoreError> {
+    let Some(total) = published(conn, target.anilist)?.filter(|total| episode > *total) else {
+        return Ok(None);
+    };
+    let film: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM series WHERE id = ?1 AND kind = 'movie')",
+        params![target.series as i64],
+        |r| r.get(0),
+    )?;
+    Ok((!film).then_some(total))
+}
+
+/// Whether every whole episode of `season` on disk is numbered past the
+/// published count, so no number of that season is the entry's.
+fn season_past_the_count(
+    conn: &Connection,
+    target: &Targets,
+    season: u32,
+) -> Result<bool, CoreError> {
+    let first: Option<f64> = conn.query_row(
+        "SELECT MIN(number) FROM files
+         WHERE series_id = ?1 AND kind = 'episode' AND COALESCE(season, 1) = ?2
+           AND number >= 1 AND number = CAST(number AS INTEGER)",
+        params![target.series as i64, season],
+        |r| r.get(0),
+    )?;
+    match first {
+        Some(first) => Ok(past_the_count(conn, target, first as u32)?.is_some()),
+        None => Ok(false),
+    }
+}
+
+/// Says in the activity log why a number past the count went nowhere. The
+/// log is the owner's, and says nothing of another person's watching.
+fn say_past_the_count(services: &Services, target: &Targets, episode: u32, total: u32) {
+    if target.profile != OWNER {
+        return;
+    }
+    let show = &target.folder_name;
+    services.bus.say(
+        Level::Warn,
+        Stage::Trackers,
+        anibeam_contract::words!(
+            "core-trackers-past-the-count",
+            episode = episode,
+            show = show,
+            total = total
+        ),
+        format!("episode {episode} of {show} is past its {total} episodes, nothing sent"),
+        EventBody::Notice,
+    );
 }
 
 // The calls ------------------------------------------------------------------
@@ -244,11 +312,21 @@ pub fn mark_as(
         ));
     }
     let episode = episode.floor() as u32;
+    let past = trackers
+        .services
+        .store
+        .read(|c| past_the_count(c, &target, episode))?;
     let guarded = guard_reach(&trackers.services, &target, true);
-    if matches!(guarded, Ok(_) | Err(CoreError::NotConnected { .. })) {
+    if past.is_none() && matches!(guarded, Ok(_) | Err(CoreError::NotConnected { .. })) {
         owed::keep_for_sign_in(trackers, &target, episode, false);
     }
     let (main, reach) = guarded?;
+    if let Some(total) = past {
+        say_past_the_count(&trackers.services, &target, episode, total);
+        return Err(CoreError::Refused {
+            reason: Refusal::Unmatched,
+        });
+    }
     // A completed show finished again is a rewatch, which is the one mark
     // the list may already cover. A second mark of the same finish finds
     // the slot taken and answers with the first mark's job, so the shell
@@ -521,6 +599,10 @@ fn cached_id(target: &Targets, main: Tracker) -> Option<(Tracker, u64)> {
 /// instead (#1569): the episodes of `season` up to `progress` are marked
 /// completed on this device and the ones after it are not, at once, with no
 /// job. None then, where a tracker write answers with its job.
+///
+/// A season numbered past the entry's count keeps them here as well, tracker
+/// or not (#2239): 13 is not the entry's, and neither is the 12 that taking
+/// 13 back asks for. A lone number past it is refused, as a mark is.
 pub fn set_progress(
     trackers: &Arc<Trackers>,
     series: u64,
@@ -543,6 +625,13 @@ pub fn set_progress_as(
         .services
         .store
         .read(|c| targets_for(c, series, profile))?;
+    let (past, whole_season) = trackers.services.store.read(|c| {
+        Ok((
+            past_the_count(c, &target, progress)?,
+            season_past_the_count(c, &target, season.unwrap_or(1))?,
+        ))
+    })?;
+    let entrys = past.is_none() && !whole_season;
     if kept_here(&trackers.services, &target, true)? {
         // A rewatch keeps its own count, and what the first watch finished
         // stays as it is (#1915). The last episode ends it, as a mark does.
@@ -578,10 +667,28 @@ pub fn set_progress_as(
             .services
             .store
             .read(|c| local::counts_the_entry(c, series, season.unwrap_or(1)))?;
-        if whole {
+        if whole && entrys {
             owed::keep_for_sign_in(trackers, &target, progress, true);
         }
         return Ok(None);
+    }
+    if let Some(total) = past {
+        say_past_the_count(&trackers.services, &target, progress, total);
+    }
+    if whole_season {
+        mark_here(
+            &trackers.services,
+            profile,
+            series,
+            progress,
+            season.unwrap_or(1),
+        )?;
+        return Ok(None);
+    }
+    if past.is_some() {
+        return Err(CoreError::Refused {
+            reason: Refusal::Unmatched,
+        });
     }
     owed::keep_for_sign_in(trackers, &target, progress, true);
     start(
@@ -1830,6 +1937,20 @@ pub(crate) async fn attempt(
             again,
             kept,
         } => {
+            // One kept from before the count was known, or by a version that
+            // did not ask (#2239)
+            let past = trackers
+                .services
+                .store
+                .read(|c| past_the_count(c, target, episode))?;
+            if past.is_some() {
+                return Ok(outcome(
+                    false,
+                    Some(current),
+                    Some(Refusal::Unmatched),
+                    None,
+                ));
+            }
             // The monotonic rule, decided against the tracker itself: a
             // mark only ever moves progress up, and a list already past
             // this episode is not wrong, it is ahead. A completed show

@@ -708,6 +708,11 @@ core-trackers-entry-not-found = Voce di { $tracker } non trovata.
 core-trackers-server-error = Errore del server di { $tracker } ({ $status }), riprova più tardi.
 core-trackers-error-see-log = Errore di { $tracker }, vedi il registro attività.
 core-trackers-episode-not-whole = { $episode } deve essere un numero intero maggiore di 0
+core-trackers-past-the-count =
+    L'episodio { $episode } di { $show } non è stato salvato nella tua lista, perché la lista ha solo { $total ->
+        [one] { $total } episodio
+       *[other] { $total } episodi
+    } per questa serie. Rinumera i file dalla pagina della serie, in Correzioni.
 core-trackers-score-out-of-range = { $score } deve essere tra 0 e 10
 core-trackers-notes-too-long = le note non possono superare { $max } caratteri
 core-trackers-nothing-picked = nessuna selezione
