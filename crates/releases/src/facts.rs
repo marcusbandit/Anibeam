@@ -37,7 +37,7 @@ pub(crate) static DASH_EPISODE: LazyLock<Regex> =
 pub(crate) static WORD_EPISODE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\b(?:ep|episode|e)\s?\.?\s?(\d{1,4})\b").unwrap());
 /// `(01-28)`, `01 ~ 12`, `E01-E12`
-pub(crate) static RANGE: LazyLock<Regex> = LazyLock::new(|| {
+static RANGE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(?:^|[\s(\[_])(?:e|ep)?(\d{1,4})\s?[-~]\s?(?:e|ep)?(\d{1,4})(?:$|[\s)\]_v])")
         .unwrap()
 });
@@ -205,9 +205,11 @@ fn span_end(season: u32, words: bool, after: &str) -> Option<(u32, bool)> {
 }
 
 /// Every season a title states outside an SxxEyy marker, each with whether it is written
-/// out in words, a span with all it covers: `S01-S03` is three, `S1+S3` two.
-pub(crate) fn seasons_said(title: &str) -> BTreeSet<(u32, bool)> {
+/// out in words, a span with all it covers: `S01-S03` is three, `S1+S3` two. And where in
+/// the title the first of them stands.
+pub(crate) fn seasons_said(title: &str) -> (BTreeSet<(u32, bool)>, Option<usize>) {
     let mut out = BTreeSet::new();
+    let mut at = None;
     for c in SEASON_WORD.captures_iter(title) {
         let Some(whole) = c.get(0) else { continue };
         let word = c.get(1);
@@ -230,6 +232,7 @@ pub(crate) fn seasons_said(title: &str) -> BTreeSet<(u32, bool)> {
         if span.is_none() && plural(whole.as_str()) {
             continue;
         }
+        at = at.or(Some(whole.start()));
         out.insert((season, words));
         if let Some((end, between)) = span {
             out.insert((end, words));
@@ -238,7 +241,7 @@ pub(crate) fn seasons_said(title: &str) -> BTreeSet<(u32, bool)> {
             }
         }
     }
-    out
+    (out, at)
 }
 
 /// The one season a title, or a show's name, states (`season_said`), when it states one,
@@ -469,8 +472,14 @@ fn ranged(title: &str) -> bool {
 /// `Season 2 - 03`. After a season already named they are episodes: `The Final Season
 /// 01-16`, `2nd Season 01-12`.
 fn span(title: &str) -> Option<(u32, u32)> {
+    range(title).map(|(_, a, b)| (a, b))
+}
+
+/// `span`, with where in the title it starts.
+pub(crate) fn range(title: &str) -> Option<(usize, u32, u32)> {
     RANGE.captures_iter(title).find_map(|c| {
-        let before = title[..c.get(0)?.start()].trim_end();
+        let at = c.get(0)?.start();
+        let before = title[..at].trim_end();
         let lower = before.to_ascii_lowercase();
         if (lower.ends_with("season") || lower.ends_with("seasons"))
             && !NAMED_BEFORE_RANGE.is_match(before)
@@ -481,7 +490,7 @@ fn span(title: &str) -> Option<(u32, u32)> {
             c[1].parse::<u32>().unwrap_or(0),
             c[2].parse::<u32>().unwrap_or(0),
         );
-        (a < b && b < 1900 && b - a < 500).then_some((a, b))
+        (a < b && b < 1900 && b - a < 500).then_some((at, a, b))
     })
 }
 
