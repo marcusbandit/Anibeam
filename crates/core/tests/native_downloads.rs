@@ -42,6 +42,21 @@ struct Rig {
 /// The core's engine on one endpoint added by hand, its torrent client at
 /// `torrent_url` with `save_base` as its default save folder.
 fn rig_at(torrent_url: &str, save_base: &str) -> Rig {
+    let r = rig_without_an_endpoint(torrent_url, save_base);
+    add_feed(&r.core);
+    r
+}
+
+fn add_feed(core: &Core) {
+    core.call(Call::AddCustomEndpoint {
+        name: "feed".into(),
+        url: FEED.into(),
+        credentials: vec![],
+    })
+    .unwrap();
+}
+
+fn rig_without_an_endpoint(torrent_url: &str, save_base: &str) -> Rig {
     let http = FakeHttp::new();
     let (dir, core, c) = common::open_core_with_http(http.clone());
     let reply = core
@@ -51,12 +66,6 @@ fn rig_at(torrent_url: &str, save_base: &str) -> Rig {
         })
         .unwrap();
     assert_eq!(reply, Reply::Ok);
-    core.call(Call::AddCustomEndpoint {
-        name: "feed".into(),
-        url: FEED.into(),
-        credentials: vec![],
-    })
-    .unwrap();
     http.push_for("app/defaultSavePath", 200, save_base.to_string());
     Rig { dir, core, c, http }
 }
@@ -193,6 +202,159 @@ fn subscribe_writes_the_rule_and_feed_through_qbittorrent() {
     let feed_at = order.iter().position(|p| p == "rss/addFeed").unwrap();
     let rule_at = order.iter().position(|p| p == "rss/setRule").unwrap();
     assert!(feed_at < rule_at, "{order:?}");
+}
+
+/// qBittorrent reads an excluded word as a wildcard, where `[Group-raws]` is any title with
+/// one of those letters, so the rule never took a release (#1341).
+#[test]
+fn an_excluded_group_in_brackets_excludes_only_that_group() {
+    let r = rig();
+    r.http.push_for("rss/rules", 200, "{}");
+    r.http.push_for("rss/addFeed", 200, "");
+    r.http.push_for("rss/setRule", 200, "");
+    let done = subscribe(&r, "Show -[Group-raws] -HEVC", vec![episode(1)], None);
+    assert_eq!(subscribed(&done).must_not_contain, "[Group-raws]|HEVC");
+    assert_eq!(
+        rules_set(&r.http),
+        [("Show".into(), "[[]Group-raws]|HEVC".into())]
+    );
+}
+
+/// Each `rss/setRule`: the rule and what it excludes.
+fn rules_set(http: &FakeHttp) -> Vec<(String, String)> {
+    http.requests()
+        .iter()
+        .filter(|req| req.url.ends_with("/rss/setRule"))
+        .map(|req| {
+            let def: Value = serde_json::from_str(&field(req, "ruleDef").unwrap()).unwrap();
+            let not = def["mustNotContain"].as_str().unwrap().to_string();
+            (field(req, "ruleName").unwrap(), not)
+        })
+        .collect()
+}
+
+/// Reads the subscriptions with the client holding `rules`, the `nth` read of this core.
+/// Given twice when a rule is to be mended: the core reads again before it writes.
+fn read_rules(r: &Rig, nth: usize, rules: &Value, times: usize) {
+    for _ in 0..times {
+        r.http.push_for("rss/rules", 200, rules.to_string());
+    }
+    r.http.push_for("torrents/info", 200, "[]");
+    assert_eq!(r.core.call(Call::ListSubscriptionRules).unwrap(), Reply::Ok);
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let reads = || {
+        r.c.events()
+            .iter()
+            .filter(|e| matches!(e.body, EventBody::SubscriptionsRead { .. }))
+            .count()
+    };
+    while reads() < nth {
+        assert!(std::time::Instant::now() < deadline, "{:?}", r.c.events());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn old_rule(feed: &str, not: &str) -> Value {
+    json!({"mustNotContain": not, "affectedFeeds": [feed], "savePath": "/srv/TV/x"})
+}
+
+/// Subscriptions made before #1341 are mended the first time they are read, and only then:
+/// a rule on a feed no endpoint here has is someone's own, and so is a set written later.
+#[test]
+fn old_bracketed_exclusions_are_escaped_once() {
+    let r = rig();
+    let rules = |ours: &str| {
+        json!({
+            "Show": old_rule("https://feed.example/rss?q=Show", ours),
+            "By hand": old_rule("https://other.example/feed", "[0-9]v"),
+        })
+    };
+    r.http.push_for("rss/setRule", 200, "");
+    read_rules(&r, 1, &rules("HEVC|[Group-raws]"), 2);
+    let mended = [("Show".to_string(), "HEVC|[[]Group-raws]".to_string())];
+    assert_eq!(rules_set(&r.http), mended);
+
+    read_rules(&r, 2, &rules("[0-9]v"), 1);
+    assert_eq!(rules_set(&r.http), mended);
+
+    // The same client under another spelling of its address is no new one
+    r.core
+        .call(Call::SetDownloadSettings {
+            settings: settings("http://127.0.0.1:9090"),
+            torrent_password: None,
+        })
+        .unwrap();
+    read_rules(&r, 3, &rules("[0-9]v"), 2);
+    assert_eq!(rules_set(&r.http), mended);
+}
+
+/// Downloads opened beside an existing client before any endpoint is added: its old rules
+/// belong to nobody yet, and are mended once their endpoint is there.
+#[test]
+fn an_old_rule_waits_for_its_endpoint_to_be_installed() {
+    let r = rig_without_an_endpoint(QBT, SAVE_BASE);
+    let rules = |changed: &str| {
+        json!({
+            "Show": old_rule("https://feed.example/rss?q=Show", "[JP]"),
+            "Changed": old_rule("https://feed.example/rss?q=Changed", changed),
+        })
+    };
+    read_rules(&r, 1, &rules("[JP]"), 1);
+    assert_eq!(rules_set(&r.http), []);
+
+    // Someone put a set of their own in the place of an old word meanwhile
+    add_feed(&r.core);
+    r.http.push_for("rss/setRule", 200, "");
+    read_rules(&r, 2, &rules("[0-9]v"), 2);
+    let mended = [("Show".to_string(), "[[]JP]".to_string())];
+    assert_eq!(rules_set(&r.http), mended);
+}
+
+/// While an endpoint lacks its credentials its feed cannot be told from a stranger's, so its
+/// old rule waits. The others are done: a set written into one later stays.
+#[test]
+fn an_old_rule_waits_for_its_endpoints_credentials_alone() {
+    let r = rig();
+    let Reply::EndpointCatalog { catalog } = r
+        .core
+        .call(Call::AddCustomEndpoint {
+            name: "keyed".into(),
+            url: "https://keyed.example/rss?q={query}&u={user}".into(),
+            credentials: vec![],
+        })
+        .unwrap()
+    else {
+        panic!("no catalog")
+    };
+    let keyed = catalog.installed.iter().find(|i| i.id == "keyed").unwrap();
+    assert_eq!(keyed.missing, ["user"]);
+    let rules = |ours: &str| {
+        json!({
+            "Show": old_rule("https://feed.example/rss?q=Show", ours),
+            "Waits": old_rule("https://keyed.example/rss?q=Waits&u=me", "[JP]"),
+        })
+    };
+    let show = ("Show".to_string(), "[[]Group-raws]".to_string());
+    r.http.push_for("rss/setRule", 200, "");
+    read_rules(&r, 1, &rules("[Group-raws]"), 2);
+    assert_eq!(rules_set(&r.http), std::slice::from_ref(&show));
+
+    read_rules(&r, 2, &rules("[0-9]v"), 1);
+    assert_eq!(rules_set(&r.http), std::slice::from_ref(&show));
+
+    r.core
+        .call(Call::SetEndpointCredentials {
+            install: keyed.install_id.clone(),
+            credentials: vec![EndpointCredential {
+                key: "user".into(),
+                value: "me".into(),
+            }],
+        })
+        .unwrap();
+    r.http.push_for("rss/setRule", 200, "");
+    read_rules(&r, 3, &rules("[0-9]v"), 2);
+    let waited = ("Waits".to_string(), "[[]JP]".to_string());
+    assert_eq!(rules_set(&r.http), [show, waited]);
 }
 
 /// A rule that saves into a library show's folder never takes its files

@@ -1601,7 +1601,7 @@ async fn rewire_subscription(
     .await?;
     result.feed_url = feed_url;
     result.must_contain = def["mustContain"].as_str().unwrap_or("").to_string();
-    result.must_not_contain = def["mustNotContain"].as_str().unwrap_or("").to_string();
+    result.must_not_contain = rewire::excluded(&def);
     Ok(())
 }
 
@@ -3299,14 +3299,15 @@ pub fn repair_subscription(downloads: &Arc<Downloads>, name: String) -> Result<u
         .clone()
         .start(JobKind::RepairSubscription, async move |ctx| {
             let qbt = qbt_client(&owner).await?;
-            let rules = qbt.rules().await?;
-            let def = rules.get(&name).cloned().ok_or_else(|| {
+            let missing = || {
                 CoreError::service(
                     qbt::SERVICE,
                     "rule_missing",
                     anibeam_contract::i18n::tr("core-downloads-no-rule", &[("name", name.as_str().into())]),
                 )
-            })?;
+            };
+            let rules = qbt.rules().await?;
+            let def = rules.get(&name).cloned().ok_or_else(missing)?;
             let url = def["affectedFeeds"][0].as_str().unwrap_or("").to_string();
             let host = anibeam_net::host_shown(&url);
             let (key, value) = rewire::search_param(&url).ok_or_else(|| {
@@ -3351,7 +3352,11 @@ pub fn repair_subscription(downloads: &Arc<Downloads>, name: String) -> Result<u
                     continue;
                 }
                 let terms = rewire::local_terms(&value, &candidate);
-                let narrowed = rewire::narrowed(&def, &terms, &next);
+                // The searches took a while: the rule is read again for what changed in it
+                let _one = owner.rules.lock().await;
+                let rules = qbt.rules().await?;
+                let def = rules.get(&name).ok_or_else(missing)?;
+                let narrowed = rewire::narrowed(def, &terms, &next);
                 swap_feed(&qbt, &rules, &name, &narrowed, &url, &next).await?;
                 let must = narrowed["mustContain"].as_str().unwrap_or("").to_string();
                 return Ok(Finished {
@@ -3411,7 +3416,7 @@ pub fn read_rule(downloads: &Arc<Downloads>, name: String) -> Result<Reply, Core
                 name: name.clone(),
                 enabled: def["enabled"].as_bool().unwrap_or(true),
                 must_contain: text("mustContain"),
-                must_not_contain: text("mustNotContain"),
+                must_not_contain: rewire::excluded(&def),
                 save_path: def["savePath"]
                     .as_str()
                     .filter(|s| !s.is_empty())
