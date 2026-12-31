@@ -95,7 +95,7 @@ def noises():
     bus = np.zeros((N, 2))
     put(bus, .25, rustle(1.0, 1800), .06)
     for i, t in enumerate(T.DROPS): put(bus, t, pop(57 + [0, 3, 5, 7, 10, 12, 15, 17][i]), .22, (-.3, .3)[i % 2]); put(bus, t - .02, rustle(.16, 2200), .08)
-    put(bus, T.DROPS[5] + .1, rustle(.6, 1500), .08, .3); put(bus, T.SLID, pop(47), .2, .3)
+    if T.SLID: put(bus, T.DROPS[5] + .1, rustle(.6, 1500), .08, .3); put(bus, T.SLID, pop(47), .2, .3)
     for i, t in enumerate(T.POKES): put(bus, t - .05, rustle(.22, 2000), .09); put(bus, t + .1, pop((64, 63, 58)[i], -.6), .22, (.3, -.3, .1)[i])
     for t in (T.MEET, T.END): put(bus, t - .38, rustle(.6, 900), .14); put(bus, t + .15, pop(48, 2), .32)
     put(bus, T.NAME, pop(60, 1.5), .22)
@@ -115,6 +115,9 @@ def noises():
     for t, m in ((T.SWITCHED + .15, 77), (T.PASSED + .1, 81), (T.HOST + .1, 84)):
         put(bus, t - .4, rustle(.4, 1300), .07); put(bus, t, pop(m - 24, 2), .24)
         for i in range(3): put(bus, t + .1 + i * .12, kalimba(m + (0, 4, 7)[i]), .1, (i - 1) * .6)
+    if T.CAST:
+        put(bus, T.CAST, pop(76), .2); put(bus, T.CAST + .15, rustle(.9, 900), .12, .3); put(bus, T.ONTV, pop(53, 2), .24, .4)
+        for i, m in enumerate((72, 77, 81, 84)): put(bus, T.ONTV + i * .1, kalimba(m, 1.8), .1, i * .25)
     return bus
 
 
