@@ -3,6 +3,8 @@
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMetaObject>
+#include <QTouchEvent>
+#include <QWheelEvent>
 
 Keyboard::Keyboard(QObject *parent) : QObject(parent)
 {
@@ -29,10 +31,19 @@ bool Keyboard::eventFilter(QObject *watched, QEvent *event)
             set(key->modifiers() & Qt::ControlModifier);
         break;
     }
-    case QEvent::MouseMove:
-    case QEvent::HoverMove:
+    case QEvent::TouchBegin: {
+        auto *touch = static_cast<QTouchEvent *>(event);
+        if (watched->isWindowType() && touch->pointCount() > 0)
+            emit touched(touch->point(0).scenePosition().x(), touch->point(0).scenePosition().y());
+        break;
+    }
     case QEvent::MouseButtonPress:
     case QEvent::Wheel:
+        if (watched->isWindowType())
+            hand(static_cast<QSinglePointEvent *>(event));
+        Q_FALLTHROUGH();
+    case QEvent::MouseMove:
+    case QEvent::HoverMove:
         set(static_cast<QInputEvent *>(event)->modifiers() & Qt::ControlModifier);
         break;
     // A Ctrl let go while another window had the keys never reaches this one
@@ -44,6 +55,20 @@ bool Keyboard::eventFilter(QObject *watched, QEvent *event)
         break;
     }
     return QObject::eventFilter(watched, event);
+}
+
+void Keyboard::hand(QSinglePointEvent *event)
+{
+    if (event->type() == QEvent::Wheel) {
+        const auto phase = static_cast<QWheelEvent *>(event)->phase();
+        m_wheelTime = double(event->timestamp());
+        if (phase == Qt::ScrollBegin)
+            ++m_swipe;
+        // The lift starts a glide, and the system's own momentum is no hand
+        if (phase == Qt::ScrollEnd || phase == Qt::ScrollMomentum)
+            return;
+    }
+    emit touched(event->scenePosition().x(), event->scenePosition().y());
 }
 
 void Keyboard::set(bool ctrl)

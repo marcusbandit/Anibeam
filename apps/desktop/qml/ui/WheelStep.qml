@@ -47,12 +47,14 @@ WheelHandler {
     // The fingers' speed, as Firefox's SimpleVelocityTracker has it: a sample for each step
     // that comes over 5 ms after the last, the newest five kept, and at the lift the mean of
     // those under 100 ms old
+    property int swipe: 0
     property var samples: []
     property real sampledAt: 0
     property real unsampled: 0
     function track(moved) {
+        if (swipe !== Keyboard.swipe()) forget()
         if (moved === 0) return
-        var now = Date.now()
+        var now = Keyboard.wheelTime()
         unsampled += moved
         if (sampledAt === 0) { sampledAt = now; return }
         if (now - sampledAt <= 5) return
@@ -61,9 +63,10 @@ WheelHandler {
         sampledAt = now
         unsampled = 0
     }
-    function forget() { samples = []; sampledAt = 0; unsampled = 0 }
+    function forget() { swipe = Keyboard.swipe(); samples = []; sampledAt = 0; unsampled = 0 }
     function lift() {
-        var now = Date.now()
+        if (swipe !== Keyboard.swipe()) forget()
+        var now = Keyboard.wheelTime()
         var fresh = samples.filter(function(s) { return now - s.at < 100 })
         var v = fresh.reduce(function(sum, s) { return sum + s.v }, 0) / Math.max(1, fresh.length)
         forget()
@@ -72,8 +75,6 @@ WheelHandler {
         fling.at = currentPos()
         fling.restart()
     }
-    // Qt sends no ScrollEnd once the fingers have rested a while: that swipe is over too
-    onActiveChanged: if (!active) forget()
     acceptedDevices: PointerDevice.AllDevices
     orientation: horizontal ? Qt.Horizontal : Qt.Vertical
     onWheel: function(ev) {
@@ -122,7 +123,8 @@ WheelHandler {
         easing.type: Easing.OutCubic
     }
     // The momentum after a lift: Firefox's DesktopFlingPhysics, apz.fling_friction 0.002 a
-    // millisecond until apz.fling_stopped_threshold
+    // millisecond until apz.fling_stopped_threshold. Reduced motion keeps it, as it keeps the
+    // momentum macOS and Windows send: the hand gave the page that speed.
     property FrameAnimation fling: FrameAnimation {
         property real velocity: 0    // px a millisecond
         property real at: 0
@@ -136,6 +138,12 @@ WheelHandler {
             root.setPos(at)
             if (at !== to || Math.abs(velocity) <= 0.01) stop()
         }
+    }
+    // A press or a new scroll over the content stops it, whichever item inside answers that
+    property Connections handHook: Connections {
+        target: Keyboard
+        enabled: root.fling.running
+        function onTouched(x, y) { if (root.flick.contains(root.flick.mapFromItem(null, x, y))) root.fling.stop() }
     }
     property Connections dragHook: Connections {
         target: root.flick
