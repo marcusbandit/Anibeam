@@ -295,8 +295,8 @@ fn next_candidate(
 
 /// Records that this series was looked at and found nothing, under the
 /// rules of this version of the matcher. False when a scan gave it another
-/// name while `folder` was being searched: that name has had no turn, so
-/// nothing is recorded.
+/// name while `folder` was being searched, which has had no turn, or when the
+/// user cleared its match meanwhile (`clear_match`): nothing is recorded then.
 async fn stamp_attempt(
     services: &Services,
     series: u64,
@@ -309,7 +309,8 @@ async fn stamp_attempt(
         .write_async(move |c| {
             Ok(c.execute(
                 "UPDATE series SET attempted_at = ?2, attempt_version = ?3
-                 WHERE id = ?1 AND folder_name = ?4",
+                 WHERE id = ?1 AND folder_name = ?4
+                   AND (attempted_at IS NULL OR attempt_version IS NOT NULL)",
                 params![series as i64, now, i64::from(AUTO_MATCH_VERSION), folder],
             )? > 0)
         })
@@ -361,10 +362,12 @@ async fn attempt(
     kind: SeriesKind,
     order: &[Provider],
 ) -> Result<Turn, (Provider, CoreError)> {
+    let last = metadata.picks.last(series);
     for &provider in order {
+        let claim = Claim::Found(folder.to_string(), last.clone());
         let outcome = match provider {
-            Provider::Tvmaze => attempt_tvmaze(metadata, series, folder).await,
-            _ => attempt_anilist(metadata, series, folder, kind).await,
+            Provider::Tvmaze => attempt_tvmaze(metadata, series, folder, claim).await,
+            _ => attempt_anilist(metadata, series, folder, kind, claim).await,
         };
         match outcome {
             Ok(Turn::Missed) => continue,
@@ -399,6 +402,7 @@ async fn attempt_anilist(
     series: u64,
     folder: &str,
     kind: SeriesKind,
+    claim: Claim,
 ) -> Result<Turn, CoreError> {
     let mut results = metadata.net.anilist.search(folder, RESULTS).await?;
     let mut query = folder.to_string();
@@ -424,7 +428,7 @@ async fn attempt_anilist(
         series,
         anilist_id,
         Some(media),
-        Claim::Found(folder.to_string()),
+        claim,
         time::now_secs(),
     )
     .await?;
@@ -440,13 +444,17 @@ async fn attempt_anilist(
 
 /// TVmaze's turn. The search hit carries no episodes or images, so a hit
 /// costs one more request for the show itself.
-async fn attempt_tvmaze(metadata: &Metadata, series: u64, folder: &str) -> Result<Turn, CoreError> {
+async fn attempt_tvmaze(
+    metadata: &Metadata,
+    series: u64,
+    folder: &str,
+    claim: Claim,
+) -> Result<Turn, CoreError> {
     let results = metadata.net.tvmaze.search(folder).await?;
     let Some((show, score)) = pick_show(folder, &results) else {
         return Ok(Turn::Missed);
     };
     let title = show.name.clone().unwrap_or_else(|| "?".to_string());
-    let claim = Claim::Found(folder.to_string());
     let written =
         fetch::fetch_and_write_tvmaze(metadata, series, show.id, claim, time::now_secs()).await?;
     if !written {

@@ -93,8 +93,12 @@ static EPISODES_AT_START: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 /// The second half of a season, or a later one.
-static LATER_PART: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\b(?:Part|Cour)[\s._]*(?:[2-9]|II+)\b").unwrap());
+static LATER_PART: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)\b(?:(?:Part|Cour)[\s._]*(?:[2-9]|II+|IV|Two|Three|Four)|(?:2nd|3rd|[4-9]th|Second|Third|Fourth)[\s._]*(?:Part|Cour|Half))\b",
+    )
+    .unwrap()
+});
 static BESIDE_EPISODES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?i)\b(?:(OVAs?|OADs?|ONAs?)|(Specials?|SPs?)|Extras?|Bonus|Movies?|Films?|NC(?:OP|ED)s?|Creditless)[0-9]*\b",
@@ -1447,6 +1451,9 @@ mod tests {
             ("Show (Eng Sub)", Some(Part::Season(1))),
             ("Show (DVD)", Some(Part::Season(1))),
             ("Show Season 1 Part 2", None),
+            ("Show S01 Part Two", None),
+            ("Show S01 2nd Cour [1080p]", None),
+            ("Show.S01.Second.Half.1080p", None),
             ("Show Season 1 Part 1", Some(Part::Season(1))),
             ("[Group] Show BD [1080p]", Some(Part::Season(1))),
             ("Show Dual Audio 1080p", Some(Part::Season(1))),

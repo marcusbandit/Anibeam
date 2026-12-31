@@ -52,6 +52,7 @@ use anibeam_downloads::{
 };
 use anibeam_foundation::events::Listening;
 use anibeam_library::scan::ScanScope;
+use anibeam_metadata::fetch::Pick;
 use anibeam_releases::{facts, titles};
 
 /// How long the host's app has to answer before Get media stops waiting.
@@ -1223,7 +1224,8 @@ struct ShowMatch {
     /// Each series the download is in, and whether the user matched it
     /// themselves, read when it is first seen: the room's own match writes a
     /// confirmed match too, and a retry must not take that for the user's.
-    users: HashMap<u64, bool>,
+    /// With it, their last word on the match by then (#2238).
+    users: HashMap<u64, (bool, Pick)>,
 }
 
 impl ShowMatch {
@@ -1245,13 +1247,16 @@ impl ShowMatch {
             .ok()
             .flatten()?;
         let series = here.series?;
-        let users = *self
-            .users
-            .entry(series)
-            .or_insert_with(|| user_matched(rooms, series));
-        if users {
+        // The count first: a pick made between the two reads is seen by one of them
+        let (users, last) = self.users.entry(series).or_insert_with(|| {
+            let last = anibeam_metadata::apply::last_pick(&rooms.metadata, series);
+            (user_matched(rooms, series), last)
+        });
+        // The user can also pick a match or clear it while the room's is fetched
+        if *users || !last.is_last(series) {
             return here.file.is_some().then_some(here);
         }
+        let last = last.clone();
         if let Some(job) = self.job {
             if !anibeam_foundation::sync::recover(failed).contains(&job) {
                 return None;
@@ -1260,7 +1265,7 @@ impl ShowMatch {
             // The user can have matched it themselves meanwhile (#2238)
             let has_the_rooms = target(offer, e).is_some_and(|t| is_matched_to(rooms, series, &t));
             if user_matched(rooms, series) && !has_the_rooms {
-                self.users.insert(series, true);
+                self.users.insert(series, (true, last));
                 return here.file.is_some().then_some(here);
             }
         }
@@ -1269,7 +1274,7 @@ impl ShowMatch {
         }
         let target = target(offer, e)?;
         self.tries += 1;
-        match anibeam_metadata::apply::offer_match(&rooms.metadata, series, target) {
+        match anibeam_metadata::apply::offer_match(&rooms.metadata, series, target, last) {
             Ok(job) => {
                 self.job = Some(job);
                 tracing::info!("room: matching series {series} to the room's show");
@@ -2468,7 +2473,7 @@ mod tests {
         (offer, e)
     }
 
-    fn match_of(services: &anibeam_foundation::services::Services) -> (i64, i64) {
+    fn match_of(services: &anibeam_foundation::services::Services) -> (Option<i64>, i64) {
         services
             .store
             .read(|c| {
@@ -2494,7 +2499,7 @@ mod tests {
         let here = matched.try_apply(&rooms, "/lib/Show", &offer, &e, &failed);
         assert_eq!(matched.job, None, "the user's match is left alone");
         assert_eq!(matched.tries, 0);
-        assert_eq!(match_of(&services), (3, 1));
+        assert_eq!(match_of(&services), (Some(3), 1));
         assert_eq!(here.map(|l| (l.series, l.file)), Some((Some(7), Some(70))));
         // The room's ids find nothing here, so the wait ends on the file
         // where the download landed, never on the timeout.
@@ -2508,15 +2513,15 @@ mod tests {
         });
         let local = settled.expect("settle_in waited").expect("settled in");
         assert_eq!(local.map(|l| l.file), Some(Some(70)));
-        assert_eq!(match_of(&services), (3, 1));
+        assert_eq!(match_of(&services), (Some(3), 1));
         drop(rooms);
         running.shutdown();
     }
 
-    /// Matches the show to another one, as the user may, when the room's match is fetched.
+    /// What the user does with the show's match, once, when the room's is fetched.
     struct Meanwhile {
         inner: Arc<anibeam_net::FakeHttp>,
-        store: std::sync::OnceLock<Arc<anibeam_foundation::store::Store>>,
+        act: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     }
 
     impl anibeam_net::Http for Meanwhile {
@@ -2525,52 +2530,67 @@ mod tests {
             req: anibeam_net::HttpRequest,
         ) -> anibeam_net::BoxFuture<'_, Result<anibeam_net::HttpResponse, anibeam_net::HttpError>>
         {
-            let store = self.store.get().unwrap();
-            store
-                .tx(|tx| {
-                    tx.execute(
-                        "UPDATE series SET tvmaze_id = 4, confirmed = 1 WHERE id = 7",
-                        [],
-                    )?;
-                    Ok(())
-                })
-                .unwrap();
+            let act = self.act.lock().unwrap().take();
+            if let Some(act) = act {
+                act();
+            }
             self.inner.send(req)
         }
     }
 
-    /// #2238: the room's match gives way to one the user picks while it is fetched, and the
-    /// wait ends on the file that is there, not on the timeout.
+    /// #2238: the room's match gives way to one the user picks while it is fetched, or to none
+    /// when they clear it, and the wait ends on the file that is there, not on the timeout.
     #[test]
-    fn a_show_the_user_matches_meanwhile_keeps_that_match_and_its_file_opens() {
-        let dir = tempfile::tempdir().unwrap();
-        let fake = anibeam_net::FakeHttp::new();
-        fake.push_for(
-            "api.tvmaze.com/shows/9",
-            200,
-            r#"{ "id": 9, "name": "Show" }"#,
-        );
-        let http = Arc::new(Meanwhile {
-            inner: fake,
-            store: std::sync::OnceLock::new(),
-        });
-        let (running, rooms) = rooms_over(dir.path(), http.clone());
-        let services = running.services.clone();
-        let _ = http.store.set(services.store.clone());
-        let (offer, e) = matched_show(&services, false);
-        let rooms = Arc::new(rooms);
-        let settled = services.handle.block_on(async {
-            tokio::time::timeout(
-                Duration::from_secs(30),
-                settle_in(&rooms, &e, &offer, "/lib/Show/05.mkv"),
-            )
-            .await
-        });
-        let local = settled.expect("settle_in waited").expect("settled in");
-        assert_eq!(local.map(|l| l.file), Some(Some(70)));
-        assert_eq!(match_of(&services), (4, 1));
-        drop(rooms);
-        running.shutdown();
+    fn what_the_user_does_with_a_match_meanwhile_stands_and_the_file_opens() {
+        for (clears, left) in [(false, (Some(4), 1)), (true, (None, 0))] {
+            let dir = tempfile::tempdir().unwrap();
+            let fake = anibeam_net::FakeHttp::new();
+            for _ in 0..2 {
+                fake.push_for(
+                    "api.tvmaze.com/shows/9",
+                    200,
+                    r#"{ "id": 9, "name": "Show" }"#,
+                );
+            }
+            let http = Arc::new(Meanwhile {
+                inner: fake,
+                act: Mutex::default(),
+            });
+            let (running, rooms) = rooms_over(dir.path(), http.clone());
+            let services = running.services.clone();
+            let metadata = rooms.metadata.clone();
+            *http.act.lock().unwrap() = Some(Box::new(move || {
+                if clears {
+                    anibeam_metadata::automatch::clear_match(&metadata, 7).unwrap();
+                    return;
+                }
+                metadata
+                    .services
+                    .store
+                    .tx(|tx| {
+                        tx.execute(
+                            "UPDATE series SET tvmaze_id = 4, confirmed = 1 WHERE id = 7",
+                            [],
+                        )?;
+                        Ok(())
+                    })
+                    .unwrap();
+            }));
+            let (offer, e) = matched_show(&services, false);
+            let rooms = Arc::new(rooms);
+            let settled = services.handle.block_on(async {
+                tokio::time::timeout(
+                    Duration::from_secs(30),
+                    settle_in(&rooms, &e, &offer, "/lib/Show/05.mkv"),
+                )
+                .await
+            });
+            let local = settled.expect("settle_in waited").expect("settled in");
+            assert_eq!(local.map(|l| l.file), Some(Some(70)));
+            assert_eq!(match_of(&services), left);
+            drop(rooms);
+            running.shutdown();
+        }
     }
 
     /// The host's app seeds to a room only once its person turned that on (#2286).

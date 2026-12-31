@@ -990,6 +990,50 @@ fn an_import_keeps_a_listed_show_whose_folder_is_gone() {
     assert!(imported(&core).contains(&imported_shows(1, 0)[2]));
 }
 
+/// #2238: a match imported onto a show that is on disk under a release's folder stays in the
+/// library when the show is split, and goes when the show is deleted before that.
+#[test]
+fn an_imported_match_on_a_listed_show_is_kept_at_a_split() {
+    for is_split in [true, false] {
+        let (dir, core, c) = common::open_core();
+        let lib = dir.path().join("anime");
+        let show = lib.join("Show");
+        let put = |folder: &str, file: &str| {
+            fs::create_dir_all(show.join(folder)).unwrap();
+            fs::write(show.join(folder).join(file), file).unwrap();
+        };
+        put("Show S01 1080p", "Show S01E01.mkv");
+        put_episode(&lib, "Another");
+        core.call(Call::AddSource {
+            path: lib.to_string_lossy().into_owned(),
+        })
+        .unwrap();
+        scan_all(&core, &c);
+        let mut doc: serde_json::Value = serde_json::from_str(&library_export(&lib)).unwrap();
+        doc["series"] = serde_json::json!([{
+            "kind": "series", "title": "Show", "hidden": false, "path": show.to_string_lossy(),
+            "match": { "provider": "anilist", "anilistId": 101, "malId": null }
+        }]);
+        let path = write_document(dir.path(), "export.json", &doc.to_string());
+        let job = started(&core, Call::Import { path });
+        common::wait_job(&c, job);
+        if is_split {
+            put("Season 2", "Show S02E01 longer.mkv");
+        } else {
+            fs::remove_dir_all(&show).unwrap();
+        }
+        for _ in 0..2 {
+            scan_all(&core, &c);
+        }
+        let matched = rows(
+            &core,
+            "SELECT path, CAST(missing_since IS NOT NULL AS TEXT) FROM series WHERE anilist_id = 101",
+        );
+        let expected = is_split.then(|| (show.to_string_lossy().into_owned(), "1".to_string()));
+        assert_eq!(matched, Vec::from_iter(expected));
+    }
+}
+
 /// #2238: the wait ends when the show is found: deleted after that, it goes as any show
 /// nothing tracks does. Forget takes one that still waits, and a second import of the same
 /// file starts the wait again.

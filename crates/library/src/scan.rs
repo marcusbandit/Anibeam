@@ -250,12 +250,19 @@ pub struct Reconciled {
     pub forgotten: Vec<u64>,
 }
 
+/// What `series.awaits_files` says of a show an import stored (#2238).
+const FOUND: i64 = 0;
+const WAITS: i64 = 1;
+const FOUND_ELSEWHERE: i64 = 2;
+
 pub(crate) struct Existing {
     pub(crate) id: u64,
     pub(crate) missing: bool,
-    /// An import stored it and no scan has found it since in the folder its match was made
-    /// with (#2238).
+    /// An import stored it and no scan has found it since (#2238).
     awaits_files: bool,
+    /// Its files are there, but not in the folder its match was made with, so they may be
+    /// another show's.
+    found_elsewhere: bool,
     /// The folder its files were in when its match and history were made
     /// (#2238). None until a scan has written it.
     pub(crate) files_folder: Option<String>,
@@ -828,7 +835,8 @@ pub fn reconcile_source(
                     id: r.get::<_, i64>(0)? as u64,
                     missing: r.get::<_, Option<i64>>(3)?.is_some(),
                     name: r.get(4)?,
-                    awaits_files: r.get(5)?,
+                    awaits_files: r.get::<_, i64>(5)? == WAITS,
+                    found_elsewhere: r.get::<_, i64>(5)? == FOUND_ELSEWHERE,
                     files_folder: r.get(6)?,
                 },
             ))
@@ -950,28 +958,36 @@ pub fn reconcile_source(
                         folder_with_all(files.iter().map(String::as_str), &s.path)
                     }
                 };
-                // A blank show read only from the folder of one that waits inside it is not
-                // found itself, and that one keeps its claim. One with a match or a history
-                // that was found by another folder's name waits for its own: when the show
-                // is split, nothing says which of them it is (#2238).
-                let still_waits = e.awaits_files
-                    && if is_blank(tx, e.id)? {
-                        !s.files.is_empty()
-                            && s.files.iter().all(|f| {
-                                waiting
-                                    .iter()
-                                    .any(|path| under(path, &s.path) && under(&f.path, path))
-                            })
-                    } else {
-                        is_show && !is_in_its_folder(s, &folder)
-                    };
+                // A show read only from the folder of one that waits inside it is not found
+                // itself, and that one keeps its claim. One with a match or a history that
+                // is found by another folder's name is marked so: when the show is split,
+                // nothing says which of them it is (#2238).
+                let is_read_from_a_waiting_one = || {
+                    !s.files.is_empty()
+                        && s.files.iter().all(|f| {
+                            waiting
+                                .iter()
+                                .any(|path| under(path, &s.path) && under(&f.path, path))
+                        })
+                };
+                let awaits = if e.awaits_files && is_read_from_a_waiting_one() {
+                    WAITS
+                } else if (e.awaits_files || e.found_elsewhere)
+                    && is_show
+                    && !is_in_its_folder(s, &folder)
+                    && !is_blank(tx, e.id)?
+                {
+                    FOUND_ELSEWHERE
+                } else {
+                    FOUND
+                };
                 tx.execute(
                     "UPDATE series SET folder_name = ?2, missing_since = NULL, awaits_files = ?3, files_folder = ?4
                      WHERE id = ?1",
                     params![
                         e.id as i64,
                         if all_unseen { &e.name } else { &s.name },
-                        still_waits,
+                        awaits,
                         is_show.then_some(folder)
                     ],
                 )?;
@@ -1168,26 +1184,35 @@ pub fn reconcile_source(
     // does not depend on a hash map's.
     //
     // A show an import stored stays until a scan has found it once, whatever
-    // tracks it (#2238). Its folder may be there with no video in it yet.
+    // tracks it (#2238). Its folder may be there with no video in it yet. One found by
+    // another folder's name waits again when that folder reads as a show of its own.
     let mut vanished: Vec<(u64, bool, &str)> = existing
         .iter()
         .filter(|((_, path), e)| !e.missing && !seen.contains(&e.id) && in_scope(path))
-        .map(|((_, path), e)| (e.id, e.awaits_files, path.as_str()))
+        .map(|((_, path), e)| {
+            let is_split = || {
+                scanned
+                    .iter()
+                    .any(|s| s.kind == SeriesKind::Show && under(&s.path, path))
+            };
+            let waits = e.awaits_files || e.found_elsewhere && is_split();
+            (e.id, waits, path.as_str())
+        })
         .collect();
     vanished.sort_unstable();
-    for (id, awaits_files, path) in vanished {
+    for (id, waits, path) in vanished {
         // One of its files is not known to be gone, and is in no other series.
         if !unseen.is_empty() && has_one_of(tx, id, &unseen)? {
             continue;
         }
-        if awaits_files || previously_tracked(tx, id)? {
+        if waits || previously_tracked(tx, id)? {
             let files = files_on_record(tx, id)?;
             let folder = folder_with_all(files.iter().map(String::as_str), path);
             tx.execute(
-                "UPDATE series SET missing_since = ?2,
+                "UPDATE series SET missing_since = ?2, awaits_files = ?4,
                         files_folder = CASE WHEN kind = 'show' THEN COALESCE(files_folder, ?3) END
                  WHERE id = ?1",
-                params![id as i64, now, folder],
+                params![id as i64, now, folder, if waits { WAITS } else { FOUND }],
             )?;
             tx.execute("DELETE FROM files WHERE series_id = ?1", params![id as i64])?;
             out.removed.push(id);
@@ -3977,11 +4002,18 @@ mod tests {
     }
 
     /// #2238: a show that waits with a match is found by files of its own, loose or in a plain
-    /// first season, and goes with them. Read from the folder of one that waits inside it, it
-    /// has its files and waits on: they may turn out to be another's.
+    /// first season, or by those of a release folder, and goes with them. Read from the folder
+    /// of one that waits inside it, it has its files and waits on: they may turn out to be
+    /// another's.
     #[test]
     fn a_matched_show_is_found_by_files_of_its_own() {
-        const CASES: [(&[&str], bool); 3] = [(&[EP11], false), (&[LOOSE], true), (&[S1E1], true)];
+        const RELEASE: &str = "/lib/Show/[Group] Show (1080p)/Show - 01.mkv";
+        const CASES: [(&[&str], bool); 4] = [
+            (&[EP11], false),
+            (&[LOOSE], true),
+            (&[S1E1], true),
+            (&[RELEASE], true),
+        ];
         for (files, found) in CASES {
             let (_dir, store) = store_with_source();
             let outer = old_row(&store, "/lib/Show", None, MATCHED);

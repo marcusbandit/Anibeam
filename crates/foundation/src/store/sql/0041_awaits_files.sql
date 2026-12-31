@@ -1,6 +1,8 @@
--- A show an import stored before its files were there (#2238). The scan that finds the show
--- takes the mark off, and until then no scan removes the row. The match and the flags cannot
--- say it: a show whose files were deleted has those as well.
+-- 1 is a show an import stored before its files were there (#2238). The scan that finds the
+-- show takes the mark off, and until then no scan removes the row. The match and the flags
+-- cannot say it: a show whose files were deleted has those as well.
+-- 2 is one whose files are there, but not in the folder its match was made with. Only when
+-- that show turns out to be several does its row wait again.
 ALTER TABLE series ADD COLUMN awaits_files INTEGER NOT NULL DEFAULT 0;
 
 -- What an earlier import left waiting. It wrote one time in both columns, where a scan adds a

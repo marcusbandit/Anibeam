@@ -15,7 +15,7 @@ use std::sync::Arc;
 use rusqlite::{OptionalExtension, params};
 
 use crate::Metadata;
-use crate::fetch::{self, Claim, message_of};
+use crate::fetch::{self, Claim, Pick, message_of};
 use crate::link::{self, Link};
 use crate::record;
 use anibeam_contract::i18n::tr;
@@ -254,24 +254,32 @@ pub fn apply_match(
     series: u64,
     target: MatchTarget,
 ) -> Result<u64, CoreError> {
-    start_match(metadata, series, target, true)
+    start_match(metadata, series, target, None)
 }
 
 /// The same for the match of the show a room plays, which gives way to one the
-/// user picks, also when theirs is still being fetched (#2238).
+/// user picks, also when theirs is still being fetched. `last` is what they had
+/// said of the show when the room took it: nothing is written once they have
+/// said more (#2238).
 pub fn offer_match(
     metadata: &Arc<Metadata>,
     series: u64,
     target: MatchTarget,
+    last: Pick,
 ) -> Result<u64, CoreError> {
-    start_match(metadata, series, target, false)
+    start_match(metadata, series, target, Some(last))
+}
+
+/// The user's last word on the series' match so far.
+pub fn last_pick(metadata: &Metadata, series: u64) -> Pick {
+    metadata.picks.last(series)
 }
 
 fn start_match(
     metadata: &Arc<Metadata>,
     series: u64,
     target: MatchTarget,
-    by_the_user: bool,
+    offered: Option<Pick>,
 ) -> Result<u64, CoreError> {
     let folder = folder_name(&metadata.services, series)?;
     if matches!(target, MatchTarget::Tmdb { .. }) && !metadata.net.tmdb.enabled() {
@@ -279,10 +287,9 @@ fn start_match(
             what: tr("core-metadata-apply-tmdb", &[]),
         });
     }
-    let picked = if by_the_user {
-        Claim::Picked(metadata.picks.next(series))
-    } else {
-        Claim::Offered(metadata.picks.last(series))
+    let picked = match offered {
+        None => Claim::Picked(metadata.picks.next(series)),
+        Some(last) => Claim::Offered(last),
     };
     let owner = metadata.clone();
     Ok(owner
@@ -467,19 +474,28 @@ fn start_match(
             }
             // The row is AniList-keyed, so its `mal_id` is AniList's `idMal`.
             // When the reply carried none, the pasted id is the only MAL id
-            // anybody knows and it stays.
-            if let Some(mal_id) = pasted_mal {
-                owner
-                    .services
-                    .store
-                    .write_async(move |c| {
-                        c.execute(
-                            "UPDATE series SET mal_id = ?2 WHERE id = ?1 AND mal_id IS NULL",
-                            params![series as i64, mal_id as i64],
+            // anybody knows and it stays. The images came after the write above, so
+            // the match can be another by now, or none.
+            let kept: bool = owner
+                .services
+                .store
+                .tx_async(move |tx| {
+                    if let Some(mal_id) = pasted_mal {
+                        tx.execute(
+                            "UPDATE series SET mal_id = ?2
+                             WHERE id = ?1 AND anilist_id = ?3 AND mal_id IS NULL",
+                            params![series as i64, mal_id as i64, anilist_id as i64],
                         )?;
-                        Ok(())
-                    })
-                    .await?;
+                    }
+                    Ok(tx.query_row(
+                        "SELECT EXISTS (SELECT 1 FROM series WHERE id = ?1 AND anilist_id = ?2)",
+                        params![series as i64, anilist_id as i64],
+                        |r| r.get(0),
+                    )?)
+                })
+                .await?;
+            if !kept {
+                return Ok(overtaken(&folder));
             }
             if let Some(card) = card_for(&owner.services, series).await? {
                 ctx.changed(card);

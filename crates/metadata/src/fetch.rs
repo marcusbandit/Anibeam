@@ -39,8 +39,8 @@ pub enum Claim {
     /// confirmed.
     Offered(Pick),
     /// A search for this folder name found it: written while the series goes by
-    /// that name and has no match.
-    Found(String),
+    /// that name and has no match, unless the user picked or cleared one since.
+    Found(String, Pick),
     /// A refresh of the match the series has: written while it still has it,
     /// confirmed or not as it is.
     Kept,
@@ -78,7 +78,7 @@ pub struct Pick {
 }
 
 impl Pick {
-    fn is_last(&self, series: u64) -> bool {
+    pub fn is_last(&self, series: u64) -> bool {
         self.picks.count(series) == self.nth
     }
 }
@@ -108,20 +108,20 @@ pub(crate) fn holds(
         }
         return Ok(stands.then_some(true));
     }
-    let series = as_i64(series);
     Ok(match claim {
         Claim::Picked(_) | Claim::Offered(_) => None,
-        Claim::Found(name) => tx
+        Claim::Found(_, pick) if !pick.is_last(series) => None,
+        Claim::Found(name, _) => tx
             .query_row(
                 "SELECT 0 FROM series WHERE id = ?1 AND folder_name = ?2 AND provider IS NULL",
-                params![series, name],
+                params![as_i64(series), name],
                 |r| r.get(0),
             )
             .optional()?,
         Claim::Kept => tx
             .query_row(
                 &format!("SELECT confirmed FROM series WHERE id = ?1 AND {column} = ?2"),
-                params![series, as_i64(id)],
+                params![as_i64(series), as_i64(id)],
                 |r| r.get(0),
             )
             .optional()?,
@@ -129,11 +129,16 @@ pub(crate) fn holds(
 }
 
 /// The match the user picks is of the files the show has now, so the next scan takes the
-/// folder they are in for the one the match was made with (#2238). A missing show has none
-/// and keeps the folder it had.
+/// folder they are in for the one the match was made with, and an imported show waits for no
+/// other (#2238). A missing show has none and keeps the folder it had.
 fn made_for_what_is_there(tx: &Transaction, series: i64) -> Result<(), CoreError> {
     tx.execute(
         "UPDATE series SET files_folder = NULL WHERE id = ?1 AND missing_since IS NULL",
+        params![series],
+    )?;
+    tx.execute(
+        "UPDATE series SET awaits_files = 0
+         WHERE id = ?1 AND EXISTS (SELECT 1 FROM files WHERE series_id = ?1)",
         params![series],
     )?;
     Ok(())
@@ -903,7 +908,10 @@ mod tests {
             )
             .unwrap()
         };
-        for claim in [Claim::Found("A".to_string()), Claim::Kept] {
+        for claim in [
+            Claim::Found("A".to_string(), Picks::default().last(1)),
+            Claim::Kept,
+        ] {
             holds(&tx, 1, &claim, "anilist_id", 10).unwrap();
             assert_eq!(folder(1).as_deref(), Some("/tv/A/First"));
         }

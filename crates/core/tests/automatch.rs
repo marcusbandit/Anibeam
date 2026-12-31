@@ -94,11 +94,13 @@ fn an_error_from_the_last_provider_leaves_the_series_unstamped() {
 
 type Act = Box<dyn Fn(&Core, u64) + Send + Sync>;
 
-/// Does something to the series once `after` requests have gone out, as a scan or the user
-/// may at any moment.
+/// Whether it is time, by how many requests have gone out and where the next one goes.
+type When = Box<dyn Fn(usize, &str) -> bool + Send + Sync>;
+
+/// Does something to the series once it is time, as a scan or the user may at any moment.
 struct Meanwhile {
     inner: Arc<FakeHttp>,
-    after: usize,
+    when: When,
     act: Act,
     done: AtomicBool,
     series: OnceLock<(Weak<Core>, u64)>,
@@ -132,9 +134,13 @@ fn pick(id: u64) -> Act {
 
 impl Meanwhile {
     fn new(inner: &Arc<FakeHttp>, after: usize, act: Act) -> Arc<Meanwhile> {
+        Self::when(inner, Box::new(move |sent, _| sent == after), act)
+    }
+
+    fn when(inner: &Arc<FakeHttp>, when: When, act: Act) -> Arc<Meanwhile> {
         Arc::new(Meanwhile {
             inner: inner.clone(),
-            after,
+            when,
             act,
             done: AtomicBool::new(false),
             series: OnceLock::new(),
@@ -144,7 +150,9 @@ impl Meanwhile {
 
 impl Http for Meanwhile {
     fn send(&self, req: HttpRequest) -> BoxFuture<'_, Result<HttpResponse, HttpError>> {
-        if self.inner.requests().len() == self.after && !self.done.swap(true, Ordering::SeqCst) {
+        if (self.when)(self.inner.requests().len(), &req.url)
+            && !self.done.swap(true, Ordering::SeqCst)
+        {
             let (core, id) = self.series.get().unwrap();
             (self.act)(&core.upgrade().unwrap(), *id);
         }
@@ -309,7 +317,10 @@ fn wing(
     after: usize,
     act: Act,
 ) -> (common::Dir, Arc<Core>, Arc<Collector>, u64) {
-    let http = Meanwhile::new(fake, after, act);
+    wing_with(Meanwhile::new(fake, after, act))
+}
+
+fn wing_with(http: Arc<Meanwhile>) -> (common::Dir, Arc<Core>, Arc<Collector>, u64) {
     let (dir, core, c) = common::open_core_with_http(http.clone());
     let src = fixtures::insert_source(&core, "/lib");
     let series = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Wing", "Wing");
@@ -411,6 +422,126 @@ fn the_last_thing_the_user_says_of_a_match_stands() {
         );
         core.shutdown();
     }
+}
+
+/// A match the user picks during an automatic search and clears again leaves the show with
+/// none, and it is not searched again (#2238).
+#[test]
+fn an_automatic_match_does_not_follow_one_the_user_cleared() {
+    let fake = FakeHttp::new();
+    push_tvmaze(&fake, "Wing", 7, "Wing");
+    let act: Act = Box::new(|core, series| {
+        pick(9)(core, series);
+        core.call(Call::ClearMatch { series }).unwrap();
+    });
+    let (_dir, core, c, series) = wing(&fake, 2, act);
+    let job = started(&core, Call::AutoMatch);
+    let done = common::wait_job(&c, job);
+    assert!(
+        matches!(
+            done.body,
+            EventBody::AutoMatchFinished {
+                matched: 0,
+                unmatched: 0,
+                ..
+            }
+        ),
+        "{done:?}"
+    );
+    assert_eq!(tvmaze_match(&core, series), (None, false));
+    let version: Option<i64> = core
+        .store()
+        .read(move |c| {
+            Ok(c.query_row(
+                "SELECT attempt_version FROM series WHERE id = ?1",
+                params![series as i64],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(version, None);
+    core.shutdown();
+}
+
+/// A MyAnimeList pick cleared while its poster loads leaves nothing of it, the id it was
+/// picked by included (#2238).
+#[test]
+fn a_mal_pick_cleared_while_its_images_load_leaves_no_id() {
+    let fake = FakeHttp::new();
+    let record = serde_json::json!({ "data": { "Media": {
+        "id": 7, "coverImage": { "large": "https://img/7.jpg" }
+    } } })
+    .to_string();
+    for _ in 0..4 {
+        fake.push_for("graphql.anilist.co", 200, record.clone());
+    }
+    let http = Meanwhile::when(
+        &fake,
+        Box::new(|_, url| url == "https://img/7.jpg"),
+        call(|series| Call::ClearMatch { series }),
+    );
+    let (_dir, core, c, series) = wing_with(http.clone());
+    let target = MatchTarget::Mal { id: 52 };
+    let job = started(&core, Call::ApplyMatch { series, target });
+    let done = common::wait_job(&c, job);
+    assert!(http.done.load(Ordering::SeqCst), "the poster was asked for");
+    assert_eq!(done.body, EventBody::Notice, "{done:?}");
+    let ids: (Option<i64>, Option<i64>) = core
+        .store()
+        .read(move |c| {
+            Ok(c.query_row(
+                "SELECT anilist_id, mal_id FROM series WHERE id = ?1",
+                params![series as i64],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(ids, (None, None));
+    core.shutdown();
+}
+
+/// An imported show found under another folder's name, and matched there by the user, is that
+/// folder's from then on: it goes down to it when the next season arrives (#2238).
+#[test]
+fn a_match_picked_for_an_imported_show_goes_down_with_its_files() {
+    let fake = FakeHttp::new();
+    push_tvmaze(&fake, "Show", 7, "Show");
+    let (dir, core, c) = common::open_core_with_http(fake);
+    let lib = dir.path().join("anime");
+    let show = lib.join("Show");
+    let scan = |folder: &str, file: &str| {
+        std::fs::create_dir_all(show.join(folder)).unwrap();
+        std::fs::write(show.join(folder).join(file), file).unwrap();
+        let job = started(&core, Call::Scan { source: None });
+        common::wait_job(&c, job);
+    };
+    std::fs::create_dir_all(&lib).unwrap();
+    let src = fixtures::insert_source(&core, &lib.to_string_lossy());
+    let season = show.join("Season 1").to_string_lossy().into_owned();
+    let series = fixtures::insert_series(&core, src, SeriesKind::Show, &season, "Show");
+    sql(
+        "UPDATE series SET provider = 'tvmaze', tvmaze_id = 5, confirmed = 1, awaits_files = 1,
+                missing_since = added_at WHERE id = ?1",
+    )(&core, series);
+    scan("Show S01 1080p", "Show S01E01.mkv");
+    let target = MatchTarget::Tvmaze { id: 7 };
+    let job = started(&core, Call::ApplyMatch { series, target });
+    common::wait_job(&c, job);
+    scan("Season 2", "Show S02E01 longer.mkv");
+    let (path, missing): (String, bool) = core
+        .store()
+        .read(move |c| {
+            Ok(c.query_row(
+                "SELECT path, missing_since IS NOT NULL FROM series WHERE id = ?1",
+                params![series as i64],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?)
+        })
+        .unwrap();
+    assert!(path.ends_with("Show/Show S01 1080p"), "{path}");
+    assert!(!missing);
+    assert_eq!(tvmaze_match(&core, series), (Some(7), true));
+    core.shutdown();
 }
 
 /// Find a match searches a show a scan names anew meanwhile by its new name (#2238).

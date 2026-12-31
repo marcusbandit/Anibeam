@@ -329,7 +329,7 @@ async fn import_series(
                     // from here on, as it would had the file created it.
                     Some(id) => {
                         tx.execute(
-                            "UPDATE series SET hidden = ?2, awaits_files = awaits_files OR missing_since IS NOT NULL OR ?3
+                            "UPDATE series SET hidden = ?2, awaits_files = CASE WHEN missing_since IS NOT NULL OR ?3 THEN 1 ELSE awaits_files END
                              WHERE id = ?1",
                             params![id, i64::from(entry.hidden), !Path::new(&path).exists()],
                         )?;
@@ -395,7 +395,7 @@ async fn import_series(
                 let is_set = entry.hidden || entry.track_choice.is_some() || entry.episodes_set.is_some() || entry.list.is_some();
                 if is_set {
                     tx.execute(
-                        &format!("UPDATE series SET files_folder = path WHERE id = ?1 AND {NOTHING_OF_ITS_OWN}"),
+                        &format!("{MADE_FOR_ITS_OWN_FOLDER} AND {NOTHING_OF_ITS_OWN}"),
                         params![id as i64],
                     )?;
                 }
@@ -431,12 +431,14 @@ const NOTHING_OF_ITS_OWN: &str = "kind = 'show' AND confirmed = 0
 
 /// What a document says of a show was made with the files it had there, and those here can be
 /// another's (`Gundam/Wing`, `Gundam/Seed`). So the show keeps it at a split, unless the
-/// folder it goes to is its own first season (#2238).
+/// folder it goes to is its own first season, and waits for its files from then on: until a
+/// scan has compared them, one with files here is found elsewhere, which is 2 (#2238).
+const MADE_FOR_ITS_OWN_FOLDER: &str = "UPDATE series SET files_folder = path,
+        awaits_files = CASE WHEN awaits_files = 0 AND missing_since IS NULL THEN 2 ELSE awaits_files END
+    WHERE id = ?1 AND kind = 'show'";
+
 fn made_for_its_own_folder(tx: &Transaction, series: i64) -> Result<(), CoreError> {
-    tx.execute(
-        "UPDATE series SET files_folder = path WHERE id = ?1 AND kind = 'show'",
-        params![series],
-    )?;
+    tx.execute(MADE_FOR_ITS_OWN_FOLDER, params![series])?;
     Ok(())
 }
 
