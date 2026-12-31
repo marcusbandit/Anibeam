@@ -788,6 +788,7 @@ async fn cancel_whole(
     let wrote = crate::wrote::candidates(client, t).await?;
     let targets = trash::targets(&wrote, &sources, home.as_deref())?;
     client.delete(std::slice::from_ref(&t.hash), false).await?;
+    let targets = crate::wrote::as_they_lie(targets).await?;
     let n = targets.len();
     if !targets.is_empty() {
         tokio::task::spawn_blocking(move || trash::move_to_trash(&targets))

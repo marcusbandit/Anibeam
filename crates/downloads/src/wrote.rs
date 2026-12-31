@@ -84,8 +84,24 @@ fn on_disk(finished: PathBuf, begun: bool) -> Option<PathBuf> {
     }
 }
 
-/// Whether every file under `dir` is one of `own`, or what the client keeps beside them. A
-/// folder that cannot be read may hold anything.
+/// `paths` as they lie once the torrents are out of the client. One that finished after it was
+/// listed has lost its unfinished name, and one that is gone would keep the rest out of the
+/// trash.
+pub async fn as_they_lie(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>, CoreError> {
+    blocking(move || paths.into_iter().filter_map(as_it_lies).collect()).await
+}
+
+fn as_it_lies(path: PathBuf) -> Option<PathBuf> {
+    let gone = |p: &Path| matches!(std::fs::symlink_metadata(p), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+    if !gone(&path) {
+        return Some(path);
+    }
+    let finished = PathBuf::from(path.to_str()?.strip_suffix(UNFINISHED)?);
+    (!gone(&finished)).then_some(finished)
+}
+
+/// Whether every file under `dir` is one of `own`, what the client keeps beside them, or what
+/// the system does. A folder that cannot be read may hold anything.
 fn holds_only(dir: &Path, own: &HashSet<PathBuf>) -> bool {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return false;
@@ -99,7 +115,7 @@ fn holds_only(dir: &Path, own: &HashSet<PathBuf>) -> bool {
         let fits = if kind.is_dir() {
             holds_only(&path, own)
         } else {
-            own.contains(&path) || is_parts(&path)
+            own.contains(&path) || is_parts(&path) || is_systems(&path)
         };
         if !fits {
             return false;
@@ -113,6 +129,13 @@ fn is_parts(path: &Path) -> bool {
     path.file_name()
         .and_then(|n| n.to_str())
         .is_some_and(|n| n.starts_with('.') && n.ends_with(".parts"))
+}
+
+/// What a file manager leaves in a folder it has shown.
+fn is_systems(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| matches!(n, ".DS_Store" | "Thumbs.db" | "desktop.ini"))
 }
 
 async fn blocking<T: Send + 'static>(
@@ -194,6 +217,29 @@ mod tests {
             [show],
             "skipped once whole"
         );
+    }
+
+    #[test]
+    fn a_folder_a_file_manager_has_shown_still_goes_whole() {
+        let d = tempfile::tempdir().unwrap();
+        let show = d.path().join("Example Show");
+        write(show.join("01.mkv"));
+        write(show.join(".DS_Store"));
+        let listed = files(&[("Example Show/01.mkv", 1.0)]);
+        assert_eq!(in_folder(show.clone(), &listed), [show]);
+    }
+
+    #[test]
+    fn a_file_that_finished_since_goes_by_its_new_name_and_one_that_is_gone_is_left_out() {
+        let d = tempfile::tempdir().unwrap();
+        let begun = write(d.path().join("01.mkv.!qB"));
+        let finished = write(d.path().join("02.mkv"));
+        let lie = |p: &Path| as_it_lies(p.to_path_buf());
+        assert_eq!(lie(&begun), Some(begun.clone()));
+        assert_eq!(lie(&finished), Some(finished.clone()));
+        assert_eq!(lie(&d.path().join("02.mkv.!qB")), Some(finished));
+        assert_eq!(lie(&d.path().join("03.mkv.!qB")), None);
+        assert_eq!(lie(&d.path().join("04.mkv")), None);
     }
 
     #[test]

@@ -2284,6 +2284,7 @@ pub fn remove_show(
                     .delete(&hashes, client_deletes_files)
                     .await?;
             }
+            let targets = wrote::as_they_lie(targets).await?;
             if !targets.is_empty() {
                 let paths = targets.clone();
                 tokio::task::spawn_blocking(move || trash::move_to_trash(&paths))

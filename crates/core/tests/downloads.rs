@@ -716,7 +716,9 @@ fn cancelling_a_download_keeps_the_rest_of_the_shows_folder() {
             json!([
                 file(folder, 2, 0.0, 0),
                 file(folder, 12, 0.5, 1),
-                file(folder, 13, 0.1, 1)
+                file(folder, 13, 0.1, 1),
+                // One a person has deleted since keeps none of the others
+                file(folder, 14, 1.0, 1)
             ])
             .to_string(),
         );
