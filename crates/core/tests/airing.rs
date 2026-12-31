@@ -306,11 +306,34 @@ fn a_refresh_takes_the_count_anilist_gives_now() {
     let none = serde_json::Value::Null;
     assert_eq!(refresh(none), (updated(false), Some(13)));
 
-    // Episode 14 was planned and taken away again, and its date went by
-    fixtures::insert_episode(&core, 1, 13, None, Some(1));
-    fixtures::insert_episode(&core, 1, 14, None, Some(1));
-    assert_eq!(refresh(13.into()), (updated(true), Some(13)));
-    assert!(!episodes(&core, 1).iter().any(|(n, ..)| *n > 13));
+    core.shutdown();
+}
+
+/// Episode 26 was the next one and is out, past AniList's one page of 25. Its
+/// minute stays over the day Jikan has.
+#[test]
+fn a_day_from_jikan_leaves_the_minute_anilist_gave() {
+    let http = anibeam_core::net::FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    let src = fixtures::insert_source(&core, "/lib");
+    let series = releasing(&core, src, "Example Show", 1, 1001);
+    let (day, midnight) = ("2020-01-02T00:00:00+00:00", 1_577_923_200);
+    let minute = midnight - 9 * 3600;
+    fixtures::insert_episode(&core, 1, 26, None, Some(minute));
+    let jikan = |n: u32| serde_json::json!({ "mal_id": n, "episode": n, "title": format!("Title {n}"), "aired": day });
+    let page = serde_json::json!({ "data": [jikan(1), jikan(26)] });
+    http.push_for("anilist", 200, schedule_json(1, None, &[]).to_string());
+    http.push_for("jikan.moe", 200, page.to_string());
+    let job = started(&core, Call::RefreshAiring { series });
+    common::wait_job(&c, job);
+    let title = |title: &str| Some(title.to_string());
+    assert_eq!(
+        episodes(&core, 1),
+        [
+            (1, title("Title 1"), Some(midnight)),
+            (26, title("Title 26"), Some(minute)),
+        ]
+    );
 
     core.shutdown();
 }

@@ -833,7 +833,12 @@ impl Snapshot {
             return Ok(Vec::new());
         }
         let carried = !row.seasoned() && self.carried(conn, row)?;
-        let one = self.holds_the_one(row);
+        // The one of an entry of one episode may be numbered 2, and is marked
+        let held: HashSet<_> = episodes
+            .iter()
+            .map(|f| (season_of(f), f.number as i64))
+            .collect();
+        let one = total == Some(1) && held.len() == 1;
         // The list kept here is the whole folder's
         let season = self.tracker(row).map(|_| self.first_season(row.id));
         Ok(episodes

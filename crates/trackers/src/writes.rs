@@ -219,26 +219,6 @@ fn published(conn: &Connection, anilist: Option<u64>) -> Result<Option<(u32, boo
     }))
 }
 
-/// What a list is told for `episode`: the one episode of a film or an OVA may
-/// be numbered 2, and is the first and last of its entry.
-fn on_the_entry(conn: &Connection, target: &Targets, episode: u32) -> Result<u32, CoreError> {
-    let one = published(conn, target.anilist)?.is_some_and(|(total, _)| total == 1);
-    Ok(if one { episode.min(1) } else { episode })
-}
-
-/// The episodes a rewatch on the entry counts as seen again, of the `progress`
-/// before the file it is at. Before the one episode of an entry there is none,
-/// whatever its number.
-pub(crate) fn seen_again(
-    conn: &Connection,
-    target: &Targets,
-    progress: u32,
-) -> Result<u32, CoreError> {
-    let one = published(conn, target.anilist)?.is_some_and(|(total, _)| total == 1)
-        && past_the_count(conn, target, progress + 1)?.is_none();
-    Ok(if one { 0 } else { progress })
-}
-
 /// The published count when `episode` is numbered past it, as in a second
 /// season's files 13 to 24 on its own entry of 12 (#2239). Such a number says
 /// nothing about how far the entry has got, so it is never sent. Only the
@@ -418,12 +398,10 @@ pub fn mark_as(
         ));
     }
     let episode = episode.floor() as u32;
-    let (past, counted) = trackers.services.store.read(|c| {
-        Ok((
-            past_the_count(c, &target, episode)?,
-            on_the_entry(c, &target, episode)?,
-        ))
-    })?;
+    let past = trackers
+        .services
+        .store
+        .read(|c| past_the_count(c, &target, episode))?;
     let guarded = guard_reach(&trackers.services, &target, true);
     if past.is_none() && matches!(guarded, Ok(_) | Err(CoreError::NotConnected { .. })) {
         owed::keep_for_sign_in(trackers, &target, episode, false);
@@ -474,7 +452,7 @@ pub fn mark_as(
         && trackers
             .services
             .store
-            .read(|c| covered(c, &target, &reach, counted))?
+            .read(|c| covered(c, &target, &reach, episode))?
     {
         return Err(CoreError::Refused {
             reason: Refusal::NotNewer,
@@ -743,7 +721,7 @@ pub fn set_progress_as(
         let entrys = past.is_none()
             && (pressed.is_some()
                 || season_past_the_count(c, &target, season.unwrap_or(1))?.is_none());
-        Ok((past, entrys, of_the_entry(c, &target, pressed, progress)?))
+        Ok((past, entrys, of_the_entry(c, &target, progress)?))
     })?;
     // Nothing would be sent of what is not the entry's, so no search for its
     // MyAnimeList id is waited for either
@@ -797,9 +775,6 @@ pub fn set_progress_as(
         });
     }
     owed::keep_for_sign_in(trackers, &target, counted, true);
-    if let Some(pressed) = pressed.filter(|pressed| *pressed > 1) {
-        tick_the_one(&trackers.services, &target, pressed, counted > 0)?;
-    }
     start(
         trackers,
         JobKind::SetProgress,
@@ -809,53 +784,11 @@ pub fn set_progress_as(
     .map(Some)
 }
 
-/// What a count asked for by the box of `pressed` is on the entry. An Undo goes
-/// back to where the list stood, which an older version may have left past its
-/// count: that is the whole of it. The one file of an entry of one episode may
-/// be numbered 2: ticking it is the whole too, and taking it back, which asks
-/// for 1, is none of it.
-fn of_the_entry(
-    conn: &Connection,
-    target: &Targets,
-    pressed: Option<u32>,
-    progress: u32,
-) -> Result<u32, CoreError> {
-    let taken_back = pressed.is_some_and(|pressed| progress + 1 == pressed);
-    if taken_back && published(conn, target.anilist)?.is_some_and(|(total, _)| total == 1) {
-        return Ok(0);
-    }
-    if let Some(total) = past_the_count(conn, target, progress)? {
-        return Ok(total);
-    }
-    on_the_entry(conn, target, progress)
-}
-
-/// The box of the one file of an entry of one episode, numbered past it: the
-/// list says 1 of 1, which does not say which file that was, so the tick is
-/// kept here as well, or taken back.
-fn tick_the_one(
-    services: &Services,
-    target: &Targets,
-    pressed: u32,
-    watched: bool,
-) -> Result<(), CoreError> {
-    let season: Option<u32> = services.store.read(|c| {
-        if published(c, target.anilist)?.is_none_or(|(total, _)| total != 1) {
-            return Ok(None);
-        }
-        Ok(c.query_row(
-            "SELECT COALESCE(season, 1) FROM files
-             WHERE series_id = ?1 AND kind = 'episode' AND CAST(number AS INTEGER) = ?2",
-            params![target.series as i64, pressed],
-            |r| r.get(0),
-        )
-        .optional()?)
-    })?;
-    let Some(season) = season else {
-        return Ok(());
-    };
-    let progress = if watched { pressed } else { 0 };
-    mark_here(services, target.profile, target.series, progress, season)
+/// What a count asked for is on the entry. An Undo goes back to where the list
+/// stood, which an older version may have left past its count: that is the
+/// whole of it.
+fn of_the_entry(conn: &Connection, target: &Targets, progress: u32) -> Result<u32, CoreError> {
+    Ok(past_the_count(conn, target, progress)?.unwrap_or(progress))
 }
 
 /// The local half of `set_progress`, within one season (a file naming none
@@ -1127,11 +1060,7 @@ pub fn start_rewatch_as(
         });
     }
     // 12.5 comes after 12, which a tracker counts as seen by then
-    let before = (episode.ceil() as u32).saturating_sub(1);
-    let progress = trackers
-        .services
-        .store
-        .read(|c| seen_again(c, &target, before))?;
+    let progress = (episode.ceil() as u32).saturating_sub(1);
     set_status_of(
         trackers,
         target,
@@ -2124,11 +2053,10 @@ pub(crate) async fn attempt(
         } => {
             // One kept from before the count was known, or by a version that
             // did not ask (#2239)
-            let (past, now, counted) = trackers.services.store.read(|c| {
+            let (past, now) = trackers.services.store.read(|c| {
                 Ok((
                     past_the_count(c, target, episode)?,
                     published(c, target.anilist)?,
-                    on_the_entry(c, target, episode)?,
                 ))
             })?;
             if let Some(total) = past {
@@ -2144,7 +2072,6 @@ pub(crate) async fn attempt(
                     None,
                 ));
             }
-            let episode = counted;
             // The monotonic rule, decided against the tracker itself: a
             // mark only ever moves progress up, and a list already past
             // this episode is not wrong, it is ahead. A completed show

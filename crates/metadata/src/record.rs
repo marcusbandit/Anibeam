@@ -735,17 +735,29 @@ pub fn stub_from_node(node: &RelatedNode) -> StubWrite {
     }
 }
 
+// Jikan dates an episode to the day, at midnight UTC, and is all there is for
+// one off AniList's single page of schedule. Once an episode is out, that never
+// replaces the minute AniList gave while it was the next one, which is also
+// what says that the episode is AniList's own (#2239).
 const EPISODE_UPSERT_KEEP: &str =
     "INSERT INTO anilist_episodes (anilist_id, number, title, aired_at) VALUES (?1, ?2, ?3, ?4)
      ON CONFLICT(anilist_id, number) DO UPDATE SET
         title = coalesce(anilist_episodes.title, excluded.title),
-        aired_at = coalesce(excluded.aired_at, anilist_episodes.aired_at)";
+        aired_at = CASE WHEN excluded.aired_at % 86400 = 0
+                         AND anilist_episodes.aired_at % 86400 <> 0
+                         AND anilist_episodes.aired_at <= CAST(strftime('%s', 'now') AS INTEGER)
+                   THEN anilist_episodes.aired_at
+                   ELSE coalesce(excluded.aired_at, anilist_episodes.aired_at) END";
 
 const EPISODE_UPSERT_FRESH: &str =
     "INSERT INTO anilist_episodes (anilist_id, number, title, aired_at) VALUES (?1, ?2, ?3, ?4)
      ON CONFLICT(anilist_id, number) DO UPDATE SET
         title = coalesce(excluded.title, anilist_episodes.title),
-        aired_at = coalesce(excluded.aired_at, anilist_episodes.aired_at)";
+        aired_at = CASE WHEN excluded.aired_at % 86400 = 0
+                         AND anilist_episodes.aired_at % 86400 <> 0
+                         AND anilist_episodes.aired_at <= CAST(strftime('%s', 'now') AS INTEGER)
+                   THEN anilist_episodes.aired_at
+                   ELSE coalesce(excluded.aired_at, anilist_episodes.aired_at) END";
 
 /// [`write_episodes`] without the delete: the rows go in and nothing
 /// comes out. For a list that is missing a provider's half, whose silence
@@ -798,32 +810,6 @@ pub fn write_episodes(
         placeholders(rows.len())
     );
     tx.execute(&sql, params_from_iter(binds))?;
-    Ok(())
-}
-
-/// The rows past AniList's own count that the whole reply it came with no
-/// longer has: an episode planned and taken away again, whose date went by
-/// before it was asked about. One that stayed would say the count is old, and
-/// the number past it would be sent as the entry's (#2239).
-pub fn drop_past_count(
-    tx: &Transaction,
-    anilist_id: u64,
-    count: Option<u32>,
-    rows: &[EpisodeRow],
-) -> Result<(), CoreError> {
-    let Some(count) = count.filter(|n| *n > 0) else {
-        return Ok(());
-    };
-    let past = rows.iter().map(|r| r.number).filter(|n| *n > count);
-    let kept: Vec<String> = past.map(|n| n.to_string()).collect();
-    tx.execute(
-        &format!(
-            "DELETE FROM anilist_episodes WHERE anilist_id = ?1 AND number > ?2 AND number NOT IN ({})",
-            // SQLite takes an empty list, and NOT IN () is every row
-            kept.join(", ")
-        ),
-        params![as_i64(anilist_id), i64::from(count)],
-    )?;
     Ok(())
 }
 

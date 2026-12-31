@@ -1580,22 +1580,7 @@ impl Snapshot {
                 .tv_season(row, season)
                 .is_some_and(|s| !s.is_empty() && file.number > s.len() as f64);
         }
-        file.season.is_none_or(|s| s <= 1)
-            && file.number > f64::from(total)
-            && !self.holds_the_one(row)
-    }
-
-    /// Whether the one episode on disk is that of an entry of one episode, which may number it
-    /// as the second of its kind (#2239). Says where a file is listed, never that it is
-    /// watched: it may be what is left of two. The same rule as `past_the_count` in the
-    /// trackers crate, which decides what a mark sends.
-    pub(crate) fn holds_the_one(&self, row: &SeriesRow) -> bool {
-        if row.media.as_ref().and_then(|m| m.episodes) != Some(1) {
-            return false;
-        }
-        let episodes = self.files_of(row.id).iter().filter(|f| f.is_episode);
-        let held: HashSet<_> = episodes.map(|f| (season_of(f), f.number as i64)).collect();
-        held.len() == 1
+        file.season.is_none_or(|s| s <= 1) && file.number > f64::from(total)
     }
 
     /// The episodes on disk a card matches against `airing_of` by number:
