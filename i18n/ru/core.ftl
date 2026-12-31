@@ -1232,6 +1232,7 @@ core-library-source-back = Папка { $folder } снова доступна.
 core-library-source-unavailable = Папка { $folder } недоступна. Проверьте, что диск подключён.
 core-library-source-unreadable = Не удалось прочитать папку { $folder }. Проверьте, что диск подключён.
 core-library-source-looks-empty = Папка { $folder } выглядит пустой, поэтому сериалы оставлены как были.
+core-library-source-other-folder = Папка { $folder } на месте, но ваших сериалов в ней нет, поэтому ничего не изменено. Проверьте, что подключён нужный диск, или просканируйте библиотеку, чтобы использовать то, что там сейчас.
 core-library-source-reconcile-failed = Не удалось обновить сериалы в { $folder }.
 # What a scan found: the parts below that are not nought, in order, the ones after the
 # first set off by a comma. $first names the part that leads.

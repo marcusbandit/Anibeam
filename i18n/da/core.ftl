@@ -1048,6 +1048,7 @@ core-library-source-back = Mappen { $folder } er tilbage.
 core-library-source-unavailable = Mappen { $folder } er ikke tilgængelig. Tjek, at dens drev er tilsluttet.
 core-library-source-unreadable = Kunne ikke læse mappen { $folder }. Tjek, at dens drev er tilsluttet.
 core-library-source-looks-empty = Mappen { $folder } ser tom ud, så dine serier blev ladt, som de var.
+core-library-source-other-folder = Mappen { $folder } er der, men dine serier er ikke i den, så intet blev ændret. Tjek, at det rigtige drev er tilsluttet, eller scan for at bruge det, der ligger der nu.
 core-library-source-reconcile-failed = Kunne ikke opdatere serierne i { $folder }.
 core-library-scan-done =
     Tjekkede dine mapper: { $added ->
