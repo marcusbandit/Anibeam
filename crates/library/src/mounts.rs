@@ -176,7 +176,7 @@ impl ShareWait {
 }
 
 #[cfg(target_os = "linux")]
-pub use table::{MountWatch, Moved, Table, on_share};
+pub use table::{MountWatch, Moved, Table, automounts, on_share};
 
 /// Whether `path` is on a mounted network share.
 #[cfg(not(target_os = "linux"))]
@@ -221,14 +221,21 @@ impl Table {
     }
 }
 
+/// Where the automounts are: autofs says "not there" of what it could not mount.
+#[cfg(not(target_os = "linux"))]
+pub fn automounts() -> Vec<PathBuf> {
+    Vec::new()
+}
+
 #[cfg(target_os = "linux")]
 mod table {
     use super::*;
     use rustix::event::{PollFd, PollFlags, poll};
     use std::collections::HashMap;
+    use std::ffi::{OsStr, OsString};
     use std::fs::File;
     use std::io::{self, Read, Seek};
-    use std::os::unix::ffi::OsStringExt;
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
     use std::os::unix::net::UnixStream;
     use std::thread::JoinHandle;
 
@@ -246,6 +253,8 @@ mod table {
         at: PathBuf,
         /// An automount, which mounts the real thing once it is looked at.
         auto: bool,
+        /// No drive and no share, as a container and the system itself mount them.
+        scratch: bool,
         /// The drive, or the server and its folder.
         from: Vec<u8>,
         /// A network share, by its kind and its server: it mounts the server's
@@ -261,10 +270,30 @@ mod table {
         pub came: bool,
         /// It is what an automount had there before it let it go idle.
         pub again: bool,
+        /// It is no drive and no share.
+        pub scratch: bool,
     }
 
-    /// By mount point, the drive an automount let go idle there, and its root.
-    type LetGo = HashMap<PathBuf, (Vec<u8>, Vec<u8>)>;
+    /// By mount point, the drive an automount let go idle there: its name, its ids and its
+    /// root.
+    type LetGo = HashMap<PathBuf, (Vec<u8>, Vec<OsString>, Vec<u8>)>;
+
+    /// The ids of the filesystem on a drive, since another one can get its name. udev
+    /// lists them, so the drive itself is not asked.
+    fn ids(from: &[u8]) -> Vec<OsString> {
+        let from = Path::new(OsStr::from_bytes(from));
+        let Some(Ok(drive)) = from.starts_with("/dev").then(|| from.canonicalize()) else {
+            return Vec::new();
+        };
+        let all = std::fs::read_dir("/dev/disk/by-uuid").into_iter().flatten();
+        let mut ids: Vec<OsString> = all
+            .flatten()
+            .filter(|id| id.path().canonicalize().is_ok_and(|to| to == drive))
+            .map(|id| id.file_name())
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
 
     fn read() -> HashSet<Mount> {
         parse(&std::fs::read(TABLE).unwrap_or_default())
@@ -273,6 +302,12 @@ mod table {
     /// Whether `path` is on a mounted network share.
     pub fn on_share(path: &Path) -> bool {
         nearest(&read(), path).is_some_and(|m| m.share.is_some())
+    }
+
+    /// Where the automounts are.
+    pub fn automounts() -> Vec<PathBuf> {
+        let all = read().into_iter().filter(|m| m.auto);
+        all.map(|m| m.at).collect()
     }
 
     /// One reading of the mount table.
@@ -362,7 +397,7 @@ mod table {
                             continue;
                         }
                         let now = parse(&now);
-                        let moved = difference(&before, &now, &mut let_go);
+                        let moved = difference(&before, &now, &mut let_go, ids);
                         before = now;
                         if !moved.is_empty() {
                             changed(moved);
@@ -401,11 +436,31 @@ mod table {
                     root,
                     at,
                     auto: kind == b"autofs",
+                    scratch: scratch(kind, from),
                     from: from.to_vec(),
                     share: share(kind, from),
                 })
             })
             .collect()
+    }
+
+    fn scratch(kind: &[u8], from: &[u8]) -> bool {
+        // `shm` is the memory each container gets.
+        let own = kind == b"tmpfs" && from == b"shm";
+        let kinds = [
+            &b"overlay"[..],
+            b"aufs",
+            b"fuse.fuse-overlayfs",
+            b"nsfs",
+            b"proc",
+            b"sysfs",
+            b"cgroup",
+            b"cgroup2",
+            b"devpts",
+            b"devtmpfs",
+            b"mqueue",
+        ];
+        own || kinds.contains(&kind)
     }
 
     fn share(kind: &[u8], from: &[u8]) -> Option<Vec<u8>> {
@@ -420,9 +475,16 @@ mod table {
             return Some([b"smb ", server.unwrap_or_default()].concat());
         }
         // These mount nothing by themselves, so each is one of its own.
-        [&b"fuse.sshfs"[..], b"fuse.rclone"]
-            .contains(&kind)
-            .then(|| [kind, b" ", from].concat())
+        let kinds = [
+            &b"fuse.sshfs"[..],
+            b"fuse.rclone",
+            b"fuse.gvfsd-fuse",
+            b"fuse.kio-fuse",
+            b"fuse.davfs",
+            b"fuse.glusterfs",
+            b"ceph",
+        ];
+        kinds.contains(&kind).then(|| [kind, b" ", from].concat())
     }
 
     /// The table writes a space, a tab, a newline and a backslash in octal.
@@ -461,16 +523,23 @@ mod table {
     /// those an automount has only let go idle: looking at one would mount
     /// it again, and its drive would never spin down. `let_go` keeps those
     /// from one call to the next.
-    fn difference(before: &HashSet<Mount>, now: &HashSet<Mount>, let_go: &mut LetGo) -> Vec<Moved> {
+    fn difference(
+        before: &HashSet<Mount>,
+        now: &HashSet<Mount>,
+        let_go: &mut LetGo,
+        ids: impl Fn(&[u8]) -> Vec<OsString>,
+    ) -> Vec<Moved> {
         let mut moved = Vec::new();
         for m in before.difference(now).filter(|m| !m.auto) {
             if idle(before, now, m) {
-                let_go.insert(m.at.clone(), (m.from.clone(), m.root.clone()));
+                let was = (m.from.clone(), ids(&m.from), m.root.clone());
+                let_go.insert(m.at.clone(), was);
             } else {
                 moved.push(Moved {
                     at: m.at.clone(),
                     came: false,
                     again: false,
+                    scratch: m.scratch,
                 });
             }
         }
@@ -479,12 +548,15 @@ mod table {
             moved.push(Moved {
                 at: m.at.clone(),
                 came: true,
-                again: was.is_some_and(|(from, root)| from == m.from && root == m.root),
+                again: was.is_some_and(|(from, was, root)| {
+                    from == m.from && root == m.root && was == ids(&m.from)
+                }),
+                scratch: m.scratch,
             });
         }
         // Of those at one place, one that came is kept, and first one that is new.
         moved.sort_unstable_by(|a, b| {
-            let rank = |m: &Moved| (!m.came, m.again);
+            let rank = |m: &Moved| (!m.came, m.scratch, m.again);
             a.at.cmp(&b.at).then(rank(a).cmp(&rank(b)))
         });
         moved.dedup_by(|b, a| a.at == b.at);
@@ -508,7 +580,7 @@ mod table {
 
         fn points(before: &str, now: &str) -> Vec<(PathBuf, bool)> {
             let (before, now) = (parse(before.as_bytes()), parse(now.as_bytes()));
-            let moved = difference(&before, &now, &mut LetGo::new());
+            let moved = difference(&before, &now, &mut LetGo::new(), ids);
             moved.into_iter().map(|m| (m.at, m.came)).collect()
         }
 
@@ -577,9 +649,10 @@ mod table {
                 format!("{idle}{id} 80 0:{id} / /mnt/disk rw - btrfs {from} rw\n")
             };
             let mut let_go = LetGo::new();
+            let id = std::cell::Cell::new("one");
             let mut then = |before: &str, now: &str| {
                 let (before, now) = (parse(before.as_bytes()), parse(now.as_bytes()));
-                let moved = difference(&before, &now, &mut let_go);
+                let moved = difference(&before, &now, &mut let_go, |_| vec![id.get().into()]);
                 moved.iter().map(|m| (m.came, m.again)).collect::<Vec<_>>()
             };
             let one = busy(90, "/dev/sdb1");
@@ -589,6 +662,20 @@ mod table {
             assert_eq!(then(&idle, &woken), [(true, true)]);
             assert!(then(&woken, &idle).is_empty());
             assert_eq!(then(&idle, &busy(92, "/dev/sdc1")), [(true, false)]);
+            // Another drive under the name of the first
+            assert!(then(&one, &idle).is_empty());
+            id.set("two");
+            assert_eq!(then(&idle, &woken), [(true, false)]);
+        }
+
+        #[test]
+        fn what_a_container_mounts_is_no_drive() {
+            let kinds = ["overlay overlay", "tmpfs shm", "nsfs nsfs", "tmpfs drive"];
+            let scratch = kinds.map(|kind| {
+                let table = format!("90 29 0:60 / /mnt/data/x rw - {kind} rw\n");
+                parse(table.as_bytes()).iter().all(|m| m.scratch)
+            });
+            assert_eq!(scratch, [true, true, true, false]);
         }
 
         /// `/homes` is an automount of network homes, and a share is mounted by

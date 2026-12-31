@@ -932,9 +932,11 @@ fn a_watched_episode_is_deleted_once_its_drive_is_back() {
 #[test]
 fn a_watched_episode_on_a_drive_inside_the_library_waits_for_it() {
     let r = managed();
-    let lib = add_library(&r, "lib");
     let usb = folder(&r, "lib/usb");
     let show = folder(&r, "lib/usb/Show");
+    // Its scan is over, which would forget a drive with nothing on record
+    common::library_show(r.dir.path(), &r.core, &r.c);
+    let lib = r.dir.path().join("lib").to_string_lossy().into_owned();
     rolls_watched(&r, &show, 2, 0, false);
     inner_drive_gone_from(&r, &lib, &usb);
     assert_eq!(pass(&r, &show), (0, true));

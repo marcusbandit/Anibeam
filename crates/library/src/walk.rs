@@ -3,8 +3,10 @@
 //! itself, a Movies context, and everything else. Carried from
 //! src/main/handlers/folderHandler.ts.
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::LazyLock;
@@ -17,7 +19,7 @@ use super::classifier::{
 };
 use super::labels::extra_label;
 use super::sidecar::{is_subtitle, match_sidecars};
-use super::{BRACKETS, SPACES};
+use super::{BRACKETS, SPACES, mounts};
 use anibeam_contract::ExtraKind;
 use anibeam_contract::{CoreError, SeriesKind, Sidecar};
 use anibeam_foundation::names::{is_video, title_key};
@@ -334,8 +336,8 @@ struct Listing {
 
 /// Whether a read failed because of the drive or the server, as when it is
 /// pulled, and not because of what is there.
-fn drive_failed(e: &std::io::Error) -> bool {
-    use std::io::ErrorKind::{NotADirectory, NotFound, PermissionDenied};
+fn drive_failed(e: &io::Error) -> bool {
+    use io::ErrorKind::{NotADirectory, NotFound, PermissionDenied};
     // Links in a loop have no stable `ErrorKind`.
     let looped = if cfg!(windows) {
         1921
@@ -348,6 +350,21 @@ fn drive_failed(e: &std::io::Error) -> bool {
         && e.raw_os_error() != Some(looped)
 }
 
+/// The same for what is at `path`: autofs says "not there" of a drive or a share it
+/// could not mount. `automounts` is read the first time it is asked for.
+fn did_not_give(path: &Path, e: &io::Error, automounts: &OnceCell<Vec<PathBuf>>) -> bool {
+    if drive_failed(e) {
+        return true;
+    }
+    let automounts = || automounts.get_or_init(mounts::automounts);
+    if e.kind() != io::ErrorKind::NotFound || automounts().is_empty() {
+        return false;
+    }
+    let real = path.parent().and_then(|dir| dir.canonicalize().ok());
+    let real = real.zip(path.file_name()).map(|(dir, name)| dir.join(name));
+    real.is_some_and(|real| automounts().contains(&real))
+}
+
 /// The paths a walk could not look behind. What is there is not known, which is
 /// not the same as gone.
 #[derive(Default)]
@@ -358,11 +375,14 @@ struct Hidden {
     closed: Vec<String>,
 }
 
-/// What is in a folder. What it hides goes in `hidden`, and a file the drive
-/// named without giving the rest is still the video its name says. One of the folders
-/// left `alone` is named and not looked at, since each look at an automount among them
-/// would wait for its drive.
-fn list(dir: &Path, alone: &[String], hidden: &mut Hidden) -> Listing {
+/// What is in a folder, without what is in `skip`. Whether the drive did not give
+/// something is for `failed` to say, and a file it named without giving the rest is
+/// still the video its name says.
+fn list(
+    dir: &Path,
+    skip: &HashSet<PathBuf>,
+    mut failed: impl FnMut(&Path, &io::Error) -> bool,
+) -> Listing {
     let mut out = Listing::default();
     let mut entries: Vec<PathBuf> = Vec::new();
     let read = fs::read_dir(dir).and_then(|all| {
@@ -371,14 +391,8 @@ fn list(dir: &Path, alone: &[String], hidden: &mut Hidden) -> Listing {
         }
         Ok(())
     });
-    if let Err(e) = read {
-        let at = dir.to_string_lossy().into_owned();
-        if drive_failed(&e) {
-            hidden.unread.push(at);
-            out.nothing = entries.is_empty();
-        } else if e.kind() == std::io::ErrorKind::PermissionDenied {
-            hidden.closed.push(at);
-        }
+    if read.is_err_and(|e| failed(dir, &e)) {
+        out.nothing = entries.is_empty();
     }
     entries.sort();
     for p in entries {
@@ -386,26 +400,14 @@ fn list(dir: &Path, alone: &[String], hidden: &mut Hidden) -> Listing {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        if is_ignored_name(&name) {
-            continue;
-        }
-        if !alone.is_empty() && alone.iter().any(|a| Path::new(a) == p) {
-            if !is_sample_dir(&name) {
-                out.dirs.push(p);
-            }
+        if is_ignored_name(&name) || skip.contains(&p) {
             continue;
         }
         let meta = match fs::metadata(&p) {
             Ok(meta) => meta,
             Err(e) => {
-                let at = p.to_string_lossy().into_owned();
-                if drive_failed(&e) {
-                    hidden.unread.push(at);
-                    if is_video(&name) && !is_sample_video(&name) {
-                        out.videos.push(p);
-                    }
-                } else if e.kind() == std::io::ErrorKind::PermissionDenied || p.is_symlink() {
-                    hidden.closed.push(at);
+                if failed(&p, &e) && is_video(&name) && !is_sample_video(&name) {
+                    out.videos.push(p);
                 }
                 continue;
             }
@@ -440,8 +442,8 @@ fn canonical_path(p: &Path) -> PathBuf {
 ///
 /// `visited` is every directory's canonical identity, recorded the moment it
 /// is accepted into some `Listing.dirs`, and `folders` has the path here of
-/// each one that could be looked at.
-/// `list` drops a directory whose canonical form is already in the set from the `dirs` it returns, before
+/// each one that could be looked at. `list` drops a directory whose
+/// canonical form is already in the set from the `dirs` it returns, before
 /// anything classifies or recurses into it, so a `link -> ..` loop (ordinary
 /// on a media share) can never regrow itself into the tree: the loop's
 /// target is always an ancestor that was entered first, so the second sight
@@ -453,6 +455,7 @@ struct WalkState {
     visited: HashSet<PathBuf>,
     folders: HashMap<PathBuf, PathBuf>,
     hidden: Hidden,
+    automounts: OnceCell<Vec<PathBuf>>,
     /// Folders not to look in, and every file on record in the source. A folder
     /// is read by what is beside it, so what is on record in one of these is
     /// taken to be there still, and so is what a folder that failed did not name.
@@ -477,6 +480,7 @@ impl WalkState {
             visited: HashSet::from([real.clone()]),
             folders: HashMap::from([(real, root.to_path_buf())]),
             hidden: Hidden::default(),
+            automounts: OnceCell::new(),
             alone: Vec::new(),
             known: Vec::new(),
             silent: Vec::new(),
@@ -521,7 +525,21 @@ impl WalkState {
         let mut raw = if self.is_left(dir) {
             Listing::default()
         } else {
-            list(dir, &self.alone, &mut self.hidden)
+            // What is on record in them is put in below.
+            let skip = self.alone.iter().map(PathBuf::from).collect();
+            let (hidden, automounts) = (&mut self.hidden, &self.automounts);
+            list(dir, &skip, |at, e| {
+                let text = || at.to_string_lossy().into_owned();
+                let failed = did_not_give(at, e, automounts);
+                if failed {
+                    hidden.unread.push(text());
+                } else if e.kind() == io::ErrorKind::PermissionDenied
+                    || at != dir && at.is_symlink()
+                {
+                    hidden.closed.push(text());
+                }
+                failed
+            })
         };
         if raw.nothing {
             let above = self.hidden.unread[..unread].iter();
@@ -1118,12 +1136,12 @@ fn scan(root: &Path, state: &mut WalkState) -> Result<Vec<ScannedSeries>, CoreEr
 
 /// Whether an error says that nothing is there. A link that leads round in a circle, or
 /// through a file, leads nowhere.
-fn says_gone(e: &std::io::Error) -> bool {
-    e.kind() != std::io::ErrorKind::PermissionDenied && !drive_failed(e)
+fn says_gone(e: &io::Error) -> bool {
+    e.kind() != io::ErrorKind::PermissionDenied && !drive_failed(e)
 }
 
 /// Whether something is there, links followed. An error is one that leaves it open.
-pub(crate) fn is_there(path: &Path) -> std::io::Result<bool> {
+pub(crate) fn is_there(path: &Path) -> io::Result<bool> {
     match fs::metadata(path) {
         Ok(_) => Ok(true),
         Err(e) if says_gone(&e) => Ok(false),
@@ -1169,7 +1187,7 @@ fn look_in(dir: &Path, sight: &mut Sight) {
     if sight.contains_key(dir) {
         return;
     }
-    let denied = |e: &std::io::Error| e.kind() == std::io::ErrorKind::PermissionDenied;
+    let denied = |e: &io::Error| e.kind() == io::ErrorKind::PermissionDenied;
     let dead = |e: &fs::DirEntry| {
         e.file_type().is_ok_and(|t| t.is_symlink()) && fs::metadata(e.path()).is_err()
     };
@@ -1199,16 +1217,19 @@ pub(crate) fn videos(show: &Path) -> Vec<(String, (u64, i64))> {
         .collect()
 }
 
-/// Every folder named Movies under the source, never descending into one, nor
-/// looking in the folders left `alone`.
+/// Every folder named Movies under the source, never descending into one.
 /// `visited` is this call's own canonical-path memo (root registered up
 /// front), so a symlink loop back to an ancestor is dropped rather than
-/// recursed into forever.
-pub fn find_movie_folders(root: &Path, alone: &[String]) -> Vec<String> {
-    fn walk(dir: &Path, alone: &[String], found: &mut Vec<String>, visited: &mut HashSet<PathBuf>) {
-        for d in list(dir, alone, &mut Hidden::default()).dirs {
-            let left = alone.iter().any(|a| Path::new(a) == d);
-            if !left && !visited.insert(canonical_path(&d)) {
+/// recursed into forever. What is in `skip` is not looked at.
+pub fn find_movie_folders(root: &Path, skip: &HashSet<PathBuf>) -> Vec<String> {
+    fn walk(
+        dir: &Path,
+        skip: &HashSet<PathBuf>,
+        found: &mut Vec<String>,
+        visited: &mut HashSet<PathBuf>,
+    ) {
+        for d in list(dir, skip, |_, _| false).dirs {
+            if !visited.insert(canonical_path(&d)) {
                 continue;
             }
             let name = d
@@ -1219,16 +1240,14 @@ pub fn find_movie_folders(root: &Path, alone: &[String]) -> Vec<String> {
                 found.push(d.to_string_lossy().into_owned());
                 continue;
             }
-            if !left {
-                walk(&d, alone, found, visited);
-            }
+            walk(&d, skip, found, visited);
         }
     }
     let mut found = Vec::new();
     if fs::metadata(root).is_ok_and(|m| m.is_dir()) {
         let mut visited = HashSet::new();
         visited.insert(canonical_path(root));
-        walk(root, alone, &mut found, &mut visited);
+        walk(root, skip, &mut found, &mut visited);
     }
     found
 }
@@ -1388,8 +1407,6 @@ mod tests {
         assert_eq!(walked.folders, HashMap::from(places));
         assert_eq!(walked.closed, [text(lib.join("usb"))]);
         assert!(known.iter().all(|k| walked.unknown.contains(k)));
-        assert!(find_movie_folders(&lib, &[]).is_empty(), "looked at");
-        assert_eq!(find_movie_folders(&lib, &alone), alone);
     }
 
     /// A server that is down: every question about it waits, so it gets few of them.
@@ -2002,7 +2019,7 @@ mod tests {
             vec![(None, None), (Some("en".into()), Some("forced".into()))]
         );
         assert_eq!(
-            find_movie_folders(tmp.path(), &[]),
+            find_movie_folders(tmp.path(), &HashSet::new()),
             vec![tmp.path().join("Movies").to_string_lossy().into_owned()]
         );
     }
@@ -2131,6 +2148,9 @@ mod tests {
         assert_eq!(results[0].kind, SeriesKind::Show);
         assert_eq!(results[0].files.len(), 1);
         // find_movie_folders keeps its own visited set.
-        assert_eq!(find_movie_folders(&lib, &[]), Vec::<String>::new());
+        assert_eq!(
+            find_movie_folders(&lib, &HashSet::new()),
+            Vec::<String>::new()
+        );
     }
 }

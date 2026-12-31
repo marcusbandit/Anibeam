@@ -60,6 +60,9 @@ pub enum Trigger {
     /// An automount has the drive back that it had let go idle: only the watch on it is
     /// gone. A scan wakes one too, and would never end if that asked for the next.
     Woken { source: String, at: String },
+    /// Something that is no drive came or went on this folder inside a source, as when a
+    /// container starts: nothing to read, and not to be trusted.
+    Scratch(String),
 }
 
 /// How often a settling file's size is looked at, and how long it has to
@@ -400,6 +403,8 @@ pub struct Watcher {
     /// list, so that a watch installed in between does not answer for the scan.
     doubted: Mutex<HashMap<String, u64>>,
     doubts: AtomicU64,
+    /// Those of the doubted folders where only something that is no drive came or went.
+    scratch: Mutex<HashSet<String>>,
     /// By source, the folders inside it that something was mounted on. The next
     /// `watch` of the source goes into them.
     inner: Mutex<HashMap<String, HashSet<String>>>,
@@ -485,6 +490,10 @@ fn moves(source: &str, real: &Path, points: &[mounts::Moved]) -> Vec<Trigger> {
             continue;
         }
         let at = text(&at);
+        if m.scratch {
+            moved.push(Trigger::Scratch(at));
+            continue;
+        }
         let source = source.to_string();
         moved.push(match (m.came, m.again) {
             (true, false) => Trigger::Mounted { source, at },
@@ -577,6 +586,7 @@ impl Watcher {
             stale: Mutex::default(),
             doubted: Mutex::default(),
             doubts: AtomicU64::new(0),
+            scratch: Mutex::default(),
             inner: Mutex::default(),
             #[cfg(target_os = "linux")]
             mounts: Mutex::new(watch_mounts(owner.clone(), places.clone())),
@@ -633,6 +643,8 @@ impl Watcher {
         };
         let mut failed = Ok(());
         for at in inner {
+            // notify keeps what it watched there of a mount that has gone.
+            let _ = debouncer.unwatch(Path::new(&at));
             let installed = watch_all(debouncer, Path::new(&at), &mut HashSet::new());
             // One that is gone again has nothing to watch, and one that refuses
             // always will: the walk finds nothing in it either.
@@ -647,6 +659,15 @@ impl Watcher {
         // As in `watch`: this thread held the lock they could not get.
         drain_unwatches(&self.pending_unwatch, debouncer, None);
         failed
+    }
+
+    /// Installs what a source is owed now, if it is watched at all.
+    pub fn watch_owed(&self, source: &str) -> Result<(), CoreError> {
+        if !recover(&self.roots).iter().any(|r| r.path == source) {
+            return Ok(());
+        }
+        let inner = recover(&self.inner).remove(source).unwrap_or_default();
+        self.watch_inner(source, inner)
     }
 
     /// The watch on `at` inside a source went with what was mounted there.
@@ -674,8 +695,26 @@ impl Watcher {
 
     /// The same, for what is there and not for the watch on it.
     pub fn raise_doubt(&self, path: &str) {
+        recover(&self.scratch).remove(path);
+        self.doubt_again(path);
+    }
+
+    fn doubt_again(&self, path: &str) {
         let nth = self.doubts.fetch_add(1, Ordering::SeqCst);
         recover(&self.doubted).insert(path.to_string(), nth);
+    }
+
+    /// The same, for something that is no drive.
+    pub fn raise_scratch(&self, path: &str) {
+        if self.doubt(path).is_none() {
+            recover(&self.scratch).insert(path.to_string());
+        }
+        self.doubt_again(path);
+    }
+
+    /// Whether the doubt about a folder is only about something that is no drive.
+    pub fn is_scratch(&self, path: &str) -> bool {
+        recover(&self.scratch).contains(path)
     }
 
     /// Whether what is at `path` now may be another folder than the one that
@@ -701,6 +740,7 @@ impl Watcher {
         let mut doubted = recover(&self.doubted);
         if doubted.get(path) == Some(&doubt) {
             doubted.remove(path);
+            recover(&self.scratch).remove(path);
         }
     }
 
@@ -922,6 +962,7 @@ impl Watcher {
         recover(&self.roots).retain(|r| r.path != path);
         recover(&self.stale).remove(path);
         recover(&self.doubted).retain(|p, _| !under(p, path));
+        recover(&self.scratch).retain(|p| !under(p, path));
         recover(&self.inner).remove(path);
         let place = recover(&self.places).remove(path);
         drop(place);
@@ -1204,6 +1245,7 @@ mod tests {
             at: at.into(),
             came,
             again: false,
+            scratch: false,
         };
         let said = |points: &[mounts::Moved]| moves("/lib", Path::new("/mnt/media"), points);
         let source = || Trigger::Source("/lib".into());
@@ -1227,6 +1269,9 @@ mod tests {
             at: at(),
         };
         assert_eq!(said(&[woken]), [only_watched]);
+        let mut container = point("/mnt/media/disk", true);
+        container.scratch = true;
+        assert_eq!(said(&[container]), [Trigger::Scratch(at())]);
         assert!(said(&[point("/mnt/media/.snapshots/1", true)]).is_empty());
     }
 
