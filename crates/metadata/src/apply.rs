@@ -279,7 +279,7 @@ pub fn apply_match(
                 // TVmaze does not have, or a fetch that never lands, leaves
                 // the series' old match exactly as it was.
                 MatchTarget::Tvmaze { id } => {
-                    fetch::fetch_and_write_tvmaze(&owner, series, id, true, time::now_secs())
+                    fetch::fetch_and_write_tvmaze(&owner, series, id, None, time::now_secs())
                         .await?;
                     crate::imdb::fill_gap(&owner.services);
                     if let Some(card) = card_for(&owner.services, series).await? {
@@ -298,7 +298,7 @@ pub fn apply_match(
                 // The same shape as TVmaze's: the title first, then the match
                 // with it, so a miss leaves the old match standing.
                 MatchTarget::Tmdb { kind, id } => {
-                    fetch::fetch_and_write_tmdb(&owner, series, kind, id, true, time::now_secs())
+                    fetch::fetch_and_write_tmdb(&owner, series, kind, id, None, time::now_secs())
                         .await?;
                     crate::imdb::fill_gap(&owner.services);
                     if let Some(card) = card_for(&owner.services, series).await? {
@@ -400,7 +400,7 @@ pub fn apply_match(
 
             // Then the record behind the id, which is four provider calls and
             // the images.
-            fetch::fetch_and_write(&owner, series, anilist_id, None, true, time::now_secs())
+            fetch::fetch_and_write(&owner, series, anilist_id, None, None, time::now_secs())
                 .await?;
             // The row is AniList-keyed, so its `mal_id` is AniList's `idMal`.
             // When the reply carried none, the pasted id is the only MAL id
@@ -482,7 +482,8 @@ pub fn refresh_series(metadata: &Arc<Metadata>, series: u64) -> Result<u64, Core
         .clone()
         .start(JobKind::Refresh, async move |ctx| {
             let folder = target.folder;
-            let (refreshed, failed) = match fetch_id(&owner, series, id, target.confirmed).await {
+            let unconfirmed = (!target.confirmed).then_some(folder.as_str());
+            let (refreshed, failed) = match fetch_id(&owner, series, id, unconfirmed).await {
                 Ok(()) => {
                     if let Some(card) = card_for(&owner.services, series).await? {
                         ctx.changed(card);
@@ -581,12 +582,14 @@ enum RecordId {
     Tmdb(TmdbKind, u64),
 }
 
-/// The fetch behind either id, writing against `series`.
+/// The fetch behind either id, writing against `series`. `unconfirmed` is the
+/// folder name of a match nobody confirmed: one a scan has renamed since keeps
+/// what the scan left it with.
 async fn fetch_id(
     metadata: &Metadata,
     series: u64,
     id: RecordId,
-    confirmed: bool,
+    unconfirmed: Option<&str>,
 ) -> Result<(), CoreError> {
     match id {
         RecordId::Anilist(anilist_id) => {
@@ -595,20 +598,21 @@ async fn fetch_id(
                 series,
                 anilist_id,
                 None,
-                confirmed,
+                unconfirmed,
                 time::now_secs(),
             )
             .await
         }
         RecordId::Tvmaze(show_id) => {
-            fetch::fetch_and_write_tvmaze(metadata, series, show_id, confirmed, time::now_secs())
+            fetch::fetch_and_write_tvmaze(metadata, series, show_id, unconfirmed, time::now_secs())
                 .await
         }
         RecordId::Tmdb(kind, id) => {
-            fetch::fetch_and_write_tmdb(metadata, series, kind, id, confirmed, time::now_secs())
+            fetch::fetch_and_write_tmdb(metadata, series, kind, id, unconfirmed, time::now_secs())
                 .await
         }
     }
+    .map(|_written| ())
 }
 
 /// One series' turn in a refresh walk.
@@ -654,7 +658,8 @@ fn start_refresh_walk(
             for (done, c) in work.into_iter().enumerate() {
                 ctx.checkpoint()?;
                 ctx.progress(done as u64, Some(total), &progress_label);
-                match fetch_id(&owner, c.series, c.id, c.confirmed).await {
+                let unconfirmed = (!c.confirmed).then_some(c.folder.as_str());
+                match fetch_id(&owner, c.series, c.id, unconfirmed).await {
                     Ok(()) => {
                         refreshed += 1;
                         if let Some(card) = card_for(&owner.services, c.series).await? {

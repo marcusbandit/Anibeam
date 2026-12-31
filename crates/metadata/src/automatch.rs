@@ -328,7 +328,9 @@ struct Hit {
 /// Any error ends the walk for this series: handing the series on to the
 /// next provider would let it claim a series the first one may well have
 /// matched, so TVmaze never grabs an anime during a brief AniList outage.
-/// Only `Ok(None)` means every provider answered with a miss.
+/// Only `Ok(None)` means every provider answered with a miss, or that a scan
+/// gave the series another name before its match was written, which
+/// `stamp_attempt` tells apart.
 async fn attempt(
     metadata: &Metadata,
     series: u64,
@@ -394,16 +396,16 @@ async fn attempt_anilist(
     let media = media.clone();
     // An auto-match is never confirmed: the user has not seen it, and only
     // their own pick or an import earns that flag.
-    fetch::fetch_and_write(
+    let written = fetch::fetch_and_write(
         metadata,
         series,
         anilist_id,
         Some(media),
-        false,
+        Some(folder),
         time::now_secs(),
     )
     .await?;
-    Ok(Some(Hit {
+    Ok(written.then_some(Hit {
         provider: Provider::Anilist,
         score,
         title,
@@ -422,8 +424,10 @@ async fn attempt_tvmaze(
         return Ok(None);
     };
     let title = show.name.clone().unwrap_or_else(|| "?".to_string());
-    fetch::fetch_and_write_tvmaze(metadata, series, show.id, false, time::now_secs()).await?;
-    Ok(Some(Hit {
+    let written =
+        fetch::fetch_and_write_tvmaze(metadata, series, show.id, Some(folder), time::now_secs())
+            .await?;
+    Ok(written.then_some(Hit {
         provider: Provider::Tvmaze,
         score,
         title,

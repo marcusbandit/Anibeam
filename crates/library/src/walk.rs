@@ -162,6 +162,22 @@ pub fn is_part_folder(folder_name: &str, above: &str) -> bool {
     is_bare_label(folder_name, &title_key(&clean_folder_title(above)))
 }
 
+/// The part of the show in the folder above that a folder is named for, whatever the
+/// release says after it: `Season 1`, `Show S01 1080p`. None for the part of some other
+/// title (`Other Show S01`).
+pub(crate) fn part_of_show(folder_name: &str, above: &str) -> Option<Part> {
+    let part = part_named(folder_name)?;
+    let cleaned = clean_folder_title(folder_name);
+    let label = [&*OVA, &*SPECIAL, &*ORDINAL_SEASON]
+        .into_iter()
+        .chain(SEASON_PATTERNS.iter())
+        .filter_map(|re| re.find(&cleaned))
+        .map(|m| m.start())
+        .min()?;
+    let title = title_key(&cleaned[..label]);
+    (title.is_empty() || title == title_key(&clean_folder_title(above))).then_some(part)
+}
+
 /// Whether a folder is named for one episode, as a torrent of one brings it.
 pub fn names_one_episode(folder_name: &str) -> bool {
     ONE_EPISODE.is_match(folder_name)
@@ -899,6 +915,21 @@ mod tests {
     use super::*;
     use std::fs;
     use std::path::Path;
+
+    #[test]
+    fn a_part_of_a_show_is_told_by_the_title_before_its_label() {
+        for (folder, part) in [
+            ("Season 1", Some(Part::Season(1))),
+            ("Show S01 1080p", Some(Part::Season(1))),
+            ("[Group] Show - 2nd Season [BD]", Some(Part::Season(2))),
+            ("Show OVA", Some(Part::Ova)),
+            ("Seed", None),
+            ("Seed Season 1", None),
+            ("Show", None),
+        ] {
+            assert_eq!(part_of_show(folder, "Show"), part, "{folder}");
+        }
+    }
 
     #[test]
     fn a_part_of_a_show_is_told_from_a_show_named_like_one() {

@@ -786,7 +786,7 @@ fn put_episode(lib: &Path, show: &str) {
 
 /// #2238: an import before the videos are in place. Until a show's folder has been found
 /// once, no scan takes the show or anything the export said about it: not one that finds
-/// another show, not one of an empty library folder, not one of the show alone, and not
+/// another show, not one of an empty source, not one of the show alone, and not
 /// one that finds its folder with no video in it yet.
 #[test]
 fn an_imported_show_waits_for_its_files_through_every_scan() {
@@ -840,7 +840,7 @@ fn an_imported_show_waits_for_its_files_through_every_scan() {
 }
 
 /// #2238: a folder that is there with no video in it when the export is imported, as in
-/// the middle of a copy, is no found show either. In a library folder with nothing else it
+/// the middle of a copy, is no found show either. In a source with nothing else it
 /// does not pass for a show the source held, which would make the source unavailable.
 #[test]
 fn an_imported_show_waits_in_a_folder_with_no_video_yet() {

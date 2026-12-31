@@ -48,14 +48,20 @@ use anibeam_net::tvmaze::Show;
 /// and the recommendations unconditionally, so writing a build that has no
 /// enrichment would empty both tables for this series; an enrichment that
 /// cannot be had fails the whole call instead.
+///
+/// `unconfirmed` is the folder name of a match nobody confirmed, which was
+/// made for that name alone. False, with nothing written, when a scan gave the
+/// series another name while the record was fetched (#2238). A match the user
+/// made passes none and is always written.
 pub async fn fetch_and_write(
     metadata: &Metadata,
     series: u64,
     anilist_id: u64,
     media: Option<Media>,
-    confirmed: bool,
+    unconfirmed: Option<&str>,
     now: i64,
-) -> Result<(), CoreError> {
+) -> Result<bool, CoreError> {
+    let unconfirmed = unconfirmed.map(str::to_string);
     let (media, media_raw) = match media {
         Some(media) => (media, None),
         None => {
@@ -126,10 +132,13 @@ pub async fn fetch_and_write(
         _ => None,
     };
 
-    metadata
+    let written = metadata
         .services
         .store
         .tx_async(move |tx| {
+            if !still_named(tx, series, unconfirmed.as_deref())? {
+                return Ok(false);
+            }
             record::write_media(tx, &write, &raw, now)?;
             // The schedule was just fetched, so the airing refresh has
             // nothing left to owe this row either.
@@ -153,11 +162,15 @@ pub async fn fetch_and_write(
                 Provider::Anilist,
                 Some(anilist_id),
                 row_mal_id,
-                confirmed,
+                unconfirmed.is_none(),
                 now,
-            )
+            )?;
+            Ok(true)
         })
         .await?;
+    if !written {
+        return Ok(false);
+    }
 
     // And its logos from fanart.tv or TheTVDB (#1470, #1576), the same way.
     crate::logos::follow_up(metadata, crate::logos::Show::Anilist(anilist_id));
@@ -184,7 +197,24 @@ pub async fn fetch_and_write(
     // (#1470).
     crate::fallback::follow_up(metadata, anilist_id);
     reread_after_record(metadata, series).await;
-    Ok(())
+    Ok(true)
+}
+
+/// Whether a series still goes by the name an unconfirmed match was made for.
+/// Always true for a match the user made, which has no such name.
+fn still_named(
+    tx: &Transaction,
+    series: u64,
+    unconfirmed: Option<&str>,
+) -> Result<bool, CoreError> {
+    let Some(name) = unconfirmed else {
+        return Ok(true);
+    };
+    Ok(tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM series WHERE id = ?1 AND folder_name = ?2)",
+        params![as_i64(series), name],
+        |r| r.get(0),
+    )?)
 }
 
 /// A record of specials or OVAs reads a series' numbered specials as its
@@ -257,9 +287,10 @@ pub async fn fetch_and_write_tvmaze(
     metadata: &Metadata,
     series: u64,
     show_id: u64,
-    confirmed: bool,
+    unconfirmed: Option<&str>,
     now: i64,
-) -> Result<(), CoreError> {
+) -> Result<bool, CoreError> {
+    let unconfirmed = unconfirmed.map(str::to_string);
     let show = match fetch_show(metadata, show_id).await {
         Ok(show) => show,
         Err(e) => {
@@ -276,14 +307,21 @@ pub async fn fetch_and_write_tvmaze(
         }
     };
     let urls = show_image_urls(&show);
-    metadata
+    let written = metadata
         .services
         .store
         .tx_async(move |tx| {
+            if !still_named(tx, series, unconfirmed.as_deref())? {
+                return Ok(false);
+            }
             write_show(tx, &show, now)?;
-            write_tvmaze_match(tx, series, show_id, confirmed, now)
+            write_tvmaze_match(tx, series, show_id, unconfirmed.is_none(), now)?;
+            Ok(true)
         })
         .await?;
+    if !written {
+        return Ok(false);
+    }
     crate::logos::follow_up(metadata, crate::logos::Show::Tvmaze(show_id));
     let mut urls = urls;
     urls.extend(
@@ -295,7 +333,7 @@ pub async fn fetch_and_write_tvmaze(
     );
     metadata.net.images.ensure(&urls).await;
     reread_after_record(metadata, series).await;
-    Ok(())
+    Ok(true)
 }
 
 /// The show behind an id, or the provider's 404 when TVmaze has none.
@@ -463,22 +501,30 @@ pub async fn fetch_and_write_tmdb(
     series: u64,
     kind: TmdbKind,
     id: u64,
-    confirmed: bool,
+    unconfirmed: Option<&str>,
     now: i64,
-) -> Result<(), CoreError> {
+) -> Result<bool, CoreError> {
+    let unconfirmed = unconfirmed.map(str::to_string);
     let title = fetch_tmdb_title(metadata, kind, id).await?;
     let urls = title.image_urls();
-    metadata
+    let written = metadata
         .services
         .store
         .tx_async(move |tx| {
+            if !still_named(tx, series, unconfirmed.as_deref())? {
+                return Ok(false);
+            }
             write_title(tx, &title, now)?;
-            write_tmdb_match(tx, series, kind, id, confirmed, now)
+            write_tmdb_match(tx, series, kind, id, unconfirmed.is_none(), now)?;
+            Ok(true)
         })
         .await?;
+    if !written {
+        return Ok(false);
+    }
     metadata.net.images.ensure(&urls).await;
     reread_after_record(metadata, series).await;
-    Ok(())
+    Ok(true)
 }
 
 /// A TMDB film or series with every season, or the provider error saying
