@@ -4,6 +4,7 @@ use common::started;
 use std::fs;
 use std::path::Path;
 
+use anibeam_core::events::Collector;
 use anibeam_core::transfer::format;
 use anibeam_core::*;
 
@@ -185,7 +186,7 @@ fn the_spec_document_imports_and_a_second_import_changes_nothing() {
     );
 
     // A path that was never there is the same missing state a scan leaves,
-    // so the same scan attaches its files later.
+    // and it waits for the scan that finds its files.
     let unmatched = rows
         .iter()
         .find(|r| r.series.path.ends_with("Some Unmatched Folder"))
@@ -710,4 +711,187 @@ fn a_newer_document_and_an_unreadable_one_fail_at_once() {
     assert!(
         matches!(core.call(Call::Import { path: missing }), Err(CoreError::Invalid { field, .. }) if field == "path")
     );
+}
+
+/// A backup of three shows in `lib`, made without the sign-ins switch: a match made by
+/// hand, a hidden show with a track choice and a count set by hand, and a fixed file.
+fn library_backup(lib: &Path) -> String {
+    let at = |name: &str| lib.join(name).to_string_lossy().into_owned();
+    serde_json::json!({
+        "format": "anibeam-export",
+        "version": 2,
+        "exportedAt": "2026-12-31T12:00:00Z",
+        "exportedBy": { "app": "anibeam", "line": "native", "version": "2.7.0" },
+        "private": false,
+        "sources": [{ "path": lib.to_string_lossy() }],
+        "series": [
+            {
+                "kind": "series", "path": at("Matched"), "title": "Matched", "hidden": false,
+                "match": { "provider": "anilist", "anilistId": 154587, "malId": 52991 }
+            },
+            {
+                "kind": "series", "path": at("Hidden"), "title": "Hidden", "hidden": true,
+                "match": { "provider": "tvmaze", "tvmazeId": 7 },
+                "trackChoice": { "audio": null, "subtitle": "Off" },
+                "episodesSet": 24, "episodesSetSeason": 2
+            },
+            {
+                "kind": "series", "path": at("Fixed"), "title": "Fixed", "hidden": true, "match": null,
+                "fixes": [{
+                    "path": "Fixed - 01.mkv",
+                    "reading": { "Episode": { "number": 13.0, "season": null } }
+                }]
+            }
+        ]
+    })
+    .to_string()
+}
+
+/// What the backup said about each show, whether it is missing, and how many files it has.
+fn restored(core: &Core) -> Vec<String> {
+    core.store()
+        .read(|c| {
+            let mut stmt = c.prepare(
+                "SELECT concat_ws(' ', folder_name, provider, anilist_id, mal_id, tvmaze_id, 'hidden', hidden,
+                                  track_choice IS NOT NULL, episodes_set, episodes_set_season,
+                                  'missing', missing_since IS NOT NULL,
+                                  'files', (SELECT count(*) FROM files f WHERE f.series_id = s.id))
+                 FROM series s ORDER BY folder_name",
+            )?;
+            let rows = stmt
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+        .unwrap()
+}
+
+fn restored_shows(missing: u8, files: u8) -> [String; 3] {
+    [
+        format!("Fixed hidden 1 0 missing {missing} files {files}"),
+        format!("Hidden tvmaze 7 hidden 1 1 24 2 missing {missing} files {files}"),
+        format!("Matched anilist 154587 52991 hidden 0 0 missing {missing} files {files}"),
+    ]
+}
+
+fn scan_all(core: &Core, c: &Collector) {
+    let job = started(core, Call::Scan { source: None });
+    common::wait_job(c, job);
+}
+
+fn put_episode(lib: &Path, show: &str) {
+    fs::create_dir_all(lib.join(show)).unwrap();
+    fs::write(lib.join(show).join(format!("{show} - 01.mkv")), b"x").unwrap();
+}
+
+/// #2238: a restore before the videos are in place. Until a show's folder has been found
+/// once, no scan takes the show or anything the backup said about it: not one that finds
+/// another show, not one of an empty library folder, not one of the show alone, and not
+/// one that finds its folder with no video in it yet.
+#[test]
+fn a_restored_show_waits_for_its_files_through_every_scan() {
+    for beside in [Some("Another"), None] {
+        let (dir, core, c) = common::open_core();
+        let lib = dir.path().join("anime");
+        fs::create_dir_all(&lib).unwrap();
+        if let Some(other) = beside {
+            put_episode(&lib, other);
+        }
+        let path = write_document(dir.path(), "backup.json", &library_backup(&lib));
+        let job = started(&core, Call::Import { path });
+        assert_eq!(summary_of(common::wait_job(&c, job)).series_created, 3);
+        // The restore scans the show with the fix by itself.
+        common::wait_for(
+            &c,
+            |e| matches!(e.body, EventBody::ScanFinished { .. }),
+            std::time::Duration::from_secs(30),
+        );
+        let shows = |core: &Core| {
+            let mut rows = restored(core);
+            rows.retain(|r| !r.starts_with("Another"));
+            rows
+        };
+        assert_eq!(shows(&core), restored_shows(1, 0));
+
+        for _ in 0..2 {
+            scan_all(&core, &c);
+            assert_eq!(shows(&core), restored_shows(1, 0));
+        }
+        for row in metadata(&core).iter().filter(|r| r.series.missing) {
+            let series = row.series.id;
+            let job = started(&core, Call::RescanSeries { series });
+            common::wait_job(&c, job);
+        }
+        assert_eq!(shows(&core), restored_shows(1, 0));
+
+        for show in ["Matched", "Hidden", "Fixed"] {
+            fs::create_dir_all(lib.join(show)).unwrap();
+        }
+        scan_all(&core, &c);
+        assert_eq!(shows(&core), restored_shows(1, 0));
+
+        for show in ["Matched", "Hidden", "Fixed"] {
+            put_episode(&lib, show);
+        }
+        scan_all(&core, &c);
+        assert_eq!(shows(&core), restored_shows(0, 1));
+        assert_eq!(file_column(&core, "number", "Fixed - 01.mkv"), Some(13.0));
+    }
+}
+
+/// #2238: a folder that is there with no video in it when the backup is restored, as in
+/// the middle of a copy, is no found show either.
+#[test]
+fn a_restored_show_waits_in_a_folder_with_no_video_yet() {
+    let (dir, core, c) = common::open_core();
+    let lib = dir.path().join("anime");
+    put_episode(&lib, "Another");
+    fs::create_dir_all(lib.join("Hidden")).unwrap();
+    let path = write_document(dir.path(), "backup.json", &library_backup(&lib));
+    let job = started(&core, Call::Import { path });
+    common::wait_job(&c, job);
+    scan_all(&core, &c);
+    assert!(restored(&core).contains(&restored_shows(1, 0)[1]));
+    put_episode(&lib, "Hidden");
+    scan_all(&core, &c);
+    assert!(restored(&core).contains(&restored_shows(0, 1)[1]));
+}
+
+/// #2238: the wait ends when the show is found: deleted after that, it goes as any show
+/// nothing tracks does. Forget takes one that still waits, and a second restore of the same
+/// file starts the wait again.
+#[test]
+fn a_restored_show_found_once_goes_with_its_folder() {
+    let (dir, core, c) = common::open_core();
+    let lib = dir.path().join("anime");
+    put_episode(&lib, "Another");
+    put_episode(&lib, "Matched");
+    let path = write_document(dir.path(), "backup.json", &library_backup(&lib));
+    let job = started(&core, Call::Import { path: path.clone() });
+    common::wait_job(&c, job);
+    scan_all(&core, &c);
+    assert!(restored(&core).contains(&restored_shows(0, 1)[2]));
+
+    fs::remove_dir_all(lib.join("Matched")).unwrap();
+    scan_all(&core, &c);
+    let names = |core: &Core| -> Vec<String> {
+        let first = |r: String| r.split(' ').next().unwrap().to_string();
+        restored(core).into_iter().map(first).collect()
+    };
+    assert_eq!(names(&core), ["Another", "Fixed", "Hidden"]);
+
+    let hidden = metadata(&core)
+        .into_iter()
+        .find(|r| r.series.path.ends_with("Hidden"))
+        .unwrap();
+    core.call(Call::ForgetSeries {
+        series: hidden.series.id,
+    })
+    .unwrap();
+    assert_eq!(names(&core), ["Another", "Fixed"]);
+
+    let job = started(&core, Call::Import { path });
+    common::wait_job(&c, job);
+    scan_all(&core, &c);
+    assert_eq!(names(&core), ["Another", "Fixed", "Hidden", "Matched"]);
 }

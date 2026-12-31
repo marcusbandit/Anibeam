@@ -192,6 +192,8 @@ pub struct Reconciled {
 struct Existing {
     id: u64,
     missing: bool,
+    /// A restore stored it and no scan has found it since (#2238).
+    awaits_files: bool,
     name: String,
 }
 
@@ -252,7 +254,8 @@ fn previously_tracked(tx: &Transaction, id: u64) -> Result<bool, CoreError> {
 /// show (or a missing direct child): a sample it held or an episode deleted
 /// since need not be there, or else the only one with a match or a
 /// history; a Specials, OVA, Extras or later-season row never moves, and a
-/// new-path row is dropped first only when blank. Returns (moved, dropped).
+/// new-path row is dropped first only when blank and when no restore had a
+/// show at either path (#2238). Returns (moved, dropped).
 fn repoint_moved_shows(
     tx: &Transaction,
     scanned: &[&ScannedSeries],
@@ -323,7 +326,12 @@ fn repoint_moved_shows(
         }
         let key = (show.to_string(), s.path.clone());
         if let Some(e) = existing.get(&key) {
-            if !is_blank(tx, e.id)? {
+            // A show that waits for its files is in a folder of its own that is
+            // not there yet, so it is not this one under an older path.
+            let waits = existing
+                .get(&(show.to_string(), old_path.to_string()))
+                .is_some_and(|old| old.awaits_files);
+            if waits || e.awaits_files || !is_blank(tx, e.id)? {
                 continue;
             }
             tx.execute("DELETE FROM series WHERE id = ?1", params![e.id as i64])?;
@@ -362,7 +370,7 @@ pub fn reconcile_source(
     let mut existing: HashMap<(String, String), Existing> = HashMap::new();
     {
         let mut stmt = tx.prepare(
-            "SELECT id, kind, path, missing_since, folder_name FROM series WHERE source_id = ?1",
+            "SELECT id, kind, path, missing_since, folder_name, awaits_files FROM series WHERE source_id = ?1",
         )?;
         let rows = stmt.query_map(params![source_id as i64], |r| {
             Ok((
@@ -371,6 +379,7 @@ pub fn reconcile_source(
                     id: r.get::<_, i64>(0)? as u64,
                     missing: r.get::<_, Option<i64>>(3)?.is_some(),
                     name: r.get(4)?,
+                    awaits_files: r.get(5)?,
                 },
             ))
         })?;
@@ -409,7 +418,7 @@ pub fn reconcile_source(
                     )?;
                 }
                 tx.execute(
-                    "UPDATE series SET folder_name = ?2, missing_since = NULL WHERE id = ?1",
+                    "UPDATE series SET folder_name = ?2, missing_since = NULL, awaits_files = 0 WHERE id = ?1",
                     params![e.id as i64, s.name],
                 )?;
                 (e.id, e.missing, false)
@@ -602,14 +611,17 @@ pub fn reconcile_source(
     // exactly as a full scan would mark it. Series outside the scope are
     // the ones it says nothing about. Sorted so the terminal event's order
     // does not depend on a hash map's.
-    let mut vanished: Vec<u64> = existing
+    //
+    // A show a restore stored stays until a scan has found it once, whatever
+    // tracks it (#2238). Its folder may be there with no video in it yet.
+    let mut vanished: Vec<(u64, bool)> = existing
         .iter()
         .filter(|((_, path), e)| !e.missing && !seen.contains(&e.id) && in_scope(path))
-        .map(|(_, e)| e.id)
+        .map(|(_, e)| (e.id, e.awaits_files))
         .collect();
     vanished.sort_unstable();
-    for id in vanished {
-        if previously_tracked(tx, id)? {
+    for (id, awaits_files) in vanished {
+        if awaits_files || previously_tracked(tx, id)? {
             tx.execute(
                 "UPDATE series SET missing_since = ?2 WHERE id = ?1",
                 params![id as i64, now],
@@ -622,10 +634,13 @@ pub fn reconcile_source(
         }
     }
     // Rows already gone before this pass follow the same rule: one a tracker
-    // list now holds, or that never had any tracking, goes for good.
+    // list now holds, or that never had any tracking, goes for good, unless it
+    // still waits for its files.
     let mut stale: Vec<u64> = existing
         .iter()
-        .filter(|((_, path), e)| e.missing && !seen.contains(&e.id) && in_scope(path))
+        .filter(|((_, path), e)| {
+            e.missing && !e.awaits_files && !seen.contains(&e.id) && in_scope(path)
+        })
         .map(|(_, e)| e.id)
         .collect();
     stale.sort_unstable();
@@ -2386,6 +2401,37 @@ mod tests {
         assert_eq!(left[0].0, local);
         assert!(left[0].3, "kept as previously tracked");
         store.close();
+    }
+
+    /// #2238: the show above a waiting one, found and still unmatched, keeps its row.
+    #[test]
+    fn a_show_that_waits_for_its_files_takes_no_other_shows_path() {
+        for (outer_waits, inner_waits) in [(0, 1), (1, 0)] {
+            let (_dir, store) = store_with_source();
+            let outer = old_row(&store, "/lib/Show", None, "");
+            let inner = old_row(&store, "/lib/Show/Film", None, "provider = 'anilist'");
+            watched(&store, inner);
+            store
+                .tx(move |tx| {
+                    for (id, waits) in [(outer, outer_waits), (inner, inner_waits)] {
+                        tx.execute(
+                            "UPDATE series SET awaits_files = ?2 WHERE id = ?1",
+                            params![id as i64, waits],
+                        )?;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            reconcile_parent(&store, &[EP11]);
+            assert_eq!(
+                paths_of(&store),
+                vec![
+                    (outer, "/lib/Show".to_string()),
+                    (inner, "/lib/Show/Film".to_string())
+                ]
+            );
+            store.close();
+        }
     }
 
     #[test]

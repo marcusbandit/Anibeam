@@ -288,10 +288,11 @@ async fn import_sources(
 
 /// A series whose path is unknown is created anyway, so its match, its
 /// flag and its history have a home; the scanner fills in the files when
-/// the path appears. Its quick fixes are stored and written onto the files
-/// the library already holds, in the same transaction, so the history
-/// section after it finds every file on its new key. Answers the series
-/// touched, and the ones with a fixed file the library does not hold yet.
+/// the path appears, and until then `awaits_files` keeps it (#2238). Its
+/// quick fixes are stored and written onto the files the library already
+/// holds, in the same transaction, so the history section after it finds
+/// every file on its new key. Answers the series touched, and the ones with
+/// a fixed file the library does not hold yet.
 async fn import_series(
     services: &Services,
     entries: Vec<SeriesEntry>,
@@ -324,18 +325,24 @@ async fn import_series(
                 let id = match existing {
                     // The file wins on the flag; the row keeps the missing
                     // state it already has, since only a scan can say the
-                    // path came back.
+                    // path came back. A missing one waits for its files from
+                    // here on, as it would had the file created it.
                     Some(id) => {
-                        tx.execute("UPDATE series SET hidden = ?2 WHERE id = ?1", params![id, i64::from(entry.hidden)])?;
+                        tx.execute(
+                            "UPDATE series SET hidden = ?2, awaits_files = awaits_files OR missing_since IS NOT NULL
+                             WHERE id = ?1",
+                            params![id, i64::from(entry.hidden)],
+                        )?;
                         id as u64
                     }
                     None => {
                         // The same missing state a scan produces, so the
-                        // same scan attaches the files later.
+                        // same scan attaches the files later. A folder that is
+                        // there may have no video yet, so every new row waits.
                         let missing_since = (!Path::new(&path).exists()).then_some(now);
                         tx.execute(
-                            "INSERT INTO series (source_id, kind, path, folder_name, hidden, missing_since, added_at)
-                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                            "INSERT INTO series (source_id, kind, path, folder_name, hidden, missing_since, added_at, awaits_files)
+                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1)",
                             params![source_id as i64, kind.as_str(), path, title, i64::from(entry.hidden), missing_since, now],
                         )?;
                         created += 1;
