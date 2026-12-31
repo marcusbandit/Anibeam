@@ -21,9 +21,10 @@
 //!
 //! No proxy may sit in front of the host port on this machine: what it passes on arrives
 //! from this machine, which is the owner, whoever sent it (#1835). A request from here that
-//! says it was passed on ([`forwarded`]) is refused. A proxy that says nothing, such as a
-//! plain TCP forward or an nginx `proxy_pass` with no `proxy_set_header`, cannot be told
-//! from the app or the CLI here, and whoever is behind it is answered as the owner.
+//! says it was passed on ([`forwarded`]) is refused. A proxy that adds none of the headers
+//! looked for, such as a plain TCP forward or an nginx `proxy_pass` that does not set one
+//! of them, cannot be told from the app or the CLI here, and whoever is behind it is
+//! answered as the owner.
 
 use std::net::IpAddr;
 

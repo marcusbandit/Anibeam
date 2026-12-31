@@ -258,6 +258,30 @@ fn a_request_passed_on_by_a_proxy_here_is_not_this_machines_own() {
     assert_eq!(ask("GET", hello, Some(header)).0, 200);
 }
 
+/// #1835: before `tailscale status` has been read, this machine's addresses are known from
+/// its interfaces, and a proxy's request from one of them is refused all the same.
+#[test]
+fn a_proxy_here_is_known_before_the_tailnet_is_read() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    core.set_tailscale_status(Some(b"tailscale is not running".to_vec()));
+    let mine = anibeam_foundation::machine::local_addresses();
+    for from in mine.iter().filter(|ip| !ip.is_loopback()) {
+        let base = serve_as(&rt, &core, &from.to_string());
+        let url = format!("{base}{}", anibeam_host_api::HELLO);
+        let (status, body) = rt.block_on(async {
+            let request = reqwest::Client::new().get(url);
+            let r = request.header("X-Forwarded-For", "198.51.100.7");
+            let r = r.send().await.unwrap();
+            let status = r.status().as_u16();
+            (status, r.json::<serde_json::Value>().await.unwrap())
+        });
+        assert_eq!(status, 403);
+        let why = anibeam_core::i18n::tr("core-host-through-proxy", &[]);
+        assert_eq!(body["error"], why.to_string());
+    }
+}
+
 /// A tailnet that cannot be read is no list, not an empty one, so the phone
 /// keeps what it had; and that answer is not kept, so the next ask reads again.
 #[test]
